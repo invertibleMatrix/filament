@@ -213,7 +213,7 @@ export function familyFacts(f) {
  *   `onPick` writes the family (the composer plans the write with the tuning in force); a caller without families
  *   takes `onChange` with the picked id; `blank`: the chip's words while no model is chosen ("Your chat's model");
  *   `align`: the popover's edge against the chip's — its right (the composer's, at the box's right) unless `start`
- * @returns {{ el: HTMLElement, name: () => string, set: (name: string) => void, setModels: (models: any[]) => void, setFamilies: (families: any[]) => void, setNote: (note: string | null) => void, setLocked: (reason: string | null) => void,
+ * @returns {{ el: HTMLElement, name: () => string, set: (name: string) => void, setModels: (models: any[]) => void, setFamilies: (families: any[]) => void, setNote: (note: string | null) => void, setLocked: (reason: string | null) => void, setRunning: (line: string | null) => void,
  *   setAccounts: (rows: AgentRow[]) => void, setMachines: (list: ReturnType<typeof machinesOf>) => void, open: (query?: string, o?: { onClose?: () => void }) => void, matches: (query: string) => boolean, family: () => any | null }}
  */
 export function createModelSelect(cb = {}) {
@@ -226,6 +226,8 @@ export function createModelSelect(cb = {}) {
   let note = null;
   /** @type {string | null} why the chip shows a model nobody may change here, while it does */
   let locked = null;
+  /** @type {string | null} what a turn running in the chat runs on, and when a change picked here reaches it */
+  let running = null;
   /** The coding agents' accounts (HarnessV3-ACP AC3-6): an agent's tab carries its plan, and one nobody is signed in to
    *  has none. @type {AgentRow[]} */
   let accounts = [];
@@ -244,7 +246,7 @@ export function createModelSelect(cb = {}) {
     label.textContent = current ? (at ? familyName(at.family) : prettyModel(shownName(current))) : blank;
     // Painted at every view of the chat: the tile drawn in place, under a resting pointer the element that stood.
     morphChildren(tileBox, [current ? modelTile(at ? familyOn(at.family, accounts) : shownName(current), { size: "sm" }) : h("span", { class: "mp-tile is-sm is-empty", html: ICONS.sparkles })]);
-    chip.title = locked || [shownName(current), note].filter(Boolean).join(" · ") || "Model";
+    chip.title = locked || [[shownName(current), note].filter(Boolean).join(" · ") || "Model", running].filter(Boolean).join("\n");
     chip.toggleAttribute("disabled", !!locked);
     chip.classList.toggle("is-locked", !!locked);
   };
@@ -425,6 +427,7 @@ export function createModelSelect(cb = {}) {
     const box = h("div", { class: "mp" },
       h("div", { class: "mp-search" }, h("span", { class: "mp-search-ic", html: ICONS.search }), search),
       h("div", { class: "mp-body" }, nav, list),
+      running ? h("div", { class: "mp-running", role: "note" }, h("span", { class: "mp-running-ic", html: ICONS.arrowRightLeft }), running) : null,
       foot);
     const d = popover(chip, box, { side: "top", align: cb.align || "end", width: 580, label: "Choose a model", ...(o.onClose ? { onClose: o.onClose } : {}) });
     d.el.classList.add("aq-pop", "is-model-picker");
@@ -446,6 +449,9 @@ export function createModelSelect(cb = {}) {
     setNote(n) { note = n || null; paint(); },
     /** Fixed to the model it shows, the reason on its title (a fork runs on the main agent's) — or free again with null. */
     setLocked(reason) { locked = reason || null; paint(); },
+    /** A turn runs in the chat: what it runs on and when a change picked here reaches it (the owner's of 12-05), on the
+     *  chip's title and over the picker's foot as it opens; none with null. The chip itself names the setting. */
+    setRunning(line) { running = line || null; paint(); },
     /** The coding agents' accounts: which agents have a tab, and what each carries (the next open draws them); whose
      *  maker the chip's tile wears for an agent's own model ("default"). @param {AgentRow[]} rows */
     setAccounts(rows) { accounts = Array.isArray(rows) ? rows : []; paint(); },

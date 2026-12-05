@@ -154,7 +154,9 @@ test("the page brings it up with the ring's figures, keeps it on the chat, and a
   // Mid-turn (the ring's Compact now… while Filament's loop runs): the card asks to fold at the turn's next step; a
   // message waits for the turn's end, and a coding agent compacts its own context as it works.
   assert.match(summon, /const midTurn = !!chat\.live;\n\s+if \(midTurn && \(message \|\| files\.length\)\) \{\n\s+toast\("A turn is running in this chat — bring the card up with your message once it ends", "err"\);\n\s+return false;/);
-  assert.match(summon, /if \(midTurn && \(chat\.live\.runKind === "coding-agent" \|\| codingAgentModel\(chat\.model\)\)\) \{\n\s+toast\("A coding agent compacts its own context as it works/);
+  // The running turn's engine once its run is known, the setting's before (the owner's of 12-05: a chat moved to a coding
+  // agent while Filament's loop runs its turn still compacts that turn's context with the card).
+  assert.match(summon, /if \(midTurn && \(chat\.live\.runKind \? chat\.live\.runKind === "coding-agent" : codingAgentModel\(chat\.model\)\)\) \{\n\s+toast\("A coding agent compacts its own context as it works/);
   assert.match(summon, /const face = windowFace\(chat\.view, composer\.live\(\)\);/, "the ring's own figures");
   assert.match(summon, /ask: \{ kind: "summoned", sends: !!\(words \|\| held\.length\), \.\.\.\(midTurn \? \{ midTurn: true \} : \{\}\), tokens: face\.known \|\| face\.tokens > 0 \? face\.tokens : null, estimated: face\.estimated \|\| !face\.known, window: face\.window, usable: face\.line\?\.tokens \?\? null \}/);
   assert.match(summon, /transcript\.drawSummoned\(chat, \{ reveal: true \}\);/, "brought up, it comes into sight");

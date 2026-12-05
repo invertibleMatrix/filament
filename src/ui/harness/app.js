@@ -26,7 +26,7 @@ import { createDeskGuest } from "./lib/desk-guest.js";
 import { createShell } from "./shell.js";
 import { createTimeline, LIVE_LOST_WORDS } from "./conversation/timeline.js";
 import { fileWords, rewindButton, turnsWords } from "./conversation/rewound.js";
-import { askOf, askQuestion, carryChoices, switchChoices, switchNowCard, withoutAsked } from "./conversation/interaction.js";
+import { askOf, askQuestion, carryChoices, switchChoices, switchNowCard, switchRunsLine, withoutAsked } from "./conversation/interaction.js";
 import { createStatusCapsule, createStatusPanel } from "./conversation/status-panel.js";
 import { waitingOn } from "./conversation/waiting-on.js";
 import { createChargeBand } from "./conversation/in-charge.js";
@@ -647,9 +647,13 @@ function sayChat(again = false, chat = chatOf(state.currentId)) {
 }
 /**
  * The coding agent a chat runs on, by name, where one does — its parts Filament cannot shape are greyed with why — else
- * "". @param {any} chat
+ * "": while a turn runs whose run is known, the one that turn runs on (the owner's of 12-05: a change of the chat's
+ * model made meanwhile moves the settings at once, the turn at its next step or its end); else the settings'.
+ * @param {any} chat
  */
 function coderNameOf(chat) {
+  const live = chat?.live;
+  if (live?.runKind) return live.runKind === "coding-agent" ? runAgentOf(live)?.agentName || live.agent || "The coding agent" : "";
   return chat?.view?.settings?.engine?.coder ? chosenAgent()?.agentName || "The coding agent" : "";
 }
 /**
@@ -1999,17 +2003,59 @@ const agentOf = (name) => {
 };
 /** The coding agent the composer's model runs on, and its account. */
 const chosenAgent = () => agentOf(composer.modelName());
+/**
+ * The coding agent whose plan the shown chat spends now, and its account: while a turn runs whose run is known, the one
+ * it runs on, none for Filament's loop — what is sent goes into that turn (the owner's of 12-05: a change of the chat's
+ * model made meanwhile moves the picker at once, the turn at its next step or its end); else the composer's model's.
+ */
+const spendsAgent = () => {
+  const live = chatOf(state.currentId)?.live;
+  return live?.runKind ? runAgentOf(live) : chosenAgent();
+};
 /** Who hears each new read of the accounts besides the composer and the widgets: the sign-in sheet, Settings' section. */
 const accountsHeard = listenerSet();
 /** The accounts or the model moved: the Account instrument, the plan's notice over the box and the picker's tabs follow. */
 const accountsMoved = () => {
   widgets.paint();
   views.draw();
-  composer.setPlanNotice(noticeOf(chosenAgent()));
+  composer.setPlanNotice(noticeOf(spendsAgent()));
   composer.setAccounts(state.accounts);
   paintThreadHead(chatOf(state.currentId));
   accountsHeard.hand(undefined);
 };
+/**
+ * The shown chat's running turn moved — it started, ended or became known, or what it runs on did (the composer's
+ * `onRunMoved`; the owner's of 12-05): whose plan the chat spends now and the widgets that name its agent follow it, and
+ * the pickers say what it runs on.
+ */
+function runMoved() {
+  composer.setPlanNotice(noticeOf(spendsAgent()));
+  widgets.paint();
+  paintRunsLine(chatOf(state.currentId));
+}
+/**
+ * The pickers' line while the shown chat's turn runs (interaction.js `switchRunsLine`): what it runs on, as its run says
+ * it, and when a change picked reaches it; none with no turn running, its run not known yet, or on a view-only device's
+ * page, which changes nothing. @param {any} chat
+ */
+function paintRunsLine(chat) {
+  if (!chat || chat !== chatOf(state.currentId)) return;
+  const live = chat.live;
+  composer.setRunsLine(live?.runKind && !viewOnlyPage() ? switchRunsLine({ runs: runningModelOf(chat) || null, agent: live.runKind === "coding-agent", sw: chat.switching || null }) : null);
+}
+/**
+ * The model a chat's running turn runs on, as Filament names it ("" with no turn running or its run not known yet; the
+ * owner's of 12-05: a change made while it runs moves the setting at once, the turn at its next step or its end). Filament's
+ * loop: the model its rounds go to as its run says it (its start's, then each `switched`). A coding agent, whose run
+ * names the agent's own id for it: what the server said it runs on since a change was made in it, else the chat's setting,
+ * which no change has moved yet. @param {any} chat
+ */
+function runningModelOf(chat) {
+  const live = chat?.live;
+  if (!live?.runKind) return "";
+  if (live.runKind !== "coding-agent") return live.model || chat.switching?.on?.name || "";
+  return chat.switching?.on?.name || (chat === chatOf(state.currentId) ? composer.modelName() : "") || chat.model || "";
+}
 /** One agent's account as a route answered it, in place of the page's copy. @param {any} row */
 const keepAccount = (row) => {
   if (!row?.upstream) return;
@@ -2407,7 +2453,8 @@ function summonCompactionCard(message, files) {
     toast("A turn is running in this chat — bring the card up with your message once it ends", "err");
     return false;
   }
-  if (midTurn && (chat.live.runKind === "coding-agent" || codingAgentModel(chat.model))) {
+  // The turn's own engine once its run is known: the chat's model may have moved since it started (the owner's of 12-05).
+  if (midTurn && (chat.live.runKind ? chat.live.runKind === "coding-agent" : codingAgentModel(chat.model))) {
     toast("A coding agent compacts its own context as it works — bring the card up once its turn ends", "err");
     return false;
   }
@@ -3087,7 +3134,8 @@ const transcript = createTimeline(shell.convFrame, {
     }
     const plan = pv?.compaction;
     if (!plan?.native || !plan.methods) return null;
-    const agentName = agentOf(chat.model)?.agentName || "The agent";
+    // The card is about the message being sent: the agent of the model it goes to, as the composer has it.
+    const agentName = chosenAgent()?.agentName || "The agent";
     return {
       // What the chat sends ahead changed, on its own card or a cold one: a compaction of Filament's is recommended.
       ways: askChoices({ plan, agent: !!plan.agent, agentName, now: Date.now(), chosen: sessionKind(chat.view), changed: ask.kind === "changed" || !!ask.changes?.length }),
@@ -3636,6 +3684,8 @@ const composer = createComposer(shell.dock, {
     accountsMoved();
   },
   onPlanDetails: () => widgets.show("account"),
+  // The shown chat's turn started, ended or became known, or what it runs on moved (the owner's of 12-05).
+  onRunMoved: () => runMoved(),
   // The permission switch's Forget (HarnessV3-AtHome AH-D7): the row as listed goes to the server, which dismisses a
   // remembered permission (kept, never deleted) or takes a written rule off its layer; the answer is the document after.
   onForgetRule: async (rule) => {
@@ -4922,7 +4972,12 @@ const widgetContext = {
     rows: () => subagentStore.rows(),
     // A sub-agent runs on the agent loop, or as a coding agent (HarnessV3-ACP AC6-1): every model is one it can run on.
     models: () => state.models || [],
-    sessionModel: () => baseModelOf(sessionChat()?.model || composer.modelName() || ""),
+    // While a turn runs, what it runs on (`runningModelOf`), which a sub-agent it launches runs on; else the chat's
+    // setting as the composer has it.
+    sessionModel: () => {
+      const c = sessionChat();
+      return baseModelOf(runningModelOf(c) || composer.modelName() || c?.model || "");
+    },
     cache: () => subagentStore.cache(),
   },
   memory: {
@@ -4938,7 +4993,7 @@ const widgetContext = {
     wait: () => switchWait(sessionChat(), subagentStore.rows()),
   },
   accounts: {
-    session: () => chosenAgent(),
+    session: () => spendsAgent(),
     check: (upstream) => checkAgent(upstream),
     useResetCredit: (upstream) => useResetCredit(upstream),
     rows: () => state.accounts,
@@ -5969,6 +6024,19 @@ function meterHears(chat, live, e) {
     measureReply(chat, live);
     return;
   }
+  // What the turn runs on, as its run says it: the model its rounds go to from a switch it took, and the window it runs
+  // against, said at its start and again at that switch (the owner's of 12-05).
+  if (e?.type === "switched" || e?.type === "window") {
+    const shown = chat.live === live && chatOf(state.currentId) === chat;
+    if (e.type === "switched") {
+      if (typeof e.model === "string" && e.model) live.model = e.model;
+      if (shown) runMoved();
+      return;
+    }
+    live.window = { window: Number(e.window) > 0 ? Number(e.window) : null, source: e.source ?? null, usable: Number(e.usable) > 0 ? Number(e.usable) : null };
+    if (shown) composer.setRunWindow(live.window);
+    return;
+  }
   if (pausesWriting(e)) live.speed?.pause();
   if (e?.type === "round-start" && Number(e.context) > 0) live.meter = { tokens: Number(e.context), base: live.out || 0 };
   else if (e?.type === "held" && Number(e.tokens) > 0) live.meter = { tokens: Number(e.tokens), window: e.window ?? null, exact: e.exact !== false, base: live.out || 0 };
@@ -5990,10 +6058,11 @@ function browserHears(chat, e) {
   rail.openTab("browser");
 }
 
-/** A running turn's meter, its chat shown again: its output so far, and its newest live figure. @param {any} live */
+/** A running turn's meter, its chat shown again: its output so far, its newest live figure, and the window it runs against. @param {any} live */
 function meterBack(live) {
   composer.setLiveOut(live.out || 0);
   if (live.meter) composer.setLiveHeld(live.meter.tokens, live.meter);
+  composer.setRunWindow(live.window || null);
 }
 
 /**
@@ -6373,7 +6442,8 @@ function roomNotMade(chat) {
  * turn's end and the turn Filament starts there, the move owed (`owed`); the turn's end, with the move it owes
  * (`moves`) or none, which a move said earlier and never owed then never made (the turn stopped or failed first); and a
  * move whose turn did not go on (`fellThrough`). What waited for a move that did not go on waits paused, saying why
- * (`moveNotMade`). The open chat's card is drawn again.
+ * (`moveNotMade`). The open chat's card and the pickers' line are drawn again, and its settings read again where the
+ * turn took the change (`switched`).
  * @param {any} chat @param {any} msg
  */
 function switchHeard(chat, msg) {
@@ -6409,7 +6479,12 @@ function switchHeard(chat, msg) {
     sw.on = msg.on || null;
     sw.pending = msg.pending || null;
   }
-  if (chatOf(state.currentId) === chat) transcript.drawSwitching(chat);
+  if (chatOf(state.currentId) !== chat) return;
+  transcript.drawSwitching(chat);
+  runMoved();
+  // The turn took the change at its step: where its next request goes moved, which the Cache card reads off the
+  // settings (`cache.same`, the running turn's while one runs).
+  if (msg.switched) void refreshSessionDoc(chat);
 }
 
 /**
@@ -6788,9 +6863,9 @@ function afterFeedGap() {
   for (const c of state.chats.values()) {
     // A move the feed told of may have ended while it was down: its chat's next read has it where it moved.
     if (movingHeard.has(c) && !movesHere(c)) c.movedAt = at;
-    // So may a change of its model or effort the page keeps, or a move to another engine: read again, the move kept
-    // where the server says it is still on its way (`readSwitch`).
-    if (c.chainId && (c === drawing || c.switching?.move || c.switching?.pending)) void readSwitch(c, { gap: true });
+    // So may a change of its model or effort the page keeps, what a running turn runs on, or a move to another engine:
+    // read again, the move kept where the server says it is still on its way (`readSwitch`).
+    if (c.chainId && (c === drawing || c.switching?.move || c.switching?.pending || c.switching?.on)) void readSwitch(c, { gap: true });
     if (c.live) c.hydrateAfterSend = true;
     else noteUnseenTurn(c, drawing, at);
   }
@@ -6842,10 +6917,21 @@ function runKnown(chat, live, run) {
   live.vetoes = run.meta?.vetoes === true;
   live.weighs = run.meta?.weighs === true;
   live.agent = run.meta?.agent ? String(run.meta.agent) : null;
+  live.upstream = run.meta?.upstream ? String(run.meta.upstream) : null;
+  live.model = run.meta?.model ? String(run.meta.model) : live.model || null;
   live.own = run.meta?.own?.agent || null;
   live.unfollowed = false;
-  if (chat.live === live && chatOf(state.currentId) === chat) composer.setLive(true, liveRun(live));
+  if (chat.live === live && chatOf(state.currentId) === chat) {
+    composer.setLive(true, liveRun(live));
+    composer.setRunWindow(live.window || null);
+  }
 }
+
+/**
+ * The coding agent a live turn's run runs on, its account as the page keeps it (by the run's upstream); null for
+ * Filament's loop, and where the page keeps no account of it. @param {any} live
+ */
+const runAgentOf = (live) => (live?.runKind === "coding-agent" && live.upstream ? state.accounts.find((r) => r.upstream === live.upstream) || null : null);
 
 /**
  * What the composer is told of a live turn's run: none until it is known — or, for a turn followed from elsewhere
@@ -7292,8 +7378,9 @@ async function compactMidTurn(chat, method) {
 async function steerCompact(chat, method = null) {
   const live = chat.live;
   // A coding agent compacts its own context as it works: the fold is the loop's (HarnessV3-ACP AC1-5); Filament makes
-  // room in an agent's session between its turns (AC5).
-  if (live && (live.runKind === "coding-agent" || codingAgentModel(chat.model))) {
+  // room in an agent's session between its turns (AC5). The turn's own engine once its run is known: the chat's model
+  // may have moved since it started (the owner's of 12-05).
+  if (live && (live.runKind ? live.runKind === "coding-agent" : codingAgentModel(chat.model))) {
     toast("A coding agent compacts its own context as it works — compact this session once its turn ends");
     return false;
   }
@@ -10001,7 +10088,9 @@ function paintStatus(chat) {
   // frames, and the open chat's own paint took it away.
   if (chat !== chatOf(state.currentId)) return;
   const plan = chat ? planOf(chat, null).plan : [];
-  const agentTasks = chat?.agentTasks?.length ? { who: agentOf(chat.model)?.agentName || "The agent", tasks: chat.agentTasks } : null;
+  // Whose tasks they are: the coding agent a running turn runs on, by its run; else the one the chat last sent to, which
+  // left them (the setting may have moved off it since, the owner's of 12-05).
+  const agentTasks = chat?.agentTasks?.length ? { who: (chat.live?.runKind === "coding-agent" ? coderNameOf(chat) : agentOf(chat.model)?.agentName) || "The agent", tasks: chat.agentTasks } : null;
   const coder = coderNameOf(chat);
   /** @type {import("./conversation/status-panel.js").StatusModel} */
   const model = {

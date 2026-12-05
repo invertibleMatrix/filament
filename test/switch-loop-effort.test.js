@@ -191,7 +191,12 @@ describe("through the app: the effort changed while round one's call is out", ()
       assert.ok((rec?.changes || []).includes("agent: the effort from high to low from round 2, as the person chose while the turn ran"), (rec?.changes || []).join("\n"));
       const taken = await until(() => feed.events.find((e) => e.data?.type === "switch" && e.data.chainId === c.id && e.data.switched)?.data || null, "the switch taken, on the feed");
       assert.deepEqual([taken.switched.kind, taken.switched.name, taken.on.name, taken.pending], ["effort", "agent/brain-model-low", "agent/brain-model-low", null]);
-      assert.ok(!feed.events.some((e) => e.data?.type === "switch" && e.data.chainId === c.id && e.data.ended), "nothing left untaken at the turn's end");
+      // Every turn's end says what it ran on is said no more (sessions/service.js; test/switch-midturn-server.test.js):
+      // here with no move owed, and nothing left untaken, the newest word before it the switch taken.
+      const ended = await until(() => feed.events.find((e) => e.data?.type === "switch" && e.data.chainId === c.id && e.data.ended)?.data || null, "the turn's end, on the feed");
+      assert.equal(ended.moves, undefined, "no move owed");
+      const words = feed.events.filter((e) => e.data?.type === "switch" && e.data.chainId === c.id).map((e) => e.data);
+      assert.deepEqual([words.at(-2)?.switched?.id, words.at(-2)?.pending], [taken.switched.id, null], "nothing left untaken at the turn's end");
     } finally {
       await feed.stop();
     }

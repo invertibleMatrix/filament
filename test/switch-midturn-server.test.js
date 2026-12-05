@@ -265,6 +265,65 @@ describe("the switch on the server", () => {
     }
   });
 
+  // (fails before: yes — a turn that ended with nothing pending said nothing of its end, a change it took at its step or
+  // none: a page that heard or read what it ran on kept it into the next turn, which may run on another model)
+  test("every turn's end says what it ran on is said no more: one that took a change at its step, and one nothing changed in", async () => {
+    const t = await held("opus");
+    t.s.patchSettings(t.id, { patch: { model: { effort: "high" } } });
+    const id = Number(t.s.switchOf(t.id)?.pending?.id);
+    t.s.answerSwitch(t.id, { when: "step", id });
+    t.hook.now();
+    assert.equal(t.hook.switched(id), true);
+    await t.end();
+    const ended = { chainId: t.id, type: "switch", ended: true, on: null, pending: null, moving: null };
+    assert.deepEqual(t.switches().at(-1), ended);
+    await t.again("on");
+    const said = t.switches().length;
+    await t.end();
+    assert.deepEqual(t.switches().slice(said), [ended], "a turn nothing changed in");
+  });
+
+  // (fails before: yes — the Cache card's `same` weighed the settings' model while a turn ran: a change made meanwhile
+  // said the chat had moved while the turn still sent where the ledger's last request went)
+  test("while a turn runs, where its next request goes is where it sends: the settings' change once it takes it, or once it ends", async () => {
+    const t = await held("opus");
+    try {
+      memory.spendAdd(t.id, { model: "opus", upstream: "anth", at: 5_000, inputTokens: 100 });
+      assert.deepEqual(t.s.settingsOf(t.id).cache?.same, { at: 5_000, is: true });
+      t.s.patchSettings(t.id, { patch: { model: { name: "sonnet" } } });
+      assert.deepEqual(t.s.settingsOf(t.id).cache?.same, { at: 5_000, is: true }, "the turn still sends to opus");
+      const id = Number(t.s.switchOf(t.id)?.pending?.id);
+      t.s.answerSwitch(t.id, { when: "step", id });
+      t.hook.now();
+      assert.equal(t.hook.switched(id), true);
+      assert.deepEqual(t.s.settingsOf(t.id).cache?.same, { at: 5_000, is: false }, "it took sonnet: its next request goes there");
+      t.s.patchSettings(t.id, { patch: { model: { name: "opus" } } });
+      assert.deepEqual(t.s.settingsOf(t.id).cache?.same, { at: 5_000, is: false }, "a change back it has not taken: it still sends to sonnet");
+    } finally {
+      await t.end();
+    }
+    assert.deepEqual(t.s.settingsOf(t.id).cache?.same, { at: 5_000, is: true }, "ended: the settings' opus");
+  });
+
+  // (fails before: no — e55311afc weighed the settings' model, whose name carries no level; it fails on the first cut of
+  // the running turn's read, as the review found: the name a turn runs on carries its level ("opus-high"), which no route
+  // matches whole, so a turn that took an effort at its step was said to send nowhere the ledger knows)
+  test("a turn that took another level of its model at its step still sends to that model", async () => {
+    const t = await held("opus");
+    try {
+      memory.spendAdd(t.id, { model: "opus", upstream: "anth", at: 6_000, inputTokens: 100 });
+      t.s.patchSettings(t.id, { patch: { model: { effort: "high" } } });
+      const id = Number(t.s.switchOf(t.id)?.pending?.id);
+      t.s.answerSwitch(t.id, { when: "step", id });
+      t.hook.now();
+      assert.equal(t.hook.switched(id), true);
+      assert.equal(t.s.switchOf(t.id)?.on?.name, "opus-high", "what it runs on carries its level");
+      assert.deepEqual(t.s.settingsOf(t.id).cache?.same, { at: 6_000, is: true });
+    } finally {
+      await t.end();
+    }
+  });
+
   // (fails before: yes — the review of 12-05: a `/set model.effort` typed as the message wrote the chat's settings while
   // its own turn ran, and that turn, which reaches no model, was said to have a switch waiting)
   test("a command's turn reaches no model: the settings it writes are no switch of it", async () => {

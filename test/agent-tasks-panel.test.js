@@ -107,7 +107,9 @@ describe("the status panel's section", () => {
     assert.match(app, /if \(msg\?\.type === "agent-tasks" && msg\.chainId\) setAgentTasks\(String\(msg\.chainId\), msg\.tasks\);/);
     const set = app.slice(app.indexOf("function setAgentTasks("), app.indexOf("\n}\n", app.indexOf("function setAgentTasks(")));
     assert.match(set, /chat\.agentTasks = Array\.isArray\(list\) \? list : \[\];\n\s*chat\.agentTasksAt = Date\.now\(\);\n\s*if \(chatOf\(state\.currentId\) === chat\) paintStatus\(chat\);/);
-    assert.match(app, /const agentTasks = chat\?\.agentTasks\?\.length \? \{ who: agentOf\(chat\.model\)\?\.agentName \|\| "The agent", tasks: chat\.agentTasks \} : null;[\s\S]{0,300}?plan, subagents: subagentStore\.rows\(\), subagentsQueued: subagentStore\.queued\(\), agentTasks,/);
+    // Named by the agent its running turn runs on, else by the chat's model (the owner's of 12-05: a chat's model can
+    // change while its turn runs).
+    assert.match(app, /const agentTasks = chat\?\.agentTasks\?\.length \? \{ who: \(chat\.live\?\.runKind === "coding-agent" \? coderNameOf\(chat\) : agentOf\(chat\.model\)\?\.agentName\) \|\| "The agent", tasks: chat\.agentTasks \} : null;[\s\S]{0,300}?plan, subagents: subagentStore\.rows\(\), subagentsQueued: subagentStore\.queued\(\), agentTasks,/);
     assert.match(app, /statusPanel\.set\(model\);\n\s*statusCapsule\.set\(model\);/, "the capsule and the floating panel draw the same model");
     // The server's doors, as the page reads them: the events feed's `turns`, with the chat's id, and the transcript.
     const server = readFileSync("src/server.js", "utf8");

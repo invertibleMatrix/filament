@@ -138,7 +138,7 @@ function seg(o) {
  *   so the person's last tuning is neither read nor written; `foot` false: no foot, where Auto says the model's own;
  *   `named`: the chip's words for a screen reader; `side`, `align`: where its popover opens
  * @returns {{ el: HTMLElement, value: () => string, tuning: () => Tuning, family: () => Family | null, set: (v: string) => void,
- *   setFamily: (f: Family | null, t: Tuning | null) => void, setNote: (note: string | null) => void, open: () => void,
+ *   setFamily: (f: Family | null, t: Tuning | null) => void, setNote: (note: string | null) => void, setRunning: (line: string | null) => void, open: () => void,
  *   pick: (key: "effort" | "window", value: string | number | null) => boolean }}
  */
 export function createEffortControl(cb = {}, o = {}) {
@@ -150,6 +150,8 @@ export function createEffortControl(cb = {}, o = {}) {
   const keep = (t) => void (o.keeps !== false && remember(t));
   /** @type {string | null} */
   let note = null;
+  /** @type {string | null} what a turn running in the chat runs on, and when a change tuned here reaches it */
+  let running = null;
   /** @type {{ d: { el: HTMLElement, close: () => void }, draw: () => void } | null} */
   let pop = null;
   /** The level the pointer rests on in the open meter (-1 Auto), lit ahead of a press: kept across a draw, which the
@@ -178,7 +180,7 @@ export function createEffortControl(cb = {}, o = {}) {
     btn.classList.toggle("is-fast", face.fast);
     btn.classList.toggle("is-auto", !!family?.effort && !tuning.effort);
     const words = [face.label && family?.effort ? `Reasoning: ${face.label}` : "", face.fast ? "Fast mode" : "", face.thinking ? "Extended thinking" : "", face.window ? `${face.window} window` : ""].filter(Boolean);
-    btn.title = [words.join(" · ") || "Tune the model", note ? `(${note})` : ""].filter(Boolean).join(" ");
+    btn.title = [[words.join(" · ") || "Tune the model", note ? `(${note})` : ""].filter(Boolean).join(" "), running].filter(Boolean).join("\n");
   };
 
   /** @param {Tuning} want @param {keyof Tuning} changed */
@@ -334,6 +336,7 @@ export function createEffortControl(cb = {}, o = {}) {
       f.thinking ? thinkingSection() : null,
       f.speed ? speedSection() : null,
       f.window ? windowSection() : null,
+      running ? h("div", { class: "tp-running", role: "note", "data-key": "running" }, h("span", { class: "tp-running-ic", html: ICONS.arrowRightLeft }), running) : null,
       o.foot === false ? null : h("div", { class: "tp-foot", "data-key": "foot" },
         h("span", { class: "tp-foot-note", title: "Where the reasoning level in force comes from" }, footWords(note)),
         h("button", {
@@ -384,6 +387,13 @@ export function createEffortControl(cb = {}, o = {}) {
     },
     /** Whose tuning the control is showing (the session's, "from the model name"), for its title. */
     setNote: (n) => { note = n || null; paint(); },
+    /** A turn runs in the chat: what it runs on and when a change tuned here reaches it (the owner's of 12-05), on the
+     *  chip's title and over the popover's foot; none with null. The chip itself names the setting. */
+    setRunning: (line) => {
+      running = line || null;
+      paint();
+      if (pop?.d.el.isConnected) pop.draw();
+    },
     open,
     /**
      * A choice made from Ctrl+K (the design pass of 10-24, UX7), as the popover makes it: a reasoning level (null for

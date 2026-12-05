@@ -2147,9 +2147,10 @@ describe("the Account instrument (harness widgets/account.js)", () => {
     assert.equal(String(check(instrument(me, { rows: [me, home, cli, cx] })).attrs.title), "Ask Claude who it runs as, how much of its plan is used and its models now\nEach of its 2 accounts is asked");
     assert.equal(String(check(instrument(me)).attrs.title), "Ask Claude who it runs as, how much of its plan is used and its models now", "one account: its words alone");
     // The page: the widget's door asks the session's account and its others at once; another says a check that came
-    // to nothing by its name, and a refusal names it.
+    // to nothing by its name, and a refusal names it. The session's account is the one its words go to now: a running
+    // turn's agent's (the owner's of 12-05; test/switch-readouts.test.js), else the chosen model's.
     const app = read("src/ui/harness/app.js");
-    assert.match(app, /session: \(\) => chosenAgent\(\),\s*check: \(upstream\) => checkAgent\(upstream\),/);
+    assert.match(app, /session: \(\) => spendsAgent\(\),\s*check: \(upstream\) => checkAgent\(upstream\),/);
     assert.match(app, /async function checkAgent\(upstream\) \{\s*const r = state\.accounts\.find\(\(x\) => x\.upstream === upstream\);\s*await Promise\.all\(\[accountWord\(upstream, "check"\), \.\.\.\(r \? othersOf\(state\.accounts, r\) : \[\]\)\.map\(\(x\) => accountWord\(x\.upstream, "check", x\)\)\]\);\s*\}/);
     assert.match(app, /if \(beside\) \{\s*if \(r\?\.checked\?\.said && !r\.checked\.read\) toast\(`\$\{accountName\(beside\)\}: \$\{r\.checked\.said\}`\);/);
     assert.match(app, /`Couldn't check \$\{beside \? accountName\(beside\) : "the account"\}`/);
@@ -2804,13 +2805,16 @@ describe("Home → Health: a coding agent's card (the console's pages/home.js)",
 });
 
 describe("the harness's wiring of the accounts (source contracts: the composer and the page need a browser)", () => {
-  test("the plan's notice: the chosen agent's, put away per window and period in this browser", () => {
+  test("the plan's notice: the chosen agent's, a running turn's agent's while it runs, put away per window and period in this browser", () => {
     const composer = read("src/ui/harness/composer/composer.js");
     assert.match(composer, /const away = \(\) => awayKeys\(store\.get\(PLAN_AWAY_KEY\)\);/);
     assert.match(composer, /store\.set\(PLAN_AWAY_KEY, JSON\.stringify\(putAway\(away\(\), planNotice\.key\)\)\);/);
     const app = read("src/ui/harness/app.js");
     assert.match(app, /followAccounts\(onBus, \{ read: \(\) => api\("\/agent-accounts"\), onSaid: \(rows\) => \{ state\.accounts = rows; accountsRead = true; accountsMoved\(\); pickFirstModel\(\); \} \}\);/);
-    assert.match(app, /composer\.setPlanNotice\(noticeOf\(chosenAgent\(\)\)\);/);
+    // Whose plan the chat spends now: while a turn runs whose run is known, the agent it runs on, none for the loop
+    // (the owner's of 12-05: a change of the model made meanwhile moves the picker at once); else the chosen model's.
+    assert.match(app, /composer\.setPlanNotice\(noticeOf\(spendsAgent\(\)\)\);/);
+    assert.match(app, /const spendsAgent = \(\) => \{\s*const live = chatOf\(state\.currentId\)\?\.live;\s*return live\?\.runKind \? runAgentOf\(live\) : chosenAgent\(\);\s*\};/);
     // The catalogue or the session's view can say the model is a coding agent's after its name: the notice hears that.
     assert.match(composer, /if \(raw !== markedName \|\| modelIsAgent !== markedAgent\) \{\s*markedName = raw;\s*markedAgent = modelIsAgent;\s*cb\.onModel\?\.\(raw\);/);
   });

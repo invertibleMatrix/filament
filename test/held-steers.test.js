@@ -191,7 +191,9 @@ describe("the page's wiring", () => {
   // switched back to lost it: "The turn is starting" over a run Enter steered)
   test("the composer's face follows the run for the chat it shows: on each path a run becomes known, and on the switch back", () => {
     const known = app.slice(app.indexOf("function runKnown("), app.indexOf("/**", app.indexOf("function runKnown(")));
-    assert.match(known, /live\.runKind = run\.kind;\s+live\.steer = run\.meta\?\.steer \|\| null;\s+live\.pictures = run\.meta\?\.steerImages === true;\s+live\.interrupts = run\.meta\?\.interrupts === true;\s+live\.vetoes = run\.meta\?\.vetoes === true;\s+live\.weighs = run\.meta\?\.weighs === true;\s+live\.agent = run\.meta\?\.agent \? String\(run\.meta\.agent\) : null;\s+live\.own = run\.meta\?\.own\?\.agent \|\| null;\s+live\.unfollowed = false;\s+if \(chat\.live === live && chatOf\(state\.currentId\) === chat\) composer\.setLive\(true, liveRun\(live\)\);/);
+    // With what the run says it runs on, the shown chat's composer hearing the window it runs against with its face (the
+    // owner's of 12-05; test/switch-readouts.test.js).
+    assert.match(known, /live\.runKind = run\.kind;\s+live\.steer = run\.meta\?\.steer \|\| null;\s+live\.pictures = run\.meta\?\.steerImages === true;\s+live\.interrupts = run\.meta\?\.interrupts === true;\s+live\.vetoes = run\.meta\?\.vetoes === true;\s+live\.weighs = run\.meta\?\.weighs === true;\s+live\.agent = run\.meta\?\.agent \? String\(run\.meta\.agent\) : null;\s+live\.upstream = [^\n]+\s+live\.model = [^\n]+\s+live\.own = run\.meta\?\.own\?\.agent \|\| null;\s+live\.unfollowed = false;\s+if \(chat\.live === live && chatOf\(state\.currentId\) === chat\) \{\s+composer\.setLive\(true, liveRun\(live\)\);\s+composer\.setRunWindow\(live\.window \|\| null\);\s+\}/);
     assert.match(send, /if \(e\?\.type === "run-start" && e\.kind\) runKnown\(chat, live, e\);/, "the reply's own events");
     assert.match(send, /runKnown\(chat, live, runInfo\.run\);\s+deliverHeld\(chat, live\);/, "the lookup");
     assert.ok(!/composer\.setLive\(true, (e\.kind|e\b|runInfo|run\b)/.test(app), "no path paints the face around the rule");

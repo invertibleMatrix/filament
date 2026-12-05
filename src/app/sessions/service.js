@@ -2118,8 +2118,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * agent keeps its own markers, and a client's chat opened here (not `native`) sends its own requests. `same`: whether
    * the chat's next request goes where its ledger's last one went (`at`: that request's moment) — the same upstream,
    * and for a model Filament calls the same model, as a provider caches by model —: what that request left in a cache
-   * is the next one's to read only then. Left out where the ledger's last request names no upstream (one kept before
-   * it did) or no route answers the chat's model. `atMost`: on a coding agent, the longest its cache can be kept
+   * is the next one's to read only then. While a turn runs, its next request is that turn's, on what it runs on now.
+   * Left out where the ledger's last request names no upstream (one kept before it did) or no route answers the
+   * model. `atMost`: on a coding agent, the longest its cache can be kept
    * (`AGENT_CACHE_MS`, the clock the cold question asks by) — a request of its that said no lifetime (one an older
    * Filament booked, an agent that says none) is cold past it, whichever lifetime it had.
    * @param {any} chain @param {any} eff
@@ -2136,8 +2137,16 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const format = r?.format && r.format !== "auto" ? r.format : up && upstreamSupports(up, "anthropic") ? "anthropic" : "openai";
     const marks = mergeRules(cfg.rules, up?.rules, r?.rules).cache?.ensureBreakpoints !== "off";
     const last = chain.meta?.spend?.last || null;
-    const wire = r ? renderUpstreamModel(r.upstreamModel, inner, r.captures || []) || inner : null;
-    const same = last?.upstream && r ? { at: Number(last.at) || 0, is: last.upstream === r.upstream && ((!!up && isAgentUpstream(up)) || sameModel(cfg, last.model, wire) || sameModel(cfg, last.model, inner)) } : null;
+    // Where the chat's next request goes: while a turn runs, where that turn sends (the owner's of 12-05: a change made
+    // meanwhile moves the settings at once, the turn at its next step or its end); else where the settings send.
+    // The name the turn sends carries its level, speed and tier: routes match the model's own name, else the whole.
+    const runs = liveTurns.get(chain.id)?.switching?.name || null;
+    const sent = runs ? parseAgentModel(runs)?.model || runs : null;
+    const next = sent ? parseModelSuffix(sent, cfg.rules).base || sent : inner;
+    const nr = sent ? findRoute(cfg, next) || findRoute(cfg, sent) : r;
+    const nup = runs ? (nr ? findUpstream(cfg, nr.upstream) : null) : up;
+    const wire = nr ? renderUpstreamModel(nr.upstreamModel, next, nr.captures || []) || next : null;
+    const same = last?.upstream && nr ? { at: Number(last.at) || 0, is: last.upstream === nr.upstream && ((!!nup && isAgentUpstream(nup)) || sameModel(cfg, last.model, wire) || sameModel(cfg, last.model, next)) } : null;
     return { ttl: chose || routeCacheTtl(cfg, inner), from: chose ? "chat" : "rules", settable: !!chain.meta?.native && !!up && !isAgentUpstream(up) && format === "anthropic" && marks, ...(same ? { same } : {}), ...(up && isAgentUpstream(up) ? { atMost: AGENT_CACHE_MS } : {}) };
   }
 
@@ -4324,10 +4333,12 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // fails below, so no send waits on it for ever.
       try {
         liveTurns.delete(chain.id);
-        // A change it never took waits for the next turn, which runs on it: the card that asked about it goes. One it ended
-        // for is said with it (`moves`): the turn that goes on there starts now. A move said at its step that its end owes
-        // none (the person stopped the turn, the change taken back) is said ended too, so no page waits for that move.
-        if (live.switching?.pending || live.switching?.moving || owes) publish?.(chain.id, { type: "switch", ended: true, on: null, pending: null, moving: null, ...(owes ? { moves: { id: owes.id, name: owes.name } } : {}) });
+        // What the turn ran on is said no more, whatever was said of it while it ran (the feed or a read): the page's
+        // readouts read the settings again. A change it never took waits for the next turn, which runs on it: the card
+        // that asked about it goes. One it ended for is said with it (`moves`): the turn that goes on there starts now. A
+        // move said at its step that its end owes none (the person stopped the turn, the change taken back) is said ended
+        // too, so no page waits for that move.
+        if (live.switching || owes) publish?.(chain.id, { type: "switch", ended: true, on: null, pending: null, moving: null, ...(owes ? { moves: { id: owes.id, name: owes.name } } : {}) });
         if (live.planning) plans?.turn(chain.id, false);
         if (sessionTurns && lock) sessionTurns.release(chain.key, lock);
         // Its copy stays its own a while, for a follow-up (`grace`) — past a question it paused on, which its answer's

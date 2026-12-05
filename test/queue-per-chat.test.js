@@ -441,7 +441,9 @@ describe("the page's wiring", () => {
     assert.match(composer, /agentTurn = on && \(runKind === "coding-agent" \|\| \(!runKind && modelIsAgent\)\);\s+agentQueues = agentTurn && runKnown && !agentTakesWords\(run\?\.steer\);\s+agentQueued = agentTurn && runKnown && run\?\.steer === "queued";\s+agentInterrupts = agentTurn && runKnown && run\?\.interrupts === true;\s+agentVetoes = agentTurn && runKnown && run\?\.vetoes === true;\s+agentWeighs = agentTurn && runKnown && run\?\.weighs === true;\s+ownAgent = agentQueues \? run\?\.own \|\| null : null;\s+steerable = on && runKnown && !agentTurn;/);
     assert.match(composer, /queue\.steers\(!agentQueues && !unfollowed, on\);/, "the rows can't steer it either");
     const compact = app.slice(app.indexOf("async function compactMidTurn("), app.indexOf("async function compactSession("));
-    assert.match(compact, /if \(live && \(live\.runKind === "coding-agent" \|\| codingAgentModel\(chat\.model\)\)\) \{\s+toast\("A coding agent compacts its own context as it works — compact this session once its turn ends"\);\s+return false;/);
+    // The run's own engine once it is known: the chat's model may have moved since the turn started (the owner's of
+    // 12-05; test/switch-readouts.test.js); before that, the chat's.
+    assert.match(compact, /if \(live && \(live\.runKind \? live\.runKind === "coding-agent" : codingAgentModel\(chat\.model\)\)\) \{\s+toast\("A coding agent compacts its own context as it works — compact this session once its turn ends"\);\s+return false;/);
     assert.ok(compact.indexOf("coding-agent") < compact.indexOf("/steer"), "no compact steer goes out");
   });
 

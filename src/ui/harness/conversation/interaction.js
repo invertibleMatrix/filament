@@ -1303,6 +1303,35 @@ export function switchSides(sw, w) {
 }
 
 /**
+ * What the model and effort pickers say while a turn runs in the chat (the owner's of 12-05: "i should be able to
+ * switch models and efforts in a running turn"): the chip names the chat's setting, which a pick moves at once; this
+ * line, what the turn runs on and when a change picked reaches it. With no change made yet, how one would: on Filament's
+ * loop the card over the box asks whether at the turn's next step or from its next turn; a coding agent's turn takes a
+ * change of its own model or effort at its next turn, and a move to another engine at its step where the card says so.
+ * With one made, where it stands: at the next step once the person chose it, else from the next turn (the turn goes on
+ * as it runs, and the card still offers the step where it could take it). Null with no turn running, or nothing said
+ * yet of what it runs on.
+ * @param {{ runs: string | null, agent: boolean, sw: SwitchState | null }} o  `runs` the model the turn runs on, as
+ *   Filament names it (app.js `runningModelOf`); `agent` the turn is a coding agent's; `sw` the chat's switch as the
+ *   page keeps it
+ * @returns {string | null}
+ */
+export function switchRunsLine({ runs, agent, sw }) {
+  const on = prettyModel(runs || sw?.on?.name || "");
+  if (!on) return null;
+  const p = sw?.pending;
+  if (!p)
+    return agent
+      ? `This turn runs on ${on}. A change of its model or effort reaches its next turn; a move to another engine can end it at its next step.`
+      : `This turn runs on ${on}. A change you pick here can reach it at its next step or wait for its next turn: the card over the box asks.`;
+  const what = switchedWhat(sw?.on || null, p);
+  const blocked = !!(p.stays || p.cannot || p.problem);
+  if (p.follows === true && !blocked) return p.kind === "engine" ? `You changed ${what}: this turn ends at its next step, and the next starts there.` : `You changed ${what}: this turn takes it at its next step.`;
+  const later = `You changed ${what}: this turn goes on on ${on} to its end, and the next runs on it.`;
+  return p.follows == null && !blocked ? `${later} Choose its next step on the card over the box to ${p.kind === "engine" ? "move" : "switch"} sooner.` : later;
+}
+
+/**
  * The two answers to a change made while the turn runs: at its next step, recommended where a turn could run on the
  * change now and refused where none could; or from its next turn. Each says what it does; the step what it costs where
  * the weighing came: an effort's cache kept or written once more, another model reading the turn with nothing of it

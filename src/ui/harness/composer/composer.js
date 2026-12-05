@@ -61,7 +61,7 @@ const NO_TUNING = Object.freeze({ effort: null, speed: "standard", thinking: "of
  * @param {{ onSend: (text: string, attachments: any[], modifier: "normal" | "veto", o?: { queued?: boolean, overrules?: import("./overrule-line.js").Overruling[], sendAsIs?: boolean, carry?: string, modeSwitch?: boolean, via?: import("./queue.js").SendVia, why?: { said: string, again: boolean } }) => (boolean | "queue" | void | Promise<boolean | "queue" | void>), onStop: () => void, onForceStop?: () => void, getChat: () => any, onToast?: (msg: string) => void, onOpenOverview?: () => void,
  *   onSettingChange?: (path: string, value: any | null) => void, onSettingsWrite?: (change: { patch?: any, unset?: string[] }) => void, onLive?: () => void, onDraft?: () => void, onHeldChange?: () => void, newChatEffort?: () => string | null, onTakeOver?: () => void,
  *   onForgetRule?: (rule: import("./mode.js").RuleRow) => void, onModel?: (name: string) => void,
- *   onPlanDetails?: () => void,
+ *   onPlanDetails?: () => void, onRunMoved?: () => void,
  *   agentCards?: () => import("../lib/agent-cards.js").AgentCard[], askFacts?: () => import("./ask-line.js").AskFacts,
  *   teams?: () => { key: string, name: string, line?: string }[], onBrief?: (team: string | null, ask?: string, typed?: string) => void, canBrief?: () => boolean, whyNoBrief?: () => string | null,
  *   onAsk?: (ask: { tags: string[], question: string, changes: string | null, files: any[] }) => (boolean | string | void | Promise<boolean | string | void>),
@@ -81,7 +81,8 @@ const NO_TUNING = Object.freeze({ effort: null, speed: "standard", thinking: "of
  *   draft that is `/compaction`, with or without a message after it, brings up the compaction card holding that
  *   message (the owner's words of 10-18) — false puts the draft back. `toBox`: the box is about to take words or the
  *   keys — focused, added to, a message taken back into it, turned to an answer — so the app brings it on screen
- *   where a view hides it (a pane on top, the owner's word of 10-24).
+ *   where a view hides it (a pane on top, the owner's word of 10-24). `onRunMoved`: the shown chat's running turn
+ *   started, ended or became known: what reads the turn's model and its agent follows it (the owner's of 12-05).
  */
 export function createComposer(host, cb) {
   let live = false;
@@ -228,7 +229,7 @@ export function createComposer(host, cb) {
   // turn's facts, the streamed output folded in while a reply streams, and the typed estimate before any of those;
   // whether the session's model is a coding agent's (HarnessV3-ACP AC3-5), and how fast the model writes (AH-S1).
   /** @type {import("../widgets/registry.js").LiveFigures} */
-  const figures = { rec: null, usage: null, facts: null, liveOut: 0, estimate: 0, streaming: false, liveHeld: 0, liveOutBase: 0, liveWindow: null, liveExact: true, agent: false, speed: null, call: null, usedAt: null };
+  const figures = { rec: null, usage: null, facts: null, liveOut: 0, estimate: 0, streaming: false, liveHeld: 0, liveOutBase: 0, liveWindow: null, liveExact: true, agent: false, runWindow: null, speed: null, call: null, usedAt: null };
   /** @param {Partial<import("../widgets/registry.js").LiveFigures>} part */
   const setFigures = (part) => {
     Object.assign(figures, part);
@@ -239,6 +240,12 @@ export function createComposer(host, cb) {
   let modelRows = [];
   /** The picked model is a coding agent's: its turns run no loop of Filament's, so nothing steers them. */
   let modelIsAgent = false;
+  /**
+   * Whether the meter reads a coding agent's session: while a turn runs whose run is known, what that turn runs on (a
+   * change of the chat's model made meanwhile moves the picker at once, and the turn at its next step or its end; the
+   * owner's of 12-05); else the picked model.
+   */
+  const meterAgent = () => (live && runKnown ? agentTurn : modelIsAgent);
   /** A stored model name that carries an effort suffix, split against this page's catalogue. @param {string} name */
   const effortLane = (name) => splitEffortLane(name, (id) => modelRows.some((r) => r.id === id), families);
   /** @type {any[]} the server's model families (the catalogue's `families`, core/model-families.js) */
@@ -387,7 +394,7 @@ export function createComposer(host, cb) {
     const coder = !!viewSettings?.engine?.coder && !!inForce && (effortLane(inForce)?.base || inForce) === raw;
     modelIsAgent = coder || modelRows.some((m) => m.id === raw && m.codingAgent);
     // The meter reads an agent's session as the agent counts it (HarnessV3-ACP AC3-5).
-    if (figures.agent !== modelIsAgent) setFigures({ agent: modelIsAgent });
+    if (figures.agent !== meterAgent()) setFigures({ agent: meterAgent() });
     // Whose plan the next turn spends follows the model (HarnessV3-ACP AC3-6): said once per change of the model, or of
     // whether it is a coding agent's — the catalogue or the session's view can say that after the name.
     if (raw !== markedName || modelIsAgent !== markedAgent) {
@@ -1126,7 +1133,7 @@ export function createComposer(host, cb) {
     ownAgent = agentQueues ? run?.own || null : null;
     steerable = on && runKnown && !agentTurn;
     liveReadsPictures = on && runKnown && run?.pictures === true;
-    setFigures({ streaming: on });
+    setFigures({ streaming: on, agent: meterAgent(), ...(on ? {} : { runWindow: null }) });
     stopBtn.classList.toggle("hidden", !on);
     setStopping(false); // a new state: whatever stop was on its way has landed
     modBtn.classList.toggle("hidden", !on);
@@ -1138,6 +1145,7 @@ export function createComposer(host, cb) {
     queue.steers(!agentQueues && !unfollowed, on);
     if (!on && endedBy && queue.ended(endedBy)) drain();
     paintQueue();
+    cb.onRunMoved?.();
   };
   // Send with, or A message while the agent works, changed in Settings: the box's words follow at once; a stop on its
   // way keeps its own.
@@ -1336,6 +1344,19 @@ export function createComposer(host, cb) {
         liveWindow: Number(o.window) > 0 ? Number(o.window) : figures.liveWindow ?? null,
         liveExact: o.exact !== false,
       });
+    },
+    /** The window the shown chat's running turn runs against, as its run says it (the owner's of 12-05: a change of the
+     *  chat's model or window made while it runs moves the settings at once, the turn at its next step or its end);
+     *  null where nothing runs or its run said none yet. The meter and the Context card read it while the turn runs,
+     *  the settings' once it ends. @param {import("../widgets/registry.js").LiveFigures["runWindow"]} w */
+    setRunWindow(w) {
+      setFigures({ runWindow: w || null });
+    },
+    /** What the model and effort pickers say while a turn runs in the shown chat: what it runs on, and whether a change
+     *  picked reaches it at its next step or from its next turn (interaction.js `switchRunsLine`); none with null. @param {string | null} line */
+    setRunsLine(line) {
+      model.setRunning(line);
+      effort.setRunning(line);
     },
     /** The streaming reply's output so far, in tokens, folded into the held estimate until the real usage lands. @param {number} tokens */
     setLiveOut(tokens) { setFigures({ liveOut: Math.max(0, Math.round(Number(tokens) || 0)) }); },

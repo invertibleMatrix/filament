@@ -334,7 +334,8 @@ export function heldFigure({ rec = null, usage = null, facts = null, liveOut = 0
  * else the last request's; the compaction line, the verdict and the estimate from what the meter reads (its record
  * while the page has it, else its facts — after a compaction, the server's measure of the next request, which has no
  * verdict yet), else the newest turn's facts. A coding agent runs against its own window (HarnessV3-ACP AC3-5): the
- * one it names — as it works, else at its newest turn's end — wins over the one Filament reads from the model's name.
+ * one it names — as it works, else at its newest turn's end — wins over the one Filament reads from the model's name;
+ * while a turn runs, the window its run says it runs against wins over the settings' (`runWindow`).
  * @param {any} view  the session view @param {any} live  the composer's live figures
  * @returns {{ window: number | null, source: string | null, usable: number | null, verdict: string | null }}
  */
@@ -343,6 +344,10 @@ export function windowFacts(view, live) {
   const last = live?.rec?.context || live?.facts?.context || view?.facts?.context || null;
   const named = !live?.agent ? 0 : Number(live.liveWindow) > 0 ? Number(live.liveWindow) : last?.source === "agent" && Number(last.window) > 0 ? Number(last.window) : 0;
   if (named) return { window: named, source: "agent", usable: null, verdict: null };
+  // While a turn runs, the window it runs against as its run says it (the owner's of 12-05): a change of the chat's
+  // model or window made meanwhile moves the settings at once, and the turn only at its next step or its end.
+  const run = live?.streaming && Number(live.runWindow?.window) > 0 ? live.runWindow : null;
+  if (run) return { window: Number(run.window), source: run.source ?? null, usable: Number(run.usable) > 0 ? Number(run.usable) : Number(last?.usable) > 0 ? Number(last.usable) : null, verdict: last?.verdict ?? null };
   const window = Number(inForce?.tokens) > 0 ? Number(inForce.tokens) : Number(last?.window) > 0 ? Number(last.window) : null;
   const source = Number(inForce?.tokens) > 0 ? inForce.source ?? null : last?.source ?? null;
   return { window, source, usable: Number(last?.usable) > 0 ? Number(last.usable) : null, verdict: last?.verdict ?? null };
@@ -949,8 +954,10 @@ export function contextWidget(ctx, io = {}) {
       const ownWindow = agent() && wf.source === "agent" && sent && ranOn.toLowerCase() === sent.toLowerCase()
         ? agentWindowWords({ who: who(), model: sent, runs: wf.window, set: sw?.tokens, add: sw?.add })
         : null;
-      drawIn(sub, [window ? `${model ? `${modelName(model)} · ` : ""}${tok(window)} window` : !ctx.hasSession() ? "A new chat" : agent() ? "The agent hasn't named its window" : "Window unknown for this model"]);
-      sub.setAttribute("title", `${model ? `${model} — ` : ""}${windowSourceWords(wf.source)}`);
+      // The model the window is of: while a turn runs, the one it runs on (the session's model, read so).
+      const of = (l.streaming && ctx.subagents?.sessionModel?.()) || model;
+      drawIn(sub, [window ? `${of ? `${modelName(of)} · ` : ""}${tok(window)} window` : !ctx.hasSession() ? "A new chat" : agent() ? "The agent hasn't named its window" : "Window unknown for this model"]);
+      sub.setAttribute("title", `${of ? `${of} — ` : ""}${windowSourceWords(wf.source)}`);
       drawIn(extra, kids([
         wp.heldBack > 0 ? note(m, [m("b", {}, tok(wp.heldBack)), " of older history kept off the wire by a fold or the tool-result policy."]) : null,
         !rec && l.facts?.afterCompaction && !agent() ? note(m, "Measured after the compaction: the next request as Filament composes it now. Its parts are itemised once it is sent.") : null,

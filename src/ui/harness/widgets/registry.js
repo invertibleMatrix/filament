@@ -130,13 +130,18 @@ import { changesWidget, forkWidget, howKeptWidget, mayWidget, rulesWidget, toldW
 /**
  * @typedef {{ rec: any, usage: any, facts: any, liveOut: number, estimate: number, streaming: boolean, liveHeld?: number,
  *   liveOutBase?: number, liveWindow?: number | null, liveExact?: boolean, agent?: boolean,
+ *   runWindow?: { window: number | null, source: string | null, usable: number | null } | null,
  *   speed?: import("../lib/speed.js").SpeedFigure | null, call?: { input: number, cacheRead: number, cacheWrite: number, at: number, ttlMs?: number } | null,
  *   usedAt?: number | null }} LiveFigures
  *   `liveHeld`: what the running turn holds now — the loop's own measure of what a round sends (its round-start's
  *   `context`), or a coding agent's own count as it works (its run's `held`, HarnessV3-ACP AC3-5); `liveOutBase`: the
  *   streamed output when that figure came — the meter adds only what streamed after it (BUG-20); `liveWindow`: the
  *   window the agent names; `liveExact` false: Filament's estimate stands in for the agent's count; `agent`: the
- *   session's model is a coding agent's, which keeps its own context and compacts it itself; `speed`: how fast the
+ *   session's model is a coding agent's, which keeps its own context and compacts it itself — while a turn runs whose
+ *   run is known, as that run says, else as the picked model says; `runWindow`: the window the running turn runs against as its run says it (its
+ *   `window`, said at its start and again at a switch it took: source and line as the record's context says them; the
+ *   owner's of 12-05: a change of the chat's model made while it runs reaches it at its next step or its end), read
+ *   while it streams in place of the settings'; `speed`: how fast the
  *   model writes (HarnessV3-AtHome AH-S1); `call`: the shown chat's newest model call its runs said (`round-cache`) —
  *   its prompt as the provider counted it, and when — the Cache instrument's last request while no newer one is booked;
  *   its `ttlMs`, the cache lifetime its writes asked for where the provider said (a coding agent's own markers);
