@@ -96,7 +96,23 @@
  * follows from there (never `none`), or null; `switched(id)`, once it runs on the change it was handed, which is then what it runs on
  * (false where that was not the one handed, or a move to another engine); `cannot(id, why)`, where the turn cannot follow
  * the change it was handed (its next turn runs on it), said on the feed (false where that was not the one handed).
- * @typedef {{ now: () => TurnSwitchTo | null, switched: (id: number) => boolean, cannot: (id: number, why: string) => boolean }} SwitchHook
+ * `soFar(read)`: the turn hands over, once, how to read what it holds so far (`SwitchSoFar`), for what a change weighs it
+ * at while it runs (service.js `switchWeights`); `read` answers null while it holds nothing yet.
+ * @typedef {{ now: () => TurnSwitchTo | null, switched: (id: number) => boolean, cannot: (id: number, why: string) => boolean,
+ *   soFar?: (read: () => SwitchSoFar | null) => void }} SwitchHook
+ */
+
+/**
+ * What a running turn holds so far, as its engine says it: `work`, its work as the chat's copy would keep it were the
+ * turn to end now (every call answered: one still running by a line that says so); `final`, the closing words its reply
+ * has so far, where its engine keeps them apart; `held`, what its context carries now in tokens, as its engine weighs it
+ * for its own line, null where it says none; `window`, the window it runs in, as its engine knows it (null where none
+ * is known); `facts`, what its row's facts would name: the upstream its turn runs on (`agent-loop` for Filament's loop),
+ * the model its newest call went to, and for a coding agent whether its session is up; `own`, a coding agent's own
+ * compaction of its context in the turn that handed its summary over, by the agent's name (`by`) and its model, which
+ * the turn's end follows in the chat's copy (sessions/agent-copy.js `followOwnCompaction`).
+ * @typedef {{ work: any[], final?: any[], held: number | null, window: number | null, facts: { upstream: string, model: string, agentSession?: boolean },
+ *   own?: { by: string, model: string | null, compacted: Parameters<typeof import("../sessions/agent-copy.js").followOwnCompaction>[0]["compacted"] } | null }} SwitchSoFar
  */
 
 /**

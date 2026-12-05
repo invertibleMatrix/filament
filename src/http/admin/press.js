@@ -454,6 +454,7 @@ export const PRESS_TABLE = [
   // The switch's answer moves only when the running turn takes what the chat's settings say: the write that changed
   // them met its own press.
   ["GET /sessions/:id/switch", READS],
+  ["GET /sessions/:id/switch/weights", READS],
   ["POST /sessions/:id/switch", CHAT],
   ["POST /sessions/:id/wait/skip", CHAT],
   ["POST /sessions/:id/page", CHAT],

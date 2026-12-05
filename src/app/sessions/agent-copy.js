@@ -33,8 +33,24 @@ import { compactionHead } from "./compaction.js";
 export function followOwnCompaction({ archive, chainId, turnId, by, model = null, compacted, blockAfter = null }) {
   const text = String(compacted?.summary || "").trim();
   const turn = text ? archive?.getTurn?.(turnId) : null;
-  const during = Number(turn?.n) || 0;
-  if (!text || during < 1) return null;
+  const row = ownCompactionRow({ archive, chainId, during: Number(turn?.n) || 0, by, model, compacted, blockAfter });
+  if (!row) return null;
+  const { kept, ...fields } = row;
+  const { id } = archive.addCompaction(chainId, fields);
+  return { id, ...(kept ? { kept } : {}) };
+}
+
+/**
+ * The chat's compaction a coding agent's own in the middle of turn `during` makes (`followOwnCompaction`), as the
+ * archive's row would be written, written nowhere: what a change of the chat's model made while that turn runs weighs
+ * the copy at (sessions/service.js `switchWeights`), as the turn's end will write it. `kept`: the turn the agent kept
+ * whole from, where it kept one. Null where there is no summary, or no such turn.
+ * @param {{ archive: any, chainId: string, during: number, by: string, model?: string | null,
+ *   compacted: Parameters<typeof followOwnCompaction>[0]["compacted"], blockAfter?: Parameters<typeof followOwnCompaction>[0]["blockAfter"] }} o
+ */
+export function ownCompactionRow({ archive, chainId, during, by, model = null, compacted, blockAfter = null }) {
+  const text = String(compacted?.summary || "").trim();
+  if (!text || !(during >= 1)) return null;
   // Where the copy started: the head it stood on (a row with a summary; a preview no window adopted, door `now`, is none).
   /** @type {{ [k: string]: any, text: string | null }[]} */
   const rows = archive
@@ -59,7 +75,7 @@ export function followOwnCompaction({ archive, chainId, turnId, by, model = null
     during, cutAfter: compacted.cutAfter ?? null, by, ...(before ? { before } : {}), ...(after ? { after } : {}), exact: true, ...(model ? { model } : {}), how: "agent-own", ...(ms ? { ms } : {}),
     ...(kept ? { kept: { turn: kept.turn, cutAfter: kept.cutAfter, ...(kept.placed ? {} : { placed: false }) } } : {}),
   };
-  const { id } = archive.addCompaction(chainId, {
+  return {
     fromTurn: head ? Number(head.from_turn) || 1 : 1,
     toTurn: during - 1,
     summaryText: text,
@@ -68,8 +84,8 @@ export function followOwnCompaction({ archive, chainId, turnId, by, model = null
     method: "own",
     detail,
     attached: back?.text ? back : null,
-  });
-  return { id, ...(kept ? { kept: kept.turn } : {}) };
+    ...(kept ? { kept: kept.turn } : {}),
+  };
 }
 
 /**

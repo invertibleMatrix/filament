@@ -2274,6 +2274,13 @@ export function sessionRoutes(a) {
         return sendJson(r.res, 200, { ok: true, switch: native().answerSwitch(String(r.params.id || ""), { when: b.when, carry: b.carry ?? null, id: b.id ?? null }) });
       }),
     ],
+    // What the change waiting for an answer weighs, the running turn counted as finished where it stands (switch-question.js
+    // `SwitchWeights`): the card's figures. Null where no turn runs or nothing changed.
+    [
+      "GET",
+      "/sessions/:id/switch/weights",
+      guard(async (r) => sendJson(r.res, 200, { weights: await native().switchWeights(String(r.params.id || "")) })),
+    ],
     // Send without it (the filament-agent plan's D6, HarnessV3-FailurePoints §5.1 item 3): what the session's running turn
     // waits on — a summary Filament writes, memory's lookups or its capture — is let go, and the turn goes on at once.
     // 409 when it waits on none of them.

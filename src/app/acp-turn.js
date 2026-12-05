@@ -170,6 +170,9 @@ import { UNREAD_DEVICE, fullControl, heldGrant } from "../services/devices.js";
  * @property {(() => number | null) | null} [lineNow]  a harness session's own turn: its compaction line as it stands, in
  *   tokens, read at each of its agent's steps, so a line moved under what the agent holds makes room in the turn
  *   (adapters/agents/acp/room-step.js); null where none is known
+ * @property {import("./pipeline/context.js").SwitchHook | null} [switching]  a harness session's own turn: a change of
+ *   its chat's model or effort made while it runs (sessions/service.js `switchHook`, the owner's of 12-05), which the turn
+ *   tells what it holds so far (`soFar`)
  */
 
 /** Where the agent was when its process ended, by the step the turn named last (HarnessV3-FailurePoints §5.2). */
@@ -444,6 +447,7 @@ export function createAcpTurn(deps) {
     named = null,
     reseed = null,
     lineNow = null,
+    switching = null,
   }) {
     const startedAt = Date.now();
     // A call of Filament's own to the agent's model (HarnessV4_Tasks C33: memory's, a summary's writer among them). The
@@ -3841,6 +3845,23 @@ export function createAcpTurn(deps) {
         }
       };
       unreached.say();
+      // What the turn holds so far, for what a switch of the chat's model weighs it at (the owner's of 12-05;
+      // `switching.soFar`): its work as the chat's copy would keep it were it to end now, every call answered, its
+      // closing words apart, what the agent's own count last said its context holds, in the window it named, and its own
+      // compaction in the turn that handed its summary over, which the turn's end follows (`followCompaction`).
+      switching?.soFar?.(() => {
+        const agent = run.agent;
+        if (!agent) return null;
+        const kept = agent.archive();
+        return {
+          work: kept.work,
+          final: kept.final,
+          held: agent.held()?.tokens ?? null,
+          window: agent.window(),
+          facts: { upstream: String(rec.upstream || upstream.id), model: String(rec.upstreamModel || rec.model || ""), agentSession: !!rec.acp?.sessionId },
+          own: kept.compacted ? { by: agentName, model: modelId, compacted: kept.compacted } : null,
+        };
+      });
       ownNow = ownCommands;
       steerTo(steer);
       // The person's notes weighed aside (k16), set before any is handed over: a fork of the session the turn's newest

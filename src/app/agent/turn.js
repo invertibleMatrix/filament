@@ -2560,6 +2560,12 @@ export function createAgentLoopTurn(deps) {
     let liveRound = null;
     /** What the loop's request as it stands carries, on its line's scale, a window known or not. @type {(() => number) | null} */
     let liveWeigh = null;
+    /** The turn's work as the session would keep it were the turn to end now (loop.js `workSoFar`). @type {(() => any[]) | null} */
+    let liveWork = null;
+    // What the turn holds so far, for what a switch of the chat's model weighs it at (`switching.soFar`): its work as
+    // the session would keep it were it to end now, what its request carries on its line's scale, the window it runs in,
+    // and the model its newest round was sent on. Nothing until the loop hands its conversation over.
+    switching?.soFar?.(() => (liveWork ? { work: liveWork(), held: liveWeigh ? liveWeigh() : null, window: compact.window || null, facts: { upstream: "agent-loop", model: sentProfile().model } } : null));
     // A fork rides the ticks' quiet memory, so the pipeline treats it byte for byte as it treats them — but under the
     // developer's lineage, not the turn's: it is no round of the loop, and it books on the session, in the folder the
     // ticks name: a worktree sub-agent's fork names the session's, never its worktree (the bug report's L7). A
@@ -2933,7 +2939,7 @@ export function createAgentLoopTurn(deps) {
         shellsRunning: host ? () => runningShellsOf(shellOwner.session).filter((s) => s.agent === shellOwner.agent) : null,
         // A sub-agent's own run hands its conversation to its registry, where its edit cards read their changes as it
         // goes (the transcript audit, 2026-10-23).
-        expose: door || host ? (c, roundNow, weigh) => { liveConvo = c; liveRound = roundNow; liveWeigh = weigh; if (host) registry?.runConvo(host.id, c); } : null,
+        expose: door || host || switching ? (c, roundNow, weigh, work) => { liveConvo = c; liveRound = roundNow; liveWeigh = weigh; liveWork = work; if (host) registry?.runConvo(host.id, c); } : null,
         unattended: host ? unansweredAs(host) : false,
         // A team's worker in a harness session asks the developer, and so does a sub-agent they launched themselves
         // (`hostOf`'s `asks`): the registry holds its question, which the session's route answers, and the run's stop

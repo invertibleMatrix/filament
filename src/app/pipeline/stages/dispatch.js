@@ -240,6 +240,8 @@ export const dispatch = (agentTurn) => async (ctx, deps) => {
         reseed: reseedAt(candUp.id),
         // The session's compaction line as it stands, read at each of its agent's steps (acp/room-step.js).
         lineNow: ctx.pre?.api === "session" ? ctx.pre.lineNow ?? null : null,
+        // A change of the chat's model or effort made while the turn runs, which the turn tells what it holds so far.
+        switching: ctx.pre?.api === "session" ? ctx.pre.switching ?? null : null,
       }));
       if (r?.failedEarly) {
         trail.lastError = { status: 502, message: r.error };

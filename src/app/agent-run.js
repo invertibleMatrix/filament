@@ -365,6 +365,8 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
   let readyAt = now();
   /** The agent's window as its own count last named it, null where it named none. */
   let heldWindow = /** @type {number | null} */ (null);
+  /** What the agent's context holds as its own count last said it, null where it said none (`onUsage`). */
+  let heldNow = /** @type {{ tokens: number, window: number | null, exact: boolean } | null} */ (null);
   /** When the agent's own compaction last ended (ms), 0 for none this turn: its next call starts a new cache. */
   let compactedAt = 0;
   /** The call and the figures `round-cache` last said: a call is said once, whatever its messages repeat. */
@@ -1243,6 +1245,7 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
     const window = Number(ev.usage?.size) > 0 ? Math.round(Number(ev.usage.size)) : null;
     if (window) heldWindow = window;
     const exact = !ev.estimated;
+    heldNow = { tokens, window, exact };
     const key = `${tokens}/${window}/${exact}`;
     if (key === lastHeld) return;
     lastHeld = key;
@@ -1817,6 +1820,8 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
     lastModelCallAt: () => lastModelCallAt,
     /** The agent's window as its own count last named it, null where it named none. */
     window: () => heldWindow,
+    /** What the agent's context holds as its own count last said it this turn, null where it said none. */
+    held: () => heldNow,
     /** When the agent's own compaction last ended this turn (ms), 0 for none. */
     compactedAt: () => compactedAt,
     /** What the turn did, counted for the request's record. */

@@ -19,7 +19,7 @@ import { placeOf } from "../../adapters/git/snapshot.js";
 import { languageServers } from "../../adapters/lsp/servers.js";
 import { redactorOf } from "../../core/redact.js";
 import { AGENT_CACHE_MS, cacheClock, resumeWords, writtenTtlMs, routeCacheTtl, ttlMsOf } from "./cache-clock.js";
-import { handedNote, handedOf, switchWords } from "./switch-question.js";
+import { handedNote, handedOf, movedLine, switchWords } from "./switch-question.js";
 import { MOVE_WINDOW, createChatMove, movedBoundary, movedSince } from "./move.js";
 import { AGENT_WORK } from "../../adapters/agents/acp/bridge.js";
 import { modeAsks } from "../../adapters/agents/acp/configure.js";
@@ -32,7 +32,7 @@ import { capturedOut, clientLabel, personTextAt, projectOf, ranOnRow } from "../
 import { calibFactor } from "../../services/token-calib.js";
 import { pinHashOf } from "../../core/fold.js";
 import { textOfMessage, askLine, useLine, withoutAskLine, ownTurnText } from "../../core/messages.js";
-import { lazy } from "../../core/lazy.js";
+import { lazy, lazyOver } from "../../core/lazy.js";
 import { PAUSE_KINDS, parseAgentModel, realFolder, loopConfig, disabledTools, folderVerdict, outsideRootsWords, shareKeptOut } from "../agent/turn.js";
 import { rulesFrom, permissionOf, mirrorLearnedRule } from "../agent/rules.js";
 import { ALWAYS_MAX, ALWAYS_RUN, folderIs, keepsOf, keptOf, withKept, withoutKept } from "../agent/chat-always.js";
@@ -52,7 +52,7 @@ import { projectIdOf, projectNameOf } from "../../core/project-id.js";
 import { projectFolderOf, repositoryFolderOf } from "../../services/project-folder.js";
 import { compose } from "./compose.js";
 import { LINE_MAX, LINE_MIN, afterOwnCompaction, compactionBases, compactionHead, copyTurns, copyWindow, earlierOf, linePercentOf, madeDuring, messagesTranscript, ofCopyAlone, ownWriter, sessionsWentOn, summaryTranscript, usableWindow } from "./compaction.js";
-import { copyBehind } from "./agent-copy.js";
+import { copyBehind, ownCompactionRow } from "./agent-copy.js";
 import { ASSUMED_WINDOW, createCompactor, summaryEstimate, learningWords, learningDetail, compactionSettingsOf, smallWords, sameModel } from "./compactor.js";
 import { afterSummaryCandidates, backAfterSummary, handoverFor } from "./reattach.js";
 import { createBlockWeights, estimateTokens, keepNamed, tailWithinTokens } from "../../core/tokens.js";
@@ -95,7 +95,7 @@ import { WAKE_HEAD, guidanceParts, isGuidance, isWatchWake } from "../../core/wa
 import { flowAskLine, isFlowDrive, isFlowEnd, isFlowNews, isFlowSaid, isFlowStart, isHandoffBlock } from "../../core/flow.js";
 import { openGraphText, planAskLine, planReadyOf } from "../../core/task-graph.js";
 import { copiedBoundary } from "./copies.js";
-import { runsOnOf, switchKnobsOf } from "./switch-runs-on.js";
+import { modelNameOf, runsOnOf, switchKnobsOf } from "./switch-runs-on.js";
 import { switchKind } from "../../core/switch-kind.js";
 import { copyPath } from "../../core/worktree-copy.js";
 import { specKey } from "../../adapters/tools/mcp-client.js";
@@ -471,9 +471,10 @@ export function settingsChangeOfLine(line) {
 
 /**
  * What a running turn runs on (`on`, sent as `name`, from the switch knobs `knobs`), and the change of them made since
- * that it may follow (`pending`); `handed`: the change the turn was handed to follow, until it says it did.
+ * that it may follow (`pending`); `handed`: the change the turn was handed to follow, until it says it did; `soFar`: how
+ * to read what the turn holds so far, as its engine handed it over (`SwitchHook.soFar`), null until it did.
  * @typedef {{ on: import("../../core/switch-kind.js").RunsOn, name: string, knobs: string, pending: PendingSwitch | null,
- *   handed: PendingSwitch | null }} TurnSwitch
+ *   handed: PendingSwitch | null, soFar: (() => import("../pipeline/context.js").SwitchSoFar | null) | null }} TurnSwitch
  */
 
 /**
@@ -1492,6 +1493,101 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       return false;
     }
   };
+  /**
+   * The two sides of a switch into a coding agent (HarnessV4_Tasks A7), from the upstream that answered last (`lastUp`,
+   * null where nothing switched) and the model it was sent (`lastModel`): that login (`fromUp`), whether both are logins
+   * of the same agent (`account`), the name the agent switched to is sent (`sentAs`), and whether that is the model sent
+   * before (`sameModel`). The send's question and a running turn's move (`switchWeights`) read them alike.
+   * @param {any} cfg @param {string | null} lastUp @param {string | null} lastModel @param {string | null} agentUp
+   * @param {string} model  the name the turn on the agent sends
+   */
+  const switchSides = (cfg, lastUp, lastModel, agentUp, model) => {
+    const fromUp = lastUp ? (cfg.upstreams || []).find((/** @type {any} */ u) => u.id === String(lastUp)) || null : null;
+    const toUp = agentUp ? findUpstream(cfg, agentUp) || null : null;
+    const account = !!fromUp && !!toUp && isAgentUpstream(fromUp) && agentKey(fromUp) === agentKey(toUp);
+    const toRoute = lastUp ? findRoute(cfg, model) : null;
+    const sentAs = toRoute ? renderUpstreamModel(toRoute.upstreamModel, model, toRoute.captures || []) || model : null;
+    return { lastUp, lastModel, fromUp, account, sentAs, sameModel: account && !!lastModel && !!sentAs && sameModel(cfg, lastModel, sentAs) };
+  };
+  /**
+   * The question a switch into a coding agent asks (HarnessV4_Tasks A7; switch-question.js `SwitchQuestion`), of the
+   * chat's copy as `turns` hold it: the send's before its first message, and a running turn's move (`switchWeights`), that
+   * turn among them as finished. `resumes`: the agent goes on in its own session of the chat, handed the turns it missed,
+   * where no summary is offered: one first would move the copy's head, and drop that session. `window`: the agent's, its
+   * line the session's share of it.
+   * @param {{ chain: any, cfg: any, eff: any, settings: any, all: any[], turns: any[], compactions: any[], cwd: string, model: string,
+   *   agentUp: string, agentName: string, sides: ReturnType<typeof switchSides>, resumes: boolean, window: number | null }} o
+   * @returns {Promise<import("./switch-question.js").SwitchQuestion>}
+   */
+  const agentQuestion = async ({ chain, cfg, eff, settings, all, turns, compactions, cwd, model, agentUp, agentName, sides, resumes, window }) => {
+    const session = carryOf(eff);
+    const { fromUp, lastUp, lastModel, account } = sides;
+    return {
+      from: { upstream: String(lastUp), name: fromUp && isAgentUpstream(fromUp) ? agentTitle(fromUp) : lastModel || String(lastUp), model: lastModel },
+      to: { upstream: String(agentUp), name: agentName, model: sides.sentAs },
+      account,
+      sameModel: sides.sameModel,
+      resumes,
+      // The copy starts from a summary: Filament's, or an agent's own (HarnessV4_Tasks A8).
+      compacted: !!compactionHead(compactions),
+      suggested: account ? "plain" : session,
+      session,
+      window,
+      usable: window ? usableWindow(window, eff.context?.compaction) : null,
+      own: ownShareOf(turns, String(agentUp), cwd) ?? (account ? ownShareOf(turns, String(lastUp), cwd) : null),
+      handoff: resumes ? null : await handoffOf(chain, cfg, settings, all, turns, compactions, cwd, model),
+      side: resumes ? null : await sideHandoffOf(chain, cfg, settings, all, turns, compactions, model),
+    };
+  };
+  /**
+   * The question a switch into a model Filament calls asks (the owner's of 11-08; `SwitchQuestion` with `loop`), of the
+   * chat's copy as `turns` hold it, its turn `row` the one that answered last: the send's before its first message, and a
+   * running turn's move into Filament's loop (`switchWeights`), that turn as finished. `held`, `window` and `usable`: what
+   * the copy weighs as composed for the model, its window and its line; `handed`: from a coding agent, what the handover
+   * carries (reattach.js `handoverFor`).
+   * @param {{ cfg: any, row: any, inner: string, model: string, turns: any[], compactions: any[], session: string, window: number | null, usable: number | null,
+   *   held: number, handoff: import("./switch-question.js").Handoff | null, side: import("./switch-question.js").Handoff | null, handed: Parameters<typeof handedOf>[0] | null }} o
+   * @returns {import("./switch-question.js").SwitchQuestion}
+   */
+  const loopQuestion = ({ cfg, row, inner, model, turns, compactions, session, window, usable, held, handoff, side, handed }) => {
+    const rowUp = row.meta?.facts?.upstream;
+    const outUp = rowUp ? findUpstream(cfg, String(rowUp)) || null : null;
+    const fromAgent = !!outUp && isAgentUpstream(outUp);
+    const nowRoute = findRoute(cfg, inner);
+    // Past the line as the composition's own is: at it, or over.
+    const fits = !usable || held < usable;
+    return {
+      from: { upstream: String(rowUp || ""), name: fromAgent ? agentTitle(/** @type {any} */ (outUp)) : parseAgentModel(String(row.model))?.model || String(row.model), model: String(row.meta?.facts?.model || "") || null },
+      to: { upstream: harnessRunsLoop(cfg, inner) ? "agent-loop" : String(nowRoute?.upstream || ""), name: inner, model: nowRoute ? renderUpstreamModel(nowRoute.upstreamModel, inner, nowRoute.captures || []) || inner : null },
+      account: false,
+      sameModel: false,
+      resumes: false,
+      loop: true,
+      fromAgent,
+      // The model answered an earlier turn of the chat: what it cached of it then may still be warm.
+      answeredBefore: turns.some((t) => t.n < row.n && !!t.model && sameModel(cfg, String(t.model), model)),
+      compacted: !!compactionHead(compactions),
+      suggested: fits ? "send" : "handoff",
+      session,
+      window,
+      usable,
+      own: null,
+      held,
+      handoff,
+      side,
+      ...(handed ? { handed: handedOf(handed) } : {}),
+    };
+  };
+  /**
+   * What the side a chat moves to is handed from the one that answered last (reattach.js `handoverFor`), of the copy as
+   * `turns` hold it: the send's handover block and its question's word on it, and a running turn's move's. `others`:
+   * what is still open names others' work too (none where the agent goes on in its own session); `whole`: the newest
+   * turns it carries whole; `recall`: the side has filament_recall to bring a letter's words back.
+   * @param {any} chain @param {any} eff
+   * @param {{ turns: any[], compactions: any[], window: number, others: boolean, whole: number, recall: boolean, from: string, after: number }} o
+   */
+  const handoverOfChat = (chain, eff, { turns, compactions, window, others, whole, recall, from, after }) =>
+    handoverFor({ doc: eff, turns: copyTurns(turns, compactions), head: compactionHead(compactions), root: loopRootOf(chain), window, graph: chain.meta?.graph, teams: leadingTeams(config.get(), chain.kind === "team", teams), kept: graphKept?.(chain.id) ?? null, where: graphWhere ? (crew) => graphWhere(chain.id, crew, { starting: true }) : null, open: stillOpen?.lines(chain.id, { others }) ?? null, owed: Object.keys(chain.meta?.letters?.asks || {}), from, whole, after, recall });
   const agentRoom = (eff, at, ref, model, chosen = null) => {
     const writes = agentSelf?.how(ref) || null;
     const self = writes ? agentSelf : null;
@@ -3206,13 +3302,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // said Whole and the server Words on another model). The form is the card's answer (`carry`), else that, else the
       // session's own (`context.carry`). The login that answered last is read switched off too: a move off one whose plan
       // ran out is an account switch still (the hunt of 11-08).
-      const fromUp = switchedIn ? (cfg.upstreams || []).find((/** @type {any} */ u) => u.id === String(lastUp)) || null : null;
-      const toUp = agentUp ? findUpstream(cfg, agentUp) || null : null;
-      const accountSwitch = !!fromUp && !!toUp && isAgentUpstream(fromUp) && agentKey(fromUp) === agentKey(toUp);
-      const lastModel = switchedIn ? String(movedRow?.meta?.facts?.model || "") || null : null;
-      const toRoute = switchedIn ? findRoute(cfg, model) : null;
-      const sentAs = toRoute ? renderUpstreamModel(toRoute.upstreamModel, model, toRoute.captures || []) || model : null;
-      const modelKept = accountSwitch && !!lastModel && !!sentAs && sameModel(cfg, lastModel, sentAs);
+      const sides = switchSides(cfg, switchedIn ? String(lastUp) : null, switchedIn ? String(movedRow?.meta?.facts?.model || "") || null : null, agentUp, model);
+      const { fromUp, lastModel, account: accountSwitch, sameModel: modelKept } = sides;
       const chosenForm = typeof input?.carry === "string" && CARRY_FORMS.includes(input.carry) ? input.carry : null;
       const sessionForm = carryOf(eff);
       const switchForm = accountSwitch ? "plain" : sessionForm;
@@ -3285,24 +3376,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // chat for an answer nobody gives (the owner's of 11-08: a wake after a pick waited for the person, a goal's round
       // stalled).
       if (switchedIn && !answering && !unattended && who.person && input?.sendAsIs !== true && !chosenForm) {
-        /** @type {import("./switch-question.js").SwitchQuestion} */
-        const q = {
-          from: { upstream: String(lastUp), name: fromUp && isAgentUpstream(fromUp) ? agentTitle(fromUp) : lastModel || String(lastUp), model: lastModel },
-          to: { upstream: String(agentUp), name: agentName, model: sentAs },
-          account: accountSwitch,
-          sameModel: modelKept,
-          resumes,
-          // The copy starts from a summary: Filament's, or an agent's own (HarnessV4_Tasks A8).
-          compacted: !!compactionHead(compactions),
-          suggested: switchForm,
-          session: sessionForm,
-          window: lineWindow,
-          usable: agentsLine,
-          own: ownShareOf(viewed, String(agentUp), cwd) ?? (accountSwitch ? ownShareOf(viewed, String(lastUp), cwd) : null),
-          // None where the agent goes on in its own session: a summary first would move the copy's head, and drop it.
-          handoff: resumes ? null : await handoffOf(chain, cfg, settings, all, viewed, compactions, cwd, model),
-          side: resumes ? null : await sideHandoffOf(chain, cfg, settings, all, viewed, compactions, model),
-        };
+        const q = await agentQuestion({ chain, cfg, eff, settings, all, turns: viewed, compactions, cwd, model, agentUp: String(agentUp), agentName, sides, resumes, window: lineWindow });
         throw refusal(409, switchWords(q), { switchQuestion: q });
       }
       // A switch into a model Filament calls (the owner's of 11-08: the card should offer a handoff, and a switch into
@@ -3519,7 +3593,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // tools, the loop on a model that takes them (the owner's of 11-09, D6). Where its planner stands is said as the
       // turn starting now says it, its quiet warning in it (sw-quiet): the turn's start keeps the count as it goes.
       const handoverOf = (/** @type {string} */ from, /** @type {number} */ after) =>
-        handoverFor({ doc: eff, turns: copyTurns(turnsNow, compactions), head: compactionHead(compactions), root: loopRootOf(chain), window: lineWindow || window || ASSUMED_WINDOW, graph: chain.meta?.graph, teams: leadingTeams(config.get(), chain.kind === "team", teams), kept: graphKept?.(chain.id) ?? null, where: graphWhere ? (crew) => graphWhere(chain.id, crew, { starting: true }) : null, open: stillOpen?.lines(chain.id, { others: !resumes }) ?? null, owed: Object.keys(chain.meta?.letters?.asks || {}), from, whole: !agentUp ? 0 : form === "plain" ? Infinity : form === "fold+2" ? 2 : 0, after, recall: agentUp ? agentReach : !wordsOnly });
+        handoverOfChat(chain, eff, { turns: turnsNow, compactions, window: lineWindow || window || ASSUMED_WINDOW, others: !resumes, whole: !agentUp ? 0 : form === "plain" ? Infinity : form === "fold+2" ? 2 : 0, recall: agentUp ? agentReach : !wordsOnly, from, after });
       // The newest turn a side ran of the chat (`up`, the loop's "agent-loop"): not a coding agent's own, which reports
       // back to a session that missed the turns before it, nor one refused, whose session went.
       const ranTo = (/** @type {string} */ up) => Number(seen.findLast((t) => !t.meta?.own && !t.meta?.refused && t.meta?.facts?.upstream === up)?.n) || 0;
@@ -3539,34 +3613,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       if (loopHandoff && lastRow) {
         // The side model's summary is listed beside it where it can write one (the owner's of 11-27).
         const loopSide = await sideHandoffOf(chain, cfg, settings, all, viewed, compactions, model);
-        const held = c.report.sentTokens + c.report.fixedTokens;
-        // Past the line as the composition's own is: at it, or over.
-        const fits = !c.report.usable || held < c.report.usable;
         // From a coding agent, what the loop will be handed, read from the handover as the message would go now (the
         // bug hunt of 11-09: the card said the plan, the task graph and what is still open whatever it held).
         const handed = fromAgent ? handoverOf(agentTitle(/** @type {any} */ (outUp)), ranTo("agent-loop")) : null;
-        /** @type {import("./switch-question.js").SwitchQuestion} */
-        const q = {
-          from: { upstream: String(rowUp || ""), name: fromAgent ? agentTitle(/** @type {any} */ (outUp)) : parseAgentModel(String(lastRow.model))?.model || String(lastRow.model), model: lastWire },
-          to: { upstream: harnessRunsLoop(cfg, inner) ? "agent-loop" : String(nowRoute?.upstream || ""), name: inner, model: nowWire },
-          account: false,
-          sameModel: false,
-          resumes: false,
-          loop: true,
-          fromAgent,
-          // The model answered an earlier turn of the chat: what it cached of it then may still be warm.
-          answeredBefore: viewed.some((t) => t.n < lastRow.n && !!t.model && sameModel(cfg, String(t.model), model)),
-          compacted: !!compactionHead(compactions),
-          suggested: fits ? "send" : "handoff",
-          session: sessionForm,
-          window: c.report.window,
-          usable: c.report.usable,
-          own: null,
-          held,
-          handoff: loopHandoff,
-          side: loopSide,
-          ...(handed ? { handed: handedOf(handed) } : {}),
-        };
+        const q = loopQuestion({ cfg, row: lastRow, inner, model, turns: viewed, compactions, session: sessionForm, window: c.report.window, usable: c.report.usable, held: c.report.sentTokens + c.report.fixedTokens, handoff: loopHandoff, side: loopSide, handed });
         throw refusal(409, switchWords(q), { switchQuestion: q });
       }
       const coldNow = coldAsks && (lost || (!agentUp && cache?.state === "cold"));
@@ -4516,7 +4566,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   function switchStart(cfg, eff, chain) {
     try {
       const read = runsOnOf(cfg, eff, chain.model);
-      return read ? { on: read.runsOn, name: read.name, knobs: switchKnobsOf(eff, chain.model), pending: null, handed: null } : null;
+      return read ? { on: read.runsOn, name: read.name, knobs: switchKnobsOf(eff, chain.model), pending: null, handed: null, soFar: null } : null;
     } catch (/** @type {any} */ e) {
       log("warn", `sessions: session ${chain.id}: what its turn runs on was not read (${e?.message || e}): a change of its model or effort reaches its next turn`);
       return null;
@@ -4643,12 +4693,17 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * change back among them) is a change of its own, to answer. A move to another engine is no switch inside the turn: it
    * ends, and the next turn starts on the change. `cannot`, where the turn cannot follow the change it was handed (a
    * model that takes no tools, or fewer than the turn holds): said on the feed with why, it waits for the next turn as
-   * one answered `next` does, unless the person says `step` again, which has the turn weigh it again. None ever
-   * throws: the turn asks at every step, and a weighing or a feed that fails leaves it running on what it runs on.
+   * one answered `next` does, unless the person says `step` again, which has the turn weigh it again. `soFar`, once,
+   * how to read what the turn holds so far, which what a change weighs counts as finished work (`switchWeights`). None
+   * ever throws: the turn asks at every step, and a weighing or a feed that fails leaves it running on what it runs on.
    * @param {any} chain @param {LiveTurn} live
+   * @returns {import("../pipeline/context.js").SwitchHook}
    */
   function switchHook(chain, live) {
     return {
+      soFar: (read) => {
+        if (live.switching) live.switching.soFar = read;
+      },
       now: () => {
         const sw = live.switching;
         if (!sw) return null;
@@ -4694,6 +4749,176 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         return true;
       },
     };
+  }
+
+  /**
+   * What the chat's running turn holds so far, as its engine says it (`SwitchHook.soFar`), and its row counted as
+   * finished where it stands (the owner's of 12-05: "i should be able to switch models and efforts in a running turn"):
+   * the work the chat's copy would keep were the turn to end now, every call answered (one still running by a line that
+   * says so), its closing words so far, then the line a turn that moved ends on (`movedLine`, `to` the side switched to as
+   * the page names it); its model the one it runs on now, as a turn's start names it, and its facts its engine's. Null
+   * where the turn has handed over no reader yet, holds nothing yet, has no row of its own yet, or its reader failed
+   * (said in the log).
+   * @param {any} chain @param {LiveTurn} live @param {any[]} all  the chat's turns, every one @param {string} to
+   * @returns {{ so: import("../pipeline/context.js").SwitchSoFar, row: any, turn: any } | null}
+   */
+  function runningAsFinished(chain, live, all, to) {
+    const sw = live.switching;
+    if (!sw?.soFar) return null;
+    /** @type {import("../pipeline/context.js").SwitchSoFar | null} */
+    let so = null;
+    try {
+      so = sw.soFar();
+    } catch (/** @type {any} */ e) {
+      log("warn", `sessions: session ${chain.id}: what its running turn holds so far was not read (${e?.message || e}): a change of its model is weighed without it`);
+      return null;
+    }
+    if (!so) return null;
+    // The turn's own row: past the rows before it, or the older one a message sent again reopened, by its request.
+    const open = archive().openTurn(chain.id);
+    const mine = !!open && (Number(open.n) > (live.since ?? Infinity) || (!!live.requestId && (open.requestIds || []).includes(live.requestId)));
+    const row = mine ? all.find((t) => t.turnId === open.id) || null : null;
+    if (!row) return null;
+    const work = Array.isArray(so.work) ? so.work : [];
+    const turn = lazyOver(row, {
+      work,
+      workCount: work.length,
+      final: { role: "assistant", content: [...(Array.isArray(so.final) ? so.final : []), { type: "text", text: movedLine(to) }] },
+      finished: true,
+      endedAt: now(),
+      model: sw.name,
+      meta: { ...row.meta, facts: { ...row.meta?.facts, ...so.facts } },
+    });
+    return { so, row, turn };
+  }
+
+  /**
+   * What the change of the chat's model or effort its running turn may follow weighs (the owner's of 12-05: "i should
+   * be able to switch models and efforts in a running turn"; switch-question.js `SwitchWeights`, GET …/switch/weights):
+   * the switch card's figures, with the running turn counted as finished where it stands (`runningAsFinished`). An
+   * effort: what the turn holds, which its next request writes to the cache again where the cache does not keep. Another
+   * model on the same engine: whether what the turn holds fits under that model's line, and on Filament's loop where it
+   * does not, who writes the summary at the line first (agent/turn.js `summarize`: the model the turn ran on, from its
+   * warm cache, where the session's writer choice forks it; else the writer chosen for the new one). Another engine,
+   * provider or account: the question the next turn's start would ask, from the same builders (`agentQuestion`,
+   * `loopQuestion`), and into a coding agent's fresh session each form it may carry, weighed with the running turn in it
+   * (a coding agent's own compaction in it followed, as the turn's end will follow it). Null where no turn of the
+   * harness's runs or nothing changed. One weighed while the same is being weighed is that answer.
+   * @param {string} id @returns {Promise<import("./switch-question.js").SwitchWeights | null>}
+   */
+  function switchWeights(id) {
+    const chain = chainOf(id);
+    const live = liveTurns.get(chain.id);
+    if (!live?.switching) return Promise.resolve(null);
+    const p = weighed(chain, live);
+    if (!p) return Promise.resolve(null);
+    const key = `${chain.id}\n${p.id}`;
+    const running = weightsNow.get(key);
+    if (running) return running;
+    const answer = weightsOf(chain, live, p).finally(() => {
+      if (weightsNow.get(key) === answer) weightsNow.delete(key);
+    });
+    weightsNow.set(key, answer);
+    return answer;
+  }
+  /** The switches being weighed now, by chat and change (`switchWeights`). @type {Map<string, Promise<import("./switch-question.js").SwitchWeights | null>>} */
+  const weightsNow = new Map();
+  /**
+   * `switchWeights`' figures for the change `p`.
+   * @param {any} chain @param {LiveTurn} live @param {PendingSwitch} p
+   * @returns {Promise<import("./switch-question.js").SwitchWeights>}
+   */
+  async function weightsOf(chain, live, p) {
+    const sw = /** @type {TurnSwitch} */ (live.switching);
+    const cfg = config.get();
+    const settings = settingsBase(chain).resolved;
+    const eff = settings.effective;
+    const named = modelNameOf(eff, chain.model);
+    const inner = parseAgentModel(named)?.model || named;
+    const agentUp = agentSessionOf(cfg, inner);
+    const agentName = agentUp ? agentTitle(findUpstream(cfg, agentUp) || { id: agentUp }) : "";
+    const all = archive().turnBodies(chain.id);
+    const ran = runningAsFinished(chain, live, all, agentUp ? agentName : inner);
+    const held = ran && Number.isFinite(ran.so.held) ? Number(ran.so.held) : null;
+    const configured = (inner && sessionWindowFor(cfg, inner, eff.model?.window).tokens) || null;
+    // The window the turn runs in where only its level moves; the new model's on another.
+    const window = p.kind === "effort" ? ran?.so.window || configured : configured || null;
+    const usable = window ? usableWindow(window, eff.context?.compaction) : null;
+    /** @type {import("./switch-question.js").SwitchWeights} */
+    const base = { id: String(p.id), kind: /** @type {"effort" | "model" | "engine"} */ (p.kind), cache: p.cache, running: !!ran, held, window, usable, fits: null, writer: null, question: null, forms: null };
+    if (!ran) return base;
+    const { so } = ran;
+    if (p.kind !== "engine") {
+      const fits = held != null && usable ? held < usable : null;
+      // Past the new model's line, the loop folds at its next step: by the model it ran on from its warm cache where the
+      // session's writer choice forks it, else by the writer chosen for the new one (agent/turn.js `summarize`).
+      let writer = null;
+      if (p.kind === "model" && fits === false && !agentUp) {
+        const kept = subagents?.cacheOf(chain.id) || null;
+        const warm = kept?.state === "warm" ? kept : null;
+        const sentOn = String(so.facts.model || "");
+        const sizes = { transcriptTokens: Number(held), outTokens: summaryEstimate(Number(held), []) };
+        const cached = warm && sentOn && !sameModel(cfg, sentOn, inner) ? compactor.writerFor({ doc: eff, sessionModel: sentOn, cache: { state: "warm", leftMs: warm.leftMs, tokens: warm.tokens, model: warm.model }, ...sizes }) : null;
+        const w = cached?.chosen?.fork ? cached : compactor.writerFor({ doc: eff, sessionModel: inner, cache: null, ...sizes });
+        const by = w.chosen?.model || null;
+        if (by && warm && w === cached) writer = { way: /** @type {const} */ ("summary"), by, cache: { state: /** @type {const} */ ("warm"), idleMs: Math.max(0, warm.ttlMs - warm.leftMs), ttlMs: warm.ttlMs, leftMs: warm.leftMs } };
+        else if (by) writer = { way: sameModel(cfg, by, inner) ? /** @type {const} */ ("summary") : /** @type {const} */ ("side"), by, cache: null };
+      }
+      return { ...base, fits, writer };
+    }
+    // A side no turn could run on now asks nothing yet: the card says why (`problem`).
+    if (p.problem) return base;
+    const allWith = all.map((t) => (t === ran.row ? ran.turn : t));
+    const viewedWith = modelTurnsOf(allWith, bootAt);
+    // A coding agent that compacted its own context in the turn and handed its summary over: the copy starts from that
+    // summary, as the turn's end will have it (agent-copy.js `followOwnCompaction`).
+    const own = so.own
+      ? ownCompactionRow({ archive: archive(), chainId: chain.id, during: Number(ran.row.n), by: so.own.by, model: so.own.model, compacted: so.own.compacted, blockAfter: (toTurn, cut) => blockAfterOwn(chain.id, toTurn, cut, viewedWith) })
+      : null;
+    const compactions = [
+      ...compactionsOf(chain.id),
+      ...(own ? [{ id: null, from_turn: own.fromTurn, to_turn: own.toTurn, text: own.summaryText, attached: own.attached?.text ?? null, kind: own.kind, method: own.method, detail: own.detail, created_at: now() }] : []),
+    ];
+    const cwd = cwdOf(chain);
+    const lastUp = String(so.facts.upstream || "");
+    const fixed = await fixedOf(chain, eff);
+    const probe = { role: "user", content: [{ type: "text", text: "" }] };
+    const composed = composeAsNext(chain, cfg, eff, viewedWith, compactions, fixed, probe);
+    if (agentUp) {
+      // The same agent in another window: its next turn opens a session of its own, which no switch question asks of.
+      if (lastUp === agentUp) return base;
+      const sides = switchSides(cfg, lastUp, String(so.facts.model || "") || null, agentUp, p.name);
+      const ref = { upstream: agentUp, chainId: chain.id, cwd, base: basesOf(compactions, viewedWith).of(agentUp) };
+      const spent = agentSpent({ turns: viewedWith, tried: allWith, compactions, upstream: agentUp, window: configured, compaction: eff.context?.compaction });
+      const resumes = !(spent && !spent.tried) && agentSelf?.holds(ref) === true;
+      const lineWindow = namedWindow(viewedWith, agentUp) || configured;
+      const question = await agentQuestion({ chain, cfg, eff, settings, all: allWith, turns: viewedWith, compactions, cwd, model: p.name, agentUp, agentName, sides, resumes, window: lineWindow });
+      /** @type {Record<string, { tokens: number, fixed: number, whole: number }> | null} */
+      let forms = null;
+      if (!resumes) {
+        forms = {};
+        for (const form of CARRY_FORMS) {
+          const r = await composed(eff, formed(form, eff, settings));
+          forms[form] = { tokens: r.tokens, fixed: r.fixed, whole: r.whole };
+        }
+      }
+      return { ...base, window: lineWindow, usable: lineWindow ? usableWindow(lineWindow, eff.context?.compaction) : null, question, forms };
+    }
+    // Into Filament's loop, or a model it calls: the copy as composed for it, the running turn in it.
+    const c = await composed(eff, seedOf(eff, settings, null));
+    const row = /** @type {any} */ (viewedWith.findLast((t) => !t.meta?.own) || viewedWith.at(-1));
+    const outUp = findUpstream(cfg, lastUp) || null;
+    const fromAgent = !!outUp && isAgentUpstream(outUp);
+    const toolsSaid = modelCapsFor(cfg, inner)?.tools || null;
+    const ranTo = Number(viewedWith.findLast((t) => !t.meta?.own && !t.meta?.refused && t.meta?.facts?.upstream === "agent-loop")?.n) || 0;
+    const handed = fromAgent ? handoverOfChat(chain, eff, { turns: viewedWith, compactions, window: c.window || ASSUMED_WINDOW, others: true, whole: 0, recall: !(toolsSaid && !toolsSaid.available), from: agentTitle(/** @type {any} */ (outUp)), after: ranTo }) : null;
+    const question = loopQuestion({
+      cfg, row, inner, model: p.name, turns: viewedWith, compactions, session: carryOf(eff), window: c.window, usable: c.usable, held: c.whole,
+      handoff: await handoffOf(chain, cfg, settings, allWith, viewedWith, compactions, cwd, p.name),
+      side: await sideHandoffOf(chain, cfg, settings, allWith, viewedWith, compactions, p.name),
+      handed,
+    });
+    return { ...base, window: c.window, usable: c.usable, question };
   }
 
   /**
@@ -6241,17 +6466,19 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * `cut.cutAfter` too, and the copy keeps the rest (`afterOwnCompaction`): what came before it is summarized, and what
    * after it kept (the review of cb2d2d1f0: the
    * files and the plan the turn read before Claude compacted were neither shown nor brought back). Null where it
-   * cannot be read: the row is written without it.
+   * cannot be read: the row is written without it. `read`: the chat's turns the model reads, where a turn that still
+   * runs is counted as finished (`runningAsFinished`); the archive's, else.
    * @param {string} id @param {number} toTurn @param {{ during: number, cutAfter: string | null, by?: string } | null} [cut]
+   * @param {any[] | null} [read]
    */
-  function blockAfterOwn(id, toTurn, cut = null) {
+  function blockAfterOwn(id, toTurn, cut = null, read = null) {
     try {
       const chain = chainOf(id);
       const eff = effectiveOf(chain.id);
       const modelName = String(eff.model?.name || chain.model || "").trim();
       const inner = parseAgentModel(modelName)?.model || modelName;
       const compactions = compactionsOf(chain.id);
-      const raw = modelTurns(chain.id);
+      const raw = read || modelTurns(chain.id);
       const fell = cut ? raw.find((t) => t.n === cut.during) : null;
       const rest = fell ? afterOwnCompaction(fell, { detail: cut }) : null;
       // Its rest as a turn kept after it, the turn summarized to its end: a kept turn's files and plan are its own to show.
@@ -7077,24 +7304,19 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * @type {Map<string, { cfg: any, version: number | null, answer: Promise<any> }>}
    */
   const previewsNow = new Map();
-  /** @param {string} id @param {Parameters<typeof preview>[1] & {}} o */
-  async function composedPreview(id, { forms = [], prompt = false, text = "", pending = null, compaction = false, once = null }) {
-    const chain = chainOf(id);
-    const cfg = config.get();
-    const settings = settingsOf(chain.id);
-    // The plan as a writer chosen for one compaction would make it (`onceDoc`): the card's figures.
-    const eff = onceDoc(settings.effective, once);
+  /**
+   * The history composed as the chat's next turn would see it, over `turns`: the chat's completed turns (the preview), or
+   * them with the one running now counted as finished (`runningAsFinished`, the switch card's weights). The model, its
+   * window and its weights are `eff`'s; each call composes under `doc` with `seed`, a form's carry (`formed`), else the
+   * chat's recall.
+   * @param {any} chain @param {any} cfg @param {any} eff @param {any[]} turns @param {any[]} compactions @param {number} fixed @param {any} probe
+   */
+  const composeAsNext = (chain, cfg, eff, turns, compactions, fixed, probe) => {
     const modelName = String(eff.model?.name || chain.model || "").trim();
     const inner = parseAgentModel(modelName)?.model || modelName;
     const window = (inner && sessionWindowFor(cfg, inner, eff.model?.window).tokens) || null;
-    const all = archive().turnBodies(chain.id);
-    const completed = modelTurnsOf(all, bootAt);
-    const compactions = [...compactionsOf(chain.id), ...(pending ? [{ from_turn: pending.fromTurn, to_turn: pending.toTurn, text: pending.text, kind: "autofit", attached: pending.attached ?? null }] : [])];
-    const probe = { role: "user", content: [{ type: "text", text: prompt ? String(text || "") : "" }] };
-    // The loop's part, weighed once: the same beside every form's history (LD-D6).
-    const fixed = await fixedOf(chain, eff);
-    const run = async (/** @type {any} */ doc, /** @type {Formed | null} */ seed, withPrompt = false) => {
-      const c = await composeKept({ turns: adaptForCompose(completed, doc, chain, compactions, { loop: !agentSessionOf(cfg, inner) }), compactions, settings: doc, ...(seed || recallOf(cfg, modelName)), newUser: probe, model: modelName || "preview", window, factor: calibFactorFor(cfg, inner), media: mediaWeights(cfg, inner), fixed });
+    return async (/** @type {any} */ doc, /** @type {Formed | null} */ seed, withPrompt = false) => {
+      const c = await composeKept({ turns: adaptForCompose(turns, doc, chain, compactions, { loop: !agentSessionOf(cfg, inner) }), compactions, settings: doc, ...(seed || recallOf(cfg, modelName)), newUser: probe, model: modelName || "preview", window, factor: calibFactorFor(cfg, inner), media: mediaWeights(cfg, inner), fixed });
       const r = c.report;
       return {
         ...(withPrompt ? { prompt: {
@@ -7122,6 +7344,24 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         notes: r.notes,
       };
     };
+  };
+  /** @param {string} id @param {Parameters<typeof preview>[1] & {}} o */
+  async function composedPreview(id, { forms = [], prompt = false, text = "", pending = null, compaction = false, once = null }) {
+    const chain = chainOf(id);
+    const cfg = config.get();
+    const settings = settingsOf(chain.id);
+    // The plan as a writer chosen for one compaction would make it (`onceDoc`): the card's figures.
+    const eff = onceDoc(settings.effective, once);
+    const modelName = String(eff.model?.name || chain.model || "").trim();
+    const inner = parseAgentModel(modelName)?.model || modelName;
+    const window = (inner && sessionWindowFor(cfg, inner, eff.model?.window).tokens) || null;
+    const all = archive().turnBodies(chain.id);
+    const completed = modelTurnsOf(all, bootAt);
+    const compactions = [...compactionsOf(chain.id), ...(pending ? [{ from_turn: pending.fromTurn, to_turn: pending.toTurn, text: pending.text, kind: "autofit", attached: pending.attached ?? null }] : [])];
+    const probe = { role: "user", content: [{ type: "text", text: prompt ? String(text || "") : "" }] };
+    // The loop's part, weighed once: the same beside every form's history (LD-D6).
+    const fixed = await fixedOf(chain, eff);
+    const run = composeAsNext(chain, cfg, eff, completed, compactions, fixed, probe);
     // A compaction written after the newest model turn began: that turn's request no longer says what the session
     // holds, so the meter shows this preview's `whole` until the next reply (LD-D6, F20). An Undo that takes it back
     // leaves the newest request true again.
@@ -7869,6 +8109,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     cancelTurn,
     weighSwitch,
     switchOf,
+    switchWeights,
     answerSwitch,
     useInTurn,
     offerFlowInTurn,

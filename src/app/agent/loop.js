@@ -374,12 +374,14 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  * @property {(() => { id: string, command: string }[]) | null} [shellsRunning]  a sub-agent's own background commands
  *   that still run: said once each as its turn would end (`shellsReminder`, the friction of 11-09), since their ends go
  *   to whoever launched it once its run is over — null for an agent whose chat a command's end wakes
- * @property {((convo: any[], round: () => number, weigh: () => number) => void) | null} [expose]  hands the live
- *   conversation and the round counter over once — for a fork of the loop's request as it stands (the spawn widget's
- *   Enhance) and for the developer's sub-agent marks on the turn's timeline, and by a sub-agent's own run to its
+ * @property {((convo: any[], round: () => number, weigh: () => number, work: () => any[]) => void) | null} [expose]  hands
+ *   the live conversation and the round counter over once — for a fork of the loop's request as it stands (the spawn
+ *   widget's Enhance) and for the developer's sub-agent marks on the turn's timeline, and by a sub-agent's own run to its
  *   registry, where its edit cards read their changes; the loop never reads anything back from them. `weigh`: what the
  *   request as it stands carries, on the scale of the loop's own line, a window known or not — a fork is weighed by
- *   the conversation it copies, not by the newest request's count, rounds behind it
+ *   the conversation it copies, not by the newest request's count, rounds behind it. `work`: the turn's work as the
+ *   session would keep it were the turn to end now (`workSoFar`), what a switch of the chat's model to another engine
+ *   weighs the running turn at (the owner's of 12-05)
  * @property {false | import("./tools.js").Unanswered} [unattended]  a sub-agent's run, a team's worker's, or that
  *   of an agent that started by itself: nobody can answer,
  *   so a call the gate or a rule would ask about is refused in words instead of pausing — unless `asker` can answer
@@ -915,7 +917,7 @@ async function loopTurn(a, ctl) {
       hooks: hookOutcomes,
       // What the session keeps of the turn holds no look (TG2-D24): the reports are what its later turns read. A
       // paused turn's own conversation, parked for its resume, keeps the one it holds.
-      work: reads ? withoutLooks(convo.slice(workFrom)) : convo.slice(workFrom),
+      work: keptWork(),
       ...(gaveWay ? { history: convo.slice(0, baseLen - 1) } : {}),
       final: [...closingReply, ...[closed, note?.text].filter(Boolean).map((text) => ({ type: "text", text }))],
       ...(reports ? { report: taskReport } : {}),
@@ -973,7 +975,6 @@ async function loopTurn(a, ctl) {
   // sends goes by a name, and what the round's reply is weighed against is weighed once a block (`everyNamed`). The
   // fold's fork sends the same blocks by the same names.
   const sending = everyNamed(weights);
-  a.expose?.(convo, () => round, () => weighNow());
   // Where the client's messages end and the turn's own work begins (a resumed turn remembers its own line).
   // Both move together when the earlier turns give way in the middle of the turn (`compactEarlier`).
   let baseLen = a.resume ? (a.resume.paused.baseLen ?? a.resume.paused.convo.length) : a.messages.length;
@@ -984,6 +985,24 @@ async function loopTurn(a, ctl) {
     const unbound = unbindThinking(convo, 0);
     if (unbound) notes.push(`agent: the earlier turns were compacted since the failed try was sent — ${unboundWords(unbound)} of its replies left out`);
   }
+  /** The newest round's results so far (`runTools` fills it): what a Force stop keeps of the round. @type {any[]} */
+  let roundResults = [];
+  /** The turn's work as the session keeps it: the conversation from where the turn's own work begins, no look among it. */
+  const keptWork = () => (reads ? withoutLooks(convo.slice(workFrom)) : convo.slice(workFrom));
+  /**
+   * The turn's work as the session would keep it were the turn to end now (`keptWork`), the newest reply's calls answered
+   * as far as their results came back and a call still running by a line that says so (`STILL_RUNNING`): what a switch
+   * of the chat's model to another engine weighs the running turn at (the owner's of 12-05). Nothing the turn holds moves.
+   */
+  const workSoFar = () => {
+    const work = keptWork();
+    const last = work.at(-1);
+    const uses = last?.role === "assistant" && Array.isArray(last.content) ? last.content.filter((/** @type {any} */ b) => b?.type === "tool_use") : [];
+    if (!uses.length) return work;
+    const got = new Map(roundResults.map((r) => [r?.tool_use_id, r]));
+    return [...work, { role: "user", content: uses.map((/** @type {any} */ u) => got.get(u.id) || { type: "tool_result", tool_use_id: u.id, content: STILL_RUNNING }) }];
+  };
+  a.expose?.(convo, () => round, () => weighNow(), workSoFar);
 
   /**
    * The gate's verdict under the rules that cover the call (`ruled`), with the record's line when a rule reaches only
@@ -1790,8 +1809,6 @@ async function loopTurn(a, ctl) {
   const parkedFor = (pause, pending, remaining, results) => ({ ...parked(pause.kind, pending, remaining, results), ...(pause.offer ? { offer: pause.offer } : {}), ...(pause.keeps ? { keeps: pause.keeps } : {}), ...(pause.reason ? { reason: pause.reason } : {}), ...(pause.review ? { review: pause.review } : {}), ...(pause.look ? { look: pause.look } : {}) });
   /** Steering notes read at a decision point and owed to the model at the next boundary — parked with a pause. @type {any[]} */
   let heard = [];
-  /** The newest round's results so far (`runTools` fills it): what a Force stop keeps of the round. @type {any[]} */
-  let roundResults = [];
   /**
    * Memory's calls the newest round's model call ran as its reply ended, by their id (`memoryRan`): the reply carries
    * them, and the round answers each with what it returned (`toldAnswers`).
@@ -4475,6 +4492,11 @@ export const cutWhy = (signal) => (cutByStop(signal) ? STOP_CUT_WHY : "the clien
 /** A call a Force stop found running: its result never came back (the harness reads these words as Stopped too). */
 const FORCE_CUT = "Stopped: the developer force-stopped the turn while this call ran; its result was not kept.";
 const FAILED_CUT = "Not finished: the turn failed while this call ran; its result was not kept.";
+/**
+ * A call still running when the turn's work was read for a move to another engine (`expose`'s `work`): the move waits
+ * for its result, which is not there yet.
+ */
+export const STILL_RUNNING = "(Still running when Filament read the turn's work: its result was not back yet.)";
 /**
  * Filament's line at the end of the result of the call that changed a turn's second file, where the agent keeps neither
  * a checklist nor a task graph (the owner's of 11-09). The prompt's rule asks for one before work of more than one step

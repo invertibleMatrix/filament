@@ -228,7 +228,8 @@ function costSoFar(s, usd) {
 // (`c_step1`, `c_step2`) — the first ends once FAKE_ACP_STEP_GATE exists, the second a moment after. A cancel ends the
 // turn cancelled, and its session keeps what it did: its next prompt is answered `kept:<steps> heard:<words>`, the
 // words after the prompt's last `---` (where they say `~failkept`, it fails instead). Each prompt spends STEP_USAGE.
-// With `~holds <n>`, its context holds n tokens as it starts (`usage_update`); a `/compact` the session is asked for
+// With `~holds <n>`, its context holds n tokens as it starts (`usage_update`); with `~stepcompact`, it then compacts its
+// own context and hands its summary over (`compacting`), its context left at 31,000; a `/compact` the session is asked for
 // after the cancel (FAKE_ACP_OWN_COMPACT) keeps what it did for the prompt that carries it on, as Claude Code compacts
 // a cancelled turn's work in (the parity probe's `lineStep`). Under FAKE_ACP_STEERING it takes words steered in, and
 // reads them as Claude Code reads a steer, once the call that runs as they come has ended: its echo of them (a raw
@@ -2852,6 +2853,11 @@ async function handle(m) {
       notify(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "stepping… " } });
       const holding = /~holds (\d+)/i.exec(text);
       if (holding) notify(sessionId, { sessionUpdate: "usage_update", used: Number(holding[1]), size: 200000 });
+      if (/~stepcompact\b/i.test(text)) {
+        const own = compacting(sessionId, "u_sc", raw, false);
+        own.start();
+        own.end({ pre: 180000, post: 31000, ms: 1000, summary: "Kept: stepping through the work." });
+      }
       step(1, () => step(2, () => { s.stepping = null; s.onSteer = null; notify(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "all steps done" } }); reply({ stopReason: "end_turn", usage: STEP_USAGE }); }));
       return;
     }

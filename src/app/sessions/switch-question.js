@@ -123,3 +123,25 @@ export function switchWords(q) {
   if (q.resumes) return `${what} ${to} still has its own session of this chat from before: it goes on in it now, and Filament hands it the turns it missed from its own copy, ${form}.${handoff}`;
   return `${what} It starts a new session of this chat now, and Filament hands it the conversation from its own copy: ${copy}, ${form}. The agent's thinking stays behind, and nothing of the chat is cached on ${q.account ? "this account" : to} yet.${handoff}`;
 }
+
+/**
+ * What a switch the person has not answered yet weighs while the turn it waits on runs (the owner's of 12-05: "i should
+ * be able to switch models and efforts in a running turn"; GET …/switch/weights, the card's figures): the running turn
+ * counted as finished where it stands, a call still running answered by a line that says so, and `movedLine` at its end.
+ * `held`: what the turn's next request would hold, on the model it runs now (the loop's weighed at its newest round, a
+ * coding agent's as it said it last), or for a move to Filament's loop, the copy as the loop would read it; `window` and
+ * `usable`: the window of the side switched to and the line in it; `fits`: `held` under that line (null where the move
+ * starts a fresh session, its forms weighed instead). `writer`: another model of the loop's that the turn does not fit,
+ * who writes the summary at its line first. `question`: a move to another engine, the question its next turn's start
+ * asks, and `forms`: each form a fresh agent session carries, weighed with the running turn in it (null where the agent
+ * goes on in its session).
+ * @typedef {{ id: string, kind: "effort" | "model" | "engine", cache: string, running: boolean, held: number | null,
+ *   window: number | null, usable: number | null, fits: boolean | null, writer: Handoff | null,
+ *   question: SwitchQuestion | null, forms: Record<string, { tokens: number, fixed: number, whole: number }> | null }} SwitchWeights
+ */
+
+/**
+ * The words a turn ends on where the chat moved to another engine while it ran: its next turn goes on there from this
+ * point. @param {string} to the name of the side switched to, as the page says it
+ */
+export const movedLine = (to) => `[Filament: the chat moved to ${to} here, while this turn ran: ${to} goes on from this point in the next turn.]`;
