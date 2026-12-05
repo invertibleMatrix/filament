@@ -163,6 +163,45 @@ describe("the card over the running turn", () => {
     assert.deepEqual(said.at(-1), ["next", null]);
   });
 
+  // (fails before: yes — the card named each model by the id the move's question sends, where the model card makes it
+  // readable: "while this turn runs on claude-sonnet-5-5-low", "Summary by claude-sonnet-5-5-low first", "How glm-5.3 starts")
+  test("a move's sides as the server's question names them: each model as the pickers name it, a coding agent by its login's title", async () => {
+    const onSonnet = { ...ON, base: "claude-sonnet-5-5", effort: "low", name: "anthropic/claude-sonnet-5-5-low" };
+    const ids = /** @type {any} */ ({
+      ...W_ENGINE,
+      // A login the person named "cc": its title stands as they wrote it.
+      question: { ...W_ENGINE.question, from: { upstream: "anthropic", name: "claude-sonnet-5-5-low", model: "claude-sonnet-5-5" }, to: { upstream: "cc", name: "cc", model: "claude-sonnet-5-5" }, handoff: { ...W_ENGINE.question.handoff, by: "claude-sonnet-5-5-low" }, side: { way: "side", by: "claude-haiku-4-5", cache: null } },
+    });
+    const toAgent = /** @type {any} */ (switchNowCard({ on: onSonnet, pending: ENGINE, move: null }, { weights: async () => ids, kept: {} }));
+    await tick();
+    await tick();
+    assert.equal(wordsOf(toAgent)[1], "You changed the model from Claude Sonnet 5.5 Low to Claude Sonnet 5.5 while this turn runs on Claude Sonnet 5.5 Low.");
+    assert.deepEqual(formsOf(toAgent).slice(-2).map((f) => f[0]), ["Summary by Claude Sonnet 5.5 Low first", "Summary by Claude Haiku 4.5 first"]);
+    assert.equal(whenChoices({ on: onSonnet, pending: ENGINE, move: null }, ids)[1].line, "This turn finishes on Claude Sonnet 5.5 Low, and your next message asks how cc starts.");
+
+    const onAgent = { upstream: "cc", agent: true, agentKey: "cc", base: "claude-sonnet-5-5", effort: null, fast: false, flex: false, window: null, name: "cc/claude-sonnet-5-5" };
+    const intoLoop = /** @type {any} */ ({ ...ENGINE, name: "zai/glm-5.3", to: { ...ON, upstream: "zai", base: "glm-5.3", effort: null } });
+    const loopW = /** @type {any} */ ({
+      ...W_ENGINE,
+      forms: null,
+      question: {
+        from: { upstream: "cc", name: "cc", model: "claude-sonnet-5-5" }, to: { upstream: "agent-loop", name: "glm-5.3", model: "glm-5.3" },
+        account: false, sameModel: false, resumes: false, loop: true, fromAgent: true, compacted: false, suggested: "send", session: "words", window: 200_000, usable: 170_000, own: null, held: 42_000,
+        handoff: { way: "self", by: "cc", cache: null }, side: { way: "side", by: "claude-haiku-4-5", cache: null },
+      },
+    });
+    const toLoop = /** @type {any} */ (switchNowCard({ on: onAgent, pending: intoLoop, move: null }, { weights: async () => loopW, kept: {} }));
+    await tick();
+    await tick();
+    assert.match(wordsOf(toLoop)[1], / while this turn runs on cc\.$/);
+    assert.equal(toLoop.querySelector(".ix-ask-carry").querySelector(".ix-ask-lead").textContent, "How GLM-5.3 starts");
+    assert.deepEqual(formsOf(toLoop).map((f) => f[0]), ["Send as it is", "Summary by cc first", "Summary by Claude Haiku 4.5 first"]);
+    assert.deepEqual(whenChoices({ on: onAgent, pending: intoLoop, move: null }, loopW).map((o) => o.line), [
+      "The turn ends at its next step, and GLM-5.3 starts the next turn from there, carrying the chat as chosen below.",
+      "This turn finishes on cc, and your next message asks how GLM-5.3 starts.",
+    ]);
+  });
+
   test("a change no turn could run on now: the step refused, the next turn chosen", () => {
     const el = /** @type {any} */ (switchNowCard({ on: ON, pending: { ...MODEL, problem: "no key for zai" }, move: null }, { kept: {} }));
     assert.deepEqual(rowsOf(el), [["At its next step", "false", "true", ""], ["From its next turn", "true", null, ""]]);

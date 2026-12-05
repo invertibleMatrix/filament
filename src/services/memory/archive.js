@@ -4097,12 +4097,13 @@ export class Archive {
   /**
    * Every turn of a chain in outline, oldest first: its id and number, when it started and ended, its newest request's
    * id (`request`, the last of `requestIds`), and the few marks a transcript reads across all of them — its settings
-   * hash, what it carried (`carried`), the rewound line it is on, the window it belongs to (`turnWindow`'s rule) and
-   * whether Filament answered it (`command`, truthy or not as `meta.command` reads) — taken out of each meta by SQLite,
-   * so no message is opened and no meta parsed whole here, however long the chat. Each mark reads as `meta[key]` does;
-   * absent, undefined. A turn with no request, or a request list that is no list, has no `request`.
+   * hash, what the switches made while it ran left the chat on (`switchedTo`), what it carried (`carried`), the rewound
+   * line it is on, the window it belongs to (`turnWindow`'s rule) and whether Filament answered it (`command`, truthy or
+   * not as `meta.command` reads) — taken out of each meta by SQLite, so no message is opened and no meta parsed whole
+   * here, however long the chat. Each mark reads as `meta[key]` does; absent, undefined. A turn with no request, or a
+   * request list that is no list, has no `request`.
    * @param {string} chainId
-   * @returns {{ id: number, n: number, startedAt: any, endedAt: any, request: any, command: boolean, settingsHash: any, carried: any, rewoundLine: any, window: string }[]}
+   * @returns {{ id: number, n: number, startedAt: any, endedAt: any, request: any, command: boolean, settingsHash: any, switchedTo: any, carried: any, rewoundLine: any, window: string }[]}
    */
   /**
    * A chain's turns as a quote of the person is looked for in them (the memory plan's d1): newest first, at most
@@ -4133,6 +4134,7 @@ export class Archive {
         CASE WHEN json_valid(request_ids_json) AND json_type(request_ids_json) = 'array' THEN request_ids_json -> '$[#-1]' END AS request,
         CASE WHEN json_valid(meta_json) THEN json_extract(meta_json, '$.command') END AS command,
         CASE WHEN json_valid(meta_json) THEN meta_json -> '$.settingsHash' END AS settings_hash,
+        CASE WHEN json_valid(meta_json) THEN meta_json -> '$.switchedTo' END AS switched_to,
         CASE WHEN json_valid(meta_json) THEN meta_json -> '$.carried' END AS carried,
         CASE WHEN json_valid(meta_json) THEN meta_json -> '$.rewound.line' END AS rewound_line,
         CASE WHEN json_valid(meta_json) THEN json_extract(meta_json, '$.client') END AS client,
@@ -4150,6 +4152,7 @@ export class Archive {
         request: val(r.request),
         command: !!r.command,
         settingsHash: val(r.settings_hash),
+        switchedTo: val(r.switched_to),
         carried: val(r.carried),
         rewoundLine: val(r.rewound_line),
         window: Archive.turnWindow({ meta: { client: r.client, composed } }, chain ? { key: /** @type {string} */ (chain.key) } : null),

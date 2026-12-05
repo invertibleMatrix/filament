@@ -823,16 +823,18 @@ describe("the card a switch asks with", () => {
       account: false, sameModel: false, resumes: false, loop: true, fromAgent: true, compacted: false, suggested: "send", session: "words",
       window: 200_000, usable: 170_000, own: null, held: 42_000, handoff: { way: "self", by: "Claude Code", cache: WARM },
     });
+    // A model the question names by its id is named as the pickers name it, a coding agent by its login's title (the
+    // owner's of 12-05: the running turn's card said "Summary by claude-sonnet-5-5-low first").
     const loop = switchChoices(null, LOOP);
     assert.deepEqual(rowsOf(loop), [
       ["send", "Send as it is", "≈42,000 tokens · every turn as it stands", true],
-      ["handoff", "Summary by Claude Code first", "from its warm cache, 5 min left · sonnet starts from the summary", false],
+      ["handoff", "Summary by Claude Code first", "from its warm cache, 5 min left · Sonnet starts from the summary", false],
     ]);
     assert.match(loop.ways[1].title, /^Claude Code writes Filament's summary in its own session; then the message goes$/);
     const over = switchChoices(null, { ...LOOP, held: 190_000, suggested: "handoff", handoff: { way: "summary", by: "opus", cache: { ...WARM, state: "cold" } } });
     assert.deepEqual(rowsOf(over), [
       ["send", "Send as it is", "≈190,000 tokens, past the line at 170,000: room is made first · every turn as it stands", false],
-      ["handoff", "Summary by opus first", "its cache is cold: it reads the chat again · sonnet starts from the summary", true],
+      ["handoff", "Summary by Opus first", "its cache is cold: it reads the chat again · Sonnet starts from the summary", true],
     ], "past the line, the server suggests the handoff");
     assert.deepEqual(switchChoices(null, { ...LOOP, handoff: null }).ways.map((w) => w.id), ["send"], "none to write: Send as it is alone");
 
@@ -844,9 +846,9 @@ describe("the card a switch asks with", () => {
     // listed no summary at all, though the side model could have written one from Filament's copy)
     const SIDE = { way: "side", by: "glm-flash", cache: null };
     const account = { ...SWITCH, handoff: null, side: SIDE };
-    const sideRow = ["side", "Summary by glm-flash first", `the side model reads Filament's copy · ${SWITCH.to.name} starts from the summary`];
+    const sideRow = ["side", "Summary by GLM Flash first", `the side model reads Filament's copy · ${SWITCH.to.name} starts from the summary`];
     assert.deepEqual(rowsOf(switchChoices(SWEEP, account)).at(-1), [...sideRow, false], "listed after the forms");
-    assert.match(switchChoices(SWEEP, account).ways.at(-1)?.title || "", /^glm-flash, the side model, writes Filament's summary of its copy; then the message goes$/);
+    assert.match(switchChoices(SWEEP, account).ways.at(-1)?.title || "", /^GLM Flash, the side model, writes Filament's summary of its copy; then the message goes$/);
     assert.equal(switchChoices(SWEEP, { ...account, usable: 10_000 }).ways.find((w) => w.recommended)?.id, "side", "no form fits and no handoff: the side model's summary first");
     assert.deepEqual(switchChoices(SWEEP, { ...account, usable: 10_000, handoff: { way: "self", by: "ag", cache: WARM } }).ways.slice(-2).map((w) => [w.id, w.recommended]), [["handoff", true], ["side", false]], "beside a handoff, after it, the handoff first");
     assert.deepEqual(rowsOf(switchChoices(null, { ...LOOP, side: SIDE })).map((r) => r[0]), ["send", "handoff", "side"], "into the loop, after the handoff");
@@ -854,9 +856,10 @@ describe("the card a switch asks with", () => {
     /** @type {any[]} */
     const did = [];
     const ask = /** @type {any} */ (askOf({ switchQuestion: LOOP }, null));
+    assert.deepEqual(askFacts(ask), ["Sonnet's window: 200,000 tokens · the line is at 170,000"]);
     const el = /** @type {any} */ (switchCard("You switched to sonnet from Claude Code. …", ask, { options: async () => switchChoices(null, LOOP), onSwitch: (form) => did.push(form) }));
     await tick();
-    assert.equal(el.querySelector(".ix-ask-lead").textContent, "How sonnet starts");
+    assert.equal(el.querySelector(".ix-ask-lead").textContent, "How Sonnet starts");
     assert.deepEqual(el.querySelectorAll(".ix-choice").map((/** @type {any} */ r) => [r.querySelector("b").textContent, r.getAttribute("aria-checked")]), [["Send as it is", "true"], ["Summary by Claude Code first", "false"]]);
     el.querySelectorAll(".ix-choice")[1].dispatch("click");
     answers(el)[0].dispatch("click");

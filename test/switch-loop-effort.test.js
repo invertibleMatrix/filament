@@ -202,17 +202,58 @@ describe("through the app: the effort changed while round one's call is out", ()
     }
   });
 
-  // (fails before: no — a change answered next waited for the next turn before too; pinned beside the step)
-  test("answered next: the turn ends at the level it began with, and the next turn runs at the new one", async () => {
-    const c = await chat("high");
-    const { rounds } = await turnChangedMidway(c, "low", "next");
-    assert.deepEqual(rounds.map((b) => b.output_config?.effort), ["high", "high"]);
-    assert.ok(!JSON.stringify(rounds).includes("the person switched"));
+  /**
+   * The chat's next turn, answered in words: the settings row its head names (the hash it opens under), or null.
+   * @param {{ id: string, at: string }} c
+   */
+  const nextTurn = async (c) => {
     brain = () => anthropicReply("", { model: "brain-model", blocks: [{ type: "text", text: "ok" }], usage: { input_tokens: 30, output_tokens: 7 } });
     up.reset();
     const r = await shim.api(`${c.at}/turns`, { method: "POST", body: { content: "again", stream: false } });
     assert.equal(r.status, 200, await r.clone().text());
     await r.json();
+    return r.headers.get("x-filament-settings-boundary");
+  };
+  /** The settings rows between the chat's turns, as the transcript says them. @param {{ at: string }} c */
+  const settingsRows = async (c) => (await (await shim.api(`${c.at}/transcript`)).json()).boundaries.filter((/** @type {any} */ b) => b.type === "settings").map((/** @type {any} */ b) => ({ beforeTurn: b.beforeTurn, changes: b.changes }));
+
+  // (fails before: no — a change answered next waited for the next turn before too, under its settings row; pinned
+  // beside the step)
+  test("answered next: the turn ends at the level it began with, and the next turn runs at the new one, under the row that says it", async () => {
+    const c = await chat("high");
+    const { rounds } = await turnChangedMidway(c, "low", "next");
+    assert.deepEqual(rounds.map((b) => b.output_config?.effort), ["high", "high"]);
+    assert.ok(!JSON.stringify(rounds).includes("the person switched"));
+    assert.ok(await nextTurn(c), "the next turn's head names the row it opens under");
     assert.equal(up.received.filter((x) => x.kind === "anthropic").at(-1)?.body.output_config?.effort, "low");
+    assert.deepEqual(await settingsRows(c), [{ beforeTurn: 2, changes: [{ path: "model.effort", to: "low" }] }]);
+    const archive = /** @type {NonNullable<typeof shim.app.memory.archive>} */ (shim.app.memory.archive);
+    assert.equal(archive.turnBodies(c.id)[0].meta?.switchedTo, undefined, "a turn that took no switch keeps nothing of one");
+  });
+
+  // (fails before: yes — the row between the two turns said the effort again, which the turn before took at its step
+  // and its own marker says: "Effort: Low" over the next turn, live and in the transcript)
+  test("answered step: the next turn opens under no settings row, the change said where the turn took it", async () => {
+    const c = await chat("high");
+    await turnChangedMidway(c, "low", "step");
+    assert.equal(await nextTurn(c), null, "the next turn's head names no row");
+    assert.deepEqual(await settingsRows(c), []);
+  });
+
+  // (fails before: yes — the row said the context's results policy beside the level the turn took; and a row that
+  // weighed no level would say nothing of the one set after the turn)
+  test("answered step, and more changed after the turn: the row says what moved since the turn took the change, a level it never ran on among it", async () => {
+    const c = await chat("high");
+    await turnChangedMidway(c, "low", "step");
+    const set = await shim.api(`${c.at}/settings`, { method: "PATCH", body: { patch: { context: { results: "status" } } } });
+    assert.equal(set.status, 200, await set.clone().text());
+    assert.ok(await nextTurn(c));
+    assert.deepEqual(await settingsRows(c), [{ beforeTurn: 2, changes: [{ path: "context.results", to: "status" }] }]);
+    const c2 = await chat("high");
+    await turnChangedMidway(c2, "low", "step");
+    const max = await shim.api(`${c2.at}/settings`, { method: "PATCH", body: { patch: { model: { effort: "max" } } } });
+    assert.equal(max.status, 200, await max.clone().text());
+    assert.ok(await nextTurn(c2), "a level the turn never ran on is a change between turns");
+    assert.deepEqual(await settingsRows(c2), [{ beforeTurn: 2, changes: [{ path: "model.effort", to: "max" }] }]);
   });
 });

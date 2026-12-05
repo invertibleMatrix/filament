@@ -25,13 +25,45 @@ export const SWITCH_KNOBS = Object.freeze(["model.name", "model.effort", "model.
 export const modelNameOf = (eff, fallback = null) => String(eff?.model?.name || fallback || "").trim();
 
 /**
+ * The switch knobs as the chat's settings say them, each by its path (`SWITCH_KNOBS`).
+ * @param {any} eff @param {string | null | undefined} [fallback]
+ * @returns {Record<string, any>}
+ */
+export function switchKnobValues(eff, fallback = null) {
+  const m = eff?.model || {};
+  return { "model.name": modelNameOf(eff, fallback), "model.effort": m.effort ?? null, "model.fast": m.fast === true, "model.flex": m.flex === true, "model.window": Number(m.window) || null };
+}
+
+/**
  * The switch knobs as the chat's settings say them now, for telling a change of them from any other write.
  * @param {any} eff @param {string | null | undefined} [fallback]
  * @returns {string}
  */
 export function switchKnobsOf(eff, fallback = null) {
-  const m = eff?.model || {};
-  return JSON.stringify([modelNameOf(eff, fallback), m.effort ?? null, m.fast === true, m.flex === true, Number(m.window) || null]);
+  const v = switchKnobValues(eff, fallback);
+  return JSON.stringify(SWITCH_KNOBS.map((path) => v[path]));
+}
+
+/**
+ * A reading of the switch knobs (`switchKnobsOf`), each by its path again: what the switches made while a turn ran left
+ * the chat on, kept on the turn's row (`switchedTo`).
+ * @param {string} knobs @returns {Record<string, any>}
+ */
+export function switchKnobsRead(knobs) {
+  const v = JSON.parse(knobs);
+  return Object.fromEntries(SWITCH_KNOBS.map((path, i) => [path, v[i] ?? null]));
+}
+
+/**
+ * Whether a change written to the chat's settings leaves a switch knob as the switches made while the turn before ran
+ * left it (`left`, that turn's `switchedTo`): a change that turn took inside itself, or the move it ended for, which the
+ * turn's own marker or the moved turn's row says, never a change between that turn and the next. A knob set back to
+ * what it inherits is weighed by nothing here: what it inherits is not in the change.
+ * @param {{ path: string, to?: any }} c @param {Record<string, any> | null | undefined} left
+ */
+export function leftAsSwitched(c, left) {
+  if (!left || !SWITCH_KNOBS.includes(c.path) || !("to" in c)) return false;
+  return switchKnobValues({ model: { [c.path.slice("model.".length)]: c.to } })[c.path] === left[c.path];
 }
 
 /**

@@ -193,7 +193,7 @@ describe("the archive", () => {
     const odd = [
       { client: "harness" }, { client: "opencode", composed: { a: 1 } }, { client: "opencode", composed: [] }, { client: "opencode", composed: true }, { client: "opencode", composed: false },
       { client: "opencode", composed: null }, { client: "opencode", composed: 0 }, { client: "opencode", composed: 2.5 }, { client: "opencode", composed: "" }, { client: "opencode", composed: "0" },
-      { client: 5, composed: 0 }, { client: { harness: true } }, {}, { settingsHash: 7, carried: "no", rewound: "line" }, { settingsHash: "h", carried: [{ agentId: "a", exchange: 1, kind: "report" }], rewound: { line: "L" } },
+      { client: 5, composed: 0 }, { client: { harness: true } }, {}, { settingsHash: 7, carried: "no", rewound: "line" }, { settingsHash: "h", switchedTo: { "model.name": "m", "model.effort": "low" }, carried: [{ agentId: "a", exchange: 1, kind: "report" }], rewound: { line: "L" } },
       { command: true }, { command: false }, { command: 0 }, { command: "" }, { command: "0" }, { command: {} }, { command: [] }, { command: null },
     ];
     for (const meta of odd) {
@@ -216,8 +216,8 @@ describe("the archive", () => {
       const w = whole[i];
       const m = w.meta || {};
       assert.deepEqual(
-        { n: o.n, startedAt: o.startedAt, endedAt: o.endedAt, request: o.request, command: o.command, settingsHash: o.settingsHash, carried: o.carried, rewoundLine: o.rewoundLine, window: o.window },
-        { n: w.n, startedAt: w.started_at, endedAt: w.ended_at, request: Array.isArray(w.requestIds) ? w.requestIds.at(-1) : undefined, command: !!m.command, settingsHash: m.settingsHash, carried: m.carried, rewoundLine: m.rewound?.line, window: Archive.turnWindow(w, { key }) },
+        { n: o.n, startedAt: o.startedAt, endedAt: o.endedAt, request: o.request, command: o.command, settingsHash: o.settingsHash, switchedTo: o.switchedTo, carried: o.carried, rewoundLine: o.rewoundLine, window: o.window },
+        { n: w.n, startedAt: w.started_at, endedAt: w.ended_at, request: Array.isArray(w.requestIds) ? w.requestIds.at(-1) : undefined, command: !!m.command, settingsHash: m.settingsHash, switchedTo: m.switchedTo, carried: m.carried, rewoundLine: m.rewound?.line, window: Archive.turnWindow(w, { key }) },
         `turn ${w.n}: ${w.meta_json}`,
       );
     });

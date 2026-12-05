@@ -9262,9 +9262,11 @@ and, before you change anything, whether a change can reach it at its next step 
 Cursor's CLI: the card asks) or reaches only its next turn (every other coding agent); once you have changed it, when
 the turn takes the change. Where the turn switched, the conversation has a quiet
 line between the two steps' work, *Switched to Claude Sonnet 5.5* or *Switched the effort from high to low*, folded
-under *Worked for* with the rest of the work. The footer, the turn's record and memory's outcome name the model the
-turn ended on, and a turn of Filament's loop that ran on two models lists each with what its rounds did. Codex
-reports no usage by model, so its footer names the model it ended on alone.
+under *Worked for* with the rest of the work. The settings row over the next turn says neither that switch again nor
+the model a move went to (Filament's row says that); a setting changed after the switch, or while the turn ran and
+never taken by it, still shows there. The cards name each model as the pickers do. The footer, the turn's record and
+memory's outcome name the model the turn ended on, and a turn of Filament's loop that ran on two models lists each
+with what its rounds did. Codex reports no usage by model, so its footer names the model it ended on alone.
 
 **From a shell.** `filament set model.name <model> --chat <id>` on a chat whose turn runs says the switch it may follow
 and that the turn goes on as it runs; `--now` answers the card's step, and `--carry <form>` says what a move carries

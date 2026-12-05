@@ -136,6 +136,10 @@ describe("a move to another engine, provider or account while the turn runs", ()
     const sent = lines(join(root, "ag.jsonl")).map((p) => String(p.prompt));
     assert.ok(sent.some((p) => p.includes(movedOnLine("brain-model", "ag")) && p.includes("BIG-2")), "the agent's fresh session is handed the moved turn whole, its second read among it");
     assert.equal((await (await shim.api(`${at}/switch`)).json()).switch, null, "no turn runs, and nothing waits");
+    // (fails before: yes — a settings row "Model: ag/fake-big" stood over the turn that goes on, whose own row says the move)
+    assert.equal(moved.meta?.switchedTo?.["model.name"], "ag/fake-big", "the moved turn keeps what the move left the chat on");
+    const tr = await (await shim.api(`${at}/transcript`)).json();
+    assert.deepEqual(tr.boundaries.filter((/** @type {any} */ b) => b.type === "settings"), [], "no settings row says the move again");
   });
 
   // (fails before: yes — a coding agent's turn ran on to its end, and the loop was asked nothing until the next message)

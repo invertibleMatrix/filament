@@ -95,7 +95,7 @@ import { WAKE_HEAD, guidanceParts, isGuidance, isWatchWake } from "../../core/wa
 import { flowAskLine, isFlowDrive, isFlowEnd, isFlowNews, isFlowSaid, isFlowStart, isHandoffBlock } from "../../core/flow.js";
 import { openGraphText, planAskLine, planReadyOf } from "../../core/task-graph.js";
 import { copiedBoundary } from "./copies.js";
-import { modelNameOf, runsOnOf, switchKnobsOf } from "./switch-runs-on.js";
+import { leftAsSwitched, modelNameOf, runsOnOf, switchKnobsOf, switchKnobsRead } from "./switch-runs-on.js";
 import { switchKind } from "../../core/switch-kind.js";
 import { copyPath } from "../../core/worktree-copy.js";
 import { specKey } from "../../adapters/tools/mcp-client.js";
@@ -473,14 +473,14 @@ export function settingsChangeOfLine(line) {
  */
 
 /**
- * What a running turn runs on (`on`, sent as `name`, from the switch knobs `knobs`), and the change of them made since
- * that it may follow (`pending`); `handed`: the change the turn was handed to follow, until it says it did; `soFar`: how
- * to read what the turn holds so far, as its engine handed it over (`SwitchHook.soFar`), null until it did; `moving`:
- * the move to another engine the turn ends for, from the step its engine said so (`SwitchHook.moving`); `takes`: the
- * parts of a change its engine follows inside the turn, any move to another engine besides, and why it follows no
- * other, with whether its session keeps the compaction line of the window the turn began in (`line`, core/catalogues.js
- * `agentHoldsLineInTurn`), null for every change (`switchStart`).
- * @typedef {{ on: import("../../core/switch-kind.js").RunsOn, name: string, knobs: string, pending: PendingSwitch | null,
+ * What a running turn runs on (`on`, sent as `name`, from the switch knobs `knobs`; `began`, those it began on), and the
+ * change of them made since that it may follow (`pending`); `handed`: the change the turn was handed to follow, until it
+ * says it did; `soFar`: how to read what the turn holds so far, as its engine handed it over (`SwitchHook.soFar`), null
+ * until it did; `moving`: the move to another engine the turn ends for, from the step its engine said so
+ * (`SwitchHook.moving`); `takes`: the parts of a change its engine follows inside the turn, any move to another engine
+ * besides, and why it follows no other, with whether its session keeps the compaction line of the window the turn began
+ * in (`line`, core/catalogues.js `agentHoldsLineInTurn`), null for every change (`switchStart`).
+ * @typedef {{ on: import("../../core/switch-kind.js").RunsOn, name: string, knobs: string, began: string, pending: PendingSwitch | null,
  *   handed: PendingSwitch | null, soFar: (() => import("../pipeline/context.js").SwitchSoFar | null) | null, moving: PendingSwitch | null,
  *   takes: { parts: readonly import("../../core/switch-kind.js").SwitchPart[], why: string, line: boolean } | null }} TurnSwitch
  */
@@ -3948,8 +3948,12 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       if (failedKept) c.report.notes.push(`${failedKept} turn${failedKept === 1 ? "" : "s"} that failed after doing work in the history, ${failedKept === 1 ? "its" : "their"} work kept and why ${failedKept === 1 ? "it" : "they"} failed as the reply`);
       if (unanswered) c.report.notes.push(`${unanswered} unanswered turn${unanswered === 1 ? "" : "s"} (no final reply archived) left out of the history`);
       if (refused.length) c.report.notes.push(`${refused.length} turn${refused.length === 1 ? "" : "s"} the model's provider refused left out of the history${refusedLines ? `, ${refusedLines === refused.length ? "each" : `${refusedLines} of them`} as Filament's line on what it wrote` : ""}`);
-      const prevHash = all.length ? all[all.length - 1].meta?.settingsHash ?? null : null;
-      const boundary = prevHash != null && prevHash !== settings.hash;
+      const prevRow = all.length ? all[all.length - 1] : null;
+      const prevHash = prevRow?.meta?.settingsHash ?? null;
+      // Its row says no change of the model or effort the turn before took inside itself, nor the move it ended for, as
+      // the transcript's does not (`settingsRows`): a turn after one that said nothing else opens under none.
+      const leftOn = prevRow?.meta?.switchedTo || null;
+      const boundary = prevHash != null && prevHash !== settings.hash && (!leftOn || settingsRows(chain.id, [{ n: prevRow.n, startedAt: prevRow.startedAt, settingsHash: prevHash, switchedTo: leftOn }, { n: prevRow.n + 1, startedAt: Date.now(), settingsHash: settings.hash }]).length > 0);
       res.setHeader("x-filament-session", chain.id);
       res.setHeader("x-filament-settings-hash", settings.hash);
       if (boundary) res.setHeader("x-filament-settings-boundary", String(prevHash));
@@ -4289,6 +4293,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         a.mergeTurnMeta(mine[mine.length - 1].id, { moved: { to: moveAt.name, ...(moveAt.carry ? { carry: moveAt.carry } : {}) } });
         movedFor = moveAt;
       }
+      // What the switches made while it ran left the chat on: the move it ended for, else a change it took inside itself.
+      // Said where each was taken, so the row between it and the next turn says neither again (`settingsRows`).
+      const left = movedFor ? movedFor.knobs : live.switching && live.switching.knobs !== live.switching.began ? live.switching.knobs : null;
+      if (left && mine.length) a.mergeTurnMeta(mine[mine.length - 1].id, { switchedTo: switchKnobsRead(left) });
       // Run as a flow (OA6): its main agent offered it, and the turn ended with its reply — its last row says so.
       if (flowOfferOf(live, mine)) a.mergeTurnMeta(mine[mine.length - 1].id, { flowOffer: true });
       // A plan offered on a card (the owner's plan mode of 11-06), written to its row as it was made (`offerPlanInTurn`):
@@ -4822,7 +4830,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       const who = sideName(cfg, read.runsOn, read.name);
       /** @type {TurnSwitch["takes"]} */
       const takes = parts ? { parts, why: parts.length ? `${who} takes a change of its ${parts.join(" or ")} inside the running turn, any other at its next turn` : `${who} takes a change of its model or effort at its next turn, not inside the one running`, line: agentHoldsLineInTurn(agent) } : null;
-      return { on: read.runsOn, name: read.name, knobs: switchKnobsOf(eff, chain.model), pending: null, handed: null, soFar: null, moving: null, takes };
+      const knobs = switchKnobsOf(eff, chain.model);
+      return { on: read.runsOn, name: read.name, knobs, began: knobs, pending: null, handed: null, soFar: null, moving: null, takes };
     } catch (/** @type {any} */ e) {
       log("warn", `sessions: session ${chain.id}: what its turn runs on was not read (${e?.message || e}): a change of its model or effort reaches its next turn`);
       return null;
@@ -5760,6 +5769,38 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   const boundaryText = (text) => (text ? { text: String(text).slice(0, 4000) } : {});
 
   /**
+   * The settings rows between a chat's turns (HarnessV3-Views V6-10): one where a turn started on settings the turn before
+   * it did not, with what moved between the two (`attachSettingsChanges`). A change of the chat's model or effort the
+   * turn before took inside itself, or the move it ended for (the owner's of 12-05), is said where it was taken, by that
+   * turn's marker or the moved turn's row: a switch knob the next turn starts on as those switches left it (the turn's
+   * `switchedTo`, `leftAsSwitched`) is no change between the two, and a row that said nothing else stands not at all.
+   * @param {string} chainId
+   * @param {{ n: number, startedAt: any, settingsHash?: any, switchedTo?: Record<string, any> | null }[]} turns  in order
+   * @returns {any[]}
+   */
+  function settingsRows(chainId, turns) {
+    /** @type {any[]} */
+    const rows = [];
+    /** @type {Map<any, Record<string, any>>} */
+    const left = new Map();
+    for (let i = 1; i < turns.length; i++) {
+      const prev = turns[i - 1].settingsHash, cur = turns[i].settingsHash;
+      if (!prev || !cur || prev === cur) continue;
+      const row = { type: "settings", beforeTurn: turns[i].n, from: prev, to: cur, at: turns[i].startedAt, since: turns[i - 1].startedAt };
+      rows.push(row);
+      const switched = turns[i - 1].switchedTo;
+      if (switched) left.set(row, switched);
+    }
+    attachSettingsChanges(chainId, rows);
+    return rows.filter((row) => {
+      const switched = left.get(row);
+      if (!switched || !Array.isArray(row.changes)) return true;
+      row.changes = row.changes.filter((/** @type {any} */ c) => !leftAsSwitched(c, switched));
+      return row.changes.length > 0;
+    });
+  }
+
+  /**
    * What moved at each settings boundary, in the settings history's own lines (the session's writes between the two
    * turns, from the operation log): `changes: [{ path, to }]` on the boundary, `to` absent when the knob inherits
    * again. A boundary the log has rolled past keeps no list — the row then says only that settings changed.
@@ -6188,12 +6229,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const all = a.turnOutline(chain.id);
     const compactions = compactionsOf(chain.id);
     /** @type {any[]} */
-    const boundaries = [];
-    for (let i = 1; i < all.length; i++) {
-      const prev = all[i - 1].settingsHash, cur = all[i].settingsHash;
-      if (prev && cur && prev !== cur) boundaries.push({ type: "settings", beforeTurn: all[i].n, from: prev, to: cur, at: all[i].startedAt, since: all[i - 1].startedAt });
-    }
-    attachSettingsChanges(chain.id, boundaries);
+    const boundaries = settingsRows(chain.id, all);
     const undoable = undoableCompaction(chain.id);
     // One a coding agent made in the middle of a turn is drawn after that turn: Filament's copy starts inside it.
     for (const c of compactions)

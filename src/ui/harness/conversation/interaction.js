@@ -382,7 +382,7 @@ export function askFacts(ask) {
   const out = [];
   const s = ask.switch;
   if (s) {
-    if (ask.window) out.push(`${s.to.name}'s window: ${fmt.n(ask.window)} tokens${ask.usable ? ` · the line is at ${fmt.n(ask.usable)}` : ""}`);
+    if (ask.window) out.push(`${toNamed(s)}'s window: ${fmt.n(ask.window)} tokens${ask.usable ? ` · the line is at ${fmt.n(ask.usable)}` : ""}`);
     if (s.own && !s.resumes) out.push(`Its own prompt and tools take ≈${fmt.n(s.own)}`);
     return out;
   }
@@ -1067,6 +1067,20 @@ export function switchChoices(pv, q) {
 }
 
 /**
+ * The side a switch's question moves to, as its cards name it: a coding agent by its login's title, as the question
+ * names it; a model Filament calls (`loop`) as the pickers name it, where the question names its id.
+ * @param {SwitchAsk} q
+ */
+const toNamed = (q) => (q.loop ? prettyModel(q.to.name) : q.to.name);
+
+/**
+ * Who writes a summary before a switch, as its cards name it: a coding agent in its own session (`self`) by its login's
+ * title, a model as the pickers name it, where the question names its id.
+ * @param {Handoff} hand
+ */
+const writerNamed = (hand) => (hand.way === "self" ? hand.by : prettyModel(hand.by));
+
+/**
  * The side model's summary as a switch's card lists it (the owner's of 11-27): `context.compaction.model`, else memory's
  * model, writes Filament's summary of its copy first, and the side switched to starts from it.
  * @param {SwitchAsk} q @param {boolean} first
@@ -1076,11 +1090,11 @@ function sideChoice(q, first) {
   const s = /** @type {Handoff} */ (q.side);
   return {
     id: "side",
-    label: `Summary by ${s.by} first`,
-    sub: `the side model reads Filament's copy · ${q.to.name} starts from the summary`,
+    label: `Summary by ${writerNamed(s)} first`,
+    sub: `the side model reads Filament's copy · ${toNamed(q)} starts from the summary`,
     recommended: first,
     disabled: false,
-    title: `${s.by}, the side model, writes Filament's summary of its copy; then the message goes`,
+    title: `${writerNamed(s)}, the side model, writes Filament's summary of its copy; then the message goes`,
   };
 }
 
@@ -1096,11 +1110,11 @@ function handoffChoice(q, first) {
   const cache = c?.state === "warm" ? `from its warm cache, ${spanWords(c.leftMs)} left` : c?.state === "cold" ? "its cache is cold: it reads the chat again" : "";
   return {
     id: "handoff",
-    label: `Summary by ${h.by} first`,
-    sub: [cache, `${q.to.name} starts from the summary`].filter(Boolean).join(" · "),
+    label: `Summary by ${writerNamed(h)} first`,
+    sub: [cache, `${toNamed(q)} starts from the summary`].filter(Boolean).join(" · "),
     recommended: first,
     disabled: false,
-    title: h.way === "self" ? `${h.by} writes Filament's summary in its own session; then the message goes` : `${h.by} writes Filament's summary; then the message goes`,
+    title: h.way === "self" ? `${h.by} writes Filament's summary in its own session; then the message goes` : `${writerNamed(h)} writes Filament's summary; then the message goes`,
   };
 }
 
@@ -1211,7 +1225,7 @@ export function switchCard(message, ask, cb = {}) {
     h("span", { class: "ix-error-main" }, h("span", { class: "ix-error-ic", html: ICONS.repeat }), h("span", { class: "ix-error-msg" }, message)),
     note,
     facts.length ? h("div", { class: "ix-ask-facts" }, ...facts.map((f) => h("span", { class: "ix-ask-fact" }, f))) : null,
-    cb.options ? h("span", { class: "ix-ask-lead" }, ask.switch?.loop ? `How ${ask.switch.to.name} starts` : ask.switch?.resumes ? "The turns it missed go as" : "The new session carries the turns as") : null,
+    cb.options ? h("span", { class: "ix-ask-lead" }, ask.switch?.loop ? `How ${toNamed(ask.switch)} starts` : ask.switch?.resumes ? "The turns it missed go as" : "The new session carries the turns as") : null,
     cb.options ? waysEl : null,
     h("span", { class: "ix-error-acts" }, go, dismiss));
 }
@@ -1291,16 +1305,18 @@ export function switchedWhat(on, p) {
 }
 
 /**
- * Each side of the switch as the card names it: as a move's question names them where it came (a coding agent by its
- * login's title), else each model made readable, another account's by its login.
+ * Each side of the switch as the card names it: a coding agent by its login's title, as a move's question names it where
+ * it came; a model as the pickers name it, the model card's way, another account's with its login.
  * @param {SwitchState} sw @param {SwitchWeightsView | null} w
  */
 export function switchSides(sw, w) {
   const q = w?.question;
-  if (q?.from?.name && q?.to?.name) return { from: q.from.name, to: q.to.name };
   const p = sw.pending;
   const name = p?.name || sw.move?.name || "";
-  return { from: prettyModel(sw.on?.name), to: p?.account && p.to?.upstream ? `${prettyModel(name)} on ${p.to.upstream}` : prettyModel(name) };
+  return {
+    from: sw.on?.agent && q?.from?.name ? q.from.name : prettyModel(sw.on?.name),
+    to: q?.to?.name && !q.loop ? q.to.name : p?.account && p.to?.upstream ? `${prettyModel(name)} on ${p.to.upstream}` : prettyModel(name),
+  };
 }
 
 /**
@@ -1345,7 +1361,7 @@ export function whenChoices(sw, w) {
   const p = /** @type {PendingSwitchView} */ (sw.pending);
   const { from, to } = switchSides(sw, w);
   const held = w?.running && Number(w.held) > 0 ? `≈${tok(Number(w.held))}` : "";
-  const past = w?.fits === false && Number(w.usable) > 0 ? `It is past ${to}'s line at ${tok(Number(w.usable))}: ${w.writer ? `${w.writer.by} writes a summary first.` : "room is made first."}` : "";
+  const past = w?.fits === false && Number(w.usable) > 0 ? `It is past ${to}'s line at ${tok(Number(w.usable))}: ${w.writer ? `${writerNamed(w.writer)} writes a summary first.` : "room is made first."}` : "";
   const step = p.problem
     ? `No turn could run on ${to} now: ${p.problem}.`
     : p.kind === "effort"
@@ -1389,8 +1405,8 @@ export function switchWaitsWords(now, kind, to) {
 const carrySaid = (carry, w) => {
   if (!carry) return "";
   if (carry === "send") return "the chat as it stands";
-  if (carry === "handoff") return w?.question?.handoff ? `a summary by ${w.question.handoff.by}` : "a summary by the model that answered last";
-  if (carry === "side") return w?.question?.side ? `a summary by ${w.question.side.by}` : "a summary by the side model";
+  if (carry === "handoff") return w?.question?.handoff ? `a summary by ${writerNamed(w.question.handoff)}` : "a summary by the model that answered last";
+  if (carry === "side") return w?.question?.side ? `a summary by ${writerNamed(w.question.side)}` : "a summary by the side model";
   return CARRY_WORDS.find((x) => x.id === carry)?.name || carry;
 };
 
