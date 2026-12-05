@@ -176,6 +176,9 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  *   (HarnessV3-Views V6-9)
  * @property {boolean} [supervise]  the turn's lead read along with its workers: its resume keeps that, as it keeps its
  *   tools and prompt (HarnessV3-TaskGraph-v2 TG2-D21)
+ * @property {string} [model]  the model its replies were written on, as sent, and `upstream` the provider its route sent
+ *   them to: a resume on another model, or on the same through another provider, leaves their thinking out (turn.js)
+ * @property {string | null} [upstream]
  */
 /**
  * @typedef {object} LoopNotice  Filament's note at the end of a reply, for clients that draw no card (HarnessV3-Launch
@@ -4402,7 +4405,7 @@ function withdrawImages(convo, line) {
 /** The provider's words for a thinking block whose earlier conversation changed since it was made. */
 const STALE_THINKING = /bound to a different conversation|Invalid `signature` in `thinking` block/i;
 /** "3 thinking blocks". @param {number} n */
-const unboundWords = (n) => `${n} thinking block${n === 1 ? "" : "s"}`;
+export const unboundWords = (n) => `${n} thinking block${n === 1 ? "" : "s"}`;
 /**
  * The thinking blocks a rewrite left unable to go back: a provider binds each to the conversation before it as it was
  * when the block was made (seen live 10-25, a sub-agent's round after its fold: "The block is bound to a different

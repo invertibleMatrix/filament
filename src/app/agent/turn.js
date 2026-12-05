@@ -9,7 +9,7 @@
 // to the team's tools (team-tools.js) as plain JSON, and its workers are sub-agents served here in host mode.
 import { statSync, realpathSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
-import { STOP_CUT_WHY, StopCut, cutByStop, runAgentTurn, unbindThinking } from "./loop.js";
+import { STOP_CUT_WHY, StopCut, cutByStop, runAgentTurn, unbindThinking, unboundWords } from "./loop.js";
 import { withRetries } from "../../core/retry.js";
 import { QUIET_STEPS } from "../../core/quiet.js";
 import { ENVELOPE, FORK_REFUSALS, REPORT_NOT_YOURS, WEIGH_REFUSALS, cardOffTools, cardRefusals, isAllowCommand, keepsAgentsMachine, loopToolArgs, permissionMode, SUBAGENT_OFF, unansweredAs } from "./tools.js";
@@ -62,7 +62,7 @@ import { sendJson, replyLocally } from "../pipeline/respond.js";
 import { readRules, rulesFrom } from "./rules.js";
 import { keptNow } from "./chat-always.js";
 import { sideLineMostNow, sideLineOf, summaryHead, summaryLead, usableWindow, summarize as summarizeTranscript, summaryOfReply } from "../sessions/compaction.js";
-import { chooseWriter, summaryEstimate, roundsForkInstruction, transcriptSummary, FORK_MIN_TOKENS, FORK_SUMMARY_INSTRUCTION, ASSUMED_WINDOW } from "../sessions/compactor.js";
+import { chooseWriter, sameModel, summaryEstimate, roundsForkInstruction, transcriptSummary, FORK_MIN_TOKENS, FORK_SUMMARY_INSTRUCTION, ASSUMED_WINDOW } from "../sessions/compactor.js";
 import { reattachBlock } from "../sessions/reattach.js";
 import { createStillOpen } from "./still-open.js";
 import { forkLineOf, forkMessages, forkPays, forkTaskAt, forkWeight, opensForkTask } from "./subagents.js";
@@ -839,13 +839,31 @@ export function createAgentLoopTurn(deps) {
         if (!resumeAhead && history.at(-1)?.role === "assistant") history.pop();
         const convo = [...history, stored.dangling];
         resume = {
-          paused: { kind: stored.kind, convo, results: stored.results || [], pending: stored.pending, remaining: stored.remaining || [], round: stored.round || 0, plan: stored.plan || null, root: stored.root, readerModel: stored.readerModel || "", heard: stored.heard || [], subagentWrote: stored.subagentWrote || [], wrote: stored.wrote === true, unread: stored.unread || [], changed: stored.changed || [], spent: stored.spent || null, treeFrom: stored.treeFrom || null, treeWaiting: stored.treeWaiting || null, ...(stored.review ? { review: stored.review } : {}), ...(stored.look ? { look: stored.look } : {}), ...(stored.supervise ? { supervise: true } : {}), baseLen: convo.length - 1, workFrom: convo.length - 1 },
+          paused: { kind: stored.kind, convo, results: stored.results || [], pending: stored.pending, remaining: stored.remaining || [], round: stored.round || 0, plan: stored.plan || null, root: stored.root, readerModel: stored.readerModel || "", heard: stored.heard || [], subagentWrote: stored.subagentWrote || [], wrote: stored.wrote === true, unread: stored.unread || [], changed: stored.changed || [], spent: stored.spent || null, treeFrom: stored.treeFrom || null, treeWaiting: stored.treeWaiting || null, ...(stored.review ? { review: stored.review } : {}), ...(stored.look ? { look: stored.look } : {}), ...(stored.supervise ? { supervise: true } : {}), ...(stored.model ? { model: String(stored.model), upstream: stored.upstream == null ? null : String(stored.upstream) } : {}), baseLen: convo.length - 1, workFrom: convo.length - 1 },
           answer: newestUserText(format, body),
           allow: allowOf(newestUserText(format, body)),
           modeSwitch,
           ...(lapsedMs && stored.kind === "permission" ? { lapsed: lapsedMs } : {}),
         };
         (rec.changes ||= []).push("agent: resumed from the archived pause (this process kept no paused turn of it)");
+      }
+    }
+    // The turn goes on on the model the chat names now, as every turn's start reads it: the person may have switched it
+    // while the question waited (the owner's of 12-05). A reply's thinking is bound to the model that wrote it, so on
+    // another model, or the same through another provider, the thinking of the one it paused on leaves, as it does when
+    // a switch the turn takes at its next step moves it; a level of the same model reads its own.
+    const pausedOn = resume?.paused.model || "";
+    const pausedThrough = resume?.paused.upstream ?? null;
+    const goesThrough = findRoute(cfg, model)?.upstream ?? null;
+    const sameBase = !!pausedOn && sameModel(cfg, pausedOn, model);
+    if (resume && pausedOn && !(sameBase && pausedThrough === goesThrough)) {
+      const convo = resume.paused.convo.slice();
+      const left = unbindThinking(convo, 0);
+      if (left) {
+        resume = { ...resume, paused: { ...resume.paused, convo } };
+        const was = readModelName(cfg, pausedOn).base;
+        const where = sameBase ? `through ${pausedThrough || "no provider"} and goes on through ${goesThrough || "no provider"}` : `and goes on on ${readModelName(cfg, model).base}`;
+        (rec.changes ||= []).push(`agent: ${unboundWords(left)} of ${was}'s left out: the turn paused on it ${where}, which cannot read ${left === 1 ? "it" : "them"}`);
       }
     }
     // A turn that goes on after its failed try (`goesOn`, the person's Retry; sessions service `goingOn`): the try's start
@@ -3127,6 +3145,10 @@ export function createAgentLoopTurn(deps) {
       out.pause.spent = spent;
       out.pause.treeFrom = tree?.next() || null;
       out.pause.treeWaiting = tree?.waiting() || null;
+      // The model its replies were written on and the provider they came from: a resume on another one leaves their
+      // thinking out.
+      out.pause.model = sentProfile().model;
+      out.pause.upstream = findRoute(config(), sentProfile().model)?.upstream ?? null;
     }
     if (out.pause && !host) parks.park(pendKey, out.pause, turnSoFar, rec.id, knowsPictures ? heardPictures : [], knowsPictures, knowsPictures ? openedWith : null);
     if (sessionChain && archiveOf?.mergeMeta && !host) {
@@ -3134,7 +3156,7 @@ export function createAgentLoopTurn(deps) {
         const p = out.pause;
         archiveOf.mergeMeta(sessionChain, {
           paused: p
-            ? { kind: p.kind, question: p.question || null, ...(p.offer ? { offer: p.offer } : {}), ...(p.keeps ? { keeps: p.keeps } : {}), ...(p.reason ? { reason: p.reason } : {}), ...(p.review ? { review: p.review } : {}), ...(p.look ? { look: p.look } : {}), dangling: p.convo.at(-1), results: p.results, pending: p.pending, remaining: p.remaining, round: p.round, plan: p.plan, root: p.root, readerModel: p.readerModel, heard: p.heard || [], subagentWrote: p.subagentWrote || [], ...(p.wrote ? { wrote: true } : {}), unread: p.unread || [], changed: p.changed || [], spent: p.spent, ...(p.treeFrom ? { treeFrom: p.treeFrom } : {}), ...(p.treeWaiting ? { treeWaiting: p.treeWaiting } : {}), ...(p.supervise ? { supervise: true } : {}), requestId: rec.id, at: Date.now(), expires: Date.now() + PAUSE_TTL_MS }
+            ? { kind: p.kind, question: p.question || null, ...(p.offer ? { offer: p.offer } : {}), ...(p.keeps ? { keeps: p.keeps } : {}), ...(p.reason ? { reason: p.reason } : {}), ...(p.review ? { review: p.review } : {}), ...(p.look ? { look: p.look } : {}), dangling: p.convo.at(-1), results: p.results, pending: p.pending, remaining: p.remaining, round: p.round, plan: p.plan, root: p.root, readerModel: p.readerModel, heard: p.heard || [], subagentWrote: p.subagentWrote || [], ...(p.wrote ? { wrote: true } : {}), unread: p.unread || [], changed: p.changed || [], spent: p.spent, ...(p.treeFrom ? { treeFrom: p.treeFrom } : {}), ...(p.treeWaiting ? { treeWaiting: p.treeWaiting } : {}), ...(p.supervise ? { supervise: true } : {}), ...(p.model ? { model: p.model, upstream: p.upstream ?? null } : {}), requestId: rec.id, at: Date.now(), expires: Date.now() + PAUSE_TTL_MS }
             : undefined,
           // The MCP servers' mark: a turn that failed or was cut off leaves it for the next turn's note.
           ...(mcpTrack && JSON.stringify(mcpSeen) !== JSON.stringify(mcpNow) && out.status !== "failed" && out.status !== "aborted" ? { mcpSeen: mcpNow } : {}),
