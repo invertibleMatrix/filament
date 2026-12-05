@@ -23,6 +23,8 @@ describe("filament set while a chat's turn runs", () => {
   let shim;
   /** What brain-model's first request of a turn waits for. @type {Promise<void>} */
   let hold = Promise.resolve();
+  /** Requests waiting at `hold` now. */
+  let held = 0;
   before(async () => {
     root = realpathSync(mkdtempSync(join(tmpdir(), "filament-cli-switch-")));
     writeFileSync(join(root, "a.txt"), "A-TEXT");
@@ -32,7 +34,8 @@ describe("filament set while a chat's turn runs", () => {
       if (!(b.tools || []).length) return anthropicReply("A title", { model: b.model });
       // A turn's first request, no result in it yet: held, then a read.
       if (!JSON.stringify(b.messages || []).includes('"tool_result"')) {
-        await hold;
+        held++;
+        await hold.finally(() => held--);
         return anthropicReply("", { model: b.model, stop: "tool_use", blocks: [{ type: "tool_use", id: "r1", name: "read", input: { path: "a.txt" } }] });
       }
       return anthropicReply("done", { model: b.model });
@@ -86,6 +89,8 @@ describe("filament set while a chat's turn runs", () => {
     try {
       const going = shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content: "read a.txt", stream: false } });
       await until(async () => (await switchOf(id))?.on?.upstream === "m", "the turn running on brain-model");
+      // Its first round's request waits at the upstream: a switch answered now meets its next step, never its first.
+      await until(() => held > 0, "the turn's first request held");
       await during();
       release();
       const r = await going;
