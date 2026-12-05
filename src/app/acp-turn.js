@@ -4407,12 +4407,16 @@ export function createAcpTurn(deps) {
     /**
      * At the agent's next step: where the person said step to a move to another engine, provider or account
      * (`switching.now()` hands it), the service takes the turn's end for it (`switching.moving`) and the agent cancels its
-     * turn here — not stopped: its reply closes on where the chat went, and the next turn goes on there. Another change
-     * is followed in the same session, or waits for the next turn.
+     * turn here — not stopped: its reply closes on where the chat went, and the next turn goes on there. Another model or
+     * level of the same agent is not followed inside the running turn, as the service says from the change on
+     * (sessions/service.js `switchStart`); one handed it all the same is said it cannot (`switching.cannot`), and its
+     * next turn runs on it.
      */
     const moveIfAsked = () => {
+      if (stopCtl.signal.aborted || clientAbort.signal.aborted) return;
       const s = switching?.now() || null;
-      if (s?.kind !== "engine" || stopCtl.signal.aborted || clientAbort.signal.aborted) return;
+      if (!s) return;
+      if (s.kind !== "engine") return void switching?.cannot(s.id, `${agentName} takes a change of its model or effort at its next turn, not inside the one running`);
       const line = switching?.moving?.(s.id) ?? null;
       if (!line) return;
       movedAway = { line, to: s.name };

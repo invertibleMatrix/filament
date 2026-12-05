@@ -20,7 +20,7 @@ import { copyText } from "../lib/clipboard.js";
 import { richDiff } from "../lib/diff-render.js";
 import { alternativesOf, limitWords, summaryWords, whenWords } from "../../lib/accounts.js";
 import { CARRY_WORDS } from "../../lib/context-words.js";
-import { prettyModel } from "../lib/families.js";
+import { LEVELS, prettyModel } from "../lib/families.js";
 import { compactingRow } from "./compacting.js";
 import { secondLookView } from "./second-look.js";
 import { unsent } from "./history.js";
@@ -1214,6 +1214,372 @@ export function switchCard(message, ask, cb = {}) {
     cb.options ? h("span", { class: "ix-ask-lead" }, ask.switch?.loop ? `How ${ask.switch.to.name} starts` : ask.switch?.resumes ? "The turns it missed go as" : "The new session carries the turns as") : null,
     cb.options ? waysEl : null,
     h("span", { class: "ix-error-acts" }, go, dismiss));
+}
+
+/**
+ * One side of a running turn's switch as the server says it (core/switch-kind.js `RunsOn`): the upstream its route
+ * lands on, whether that is a coding agent's, the model, and the level, speed, tier and window it runs at.
+ * @typedef {{ upstream: string | null, agent: boolean, agentKey?: string | null, base: string, effort: string | null,
+ *   fast: boolean, flex: boolean, window?: number | null }} RunsOnView
+ */
+
+/**
+ * A change of the chat's model or effort made while its turn runs (the owner's of 12-05: "i should be able to switch
+ * models and efforts in a running turn"), as the server says it (GET /sessions/:id/switch, the events feed's `switch`;
+ * sessions/service.js `switchView`): `kind` what it is to the turn — `effort`, the same model at another level, speed or
+ * tier; `model`, another model on the same engine; `engine`, another engine, provider or account, where the turn ends at
+ * its next step and the next starts there —, `changed` its parts, `cache` what it does to the cache, `name` the name the
+ * turn sends on it, `to` what it runs on, `problem` why no turn could run on it now, `follows` the person's answer (true:
+ * at the turn's next step; false: at its next turn; null: none yet, which is the next turn), `carry` what a move
+ * carries, `cannot` why the turn said it could not follow it, `stays` why the turn's engine follows no such change
+ * inside a turn, as it said at the turn's start (its next turn runs on it).
+ * @typedef {{ id: number, kind: "effort" | "model" | "engine", changed: string[], cache: "keeps" | "rewrites" | "cold",
+ *   account: boolean, name: string, to: RunsOnView, problem: string | null, follows: boolean | null, carry: string | null,
+ *   cannot: string | null, stays?: string | null }} PendingSwitchView
+ */
+
+/**
+ * A chat's switch as the page keeps it: the server's view — what the running turn runs on (`on`, with the name it
+ * sends) and the change it may follow (`pending`) — and a move to another engine the turn ends for (`move`): `moving`
+ * from the step its engine said so, `owed` once the turn ended, `free` once it gave the chat back, `taken` while the
+ * turn Filament starts there runs, and `ending` while the page reads how that turn ended; `ended` once the turn's end
+ * said it owes the move. What the person sends meanwhile waits for that turn (app.js `movingBetween`).
+ * @typedef {{ on: (RunsOnView & { name: string }) | null, pending: PendingSwitchView | null,
+ *   move: { name: string, carry: string | null, phase: "moving" | "owed" | "free" | "taken" | "ending", ended?: boolean } | null }} SwitchState
+ */
+
+/**
+ * What a change made while the turn runs weighs (GET /sessions/:id/switch/weights; switch-question.js `SwitchWeights`):
+ * `held` what the turn holds on the side it runs on now; `window` and `usable` the side switched to's window and line;
+ * `fits`, on the same engine, `held` under that line; `writer` who writes the summary at that line first on Filament's
+ * loop; for a move to another engine, `question` what its next turn's start asks (`SwitchAsk`) and `forms` each form a
+ * fresh agent session carries, the running turn in it. `running` false: the turn has handed nothing over yet.
+ * @typedef {{ id: string, kind: string, cache: string, running: boolean, held: number | null, window: number | null,
+ *   usable: number | null, fits: boolean | null, writer: Handoff | null, question: SwitchAsk | null,
+ *   forms: Record<string, { tokens: number, fixed: number, whole: number }> | null }} SwitchWeightsView
+ */
+
+/**
+ * What the running turn does now, for when its next step comes (live-line.js `liveLineOf`): it waits for the person's
+ * answer, a call of its runs, or it thinks.
+ * @typedef {"asks" | "acting" | "thinking"} SwitchWaits
+ */
+
+/** A level as the card says it: the model's own where the name asks for none. @param {string | null | undefined} e */
+const levelSaid = (e) => (e ? /** @type {Record<string, { words: string }>} */ (LEVELS)[e]?.words || e : "the model's default");
+
+/**
+ * What the person changed while the turn runs, in the card's words (core/switch-kind.js `switchWords`, each side named
+ * as a person reads it): "the effort from High to Low", "the model from Claude Opus 5.5 to GLM-5.3", "the account from
+ * a to b", "fast mode on", two or more joined.
+ * @param {SwitchState["on"]} on @param {PendingSwitchView} p
+ */
+export function switchedWhat(on, p) {
+  const ch = p.changed || [];
+  /** @param {unknown} w */
+  const windowSaid = (w) => (Number(w) > 0 ? `${fmt.n(Number(w))} tokens` : "the model's standard");
+  /** @type {string[]} */
+  const parts = [];
+  if (ch.includes("model") || ch.includes("agent")) parts.push(`the model from ${prettyModel(on?.name)} to ${prettyModel(p.name)}`);
+  else if (ch.includes("upstream")) parts.push(`${p.account ? "the account" : "the provider"} from ${on?.upstream || "none"} to ${p.to?.upstream || "none"}`);
+  if (ch.includes("window")) parts.push(`the context window from ${windowSaid(on?.window)} to ${windowSaid(p.to?.window)}`);
+  if (ch.includes("effort")) parts.push(`the effort from ${levelSaid(on?.effort)} to ${levelSaid(p.to?.effort)}`);
+  if (ch.includes("fast")) parts.push(`fast mode ${p.to?.fast ? "on" : "off"}`);
+  if (ch.includes("flex")) parts.push(`the flex tier ${p.to?.flex ? "on" : "off"}`);
+  return parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}` : parts[0] || "the chat's model";
+}
+
+/**
+ * Each side of the switch as the card names it: as a move's question names them where it came (a coding agent by its
+ * login's title), else each model made readable, another account's by its login.
+ * @param {SwitchState} sw @param {SwitchWeightsView | null} w
+ */
+export function switchSides(sw, w) {
+  const q = w?.question;
+  if (q?.from?.name && q?.to?.name) return { from: q.from.name, to: q.to.name };
+  const p = sw.pending;
+  const name = p?.name || sw.move?.name || "";
+  return { from: prettyModel(sw.on?.name), to: p?.account && p.to?.upstream ? `${prettyModel(name)} on ${p.to.upstream}` : prettyModel(name) };
+}
+
+/**
+ * The two answers to a change made while the turn runs: at its next step, recommended where a turn could run on the
+ * change now and refused where none could; or from its next turn. Each says what it does; the step what it costs where
+ * the weighing came: an effort's cache kept or written once more, another model reading the turn with nothing of it
+ * cached and, past that model's line, who makes room first; another engine, the turn ending there for the next to start.
+ * @param {SwitchState} sw @param {SwitchWeightsView | null} w
+ * @returns {{ id: "step" | "next", label: string, line: string, recommended: boolean, disabled: boolean }[]}
+ */
+export function whenChoices(sw, w) {
+  const p = /** @type {PendingSwitchView} */ (sw.pending);
+  const { from, to } = switchSides(sw, w);
+  const held = w?.running && Number(w.held) > 0 ? `≈${tok(Number(w.held))}` : "";
+  const past = w?.fits === false && Number(w.usable) > 0 ? `It is past ${to}'s line at ${tok(Number(w.usable))}: ${w.writer ? `${w.writer.by} writes a summary first.` : "room is made first."}` : "";
+  const step = p.problem
+    ? `No turn could run on ${to} now: ${p.problem}.`
+    : p.kind === "effort"
+      ? `The turn goes on with it from its next step, ${p.cache === "keeps" ? "its cache kept" : `its cache written once more${held ? ` (${held})` : ""}`}.`
+      : p.kind === "model"
+        ? [`${to} takes the turn from its next step${sw.on?.agent ? ", in the same session" : ""}, reading it${held ? ` (${held})` : ""}: nothing of it is cached there yet.`, past].filter(Boolean).join(" ")
+        : `The turn ends at its next step, and ${to} starts the next turn from there, carrying the chat as chosen below.`;
+  const next = p.kind === "engine" ? `This turn finishes on ${from}, and your next message asks how ${to} starts.` : "This turn finishes as it runs now, and your next message runs on the change.";
+  return [
+    { id: "step", label: "At its next step", line: step, recommended: !p.problem, disabled: !!p.problem },
+    { id: "next", label: "From its next turn", line: next, recommended: false, disabled: false },
+  ];
+}
+
+/**
+ * What a move to another engine can carry, as the switch's card between turns lists it (A7, `switchChoices`), weighed
+ * with the running turn in it: into a coding agent each form its fresh session carries the chat in and a summary written
+ * first, into Filament's loop the copy as it stands or a summary first. Null until the weighing came, or where it says
+ * no question.
+ * @param {SwitchWeightsView | null} w
+ * @returns {SwitchOptions | null}
+ */
+export function moveChoices(w) {
+  return w?.question ? switchChoices({ forms: w.forms || {} }, w.question) : null;
+}
+
+/**
+ * When the turn's next step comes, from what it does now: once the person answered what it asks, once the call running
+ * now ended, or once its next call ends; and what a turn that ends before it leaves the change to.
+ * @param {SwitchWaits | null} now @param {PendingSwitchView["kind"]} kind @param {string} to
+ */
+export function switchWaitsWords(now, kind, to) {
+  const when = now === "asks" ? "once you answer what it asks" : now === "acting" ? "once the call running now ends" : "once its next call ends";
+  return `Its next step comes ${when}. If the turn ends first, ${kind === "engine" ? `nothing moves, and your next message asks how ${to} starts` : "your next message runs on the change"}.`;
+}
+
+/**
+ * A carry as the card names it once chosen: a form by its name, a summary by who writes it, the copy as it stands.
+ * @param {string | null} carry @param {SwitchWeightsView | null} w
+ */
+const carrySaid = (carry, w) => {
+  if (!carry) return "";
+  if (carry === "send") return "the chat as it stands";
+  if (carry === "handoff") return w?.question?.handoff ? `a summary by ${w.question.handoff.by}` : "a summary by the model that answered last";
+  if (carry === "side") return w?.question?.side ? `a summary by ${w.question.side.by}` : "a summary by the side model";
+  return CARRY_WORDS.find((x) => x.id === carry)?.name || carry;
+};
+
+/**
+ * What the card keeps between its draws for the change it asks about: the answer picked and the carry, whether the
+ * person picked them, an answer on its way, and whether a turn's answered card was opened to change the answer.
+ * @typedef {{ when?: "step" | "next", carry?: string | null, picked?: boolean, carryPicked?: boolean, going?: Promise<unknown>, open?: boolean }} SwitchNowKept
+ */
+
+/**
+ * The card over a chat's running turn for a change of its model or effort made while it runs (the owner's of 12-05: "i
+ * should be able to switch models and efforts in a running turn"), in every tab of the chat, drawn from the server's
+ * switch. Asked: what changed, and the two answers as rows — At its next step (recommended) or From its next turn —
+ * with what each does and, on the step, what it costs (`whenChoices`); for a move to another engine the forms the next
+ * turn carries the chat in, weighed with the running turn in them (`moveChoices`), its act held until they are; when the
+ * next step comes (`switchWaitsWords`, read each second from the turn as it goes); and at its foot the one act. An
+ * unanswered change waits for the next turn, as From its next turn does. Answered, it says what will happen, with the
+ * way to change the answer; a turn that could not follow it says why, with Try again; one whose engine follows no such
+ * change inside a turn (`stays`) says so, asking nothing; a move under way says where the chat goes, and that what is
+ * sent meanwhile waits for its turn. None while nothing waits.
+ * @param {SwitchState} sw
+ * @param {{ weights?: () => Promise<SwitchWeightsView | null>, waits?: () => SwitchWaits | null,
+ *   onAnswer?: (when: "step" | "next", carry: string | null) => unknown, kept?: SwitchNowKept }} [cb]
+ *   `onAnswer`: an answer that is false, or resolves false or to the words of why it could not go, gives the card back
+ *   with them; `kept`: what the card keeps for the change between its draws
+ * @returns {HTMLElement | null}
+ */
+export function switchNowCard(sw, cb = {}) {
+  const kept = cb.kept || {};
+  const p = sw.pending;
+  const move = sw.move && sw.move.phase !== "taken" && sw.move.phase !== "ending" ? sw.move : null;
+  if (!move && !p) return null;
+  /** @type {SwitchWeightsView | null} */
+  let w = null;
+  const title = h("span", { class: "ix-ask-title" });
+  const msg = h("span", { class: "ix-error-msg" });
+  const note = h("span", { class: "ix-ask-note hidden" });
+  const waitsEl = h("span", { class: "ix-switch-waits hidden" });
+  const waysEl = h("div", { class: "ix-ask-ways", role: "radiogroup", "aria-label": "When the turn switches" });
+  const formsEl = h("div", { class: "ix-choices", role: "radiogroup", "aria-label": "What the next turn carries" });
+  const formsLead = h("span", { class: "ix-ask-lead" });
+  const weighing = h("span", { class: "ix-ask-hint" }, "Weighing what each way carries…");
+  const carryEl = h("div", { class: "ix-ask-carry hidden" }, formsLead, formsEl, weighing);
+  const facts = h("div", { class: "ix-ask-facts" });
+  /** @type {HTMLButtonElement[]} */
+  const answers = [];
+  let spent = false;
+  /** @param {string} cls @param {string} label @param {string} tip @param {() => void} onclick */
+  const button = (cls, label, tip, onclick) => {
+    const b = /** @type {HTMLButtonElement} */ (h("button", { class: cls, type: "button", title: tip, onclick: () => { if (!b.disabled && !spent) onclick(); } }, label));
+    answers.push(b);
+    return b;
+  };
+  /** The card back from an answer, saying why where it could not go. @param {unknown} went */
+  const back = (went) => {
+    spent = false;
+    for (const b of answers) b.disabled = false;
+    note.textContent = typeof went === "string" ? went : "";
+    note.classList.toggle("hidden", !note.textContent);
+    paint();
+  };
+  /**
+   * What an answer on its way came to, which is then on its way no more: one that could not go gives the card back with
+   * why; one that went is drawn by the switch the server said, and a card drawn while it was on its way (`held`) is
+   * given back with that switch's face.
+   * @param {Promise<unknown>} done @param {boolean} held
+   */
+  const follow = (done, held) =>
+    void done.then((went) => went, () => false).then((went) => {
+      if (kept.going === done) delete kept.going;
+      if (went === false || typeof went === "string") back(went);
+      else if (held) back(null);
+    });
+  /** An answer: each answer waits while it is on its way. @param {"step" | "next"} when @param {string | null} carry */
+  const answer = (when, carry) => {
+    if (spent || !cb.onAnswer) return;
+    spent = true;
+    for (const b of answers) b.disabled = true;
+    note.classList.add("hidden");
+    kept.open = false;
+    kept.going = Promise.resolve(cb.onAnswer(when, carry));
+    follow(kept.going, false);
+  };
+  /** The asked face: whether the card asks now — an unanswered change, or an answered one opened to change. */
+  const asking = () => !!p && !move && (p.follows == null || !!kept.open) && !p.cannot && !p.stays;
+  /** The answer chosen on the asked face: the person's pick, else the step where a turn could run on it. */
+  const whenNow = () => (kept.picked && kept.when ? kept.when : p?.problem ? "next" : "step");
+  const engine = p?.kind === "engine";
+  /** The carry chosen: the person's pick, else the recommended one, once the weighing came. */
+  const carryNow = () => {
+    const ways = moveChoices(w)?.ways || [];
+    if (kept.carryPicked && ways.some((o) => o.id === kept.carry)) return kept.carry ?? null;
+    return (ways.find((o) => o.recommended) || ways[0])?.id || null;
+  };
+  // The one act, by the answer chosen; held on a move until the forms are weighed, or none will be.
+  let weighed = !engine || !cb.weights;
+  const act = button("primary sm ix-ask-act", "", "", () => {
+    if (!weighed && whenNow() === "step" && engine) return;
+    answer(whenNow(), whenNow() === "step" && engine ? carryNow() : null);
+  });
+  /** The way to change an answer given, or to try one the turn could not follow again. */
+  const change = button("ghost sm", "Change", "Answer again", () => {
+    kept.open = true;
+    paint();
+  });
+  const again = button("ghost sm", "Try at its next step again", "The turn weighs it again at its next step: what kept it may be gone", () => answer("step", p?.carry ?? null));
+  const instead = button("ghost sm", "Wait for its next turn", "This turn finishes as it runs now; its next turn runs on the change", () => answer("next", null));
+  const paintWaits = () => {
+    const show = !!p && !move && !p.problem && !p.cannot && !p.stays && (asking() ? whenNow() === "step" : p.follows === true);
+    waitsEl.classList.toggle("hidden", !show);
+    if (show) waitsEl.textContent = switchWaitsWords(cb.waits?.() ?? null, p.kind, switchSides(sw, w).to);
+  };
+  const paint = () => {
+    const { from, to } = switchSides(sw, w);
+    for (const b of [act, change, again, instead]) b.classList.add("hidden");
+    waysEl.classList.add("hidden");
+    carryEl.classList.add("hidden");
+    if (move) {
+      title.textContent = `Moving to ${to}`;
+      msg.textContent = move.phase === "moving"
+        ? `This turn ends at this step, and Filament starts the next turn on ${to}${move.carry ? `, carrying ${carrySaid(move.carry, w)}` : ""}.`
+        : `This turn ended where you moved the chat. Filament starts the next turn on ${to}${move.carry === "handoff" || move.carry === "side" ? " once its summary is written" : ""}: what you send now waits for that turn.`;
+    } else if (p && p.stays) {
+      title.textContent = "It switches at the next turn";
+      msg.textContent = `You changed ${switchedWhat(sw.on, p)}. ${p.stays.replace(/\.$/, "")}: your next message runs on it.`;
+    } else if (p && p.cannot) {
+      title.textContent = "It switches at the next turn";
+      msg.textContent = `This turn could not switch to ${to}: ${p.cannot.replace(/\.$/, "")}. Your next message runs on it.`;
+      again.classList.remove("hidden");
+    } else if (p && asking()) {
+      title.textContent = "Switch now, or from the next turn?";
+      msg.textContent = `You changed ${switchedWhat(sw.on, p)} while this turn runs on ${from}.`;
+      const choices = whenChoices(sw, w);
+      const chosen = whenNow();
+      waysEl.replaceChildren(...choices.map((o) => h("button", {
+        class: `ix-choice ix-way${o.id === chosen ? " is-on" : ""}${o.disabled ? " is-off" : ""}`,
+        type: "button",
+        role: "radio",
+        "aria-checked": o.id === chosen ? "true" : "false",
+        ...(o.disabled ? { "aria-disabled": "true" } : {}),
+        onclick: () => {
+          if (o.disabled || spent) return;
+          kept.when = o.id;
+          kept.picked = true;
+          paint();
+        },
+      },
+        h("span", { class: "ix-way-dot", "aria-hidden": "true" }),
+        h("span", { class: "ix-way-text" },
+          h("b", {}, o.label, o.recommended ? h("span", { class: "ix-choice-tag" }, "Recommended") : null),
+          h("span", { class: "ix-way-line" }, o.line)))));
+      waysEl.classList.remove("hidden");
+      const carries = engine && chosen === "step";
+      if (carries) {
+        const opts = moveChoices(w);
+        const pick = carryNow();
+        formsLead.textContent = w?.question?.loop ? `How ${to} starts` : w?.question?.resumes ? "The turns it missed go as" : `${to}'s new session carries the chat as`;
+        formsEl.replaceChildren(...(opts?.ways || []).map((o) => h("button", {
+          class: `ix-choice${o.id === pick ? " is-on" : ""}`,
+          type: "button",
+          role: "radio",
+          "aria-checked": o.id === pick ? "true" : "false",
+          title: o.title,
+          onclick: () => {
+            if (spent) return;
+            kept.carry = o.id;
+            kept.carryPicked = true;
+            paint();
+          },
+        }, h("b", {}, o.label), h("span", {}, o.sub), o.recommended ? h("span", { class: "ix-choice-tag" }, "Recommended") : null)));
+        weighing.classList.toggle("hidden", weighed);
+        formsEl.classList.toggle("hidden", !opts);
+        carryEl.classList.remove("hidden");
+      }
+      act.textContent = chosen === "step" ? engine ? "Move at its next step" : "Switch at its next step" : "From its next turn";
+      act.title = chosen === "step" ? engine ? "The turn ends at its next step, and the next starts there carrying the form chosen" : "The turn goes on on the change from its next step" : "This turn finishes as it runs now; its next turn runs on the change";
+      act.disabled = spent || (carries && !weighed);
+      act.classList.remove("hidden");
+    } else if (p && p.follows === true) {
+      title.textContent = engine ? `Moving to ${to} at its next step` : "Switching at its next step";
+      msg.textContent = engine
+        ? `This turn ends at its next step, and Filament starts the next turn on ${to}${p.carry ? `, carrying ${carrySaid(p.carry, w)}` : ""}.`
+        : `You changed ${switchedWhat(sw.on, p)}: the turn follows from its next step.`;
+      instead.classList.remove("hidden");
+      change.classList.remove("hidden");
+    } else if (p) {
+      title.textContent = "From its next turn";
+      msg.textContent = `You changed ${switchedWhat(sw.on, p)}. This turn finishes as it runs now, and your next message runs on the change.`;
+      change.classList.remove("hidden");
+    }
+    const fig = w?.running && Number(w.held) > 0 ? [`This turn holds ≈${tok(Number(w.held))}`] : [];
+    if (!move && w && Number(w.usable) > 0 && Number(w.window) > 0 && p?.kind !== "engine") fig.push(`${to}: its line at ${tok(Number(w.usable))} of ${tok(Number(w.window))}`);
+    facts.replaceChildren(...fig.map((f) => h("span", { class: "ix-ask-fact" }, f)));
+    paintWaits();
+  };
+  const el = h("div", { class: "ix-error ix-resume ix-ask ix-switch-now", "data-self": "", role: "group", "aria-label": "Switch while the turn runs" },
+    h("div", { class: "ix-ask-top" }, h("span", { class: "ix-ask-tile", html: ICONS.arrowRightLeft }), title),
+    h("span", { class: "ix-error-words" }, msg, note, waitsEl),
+    waysEl,
+    carryEl,
+    h("div", { class: "ix-ask-foot" }, facts, h("span", { class: "ix-error-acts" }, again, instead, change, act)));
+  paint();
+  // The figures, once for the card: what the step costs, and on a move each form the next turn carries. A change the
+  // turn cannot follow costs nothing now.
+  if (p && !move && !p.stays && cb.weights)
+    void cb.weights().catch(() => null).then((r) => {
+      w = r;
+      weighed = true;
+      paint();
+    });
+  // When the next step comes moves with the turn: read again each second while the card is on screen.
+  const timer = setInterval(() => (el.isConnected ? paintWaits() : clearInterval(timer)), 1000);
+  /** @type {any} */ (timer)?.unref?.();
+  // An answer of this card's on its way still: held here too, until it comes to something.
+  if (kept.going) {
+    spent = true;
+    for (const b of answers) b.disabled = true;
+    follow(kept.going, true);
+  }
+  return el;
 }
 
 /** The longest a limit card waits between looks for its reset: one drawn away stops looking within it. */

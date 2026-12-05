@@ -139,12 +139,17 @@ async function runningSwitch(client, chat, { now, carry }) {
   const at = `/sessions/${encodeURIComponent(chat)}/switch`;
   const sw = (await client.get(at))?.switch || null;
   const p = sw?.pending || null;
-  if (!sw) return now ? { lines: ["No turn runs in this chat: its next turn uses it."], json: { running: false } } : null;
-  if (!p) return now ? { lines: [`The turn running in this chat runs on ${sw.on?.name} already: nothing to switch.`], json: { running: true, pending: null } } : null;
+  // Between a turn that ended for a move and the turn Filament starts there, no turn runs: the chat's settings as they
+  // stand are what that turn starts on.
+  if (!sw?.on) return now ? { lines: ["No turn runs in this chat: its next turn uses it."], json: { running: false } } : null;
+  if (!p) return now ? { lines: [`The turn running in this chat runs on ${sw.on.name} already: nothing to switch.`], json: { running: true, pending: null } } : null;
   const moves = p.kind === "engine";
+  // Its engine follows no such change inside a turn: --now is refused in the server's words.
+  if (!now && p.stays)
+    return { lines: [`A turn runs in this chat on ${sw.on.name}: it goes on there (${p.stays}), and its next turn uses ${p.name}.`], json: { running: true, pending: p, answered: null } };
   if (!now)
     return {
-      lines: [`A turn runs in this chat on ${sw.on?.name}: it goes on there, and its next turn uses ${p.name}. --now switches it at its next step${moves ? `: it ends there, and the next turn goes on on ${p.name} (--carry <form> says what it carries)` : ""}.`],
+      lines: [`A turn runs in this chat on ${sw.on.name}: it goes on there, and its next turn uses ${p.name}. --now switches it at its next step${moves ? `: it ends there, and the next turn goes on on ${p.name} (--carry <form> says what it carries)` : ""}.`],
       json: { running: true, pending: p, answered: null },
     };
   /** @type {any} */

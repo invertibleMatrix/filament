@@ -396,7 +396,8 @@ describe("the page's wiring", () => {
   // (fails before: yes — HarnessV3-Views V3: selectChat's face reset drained the page's queue into the chat it opened)
   test("a switch shows the chat's own queue, pausing what waited for a turn that went on elsewhere, and never sends", () => {
     const select = app.slice(app.indexOf("function selectChat("), app.indexOf("composer.setSessionView(", app.indexOf("function selectChat(")));
-    assert.match(select, /if \(!again && !chat\.live && !\(chat\.roomWait && compactingBetween\(chat\)\)\) openedIdle\(queueOf\(chat\)\);\s+composer\.setQueue\(queueOf\(chat\)\);\s+composer\.setLive\(!!chat\.live, liveRun\(chat\.live\)\);/);
+    // What waits for a compaction, or for the turn of a move to another engine (the owner's of 12-05), goes as that ends.
+    assert.match(select, /if \(!again && !chat\.live && !\(chat\.roomWait && compactingBetween\(chat\)\) && !\(chat\.moveWait && movingBetween\(chat\)\)\) openedIdle\(queueOf\(chat\)\);\s+composer\.setQueue\(queueOf\(chat\)\);\s+composer\.setLive\(!!chat\.live, liveRun\(chat\.live\)\);/);
     assert.match(app, /function queueOf\(chat\) \{\s+if \(chat\.queue\) return chat\.queue;\s+const st = \(chat\.queue = queueState\(\)\);/, "made the first time it is asked for, kept with the chat");
     assert.match(composer, /setQueue\(st\) \{\s+queue\.bind\(st\);\s+paintQueue\(\);/);
     assert.match(composer, /const setLive = \(on, run = null, endedBy\) => \{/, "a switch names no ending");

@@ -113,7 +113,8 @@ describe("where the page wires it", () => {
     const t = src("conversation/timeline.js");
     // After the turns, outside their column — the card `/compaction` brings up stands over it (10-18); the waiting line
     // under it (waiting-on.js).
-    assert.match(t, /const tail = h\("div", \{ class: "transcript-tail" \}, liveLine\.el, compactSlot, waitSlot, threadsSlot\);[\s\S]{0,900}?scroller\.append\(inner, summonedSlot, tail\);/);
+    // …and the card for a change made while the turn runs (the owner's of 12-05) after it.
+    assert.match(t, /const tail = h\("div", \{ class: "transcript-tail" \}, liveLine\.el, compactSlot, waitSlot, threadsSlot\);[\s\S]{0,1300}?scroller\.append\(inner, summonedSlot, switchSlot, tail\);/);
     // Its own place in the tail, under the live line (proposal_ux §4.3): a row it adds or takes leaves the line be.
     assert.match(t, /compactSlot\.replaceChildren\(row\.el\);/);
     // A card's Compact and send shows it on the card instead (HarnessV4_Tasks U11), no row beside it.

@@ -148,9 +148,9 @@ describe("filament set while a chat's turn runs", () => {
     assert.equal(idle.code, EXIT.ok, idle.text);
     assert.match(idle.out.join("\n"), /\nNo turn runs in this chat: its next turn uses it\.$/);
     await heldTurn(id, async () => {
-      const r = await run(["set", "model.name", "ag/fake-big", "--chat", id, "--now", "--carry", "handoff"]);
+      const r = await run(["set", "model.name", "ag/fake-big", "--chat", id, "--now", "--carry", "send"]);
       assert.notEqual(r.code, EXIT.ok);
-      assert.match(r.err.join("\n"), /into a coding agent, carry is one of words, fold, fold\+2, plain/);
+      assert.match(r.err.join("\n"), /into a coding agent, carry is one of words, fold, fold\+2, plain, handoff, side/);
       // Back on the loop, so the turn's end moves nothing.
       assert.equal((await run(["set", "model.name", "agent/brain-model", "--chat", id])).code, EXIT.ok);
     });

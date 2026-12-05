@@ -13,6 +13,7 @@
 // is warm, for the new one to start from — only where that summary would leave the chat smaller (the owner's of 11-09).
 // The side model (`context.compaction.model`, else memory's) can write one too, from Filament's copy (`side`): the way
 // on where the login that answered last can write none, its plan's limit reached (the owner's of 11-27).
+import { CARRY_FORMS } from "../../services/session-settings.js";
 
 /**
  * What can be written before the chat moves on, the head Filament's copy starts from: by the model that answered last,
@@ -160,6 +161,13 @@ export const movedOnLine = (from, to) =>
 /**
  * What a move into Filament's loop carries, as its switch's card offers it (`SwitchQuestion` with `loop`): the chat's
  * copy as composed for the loop (`send`), or a summary written first, by the side the turn ran on from what it holds
- * (`handoff`) or by the session's side model (`side`). A move into a coding agent carries one of CARRY_FORMS instead.
+ * (`handoff`) or by the session's side model (`side`). A move into a coding agent carries AGENT_CARRIES instead.
  */
 export const LOOP_CARRIES = Object.freeze(["send", "handoff", "side"]);
+
+/**
+ * What a move into a coding agent carries, as its switch's card offers it (`SwitchQuestion` without `loop`): one of the
+ * forms its fresh session carries the chat in (CARRY_FORMS), or a summary written first, by the side the turn ran on
+ * (`handoff`) or by the session's side model (`side`), the fresh session then starting from it in the chat's own form.
+ */
+export const AGENT_CARRIES = Object.freeze([...CARRY_FORMS, "handoff", "side"]);

@@ -85,7 +85,7 @@
  * A change of the chat's model or effort a running turn follows, as `SwitchHook.now` hands it: `id` names it, `kind`
  * what it is to the turn (core/switch-kind.js: `effort`, `model`, or `engine`, which ends the turn for the next to start
  * on it), `name` the name the turn sends on it, `from` what the turn runs on, `to` what the change runs on, `carry` what
- * a move to another engine carries (into a coding agent one of CARRY_FORMS, into Filament's loop one of LOOP_CARRIES;
+ * a move to another engine carries (into a coding agent one of AGENT_CARRIES, into Filament's loop one of LOOP_CARRIES;
  * null for the chat's own).
  * @typedef {{ id: number, kind: import("../../core/switch-kind.js").SwitchKind, changed: import("../../core/switch-kind.js").SwitchPart[],
  *   cache: "keeps" | "rewrites" | "cold", account: boolean, name: string, from: import("../../core/switch-kind.js").RunsOn,

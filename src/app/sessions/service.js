@@ -19,7 +19,7 @@ import { placeOf } from "../../adapters/git/snapshot.js";
 import { languageServers } from "../../adapters/lsp/servers.js";
 import { redactorOf } from "../../core/redact.js";
 import { AGENT_CACHE_MS, cacheClock, resumeWords, writtenTtlMs, routeCacheTtl, ttlMsOf } from "./cache-clock.js";
-import { LOOP_CARRIES, handedNote, handedOf, movedLine, movedOnLine, switchWords } from "./switch-question.js";
+import { AGENT_CARRIES, LOOP_CARRIES, handedNote, handedOf, movedLine, movedOnLine, switchWords } from "./switch-question.js";
 import { MOVE_WINDOW, createChatMove, movedBoundary, movedSince } from "./move.js";
 import { AGENT_WORK } from "../../adapters/agents/acp/bridge.js";
 import { modeAsks } from "../../adapters/agents/acp/configure.js";
@@ -461,22 +461,26 @@ export function settingsChangeOfLine(line) {
  * models and efforts in a running turn"), as weighed against what the turn runs on (core/switch-kind.js): `id` names
  * it, a newer change is another; `name` the name the turn would send on it; `problem` why no turn could run on it now;
  * `follows` the person's answer (true: at the turn's next step, false: at its next turn, null: none yet, which is the
- * next turn); `carry` what a move to another engine carries of the chat, into a coding agent one of CARRY_FORMS, into
+ * next turn); `carry` what a move to another engine carries of the chat, into a coding agent one of AGENT_CARRIES, into
  * Filament's loop one of LOOP_CARRIES, null for the chat's own;
  * `cannot` why the running turn cannot follow it, as the turn said once handed it (the next turn runs on it, unless
  * the person says step again, which has the turn weigh it again);
+ * `stays` why the running turn's engine follows no change of its kind inside a turn (`TurnSwitch.takes`): the turn
+ * stays on what it runs on, and its next turn runs on the change;
  * `knobs` the switch knobs it was weighed at (switch-runs-on.js `switchKnobsOf`).
  * @typedef {ReturnType<typeof switchKind> & { id: number, name: string, problem: string | null, follows: boolean | null,
- *   carry: string | null, cannot: string | null, to: import("../../core/switch-kind.js").RunsOn, knobs: string, at: number }} PendingSwitch
+ *   carry: string | null, cannot: string | null, stays: string | null, to: import("../../core/switch-kind.js").RunsOn, knobs: string, at: number }} PendingSwitch
  */
 
 /**
  * What a running turn runs on (`on`, sent as `name`, from the switch knobs `knobs`), and the change of them made since
  * that it may follow (`pending`); `handed`: the change the turn was handed to follow, until it says it did; `soFar`: how
  * to read what the turn holds so far, as its engine handed it over (`SwitchHook.soFar`), null until it did; `moving`:
- * the move to another engine the turn ends for, from the step its engine said so (`SwitchHook.moving`).
+ * the move to another engine the turn ends for, from the step its engine said so (`SwitchHook.moving`); `takes`: the
+ * kinds of change its engine follows inside the turn and why it follows no other, null for every kind (`switchStart`).
  * @typedef {{ on: import("../../core/switch-kind.js").RunsOn, name: string, knobs: string, pending: PendingSwitch | null,
- *   handed: PendingSwitch | null, soFar: (() => import("../pipeline/context.js").SwitchSoFar | null) | null, moving: PendingSwitch | null }} TurnSwitch
+ *   handed: PendingSwitch | null, soFar: (() => import("../pipeline/context.js").SwitchSoFar | null) | null, moving: PendingSwitch | null,
+ *   takes: { kinds: import("../../core/switch-kind.js").SwitchKind[], why: string } | null }} TurnSwitch
  */
 
 /**
@@ -486,7 +490,7 @@ export function settingsChangeOfLine(line) {
  * for the chat's own); `claimed` settles once it took the chat, or will not (`settle`): a send that comes meanwhile
  * waits for it. `fellThrough`: what the moved turn's end left to the turn that goes on, done where none does (its
  * goal's next round weighed).
- * @typedef {{ id: number, name: string, side: import("../../core/switch-kind.js").RunsOn, from: string, to: string, intoLoop: boolean, carry: string | null, at: number,
+ * @typedef {{ id: number, name: string, side: import("../../core/switch-kind.js").RunsOn, from: string, to: string, carry: string | null, at: number,
  *   claimed: Promise<void>, settle: () => void, fellThrough: (() => void) | null }} MoveOwed
  */
 
@@ -4321,8 +4325,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       try {
         liveTurns.delete(chain.id);
         // A change it never took waits for the next turn, which runs on it: the card that asked about it goes. One it ended
-        // for is said with it (`moves`): the turn that goes on there starts now.
-        if (live.switching?.pending || owes) publish?.(chain.id, { type: "switch", ended: true, on: null, pending: null, ...(owes ? { moves: { id: owes.id, name: owes.name } } : {}) });
+        // for is said with it (`moves`): the turn that goes on there starts now. A move said at its step that its end owes
+        // none (the person stopped the turn, the change taken back) is said ended too, so no page waits for that move.
+        if (live.switching?.pending || live.switching?.moving || owes) publish?.(chain.id, { type: "switch", ended: true, on: null, pending: null, moving: null, ...(owes ? { moves: { id: owes.id, name: owes.name } } : {}) });
         if (live.planning) plans?.turn(chain.id, false);
         if (sessionTurns && lock) sessionTurns.release(chain.key, lock);
         // Its copy stays its own a while, for a follow-up (`grace`) — past a question it paused on, which its answer's
@@ -4360,7 +4365,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     let settle = () => {};
     const claimed = new Promise((r) => (settle = () => r(undefined)));
     /** @type {MoveOwed} */
-    const owed = { id: p.id, name: p.name, side: p.to, from: sideName(cfg, sw.on, sw.name), to: sideName(cfg, p.to, p.name), intoLoop: !p.to.agent, carry: p.carry, at: now(), claimed: /** @type {Promise<void>} */ (claimed), settle, fellThrough };
+    const owed = { id: p.id, name: p.name, side: p.to, from: sideName(cfg, sw.on, sw.name), to: sideName(cfg, p.to, p.name), carry: p.carry, at: now(), claimed: /** @type {Promise<void>} */ (claimed), settle, fellThrough };
     movesOwed.set(chain.id, owed);
     return owed;
   }
@@ -4389,9 +4394,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * The turn that goes on where the person moved the chat while its turn ran (the owner's of 12-05: "i should be able to
    * switch models and efforts in a running turn"), started once that turn gave the chat back. Nothing is written or
    * started where the person stopped the chat or archived it since, or switched it to another engine again
-   * (`moveStands`). Into Filament's loop with a handoff they chose, its summary is written first (`handOver`). Then
-   * Filament's own turn by `switch` (server.js, on loopback), whose send takes the form they chose into a coding agent's
-   * fresh session. The move is owed no more once that turn took the chat or will not. One that does not start is said in
+   * (`moveStands`). With a handoff they chose, its summary is written first (`handOver`), into Filament's loop or a coding
+   * agent's fresh session alike. Then Filament's own turn by `switch` (server.js, on loopback), whose send takes the form
+   * they chose into a coding agent's fresh session, or its own form from that summary. The move is owed no more once that
+   * turn took the chat or will not. One that does not start is said in
    * the log and on the events feed (`switch`, `fellThrough`): the chat's settings name where it is, and the person's next
    * message runs there, its switch's card asking first; what the moved turn's end left to it is done now, but after the
    * person's Stop, which holds it too.
@@ -4414,7 +4420,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         why = "the chat's model was switched to another engine again";
         return;
       }
-      if (owed.intoLoop && (owed.carry === "handoff" || owed.carry === "side") && (await handOver(chainId, owed)) === "stopped") {
+      if ((owed.carry === "handoff" || owed.carry === "side") && (await handOver(chainId, owed)) === "stopped") {
         held = true;
         why = "the person stopped its handoff";
         return;
@@ -4454,8 +4460,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   }
 
   /**
-   * The handoff a move into Filament's loop carries, written before its turn as the switch's card into the loop writes
-   * it (the page's `handoffAndSend`): by the model that answered last (`handoff`: `compact` with `by: "last"`, from its
+   * The handoff a move carries, written before its turn as the switch's card writes it between turns (the page's
+   * `handoffAndSend`): by the model that answered last (`handoff`: `compact` with `by: "last"`, from its
    * cache while it is warm, or a coding agent in its own session), or by the side model (`side`). One that cannot be
    * written now (`handoffOf`, `sideHandoffOf`: nothing since the newest compaction, no model to write it, a summary that
    * would leave the chat no smaller), or that fails, leaves the copy as it stands, said in the log, and the turn goes on:
@@ -4784,13 +4790,19 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
 
   /**
    * What a turn on the chat's settings as its start reads them runs on (switch-runs-on.js `runsOnOf`): the side of a
-   * switch the running turn holds. None where the chat names no model.
+   * switch the running turn holds. None where the chat names no model. What its engine follows inside the turn: Filament's
+   * loop every change, at its next round; a coding agent a move to another engine, provider or account alone, which
+   * ends its turn at its next step (acp-turn.js `moveIfAsked`), another model or level of its own waiting for its next
+   * turn.
    * @param {any} cfg @param {any} eff @param {any} chain @returns {TurnSwitch | null}
    */
   function switchStart(cfg, eff, chain) {
     try {
       const read = runsOnOf(cfg, eff, chain.model);
-      return read ? { on: read.runsOn, name: read.name, knobs: switchKnobsOf(eff, chain.model), pending: null, handed: null, soFar: null, moving: null } : null;
+      if (!read) return null;
+      /** @type {TurnSwitch["takes"]} */
+      const takes = read.runsOn.agent ? { kinds: ["engine"], why: `${sideName(cfg, read.runsOn, read.name)} takes a change of its model or effort at its next turn, not inside the one running` } : null;
+      return { on: read.runsOn, name: read.name, knobs: switchKnobsOf(eff, chain.model), pending: null, handed: null, soFar: null, moving: null, takes };
     } catch (/** @type {any} */ e) {
       log("warn", `sessions: session ${chain.id}: what its turn runs on was not read (${e?.message || e}): a change of its model or effort reaches its next turn`);
       return null;
@@ -4801,14 +4813,17 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
 
   /**
    * A running turn's switch as the page, the CLI and the events feed read it: what the turn runs on, and the change it
-   * may follow, with the person's answer.
+   * may follow, with the person's answer; the move to another engine the turn ends at this step for, from the step its
+   * engine said so (`moving`), with what it carries.
    * @param {TurnSwitch} sw
    */
   function switchView(sw) {
     const p = sw.pending;
+    const m = sw.moving;
     return {
       on: { name: sw.name, ...sw.on },
-      pending: p ? { id: p.id, kind: p.kind, changed: p.changed, cache: p.cache, account: p.account, name: p.name, to: p.to, problem: p.problem, follows: p.follows, carry: p.carry, cannot: p.cannot } : null,
+      pending: p ? { id: p.id, kind: p.kind, changed: p.changed, cache: p.cache, account: p.account, name: p.name, to: p.to, problem: p.problem, follows: p.follows, carry: p.carry, cannot: p.cannot, stays: p.stays } : null,
+      moving: m ? { id: m.id, name: m.name, carry: m.carry } : null,
     };
   }
 
@@ -4851,7 +4866,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     let next = null;
     if (read && k && k.kind !== "none") {
       const same = !!before && before.knobs === knobs && before.kind === k.kind && before.name === read.name;
-      next = { ...k, id: same ? before.id : ++switchIds, name: read.name, problem: read.problem, follows: same ? before.follows : null, carry: same ? before.carry : null, cannot: same ? before.cannot : null, to: read.runsOn, knobs, at: same ? before.at : now() };
+      const stays = sw.takes && !sw.takes.kinds.includes(k.kind) ? sw.takes.why : null;
+      next = { ...k, id: same ? before.id : ++switchIds, name: read.name, problem: read.problem, follows: same ? before.follows : null, carry: same ? before.carry : null, cannot: same ? before.cannot : null, stays, to: read.runsOn, knobs, at: same ? before.at : now() };
     }
     const moved = JSON.stringify(switchView({ ...sw, pending: before })) !== JSON.stringify(switchView({ ...sw, pending: next }));
     sw.pending = next;
@@ -4876,13 +4892,20 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   }
 
   /**
-   * The switch of a chat's running turn (`switchView`), weighed as it stands; null where no turn of the harness's runs.
+   * The switch of a chat's running turn (`switchView`), weighed as it stands. Between a turn that ended for a move and
+   * the turn Filament starts there (`movesOwed`), the move owed (`owed`), with what it carries and since when (`at`, on
+   * the clock a holder's `since` is on): a page that was not listening as the turn ended reads where the chat goes, and
+   * a turn holding the chat since then is the one that goes on there. Null where neither.
    * @param {string} id
+   * @returns {(ReturnType<typeof switchView> & { owed?: undefined }) | { on: null, pending: null, moving: null, owed: { id: number, name: string, carry: string | null, at: number } } | null}
    */
   function switchOf(id) {
     const chain = chainOf(id);
     const live = liveTurns.get(chain.id);
-    if (!live?.switching) return null;
+    if (!live?.switching) {
+      const owed = movesOwed.get(chain.id);
+      return owed ? { on: null, pending: null, moving: null, owed: { id: owed.id, name: owed.name, carry: owed.carry, at: owed.at } } : null;
+    }
     weighed(chain, live);
     return switchView(live.switching);
   }
@@ -4891,10 +4914,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * The person's answer to the change of the chat's model or effort its running turn may follow (POST
    * /sessions/:id/switch): `step`, the turn follows it from its next step on (one of another engine, provider or
    * account ends there and the next turn starts on it, carrying `carry`: into a coding agent's fresh session one of
-   * CARRY_FORMS, else the chat's own; into Filament's loop one of LOOP_CARRIES, else `send`, the copy as it stands); `next`,
+   * AGENT_CARRIES, else the chat's own form; into Filament's loop one of LOOP_CARRIES, else `send`, the copy as it stands); `next`,
    * it waits for the next turn, as one never answered does. `id` names the change answered: a newer one is refused, for
    * the person to answer that one. Refused where no turn runs, where nothing changed, and `step` where no turn could
-   * run on the change now. → the switch as it stands.
+   * run on the change now, or the turn's engine follows no such change inside a turn (`stays`). → the switch as it stands.
    * @param {string} id @param {{ when?: unknown, carry?: unknown, id?: unknown }} answer
    */
   function answerSwitch(id, { when, carry = null, id: asked = null } = {}) {
@@ -4911,9 +4934,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     if (!p) throw refusal(409, "nothing to switch: the turn runs on the chat's model and effort as they stand", { switch: switchView(sw) });
     if (asked != null && Number(asked) !== p.id) throw refusal(409, "the change moved since: answer the one that stands", { switch: switchView(sw) });
     if (carry != null && p.kind !== "engine") throw refusal(400, "only a move to another engine, provider or account carries the chat: on the same engine the turn goes on in its own context");
-    if (carry != null && p.to.agent && !CARRY_FORMS.includes(String(carry))) throw refusal(400, `into a coding agent, carry is one of ${CARRY_FORMS.join(", ")}`);
+    if (carry != null && p.to.agent && !AGENT_CARRIES.includes(String(carry))) throw refusal(400, `into a coding agent, carry is one of ${AGENT_CARRIES.join(", ")}`);
     if (carry != null && !p.to.agent && !LOOP_CARRIES.includes(String(carry))) throw refusal(400, `into Filament's loop, carry is one of ${LOOP_CARRIES.join(", ")}`);
     if (when === "step" && p.problem) throw refusal(409, `the turn cannot run on ${p.name}: ${p.problem}`, { switch: switchView(sw) });
+    if (when === "step" && p.stays) throw refusal(409, `${p.stays}: the change waits for the next turn`, { switch: switchView(sw) });
     p.follows = when === "step";
     p.carry = when === "step" && carry != null ? String(carry) : null;
     // One the turn said it cannot follow is weighed by it again at its next step: what kept it may be gone since (the
@@ -4932,8 +4956,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * ends, and the next turn starts on the change. `cannot`, where the turn cannot follow the change it was handed (a
    * model that takes no tools, or fewer than the turn holds): said on the feed with why, it waits for the next turn as
    * one answered `next` does, unless the person says `step` again, which has the turn weigh it again. `soFar`, once,
-   * how to read what the turn holds so far, which what a change weighs counts as finished work (`switchWeights`). None
-   * ever throws: the turn asks at every step, and a weighing or a feed that fails leaves it running on what it runs on.
+   * how to read what the turn holds so far, which what a change weighs counts as finished work (`switchWeights`). A
+   * change its engine follows not inside a turn (`stays`) is never handed it. None ever throws: the turn asks at every
+   * step, and a weighing or a feed that fails leaves it running on what it runs on.
    * @param {any} chain @param {LiveTurn} live
    * @returns {import("../pipeline/context.js").SwitchHook}
    */
@@ -4948,7 +4973,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         sw.handed = null;
         try {
           const p = weighed(chain, live);
-          if (!p || p.follows !== true || p.problem) return null;
+          if (!p || p.follows !== true || p.problem || p.stays) return null;
           sw.handed = p;
           return { id: p.id, kind: p.kind, changed: p.changed, cache: p.cache, account: p.account, name: p.name, from: sw.on, to: p.to, carry: p.carry };
         } catch (/** @type {any} */ e) {
@@ -4979,7 +5004,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         sw.handed = null;
         sw.moving = p;
         try {
-          publish?.(chain.id, { type: "switch", moving: { id: p.id, name: p.name }, ...switchView(sw) });
+          publish?.(chain.id, { type: "switch", ...switchView(sw) });
           return movedLine(sideName(config.get(), p.to, p.name));
         } catch (/** @type {any} */ e) {
           log("warn", `sessions: session ${chain.id}: the move its turn ends for could not be said (${e?.message || e})`);

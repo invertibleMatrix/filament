@@ -226,7 +226,7 @@ function costSoFar(s, usd) {
 // is still waiting on it when more come.
 // A turn cancelled at its next step, as Cursor's CLI keeps one (AC-D6): `~steps` works in two steps, each a call
 // (`c_step1`, `c_step2`) — the first ends once FAKE_ACP_STEP_GATE exists, the second a moment after. A cancel ends the
-// turn cancelled, and its session keeps what it did: its next prompt is answered `kept:<steps> heard:<words>`, the
+// turn cancelled (once FAKE_ACP_STEP_CANCEL_GATE exists, where it is set), and its session keeps what it did: its next prompt is answered `kept:<steps> heard:<words>`, the
 // words after the prompt's last `---` (where they say `~failkept`, it fails instead). Each prompt spends STEP_USAGE.
 // With `~holds <n>`, its context holds n tokens as it starts (`usage_update`); with `~stepcompact`, it then compacts its
 // own context and hands its summary over (`compacting`), its context left at 31,000; a `/compact` the session is asked for
@@ -1145,8 +1145,9 @@ async function handle(m) {
   // A `~rfdsub-bg` sub-agent's own session cancelled (ACP's sub-agents RFD grants `cancel`): that sub-agent alone stops,
   // as Claude's adapter stops its task; its parent's session goes on.
   if (m.method === "session/cancel") for (const s of sessions.values()) if (s.bgChild && s.bgChild.kid === m.params?.sessionId) { const stop = s.bgChild.stop; s.bgChild = null; return void stop(); }
-  // A `~steps` turn cancelled: it ends cancelled, and its session keeps what it did.
-  if (m.method === "session/cancel" && sessions.get(m.params?.sessionId)?.stepping != null) { const s = sessions.get(m.params.sessionId); const id = s.stepping; s.stepping = null; s.onSteer = null; s.kept = [...s.done]; return void write({ jsonrpc: "2.0", id, result: { stopReason: "cancelled", usage: STEP_USAGE } }); }
+  // A `~steps` turn cancelled: it ends cancelled, and its session keeps what it did; under FAKE_ACP_STEP_CANCEL_GATE, once
+  // that file is there.
+  if (m.method === "session/cancel" && sessions.get(m.params?.sessionId)?.stepping != null) { const s = sessions.get(m.params.sessionId); const id = s.stepping; s.stepping = null; s.onSteer = null; s.kept = [...s.done]; const gate = process.env.FAKE_ACP_STEP_CANCEL_GATE; const end = () => (gate && !existsSync(gate) ? setTimeout(end, 20) : write({ jsonrpc: "2.0", id, result: { stopReason: "cancelled", usage: STEP_USAGE } })); return void end(); }
   // A `~dropcall` turn cancelled while its MCP call waits: the call is dropped, and the turn ends cancelled.
   if (m.method === "session/cancel") sessions.get(m.params?.sessionId)?.dropCall?.abort();
   // A `~agysteer` turn cancelled: the prompt it works under ends cancelled, as agy ends one.

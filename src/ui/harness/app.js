@@ -26,11 +26,11 @@ import { createDeskGuest } from "./lib/desk-guest.js";
 import { createShell } from "./shell.js";
 import { createTimeline, LIVE_LOST_WORDS } from "./conversation/timeline.js";
 import { fileWords, rewindButton, turnsWords } from "./conversation/rewound.js";
-import { askOf, askQuestion, carryChoices, switchChoices, withoutAsked } from "./conversation/interaction.js";
+import { askOf, askQuestion, carryChoices, switchChoices, switchNowCard, withoutAsked } from "./conversation/interaction.js";
 import { createStatusCapsule, createStatusPanel } from "./conversation/status-panel.js";
 import { waitingOn } from "./conversation/waiting-on.js";
 import { createChargeBand } from "./conversation/in-charge.js";
-import { turnNow } from "./lib/overview.js";
+import { turnNow, waitsForYou } from "./lib/overview.js";
 import { deskRoute, mergeKey } from "./lib/desk.js";
 import { HERE, folderKey, readPlaces, runOnTune, startThere, worksInFolder } from "./lib/run-on.js";
 import { DROPPED_AGAIN_WORDS, cancelledWords } from "./lib/come-back.js";
@@ -3169,6 +3169,8 @@ const transcript = createTimeline(shell.convFrame, {
     transcript.drawSummoned(chat);
     if (s?.ask.sends && chatOf(state.currentId) === chat) composer.takeBack(s.message, s.files);
   },
+  // The card for a change of the chat's model or effort made while its turn runs (the owner's of 12-05).
+  switchNow: (chat) => switchNowOf(chat),
   // Not now on the card that stopped a message before it was sent: the message back in the box, its row gone.
   onTakeBack: (chat, turn) => takeBackAsked(chat, turn),
   // Send without it (the filament-agent plan's D6, HarnessV3-FailurePoints §5.1 item 3): what the running turn waits
@@ -6104,6 +6106,8 @@ function clientTurnEnded(chat) {
  * @param {any} c  the chat shown
  */
 function resyncHolder(c) {
+  // A move's turn taking the chat, or its end, that the feed dropped.
+  if (c?.chainId) moveHolder(c, state.holders.get(String(c.chainId)) || null);
   if (c?.chainId && c.live) {
     const held = state.holders.get(String(c.chainId)) || null;
     const phase = held?.window === "harness" ? held.phase || null : null;
@@ -6193,6 +6197,8 @@ function heardMove(chat, holder) {
 onBus((msg) => {
   if (msg?.type !== "turn") return;
   if (msg.chainId) heardMove(chatByChain(String(msg.chainId)), msg.holder || null);
+  // A chat whose turn moved to another engine: the turn Filament starts there takes it, and gives it back.
+  if (msg.chainId) moveHolder(chatByChain(String(msg.chainId)), msg.holder || null);
   const shown = chatOf(state.currentId);
   // The chat shown follows its turns as they come once its first read has landed (openSession).
   const chat = shown && !opening.has(shown) ? shown : null;
@@ -6221,6 +6227,15 @@ onBus((msg) => {
   if (msg?.type !== "compaction-progress" || !msg.chainId) return;
   state.compactingHeard.set(String(msg.chainId), Date.now());
   noteCompacting(String(msg.chainId), msg.progress || null);
+});
+
+// A change of a chat's model or effort made while its turn runs, for every chat the page keeps (the owner's of 12-05):
+// the change, the answer given in any tab, the turn's end and a move it ends for (`switchHeard`). The open chat's card
+// is drawn from it; another's is kept for when it is shown.
+onBus((msg) => {
+  if (msg?.type !== "switch" || !msg.chainId) return;
+  const chat = chatByChain(String(msg.chainId));
+  if (chat) switchHeard(chat, msg);
 });
 
 // What a compaction cost reaches its row a beat after the row is drawn (HarnessV4_Tasks U3-11): its calls' records
@@ -6340,6 +6355,259 @@ function roomNotMade(chat) {
   st.said = "The compaction did not make room: what you sent meanwhile waits here";
   st.again = true;
   if (chatOf(state.currentId) === chat) composer.setQueue(st);
+}
+
+/**
+ * A chat's switch as the page keeps it (interaction.js `SwitchState`), with what its card keeps for the change it asks
+ * about (`kept`, for `keptFor`), how many words of it the page heard (`heard`), which a read that left before one of them
+ * lets go of, and its card as last drawn (`card`, for `cardFor`: the words heard and the move's phase it was drawn at).
+ * @typedef {import("./conversation/interaction.js").SwitchState & { kept?: import("./conversation/interaction.js").SwitchNowKept,
+ *   keptFor?: number | null, heard?: number, card?: HTMLElement | null, cardFor?: string }} ChatSwitch
+ */
+
+/**
+ * What the events feed said of a chat's switch (`switch`; sessions/service.js, the owner's of 12-05: "i should be able
+ * to switch models and efforts in a running turn"), or a read or an answer of it: the view as it stands — what the
+ * running turn runs on and the change it may follow, the person's answer in any tab —; the move to another engine the
+ * turn ends at its step for (`moving`, from the step its engine said so), with what it carries, or, read between that
+ * turn's end and the turn Filament starts there, the move owed (`owed`); the turn's end, with the move it owes
+ * (`moves`) or none, which a move said earlier and never owed then never made (the turn stopped or failed first); and a
+ * move whose turn did not go on (`fellThrough`). What waited for a move that did not go on waits paused, saying why
+ * (`moveNotMade`). The open chat's card is drawn again.
+ * @param {any} chat @param {any} msg
+ */
+function switchHeard(chat, msg) {
+  /** @type {ChatSwitch} */
+  const sw = (chat.switching ||= { on: null, pending: null, move: null });
+  sw.heard = (sw.heard || 0) + 1;
+  if (msg.fellThrough) {
+    const name = prettyModel(sw.move?.name || msg.fellThrough.name);
+    sw.move = null;
+    moveNotMade(chat, `The chat did not go on on ${name}: ${String(msg.fellThrough.why || "its turn was not started")}`);
+  } else if (msg.ended) {
+    const was = sw.move;
+    sw.on = null;
+    sw.pending = null;
+    if (msg.moves) sw.move = { name: String(msg.moves.name || ""), carry: was?.carry ?? null, phase: was?.phase === "free" ? "free" : "owed", ended: true };
+    else if (was && !was.ended) {
+      sw.move = null;
+      moveNotMade(chat, `The chat did not move to ${prettyModel(was.name)}: its turn was stopped or failed before it moved`);
+    }
+  } else {
+    // A move said at its step: the turn that goes on after a move taken may itself move again.
+    if (msg.moving && (!sw.move || sw.move.phase === "taken")) sw.move = { name: String(msg.moving.name || ""), carry: msg.moving.carry ?? null, phase: "moving" };
+    // A move a read says is owed: where the page's own words had it further on, it stays there. Else it stands by who
+    // holds the chat as the page heard it: nothing, free; a turn of the harness's that took the chat since the move was
+    // owed (`at`), the one that goes on there, which no other takes it before; another, the moved turn letting go.
+    if (msg.owed) {
+      const m = sw.move;
+      const h = state.holders.get(String(chat.chainId));
+      const goesOn = !!h && h.window === "harness" && !h.own && Number(h.since) >= Number(msg.owed.at);
+      if (m && m.phase !== "moving") m.ended = true;
+      else sw.move = { name: String(msg.owed.name || ""), carry: msg.owed.carry ?? null, phase: !h ? "free" : goesOn ? "taken" : "owed", ended: true };
+    }
+    sw.on = msg.on || null;
+    sw.pending = msg.pending || null;
+  }
+  if (chatOf(state.currentId) === chat) transcript.drawSwitching(chat);
+}
+
+/**
+ * A chat's switch read afresh (GET /sessions/:id/switch): as it opens, and as the events feed comes back (`gap`) — what
+ * the feed said while the page was not listening was never heard. A word the feed said while the read was on its way,
+ * or a move's phase its holders moved meanwhile, is newer: the read's answer is let go then. A move the page keeps the
+ * server says still on its way (`moving`, `owed`), or taken by the turn that runs now; after a gap, a move taken whose
+ * turn no longer runs ended unheard, and goes on as one heard ending (`moveMade`); one it says nothing of ended unheard,
+ * which way no read says: what waited for it waits paused, for Continue (`moveNotMade`).
+ * @param {any} chat @param {{ gap?: boolean }} [o]
+ */
+async function readSwitch(chat, { gap = false } = {}) {
+  if (!chat?.chainId || viewOnlyPage()) return;
+  const saidNow = () => `${chat.switching?.heard || 0}:${chat.switching?.move?.phase || ""}`;
+  const at = saidNow();
+  /** @type {any} */
+  let r;
+  try {
+    r = (await api(`/sessions/${encodeURIComponent(String(chat.chainId))}/switch`))?.switch || null;
+  } catch {
+    r = undefined;
+  }
+  if (saidNow() !== at) return;
+  /** @type {ChatSwitch | null} */
+  const sw = chat.switching || null;
+  const m = sw?.move;
+  if (gap && sw && m && m.phase !== "ending" && !r?.moving && !r?.owed) {
+    if (r?.on) {
+      // A turn runs: no other takes the chat before the one a move owes (sessions/service.js `moveOn`).
+      if (m.phase !== "taken") {
+        m.phase = "taken";
+        m.ended = true;
+      }
+    } else if (m.phase === "taken") {
+      if (r !== undefined) void moveMade(chat, m);
+    } else {
+      sw.move = null;
+      moveNotMade(chat, `Filament's events were cut off while the chat moved to ${prettyModel(m.name)}`);
+    }
+  }
+  if (r === undefined) return;
+  switchHeard(chat, { on: r?.on || null, pending: r?.pending || null, moving: r?.moving || null, owed: r?.owed || null });
+}
+
+/**
+ * The card for a chat's switch (interaction.js `switchNowCard`), from its `switching`: none on a view-only device's
+ * page, which answers nothing. The card on screen stays as drawn until the page hears more of the switch or the move's
+ * phase moves; each card drawn reads its figures (`switchWeightsOf`), as the turn stands then. When the next step comes
+ * is read from the running turn (`switchWaitsOf`), and its answer goes to the server (`answerSwitchNow`).
+ * @param {any} chat @returns {HTMLElement | null}
+ */
+function switchNowOf(chat) {
+  /** @type {ChatSwitch | null} */
+  const sw = chat?.switching || null;
+  if (!sw || !chat.chainId || viewOnlyPage()) return null;
+  const drawnFor = `${sw.heard || 0}:${sw.move?.phase || ""}`;
+  if (sw.card?.isConnected && sw.cardFor === drawnFor) return sw.card;
+  const id = sw.pending?.id ?? null;
+  if (sw.keptFor !== id || !sw.kept) {
+    sw.kept = {};
+    sw.keptFor = id;
+  }
+  sw.card = switchNowCard(sw, {
+    weights: () => switchWeightsOf(chat, id),
+    waits: () => switchWaitsOf(chat),
+    onAnswer: (when, carry) => answerSwitchNow(chat, id, when, carry),
+    kept: sw.kept,
+  });
+  sw.cardFor = drawnFor;
+  return sw.card;
+}
+
+/**
+ * What a chat's change waiting for an answer weighs (GET /sessions/:id/switch/weights), as the turn stands now: none
+ * where the server weighed another change, newer than the card's.
+ * @param {any} chat @param {number | null} id
+ * @returns {Promise<import("./conversation/interaction.js").SwitchWeightsView | null>}
+ */
+function switchWeightsOf(chat, id) {
+  if (id == null || !chat?.chainId) return Promise.resolve(null);
+  return api(`/sessions/${encodeURIComponent(String(chat.chainId))}/switch/weights`).then((r) => (r?.weights && String(r.weights.id) === String(id) ? r.weights : null), () => null);
+}
+
+/**
+ * What the chat's running turn does now, for when its next step comes: it waits for the person's answer, a call of its
+ * runs, or it thinks. Null where no turn of the page's runs in it. @param {any} chat
+ * @returns {import("./conversation/interaction.js").SwitchWaits | null}
+ */
+function switchWaitsOf(chat) {
+  const turn = chat?.live?.turn;
+  if (!turn) return null;
+  if (waitsForYou(turn)) return "asks";
+  return String(turn.aligned?.turnState?.to || "") === "acting" ? "acting" : "thinking";
+}
+
+/**
+ * The person's answer on the card (POST /sessions/:id/switch): the turn follows the change at its next step, carrying
+ * `carry` on a move, or it waits for its next turn. → true once the server took it (the feed draws the card again in
+ * every tab of the chat), else the words of why, for the card to say.
+ * @param {any} chat @param {number | null} id @param {"step" | "next"} when @param {string | null} carry
+ * @returns {Promise<true | string>}
+ */
+async function answerSwitchNow(chat, id, when, carry) {
+  if (viewOnlyPage()) return VIEW_ONLY_WORDS;
+  if (chatOf(state.currentId) === chat && followsStill()) return readOnlyWords();
+  try {
+    const r = await api(`/sessions/${encodeURIComponent(String(chat.chainId))}/switch`, { method: "POST", body: { when, ...(id != null ? { id } : {}), ...(carry ? { carry } : {}) } });
+    switchHeard(chat, { on: r?.switch?.on || null, pending: r?.switch?.pending || null });
+    return true;
+  } catch (e) {
+    return errText(e);
+  }
+}
+
+/**
+ * The chat moves to another engine (the owner's of 12-05): its turn ended at its step for the move, or is about to, and
+ * the turn Filament starts there has not ended yet (`switching.move`). A message sent now would run before that turn, or
+ * meet it holding the chat: it waits in the chat's queue, and goes once that turn has ended (`moveMade`), or waits
+ * paused, saying why, where none went on (`moveNotMade`). A turn of the page's own running in the chat takes what is
+ * sent as it always does. @param {any} chat
+ */
+function movingBetween(chat) {
+  return !!chat?.switching?.move && !chat.live;
+}
+
+/**
+ * A holder the feed said of a chat whose turn moved to another engine (`switching.move`): the moved turn gives the chat
+ * back (`free`), the turn Filament starts there takes it (`taken`: the first turn of the harness's to hold it after,
+ * as the server lets no other first), and that turn's end lets what waited for it go (`moveMade`).
+ * @param {any} chat @param {any} holder
+ */
+function moveHolder(chat, holder) {
+  /** @type {ChatSwitch | null} */
+  const sw = chat?.switching || null;
+  const m = sw?.move;
+  if (!sw || !m) return;
+  if (!holder) {
+    if (m.phase === "taken") return void moveMade(chat, m);
+    if (m.phase === "free" || m.phase === "ending") return;
+    m.phase = "free";
+  } else if (m.phase === "free" && holder.window === "harness" && !holder.own) m.phase = "taken";
+  else return;
+  if (chatOf(state.currentId) === chat) transcript.drawSwitching(chat);
+}
+
+/**
+ * The turn the chat moved to has ended (`moveHolder`): the move is over once the page read how that turn ended (`ending`
+ * meanwhile, what is sent still waiting behind what waited before). What was sent while it moved and waits in the
+ * chat's queue for it (`sendMessage`'s `moveWait`) hears how that turn ended, as the record says once the chat is read,
+ * as a queue hears its own turn's end (`endedElsewhere`): after a turn that finished it goes, as the room made lets what
+ * waited for it go (`roomMade`), the shown chat's from its box's queue, another's from its own; a stop or a failure
+ * pauses it, saying so, and a question the turn asks keeps it for the person. A turn of the page's running in the chat
+ * sends it as that turn ends, and a compaction being written meanwhile once it is done.
+ * @param {any} chat @param {NonNullable<ChatSwitch["move"]>} m  the move that turn went on for
+ */
+async function moveMade(chat, m) {
+  /** @type {ChatSwitch | null} */
+  const sw = chat?.switching || null;
+  if (!sw || sw.move !== m || m.phase === "ending") return;
+  m.phase = "ending";
+  if (chat.moveWait && !chat.live && !compactingBetween(chat)) {
+    try {
+      await hydrate(chat);
+    } catch {}
+  }
+  if (sw.move === m) sw.move = null;
+  if (chatOf(state.currentId) === chat) transcript.drawSwitching(chat);
+  if (!chat.moveWait) return;
+  chat.moveWait = false;
+  if (compactingBetween(chat)) return void (chat.roomWait = true);
+  if (chat.live) return;
+  const endedAs = newestOnRecord(chat.turns)?.status;
+  const endedBy = chat.paused ? "paused" : endedAs === "error" || endedAs === "stopped" ? endedAs : "done";
+  const st = queueOf(chat);
+  turnEnded(st, endedBy);
+  const shown = chatOf(state.currentId) === chat;
+  if (endedBy !== "done") return void (shown && composer.setQueue(st));
+  if (shown) composer.goOn();
+  else void drainElsewhere(chat);
+}
+
+/**
+ * A move that did not go on (`switchHeard`): said where the chat is shown, and what was sent while it moved waits,
+ * paused, saying why, for Continue — sent now, it would run where the chat's settings say, its switch's card asking.
+ * @param {any} chat @param {string} said
+ */
+function moveNotMade(chat, said) {
+  const shown = chatOf(state.currentId) === chat;
+  if (shown) toast(said, "err");
+  if (!chat?.moveWait) return;
+  chat.moveWait = false;
+  const st = queueOf(chat);
+  if (!st.items.length) return;
+  st.paused = true;
+  st.why = "refused";
+  st.said = `${said}. What you sent meanwhile waits here`;
+  st.again = true;
+  if (shown) composer.setQueue(st);
 }
 
 /**
@@ -6520,6 +6788,9 @@ function afterFeedGap() {
   for (const c of state.chats.values()) {
     // A move the feed told of may have ended while it was down: its chat's next read has it where it moved.
     if (movingHeard.has(c) && !movesHere(c)) c.movedAt = at;
+    // So may a change of its model or effort the page keeps, or a move to another engine: read again, the move kept
+    // where the server says it is still on its way (`readSwitch`).
+    if (c.chainId && (c === drawing || c.switching?.move || c.switching?.pending)) void readSwitch(c, { gap: true });
     if (c.live) c.hydrateAfterSend = true;
     else noteUnseenTurn(c, drawing, at);
   }
@@ -7561,8 +7832,9 @@ function selectChat(id, opts = {}) {
   // the harness's taking its session) set it again as they happen. Its queue is the chat's own too (HarnessV3-Views
   // V3): what waited for a turn that went on while another chat was shown waits on, paused, for Continue — a switch
   // never sends. The chat on screen chosen again was never left: its queue stands as it was, even where no turn shows
-  // as running for a moment (a message waiting on its row, a turn's end before the composer hears it).
-  if (!again && !chat.live && !(chat.roomWait && compactingBetween(chat))) openedIdle(queueOf(chat));
+  // as running for a moment (a message waiting on its row, a turn's end before the composer hears it). What waits for a
+  // compaction, or for the turn of a move to another engine, goes as that ends.
+  if (!again && !chat.live && !(chat.roomWait && compactingBetween(chat)) && !(chat.moveWait && movingBetween(chat))) openedIdle(queueOf(chat));
   composer.setQueue(queueOf(chat));
   composer.setLive(!!chat.live, liveRun(chat.live));
   // The meter and the speed gauge are the shown chat's: a turn running here shows its own figures as they stand now,
@@ -7807,6 +8079,8 @@ async function openSession(s, opts = {}) {
   if (chatOf(state.currentId) === chat) {
     refreshStatus(chat);
     claimWriting();
+    // A change of its model or effort a running turn may follow, made before the page heard the chat.
+    void readSwitch(chat);
     // A turn heard while the read was on its way, which the read may not hold (`noteUnseenTurn`): read now, and
     // followed where it runs still — unless the read follows it already.
     if (readsOnShow(chat)) followElsewhere(chat);
@@ -8410,6 +8684,15 @@ async function sendMessage(text, attachments, modifier, { allow = null, card = n
   if (!sendAsIs && !carry && !modeSwitch && compactingBetween(chat) && !(fresh && opensElsewhere(chat))) {
     chat.roomWait = true;
     if (!queued && !away) toast(queueOf(chat).paused ? "A compaction is being written for this chat — your message waits in the queue, paused: Continue sends it once the compaction is done" : "A compaction is being written for this chat — your message waits in the queue, and goes once it is done");
+    return "queue";
+  }
+  // The chat moves to another engine (the owner's of 12-05): the turn Filament starts there goes first, and what is sent
+  // meanwhile waits in the chat's queue until that turn has ended (`moveMade`), or paused, saying why, where none went on
+  // (`moveNotMade`). A card's own message goes as it is, as it does past a compaction.
+  if (!sendAsIs && !carry && !modeSwitch && movingBetween(chat) && !(fresh && opensElsewhere(chat))) {
+    chat.moveWait = true;
+    const to = prettyModel(chat.switching.move.name);
+    if (!queued && !away) toast(queueOf(chat).paused ? `The chat moves to ${to} first — your message waits in the queue, paused: Continue sends it once that turn has ended` : `The chat moves to ${to} first — your message waits in the queue, and goes once that turn has ended`);
     return "queue";
   }
   // Run on another machine (the remote desk's s2c): a new chat's first message from the box starts its chat there and

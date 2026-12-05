@@ -966,6 +966,7 @@ function pausePointer(turn, words, onGo) {
  *   onSendAsIs?: (chat: any, turn: any, carry?: string) => unknown, onNeverAsk?: (chat: any, turn: any, kind: import("./interaction.js").Ask["kind"], carry?: string) => unknown, onSkipWait?: (chat: any, turn: any) => void,
  *   onSummonedCompact?: (chat: any, choice: string | null, once: { model?: string } | null) => unknown,
  *   onSummonedSend?: (chat: any) => unknown, onSummonedDismiss?: (chat: any) => void, onTakeBack?: (chat: any, turn: any) => boolean,
+ *   switchNow?: (chat: any) => HTMLElement | null,
  *   onSteerBack?: (turn: any, steer: any, edit: boolean) => void,
  *   onSwitch?: (chat: any, turn: any, form: string, ask: import("./interaction.js").Ask) => unknown,
  *   onUndoCompaction?: (chat: any, b: any) => void,
@@ -1036,7 +1037,10 @@ export function createTimeline(host, cb) {
   // The compaction card you brought up (`/compaction`, the owner's words of 10-18), over the Compacting row's place:
   // the chat's own (`chat.summoned`), drawn again with it.
   const summonedSlot = h("div", { class: "transcript-summoned" });
-  scroller.append(inner, summonedSlot, tail);
+  // The card for a change of the chat's model or effort made while its turn runs (the owner's of 12-05), after it: the
+  // chat's own (`chat.switching`), drawn again with it.
+  const switchSlot = h("div", { class: "transcript-switch" });
+  scroller.append(inner, summonedSlot, switchSlot, tail);
   inner.append(loadEarlier);
   // The saved agents asked before the chat's first turn (HarnessV4_Tasks E15 AG-24): their cards, where it will stand.
   const askedBox = h("div", { class: "asked-first hidden" });
@@ -1318,6 +1322,7 @@ export function createTimeline(host, cb) {
   const grows = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => { turnTops = null; follow(); }) : null;
   grows?.observe(inner);
   grows?.observe(summonedSlot);
+  grows?.observe(switchSlot);
   /**
    * Where each turn drawn stands, in the order drawn, for the navigator's mark as the transcript scrolls: read at a
    * scroll once the transcript was laid out anew — a turn drawn, laid out or grown —, not at every scroll, each read of
@@ -2705,6 +2710,7 @@ export function createTimeline(host, cb) {
       inner.classList.toggle("draft", draft);
       refreshNav();
       api_.drawSummoned(c);
+      api_.drawSwitching(c);
       // A chat opens on its latest turn, following it; the first upward read lets go.
       c.following = followed;
       scroller.scrollTop = scroller.scrollHeight;
@@ -2750,6 +2756,19 @@ export function createTimeline(host, cb) {
         pill.classList.add("hidden");
       }
       if (c.following !== false) followSoon();
+    },
+
+    /**
+     * The card for a change of the chat's model or effort made while its turn runs (the owner's of 12-05: "i should be
+     * able to switch models and efforts in a running turn"), after the chat's last turn: the page's (`cb.switchNow`),
+     * from the chat's `switching`; none, no card.
+     * @param {any} c
+     */
+    drawSwitching(c) {
+      if (c !== chat) return;
+      const card = cb.switchNow?.(c) || null;
+      switchSlot.replaceChildren(...(card ? [card] : []));
+      if (card && c.following !== false) followSoon();
     },
 
     /** A turn's row out of the transcript, where it stands (HarnessV4_Tasks U11): the message a card stopped gives its

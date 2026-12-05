@@ -165,7 +165,7 @@ test("the page brings it up with the ring's figures, keeps it on the chat, and a
   assert.match(answers, /onSummonedSend: \(chat\) => \{[\s\S]*?void sendSummoned\(chat, s\);/);
   assert.match(answers, /onSummonedDismiss: \(chat\) => \{[\s\S]*?composer\.takeBack\(s\.message, s\.files\);/, "Not now: the message back in the box");
   const tl = source("conversation/timeline.js");
-  assert.match(tl, /scroller\.append\(inner, summonedSlot, tail\);/, "after the last turn, over the Compacting row's place");
+  assert.match(tl, /scroller\.append\(inner, summonedSlot, switchSlot, tail\);/, "after the last turn, over the Compacting row's place; a change made mid-turn's card after it");
   assert.match(tl, /summonedSlot\.replaceChildren\(askCard\("", s\.ask, \{/);
   assert.match(tl, /onSendAsIs: s\.ask\.sends \? \(\) => cb\.onSummonedSend\?\.\(c\) : undefined,/);
   assert.match(tl, /refreshNav\(\);\n\s+api_\.drawSummoned\(c\);/, "a chat switched back to draws its card again");

@@ -729,7 +729,7 @@ function pageLift(scope, post, more = []) {
   for (const [k, v] of Object.entries(given)) if (!(k in scope)) scope[k] = v;
   scope.postTurn = post;
   // Its refusals, each kept on the send's own `why` (app.js `Refusal`).
-  return lift(["sendMessage", "compactingBetween?", "refuse", "noRefusal?", "refuserOf?", ...more.filter((n) => n !== "refuse")], scope);
+  return lift(["sendMessage", "compactingBetween?", "movingBetween?", "refuse", "noRefusal?", "refuserOf?", ...more.filter((n) => n !== "refuse")], scope);
 }
 
 describe("a message that waits for a running turn", () => {
@@ -991,7 +991,7 @@ describe("a message that waits for a running turn", () => {
       posts++;
       return {};
     });
-    const { sendOrQueue } = lift(["sendMessage", "compactingBetween?", "sendOrQueue"], scope);
+    const { sendOrQueue } = lift(["sendMessage", "compactingBetween?", "movingBetween?", "sendOrQueue"], scope);
     assert.equal(await sendOrQueue("/goal accept"), "queue");
     await sendOrQueue("continue", { ours: true });
     assert.deepEqual([posts, enqueued, toasts], [0, ["/goal accept", "continue"], ["Queued behind the message waiting for this chat", "Queued behind the message waiting for this chat"]]);
@@ -1121,8 +1121,9 @@ describe("a message that waits for a running turn", () => {
     assert.equal(await compactNow(chat), false);
     assert.deepEqual([chat.queue.paused, chat.roomWait, chat.compactAsked], [false, true, 1], "the other ask still waits");
     chat.compactAsked = 0;
-    // A chat opened while its compaction is written: what waits for the room is not paused as the chat's "away".
-    assert.match(APP_SRC, /if \(!again && !chat\.live && !\(chat\.roomWait && compactingBetween\(chat\)\)\) openedIdle\(queueOf\(chat\)\);/);
+    // A chat opened while its compaction is written: what waits for the room is not paused as the chat's "away"; nor what
+    // waits for a move to another engine (the owner's of 12-05), whose condition follows on the same line.
+    assert.match(APP_SRC, /if \(!again && !chat\.live && !\(chat\.roomWait && compactingBetween\(chat\)\)(?: && !\(chat\.moveWait && movingBetween\(chat\)\))?\) openedIdle\(queueOf\(chat\)\);/);
     // The summoned card's Compact with no message: the room made, the queue goes on.
     assert.match(APP_SRC, /if \(s\.ask\.sends\) \{\s+chat\.roomWait = false;\s+void sendSummoned\(chat, s, sendsIn\(chat\)\);\s+\} else roomMade\(chat\);/);
   });
@@ -2902,7 +2903,7 @@ test("a send that waited for a new chat's session, another chat shown by the tim
   };
   // The first message's turn runs on: its reply never ends here.
   sendLift(scope, () => new Promise(() => {}), ["readySession", "ensureSession", "makeSession"]);
-  const page = lift(["sendMessage", "compactingBetween?", "sendOrQueue", "readySession", "ensureSession", "makeSession"], scope);
+  const page = lift(["sendMessage", "compactingBetween?", "movingBetween?", "sendOrQueue", "readySession", "ensureSession", "makeSession"], scope);
   void page.sendMessage("make the page", [], "normal", { fresh: true, boxed: true });
   const shot = { name: "a.png", kind: "image", type: "image/png", data: "AAAA" };
   /** @type {any} */
@@ -2990,7 +2991,7 @@ test("a send takes the header's other folder to a new chat for the person's new 
     // Asked either way the page has said it: `opens`, or `stays` before it.
     readySession: (/** @type {any} */ _c, /** @type {any} */ o) => (seen.push(o?.opens ?? !o?.stays), null),
   };
-  const { sendMessage } = lift(["sendMessage", "compactingBetween?"], scope);
+  const { sendMessage } = lift(["sendMessage", "compactingBetween?", "movingBetween?"], scope);
   /** @type {Record<string, any>} */
   const ways = {
     "the box": { fresh: true, boxed: true },

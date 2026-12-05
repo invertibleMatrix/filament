@@ -1246,6 +1246,9 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
 /* The compaction card `/compaction` brought up (10-18), in the same column, over the Compacting row's place. */
 .transcript-summoned { max-width: 896px; margin: -8px auto 0; padding: 0 16px 16px; }
 .transcript-summoned:empty { display: none; }
+.transcript-switch { max-width: 896px; margin: 0 auto; padding: 0 16px 16px; }
+.transcript-switch:empty { display: none; }
+@media (min-width: 768px) { .transcript-switch { padding: 0 24px 24px; } }
 @media (min-width: 768px) { .transcript-summoned { margin-top: -12px; padding: 0 24px 24px; } }
 /* The live line under the running turn (proposal_ux §4.3): its state, round and time, and when it reached its coding
    agent; orange while it waits for you. */
@@ -1914,6 +1917,10 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
 .ix-ask-carry > .ix-choices { margin: 0; }
 /* A switch's card (HarnessV4_Tasks A7): the forms' lead on a line of its own above them. */
 .ix-switch > .ix-ask-lead { flex-basis: 100%; font-size: var(--text-ui-sm); }
+/* The card for a change made while the turn runs (the owner's of 12-05): the ask card's frame, its answers as rows, a
+   move's forms as capsules, and when the turn's next step comes in a quiet line under the sentence. */
+.ix-switch-waits { font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
+.ix-switch-now .ix-ask-hint { flex-basis: 100%; }
 .ix-ask-field { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .ix-ask-tail {
   width: 56px; padding: 2px 6px; border: 1px solid var(--color-input-border); border-radius: 6px;
