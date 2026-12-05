@@ -1,6 +1,6 @@
 ---
 name: filament-chats
-description: Filament's harness, its chat app — the left bar (Now, Pinned, Projects, the Library), starting a chat (the Start, Works in, worktrees, who runs it), the permission modes and their asks, the composer and every chat command, a running turn (steer, veto, stop, the queue), archiving, where a chat works (Changes, Outputs, the panes, moving to a worktree, rewind), and the context window and compaction. Load it when the person asks how to start, steer, stop, undo, archive or tidy a chat, why the agent asks or does not ask, what a command does, or how earlier turns are kept.
+description: Filament's harness, its chat app — the left bar (Now, Pinned, Projects, the Library), starting a chat (the Start, Works in, worktrees, who runs it), the permission modes and their asks, the composer and every chat command, a running turn (steer, veto, stop, the queue, switching its model or effort), archiving, where a chat works (Changes, Outputs, the panes, moving to a worktree, rewind), and the context window and compaction. Load it when the person asks how to start, steer, stop, undo, archive or tidy a chat, why the agent asks or does not ask, what a command does, or how earlier turns are kept.
 ---
 
 # Chats in Filament's harness
@@ -81,8 +81,7 @@ each conversation: its archive is the transcript, and every request is built fro
   outside its folder. Ask before changes asks before every edit and command. Full access allows everything, Filament's
   own asks too (`.git` writes, deletes through a link, buttons that send, an agent's allow-always, then taken); only
   your ask or review rules and **Second look** (`loop.secondLook`, once on) still ask.
-- The ask card: **Allow**, **Always allow in this project**, **Deny** (with a reason the model reads). The shield
-  chip's menu lists the rules in force, each with **Forget**.
+- The ask card: **Allow**, **Always allow in this project**, **Deny** (with a reason the model reads).
 - A coding agent's question comes one at a time (**Back**, **Skip**), its choices on the number keys or the arrows; a
   choice with a preview (Claude Code's or Grok Build's mockup or code) shows it under them, as written, while focused or
   picked, and Grok Build is told the preview picked.
@@ -125,6 +124,12 @@ each conversation: its archive is the transcript, and every request is built fro
   end. Filament holds it until the agent's next tool call (with **Edit** and **Delete** until then); its bubble says
   how the agent has it.
 - A command card has **Run in background**; the capsule's **Commands** lists each with **Stop**.
+- **A model or effort picked while a turn runs** asks on a card over the box: **At its next step** (recommended) or
+  **From its next turn** (unanswered: the next turn). Filament's loop, Codex, Claude Code and Cursor's CLI go on in
+  the same turn on another of their models or levels; another engine or account ends the turn at its next step, and
+  Filament starts the next there carrying the form chosen (what is sent meanwhile waits). A line in the conversation
+  marks the switch. From a shell: `filament set model.name <model> --chat <id> --now`. What each agent takes: skill
+  **filament-coding-agents**.
 - A turn runs until the model ends it, the person stops it, or a call fails: no round cap and no clock. **Retry** under
   a failed turn of Filament's own loop goes on from its last finished round (its message is not sent again, no call
   runs again); a coding agent's failed turn is sent again as its message.
@@ -140,13 +145,8 @@ each conversation: its archive is the transcript, and every request is built fro
 - **Unarchive**: Settings › **Archived chats**, or the chat's right-click once the left bar's filter has *Show
   archived* on. Writing in an archived chat brings it back too.
 - A chat whose agent started threads asks first: **Archive all** (it and every thread under it) or **Only this chat**,
-  which leaves them under the nearest chat above that is not archived, saying *Thread of …*, in the left bar and the
-  Threads pane. An archived thread's own worktree is put away, its branch kept — never one with uncommitted or
-  untracked files, which the dialog names —, and made again on its branch when the thread comes back.
-- Brought back, however, a chat brings back the threads **Archive all** archived with it, their folders made again,
-  and the page says how many ("Ship remote access v2 and its 2 threads are back"). A thread archived on its own, before
-  or after, stays archived. A folder git does not make again (its branch deleted) is said with its branch and git's
-  words; the thread is back all the same, and its next message tries again.
+  which leaves them under the nearest chat above that is not archived. Their worktrees, and what comes back with the
+  chat: skill **filament-threads**.
 - From a terminal: `filament chats archive <id>` is Only this chat and says how many threads stay, `--threads` Archive
   all; `filament chats unarchive <id>` names the threads back and each folder git did not make again
   (`foldersNotMade` in `--json`), `filament chats detach <id>` detaches a thread.
@@ -165,7 +165,7 @@ each conversation: its archive is the transcript, and every request is built fro
   `/btw <question>` asks a reviewer aside (the main agent never sees it).
 - `/set <path> <value>`, `/unset <path>`, `/settings [all|prefix]`: this chat's own layer.
 - `/team`, `/team <name>`, `/team off` (Experimental › Teams); `/graph`, `/plan [words]`, `/flow <words>`.
-- `/steer-fork <message>` weighs a message in a fork of the running turn (Filament's loop, Claude Code, Codex).
+- `/steer-fork <message>`: **Weigh aside first**, above.
 - `/craft <words>` opens the skill crafter; `/rewind`; `/welcome` (the tour).
 - Room: `/compact [what to keep]` (and `/clear` in a coding agent's chat), `/autofit [30-95|status]`, `/compaction`.
 - A coding agent's chat: `/sessions`, `/resume <id or words>`, `/new`, `/commands` (the agent's own, which pass

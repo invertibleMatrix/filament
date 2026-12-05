@@ -169,7 +169,7 @@ did not type.
 | `filament settings get <path>` · `settings set <path> <value>` | One setting by its path, as Settings' rows name it (`memory.enabled`, `telemetry.enabled`…), and the request rules the console's Rules page sets (`rules.resilience.failover`, `rules.cache.ttl`; a pattern is checked before it is kept). A credential is never set here, nor the headers every request is sent with (`rules.headers.set`). |
 | `filament library agents` · `library agents show\|add\|edit\|remove\|use <tag>` · `library teams` · `library teams show\|add\|edit\|remove\|use <key>` | Library › Agents and teams from the command line. `add` makes a saved agent (`--name`, `--good-for`, `--thinks`, `--may read\|copy\|edit`, `--models a,b` first choice first, `--sees none\|folded\|window`, `--tools-off`, `--may-run`, `--from <tag>` to copy one) or a team (`<name> --lead <tag> --members <tag,tag…>`, `--models` its workers run on, `--lead-models`, `--read-only on\|off`, `--from <key>` to Duplicate one); `edit` takes the same flags (a seat `--members` names again keeps its own name, line, model and effort), and a shipped one `--put-back <fields>` or `--reset`; `--json-stdin` hands in the whole card or team as JSON (each model's effort, a seat's line, a team's check). `use <tag or key> on\|off` is the page's *Your agent may use it*. `remove` asks first (`--yes` does not). What the Library's page weighs is weighed here: a card that runs commands unasked, a team's check, a team your agent may start made to change files, and one more agent or team your agent may use by itself are your press while the desktop app runs. |
 | `filament library connectors` · `library skills` · `library plugins` · `library flows`, each `list`, `show` and the rest, with `--chat <id>` or `--project <folder, name or id>` (else every chat) | Connectors (MCP servers), skills and plugins at a place, and the saved flows, from the command line. `connectors add <name> --command <program> --args a,b` (the program alone; its arguments in `--args`, a JSON list where one holds a comma or starts with `--`) or `--url <address>` (`--type sse`, `--note`) adds one; its env and headers, which may hold keys, go on stdin alone (`--json-stdin`), and `show` never says their values; `edit` keeps what it does not name (env and headers by name, `null` taking one out; `--note ""` clears the note); `on`, `off`, `test` (connects and lists its tools), `remove` (on one that comes from beneath, the place's own switch). `skills add --path <folder>`, `--git <repository>` or `--make <name>` (added off, as on the page; `--on` turns it on where it is added), `skills write <name> < SKILL.md`, `on`, `off`, `inherit`, `update`, `remove`. `plugins` says where each is on (at `--chat` or `--project`, there), `plugins on\|off <id>`. `flows draft <key> --chat <id> <goal>` puts a saved flow in a chat as a draft, whose Start stays yours. Removals ask first (`--yes`). A connector added, changed (but for its note), switched on or tested, and a plugin switched on, are your press while the desktop app runs, as on their pages; sign-ins and installs stay the pages'. |
-| `filament set <setting> <value>` · `set <setting> --unset` · `settings show`, each with `--chat <id>`, `--project <folder, name or id>` or `--defaults` | A chat's settings as its own `/set` and `/settings` say them: one chat's, a project's chats', or your defaults for every chat that has not chosen its own, from its next request (`filament set model.effort high --defaults`). The setting is named as `/set` names it, its dotted name or an ending of it alone (an ending of several, or a group's name as `model` is, is said back with each it could mean), and its value typed as `/set` takes it. A project holds only its repository's own settings (`privacy.learn`, `privacy.index`…) and refuses the rest in words. `set model.name <model> --defaults` is the model new chats start on, Settings › General's *New chats start on*. `settings show` lists what is not Filament's default there, each with where it comes from; a setting or a prefix after `show` narrows it, `--all` lists every one. A change that lets agents do more unasked is refused here while the desktop app runs: it is your press there, as on the page. |
+| `filament set <setting> <value>` · `set <setting> --unset` · `settings show`, each with `--chat <id>`, `--project <folder, name or id>` or `--defaults` | A chat's settings as its own `/set` and `/settings` say them: one chat's, a project's chats', or your defaults for every chat that has not chosen its own, from its next request (`filament set model.effort high --defaults`). The setting is named as `/set` names it, its dotted name or an ending of it alone (an ending of several, or a group's name as `model` is, is said back with each it could mean), and its value typed as `/set` takes it. A project holds only its repository's own settings (`privacy.learn`, `privacy.index`…) and refuses the rest in words. `set model.name <model> --defaults` is the model new chats start on, Settings › General's *New chats start on*. On a chat whose turn runs, a change of `model.name`, `model.effort`, `model.fast`, `model.flex` or `model.window` says the switch that turn may follow; `--now` switches it at its next step (`--carry <form>`: what a move to another engine or account carries), as the card over the box does. `settings show` lists what is not Filament's default there, each with where it comes from; a setting or a prefix after `show` narrows it, `--all` lists every one. A change that lets agents do more unasked is refused here while the desktop app runs: it is your press there, as on the page. |
 | `filament open [console] [--no-open]` · `filament stop [--force]` · `filament restart [--force]` | Open the harness (or the console) in your browser, paired by a one-time link as this computer's own browser: Settings › Remote access lists its pairing, which a later one takes the place of, and Filament answers it as this computer, from here or an SSH tunnel's other end alone. The link opens at 127.0.0.1, and the page moves on to this Filament's own name under localhost (`http://filament-….localhost:<port>`) to pair there, so the browser's cookie goes to no other port of this computer; a browser that cannot open that name (Safari) is told so and pairs nothing. `--no-open` says the link instead, for a browser at a tunnel's other end (open it at the tunnel's own address and port). While the Filament app runs here, its tray's **Open in browser** does it, and `filament open` opens the pairing page, which asks for a code from the app's Settings › Remote access; with `--machine`, that machine's page asks for a code. `filament status` says the harness by `filament open`, and `filament setup` opens it so. Stop Filament once no turn runs (`--force`: now). The Filament app's is quit with the app — which asks where a turn runs —, as the app starts its Filament again whenever it stops by itself. `restart` stops it where something starts it again — the app, systemd, or a Windows host's scheduled task — and refuses one started by hand. Under systemd both go through `systemctl --user`, and under the task through its runner's stop file, so neither starts again what was stopped. |
 | `filament service install` · `service status` · `service logs` · `service uninstall` | On a Linux server: run Filament under systemd's user manager — started at boot, and again 3 s after it ends by itself. `install` writes `~/.config/systemd/user/filament.service` (no root) running the installed Filament by its stable path (`~/.local/share/filament/current`, so an update starts at the next restart) on this data folder, with `--port` where given; a Filament run by hand is stopped first, once no turn runs. Starting at boot with no one logged in needs lingering — `loginctl enable-linger $USER`, which it checks and says. `status` (`--json`) says whether it runs and starts at boot, what it runs, lingering and its log's last lines; `logs` follows the log (journalctl). Refused where there is no systemd user manager (WSL without systemd, a container). On a Windows host installed by `install.ps1`: Task Scheduler's task `\Filament\Filament`, registered from `<data folder>\service\task.xml` to start at boot with no one logged in, as you without your password (S4U: it reaches no network share, and Credential Manager is closed to it). Registering and removing it takes an administrator: a PowerShell opened as administrator, or SSH as one. Its runner starts Filament again 3 s after it ends by itself, less and less often where it ends as it starts; its log is `<data folder>\service\server.log`, which `logs` follows. `status --json` has Linux's keys. One task a machine: a task another data folder's is refused. With it installed, `filament start`, `stop` and `restart` go through it. On a Mac installed by `install.sh`: launchd's LaunchAgent `~/Library/LaunchAgents/com.filamentdev.server.plist` (no root), its runner starting Filament as a Windows host's does, at login; `install` writes its LaunchDaemon beside the runner's files and says the one `sudo` line that installs it, which starts Filament at boot with no one logged in. `status --json` has Linux's keys, `linger` saying whether the LaunchDaemon is installed, and `bootLine` its `sudo` line where the one installed is none or another. `filament start`, `stop` and `restart` go through its runner, with no `sudo`. With the app, on a Mac or a Windows PC, the Filament app starts at logon. |
 | `filament pair [--view]` | On the machine Filament runs on — its own Filament, whatever `FILAMENT_MACHINE` says: a code good for five minutes and one claim, with a link for each address the network's listener answers at (Settings › Remote access › Reach this machine on my network) and the tailnet's where Filament is served there — what Settings › Remote access makes. Reached another way, an SSH tunnel say, there is no link: `connect` takes the address and the code. A link on the network comes with the certificate's fingerprint, which the browser's warning must show; a tailnet link has none. While the Filament app runs there, the code is made in the app instead (Settings › Remote access › Pair with a code › Make a code). The device it pairs drives this Filament as you do; `--view` pairs one that reads alone (see [Remote access](#remote-access-this-filament-from-another-machine)). |
@@ -1819,6 +1819,10 @@ long it has run and npm's newest lines, with **Stop**, and a page opened meanwhi
   **Forget** under Home → Agents lets it go.
 - Switching models mid-chat works both ways: moving from an API model to an agent seeds the new session with the earlier
   turns; moving from an agent back to Claude strips the agent's unsigned thinking blocks so Anthropic accepts the history.
+- A switch made while an agent's turn runs: Codex, Claude Code (its adapter 0.93.0 or later) and Cursor's CLI go on on
+  another of their models or levels in the same session from the turn's next step; the rest take it at their next turn,
+  and a move to another engine or account ends the turn at its next step for the next to start there ([Switching the
+  model or effort while a turn runs](#switching-the-model-or-effort-while-a-turn-runs)).
 
 ### Modes, effort and context per agent
 
@@ -2486,6 +2490,7 @@ with `lapsed: true` and `days`. Mutating calls from a browser page must come fro
 | `GET /api/state` | Version, uptime, configuration (secrets masked; one this `secret.key` cannot open shown as kept, its place in `unreadable`), 24-hour summary, endpoints; where Filament listens (`listening`: a host or port saved since takes effect after a restart) and what starts it again after a stop (`supervisor`: `"desktop"`, the Filament app, or null); `endpoints` write a wildcard host as `localhost` and an IPv6 host in brackets; `exposed`: Filament's words where it listens beyond this machine while `agentLoop.roots` lists no folder, else null; `system`: this machine's system by name, its architecture, kernel release, shell (and PowerShell), path separator, CPUs and memory; `ownerless`, to this computer alone: its calls without the owner key since Filament started, `count`, `refused` (whether they were) and `programs` (each `agent`, `count`, `lastAt`, newest first); `loopbackTaken`: the other program that holds Filament's port at the other loopback address, where one does; `artifacts`: where the page reads the artifacts, `page` and `still` with `{name}` for each one's name — this computer's `.art.localhost` addresses, under the page's pass where its programs need the owner key ([Artifacts](#artifacts-pages-the-agent-keeps)), or the network's artifacts address. Another machine's agents' device gets the version, the machine and `system` alone. |
 | `GET /api/clones?remote=<url>` | This machine's clones of a repository, named by its remote's URL in any form (`git@host:o/r.git` and `https://host/o/r` are one): each with its path, HEAD, branch and whether it is dirty, looked for in the folders of its projects and chats (the first 200). The answer names the repository by its key (`host/o/r`), never by the URL asked. |
 | `GET /api/sessions/<id>/asks`, `POST /api/sessions/<id>/asks/<ask>/answer` | What a chat waits on — its own turn's ask, the card its turn waits on for a command on another machine, its coding agent's, its sub-agents' — each with an id, what asks, the question and its options; one answer for any of them: a permission by `allow` (true or false) or `choice` `allow` \| `deny`, a question by `choice` (an option's id) or `words`, a coding agent's form by `outcome` and `answers` — never by matching words. The chat's own turn's pause goes on in the answer's reply (`stream`, `runEvents`, as a turn's); any other answers `{ ok, id, from }`. 404 for an ask the chat never had, 409 for one answered or ended. |
+| `GET /api/sessions/<id>/switch`, `POST /api/sessions/<id>/switch`, `GET /api/sessions/<id>/switch/weights` | A change of the chat's model or effort made while its turn runs ([Switching the model or effort while a turn runs](#switching-the-model-or-effort-while-a-turn-runs)): what the turn runs on, the parts of a change of its own model or effort its engine follows inside the turn (`takes`, null on Filament's loop), the change pending (its kind, what moved, what it does to the cache, `stays` where the engine takes it at its next turn, `cannot` where the turn could not follow it, the answer given) and a move under way or owed, null where no turn runs (a view-only device reads it too); the answer, `{ "when": "step" \| "next", "id", "carry" }`, `id` the change answered and `carry` what a move carries (into a coding agent `words`, `fold`, `fold+2`, `plain`, `handoff` or `side`; into Filament's loop `send`, `handoff` or `side`), answering the switch as it stands, refused 409 where no turn runs, the turn that runs sends no model a message (a command Filament answers, or a turn its coding agent began by itself), nothing changed, a newer change stands, the turn moves already, no turn could run on it now, or a step its engine takes at its next turn alone, and 400 for a body that is no JSON object, a `when` that is neither, a carry on a change that is no move, or a carry the side does not take; what each way weighs with the running turn counted in, the card's figures, null where nothing waits. |
 | `PATCH /api/config/fields` | Change some of Filament's own settings (server, agent loop, observability, alerts, memory; never a credential): `{ "set": { "path": value }, "unset": ["path"], "base": version }`. Each value is checked by its type; `unset` puts Filament's default back; a `base` older than a change to one of the named settings is refused (409). Answers the changes in words, `restartNeeded`, each setting's value and the new version. |
 | `PUT /api/config?base=&read=` | Save a configuration. `__SECRET__` keeps the secret stored where the draft read it (an upstream's `renamedFrom` names the id it was read under); one that stands for nothing kept — a header renamed with it, an id changed by hand — is refused (400) in words; a secret this `secret.key` cannot open sent back empty (`""`) is forgotten, its `__SECRET__` keeps it; new values are encrypted on save. `base` is the version the draft overwrites, the one it was read at (`configVersion` in `/api/state`) or a newer one Keep mine took: a save that landed since is not undone — the answer is 409 with what changed. `read` is the version the draft was read at: each secret it never changed is taken as it stands. The answer carries `unreadable` as `/api/state` does. |
 | `GET /api/config/changes?since=` | What changed since a version, in words. Every save says its new version on the events stream (`config-changed`). |
@@ -6116,6 +6121,9 @@ but its screenshots are files in the temp folder, outside the project, which the
   in the session (Claude Code, for one) is that client's: the harness neither draws it live nor stops it. The chevron
   beside Send has **Stop and compact**: it stops the turn and compacts the session once the turn has ended. Compact
   alone waits for a turn's end, so this is the way to make room in a session whose turn runs on.
+- **A model or effort picked while a turn runs**: a card over the box asks whether the turn takes it at its next step
+  or at its next turn ([Switching the model or effort while a turn
+  runs](#switching-the-model-or-effort-while-a-turn-runs)).
 - **A message weighed aside**: in a chat Filament's own agent runs, **Enter** while it works steers straight, as
   above. Send a message with **Weigh aside first** in the ⌄ menu beside Send, or type it as `/steer-fork <message>`,
   and it goes first to a fork of the turn — its instructions, tools and messages as they were sent, read from the
@@ -9137,7 +9145,9 @@ Then and Back after a break; under How it makes room, its way; and under Advance
   plan's limit reached. The new side starts from the summary; where no form fits, a summary is chosen first.
   *Switch and send* sends your message with the form chosen;
   *Dismiss* takes it off the chat and puts it back in the box, with its files. There is no way to stop being asked. Through the API, a turn's `carry` answers
-  the question, and `sendAsIs` takes the form it suggests.
+  the question, and `sendAsIs` takes the form it suggests. A switch made while a turn runs is asked on the card over
+  the box instead, with the same forms for a move ([Switching the model or effort while a turn
+  runs](#switching-the-model-or-effort-while-a-turn-runs)).
 - **Filament's copy stays the agent's size.** Filament keeps its own copy of the chat for those fresh starts. Tool
   output stays out of it (Words), and where the agent compacts its own context and hands its summary over, as
   Claude Code does, the copy starts from that summary too, at no model call: the Compaction pane lists it.
@@ -9172,6 +9182,97 @@ servers' among them) beside the history; `/autofit status` only shows the number
 
 The whole model, in one set of words (who holds the conversation, the three kinds, a coding agent's ways,
 where each setting comes from): [docs/CONTEXT.md](CONTEXT.md), Part 1.
+
+### Switching the model or effort while a turn runs
+
+A long turn need not finish on what it started on. Pick another level in the effort chip, or another model in the
+model picker, while the agent works, and a card over the box asks *Switch now, or from the next turn?*: what you
+changed and what the turn runs on, and two ways.
+
+- **At its next step** (recommended where a turn could run on the change): the turn goes on on the change once the
+  step it is in ends. Its line says what that costs: for a level, whether the turn's cache is kept or written once
+  more, with what the turn holds; for another model, that the model reads the turn with nothing of it cached yet
+  and, past that model's line, who makes room first; for another engine, that the turn ends there for the next to
+  start.
+- **From its next turn**: this turn finishes as it runs now, and your next message runs on the change. A card you
+  leave unanswered does the same.
+
+While it waits, a line says when the next step comes: once you answer what the agent asks, once the call running now
+ends, or once its next call ends. If the turn ends first, your next message runs on the change (or, for another
+engine, asks how the new side starts, as any switch between turns does). The card shows in every tab of the chat,
+answered from any of them; **Change** answers again until the step takes it, and **Wait for its next turn** takes the
+step back. A view-only device draws none. Switching back to what the turn runs on clears it, and a newer change
+replaces it, unanswered.
+
+**What follows inside the turn, and what waits.** Which changes a turn can take at its next step depends on what runs
+it:
+
+- **Filament's own loop** takes a level, fast mode, the tier, another model, the same model through another provider
+  and another window, at the start of its next round, before any call goes out. A level keeps the system prompt and
+  the tools byte for byte; another model gets the system prompt written for it and its own reply room, and the old
+  model's thinking leaves (the new one cannot read it). Where the conversation is past the new model's line, room is
+  made first: by the old model from its cache while it is warm and the session's summary writer lets it fork it, else
+  by the writer chosen for the new one (the card names which). A model that cannot run the turn as it stands (one
+  with no tools while the turn runs with them, one with tools while the turn runs in words, or a wire that takes fewer
+  tools than the turn holds) says why on the card: the turn goes on as it was, **Try at its next step
+  again** weighs it once more, and your next message runs on it. The agent reads one line with its newest results
+  ("while this turn ran, the person switched the effort from high to low for the steps from here on"). Sub-agents,
+  a team's workers and graph tasks it launches after the switch run on the new model; those running keep theirs. A
+  turn paused on a question goes on without the old model's thinking where the model or its provider changed while
+  it waited.
+- **Codex** takes another of its models or levels: at its next step (a call of its own ended, nothing running)
+  Filament interrupts its turn, nothing undone, and its next turn in the same thread names the new model and level,
+  its model told in a line to go on from where it left off. Where Codex's hook after a call is still to come, the
+  switch waits for it. Fast mode and the tier wait for its next turn (the card: "Codex takes a change of its model or
+  effort inside the running turn, any other at its next turn"), and so does a name with another mode ("Codex changes
+  its mode at its next turn").
+- **Claude Code** (its adapter 0.93.0 or later) **and Cursor's CLI** take another model or level the same way: cut at
+  the next step, the session set to the change as a turn's start sets it, and the turn carried on in the same
+  session; the session's mode stays as it is. What the session did not take (not offered, refused, answered with
+  another) is said, the session is set back as it stood at the step, and the agent is told the change was not made
+  and goes on. On Claude Code a model of another window size (`opus` to `opus[1m]`) waits for the next turn: its
+  session keeps the compaction line it was opened with until it opens again, and the card names both windows. A model
+  Claude Code runs in a process of its own (one added by name that its list lacks), and any change on an adapter older
+  than 0.93.0, is offered the step, and the turn says at that step that it cannot follow it: its next turn runs on it.
+  Codex and Cursor's CLI size their context to each model, so they follow a model of another window size.
+- **Every other coding agent** (Antigravity, Grok Build, Qoder, Cursor's SDK, any other ACP agent) takes a change of
+  its own model or level at its next turn; the card says so and asks nothing (*It switches at the next turn*).
+
+**Another engine or account: the turn moves.** From Filament's loop to a coding agent, from one coding agent to another
+or back to the loop, to another account of the same agent, or another window set for a coding agent's chat
+(`model.window`, which its session cannot cross): every engine follows this at its next step. On the card, **At its
+next step** lists what the next turn carries, each with what it weighs with the running turn in it, the recommended
+one picked and tagged: into a coding agent's fresh session the forms of **Carry earlier turns as** (Words, Folded,
+Folded, newest 2 whole, Whole), then a summary written first, by the model that answered last or by the side model;
+back into a coding agent whose session of the chat is still up, the form the turns it missed go in; into Filament's
+loop **Send as it is** or a summary first. The turn ends at
+its next step (Filament's loop at a round's start; a coding agent once a call of its own ended with none still
+running and none of its own background agents at work, never at the call that proposes a plan), its reply closing on
+Filament's line, and Filament starts the next turn there by itself with what you chose, its row saying *Filament
+went on by itself on Claude Code — you moved this chat there from Claude Opus 5.5 while the turn above ran*. The card
+reads *Moving to …* until that turn ends; what you send meanwhile waits in the queue and goes once that turn ended
+done. Your **Stop** wins: a stopped turn moves nothing, and a Stop while the summary is written starts nothing. A
+turn that ends by itself before its next step moves nothing either: your next message asks as any switch does. A
+move switched elsewhere again before it went on starts nothing there.
+
+**What you see.** While the turn runs on what it began on, everything that reads the running turn follows the turn,
+not the picker: the context ring, the meter, the coding agent named, the plan notice over the box, the Account
+widget and the Cache card's *next request goes where*. Hovering the model or effort chip says *This turn runs on …*
+and, before you change anything, whether a change can reach it at its next step (Filament's loop, Codex, Claude Code,
+Cursor's CLI: the card asks) or reaches only its next turn (every other coding agent); once you have changed it, when
+the turn takes the change. Where the turn switched, the conversation has a quiet
+line between the two steps' work, *Switched to Claude Sonnet 5.5* or *Switched the effort from high to low*, folded
+under *Worked for* with the rest of the work. The footer, the turn's record and memory's outcome name the model the
+turn ended on, and a turn of Filament's loop that ran on two models lists each with what its rounds did. Codex
+reports no usage by model, so its footer names the model it ended on alone.
+
+**From a shell.** `filament set model.name <model> --chat <id>` on a chat whose turn runs says the switch it may follow
+and that the turn goes on as it runs; `--now` answers the card's step, and `--carry <form>` says what a move carries
+(into a coding agent `words`, `fold`, `fold+2` or `plain`; into Filament's loop `send`; either way `handoff` or `side`
+for a summary written first). `filament set model.effort high --chat <id> --now` switches the level. Through the API:
+`GET /api/sessions/<id>/switch` reads the switch (with `takes`, the parts of a change of its own model or effort a
+coding agent's turn follows inside it, null on Filament's loop, which follows every change), `POST` with `{ "when": "step" | "next", "id": …, "carry": … }`
+answers it, and `GET /api/sessions/<id>/switch/weights` says what each way weighs.
 
 ### A client's chat, and two tabs
 

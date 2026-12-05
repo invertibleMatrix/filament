@@ -154,7 +154,10 @@ that lets this machine's **Agents** in (skill **filament-machines**):
 - **Archiving the lead asks**: **Archive all** (its threads and theirs) or **Only this chat**, which leaves them under
   the nearest chat above that is not archived. An archived thread's worktree is put away and its branch kept, never
   one with uncommitted or untracked files, a locked one or one another chat works in; brought back, its folder is
-  made again on its branch.
+  made again on its branch. A lead brought back brings back the threads **Archive all** archived with it, and the
+  page says how many ("Ship remote access v2 and its 2 threads are back"); a thread archived on its own stays
+  archived. A folder git does not make again (its branch deleted) is said with its branch and git's words: the
+  thread is back all the same, and its next message tries again.
 - **Detach from its lead** (the thread's right-click) makes it a chat of its own: letters stop, *Thread of …* goes, and
   it keeps its folder and branch.
 - **A thread on another machine** shows under its lead as any thread. Its Threads pane card says *On <machine>* (and

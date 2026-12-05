@@ -173,8 +173,9 @@ outside it, is refused), the Prompts page (`agentLoop.systemPrompt`), Rules, Rou
 1. Find the row above. Read first: `/settings <path>` in a chat, `filament settings get <path>` for Filament's own,
    or `filament settings show --defaults` (`--chat <id>`, `--project <folder>`) for what a chat takes there.
 2. One chat: `/set <path> <value>` in it (or its sheet), or `filament set <path> <value> --chat <id>` from a shell
-   (`filament chats` lists the ids; it takes at the chat's next turn). Every chat that chose nothing:
-   the New chats page under All chats, or `filament set <path> <value> --defaults`. A project: the page with
+   (`filament chats` lists the ids; it takes at the chat's next turn, or with `--now` a model or effort reaches a turn
+   running there at its next step, as the card over the box asks: skill **filament-chats**). Every chat that chose
+   nothing: the New chats page under All chats, or `filament set <path> <value> --defaults`. A project: the page with
    **Applies to** on it, or `--project <folder>`, which takes only the repository's own settings (`privacy.learn`,
    `privacy.index`) and says so for the rest. `--unset` in place of the value goes back to the layers below.
 3. Filament's own: the page, or `filament settings set <path> <value>`. Say what it will do first; one refused while the

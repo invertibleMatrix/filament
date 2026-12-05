@@ -1,6 +1,6 @@
 ---
 name: filament-coding-agents
-description: The coding agents Filament drives — Claude Code, Codex, Cursor (its CLI or its SDK), Grok Build, Qoder, Antigravity: installing and connecting each, signing in and its accounts, every plan at once (Library › Accounts & limits), Settings › Coding agents step by step, updates, model names and effort, Filament's tools in each, why an agent's turn failed, and an agent's own `acp` settings. Load it when the person asks to install, connect, sign in or update a coding agent, about an agent's accounts or plan, or why an agent's turn failed.
+description: The coding agents Filament drives — Claude Code, Codex, Cursor (its CLI or its SDK), Grok Build, Qoder, Antigravity: installing and connecting each, signing in and its accounts, every plan at once (Library › Accounts & limits), Settings › Coding agents step by step, updates, model names and effort, a model or effort switched while its turn runs, Filament's tools in each, why an agent's turn failed, and an agent's own `acp` settings. Load it when the person asks to install, connect, sign in or update a coding agent, about an agent's accounts or plan, or why an agent's turn failed.
 ---
 
 # Coding agents in Filament
@@ -130,6 +130,30 @@ name and stays: `agents off <id>` turns it off.
   Its row in the left bar draws a bar per account and how many can run now (*3/4*): red only when none can; an
   account whose agent's program isn't on this computer runs nothing here.
   `filament agents limits` says the same in words: pick an account that can run before a long job.
+
+## A switch while its turn runs
+
+A model or level picked while an agent's turn runs is asked on the card over the box (skill **filament-chats**):
+**At its next step** or **From its next turn**. Its next step is a call of the agent's own ended with none running.
+
+- **Codex** takes another of its models or levels there: Filament interrupts its turn (nothing undone) and its next
+  turn in the same thread names the change; its model is told to go on where it left off. Where its hook after a call
+  is still to come, the switch waits for it. Fast mode and the tier wait for its next turn, as does another mode.
+- **Claude Code** (adapter 0.93.0 or later) **and Cursor's CLI**: cut at that step, the session set to the change, the
+  turn carried on in the same session, its mode kept. What the session refuses is said and set back, and the agent
+  goes on. On Claude Code a model of another window size (`opus` to `opus[1m]`) waits for the next turn (its session
+  keeps the compaction line it opened with). A model it runs in a process of its own, and any change on an older
+  adapter, is offered the step, and the turn says there that it cannot: its next turn takes it.
+- **Antigravity, Grok Build, Qoder, Cursor's SDK, other ACP agents**: a change of their own model or level waits for
+  their next turn; the card says so.
+- **Another engine or account** (another agent, Filament's loop, another login, another `model.window`): every agent's
+  turn ends at its next step (none of its own background agents at work, never at the call that proposes a plan), and
+  Filament starts the next turn there carrying what the card chose (`words`, `fold`, `fold+2`, `plain`, or a summary
+  first: `handoff`, `side`). What is sent meanwhile waits; a Stop wins; a turn ending first moves nothing.
+- After it: the footer, the record and memory's outcome name the model the turn ended on, and agents it launches
+  after the switch run on that model. Codex counts no usage by model, so its footer names the one it ended on.
+- From a shell: `filament set model.name <model> --chat <id> --now`, with `--carry <form>` for a move; without
+  `--now` the running turn goes on as it is, and its next turn takes the change.
 
 ## Filament's tools in each agent
 
