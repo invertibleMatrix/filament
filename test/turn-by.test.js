@@ -552,8 +552,8 @@ describe("core/turn-by.js", () => {
     const { TURN_BY } = await load();
     assert.ok(Object.isFrozen(TURN_BY));
     const kinds = Object.keys(TURN_BY);
-    for (const k of ["person", "wake", "goal", "resume", "sync", "beside", "flow", "thread", "watch", "guide", "routine", "ask", "team", "agent", "unanswered"]) assert.ok(kinds.includes(k), k);
-    assert.equal(kinds.length, 15, "and no other");
+    for (const k of ["person", "wake", "goal", "resume", "sync", "beside", "flow", "thread", "watch", "guide", "routine", "ask", "team", "agent", "unanswered", "switch"]) assert.ok(kinds.includes(k), k);
+    assert.equal(kinds.length, 16, "and no other");
     const keys = JSON.stringify(Object.keys(TURN_BY.person).sort());
     for (const k of kinds) {
       assert.ok(Object.isFrozen(TURN_BY[k]), k);
@@ -562,7 +562,7 @@ describe("core/turn-by.js", () => {
     assert.deepEqual(kinds.filter((k) => TURN_BY[k].person), ["person"]);
     assert.deepEqual(kinds.filter((k) => !TURN_BY[k].input), ["agent"]);
     assert.deepEqual(kinds.filter((k) => TURN_BY[k].opens).sort(), ["ask", "routine", "team"]);
-    assert.deepEqual(kinds.filter((k) => TURN_BY[k].line).sort(), ["goal", "resume", "unanswered", "wake"]);
+    assert.deepEqual(kinds.filter((k) => TURN_BY[k].line).sort(), ["goal", "resume", "switch", "unanswered", "wake"]);
     // A watcher's guidance: Filament's own, its message the content posted, in a chat that has turns; no older boolean.
     assert.deepEqual({ ...TURN_BY.guide }, { person: false, woken: false, line: false, opens: false, input: true, flag: null, what: "the watcher's guidance" });
   });

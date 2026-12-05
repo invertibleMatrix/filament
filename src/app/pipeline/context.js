@@ -85,7 +85,8 @@
  * A change of the chat's model or effort a running turn follows, as `SwitchHook.now` hands it: `id` names it, `kind`
  * what it is to the turn (core/switch-kind.js: `effort`, `model`, or `engine`, which ends the turn for the next to start
  * on it), `name` the name the turn sends on it, `from` what the turn runs on, `to` what the change runs on, `carry` what
- * a move to another engine carries (one of CARRY_FORMS, null for the chat's own).
+ * a move to another engine carries (into a coding agent one of CARRY_FORMS, into Filament's loop one of LOOP_CARRIES;
+ * null for the chat's own).
  * @typedef {{ id: number, kind: import("../../core/switch-kind.js").SwitchKind, changed: import("../../core/switch-kind.js").SwitchPart[],
  *   cache: "keeps" | "rewrites" | "cold", account: boolean, name: string, from: import("../../core/switch-kind.js").RunsOn,
  *   to: import("../../core/switch-kind.js").RunsOn, carry: string | null }} TurnSwitchTo
@@ -96,10 +97,13 @@
  * follows from there (never `none`), or null; `switched(id)`, once it runs on the change it was handed, which is then what it runs on
  * (false where that was not the one handed, or a move to another engine); `cannot(id, why)`, where the turn cannot follow
  * the change it was handed (its next turn runs on it), said on the feed (false where that was not the one handed).
+ * `moving(id)`: where the change it was handed is a move to another engine (`engine`), the turn ends at this step for
+ * the next to start there, and takes the line its reply closes on (switch-question.js `movedLine`); null where that was
+ * not the one handed, or no move. The service starts the next turn once this one has ended.
  * `soFar(read)`: the turn hands over, once, how to read what it holds so far (`SwitchSoFar`), for what a change weighs it
  * at while it runs (service.js `switchWeights`); `read` answers null while it holds nothing yet.
  * @typedef {{ now: () => TurnSwitchTo | null, switched: (id: number) => boolean, cannot: (id: number, why: string) => boolean,
- *   soFar?: (read: () => SwitchSoFar | null) => void }} SwitchHook
+ *   moving?: (id: number) => string | null, soFar?: (read: () => SwitchSoFar | null) => void }} SwitchHook
  */
 
 /**

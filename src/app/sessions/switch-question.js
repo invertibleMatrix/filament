@@ -148,3 +148,18 @@ export function switchWords(q) {
  * point. @param {string} to the name of the side switched to, as the page says it
  */
 export const movedLine = (to) => `[Filament: the chat moved to ${to} here, while this turn ran: ${to} goes on from this point in the next turn.]`;
+
+/**
+ * The message of the turn Filament starts on the side the chat moved to while a turn ran (`by: "switch"`): where it
+ * came from, and that it goes on from where that turn ended. @param {string} from @param {string} to  each side as the
+ * page names it
+ */
+export const movedOnLine = (from, to) =>
+  `[Filament: the person moved this chat to you (${to}) from ${from} while ${from}'s turn ran. That turn ended at its last step, where the conversation above ends: go on from there with what the person asked.]`;
+
+/**
+ * What a move into Filament's loop carries, as its switch's card offers it (`SwitchQuestion` with `loop`): the chat's
+ * copy as composed for the loop (`send`), or a summary written first, by the side the turn ran on from what it holds
+ * (`handoff`) or by the session's side model (`side`). A move into a coding agent carries one of CARRY_FORMS instead.
+ */
+export const LOOP_CARRIES = Object.freeze(["send", "handoff", "side"]);

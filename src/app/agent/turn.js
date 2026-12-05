@@ -2352,12 +2352,17 @@ export function createAgentLoopTurn(deps) {
      * its level (`promptModel`), and the tools and the reply's room are the same model's: none of them moves. Another
      * model, or the same through another provider or in another window (`model`): the turn goes on on it as `profileOn`
      * says, or, where it cannot (`cannotFollow`), says why (`switching.cannot`) and its next turn runs on it. A move to
-     * another engine waits for the next turn. → what the loop tells of it, or null.
+     * another engine, provider or account (`engine`) ends the turn at this round's start, its reply closing on the line
+     * the service hands back (`switching.moving`), and the next turn starts there. → what the loop tells of it, or null.
      * @returns {import("./loop.js").SwitchTaken | null}
      */
     const takeSwitch = switching
       ? () => {
           const s = switching.now();
+          if (s?.kind === "engine") {
+            const line = switching.moving?.(s.id) ?? null;
+            return line ? { kind: s.kind, changed: s.changed, from: s.from, to: s.to, model: s.name, line } : null;
+          }
           if (!s || (s.kind !== "effort" && s.kind !== "model")) return null;
           const name = parseAgentModel(s.name)?.model || s.name;
           const cfgNow = config();
@@ -3041,7 +3046,8 @@ export function createAgentLoopTurn(deps) {
       graphTurn?.graphs.detach(graphTurn.chainId, rec.id);
       // A turn that ended on its own leaves each task of the planner's own still running idle where nothing is at work
       // on it, its commands and a come-back it set among what is (d-idle): the next turn's start says so.
-      if (graphTurn && !host && out?.status === "done") graphTurn.graphs.turnEnded(graphTurn.chainId, { commands: runningShellsOf(shellOwner.session).length > 0, comeBack: !!comeBackOf(graphTurn.chainId) });
+      // A turn that ended for a move to another engine goes on there at once: nothing it leaves is idle.
+      if (graphTurn && !host && out?.status === "done" && out.notice?.kind !== "moved") graphTurn.graphs.turnEnded(graphTurn.chainId, { commands: runningShellsOf(shellOwner.session).length > 0, comeBack: !!comeBackOf(graphTurn.chainId) });
       // A pause's resume reads what the turn's workers ask meanwhile (HarnessV3-TaskGraph-v2 TG2-D58).
       turnSoFar = door?.close({ paused: !!out?.pause && !host }) || null;
       // What the turn's first request took of the shells' ends, where no request of the turn came back whole

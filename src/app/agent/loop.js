@@ -183,8 +183,9 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
 /**
  * @typedef {object} LoopNotice  Filament's note at the end of a reply, for clients that draw no card (HarnessV3-Launch
  *   LD-D7): `kind` says which — a question (`ask`), a permission, a developer's stop, the output ceiling, the
- *   compaction line under `ask`, the window — and `text` is the block's words, exactly
- * @property {"ask" | "permission" | "stop" | "output" | "compaction" | "window"} kind
+ *   compaction line under `ask`, the window, a move to another engine the person chose while the turn ran (`moved`) —
+ *   and `text` is the block's words, exactly
+ * @property {"ask" | "permission" | "stop" | "output" | "compaction" | "window" | "moved"} kind
  * @property {string} text
  * @property {boolean} [quoted]  a stop that came with the developer's words: the note quotes them
  */
@@ -211,9 +212,11 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  */
 /**
  * A switch the turn took at a round's start (turn.js `takeSwitch`): what it is (core/switch-kind.js), what moved, what
- * the turn ran on and what it runs on from that round, and the name its rounds go to from there (`model`).
+ * the turn ran on and what it runs on from that round, and the name its rounds go to from there (`model`). A move to
+ * another engine (`engine`) runs no round here: the turn ends before it, its reply closing on `line`, and the next turn
+ * starts there.
  * @typedef {{ kind: import("../../core/switch-kind.js").SwitchKind, changed: import("../../core/switch-kind.js").SwitchPart[],
- *   from: import("../../core/switch-kind.js").RunsOn, to: import("../../core/switch-kind.js").RunsOn, model: string }} SwitchTaken
+ *   from: import("../../core/switch-kind.js").RunsOn, to: import("../../core/switch-kind.js").RunsOn, model: string, line?: string }} SwitchTaken
  */
 /**
  * @typedef {object} LoopArgs
@@ -3622,6 +3625,13 @@ async function loopTurn(a, ctl) {
     // model, or the same through another provider, so are the recoveries from a thinking block's or an image's refusal
     // and a cut's count, and the old model's thinking leaves (below); the same model in another window keeps its own.
     const took = a.takeSwitch?.() || null;
+    // A move to another engine, provider or account: no round of this turn goes there. The turn ends here, before this
+    // round's call, its reply closing on where the chat went, and the service starts the next turn there with what the
+    // person chose to carry (sessions/service.js `moveOn`).
+    if (took?.kind === "engine") {
+      notes.push(`agent: the person moved the chat to ${took.model} while the turn ran: the turn ended before round ${round + 1}, and the next turn goes on there`);
+      return endWith("done", { kind: "moved", text: String(took.line || "") });
+    }
     if (took) {
       const moved = switchWords(took.changed, took.from, took.to);
       const last = convo.at(-1);

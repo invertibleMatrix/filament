@@ -12,7 +12,7 @@
 // kind too — their own words in their chat —, read as the person's by none of what marks the person's writing.
 
 /**
- * @typedef {"person" | "wake" | "goal" | "resume" | "unanswered" | "sync" | "beside" | "flow" | "thread" | "watch" | "guide" | "routine" | "ask" | "team" | "agent"} TurnBy
+ * @typedef {"person" | "wake" | "goal" | "resume" | "unanswered" | "switch" | "sync" | "beside" | "flow" | "thread" | "watch" | "guide" | "routine" | "ask" | "team" | "agent"} TurnBy
  * @typedef {{
  *   person: boolean,
  *   woken: boolean,
@@ -53,6 +53,9 @@ export const TURN_BY = Object.freeze({
   // Filament's no for the person to a permission card the loop's turn paused on, nobody answered in its wait
   // (core/card-wait.js): the paused turn goes on past it.
   unanswered: kind({ person: false, woken: true, line: true, opens: false, input: true, flag: null, what: "Filament's answer to a card nobody answered" }),
+  // The turn that goes on on another engine, provider or account the person moved the chat to while its turn ran, which
+  // ended at its next step for it (sessions/service.js `moveOn`).
+  switch: kind({ person: false, woken: true, line: true, opens: false, input: true, flag: null, what: "the turn that goes on where the chat moved" }),
   // A sync from the project's Space, which the person ran (core/space.js).
   sync: kind({ person: false, woken: false, line: false, opens: false, input: true, flag: "sync", what: "the sync" }),
   // A team's or a flow's result reaching the main agent, or the turn a flow started In place opens (core/beside.js).

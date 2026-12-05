@@ -353,7 +353,8 @@ describe("the switch on the server", () => {
       t.s.patchSettings(t.id, { patch: { model: { name: "a/opus" } } });
       const p = t.s.switchOf(t.id)?.pending;
       assert.deepEqual([p?.kind, p?.changed, p?.cache, p?.account], ["engine", ["upstream", "agent", "model"], "cold", false]);
-      assert.throws(() => t.s.answerSwitch(t.id, { when: "step", carry: "everything" }), refused(400, /^carry is one of words, fold, fold\+2, plain/));
+      assert.throws(() => t.s.answerSwitch(t.id, { when: "step", carry: "everything" }), refused(400, /^into a coding agent, carry is one of words, fold, fold\+2, plain/));
+      assert.throws(() => t.s.answerSwitch(t.id, { when: "step", carry: "handoff" }), refused(400, /^into a coding agent, carry is one of/), "the loop's carries are the loop's");
       assert.equal(t.s.answerSwitch(t.id, { when: "step", carry: "fold" }).pending?.carry, "fold");
       const to = t.hook.now();
       assert.deepEqual([to?.kind, to?.carry, to?.name], ["engine", "fold", "a/opus"]);
@@ -361,6 +362,24 @@ describe("the switch on the server", () => {
       assert.equal(t.s.answerSwitch(t.id, { when: "next" }).pending?.carry, null, "next carries nothing");
       t.s.patchSettings(t.id, { patch: { model: { name: "opus", effort: "high" } } });
       assert.throws(() => t.s.answerSwitch(t.id, { when: "step", carry: "fold" }), refused(400, /^only a move to another engine/));
+    } finally {
+      await t.end();
+    }
+  });
+
+  // (fails before: yes — the hook had no `moving`, and an answer after the turn's engine said it moves was taken, the
+  // move fixed with the carry it was handed)
+  test("a move the turn's engine says it ends for is said once, and an answer after it is refused", async () => {
+    const t = await held("opus");
+    try {
+      t.s.patchSettings(t.id, { patch: { model: { name: "a/opus" } } });
+      t.s.answerSwitch(t.id, { when: "step", carry: "fold" });
+      const to = t.hook.now();
+      assert.equal(t.hook.moving?.(Number(to?.id) + 1), null, "not the change handed");
+      assert.match(String(t.hook.moving?.(Number(to?.id))), /^\[Filament: the chat moved to \S+ here, while this turn ran/);
+      assert.equal(t.hook.moving?.(Number(to?.id)), null, "once");
+      assert.throws(() => t.s.answerSwitch(t.id, { when: "next" }), refused(409, /^the turn ends at this step for the move to a\/opus/));
+      assert.throws(() => t.s.answerSwitch(t.id, { when: "step", carry: "plain" }), refused(409, /^the turn ends at this step/));
     } finally {
       await t.end();
     }

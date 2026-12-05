@@ -2233,6 +2233,12 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
    * @type {(chainId: string) => Promise<{ status: number, body: any }>}
    */
   let cardUnanswered = async (_chainId) => ({ status: 503, body: { error: "Filament is starting" } });
+  /**
+   * The turn that goes on where the person moved a chat while its turn ran (the owner's of 12-05): the chat's own turn,
+   * set once Filament can post one, below.
+   * @type {(chainId: string) => Promise<{ status: number, body: any }>}
+   */
+  let switchTurn = async (_chainId) => ({ status: 503, body: { error: "Filament is starting" } });
   // Letters between chats (the owner's of 11-04): a chat's agent writes another chat with its envelope tool, and the
   // registry delivers it sealed — into that chat's running turn, or woken for it.
   // One between a thread and its lead is kept for both chats' cards, and the `turns` topic says so: a page showing either
@@ -2435,6 +2441,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // A permission card nobody answered in its wait: Filament says no for the person, and the paused turn goes on (the
     // owner's of 11-30).
     cardUnanswered: (chainId) => cardUnanswered(chainId),
+    // A move to another engine, provider or account the person made while the chat's turn ran: that turn ended at its
+    // next step, and this one goes on there (the owner's of 12-05).
+    switchTurn: (chainId) => switchTurn(chainId),
     idleWake,
     // Each message of the person's tells letters which chats its agent may write to (the owner's of 11-04).
     letters,
@@ -2864,6 +2873,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   /** The turn Filament sends a chat to go on with its cut turn (TG2-D83). */
   const postResume = (/** @type {string} */ chainId) => postOwnTurn(chainId, { by: "resume" });
   cardUnanswered = (chainId) => postOwnTurn(chainId, { by: "unanswered" });
+  switchTurn = (chainId) => postOwnTurn(chainId, { by: "switch" });
   /** The turn Filament sends a chat as a background command ends (HarnessV4_Four_Plan E21, FO-D49). */
   const postWake = (/** @type {string} */ chainId) => postOwnTurn(chainId, { by: "wake" });
   // Another agent's report that came for the agent while no turn ran wakes the chat too (the owner's of 10-28). A chat it

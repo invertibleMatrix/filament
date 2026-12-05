@@ -1824,6 +1824,11 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
     held: () => heldNow,
     /** When the agent's own compaction last ended this turn (ms), 0 for none. */
     compactedAt: () => compactedAt,
+    /**
+     * Whether the agent is between steps of its own: no call of its own still runs, and none of its own agents works in
+     * the background — where a move to another engine may end its turn (acp-turn.js).
+     */
+    quiet: () => ![...calls.values()].some((c) => !c.nested && !c.ended) && ![...subs.values()].some((s) => s.background && !s.ended),
     /** What the turn did, counted for the request's record. */
     counts() {
       return {

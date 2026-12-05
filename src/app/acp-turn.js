@@ -2017,6 +2017,14 @@ export function createAcpTurn(deps) {
     let summarySpent = null;
     /** The run's stop: the agent cancels its turn (`session/cancel`), which then ends in the stop's words. */
     const stopCtl = new AbortController();
+    /**
+     * A move to another engine, provider or account the person said step to while the turn ran (`switching`, the
+     * owner's of 12-05): the agent cancels its turn at its next step, which then ends on the line saying where the chat
+     * went (`movedAway`), no stop of anyone's — the service starts the next turn there.
+     */
+    const moveCtl = new AbortController();
+    /** @type {{ line: string, to: string } | null} */
+    let movedAway = null;
     /** A Force stop ends the turn at once, whatever the agent does with its cancel: what it sends after is no one's. */
     let forced = false;
     /** @type {(v: "forced") => void} */
@@ -4365,6 +4373,11 @@ export function createAcpTurn(deps) {
       if (callStarts) quietSteps.call();
       run.agent?.take(ev);
       onEvent(ev);
+      // A call of the agent's own that ended with none of its own still running and none of its own agents at work is its
+      // next step: a move the person said step to ends the turn there (`moveIfAsked`). Never at the call that proposes a
+      // plan (`switch_mode`, Claude's ExitPlanMode), whose answer a cancel would end.
+      if (switching && !movedAway && ev?.type === "tool" && !ev.subagent && !ev.parentToolCallId && ev.kind !== "switch_mode" && (ev.status === "completed" || ev.status === "failed" || !!ev.notRun) && run.agent?.quiet())
+        moveIfAsked();
       // Its text, or the reply's message, went with this event: the turn goes on to no backup now.
       keptIfSure();
       sawWork(ev);
@@ -4390,6 +4403,20 @@ export function createAcpTurn(deps) {
           compacting?.release();
         }
       }
+    };
+    /**
+     * At the agent's next step: where the person said step to a move to another engine, provider or account
+     * (`switching.now()` hands it), the service takes the turn's end for it (`switching.moving`) and the agent cancels its
+     * turn here — not stopped: its reply closes on where the chat went, and the next turn goes on there. Another change
+     * is followed in the same session, or waits for the next turn.
+     */
+    const moveIfAsked = () => {
+      const s = switching?.now() || null;
+      if (s?.kind !== "engine" || stopCtl.signal.aborted || clientAbort.signal.aborted) return;
+      const line = switching?.moving?.(s.id) ?? null;
+      if (!line) return;
+      movedAway = { line, to: s.name };
+      moveCtl.abort();
     };
     /** Whether a prompt was written to the agent (its bridge's `sent` step): the turn made a model call, or tried to. */
     let promptSent = false;
@@ -4935,7 +4962,8 @@ export function createAcpTurn(deps) {
      * @returns {Promise<string | null>}
      */
     const owed = async (r) => {
-      if (forced || stopCtl.signal.aborted || clientAbort.signal.aborted || r?.clientAction || r?.planBack || (r?.stopReason !== "end_turn" && !r?.keptEnd)) return null;
+      // Nor one that ended for a move to another engine (`movedAway`): what it owes goes on there.
+      if (forced || stopCtl.signal.aborted || clientAbort.signal.aborted || movedAway || r?.clientAction || r?.planBack || (r?.stopReason !== "end_turn" && !r?.keptEnd)) return null;
       // What comes back after its compaction, where nothing took it yet, goes first with either prompt below, as with a
       // wake's: a prompt goes anyway, and the block would else wait for a turn after it — heard once that prompt reached
       // the agent (`wakeWent`).
@@ -5716,7 +5744,8 @@ export function createAcpTurn(deps) {
             );
             if (visible() !== hadVisible) onEvent({ type: "text", own: true, text: "\n---\n" });
           }
-          const signal = AbortSignal.any([clientAbort.signal, stopCtl.signal]);
+          // A move the person said step to cancels the agent's turn as a stop does (`moveCtl`), and is none.
+          const signal = AbortSignal.any([clientAbort.signal, stopCtl.signal, moveCtl.signal]);
           const prompted = {
             upstream,
             modelId,
@@ -6063,7 +6092,8 @@ export function createAcpTurn(deps) {
         // does: its next start says so. A task the agent runs by itself in the background — Claude's command or agent,
         // whose end begins a turn of its own — is at work too (the review of 11-11: its turn was said to have left
         // nothing at work while its own command ran on).
-        if (!agentFailed && !host && !ownCycle && !handedBack && graphOn && graphs && memChain && !stopCtl.signal.aborted && !clientAbort.signal.aborted)
+        // Not one that ended for a move to another engine, which goes on there at once.
+        if (!agentFailed && !host && !ownCycle && !handedBack && graphOn && graphs && memChain && !stopCtl.signal.aborted && !clientAbort.signal.aborted && !movedAway)
           graphs.turnEnded(memChain, { commands: ownWorkRuns(), comeBack: !!comeBackOf(memChain) });
         // A sub-agent's exchange is over, however it ended: its agent lets go of the session, so nothing of the agent's
         // stands in the sub-agent's worktree when its work is captured and the folder goes — the servers the door started
@@ -6097,6 +6127,19 @@ export function createAcpTurn(deps) {
       const led = ledGraph ? graphs?.get(ledGraph) : null;
       const holds = !!led && !led.closed;
       if (!forced) (rec.priorChanges ||= []).push(waitStopped ? `acp: the developer stopped the turn while ${agentName} waited for ${leadTeam ? "its workers" : "Filament's sub-agents"}, ${holds ? "its task graph held and the workers at its tasks stopped; the others run on" : "who run on"}` : `acp: the developer stopped the turn; ${agentName} cancelled it`);
+    }
+    // A move to another engine, provider or account the person said step to (`moveIfAsked`): the agent cancelled its turn
+    // at its next step, and the turn ends on where the chat went, as a stop ends in its words — the notice first, then the
+    // line as the reply's last block —, no stop of anyone's. A stop that came as well is the turn's end.
+    // Set by `moveIfAsked` as the agent's events came: read as its type, not as the null it was declared with.
+    const away = /** @type {{ line: string, to: string } | null} */ (movedAway);
+    const moveEnded = away && !stoppedBy && !clientAbort.signal.aborted && !result?.clientAction ? away : null;
+    if (moveEnded) {
+      events.publish(topic, { type: "notice", kind: "moved", text: moveEnded.line });
+      collector.breakBlock();
+      const apart = harness || !col.text || col.text.endsWith("\n\n") ? "" : col.text.endsWith("\n") ? "\n" : "\n\n";
+      onEvent({ type: "text", own: true, text: apart + moveEnded.line });
+      (rec.priorChanges ||= []).push(`acp: the person moved the chat to ${moveEnded.to} while the turn ran: ${agentName} cancelled its turn once a call of its own ended, and the next turn goes on there`);
     }
     // The agent needs the client's hands: this reply ends with the tool call; the turn waits for the next request.
     /** @type {any} */
@@ -6159,7 +6202,7 @@ export function createAcpTurn(deps) {
     // (`endedAs`), the wire's own word kept in the record's note below.
     const keptEnd = result.keptEnd || null;
     const endedAs = keptEnd ? "end_turn" : result.stopReason;
-    const stopWords = action || stoppedBy || result.planBack ? null : keptEnd ? describeKeptEnd(keptEnd, agentName) : describeStopReason(result.stopReason, agentName, { harness: chatTurn });
+    const stopWords = action || stoppedBy || result.planBack || moveEnded ? null : keptEnd ? describeKeptEnd(keptEnd, agentName) : describeStopReason(result.stopReason, agentName, { harness: chatTurn });
     // When Filament may explain an unusual stop reason in the reply itself:
     //   • the turn FAILED (refusal, cancelled) — there is no answer to read, and most chat clients do not surface the
     //     mapped stop reason, so without a sentence the user just sees silence or a stray tool line;
