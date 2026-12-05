@@ -2284,6 +2284,11 @@ export function createAgentLoopTurn(deps) {
      */
     const sentProfile = () => lastCall?.profile || profile;
     /**
+     * The model and thinking the turn runs on now: what a sub-agent, a team's worker or a graph task it starts runs on,
+     * a switch it took among them (the owner's of 12-05). One running already keeps its own.
+     */
+    const runsNow = () => ({ model: profile.model, thinking: profile.thinking });
+    /**
      * Why the turn cannot go on on another model in this run, or null. It keeps the toolset it holds, byte for byte: the
      * new model must take tools as the old did (one that takes none runs in words, its prompt saying why; one that takes
      * them where the old took none needs all a tool needs set up, as a turn does when it starts), and every wire its
@@ -2655,6 +2660,7 @@ export function createAgentLoopTurn(deps) {
             readsAs: teamReads,
             model,
             thinking,
+            runsNow,
             // The loop's request as it stands, on the profile its rounds are sent with now.
             fork: () => (liveConvo ? { body: { ...forkBaseOf(profile), messages: structuredClone(liveConvo) }, headers: forkHeaders, tokens: liveWeigh?.() ?? null, names: mcpNames } : null),
             cache: cacheSnapshot,
@@ -2688,7 +2694,7 @@ export function createAgentLoopTurn(deps) {
       // Its check goes to each of its members that changes files (the plan's p6).
       const team = { key: leadTeam.key, name: leadTeam.name, members: leadTeam.members, models: leadTeam.models, check: leadTeam.check };
       /** @param {import("./subagents.js").ToolLaunch} o @returns {import("./team-tools.js").TeamCall} */
-      const teamCall = (o) => ({ chainId: String(saChain), lead: { runId: rec.id, callId: o.id }, cwd: root, mode: fixedMode, readsAs: teamReads, model, thinking, team, input: o.input, reads: superviseOn });
+      const teamCall = (o) => ({ chainId: String(saChain), lead: { runId: rec.id, callId: o.id }, cwd: root, mode: fixedMode, readsAs: teamReads, ...runsNow(), team, input: o.input, reads: superviseOn });
       launcher = {
         run: (o) => teamTools.agent(teamCall(o)),
         worker: (o) => teamTools.worker(teamCall(o)),
@@ -2713,7 +2719,7 @@ export function createAgentLoopTurn(deps) {
       const line = forkLineOf(sessionWindowFor(config(), profile.model, (docNow() || memState?.sit?.settings)?.model?.window).tokens, sideLineMostNow(config()));
       return forkPays(snap ? { ...snap, tokens: forkWeight(snap.tokens + (Number(snap.reply) || 0), now), reply: 0 } : null, line, Date.now());
     };
-    graphTurn?.graphs.attach(graphTurn.chainId, { runId: rec.id, cwd: root, mode: fixedMode, readsAs: teamReads, model, thinking, team: leadTeam ? { key: leadTeam.key, name: leadTeam.name, members: leadTeam.members, check: leadTeam.check } : null, forkable: leadTeam ? null : forkable });
+    graphTurn?.graphs.attach(graphTurn.chainId, { runId: rec.id, cwd: root, mode: fixedMode, readsAs: teamReads, model, thinking, runsNow, team: leadTeam ? { key: leadTeam.key, name: leadTeam.name, members: leadTeam.members, check: leadTeam.check } : null, forkable: leadTeam ? null : forkable });
     // The person's notes into this turn, weighed aside by a fork of it where the switch is on, or the person asked for
     // one (the owner's forked steer of 11-04; off unless turned on, 11-05): only where its newest request was read from
     // the cache or wrote to it, the conversation still starts with what it sent, and a fork of it pays — the turn's own

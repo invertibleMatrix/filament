@@ -9498,10 +9498,12 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
      * task graph's sub-agents while they run or merge (HarnessV3-TaskGraph G2-7). `before`: what a pause handed its
      * resume (`close`'s) — the background launches the turn made before it, the resumed turn's own as they were
      * (HarnessV3-Views V6-17), and its runs so far, whose launches this turn's inbox counts as its own (the bug
-     * report's L10).
+     * report's L10). `model` and `thinking`: what the turn began on; `runsNow`, what it runs on now, read at each launch
+     * (a switch the turn took, the owner's of 12-05: what launches after it runs on it), missing for a turn that never
+     * moves.
      * @param {{ chainId: string, runId: string, cwd: string, mode: import("./prompt.js").PermissionMode | null,
      *   readsAs?: import("./prompt.js").PermissionMode | null, model: string, thinking: any,
-     *   fork: LiveTurn["fork"], cache?: LiveTurn["cache"], emit?: LiveTurn["emit"], lead?: boolean,
+     *   runsNow?: (() => { model: string, thinking: any }) | null, fork: LiveTurn["fork"], cache?: LiveTurn["cache"], emit?: LiveTurn["emit"], lead?: boolean,
      *   round?: LiveTurn["round"], owes?: (() => Promise<void> | null) | null, before?: TurnSoFar | null,
      *   looks?: { seconds: () => number, lean?: boolean, who?: import("./looks.js").Crewed, head: (sa: { progress: Progress }, at: number) => string[] } | null,
      *   opens?: (() => boolean | null) | null, attach?: (() => import("./attach.js").AttachFrom) | null }} t
@@ -9518,7 +9520,9 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
      *   turn's own background launches and its runs, which a pause hands to its resume; `paused`: it lets go on a pause,
      *   whose resume reads what its workers ask meanwhile (HarnessV3-TaskGraph-v2 TG2-D58)
      */
-    openTurn({ chainId, runId, cwd, mode, readsAs = undefined, model, thinking, fork, cache = null, emit = null, lead = false, round = null, owes = null, before = null, looks: reading = null, opens = null, attach: attachFrom = null }) {
+    openTurn({ chainId, runId, cwd, mode, readsAs = undefined, model, thinking, runsNow = null, fork, cache = null, emit = null, lead = false, round = null, owes = null, before = null, looks: reading = null, opens = null, attach: attachFrom = null }) {
+      /** The model and thinking the turn runs on now: what a launch now runs on. */
+      const onNow = () => runsNow?.() || { model, thinking };
       const c = chainState(chainId);
       /** @type {LiveTurn} */
       const live = { runId, runs: new Set([...(before?.runs || []), runId]), inbox: c.queue.splice(0), own: new Set(before?.own || []), fork, cache, emit, lead, launched: Number(before?.launched) || 0, round, closed: false, wake: new Set(), shown: new Set(), looks: null, watched: null, opens: opens || (() => true) };
@@ -9676,7 +9680,9 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
             if (!followed && view === "fork" && naming.length) throw new Error(`a fork runs as the main agent's request does, its model and effort with it — leave ${listed(naming)} out, or choose another context`);
             // A model several accounts serve runs on the one the chat's agent runs on, where it is one of them; where the
             // person set the list its card runs from, on that list alone, at its efforts (the owner's of 11-19).
-            const chosen = followed || on ? null : await agentChoice(chainId, input, { card: cardOf(own ? String(workerFor(named, kind)) : kind), model: model || null });
+            // What the turn runs on as its agent calls: a launch the card holds starts on it at the Accept, as the card says.
+            const parentOn = onNow();
+            const chosen = followed || on ? null : await agentChoice(chainId, input, { card: cardOf(own ? String(workerFor(named, kind)) : kind), model: parentOn.model || null });
             if (chosen && !chosen.ok) throw new Error(chosen.error);
             // The graph task a coding agent's launch is for (10-28), or its follow-up's (11-09): refused in words before
             // anything starts.
@@ -9749,7 +9755,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
              * @param {boolean} bg @param {LaunchParent} par
              */
             /** What `launch` is asked, here or at the card's Accept. @param {boolean} bg @param {LaunchParent | null} par */
-            const asked = (bg, par) => ({ origin: /** @type {const} */ ("agent"), chainId, prompt: input?.prompt, description: input?.description, ...(own ? { worker: kind, view } : { as: kind }), ...(savedCard ? { said: true } : {}), ...(handed ? { changes: handed } : {}), ...(chosen?.ok ? chosen.fields : {}), ...(attached ? { images: attached.images, attachedFiles: attached.files } : {}), background: bg, cwd, mode, ...(readsAs !== undefined ? { readsAs } : {}), parentModel: model, thinking, parent: par, ...(inBatch ? { batch: inBatch } : {}), ...(taskId ? { looksAt: taskId } : {}) });
+            const asked = (bg, par) => ({ origin: /** @type {const} */ ("agent"), chainId, prompt: input?.prompt, description: input?.description, ...(own ? { worker: kind, view } : { as: kind }), ...(savedCard ? { said: true } : {}), ...(handed ? { changes: handed } : {}), ...(chosen?.ok ? chosen.fields : {}), ...(attached ? { images: attached.images, attachedFiles: attached.files } : {}), background: bg, cwd, mode, ...(readsAs !== undefined ? { readsAs } : {}), parentModel: parentOn.model, thinking: parentOn.thinking, parent: par, ...(inBatch ? { batch: inBatch } : {}), ...(taskId ? { looksAt: taskId } : {}) });
             const startNow = async (bg, par) => {
               if (helpKey) helping.set(helpKey, null);
               const r = await (async () => {
@@ -9803,7 +9809,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
                 letGo();
                 throw new Error("Not started: the turn ended");
               }
-              const runsOn = String((would?.ok && would.dry?.model) || (chosen?.ok && chosen.fields?.model) || input?.model || model || "");
+              const runsOn = String((would?.ok && would.dry?.model) || (chosen?.ok && chosen.fields?.model) || input?.model || parentOn.model || "");
               const where = on ? "machine" : copy ? "copy" : "folder";
               // Another machine picks its own model where none is named.
               const declines = !on && !runsOn ? "no model is named for it" : "";

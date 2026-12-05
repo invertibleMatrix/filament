@@ -75,8 +75,10 @@ import { repoOf } from "../../adapters/git/snapshot.js";
  *   the session's
  * @property {import("./prompt.js").PermissionMode | null} [readsAs]  what its tasks' sub-agents that may only read read
  *   under, a team's that changes no file (subagents.js `LaunchSpec.readsAs`); missing: `mode`
- * @property {string} model
- * @property {any} thinking
+ * @property {string} model  the model it began on
+ * @property {any} thinking  the thinking it began with
+ * @property {(() => { model: string, thinking: any }) | null} [runsNow]  what it runs on now, read at each start (a switch
+ *   the turn took, the owner's of 12-05: what starts after it runs on it); missing: `model` and `thinking`
  * @property {{ key: string, name: string, members: readonly import("../../core/roster.js").Member[], check?: string | null } | null} team  the
  *   team whose lead runs the turn: the graph's work starts as its workers, each a member of the team with the team's
  *   own line for it (G3-2) — one that changes files given the team's check, where it names one (the plan's p6)
@@ -110,6 +112,9 @@ import { repoOf } from "../../adapters/git/snapshot.js";
  * one; the developer's folder is asked. @param {{ folder: "copy" | "yours" }} side
  */
 const sideWhere = (side) => (side.folder === "yours" ? { worktree: false } : { worktree: true });
+
+/** The model and thinking a turn runs on now: what a task started now runs on. @param {GraphTurn} turn */
+const onNow = (turn) => turn.runsNow?.() || { model: turn.model, thinking: turn.thinking };
 
 /** What a thread a task cannot name says while memory is not there (E28). */
 const NO_MEMORY = "memory is off for this session, so no thread of it can go on the graph";
@@ -430,7 +435,7 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
   // model's; under a lead, its crew's.
   const free = (chainId) => {
     const turn = turns.get(chainId);
-    return Math.max(0, registry.slots(chainId, "workers", turn && !turn.team ? turn.model : null) - (starting.get(chainId)?.size || 0));
+    return Math.max(0, registry.slots(chainId, "workers", turn && !turn.team ? onNow(turn).model : null) - (starting.get(chainId)?.size || 0));
   };
   /** How many lanes a command task may take now (V2-3): those no session's command task holds. */
   const freeLanes = () => Math.max(0, lanes - lanesHeld);
@@ -815,10 +820,11 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
       }
     });
     /** @param {boolean} own */
-    const holdOnCardNow = (own) =>
-      registry.holdTask?.(chainId, {
+    const holdOnCardNow = (own) => {
+      const model = onNow(turn).model;
+      return registry.holdTask?.(chainId, {
         runId: turn.runId,
-        view: { description: `${id}: ${t.name}`, kind: "builder", model: String(turn.model || ""), where: own ? "copy" : "folder", declines: turn.model ? "" : "no model is named for it" },
+        view: { description: `${id}: ${t.name}`, kind: "builder", model: String(model || ""), where: own ? "copy" : "folder", declines: model ? "" : "no model is named for it" },
         // Its sub-agent, started now; none where it still waits with the yes kept — no free slot, or no turn running —,
         // and starts as both come (the card says it waits to start); else what became of it, said as not started.
         start: () => {
@@ -843,6 +849,7 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
           registry.tell(chainId, { text: `[Filament: ${id} stays unstarted: the card for sub-agents that change files kept it with you. Change it to by: you and do it yourself.]`, from: "", description: "the task graph", spends: [], wrote: false });
         },
       });
+    };
   };
   const dispatch = (chainId) => {
     const turn = turns.get(chainId);
@@ -935,7 +942,8 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
       // One of the developer's side run, sent back, runs as they chose it: on their model at their effort, in its own copy
       // or their folder — its model named, as `launchSide` names it, so a fork on the planner's is refused it (the review
       // of 5b35e53aa).
-      const spec = { origin: "agent", chainId, prompt: briefText(graph, job.id, crewNow), description: `${job.id}: ${t.name}`, ...who, background: true, cwd: turn.cwd, mode: modeIn(chainId), ...readsIn(chainId), parentModel: t.side?.model || turn.model, ...(t.side ? { model: t.side.model } : {}), ...(t.side?.effort ? { effort: /** @type {any} */ (t.side.effort) } : {}), thinking: turn.thinking, task: { id: job.id, review: false }, requestId: turn.runId, waits: true, ...(t.side ? sideWhere(t.side) : {}), ...(Array.isArray(t.writes) && t.writes.length ? { files: { writes: [...t.writes] } } : {}), ...(check.length ? { grants: { check: [...check], mayRun: [] } } : {}) };
+      const on = onNow(turn);
+      const spec = { origin: "agent", chainId, prompt: briefText(graph, job.id, crewNow), description: `${job.id}: ${t.name}`, ...who, background: true, cwd: turn.cwd, mode: modeIn(chainId), ...readsIn(chainId), parentModel: t.side?.model || on.model, ...(t.side ? { model: t.side.model } : {}), ...(t.side?.effort ? { effort: /** @type {any} */ (t.side.effort) } : {}), thinking: on.thinking, task: { id: job.id, review: false }, requestId: turn.runId, waits: true, ...(t.side ? sideWhere(t.side) : {}), ...(Array.isArray(t.writes) && t.writes.length ? { files: { writes: [...t.writes] } } : {}), ...(check.length ? { grants: { check: [...check], mayRun: [] } } : {}) };
       const r = launchTask(spec, !turn.team && !!turn.forkable?.());
       if (r.ok) {
         graph = waitsFor(chainId, /** @type {Graph} */ (launched(graph, job.id, r.id, now(), as, r.workspace)), job.id, r);
@@ -1166,7 +1174,7 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
       else if (!t.reviews.length)
         // Under the session's agent its reader is the planner's model too, as a fork of it where that pays (10-26), else
         // from its brief — waiting for a slot where none is free (SUB-3), as its later rounds do.
-        r = launchTask({ origin: "agent", chainId, prompt: reviewBrief(graph, id, crewNow), description: `${id}: review of ${t.name}`, ...(turn.team && reader ? { team: workerOf(turn.team, reader.tag) } : { worker: "reviewer" }), background: true, cwd: turn.cwd, mode: modeIn(chainId), ...readsIn(chainId), parentModel: turn.model, thinking: turn.thinking, task: { id, review: true }, review: { of: agent, files: c.files.length, diff: c.diff, inFolder }, requestId: turn.runId, waits: true }, !turn.team && !!turn.forkable?.());
+        r = launchTask({ origin: "agent", chainId, prompt: reviewBrief(graph, id, crewNow), description: `${id}: review of ${t.name}`, ...(turn.team && reader ? { team: workerOf(turn.team, reader.tag) } : { worker: "reviewer" }), background: true, cwd: turn.cwd, mode: modeIn(chainId), ...readsIn(chainId), parentModel: onNow(turn).model, thinking: onNow(turn).thinking, task: { id, review: true }, review: { of: agent, files: c.files.length, diff: c.diff, inFolder }, requestId: turn.runId, waits: true }, !turn.team && !!turn.forkable?.());
       else r = registry.resumeTask(/** @type {string} */ (t.reviewer), { chainId, prompt: reviewAgainText(graph, id, changeBlock({ of: agent, files: c.files.length, diff: c.diff }, inFolder ? folderNote(agent) : changeNote(agent)), crewNow), requestId: turn.runId, waits: true });
       const reading = r.ok ? reviewLaunched(graph, id, r.id) : null;
       const next = r.ok ? reading && waitsFor(chainId, reading, id, r) : reviewStepRefused(graph, id, r.error, now());
@@ -1609,7 +1617,10 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
    * What a card the agent suggests answers itself by, as it is suggested (the plan of 11-14, core `suggestSide`): the
    * running turn's model, else the chat's own — a coding agent's turn runs none of the graph's. @param {string} chainId
    */
-  const cardFacts = (chainId) => ({ model: turns.get(chainId)?.model || modelOfChat(chainId) });
+  const cardFacts = (chainId) => {
+    const turn = turns.get(chainId);
+    return { model: (turn && onNow(turn).model) || modelOfChat(chainId) };
+  };
 
   /**
    * One tasks call as it came, once its slips are read (`apply`, E40): a keep or a read of what is kept behind a task,
