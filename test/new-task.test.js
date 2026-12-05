@@ -249,7 +249,10 @@ describe("which engine a name reaches (NT-D8)", () => {
     // Another machine's agents' chat, fenced (no Full control), reads its prompt from the document without the person's
     // own instruction files (`instrDoc`); every other chat's is the document itself.
     assert.match(turn, /const instrDoc = fenced && doc\?\.instructions\?\.userFiles\?\.length \? \{ \.\.\.doc, instructions: \{ \.\.\.doc\.instructions, userFiles: \[\] \} \} : doc;/);
-    assert.match(turn, /const sys = loopSystem\(\{ cfg, doc: forked \? null : instrDoc, root, readerModel, off, web, mcp: mcpLine, host, lead: leadTeam \? \{ name: leadTeam\.name, persona: leadTeam\.persona, members: leadTeam\.members, models: leadModels, readOnly: !!leadTeam\.readOnly, held: !leadTeam\.readOnly && fixedMode === "read-only" \} : null, requestSystem: sysText, environment: envSaid, model: promptModel, window: loopWindow, graph: graphOn, asks: asks\.length > 0, supervise: superviseOn, noTools: wordsOnly, added: wordsOnly \? \[\] : added\.folders, browser: browserOn, skillSet: forked \? null : skillsBase, hooksSaid: startSaid, instructionsKept \}\);/, "the loop assembles its prompt through loopSystem");
+    // What the prompt is written from is kept (`sysInput`): a switch to another model the turn takes writes it again.
+    assert.match(turn, /const leadSaid = \(models\) => \(leadTeam \? \{ name: leadTeam\.name, persona: leadTeam\.persona, members: leadTeam\.members, models, readOnly: !!leadTeam\.readOnly, held: !leadTeam\.readOnly && fixedMode === "read-only" \} : null\);/);
+    assert.match(turn, /const sysInput = \{ cfg, doc: forked \? null : instrDoc, root, readerModel, off, web, mcp: mcpLine, host, lead: leadSaid\(leadModels\), requestSystem: sysText, environment: envSaid, model: promptModel, window: loopWindow, graph: graphOn, asks: asks\.length > 0, supervise: superviseOn, noTools: wordsOnly, added: wordsOnly \? \[\] : added\.folders, browser: browserOn, skillSet: forked \? null : skillsBase, hooksSaid: startSaid, instructionsKept \};/);
+    assert.match(turn, /const sys = loopSystem\(sysInput\);/, "the loop assembles its prompt through loopSystem");
     assert.match(turn, /const fullSystem = forked \? forked\.system : sys\.text;/);
   });
 });

@@ -196,7 +196,7 @@ describe("the switch on the server", () => {
       assert.deepEqual(t.s.switchOf(t.id), { on: { name: "opus", ...on("opus") }, pending: null }, "the turn holds what it runs on, nothing pending");
       assert.equal(t.hook.now(), null);
       t.s.patchSettings(t.id, { patch: { model: { effort: "high" } } });
-      const pending = { id: 1, kind: "effort", changed: ["effort"], cache: "rewrites", account: false, name: "opus-high", to: on("opus", "high"), problem: null, follows: null, carry: null };
+      const pending = { id: 1, kind: "effort", changed: ["effort"], cache: "rewrites", account: false, name: "opus-high", to: on("opus", "high"), problem: null, follows: null, carry: null, cannot: null };
       assert.deepEqual(t.switches().map((e) => e.pending), [pending], "said once on the feed, unanswered");
       assert.equal(t.hook.now(), null, "unanswered: the turn runs on as it was");
       assert.deepEqual(t.s.answerSwitch(t.id, { when: "next" }).pending, { ...pending, follows: false });
@@ -302,6 +302,45 @@ describe("the switch on the server", () => {
       assert.equal(t.switches().at(-1)?.pending, null, "said");
       assert.throws(() => t.s.answerSwitch(t.id, { when: "step" }), refused(409, /^nothing to switch/));
       assert.throws(() => t.s.answerSwitch(t.id, { when: "soon" }), refused(400, /^when is "step"/));
+    } finally {
+      await t.end();
+    }
+  });
+
+  // (fails before: yes — a turn handed a change it could not follow had no way to say so: the change stood answered step,
+  // said to be followed, and was never taken)
+  test("a change the turn cannot follow is said with why, waits for the next turn as one answered next does, and step has the turn weigh it again", async () => {
+    const why = "sonnet takes no tools, and the turn runs with them";
+    const t = await held("opus");
+    try {
+      t.s.patchSettings(t.id, { patch: { model: { name: "sonnet" } } });
+      const id = Number(t.s.switchOf(t.id)?.pending?.id);
+      t.s.answerSwitch(t.id, { when: "step", id });
+      assert.equal(t.hook.cannot(id, why), false, "not handed yet");
+      assert.equal(t.hook.now()?.kind, "model");
+      assert.equal(t.hook.cannot(id + 1, why), false, "not the change it was handed");
+      assert.equal(t.hook.cannot(id, why), true);
+      const p = t.s.switchOf(t.id)?.pending;
+      assert.deepEqual([p?.id, p?.follows, p?.cannot], [id, false, why]);
+      assert.deepEqual(t.switches().at(-1)?.pending?.cannot, why, "said on the feed");
+      assert.equal(t.hook.now(), null, "never handed again");
+      assert.equal(t.hook.switched(id), false, "nor taken");
+      assert.equal(t.s.answerSwitch(t.id, { when: "next", id }).pending?.cannot, why, "next stands, as it would");
+      // What kept it may be gone since (the model's row now says it takes tools): step has the turn weigh it again.
+      const asked = t.s.answerSwitch(t.id, { when: "step", id }).pending;
+      assert.deepEqual([asked?.follows, asked?.cannot], [true, null]);
+      assert.equal(t.hook.now()?.id, id, "handed again");
+      assert.equal(t.hook.cannot(id, why), true, "and said again where it still stands");
+      assert.equal(t.s.switchOf(t.id)?.pending?.cannot, why);
+      t.s.patchSettings(t.id, { patch: { model: { effort: "low" } } });
+      const newer = t.s.switchOf(t.id)?.pending;
+      assert.deepEqual([newer?.name, newer?.follows, newer?.cannot], ["sonnet-low", null, null], "a newer change is the person's to answer anew");
+    } finally {
+      await t.end();
+    }
+    await t.again("on");
+    try {
+      assert.equal(t.s.switchOf(t.id)?.on.name, "sonnet-low", "the next turn runs on it");
     } finally {
       await t.end();
     }

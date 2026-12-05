@@ -94,8 +94,9 @@
 /**
  * What a session turn reads of a change of its chat's model or effort: `now()`, at each of its steps, the change it
  * follows from there (never `none`), or null; `switched(id)`, once it runs on the change it was handed, which is then what it runs on
- * (false where that was not the one handed, or a move to another engine).
- * @typedef {{ now: () => TurnSwitchTo | null, switched: (id: number) => boolean }} SwitchHook
+ * (false where that was not the one handed, or a move to another engine); `cannot(id, why)`, where the turn cannot follow
+ * the change it was handed (its next turn runs on it), said on the feed (false where that was not the one handed).
+ * @typedef {{ now: () => TurnSwitchTo | null, switched: (id: number) => boolean, cannot: (id: number, why: string) => boolean }} SwitchHook
  */
 
 /**

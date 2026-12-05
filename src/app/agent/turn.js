@@ -43,7 +43,7 @@ import { callRoom, contextWindowForModel, findRoute, findUpstream, outputCeiling
 import { sessionWindowFor } from "../../core/model-families.js";
 import { modelCapsFor, readModelName, routeWires } from "../../core/model-caps.js";
 import { parseModelSuffix } from "../../core/shaping.js";
-import { estimateTokens, estimateBodyTokens, fittedMaxTokens } from "../../core/tokens.js";
+import { estimateTokens, estimateBodyTokens, fittedMaxTokens, lowerOutputTo, THINKING_MIN } from "../../core/tokens.js";
 import { MediaResult } from "../../core/media.js";
 import { readerNames } from "../../core/space.js";
 import { BROWSER, browserOffered } from "./browser-tool.js";
@@ -1564,7 +1564,11 @@ export function createAgentLoopTurn(deps) {
     const envSaid = fenced && environment?.harness ? { ...environment, harness: { command: environment.harness.command, listen: null } } : environment;    // A patch's folders hold none of the project's files until read: its instruction files are the session folder's.
     const patchNow = patchHold?.now() || null;
     const instructionsKept = chatKept || (patchNow && instrDoc && !forked ? instructionsOver(instructionsBlock(instrDoc, root).read, patchNow) : null);
-    const sys = loopSystem({ cfg, doc: forked ? null : instrDoc, root, readerModel, off, web, mcp: mcpLine, host, lead: leadTeam ? { name: leadTeam.name, persona: leadTeam.persona, members: leadTeam.members, models: leadModels, readOnly: !!leadTeam.readOnly, held: !leadTeam.readOnly && fixedMode === "read-only" } : null, requestSystem: sysText, environment: envSaid, model: promptModel, window: loopWindow, graph: graphOn, asks: asks.length > 0, supervise: superviseOn, noTools: wordsOnly, added: wordsOnly ? [] : added.folders, browser: browserOn, skillSet: forked ? null : skillsBase, hooksSaid: startSaid, instructionsKept });
+    /** A lead's lines, its members each on the model its launch resolves (`leadModels`). @param {any} models */
+    const leadSaid = (models) => (leadTeam ? { name: leadTeam.name, persona: leadTeam.persona, members: leadTeam.members, models, readOnly: !!leadTeam.readOnly, held: !leadTeam.readOnly && fixedMode === "read-only" } : null);
+    // What the prompt is written from, kept: a switch to another model the turn takes writes it again for that model.
+    const sysInput = { cfg, doc: forked ? null : instrDoc, root, readerModel, off, web, mcp: mcpLine, host, lead: leadSaid(leadModels), requestSystem: sysText, environment: envSaid, model: promptModel, window: loopWindow, graph: graphOn, asks: asks.length > 0, supervise: superviseOn, noTools: wordsOnly, added: wordsOnly ? [] : added.folders, browser: browserOn, skillSet: forked ? null : skillsBase, hooksSaid: startSaid, instructionsKept };
+    const sys = loopSystem(sysInput);
     const { skillSet, instr } = sys;
     // A $<name> in the message names a skill its agent loads with the skill tool, as it needs it (the owner's of 11-07).
     // A plugin's command the message names is the request itself: it rides the message whole, as every skill it names
@@ -2137,7 +2141,9 @@ export function createAgentLoopTurn(deps) {
       },
       fit: (asked) => {
         const reads = estimateBodyTokens(samplingBody(asked));
-        return { reads, room: fittedMaxTokens({ window: contextWindowForModel(cfg, profile.model), request: reads, cap: outputCeiling(cfg, profile.model), floor: 1 }) };
+        // The model the rounds go to now, a switch's among them, read on the configuration as it stands.
+        const cfgNow = config();
+        return { reads, room: fittedMaxTokens({ window: contextWindowForModel(cfgNow, profile.model), request: reads, cap: outputCeiling(cfgNow, profile.model), floor: 1 }) };
       },
       write: async (asked, most, gone) => {
         const r = await internalCall({
@@ -2277,21 +2283,71 @@ export function createAgentLoopTurn(deps) {
      */
     const sentProfile = () => lastCall?.profile || profile;
     /**
-     * A change of the chat's level, speed or tier the person chose to take while the turn runs (sessions/service.js
-     * `switchHook`, the owner's of 12-05), taken at a round's start before the loop reads the profile: the rounds from
-     * there are sent on the name it carries, which each round's parse reads (model-caps.js `turnModelName`), and the turn
-     * weighs by that name's wire. The system prompt names the model without its level (`promptModel`), and the tools and
-     * the reply's room are the same model's: none of them moves. Another model, engine, provider or account waits for the
-     * next turn. → what the loop tells of it, or null.
+     * Why the turn cannot go on on another model in this run, or null. It keeps the toolset it holds, byte for byte: the
+     * new model must take tools as the old did (one that takes none runs in words, its prompt saying why; one that takes
+     * them where the old took none needs all a tool needs set up, as a turn does when it starts), and every wire its
+     * route may go out on must hold that many with the most memory's stage puts on beside them, as the turn's start
+     * counts them (core/tool-limits.js `requestToolLimits`, `MEMORY_TOOLS_MOST`).
+     * @param {any} cfgNow @param {string} name
+     */
+    const cannotFollow = (cfgNow, name) => {
+      const said = modelCapsFor(cfgNow, name)?.tools || null;
+      const takesNone = !!said && !said.available;
+      if (takesNone !== wordsOnly) return takesNone ? `${name} takes no tools, and the turn runs with them` : `the turn runs in words alone, and ${name} takes tools, which a turn sets up as it starts`;
+      const most = requestToolLimits(routeWires(cfgNow, name)).maxTools;
+      const held = profile.tools.length + (wordsOnly ? 0 : MEMORY_TOOLS_MOST);
+      if (most != null && held > most) return `the turn holds up to ${held} tools with memory's, and a request to ${name} takes at most ${most}`;
+      return null;
+    };
+    /**
+     * The turn's profile on another model (`takeSwitch`), as a turn starting on it would have it: the prompt written
+     * again for it (the model and window it names, a lead's members on it where their launch would put them), from what
+     * the turn's prompt was written from, the instruction files as it told them; its window as the chat chose it; the
+     * reply's room the chat's own cap, else the model's stated maximum output; the chat's thinking budget kept under it
+     * (core/tokens.js `lowerOutputTo`, as the composer keeps it). The toolset the turn holds, whole (`cannotFollow`).
+     * @param {any} cfgNow @param {string} name @param {import("../../core/switch-kind.js").RunsOn} to
+     */
+    const profileOn = (cfgNow, name, to) => {
+      const window = sessionWindowFor(cfgNow, name, to.window);
+      const base = readModelName(cfgNow, name).base;
+      const models = leadTeam && registry ? registry.modelsOf(chainRef || sessionChain, leadTeam.members, base, undefined, leadRows) : null;
+      const system = loopSystem({ ...sysInput, model: base, window: window.tokens || 0, lead: leadSaid(models), instructionsKept: sys.instr?.read ?? sysInput.instructionsKept }).text;
+      const doc = compSettingsNow();
+      const cap = Number(doc?.model?.maxTokens) > 0 ? Math.floor(Number(doc.model.maxTokens)) : outputCeiling(cfgNow, name);
+      const budget = Number(doc?.model?.thinking?.budget) >= THINKING_MIN ? Math.floor(Number(doc.model.thinking.budget)) : 0;
+      /** @type {{ max_tokens: number, thinking?: { type: string, budget_tokens: number } }} */
+      const fit = { max_tokens: cap, ...(budget ? { thinking: { type: "enabled", budget_tokens: budget } } : {}) };
+      lowerOutputTo(fit, cap);
+      return profileFor(cfgNow, { model: name, system, tools: profile.tools, maxTokens: cap, thinking: fit.thinking || null, window, chatTtl });
+    };
+    /**
+     * A change of the chat's model or effort the person chose to take while the turn runs (sessions/service.js
+     * `switchHook`, the owner's of 12-05), taken at a round's start before the loop reads the profile. A level, speed or
+     * tier (`effort`): the rounds from there are sent on the name it carries, which each round's parse reads
+     * (model-caps.js `turnModelName`), and the turn weighs by that name's wire; the system prompt names the model without
+     * its level (`promptModel`), and the tools and the reply's room are the same model's: none of them moves. Another
+     * model, or the same through another provider or in another window (`model`): the turn goes on on it as `profileOn`
+     * says, or, where it cannot (`cannotFollow`), says why (`switching.cannot`) and its next turn runs on it. A move to
+     * another engine waits for the next turn. → what the loop tells of it, or null.
      * @returns {import("./loop.js").SwitchTaken | null}
      */
     const takeSwitch = switching
       ? () => {
           const s = switching.now();
-          if (!s || s.kind !== "effort") return null;
+          if (!s || (s.kind !== "effort" && s.kind !== "model")) return null;
           const name = parseAgentModel(s.name)?.model || s.name;
           const cfgNow = config();
-          const next = profileFor(cfgNow, { model: name, system: profile.system, tools: profile.tools, maxTokens: profile.maxTokens, thinking: profile.thinking, window: sessionWindowFor(cfgNow, name, windowChosen), chatTtl });
+          const why = s.kind === "model" ? cannotFollow(cfgNow, name) : null;
+          if (why) {
+            // Said once for the record, however often the person asks the turn to weigh it again.
+            const line = `agent: the person switched to ${name} while the turn ran; it cannot follow there (${why}): the next turn runs on it`;
+            if (switching.cannot(s.id, why) && !(rec.changes ||= []).includes(line)) rec.changes.push(line);
+            return null;
+          }
+          const next =
+            s.kind === "model"
+              ? profileOn(cfgNow, name, s.to)
+              : profileFor(cfgNow, { model: name, system: profile.system, tools: profile.tools, maxTokens: profile.maxTokens, thinking: profile.thinking, window: sessionWindowFor(cfgNow, name, s.to.window), chatTtl });
           // Taken once the server holds it as what the turn runs on: else it is handed again at the next step.
           if (!switching.switched(s.id)) return null;
           profile = next;
@@ -2358,33 +2414,49 @@ export function createAgentLoopTurn(deps) {
         const tokens = estimateTokens(transcript);
         const snap = cacheSnapshot();
         const left = snap ? snap.sentAt + snap.ttlMs - Date.now() : 0;
-        // The session's model is the one its rounds go to now; the cache, the one its newest request was sent on.
-        const w = chooseWriter({
-          cfg,
-          doc: memState?.sit?.settings || null,
-          sessionModel: profile.model,
-          cheapModel: String(/** @type {any} */ (memory)?.summarizerModel?.() || "").trim(),
-          cache: snap?.cached === true && left > 0 ? { state: "warm", leftMs: left, tokens: snap.tokens, model: snap.body.model } : null,
-          transcriptTokens: tokens,
-          outTokens: summaryEstimate(tokens, []),
-        });
+        const warm = snap?.cached === true && left > 0;
+        const cfgNow = config();
+        /** The writer the session's choice names, the session's own model being `sessionModel`. @param {string} sessionModel */
+        const writerFor = (sessionModel) =>
+          chooseWriter({
+            cfg: cfgNow,
+            doc: memState?.sit?.settings || null,
+            sessionModel,
+            cheapModel: String(/** @type {any} */ (memory)?.summarizerModel?.() || "").trim(),
+            cache: warm ? { state: "warm", leftMs: left, tokens: snap.tokens, model: snap.body.model } : null,
+            transcriptTokens: tokens,
+            outTokens: summaryEstimate(tokens, []),
+          });
+        // The developer's own Compact (door "manual", BUG-21) forks like the line: the conversation is not one the
+        // provider refused, and the warm cache reads every result whole.
+        const door = o?.door === "line" || o?.door === "manual" ? o.door : undefined;
+        const forks = !!door && Array.isArray(o.convo);
+        // The session's model is the one its rounds go to now; the cache, the one its newest request was sent on. After a
+        // switch to another model the turn took, the one whose cache is warm writes the fold of the rounds it ran by
+        // forking it (`forkRounds`), where the model the rounds go to now would read them all anew. A summary written from
+        // the transcript, a fork's fallback among them, is the model's the rounds go to now.
+        const sentOn = sentProfile().model;
+        const cached = forks && warm && sentOn !== profile.model ? writerFor(sentOn) : null;
+        const w = cached?.chosen?.fork ? cached : writerFor(profile.model);
         if (!w.chosen) {
           log("warn", `${rec.id} in-turn compaction: ${w.error}`);
           return { text: "", by: "" };
         }
-        // The developer's own Compact (door "manual", BUG-21) forks like the line: the conversation is not one the
-        // provider refused, and the warm cache reads every result whole.
-        if (w.chosen.fork && (o?.door === "line" || o?.door === "manual") && Array.isArray(o.convo)) {
-          const forkedOn = sentProfile().model;
-          const f = await forkRounds(o.convo, roundsForkInstruction(o.keep, o.door), { signal: o.signal, onWait: o.onWait, onQueue: o.onQueue, onWrote: o.onWrote, weights: o.weights, sending: o.sending });
-          if (f && "text" in f && f.text) return { text: f.text, by: `${forkedOn}, from its warm cache`, fork: true };
+        if (w.chosen.fork && forks) {
+          const f = await forkRounds(o.convo, roundsForkInstruction(o.keep, door), { signal: o.signal, onWait: o.onWait, onQueue: o.onQueue, onWrote: o.onWrote, weights: o.weights, sending: o.sending });
+          if (f && "text" in f && f.text) return { text: f.text, by: `${sentOn}, from its warm cache`, fork: true };
           // A stop or the hang-up ended the fork, or its wait to try again: nothing more is called.
           if (o.signal?.aborted) return { text: "", by: "" };
           if (f && "error" in f) log("warn", `${rec.id} in-turn compaction fork failed (${f.error}); summarizing the transcript instead`);
         }
+        const t = w === cached ? writerFor(profile.model) : w;
+        if (!t.chosen) {
+          log("warn", `${rec.id} in-turn compaction: ${t.error}`);
+          return { text: "", by: "" };
+        }
         // The loop's cut ends it as it ends the fork: a stop, or the hang-up, never waits out a summary nobody will read.
         try {
-          return { text: await summarizeTranscript(memory, { transcript, model: w.chosen.model, chainId: chainRef || null, signal: o?.signal || null }), by: w.chosen.model };
+          return { text: await summarizeTranscript(memory, { transcript, model: t.chosen.model, chainId: chainRef || null, signal: o?.signal || null }), by: t.chosen.model };
         } catch (/** @type {any} */ e) {
           if (o?.signal?.aborted) return { text: "", by: "" };
           log("warn", `${rec.id} in-turn compaction failed: ${e.message}`);
@@ -2511,7 +2583,7 @@ export function createAgentLoopTurn(deps) {
       const request = sent.fixed + estimateBodyTokens({ messages }, "conversation", sent.factor, { thinking: sent.wireThinking, weights: kept });
       // Filament's own call: the summary asks for the most the model can write, fitted to what the window leaves — never
       // the client's own max_tokens, which bounds the client's reply (HarnessV3-FailurePoints §13).
-      const maxOut = fittedMaxTokens({ window: sent.window, request, cap: outputCeiling(cfg, sent.model), floor: FORK_MIN_TOKENS, thinking: Number(sent.thinking?.budget_tokens) || 0 });
+      const maxOut = fittedMaxTokens({ window: sent.window, request, cap: outputCeiling(config(), sent.model), floor: FORK_MIN_TOKENS, thinking: Number(sent.thinking?.budget_tokens) || 0 });
       if (maxOut == null) return null;
       const cutBy = signal || clientAbort?.signal || null;
       /** @type {{ r: import("../internal-call.js").InternalCallResult, tries: number, tooLong?: string }} */

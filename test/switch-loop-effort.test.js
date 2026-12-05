@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { runAgentTurn, switchedLine } from "../src/app/agent/loop.js";
 import { toolSetFor } from "../src/app/agent/tools.js";
-import { effortWords } from "../src/core/switch-kind.js";
+import { switchWords } from "../src/core/switch-kind.js";
 import { startApp, fakeUpstream, anthropicReply, TEST_ENVIRONMENT } from "./helpers/app.js";
 import { readEvents, until } from "./helpers/wait.js";
 
@@ -19,12 +19,12 @@ import { readEvents, until } from "./helpers/wait.js";
 const on = (effort, fast = false, flex = false) => ({ upstream: "m", agent: false, agentKey: null, base: "brain-model", effort, fast, flex, window: null });
 
 // (fails before: yes — no words for a switch: nothing told the agent or the record what moved)
-test("effortWords: the level from and to, fast mode and the flex tier on or off, the model's own level where none is asked", () => {
-  assert.equal(effortWords(["effort"], on("high"), on("low")), "the effort from high to low");
-  assert.equal(effortWords(["effort"], on(null), on("max")), "the effort from the model's default to max");
-  assert.equal(effortWords(["fast"], on("high"), on("high", true)), "fast mode on");
-  assert.equal(effortWords(["effort", "flex"], on("high", false, true), on("low")), "the effort from high to low and the flex tier off");
-  assert.equal(effortWords(["effort", "fast", "flex"], on("low"), on("high", true, true)), "the effort from low to high, fast mode on and the flex tier on");
+test("switchWords: the level from and to, fast mode and the flex tier on or off, the model's own level where none is asked", () => {
+  assert.equal(switchWords(["effort"], on("high"), on("low")), "the effort from high to low");
+  assert.equal(switchWords(["effort"], on(null), on("max")), "the effort from the model's default to max");
+  assert.equal(switchWords(["fast"], on("high"), on("high", true)), "fast mode on");
+  assert.equal(switchWords(["effort", "flex"], on("high", false, true), on("low")), "the effort from high to low and the flex tier off");
+  assert.equal(switchWords(["effort", "fast", "flex"], on("low"), on("high", true, true)), "the effort from low to high, fast mode on and the flex tier on");
   assert.ok(!switchedLine("x").includes("—"), "an agent reads it: no em dash (the owner's tool plan of 11-08)");
 });
 

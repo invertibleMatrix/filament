@@ -462,9 +462,11 @@ export function settingsChangeOfLine(line) {
  * it, a newer change is another; `name` the name the turn would send on it; `problem` why no turn could run on it now;
  * `follows` the person's answer (true: at the turn's next step, false: at its next turn, null: none yet, which is the
  * next turn); `carry` what a move to another engine carries of the chat, one of CARRY_FORMS, null for the chat's own;
+ * `cannot` why the running turn cannot follow it, as the turn said once handed it (the next turn runs on it, unless
+ * the person says step again, which has the turn weigh it again);
  * `knobs` the switch knobs it was weighed at (switch-runs-on.js `switchKnobsOf`).
  * @typedef {ReturnType<typeof switchKind> & { id: number, name: string, problem: string | null, follows: boolean | null,
- *   carry: string | null, to: import("../../core/switch-kind.js").RunsOn, knobs: string, at: number }} PendingSwitch
+ *   carry: string | null, cannot: string | null, to: import("../../core/switch-kind.js").RunsOn, knobs: string, at: number }} PendingSwitch
  */
 
 /**
@@ -4527,7 +4529,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const p = sw.pending;
     return {
       on: { name: sw.name, ...sw.on },
-      pending: p ? { id: p.id, kind: p.kind, changed: p.changed, cache: p.cache, account: p.account, name: p.name, to: p.to, problem: p.problem, follows: p.follows, carry: p.carry } : null,
+      pending: p ? { id: p.id, kind: p.kind, changed: p.changed, cache: p.cache, account: p.account, name: p.name, to: p.to, problem: p.problem, follows: p.follows, carry: p.carry, cannot: p.cannot } : null,
     };
   }
 
@@ -4560,7 +4562,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     let next = null;
     if (read && k && k.kind !== "none") {
       const same = !!before && before.knobs === knobs && before.kind === k.kind && before.name === read.name;
-      next = { ...k, id: same ? before.id : ++switchIds, name: read.name, problem: read.problem, follows: same ? before.follows : null, carry: same ? before.carry : null, to: read.runsOn, knobs, at: same ? before.at : now() };
+      next = { ...k, id: same ? before.id : ++switchIds, name: read.name, problem: read.problem, follows: same ? before.follows : null, carry: same ? before.carry : null, cannot: same ? before.cannot : null, to: read.runsOn, knobs, at: same ? before.at : now() };
     }
     const moved = JSON.stringify(switchView({ ...sw, pending: before })) !== JSON.stringify(switchView({ ...sw, pending: next }));
     sw.pending = next;
@@ -4621,6 +4623,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     if (when === "step" && p.problem) throw refusal(409, `the turn cannot run on ${p.name}: ${p.problem}`, { switch: switchView(sw) });
     p.follows = when === "step";
     p.carry = when === "step" && carry != null ? String(carry) : null;
+    // One the turn said it cannot follow is weighed by it again at its next step: what kept it may be gone since (the
+    // model's row now says it takes tools), and where it stands, the turn says why again.
+    if (when === "step") p.cannot = null;
     publish?.(chain.id, { type: "switch", ...switchView(sw) });
     return switchView(sw);
   }
@@ -4631,8 +4636,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * once it runs on the change it was last handed (by its id), which is then what it runs on, said on the events feed:
    * what it runs on is the truth the next change is weighed against, so one the person made after it was handed (a
    * change back among them) is a change of its own, to answer. A move to another engine is no switch inside the turn: it
-   * ends, and the next turn starts on the change. Neither ever throws: the turn asks at every step, and a weighing or
-   * a feed that fails leaves it running on what it runs on.
+   * ends, and the next turn starts on the change. `cannot`, where the turn cannot follow the change it was handed (a
+   * model that takes no tools, or fewer than the turn holds): said on the feed with why, it waits for the next turn as
+   * one answered `next` does, unless the person says `step` again, which has the turn weigh it again. None ever
+   * throws: the turn asks at every step, and a weighing or a feed that fails leaves it running on what it runs on.
    * @param {any} chain @param {LiveTurn} live
    */
   function switchHook(chain, live) {
@@ -4664,6 +4671,20 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
           publish?.(chain.id, { type: "switch", switched: { id: p.id, kind: p.kind, name: p.name }, ...switchView(sw) });
         } catch (/** @type {any} */ e) {
           log("warn", `sessions: session ${chain.id}: the switch its turn took could not be said (${e?.message || e})`);
+        }
+        return true;
+      },
+      cannot: (/** @type {number} */ id, /** @type {string} */ why) => {
+        const sw = live.switching;
+        const p = sw?.handed;
+        if (!sw || !p || p.id !== id) return false;
+        sw.handed = null;
+        p.follows = false;
+        p.cannot = String(why);
+        try {
+          publish?.(chain.id, { type: "switch", ...switchView(sw) });
+        } catch (/** @type {any} */ e) {
+          log("warn", `sessions: session ${chain.id}: why its turn cannot follow a switch could not be said (${e?.message || e})`);
         }
         return true;
       },

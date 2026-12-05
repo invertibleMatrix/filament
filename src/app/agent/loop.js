@@ -29,7 +29,7 @@ import { compose, READERS } from "./checkpoint.js";
 import { modeHeardIn, modeToSay } from "../../core/mode-words.js";
 import { dateToSay } from "../../core/date-words.js";
 import { createQuiet } from "../../core/quiet.js";
-import { effortWords } from "../../core/switch-kind.js";
+import { switchWords } from "../../core/switch-kind.js";
 import { cardOf } from "../../core/tool-vocab.js";
 import { editsSaid } from "../../core/call-place.js";
 import { inBrief, withoutArtifactFiles } from "../../core/messages.js";
@@ -1908,6 +1908,10 @@ async function loopTurn(a, ctl) {
   let overflowRetried = false;
   /** A round refused for a thinking block bound to an earlier form of the conversation is sent again once, without them. */
   let unboundRetried = false;
+  /** A switch to another model, or through another provider, this round took (`takeSwitch`): the conversation's
+   *  thinking, bound to the model that wrote it, leaves before the round's call, once the line was weighed and any
+   *  fold forked the old model's cache. */
+  let unbindOwed = false;
   /** Set by the image recovery (HarnessV3-Tools TL-D17): the line that stands in for every image a tool shows for the
    * rest of the turn. Once it is set no tool result carries an image, and no picture the developer sends into the
    * turn is sent as one, so the recovery cannot run twice. `refusedSaid`: the provider's words of that refusal. */
@@ -3591,21 +3595,39 @@ async function loopTurn(a, ctl) {
     // exchanges — once a turn, and never a question, before a fold is asked of the work the turn is doing. At a turn's
     // first round it has no steps yet, so a follow-up that starts past its line makes its room there, before its call.
     // Where that left the conversation past the line still, the turn's steps fold in the same round, by the rule above.
-    // A change of the chat's level, speed or tier the person chose to take while the turn runs (turn.js `takeSwitch`),
-    // taken here, between rounds, where no model call is out. The agent reads it with the newest results, where the turn
-    // has steps of its own; before its first there was none at the old one to tell of.
+    // A change of the chat's model or effort the person chose to take while the turn runs (turn.js `takeSwitch`), taken
+    // here, between rounds, where no model call is out. The agent reads it with the newest results, where the turn has
+    // steps of its own; before its first there was none at the old one to tell of. In another window, the line's
+    // stand-down, the recovery from a size refusal and the clamp said are the new window's to have once. On another
+    // model, or the same through another provider, so are the recoveries from a thinking block's or an image's refusal
+    // and a cut's count, and the old model's thinking leaves (below); the same model in another window keeps its own.
     const took = a.takeSwitch?.() || null;
     if (took) {
-      const moved = effortWords(took.changed, took.from, took.to);
+      const moved = switchWords(took.changed, took.from, took.to);
       const last = convo.at(-1);
       if (convo.length > workFrom && last?.role === "user" && Array.isArray(last.content)) last.content.push({ type: "text", text: switchedLine(moved) });
       notes.push(`agent: ${moved} from round ${round + 1}, as the person chose while the turn ran`);
+      if (took.kind === "model") {
+        compactStoodDown = false;
+        overflowRetried = false;
+        capNoted = false;
+        if (took.changed.includes("model") || took.changed.includes("upstream")) {
+          unboundRetried = false;
+          imagesRefused = "";
+          refusedSaid = "";
+          idleCut = null;
+          unbindOwed = true;
+        }
+      }
     }
     // What this round is sent with, as the turn's profile stands now: a switch the turn took reaches this round whole,
     // its line weighed by it below.
     takeProfile();
-    // The line as it stands this round, read once: the session's document is resolved for each reading of it.
-    const comp = a.compact ? { ...a.compact } : null;
+    // The line as it stands this round, read once: the session's document is resolved for each reading of it. The
+    // thinking a switch to another model leaves goes on no wire: the line weighs the conversation as that model is sent it.
+    const comp = a.compact ? { ...a.compact, ...(unbindOwed ? { thinking: /** @type {const} */ ("none") } : {}) } : null;
+    // A switch the turn took runs against the window as it stands now: the turn's live event says it again (as at its start).
+    if (comp && took) emit({ type: "window", window: comp.window || null, source: comp.source ?? null, usable: comp.usable || null, fixed: comp.fixed || 0 });
     let convoTokens = comp && (comp.usable > 0 || comp.window > 0) ? measureConvo(comp) : 0;
     let compactRan = false;
     const room = comp ? Math.max(comp.usable - comp.target, Math.floor(comp.usable / 2)) : 0;
@@ -3641,6 +3663,15 @@ async function loopTurn(a, ctl) {
         // Its start was said (`compacting`): its end is too, or the transcript's row would say it summarizes still.
         emit({ type: "compaction", round, result: "empty" });
       }
+    }
+    // A switch to another model, or through another provider: every reply's thinking was the old model's, bound to it (a
+    // provider's signature, or reasoning another provider never reads), and cannot go to the new one, as earlier turns'
+    // thinking does not reach the next turn's model. Left out here, after the line was weighed, so a fold forked the old
+    // model's cache as sent.
+    if (unbindOwed) {
+      unbindOwed = false;
+      const unbound = unbindThinking(convo, 0);
+      if (unbound) notes.push(`agent: ${unboundWords(unbound)} of the earlier model's left out on the switch: it cannot go to another model`);
     }
     // The hard window, independent of the line branch's guards and measured FRESH — a compaction may have just
     // brought the request back under it, and stopping on the pre-compaction figure would kill a turn that now
@@ -4317,7 +4348,7 @@ const cutPartWords = (c) =>
   c.part === "thinking" ? `while thinking: its ${c.chars.toLocaleString()} characters are not kept` : c.part === "call" ? `while writing its call to ${c.tool}: that call did not run` : c.part === "text" ? "in its text: what was written is kept" : "before any of it came back";
 /**
  * What the agent is told of a switch the turn took at a round's start (`SwitchTaken`), with the newest results: what
- * moved, in core/switch-kind.js `effortWords`. @param {string} moved
+ * moved, in core/switch-kind.js `switchWords`. @param {string} moved
  */
 export const switchedLine = (moved) => `(Filament: while this turn ran, the person switched ${moved} for the steps from here on.)`;
 /** The line where a reply was cut, on the client's page. @param {boolean} window */

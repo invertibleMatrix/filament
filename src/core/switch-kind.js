@@ -60,14 +60,19 @@ export function switchKind(from, to, can = {}) {
 }
 
 /**
- * What moved of the level, speed and tier, in words a model and a record both read: "the effort from high to low",
- * "fast mode on", "the flex tier off". A name that asks for no level runs at the model's own.
+ * What moved, in words a model and a record both read: "the model from a to b", "the provider from x to y", "the context
+ * window from the model's standard to 1,000,000 tokens", "the effort from high to low", "fast mode on", "the flex tier
+ * off". A name that asks for no level runs at the model's own; a chat that chose no window runs in its model's standard.
  * @param {readonly SwitchPart[]} changed @param {RunsOn} from @param {RunsOn} to
  */
-export function effortWords(changed, from, to) {
+export function switchWords(changed, from, to) {
   const level = (/** @type {string | null} */ e) => e || "the model's default";
+  const window = (/** @type {number | null | undefined} */ w) => (Number(w) > 0 ? `${Number(w).toLocaleString("en-US")} tokens` : "the model's standard");
   /** @type {string[]} */
   const parts = [];
+  if (changed.includes("model")) parts.push(`the model from ${from.base} to ${to.base}${changed.includes("upstream") && to.upstream ? ` (through ${to.upstream})` : ""}`);
+  else if (changed.includes("upstream")) parts.push(`the provider from ${from.upstream || "none"} to ${to.upstream || "none"}`);
+  if (changed.includes("window")) parts.push(`the context window from ${window(from.window)} to ${window(to.window)}`);
   if (changed.includes("effort")) parts.push(`the effort from ${level(from.effort)} to ${level(to.effort)}`);
   if (changed.includes("fast")) parts.push(`fast mode ${to.fast ? "on" : "off"}`);
   if (changed.includes("flex")) parts.push(`the flex tier ${to.flex ? "on" : "off"}`);
