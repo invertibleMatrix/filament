@@ -46,7 +46,7 @@ export const VIEW_ROUTES = Object.freeze([
   "/sessions/:id/transcript", "/sessions/:id/thread-cards", "/sessions/:id/threads", "/sessions/:id/asks",
   "/sessions/:id/turns/:n/work", "/sessions/:id/turns/:n/calls/:call/change", "/sessions/:id/turns/:n/calls/:call/result",
   "/sessions/:id/turns/:n/visuals/:vid", "/sessions/:id/visuals/:vid", "/sessions/:id/settings", "/sessions/:id/settings/history",
-  "/sessions/:id/commands", "/sessions/:id/beside", "/defaults/settings",
+  "/sessions/:id/commands", "/sessions/:id/beside", "/sessions/:id/switch", "/defaults/settings",
   // The archive's chat list and turns.
   "/memory/status", "/memory/sessions", "/memory/sessions/:id", "/memory/sessions/:id/turns/:n/memory", "/memory/sessions/:id/lineage",
   "/memory/sessions/:id/changes", "/memory/sessions/:id/outputs", "/memory/projects", "/memory/turns/:id",

@@ -2256,6 +2256,24 @@ export function sessionRoutes(a) {
         return sendJson(r.res, 200, { ok: true, holder: s.holder, stopped: s.stopped, ...(s.runs ? { runs: s.runs } : {}) });
       }),
     ],
+    // A change of the chat's model or effort made while its turn runs (the owner's of 12-05: "i should be able to switch
+    // models and efforts in a running turn"): GET says what the turn runs on and the change it may follow, null where
+    // no turn runs; POST answers it, `when` step (the turn follows it at its next step, a move to another engine with
+    // `carry`) or next (it waits for the next turn, as one never answered does), `id` the change answered.
+    [
+      "GET",
+      "/sessions/:id/switch",
+      guard(async (r) => sendJson(r.res, 200, { switch: native().switchOf(String(r.params.id || "")) })),
+    ],
+    [
+      "POST",
+      "/sessions/:id/switch",
+      guard(async (r) => {
+        const b = await r.json();
+        if (!b || typeof b !== "object") return sendJson(r.res, 400, { error: 'a JSON object is required: { when: "step" | "next", carry?, id? }' });
+        return sendJson(r.res, 200, { ok: true, switch: native().answerSwitch(String(r.params.id || ""), { when: b.when, carry: b.carry ?? null, id: b.id ?? null }) });
+      }),
+    ],
     // Send without it (the filament-agent plan's D6, HarnessV3-FailurePoints §5.1 item 3): what the session's running turn
     // waits on — a summary Filament writes, memory's lookups or its capture — is let go, and the turn goes on at once.
     // 409 when it waits on none of them.

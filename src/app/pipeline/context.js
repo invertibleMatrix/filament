@@ -77,6 +77,25 @@
  * @property {(() => number | null) | null} [lineNow]  a session turn on a coding agent: the session's compaction line as
  *   its settings say it now, in tokens of the window its agent's line is drawn from, read at each of the agent's steps
  *   (adapters/agents/acp/room-step.js); null where no window is known
+ * @property {SwitchHook | null} [switching]  a session turn's: the change of its chat's model or effort made while it
+ *   runs (sessions/service.js `switchHook`, the owner's of 12-05)
+ */
+
+/**
+ * A change of the chat's model or effort a running turn follows, as `SwitchHook.now` hands it: `id` names it, `kind`
+ * what it is to the turn (core/switch-kind.js: `effort`, `model`, or `engine`, which ends the turn for the next to start
+ * on it), `name` the name the turn sends on it, `to` what that runs on, `carry` what a move to another engine carries
+ * (one of CARRY_FORMS, null for the chat's own).
+ * @typedef {{ id: number, kind: import("../../core/switch-kind.js").SwitchKind, changed: import("../../core/switch-kind.js").SwitchPart[],
+ *   cache: "keeps" | "rewrites" | "cold", account: boolean, name: string, to: import("../../core/switch-kind.js").RunsOn,
+ *   carry: string | null }} TurnSwitchTo
+ */
+
+/**
+ * What a session turn reads of a change of its chat's model or effort: `now()`, at each of its steps, the change it
+ * follows from there (never `none`), or null; `switched(id)`, once it runs on the change it was handed, which is then what it runs on
+ * (false where that was not the one handed, or a move to another engine).
+ * @typedef {{ now: () => TurnSwitchTo | null, switched: (id: number) => boolean }} SwitchHook
  */
 
 /**

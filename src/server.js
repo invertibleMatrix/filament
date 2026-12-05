@@ -1642,6 +1642,11 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   /** The person brought a chat back from the archive: the start's hold on it goes (`heldAtStart`). Set once the hold stands, below; none is before. */
   let unarchived = (/** @type {string} */ _chainId) => {};
   /**
+   * A chat's settings written while its turn runs: a change of its model or effort is weighed against what the turn
+   * runs on (sessions/service.js `weighSwitch`). Set once the sessions exist, below; none is before.
+   */
+  let switchWeigh = (/** @type {string} */ _chainId) => {};
+  /**
    * A thread archived or brought back, however it was (app/thread-archive.js): its folder put away or made again. Made
    * below, with the threads; none is before.
    * @type {ReturnType<typeof createThreadArchive> | null}
@@ -1654,6 +1659,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     if (payload?.type !== "settings") return;
     const moved = payload.archived ? { archived: true } : payload.unarchived ? { unarchived: true } : {};
     events.publish("settings", { type: "settings", chainId, hash: resolveChainSettings(/** @type {NonNullable<typeof memory.archive>} */ (memory.archive), config.get(), chainId)?.hash || null, ...moved });
+    switchWeigh(chainId);
     // A thread on another machine archived or brought back here: its chat there with it (app/remote-threads.js).
     if (payload.archived) {
       threadArchive?.archived(chainId);
@@ -2440,6 +2446,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     agentHold: (upstreamId) => agentUpdates?.heldFor(upstreamId) ?? null,
   });
   sessionsForCensus = sessions;
+  switchWeigh = (chainId) => sessions.weighSwitch(chainId);
   // A chat another machine's agents work in, in a copy here, holds it while its sub-agents or background commands go on
   // past its turns, its coding agent's own among them: no newer launch takes it from under them (services/copies.js
   // `setWorking`).

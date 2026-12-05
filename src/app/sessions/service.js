@@ -95,6 +95,8 @@ import { WAKE_HEAD, guidanceParts, isGuidance, isWatchWake } from "../../core/wa
 import { flowAskLine, isFlowDrive, isFlowEnd, isFlowNews, isFlowSaid, isFlowStart, isHandoffBlock } from "../../core/flow.js";
 import { openGraphText, planAskLine, planReadyOf } from "../../core/task-graph.js";
 import { copiedBoundary } from "./copies.js";
+import { runsOnOf, switchKnobsOf } from "./switch-runs-on.js";
+import { switchKind } from "../../core/switch-kind.js";
 import { copyPath } from "../../core/worktree-copy.js";
 import { specKey } from "../../adapters/tools/mcp-client.js";
 
@@ -455,18 +457,37 @@ export function settingsChangeOfLine(line) {
  */
 
 /**
+ * A change of the chat's model or effort made while its turn runs (the owner's of 12-05: "i should be able to switch
+ * models and efforts in a running turn"), as weighed against what the turn runs on (core/switch-kind.js): `id` names
+ * it, a newer change is another; `name` the name the turn would send on it; `problem` why no turn could run on it now;
+ * `follows` the person's answer (true: at the turn's next step, false: at its next turn, null: none yet, which is the
+ * next turn); `carry` what a move to another engine carries of the chat, one of CARRY_FORMS, null for the chat's own;
+ * `knobs` the switch knobs it was weighed at (switch-runs-on.js `switchKnobsOf`).
+ * @typedef {ReturnType<typeof switchKind> & { id: number, name: string, problem: string | null, follows: boolean | null,
+ *   carry: string | null, to: import("../../core/switch-kind.js").RunsOn, knobs: string, at: number }} PendingSwitch
+ */
+
+/**
+ * What a running turn runs on (`on`, sent as `name`, from the switch knobs `knobs`), and the change of them made since
+ * that it may follow (`pending`); `handed`: the change the turn was handed to follow, until it says it did.
+ * @typedef {{ on: import("../../core/switch-kind.js").RunsOn, name: string, knobs: string, pending: PendingSwitch | null,
+ *   handed: PendingSwitch | null }} TurnSwitch
+ */
+
+/**
  * `skip` is there while Filament writes the summary the turn waits on: Send without it (skipWait) lets it go.
  * `ended` settles once the turn has given the session back: a message sent the moment its reply lands waits for it.
  * @typedef {{ startedAt: number, requestId: string | null, res: import("node:http").ServerResponse, cancel: AbortController, skip?: AbortController | null,
  *   ended?: Promise<void>, use?: { tag?: string, key?: string, name: string }[], plain?: boolean, worded?: boolean, flowing?: boolean, flowOffer?: boolean, planning?: boolean, planOffer?: import("../../core/task-graph.js").PlanOffer,
- *   planOfferRow?: string, since?: number }} LiveTurn  `use`: the
+ *   planOfferRow?: string, since?: number, switching?: TurnSwitch | null }} LiveTurn  `use`: the
  *   agents and teams its message and its notes named with an `@` (HarnessV4_OneAgent_Plan OA2) — at its end, those the
  *   main agent did not use are said on it; `plain`: its message is the person's own, `worded` with words of theirs, not
  *   pictures alone; `flowing` a /flow; `flowOffer`: its main agent offered Run as a flow under its reply (OA6);
  *   `planning` a /plan's or its
  *   answer's, read-only, its graph's changes held for the person's Approve; `planOffer`: its main agent offered to plan
  *   the work first, on a card under its reply (the owner's plan mode of 11-06), written to the row `planOfferRow` as it
- *   was made; `since`: the chat's newest turn number before this turn's rows
+ *   was made; `since`: the chat's newest turn number before this turn's rows; `switching`: what it runs on and the
+ *   change of the chat's model or effort made while it runs (`TurnSwitch`), none where the chat names no model
  * @typedef {{ memory: any, config: { get: () => any, set?: (cfg: any) => void, save?: () => void, version?: () => number }, pipeline: { handle: (req: any, res: any, format: any, pre: any) => Promise<void> },
  *   ops: { record: (kind: string, title: string, o?: any) => any, list?: (q: any) => any[] }, log: (level: string, msg: string) => void,
  *   forkSession: (chainId: string, args: any) => Promise<any>, sessionTurns?: import("../../services/session-turns.js").SessionTurns | null,
@@ -3060,6 +3081,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // A coding agent's session also has Filament's agent commands (`/compact`, `/sessions`…, commands/acp.js): none
       // reaches the agent's model as a message.
       const typedCommand = !!own || !!parseStatusCommand(typed.trim()) || (!!agentUp && !!parseAgentCommand(typed.trim()));
+      // What a turn that reaches a model runs on, as its start read the chat's settings (`eff`): a change of its model
+      // or effort while it runs is weighed against it (`weighSwitch`). A command reaches none, and a `/set` of the model
+      // is its own answer, no switch.
+      live.switching = typedCommand ? null : switchStart(cfg, eff, chain);
       // A `/goal accept` or `/goal go`: the goal's drive as it stood, so that its end drives only where the command
       // changed it — a refused one starts nothing (core/goal-drive.js).
       const goalStarts = own?.kind === "goal" && (own.cmd.action === "accept" || own.cmd.action === "go");
@@ -4052,6 +4077,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
           : {}),
         // Filament's own loop: the earlier turns give way while the turn runs, where they are the bigger part (C33).
         ...(!agentUp ? { earlier } : {}),
+        // A change of the chat's model or effort made while the turn runs, which it follows at its next step where the
+        // person said so (`switchHook`, the owner's of 12-05).
+        ...(live.switching ? { switching: switchHook(chain, live) } : {}),
       };
       const before = lastN(all);
       live.since = before;
@@ -4157,6 +4185,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       return { requestId: live.requestId, turn: mine.length ? mine[mine.length - 1].n : null, settingsHash: settings.hash, boundary, report: { ...c.report, compactions: stamps } };
     } finally {
       liveTurns.delete(chain.id);
+      // A change it never took waits for the next turn, which runs on it: the card that asked about it goes.
+      if (live.switching?.pending) publish?.(chain.id, { type: "switch", ended: true, on: null, pending: null });
       if (live.planning) plans?.turn(chain.id, false);
       if (sessionTurns && lock) sessionTurns.release(chain.key, lock);
       // Its copy stays its own a while, for a follow-up (`grace`) — past a question it paused on, which its answer's
@@ -4469,6 +4499,164 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     if (!live) return false;
     live.cancel.abort();
     return true;
+  }
+
+  /**
+   * What a turn on the chat's settings as its start reads them runs on (switch-runs-on.js `runsOnOf`): the side of a
+   * switch the running turn holds. None where the chat names no model.
+   * @param {any} cfg @param {any} eff @param {any} chain @returns {TurnSwitch | null}
+   */
+  function switchStart(cfg, eff, chain) {
+    try {
+      const read = runsOnOf(cfg, eff, chain.model);
+      return read ? { on: read.runsOn, name: read.name, knobs: switchKnobsOf(eff, chain.model), pending: null, handed: null } : null;
+    } catch (/** @type {any} */ e) {
+      log("warn", `sessions: session ${chain.id}: what its turn runs on was not read (${e?.message || e}): a change of its model or effort reaches its next turn`);
+      return null;
+    }
+  }
+  /** The changes weighed in any chat's turn, counted for their ids: an answer to one never lands on another turn's. */
+  let switchIds = 0;
+
+  /**
+   * A running turn's switch as the page, the CLI and the events feed read it: what the turn runs on, and the change it
+   * may follow, with the person's answer.
+   * @param {TurnSwitch} sw
+   */
+  function switchView(sw) {
+    const p = sw.pending;
+    return {
+      on: { name: sw.name, ...sw.on },
+      pending: p ? { id: p.id, kind: p.kind, changed: p.changed, cache: p.cache, account: p.account, name: p.name, to: p.to, problem: p.problem, follows: p.follows, carry: p.carry } : null,
+    };
+  }
+
+  /**
+   * The change of the chat's model or effort its running turn may follow, weighed afresh against the chat's settings as
+   * they stand, all their layers (the owner's of 12-05): at each write of the chat's own layer (`weighSwitch`), and
+   * wherever it is read (the turn's steps, the rows). A
+   * change of none of the switch knobs (`SWITCH_KNOBS`), or one back to what the turn runs on, is none; the same change
+   * weighed again keeps its id and the person's answer, and any other is a new one, unanswered. Said on the events feed
+   * (`switch`) where it moved, unless `quiet`. An unreadable document leaves it as it stood.
+   * @param {any} chain @param {LiveTurn} live @param {{ quiet?: boolean }} [o]
+   * @returns {PendingSwitch | null}
+   */
+  function weighed(chain, live, { quiet = false } = {}) {
+    const sw = live.switching;
+    if (!sw) return null;
+    /** @type {any} */
+    let eff;
+    try {
+      eff = effectiveOf(chain.id);
+    } catch (/** @type {any} */ e) {
+      log("warn", `sessions: session ${chain.id}: its settings could not be read for a switch of its model (${e?.message || e}): the turn runs on as it was`);
+      return sw.pending;
+    }
+    const before = sw.pending;
+    const knobs = switchKnobsOf(eff, chain.model);
+    const read = knobs === sw.knobs ? null : runsOnOf(config.get(), eff, chain.model);
+    const k = read ? switchKind(sw.on, read.runsOn) : null;
+    /** @type {PendingSwitch | null} */
+    let next = null;
+    if (read && k && k.kind !== "none") {
+      const same = !!before && before.knobs === knobs && before.kind === k.kind && before.name === read.name;
+      next = { ...k, id: same ? before.id : ++switchIds, name: read.name, problem: read.problem, follows: same ? before.follows : null, carry: same ? before.carry : null, to: read.runsOn, knobs, at: same ? before.at : now() };
+    }
+    const moved = JSON.stringify(switchView({ ...sw, pending: before })) !== JSON.stringify(switchView({ ...sw, pending: next }));
+    sw.pending = next;
+    if (moved && !quiet) publish?.(chain.id, { type: "switch", ...switchView(sw) });
+    return next;
+  }
+
+  /**
+   * A chat's settings were written (memory's `onSessionEvent`, server.js): the change its running turn may follow is
+   * weighed again, and said where it moved. Nothing where no turn of the harness's runs in it.
+   * @param {string} id
+   */
+  function weighSwitch(id) {
+    const live = liveTurns.get(String(id || ""));
+    if (!live?.switching) return;
+    try {
+      const chain = archive().getChain(String(id));
+      if (chain) weighed(chain, live);
+    } catch (/** @type {any} */ e) {
+      log("warn", `sessions: session ${id}: a change of its model or effort was not weighed for its running turn (${e?.message || e})`);
+    }
+  }
+
+  /**
+   * The switch of a chat's running turn (`switchView`), weighed as it stands; null where no turn of the harness's runs.
+   * @param {string} id
+   */
+  function switchOf(id) {
+    const chain = chainOf(id);
+    const live = liveTurns.get(chain.id);
+    if (!live?.switching) return null;
+    weighed(chain, live);
+    return switchView(live.switching);
+  }
+
+  /**
+   * The person's answer to the change of the chat's model or effort its running turn may follow (POST
+   * /sessions/:id/switch): `step`, the turn follows it from its next step on (one of another engine, provider or
+   * account ends there and the next turn starts on it, carrying `carry`, one of CARRY_FORMS, else the chat's own); `next`,
+   * it waits for the next turn, as one never answered does. `id` names the change answered: a newer one is refused, for
+   * the person to answer that one. Refused where no turn runs, where nothing changed, and `step` where no turn could
+   * run on the change now. → the switch as it stands.
+   * @param {string} id @param {{ when?: unknown, carry?: unknown, id?: unknown }} answer
+   */
+  function answerSwitch(id, { when, carry = null, id: asked = null } = {}) {
+    const chain = chainOf(id);
+    const live = liveTurns.get(chain.id);
+    if (!live) throw refusal(409, "no turn runs in this chat: a change of its model or effort reaches its next turn", { switch: null });
+    // A command Filament answers reaches no model, and a turn its coding agent began by itself sends it none.
+    if (!live.switching) throw refusal(409, "the turn that runs sends no model a message (a command Filament answers, or one its coding agent began by itself): a change of the chat's model or effort reaches its next turn", { switch: null });
+    if (when !== "step" && when !== "next") throw refusal(400, 'when is "step" (the turn follows the change at its next step) or "next" (the change waits for the next turn)');
+    const p = weighed(chain, live);
+    const sw = live.switching;
+    if (!p) throw refusal(409, "nothing to switch: the turn runs on the chat's model and effort as they stand", { switch: switchView(sw) });
+    if (asked != null && Number(asked) !== p.id) throw refusal(409, "the change moved since: answer the one that stands", { switch: switchView(sw) });
+    if (carry != null && p.kind !== "engine") throw refusal(400, "only a move to another engine, provider or account carries the chat: on the same engine the turn goes on in its own context");
+    if (carry != null && !CARRY_FORMS.includes(String(carry))) throw refusal(400, `carry is one of ${CARRY_FORMS.join(", ")}`);
+    if (when === "step" && p.problem) throw refusal(409, `the turn cannot run on ${p.name}: ${p.problem}`, { switch: switchView(sw) });
+    p.follows = when === "step";
+    p.carry = when === "step" && carry != null ? String(carry) : null;
+    publish?.(chain.id, { type: "switch", ...switchView(sw) });
+    return switchView(sw);
+  }
+
+  /**
+   * What a running turn reads of its switch, as it reads the compaction line (`lineNow`): `now`, at each of its steps,
+   * the change it follows from there, weighed afresh, null where none waits or the person has not said step; `switched`,
+   * once it runs on the change it was last handed (by its id), which is then what it runs on, said on the events feed:
+   * what it runs on is the truth the next change is weighed against, so one the person made after it was handed (a
+   * change back among them) is a change of its own, to answer. A move to another engine is no switch inside the turn: it
+   * ends, and the next turn starts on the change.
+   * @param {any} chain @param {LiveTurn} live
+   */
+  function switchHook(chain, live) {
+    return {
+      now: () => {
+        const sw = live.switching;
+        const p = sw ? weighed(chain, live) : null;
+        if (sw) sw.handed = null;
+        if (!sw || !p || p.follows !== true || p.problem) return null;
+        sw.handed = p;
+        return { id: p.id, kind: p.kind, changed: p.changed, cache: p.cache, account: p.account, name: p.name, to: p.to, carry: p.carry };
+      },
+      switched: (/** @type {number} */ id) => {
+        const sw = live.switching;
+        const p = sw?.handed;
+        if (!sw || !p || p.id !== id || p.kind === "engine") return false;
+        sw.on = p.to;
+        sw.name = p.name;
+        sw.knobs = p.knobs;
+        sw.handed = null;
+        weighed(chain, live, { quiet: true });
+        publish?.(chain.id, { type: "switch", switched: { id: p.id, kind: p.kind, name: p.name }, ...switchView(sw) });
+        return true;
+      },
+    };
   }
 
   /**
@@ -7642,6 +7830,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     saveWorktreeTemplate,
     turn,
     cancelTurn,
+    weighSwitch,
+    switchOf,
+    answerSwitch,
     useInTurn,
     offerFlowInTurn,
     offerPlanInTurn,

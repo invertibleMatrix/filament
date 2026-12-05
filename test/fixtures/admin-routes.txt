@@ -194,6 +194,7 @@ GET /api/sessions/*/subagents/*/calls/*/change
 GET /api/sessions/*/subagents/*/changes
 GET /api/sessions/*/subagents/*/end
 GET /api/sessions/*/subagents/views
+GET /api/sessions/*/switch
 GET /api/sessions/*/thread-cards
 GET /api/sessions/*/threads
 GET /api/sessions/*/transcript
@@ -451,6 +452,7 @@ POST /api/sessions/*/subagents/*/rebase
 POST /api/sessions/*/subagents/*/send
 POST /api/sessions/*/subagents/*/stop
 POST /api/sessions/*/subagents/enhance
+POST /api/sessions/*/switch
 POST /api/sessions/*/threads
 POST /api/sessions/*/turns
 POST /api/sessions/*/wait/skip
