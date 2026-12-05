@@ -568,8 +568,10 @@ export function shellExitWords(r) {
  * yet, and the card that asked keeps the question's form, then its answer in words. The visuals the agent drew are
  * their round's `visuals`; one its model is still writing is in its round's `writing` until its call ends, the next
  * round starts or the run does (HarnessV4_Visuals_Plan VS-D11). `place` is where the agent works now, from the newest
- * `place` event: null while it has worked in the chat's folder alone (HarnessV4_Git_Plan §11). A round whose reply
- * ended the agent's turn before Filament woke it within the turn is `woke`: when the reply ended and when it went on.
+ * `place` event: null while it has worked in the chat's folder alone (HarnessV4_Git_Plan §11). A change of the chat's
+ * model or effort the turn took between two rounds is the earlier round's `switches` (the owner's of 12-05). A round
+ * whose reply ended the agent's turn before Filament woke it within the turn is `woke`: when the reply ended and when it
+ * went on.
  * `endedAt` is when the run ended, by its clock: null while it runs.
  * @param {any[]} events
  */
@@ -626,7 +628,7 @@ function createAlignment() {
   const byRound = new Map();
   const roundOf = (e) => (Number.isInteger(e.round) ? e.round : 0);
   const cell = (r) => {
-    if (!byRound.has(r)) byRound.set(r, { round: r, tools: new Map(), order: [], plan: null, graph: null, asks: [], steers: [], snapshots: [], hooks: [], reports: [], marks: [], compactions: [], compacting: null, detaches: [], looks: [], vetoed: 0, learned: 0, visuals: [], writing: new Map(), artifacts: [], envelopes: [], opens: [], envelopeNotes: [], told: [] });
+    if (!byRound.has(r)) byRound.set(r, { round: r, tools: new Map(), order: [], plan: null, graph: null, asks: [], steers: [], snapshots: [], hooks: [], reports: [], marks: [], compactions: [], compacting: null, detaches: [], looks: [], vetoed: 0, learned: 0, visuals: [], writing: new Map(), artifacts: [], envelopes: [], opens: [], envelopeNotes: [], told: [], switches: [] });
     return byRound.get(r);
   };
   /** @type {Map<string, any>} */
@@ -960,6 +962,14 @@ function createAlignment() {
       case "instructions-told":
         for (const f of Array.isArray(e.files) ? e.files : []) c.told.push({ file: String(f?.file || ""), as: String(f?.as || ""), how: String(f?.how || "read"), text: String(f?.text || "") });
         break;
+      // A change of the chat's model or effort the turn took between two rounds (the owner's of 12-05): said by the
+      // round it reaches, a line after the round before it, whose work went to what the turn ran on until then. One taken
+      // before the turn's first call has no round before it: the turn ran on it whole, as its footer says.
+      case "switched": {
+        const before = r0 - 1;
+        if (before >= 1) cell(before).switches.push({ changed: Array.isArray(e.changed) ? e.changed.map(String) : [], model: String(e.model || ""), words: String(e.words || "") });
+        break;
+      }
       case "plan":
         // One card for the run's plan, at its newest list: a round whose plan a later one replaced draws none, and its
         // plan call's row stays out too (`planLater`, render.js `roundRows`) — the card says it.
@@ -2210,6 +2220,26 @@ export const RESUMED_WORDS = "Filament went on by itself — a restart cut off t
  * (core/card-wait.js, core/turn-by.js `unanswered`): Filament said no for the person, and the agent went on without it.
  */
 export const UNANSWERED_WORDS = "Nobody answered the card above in time — Filament said no for you, and the agent went on without it";
+/** Filament's line that begins the turn it starts where the chat moved (sessions/switch-question.js `movedOnLine`). */
+const MOVED_ON = /^\[Filament: the person moved this chat to you \((.+?)\) from (.+?) while \2's turn ran\./;
+/**
+ * What began the turn Filament starts where the person moved the chat to another engine, provider or account while the
+ * turn above ran (core/turn-by.js `switch`; the owner's of 12-05), in its message's place: where it went on and where it
+ * came from, as Filament's line names them (a coding agent by its name, a model by the page's name for it), and on hover
+ * that line, which the agent read. A line in other words is said without names.
+ * @param {string} said  the turn's message: Filament's line
+ * @returns {{ words: string, title: string }}
+ */
+export function movedOnWords(said) {
+  const text = String(said || "");
+  const m = MOVED_ON.exec(text);
+  const named = (/** @type {string} */ n) => (/\s/.test(n) ? n : prettyModel(n) || n);
+  const read = text.replace(/^\[Filament: /, "").replace(/\]$/, "");
+  return {
+    words: m ? `Filament went on by itself on ${named(m[1])} — you moved this chat there from ${named(m[2])} while the turn above ran` : "Filament went on by itself where you moved this chat while the turn above ran",
+    title: `No message of yours began this turn.${read ? ` What the agent read: ${read.charAt(0).toUpperCase()}${read.slice(1)}` : ""}`,
+  };
+}
 /** The capsule of the turn Filament sends as a driving goal's next round (core/goal-drive.js). @param {number} round @param {number} cap */
 export const goalRoundWords = (round, cap) => `Filament went on by itself — the goal's round ${round} of ${cap}`;
 /** The capsule of the turn Filament sends as a background command ends (E21, FO-D14, FO-D49). */
@@ -3420,14 +3450,16 @@ export function keepsRecord(t) {
 /**
  * Whether a round only kept the turn's own record: it made calls, each `keepsRecord`, and drew nothing else — no
  * snapshot (it wrote nothing), no hook of the person's, no sub-agent's mark or report, no envelope, no file it was told
- * of, no compaction, no message of the person's read. Its box is a `records` box (foldSplit).
+ * of, no compaction, no message of the person's read. Its box is a `records` box (foldSplit). A switch of the chat's
+ * model the turn took after it is the person's, none of the agent's work (the owner's of 12-05): its line folds with
+ * the box, and the words before it stay the answer's, a round that made no call and drew that line alone too.
  * @param {any} c  a round's cell (alignEvents)
  */
 export function recordsOnly(c) {
-  if (!c?.order?.length || c.vetoed) return false;
+  if (!c || c.vetoed || !(c.order?.length || c.switches?.length)) return false;
   if ([c.snapshots, c.hooks, c.reports, c.marks, c.detaches, c.looks, c.envelopes, c.opens, c.envelopeNotes, c.told, c.compactions].some((x) => x?.length)) return false;
   if ((c.steers || []).some((/** @type {any} */ s) => s.read)) return false;
-  return c.order.every((/** @type {string} */ id) => {
+  return (c.order || []).every((/** @type {string} */ id) => {
     const t = c.tools?.get(id);
     return !!t && keepsRecord(t);
   });
@@ -3695,14 +3727,22 @@ export function cardAnchors(segments, byRound) {
 export const toldWords = (t) => `Told the agent ${t.file}, as it ${t.how === "edit" ? "edited" : t.how === "write" ? "wrote" : "read"} ${t.as}`;
 
 /**
+ * The line a change of the chat's model or effort taken between two rounds stands under (the owner's of 12-05): another
+ * model by the name the page gives it, which carries its level ("Switched to Claude Sonnet 5.5"); any other change in
+ * the words the agent read with its results ("Switched the effort from high to low").
+ * @param {{ changed: string[], model: string, words: string }} s  a round's `switches` entry (alignEvents)
+ */
+export const switchedWords = (s) => (s.changed.includes("model") || !s.words ? `Switched to ${prettyModel(s.model) || s.model}` : `Switched ${s.words}`);
+/**
  * Whether a round draws a note under its calls: a plan, a hook, a report, a mark, a compaction, a veto, a steer the
  * loop read there — settled too, where it stands in the work (a box that took the next round in kept only that round's
- * notes, and the message left the work; the owner's of 11-05) — or (live) a compaction under way.
+ * notes, and the message left the work; the owner's of 11-05) —, a switch the turn took after it, which the next
+ * round's work went to, or (live) a compaction under way.
  * @param {any} cell @param {boolean} live
  */
 export function roundNotes(cell, live) {
   return !!(cell?.plan?.length || cell?.hooks?.length || cell?.marks?.length || cell?.detaches?.length || cell?.looks?.length || cell?.reports?.length
-    || cell?.envelopes?.length || cell?.opens?.length || cell?.envelopeNotes?.length || cell?.told?.length
+    || cell?.envelopes?.length || cell?.opens?.length || cell?.envelopeNotes?.length || cell?.told?.length || cell?.switches?.length
     || cell?.compactions?.length || cell?.vetoed || (cell?.steers || []).some((/** @type {any} */ s) => s.read) || (live && cell?.compacting));
 }
 

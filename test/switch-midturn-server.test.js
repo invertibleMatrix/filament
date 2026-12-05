@@ -437,7 +437,7 @@ describe("the switch on the server", () => {
       t.s.answerSwitch(t.id, { when: "step", carry: "fold" });
       const to = t.hook.now();
       assert.equal(t.hook.moving?.(Number(to?.id) + 1), null, "not the change handed");
-      assert.match(String(t.hook.moving?.(Number(to?.id))), /^\[Filament: the chat moved to \S+ here, while this turn ran/);
+      assert.match(String(t.hook.moving?.(Number(to?.id))), /^\(Filament: the chat moved to \S+ here, while this turn ran/);
       assert.equal(t.hook.moving?.(Number(to?.id)), null, "once");
       assert.deepEqual(t.s.switchOf(t.id)?.moving, { id: to?.id, name: "a/opus", carry: "fold" }, "a read says the move, as the feed said it");
       assert.throws(() => t.s.answerSwitch(t.id, { when: "next" }), refused(409, /^the turn ends at this step for the move to a\/opus/));

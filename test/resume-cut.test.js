@@ -364,7 +364,8 @@ describe("what the page says (labels.js)", () => {
   });
   test("the page draws the turn Filament sent with the row a coding agent's own turn has, and passes the marks through", () => {
     const timeline = readFileSync(new URL("../src/ui/harness/conversation/timeline.js", import.meta.url), "utf8");
-    assert.match(timeline, /turn\.own \? ownRow\(turn\) : turn\.resumed \? resumedRow\(\) : turn\.by === "unanswered" \? unansweredRow\(turn\) : turn\.goalRound \? goalRoundRow\(turn\) : turn\.woke \? wokeRow\(turn\) : turn\.synced \? syncRow\(turn\) : turn\.teamResult \? teamResultRow\(turn\) : turn\.flowSaid \? flowSaidRow\(turn\) : turn\.brief \? briefRow\(turn, [^]*?\) : userRow\(/);
+    // With the row of the turn Filament started where the chat moved while the turn above ran (switch-marker.test.js).
+    assert.match(timeline, /turn\.own \? ownRow\(turn\) : turn\.resumed \? resumedRow\(\) : turn\.by === "unanswered" \? unansweredRow\(turn\) : turn\.by === "switch" \? movedOnRow\(turn\) : turn\.goalRound \? goalRoundRow\(turn\) : turn\.woke \? wokeRow\(turn\) : turn\.synced \? syncRow\(turn\) : turn\.teamResult \? teamResultRow\(turn\) : turn\.flowSaid \? flowSaidRow\(turn\) : turn\.brief \? briefRow\(turn, [^]*?\) : userRow\(/);
     const history = readFileSync(new URL("../src/ui/harness/conversation/history.js", import.meta.url), "utf8");
     assert.match(history, /\.\.\.\(t\.resumed \? \{ resumed: true \} : \{\}\)/);
     assert.match(history, /resume: t\.cut\.resume/);

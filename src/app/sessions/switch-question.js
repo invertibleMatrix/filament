@@ -146,9 +146,10 @@ export function switchWords(q) {
 
 /**
  * The words a turn ends on where the chat moved to another engine while it ran: its next turn goes on there from this
- * point. @param {string} to the name of the side switched to, as the page says it
+ * point. A turn's closing note, as a stop's and the window's are: in parentheses, where Filament's lines to an agent
+ * are in brackets. @param {string} to the name of the side switched to, as the page says it
  */
-export const movedLine = (to) => `[Filament: the chat moved to ${to} here, while this turn ran: ${to} goes on from this point in the next turn.]`;
+export const movedLine = (to) => `(Filament: the chat moved to ${to} here, while this turn ran: ${to} goes on from this point in the next turn.)`;
 
 /**
  * The message of the turn Filament starts on the side the chat moved to while a turn ran (`by: "switch"`): where it

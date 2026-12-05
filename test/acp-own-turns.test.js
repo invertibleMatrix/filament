@@ -1499,8 +1499,9 @@ describe("the page's side of a turn of the agent's own (HarnessV3-ACP AC3-9)", (
   test("the page draws it, follows it, says who holds the turn, and says its end out loud from the writing tab", () => {
     const src = (/** @type {string} */ f) => readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "src", "ui", "harness", f), "utf8");
     const app = src("app.js");
-    // Beside it, the row of the turn Filament sent after a restart (HarnessV3-TaskGraph-v2 TG2-D83, resume-cut.test.js).
-    assert.match(src("conversation/timeline.js"), /const userEl = card \? h\("div"\) : turn\.own \? ownRow\(turn\) : turn\.resumed \? resumedRow\(\) : turn\.by === "unanswered" \? unansweredRow\(turn\) : turn\.goalRound \? goalRoundRow\(turn\) : turn\.woke \? wokeRow\(turn\) : turn\.synced \? syncRow\(turn\) : turn\.teamResult \? teamResultRow\(turn\) : turn\.flowSaid \? flowSaidRow\(turn\) : turn\.brief \? briefRow\(turn, [^]*?\) : userRow\(turn, \{/);
+    // Beside it, the row of the turn Filament sent after a restart (HarnessV3-TaskGraph-v2 TG2-D83, resume-cut.test.js),
+    // and of the one it started where the chat moved while the turn above ran (switch-marker.test.js).
+    assert.match(src("conversation/timeline.js"), /const userEl = card \? h\("div"\) : turn\.own \? ownRow\(turn\) : turn\.resumed \? resumedRow\(\) : turn\.by === "unanswered" \? unansweredRow\(turn\) : turn\.by === "switch" \? movedOnRow\(turn\) : turn\.goalRound \? goalRoundRow\(turn\) : turn\.woke \? wokeRow\(turn\) : turn\.synced \? syncRow\(turn\) : turn\.teamResult \? teamResultRow\(turn\) : turn\.flowSaid \? flowSaidRow\(turn\) : turn\.brief \? briefRow\(turn, [^]*?\) : userRow\(turn, \{/);
     assert.match(app, /live\.own = run\.meta\?\.own\?\.agent \|\| null;/);
     assert.match(app, /toast\(agentQueuesWords\(chat\.live\.own\)\);\s+return "queue";/);
     assert.match(app, /requeueHeld\(chat, live, live\.held\.release\(\), agentQueuesWords\(live\.own\)\)/);

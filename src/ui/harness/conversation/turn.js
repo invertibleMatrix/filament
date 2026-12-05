@@ -10,7 +10,7 @@ import { cacheSaid } from "../../lib/cache-facts.js";
 import { mdChat } from "../lib/md-stream.js";
 import { ICONS } from "../lib/icons.js";
 import { menu } from "../lib/ui.js";
-import { foldWords, messageTimeLabel, referenceChips, stopReasonText, factsLine, footerFacts, FACT_LABELS, turnPhaseWords, skipWaitWords, liveWords, placeName, RESUMED_WORDS, UNANSWERED_WORDS, goalRoundWords, wokeWords, IDLE_TOLD, SYNCED_WORDS, TEAM_RESULT_WORDS, WATCHED_WORDS, GUIDED_WORDS, GUIDE_SUB_WORDS, reviewedWords, steerFromWords, BRIEF_WORDS, BRIEF_TIP, FLOW_END_WORDS, FLOW_DRIVE_WORDS, FLOW_ON_WORDS, FLOW_BACK_WORDS, outsideGitWords } from "../lib/labels.js";
+import { foldWords, messageTimeLabel, referenceChips, stopReasonText, factsLine, footerFacts, FACT_LABELS, turnPhaseWords, skipWaitWords, liveWords, placeName, RESUMED_WORDS, UNANSWERED_WORDS, movedOnWords, goalRoundWords, wokeWords, IDLE_TOLD, SYNCED_WORDS, TEAM_RESULT_WORDS, WATCHED_WORDS, GUIDED_WORDS, GUIDE_SUB_WORDS, reviewedWords, steerFromWords, BRIEF_WORDS, BRIEF_TIP, FLOW_END_WORDS, FLOW_DRIVE_WORDS, FLOW_ON_WORDS, FLOW_BACK_WORDS, outsideGitWords } from "../lib/labels.js";
 import { PLAN_DEPTH_CHOICES, planReadyWords } from "../lib/plan-ask.js";
 import { cardEl } from "./cards.js";
 import { engineTag } from "./team-turns.js";
@@ -482,6 +482,19 @@ export function unansweredRow(turn) {
   return h("div", { class: "own-turn" },
     h("div", { class: "boundary-row is-own", title: said ? `${said.charAt(0).toUpperCase()}${said.slice(1)}. The call it asked about was not run; Settings › Permissions says how long a card waits` : "The call the card asked about was not run; Settings › Permissions says how long a card waits" },
       h("span", { class: "boundary-label" }, h("span", { class: "boundary-ic", html: ICONS.hourglass }), UNANSWERED_WORDS)));
+}
+
+/**
+ * What began the turn Filament started where the person moved the chat to another engine, provider or account while the
+ * turn above ran (core/turn-by.js `switch`; the owner's of 12-05), in the message's place: where it went on and where it
+ * came from, Filament's line on hover (labels.js `movedOnWords`) — no Copy, no Edit.
+ * @param {{ userText?: string }} turn
+ */
+export function movedOnRow(turn) {
+  const { words, title } = movedOnWords(String(turn?.userText || ""));
+  return h("div", { class: "own-turn" },
+    h("div", { class: "boundary-row is-own", title },
+      h("span", { class: "boundary-label" }, h("span", { class: "boundary-ic", html: ICONS.arrowRightLeft }), words)));
 }
 
 /**

@@ -4257,6 +4257,10 @@ details.memory-note[open] > summary.card-title { margin-bottom: 4px; }
 .env-there { flex: none; font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); white-space: nowrap; }
 .env-opened .sub-mark-ic { display: inline-flex; height: 12px; align-self: center; color: var(--color-sys-green-text); }
 .tool-note.env-note { color: var(--color-foreground-subtlest); }
+/* A switch of the chat's model or effort the turn took between two rounds (the owner's of 12-05): a quiet line. */
+.tool-note.switch-note { display: flex; align-items: center; gap: 6px; padding-left: 0; }
+.switch-note-ic { display: inline-flex; flex: none; width: 15px; justify-content: center; color: var(--color-foreground-subtlest); }
+.switch-note-ic svg { width: 12px; height: 12px; stroke-width: 2.2; }
 /* Between turns (no turn ran): the same row, centred between dashes like the other boundaries. */
 .boundary-row.is-subagent > .tool-note { padding: 0; max-width: 86%; color: var(--color-foreground-subtle); }
 

@@ -288,7 +288,8 @@ describe("through the app: what a switch made while the turn runs weighs", () =>
   });
 });
 
-// (fails before: yes — the line a moved turn ends on was not there)
-test("movedLine: the words a turn that moved ends on name where it went", () => {
-  assert.equal(movedLine("ag"), "[Filament: the chat moved to ag here, while this turn ran: ag goes on from this point in the next turn.]");
+// (fails before: yes — the line a moved turn ends on was not there; then it was in the brackets of Filament's lines to
+// an agent, where a turn's closing notes are in parentheses)
+test("movedLine: the words a turn that moved ends on name where it went, a closing note as a stop's is", () => {
+  assert.equal(movedLine("ag"), "(Filament: the chat moved to ag here, while this turn ran: ag goes on from this point in the next turn.)");
 });

@@ -11,7 +11,7 @@ import { mdChat } from "../lib/md-stream.js";
 import { tailOpen } from "../lib/stream.js";
 import { paintFences } from "../lib/highlighter.js";
 import { renderDiagrams } from "../lib/diagrams.js";
-import { alignEvents, toldWords, alignOnto, letGoOfLog, fillCalls, subsApart, leaveCallsApart, shellExitWords, shouldFollow, websiteCardsFrom, fileChangePaths, SELECTION_LIMITS, shimLineOf, liveWords, cardBoxes, mergedCell, foldSplit, recordsOnly, askedApart, cardAnchors, replyTextOf, compactionWords, compactionFacts, undoWords, endedStatus, turnRecord, steerWords, boxSteers, canTakeBack, roundCompactionWords, roundCompactingWords, turnPhaseWords, segmentsShown, splitNote, foldHeader, drawingStartsOver, pauseOf, settingsRowWords, askWaitWords, openTurnWords, lookWords, roundDrew, placeName, movedWords, copiedWords, steerFromWords, guideNoteWords, outsideGitWords, agentNoticeWords, ownCompacted, foldParts, wokeReplies, heardRounds, partSpans, partWords, foldSaysStopped, envelopeWords, envelopeOpenedWords, envelopeNoteWords, sentOnce } from "../lib/labels.js";
+import { alignEvents, toldWords, switchedWords, alignOnto, letGoOfLog, fillCalls, subsApart, leaveCallsApart, shellExitWords, shouldFollow, websiteCardsFrom, fileChangePaths, SELECTION_LIMITS, shimLineOf, liveWords, cardBoxes, mergedCell, foldSplit, recordsOnly, askedApart, cardAnchors, replyTextOf, compactionWords, compactionFacts, undoWords, endedStatus, turnRecord, steerWords, boxSteers, canTakeBack, roundCompactionWords, roundCompactingWords, turnPhaseWords, segmentsShown, splitNote, foldHeader, drawingStartsOver, pauseOf, settingsRowWords, askWaitWords, openTurnWords, lookWords, roundDrew, placeName, movedWords, copiedWords, steerFromWords, guideNoteWords, outsideGitWords, agentNoticeWords, ownCompacted, foldParts, wokeReplies, heardRounds, partSpans, partWords, foldSaysStopped, envelopeWords, envelopeOpenedWords, envelopeNoteWords, sentOnce } from "../lib/labels.js";
 import { roundRows, askedRows, planCard, archivedRows, turnPictures, pictureStrip, keptRow, outputToEnd, revealCalls, foldCalls, subsShowing } from "./tools/render.js";
 import { pictureThumb, pictureUrl } from "../lib/picture-view.js";
 import { callsByLaunch, readCalls } from "../lib/run-calls.js";
@@ -30,7 +30,7 @@ import { nextFrame } from "../lib/weak-frame.js";
 import { createStreamPace } from "../lib/stream-pace.js";
 import { ICONS } from "../lib/icons.js";
 import { copyText } from "../lib/clipboard.js";
-import { userRow, ownRow, resumedRow, unansweredRow, goalRoundRow, wokeRow, syncRow, teamResultRow, watchedRow, guidedRow, guideCard, reviewedChip, flowSaidRow, briefRow, deliveredEl, unusedEl, flowOfferEl, planOfferEl, planReadyEl, useEl, flowEl, parallelEl, planEl, markNamed, workFold, afterFold, tallyBetween, footerEl, treeCard, TREE_ROWS, outsideLine, shimNote, commandAnswer } from "./turn.js";
+import { userRow, ownRow, resumedRow, unansweredRow, movedOnRow, goalRoundRow, wokeRow, syncRow, teamResultRow, watchedRow, guidedRow, guideCard, reviewedChip, flowSaidRow, briefRow, deliveredEl, unusedEl, flowOfferEl, planOfferEl, planReadyEl, useEl, flowEl, parallelEl, planEl, markNamed, workFold, afterFold, tallyBetween, footerEl, treeCard, TREE_ROWS, outsideLine, shimNote, commandAnswer } from "./turn.js";
 import { takeWork, heldWords, endedCompactions, composedCompactions, isOwnDuring, ownRowOf, unsent, newestOnRecord, turnNumbered, cardStands } from "./history.js";
 import { overruleMark } from "../composer/overrule-line.js";
 import { compactingRow } from "./compacting.js";
@@ -294,6 +294,7 @@ export function cardsEl(cell, { onPlan, onUndo, onPrompt, runId, turnAt = null, 
   kept("opened", cell.opens || [], envelopeOpenedRow);
   kept("env-note", cell.envelopeNotes || [], (k) => h("div", { class: "tool-note env-note" }, envelopeNoteWords(k)));
   kept("told", cell.told || [], toldNote);
+  kept("switch", cell.switches || [], switchedNote);
   kept("compaction", cell.compactions || [], compactionNote);
   if (live && cell.compacting) rows.push(h("div", { class: "tool-note compaction-note" }, h("span", { class: "work-state gradient" }, roundCompactingWords(cell.compacting))));
   // BUG-13: a message the loop has read stands where it joined — after this round's work, before the next round's
@@ -415,6 +416,16 @@ function toldNote(t) {
   return h("details", { class: "tool-note told-note compaction-kept" },
     h("summary", { title: "What the agent was told, with this round's results" }, h("span", {}, toldWords(t)), h("span", { class: "work-chev", html: ICONS.chevronRight })),
     h("div", { class: "compaction-kept-text" }, t.text));
+}
+
+/**
+ * A change of the chat's model or effort the turn took after this round (the owner's of 12-05): a quiet line, where the
+ * next round's work went to what it names; the name the calls went to on hover.
+ * @param {{ changed: string[], model: string, words: string }} s
+ */
+function switchedNote(s) {
+  return h("div", { class: "tool-note switch-note", title: `From the next step, as you chose while the turn ran, its calls went to ${s.model}` },
+    h("span", { class: "switch-note-ic", html: ICONS.arrowRightLeft }), switchedWords(s));
 }
 
 function compactionNote(k) {
@@ -1799,8 +1810,9 @@ export function createTimeline(host, cb) {
       // An earlier turn of a session (turn.history) is a real turn, read-only; a bare past card is not.
       const card = turn.past && !turn.history;
       // A turn its coding agent began by itself (HarnessV3-ACP AC3-9) has no message: its row says what began it. So
-      // does the one Filament sent to go on with a turn a restart cut off (HarnessV3-TaskGraph-v2 TG2-D83).
-      const userEl = card ? h("div") : turn.own ? ownRow(turn) : turn.resumed ? resumedRow() : turn.by === "unanswered" ? unansweredRow(turn) : turn.goalRound ? goalRoundRow(turn) : turn.woke ? wokeRow(turn) : turn.synced ? syncRow(turn) : turn.teamResult ? teamResultRow(turn) : turn.flowSaid ? flowSaidRow(turn) : turn.brief ? briefRow(turn, { onCopy: (e) => void copyText(turn.brief?.text || "", { what: "the brief", el: /** @type {Element} */ (e.currentTarget) }), foot: cb.briefFoot?.() ?? null }) : turn.watched ? watchedRow(turn) : turn.guided ? guidedRow(turn) : userRow(turn, {
+      // does the one Filament sent to go on with a turn a restart cut off (HarnessV3-TaskGraph-v2 TG2-D83), and the one
+      // it started where the chat moved while the turn above ran (the owner's of 12-05).
+      const userEl = card ? h("div") : turn.own ? ownRow(turn) : turn.resumed ? resumedRow() : turn.by === "unanswered" ? unansweredRow(turn) : turn.by === "switch" ? movedOnRow(turn) : turn.goalRound ? goalRoundRow(turn) : turn.woke ? wokeRow(turn) : turn.synced ? syncRow(turn) : turn.teamResult ? teamResultRow(turn) : turn.flowSaid ? flowSaidRow(turn) : turn.brief ? briefRow(turn, { onCopy: (e) => void copyText(turn.brief?.text || "", { what: "the brief", el: /** @type {Element} */ (e.currentTarget) }), foot: cb.briefFoot?.() ?? null }) : turn.watched ? watchedRow(turn) : turn.guided ? guidedRow(turn) : userRow(turn, {
         onCopy: (e) => void copyText(turn.userText || "", { what: "your message", el: /** @type {Element} */ (e.currentTarget) }),
         // A message on no record (a waiting row's) has nothing to rewind: it sends itself, or is cancelled.
         onRewind: unsent(turn) ? undefined : () => cb.onRewind?.(chat, turn),
@@ -3048,7 +3060,7 @@ export function createTimeline(host, cb) {
       const onUndo = () => cb.onRewind?.(chat, turn, { what: "files" });
       const drawn = [...al.byRound.entries()].sort((x, y) => x[0] - y[0]).filter(([, cell]) => {
         const readSteers = (cell.steers || []).some((/** @type {any} */ s) => s.read);
-        return cell.order.length || (cell.plan && cell.plan.length) || cell.snapshots.length || cell.hooks.length || cell.reports.length || cell.marks.length || cell.compactions?.length || cell.detaches?.length || cell.looks?.length || cell.envelopes?.length || cell.opens?.length || cell.envelopeNotes?.length || cell.told?.length || cell.vetoed || readSteers || (live && cell.compacting) || roundDrew(cell);
+        return cell.order.length || (cell.plan && cell.plan.length) || cell.snapshots.length || cell.hooks.length || cell.reports.length || cell.marks.length || cell.compactions?.length || cell.detaches?.length || cell.looks?.length || cell.envelopes?.length || cell.opens?.length || cell.envelopeNotes?.length || cell.told?.length || cell.switches?.length || cell.vetoed || readSteers || (live && cell.compacting) || roundDrew(cell);
       }).map(([round]) => round);
       const onPrompt = (/** @type {any} */ t) => (cb.onPrompt ? cb.onPrompt(t) : cb.onToast?.(`The call's record is ${t.requestId}`));
       // The saved agents the main agent asked (HarnessV4_Tasks E15 step 3), and the helpers it launched that drew
