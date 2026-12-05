@@ -9,7 +9,7 @@
 // copy weighed with the running turn in it, and what the model that answered last can write first.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { runAgentTurn, STILL_RUNNING } from "../src/app/agent/loop.js";
@@ -259,6 +259,32 @@ describe("through the app: what a switch made while the turn runs weighs", () =>
     // The turn's end wrote the compaction the weights read before it.
     const after = (await (await shim.api(`${at}/compose?dry=1&form=plain`)).json()).compactions;
     assert.deepEqual(after.map((/** @type {any} */ c) => [c.method, c.toTurn]), [["own", 0]]);
+  });
+
+  // (fails before: yes — the agent's own compaction the running turn had not written yet stood for no session's base,
+  // having no id: ag's session from the first turn was said to go on, where the turn's end starts it fresh, and no form
+  // was weighed)
+  test("a coding agent that compacted its own context in the running turn, moved to another that still has a session of the chat: that one starts fresh, each form weighed", async () => {
+    rmSync(gate2, { force: true });
+    const at = await newChat("ag/fake-big");
+    const first = await shim.api(`${at}/turns`, { method: "POST", body: { content: "hello", stream: false } });
+    assert.equal(first.status, 200, await first.clone().text());
+    await set(at, { name: "cl/fake-big" });
+    const going = shim.api(`${at}/turns`, { method: "POST", body: { content: "~steps ~holds 50000 ~stepcompact", stream: false, carry: "plain" } });
+    try {
+      await until(async () => (await shim.api(`${at}/switch`).then((r) => r.json())).switch?.on?.upstream === "cl", "cl's turn running");
+      await set(at, { name: "ag/fake-big" });
+      const w = await until(async () => {
+        const now = await weights(at);
+        return now?.running && now.held === 31000 ? now : null;
+      }, "cl's own compaction and its count after it");
+      assert.deepEqual([w.kind, w.question?.to?.upstream, w.question?.resumes, w.question?.compacted], ["engine", "ag", false, true], "ag's session from before holds less than the summary stands for");
+      assert.deepEqual(Object.keys(w.forms || {}).sort(), ["fold", "fold+2", "plain", "words"]);
+    } finally {
+      writeFileSync(gate2, "");
+      const r = await going;
+      assert.equal(r.status, 200, await r.clone().text());
+    }
   });
 });
 

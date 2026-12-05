@@ -128,12 +128,15 @@ export function switchWords(q) {
  * What a switch the person has not answered yet weighs while the turn it waits on runs (the owner's of 12-05: "i should
  * be able to switch models and efforts in a running turn"; GET …/switch/weights, the card's figures): the running turn
  * counted as finished where it stands, a call still running answered by a line that says so, and `movedLine` at its end.
- * `held`: what the turn's next request would hold, on the model it runs now (the loop's weighed at its newest round, a
- * coding agent's as it said it last), or for a move to Filament's loop, the copy as the loop would read it; `window` and
- * `usable`: the window of the side switched to and the line in it; `fits`: `held` under that line (null where the move
- * starts a fresh session, its forms weighed instead). `writer`: another model of the loop's that the turn does not fit,
- * who writes the summary at its line first. `question`: a move to another engine, the question its next turn's start
- * asks, and `forms`: each form a fresh agent session carries, weighed with the running turn in it (null where the agent
+ * `held`: what the turn's next request would hold, on the side it runs on now (the loop's weighed at its newest round,
+ * a coding agent's as it said it last), whatever the change; `window` and `usable`: the window of the side switched to
+ * and the line in it; `fits`: on the same engine, where the turn goes on in its own context, `held` under that line;
+ * null for a move to another engine, whose next turn reads the chat's copy instead. `writer`: another model of the
+ * loop's that the turn does not fit, who writes the summary at its line first. `question`: a move to another engine, the
+ * question its next turn's start asks of the copy, its own `held` what that side would read: into a coding agent, the
+ * question the send asks; into Filament's loop, given whether or not a summary can be written first (`handoff`,
+ * `side`), where the send asks only if one can: the running turn's card asks either way, its step or next the person's
+ * to say. `forms`: each form a fresh agent session carries, weighed with the running turn in it (null where the agent
  * goes on in its session).
  * @typedef {{ id: string, kind: "effort" | "model" | "engine", cache: string, running: boolean, held: number | null,
  *   window: number | null, usable: number | null, fits: boolean | null, writer: Handoff | null,

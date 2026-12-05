@@ -4800,8 +4800,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * model on the same engine: whether what the turn holds fits under that model's line, and on Filament's loop where it
    * does not, who writes the summary at the line first (agent/turn.js `summarize`: the model the turn ran on, from its
    * warm cache, where the session's writer choice forks it; else the writer chosen for the new one). Another engine,
-   * provider or account: the question the next turn's start would ask, from the same builders (`agentQuestion`,
-   * `loopQuestion`), and into a coding agent's fresh session each form it may carry, weighed with the running turn in it
+   * provider or account: the question the next turn's start asks of the copy, from the same builders (`agentQuestion`,
+   * `loopQuestion`; into Filament's loop given whether or not a summary can be written first, as the running turn's card
+   * asks either way), and into a coding agent's fresh session each form it may carry, weighed with the running turn in it
    * (a coding agent's own compaction in it followed, as the turn's end will follow it). Null where no turn of the
    * harness's runs or nothing changed. One weighed while the same is being weighed is that answer.
    * @param {string} id @returns {Promise<import("./switch-question.js").SwitchWeights | null>}
@@ -4871,13 +4872,16 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const allWith = all.map((t) => (t === ran.row ? ran.turn : t));
     const viewedWith = modelTurnsOf(allWith, bootAt);
     // A coding agent that compacted its own context in the turn and handed its summary over: the copy starts from that
-    // summary, as the turn's end will have it (agent-copy.js `followOwnCompaction`).
+    // summary, as the turn's end will have it (agent-copy.js `followOwnCompaction`), numbered past every row as the
+    // archive will add it, so the sessions it moves are weighed as they will stand (compaction.js `compactionBases`
+    // moves none on a row with no id).
     const own = so.own
       ? ownCompactionRow({ archive: archive(), chainId: chain.id, during: Number(ran.row.n), by: so.own.by, model: so.own.model, compacted: so.own.compacted, blockAfter: (toTurn, cut) => blockAfterOwn(chain.id, toTurn, cut, viewedWith) })
       : null;
+    const written = compactionsOf(chain.id);
     const compactions = [
-      ...compactionsOf(chain.id),
-      ...(own ? [{ id: null, from_turn: own.fromTurn, to_turn: own.toTurn, text: own.summaryText, attached: own.attached?.text ?? null, kind: own.kind, method: own.method, detail: own.detail, created_at: now() }] : []),
+      ...written,
+      ...(own ? [{ id: Math.max(0, ...written.map((c) => Number(c.id) || 0)) + 1, from_turn: own.fromTurn, to_turn: own.toTurn, text: own.summaryText, attached: own.attached?.text ?? null, kind: own.kind, method: own.method, detail: own.detail, created_at: now() }] : []),
     ];
     const cwd = cwdOf(chain);
     const lastUp = String(so.facts.upstream || "");
