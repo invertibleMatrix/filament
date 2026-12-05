@@ -34,7 +34,7 @@ const sink = { blocks: 0, text() {}, thinking() {}, signThinking() {}, endBlock(
 const TOOLS = toolSetFor({ delegateRead: false });
 /** The profile a turn on `model` sends. @param {string} model */
 const profileOn = (model) => ({ model, system: "the prompt", tools: TOOLS, maxTokens: 4000, thinking: null });
-const TOOK = /** @type {import("../src/app/agent/loop.js").SwitchTaken} */ ({ kind: "effort", changed: ["effort"], from: on("high"), to: on("low") });
+const TOOK = /** @type {import("../src/app/agent/loop.js").SwitchTaken} */ ({ kind: "effort", changed: ["effort"], from: on("high"), to: on("low"), model: "brain-model-low" });
 
 /**
  * A turn of three rounds, two of which read a file, whose switch is taken as the round numbered `at` begins (1 is the

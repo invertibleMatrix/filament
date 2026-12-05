@@ -211,9 +211,9 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  */
 /**
  * A switch the turn took at a round's start (turn.js `takeSwitch`): what it is (core/switch-kind.js), what moved, what
- * the turn ran on and what it runs on from that round.
+ * the turn ran on and what it runs on from that round, and the name its rounds go to from there (`model`).
  * @typedef {{ kind: import("../../core/switch-kind.js").SwitchKind, changed: import("../../core/switch-kind.js").SwitchPart[],
- *   from: import("../../core/switch-kind.js").RunsOn, to: import("../../core/switch-kind.js").RunsOn }} SwitchTaken
+ *   from: import("../../core/switch-kind.js").RunsOn, to: import("../../core/switch-kind.js").RunsOn, model: string }} SwitchTaken
  */
 /**
  * @typedef {object} LoopArgs
@@ -3610,6 +3610,8 @@ async function loopTurn(a, ctl) {
       const last = convo.at(-1);
       if (convo.length > workFrom && last?.role === "user" && Array.isArray(last.content)) last.content.push({ type: "text", text: switchedLine(moved) });
       notes.push(`agent: ${moved} from round ${round + 1}, as the person chose while the turn ran`);
+      // The run's mark at the round, which names the model its rounds go to from here (services/runs.js `switched`).
+      emit({ type: "switched", round: round + 1, kind: took.kind, changed: took.changed, model: took.model, words: moved });
       if (took.kind === "model") {
         compactStoodDown = false;
         overflowRetried = false;

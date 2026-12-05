@@ -2931,6 +2931,9 @@ export function sourceOfKnob(path, settings) {
   return String(settings?.sources?.[path] || "default");
 }
 
+/** The upstream a turn of Filament's own loop names (app/agent/turn.js): its rounds name the models. */
+const LOOP_UPSTREAM = "agent-loop";
+
 /**
  * A turn's facts as the footer's one quiet line (HarnessV3-Facade D3): up to nine segments, each only when the
  * turn has it — model · the models it ran on · sent (with the cache hit) · cost · time · memory · fold saving ·
@@ -2949,9 +2952,18 @@ export function factsLine(facts) {
   // the one the turn asked for. More than one is said beside it, and each is named in a row of the details card.
   const counted = Array.isArray(facts.models) ? facts.models.filter((/** @type {any} */ m) => m?.model) : [];
   const ranOn = counted.map((/** @type {any} */ m) => `${m.model} (${n(m.output)} out)`).join(", ");
+  // A turn of Filament's loop lists the models its own rounds ran on (core/turn-facts.js): one is the model it names,
+  // more where the chat's model was switched while it ran (the owner's of 12-05).
+  const loop = facts.upstream === LOOP_UPSTREAM;
   // Named as the box names it ("Claude Opus 5.5"), the id it was asked by in the title (the Designer's review of 10-24:
   // one name per thing).
-  const countedOn = counted.length ? ` — its agent counted the turn's tokens on ${counted.length === 1 ? ranOn : `${counted.length} models: ${ranOn}`}` : "";
+  const countedOn = loop
+    ? counted.length > 1
+      ? ` — its rounds ran on ${counted.length} models: ${ranOn}`
+      : ""
+    : counted.length
+      ? ` — its agent counted the turn's tokens on ${counted.length === 1 ? ranOn : `${counted.length} models: ${ranOn}`}`
+      : "";
   // Another model than the chat's answered (`facts.otherModel`, the server's word): the one that answered named
   // first, the chosen one beside it, as a warning — on every such turn, whether or not its words were said under it.
   const other = facts.otherModel?.answered && facts.otherModel?.chosen ? facts.otherModel : null;
@@ -2972,7 +2984,9 @@ export function factsLine(facts) {
     out.push({
       id: "models",
       text: counted.map((/** @type {any} */ m) => `${prettyModel(m.model) || m.model} ${n(m.output)} out`).join(" · "),
-      title: `the models this turn's tokens were counted on, as its coding agent said them, most written first: ${ranOn}. More than one is the agent's own doing: an agent of its own on another model, or a retry on another model when the session's declined the request`,
+      title: loop
+        ? `the models this turn's rounds ran on, most written first: ${ranOn}. More than one: the chat's model was switched while the turn ran, or a backup took a round over`
+        : `the models this turn's tokens were counted on, as its coding agent said them, most written first: ${ranOn}. More than one is the agent's own doing: an agent of its own on another model, or a retry on another model when the session's declined the request`,
     });
   const t = facts.tokens || {};
   if (t.input != null && (Number(t.input) || Number(t.cacheRead) || Number(t.cacheWrite))) {

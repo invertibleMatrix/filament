@@ -1364,7 +1364,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * The cache of a model Filament calls as a session's next message is sent (HarnessV4_Tasks C26; cache-clock.js), from
    * the session's newest turn the model reads (`last`). By the request the loop keeps warm while one is there (a later
    * read of it renews its life), else by what that turn's replies read and wrote of the provider's cache, for the
-   * life its writes had (`writtenTtlMs`) — a lifetime chosen since moves only the next turn's — else the one its
+   * life its writes had (`writtenTtlMs`), its own calls' where the turn lists the models it ran on — a lifetime chosen
+   * since moves only the next turn's — else the one its
    * markers asked for: the chat's, else the route's rules'. Null where another model or upstream answered that turn: the
    * cache is not this model's to go on in — and where that turn's usage said no cache numbers (core/cache-facts.js)
    * and no kept request says otherwise: nothing says there is a cache, or that there is none.
@@ -1381,7 +1382,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     if (!facts || !r || via !== r.upstream || !(sameModel(cfg, facts.model, wire) || sameModel(cfg, facts.model, model))) return null;
     const kept = subagents?.cacheOf(chain.id) || null;
     const live = kept && kept.state !== "none" && sameModel(cfg, kept.model, model) ? kept : null;
-    const t = facts.tokens || {};
+    // That model's own calls where the turn lists the models its rounds ran on (core/turn-facts.js): a turn that took
+    // another model while it ran left the cache of each its own, and a sub-agent's calls are none of it.
+    const own = Array.isArray(facts.models) ? facts.models.find((/** @type {any} */ m) => sameModel(cfg, m?.model, wire) || sameModel(cfg, m?.model, model)) : null;
+    const t = own || facts.tokens || {};
     if (!cacheSaid(t) && live?.state !== "warm" && live?.state !== "cold") return null;
     return cacheClock({
       endedAt: endedAtOf(last),

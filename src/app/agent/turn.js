@@ -2375,7 +2375,7 @@ export function createAgentLoopTurn(deps) {
           // Taken once the server holds it as what the turn runs on: else it is handed again at the next step.
           if (!switching.switched(s.id)) return null;
           profile = next;
-          return { kind: s.kind, changed: s.changed, from: s.from, to: s.to };
+          return { kind: s.kind, changed: s.changed, from: s.from, to: s.to, model: next.model };
         }
       : null;
     // `window`, `source`, `fixed` (the system prompt and the tools' schemas), the learned estimate `factor`, which of the
@@ -3088,13 +3088,27 @@ export function createAgentLoopTurn(deps) {
     if (out.foldersTold?.length) rec.agent.instructions = { ...rec.agent.instructions, told: out.foldersTold };
     // The pipe's estimate is the turn's END state, not its start: whatever the loop last measured (furniture
     // included) re-stamps the record, so a turn that compacted, stood down or stopped at the window leaves the
-    // figure it actually ended on.
-    if (t.contextTokens != null && rec.context?.window)
-      rec.context = {
-        ...rec.context,
-        estimate: t.contextTokens,
-        verdict: fitVerdict({ ...rec.context, estimate: t.contextTokens }),
-      };
+    // figure it actually ended on, weighed against the window it ended in and its line there (the profile's as it
+    // stands: a switch the turn took moves them).
+    const endWindow = compact.window || null;
+    if (t.contextTokens != null || endWindow !== (rec.context?.window ?? null)) {
+      const ended = { ...rec.context, window: endWindow, source: compact.source, usable: compact.usable || null, ...(t.contextTokens != null ? { estimate: t.contextTokens } : {}) };
+      rec.context = { ...ended, verdict: endWindow ? fitVerdict(ended) : "unknown" };
+    }
+    // The model the turn ended on: the one its newest reply came from, which a switch the person chose while it ran may
+    // have moved (`takeSwitch`). Its record names it, and so its facts (the footer's model, the cache the next message
+    // reads); its row names it as the chat names a model (`agent/<model>` where the turn was asked so): what answered
+    // the turn, which the next turn's switch question, its handoff and a compaction by the model that answered last read
+    // (sessions/service.js). Every model its rounds ran on is in its facts (core/turn-facts.js).
+    const endedOn = sentProfile().model;
+    rec.upstreamModel = endedOn;
+    if (endedOn !== model && !host && memState?.prep?.turn && archiveOf?.setTurnModel) {
+      try {
+        archiveOf.setTurnModel(memState.prep.turn, parseAgentModel(String(body.model || "")) ? `agent/${endedOn}` : endedOn);
+      } catch (/** @type {any} */ e) {
+        log("warn", `${rec.id} the model the turn ended on was not kept on its row: ${e.message}`);
+      }
+    }
     // The turn's newest own model call — its prompt as the provider counted it, and what it was made of (sub-agents'
     // calls, results and reports among it). The record's token columns are round one's, where the turn began; the
     // meter reads this for where it ended. A sub-agent's calls are its own record's, never this one. Its prompt is its
@@ -3123,7 +3137,7 @@ export function createAgentLoopTurn(deps) {
     closeRun(out.status === "failed" ? "error" : out.status, { ...summary, ...(out.error ? { error: String(out.error) } : {}), ...(out.failure ? { failure: out.failure } : {}) });
     ops.record("agent", `agent turn ${body.model} ${out.forced ? "force-stopped" : out.status} after ${t.rounds} round(s), ${t.toolCalls} tool call(s)`, {
       sub: out.status,
-      detail: { model, ...summary },
+      detail: { model: endedOn, ...summary },
       ref: { requestId: rec.id },
     });
     // The turn's work for the archive (D7). A pause parks the reply whose tool calls are waiting: it is stored with
@@ -3188,12 +3202,12 @@ export function createAgentLoopTurn(deps) {
         log("warn", `${rec.id} the turn's resume was not kept: ${e.message}`);
       }
     }
-    // A finished turn, or a sub-agent's exchange, is how its model did (M7-D48), kept where memory keeps this session's
-    // work (`prep.silent`, the miner's rule, M6-7). A pause is no end: its resume writes the whole turn.
+    // A finished turn, or a sub-agent's exchange, is how its model did (M7-D48), the one it ended on, kept where memory
+    // keeps this session's work (`prep.silent`, the miner's rule, M6-7). A pause is no end: its resume writes the whole turn.
     const ended = endedOf(out.status);
     const prep = memState?.prep;
     if (ended && prep?.chain && !prep.silent)
-      memory.recordOutcome({ chain: prep.chain, turn: prep.turn || prep.launchTurn || null, request: rec.id, kind: host ? (host.team ? "worker" : "subagent") : "turn", agent: host ? host.card.tag : null, model, counts: spent.counts, ended, rounds: t.rounds, tokensIn: spent.tokensIn, tokensOut: spent.tokensOut, usd: spent.usd, ms: spent.ms });
+      memory.recordOutcome({ chain: prep.chain, turn: prep.turn || prep.launchTurn || null, request: rec.id, kind: host ? (host.team ? "worker" : "subagent") : "turn", agent: host ? host.card.tag : null, model: endedOn, counts: spent.counts, ended, rounds: t.rounds, tokensIn: spent.tokensIn, tokensOut: spent.tokensOut, usd: spent.usd, ms: spent.ms });
     // A turn Filament's stop cut (`cutAll`) ends as a hang-up ends it, yet keeps its work as a failed turn does: the next
     // start goes on with it (memory `cutAtStop`), its work and why it ended in its history (t-stop-loop). A hang-up's
     // turn keeps nothing.

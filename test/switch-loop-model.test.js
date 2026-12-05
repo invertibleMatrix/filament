@@ -45,10 +45,10 @@ const profileOn = (model) => ({ model, system: `the prompt for ${model}`, tools:
  */
 const took = (what, to) =>
   what === "model"
-    ? { kind: "model", changed: ["model"], from: on("brain-model"), to: on(to) }
+    ? { kind: "model", changed: ["model"], from: on("brain-model"), to: on(to), model: to }
     : what === "window"
-      ? { kind: "model", changed: ["window"], from: on("brain-model"), to: on("brain-model", { window: 1_000_000 }) }
-      : { kind: "effort", changed: ["effort"], from: on("brain-model", { effort: "high" }), to: on("brain-model", { effort: "low" }) };
+      ? { kind: "model", changed: ["window"], from: on("brain-model"), to: on("brain-model", { window: 1_000_000 }), model: to }
+      : { kind: "effort", changed: ["effort"], from: on("brain-model", { effort: "high" }), to: on("brain-model", { effort: "low" }), model: to };
 
 /**
  * A turn whose switch (`what`, to `to`) is taken as its second round begins, its calls answered by `answer` (the call's

@@ -165,7 +165,7 @@ import { join } from "node:path";
 /**
  * @typedef {object} OpenRun  a run an earlier process started and never ended — it died with that process
  * @property {string} id
- * @property {any} meta  its run-start's meta
+ * @property {any} meta  its run-start's meta, its model the one a `switched` since names
  * @property {any} brief  its run-start's brief (null when it had none)
  * @property {string | null} parentId
  * @property {number} rounds  how many round-starts it recorded
@@ -252,6 +252,7 @@ export const RUN_EVENT_FIELDS = Object.freeze({
   "handed-on": "upstream, agent, error — a coding agent's run: its agent failed before its answer began, and the route's next agent takes the turn on in the same run, whose next run-start names it; no run-end between them",
   "turn-state": "from, to, why, retry?, queue?, tokens?, woke? — agent: idle|sent|planning|acting|observing|paused|waiting|done|budget-stopped|stopped|aborted|failed. sent: a coding agent's prompt went out, its why the words ('sent — Claude is working', HarnessV3-FailurePoints §5.1 item 2). tokens: on planning, what the model call has thought so far in the agent's estimate (Claude's thinking_tokens), said again as it grows by a quarter. retry: on a waiting state, a model call's wait before its next try, its why the words (upstream, status, waitMs, next, of — HarnessV3-AtHome AH-F4). queue: on a waiting state, a model call's wait for a slot at its provider, its why the words (upstream, model, cap, holders — AH-F5). woke: the agent's turn had ended on its reply in the round running, and it went on within the same turn — a coding agent's next prompt of Filament's, or words queued at it that ran as one (planning); the loop's round for its sub-agents' reports, the developer's message, errors found late, sealed envelopes, a task's report or a turn-end hook (acting), never a reply cut at its ceiling — said even where the state stands; the page shows that reply outside the work (the owner's of 11-05)",
   budget: "which (output: the reply reached its output ceiling), at, limit — agent; the turn then ends budget-stopped: since TG2-D62, at the second cut in a row with nothing run between",
+  switched: "round, kind (effort|model), changed, model, words — agent: the turn took a change of the chat's model or effort the person chose to take while it ran (the owner's of 12-05), from this round on: changed, what moved (core/switch-kind.js SwitchPart); model, the name its rounds go to from here, which the run's meta.model says from here, read so from its file too; words, what moved as the record says it",
   "output-cut": "round, at, limit, by (ceiling|window), part (thinking|call|text|nothing), tool?, chars?, ran — agent: the round's reply stopped at max_tokens and the turn went on (HarnessV3-TaskGraph-v2 TG2-D62). at: the room the call asked for; by window: that was the room the context window had left (`limit` is the turn's ceiling). part: where the cut came — a thinking block (chars: its length) or a call (tool: its name) is dropped, a text block kept; ran: the reply's finished calls, which ran",
   compacting: "round, own?, by?, earlier?, exchanges?, chars? — agent: the mid-turn window-edge fold has started (the summarizer is running). chars: said again as the summary streams, every few seconds — how much its writer has written so far, its thinking with its words, in characters (the loop's fold; a coding agent's own compaction, the summary it reports written): the same compaction moving, no new one. earlier: what is ahead of the turn's own messages gives way instead (HarnessV4_Tasks C33) — the session's earlier turns, by its own compaction method; with exchanges, a sub-agent's earlier exchanges, by its own model. own: a coding agent compacting its own context (HarnessV3-ACP AC2-1), by: its name; round 0: before its first model call",
   compaction: "round, fromRound, toRound, tokensBefore, tokensAfter, by?, fork?, manual?, attached?, result?, stoodDown?, why?, own?, ms?, error?, summary?, earlier?, exchanges?, fromTurn?, toTurn?, method? — agent: the oldest work rounds folded into one summary to stay inside the window; one prefix rewrite, the loop continues; summary: that summary, which a reader beside the turn starts from (core/run-work.js `newestCompaction`).earlier: what was ahead of the turn's own messages gave way instead (HarnessV4_Tasks C33), the turn's own rounds kept whole — the session's earlier turns (fromTurn–toTurn, by `method`: the session's own compaction), or with exchanges a sub-agent's earlier exchanges (fromTurn–toTurn, the launch its first) to a summary its own model wrote; result none with `error`: they could not. round: the round that had just finished (the fold runs before the next). by: the model that wrote the summary (a team's lead's watch says it). manual: on the developer's Compact (a `compact` steer, BUG-21); attached ({ shown, named, plan, graph? }): what came back after the summary — the files shown, the files only named, whether the plan (HarnessV3-AtHome AH-D9 b), and the task graph (HarnessV3-TaskGraph); result (little|empty): a manual Compact that folded nothing, and why — empty also a fold at the line whose summarizer came back empty, the turn going on as it was. stoodDown: the fold left the conversation at or past the line (the earlier turns hold the rest), so the line stands down for the rest of the turn. why: 'overflow-refusal' marks the fold run by the in-round overflow recovery (cleared: results cleared, folded: whether a summary was written), not the compaction line. own: a coding agent compacted its own context (Codex's `contextCompaction`, Claude's compaction — HarnessV3-ACP AC2-1): no rounds of Filament's; by its name, tokensBefore, tokensAfter and ms as the agent gave them, manual on its /compact, summary: the summary it kept where it said it (ACP's compaction updates, AC5-7), result failed with its error; round 0: before its first model call",
@@ -322,7 +323,7 @@ export const RUN_EVENT_FIELDS = Object.freeze({
     "n, of, i, status (ok|error), original { requestId, status, sentTokens, historyTokens, inputTokens, outputTokens, cacheReadTokens, costUsd, ms, strategy }, replay { the same }, error? — replay-compare (HarnessV2 §10.6): one replayed turn of the source session against its copy under another preset; the run's summary carries every row and both totals",
 });
 export const RUN_EVENT_TYPES = Object.freeze({
-  lifecycle: Object.freeze(["run-start", "run-end", "handed-on", "turn-state", "budget", "output-cut", "notice"]),
+  lifecycle: Object.freeze(["run-start", "run-end", "handed-on", "turn-state", "budget", "switched", "output-cut", "notice"]),
   context: Object.freeze(["compacting", "compaction", "window", "held", "round-cache"]),
   rounds: Object.freeze(["round-start", "round-text", "round-thinking", "round-writing", "round-written", "agent-notice", "ask", "ask-handed", "ask-end"]),
   hands: Object.freeze(["tool-start", "tool-output", "tool-end", "tool-errors", "shell-exit", "instructions-told", "plan", "graph", "visual", "visual-writing", "artifact", "routine", "permission-offer", "snapshot", "place", "hook"]),
@@ -344,6 +345,8 @@ const STANDING_SET = new Set(STANDING_TYPES);
 export const RUN_MOVED_MS = 1000;
 /** A chat's own turn, not a sub-agent's run nor a replay. @param {string} kind */
 const isTurnKind = (kind) => kind === "agent-turn" || kind === "coding-agent";
+/** The model a `switched` event says its turn runs on from its round, or null for any other event. @param {any} e */
+const switchedOn = (e) => (e?.type === "switched" && typeof e.model === "string" && e.model && e.model.length < 200 ? e.model : null);
 // `compact` (BUG-21): the developer's Compact during a running agent turn — the loop folds its older rounds at its
 // next step instead of the page refusing until the turn ends.
 const STEER_KINDS = new Set(["note", "veto", "stop", "compact"]);
@@ -1268,6 +1271,13 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
     // A card nobody answered in its wait (core/card-wait.js), its own or a worker's it heard of: its run's end counts it
     // (`endRun`).
     if ((evt.type === "ask-end" || evt.type === "subagent-ask-end") && Number(/** @type {any} */ (evt).lapsed) > 0) entry.meta.unanswered = (entry.meta.unanswered || 0) + 1;
+    // A turn that took another model or level runs on it from here: its row names it (`switchedOn`), said on the feed as
+    // where it stands moves.
+    const on = switchedOn(evt);
+    if (on) {
+      entry.meta.meta = { ...(entry.meta.meta || {}), model: on };
+      if (isTurnKind(entry.meta.kind) && entry.meta.endedAt == null) standingMoved(entry);
+    }
     // A coding agent's question that waits for the person, opened or settled (the remote desk of 11-22), and the card the
     // chat's own agent waits on for a command on another machine (agent/loop.js `askThere`): said on the events feed by
     // its chat and its id as the chat's asks name it (http/admin/sessions.js `agentAsks`) — its words stay in the run —,
@@ -1352,10 +1362,12 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
     idx.count++;
     idx.lastN = e.n;
     idx.lastTs = e.ts;
+    const on = switchedOn(e);
     if (e.type === "run-start") {
       idx.start ??= { ts: e.ts, kind: e.kind, title: e.title, parentId: e.parentId, meta: e.meta };
       idx.ended = false;
-    } else if (e.type === "run-end") {
+    } else if (on && idx.start) idx.start = { ...idx.start, meta: { ...(idx.start.meta || {}), model: on } };
+    else if (e.type === "run-end") {
       idx.end = { ts: e.ts, status: e.status, summary: e.summary };
       idx.ended = true;
     } else if (e.type === "round-start") idx.rounds++;
@@ -1926,7 +1938,8 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
         const { id, head } = r;
         const idx = indexOf(id);
         if (idx?.end) continue;
-        out.push({ id, meta: head.meta ?? null, brief: head.brief ?? null, parentId: head.parentId ?? null, rounds: idx?.rounds ?? 0, lastAt: (idx?.count ? idx.lastTs : null) ?? head.ts ?? 0 });
+        // Its meta as its index reads it: a model its turn switched to since its start is the one it ran on last.
+        out.push({ id, meta: (idx?.start ? idx.start.meta : head.meta) ?? null, brief: head.brief ?? null, parentId: head.parentId ?? null, rounds: idx?.rounds ?? 0, lastAt: (idx?.count ? idx.lastTs : null) ?? head.ts ?? 0 });
       }
       return out;
     },

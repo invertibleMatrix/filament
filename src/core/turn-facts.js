@@ -167,7 +167,40 @@ function countedModels(prev, counted) {
       cacheWrite: was.cacheWrite + (Number(m.cacheWrite) || 0),
     });
   }
-  return [...by.values()].sort((a, b) => b.output - a.output || (a.model < b.model ? -1 : a.model > b.model ? 1 : 0));
+  return [...by.values()].sort(mostWritten);
+}
+
+/** Most written first, then by name. @param {any} a @param {any} b */
+const mostWritten = (a, b) => b.output - a.output || (a.model < b.model ? -1 : a.model > b.model ? 1 : 0);
+
+/**
+ * The models a turn of Filament's loop ran its own rounds on, summed by model (the owner's of 12-05: a turn may take
+ * another model while it runs): each with its calls, its tokens, the prompt tokens whose cache numbers were said
+ * (`cacheSeen`) and its writes to an hour's cache (`cacheWrite1h`), by the rules the turn's own sums follow — what a
+ * readout of that model's cache reads — and its cost, null while none of its calls was priced. Ordered as
+ * `countedModels` orders them.
+ * @param {any[] | null | undefined} prev  the list so far @param {any} rec  a round's record
+ */
+function roundModels(prev, rec) {
+  const model = String(rec.upstreamModel || rec.model || "");
+  if (!model) return prev ?? null;
+  const by = new Map((prev || []).map((m) => [String(m.model), m]));
+  const was = by.get(model) || { model, calls: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: null };
+  const t = rec.tokens || {};
+  const seen = seenWith(was, t);
+  const c = rec.cost == null ? null : Number(rec.cost) || 0;
+  by.set(model, {
+    ...was,
+    calls: was.calls + 1,
+    input: was.input + (Number(t.input) || 0),
+    output: was.output + (Number(t.output) || 0),
+    cacheRead: was.cacheRead + (Number(t.cacheRead) || 0),
+    cacheWrite: was.cacheWrite + (Number(t.cacheWrite) || 0),
+    ...(seen > 0 ? { cacheSeen: seen } : {}),
+    ...(t.cacheWrite1h != null ? { cacheWrite1h: (Number(was.cacheWrite1h) || 0) + (Number(t.cacheWrite1h) || 0) } : {}),
+    costUsd: c == null ? was.costUsd : Math.round(((was.costUsd || 0) + c) * 1e12) / 1e12,
+  });
+  return [...by.values()].sort(mostWritten);
 }
 
 // The newest-own-request selection keeps its comparison point on the facts object under a symbol: it rides the
@@ -360,8 +393,11 @@ export function foldTurnFacts(prev, rec, { own = false, round = false } = {}) {
     // The models those tokens were counted on, where a coding agent said them: `model` is the one the turn asked
     // for, and the agent may have answered on others too — a helper or a sub-agent on its own model, or one it
     // retried on when the session's model declined (HarnessV4_Tasks C13: a turn on three models named one).
+    // Or where the turn's own loop ran its rounds: on the model it began on, and on another the person switched it to
+    // while it ran.
     const counted = Array.isArray(rec.acp?.modelUsage) ? rec.acp.modelUsage.filter((/** @type {any} */ m) => m?.model) : [];
     if (counted.length) f.models = countedModels(base?.models, counted);
+    else if (round) f.models = roundModels(base?.models, rec);
     // costUsd stays null while nothing named a price — "unknown" is never written as 0. The running sum is
     // normalized on every add: float addition is not associative, and the same costs in a different fold order
     // would otherwise differ in the last bits.
