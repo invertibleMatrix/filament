@@ -186,7 +186,7 @@ describe("the switch on the server", () => {
       t.feed(false);
       assert.equal(t.hook.switched(Number(to?.id)), true, "taken, though the feed could not say it");
       t.feed(true);
-      assert.deepEqual(t.s.switchOf(t.id), { on: { name: "opus-high", ...on("opus", "high") }, pending: null, moving: null });
+      assert.deepEqual(t.s.switchOf(t.id), { on: { name: "opus-high", ...on("opus", "high") }, takes: null, pending: null, moving: null });
     } finally {
       delete anth.enabled;
       await t.end();
@@ -197,22 +197,22 @@ describe("the switch on the server", () => {
   test("an effort changed mid-turn is a switch the feed says, which the turn follows only once the person says step, then runs on", async () => {
     const t = await held("opus");
     try {
-      assert.deepEqual(t.s.switchOf(t.id), { on: { name: "opus", ...on("opus") }, pending: null, moving: null }, "the turn holds what it runs on, nothing pending");
+      assert.deepEqual(t.s.switchOf(t.id), { on: { name: "opus", ...on("opus") }, takes: null, pending: null, moving: null }, "the turn holds what it runs on, nothing pending");
       assert.equal(t.hook.now(), null);
       t.s.patchSettings(t.id, { patch: { model: { effort: "high" } } });
       const pending = { id: 1, kind: "effort", changed: ["effort"], cache: "rewrites", account: false, name: "opus-high", to: on("opus", "high"), problem: null, follows: null, carry: null, cannot: null, stays: null };
-      assert.deepEqual(t.switches().map((e) => e.pending), [pending], "said once on the feed, unanswered");
+      assert.deepEqual(t.switches().map((e) => e.pending), [null, pending], "said as the turn started, then once, unanswered");
       assert.equal(t.hook.now(), null, "unanswered: the turn runs on as it was");
       assert.deepEqual(t.s.answerSwitch(t.id, { when: "next" }).pending, { ...pending, follows: false });
       assert.equal(t.hook.now(), null, "next: the change waits for the next turn");
       assert.deepEqual(t.s.answerSwitch(t.id, { when: "step", id: 1 }).pending, { ...pending, follows: true });
-      assert.equal(t.switches().length, 3, "each answer said");
+      assert.equal(t.switches().length, 4, "each answer said");
       const to = t.hook.now();
       assert.deepEqual(to, { id: 1, kind: "effort", changed: ["effort"], cache: "rewrites", account: false, name: "opus-high", from: on("opus"), to: on("opus", "high"), carry: null });
       assert.equal(t.hook.switched(2), false, "not the change it was handed");
       assert.equal(t.hook.switched(1), true);
-      assert.deepEqual(t.s.switchOf(t.id), { on: { name: "opus-high", ...on("opus", "high") }, pending: null, moving: null }, "it runs on the change now");
-      assert.deepEqual(t.switches().at(-1), { chainId: t.id, type: "switch", switched: { id: 1, kind: "effort", name: "opus-high" }, on: { name: "opus-high", ...on("opus", "high") }, pending: null, moving: null });
+      assert.deepEqual(t.s.switchOf(t.id), { on: { name: "opus-high", ...on("opus", "high") }, takes: null, pending: null, moving: null }, "it runs on the change now");
+      assert.deepEqual(t.switches().at(-1), { chainId: t.id, type: "switch", switched: { id: 1, kind: "effort", name: "opus-high" }, on: { name: "opus-high", ...on("opus", "high") }, takes: null, pending: null, moving: null });
       assert.equal(t.hook.switched(1), false, "once");
       assert.equal(t.hook.now(), null);
     } finally {
@@ -489,6 +489,22 @@ describe("the switch on the server", () => {
     }
   });
 
+  // (fails before: yes — nothing was said of a turn's switch before a change was made: the page's pickers said a change
+  // of a coding agent's model or effort reached its next turn alone, wrong for Codex, Claude Code and Cursor's CLI, which
+  // follow it at the turn's next step)
+  test("each turn says as it starts what it runs on and the parts of a change of its own its engine follows inside it", async () => {
+    for (const [model, takes] of /** @type {const} */ ([["opus", null], ["g/grok-4", []], ["a/opus", ["model", "effort"]], ["c/opus", ["model", "effort"]]])) {
+      const t = await held(model);
+      try {
+        const began = t.switches()[0];
+        assert.deepEqual([began?.on?.name, began?.takes, began?.pending, began?.moving], [model, takes, null, null], model);
+        assert.deepEqual(t.s.switchOf(t.id)?.takes, takes, `${model}: a read says the same`);
+      } finally {
+        await t.end();
+      }
+    }
+  });
+
   // (fails before: yes — Claude Code's own model was never followed inside its turn; and the review of 12-05: the first cut
   // of this change followed a model of another window, under the compaction line its session holds for the turn's)
   test("a coding agent's model of another window than its turn's stays for its next turn, said with both windows", async () => {
@@ -571,7 +587,7 @@ describe("the switch on the server", () => {
   test("what a message's own settingsPatch set is what its turn runs on, no switch", async () => {
     const t = await held("opus", { settingsPatch: { model: { effort: "high" } } });
     try {
-      assert.deepEqual(t.s.switchOf(t.id), { on: { name: "opus-high", ...on("opus", "high") }, pending: null, moving: null });
+      assert.deepEqual(t.s.switchOf(t.id), { on: { name: "opus-high", ...on("opus", "high") }, takes: null, pending: null, moving: null });
     } finally {
       await t.end();
     }
@@ -659,7 +675,9 @@ describe("through the app: the chat's effort changed in its settings while its a
       await until(() => prompts().includes("~steps") || null, "the turn under way");
       const set = await shim.api(`${at}/settings`, { method: "PATCH", body: { patch: { model: { effort: "high" } } } });
       assert.equal(set.status, 200, await set.clone().text());
-      const said = await until(() => feed.events.find((e) => e.data?.type === "switch" && e.data.chainId === id)?.data || null, "the switch on the feed");
+      const said = await until(() => feed.events.find((e) => e.data?.type === "switch" && e.data.chainId === id && e.data.pending)?.data || null, "the switch on the feed");
+      const began = feed.events.find((e) => e.data?.type === "switch" && e.data.chainId === id)?.data;
+      assert.deepEqual([began?.on?.name, began?.takes, began?.pending], ["ag/fake-a", ["model", "effort"], null], "said as the turn started: what it runs on, and the parts of a change its agent (Claude Code's program) follows inside the turn");
       assert.deepEqual([said.pending?.kind, said.pending?.name, said.on?.name], ["effort", "ag/fake-a-high", "ag/fake-a"]);
       const answer = await shim.api(`${at}/switch`, { method: "POST", body: { when: "next", id: said.pending.id } });
       assert.equal(answer.status, 200, await answer.clone().text());

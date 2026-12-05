@@ -402,6 +402,22 @@ describe("what the page keeps of a chat's switch", () => {
     assert.match(c.queue.said, /^The chat did not move to Claude Sonnet 5\.5: its turn was stopped or failed before it moved/);
   });
 
+  // (fails before: yes — a read or an answer of the switch let go of what the turn's engine follows inside it, which the
+  // pickers' line says before any change is made)
+  test("a read and an answer keep what the running turn's engine follows inside it", async () => {
+    /** @type {any} */
+    let answer = null;
+    const { app, chat } = page({ api: async () => ({ switch: answer }) });
+    const c = chat("c1");
+    const on = { upstream: "cx", agent: true, agentKey: "codex", base: "gpt-6", effort: null, fast: false, flex: false, window: null, name: "cx/gpt-6" };
+    answer = { on, takes: ["model", "effort"], pending: null, moving: null };
+    await app.readSwitch(c);
+    assert.deepEqual(c.switching.takes, ["model", "effort"], "read as the chat opens, or after a gap");
+    answer = { on, takes: ["model", "effort"], pending: { ...EFFORT, follows: true }, moving: null };
+    assert.equal(await app.answerSwitchNow(c, 3, "step", null), true);
+    assert.deepEqual(c.switching.takes, ["model", "effort"], "an answer's switch says it too");
+  });
+
   // (fails before: yes — a page that was not listening as the moved turn ended knew nothing of the move: a read said none;
   // and the review of the fixes: a move read owed never took the turn that went on, and waited for good)
   test("a read says the move: on its way, owed, or taken by the turn that runs; after a gap, one it says none of did not go on", async () => {

@@ -221,7 +221,7 @@ describe("a move to another engine, provider or account while the turn runs", ()
       // The summary is being written: a page that was not listening as the turn ended reads where the chat goes.
       await writing;
       const owed = (await (await shim.api(`${at}/switch`)).json()).switch;
-      assert.deepEqual(owed, { on: null, pending: null, moving: null, owed: { id: owed?.owed?.id, name: "agent/brain-model", carry: "side", at: owed?.owed?.at } });
+      assert.deepEqual(owed, { on: null, takes: null, pending: null, moving: null, owed: { id: owed?.owed?.id, name: "agent/brain-model", carry: "side", at: owed?.owed?.at } });
       assert.ok(Number(owed.owed.at) > 0 && Number(owed.owed.at) <= Date.now(), "since when, on the clock a holder's since is on");
       // A message the person sends now waits for the turn that goes on, and meets it.
       const meanwhile = shim.api(`${at}/turns`, { method: "POST", body: { content: "and then this", stream: false } });

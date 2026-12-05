@@ -3258,6 +3258,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // or effort while it runs is weighed against it (`weighSwitch`). A command reaches none, and a `/set` of the model
       // is its own answer, no switch.
       live.switching = typedCommand ? null : switchStart(cfg, eff, chain);
+      // Said as the turn starts, so the page knows what it runs on and what its engine follows before any change is made;
+      // its end is said in the `finally` below.
+      if (live.switching) publish?.(chain.id, { type: "switch", ...switchView(live.switching) });
       // A `/goal accept` or `/goal go`: the goal's drive as it stood, so that its end drives only where the command
       // changed it — a refused one starts nothing (core/goal-drive.js).
       const goalStarts = own?.kind === "goal" && (own.cmd.action === "accept" || own.cmd.action === "go");
@@ -4831,7 +4834,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   /**
    * A running turn's switch as the page, the CLI and the events feed read it: what the turn runs on, and the change it
    * may follow, with the person's answer; the move to another engine the turn ends at this step for, from the step its
-   * engine said so (`moving`), with what it carries.
+   * engine said so (`moving`), with what it carries; the parts of a change of its own model or effort its engine follows
+   * inside the turn (`takes`: a coding agent's, none where it follows none), null where it follows every change
+   * (Filament's loop), which the pickers' line says before any change is made (ui interaction.js `switchRunsLine`).
    * @param {TurnSwitch} sw
    */
   function switchView(sw) {
@@ -4839,6 +4844,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const m = sw.moving;
     return {
       on: { name: sw.name, ...sw.on },
+      takes: sw.takes ? [...sw.takes.parts] : null,
       pending: p ? { id: p.id, kind: p.kind, changed: p.changed, cache: p.cache, account: p.account, name: p.name, to: p.to, problem: p.problem, follows: p.follows, carry: p.carry, cannot: p.cannot, stays: p.stays } : null,
       moving: m ? { id: m.id, name: m.name, carry: m.carry } : null,
     };
@@ -4940,14 +4946,14 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * the clock a holder's `since` is on): a page that was not listening as the turn ended reads where the chat goes, and
    * a turn holding the chat since then is the one that goes on there. Null where neither.
    * @param {string} id
-   * @returns {(ReturnType<typeof switchView> & { owed?: undefined }) | { on: null, pending: null, moving: null, owed: { id: number, name: string, carry: string | null, at: number } } | null}
+   * @returns {(ReturnType<typeof switchView> & { owed?: undefined }) | { on: null, takes: null, pending: null, moving: null, owed: { id: number, name: string, carry: string | null, at: number } } | null}
    */
   function switchOf(id) {
     const chain = chainOf(id);
     const live = liveTurns.get(chain.id);
     if (!live?.switching) {
       const owed = movesOwed.get(chain.id);
-      return owed ? { on: null, pending: null, moving: null, owed: { id: owed.id, name: owed.name, carry: owed.carry, at: owed.at } } : null;
+      return owed ? { on: null, takes: null, pending: null, moving: null, owed: { id: owed.id, name: owed.name, carry: owed.carry, at: owed.at } } : null;
     }
     weighed(chain, live);
     return switchView(live.switching);

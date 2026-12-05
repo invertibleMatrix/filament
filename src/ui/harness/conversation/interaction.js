@@ -1240,11 +1240,12 @@ export function switchCard(message, ask, cb = {}) {
 
 /**
  * A chat's switch as the page keeps it: the server's view — what the running turn runs on (`on`, with the name it
- * sends) and the change it may follow (`pending`) — and a move to another engine the turn ends for (`move`): `moving`
- * from the step its engine said so, `owed` once the turn ended, `free` once it gave the chat back, `taken` while the
- * turn Filament starts there runs, and `ending` while the page reads how that turn ended; `ended` once the turn's end
- * said it owes the move. What the person sends meanwhile waits for that turn (app.js `movingBetween`).
- * @typedef {{ on: (RunsOnView & { name: string }) | null, pending: PendingSwitchView | null,
+ * sends), the parts of a change of its own model or effort its engine follows inside the turn (`takes`, null where it
+ * follows every change) and the change it may follow (`pending`) — and a move to another engine the turn ends for
+ * (`move`): `moving` from the step its engine said so, `owed` once the turn ended, `free` once it gave the chat back,
+ * `taken` while the turn Filament starts there runs, and `ending` while the page reads how that turn ended; `ended` once
+ * the turn's end said it owes the move. What the person sends meanwhile waits for that turn (app.js `movingBetween`).
+ * @typedef {{ on: (RunsOnView & { name: string }) | null, takes?: string[] | null, pending: PendingSwitchView | null,
  *   move: { name: string, carry: string | null, phase: "moving" | "owed" | "free" | "taken" | "ending", ended?: boolean } | null }} SwitchState
  */
 
@@ -1305,9 +1306,10 @@ export function switchSides(sw, w) {
 /**
  * What the model and effort pickers say while a turn runs in the chat (the owner's of 12-05: "i should be able to
  * switch models and efforts in a running turn"): the chip names the chat's setting, which a pick moves at once; this
- * line, what the turn runs on and when a change picked reaches it. With no change made yet, how one would: on Filament's
- * loop the card over the box asks whether at the turn's next step or from its next turn; a coding agent's turn takes a
- * change of its own model or effort at its next turn, and a move to another engine at its step where the card says so.
+ * line, what the turn runs on and when a change picked reaches it. With no change made yet, how one would: where its
+ * engine follows one inside the turn (Filament's loop; a coding agent whose switch says it takes a part, `takes`) the
+ * card over the box asks whether at the turn's next step or from its next turn; a coding agent whose switch says it
+ * takes none, at its next turn, and a move to another engine at its step where the card says so.
  * With one made, where it stands: at the next step once the person chose it, else from the next turn (the turn goes on
  * as it runs, and the card still offers the step where it could take it). Null with no turn running, or nothing said
  * yet of what it runs on.
@@ -1321,7 +1323,7 @@ export function switchRunsLine({ runs, agent, sw }) {
   if (!on) return null;
   const p = sw?.pending;
   if (!p)
-    return agent
+    return agent && Array.isArray(sw?.takes) && !sw.takes.length
       ? `This turn runs on ${on}. A change of its model or effort reaches its next turn; a move to another engine can end it at its next step.`
       : `This turn runs on ${on}. A change you pick here can reach it at its next step or wait for its next turn: the card over the box asks.`;
   const what = switchedWhat(sw?.on || null, p);

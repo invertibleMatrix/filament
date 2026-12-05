@@ -6457,6 +6457,7 @@ function switchHeard(chat, msg) {
   } else if (msg.ended) {
     const was = sw.move;
     sw.on = null;
+    sw.takes = null;
     sw.pending = null;
     if (msg.moves) sw.move = { name: String(msg.moves.name || ""), carry: was?.carry ?? null, phase: was?.phase === "free" ? "free" : "owed", ended: true };
     else if (was && !was.ended) {
@@ -6477,6 +6478,7 @@ function switchHeard(chat, msg) {
       else sw.move = { name: String(msg.owed.name || ""), carry: msg.owed.carry ?? null, phase: !h ? "free" : goesOn ? "taken" : "owed", ended: true };
     }
     sw.on = msg.on || null;
+    sw.takes = Array.isArray(msg.takes) ? msg.takes : null;
     sw.pending = msg.pending || null;
   }
   if (chatOf(state.currentId) !== chat) return;
@@ -6526,7 +6528,7 @@ async function readSwitch(chat, { gap = false } = {}) {
     }
   }
   if (r === undefined) return;
-  switchHeard(chat, { on: r?.on || null, pending: r?.pending || null, moving: r?.moving || null, owed: r?.owed || null });
+  switchHeard(chat, { on: r?.on || null, takes: r?.takes ?? null, pending: r?.pending || null, moving: r?.moving || null, owed: r?.owed || null });
 }
 
 /**
@@ -6592,7 +6594,7 @@ async function answerSwitchNow(chat, id, when, carry) {
   if (chatOf(state.currentId) === chat && followsStill()) return readOnlyWords();
   try {
     const r = await api(`/sessions/${encodeURIComponent(String(chat.chainId))}/switch`, { method: "POST", body: { when, ...(id != null ? { id } : {}), ...(carry ? { carry } : {}) } });
-    switchHeard(chat, { on: r?.switch?.on || null, pending: r?.switch?.pending || null });
+    switchHeard(chat, { on: r?.switch?.on || null, takes: r?.switch?.takes ?? null, pending: r?.switch?.pending || null });
     return true;
   } catch (e) {
     return errText(e);

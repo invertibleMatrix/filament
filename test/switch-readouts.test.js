@@ -87,9 +87,16 @@ describe("what the pickers say while a turn runs", () => {
     assert.equal(switchRunsLine({ runs: "", agent: false, sw: { on: null, pending: null, move: null } }), null);
   });
 
-  test("no change made: how one would reach the turn, on the loop and on a coding agent", () => {
+  // (fails before: yes — a coding agent's turn was said to take a change of its model or effort at its next turn alone,
+  // whatever its engine: Codex, Claude Code and Cursor's CLI follow one at the turn's next step)
+  test("no change made: how one would reach the turn, on the loop and on a coding agent as its switch says it follows", () => {
+    const step = "This turn runs on Claude Sonnet 5.5. A change you pick here can reach it at its next step or wait for its next turn: the card over the box asks.";
+    const later = "This turn runs on Claude Sonnet 5.5. A change of its model or effort reaches its next turn; a move to another engine can end it at its next step.";
     assert.equal(switchRunsLine({ runs: "claude-opus-5-5", agent: false, sw: null }), "This turn runs on Claude Opus 5.5. A change you pick here can reach it at its next step or wait for its next turn: the card over the box asks.");
-    assert.equal(switchRunsLine({ runs: "claude-sonnet-5-5", agent: true, sw: null }), "This turn runs on Claude Sonnet 5.5. A change of its model or effort reaches its next turn; a move to another engine can end it at its next step.");
+    const agentOn = /** @type {any} */ ({ upstream: "cc", agent: true, agentKey: "cc", base: "claude-sonnet-5-5", effort: null, fast: false, flex: false, name: "cc/claude-sonnet-5-5" });
+    assert.equal(switchRunsLine({ runs: "claude-sonnet-5-5", agent: true, sw: { on: agentOn, takes: ["model", "effort"], pending: null, move: null } }), step, "an agent that follows its own model and effort inside the turn");
+    assert.equal(switchRunsLine({ runs: "claude-sonnet-5-5", agent: true, sw: { on: agentOn, takes: [], pending: null, move: null } }), later, "one that follows none");
+    assert.equal(switchRunsLine({ runs: "claude-sonnet-5-5", agent: true, sw: null }), step, "nothing heard yet of what its engine follows: the card says it once a change is made");
     assert.equal(switchRunsLine({ runs: null, agent: false, sw: sw(null) }), `This turn runs on ${prettyModel(ON.name)}. A change you pick here can reach it at its next step or wait for its next turn: the card over the box asks.`, "the server's word where the run said none");
   });
 
@@ -264,7 +271,7 @@ describe("the page: what a running turn runs on, as its run says it", () => {
     const c1 = chat("c1", { live: { runKind: "coding-agent", model: "claude-opus-4-1-20250805", upstream: "cc-a", agent: "Claude Code" } });
     assert.equal(app.runningModelOf(c1), "cc-a/opus", "the shown chat's setting, as the composer has it");
     app.paintRunsLine(c1);
-    assert.equal(seen.lines.at(-1), `This turn runs on ${prettyModel("cc-a/opus")}. A change of its model or effort reaches its next turn; a move to another engine can end it at its next step.`);
+    assert.equal(seen.lines.at(-1), `This turn runs on ${prettyModel("cc-a/opus")}. A change you pick here can reach it at its next step or wait for its next turn: the card over the box asks.`);
     c1.switching = { on: { name: "cc-a/sonnet" }, pending: null, move: null };
     assert.equal(app.runningModelOf(c1), "cc-a/sonnet", "a change made since: what the server says it runs on");
     const c2 = chat("c2", { model: "cc-a/haiku", live: { runKind: "coding-agent", model: "claude-haiku-4-5", upstream: "cc-a" } });
@@ -303,6 +310,20 @@ describe("the page: what a running turn runs on, as its run says it", () => {
     // Its run not known yet: the setting's.
     c1.live = { runKind: null };
     assert.equal(app.coderNameOf(c1), "Claude Code");
+  });
+
+  // (fails before: yes — the page kept no word of what a turn's engine follows, and said every coding agent's turn took
+  // a change of its own model or effort at its next turn alone)
+  test("the pickers' line: a coding agent's turn as its start said what its engine follows, let go at its end", () => {
+    const { app, chat, seen } = page();
+    const c1 = chat("c1", { live: { runKind: "coding-agent", model: "gpt-6", upstream: "cx", agent: "Codex" } });
+    const on = { upstream: "cx", agent: true, agentKey: "codex", base: "gpt-6", effort: null, fast: false, flex: false, window: null, name: "cx/gpt-6" };
+    app.switchHeard(c1, { type: "switch", on, takes: ["model", "effort"], pending: null, moving: null });
+    assert.equal(seen.lines.at(-1), `This turn runs on ${prettyModel("cx/gpt-6")}. A change you pick here can reach it at its next step or wait for its next turn: the card over the box asks.`);
+    app.switchHeard(c1, { type: "switch", on: { ...on, upstream: "gk", agentKey: "grok", name: "gk/grok-4" }, takes: [], pending: null, moving: null });
+    assert.equal(seen.lines.at(-1), `This turn runs on ${prettyModel("gk/grok-4")}. A change of its model or effort reaches its next turn; a move to another engine can end it at its next step.`);
+    app.switchHeard(c1, { type: "switch", ended: true, on: null, pending: null, moving: null });
+    assert.equal(c1.switching.takes, null, "its end: what the next turn's engine follows is its own to say");
   });
 
   test("the pickers' line: what the run runs on and the change made, none with nothing running, none on a view-only page", () => {
