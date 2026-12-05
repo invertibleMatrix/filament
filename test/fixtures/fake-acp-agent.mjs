@@ -232,7 +232,9 @@ function costSoFar(s, usd) {
 // own context and hands its summary over (`compacting`), its context left at 31,000; a `/compact` the session is asked for
 // after the cancel (FAKE_ACP_OWN_COMPACT) keeps what it did for the prompt that carries it on, as Claude Code compacts
 // a cancelled turn's work in (the parity probe's `lineStep`). With `~stepplan`, the agent moves itself into its plan
-// mode as it starts, as Claude's EnterPlanMode does. Under FAKE_ACP_STEERING it takes words steered in, and
+// mode as it starts, as Claude's EnterPlanMode does. With `~keptcall <tool> <json>`, the prompt that carries it on after
+// a cancel calls that tool of Filament's first, its answer said after the words heard (`mcp:<text>`). Under
+// FAKE_ACP_STEERING it takes words steered in, and
 // reads them as Claude Code reads a steer, once the call that runs as they come has ended: its echo of them (a raw
 // user message) right after that call's end.
 // Its account as claude-agent-acp 0.76 says it (AC3-6): FAKE_ACP_AUTH declares `_meta.authStatus` and pushes
@@ -1271,7 +1273,26 @@ async function handle(m) {
     // compaction, which keeps what the turn did (FAKE_ACP_OWN_COMPACT).
     const carried = s.kept && CARRY_ON_HEAD.test(text) ? s.kept : null;
     if (!(process.env.FAKE_ACP_OWN_COMPACT && /^\/compact\b/.test(text))) s.kept = null;
-    if (carried) { const kept = carried; const words = text.split(CARRY_ON_HEAD).pop(); if (/~failkept\b/.test(words)) return write({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Internal error", data: { errorKind: "overloaded", details: "Overloaded" } } }); notify(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `kept:${kept.join(",")} heard:${words}` } }); return reply({ stopReason: "end_turn", usage: STEP_USAGE }); }
+    if (carried) {
+      const kept = carried;
+      const words = text.split(CARRY_ON_HEAD).pop();
+      if (/~failkept\b/.test(words)) return write({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Internal error", data: { errorKind: "overloaded", details: "Overloaded" } } });
+      // The cancelled turn's `~keptcall <tool> <json>`: a call of one of Filament's own tools as the turn goes on, announced
+      // as Claude's adapter announces one, its answer said after the words heard.
+      const call = s.keptCall;
+      s.keptCall = null;
+      let answer = "";
+      if (call) {
+        const [name, args] = [call[1], JSON.parse(call[2])];
+        const toolName = `mcp__filament__${name}`;
+        notify(sessionId, { sessionUpdate: "tool_call", toolCallId: "c_kept", status: "pending", title: toolName, kind: "other", rawInput: args, _meta: { claudeCode: { toolName } } });
+        const r = await askFilament(s, name, args);
+        notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: "c_kept", status: r.error || r.result?.isError ? "failed" : "completed" });
+        answer = ` ${r.error ? `mcperr:${r.error.message}` : `mcp:${(r.result?.content || []).map((c) => c.text).join("")}`}`;
+      }
+      notify(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `kept:${kept.join(",")} heard:${words}${answer}` } });
+      return reply({ stopReason: "end_turn", usage: STEP_USAGE });
+    }
     // `~failsecond`: the session's next prompt fails, overloaded, as an adapter fails one; this one goes on as it says.
     if (s.failNext) { s.failNext = false; return write({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Internal error", data: { errorKind: "overloaded", details: "Overloaded" } } }); }
     if (/~failsecond\b/i.test(text)) s.failNext = true;
@@ -2833,6 +2854,7 @@ async function handle(m) {
     }
     if (/~steps\b/i.test(text)) {
       s.stepping = m.id; s.done = [];
+      s.keptCall = /~keptcall (\S+) (\{.*\})/i.exec(text);
       // Words steered in (FAKE_ACP_STEERING), not read yet.
       let unread = null;
       if (process.env.FAKE_ACP_STEERING) s.onSteer = (words) => void (unread = words);
@@ -2864,7 +2886,7 @@ async function handle(m) {
         own.start();
         own.end({ pre: 180000, post: 31000, ms: 1000, summary: "Kept: stepping through the work." });
       }
-      step(1, () => step(2, () => { s.stepping = null; s.onSteer = null; notify(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "all steps done" } }); reply({ stopReason: "end_turn", usage: STEP_USAGE }); }));
+      step(1, () => step(2, () => { s.stepping = null; s.onSteer = null; s.keptCall = null; notify(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "all steps done" } }); reply({ stopReason: "end_turn", usage: STEP_USAGE }); }));
       return;
     }
     // `~quietspend` (FAKE_ACP_CLAUDE): a model call that says nothing, the cycle's result counting what it spent, then the

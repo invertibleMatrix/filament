@@ -102,7 +102,7 @@ export const heardBlock = (notes) => {
  * @param {{
  *   registry: import("./agent/subagents.js").SubagentRegistry,
  *   door: { inbox: import("./agent/subagents.js").Inbox, close: () => any },
- *   chainId: string, runId: string, cwd: string, model: string, mode?: "read-only" | null,
+ *   chainId: string, runId: string, cwd: string, model: string, modelNow?: (() => string) | null, mode?: "read-only" | null,
  *   readsAs?: import("./agent/prompt.js").PermissionMode | null,
  *   team: { key: string, name: string, members: readonly import("../core/roster.js").Member[] },
  *   emit: (evt: any) => void,
@@ -116,7 +116,9 @@ export const heardBlock = (notes) => {
  *   graph?: { apply: (input: any) => any } | null,
  *   opens?: () => boolean,
  *   onTask?: (() => string | null) | null,
- * }} o  `mode`: read-only where its team changes no file — its orders launch read-only; else none, and each follows
+ * }} o  `model`: the model its turn began on; `modelNow`, the one it runs on now, read at each order (a switch the
+ *   turn took, the owner's of 12-05: what launches after it runs on it), missing for a turn that never moves; `mode`:
+ *   read-only where its team changes no file — its orders launch read-only; else none, and each follows
  *   the session's mode; `readsAs`: what those of its orders' launches that may only read read under, where its team
  *   changes no file — the mode its turn's request named, else null, the session's (team-tools.js `TeamCall.readsAs`);
  *   missing: `mode`; `emit`: an event on the lead's run, at its round; `note`: the record's line; `reach`: how a message of the developer's
@@ -137,7 +139,7 @@ export const heardBlock = (notes) => {
  *   acp-turn.js `backNow`), a report still at the door said by the words behind it; null with no worker of this turn,
  *   or once the turn is over
  */
-export function createLeadTurn({ registry, door, chainId, runId, cwd, model, mode = null, readsAs = undefined, team, emit, note, mailbox, reach = () => null, handOver = async () => {}, wrote = () => {}, signal, callOf = async () => null, graph = null, opens = () => false, onTask = null }) {
+export function createLeadTurn({ registry, door, chainId, runId, cwd, model, modelNow = null, mode = null, readsAs = undefined, team, emit, note, mailbox, reach = () => null, handOver = async () => {}, wrote = () => {}, signal, callOf = async () => null, graph = null, opens = () => false, onTask = null }) {
   const tools = createTeamTools({ registry });
   // Its wait waits for the chat's background commands too, as the agent's own chat's does (the gap of 11-10, f6's follow-up).
   const box = createAgentInbox({ door, emit, note, mailbox, reach, handOver, wrote, signal, reader: "the lead", opens, onTask, commands: waitedCommands(chainId) });
@@ -148,7 +150,7 @@ export function createLeadTurn({ registry, door, chainId, runId, cwd, model, mod
   let over = false;
 
   /** @param {any} input @param {OwnCall | null} own @param {number} patienceMs */
-  const teamCall = (input, own, patienceMs) => ({ chainId, lead: own ? { runId, callId: own.id, round: own.round } : { runId, callId: `mcp:${++n}` }, cwd, mode, readsAs, model, thinking: null, team, input, reads, patienceMs });
+  const teamCall = (input, own, patienceMs) => ({ chainId, lead: own ? { runId, callId: own.id, round: own.round } : { runId, callId: `mcp:${++n}` }, cwd, mode, readsAs, model: modelNow?.() || model, thinking: null, team, input, reads, patienceMs });
   /**
    * An order run, its record's line kept; a tasks call goes to the graph, the view it leaves drawn on the run.
    * `patienceMs`: how long the call it answers may still run — an apply waits for the folder's check within it (TG2-D55).

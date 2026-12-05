@@ -530,6 +530,10 @@ export function createAcpTurn(deps) {
     const template = candidate?.upstreamModel ?? route.upstreamModel;
     const sent = /** @type {NonNullable<ReturnType<typeof agentTurnModel>>} */ (agentTurnModel(config(), body.model, { base: requested.base, route, template }));
     let modelId = sent.model;
+    // The name the turn runs on as the chat names models: the one it was asked by, or one a change the turn follows inside
+    // it names (`takeSwitch`, the owner's of 12-05). What its outcome, a failure's record, its row, and what it launches
+    // from a switch on name.
+    let nameNow = String(body.model || "");
     // The model as Filament's window lookup names it (routing's placeOfName: the route's template over the parsed name):
     // where the window the agent names is kept.
     // A change of the chat's model the turn follows inside it moves it (`followSwitch`).
@@ -4540,14 +4544,15 @@ export function createAcpTurn(deps) {
     };
     /**
      * The change the turn follows taken (`followInTurn`): the prompts from here name its model and effort, the turn
-     * weighs the model that answers against it and keeps the window its agent names under its name, the service records
-     * the turn on it (`switching.switched`), and the run marks the round the agent's next output opens (`switched`, as
-     * the loop's does). → what moved, in words; null where the service holds another change now, and the turn runs on as
+     * runs on its name (`nameNow`), weighs the model that answers against it and keeps the window its agent names under
+     * its name, the service records the turn on it (`switching.switched`), and the run marks the round the agent's next
+     * output opens (`switched`, as the loop's does). → what moved, in words; null where the service holds another change now, and the turn runs on as
      * it was.
      * @param {{ s: import("./pipeline/context.js").TurnSwitchTo, side: { modelId: string, effort: string | null, windowName: string } }} o
      */
     const takeSwitch = ({ s, side }) => {
       if (!switching?.switched(s.id)) return null;
+      nameNow = s.name;
       modelId = side.modelId;
       effortSent = side.effort;
       windowName = side.windowName;
@@ -5337,6 +5342,8 @@ export function createAcpTurn(deps) {
       const sa = /** @type {NonNullable<typeof registry>} */ (registry);
       const cwd = String(cwdHint || "");
       const model = String(body.model);
+      // What its team's orders, its graph's tasks and its door launch from a switch the turn took on run on it (`nameNow`).
+      const runsNow = () => ({ model: nameNow, thinking: null });
       // Its check goes to each of its members that changes files (the plan's p6).
       const team = { key: t.key, name: t.name, members: t.members, models: t.models, check: t.check };
       const at = () => run.agent?.round() ?? 0;
@@ -5358,9 +5365,9 @@ export function createAcpTurn(deps) {
       // wrote as the chat's mode let — on what a watcher heard from outside, with nobody there).
       const mode = fixed === "read-only" ? /** @type {const} */ ("read-only") : null;
       // Those of them that may only read read as its own commands do (`teamReads`), a team's that changes no file.
-      const door = sa.openTurn({ chainId, runId: rec.id, cwd, mode, readsAs: teamReads, model, thinking: null, fork: () => null, cache: null, emit, lead: true, round: at, owes: graph ? () => graph.owes(chainId) : null, before: null, looks, opens: opensNow, attach: attachOf(cwd) });
+      const door = sa.openTurn({ chainId, runId: rec.id, cwd, mode, readsAs: teamReads, model, thinking: null, runsNow, fork: () => null, cache: null, emit, lead: true, round: at, owes: graph ? () => graph.owes(chainId) : null, before: null, looks, opens: opensNow, attach: attachOf(cwd) });
       turnInbox = door.inbox;
-      graph?.attach(chainId, { runId: rec.id, cwd, mode, readsAs: teamReads, model, thinking: null, team });
+      graph?.attach(chainId, { runId: rec.id, cwd, mode, readsAs: teamReads, model, thinking: null, runsNow, team });
       if (graph) ledGraph = chainId;
       const lt = createLeadTurn({
         registry: sa,
@@ -5369,6 +5376,7 @@ export function createAcpTurn(deps) {
         runId: rec.id,
         cwd,
         model,
+        modelNow: () => nameNow,
         mode,
         readsAs: teamReads,
         team,
@@ -5421,7 +5429,7 @@ export function createAcpTurn(deps) {
       // A turn the session made read-only — a /plan's (the owner's plan mode of 11-06) — launches its helpers read-only
       // too, as the loop's door does; any other follows the session's mode at each launch.
       const fixed = sessionMode({ config, archive: /** @type {any} */ (memory).archive || null, chain: chainId, sit: mem?.sit, header: modeAsked }).fixed;
-      const door = sa.openTurn({ chainId, runId: rec.id, cwd: String(cwdHint || ""), mode: fixed === "read-only" ? "read-only" : null, model: String(body.model), thinking: null, fork: null, cache: null, emit, lead: false, round: at, owes: null, before: null, opens: opensNow, attach: attachOf(String(cwdHint || "")) });
+      const door = sa.openTurn({ chainId, runId: rec.id, cwd: String(cwdHint || ""), mode: fixed === "read-only" ? "read-only" : null, model: String(body.model), thinking: null, runsNow: () => ({ model: nameNow, thinking: null }), fork: null, cache: null, emit, lead: false, round: at, owes: null, before: null, opens: opensNow, attach: attachOf(String(cwdHint || "")) });
       turnInbox = door.inbox;
       const lt = createLaunchTurn({
         registry: sa,
@@ -6129,7 +6137,7 @@ export function createAcpTurn(deps) {
         // route's agents that failed before it.
         const apart = cause?.kind === "out" ? meteredWith(account, modelId) : [];
         /** @type {import("./agent/still-open.js").FailedWhere[]} */
-        const failedWhere = [...failedBefore, ...(cause ? [{ kind: cause.kind, provider: upstream.id, model: String(body.model || "") || null, sent: windowName || null, ...(apart.length ? { models: apart } : {}), ...(cause.kind === "out" && saysBalanceGone(String(failed)) ? { gone: /** @type {const} */ (true) } : {}) }] : [])];
+        const failedWhere = [...failedBefore, ...(cause ? [{ kind: cause.kind, provider: upstream.id, model: nameNow || null, sent: windowName || null, ...(apart.length ? { models: apart } : {}), ...(cause.kind === "out" && saysBalanceGone(String(failed)) ? { gone: /** @type {const} */ (true) } : {}) }] : [])];
         // A sign-in the agent asks for says nobody is signed in there (app/agent-logins.js `turnSaid`); an allowance used
         // up, or a session or file it may not open, says nothing of it.
         if (!aborted && !ownCycle && saysSignedOut(e)) deps.agentSignIn?.(upstream.id, false, String(failed));
@@ -6596,6 +6604,14 @@ export function createAcpTurn(deps) {
     // outside client's turn and a command Filament answered are no work of the session's; a paused turn is no end.
     const prep = mem?.prep;
     const ended = endedOf(hostStatus || status);
+    // A chat's turn that took another of its agent's models while it ran: its row names the one it ended on, the model
+    // that answered it (`nameNow`), as the loop's does (agent/turn.js).
+    if (chatTurn && !host && prep?.turn && nameNow !== String(body.model || ""))
+      try {
+        memory.archive?.setTurnModel?.(prep.turn, nameNow);
+      } catch (/** @type {any} */ e) {
+        log("warn", `${rec.id} the model the turn ended on was not kept on its row: ${e?.message || e}`);
+      }
     if ((chatTurn || host) && !localReply && ended && prep?.chain && !prep.silent)
       memory.recordOutcome({
         chain: prep.chain,
@@ -6603,7 +6619,7 @@ export function createAcpTurn(deps) {
         request: rec.id,
         kind: host ? (host.team ? "worker" : "subagent") : "turn",
         agent: host ? host.card.tag : null,
-        model: String(body.model || modelId),
+        model: nameNow || modelId,
         counts: countCalls(callsOf(run.agent?.archive().work || [])),
         ended,
         rounds: turnCounts?.rounds || 0,

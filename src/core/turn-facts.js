@@ -391,8 +391,9 @@ export function foldTurnFacts(prev, rec, { own = false, round = false } = {}) {
     // for, which says how long the cache it left lives.
     if (t.cacheWrite1h != null) f.tokens.cacheWrite1h = (Number(f.tokens.cacheWrite1h) || 0) + (Number(t.cacheWrite1h) || 0);
     // The models those tokens were counted on, where a coding agent said them: `model` is the one the turn asked
-    // for, and the agent may have answered on others too — a helper or a sub-agent on its own model, or one it
-    // retried on when the session's model declined (HarnessV4_Tasks C13: a turn on three models named one).
+    // for, or the one a switch the person made while it ran moved it to (app/acp-turn.js `takeSwitch`), and the agent
+    // may have answered on others too — a helper or a sub-agent on its own model, or one it retried on when the
+    // session's model declined (HarnessV4_Tasks C13: a turn on three models named one).
     // Or where the turn's own loop ran its rounds: on the model it began on, and on another the person switched it to
     // while it ran.
     const counted = Array.isArray(rec.acp?.modelUsage) ? rec.acp.modelUsage.filter((/** @type {any} */ m) => m?.model) : [];

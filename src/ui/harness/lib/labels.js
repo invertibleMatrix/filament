@@ -2979,7 +2979,8 @@ export function factsLine(facts) {
   const out = [];
   const n = (x) => numberEn(Number(x) || 0);
   // The models the turn's tokens were counted on, where its coding agent said them (HarnessV4_Tasks C13): `model` is
-  // the one the turn asked for. More than one is said beside it, and each is named in a row of the details card.
+  // the one the turn asked for, or the one a switch the person made while it ran moved it to (the owner's of 12-05).
+  // More than one is said beside it, and each is named in a row of the details card.
   const counted = Array.isArray(facts.models) ? facts.models.filter((/** @type {any} */ m) => m?.model) : [];
   const ranOn = counted.map((/** @type {any} */ m) => `${m.model} (${n(m.output)} out)`).join(", ");
   // A turn of Filament's loop lists the models its own rounds ran on (core/turn-facts.js): one is the model it names,
@@ -3016,7 +3017,7 @@ export function factsLine(facts) {
       text: counted.map((/** @type {any} */ m) => `${prettyModel(m.model) || m.model} ${n(m.output)} out`).join(" · "),
       title: loop
         ? `the models this turn's rounds ran on, most written first: ${ranOn}. More than one: the chat's model was switched while the turn ran, or a backup took a round over`
-        : `the models this turn's tokens were counted on, as its coding agent said them, most written first: ${ranOn}. More than one is the agent's own doing: an agent of its own on another model, or a retry on another model when the session's declined the request`,
+        : `the models this turn's tokens were counted on, as its coding agent said them, most written first: ${ranOn}. More than one: the chat's model was switched while the turn ran, or the agent's own doing, an agent of its own on another model or a retry on another model when the session's declined the request`,
     });
   const t = facts.tokens || {};
   if (t.input != null && (Number(t.input) || Number(t.cacheRead) || Number(t.cacheWrite))) {
