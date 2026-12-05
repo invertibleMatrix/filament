@@ -9,7 +9,7 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute } from "node:path";
-import { AGENT_CATALOGUE, KNOWN_AGENTS, RETIRED_AGENTS, agentCatalogue, agentRoute, agentTitle, agentUpstream, catalogueUpstream, entryOf, installCommand, viaRegistry } from "../core/catalogues.js";
+import { AGENT_CATALOGUE, KNOWN_AGENTS, RETIRED_AGENTS, agentCatalogue, agentFollowsInTurn, agentRoute, agentTitle, agentUpstream, catalogueUpstream, entryOf, installCommand, viaRegistry } from "../core/catalogues.js";
 import { placeAgentRoute, turnOnAgentRoute, withoutUpstreams } from "../core/routing.js";
 import { accountIsOff, isAgentUpstream } from "../core/schema.js";
 import { newerVersion } from "../core/util.js";
@@ -55,7 +55,9 @@ import { changeConfig, failure } from "./config-change.js";
  *   its last start since (`runs`, where that is another; Antigravity's), and when its file was written where that moved
  *   (`at`, installs' `changed`); an install of the same version puts it back;
  * - `primary`: the upstream its models line reads (its Default), `models` its list as kept, `asking` while asked,
- *   `modelsError` why it couldn't answer; `profile`: what it declared the last time it started;
+ *   `modelsError` why it couldn't answer; `profile`: what it declared the last time it started; `inTurn`: what of a
+ *   change of a chat's model or effort its running turn follows at its next step, as that profile says (`filament
+ *   agents`' MID-TURN column), none where its next turn takes it;
  * - `retired`: on an agent Filament drives no more alone (`RETIRED_AGENTS`), whether its connection, once off, leaves
  *   the settings as they are next read (services/config/store.js `retiredLeaves`) — else it holds settings of the
  *   person's, and stays.
@@ -69,7 +71,8 @@ import { changeConfig, failure } from "./config-change.js";
  *   download: { url: string, program: string } | null, unavailable: boolean, waiting?: string, gone: boolean,
  *   changed: { runs: string | null, at: number | null } | null,
  *   installing: Installing | null, lastInstall: InstallEnd | null,
- *   models: { count: number, at: number } | null, asking: boolean, modelsError: string | null, profile: any }} Entry
+ *   models: { count: number, at: number } | null, asking: boolean, modelsError: string | null, profile: any,
+ *   inTurn: import("../core/switch-kind.js").SwitchPart[] }} Entry
  */
 
 /** The registry entry an agent of the catalogue takes its mark and its makers from. @param {any} a @returns {string | null} */
@@ -179,21 +182,26 @@ export function createCodingAgents({ config, destinationFor, terminal, registry,
 
   /**
    * What every entry says of its upstreams: its accounts, the one its models line reads, its models as kept and
-   * asked for, its profile, its install under way or how the last one ended.
+   * asked for, its profile, what of a change of a chat's model or effort its running turn follows as that profile says
+   * (`inTurn`, core/catalogues.js `agentFollowsInTurn`: the rest waits for its next turn), its install under way or how
+   * the last one ended.
    * @param {string} id @param {any[]} ups
    */
   function common(id, ups) {
     const on = ups.filter(isOn);
-    const primary = (on.find((u) => u.id === id) || on[0] || ups.find((u) => u.id === id) || ups[0])?.id || null;
+    const first = on.find((u) => u.id === id) || on[0] || ups.find((u) => u.id === id) || ups[0] || null;
+    const primary = first?.id || null;
     const d = primary ? models.discoveryOf(primary) : null;
     const p = pending.get(id);
+    const profile = primary ? profileOf(primary) || null : null;
     return {
       upstreams: ups.map((u) => String(u.id)),
       primary,
       models: primary ? models.listed(primary) : null,
       asking: !!d?.asking,
       modelsError: d && !d.asking ? d.error || null : null,
-      profile: primary ? profileOf(primary) || null : null,
+      profile,
+      inTurn: first ? [...agentFollowsInTurn(first, profile)] : [],
       installing: p ? view(p) : null,
       lastInstall: ended.get(id) || null,
     };

@@ -313,7 +313,7 @@ describe("a move to another engine, provider or account while the turn runs", ()
   test("a coding agent asked for another model of its own inside its turn says from the change that its next turn takes it, and the step is refused", async () => {
     rmSync(gate, { force: true });
     const { at, id } = await newChat("ag/fake-big");
-    const why = "ag takes a change of its model or effort at its next turn, not inside the one running";
+    const why = "ag takes a change of its model or effort at its next turn, not inside the one running: Filament has not seen it keep a turn's work when paused at a step";
     const feed = readEvents(await shim.api("/api/events"));
     try {
       await until(() => feed.events.some((e) => e.data?.type === "hello"), "the feed to open");

@@ -5,7 +5,7 @@
 // fork. One live turn per session; a second sender gets 409 and the steer mailbox.
 import { createHash, randomBytes } from "node:crypto";
 import { outputCeiling, findRoute, findUpstream, renderUpstreamModel, priceCardFor, upstreamSupports, oneMToAdd } from "../../core/routing.js";
-import { agentFollowsInTurn, agentHoldsLineInTurn, agentKey, agentTitle } from "../../core/catalogues.js";
+import { agentFollowsInTurn, agentFollowsNoneWhy, agentHoldsLineInTurn, agentKey, agentTitle } from "../../core/catalogues.js";
 import { leadingTeams, teamsOn } from "../../core/teams-on.js";
 import { isAgentUpstream } from "../../core/schema.js";
 import { nameIn, CARRY_WORDS } from "../../core/context-words.js";
@@ -466,7 +466,7 @@ export function settingsChangeOfLine(line) {
  * Filament's loop one of LOOP_CARRIES, null for the chat's own;
  * `cannot` why the running turn cannot follow it, as the turn said once handed it (the next turn runs on it, unless
  * the person says step again, which has the turn weigh it again);
- * `stays` why the running turn's engine follows no such change inside a turn (`TurnSwitch.takes`): the turn stays on
+ * `stays` why the running turn's engine follows no such change inside a turn (`takesOf`): the turn stays on
  * what it runs on, and its next turn runs on the change;
  * `knobs` the switch knobs it was weighed at (switch-runs-on.js `switchKnobsOf`).
  * @typedef {ReturnType<typeof switchKind> & { id: number, name: string, problem: string | null, follows: boolean | null,
@@ -478,12 +478,9 @@ export function settingsChangeOfLine(line) {
  * change of them made since that it may follow (`pending`); `handed`: the change the turn was handed to follow, until it
  * says it did; `soFar`: how to read what the turn holds so far, as its engine handed it over (`SwitchHook.soFar`), null
  * until it did; `moving`: the move to another engine the turn ends for, from the step its engine said so
- * (`SwitchHook.moving`); `takes`: the parts of a change its engine follows inside the turn, any move to another engine
- * besides, and why it follows no other, with whether its session keeps the compaction line of the window the turn began
- * in (`line`, core/catalogues.js `agentHoldsLineInTurn`), null for every change (`switchStart`).
+ * (`SwitchHook.moving`). What its engine follows inside it is read where the switch is (`takesOf`).
  * @typedef {{ on: import("../../core/switch-kind.js").RunsOn, name: string, knobs: string, began: string, pending: PendingSwitch | null,
- *   handed: PendingSwitch | null, soFar: (() => import("../pipeline/context.js").SwitchSoFar | null) | null, moving: PendingSwitch | null,
- *   takes: { parts: readonly import("../../core/switch-kind.js").SwitchPart[], why: string, line: boolean } | null }} TurnSwitch
+ *   handed: PendingSwitch | null, soFar: (() => import("../pipeline/context.js").SwitchSoFar | null) | null, moving: PendingSwitch | null }} TurnSwitch
  */
 
 /**
@@ -554,6 +551,7 @@ export function settingsChangeOfLine(line) {
  *     adopt?: (copy: string, chat: string, from: string, folder: string) => boolean, leave?: (copy: string, chat: string) => boolean, rejoin?: (copy: string, chat: string, folder: string) => boolean } | null,
  *   agentTakesMcp?: ((upstreamId: string) => boolean) | null,
  *   agentReopensOn?: ((upstreamId: string) => readonly string[]) | null,
+ *   agentProfile?: ((upstreamId: string) => any) | null,
  *   agentsFenced?: ((chainId: string) => boolean) | null,
  *   graphKept?: ((chainId: string) => import("../../core/task-graph.js").Kept | null) | null,
  *   graphWhere?: ((chainId: string, crew: import("../../core/task-graph.js").Crew, o?: { starting?: boolean }) => string | null) | null,
@@ -580,6 +578,9 @@ export function settingsChangeOfLine(line) {
  *     done: Promise<void>, on: (f: () => void) => () => void, skip: () => Promise<void> } | null) | null,
  *   weightsKept?: number,
  *   now?: () => number }} SessionsDeps
+ *   `agentProfile` is what a coding agent's program declared at its last start (acp/profile.js `readProfile`): its
+ *   adapter's version says what of a change of the chat's model or effort its running turn follows (`takesOf`).
+ *   Absent, the catalogue's word for the program Filament installs.
  *   `threadReady` makes a thread's folder again where archiving put it away (app/thread-archive.js `ready`), before a
  *   turn of it runs: why not, in words, refuses the turn. Absent, a turn runs in its folder as it finds it.
  *   `agentHold` names what a turn on a coding agent's account waits for at a release's first start: its agent moving to
@@ -659,7 +660,7 @@ export function settingsChangeOfLine(line) {
  */
 
 /** @param {SessionsDeps} deps */
-export function createSessions({ memory, config, pipeline, ops, log, forkSession, sessionTurns = null, subagents = null, records = null, publish = null, parks = null, runs = null, modelProblem = null, environment = null, teams = null, besides = null, flows = null, agentSelf = null, agentTasks = null, agentTaskStop = null, mcpTests = null, spaceMade = null, chatWatchers = null, chatWatching = null, copies = null, copyLease = null, agentTakesMcp = null, agentReopensOn = null, agentsFenced = null, graphKept = null, graphWhere = null, stillOpen = null, sideOffers = null, plans = null, withPlugins = null, wakeComing = null, remoteAtWork = null, remoteStandIn = null, wakeEnded = null, graphChecks = null, goalRound = null, roomMade = null, cardUnanswered = null, switchTurn = null, roomHoldMs = ROOM_SEND_MS, idleWake = null, letters = null, turnEnded = null, threadReady = null, agentHold = null, weightsKept = 150_000, now = Date.now }) {
+export function createSessions({ memory, config, pipeline, ops, log, forkSession, sessionTurns = null, subagents = null, records = null, publish = null, parks = null, runs = null, modelProblem = null, environment = null, teams = null, besides = null, flows = null, agentSelf = null, agentTasks = null, agentTaskStop = null, mcpTests = null, spaceMade = null, chatWatchers = null, chatWatching = null, copies = null, copyLease = null, agentTakesMcp = null, agentReopensOn = null, agentProfile = null, agentsFenced = null, graphKept = null, graphWhere = null, stillOpen = null, sideOffers = null, plans = null, withPlugins = null, wakeComing = null, remoteAtWork = null, remoteStandIn = null, wakeEnded = null, graphChecks = null, goalRound = null, roomMade = null, cardUnanswered = null, switchTurn = null, roomHoldMs = ROOM_SEND_MS, idleWake = null, letters = null, turnEnded = null, threadReady = null, agentHold = null, weightsKept = 150_000, now = Date.now }) {
   /** A document with what its plugins on bring (B3), as a turn's request reads it. @param {any} doc @param {{ project?: string | null, chat?: string | null, cwd?: string }} where */
   const pluginsIn = (doc, where) => (withPlugins && doc ? withPlugins(doc, where) : doc);
   // One turn at a time in a chat is SessionTurns' (HarnessV3 Step 3 D12), keyed by the chain key and shared with the
@@ -4821,24 +4822,15 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
 
   /**
    * What a turn on the chat's settings as its start reads them runs on (switch-runs-on.js `runsOnOf`): the side of a
-   * switch the running turn holds. None where the chat names no model. What its engine follows inside the turn: Filament's
-   * loop every change, at its next round; a coding agent a move to another engine, provider or account, which ends its
-   * turn at its next step (acp-turn.js `moveIfAsked`), and another model or level of its own where its catalogue says it
-   * sends one at its next step (core/catalogues.js `agentFollowsInTurn`: Codex, in the same thread), any other waiting
-   * for its next turn.
+   * switch the running turn holds. None where the chat names no model.
    * @param {any} cfg @param {any} eff @param {any} chain @returns {TurnSwitch | null}
    */
   function switchStart(cfg, eff, chain) {
     try {
       const read = runsOnOf(cfg, eff, chain.model);
       if (!read) return null;
-      const agent = read.runsOn.agent ? findUpstream(cfg, read.runsOn.upstream) : null;
-      const parts = read.runsOn.agent ? agentFollowsInTurn(agent) : null;
-      const who = sideName(cfg, read.runsOn, read.name);
-      /** @type {TurnSwitch["takes"]} */
-      const takes = parts ? { parts, why: parts.length ? `${who} takes a change of its ${parts.join(" or ")} inside the running turn, any other at its next turn` : `${who} takes a change of its model or effort at its next turn, not inside the one running`, line: agentHoldsLineInTurn(agent) } : null;
       const knobs = switchKnobsOf(eff, chain.model);
-      return { on: read.runsOn, name: read.name, knobs, began: knobs, pending: null, handed: null, soFar: null, moving: null, takes };
+      return { on: read.runsOn, name: read.name, knobs, began: knobs, pending: null, handed: null, soFar: null, moving: null };
     } catch (/** @type {any} */ e) {
       log("warn", `sessions: session ${chain.id}: what its turn runs on was not read (${e?.message || e}): a change of its model or effort reaches its next turn`);
       return null;
@@ -4848,19 +4840,44 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   let switchIds = 0;
 
   /**
+   * What a running turn's engine follows inside it, read wherever its switch is (`weighed`, `switchView`): Filament's loop
+   * every change, at its next round (null); a coding agent a move to another engine, provider or account, which ends its
+   * turn at its next step (acp-turn.js `moveIfAsked`), and another model or level of its own where its catalogue says it
+   * sends one at its next step (`parts`), read against what its program declared at its last start, which the turn's own
+   * start has declared by the time anything reads it (core/catalogues.js `agentFollowsInTurn`, `agentProfile`: Codex, in
+   * the same thread; Claude Code from its adapter 0.93.0), any other waiting for its next turn (`why`, with
+   * `agentFollowsNoneWhy` where it follows none); and whether its session keeps the compaction line of the window the turn
+   * began in (`line`, `agentHoldsLineInTurn`).
+   * @param {any} cfg @param {TurnSwitch} sw
+   * @returns {{ parts: readonly import("../../core/switch-kind.js").SwitchPart[], why: string, line: boolean } | null}
+   */
+  function takesOf(cfg, sw) {
+    if (!sw.on.agent) return null;
+    const agent = findUpstream(cfg, sw.on.upstream);
+    const declared = agent ? (agentProfile?.(String(agent.id)) ?? null) : null;
+    const parts = agentFollowsInTurn(agent, declared);
+    const who = sideName(cfg, sw.on, sw.name);
+    const why = parts.length
+      ? `${who} takes a change of its ${parts.join(" or ")} inside the running turn, any other at its next turn`
+      : `${who} takes a change of its model or effort at its next turn, not inside the one running: ${agentFollowsNoneWhy(agent, declared)}`;
+    return { parts, why, line: agentHoldsLineInTurn(agent) };
+  }
+
+  /**
    * A running turn's switch as the page, the CLI and the events feed read it: what the turn runs on, and the change it
    * may follow, with the person's answer; the move to another engine the turn ends at this step for, from the step its
    * engine said so (`moving`), with what it carries; the parts of a change of its own model or effort its engine follows
-   * inside the turn (`takes`: a coding agent's, none where it follows none), null where it follows every change
+   * inside the turn (`takes`: a coding agent's, none where it follows none, `takesOf`), null where it follows every change
    * (Filament's loop), which the pickers' line says before any change is made (ui interaction.js `switchRunsLine`).
    * @param {TurnSwitch} sw
    */
   function switchView(sw) {
     const p = sw.pending;
     const m = sw.moving;
+    const takes = takesOf(config.get(), sw);
     return {
       on: { name: sw.name, ...sw.on },
-      takes: sw.takes ? [...sw.takes.parts] : null,
+      takes: takes ? [...takes.parts] : null,
       pending: p ? { id: p.id, kind: p.kind, changed: p.changed, cache: p.cache, account: p.account, name: p.name, to: p.to, problem: p.problem, follows: p.follows, carry: p.carry, cannot: p.cannot, stays: p.stays } : null,
       moving: m ? { id: m.id, name: m.name, carry: m.carry } : null,
     };
@@ -4910,7 +4927,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // A move to another engine every engine follows, by ending its turn; any other change where each part of it is one
       // the engine sends at its next step, and, on a coding agent whose session keeps the turn's compaction line, another
       // model where its window is the one the turn runs in (`otherWindow`).
-      const stays = sw.takes && k.kind !== "engine" ? (!k.changed.every((p) => sw.takes?.parts.includes(p)) ? sw.takes.why : k.kind === "model" && sw.takes.line ? otherWindow(cfg, eff, sw, read) : null) : null;
+      const takes = takesOf(cfg, sw);
+      const stays = takes && k.kind !== "engine" ? (!k.changed.every((p) => takes.parts.includes(p)) ? takes.why : k.kind === "model" && takes.line ? otherWindow(cfg, eff, sw, read) : null) : null;
       next = { ...k, id: same ? before.id : ++switchIds, name: read.name, problem: read.problem, follows: same ? before.follows : null, carry: same ? before.carry : null, cannot: same ? before.cannot : null, stays, to: read.runsOn, knobs, at: same ? before.at : now() };
     }
     const moved = JSON.stringify(switchView({ ...sw, pending: before })) !== JSON.stringify(switchView({ ...sw, pending: next }));
@@ -4920,7 +4938,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   }
 
   /**
-   * Why a coding agent's running turn whose session keeps its compaction line (`TurnSwitch.takes.line`) does not follow
+   * Why a coding agent's running turn whose session keeps its compaction line (`takesOf`'s `line`) does not follow
    * another of its models: one whose window is not the one the turn runs in, by Filament's word for each (`sessionWindowFor`: the window the agent named for it, else the tables'), one
    * nobody named counted as another. The turn's compaction line is drawn from the window it began in, and the agent's
    * session holds it until it opens again (Claude Code's auto-compact window, acp/toolset.js `claudeCompactWindow`; the

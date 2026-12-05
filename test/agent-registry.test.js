@@ -1036,7 +1036,7 @@ describe("Settings → Coding agents through the app: listed, installed, updated
     const { profile, models, asking, modelsError, primary, ...npx } = by("npx-agent");
     assert.deepEqual(npx, {
       id: "npx-agent", name: "Npx Agent", about: "An agent npm installs.", authors: ["Fake Co"], license: "MIT", docs: "https://example.test/npx",
-      from: "registry", mark: "npx-agent", version: "1.0.0", state: "missing", upstreams: [], installed: null, runs: null, update: null, updates: null,
+      from: "registry", mark: "npx-agent", version: "1.0.0", state: "missing", upstreams: [], inTurn: [], installed: null, runs: null, update: null, updates: null,
       install: { way: "npx", line: commandLine(["npm", "install", "--global", "--prefix", join(installed, "npx-agent", "1.0.0"), "@fake/npx-agent@1.0.0"], {}, process.platform), needs: null },
       download: null, unavailable: false, gone: false, changed: null, installing: null, lastInstall: null,
     });

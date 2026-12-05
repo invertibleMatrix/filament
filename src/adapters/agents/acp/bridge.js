@@ -22,7 +22,7 @@ import { AGY_ALLOW, agyDeny } from "./agy-hook-relay.js";
 import { pushNote, appendNotes, cwdSourceText } from "../../../core/notes.js";
 import { mainCounted } from "../../../core/answering-model.js";
 import { SETTINGS_UNREAD } from "../../../core/redact.js";
-import { agentArgs, agentKey, agentLaunchEnv, agentTitle, catalogueSignIn, confirmedOf, pagesRefused, signInAdvice } from "../../../core/catalogues.js";
+import { agentArgs, agentFollowsInTurn, agentKey, agentLaunchEnv, agentTitle, catalogueSignIn, confirmedOf, pagesRefused, signInAdvice } from "../../../core/catalogues.js";
 import { accountRecord, agyEveryModel, agyIdentity, claudeExtra, claudeIdentity, claudeUsageExtra, claudeUsageWindows, claudeWindow, mergeWindows, sameIdentity } from "../../../core/agent-limits.js";
 import { classifyFailure, saysSignedOut } from "./failures.js";
 import { flattenMessages, isUserTurn, textOf } from "../../../core/wire/flatten.js";
@@ -6540,9 +6540,10 @@ export class AcpBridge extends TurnBridge {
     // proposed back (its adapter ended the turn for it).
     const roomed = !!lineNow && profile.cancelKeepsWork && sessionCan(proc).reportsCompaction;
     // A change of the chat's model or effort the person said step to while the turn runs (`follow`, the owner's of 12-05:
-    // "i should be able to switch models and efforts in a running turn"), on an agent whose cancel keeps the turn's work:
-    // followed at the same step, under the same guards, and set on the session before the turn goes on (`followSwitch`).
-    const follows = !!follow && profile.cancelKeepsWork;
+    // "i should be able to switch models and efforts in a running turn"), on an agent whose cancel keeps the turn's work,
+    // as its program declared (core/catalogues.js `agentFollowsInTurn`, which the switch's card reads too): followed at
+    // the same step, under the same guards, and set on the session before the turn goes on (`followSwitch`).
+    const follows = !!follow && agentFollowsInTurn(upstream, profile).length > 0;
     const room =
       roomed || follows
         ? createRoomStep({

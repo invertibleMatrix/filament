@@ -2410,6 +2410,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       const { native, hands } = toolsetMode({ acp: u.acp || {}, upstream: u, bridge: u.acp?.clientBridge || "prompts", mcpHttpOk: takesHttpMcp(declared) });
       return acpSessionSwitches({ holds: declared ? declared.rawMessages === true : agentKey(u) === "claude-code", native, hands, atStart: switchesAtStart(u) });
     },
+    // What a coding agent declared at its last start: its adapter's version says what of a change of the chat's model or
+    // effort its running turn follows, as its bridge reads the same profile at the turn's step.
+    agentProfile: (id) => bridge.profiles.all()[id] || null,
     // Whether a chat is another machine's agents' whose device holds no Full control here: its coding agent opens
     // without the person's own settings, so what its print reads of them goes as its turn reads it (plug-twice).
     agentsFenced: (chainId) => {

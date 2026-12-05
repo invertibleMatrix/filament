@@ -459,8 +459,8 @@ describe("the switch on the server", () => {
     try {
       t.s.patchSettings(t.id, { patch: { model: { name: "g/grok-code" } } });
       const p = t.s.switchOf(t.id)?.pending;
-      assert.deepEqual([p?.kind, p?.stays], ["model", "gk takes a change of its model or effort at its next turn, not inside the one running"]);
-      assert.throws(() => t.s.answerSwitch(t.id, { when: "step" }), refused(409, /^gk takes a change of its model or effort at its next turn, not inside the one running: the change waits for the next turn$/));
+      assert.deepEqual([p?.kind, p?.stays], ["model", "gk takes a change of its model or effort at its next turn, not inside the one running: Filament has not seen it keep a turn's work when paused at a step"]);
+      assert.throws(() => t.s.answerSwitch(t.id, { when: "step" }), refused(409, /^gk takes a change of its model or effort at its next turn, not inside the one running: Filament has not seen it keep a turn's work when paused at a step: the change waits for the next turn$/));
       assert.equal(t.hook.now(), null, "never handed");
       assert.equal(t.s.answerSwitch(t.id, { when: "next" }).pending?.follows, false, "next is taken");
       t.s.patchSettings(t.id, { patch: { model: { name: "opus" } } });

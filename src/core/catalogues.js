@@ -449,7 +449,12 @@ export const KNOWN_AGENTS = [
     ownQuietFrom: "0.93.0",
     idleOffFrom: "0.106.0",
     // Probed on 0.93.0 and 0.114.0, on a stand-in for its model (scripts/parity-probe.mjs `lineStep`): a turn cancelled
-    // as a call ended keeps the call and its outcome, its `/compact` then compacts them in, and a prompt goes on.
+    // as a call ended keeps the call and its outcome, its `/compact` then compacts them in, and a prompt goes on. Live on
+    // 0.114.0 at Anthropic's API (12-05): a turn cancelled after a call's result went on with that result in its next
+    // prompt. There a model set while a prompt ran took the agent's request after the one already under way, with no
+    // cancel, and a level set so waited for the next prompt: Filament cancels at the step for both (`agentFollowsInTurn`),
+    // as a model set in place would leave the reply already on its way on the old model, past the mark that says the
+    // switch.
     cancelKeepsWorkFrom: "0.93.0",
     // Its session takes the chat's compaction line as its auto-compact window from 0.87.0 (acp/profile.js
     // `COMPACT_WINDOW_FROM`), under every adapter that follows a switch inside its turn.
@@ -833,17 +838,38 @@ const FOLLOWS_NONE = Object.freeze([]);
  * `SwitchPart`): Codex names the model and the effort at each `turn/start` on a thread, so a turn interrupted at a quiet
  * step goes on in the same thread on another of its models or levels (app/acp-turn.js `followInTurn`); an agent over
  * ACP whose cancel keeps what its turn did (`cancelKeepsWork`: Cursor's CLI, Claude Code from the adapter probed first)
- * is cancelled at its next step, set on the change and carried on in the same session (acp/room-step.js `follow`) — an
- * older adapter than that says, as its turn meets the change, that its next turn takes it. None for every other agent:
- * its next turn takes the change. A move to another engine, provider or account each one follows, by ending its turn
- * there.
+ * is cancelled at its next step, set on the change and carried on in the same session (acp/room-step.js `follow`). None
+ * for every other agent: its next turn takes the change (`agentFollowsNoneWhy` says why). A move to another engine,
+ * provider or account each one follows, by ending its turn there. `declared`: what its program declared at its last
+ * start (acp/profile.js `readProfile`), its adapter's version read against the catalogue's (`cancelKeepsWork`), so an
+ * adapter older than the first probed follows none; null where it never started here, the catalogue's word for the
+ * program Filament installs standing in.
  * @param {{ type?: string, acp?: { command?: string } } | null | undefined} u
+ * @param {{ cancelKeepsWork?: boolean } | null} [declared]
  * @returns {readonly import("./switch-kind.js").SwitchPart[]}
  */
-export function agentFollowsInTurn(u) {
+export function agentFollowsInTurn(u, declared = null) {
   if (u?.type === "codex") return MODEL_AND_EFFORT;
   const known = confirmedOf(u);
-  return known.cancelKeepsWork || known.cancelKeepsWorkFrom ? MODEL_AND_EFFORT : FOLLOWS_NONE;
+  const keeps = declared ? declared.cancelKeepsWork === true : known.cancelKeepsWork || !!known.cancelKeepsWorkFrom;
+  return keeps ? MODEL_AND_EFFORT : FOLLOWS_NONE;
+}
+/**
+ * Why a coding agent follows no change of the chat's model or effort inside its running turn (`agentFollowsInTurn`
+ * none), as the switch's card says it beside its next turn, the one way it offers: the adapter it declared at its last
+ * start is older than the first seen to keep a turn's work when cancelled at a step, or no drive has seen it keep one.
+ * Null where it follows them.
+ * @param {{ type?: string, acp?: { command?: string } } | null | undefined} u
+ * @param {{ cancelKeepsWork?: boolean, agent?: { version?: string } | null } | null} [declared]
+ * @returns {string | null}
+ */
+export function agentFollowsNoneWhy(u, declared = null) {
+  if (agentFollowsInTurn(u, declared).length) return null;
+  const from = confirmedOf(u).cancelKeepsWorkFrom;
+  const ran = declared?.agent?.version || null;
+  return from && ran
+    ? `its adapter ${ran} is older than ${from}, the first seen to keep a turn's work when paused at a step`
+    : "Filament has not seen it keep a turn's work when paused at a step";
 }
 /**
  * Whether a coding agent's session keeps the chat's compaction line of the window its turn began in until it opens

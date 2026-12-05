@@ -9239,11 +9239,20 @@ it:
   another) is said, the session is set back as it stood at the step, and the agent is told the change was not made
   and goes on. On Claude Code a model of another window size (`opus` to `opus[1m]`) waits for the next turn: its
   session keeps the compaction line it was opened with until it opens again, and the card names both windows. A model
-  Claude Code runs in a process of its own (one added by name that its list lacks), and any change on an adapter older
-  than 0.93.0, is offered the step, and the turn says at that step that it cannot follow it: its next turn runs on it.
-  Codex and Cursor's CLI size their context to each model, so they follow a model of another window size.
+  Claude Code runs in a process of its own (one added by name that its list lacks) is offered the step, and the turn
+  says at that step that it cannot follow it: its next turn runs on it. An adapter older than 0.93.0, as it said at its
+  start, keeps no cancelled turn's work: the card says so from the change ("its adapter 0.92.0 is older than 0.93.0,
+  the first seen to keep a turn's work when paused at a step") and offers its next turn alone. Codex and Cursor's CLI
+  size their context to each model, so they follow a model of another window size. Claude Code takes a model set while
+  its turn runs from its next request, with no cancel (seen live on its adapter 0.114.0); Filament still cuts at the
+  step, since the reply already on its way when the set lands goes on the old model, past the line that says the
+  switch.
 - **Every other coding agent** (Antigravity, Grok Build, Qoder, Cursor's SDK, any other ACP agent) takes a change of
-  its own model or level at its next turn; the card says so and asks nothing (*It switches at the next turn*).
+  its own model or level at its next turn; the card says so, and why (*Filament has not seen it keep a turn's work
+  when paused at a step*), and asks nothing (*It switches at the next turn*).
+
+`filament agents` says it for each agent on this computer: its MID-TURN column names what of a change it follows
+inside a running turn (*model, effort*), as the agent said at its last start, or *next turn*.
 
 **Another engine or account: the turn moves.** From Filament's loop to a coding agent, from one coding agent to another
 or back to the loop, to another account of the same agent, or another window set for a coding agent's chat

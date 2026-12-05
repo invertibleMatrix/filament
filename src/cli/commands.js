@@ -432,7 +432,9 @@ export const COMMANDS = [
     summary: "Your coding agents (Claude Code, Codex…): find them, install, connect, sign in, and their accounts",
     more: [
       "filament agents               the coding agents on this computer: who each is signed in as, the version it runs",
-      "                              and the one this Filament was tested with, and Filament's updates of it under way",
+      "                              and the one this Filament was tested with, and Filament's updates of it under way;",
+      "                              MID-TURN, what of a change of a chat's model or effort its running turn follows at",
+      "                              its next step, as it declared at its last start (else its next turn takes it)",
       "filament agents limits        every account on and its plan: its fullest window, spent and until when, signed",
       "                              out, not installed here; and how many can run a turn now (Library › Accounts & limits)",
       "filament agents detect        look again for the ones installed",
@@ -462,7 +464,8 @@ export const COMMANDS = [
         const rows = all.map((e) => {
           const { accounts, signedIn, apart } = s.agents.find((a) => a.id === e.id) || none;
           // Its version as it runs here, the one this Filament was tested with, and where Filament's own updates of it stand.
-          return { id: e.id, name: e.name, state: e.state, signedIn, accounts, install: e.state === "missing" ? e.install?.line || "" : "", version: agentVersion(e), tested: e.tested || null, update: e.update || null, updates: e.updates || null, apart };
+          // What of a change of a chat's model or effort its running turn follows, as it declared at its last start.
+          return { id: e.id, name: e.name, state: e.state, signedIn, accounts, install: e.state === "missing" ? e.install?.line || "" : "", version: agentVersion(e), tested: e.tested || null, update: e.update || null, updates: e.updates || null, inTurn: e.inTurn || [], apart };
         });
         if (json(r, rows.map(({ apart, ...x }) => x))) return;
         // The ones not installed, of the many Filament knows, in a line after the ones here.
@@ -472,7 +475,9 @@ export const COMMANDS = [
         const who = (x) => [x.signedIn || `no — filament agents sign-in ${x.id}`, ...x.apart].join(" · ");
         /** The VERSION column: what runs, and the version this Filament was tested with where that is another. @param {typeof rows[number]} x */
         const ver = (x) => [x.version || "", x.tested && x.tested !== x.version ? `(tested: ${x.tested})` : ""].filter(Boolean).join(" ");
-        if (here.length) r.out(table([["ID", "AGENT", "STATE", "VERSION", "SIGNED IN"], ...here.map((x) => [x.id, x.name, x.state, ver(x), x.state === "connected" ? who(x) : x.state === "ready" ? `(filament agents connect ${x.id})` : ""])]));
+        /** The MID-TURN column: what of a change of a chat's model or effort its running turn follows. @param {typeof rows[number]} x */
+        const mid = (x) => (x.inTurn.length ? x.inTurn.join(", ") : "next turn");
+        if (here.length) r.out(table([["ID", "AGENT", "STATE", "VERSION", "MID-TURN", "SIGNED IN"], ...here.map((x) => [x.id, x.name, x.state, ver(x), mid(x), x.state === "connected" ? who(x) : x.state === "ready" ? `(filament agents connect ${x.id})` : ""])]));
         else r.out("No coding agent is installed on this computer.");
         // Filament's own updates of each, where one is under way or waits.
         const news = here.map(updatesLine).filter(Boolean);

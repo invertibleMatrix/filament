@@ -53,7 +53,7 @@ its server tells you as it connects; `filament` stands for that line here.
 
 | Ask | Command | Changes nothing? |
 | --- | --- | --- |
-| The agents, each account and who it is signed in as; each version, the tested one, updates under way | `filament agents [list]` (`--json`) | yes |
+| The agents, each account and who it is signed in as; each version, the tested one, updates under way; what a running turn follows of a model or effort change | `filament agents [list]` (`--json`) | yes |
 | Each account's plan: its fullest window, spent until when, signed out, not installed here; how many can run a turn now | `filament agents limits` (`--json`) | yes |
 | Look again for the ones installed | `filament agents detect` | no |
 | Install one, in Filament's terminal | `filament agents install <id>` (`claude-code`, `codex`, `cursor`, `antigravity-acp`…) | no |
@@ -142,10 +142,13 @@ A model or level picked while an agent's turn runs is asked on the card over the
 - **Claude Code** (adapter 0.93.0 or later) **and Cursor's CLI**: cut at that step, the session set to the change, the
   turn carried on in the same session, its mode kept. What the session refuses is said and set back, and the agent
   goes on. On Claude Code a model of another window size (`opus` to `opus[1m]`) waits for the next turn (its session
-  keeps the compaction line it opened with). A model it runs in a process of its own, and any change on an older
-  adapter, is offered the step, and the turn says there that it cannot: its next turn takes it.
+  keeps the compaction line it opened with). A model it runs in a process of its own is offered the step, and the turn
+  says there that it cannot: its next turn takes it. An adapter older than 0.93.0, as it said at its start, is offered
+  its next turn alone, the card saying why.
 - **Antigravity, Grok Build, Qoder, Cursor's SDK, other ACP agents**: a change of their own model or level waits for
-  their next turn; the card says so.
+  their next turn; the card says so, and why.
+- `filament agents` says which: its MID-TURN column (`inTurn` in `--json`) names what each agent's running turn
+  follows (*model, effort*), as it said at its last start, else *next turn*.
 - **Another engine or account** (another agent, Filament's loop, another login, another `model.window`): every agent's
   turn ends at its next step (none of its own background agents at work, never at the call that proposes a plan), and
   Filament starts the next turn there carrying what the card chose (`words`, `fold`, `fold+2`, `plain`, or a summary
