@@ -4,13 +4,16 @@
 // (`PATCH /sessions/:id/settings`, `POST /projects/:id/settings`, `PATCH /defaults/settings`), so what lets an agent do
 // more unasked is the person's press there while the desktop app runs (http/admin/press.js `asksLess`), as it is for
 // the page. The model new chats start on is the data folder's `ui.newChatModel`: `set model.name <model> --defaults`
-// keeps it there.
+// keeps it there. A chat's model or effort changed while its turn runs is a switch that turn may follow (the owner's of
+// 12-05: "i should be able to switch models and efforts in a running turn"): `--now` answers it as the page's card does,
+// step (`POST /sessions/:id/switch`), with `--carry` for a move to another engine.
 import { isAbsolute, resolve } from "node:path";
 import { CliError, EXIT } from "./client.js";
 import { flagValue } from "./flows.js";
 import { KNOBS, formatKnobText, knobByName, parseKnobText, scopeOf } from "../services/session-settings.js";
+import { SWITCH_KNOBS } from "../app/sessions/switch-runs-on.js";
 
-export const SET_USAGE = "set <setting> <value> | set <setting> --unset — with --chat <id>, --project <folder | name | id> or --defaults";
+export const SET_USAGE = "set <setting> <value> | set <setting> --unset — with --chat <id>, --project <folder | name | id> or --defaults; with --chat, --now [--carry <form>] switches a turn running there at its next step";
 export const SHOW_USAGE = "settings show --chat <id> | --project <folder | name | id> | --defaults [<setting or prefix>] [--all]";
 
 /** A chat's own words for its commands, as the command line says them. @param {string} s */
@@ -89,7 +92,13 @@ export async function runSet(client, r) {
   const unset = r.flags.unset === true;
   if (!name || (!unset && !rest.length) || (unset && rest.length)) throw new CliError(`usage: filament ${SET_USAGE}`, EXIT.usage);
   const path = settingOf(name);
+  const now = r.flags.now === true;
+  const carry = flagValue(r.flags, "carry");
+  if (r.flags.carry === true) throw new CliError("--carry names what a move to another engine carries: --carry <form>", EXIT.usage);
+  if (carry && !now) throw new CliError("--carry goes with --now: it says what the turn that goes on carries where a running turn moves to another engine", EXIT.usage);
+  if (now && !SWITCH_KNOBS.includes(path)) throw new CliError(`--now switches a running turn's model or effort: ${SWITCH_KNOBS.join(", ")}`, EXIT.usage);
   const place = await placeOf(client, r.flags, SET_USAGE);
+  if (now && place.kind !== "chat") throw new CliError("--now switches the turn running in one chat: with --chat <id>", EXIT.usage);
   // A new chat's model is no chat's setting: the data folder's `ui.newChatModel`, which every device starts on.
   if (path === "model.name" && place.kind === "defaults") return newChatModel(client, unset ? "" : rest.join(" ").trim());
   if (scopeOf(path) === "session" && place.kind !== "chat")
@@ -107,13 +116,44 @@ export async function runSet(client, r) {
   /** @type {{ path: string, from: any, to: any }[]} */
   const changes = Array.isArray(done?.changes) ? done.changes : [];
   const c = changes.find((x) => x.path === path);
-  const now = done?.flat && path in done.flat ? done.flat[path] : undefined;
+  const held = done?.flat && path in done.flat ? done.flat[path] : undefined;
   const lines = !c
     ? [unset ? `${path} is not set for ${place.words}; nothing was written.` : `${path} is already ${shown(path, change.patch[path])} for ${place.words}; nothing was written.`]
     : unset
-      ? [`${path} is no longer set for ${place.words} (it was ${shown(path, c.from)})${now !== undefined ? `: it follows the layers below again, ${shown(path, now)}` : ""}.`, place.takes]
+      ? [`${path} is no longer set for ${place.words} (it was ${shown(path, c.from)})${held !== undefined ? `: it follows the layers below again, ${shown(path, held)}` : ""}.`, place.takes]
       : [`${path} is ${shown(path, c.to)} for ${place.words} (it was ${shown(path, c.from)}).`, place.takes];
-  return { lines, json: { place: place.kind, setting: path, changed: !!c, ...(c ? { from: c.from ?? null, to: c.to ?? null } : {}) } };
+  // A turn running in the chat: the switch it may follow, answered step with --now, else said.
+  const sw = place.kind === "chat" && SWITCH_KNOBS.includes(path) ? await runningSwitch(client, String(flagValue(r.flags, "chat")), { now, carry: carry || null }) : null;
+  return { lines: [...lines, ...(sw?.lines || [])], json: { place: place.kind, setting: path, changed: !!c, ...(c ? { from: c.from ?? null, to: c.to ?? null } : {}), ...(sw ? { switch: sw.json } : {}) } };
+}
+
+/**
+ * The switch a chat's running turn may follow, after its model or effort was written (`GET /sessions/:id/switch`):
+ * with `now`, answered step as the page's card answers it, carrying `carry` where it moves to another engine (the
+ * server refuses a form that side does not take, in its words); without, said, with how --now would switch it. Nothing
+ * where no turn runs and --now was not asked, or the change is none to the turn.
+ * @param {any} client @param {string} chat @param {{ now: boolean, carry: string | null }} o
+ * @returns {Promise<{ lines: string[], json: any } | null>}
+ */
+async function runningSwitch(client, chat, { now, carry }) {
+  const at = `/sessions/${encodeURIComponent(chat)}/switch`;
+  const sw = (await client.get(at))?.switch || null;
+  const p = sw?.pending || null;
+  if (!sw) return now ? { lines: ["No turn runs in this chat: its next turn uses it."], json: { running: false } } : null;
+  if (!p) return now ? { lines: [`The turn running in this chat runs on ${sw.on?.name} already: nothing to switch.`], json: { running: true, pending: null } } : null;
+  const moves = p.kind === "engine";
+  if (!now)
+    return {
+      lines: [`A turn runs in this chat on ${sw.on?.name}: it goes on there, and its next turn uses ${p.name}. --now switches it at its next step${moves ? `: it ends there, and the next turn goes on on ${p.name} (--carry <form> says what it carries)` : ""}.`],
+      json: { running: true, pending: p, answered: null },
+    };
+  /** @type {any} */
+  const answered = await client.post(at, { when: "step", id: p.id, ...(carry ? { carry } : {}) });
+  const q = answered?.switch?.pending || p;
+  return {
+    lines: [moves ? `The running turn ends at its next step, and Filament starts the next turn on ${q.name}${q.carry ? `, carrying ${q.carry}` : ""}.` : `The running turn goes on on ${q.name} from its next step.`],
+    json: { running: true, pending: q, answered: "step" },
+  };
 }
 
 /**
