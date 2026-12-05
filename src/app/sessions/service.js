@@ -3494,8 +3494,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         model,
         calib: model,
         window,
-        // The session's own cap, else the model's stated maximum output, else the 128,000 floor.
-        maxTokens: Number(eff.model?.maxTokens) > 0 ? Number(eff.model?.maxTokens) : outputCeiling(config.get(), model),
+        // The session's own cap, else the model's stated maximum output (read off the name the turn sends, its engine
+        // prefix aside, which no route takes), else the 128,000 floor.
+        maxTokens: Number(eff.model?.maxTokens) > 0 ? Number(eff.model?.maxTokens) : outputCeiling(config.get(), parseAgentModel(model)?.model || model),
         stream: input?.stream !== false,
         fixed: await fixedOf(chain, eff),
         // A coding agent's session that goes on: the agent holds the conversation, and the composition is Filament's

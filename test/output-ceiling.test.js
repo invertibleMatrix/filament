@@ -167,3 +167,36 @@ test("an OpenAI-shaped request without max_tokens, sent on in Anthropic's shape,
     await up.close();
   }
 });
+
+// (fails before: yes — a chat named `agent/<model>` asked the ceiling of that name, which no route takes: every round of
+// its loop asked DEFAULT_OUTPUT_TOKENS, whatever the model's own; one named bare asked the model's, as it does now)
+test("a chat on Filament's loop asks the most its model may write, named with agent/ or without", async () => {
+  const up = await fakeUpstream();
+  const root = mkdtempSync(join(tmpdir(), "filament-output-ceiling-loop-"));
+  const s = await startApp({
+    configure: (cfg) => {
+      cfg.upstreams = [{ id: "ant", name: "ant", type: "anthropic", baseUrl: up.url, apiKey: "k", pricing: { "small-model": { input: 1, output: 1, contextTokens: 200000, maxOutputTokens: 4096 } } }];
+      cfg.routes = [{ match: "small-model", upstream: "ant", upstreamModel: "{model}" }];
+      cfg.agentLoop = { ...(cfg.agentLoop || {}), enabled: true, roots: [root] };
+    },
+  });
+  try {
+    /** The reply room the chat's turn asked, round by round. @param {string} model */
+    const asked = async (model) => {
+      const made = await s.api("/api/sessions", { method: "POST", body: { cwd: root, model, preset: "plain" } });
+      assert.equal(made.status, 200, await made.clone().text());
+      const id = String((await made.json()).id);
+      up.reset();
+      const res = await s.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content: "hello", stream: false } });
+      assert.equal(res.status, 200, await res.clone().text());
+      await res.text();
+      return up.received.filter((c) => c.kind === "anthropic" && (c.body.tools || []).length).map((c) => c.body.max_tokens);
+    };
+    assert.deepEqual(await asked("agent/small-model"), [4096]);
+    assert.deepEqual(await asked("small-model"), [4096]);
+  } finally {
+    await s.stop();
+    await up.close();
+    await removeDirs(root);
+  }
+});

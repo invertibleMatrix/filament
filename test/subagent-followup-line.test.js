@@ -842,6 +842,16 @@ test("a follow-up on a model that writes little: the transcript is held to one w
   assert.ok(weight < 70_000, `a transcript whose summary it can write: ${weight} tokens`);
 });
 
+// (fails before: yes — a sub-agent's run reaches the loop as `agent/<model>` with no reply room of its own, and the loop
+// read the ceiling of that name, which no route takes: each of its rounds asked DEFAULT_OUTPUT_TOKENS)
+test("a sub-agent on a model that writes little asks, round by round, the most it can write", async () => {
+  const id = await newSession("m-short");
+  const mark = up.received.length;
+  const sid = await launch(id, "WRITES LITTLE");
+  assert.equal((await ended(id, sid, 0)).exchanges[0].status, "done");
+  assert.deepEqual(rounds(mark).map((c) => Number(c.body.max_tokens)), [8_192]);
+});
+
 // (fails before: no — a guard on memory's `callModel`, which takes a caller's room where it names a whole one)
 test("memory's callModel asks for the room its caller weighed, a whole number of tokens; else for callRoom's", async () => {
   const mem = /** @type {any} */ (shim.app.memory);
