@@ -6548,6 +6548,8 @@ export class AcpBridge extends TurnBridge {
       roomed || follows
         ? createRoomStep({
             cancel,
+            roomed,
+            waits: () => follows && (follow?.waits?.() ?? true),
             running: () => out.tools.some((t) => t.status !== "completed" && t.status !== "failed"),
             due: () => {
               if (!roomed) return false;
@@ -6910,7 +6912,10 @@ export class AcpBridge extends TurnBridge {
        * in the turn's notes as there; a change back to the model's default level sets the session's own (`ownLevel`). Its
        * mode stays as the turn made it (`modeAsIs`): the agent's own move into its plan, or the mode its plan was accepted in.
        * → why the session is not on what of `side` moved from what it was set to last, where it is not (the agent refused
-       * it, offers none such, or answered with another: configure.js `missed`); null where it is.
+       * it, offers none such, or answered with another: configure.js `missed`); null where it is. Another model moves its
+       * level with it: the level is set on the new model too, so one the new model does not take is not taken, even where
+       * the chat's effort stayed as it was. A new model with no level setting at all (configure.js `levelless`) takes no
+       * level, so none is any part of a move to it: its next turn would run on it the same, the level said not applied.
        * @param {{ modelId: string | null, effort: string | null }} side @returns {Promise<string | null>}
        */
       const setSession = async (side) => {
@@ -6922,14 +6927,18 @@ export class AcpBridge extends TurnBridge {
         });
         setOn = { modelId: side.modelId, effort: side.effort };
         out.agentModel = answeringModel(null, out, conv);
-        return (side.modelId !== from.modelId && done?.missed.model) || (side.effort !== from.effort && done?.missed.effort) || null;
+        const modelMoved = side.modelId !== from.modelId;
+        const levelMissed = modelMoved && done?.levelless ? null : done?.missed.effort;
+        return (modelMoved && (done?.missed.model || levelMissed)) || (side.effort !== from.effort && levelMissed) || null;
       };
       /**
        * A change of the chat's model or effort the turn was cancelled to follow (room-step.js `moved`): the session is set
        * on it as it stands, and again as it stands once the agent answered, as the person may change it meanwhile; once it
        * runs on the change last asked, the change is the turn's (`follow.took`, in the same step as that ask). One the
        * session did not take is said it cannot, with why. One not taken leaves the session as it stood at the step, set
-       * back by the agent's own values for it (configure.js `restoreSession`), the agent told the change was not made.
+       * back by the agent's own values for it (configure.js `restoreSession`), the agent told the change was not made. A
+       * session the agent did not set back stands on neither the change nor what the turn ran on: the turn ends there,
+       * saying so, as nobody chose what it would go on with, and the chat's next turn sets the session as the chat stands.
        * → Filament's word the turn goes on with; null where a stop came meanwhile, which ends the turn.
        * @returns {Promise<string | null>}
        */
@@ -6952,10 +6961,15 @@ export class AcpBridge extends TurnBridge {
           return took;
         }
         if (setOn !== runOn) {
-          await restoreSession({ proc, conv, was, notes, signal }).catch((e) => {
+          const whole = await restoreSession({ proc, conv, was, notes, signal }).catch((e) => {
             if (!signal?.aborted) throw e;
+            return true;
           });
           if (stopping()) return null;
+          if (!whole) {
+            out.agentModel = answeringModel(null, out, conv);
+            throw new Error(`${agentTitle(upstream)}'s session did not take a change of the chat's model or effort inside the turn, and was not set back to what the turn ran on (${[runOn.modelId, runOn.effort].filter(Boolean).join(", ")}): the turn ends here, and the chat's next turn sets the session on its model as it stands`);
+          }
           setOn = runOn;
           out.agentModel = answeringModel(null, out, conv);
         }

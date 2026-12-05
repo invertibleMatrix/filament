@@ -18,6 +18,7 @@ import { answersCallsOnly } from "../src/core/wire/flatten.js";
 import { pinHashOf } from "../src/core/fold.js";
 import { turnsOf } from "../src/app/agent/turn-said.js";
 import { levelKeepsCache } from "../src/app/sessions/switch-runs-on.js";
+import { levelOnOf } from "../src/app/agent/profile.js";
 import { defaultConfig } from "../src/services/config/store.js";
 import { loadedMessagesText } from "../src/services/memory/brain.js";
 
@@ -39,13 +40,13 @@ const bare = (/** @type {any} */ v) => JSON.parse(JSON.stringify(v, (k, x) => (k
 test("markNewest: the newest message is marked where its level is not the one the conversation holds, at the conversation's top", () => {
   const history = [user("one"), reply("a")];
   // Nothing holds a level (no request went out on this model): the request's own is the one.
-  assert.deepEqual(markNewest([...history, user("two")], "low", undefined), { newest: user("two"), mark: null });
+  assert.deepEqual(markNewest([...history, user("two")], "low", undefined), { newest: user("two"), mark: null, top: "low" });
   // The previous request went at this level.
   assert.equal(markNewest([...history, user("two")], "high", "high").mark, null);
   // It went at high, and low is asked: low from here, the conversation at high.
   const low = markNewest([...history, user("two")], "low", "high");
   assert.deepEqual(low.mark, effortMark("low", "high"));
-  assert.deepEqual(low.newest.content, [{ type: "text", text: "two" }, { type: "filament_effort", effort: "low", top: "high" }], "the last block, never the first");
+  assert.deepEqual(low.newest.content, [{ type: "text", text: "two" }, { type: "filament_effort", effort: "low", top: "high", on: null }], "the last block, never the first");
   // A message whose words are a string: one text block before its mark.
   assert.deepEqual(markNewest([...history, { role: "user", content: "two" }], "low", "high").newest.content, [{ type: "text", text: "two" }, effortMark("low", "high")]);
   // Earlier marks hold the level and the top; a base is read no more.
@@ -62,14 +63,58 @@ test("markNewest: the newest message has not gone out, so a mark on it is set ag
   const history = [user("one"), reply("a")];
   const once = markNewest([...history, user("two")], "low", "high").newest;
   const frozen = structuredClone(once);
-  assert.deepEqual(markNewest([...history, once], "high", "high"), { newest: user("two"), mark: null }, "changed back before it went: no mark");
+  assert.deepEqual(markNewest([...history, once], "high", "high"), { newest: user("two"), mark: null, top: "high" }, "changed back before it went: no mark");
   assert.deepEqual(markNewest([...history, once], "max", "high").newest.content.filter((/** @type {any} */ b) => b.type === "filament_effort"), [effortMark("max", "high")], "one mark, the newest level");
   assert.deepEqual(once, frozen, "the message it was handed is not written on");
   const ends = [...history];
-  assert.deepEqual(markNewest(ends, "low", "high"), { newest: ends.at(-1), mark: null });
+  assert.deepEqual(markNewest(ends, "low", "high"), { newest: ends.at(-1), mark: null, top: "low" });
   assert.equal(topOf([...history, once], "low"), "high");
   assert.equal(topOf(history, "low"), "low");
-  assert.deepEqual(marksOf([...history, once]), [{ at: 2, effort: "low", top: "high" }]);
+  assert.deepEqual(marksOf([...history, once]), [{ at: 2, effort: "low", top: "high", on: null }]);
+});
+
+// (fails before: yes — markNewest said no top: the loop read the conversation's marks again for it at every round, and
+// copied the conversation to read the earlier ones (the review of 12-06))
+test("markNewest says the level the conversation's requests go at with the newest message, as topOf reads it then", () => {
+  const opus = "claude-opus-5-5";
+  const low = markNewest([user("one"), reply("a"), user("two")], "low", "high", opus).newest;
+  const cases = /** @type {[any[], string | null, string | null | undefined, string | null][]} */ ([
+    [[user("one"), reply("a"), user("two")], "low", undefined, opus],
+    [[user("one"), reply("a"), user("two")], "low", "high", opus],
+    [[user("one"), reply("a"), low, reply("b"), user("three")], "max", "low", opus],
+    [[user("one"), reply("a"), low, reply("b"), user("three")], "max", undefined, "claude-sonnet-5-5"],
+    [[user("one"), reply("a"), low, reply("b"), user("three")], "low", "max", opus],
+    [[user("one"), reply("a")], "low", "high", opus],
+  ]);
+  for (const [messages, want, base, on] of cases) {
+    const r = markNewest(messages, want, base, on);
+    assert.equal(r.top, topOf([...messages.slice(0, -1), r.newest], want, on), JSON.stringify([want, base, on]));
+  }
+});
+
+// (fails before: yes — a mark named no model: the old model's marks held the level and the top on the new one)
+test("markNewest and topOf on a model: the marks asked on it hold there, another model's hold nothing, one that names none holds on every model", () => {
+  const opus = "claude-opus-5-5";
+  const sonnet = "claude-sonnet-5-5";
+  const low = markNewest([user("one"), reply("a"), user("two")], "low", "high", opus);
+  assert.deepEqual(low.mark, effortMark("low", "high", opus));
+  assert.equal(low.mark?.on, opus);
+  const history = [user("one"), reply("a"), low.newest, reply("b")];
+  // On Sonnet nothing holds a level: the request's own is the one, no mark, the top its own.
+  assert.deepEqual(markNewest([...history, user("three")], "max", undefined, sonnet), { newest: user("three"), mark: null, top: "max" });
+  assert.equal(topOf(history, "max", sonnet), "max");
+  assert.deepEqual(marksOf(history, sonnet), []);
+  // Its own level changed: marked on Sonnet, at the top its own requests went at.
+  assert.deepEqual(markNewest([...history, user("three")], "low", "max", sonnet).mark, effortMark("low", "max", sonnet));
+  // Back on Opus: its own mark holds the level and the top, as it left them.
+  assert.equal(markNewest([...history, user("three")], "low", undefined, opus).mark, null, "low holds on Opus");
+  assert.deepEqual(markNewest([...history, user("three")], "high", undefined, opus).mark, effortMark("high", "high", opus));
+  assert.equal(topOf(history, "max", opus), "high");
+  // A model named in another case is the same model; a mark that names none holds on every model; none asked reads all.
+  assert.equal(topOf(history, "max", "Claude-Opus-5-5"), "high");
+  const unnamed = [user("one"), reply("a"), { ...user("two"), content: [...user("two").content, effortMark("low", "high")] }, reply("b")];
+  assert.equal(topOf(unnamed, "max", sonnet), "high");
+  assert.deepEqual(marksOf(history).map((m) => m.on), [opus]);
 });
 
 // (fails before: yes — no rule took a level inside the conversation, and an unknown block went to the provider)
@@ -95,6 +140,31 @@ test("a model that takes a level inside the conversation: each mark is its entry
   const capped = shaped("claude-fable-5-2-max", [user("one"), reply("a"), { ...user("two"), content: [...user("two").content, effortMark("max", "high")] }], mergeRules({ effort: { allowed: ["low", "medium", "high"] } }));
   assert.deepEqual(bare(capped.body.messages.at(-1)), entry("high"));
   assert.ok(capped.changes.some((c) => c.includes('effort "max" not allowed for claude-fable-5-2, clamped to "high"')), capped.changes.join("\n"));
+});
+
+// (fails before: yes — every mark was sent to every model: the new model's request went at the old one's top, with the
+// old one's entries)
+test("a request sends its own model's marks alone: another model's are left out and said so; with none of its own, the request carries its level", () => {
+  const onOpus = (/** @type {string} */ text, /** @type {string | null} */ effort) => ({ ...user(text), content: [...user(text).content, effortMark(effort, "high", "claude-opus-5-5")] });
+  const convo = [user("one"), reply("a"), onOpus("two", "low"), reply("b"), user("three")];
+  const s = shaped("claude-sonnet-5-5-max", convo);
+  assert.deepEqual(bare(s.body.messages), [user("one"), reply("a"), user("two"), reply("b"), user("three")]);
+  assert.equal(s.body.output_config.effort, "max", "the request's own level");
+  assert.ok(!s.extraBetas.includes(BETA));
+  assert.ok(s.changes.includes("1 effort mark of another model left out: a level asked on one model holds nothing on claude-sonnet-5-5"), s.changes.join("\n"));
+  // Sonnet's own mark beside Opus's: its entry alone, at its own top.
+  const both = [...convo.slice(0, -1), { ...user("three"), content: [...user("three").content, effortMark("low", "max", "claude-sonnet-5-5")] }];
+  const s2 = shaped("claude-sonnet-5-5-low", both);
+  assert.deepEqual(bare(s2.body.messages).filter((/** @type {any} */ m) => m.role === "system"), [entry("low")]);
+  assert.deepEqual(bare(s2.body.messages).map((/** @type {any} */ m) => m.role), ["user", "assistant", "user", "assistant", "user", "system"]);
+  assert.equal(s2.body.output_config.effort, "max");
+  // On Opus, its own as it left them: its entry where it came, its top; Sonnet's left out.
+  const s3 = shaped("claude-opus-5-5-low", both);
+  assert.deepEqual(bare(s3.body.messages).map((/** @type {any} */ m) => m.role), ["user", "assistant", "user", "system", "assistant", "user"]);
+  assert.equal(s3.body.output_config.effort, "high");
+  // A routed name reaches its model bare: a mark asked on it holds there.
+  const routed = shapeAnthropic({ body: { model: "agent-name-low", max_tokens: 4000, messages: convo }, rules, requested: parseModelSuffix("agent-name-low", rules), upstreamModel: "anthropic/claude-opus-5-5" });
+  assert.deepEqual(bare(routed.body.messages).filter((/** @type {any} */ m) => m.role === "system"), [entry("low")]);
 });
 
 // (fails before: yes — the change of level was the request's own, which made the next request's prefix differ)
@@ -181,6 +251,13 @@ test("levelOfName: the level a request named so asks, its suffix, else its route
   const routed = cfgOf({}, [{ match: "claude-sonnet-5-5", upstream: "a", upstreamModel: "{model}", enabled: true, rules: { effort: { default: "high" } } }]);
   assert.deepEqual(["claude-sonnet-5-5", "claude-sonnet-5-5-low", "claude-opus-5-5"].map((n) => levelOfName(routed, n)), ["high", "low", null]);
   assert.equal(levelOfName(cfgOf({ effort: { default: "medium" } }), "claude-opus-5-5"), "medium");
+});
+
+// (fails before: yes — no mark named the model its level was asked on)
+test("levelOnOf: the model a request so named reaches, bare, as the shaping of its request reads it; null where no route takes it", () => {
+  const routed = cfgOf({}, [{ match: "opus", upstream: "a", upstreamModel: "claude-opus-5-5", enabled: true }]);
+  assert.deepEqual(["claude-opus-5-5-low", "claude-opus-5-5", "opus-high", "gw/claude-sonnet-5-5-max"].map((n) => levelOnOf(routed, n)), ["claude-opus-5-5", "claude-opus-5-5", "claude-opus-5-5", "claude-sonnet-5-5"]);
+  assert.equal(levelOnOf({ ...cfgOf(), routes: [] }, "claude-opus-5-5"), null);
 });
 
 const sink = { blocks: 0, text() {}, thinking() {}, signThinking() {}, endBlock() { this.blocks += 1; }, count() { return this.blocks; } };

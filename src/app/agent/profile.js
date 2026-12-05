@@ -7,8 +7,9 @@
 // round's own parse reads.
 
 import { findRoute, findUpstream, renderUpstreamModel, thinkingOnWire } from "../../core/routing.js";
-import { mergeRules, parseModelSuffix } from "../../core/shaping.js";
-import { levelOfName } from "../../core/model-caps.js";
+import { bareModel, mergeRules, parseModelSuffix } from "../../core/shaping.js";
+import { levelOfName, readModelName } from "../../core/model-caps.js";
+import { upstreamModelOf } from "../plan.js";
 import { estimateTokens } from "../../core/tokens.js";
 import { mediaWeights } from "../pipeline/dispatch/pdfs.js";
 import { calibFactor } from "../../services/token-calib.js";
@@ -17,7 +18,8 @@ import { calibFactor } from "../../services/token-calib.js";
  * What one round of the loop is sent with: the model's name, Filament's level, speed and tier on it; the system
  * prompt; the tools; the most a reply may write; the thinking asked for; the level its requests ask, its name's or its
  * rules' default, null for the model's own (`effort`, core/model-caps.js `levelOfName`: where it is given, the loop
- * marks where the conversation's level changes, core/effort-marks.js).
+ * marks where the conversation's level changes, core/effort-marks.js); the model those marks are asked on (`levelOn`,
+ * `levelOnOf`), null where no route takes the name.
  * @typedef {object} RoundProfile
  * @property {string} model
  * @property {string} [system]
@@ -25,7 +27,25 @@ import { calibFactor } from "../../services/token-calib.js";
  * @property {number} maxTokens
  * @property {{ type: string, budget_tokens: number } | null} thinking
  * @property {string | null} [effort]
+ * @property {string | null} [levelOn]
  */
+
+/**
+ * The model a request named `name` reaches, as the pipeline names it where it shapes the request: read and routed as
+ * the parse stage reads it, the model sent as app/plan.js `upstreamModelOf` renders it on the route's own upstream,
+ * bare as core/shaping.js reads it. What a mark of the conversation's level is asked on (core/effort-marks.js
+ * `holdsOn`), as the shaping of each request to that model sends that model's marks alone. Null where no route takes
+ * the name.
+ * @param {any} cfg @param {string} name
+ * @returns {string | null}
+ */
+export function levelOnOf(cfg, name) {
+  const requested = readModelName(cfg, name);
+  const route = findRoute(cfg, requested.base) || findRoute(cfg, String(name || ""));
+  if (!route) return null;
+  const rules = mergeRules(cfg.rules, findUpstream(cfg, route.upstream)?.rules, route.rules);
+  return bareModel(upstreamModelOf(cfg, { upstream: route.upstream }, route, requested, rules) || requested.base) || null;
+}
 
 /**
  * A turn's profile: what its rounds are sent with, and what the turn weighs its conversation by on that model's wire.
@@ -58,6 +78,7 @@ export function profileFor(cfg, { model, system, tools, maxTokens, thinking, win
     maxTokens,
     thinking,
     effort: levelOfName(cfg, model),
+    levelOn: levelOnOf(cfg, model),
     window: window.tokens || 0,
     windowSource: window.source,
     fixed: estimateTokens(String(system ?? "")) + estimateTokens(JSON.stringify(tools ?? [])),

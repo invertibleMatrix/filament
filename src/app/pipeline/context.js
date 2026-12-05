@@ -97,7 +97,9 @@
 
 /**
  * What a session turn reads of a change of its chat's model or effort: `now()`, at each of its steps, the change it
- * follows from there (never `none`), or null; `switched(id)`, once it runs on the change it was handed, which is then what it runs on
+ * follows from there (never `none`), or null, weighed afresh; `asked()`, whether a change the person said step to waits,
+ * as last weighed, weighing nothing again: false where `now()` would hand none, so a turn whose every call's end is a
+ * step reads its own state at one only where a change waits (the review of 12-06); `switched(id)`, once it runs on the change it was handed, which is then what it runs on
  * (false where that was not the one handed, or a move to another engine); `cannot(id, why)`, where the turn cannot follow
  * the change it was handed (its next turn runs on it), said on the feed (false where that was not the one handed).
  * `moving(id)`: where the change it was handed is a move to another engine (`engine`), the turn ends at this step for
@@ -105,7 +107,7 @@
  * not the one handed, or no move. The service starts the next turn once this one has ended.
  * `soFar(read)`: the turn hands over, once, how to read what it holds so far (`SwitchSoFar`), for what a change weighs it
  * at while it runs (service.js `switchWeights`); `read` answers null while it holds nothing yet.
- * @typedef {{ now: () => TurnSwitchTo | null, switched: (id: number) => boolean, cannot: (id: number, why: string) => boolean,
+ * @typedef {{ now: () => TurnSwitchTo | null, asked: () => boolean, switched: (id: number) => boolean, cannot: (id: number, why: string) => boolean,
  *   moving?: (id: number) => string | null, soFar?: (read: () => SwitchSoFar | null) => void }} SwitchHook
  */
 

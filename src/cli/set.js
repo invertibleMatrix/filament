@@ -123,21 +123,27 @@ export async function runSet(client, r) {
       ? [`${path} is no longer set for ${place.words} (it was ${shown(path, c.from)})${held !== undefined ? `: it follows the layers below again, ${shown(path, held)}` : ""}.`, place.takes]
       : [`${path} is ${shown(path, c.to)} for ${place.words} (it was ${shown(path, c.from)}).`, place.takes];
   // A turn running in the chat: the switch it may follow, answered step with --now, else said.
-  const sw = place.kind === "chat" && SWITCH_KNOBS.includes(path) ? await runningSwitch(client, String(flagValue(r.flags, "chat")), { now, carry: carry || null }) : null;
+  const sw = place.kind === "chat" && SWITCH_KNOBS.includes(path) ? await runningSwitch(client, String(flagValue(r.flags, "chat")), { now, carry: carry || null, path, wrote: done, said: lines[0] }) : null;
   return { lines: [...lines, ...(sw?.lines || [])], json: { place: place.kind, setting: path, changed: !!c, ...(c ? { from: c.from ?? null, to: c.to ?? null } : {}), ...(sw ? { switch: sw.json } : {}) } };
 }
 
 /**
- * The switch a chat's running turn may follow, after its model or effort was written (`GET /sessions/:id/switch`):
- * with `now`, answered step as the page's card answers it, carrying `carry` where it moves to another engine (the
- * server refuses a form that side does not take, in its words); without, said, with how --now would switch it. Nothing
- * where no turn runs and --now was not asked, or the change is none to the turn.
- * @param {any} client @param {string} chat @param {{ now: boolean, carry: string | null }} o
+ * The switch a chat's running turn may follow, after its model or effort was written: as the write's own answer says it
+ * (`wrote.switch`, read with the write, so no other client's change comes between), else as `GET /sessions/:id/switch`
+ * says it. With `now`, answered step as the page's card answers it, carrying `carry` where it moves to another engine
+ * (the server refuses a form that side does not take, in its words), and only where the change moves `path` alone (its
+ * `set`): the change this command wrote, or the same value set again while it waits. One that also moves a setting this
+ * command did not set is someone's to answer on the card, and is refused with `said`, the line of the write made; so is
+ * one whose Filament does not say what it moves. A change made after the write is refused by the server (the answer's
+ * `id`). Without `now`, said, with how --now would switch it. Nothing where no turn runs and --now was not asked, or the
+ * change is none to the turn.
+ * @param {any} client @param {string} chat
+ * @param {{ now: boolean, carry: string | null, path: string, wrote: any, said: string }} o
  * @returns {Promise<{ lines: string[], json: any } | null>}
  */
-async function runningSwitch(client, chat, { now, carry }) {
+async function runningSwitch(client, chat, { now, carry, path, wrote, said }) {
   const at = `/sessions/${encodeURIComponent(chat)}/switch`;
-  const sw = (await client.get(at))?.switch || null;
+  const sw = (wrote && "switch" in wrote ? wrote.switch : (await client.get(at))?.switch) || null;
   const p = sw?.pending || null;
   // Between a turn that ended for a move and the turn Filament starts there, no turn runs: the chat's settings as they
   // stand are what that turn starts on.
@@ -152,6 +158,10 @@ async function runningSwitch(client, chat, { now, carry }) {
       lines: [`A turn runs in this chat on ${sw.on.name}: it goes on there, and its next turn uses ${p.name}. --now switches it at its next step${moves ? `: it ends there, and the next turn goes on on ${p.name} (--carry <form> says what it carries)` : ""}.`],
       json: { running: true, pending: p, answered: null },
     };
+  const notNow = `${said} --now did not switch the running turn:`;
+  if (!p.set || typeof p.set !== "object") throw new CliError(`${notNow} the Filament there does not say which settings the change waiting moves, so it is not answered blind: answer it on the chat's card.`, EXIT.failed);
+  const others = Object.keys(p.set).filter((k) => k !== path);
+  if (others.length) throw new CliError(`${notNow} the change waiting also moves ${others.join(", ")}, which this command did not set: answer it on the chat's card, or put ${others.join(" and ")} back to what the turn runs on first.`, EXIT.failed);
   /** @type {any} */
   const answered = await client.post(at, { when: "step", id: p.id, ...(carry ? { carry } : {}) });
   const q = answered?.switch?.pending || p;

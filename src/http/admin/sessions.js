@@ -1708,7 +1708,18 @@ export function sessionRoutes(a) {
         if (!change) return sendJson(r.res, 400, { error: "a JSON object is required: { patch?: { <section>: {…} }, unset?: [\"<path>\"] }" });
         // The threads Archive all archived with the chat, which come back with it where this brings it back.
         const withIt = a.threadArchive?.archivedWith(r.params.id) || [];
-        const done = native().patchSettings(r.params.id, change);
+        // The change the chat's running turn may follow as this write left it, read before anything is awaited, so no
+        // other client's write comes between: what `filament set --now` answers is the change its own write made. One
+        // that cannot be read is left out, the write made all the same, and the command reads it as GET /switch says it.
+        const wrote = native().patchSettings(r.params.id, change);
+        /** @type {{ switch?: any }} */
+        let sw = {};
+        try {
+          sw = { switch: native().switchOf(r.params.id) };
+        } catch (/** @type {any} */ e) {
+          log("warn", `sessions: chat ${r.params.id}'s settings were written, and the switch its running turn may follow was not read for the answer (${e?.message || e})`);
+        }
+        const done = { ...wrote, ...sw };
         // A thread brought back from the archive answers once its folder is made again, so the page opens it, and sends
         // in it, where it worked (app/thread-archive.js); one archived, once its folder is put away; a chat brought back
         // with its threads, once they are back too — named in the answer (`threadsBack`), for the page to say so.

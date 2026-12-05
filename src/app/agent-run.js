@@ -1826,9 +1826,14 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
     compactedAt: () => compactedAt,
     /**
      * Whether the agent is between steps of its own: no call of its own still runs, and none of its own agents works in
-     * the background — where a move to another engine may end its turn (acp-turn.js).
+     * the background — where a move to another engine may end its turn (acp-turn.js). Read only where a switch waits, as
+     * it reads every call of the turn (the review of 12-06).
      */
-    quiet: () => ![...calls.values()].some((c) => !c.nested && !c.ended) && ![...subs.values()].some((s) => s.background && !s.ended),
+    quiet() {
+      for (const c of calls.values()) if (!c.nested && !c.ended) return false;
+      for (const s of subs.values()) if (s.background && !s.ended) return false;
+      return true;
+    },
     /** What the turn did, counted for the request's record. */
     counts() {
       return {

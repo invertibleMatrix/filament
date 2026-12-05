@@ -10,7 +10,7 @@ import { waitsForYou } from "../src/ui/harness/lib/overview.js";
 import { newestOnRecord } from "../src/ui/harness/conversation/history.js";
 import { turnEnded } from "../src/ui/harness/composer/queue.js";
 import { CARRY_WORDS } from "../src/ui/lib/context-words.js";
-import { stubDocument } from "./helpers/dom-stub.js";
+import { stubDocument, stubFocus } from "./helpers/dom-stub.js";
 import { APP_SRC, lift } from "./helpers/app-lift.js";
 
 const tick = () => new Promise((r) => setImmediate(r));
@@ -52,7 +52,6 @@ const rowsOf = (el) => el.querySelector(".ix-ask-ways").querySelectorAll(".ix-wa
 });
 /** The forms a move carries, as capsules: name, checked. @param {any} el */
 const formsOf = (el) => el.querySelector(".ix-ask-carry").querySelectorAll(".ix-choice").map((/** @type {any} */ b) => [b.querySelector("b").textContent, b.getAttribute("aria-checked")]);
-
 // (fails before: yes — no card read a change made while the turn runs: none of these functions was there)
 describe("what the card says of a change made while the turn runs", () => {
   test("what changed, each side as a person reads it", () => {
@@ -130,6 +129,61 @@ describe("the card over the running turn", () => {
     assert.equal(later.querySelector(".ix-switch-waits").classList.contains("hidden"), true, "the next turn waits for no step");
     actOf(later, "From its next turn").dispatch("click");
     assert.deepEqual(said.at(-1), ["next", null]);
+  });
+
+  // (fails before: yes — a pick and the figures' arrival drew the radios anew: the focus fell to the page, as Space on one
+  // and a click both did in Chromium, and the arrows moved nothing (the review of 12-06))
+  test("the keyboard keeps its place: a pick, the figures' arrival and the arrows leave the focus on the choice's radio, the group one Tab stop", async () => {
+    const unfocus = stubFocus();
+    try {
+      /** @type {(w: any) => void} */
+      let weighed = () => {};
+      const el = /** @type {any} */ (switchNowCard({ on: ON, pending: ENGINE, move: null }, { weights: () => new Promise((r) => (weighed = r)), onAnswer: () => true, kept: {} }));
+      doc.document.body.append(el);
+      const ways = el.querySelector(".ix-ask-ways");
+      const radios = () => ways.querySelectorAll(".ix-way");
+      const focused = () => /** @type {any} */ (doc.document).activeElement;
+      assert.deepEqual(radios().map((/** @type {any} */ r) => r.getAttribute("tabindex")), ["0", "-1"], "one Tab stop: the one chosen");
+      radios()[0].focus();
+      weighed(W_ENGINE);
+      await tick();
+      await tick();
+      assert.equal(focused(), radios()[0], "the figures' arrival keeps it");
+      // Space on a radio is its click.
+      radios()[1].focus();
+      radios()[1].dispatch("click");
+      assert.deepEqual(rowsOf(el).map((r) => r[1]), ["false", "true"]);
+      assert.equal(focused(), radios()[1], "a pick keeps it");
+      assert.deepEqual(radios().map((/** @type {any} */ r) => r.getAttribute("tabindex")), ["-1", "0"]);
+      // The arrows move the choice and the focus with it, the ends wrapping.
+      ways.dispatch("keydown", { key: "ArrowUp", target: focused() });
+      assert.deepEqual([rowsOf(el).map((r) => r[1]), focused()], [["true", "false"], radios()[0]]);
+      ways.dispatch("keydown", { key: "ArrowUp", target: focused() });
+      assert.deepEqual([rowsOf(el).map((r) => r[1]), focused()], [["false", "true"], radios()[1]]);
+      ways.dispatch("keydown", { key: "ArrowRight", target: focused() });
+      assert.deepEqual([rowsOf(el).map((r) => r[1]), focused()], [["true", "false"], radios()[0]]);
+      // The forms a move carries: the same.
+      const forms = el.querySelector(".ix-ask-carry").querySelector(".ix-choices");
+      const capsules = () => forms.querySelectorAll(".ix-choice");
+      capsules()[2].focus();
+      forms.dispatch("keydown", { key: "ArrowDown", target: focused() });
+      assert.deepEqual([formsOf(el)[3], focused()], [["Words", "true"], capsules()[3]]);
+      assert.deepEqual(capsules().map((/** @type {any} */ c) => c.getAttribute("tabindex")), ["-1", "-1", "-1", "0", "-1", "-1"]);
+      capsules()[5].focus();
+      capsules()[5].dispatch("click");
+      assert.equal(focused(), capsules()[5]);
+
+      // A choice that cannot be taken is no stop: the arrows pass it by.
+      const refused = /** @type {any} */ (switchNowCard({ on: ON, pending: { ...EFFORT, problem: "no route takes it" }, move: null }, { onAnswer: () => true, kept: {} }));
+      doc.document.body.append(refused);
+      const rows = refused.querySelector(".ix-ask-ways");
+      assert.deepEqual(rows.querySelectorAll(".ix-way").map((/** @type {any} */ r) => r.getAttribute("tabindex")), ["-1", "0"]);
+      rows.querySelectorAll(".ix-way")[1].focus();
+      rows.dispatch("keydown", { key: "ArrowDown", target: focused() });
+      assert.deepEqual([rowsOf(refused).map((r) => r[1]), focused()], [["false", "true"], rows.querySelectorAll(".ix-way")[1]]);
+    } finally {
+      unfocus();
+    }
   });
 
   test("a move to another engine: its act waits for the forms to be weighed, then carries the one chosen", async () => {

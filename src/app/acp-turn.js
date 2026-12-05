@@ -338,6 +338,16 @@ const holds = (steer) => !!steer && (steer.at === "queued" || steer.at === "live
 export const MODEL_MARKS = Object.freeze({ "@": "a coding agent's mode", "#": "one of a coding agent's sessions here", $: "a route's own words" });
 
 /**
+ * Whether a coding agent's turn looks for a change of the chat's model or effort to follow at a step of its own (the
+ * turn's `moveIfAsked`): a change the person said step to waits (`SwitchHook.asked`, which weighs nothing), none is
+ * under way (`taking`), and the agent is between steps of its own (`quiet`, which reads every call of the turn so far).
+ * Read in that order, as the end of each of the agent's calls asks it: a turn with no change waiting reads none of its
+ * calls (the review of 12-06: a turn of 10,000 calls read all its calls at each one's end, and weighed its switch too).
+ * @param {import("./pipeline/context.js").SwitchHook | null} switching @param {boolean} taking @param {() => boolean} quiet
+ */
+export const stepLooks = (switching, taking, quiet) => !!switching && !taking && switching.asked() && quiet();
+
+/**
  * The agent path, built once per app.
  * @param {AppDeps} deps
  */
@@ -4432,7 +4442,7 @@ export function createAcpTurn(deps) {
       const ownEnd = ev?.type === "tool" && !ev.subagent && !ev.parentToolCallId && (ev.status === "completed" || ev.status === "failed" || !!ev.notRun);
       const dueCall = ownEnd ? hookDue(ev) : null;
       if (dueCall) hooksDue.add(dueCall);
-      if (switching && !movedAway && !switchOwed && ownEnd && ev.kind !== "switch_mode" && run.agent?.quiet()) moveIfAsked();
+      if (ownEnd && ev.kind !== "switch_mode" && stepLooks(switching, !!movedAway || !!switchOwed, betweenSteps)) moveIfAsked();
       // Its text, or the reply's message, went with this event: the turn goes on to no backup now.
       keptIfSure();
       sawWork(ev);
@@ -4471,6 +4481,8 @@ export function createAcpTurn(deps) {
      * cannot (`switching.cannot`): its next turn runs on it. A step whose hook after its call is still to come ends with
      * that hook (`hooksDue`, `stepHooked`).
      */
+    /** Whether the agent is between steps of its own (agent-run.js `quiet`), for `stepLooks`. */
+    const betweenSteps = () => run.agent?.quiet() === true;
     const moveIfAsked = () => {
       if (stopCtl.signal.aborted || clientAbort.signal.aborted || hooksDue.size) return;
       const s = switching?.now() || null;
@@ -4501,7 +4513,7 @@ export function createAcpTurn(deps) {
     };
     /** The hook a step ended with came (`hooksDue`): where no other is still to come, the step is the agent's next. */
     const stepHooked = () => {
-      if (switching && !movedAway && !switchOwed && run.agent?.quiet()) moveIfAsked();
+      if (stepLooks(switching, !!movedAway || !!switchOwed, betweenSteps)) moveIfAsked();
     };
     /**
      * What a turn on `name` sends this agent, read as the turn's start reads its own name (`agentTurnModel`, the effort as
@@ -4580,6 +4592,11 @@ export function createAcpTurn(deps) {
     /** @type {{ s: import("./pipeline/context.js").TurnSwitchTo, side: { modelId: string, effort: string | null, windowName: string } } | null} */
     let following = null;
     /**
+     * Whether a change said step to may wait for the agent's next step, weighing nothing: one the turn's next prompt takes
+     * already (`switchOwed`) is no step's, nor one once the turn is stopped or moved away.
+     */
+    const followWaits = () => !!switching && !stopCtl.signal.aborted && !clientAbort.signal.aborted && !movedAway && !switchOwed && switching.asked();
+    /**
      * A change of the chat's model or effort as a bridge that follows it at the agent's next step reads it there (the
      * steer's `follows` "step", adapters/agents/acp/room-step.js `follow`): as the turn's next prompt would send it
      * (`sideOf`); none once the turn is stopped or moved away, nor a move to another engine (`moveIfAsked` ends the turn
@@ -4590,10 +4607,11 @@ export function createAcpTurn(deps) {
      */
     const followHook = switching
       ? {
+          // None is weighed where none was said step to.
+          waits: followWaits,
           asked: () => {
             following = null;
-            // One the turn's next prompt takes already (`switchOwed`) is no step's.
-            if (stopCtl.signal.aborted || clientAbort.signal.aborted || movedAway || switchOwed) return null;
+            if (!followWaits()) return null;
             const s = switching.now();
             if (!s || s.kind === "engine" || !s.changed.every((p) => agentFollowsInTurn(upstream).includes(p))) return null;
             const side = sideOf(s.name);

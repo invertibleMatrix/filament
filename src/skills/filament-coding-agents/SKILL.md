@@ -140,9 +140,10 @@ A model or level picked while an agent's turn runs is asked on the card over the
   turn in the same thread names the change; its model is told to go on where it left off. Where its hook after a call
   is still to come, the switch waits for it. Fast mode and the tier wait for its next turn, as does another mode.
 - **Claude Code** (adapter 0.93.0 or later) **and Cursor's CLI**: cut at that step, the session set to the change, the
-  turn carried on in the same session, its mode kept. What the session refuses is said and set back, and the agent
-  goes on. On Claude Code a model of another window size (`opus` to `opus[1m]`) waits for the next turn (its session
-  keeps the compaction line it opened with). A model it runs in a process of its own is offered the step, and the turn
+  turn carried on in the same session, its mode kept. What the session refuses (a level the new model lacks among
+  levels it has) is said and set back, and the agent goes on; a session that does not go back ends the turn there,
+  saying why, and the next turn sets it on the chat's model and level. On Claude Code a model of another window size
+  (`opus` to `opus[1m]`) waits for the next turn (its session keeps the compaction line it opened with). A model it runs in a process of its own is offered the step, and the turn
   says there that it cannot: its next turn takes it. An adapter older than 0.93.0, as it said at its start, is offered
   its next turn alone, the card saying why.
 - **Antigravity, Grok Build, Qoder, Cursor's SDK, other ACP agents**: a change of their own model or level waits for
@@ -156,7 +157,8 @@ A model or level picked while an agent's turn runs is asked on the card over the
 - After it: the footer, the record and memory's outcome name the model the turn ended on, and agents it launches
   after the switch run on that model. Codex counts no usage by model, so its footer names the one it ended on.
 - From a shell: `filament set model.name <model> --chat <id> --now`, with `--carry <form>` for a move; without
-  `--now` the running turn goes on as it is, and its next turn takes the change.
+  `--now` the running turn goes on as it is, and its next turn takes the change. `--now` answers its own change alone:
+  one waiting that also moves a setting the command did not set is refused, the setting written, for the card.
 
 ## Filament's tools in each agent
 

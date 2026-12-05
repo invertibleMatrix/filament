@@ -11,6 +11,9 @@ import { join } from "node:path";
 import { PassThrough, Readable } from "node:stream";
 import { EXIT } from "../src/cli/client.js";
 import { runCli } from "../src/cli/main.js";
+import { runSet } from "../src/cli/set.js";
+import { sessionRoutes } from "../src/http/admin/sessions.js";
+import { createRouter } from "../src/http/router.js";
 import { startApp, fakeUpstream, anthropicReply, FAKE_ACP_AGENT, TEST_ENVIRONMENT } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
 
@@ -163,5 +166,126 @@ describe("filament set while a chat's turn runs", () => {
       // Back on the loop, so the turn's end moves nothing.
       assert.equal((await run(["set", "model.name", "agent/brain-model", "--chat", id])).code, EXIT.ok);
     });
+  });
+
+  // (fails before: yes — the write's answer said nothing of the switch, so the command read the one standing afterwards
+  // with a GET of its own, which another client's change could have replaced)
+  test("a write's answer names the change its running turn may follow as the write left it, by the settings it moves; --now refuses one that moves a setting it did not set", async () => {
+    const id = await chat();
+    await heldTurn(id, async () => {
+      const w = await shim.api(`/api/sessions/${encodeURIComponent(id)}/settings`, { method: "PATCH", body: { patch: { "model.name": "brain-other" } } });
+      assert.equal(w.status, 200, await w.clone().text());
+      const p = (await w.json()).switch?.pending;
+      assert.deepEqual([p?.kind, p?.set], ["model", { "model.name": "brain-other" }]);
+      // A level now, with --now: the change waiting moves the model too, which this command did not set.
+      const r = await run(["set", "model.effort", "low", "--chat", id, "--now"]);
+      assert.equal(r.code, EXIT.failed, r.text);
+      assert.match(r.err.join("\n"), /model\.effort is low for chat \S+ \(it was not set\)\. --now did not switch the running turn: the change waiting also moves model\.name, which this command did not set/);
+      assert.equal((await switchOf(id))?.pending?.follows, null, "nothing was answered");
+      assert.equal((await run(["set", "model.name", "agent/brain-model", "--chat", id])).code, EXIT.ok);
+      assert.equal((await run(["set", "model.effort", "--unset", "--chat", id])).code, EXIT.ok);
+    });
+  });
+
+  // (fails before: yes — a second read of the review of 12-06's fix: a setting moved to no effect, the flex tier on a
+  // model that has none, was named among the settings the change moves, and --now refused for it)
+  test("a setting moved to no effect is no part of the change: --now answers the level it set", async () => {
+    const id = await chat();
+    await heldTurn(id, async () => {
+      const flex = await run(["set", "model.flex", "true", "--chat", id]);
+      assert.equal(flex.code, EXIT.ok, flex.text);
+      assert.equal((await switchOf(id))?.pending ?? null, null, "brain-model has no flex tier: nothing to switch");
+      const r = await run(["set", "model.effort", "low", "--chat", id, "--now", "--json"]);
+      assert.equal(r.code, EXIT.ok, r.text);
+      const j = JSON.parse(r.out.join("\n"));
+      assert.deepEqual([j.switch?.answered, j.switch?.pending?.set], ["step", { "model.effort": "low" }]);
+    });
+  });
+});
+
+describe("filament set --now answers the change its own write made", () => {
+  const on = { name: "agent/brain-model", upstream: "m", agent: false, base: "brain-model", effort: "medium" };
+  /** A pending change as the write's answer, or the switch's row, says it. @param {number} id @param {Record<string, any>} set @param {string} kind */
+  const pending = (id, set, kind = "effort") => ({ id, kind, changed: [], cache: "rewrites", account: false, name: `p${id}`, to: {}, problem: null, follows: null, carry: null, cannot: null, stays: null, set });
+  /**
+   * A client whose write answers `wrote` and whose switch row answers `row`; what the command posted.
+   * @param {any} wrote @param {any} row
+   */
+  const stub = (wrote, row) => {
+    /** @type {any[]} */
+    const posted = [];
+    const client = {
+      patch: async () => wrote,
+      get: async () => row,
+      post: async (/** @type {string} */ _route, /** @type {any} */ body) => {
+        posted.push(body);
+        return { ok: true, switch: { on, pending: { ...(row?.switch?.pending || wrote?.switch?.pending), follows: true } } };
+      },
+    };
+    return { client, posted };
+  };
+  const effortLow = { words: ["model.effort", "low"], flags: { chat: "c1", now: /** @type {true} */ (true) } };
+
+  // (fails before: yes — the command stepped what its GET found after the write: another client's newer move, id 2)
+  test("another client's change made after the write is never the one answered", async () => {
+    const { client, posted } = stub(
+      { changes: [{ path: "model.effort", from: "medium", to: "low" }], flat: { "model.effort": "low" }, switch: { on, pending: pending(1, { "model.effort": "low" }) } },
+      { switch: { on, pending: pending(2, { "model.name": "ag/fake-big", "model.effort": "low" }, "engine") } },
+    );
+    const out = await runSet(client, effortLow);
+    assert.deepEqual(posted, [{ when: "step", id: 1 }]);
+    assert.equal(out.json.switch?.answered, "step");
+  });
+
+  // (fails before: yes — the command stepped the change standing, a model change of someone else's with it)
+  test("a change waiting that moves a setting this command did not set is refused, saying the write was made", async () => {
+    const { client, posted } = stub({ changes: [{ path: "model.effort", from: "medium", to: "low" }], flat: { "model.effort": "low" }, switch: { on, pending: pending(4, { "model.name": "brain-other", "model.effort": "low" }, "model") } }, null);
+    await assert.rejects(runSet(client, effortLow), (/** @type {any} */ e) => {
+      assert.equal(e.code, EXIT.failed);
+      assert.match(e.message, /^model\.effort is low for chat c1 \(it was medium\)\. --now did not switch the running turn: the change waiting also moves model\.name, which this command did not set: answer it on the chat's card, or put model\.name back to what the turn runs on first\.$/);
+      return true;
+    });
+    assert.deepEqual(posted, []);
+  });
+
+  // (fails before: no — a repeat stepped the change standing; kept so the binding still answers it)
+  test("the same value set again answers the change already waiting for it", async () => {
+    const waiting = { switch: { on, pending: pending(3, { "model.effort": "low" }) } };
+    const { client, posted } = stub({ changes: [], flat: { "model.effort": "low" }, ...waiting }, waiting);
+    const out = await runSet(client, effortLow);
+    assert.deepEqual(posted, [{ when: "step", id: 3 }]);
+    assert.equal(out.json.changed, false);
+  });
+
+  // (fails before: yes — an older Filament's change was stepped unread)
+  test("a Filament that does not say what a change moves is not answered blind", async () => {
+    const { client, posted } = stub({ changes: [{ path: "model.effort", from: "medium", to: "low" }], flat: { "model.effort": "low" } }, { switch: { on, pending: { ...pending(5, {}), set: undefined } } });
+    await assert.rejects(runSet(client, effortLow), /does not say which settings the change waiting moves/);
+    assert.deepEqual(posted, []);
+  });
+
+  // (fails before: yes — a second read of the review of 12-06's fix: a switch that could not be read failed the write's
+  // answer, the chat's settings written all the same)
+  test("the write's answer where the switch cannot be read: the write said made, the switch left out for the command to read", async () => {
+    /** @type {string[]} */
+    const warned = [];
+    const sessions = {
+      patchSettings: () => ({ changes: [{ path: "model.effort", from: "medium", to: "low" }], flat: { "model.effort": "low" } }),
+      switchOf: () => {
+        throw new Error("its upstream is gone");
+      },
+    };
+    const call = createRouter(sessionRoutes(/** @type {any} */ ({ memory: {}, usage: {}, ops: {}, sessions, config: { get: () => ({}) }, log: (/** @type {string} */ _level, /** @type {string} */ line) => warned.push(line) })));
+    const m = call("PATCH", "/sessions/c1/settings");
+    assert.ok(m, "the route has a row");
+    let body = "";
+    let status = 0;
+    const res = { headersSent: false, writableEnded: false, setHeader() {}, getHeader() {}, writeHead: (/** @type {number} */ s) => void (status = s), write: (/** @type {string} */ c) => void (body += c), end: (/** @type {string} */ c = "") => void (body += c), on() {} };
+    const url = new URL("http://127.0.0.1/sessions/c1/settings");
+    await m.handler(/** @type {any} */ ({ req: { headers: {}, method: "PATCH", socket: { remoteAddress: "127.0.0.1" }, on() {} }, res, url, path: url.pathname, method: "PATCH", params: m.params, json: async () => ({ patch: { model: { effort: "low" } } }) }), /** @type {any} */ ({}));
+    assert.equal(status, 200, body);
+    const answer = JSON.parse(body);
+    assert.deepEqual([answer.flat, "switch" in answer], [{ "model.effort": "low" }, false]);
+    assert.match(warned.join("\n"), /chat c1's settings were written, and the switch its running turn may follow was not read for the answer \(its upstream is gone\)/);
   });
 });

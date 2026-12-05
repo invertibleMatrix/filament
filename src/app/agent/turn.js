@@ -161,7 +161,7 @@ function saidEntries(archive, chain, self) {
     if (!m || m._filament_truncated || !Array.isArray(m.content)) continue;
     const texts = m.content.filter((/** @type {any} */ b) => !isEffortMark(b)).map((/** @type {any} */ b) => String(b?.text ?? ""));
     const mark = m.content.find(isEffortMark);
-    said.set(s.n, { head: texts.slice(0, s.head), tail: texts.slice(s.head), ...(mark ? { mark: effortMark(mark.effort, mark.top) } : {}) });
+    said.set(s.n, { head: texts.slice(0, s.head), tail: texts.slice(s.head), ...(mark ? { mark: effortMark(mark.effort, mark.top, mark.on) } : {}) });
   }
   const turns = said.size && archive.turnPinsOf ? archive.turnPinsOf(chain).filter((/** @type {any} */ t) => t.id !== String(self ?? "")) : [];
   return { said, turns };

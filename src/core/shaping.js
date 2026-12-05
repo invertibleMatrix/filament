@@ -4,7 +4,7 @@
 import { EFFORT_LEVELS, RULES, defaultsOf } from "./schema.js";
 import { builtinEffortsOf, traitsOf } from "./model-traits.js";
 import { ownUserAgent } from "./headers.js";
-import { hasMarks, isEffortMark, marksOf, withoutMarks } from "./effort-marks.js";
+import { hasMarks, holdsOn, isEffortMark, marksOf, withoutMarks } from "./effort-marks.js";
 
 const EFFORT_RANK = Object.fromEntries(EFFORT_LEVELS.map((l, i) => [l, i]));
 const isObj = (v) => v && typeof v === "object" && !Array.isArray(v);
@@ -185,13 +185,23 @@ export function takesEffortInPlace(model, rules, { thinkingDisabled = false, cap
  * header asked; else taken out, the request's own level the one it asked. One entry for each mark, never one left out
  * or added: a reply's thinking is bound to what came before it, and an entry that came and went between two requests
  * would have the provider refuse the later one. A mark at the model's own level is sent at the level the model says it
- * uses (core/model-traits.js), else at high, Anthropic's.
+ * uses (core/model-traits.js), else at high, Anthropic's. A mark asked on another model is left out on every wire
+ * (core/effort-marks.js `holdsOn`): this model's own marks alone say its levels, and its `top`.
  * @param {any} body  the shaped body, its `messages` its own copy @param {{ rules: any, model: string, inPlace: boolean,
  *   thinkingDisabled: boolean, changes: string[], extraBetas: string[], caps?: any }} o
  */
 function applyEffortMarks(body, { rules, model, inPlace, thinkingDisabled, changes, extraBetas, caps = null }) {
   if (!Array.isArray(body.messages) || !hasMarks(body.messages)) return;
-  const marks = marksOf(body.messages);
+  const all = marksOf(body.messages);
+  // A level asked on another model holds nothing on this one (core/effort-marks.js `holdsOn`): its marks are left out.
+  const marks = all.filter((m) => holdsOn(m, model));
+  if (marks.length < all.length) {
+    const elsewhere = (/** @type {any} */ b) => !holdsOn(b, model);
+    for (const at of new Set(all.filter(elsewhere).map((m) => m.at))) body.messages[at] = withoutMarks(body.messages[at], elsewhere);
+    const gone = all.length - marks.length;
+    changes.push(`${gone} effort mark${gone === 1 ? "" : "s"} of another model left out: a level asked on one model holds nothing on ${model}`);
+    if (!marks.length) return;
+  }
   if (!inPlace) {
     for (const { at } of marks) body.messages[at] = withoutMarks(body.messages[at]);
     const why = thinkingDisabled

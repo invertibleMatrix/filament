@@ -673,6 +673,8 @@ async function loopTurn(a, ctl) {
   let thinkingParam = first.thinking ?? null;
   /** The level the round's name asks, null for the model's own; absent where the profile says none (no marks then). */
   let levelAsked = "effort" in first ? first.effort ?? null : undefined;
+  /** The model the round's level is asked on, as the marks name it (profile.js `levelOnOf`): null where not known. */
+  let levelOn = first.levelOn ?? null;
   /**
    * The level the conversation's previous request went out at, its marks aside (core/effort-marks.js `topOf`), on the
    * model and provider the turn runs on: the chat's previous turn's at the first round, this turn's own after it.
@@ -702,6 +704,7 @@ async function loopTurn(a, ctl) {
     ({ model, system, maxTokens } = p);
     thinkingParam = p.thinking ?? null;
     levelAsked = "effort" in p ? p.effort ?? null : undefined;
+    levelOn = p.levelOn ?? null;
     if (p.tools === tools) return;
     tools = p.tools;
     offered = new Set(tools.map((t) => t.name));
@@ -3662,7 +3665,8 @@ async function loopTurn(a, ctl) {
         compactStoodDown = false;
         overflowRetried = false;
         capNoted = false;
-        // Another model, provider or window holds no cache of the conversation's: no level holds there but its marks'.
+        // Another model, provider or window holds no cache of the conversation's: no level holds there but its marks' that
+        // hold on its model (core/effort-marks.js `holdsOn`), none on a model the turn had not run on.
         levelBase = undefined;
         if (took.changed.includes("model") || took.changed.includes("upstream")) {
           unboundRetried = false;
@@ -3751,11 +3755,11 @@ async function loopTurn(a, ctl) {
       // A mark the turn's message could not keep is never put on it (`ownUnmarked`), as its start's lines are not
       // (`saidAt`): its level rides the request where no earlier mark holds one, else holds from the turn's first results.
       if (!(own && a.ownUnmarked)) {
-        const { newest, mark } = markNewest(convo, levelAsked, levelBase);
+        const { newest, mark, top } = markNewest(convo, levelAsked, levelBase, levelOn);
         if (newest !== convo.at(-1)) convo[convo.length - 1] = newest;
         if (own) a.ownMark?.(mark);
-      }
-      levelBase = topOf(convo, levelAsked);
+        levelBase = top;
+      } else levelBase = topOf(convo, levelAsked, levelOn);
     }
     round++;
     go("planning", `round ${round}`);

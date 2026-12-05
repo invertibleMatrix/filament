@@ -9202,7 +9202,8 @@ ends, or once its next call ends. If the turn ends first, your next message runs
 engine, asks how the new side starts, as any switch between turns does). The card shows in every tab of the chat,
 answered from any of them; **Change** answers again until the step takes it, and **Wait for its next turn** takes the
 step back. A view-only device draws none. Switching back to what the turn runs on clears it, and a newer change
-replaces it, unanswered.
+replaces it, unanswered. Its ways answer the keyboard, as the compaction and handoff cards' do: Tab reaches the one
+picked, the arrow keys move between them and pick, and the focus stays where it is as the card redraws.
 
 **What follows inside the turn, and what waits.** Which changes a turn can take at its next step depends on what runs
 it:
@@ -9215,7 +9216,11 @@ it:
   the newest change holding from where it stands; the card says *its cache kept*. On any other model, and at any
   provider but Anthropic's own API (an `anthropic`-type upstream; a gateway that speaks its format, or another
   machine's Filament, which sends the model on to a provider of its own), the level rides the request, which writes the conversation's cache once more from its first reply that thought; the card says
-  *written once more*. A level changed between turns goes the same way, on the turn's message. Another model gets the
+  *written once more*. A level changed between turns goes the same way, on the turn's message. A level changed on one
+  model holds on that model alone: a model the chat switches to starts at the level chosen with it, none of the old
+  model's changes sent to it, and a model the chat comes back to finds the changes made on it where they came, its
+  cache kept with them. One the chat comes back to with no change made on it goes at the level chosen with it, its
+  cache written once more where that level is another than the one the cache was written at. Another model gets the
   system prompt written for it and its own reply room, and the old
   model's thinking leaves (the new one cannot read it). Where the conversation is past the new model's line, room is
   made first: by the old model from its cache while it is warm and the session's summary writer lets it fork it, else
@@ -9237,7 +9242,10 @@ it:
   the next step, the session set to the change as a turn's start sets it, and the turn carried on in the same
   session; the session's mode stays as it is. What the session did not take (not offered, refused, answered with
   another) is said, the session is set back as it stood at the step, and the agent is told the change was not made
-  and goes on. On Claude Code a model of another window size (`opus` to `opus[1m]`) waits for the next turn: its
+  and goes on. A level the new model does not take counts as not taken where the model moved, though the level's
+  name did not change; a model with no level setting at all takes the move, the level said not applied. Where the session does not go back (it answers that it is still on the change, or on another
+  model or level), the turn ends there and says why, and the chat's next turn sets the session on its model and level
+  as they stand. On Claude Code a model of another window size (`opus` to `opus[1m]`) waits for the next turn: its
   session keeps the compaction line it was opened with until it opens again, and the card names both windows. A model
   Claude Code runs in a process of its own (one added by name that its list lacks) is offered the step, and the turn
   says at that step that it cannot follow it: its next turn runs on it. An adapter older than 0.93.0, as it said at its
@@ -9287,7 +9295,11 @@ with what its rounds did. Codex reports no usage by model, so its footer names t
 **From a shell.** `filament set model.name <model> --chat <id>` on a chat whose turn runs says the switch it may follow
 and that the turn goes on as it runs; `--now` answers the card's step, and `--carry <form>` says what a move carries
 (into a coding agent `words`, `fold`, `fold+2` or `plain`; into Filament's loop `send`; either way `handoff` or `side`
-for a summary written first). `filament set model.effort high --chat <id> --now` switches the level. Through the API:
+for a summary written first). `filament set model.effort high --chat <id> --now` switches the level. `--now` answers
+the change its own write made, and nothing more: where the change waiting also moves a setting the command did not
+set (one changed on the page or by another command meanwhile), the setting is written, the step is refused, and the
+card answers it. Through the API, the settings write (`PATCH /api/sessions/<id>/settings`) answers with `switch`, the
+switch as that write left it;
 `GET /api/sessions/<id>/switch` reads the switch (with `takes`, the parts of a change of its own model or effort a
 coding agent's turn follows inside it, null on Filament's loop, which follows every change), `POST` with `{ "when": "step" | "next", "id": …, "carry": … }`
 answers it, and `GET /api/sessions/<id>/switch/weights` says what each way weighs.

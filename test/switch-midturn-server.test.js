@@ -200,7 +200,7 @@ describe("the switch on the server", () => {
       assert.deepEqual(t.s.switchOf(t.id), { on: { name: "opus", ...on("opus") }, takes: null, pending: null, moving: null }, "the turn holds what it runs on, nothing pending");
       assert.equal(t.hook.now(), null);
       t.s.patchSettings(t.id, { patch: { model: { effort: "high" } } });
-      const pending = { id: 1, kind: "effort", changed: ["effort"], cache: "rewrites", account: false, name: "opus-high", to: on("opus", "high"), problem: null, follows: null, carry: null, cannot: null, stays: null };
+      const pending = { id: 1, kind: "effort", changed: ["effort"], cache: "rewrites", account: false, name: "opus-high", to: on("opus", "high"), problem: null, follows: null, carry: null, cannot: null, stays: null, set: { "model.effort": "high" } };
       assert.deepEqual(t.switches().map((e) => e.pending), [null, pending], "said as the turn started, then once, unanswered");
       assert.equal(t.hook.now(), null, "unanswered: the turn runs on as it was");
       assert.deepEqual(t.s.answerSwitch(t.id, { when: "next" }).pending, { ...pending, follows: false });
@@ -220,6 +220,35 @@ describe("the switch on the server", () => {
     }
     assert.equal(t.s.switchOf(t.id), null, "the turn ended: nothing runs to switch");
     assert.throws(() => t.s.answerSwitch(t.id, { when: "step" }), refused(409, /^no turn runs in this chat/));
+  });
+
+  // (fails before: yes — the hook had no word that weighed nothing: a coding agent's turn weighed its switch, and read every
+  // call it made, at each call's end, with no change waiting (the review of 12-06))
+  test("asked says, without weighing, whether a change the person said step to waits: never where now would hand none", async () => {
+    const t = await held("opus");
+    try {
+      assert.equal(t.hook.asked(), false, "nothing changed");
+      t.s.patchSettings(t.id, { patch: { model: { effort: "high" } } });
+      assert.equal(t.hook.asked(), false, "unanswered");
+      t.s.answerSwitch(t.id, { when: "next" });
+      assert.equal(t.hook.asked(), false, "the next turn's");
+      t.s.answerSwitch(t.id, { when: "step" });
+      assert.equal(t.hook.asked(), true, "step");
+      // Another change than the one answered is a change of its own, to answer.
+      t.s.patchSettings(t.id, { patch: { model: { effort: "low" } } });
+      assert.deepEqual([t.hook.asked(), t.hook.now()], [false, null]);
+      t.s.answerSwitch(t.id, { when: "step" });
+      const to = t.hook.now();
+      assert.equal(t.hook.asked(), true);
+      t.hook.switched(Number(to?.id));
+      assert.equal(t.hook.asked(), false, "taken: nothing waits");
+      t.s.patchSettings(t.id, { patch: { model: { effort: "high" } } });
+      t.s.answerSwitch(t.id, { when: "step" });
+      t.hook.cannot(Number(t.hook.now()?.id), "its provider refused");
+      assert.equal(t.hook.asked(), false, "one the turn cannot follow waits for the next turn");
+    } finally {
+      await t.end();
+    }
   });
 
   // (fails before: yes — the review of 12-05: a change handed and then taken back before the turn took it could still be

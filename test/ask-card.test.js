@@ -15,7 +15,7 @@ import { readFileSync } from "node:fs";
 import { askCard, askFacts, askFlag, askOf, askReason, askSentence, askTitle, asIsLine, carryChoices, errorBanner, switchCard, switchChoices, wayDoes, withoutAsked } from "../src/ui/harness/conversation/interaction.js";
 import { stoppedToAsk } from "../src/ui/harness/conversation/history.js";
 import { spanWords } from "../src/ui/harness/widgets/kit.js";
-import { stubDocument } from "./helpers/dom-stub.js";
+import { stubDocument, stubFocus } from "./helpers/dom-stub.js";
 import { lift } from "./helpers/app-lift.js";
 import { choiceCompaction } from "../src/ui/harness/widgets/compaction.js";
 
@@ -703,6 +703,43 @@ describe("the card a switch asks with", () => {
     rows()[0].dispatch("click");
     assert.deepEqual(did, ["words"], "a spent card answers nothing more");
     assert.equal(rows()[3].getAttribute("aria-checked"), "true");
+  });
+
+  // (fails before: yes — each pick drew the choices anew, the focus falling to the page; the arrows moved nothing (the
+  // review of 12-06, found on the switch card, which draws them as these do))
+  test("the keyboard keeps its place on the compaction card's ways and the switch card's forms: one Tab stop, a pick and the arrows keep the focus", async () => {
+    const unfocus = stubFocus();
+    try {
+      const focused = () => /** @type {any} */ (document).activeElement;
+      const card = /** @type {any} */ (askCard(FULL.why, FULL, { options: async () => ({ ways: WAYS, writable: true, writer: "zai/glm-5.3-flash", agentName: "Claude Code" }), onCompact: () => new Promise(() => {}) }));
+      document.body.append(card);
+      await tick();
+      const ways = card.querySelector(".ix-ask-ways");
+      const rows = () => ways.querySelectorAll(".ix-way");
+      assert.deepEqual(rows().map((/** @type {any} */ r) => r.getAttribute("tabindex")), ["0", "-1", "-1"]);
+      rows()[0].focus();
+      ways.dispatch("keydown", { key: "ArrowDown", target: focused() });
+      assert.deepEqual([waysOf(card).map((w) => w[1]).slice(0, 3), focused()], [["false", "true", "false"], rows()[1]]);
+      rows()[2].focus();
+      rows()[2].dispatch("click");
+      assert.equal(focused(), rows()[2], "a pick keeps it");
+      // Under More ways, the way that cannot run is no stop.
+      const rest = openMore(card).querySelector(".ix-ask-ways");
+      assert.equal(rest.getAttribute("role"), "radiogroup");
+      assert.deepEqual(rest.querySelectorAll(".ix-way").map((/** @type {any} */ r) => r.getAttribute("tabindex")), ["0"]);
+
+      const handoff = /** @type {any} */ (switchCard(WORDS, /** @type {any} */ (askOf({ switchQuestion: SWITCH }, null)), { options: async () => switchChoices(SWEEP, SWITCH), onSwitch: () => {} }));
+      document.body.append(handoff);
+      await tick();
+      const forms = handoff.querySelector(".ix-ask-ways");
+      const capsules = () => forms.querySelectorAll(".ix-choice");
+      assert.deepEqual(capsules().map((/** @type {any} */ c) => c.getAttribute("tabindex")), ["0", "-1", "-1", "-1"]);
+      capsules()[0].focus();
+      forms.dispatch("keydown", { key: "ArrowLeft", target: focused() });
+      assert.deepEqual([capsules().map((/** @type {any} */ c) => c.getAttribute("aria-checked")), focused()], [["false", "false", "false", "true"], capsules()[3]]);
+    } finally {
+      unfocus();
+    }
   });
 
   // (fails before: yes — the hunt of 11-09: Switch and send pressed before the forms were weighed sent the server's

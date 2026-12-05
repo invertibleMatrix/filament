@@ -99,6 +99,10 @@ class StubElement {
   focus() {}
   select() {}
   scrollIntoView() {}
+  /** A click as the page's `click()` makes one: heard by its own listeners. */
+  click() {
+    this.dispatch("click");
+  }
   /** @param {StubNode | null} n */
   contains(n) {
     for (let x = n; x; x = x.parentNode) if (x === this) return true;
@@ -366,6 +370,28 @@ const stubDoc = {
   addEventListener() {},
   removeEventListener() {},
 };
+
+/**
+ * A focus for the stub document, as a page's, for a test that reads where the keyboard is: `focus()` puts it on an
+ * element, and `document.activeElement` is that element while it stands on the page, the body once it is taken away (as
+ * a browser's focus falls to the body with the element that had it). Elsewhere `focus()` does nothing and no element is
+ * active. → what takes it away again, and what the test put on the page with it.
+ * @returns {() => void}
+ */
+export function stubFocus() {
+  /** @type {StubElement | null} */
+  let focused = null;
+  const was = StubElement.prototype.focus;
+  StubElement.prototype.focus = function () {
+    focused = this;
+  };
+  Object.defineProperty(stubDoc, "activeElement", { configurable: true, get: () => (focused?.isConnected ? focused : stubDoc.body) });
+  return () => {
+    StubElement.prototype.focus = was;
+    delete (/** @type {any} */ (stubDoc)).activeElement;
+    stubDoc.body.replaceChildren();
+  };
+}
 
 /**
  * The stub document in place of the page's, and a window beside it where none stands: `restore` puts back what was

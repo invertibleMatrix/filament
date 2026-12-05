@@ -34,12 +34,15 @@ import { echoOf } from "./queued.js";
 export const ROOM_LEFT = 0.5;
 
 /**
- * @param {{ cancel: () => void, running: () => boolean, due: () => boolean, follow?: () => boolean }} o  `cancel`: the
- *   turn's cancel, sent to the agent; `running`: whether a call of the turn still runs; `due`: whether room is owed now
- *   (the line as it stands, what the agent holds, and nothing of the person's on its way to the agent); `follow`:
- *   whether a change of the chat's model or effort the agent follows inside its turn waits now, under the same guards
+ * @param {{ cancel: () => void, running: () => boolean, due: () => boolean, follow?: () => boolean, roomed?: boolean,
+ *   waits?: () => boolean }} o  `cancel`: the turn's cancel, sent to the agent; `running`: whether a call of the turn
+ *   still runs; `due`: whether room is owed now (the line as it stands, what the agent holds, and nothing of the person's
+ *   on its way to the agent); `follow`: whether a change of the chat's model or effort the agent follows inside its turn
+ *   waits now, under the same guards. Read first at a step, as both weigh nothing: `roomed`, whether room is made in
+ *   this turn at all; `waits`, whether such a change may wait. Where neither may be owed, a step reads nothing of the
+ *   turn (`running` reads every call of it: the review of 12-06).
  */
-export function createRoomStep({ cancel, running, due, follow = () => false }) {
+export function createRoomStep({ cancel, running, due, follow = () => false, roomed = true, waits = () => true }) {
   /** The turn was cancelled to make room, and the bridge has not taken it up yet. */
   let cut = false;
   /** The turn was cancelled to follow a change of the chat's model or effort, and the bridge has not taken it up yet. */
@@ -99,9 +102,12 @@ export function createRoomStep({ cancel, running, due, follow = () => false }) {
         }
         const r = onEvent(ev);
         const step = ev?.type === "tool" && !ev.subagent && !ev.parentToolCallId && ev.kind !== "switch_mode" && (ev.status === "completed" || ev.status === "failed");
-        if (step && !over && !making && !unread.length && !running()) {
-          const room = !done && counted && due();
-          const move = follow();
+        // Room or a switch that may be owed, read before the turn's calls are.
+        const roomMay = step && roomed && !done && counted;
+        const moveMay = step && !over && !making && !unread.length && waits();
+        if (step && !over && !making && !unread.length && (roomMay || moveMay) && !running()) {
+          const room = roomMay && due();
+          const move = moveMay && follow();
           if (room || move) {
             cut = room;
             moving = move;

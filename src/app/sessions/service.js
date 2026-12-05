@@ -95,7 +95,7 @@ import { WAKE_HEAD, guidanceParts, isGuidance, isWatchWake } from "../../core/wa
 import { flowAskLine, isFlowDrive, isFlowEnd, isFlowNews, isFlowSaid, isFlowStart, isHandoffBlock } from "../../core/flow.js";
 import { openGraphText, planAskLine, planReadyOf } from "../../core/task-graph.js";
 import { copiedBoundary } from "./copies.js";
-import { leftAsSwitched, levelKeepsCache, modelNameOf, runsOnOf, switchKnobsOf, switchKnobsRead } from "./switch-runs-on.js";
+import { knobsThatMove, leftAsSwitched, levelKeepsCache, modelNameOf, runsOnOf, switchKnobsOf, switchKnobsRead } from "./switch-runs-on.js";
 import { switchKind } from "../../core/switch-kind.js";
 import { isEffortMark } from "../../core/effort-marks.js";
 import { copyPath } from "../../core/worktree-copy.js";
@@ -468,9 +468,12 @@ export function settingsChangeOfLine(line) {
  * the person says step again, which has the turn weigh it again);
  * `stays` why the running turn's engine follows no such change inside a turn (`takesOf`): the turn stays on
  * what it runs on, and its next turn runs on the change;
- * `knobs` the switch knobs it was weighed at (switch-runs-on.js `switchKnobsOf`).
+ * `knobs` the switch knobs it was weighed at (switch-runs-on.js `switchKnobsOf`); `set` those of them it moves that
+ * move what the turn would run on, by path with the value each moves to (`knobsThatMove`), what `filament set --now`
+ * answers by.
  * @typedef {ReturnType<typeof switchKind> & { id: number, name: string, problem: string | null, follows: boolean | null,
- *   carry: string | null, cannot: string | null, stays: string | null, to: import("../../core/switch-kind.js").RunsOn, knobs: string, at: number }} PendingSwitch
+ *   carry: string | null, cannot: string | null, stays: string | null, to: import("../../core/switch-kind.js").RunsOn, knobs: string,
+ *   set: Record<string, any>, at: number }} PendingSwitch
  */
 
 /**
@@ -4868,7 +4871,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * may follow, with the person's answer; the move to another engine the turn ends at this step for, from the step its
    * engine said so (`moving`), with what it carries; the parts of a change of its own model or effort its engine follows
    * inside the turn (`takes`: a coding agent's, none where it follows none, `takesOf`), null where it follows every change
-   * (Filament's loop), which the pickers' line says before any change is made (ui interaction.js `switchRunsLine`).
+   * (Filament's loop), which the pickers' line says before any change is made (ui interaction.js `switchRunsLine`). A
+   * change says the settings it moves (`set`, each by its path with its new value), which a command that set one of them
+   * answers only where it moves that one alone (cli/set.js).
    * @param {TurnSwitch} sw
    */
   function switchView(sw) {
@@ -4878,7 +4883,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     return {
       on: { name: sw.name, ...sw.on },
       takes: takes ? [...takes.parts] : null,
-      pending: p ? { id: p.id, kind: p.kind, changed: p.changed, cache: p.cache, account: p.account, name: p.name, to: p.to, problem: p.problem, follows: p.follows, carry: p.carry, cannot: p.cannot, stays: p.stays } : null,
+      pending: p ? { id: p.id, kind: p.kind, changed: p.changed, cache: p.cache, account: p.account, name: p.name, to: p.to, problem: p.problem, follows: p.follows, carry: p.carry, cannot: p.cannot, stays: p.stays, set: p.set } : null,
       moving: m ? { id: m.id, name: m.name, carry: m.carry } : null,
     };
   }
@@ -4929,7 +4934,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // model where its window is the one the turn runs in (`otherWindow`).
       const takes = takesOf(cfg, sw);
       const stays = takes && k.kind !== "engine" ? (!k.changed.every((p) => takes.parts.includes(p)) ? takes.why : k.kind === "model" && takes.line ? otherWindow(cfg, eff, sw, read) : null) : null;
-      next = { ...k, id: same ? before.id : ++switchIds, name: read.name, problem: read.problem, follows: same ? before.follows : null, carry: same ? before.carry : null, cannot: same ? before.cannot : null, stays, to: read.runsOn, knobs, at: same ? before.at : now() };
+      next = { ...k, id: same ? before.id : ++switchIds, name: read.name, problem: read.problem, follows: same ? before.follows : null, carry: same ? before.carry : null, cannot: same ? before.cannot : null, stays, to: read.runsOn, knobs, set: knobsThatMove(cfg, eff, chain.model, sw.knobs, read), at: same ? before.at : now() };
     }
     const moved = JSON.stringify(switchView({ ...sw, pending: before })) !== JSON.stringify(switchView({ ...sw, pending: next }));
     sw.pending = next;
@@ -5033,7 +5038,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
 
   /**
    * What a running turn reads of its switch, as it reads the compaction line (`lineNow`): `now`, at each of its steps,
-   * the change it follows from there, weighed afresh, null where none waits or the person has not said step; `switched`,
+   * the change it follows from there, weighed afresh, null where none waits or the person has not said step; `asked`,
+   * whether one the person said step to waits, as last weighed, weighing nothing (false where `now` hands none); `switched`,
    * once it runs on the change it was last handed (by its id), which is then what it runs on, said on the events feed:
    * what it runs on is the truth the next change is weighed against, so one the person made after it was handed (a
    * change back among them) is a change of its own, to answer. A move to another engine is no switch inside the turn: it
@@ -5065,6 +5071,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
           return null;
         }
       },
+      // Only an answer of step sets `follows`, and every write of the chat's settings weighs the change at once
+      // (`switchWeigh`), keeping it on the same change alone: where it is not set, `now` hands none.
+      asked: () => live.switching?.pending?.follows === true,
       switched: (/** @type {number} */ id) => {
         const sw = live.switching;
         const p = sw?.handed;

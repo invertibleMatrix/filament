@@ -58,6 +58,41 @@ export function switchKnobsRead(knobs) {
 }
 
 /**
+ * The switch knobs a change moves, each by its path with the value it moves it to: those `to` (the chat's settings) says
+ * otherwise than `from` (what the turn runs on), both read as `switchKnobsOf` writes them. What a command that set one of
+ * them answers is a change of that one alone (cli/set.js).
+ * @param {string} from @param {string} to @returns {Record<string, any>}
+ */
+export function knobsMoved(from, to) {
+  const was = switchKnobsRead(from);
+  const now = switchKnobsRead(to);
+  return Object.fromEntries(SWITCH_KNOBS.filter((path) => JSON.stringify(was[path]) !== JSON.stringify(now[path])).map((path) => [path, now[path]]));
+}
+
+/**
+ * The switch knobs a change moves that move what the turn would run on (a second read of the review of 12-06's fix): of
+ * those `knobsMoved` names, each whose move taken back alone leaves the chat on another side, or another name, than
+ * `read` (what the chat's settings as they stand run on). A knob moved to no effect (the flex tier on a model that has
+ * none, a name the routes land as the same model) is no part of the change, so a command that set another knob is not
+ * refused for it; one that moves the side only together with another moved knob is part of it, as that one is.
+ * @param {any} cfg @param {any} eff  the chat's effective document @param {string | null | undefined} fallback  the chain's model
+ * @param {string} from  the knobs the turn runs on (`switchKnobsOf`) @param {{ runsOn: any, name: string }} read  `runsOnOf` of `eff`
+ * @returns {Record<string, any>}
+ */
+export function knobsThatMove(cfg, eff, fallback, from, read) {
+  const was = switchKnobsRead(from);
+  /** @param {{ runsOn: any, name: string } | null} r */
+  const side = (r) => JSON.stringify([r?.runsOn ?? null, r?.name ?? null]);
+  const now = side(read);
+  return Object.fromEntries(
+    Object.entries(knobsMoved(from, switchKnobsOf(eff, fallback))).filter(([path]) => {
+      const back = { ...eff, model: { ...eff?.model, [path.slice("model.".length)]: was[path] } };
+      return side(runsOnOf(cfg, back, fallback)) !== now;
+    }),
+  );
+}
+
+/**
  * Whether a change written to the chat's settings leaves a switch knob as the switches made while the turn before ran
  * left it (`left`, that turn's `switchedTo`): a change that turn took inside itself, or the move it ended for, which the
  * turn's own marker or the moved turn's row says, never a change between that turn and the next. A knob set back to

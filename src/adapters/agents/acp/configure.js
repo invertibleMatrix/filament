@@ -66,8 +66,10 @@ export const setsModel = (conv, named) => !!named && (named === "auto" ? !!offer
  * of its model or effort inside its turn (bridge.js `followSwitch`) sets those alone, the mode staying as the turn made
  * it (the agent's own move into its plan, or the mode the person accepted its plan in). → `missed`: why the session is
  * not on the model, or the effort, asked for, where it is not (the agent refused it, offers none such, or answered with
- * another), each said in the notes as well; null where it is, or where nothing was asked of it.
- * @returns {Promise<{ missed: { model: string | null, effort: string | null } }>}
+ * another), each said in the notes as well; null where it is, or where nothing was asked of it. `levelless`: the level
+ * was missed because the session, on its model as it now stands, has no level setting at all, so no level is any part of
+ * what it runs on (a level it offers others than is a miss of its own).
+ * @returns {Promise<{ missed: { model: string | null, effort: string | null }, levelless: boolean }>}
  */
 export async function applySessionSettings({
   proc,
@@ -97,6 +99,8 @@ export async function applySessionSettings({
   };
   /** Why the session is not on what was asked of it, the first word for each. */
   const missed = { model: /** @type {string | null} */ (null), effort: /** @type {string | null} */ (null) };
+  /** The level was missed for a session with no level setting at all. */
+  let levelless = false;
   if (!modeAsIs) await setMode();
   /** The session's mode. */
   async function setMode() {
@@ -230,6 +234,7 @@ export async function applySessionSettings({
           : `${variant.base} has no effort setting`;
         pushNote(notes, structured, { kind: "effort-not-applied", effort, reason });
         missed.effort ??= reason;
+        if (!variant.effortParam) levelless = true;
       }
       const eff = paramsNow().find((x) => x.id === variant?.effortParam);
       if (eff) conv.effort = eff.current;
@@ -337,14 +342,16 @@ export async function applySessionSettings({
           reason: `this agent has no effort setting (${e.message.slice(0, 80)})`,
         });
         missed.effort ??= "it has no effort setting";
+        levelless = true;
       }
     } else if (!acp.effortTemplate) {
       const reason = conv.modelConfig ? `${conv.modelId || "this model"} offers no effort levels` : "this agent has no effort setting; choose it by model name or set acp.effortTemplate";
       pushNote(notes, structured, { kind: "effort-not-applied", effort, reason });
       missed.effort ??= reason;
+      levelless = true;
     }
   }
-  return { missed };
+  return { missed, levelless };
 }
 
 /**
@@ -390,7 +397,8 @@ export const sessionAsIs = (conv) => ({ model: conv.modelId ?? null, params: par
  * A session set back to the model and options it stood on (`sessionAsIs`), by the agent's own values: the model first,
  * as the options change with it, then each option that differs. A change of the chat's model or effort its turn was
  * cut for and did not take (bridge.js `followSwitch`) leaves the session on what the turn runs on, whatever of it was
- * set. Each set back said in the notes; one the agent refuses is said so. → whether the session stands as it did.
+ * set. Each set back said in the notes; one the agent refuses, or answers with another value than the one asked, is
+ * said so, and the conversation keeps what the agent answered. → whether the session stands as it did.
  * @param {{ proc: any, conv: any, was: SessionAsIs, notes: string[], signal?: AbortSignal | null }} o
  */
 export async function restoreSession({ proc, conv, was, notes, signal = null }) {
@@ -401,10 +409,18 @@ export async function restoreSession({ proc, conv, was, notes, signal = null }) 
   if (was.model != null && conv.modelId !== was.model) {
     const from = conv.modelId || "default";
     try {
-      if (conv.modelConfig) absorbOffer(conv, await ask("session/set_config_option", { sessionId: conv.sessionId, configId: conv.modelConfigId || "model", value: was.model }));
+      /** @type {string | null} */
+      let named = null;
+      if (conv.modelConfig) named = absorbOffer(conv, await ask("session/set_config_option", { sessionId: conv.sessionId, configId: conv.modelConfigId || "model", value: was.model }));
       else await ask("session/set_model", { sessionId: conv.sessionId, modelId: was.model });
-      conv.modelId = was.model;
-      notes.push(`acp: model ${from} -> ${was.model} (${back})`);
+      // The agent's name for the model in its own case is the model asked, as a set's answer is read (`verified`).
+      if (named && named.toLowerCase() !== was.model.toLowerCase()) {
+        notes.push(`acp: model ${was.model} not set back (the agent answered that it is on ${named})`);
+        whole = false;
+      } else {
+        conv.modelId = was.model;
+        notes.push(`acp: model ${from} -> ${was.model} (${back})`);
+      }
     } catch (/** @type {any} */ e) {
       if (signal?.aborted) throw e;
       notes.push(`acp: model ${was.model} not set back (${e.message})`);
@@ -422,6 +438,12 @@ export async function restoreSession({ proc, conv, was, notes, signal = null }) 
       else {
         p.current = value;
         if (id === (conv.effortConfigId || "effort")) conv.effort = value;
+      }
+      const now = paramsOf(conv).find((x) => x.id === id)?.current ?? null;
+      if (now != null && String(now) !== String(value)) {
+        notes.push(`acp: ${id} ${value} not set back (the agent answered that it is on ${now})`);
+        whole = false;
+        continue;
       }
       notes.push(`acp: ${id} ${from} -> ${value} (${back})`);
     } catch (/** @type {any} */ e) {

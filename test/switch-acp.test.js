@@ -16,9 +16,11 @@ import { FAKE_ACP_AGENT, copyFakeAcp, startApp } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
 import { AcpBridge } from "../src/adapters/agents/acp/bridge.js";
 import { createRoomStep } from "../src/adapters/agents/acp/room-step.js";
+import { restoreSession } from "../src/adapters/agents/acp/configure.js";
 import { agentFollowsInTurn, agentHoldsLineInTurn } from "../src/core/catalogues.js";
 import { SWITCH_GONE, carryOnParts } from "../src/core/relay-words.js";
 import { switchedInTurnLine } from "../src/app/sessions/switch-question.js";
+import { stepLooks } from "../src/app/acp-turn.js";
 
 const quiet = () => {};
 /** JSON lines of a file, oldest first. @param {string} file */
@@ -122,6 +124,40 @@ describe("the step a switch is followed at", () => {
     sink({ type: "raw", message: { type: "user", message: { role: "user", content: [{ type: "text", text: "and the tests too" }] } } });
     sink({ ...ended, id: "c2" });
     assert.equal(at.cancels, 1);
+  });
+
+  // (fails before: yes — every call's end read every call of the turn, and asked for a switch, with no room on and none
+  // waiting (the review of 12-06))
+  test("a step reads nothing of the turn where no room is made and no change waits; it reads it where either may be owed", () => {
+    const at = { reads: 0, asks: 0, waits: false, cancels: 0 };
+    const room = createRoomStep({ cancel: () => void at.cancels++, roomed: false, waits: () => at.waits, running: () => (at.reads++, false), due: () => false, follow: () => (at.asks++, true) });
+    const sink = room.watch(() => {});
+    for (let i = 0; i < 100; i++) sink({ ...ended, id: `c${i}` });
+    assert.deepEqual([at.reads, at.asks, at.cancels], [0, 0, 0]);
+    at.waits = true;
+    sink({ ...ended, id: "c100" });
+    assert.deepEqual([at.reads, at.asks, at.cancels], [1, 1, 1], "a change waits: the step reads the turn and follows it");
+    // Room made in the turn reads it at each step, as before any switch.
+    const lined = { reads: 0 };
+    const roomed = createRoomStep({ cancel: () => {}, roomed: true, waits: () => false, running: () => (lined.reads++, false), due: () => false });
+    const sink2 = roomed.watch(() => {});
+    sink2(ended);
+    sink2({ ...ended, id: "c2" });
+    assert.equal(lined.reads, 2);
+  });
+
+  // (fails before: yes — as above: acp-turn.js read every call of the turn at each one's end before it asked for a switch)
+  test("a coding agent's turn looks for a switch at its step only where one was said step to, reading its calls last", () => {
+    let quiets = 0;
+    const quiet = () => (quiets++, true);
+    const hook = (/** @type {boolean} */ asked) => /** @type {any} */ ({ asked: () => asked, now: () => assert.fail("never weighed here"), switched: () => false, cannot: () => false });
+    assert.equal(stepLooks(hook(false), false, quiet), false);
+    assert.equal(stepLooks(null, false, quiet), false);
+    assert.equal(stepLooks(hook(true), true, quiet), false, "one under way");
+    assert.equal(quiets, 0, "none of its calls read");
+    assert.equal(stepLooks(hook(true), false, quiet), true);
+    assert.equal(stepLooks(hook(true), false, () => false), false, "a call still runs");
+    assert.equal(quiets, 1);
   });
 
   // (fails before: yes — the catalogue said Codex alone follows a change inside its turn)
@@ -290,6 +326,34 @@ describe("Claude Code's turn, its model or effort switched while it runs", () =>
     assert.deepEqual(seen.took, []);
     assert.equal(carryOnParts(sent[1].text)?.[0]?.text, SWITCH_GONE);
     assert.ok(out.notes.includes("acp: model opus[1m] -> sonnet (set back: the change of the chat's model or effort was not made)"), out.notes.join("\n"));
+  });
+
+  // (fails before: yes — the level asked was the one asked before, so its miss on the new model went unread: the change
+  // was taken, the agent told it runs on opus[1m] at max, which no model of this agent offers)
+  test("another model at the level asked before, which the new model does not take: said it cannot, and set back", async () => {
+    const { out, seen } = await stepped(up("samelevel"), { modelId: "sonnet", effort: "max", ask: { id: 14, modelId: "opus[1m]", effort: "max" } });
+    assert.deepEqual(seen.took, []);
+    assert.deepEqual(seen.cannot, [[14, "samelevel's session did not take it inside the turn, as opus[1m] offers default/low/high/xhigh: its next turn starts on it"]]);
+    assert.deepEqual(sentTo("samelevel").map((s) => s.config?.model), ["sonnet", "sonnet"], "set back to the model it ran on");
+    assert.equal(out.stopReason, "end_turn");
+  });
+
+  // (fails before: yes — a second read of the review of 12-06's fix: a model with no level setting at all was read as one
+  // that refused the level, so a move to it was never followed inside the turn, while its next turn runs on it the same)
+  test("Cursor's CLI: another model with no level setting at all, the chat's level as it was: taken in the same run, its level said not applied", async () => {
+    const { out, seen } = await stepped(cursorUp("nolevels"), { modelId: "grok-4.6", effort: "high", ask: { id: 16, modelId: "composer-2.5", effort: "high" } });
+    assert.deepEqual([seen.took, seen.cannot, out.stopReason], [[16], [], "end_turn"]);
+    assert.deepEqual(sentTo("nolevels").map((s) => s.config?.model ?? null), [null, "composer-2.5"]);
+    assert.ok(out.notes.some((/** @type {string} */ n) => /effort high not applied: composer-2\.5 has no effort setting/.test(n)), out.notes.join("\n"));
+  });
+
+  // (fails before: yes — the set back was said made and the turn went on as on sonnet, its session on opus[1m])
+  test("a session not set back after a change it did not take ends the turn, saying so", async () => {
+    await assert.rejects(stepped(up("stuck", { FAKE_ACP_STUCK_ON: "opus[1m]" }), { modelId: "sonnet", effort: "low", ask: { id: 15, modelId: "opus[1m]", effort: "max" } }), (/** @type {any} */ e) => {
+      assert.match(String(e?.message), /^stuck's session did not take a change of the chat's model or effort inside the turn, and was not set back to what the turn ran on \(sonnet, low\): the turn ends here, and the chat's next turn sets the session on its model as it stands$/);
+      return true;
+    });
+    assert.deepEqual(sentTo("stuck").map((s) => s.config?.model), ["sonnet"], "nothing more was sent to it");
   });
 
   // (fails before: yes — nothing was followed inside the turn; and the first cut of this change set the session's mode
@@ -470,5 +534,62 @@ describe("through the app: Claude Code follows a change of the chat's effort or 
     const next = await shim.api(`/api/sessions/${encodeURIComponent(chat.id)}/turns`, { method: "POST", body: { content: "one more", stream: false } });
     assert.equal(next.status, 200, await next.clone().text());
     assert.equal(sentTo("old").at(-1)?.config?.effort, "high", "its next turn runs on it");
+  });
+});
+
+describe("a session set back after a change it did not take", () => {
+  /** An answer to a set naming the session's options as the agent has them. @param {string} model @param {string} effort */
+  const offer = (model, effort) => ({
+    configOptions: [
+      { id: "model", type: "select", currentValue: model, options: [{ value: "default" }, { value: "opus[1m]" }, { value: "sonnet" }] },
+      { id: "effort", type: "select", currentValue: effort, options: [{ value: "default" }, { value: "low" }, { value: "high" }] },
+    ],
+  });
+  /** A session on opus[1m] at high whose agent answers every set with `answer`. @param {any} answer */
+  const on = (answer) => ({
+    proc: { request: async () => answer },
+    conv: { sessionId: "s", modelConfig: true, modelConfigId: "model", modelId: "opus[1m]", effortOptions: ["default", "low", "high"], effortConfigId: "effort", effort: "high" },
+  });
+
+  // (fails before: yes — the model it asked was recorded over the one the answer named, and the set back said whole)
+  test("an answer naming another model than the one asked: not set back, the session's model as the agent named it", async () => {
+    const { proc, conv } = on(offer("opus[1m]", "low"));
+    /** @type {string[]} */
+    const notes = [];
+    assert.equal(await restoreSession({ proc, conv, was: { model: "sonnet", params: [["effort", "low"]] }, notes }), false);
+    assert.equal(conv.modelId, "opus[1m]");
+    assert.ok(notes.includes("acp: model sonnet not set back (the agent answered that it is on opus[1m])"), notes.join("\n"));
+  });
+
+  // (fails before: yes — the option was said set back whatever the answer named)
+  test("an answer naming another value of an option than the one asked: not set back", async () => {
+    const { proc, conv } = on(offer("sonnet", "high"));
+    conv.modelId = "sonnet";
+    /** @type {string[]} */
+    const notes = [];
+    assert.equal(await restoreSession({ proc, conv, was: { model: "sonnet", params: [["effort", "low"]] }, notes }), false);
+    assert.equal(conv.effort, "high");
+    assert.ok(notes.includes("acp: effort low not set back (the agent answered that it is on high)"), notes.join("\n"));
+  });
+
+  // (fails before: no — kept: an answer that names what was asked, or none, is a set back made)
+  test("an answer naming what was asked, or naming nothing, is a set back made", async () => {
+    const named = on(offer("sonnet", "low"));
+    assert.equal(await restoreSession({ ...named, was: { model: "sonnet", params: [["effort", "low"]] }, notes: [] }), true);
+    assert.deepEqual([named.conv.modelId, named.conv.effort], ["sonnet", "low"]);
+    const bare = on({});
+    assert.equal(await restoreSession({ ...bare, was: { model: "sonnet", params: [["effort", "low"]] }, notes: [] }), true);
+    assert.deepEqual([bare.conv.modelId, bare.conv.effort], ["sonnet", "low"]);
+  });
+
+  // (fails before: yes — a second read of the review of 12-06's fix: the agent's name for the model asked, in its own
+  // case, was read as another model, and the turn ended as if its session stood on neither)
+  test("an answer naming the model asked in another case is a set back made, the model kept as Filament names it", async () => {
+    const { proc, conv } = on(offer("Sonnet", "low"));
+    /** @type {string[]} */
+    const notes = [];
+    assert.equal(await restoreSession({ proc, conv, was: { model: "sonnet", params: [["effort", "low"]] }, notes }), true);
+    assert.equal(conv.modelId, "sonnet");
+    assert.ok(notes.includes("acp: model opus[1m] -> sonnet (set back: the change of the chat's model or effort was not made)"), notes.join("\n"));
   });
 });

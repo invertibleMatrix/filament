@@ -21,6 +21,7 @@ import { richDiff } from "../lib/diff-render.js";
 import { alternativesOf, limitWords, summaryWords, whenWords } from "../../lib/accounts.js";
 import { CARRY_WORDS } from "../../lib/context-words.js";
 import { LEVELS, prettyModel } from "../lib/families.js";
+import { carryStep } from "../widgets/carry.js";
 import { compactingRow } from "./compacting.js";
 import { secondLookView } from "./second-look.js";
 import { unsent } from "./history.js";
@@ -80,6 +81,56 @@ function choiceList(mk, text) {
     return block;
   };
   return { option, confirm, arm };
+}
+
+/** The choice a card's radio takes (`drawChoices`). @param {Element} r */
+const choiceOf = (r) => String(r.getAttribute("data-choice") ?? "");
+/** Whether a card's radio can be taken now. @param {Element} r */
+const choosable = (r) => r.getAttribute("aria-disabled") !== "true" && !(/** @type {HTMLButtonElement} */ (r).disabled);
+/** A group's radios, in their order. @param {Element} group @returns {HTMLElement[]} */
+const radiosOf = (group) => /** @type {HTMLElement[]} */ (Array.from(group.children).filter((r) => r.getAttribute("role") === "radio"));
+
+/**
+ * A group of a card's choices, drawn again as the card is (`drawChoices`), that keeps the keyboard's place (the review of
+ * 12-06: the switch card drew its radios anew on a pick and as its figures came, and the focus fell to the page; the
+ * arrows moved nothing). It is one Tab stop, and the arrow keys move the choice and the focus with it, the ends wrapping,
+ * past a choice that cannot be taken (widgets/carry.js `carryStep`): each radio takes its choice by its own click.
+ * @param {Record<string, any>} attrs  its class and label
+ */
+function choiceGroup(attrs) {
+  /** @type {HTMLElement} */
+  const group = h("div", {
+    ...attrs,
+    role: "radiogroup",
+    onkeydown: (/** @type {KeyboardEvent} */ e) => {
+      const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+      if (!step) return;
+      const radios = radiosOf(group);
+      const open = radios.filter(choosable);
+      if (!open.length) return;
+      e.preventDefault();
+      const from = radios.find((r) => r.contains(/** @type {Node} */ (e.target))) || radios.find((r) => r.getAttribute("aria-checked") === "true");
+      const id = carryStep(open.map(choiceOf), from ? choiceOf(from) : "", step);
+      const next = open.find((r) => choiceOf(r) === id);
+      next?.focus();
+      next?.click();
+    },
+  });
+  return group;
+}
+
+/**
+ * A group's radios put in (`choiceGroup`), each naming its choice (`data-choice`): the one chosen is the group's Tab stop,
+ * else the first that can be taken, and where one of its radios had the focus, the radio of the same choice has it again.
+ * @param {HTMLElement} group @param {HTMLElement[]} radios
+ */
+function drawChoices(group, radios) {
+  const had = typeof document === "undefined" ? null : document.activeElement;
+  const was = had && group.contains(had) ? radiosOf(group).find((r) => r.contains(had)) : null;
+  group.replaceChildren(...radios);
+  const stop = radios.find((r) => r.getAttribute("aria-checked") === "true") || radios.find(choosable) || radios[0];
+  for (const r of radios) r.setAttribute("tabindex", r === stop ? "0" : "-1");
+  if (was) (radios.find((r) => choiceOf(r) === choiceOf(was)) || stop)?.focus({ preventScroll: true });
 }
 
 /**
@@ -709,7 +760,7 @@ export function askCard(message, ask, cb = {}) {
     if (!spent) act.disabled = chosen !== SEND && ways.length > 0 && !ways.some((o) => !o.disabled && o.id === chosen);
   };
 
-  const waysEl = h("div", { class: "ix-choices ix-ask-ways", role: "radiogroup", "aria-label": "How to make room" });
+  const waysEl = choiceGroup({ class: "ix-choices ix-ask-ways", "aria-label": "How to make room" });
   // While the ways are weighed — the chat composed, each way's fold or summary sized and timed, which can take seconds
   // on a long chat — a spinner says so where they will stand (the owner's of 12-02: "either show a spinner or something
   // so users get to wait on it"), and again under the ways a side model picked here weighs anew.
@@ -720,7 +771,7 @@ export function askCard(message, ask, cb = {}) {
     weighingWords.textContent = opts ? `Weighing the ways again for ${once.model || "the side model picked"}…` : "Weighing the ways: what each leaves, costs and takes…";
     weighing.classList.toggle("hidden", !on);
   };
-  const restEl = h("div", { class: "ix-choices ix-ask-ways" });
+  const restEl = choiceGroup({ class: "ix-choices ix-ask-ways", "aria-label": "More ways to make room" });
   const picker = cb.writerPicker && !midTurn
     ? cb.writerPicker((name) => {
         if (!name || name === (once.model ?? opts?.writer ?? "")) return;
@@ -750,15 +801,16 @@ export function askCard(message, ask, cb = {}) {
   const paintFacts = () => factsEl.replaceChildren(...askFacts(askNow()).map((f) => h("span", { class: "ix-ask-fact" }, f)));
   const acts = h("span", { class: "ix-error-acts" }, asIs, notNow, act);
   const foot = h("div", { class: "ix-ask-foot" }, factsEl, acts);
-  const formsEl = h("div", { class: "ix-choices", role: "radiogroup", "aria-label": "What the new session carries" });
+  const formsEl = choiceGroup({ class: "ix-choices", "aria-label": "What the new session carries" });
   const carryEl = h("div", { class: "ix-ask-carry hidden" }, h("span", { class: "ix-ask-lead" }, "The new session carries the turns as"), formsEl);
   /** The forms, each with what it weighs; the server's own tagged Default. */
   const paintForms = () => {
     carryEl.classList.toggle("hidden", !forms.length);
-    formsEl.replaceChildren(...forms.map((o) => h("button", {
+    drawChoices(formsEl, forms.map((o) => h("button", {
       class: `ix-choice${o.id === carry ? " is-on" : ""}`,
       type: "button",
       role: "radio",
+      "data-choice": o.id,
       "aria-checked": o.id === carry ? "true" : "false",
       ...(o.title ? { title: o.title } : {}),
       onclick: () => {
@@ -787,6 +839,7 @@ export function askCard(message, ask, cb = {}) {
     class: `ix-choice ix-way${o.id === chosen ? " is-on" : ""}${o.disabled ? " is-off" : ""}`,
     type: "button",
     role: "radio",
+    "data-choice": o.id,
     "aria-checked": o.id === chosen ? "true" : "false",
     ...(o.disabled ? { "aria-disabled": "true" } : {}),
     ...(o.sub ? { title: o.sub } : {}),
@@ -805,6 +858,7 @@ export function askCard(message, ask, cb = {}) {
       class: `ix-choice ix-way ix-way-send${chosen === SEND ? " is-on" : ""}`,
       type: "button",
       role: "radio",
+      "data-choice": SEND,
       "aria-checked": chosen === SEND ? "true" : "false",
       onclick: () => pick(SEND),
     },
@@ -823,9 +877,9 @@ export function askCard(message, ask, cb = {}) {
     // Send it as it is leads where going on reads it all again (a cold cache, a lost session); after the ways where you
     // held the message.
     const firstWays = ways.filter((o) => first.has(o.id)).map(wayRow);
-    waysEl.replaceChildren(...(cold ? [...send, ...firstWays] : [...firstWays, ...send]));
+    drawChoices(waysEl, cold ? [...send, ...firstWays] : [...firstWays, ...send]);
     const rest = ways.filter((o) => !first.has(o.id));
-    restEl.replaceChildren(...rest.map(wayRow));
+    drawChoices(restEl, rest.map(wayRow));
     restEl.classList.toggle("hidden", !rest.length);
     more.textContent = rest.length ? `More ways (${rest.length})` : "More";
     more.classList.toggle("hidden", !rest.length && !never);
@@ -1178,12 +1232,13 @@ export function switchCard(message, ask, cb = {}) {
   // summary that sends it once written — given back to the box then, it would go twice (the hunt of 11-08).
   /** @type {HTMLButtonElement | null} */
   const dismiss = cb.onDismiss ? h("button", { class: "ghost sm", type: "button", title: "Close the card: your message goes back to the box", onclick: () => { if (!spent) cb.onDismiss?.(); } }, "Dismiss") : null;
-  const waysEl = h("div", { class: "ix-choices ix-ask-ways", role: "radiogroup", "aria-label": "What the new session carries" });
+  const waysEl = choiceGroup({ class: "ix-choices ix-ask-ways", "aria-label": "What the new session carries" });
   const paint = () => {
-    waysEl.replaceChildren(...ways.map((o) => h("button", {
+    drawChoices(waysEl, ways.map((o) => h("button", {
       class: `ix-choice${o.id === chosen ? " is-on" : ""}`,
       type: "button",
       role: "radio",
+      "data-choice": o.id,
       "aria-checked": o.id === chosen ? "true" : "false",
       title: o.title,
       onclick: () => {
@@ -1445,8 +1500,8 @@ export function switchNowCard(sw, cb = {}) {
   const msg = h("span", { class: "ix-error-msg" });
   const note = h("span", { class: "ix-ask-note hidden" });
   const waitsEl = h("span", { class: "ix-switch-waits hidden" });
-  const waysEl = h("div", { class: "ix-ask-ways", role: "radiogroup", "aria-label": "When the turn switches" });
-  const formsEl = h("div", { class: "ix-choices", role: "radiogroup", "aria-label": "What the next turn carries" });
+  const waysEl = choiceGroup({ class: "ix-ask-ways", "aria-label": "When the turn switches" });
+  const formsEl = choiceGroup({ class: "ix-choices", "aria-label": "What the next turn carries" });
   const formsLead = h("span", { class: "ix-ask-lead" });
   const weighing = h("span", { class: "ix-ask-hint" }, "Weighing what each way carries…");
   const carryEl = h("div", { class: "ix-ask-carry hidden" }, formsLead, formsEl, weighing);
@@ -1541,10 +1596,11 @@ export function switchNowCard(sw, cb = {}) {
       msg.textContent = `You changed ${switchedWhat(sw.on, p)} while this turn runs on ${from}.`;
       const choices = whenChoices(sw, w);
       const chosen = whenNow();
-      waysEl.replaceChildren(...choices.map((o) => h("button", {
+      drawChoices(waysEl, choices.map((o) => h("button", {
         class: `ix-choice ix-way${o.id === chosen ? " is-on" : ""}${o.disabled ? " is-off" : ""}`,
         type: "button",
         role: "radio",
+        "data-choice": o.id,
         "aria-checked": o.id === chosen ? "true" : "false",
         ...(o.disabled ? { "aria-disabled": "true" } : {}),
         onclick: () => {
@@ -1564,10 +1620,11 @@ export function switchNowCard(sw, cb = {}) {
         const opts = moveChoices(w);
         const pick = carryNow();
         formsLead.textContent = w?.question?.loop ? `How ${to} starts` : w?.question?.resumes ? "The turns it missed go as" : `${to}'s new session carries the chat as`;
-        formsEl.replaceChildren(...(opts?.ways || []).map((o) => h("button", {
+        drawChoices(formsEl, (opts?.ways || []).map((o) => h("button", {
           class: `ix-choice${o.id === pick ? " is-on" : ""}`,
           type: "button",
           role: "radio",
+          "data-choice": o.id,
           "aria-checked": o.id === pick ? "true" : "false",
           title: o.title,
           onclick: () => {

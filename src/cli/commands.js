@@ -1012,6 +1012,8 @@ export const COMMANDS = [
       "                                                    plain; into Filament's loop send; either way handoff or side",
       "                                                    for a summary written first).",
       "                                                    Without --now the running turn goes on, and its next turn uses it.",
+      "                                                    --now answers this command's change alone: one that also moves",
+      "                                                    a setting it did not set is refused, for the chat's card.",
       "filament settings show --defaults | --chat <id> | --project <p>  what holds there, each with where it comes from",
       "A value is typed as /set takes it: on or off, a number, a word, JSON for a list. A change that lets agents do more",
       "unasked (a looser mode, fewer commands refused, the second look off) is refused here while the desktop app runs:",

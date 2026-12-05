@@ -318,9 +318,11 @@ const ASK_IDS = new WeakMap();
  * waiting, as the agent's next prompt would send it (its model id and effort) under the id the chat's switch gave it,
  * null where none waits; `took`, once the session runs on the one last asked, which is then what the turn runs on:
  * Filament's word of it to the agent, null where the switch holds it no more; `cannot`, where the session cannot take
- * it, why, said to the person (the agent's next turn runs on it).
+ * it, why, said to the person (the agent's next turn runs on it); `waits`, whether one may wait, weighing nothing:
+ * false where `asked` would hand none, so a step reads nothing of the turn for a switch where none waits (the review of
+ * 12-06). A hook without it is asked at every step.
  * @typedef {{ id: number, modelId: string, effort: string | null }} FollowAsk
- * @typedef {{ asked: () => FollowAsk | null, took: (id: number) => string | null, cannot: (id: number, why: string) => void }} FollowHook
+ * @typedef {{ asked: () => FollowAsk | null, took: (id: number) => string | null, cannot: (id: number, why: string) => void, waits?: () => boolean }} FollowHook
  */
 /**
  * The most bytes of Filament's words (UTF-8) one answer of the agent's hook after a call, and of the one as its turn

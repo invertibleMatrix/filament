@@ -213,6 +213,47 @@ describe("a level changed in a chat, through the app", () => {
     assert.ok(!two.body.messages.some((/** @type {any} */ m) => m.role === "system") && !betas(two).includes(BETA));
   });
 
+  // (fails before: yes — the old model's marks were sent to the new one: Sonnet's first request went at Opus's level,
+  // high, with Opus's entry for low and one for max after it)
+  test("a switch to another model inside a turn, after a change of level the conversation keeps: the new model starts its own levels; back on the old one, its own stand as it left them", async () => {
+    const at = await chat("claude-opus-5-5", "high");
+    await said(at, "hello");
+    await setEffort(at, "low");
+    const kept = await said(at, "again");
+    assert.deepEqual(kept.body.messages.filter((/** @type {any} */ m) => m.role === "system").map((/** @type {any} */ m) => m.output_config.effort), ["low"], "Opus keeps an entry for low");
+    let calls = 0;
+    brain = async (call) => {
+      calls++;
+      if (calls === 1) {
+        const r = await shim.api(`${at}/settings`, { method: "PATCH", body: { patch: { model: { name: "agent/claude-sonnet-5-5", effort: "max" } } } });
+        assert.equal(r.status, 200, await r.clone().text());
+        const pending = (await (await shim.api(`${at}/switch`)).json()).switch?.pending;
+        assert.equal(pending?.kind, "model");
+        assert.equal((await shim.api(`${at}/switch`, { method: "POST", body: { when: "step", id: pending.id } })).status, 200);
+        return anthropicReply("", { model: call.body.model, stop: "tool_use", blocks: [toolUse("r2")] });
+      }
+      return anthropicReply("", { model: call.body.model, blocks: [{ type: "text", text: "Done." }] });
+    };
+    const [onOpus, onSonnet] = await turn(at, "read small.txt");
+    assert.deepEqual([onOpus.body.model, onOpus.body.output_config?.effort], ["claude-opus-5-5", "high"], "Opus's requests at the level its cache was written at");
+    assert.deepEqual([onSonnet.body.model, onSonnet.body.output_config?.effort], ["claude-sonnet-5-5", "max"]);
+    assert.ok(!onSonnet.body.messages.some((/** @type {any} */ m) => m.role === "system") && !betas(onSonnet).includes(BETA), "none of Opus's levels on Sonnet: no entry, no beta");
+    assert.ok(!JSON.stringify(onSonnet.body).includes("filament_effort"), "nor its marks");
+
+    // Sonnet's next turn reads all its first request sent.
+    const next = await said(at, "and on");
+    holds(next, onSonnet);
+
+    // Back on Opus at high: its own entry for low where it came, all Opus was sent before as it was, an entry for high.
+    const back = await shim.api(`${at}/settings`, { method: "PATCH", body: { patch: { model: { name: "agent/claude-opus-5-5", effort: "high" } } } });
+    assert.equal(back.status, 200, await back.clone().text());
+    const again = await said(at, "back on opus");
+    assert.equal(again.body.model, "claude-opus-5-5");
+    holds(again, onOpus);
+    assert.deepEqual(again.body.messages.filter((/** @type {any} */ m) => m.role === "system").map((/** @type {any} */ m) => m.output_config.effort), ["low", "high"]);
+    assert.deepEqual(bare(again.body.messages.at(-1)), entry("high"));
+  });
+
   // (fails before: yes — a block list was taken as sent: the client's mark was kept with the person's message, and the
   // turn after went at the level it named as the conversation's, max)
   test("a mark a client sends in its message is Filament's alone to put there: it is dropped, and the level stays the chat's", async () => {
