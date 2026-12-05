@@ -4631,18 +4631,25 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * once it runs on the change it was last handed (by its id), which is then what it runs on, said on the events feed:
    * what it runs on is the truth the next change is weighed against, so one the person made after it was handed (a
    * change back among them) is a change of its own, to answer. A move to another engine is no switch inside the turn: it
-   * ends, and the next turn starts on the change.
+   * ends, and the next turn starts on the change. Neither ever throws: the turn asks at every step, and a weighing or
+   * a feed that fails leaves it running on what it runs on.
    * @param {any} chain @param {LiveTurn} live
    */
   function switchHook(chain, live) {
     return {
       now: () => {
         const sw = live.switching;
-        const p = sw ? weighed(chain, live) : null;
-        if (sw) sw.handed = null;
-        if (!sw || !p || p.follows !== true || p.problem) return null;
-        sw.handed = p;
-        return { id: p.id, kind: p.kind, changed: p.changed, cache: p.cache, account: p.account, name: p.name, to: p.to, carry: p.carry };
+        if (!sw) return null;
+        sw.handed = null;
+        try {
+          const p = weighed(chain, live);
+          if (!p || p.follows !== true || p.problem) return null;
+          sw.handed = p;
+          return { id: p.id, kind: p.kind, changed: p.changed, cache: p.cache, account: p.account, name: p.name, from: sw.on, to: p.to, carry: p.carry };
+        } catch (/** @type {any} */ e) {
+          log("warn", `sessions: session ${chain.id}: a change of its model or effort could not be weighed (${e?.message || e}): the turn runs on as it was`);
+          return null;
+        }
       },
       switched: (/** @type {number} */ id) => {
         const sw = live.switching;
@@ -4652,8 +4659,12 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         sw.name = p.name;
         sw.knobs = p.knobs;
         sw.handed = null;
-        weighed(chain, live, { quiet: true });
-        publish?.(chain.id, { type: "switch", switched: { id: p.id, kind: p.kind, name: p.name }, ...switchView(sw) });
+        try {
+          weighed(chain, live, { quiet: true });
+          publish?.(chain.id, { type: "switch", switched: { id: p.id, kind: p.kind, name: p.name }, ...switchView(sw) });
+        } catch (/** @type {any} */ e) {
+          log("warn", `sessions: session ${chain.id}: the switch its turn took could not be said (${e?.message || e})`);
+        }
         return true;
       },
     };

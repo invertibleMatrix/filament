@@ -58,3 +58,18 @@ export function switchKind(from, to, can = {}) {
   const effortAlone = changed.length === 1 && changed[0] === "effort";
   return { kind: "effort", changed, account: false, cache: effortAlone && can.effortKeepsCache === true ? "keeps" : "rewrites" };
 }
+
+/**
+ * What moved of the level, speed and tier, in words a model and a record both read: "the effort from high to low",
+ * "fast mode on", "the flex tier off". A name that asks for no level runs at the model's own.
+ * @param {readonly SwitchPart[]} changed @param {RunsOn} from @param {RunsOn} to
+ */
+export function effortWords(changed, from, to) {
+  const level = (/** @type {string | null} */ e) => e || "the model's default";
+  /** @type {string[]} */
+  const parts = [];
+  if (changed.includes("effort")) parts.push(`the effort from ${level(from.effort)} to ${level(to.effort)}`);
+  if (changed.includes("fast")) parts.push(`fast mode ${to.fast ? "on" : "off"}`);
+  if (changed.includes("flex")) parts.push(`the flex tier ${to.flex ? "on" : "off"}`);
+  return parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0] || "";
+}

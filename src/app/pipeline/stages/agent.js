@@ -61,6 +61,8 @@ export const agent =
       // call that falls silent (core/call-clock.js `unwatchedClock`).
       by: ctx.pre?.api === "session" ? ctx.pre.by ?? null : null,
       unattended: ctx.pre?.api === "session" && ctx.pre.unattended === true,
+      // A change of the chat's model or effort the person chose to take while the turn runs, read at each round's start.
+      switching: ctx.pre?.api === "session" ? ctx.pre.switching ?? null : null,
     });
     return "replied";
   };

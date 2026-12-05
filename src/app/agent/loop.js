@@ -29,6 +29,7 @@ import { compose, READERS } from "./checkpoint.js";
 import { modeHeardIn, modeToSay } from "../../core/mode-words.js";
 import { dateToSay } from "../../core/date-words.js";
 import { createQuiet } from "../../core/quiet.js";
+import { effortWords } from "../../core/switch-kind.js";
 import { cardOf } from "../../core/tool-vocab.js";
 import { editsSaid } from "../../core/call-place.js";
 import { inBrief, withoutArtifactFiles } from "../../core/messages.js";
@@ -206,10 +207,19 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  * @typedef {{ ahead: any[], door: "line" | "overflow", signal?: AbortSignal | null, onWait?: (w: import("../../core/retry.js").Wait | null) => void, onQueue?: (q: import("../../services/call-waits.js").QueueNews | null) => void }} EarlierAsk
  */
 /**
+ * A switch the turn took at a round's start (turn.js `takeSwitch`): what it is (core/switch-kind.js), what moved, what
+ * the turn ran on and what it runs on from that round.
+ * @typedef {{ kind: import("../../core/switch-kind.js").SwitchKind, changed: import("../../core/switch-kind.js").SwitchPart[],
+ *   from: import("../../core/switch-kind.js").RunsOn, to: import("../../core/switch-kind.js").RunsOn }} SwitchTaken
+ */
+/**
  * @typedef {object} LoopArgs
  * @property {(() => import("./profile.js").RoundProfile) | null} [profile]  what each round is sent with (the model, the
  *   system prompt, the tools, the reply's room and the thinking), read as each round begins: a switch the turn takes
  *   reaches the next round. Where none is given, `model`, `system`, `tools`, `maxTokens` and `thinking` are every round's
+ * @property {(() => SwitchTaken | null) | null} [takeSwitch]  at each round's start, before the profile is read: takes a
+ *   change of the chat's model or effort the person chose to take while the turn runs, moving the profile, and says what
+ *   it took, or null
  * @property {string} [model]  the backing model (an ordinary route name), where `profile` is not given
  * @property {any[]} messages  the client's conversation, Anthropic-shaped
  * @property {import("../../core/tokens.js").BlockWeights | null} [weights]  what the conversation's blocks weigh, as
@@ -3581,6 +3591,16 @@ async function loopTurn(a, ctl) {
     // exchanges — once a turn, and never a question, before a fold is asked of the work the turn is doing. At a turn's
     // first round it has no steps yet, so a follow-up that starts past its line makes its room there, before its call.
     // Where that left the conversation past the line still, the turn's steps fold in the same round, by the rule above.
+    // A change of the chat's level, speed or tier the person chose to take while the turn runs (turn.js `takeSwitch`),
+    // taken here, between rounds, where no model call is out. The agent reads it with the newest results, where the turn
+    // has steps of its own; before its first there was none at the old one to tell of.
+    const took = a.takeSwitch?.() || null;
+    if (took) {
+      const moved = effortWords(took.changed, took.from, took.to);
+      const last = convo.at(-1);
+      if (convo.length > workFrom && last?.role === "user" && Array.isArray(last.content)) last.content.push({ type: "text", text: switchedLine(moved) });
+      notes.push(`agent: ${moved} from round ${round + 1}, as the person chose while the turn ran`);
+    }
     // What this round is sent with, as the turn's profile stands now: a switch the turn took reaches this round whole,
     // its line weighed by it below.
     takeProfile();
@@ -4295,6 +4315,11 @@ const cutPartShort = (c) => (c.part === "thinking" ? "while thinking" : c.part =
 /** Where a reply was cut, and what became of that part. @param {ReturnType<typeof cutReply>} c */
 const cutPartWords = (c) =>
   c.part === "thinking" ? `while thinking: its ${c.chars.toLocaleString()} characters are not kept` : c.part === "call" ? `while writing its call to ${c.tool}: that call did not run` : c.part === "text" ? "in its text: what was written is kept" : "before any of it came back";
+/**
+ * What the agent is told of a switch the turn took at a round's start (`SwitchTaken`), with the newest results: what
+ * moved, in core/switch-kind.js `effortWords`. @param {string} moved
+ */
+export const switchedLine = (moved) => `(Filament: while this turn ran, the person switched ${moved} for the steps from here on.)`;
 /** The line where a reply was cut, on the client's page. @param {boolean} window */
 const cutLine = (window) => `(Filament: the reply was cut here at ${window ? "the room its context window had left" : "its output ceiling"}; Filament goes on.)`;
 /**

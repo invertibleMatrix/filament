@@ -291,6 +291,8 @@ const TURN_META = Object.freeze(["hooksStarted", "hooksSaid", "mcpSeen", "moves"
  * @property {import("../../core/turn-by.js").TurnBy | null} [by]  a session's own turn: who began it, where it is not the
  *   person (core/turn-by.js)
  * @property {boolean} [unattended]  a session's own turn nobody is at the page for (pipeline/context.js `unattended`)
+ * @property {import("../pipeline/context.js").SwitchHook | null} [switching]  a session's own turn: a change of the
+ *   chat's model or effort made while it runs, as the person chose to take it (sessions/service.js `switchHook`)
  */
 
 /** Where the model name `agent/<model>` points, or null when the name is not the loop's. @param {string} name */
@@ -701,7 +703,7 @@ export function createAgentLoopTurn(deps) {
   }
 
   /** @param {AgentTurnArgs} args */
-  async function runTurn({ agent, format, body, rec, res, inboundHeaders, clientAbort, memState, runEvents = false, earlier = null, weights = null, handover = null, resumeAhead = null, goesOn = null, by = null, unattended = false }) {
+  async function runTurn({ agent, format, body, rec, res, inboundHeaders, clientAbort, memState, runEvents = false, earlier = null, weights = null, handover = null, resumeAhead = null, goesOn = null, by = null, unattended = false, switching = null }) {
     /** When this request began: its outcome's time (M7-D48). */
     const startedAt = Date.now();
     /** Why its request was cut: Filament's stop (`cutAll`), else its client's hang-up. */
@@ -1536,7 +1538,8 @@ export function createAgentLoopTurn(deps) {
     // (acp-turn.js): its line is the default share of "the context window model offers" (the owner's word of 10-25).
     // A fork is not one: it carries the main agent's whole request, so it keeps the window that request was made for —
     // in the standard one, a fork of a 1M chat past 200k would stop at its first round.
-    const windowOf = sessionWindowFor(cfg, model, host && !host.fork ? null : memState?.sit?.settings?.model?.window);
+    const windowChosen = host && !host.fork ? null : memState?.sit?.settings?.model?.window;
+    const windowOf = sessionWindowFor(cfg, model, windowChosen);
     const loopWindow = windowOf.tokens || 0;
     // The model the prompt names, as the parse stage reads it: no level, speed or tier rides it, so a change of effort,
     // fast mode or flex moves no byte of the prompt and keeps its cache (the owner's of 12-05); another model does.
@@ -1850,8 +1853,8 @@ export function createAgentLoopTurn(deps) {
     /** @type {import("./loop.js").LoopArgs["call"]} */
     const call = async ({ body: b, weights: sending = null, onDelta = null, onCall = null, signal = null, onQueue = null, onMemory = null }) => {
       const sentAt = Date.now();
-      // The round's own: the turn's profile may move only as the loop reads it at a round's start (`profile`), so the
-      // one standing now is the one this body was built on.
+      // The round's own: the turn's profile moves only at a round's start, before the loop reads it (`takeSwitch`), so
+      // the one standing now is the one this body was built on.
       const sentOn = profile;
       // `signal` is the loop's cut (the client's hang-up or the harness's stop); a caller without one gets the hang-up.
       const r = await internalCall({ body: b, weights: sending, headers: tickHeaders, signal: signal || clientAbort?.signal, onDelta, onCall, onQueue, onMemory, onAsked });
@@ -2264,15 +2267,37 @@ export function createAgentLoopTurn(deps) {
     /**
      * What the turn's rounds are sent with and what it weighs its conversation by (agent/profile.js), as its start made
      * them: each round reads it as it stands (`runAgentTurn`'s `profile`), and so does all that weighs by the window.
-     * Nothing moves it yet; what moves it must do so inside that read, at a round's start, so a round's call and what
-     * weighs it never see two profiles.
+     * It moves only at a round's start, where the loop takes a switch the person chose (`takeSwitch`) just before it reads
+     * the profile, so a round's call and what weighs it never see two profiles.
      */
-    const profile = profileFor(cfg, { model, system: fullSystem, tools, maxTokens, thinking, window: windowOf, chatTtl });
+    let profile = profileFor(cfg, { model, system: fullSystem, tools, maxTokens, thinking, window: windowOf, chatTtl });
     /**
      * The profile the conversation the provider holds was sent with: the newest request's that came back whole, else
      * the turn's own. A fork of what was sent reads that one's cache.
      */
     const sentProfile = () => lastCall?.profile || profile;
+    /**
+     * A change of the chat's level, speed or tier the person chose to take while the turn runs (sessions/service.js
+     * `switchHook`, the owner's of 12-05), taken at a round's start before the loop reads the profile: the rounds from
+     * there are sent on the name it carries, which each round's parse reads (model-caps.js `turnModelName`), and the turn
+     * weighs by that name's wire. The system prompt names the model without its level (`promptModel`), and the tools and
+     * the reply's room are the same model's: none of them moves. Another model, engine, provider or account waits for the
+     * next turn. → what the loop tells of it, or null.
+     * @returns {import("./loop.js").SwitchTaken | null}
+     */
+    const takeSwitch = switching
+      ? () => {
+          const s = switching.now();
+          if (!s || s.kind !== "effort") return null;
+          const name = parseAgentModel(s.name)?.model || s.name;
+          const cfgNow = config();
+          const next = profileFor(cfgNow, { model: name, system: profile.system, tools: profile.tools, maxTokens: profile.maxTokens, thinking: profile.thinking, window: sessionWindowFor(cfgNow, name, windowChosen), chatTtl });
+          // Taken once the server holds it as what the turn runs on: else it is handed again at the next step.
+          if (!switching.switched(s.id)) return null;
+          profile = next;
+          return { kind: s.kind, changed: s.changed, from: s.from, to: s.to };
+        }
+      : null;
     // `window`, `source`, `fixed` (the system prompt and the tools' schemas), the learned estimate `factor`, which of the
     // conversation's thinking blocks go on the wire (`thinking`, HarnessV3-TaskGraph-v2 TG2-D81) and what its media weigh
     // there (`media`) are the profile's as it stands: the line, the round's room and the fold weigh by them.
@@ -2662,8 +2687,10 @@ export function createAgentLoopTurn(deps) {
       if (compact.media) await readPdfs({ messages });
       if (worktreesListed) worktreeReads = await worktreesListed;
       out = await runAgentTurn({
-        // Its model, system prompt, tools, reply room and thinking, read at each round's start.
+        // Its model, system prompt, tools, reply room and thinking, read at each round's start, after the switch the
+        // person chose to take there.
         profile: () => profile,
+        takeSwitch,
         messages,
         weights,
         compact,

@@ -118,7 +118,8 @@ function heldPipeline(gateNow) {
 
 /**
  * A chat on `model` with a turn held in the pipeline: its sessions, the hook the turn reads, what was said on the feed,
- * the turn's end, and the chat's next turn, held the same way (`again`).
+ * the turn's end, and the chat's next turn, held the same way (`again`). `feed(false)` has the feed fail every event after
+ * it records it, as a feed that throws would.
  * @param {string} model @param {{ settingsPatch?: any, content?: string }} [o]
  */
 async function held(model, { settingsPatch, content = "go" } = {}) {
@@ -126,7 +127,13 @@ async function held(model, { settingsPatch, content = "go" } = {}) {
   const pipe = heldPipeline(() => gate);
   /** @type {any[]} */
   const said = [];
-  const s = createSessions(/** @type {any} */ ({ memory, config, pipeline: pipe, ops: { record() {} }, log: () => {}, forkSession: async () => ({}), publish: (/** @type {string} */ chainId, /** @type {any} */ e) => said.push({ chainId, ...e }), now }));
+  let feedUp = true;
+  /** @param {string} chainId @param {any} e */
+  const publish = (chainId, e) => {
+    said.push({ chainId, ...e });
+    if (!feedUp) throw new Error("the feed is down");
+  };
+  const s = createSessions(/** @type {any} */ ({ memory, config, pipeline: pipe, ops: { record() {} }, log: () => {}, forkSession: async () => ({}), publish, now }));
   current = s;
   const { id } = s.create({ cwd: folder, model });
   /** @type {Promise<unknown>} */
@@ -138,7 +145,7 @@ async function held(model, { settingsPatch, content = "go" } = {}) {
     await until(() => pipe.calls.length === n || null, "the turn to reach the pipeline");
     return pipe.calls[n - 1].pre.switching;
   };
-  const t = { s, id, hook: await start(content, settingsPatch), switches: () => said.filter((e) => e.type === "switch" && e.chainId === id), end: async () => {
+  const t = { s, id, hook: await start(content, settingsPatch), switches: () => said.filter((e) => e.type === "switch" && e.chainId === id), feed: (/** @type {boolean} */ up) => void (feedUp = up), end: async () => {
     gate.resolve();
     await running;
   }, again: async (/** @type {string} */ words) => {
@@ -154,6 +161,34 @@ const on = (model, effort = null) => /** @type {NonNullable<ReturnType<typeof ru
 const refused = (status, words) => (/** @type {any} */ e) => e.status === status && words.test(e.message);
 
 describe("the switch on the server", () => {
+  // (fails before: yes — the hook weighed and said with no guard: since the loop asks it at each of its steps, a feed
+  // that failed as a step asked failed the turn there)
+  test("a feed that fails never fails the turn: a step's weighing hands nothing for it, and a switch the turn took stands", async () => {
+    const t = await held("opus");
+    const anth = /** @type {any} */ (cfg.upstreams.find((u) => u.id === "anth"));
+    try {
+      t.s.patchSettings(t.id, { patch: { model: { effort: "high" } } });
+      // Its provider switched off while the change waits: a config write the step's weighing finds, and says.
+      anth.enabled = false;
+      t.feed(false);
+      assert.equal(t.hook.now(), null, "weighed, its saying failed: nothing handed, nothing thrown");
+      t.feed(true);
+      assert.match(String(t.s.switchOf(t.id)?.pending?.problem), /switched off/, "weighed all the same");
+      delete anth.enabled;
+      const pending = t.s.switchOf(t.id)?.pending;
+      t.s.answerSwitch(t.id, { when: "step", id: pending?.id });
+      const to = t.hook.now();
+      assert.equal(to?.kind, "effort");
+      t.feed(false);
+      assert.equal(t.hook.switched(Number(to?.id)), true, "taken, though the feed could not say it");
+      t.feed(true);
+      assert.deepEqual(t.s.switchOf(t.id), { on: { name: "opus-high", ...on("opus", "high") }, pending: null });
+    } finally {
+      delete anth.enabled;
+      await t.end();
+    }
+  });
+
   // (fails before: yes — nothing weighed a change of the model or effort while a turn ran: it waited for the next turn)
   test("an effort changed mid-turn is a switch the feed says, which the turn follows only once the person says step, then runs on", async () => {
     const t = await held("opus");
@@ -169,7 +204,7 @@ describe("the switch on the server", () => {
       assert.deepEqual(t.s.answerSwitch(t.id, { when: "step", id: 1 }).pending, { ...pending, follows: true });
       assert.equal(t.switches().length, 3, "each answer said");
       const to = t.hook.now();
-      assert.deepEqual(to, { id: 1, kind: "effort", changed: ["effort"], cache: "rewrites", account: false, name: "opus-high", to: on("opus", "high"), carry: null });
+      assert.deepEqual(to, { id: 1, kind: "effort", changed: ["effort"], cache: "rewrites", account: false, name: "opus-high", from: on("opus"), to: on("opus", "high"), carry: null });
       assert.equal(t.hook.switched(2), false, "not the change it was handed");
       assert.equal(t.hook.switched(1), true);
       assert.deepEqual(t.s.switchOf(t.id), { on: { name: "opus-high", ...on("opus", "high") }, pending: null }, "it runs on the change now");
