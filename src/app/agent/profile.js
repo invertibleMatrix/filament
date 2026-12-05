@@ -1,0 +1,72 @@
+// @ts-check
+// What a turn of Filament's loop sends its model, and what it measures that by, built in one place from the model it
+// runs on (the owner's of 12-05: "i should be able to switch models and efforts in a running turn"). The turn's start
+// builds it (turn.js), its rounds read it at each start (loop.js `profile`), and what forks the turn's conversation pairs
+// the one its newest request was sent with: a switch of the model or its level is a new profile from the next round on.
+// The name each round sends carries Filament's level, speed and tier (model-caps.js `turnModelName`), which each
+// round's own parse reads.
+
+import { findRoute, findUpstream, renderUpstreamModel, thinkingOnWire } from "../../core/routing.js";
+import { mergeRules, parseModelSuffix } from "../../core/shaping.js";
+import { estimateTokens } from "../../core/tokens.js";
+import { mediaWeights } from "../pipeline/dispatch/pdfs.js";
+import { calibFactor } from "../../services/token-calib.js";
+
+/**
+ * What one round of the loop is sent with: the model's name, Filament's level, speed and tier on it; the system
+ * prompt; the tools; the most a reply may write; the thinking asked for.
+ * @typedef {object} RoundProfile
+ * @property {string} model
+ * @property {string} [system]
+ * @property {readonly any[]} tools
+ * @property {number} maxTokens
+ * @property {{ type: string, budget_tokens: number } | null} thinking
+ */
+
+/**
+ * A turn's profile: what its rounds are sent with, and what the turn weighs its conversation by on that model's wire.
+ * `window`: the context window it works in, 0 where none is known, and where its number came from (`windowSource`);
+ * `fixed`: the system prompt and the tools' schemas, in tokens; `factor`: the upstream's learned estimate factor, keyed
+ * by the model's name as the route renders it; `wireThinking`: which of the conversation's thinking blocks go on its
+ * wire; `media`: what its pictures, PDFs and files weigh there; `cacheTtlMs`: how long its provider keeps a prefix after
+ * a hit, as the cache markers ask (the chat's choice, else the route's rules).
+ * @typedef {RoundProfile & { window: number, windowSource: any, fixed: number, factor: number | null, wireThinking: "all" | "signed" | "none",
+ *   media: ((messages: any[]) => (block: any) => string | null) | null, cacheTtlMs: number }} TurnProfile
+ */
+
+/**
+ * The profile of a turn on `model`, from what the turn's start made of it: its system prompt and tools, the reply's
+ * room and thinking the request asked for, the window (`sessionWindowFor`'s answer) and the chat's cache lifetime.
+ * @param {any} cfg
+ * @param {{ model: string, system?: string, tools: readonly any[], maxTokens: number, thinking: { type: string, budget_tokens: number } | null,
+ *   window: { tokens: number | null, source: any }, chatTtl: string | null }} o
+ * @returns {Readonly<TurnProfile>}
+ */
+export function profileFor(cfg, { model, system, tools, maxTokens, thinking, window, chatTtl }) {
+  // The route found by the name as sent, Filament's words on it: the observation sites saw that name's rendered wire.
+  const r = findRoute(cfg, model);
+  const up = r && findUpstream(cfg, r.upstream);
+  const wire = up && r ? renderUpstreamModel(r.upstreamModel, model, r.captures || []) || model : "";
+  return Object.freeze({
+    model,
+    system,
+    tools,
+    maxTokens,
+    thinking,
+    window: window.tokens || 0,
+    windowSource: window.source,
+    fixed: estimateTokens(String(system ?? "")) + estimateTokens(JSON.stringify(tools ?? [])),
+    factor: up ? calibFactor(up.id, parseModelSuffix(wire, cfg.rules).base) : null,
+    wireThinking: thinkingOnWire(cfg, model),
+    media: mediaWeights(cfg, model),
+    cacheTtlMs: chatTtl ? (chatTtl === "1h" ? 3_600_000 : 300_000) : mergeRules(cfg.rules, r && findUpstream(cfg, r.upstream)?.rules, r?.rules).cache?.ttl === "1h" ? 3_600_000 : 300_000,
+  });
+}
+
+/**
+ * What a fork of a turn's conversation is sent with, its messages aside: the model, system prompt, tools and thinking
+ * of the request whose cache it reads, so the provider reads the prefix from there. Its keys in the order the rounds
+ * send them.
+ * @param {RoundProfile} p
+ */
+export const forkBaseOf = (p) => ({ model: p.model, max_tokens: p.maxTokens, ...(p.thinking ? { thinking: p.thinking } : {}), system: p.system, ...(p.tools.length ? { tools: p.tools } : {}) });

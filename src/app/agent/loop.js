@@ -207,12 +207,15 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  */
 /**
  * @typedef {object} LoopArgs
- * @property {string} model  the backing model (an ordinary route name)
+ * @property {(() => import("./profile.js").RoundProfile) | null} [profile]  what each round is sent with (the model, the
+ *   system prompt, the tools, the reply's room and the thinking), read as each round begins: a switch the turn takes
+ *   reaches the next round. Where none is given, `model`, `system`, `tools`, `maxTokens` and `thinking` are every round's
+ * @property {string} [model]  the backing model (an ordinary route name), where `profile` is not given
  * @property {any[]} messages  the client's conversation, Anthropic-shaped
  * @property {import("../../core/tokens.js").BlockWeights | null} [weights]  what the conversation's blocks weigh, as
  *   the keeper that weighed them keeps it — a session's turn's, the sessions' keeper (`namedCopies`)
- * @property {string} system  the assembled system prompt (client's + the loop's)
- * @property {readonly any[]} tools  the frozen toolset for this configuration
+ * @property {string} [system]  the assembled system prompt (client's + the loop's), where `profile` is not given
+ * @property {readonly any[]} [tools]  the frozen toolset for this configuration, where `profile` is not given
  * @property {() => PermissionMode} modeNow  the permission mode in force, asked at each call (HarnessV3-AtHome AH-F1):
  *   the mode the request fixed, else the session's as it stands — a switch reaches the next call, a resume's included
  * @property {number} [quietSteps]  steps in a row with no words to the person before the agent is asked to say where
@@ -225,8 +228,8 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  * @property {readonly string[]} [added]  the folders added to it that read, grep, glob and a command that only reads
  *   reach too (`loop.addedFolders`, HarnessV4_Overnight_Plan OV-D22), as they passed for this turn
  * @property {string} readerModel  the reader behind delegate_read, "" when it is not offered (parked with a pause)
- * @property {number} maxTokens  the per-call output ceiling
- * @property {{ type: string, budget_tokens: number } | null} [thinking]  the request's thinking parameter (the composer's clamp of `model.thinking.budget`), on every round's call
+ * @property {number} [maxTokens]  the per-call output ceiling, where `profile` is not given
+ * @property {{ type: string, budget_tokens: number } | null} [thinking]  the request's thinking parameter (the composer's clamp of `model.thinking.budget`), on every round's call, where `profile` is not given
  * @property {{ usable: number, window: number, target: number, source: "operator" | "agent" | "endpoint" | "builtin" | "session" | null, fixed: number, factor?: number | null, thinking?: "all" | "signed" | "none", media?: ((messages: any[]) => (block: any) => string | null) | null, self?: boolean, earlier?: ((o: EarlierAsk) => Promise<{ history: any[], fromTurn: number, toTurn: number, method: string, note: string } | { error: string }>) | null, summarize: (transcript: string, o: CompactAsk) => Promise<{ text: string, by: string, fork?: boolean }>, reattach?: ((o: { files: string[], plan: { text: string, status: string }[] | null, graph: string | null, room?: number | null, letters?: { id: string, from: string, subject: string, turn?: number }[], skills?: string[] | null }) => { text: string, files: { path: string, shown: boolean }[], plan: boolean, graph: boolean, open?: number }) | null } | null} [compact]
  *   the mid-turn compaction (§6.8): `usable` is the token budget the live conversation must fit
  *   (0 = window unknown, the machinery stands down), `target` where a fold aims to land
@@ -620,7 +623,7 @@ export function runAgentTurn(a) {
  * @returns {Promise<LoopResult>}
  */
 async function loopTurn(a, ctl) {
-  const { lead = false, model, tools, modeNow, root, added = [], readerModel, maxTokens, thinking: thinkingParam = null, call, costOf, writingOf = null, cacheSaidOf = null, runHand, delegateRead, subagents = null, inbox = null, letter = null, dismiss = null, shellNews = null, fileNews = null, openNews = null, openWaited = null, folderNews = null, problemsOf = null, movedNews = null, widen = null, shellDue = null, shellsWaited = null, shellsRunning = null, unattended = false, asker = null, machines = null, answerCard = null, askLead = null, checkedVet = null, planHeld = null, notCallable = null, steerPictures = null, mailbox, permissions, rules = [], rateMovesOn = false, grants = null, fence = null, hooks = null, reminders = null, observe = null, mcpReadOnly = new Set(), mcpDoor = null, mcpCalled = new Map(), acts = new Set(), tree, saysPlace = false, onEvent, signal } = a;
+  const { lead = false, modeNow, root, added = [], readerModel, call, costOf, writingOf = null, cacheSaidOf = null, runHand, delegateRead, subagents = null, inbox = null, letter = null, dismiss = null, shellNews = null, fileNews = null, openNews = null, openWaited = null, folderNews = null, problemsOf = null, movedNews = null, widen = null, shellDue = null, shellsWaited = null, shellsRunning = null, unattended = false, asker = null, machines = null, answerCard = null, askLead = null, checkedVet = null, planHeld = null, notCallable = null, steerPictures = null, mailbox, permissions, rules = [], rateMovesOn = false, grants = null, fence = null, hooks = null, reminders = null, observe = null, mcpReadOnly = new Set(), mcpDoor = null, mcpCalled = new Map(), acts = new Set(), tree, saysPlace = false, onEvent, signal } = a;
   // After a Force stop the reply is closed: the loop's later writes land nowhere.
   /** @type {LoopArgs["sink"]} */
   const sink = {
@@ -635,7 +638,13 @@ async function loopTurn(a, ctl) {
    *  where events carry none. @param {string} out */
   const previewOf = (out) => (previewChars > 0 ? (out.length > previewChars ? `${out.slice(0, previewChars)}\n…[Filament: preview cut at ${previewChars} of ${out.length} characters]` : out) : null);
   const keepImages = typeof a.keepImages === "function" ? a.keepImages : null;
-  const offered = new Set(tools.map((t) => t.name));
+  // What the rounds are sent with: the turn's profile, else the fields the caller passed, the same for every round.
+  const passed = /** @type {import("./profile.js").RoundProfile} */ ({ model: a.model, system: a.system, tools: a.tools, maxTokens: a.maxTokens, thinking: a.thinking ?? null });
+  const profileNow = a.profile || (() => passed);
+  const first = profileNow();
+  let { model, system, tools, maxTokens } = first;
+  let thinkingParam = first.thinking ?? null;
+  let offered = new Set(tools.map((t) => t.name));
   // A graph task's sub-agent is offered report (HarnessV3-TaskGraph G2-4): its run ends with one, which its result
   // carries, and it is asked for one once as it would end without. One that carries it refused in words — the main
   // agent whose forks inherit it, a fork that does no task — reports nothing (tools.js `REPORT_NOT_YOURS`).
@@ -648,7 +657,18 @@ async function loopTurn(a, ctl) {
     const t = mcpDoor?.byName.get(name);
     return !!t && (offered.has(MCP_DOOR) || (!!t.declared && offered.has(t.declared)));
   };
+  // Whether the run ends with a report is the run's, as it began: a toolset a switch brings carries the same report.
   const reports = offered.has("report") && !notCallable?.report;
+  /** What the round about to begin is sent with (`a.profile`, read as each round begins): a toolset another than the
+   *  last is the offered set from this round on. */
+  const takeProfile = () => {
+    const p = profileNow();
+    ({ model, system, maxTokens } = p);
+    thinkingParam = p.thinking ?? null;
+    if (p.tools === tools) return;
+    tools = p.tools;
+    offered = new Set(tools.map((t) => t.name));
+  };
   /** @type {import("../../core/task-graph.js").TaskReport | null} */
   let taskReport = null;
   let reportAsked = false;
@@ -3561,6 +3581,9 @@ async function loopTurn(a, ctl) {
     // exchanges — once a turn, and never a question, before a fold is asked of the work the turn is doing. At a turn's
     // first round it has no steps yet, so a follow-up that starts past its line makes its room there, before its call.
     // Where that left the conversation past the line still, the turn's steps fold in the same round, by the rule above.
+    // What this round is sent with, as the turn's profile stands now: a switch the turn took reaches this round whole,
+    // its line weighed by it below.
+    takeProfile();
     // The line as it stands this round, read once: the session's document is resolved for each reading of it.
     const comp = a.compact ? { ...a.compact } : null;
     let convoTokens = comp && (comp.usable > 0 || comp.window > 0) ? measureConvo(comp) : 0;
@@ -3699,7 +3722,7 @@ async function loopTurn(a, ctl) {
       const think = thinkingParam && Number(thinkingParam.budget_tokens) >= cap ? null : thinkingParam;
       return call({
         // A model that takes no tools gets no tools field at all (HarnessV4_Tasks E4): some refuse even an empty one.
-        body: { model, max_tokens: cap, ...(think ? { thinking: think } : {}), system: a.system, messages: convo, ...(tools.length ? { tools } : {}) },
+        body: { model, max_tokens: cap, ...(think ? { thinking: think } : {}), system, messages: convo, ...(tools.length ? { tools } : {}) },
         weights: sending,
         signal: cut,
         onQueue,

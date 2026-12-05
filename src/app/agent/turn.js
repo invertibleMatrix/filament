@@ -24,13 +24,14 @@ import { COME_BACK } from "./come-back.js";
 import { RUN_CHECK } from "./run-check.js";
 import { PROMPT_VERSION } from "./prompt.js";
 import { loopSystem } from "./system.js";
+import { forkBaseOf, profileFor } from "./profile.js";
 import { createEnvironmentKeeper } from "./environment.js";
 import { composition } from "../../core/fold.js";
 import { moveNote, toldPatch } from "../../core/move-note.js";
 import { mcpChangeNote } from "../../core/mcp-change.js";
 import { folderInstructions, instructionsBlock, instructionsChanged } from "./instructions.js";
 import { createInternalCall } from "../internal-call.js";
-import { mediaWeights, readPdfs } from "../pipeline/dispatch/pdfs.js";
+import { readPdfs } from "../pipeline/dispatch/pdfs.js";
 import { createAgentReply } from "../acp-wire.js";
 import { createRemoteCommands } from "./remote-commands.js";
 import { waitedCommands } from "./commands.js";
@@ -38,10 +39,10 @@ import { runHand, RESULT_BUDGET_BYTES, createSightingsKeeper, attendShells, take
 import { staleNote } from "./stale.js";
 import { putSaidBack } from "./turn-said.js";
 import { runWebHand, isWebTool } from "../../adapters/tools/web-hands.js";
-import { callRoom, contextWindowForModel, findRoute, findUpstream, outputCeiling, renderUpstreamModel, thinkingOnWire } from "../../core/routing.js";
+import { callRoom, contextWindowForModel, findRoute, findUpstream, outputCeiling } from "../../core/routing.js";
 import { sessionWindowFor } from "../../core/model-families.js";
 import { modelCapsFor, readModelName, routeWires } from "../../core/model-caps.js";
-import { mergeRules, parseModelSuffix } from "../../core/shaping.js";
+import { parseModelSuffix } from "../../core/shaping.js";
 import { estimateTokens, estimateBodyTokens, fittedMaxTokens } from "../../core/tokens.js";
 import { MediaResult } from "../../core/media.js";
 import { readerNames } from "../../core/space.js";
@@ -55,7 +56,6 @@ import { localReply } from "../../core/wire/local-reply.js";
 import { errorBody } from "../../core/wire/errors.js";
 import { requestWasAborted } from "../../services/health.js";
 import { eventJson, followRunEvents } from "../../services/runs.js";
-import { calibFactor } from "../../services/token-calib.js";
 import { writingMs } from "../../services/daily-usage.js";
 import { clientConversationId, chainRefOf, CHAIN_HEADER, SESSION_HEADER, shellSessionOf } from "../../core/conversation.js";
 import { sendJson, replyLocally } from "../pipeline/respond.js";
@@ -1812,8 +1812,8 @@ export function createAgentLoopTurn(deps) {
      * sent one, so the array's copy stays byte-true), its reply, and when it was sent — what the provider holds in its
      * cache for this conversation, which Enhance forks. `prompt`: its own request's prompt as the provider counted it
      * (the reply's usage, its first round's: `heldOf`) — never its record's tokens, which add up every round of memory's
-     * tools answered inside the call.
-     * @type {{ messages: any[], reply: any[], sentAt: number, id: string | null, prompt: number | null } | null}
+     * tools answered inside the call. `profile`: the one it was sent with (agent/profile.js), whose cache a fork reads.
+     * @type {{ messages: any[], reply: any[], sentAt: number, id: string | null, prompt: number | null, profile: import("./profile.js").TurnProfile } | null}
      */
     let lastCall = null;
     /**
@@ -1850,6 +1850,9 @@ export function createAgentLoopTurn(deps) {
     /** @type {import("./loop.js").LoopArgs["call"]} */
     const call = async ({ body: b, weights: sending = null, onDelta = null, onCall = null, signal = null, onQueue = null, onMemory = null }) => {
       const sentAt = Date.now();
+      // The round's own: the turn's profile may move only as the loop reads it at a round's start (`profile`), so the
+      // one standing now is the one this body was built on.
+      const sentOn = profile;
       // `signal` is the loop's cut (the client's hang-up or the harness's stop); a caller without one gets the hang-up.
       const r = await internalCall({ body: b, weights: sending, headers: tickHeaders, signal: signal || clientAbort?.signal, onDelta, onCall, onQueue, onMemory, onAsked });
       if (r.id) tickIds.push(r.id);
@@ -1861,7 +1864,7 @@ export function createAgentLoopTurn(deps) {
       ownSpend.costs.push(s.usd);
       // A sub-agent's run says what it has spent as it goes: the Team view's cards show it (HarnessV3-Views V3).
       if (host) registry?.spent(host.id, pricedSum(ownSpend.costs));
-      if (r.ok && Array.isArray(r.json?.content)) lastCall = { messages: b.messages.slice(), reply: r.json.content, sentAt, id: r.id, prompt: heldOf(r.json.usage) };
+      if (r.ok && Array.isArray(r.json?.content)) lastCall = { messages: b.messages.slice(), reply: r.json.content, sentAt, id: r.id, prompt: heldOf(r.json.usage), profile: sentOn };
       if (r.ok && !saidKept) keepSaid();
       // …and the agent has the changed files its first request named as they stand: their sightings move (`startTook`).
       if (r.ok && startTook.files) {
@@ -2117,18 +2120,21 @@ export function createAgentLoopTurn(deps) {
         }
       : null;
     /** What a server asks the chat's model to write, as a request of its own: the server's words alone. @param {import("./mcp-asks.js").SamplingAsked} asked */
-    const samplingBody = (asked) => ({ model, ...(asked.system.trim() ? { system: asked.system } : {}), messages: asked.messages });
+    const samplingBody = (asked) => ({ model: profile.model, ...(asked.system.trim() ? { system: asked.system } : {}), messages: asked.messages });
     /**
      * The chat's model writing for one of its MCP servers (s6 g-sampling), on the person's yes on the call's card
      * (agent/mcp-asks.js `callServes`): through the front door like every other call, under the turn's lineage — memory,
-     * tools and the chat's conversation stay out of it, as of the reader's — and cut with the call, or the hang-up.
+     * tools and the chat's conversation stay out of it, as of the reader's — and cut with the call, or the hang-up. The
+     * model the turn's rounds go to as it asks (`profile`).
      * @type {import("./mcp-asks.js").Sampler}
      */
     const mcpSampler = {
-      model,
+      get model() {
+        return profile.model;
+      },
       fit: (asked) => {
         const reads = estimateBodyTokens(samplingBody(asked));
-        return { reads, room: fittedMaxTokens({ window: contextWindowForModel(cfg, model), request: reads, cap: outputCeiling(cfg, model), floor: 1 }) };
+        return { reads, room: fittedMaxTokens({ window: contextWindowForModel(cfg, profile.model), request: reads, cap: outputCeiling(cfg, profile.model), floor: 1 }) };
       },
       write: async (asked, most, gone) => {
         const r = await internalCall({
@@ -2141,7 +2147,7 @@ export function createAgentLoopTurn(deps) {
         const stop = String(j?.stop_reason || "end_turn");
         return {
           text: (j?.content || []).filter((/** @type {any} */ b) => b?.type === "text").map((/** @type {any} */ b) => b.text).join(""),
-          model: typeof j?.model === "string" && j.model ? j.model : model,
+          model: typeof j?.model === "string" && j.model ? j.model : profile.model,
           stopReason: /** @type {Record<string, string>} */ ({ end_turn: "endTurn", max_tokens: "maxTokens", stop_sequence: "stopSequence" })[stop] ?? stop,
           tokens: Number.isFinite(j?.usage?.output_tokens) ? Number(j.usage.output_tokens) : null,
           notes: (r.notes || []).map(String),
@@ -2174,6 +2180,9 @@ export function createAgentLoopTurn(deps) {
     const tree = al.treeSnapshots !== false && chainId && turnId ? createTurnTree({ memory, chainId, turnId, turnNo, root, from: resume?.paused.treeFrom || null, waiting: resume?.paused.treeWaiting || null }) : null;
     // The client's own cap wins; else the model's stated maximum output; else the 128,000 floor.
     const maxTokens = forked?.maxTokens ? forked.maxTokens : Number(body.max_tokens) > 0 ? Math.floor(Number(body.max_tokens)) : outputCeiling(cfg, body.model);
+    const thinking = forked
+      ? forked.thinking || null
+      : body.thinking && typeof body.thinking === "object" && Number(body.thinking.budget_tokens) > 0 ? { type: String(body.thinking.type || "enabled"), budget_tokens: Math.floor(Number(body.thinking.budget_tokens)) } : null;
     // The loop's mid-turn compaction line: the usable window for the live turn, and the summarizer that serves it.
     // The line is the SAME one the turn-start composition aims at (§5.4's thresholdPercent of the window), so both
     // doors agree on where compaction runs. The reply's room is not part of the line — each round's max_tokens is
@@ -2239,7 +2248,7 @@ export function createAgentLoopTurn(deps) {
       if (!text) {
         // A fork's own task stands after the main agent's messages it carries; anything else's, first.
         const forkAt = host?.fork ? forkTaskAt(gone, Number(host.fork.opens) || 0) : -1;
-        const t = await transcriptSummary(memory, { gone, model, window: compact.window, ceiling: outputCeiling(cfg, model), factor: compact.factor, grow: door === "line", start: Math.max(0, forkAt), isTask: forkAt >= 0 ? opensForkTask : null, chainId: chainRef || null, signal });
+        const t = await transcriptSummary(memory, { gone, model: profile.model, window: compact.window, ceiling: outputCeiling(cfg, profile.model), factor: compact.factor, grow: door === "line", start: Math.max(0, forkAt), isTask: forkAt >= 0 ? opensForkTask : null, chainId: chainRef || null, signal });
         if ("error" in t) return { error: t.error };
         ({ text, from } = t);
       }
@@ -2249,36 +2258,51 @@ export function createAgentLoopTurn(deps) {
         fromTurn: 1,
         toTurn: n,
         method: "summary",
-        note: `compaction: its earlier ${n === 1 ? "exchange" : `${n} exchanges`} summarized by ${model}, itself, ${from}`,
+        note: `compaction: its earlier ${n === 1 ? "exchange" : `${n} exchanges`} summarized by ${profile.model}, itself, ${from}`,
       };
     };
+    /**
+     * What the turn's rounds are sent with and what it weighs its conversation by (agent/profile.js), as its start made
+     * them: each round reads it as it stands (`runAgentTurn`'s `profile`), and so does all that weighs by the window.
+     * Nothing moves it yet; what moves it must do so inside that read, at a round's start, so a round's call and what
+     * weighs it never see two profiles.
+     */
+    const profile = profileFor(cfg, { model, system: fullSystem, tools, maxTokens, thinking, window: windowOf, chatTtl });
+    /**
+     * The profile the conversation the provider holds was sent with: the newest request's that came back whole, else
+     * the turn's own. A fork of what was sent reads that one's cache.
+     */
+    const sentProfile = () => lastCall?.profile || profile;
+    // `window`, `source`, `fixed` (the system prompt and the tools' schemas), the learned estimate `factor`, which of the
+    // conversation's thinking blocks go on the wire (`thinking`, HarnessV3-TaskGraph-v2 TG2-D81) and what its media weigh
+    // there (`media`) are the profile's as it stands: the line, the round's room and the fold weigh by them.
     const compact = {
       get usable() {
-        if (!loopWindow) return 0;
-        return host ? sideLineOf(loopWindow, host.lineMost) : usableWindow(loopWindow, compSettingsNow()?.context?.compaction || {});
+        const window = profile.window;
+        if (!window) return 0;
+        return host ? sideLineOf(window, host.lineMost) : usableWindow(window, compSettingsNow()?.context?.compaction || {});
       },
       get target() {
-        return loopWindow ? Math.floor(loopWindow * MID_TURN_LAND) : 0;
+        return profile.window ? Math.floor(profile.window * MID_TURN_LAND) : 0;
       },
-      window: loopWindow,
-      source: windowOf.source,
-      fixed: estimateTokens(String(fullSystem ?? "")) + estimateTokens(JSON.stringify(tools ?? [])),
-      // The lane's learned estimator factor, when its upstream's replies ever stated real usage: the compaction line
-      // then triggers on the same scale the provider actually bills. Keyed by the RENDERED wire model — the name
-      // the observation sites saw on the body they estimated.
-      factor: (() => {
-        const r = findRoute(cfg, model);
-        const up = r && findUpstream(cfg, r.upstream);
-        if (!up) return null;
-        const wire = renderUpstreamModel(r.upstreamModel, model, r.captures || []) || model;
-        return calibFactor(up.id, parseModelSuffix(wire, cfg.rules).base);
-      })(),
-      // Which of the conversation's thinking blocks go on the wire (HarnessV3-TaskGraph-v2 TG2-D81): none to an
-      // OpenAI-format upstream, the signed to an Anthropic one. The line, the round's room and the fold weigh by it.
-      thinking: thinkingOnWire(cfg, model),
-      // What the conversation's pictures, PDFs and files weigh on the wire: as the send decides for a request (pdfs.js
-      // `mediaWeights`) — one past the request's room, and a PDF that goes as its text, as the words that go instead.
-      media: mediaWeights(cfg, model),
+      get window() {
+        return profile.window;
+      },
+      get source() {
+        return profile.windowSource;
+      },
+      get fixed() {
+        return profile.fixed;
+      },
+      get factor() {
+        return profile.factor;
+      },
+      get thinking() {
+        return profile.wireThinking;
+      },
+      get media() {
+        return profile.media;
+      },
       // Who writes the fold's summary is the session's writer choice (compactor.js `chooseWriter`), asked with this
       // loop's own cache: the newest round read or wrote the provider's cache and its lifetime has not run out. At the
       // line, a writer that is the loop's own model forks the live conversation (`forkRounds`) — the whole turn read
@@ -2293,13 +2317,14 @@ export function createAgentLoopTurn(deps) {
       summarize: async (/** @type {string} */ transcript, /** @type {import("./loop.js").CompactAsk} */ o) => {
         if (host) {
           if ((o?.door === "line" || o?.door === "manual") && Array.isArray(o.convo)) {
+            const forkedOn = sentProfile().model;
             const f = await forkRounds(o.convo, roundsForkInstruction(0, o.door), { signal: o.signal, onWait: o.onWait, onQueue: o.onQueue, onWrote: o.onWrote, weights: o.weights, sending: o.sending });
-            if (f && "text" in f && f.text) return { text: f.text, by: `${model}, itself`, fork: true };
+            if (f && "text" in f && f.text) return { text: f.text, by: `${forkedOn}, itself`, fork: true };
             if (o.signal?.aborted) return { text: "", by: "" };
             if (f && "error" in f) log("warn", `${rec.id} a side agent's own compaction failed (${f.error}); its model summarizes the transcript instead`);
           }
           try {
-            return { text: await summarizeTranscript(memory, { transcript, model, chainId: chainRef || null, signal: o?.signal || null }), by: `${model}, itself` };
+            return { text: await summarizeTranscript(memory, { transcript, model: profile.model, chainId: chainRef || null, signal: o?.signal || null }), by: `${profile.model}, itself` };
           } catch (/** @type {any} */ e) {
             log("warn", `${rec.id} a side agent's own compaction failed: ${e.message}`);
             return { text: "", by: "" };
@@ -2308,12 +2333,13 @@ export function createAgentLoopTurn(deps) {
         const tokens = estimateTokens(transcript);
         const snap = cacheSnapshot();
         const left = snap ? snap.sentAt + snap.ttlMs - Date.now() : 0;
+        // The session's model is the one its rounds go to now; the cache, the one its newest request was sent on.
         const w = chooseWriter({
           cfg,
           doc: memState?.sit?.settings || null,
-          sessionModel: model,
+          sessionModel: profile.model,
           cheapModel: String(/** @type {any} */ (memory)?.summarizerModel?.() || "").trim(),
-          cache: snap?.cached === true && left > 0 ? { state: "warm", leftMs: left, tokens: snap.tokens, model } : null,
+          cache: snap?.cached === true && left > 0 ? { state: "warm", leftMs: left, tokens: snap.tokens, model: snap.body.model } : null,
           transcriptTokens: tokens,
           outTokens: summaryEstimate(tokens, []),
         });
@@ -2324,8 +2350,9 @@ export function createAgentLoopTurn(deps) {
         // The developer's own Compact (door "manual", BUG-21) forks like the line: the conversation is not one the
         // provider refused, and the warm cache reads every result whole.
         if (w.chosen.fork && (o?.door === "line" || o?.door === "manual") && Array.isArray(o.convo)) {
+          const forkedOn = sentProfile().model;
           const f = await forkRounds(o.convo, roundsForkInstruction(o.keep, o.door), { signal: o.signal, onWait: o.onWait, onQueue: o.onQueue, onWrote: o.onWrote, weights: o.weights, sending: o.sending });
-          if (f && "text" in f && f.text) return { text: f.text, by: `${model}, from its warm cache`, fork: true };
+          if (f && "text" in f && f.text) return { text: f.text, by: `${forkedOn}, from its warm cache`, fork: true };
           // A stop or the hang-up ended the fork, or its wait to try again: nothing more is called.
           if (o.signal?.aborted) return { text: "", by: "" };
           if (f && "error" in f) log("warn", `${rec.id} in-turn compaction fork failed (${f.error}); summarizing the transcript instead`);
@@ -2366,7 +2393,7 @@ export function createAgentLoopTurn(deps) {
           root,
           rules,
           redact,
-          window: loopWindow || ASSUMED_WINDOW,
+          window: profile.window || ASSUMED_WINDOW,
           open: open.lines,
           ended: leadTeam && door && registry && saChain ? endedWorkers(registry, { chainId: saChain, ids: door.inbox.own?.() || [], reads: !!door.inbox.reads }) : null,
           dismiss: !!openFor,
@@ -2398,9 +2425,6 @@ export function createAgentLoopTurn(deps) {
       detail: { model, mode, resumed: !anew, promptVersion: PROMPT_VERSION },
       ref: { requestId: rec.id },
     });
-    const thinking = forked
-      ? forked.thinking || null
-      : body.thinking && typeof body.thinking === "object" && Number(body.thinking.budget_tokens) > 0 ? { type: String(body.thinking.type || "enabled"), budget_tokens: Math.floor(Number(body.thinking.budget_tokens)) } : null;
     const previewChars = cfg.observability?.runEvents?.toolPreviewChars ?? 2000;
     // The session's sub-agents (subagents.js): this turn's door into the registry — the launcher behind `agent`, the
     // inbox their reports arrive in (the developer's own launches too, whether or not the tool is offered), the
@@ -2431,11 +2455,11 @@ export function createAgentLoopTurn(deps) {
       ...asBackground,
       ...theirsSaid,
     };
-    const forkBase ={ model, max_tokens: maxTokens, ...(thinking ? { thinking } : {}), system: fullSystem, ...(tools.length ? { tools } : {}) };
     /**
      * The fold at the compaction line written from the live conversation itself (HarnessV3-Compaction §5.5): the
-     * loop's own model, system prompt, tools and thinking with the conversation as it stands and one instruction as
-     * the newest user text, so the provider reads the prefix from its cache. The reply's room is fitted to what the
+     * model, system prompt, tools and thinking its newest request was sent with (`sentProfile`) with the conversation as
+     * it stands and one instruction as the newest user text, so the provider reads the prefix from its cache, and weighed
+     * on that one's wire. The reply's room is fitted to what the
      * window leaves (the composer's fit rule, capped at the most the model can write: HarnessV3-FailurePoints §13); too little room — or none above the
      * thinking budget, which the fork must keep or miss the cache — makes no fork (null). It books on the session
      * under the developer's lineage, like Enhance, linked to this turn by `x-filament-parent-request` — so its numbers
@@ -2458,10 +2482,11 @@ export function createAgentLoopTurn(deps) {
      */
     const forkRounds = async (convo, instruction, { signal = null, onWait = undefined, onQueue = undefined, onWrote = null, weights: kept = null, sending = null } = {}) => {
       const messages = forkMessages(convo, instruction);
-      const request = compact.fixed + estimateBodyTokens({ messages }, "conversation", compact.factor, { thinking: compact.thinking, weights: kept });
+      const sent = sentProfile();
+      const request = sent.fixed + estimateBodyTokens({ messages }, "conversation", sent.factor, { thinking: sent.wireThinking, weights: kept });
       // Filament's own call: the summary asks for the most the model can write, fitted to what the window leaves — never
       // the client's own max_tokens, which bounds the client's reply (HarnessV3-FailurePoints §13).
-      const maxOut = fittedMaxTokens({ window: compact.window, request, cap: outputCeiling(cfg, model), floor: FORK_MIN_TOKENS, thinking: Number(thinking?.budget_tokens) || 0 });
+      const maxOut = fittedMaxTokens({ window: sent.window, request, cap: outputCeiling(cfg, sent.model), floor: FORK_MIN_TOKENS, thinking: Number(sent.thinking?.budget_tokens) || 0 });
       if (maxOut == null) return null;
       const cutBy = signal || clientAbort?.signal || null;
       /** @type {{ r: import("../internal-call.js").InternalCallResult, tries: number, tooLong?: string }} */
@@ -2475,7 +2500,7 @@ export function createAgentLoopTurn(deps) {
             wrote += d.text.length;
             onWrote?.(wrote);
           };
-          return internalCall({ body: { ...forkBase, max_tokens: maxOut, messages }, weights: sending, headers: { ...forkHeaders, "x-filament-parent-request": rec.id, "x-filament-fork": "compaction" }, signal: cutBy, onDelta, onQueue, onAsked });
+          return internalCall({ body: { ...forkBaseOf(sent), max_tokens: maxOut, messages }, weights: sending, headers: { ...forkHeaders, "x-filament-parent-request": rec.id, "x-filament-fork": "compaction" }, signal: cutBy, onDelta, onQueue, onAsked });
         }, { signal: cutBy, onWait });
       } catch (/** @type {any} */ e) {
         return { error: e.message };
@@ -2486,13 +2511,11 @@ export function createAgentLoopTurn(deps) {
       if (content.some((/** @type {any} */ b) => b?.type === "tool_use")) return { error: "the fork called a tool instead of writing the summary" };
       return { text: summaryOfReply(content.filter((/** @type {any} */ b) => b?.type === "text").map((/** @type {any} */ b) => String(b.text || "")).join("\n")) };
     };
-    // How long the provider keeps the prefix after a hit: the TTL the cache markers ask for — the chat's, else the route's.
-    const cacheTtlMs = (() => {
-      if (chatTtl) return chatTtl === "1h" ? 3_600_000 : 300_000;
-      const r = findRoute(cfg, model);
-      return mergeRules(cfg.rules, r && findUpstream(cfg, r.upstream)?.rules, r?.rules).cache?.ttl === "1h" ? 3_600_000 : 300_000;
-    })();
-    /** @returns {import("./subagents.js").CacheSnapshot | null} */
+    /**
+     * The newest request that came back whole as a fork of it would send it: on the profile it was sent with, its
+     * lifetime in the provider's cache that one's.
+     * @returns {import("./subagents.js").CacheSnapshot | null}
+     */
     const cacheSnapshot = () => {
       if (!lastCall) return null;
       const t = lastCall.id ? usage.byId.get(lastCall.id)?.tokens || null : null;
@@ -2502,10 +2525,10 @@ export function createAgentLoopTurn(deps) {
       // tool calls need it beside them — a finished answer's thinking is what the provider ignores anyway.
       const reply = lastCall.reply.some((b) => b?.type === "tool_use") ? lastCall.reply : lastCall.reply.filter((b) => b?.type !== "thinking" && b?.type !== "redacted_thinking");
       return {
-        body: { ...forkBase, messages: [...lastCall.messages, ...(reply.length ? [{ role: "assistant", content: reply }] : [])] },
+        body: { ...forkBaseOf(lastCall.profile), messages: [...lastCall.messages, ...(reply.length ? [{ role: "assistant", content: reply }] : [])] },
         headers: forkHeaders,
         sentAt: lastCall.sentAt,
-        ttlMs: cacheTtlMs,
+        ttlMs: lastCall.profile.cacheTtlMs,
         cached: t ? read + write > 0 : null,
         // Its own request's prompt where its reply said it: the record's tokens add up memory's rounds inside the call.
         tokens: lastCall.prompt ?? (t ? (Number(t.input) || 0) + read + write : 0),
@@ -2534,7 +2557,8 @@ export function createAgentLoopTurn(deps) {
             readsAs: teamReads,
             model,
             thinking,
-            fork: () => (liveConvo ? { body: { ...forkBase, messages: structuredClone(liveConvo) }, headers: forkHeaders, tokens: liveWeigh?.() ?? null, names: mcpNames } : null),
+            // The loop's request as it stands, on the profile its rounds are sent with now.
+            fork: () => (liveConvo ? { body: { ...forkBaseOf(profile), messages: structuredClone(liveConvo) }, headers: forkHeaders, tokens: liveWeigh?.() ?? null, names: mcpNames } : null),
             cache: cacheSnapshot,
             // An event that carries the round it was launched in keeps it: a team's worker reports at its call's.
             emit: (evt) => onEvent({ round: liveRound ? liveRound() : 0, ...evt }),
@@ -2586,9 +2610,9 @@ export function createAgentLoopTurn(deps) {
     // conversation as it stands — what the fork copies — where that is the larger (`forkWeight`). A lead's workers start
     // from their briefs.
     const forkable = () => {
-      const snap = cacheSnapshot() || (graphTurn && registry?.keptFork?.(graphTurn.chainId, model)) || null;
+      const snap = cacheSnapshot() || (graphTurn && registry?.keptFork?.(graphTurn.chainId, profile.model)) || null;
       const now = liveConvo ? liveWeigh?.() : null;
-      const line = forkLineOf(sessionWindowFor(config(), model, (docNow() || memState?.sit?.settings)?.model?.window).tokens, sideLineMostNow(config()));
+      const line = forkLineOf(sessionWindowFor(config(), profile.model, (docNow() || memState?.sit?.settings)?.model?.window).tokens, sideLineMostNow(config()));
       return forkPays(snap ? { ...snap, tokens: forkWeight(snap.tokens + (Number(snap.reply) || 0), now), reply: 0 } : null, line, Date.now());
     };
     graphTurn?.graphs.attach(graphTurn.chainId, { runId: rec.id, cwd: root, mode: fixedMode, readsAs: teamReads, model, thinking, team: leadTeam ? { key: leadTeam.key, name: leadTeam.name, members: leadTeam.members, check: leadTeam.check } : null, forkable: leadTeam ? null : forkable });
@@ -2638,11 +2662,10 @@ export function createAgentLoopTurn(deps) {
       if (compact.media) await readPdfs({ messages });
       if (worktreesListed) worktreeReads = await worktreesListed;
       out = await runAgentTurn({
-        model,
+        // Its model, system prompt, tools, reply room and thinking, read at each round's start.
+        profile: () => profile,
         messages,
         weights,
-        system: fullSystem,
-        tools,
         compact,
         modeNow,
         // A stretch of the main agent's steps with no words to the person is said to it (core/quiet.js, n2); a sub-agent
@@ -2657,8 +2680,6 @@ export function createAgentLoopTurn(deps) {
         root,
         added: [...added.folders, ...worktreeReads],
         readerModel,
-        maxTokens,
-        thinking,
         call,
         costOf,
         writingOf,
@@ -2957,7 +2978,7 @@ export function createAgentLoopTurn(deps) {
     // inside it, and a turn that ended on a remember or a recall read two or three times its real size (the owner's GLM
     // chat of 11-26: 1,578,775 for a request of ≈338,000).
     // (Read through its declared type: the calls assign it inside a closure, which the flow analysis does not follow.)
-    const newest = /** @type {{ messages: any[], reply: any[], sentAt: number, id: string | null, prompt: number | null } | null} */ (lastCall);
+    const newest = /** @type {{ messages: any[], reply: any[], sentAt: number, id: string | null, prompt: number | null, profile: import("./profile.js").TurnProfile } | null} */ (lastCall);
     if (newest) {
       try {
         rec.context = {
@@ -2965,7 +2986,7 @@ export function createAgentLoopTurn(deps) {
           last: {
             held: newest.prompt,
             rounds: t.rounds,
-            composition: composition(newest.messages, "anthropic", { system: fullSystem, tools }),
+            composition: composition(newest.messages, "anthropic", { system: newest.profile.system, tools: newest.profile.tools }),
           },
         };
       } catch { /* a composition hiccup must never fail the turn */ }
