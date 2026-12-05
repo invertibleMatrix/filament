@@ -160,6 +160,21 @@ export const movedOnLine = (from, to) =>
   `[Filament: the person moved this chat to you (${to}) from ${from} while ${from}'s turn ran. That turn ended at its last step, where the conversation above ends: go on from there with what the person asked.]`;
 
 /**
+ * What a coding agent is told of a change of the chat's model or effort its running turn follows in the same session
+ * (app/acp-turn.js `followSwitch`): what moved (core/switch-kind.js `switchWords`), with the next prompt's words; or,
+ * where Filament interrupted its turn after its last step to follow it (`interrupted`), in their place: nothing it did
+ * is undone, and the turn goes on from there. `moved` null: the change was not taken after all, and the interrupted
+ * turn goes on as it was.
+ * @param {string | null} moved @param {boolean} interrupted
+ */
+export const switchedInTurnLine = (moved, interrupted) =>
+  !interrupted
+    ? `[Filament: the person switched ${moved} while your turn ran: you run on it from here.]`
+    : moved
+      ? `[Filament: the person switched ${moved} while your turn ran. Filament interrupted your turn after your last step to make the switch, and nothing of it is undone: go on with the task from where you left off.]`
+      : "[Filament: Filament interrupted your turn after your last step, and nothing of it is undone: go on with the task from where you left off.]";
+
+/**
  * What a move into Filament's loop carries, as its switch's card offers it (`SwitchQuestion` with `loop`): the chat's
  * copy as composed for the loop (`send`), or a summary written first, by the side the turn ran on from what it holds
  * (`handoff`) or by the session's side model (`side`). A move into a coding agent carries AGENT_CARRIES instead.

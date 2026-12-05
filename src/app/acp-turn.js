@@ -5,7 +5,9 @@
 // agent needs the client's hands, a tool call that the client answers on its next request. A sub-agent's or a team
 // worker's run whose model is a coding agent is served here too, in host mode (HarnessV3-ACP AC6-1): the agent's turn
 // in an agent session of the sub-agent's own, its run under the launching turn's, reporting to the registry.
-import { outputCeiling, renderUpstreamModel } from "../core/routing.js";
+import { findRoute, outputCeiling, renderUpstreamModel } from "../core/routing.js";
+import { readModelName } from "../core/model-caps.js";
+import { switchWords } from "../core/switch-kind.js";
 import { estimateTokens } from "../core/tokens.js";
 import { estimateCost } from "../core/pricing.js";
 import { renderHints, renderRecord } from "../core/notes.js";
@@ -55,7 +57,7 @@ import { browserOffered } from "./agent/browser-tool.js";
 import { spaceProjectOf } from "./agent/space.js";
 import { agentSkillFolders, loadSkills, skillsForAgent } from "./agent/skills.js";
 import { folderInstructions, instructionsBlock, ownPin, ownReads } from "./agent/instructions.js";
-import { agentKey, agentLaunchEnv, agentOwnArtifacts, agentOwnAsk, agentOwnContext, agentOwnEditTrims, agentOwnInstructions, agentOwnWakes, agentServedAsk, ownArtifactIn } from "../core/catalogues.js";
+import { agentFollowsInTurn, agentKey, agentLaunchEnv, agentOwnArtifacts, agentOwnAsk, agentOwnContext, agentOwnEditTrims, agentOwnInstructions, agentOwnWakes, agentServedAsk, ownArtifactIn } from "../core/catalogues.js";
 import { coderEnvironmentText, createEnvironmentKeeper } from "./agent/environment.js";
 import { dateToSay } from "../core/date-words.js";
 import { agentEnv, serverEnvOf } from "../adapters/agents/agent-process.js";
@@ -68,6 +70,7 @@ import { SHIM, workerAsker, workerNote, workerStatus, workerWords } from "./agen
 import { callsOf, countCalls, endedOf } from "../services/memory/outcomes.js";
 import { followedBody, joinTurns, ownTurnsOf } from "./agent-followon.js";
 import { followOwnCompaction } from "./sessions/agent-copy.js";
+import { switchedInTurnLine } from "./sessions/switch-question.js";
 import { compactionSettingsOf, transcriptSummary, ASSUMED_WINDOW, FORK_SUMMARY_INSTRUCTION } from "./sessions/compactor.js";
 import { sideLineMostNow, sideLineOf, summaryLead, summaryOfReply } from "./sessions/compaction.js";
 import { LINE_HEADER, lineOf } from "../adapters/agents/compactions.js";
@@ -215,6 +218,16 @@ export function asOneMessage(format, body) {
   const { system: _brief, ...rest } = body || {};
   return { ...rest, messages: [{ role: "user", content: [brief, OWN_CALL_WORDS, words].filter(Boolean).join("\n\n") }] };
 }
+
+/**
+ * The model id an upstream that spells the effort in it (`acp.effortTemplate`) is sent for a model at a level: the
+ * route's template rendered over the model, its mode aside, put in the effort's template. The turn's start and a change
+ * of the chat's model it follows inside the turn (`followInTurn`) read it alike.
+ * @param {string} effortTemplate @param {string | undefined} template  the route's @param {string} base
+ * @param {string[]} captures @param {string} effort
+ */
+const effortModelId = (effortTemplate, template, base, captures, effort) =>
+  effortTemplate.replace(/\{model\}/g, renderUpstreamModel(template, base, captures).replace(/@[A-Za-z][\w-]*$/, "")).replace(/\{effort\}/g, effort);
 
 /** The switch a call of Filament's own is judged under: read-only, no rule and nothing learned. */
 const READS_ONLY = () => createAgentPermits({ rules: [], modeNow: () => /** @type {const} */ ("read-only"), learned: null });
@@ -519,7 +532,8 @@ export function createAcpTurn(deps) {
     let modelId = sent.model;
     // The model as Filament's window lookup names it (routing's placeOfName: the route's template over the parsed name):
     // where the window the agent names is kept.
-    const windowName = renderUpstreamModel(template, requested.base, route.captures || []) || requested.base;
+    // A change of the chat's model the turn follows inside it moves it (`followSwitch`).
+    let windowName = renderUpstreamModel(template, requested.base, route.captures || []) || requested.base;
     // A call of Filament's own hears the model this agent is sent, by the name its failure is kept under: its reply names
     // the agent alone.
     callWaits.asked(String(inboundHeaders["x-filament-call"] || ""), { provider: upstream.id, model: windowName });
@@ -1811,7 +1825,15 @@ export function createAcpTurn(deps) {
           if (/** @type {any} */ (said)?.hookSpecificOutput?.permissionDecision === "deny" && payload?.tool_use_id) refusedCalls.add(String(payload.tool_use_id));
           return said ?? {};
         }
-        if (event === "PostToolUse" || event === "Stop") return (await hookSaid(event, payload, o)) ?? {};
+        if (event === "Stop") return (await hookSaid(event, payload, o)) ?? {};
+        if (event === "PostToolUse") {
+          const ends = hooksDue.delete(String(payload?.tool_use_id || ""));
+          const said = (await hookSaid(event, payload, o)) ?? {};
+          // The hook its step ends with (`hooksDue`): a switch is taken once its answer was written, where it gave the
+          // agent's model no words, which a cancel then could drop before they were in its session; else at its next step.
+          if (ends && switching && !(/** @type {any} */ (said).hookSpecificOutput?.additionalContext)) void (o?.sent ?? Promise.resolve(true)).then((written) => written && stepHooked());
+          return said;
+        }
         // Before its next model call (Antigravity's, which has no hook after a call that reaches its model): what a hook
         // after a call carries, of the calls that ended since its last (`beforeModel`). Its first on a prompt comes as
         // that prompt was just written, with all Filament had for it, before its model read it: it carries nothing —
@@ -1891,16 +1913,14 @@ export function createAcpTurn(deps) {
     /** @type {string | null} */
     let effortNote = null;
     if (effort && acp.effortTemplate) {
-      const base = renderUpstreamModel(template, requested.base, route.captures || []).replace(
-        /@[A-Za-z][\w-]*$/,
-        "",
-      );
-      modelId = acp.effortTemplate.replace(/\{model\}/g, base).replace(/\{effort\}/g, effort);
+      modelId = effortModelId(acp.effortTemplate, template, requested.base, route.captures || [], effort);
       effortNote = `acp: effort ${effort} (from ${requested.suffixEffort ? "model suffix" : "client"}) -> model ${modelId}`;
     } else if (effort) {
       // the bridge applies it when the agent offers an effort setting
       effortNote = `acp: effort ${effort} requested (${requested.suffixEffort ? "model suffix" : "client"})`;
     }
+    /** The effort the turn's prompts name, where the upstream does not spell it in the model's id; a change the turn follows moves it (`followSwitch`). */
+    let effortSent = acp.effortTemplate ? null : effort;
     const stream = body.stream === true;
     // How thoughts travel. `auto` (default): an Anthropic-format client gets one thinking block per thought, in the
     // order they happened, because Anthropic parsers keep one part per content block. An OpenAI-format client keeps
@@ -2025,6 +2045,25 @@ export function createAcpTurn(deps) {
     const moveCtl = new AbortController();
     /** @type {{ line: string, to: string } | null} */
     let movedAway = null;
+    /**
+     * The prompt running now's own cancel (`prompt`): a change of the chat's model or effort the agent follows inside the
+     * turn (`followInTurn`) cancels that prompt alone, and the turn goes on on the change with its next.
+     * @type {AbortController | null}
+     */
+    let stepCtl = null;
+    /**
+     * The change the turn follows from its next prompt (`followInTurn`), what that prompt sends, and whether the prompt
+     * running was cancelled for it; null where none waits.
+     * @type {{ s: import("./pipeline/context.js").TurnSwitchTo, side: { modelId: string, effort: string | null, windowName: string }, cancelled: boolean } | null}
+     */
+    let switchOwed = null;
+    /**
+     * The calls of the agent's own whose end its stream said ahead of their hook after them, which is still to come (the
+     * steer's `hookAfterEnd`: Codex's): the step ends with that hook, so a switch waits for it (`moveIfAsked`,
+     * `stepHooked`) — a cancel at the call's end would leave it to land on the next prompt. Of the prompt running now.
+     * @type {Set<string>}
+     */
+    const hooksDue = new Set();
     /** A Force stop ends the turn at once, whatever the agent does with its cancel: what it sends after is no one's. */
     let forced = false;
     /** @type {(v: "forced") => void} */
@@ -4366,6 +4405,8 @@ export function createAcpTurn(deps) {
       // and so does what else is put before the person in the chat, as the loop's ask and show_visual: a question, a plan
       // or a link to open (a permission is the switch's, not its), a picture.
       if (ev?.type === "text" && !ev.own && !ev.subagent && !ev.parentToolCallId && String(ev.text || "").trim()) quietSteps.said();
+      // Its model at work again: the hooks after its calls before have run, those that never came among them (`hooksDue`).
+      if ((ev?.type === "text" || ev?.type === "thought") && !ev.own && !ev.subagent && !ev.parentToolCallId) hooksDue.clear();
       if ((ev?.type === "ask" && ev.form?.kind !== "permission") || ev?.type === "visual") quietSteps.said();
       const callStarts = ev?.type === "tool" && ev.phase === "call" && !ev.subagent && !ev.parentToolCallId;
       // A call of its own begins a step where its calls so far all ended — counted ahead of its end (`sawWork`), which an
@@ -4374,10 +4415,13 @@ export function createAcpTurn(deps) {
       run.agent?.take(ev);
       onEvent(ev);
       // A call of the agent's own that ended with none of its own still running and none of its own agents at work is its
-      // next step: a move the person said step to ends the turn there (`moveIfAsked`). Never at the call that proposes a
-      // plan (`switch_mode`, Claude's ExitPlanMode), whose answer a cancel would end.
-      if (switching && !movedAway && ev?.type === "tool" && !ev.subagent && !ev.parentToolCallId && ev.kind !== "switch_mode" && (ev.status === "completed" || ev.status === "failed" || !!ev.notRun) && run.agent?.quiet())
-        moveIfAsked();
+      // next step: a switch the person said step to is taken there (`moveIfAsked`), or at the hook after it where that is
+      // still to come (`hooksDue`). Never at the call that proposes a plan (`switch_mode`, Claude's ExitPlanMode), whose
+      // answer a cancel would end.
+      const ownEnd = ev?.type === "tool" && !ev.subagent && !ev.parentToolCallId && (ev.status === "completed" || ev.status === "failed" || !!ev.notRun);
+      const dueCall = ownEnd ? hookDue(ev) : null;
+      if (dueCall) hooksDue.add(dueCall);
+      if (switching && !movedAway && !switchOwed && ownEnd && ev.kind !== "switch_mode" && run.agent?.quiet()) moveIfAsked();
       // Its text, or the reply's message, went with this event: the turn goes on to no backup now.
       keptIfSure();
       sawWork(ev);
@@ -4408,19 +4452,113 @@ export function createAcpTurn(deps) {
      * At the agent's next step: where the person said step to a move to another engine, provider or account
      * (`switching.now()` hands it), the service takes the turn's end for it (`switching.moving`) and the agent cancels its
      * turn here — not stopped: its reply closes on where the chat went, and the next turn goes on there. Another model or
-     * level of the same agent is not followed inside the running turn, as the service says from the change on
-     * (sessions/service.js `switchStart`); one handed it all the same is said it cannot (`switching.cannot`), and its
-     * next turn runs on it.
+     * level of the same agent is followed in the same session where the agent sends it at its next step
+     * (core/catalogues.js `agentFollowsInTurn`, `followInTurn`), else not inside the running turn, as the service says
+     * from the change on (sessions/service.js `switchStart`); one handed it all the same is said it cannot
+     * (`switching.cannot`), and its next turn runs on it. A step whose hook after its call is still to come ends with
+     * that hook (`hooksDue`, `stepHooked`).
      */
     const moveIfAsked = () => {
-      if (stopCtl.signal.aborted || clientAbort.signal.aborted) return;
+      if (stopCtl.signal.aborted || clientAbort.signal.aborted || hooksDue.size) return;
       const s = switching?.now() || null;
       if (!s) return;
-      if (s.kind !== "engine") return void switching?.cannot(s.id, `${agentName} takes a change of its model or effort at its next turn, not inside the one running`);
+      if (s.kind !== "engine") {
+        const follows = agentFollowsInTurn(upstream);
+        if (s.changed.every((p) => follows.includes(p))) return followInTurn(s);
+        return void switching?.cannot(s.id, `${agentName} takes a change of its model or effort at its next turn, not inside the one running`);
+      }
       const line = switching?.moving?.(s.id) ?? null;
       if (!line) return;
       movedAway = { line, to: s.name };
       moveCtl.abort();
+    };
+    /**
+     * The call whose hook after it is still to come, of one of the agent's own that ended (`hooksDue`): where its stream
+     * says a call's end ahead of that hook (the steer's `hookAfterEnd`), one its hook before named and none kept from
+     * running. A file of a call names the call (`part`): only its own apply_patch that went through runs a hook after it,
+     * neither one that failed nor a patch its shell ran (`postAtEnd`).
+     * @param {any} ev @returns {string | null}
+     */
+    const hookDue = (ev) => {
+      const call = typeof ev.part === "string" && ev.part ? ev.part : String(ev.id || "");
+      if (!steerNow?.hookAfterEnd || !call || !hookedCalls.has(call) || afterHooked.has(call) || ev.notRun) return null;
+      return ev.part && (ev.status !== "completed" || hookedCalls.get(call)?.tool !== CODEX_PATCH) ? null : call;
+    };
+    /** The hook a step ended with came (`hooksDue`): where no other is still to come, the step is the agent's next. */
+    const stepHooked = () => {
+      if (switching && !movedAway && !switchOwed && run.agent?.quiet()) moveIfAsked();
+    };
+    /**
+     * What a turn on `name` sends this agent, read as the turn's start reads its own name (`agentTurnModel`, the effort as
+     * the upstream spells it): its model id, its effort, and the name Filament keeps the model's window under — or why
+     * the running turn cannot go on on it: it lands on another login, or sets another mode, or names a session of the
+     * agent's own by its id.
+     * @param {string} name
+     * @returns {{ modelId: string, effort: string | null, windowName: string } | string}
+     */
+    const sideOf = (name) => {
+      const cfg = config();
+      const read = readModelName(cfg, name);
+      const at = findRoute(cfg, read.base) || findRoute(cfg, name);
+      const next = at ? agentTurnModel(cfg, name, { base: read.base, route: at, template: at.upstreamModel }) : null;
+      if (!next || next.upstream !== upstream.id) return `${name} runs on another login than the one this turn runs on`;
+      if (next.resume || sent.resume) return `a name that continues a session of ${agentName}'s own by its id is taken at its next turn`;
+      if ((next.mode || null) !== (sent.mode || null)) return `${agentName} changes its mode at its next turn`;
+      const level = read.suffixEffort || null;
+      return {
+        modelId: level && acp.effortTemplate ? effortModelId(acp.effortTemplate, at?.upstreamModel, read.base, at?.captures || [], level) : next.model,
+        effort: acp.effortTemplate ? null : level,
+        windowName: renderUpstreamModel(at?.upstreamModel, read.base, at?.captures || []) || read.base,
+      };
+    };
+    /**
+     * A change of the chat's model or effort the person said step to, which the agent sends at its next step
+     * (core/catalogues.js `agentFollowsInTurn`: Codex names its model and effort at each `turn/start` on its thread): the
+     * prompt running is cancelled here, at a quiet step — no stop, and nothing of it undone —, and the turn goes on on the
+     * change with its next prompt, in the same session (`owed`, `followSwitch`). A change the wire would not tell apart
+     * from what runs is taken at once. One the turn cannot go on on (`sideOf`) is said so (`switching.cannot`), and its
+     * next turn runs on it.
+     * @param {import("./pipeline/context.js").TurnSwitchTo} s
+     */
+    const followInTurn = (s) => {
+      const side = sideOf(s.name);
+      if (typeof side === "string") return void switching?.cannot(s.id, side);
+      if (side.modelId === modelId && side.effort === effortSent) return void takeSwitch({ s, side });
+      switchOwed = { s, side, cancelled: !!stepCtl };
+      stepCtl?.abort();
+    };
+    /**
+     * The change the turn follows taken (`followInTurn`): the prompts from here name its model and effort, the turn
+     * weighs the model that answers against it and keeps the window its agent names under its name, the service records
+     * the turn on it (`switching.switched`), and the run marks the round the agent's next output opens (`switched`, as
+     * the loop's does). → what moved, in words; null where the service holds another change now, and the turn runs on as
+     * it was.
+     * @param {{ s: import("./pipeline/context.js").TurnSwitchTo, side: { modelId: string, effort: string | null, windowName: string } }} o
+     */
+    const takeSwitch = ({ s, side }) => {
+      if (!switching?.switched(s.id)) return null;
+      modelId = side.modelId;
+      effortSent = side.effort;
+      windowName = side.windowName;
+      chosenModel = windowName || modelId;
+      rec.upstreamModel = modelId;
+      const moved = switchWords(s.changed, s.from, s.to);
+      (rec.priorChanges ||= []).push(`acp: ${moved} from ${agentName}'s next step on (${modelId}${effortSent ? `, effort ${effortSent}` : ""}), as the person chose while the turn ran`);
+      events.publish(topic, { type: "switched", round: (run.agent?.round() ?? 0) + 1, kind: s.kind, changed: s.changed, model: modelId, words: moved });
+      return moved;
+    };
+    /**
+     * The words of the turn's next prompt, the change it follows from there taken as it goes (`takeSwitch`): the agent
+     * hears what moved ahead of them, or, where the prompt before was cancelled for it, in their place (`owed`).
+     * @param {string} words
+     */
+    const followSwitch = (words) => {
+      const o = switchOwed;
+      if (!o) return words;
+      switchOwed = null;
+      const moved = takeSwitch(o);
+      if (o.cancelled) return switchedInTurnLine(moved, true);
+      return moved ? `${switchedInTurnLine(moved, false)}\n\n${words}` : words;
     };
     /** Whether a prompt was written to the agent (its bridge's `sent` step): the turn made a model call, or tried to. */
     let promptSent = false;
@@ -4778,7 +4916,8 @@ export function createAcpTurn(deps) {
      * (the registry's, each time). The pair said last is the chat's (`meta.otherModel`, and the bridge's conversation's
      * where no chat is kept), so a restart does not say it again; a turn answered by the model it asked for forgets it.
      */
-    const chosenModel = windowName || modelId;
+    // A change of the chat's model the turn follows inside it moves it (`takeSwitch`).
+    let chosenModel = windowName || modelId;
     const otherChat = memChain || chainRefOf(inboundHeaders) || null;
     const otherConv = () => bridge.peekByRequest({ upstream, format, body, cwdHint, conversationId });
     /** Whether a pair said is this one: the model that answered under the same name, or another name of it. @param {any} pair @param {string} answered */
@@ -4967,7 +5106,15 @@ export function createAcpTurn(deps) {
      */
     const owed = async (r) => {
       // Nor one that ended for a move to another engine (`movedAway`): what it owes goes on there.
-      if (forced || stopCtl.signal.aborted || clientAbort.signal.aborted || movedAway || r?.clientAction || r?.planBack || (r?.stopReason !== "end_turn" && !r?.keptEnd)) return null;
+      if (forced || stopCtl.signal.aborted || clientAbort.signal.aborted || movedAway || r?.clientAction || r?.planBack) return null;
+      // A prompt cancelled to follow a change of the chat's model or effort (`followInTurn`) goes on at once, on it, in
+      // the same session: the words say what moved (`followSwitch`). One that ended by itself first owes what any turn
+      // owes, and the change goes with the next prompt it owes, if any; else the chat's next turn runs on it.
+      if (switchOwed) {
+        if (switchOwed.cancelled && r?.stopReason === "cancelled") return switchedInTurnLine(null, true);
+        switchOwed.cancelled = false;
+      }
+      if (r?.stopReason !== "end_turn" && !r?.keptEnd) return null;
       // What comes back after its compaction, where nothing took it yet, goes first with either prompt below, as with a
       // wake's: a prompt goes anyway, and the block would else wait for a turn after it — heard once that prompt reached
       // the agent (`wakeWent`).
@@ -5798,10 +5945,15 @@ export function createAcpTurn(deps) {
             // left running and reads its answer to their end (the owner's D3 of 11-09), as long as its run waits for its
             // background commands: one bound for the run, from its first wait, whichever prompt waits.
             const tasksHeldMs = !host ? 0 : tasksUntil == null ? COMMANDS_HELD_MS : Math.max(0, tasksUntil - Date.now());
+            // Its own cancel, for a change of the chat's model or effort the turn follows from its next prompt
+            // (`followInTurn`); the model and effort it names, as the turn runs on them now (`takeSwitch`).
+            const step = new AbortController();
+            stepCtl = step;
+            hooksDue.clear();
             // What the chat's copy says to dismiss is said only to an agent with the envelope tool (`dismissOk`).
             // A prompt that ended without failing reached the agent, whatever it said — but one a Force stop gave up on,
             // and one that failed, which leaves what it carried to be said again (`reachedNow`).
-            const p = orForced(bridge.run({ ...prompted, tasksHeldMs, context: firstContext || laterContext, body: bodyWithDismiss(b, dismissOk), ...(ownTurns ? { ownTurns } : {}) })).then(
+            const p = orForced(bridge.run({ ...prompted, modelId, effort: effortSent, signal: AbortSignal.any([signal, step.signal]), tasksHeldMs, context: firstContext || laterContext, body: bodyWithDismiss(b, dismissOk), ...(ownTurns ? { ownTurns } : {}) })).then(
               (r) => {
                 if (!forced) reachedNow();
                 return r;
@@ -5814,6 +5966,7 @@ export function createAcpTurn(deps) {
             firstContext = null;
             if (doorTurn) void pumpReports(doorTurn, p);
             return p.finally(() => {
+              if (stepCtl === step) stepCtl = null;
               tasksWait = false;
               steerTo(null);
               // A compaction the agent never said the end of ends with its prompt: the next one is not held for it.
@@ -5856,7 +6009,9 @@ export function createAcpTurn(deps) {
           answered.push(result);
           // What the turn still owes goes to the agent as its next prompt, in the same session and run, within this
           // request (AC6-1, AC6-D4), after the turn so far; the turn is the prompts' together.
-          for (let words = ownCycle ? null : await owed(result); words; words = await owed(result)) {
+          for (let owes = ownCycle ? null : await owed(result); owes; owes = await owed(result)) {
+            // The change of the chat's model or effort the turn follows from here goes with it (`followSwitch`).
+            const words = followSwitch(owes);
             const soFar = run.agent?.archive() || { work: [], final: [] };
             const asked = followedBody(body, soFar, words);
             run.agent?.prompted(words);

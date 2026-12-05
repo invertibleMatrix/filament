@@ -24,6 +24,8 @@
 //   ~fail-calls      the same after two model calls, each with its usage
 //   ~nextfails       an echo, and the thread's next turn fails on the plan's usage limit, saying and spending nothing
 //   ~reroute         an echo, Codex having moved the turn to gpt-6-nano (model/rerouted)
+//   ~nextreroute     (anywhere in a turn's words) the thread's next turn Codex moves off the model it was started on,
+//                    to gpt-6-nano
 //   ~stray-child     a sub-agent thread of this thread's that no reported call spawned
 //   ~slow            words, then nothing until interrupted
 //   ~ask             a question for the person (requestUserInput)
@@ -1427,7 +1429,11 @@ async function handle(msg) {
       running.set(p.threadId, { id: turnId, onInterrupt: null });
       const thread = threads.get(p.threadId);
       if (thread) thread.heard = [...(thread.heard || []), text];
+      // A turn a `~nextreroute` turn before it marked: Codex moves it off the model it was started on.
+      const rerouted = !!thread?.rerouteNext;
+      if (thread) thread.rerouteNext = /~nextreroute\b/.test(text);
       reply({ turn: { id: turnId, status: "inProgress", items: [] } });
+      if (rerouted) notify("model/rerouted", { threadId: p.threadId, turnId, fromModel: String(p.model || "gpt-6-astra"), toModel: "gpt-6-nano", reason: "capacity" });
       return play(p.threadId, turnId, text);
     }
     case "turn/steer": {

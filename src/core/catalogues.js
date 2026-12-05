@@ -816,6 +816,23 @@ export function agentKey(u) {
     "agent"
   );
 }
+/** @type {readonly import("./switch-kind.js").SwitchPart[]} */
+const CODEX_FOLLOWS = Object.freeze(["model", "effort"]);
+/** @type {readonly import("./switch-kind.js").SwitchPart[]} */
+const FOLLOWS_NONE = Object.freeze([]);
+/**
+ * What of a change of the chat's model a coding agent follows inside its running turn (the owner's of 12-05: "i should
+ * be able to switch models and efforts in a running turn"), as the parts of it its next step sends (core/switch-kind.js
+ * `SwitchPart`): Codex names the model and the effort at each `turn/start` on a thread, so a turn interrupted at a quiet
+ * step goes on in the same thread on another of its models or levels (app/acp-turn.js `followInTurn`). None for every
+ * other agent: its next turn takes the change. A move to another engine, provider or account each one follows, by
+ * ending its turn there.
+ * @param {{ type?: string, acp?: { command?: string } } | null | undefined} u
+ * @returns {readonly import("./switch-kind.js").SwitchPart[]}
+ */
+export function agentFollowsInTurn(u) {
+  return u?.type === "codex" ? CODEX_FOLLOWS : FOLLOWS_NONE;
+}
 /**
  * An upstream's program by its name alone: its command's file, without its folder or its extension, in lower case.
  * @param {{ acp?: { command?: string } } | null | undefined} u

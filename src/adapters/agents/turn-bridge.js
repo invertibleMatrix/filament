@@ -289,7 +289,11 @@ const ASK_IDS = new WeakMap();
  * and names none of them: what runs after a call runs at its end, the call named by what ACP says of it.
  * `endsUnhooked`: with `hooks`, it may end its turn without its hook as its turn would end — Antigravity 1.5.15, where a
  * refusal at its own ask ends it (the probe's `hooks.stopAfterAskRefused`) —, so what that hook would have carried goes
- * with the prompt its end sends where none came; an agent without it runs that hook at every end. `shellPatches`: with
+ * with the prompt its end sends where none came; an agent without it runs that hook at every end. `hookAfterEnd`: with
+ * `hooks`, its stream says a call ended before its hook after that call runs (Codex 0.163, the trait
+ * `hooks.postToolItems`), which it runs after each call its hook before named but its own apply_patch that failed
+ * (codex-rs tools/registry.rs): the call's step ends with that hook, which a cancel at the call's end would leave to
+ * land on its next prompt (app/acp-turn.js `hooksDue`). `shellPatches`: with
  * `hooks`, a patch its model runs through its shell (`apply_patch <<'EOF'`) the agent applies itself, its hooks seeing
  * the command alone (Codex 0.163: codex-rs apply-patch invocation.rs): the person's hooks see that command's patch as
  * its files' calls too (core/codex-items.js `shellPatch`). `rewrites`: with `hooks`, a hook before a call may hand the
@@ -301,7 +305,7 @@ const ASK_IDS = new WeakMap();
  * counts the history's turns of them as seen (acp/prompt.js `tookWithin`), so the next message never hands the turn
  * back as one the session missed (a later prompt of the turn counts the turn's own whole: `ownTurnsSeen`).
  * @typedef {import("../../core/media.js").SteerImage} SteerImage
- * @typedef {{ at: "live" | "next" | "queued" | "none", send: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean | "after">, interrupt?: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean>, images?: boolean, vetoes?: true, hooks?: true, hookMost?: HookMost, atStop?: true, beforeModel?: true, endsUnhooked?: true, shellPatches?: true, rewrites?: true, prompts?: true, fork?: SteerFork, heard?: (text: string) => void }} Steer
+ * @typedef {{ at: "live" | "next" | "queued" | "none", send: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean | "after">, interrupt?: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean>, images?: boolean, vetoes?: true, hooks?: true, hookMost?: HookMost, atStop?: true, beforeModel?: true, endsUnhooked?: true, hookAfterEnd?: true, shellPatches?: true, rewrites?: true, prompts?: true, fork?: SteerFork, heard?: (text: string) => void }} Steer
  */
 /**
  * The most bytes of Filament's words (UTF-8) one answer of the agent's hook after a call, and of the one as its turn

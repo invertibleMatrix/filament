@@ -5,7 +5,7 @@
 // fork. One live turn per session; a second sender gets 409 and the steer mailbox.
 import { createHash, randomBytes } from "node:crypto";
 import { outputCeiling, findRoute, findUpstream, renderUpstreamModel, priceCardFor, upstreamSupports, oneMToAdd } from "../../core/routing.js";
-import { agentKey, agentTitle } from "../../core/catalogues.js";
+import { agentFollowsInTurn, agentKey, agentTitle } from "../../core/catalogues.js";
 import { leadingTeams, teamsOn } from "../../core/teams-on.js";
 import { isAgentUpstream } from "../../core/schema.js";
 import { nameIn, CARRY_WORDS } from "../../core/context-words.js";
@@ -465,8 +465,8 @@ export function settingsChangeOfLine(line) {
  * Filament's loop one of LOOP_CARRIES, null for the chat's own;
  * `cannot` why the running turn cannot follow it, as the turn said once handed it (the next turn runs on it, unless
  * the person says step again, which has the turn weigh it again);
- * `stays` why the running turn's engine follows no change of its kind inside a turn (`TurnSwitch.takes`): the turn
- * stays on what it runs on, and its next turn runs on the change;
+ * `stays` why the running turn's engine follows no such change inside a turn (`TurnSwitch.takes`): the turn stays on
+ * what it runs on, and its next turn runs on the change;
  * `knobs` the switch knobs it was weighed at (switch-runs-on.js `switchKnobsOf`).
  * @typedef {ReturnType<typeof switchKind> & { id: number, name: string, problem: string | null, follows: boolean | null,
  *   carry: string | null, cannot: string | null, stays: string | null, to: import("../../core/switch-kind.js").RunsOn, knobs: string, at: number }} PendingSwitch
@@ -477,10 +477,11 @@ export function settingsChangeOfLine(line) {
  * that it may follow (`pending`); `handed`: the change the turn was handed to follow, until it says it did; `soFar`: how
  * to read what the turn holds so far, as its engine handed it over (`SwitchHook.soFar`), null until it did; `moving`:
  * the move to another engine the turn ends for, from the step its engine said so (`SwitchHook.moving`); `takes`: the
- * kinds of change its engine follows inside the turn and why it follows no other, null for every kind (`switchStart`).
+ * parts of a change its engine follows inside the turn, any move to another engine besides, and why it follows no
+ * other, null for every change (`switchStart`).
  * @typedef {{ on: import("../../core/switch-kind.js").RunsOn, name: string, knobs: string, pending: PendingSwitch | null,
  *   handed: PendingSwitch | null, soFar: (() => import("../pipeline/context.js").SwitchSoFar | null) | null, moving: PendingSwitch | null,
- *   takes: { kinds: import("../../core/switch-kind.js").SwitchKind[], why: string } | null }} TurnSwitch
+ *   takes: { parts: readonly import("../../core/switch-kind.js").SwitchPart[], why: string } | null }} TurnSwitch
  */
 
 /**
@@ -4802,17 +4803,20 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   /**
    * What a turn on the chat's settings as its start reads them runs on (switch-runs-on.js `runsOnOf`): the side of a
    * switch the running turn holds. None where the chat names no model. What its engine follows inside the turn: Filament's
-   * loop every change, at its next round; a coding agent a move to another engine, provider or account alone, which
-   * ends its turn at its next step (acp-turn.js `moveIfAsked`), another model or level of its own waiting for its next
-   * turn.
+   * loop every change, at its next round; a coding agent a move to another engine, provider or account, which ends its
+   * turn at its next step (acp-turn.js `moveIfAsked`), and another model or level of its own where its catalogue says it
+   * sends one at its next step (core/catalogues.js `agentFollowsInTurn`: Codex, in the same thread), any other waiting
+   * for its next turn.
    * @param {any} cfg @param {any} eff @param {any} chain @returns {TurnSwitch | null}
    */
   function switchStart(cfg, eff, chain) {
     try {
       const read = runsOnOf(cfg, eff, chain.model);
       if (!read) return null;
+      const parts = read.runsOn.agent ? agentFollowsInTurn(findUpstream(cfg, read.runsOn.upstream)) : null;
+      const who = sideName(cfg, read.runsOn, read.name);
       /** @type {TurnSwitch["takes"]} */
-      const takes = read.runsOn.agent ? { kinds: ["engine"], why: `${sideName(cfg, read.runsOn, read.name)} takes a change of its model or effort at its next turn, not inside the one running` } : null;
+      const takes = parts ? { parts, why: parts.length ? `${who} takes a change of its ${parts.join(" or ")} inside the running turn, any other at its next turn` : `${who} takes a change of its model or effort at its next turn, not inside the one running` } : null;
       return { on: read.runsOn, name: read.name, knobs: switchKnobsOf(eff, chain.model), pending: null, handed: null, soFar: null, moving: null, takes };
     } catch (/** @type {any} */ e) {
       log("warn", `sessions: session ${chain.id}: what its turn runs on was not read (${e?.message || e}): a change of its model or effort reaches its next turn`);
@@ -4877,7 +4881,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     let next = null;
     if (read && k && k.kind !== "none") {
       const same = !!before && before.knobs === knobs && before.kind === k.kind && before.name === read.name;
-      const stays = sw.takes && !sw.takes.kinds.includes(k.kind) ? sw.takes.why : null;
+      // A move to another engine every engine follows, by ending its turn; any other change where each part of it is one
+      // the engine sends at its next step.
+      const stays = sw.takes && k.kind !== "engine" && !k.changed.every((p) => sw.takes?.parts.includes(p)) ? sw.takes.why : null;
       next = { ...k, id: same ? before.id : ++switchIds, name: read.name, problem: read.problem, follows: same ? before.follows : null, carry: same ? before.carry : null, cannot: same ? before.cannot : null, stays, to: read.runsOn, knobs, at: same ? before.at : now() };
     }
     const moved = JSON.stringify(switchView({ ...sw, pending: before })) !== JSON.stringify(switchView({ ...sw, pending: next }));
