@@ -31,14 +31,15 @@ export const SIDE_LINE_LEAST = 20_000;
 
 // Regexes that describe model families. Kept as plain strings so they are editable in the UI.
 export const FAMILIES = {
-  adaptiveOnly: "claude-(fable|mythos|opus-5|opus-4[-.]?[78]|sonnet-5)",
-  rejectsDisabled: "claude-(fable|mythos)",
-  noAdaptive: "claude-(haiku|sonnet-4[-.]?5|opus-4[-.]?[0-5]$|3[-.])",
-  displayCapable: "claude-(fable|mythos|opus-5|opus-4[-.]?[678]|sonnet-5|sonnet-4[-.]?6)",
-  noSampling: "claude-(fable|mythos|opus-5|opus-4[-.]?[78]|sonnet-5)",
+  adaptiveOnly: "claude-(fable|mythos|opus-5|opus-4[-.]?[78]|sonnet-5|haiku-5)",
+  rejectsDisabled: "claude-(fable|mythos|opus-5[-.]5)",
+  betweenTools: "claude-sonnet-5[-.]5",
+  noAdaptive: "claude-(haiku-[34]|sonnet-4[-.]?5|opus-4[-.]?[0-5]$|3[-.])",
+  displayCapable: "claude-(fable|mythos|opus-5|opus-4[-.]?[678]|sonnet-5|sonnet-4[-.]?6|haiku-5)",
+  noSampling: "claude-(fable|mythos|opus-5|opus-4[-.]?[78]|sonnet-5|haiku-5)",
   noXhigh: "claude-(opus|sonnet)-4[-.]?6",
-  noEffort: "claude-(haiku|sonnet-4[-.]?5|opus-4[-.]?[0-5]$|3[-.])",
-  fastMode: "claude-opus-(5([-.]5)?|4[-.]?8)$",
+  noEffort: "claude-(haiku-[34]|sonnet-4[-.]?5|opus-4[-.]?[0-5]$|3[-.])",
+  fastMode: "claude-(opus-5([-.]5)?|fable-5[-.]2|mythos-5[-.]2)$",
   longWindow: "claude-(opus-4[-.]?[78]|opus-5|sonnet-5|fable-5[-.]1)",
 };
 
@@ -61,7 +62,7 @@ export const RULES = group(
         "boolean",
         true,
         'Convert the legacy `{type:"enabled", budget_tokens}` shape into `{type:"adaptive"}` for adaptive-only models.',
-        "Claude Opus 4.7+, Opus 5, Sonnet 5 and Fable reject `budget_tokens` with HTTP 400. Agents built on older SDKs still send the legacy shape; this makes them work.",
+        "Claude Opus 4.7+, Opus 5, Sonnet 5, Haiku 5.5 and Fable reject `budget_tokens` with HTTP 400. Agents built on older SDKs still send the legacy shape; this makes them work.",
       ),
       adaptiveOnlyModels: p(
         "regex",
@@ -73,7 +74,13 @@ export const RULES = group(
         "regex",
         FAMILIES.rejectsDisabled,
         'Models that reject `thinking.type:"disabled"` (thinking is always on).',
-        "For these the shim removes a `disabled` value instead of forwarding it, avoiding a 400.",
+        "For these the shim removes a `disabled` value instead of forwarding it, avoiding a 400. Fable, Mythos and Opus 5.5 lower their thinking by effort alone.",
+      ),
+      betweenToolsModels: p(
+        "regex",
+        FAMILIES.betweenTools,
+        'Models that turn thinking off with `thinking.type:"between_tools"` instead of `disabled`.',
+        "Claude Sonnet 5.5 returns HTTP 400 for `disabled`. For these a `disabled` value is sent as `between_tools`: the model does not think before it answers, and writes short updates between tool calls. The API takes it at effort `high` or below, where `capWhenThinkingDisabled` keeps it.",
       ),
       noAdaptiveModels: p(
         "regex",
@@ -170,7 +177,7 @@ export const RULES = group(
         "enum",
         "high",
         "Maximum effort to send when thinking is disabled.",
-        "Opus 5 returns 400 for `xhigh`/`max` with thinking disabled. `none` disables the cap.",
+        "Opus 5 and Haiku 5.5 return 400 for `xhigh`/`max` with thinking disabled, as Sonnet 5.5 does with `between_tools`. `none` disables the cap.",
         { options: ["none", "low", "medium", "high"] },
       ),
     }),

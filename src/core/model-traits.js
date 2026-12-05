@@ -18,11 +18,14 @@ const LONG = Object.freeze([200_000, 1_000_000]);
 
 /** First match wins; patterns are tested case-insensitively against the model name as it is sent (path dropped). @type {readonly ModelTraits[]} */
 export const MODEL_TRAITS = Object.freeze([
-  // Anthropic (docs, September 2026). Haiku 4.5, Sonnet 4.5 and the older Opus take no effort field; Opus and Sonnet
-  // 4.6 have no xhigh. The 1M window is generally available on 4.6 and newer at the standard price — Filament still
-  // starts a session at 200K, so a longer history is a choice, not a surprise on the bill.
+  // Anthropic (docs and the API, December 2026). Haiku 4.5, Sonnet 4.5 and the older Opus take no effort field; Opus and
+  // Sonnet 4.6 have no xhigh; Opus 5.5 and Haiku 5.5 use medium when none is sent. The 1M window is generally available
+  // on 4.6 and newer at the standard price — Filament still starts a session at 200K, so a longer history is a choice,
+  // not a surprise on the bill.
   { match: FAMILIES.noEffort, efforts: [] },
   { match: FAMILIES.noXhigh, efforts: ["low", "medium", "high", "max"], effortDefault: "high", windows: LONG },
+  { match: "claude-opus-5[-.]5", efforts: ALL, effortDefault: "medium", windows: LONG },
+  { match: "claude-haiku-5", efforts: ALL, effortDefault: "medium" },
   { match: FAMILIES.longWindow, efforts: ALL, effortDefault: "high", windows: LONG },
   { match: "claude-(fable|mythos|opus-5|sonnet-5)", efforts: ALL, effortDefault: "high" },
   // Claude Code's own aliases: `opus`, `sonnet` are today's Opus and Sonnet; Haiku takes no effort.

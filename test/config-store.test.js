@@ -13,6 +13,7 @@ import {
   loadConfig,
   normalizeConfig,
   portOption,
+  validateConfig,
 } from "../src/services/config/store.js";
 import { globalLayer, resolveSettings } from "../src/services/session-settings.js";
 import { workspaceSetting } from "../src/app/agent/workspace-kind.js";
@@ -154,4 +155,14 @@ test("a stored Worktree off loads as Where they edit's Session folder; a chat's 
   assert.deepEqual([auto.agentLoop.subagents.workspace, where(auto)], ["auto", "auto"], "Auto picked later holds");
   const chosen = normalizeConfig({ agentLoop: { subagents: { worktree: false, workspace: "patch" } } });
   assert.deepEqual([chosen.agentLoop.subagents.workspace, chosen.agentLoop.subagents.worktree, where(chosen)], ["patch", true, "patch"], "a choice of its own beside it stands");
+});
+
+// (fails before: yes for betweenToolsModels — the pattern Sonnet 5.5's `between_tools` is read by (12-05) was saved
+// unchecked, and shaping would meet a pattern that cannot be read)
+test("every thinking family's pattern is checked as a regular expression before it is saved", () => {
+  for (const key of ["adaptiveOnlyModels", "rejectsDisabledModels", "betweenToolsModels", "noAdaptiveModels", "displayModels"]) {
+    const cfg = normalizeConfig({ rules: { thinking: { [key]: "claude-(" } } });
+    assert.ok(validateConfig(cfg).errors.includes(`rules.thinking.${key} is not a valid regular expression`), key);
+  }
+  assert.ok(!validateConfig(normalizeConfig({})).errors.some((e) => e.startsWith("rules.thinking.")), "the defaults read");
 });

@@ -28,7 +28,9 @@ const rules = () => mergeRules();
 describe("model traits: what a family takes", () => {
   test("Claude, Grok and GPT families carry their levels, defaults and windows", () => {
     assert.deepEqual(builtinEffortsOf("claude-opus-5-5"), ["low", "medium", "high", "xhigh", "max"]);
-    assert.equal(traitsOf("claude-opus-5-5")?.effortDefault, "high");
+    // Opus 5.5 uses medium when no level is sent, one below Opus 5's high (Anthropic's docs, read 12-05); this line
+    // said high until then.
+    assert.equal(traitsOf("claude-opus-5-5")?.effortDefault, "medium");
     assert.deepEqual(traitsOf("claude-opus-5-5")?.windows, [200_000, 1_000_000]);
     assert.deepEqual(builtinEffortsOf("claude-sonnet-4-6"), ["low", "medium", "high", "max"], "Sonnet 4.6 has no xhigh");
     assert.deepEqual(builtinEffortsOf("anthropic/claude-haiku-4-5-20251001"), [], "a dated Haiku takes no effort field");
@@ -50,7 +52,7 @@ describe("model traits: what a family takes", () => {
   });
 
   test("the picker's effort offer: known levels, never a guess", () => {
-    assert.deepEqual(effortOffer("claude-opus-5-5", rules()), { via: "setting", levels: ["low", "medium", "high", "xhigh", "max"], default: "high" });
+    assert.deepEqual(effortOffer("claude-opus-5-5", rules()), { via: "setting", levels: ["low", "medium", "high", "xhigh", "max"], default: "medium" });
     assert.equal(effortOffer("glm-5.3", rules()), null);
     assert.equal(effortOffer("claude-haiku-4-5", rules()), null, "no levels: nothing to offer");
     const noMax = mergeRules({ effort: { suffixes: ["low", "medium", "high", "xhigh"] } });
@@ -406,11 +408,14 @@ describe("a harness turn carries the tuning to the wire", () => {
     return seen.slice();
   };
 
-  test("model.effort reaches the wire (the loop's wrap used to drop it); max needs thinking", async () => {
+  // Until 12-05 this test held max at high with no thinking budget set ("Opus rejects it otherwise"). The API took max
+  // on claude-opus-5-5 with no thinking object that day, thinking adaptively as it does by default, so the cap only
+  // dropped the level chosen.
+  test("model.effort reaches the wire (the loop's wrap used to drop it); max with or without a thinking budget", async () => {
     const id = await session("claude-opus-5-5");
     await patch(id, { patch: { model: { effort: "max" } } });
     let calls = await turn(id);
-    assert.equal(calls[0].effort, "high", "thinking off: the rules cap max at high (Opus rejects it otherwise)");
+    assert.equal(calls[0].effort, "max", "no thinking object: the model's own adaptive thinking takes max");
     await patch(id, { patch: { model: { thinking: { budget: 16000 } } } });
     calls = await turn(id);
     assert.equal(calls[0].effort, "max");

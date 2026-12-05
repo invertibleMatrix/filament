@@ -352,7 +352,7 @@ export function validateConfig(cfg) {
       }
     }
   };
-  for (const pat of ["adaptiveOnlyModels", "rejectsDisabledModels", "noAdaptiveModels", "displayModels"])
+  for (const pat of ["adaptiveOnlyModels", "rejectsDisabledModels", "betweenToolsModels", "noAdaptiveModels", "displayModels"])
     rx(cfg.rules?.thinking?.[pat], `rules.thinking.${pat}`);
   rx(cfg.rules?.speed?.models, "rules.speed.models");
   rx(cfg.rules?.tools?.forcedToolChoiceModels, "rules.tools.forcedToolChoiceModels");

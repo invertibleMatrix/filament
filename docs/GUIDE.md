@@ -1948,8 +1948,8 @@ documented in the Parameters reference (Docs page → "Every parameter"); here i
 
 | Group | In plain words |
 |---|---|
-| `thinking` | Which thinking configuration goes upstream: keep the tool's (`client`), force `adaptive`, `disabled`, or `strip`. Converts the legacy `{enabled, budget_tokens}` shape into `adaptive` for models that need it, sets `display: summarized` so thinking is visible, removes `disabled` for models that reject it, and strips unsigned thinking blocks from history. |
-| `effort` | Where effort comes from (suffix, then the tool, then a default), which levels are allowed, what to do with an unsupported level (`clamp`, `drop`, `pass`), per-model caps (Opus/Sonnet 4.6 have no `xhigh`; Haiku has no effort), and the cap when thinking is off. |
+| `thinking` | Which thinking configuration goes upstream: keep the tool's (`client`), force `adaptive`, `disabled`, or `strip`. Converts the legacy `{enabled, budget_tokens}` shape into `adaptive` for models that need it, sets `display: summarized` so thinking is visible, removes `disabled` for models that reject it (Sonnet 5.5 is sent `between_tools`, its own way to turn thinking off), and strips unsigned thinking blocks from history. |
+| `effort` | Where effort comes from (suffix, then the tool, then a default), which levels are allowed, what to do with an unsupported level (`clamp`, `drop`, `pass`), per-model caps (Opus/Sonnet 4.6 have no `xhigh`; Haiku 4.5 has no effort), and the cap when thinking is turned off. A request with no thinking object keeps its level: the model then thinks by its own default. |
 | `speed` | Anthropic fast mode: only when asked (`-fast`), always, or never; which models accept it; the beta flag. |
 | `translate` | Cross-format translation on or off, whether reasoning crosses formats, the default `max_tokens` for OpenAI-style requests that have none, and which OpenAI length field to use. |
 | `params` | Fields to strip (sampling parameters that Claude 4.7+ rejects, by default), `max_tokens` default / minimum / maximum, whether to force streaming on or off, and whether OpenAI streams should ask for a usage chunk. |

@@ -335,7 +335,10 @@ export function shapeAnthropic({ body: input, rules, requested, upstreamModel, c
         `thinking adaptive -> enabled budget ${thinking.budget_tokens} (model has no adaptive mode)`,
       );
     }
-    if (thinking.type === "disabled" && matches(t.rejectsDisabledModels, model)) {
+    if (thinking.type === "disabled" && matches(t.betweenToolsModels, model)) {
+      thinking = { type: "between_tools" };
+      changes.push("thinking disabled -> between_tools (the model turns thinking off so)");
+    } else if (thinking.type === "disabled" && matches(t.rejectsDisabledModels, model)) {
       thinking = undefined;
       changes.push("thinking.disabled removed (model cannot disable thinking)");
     }
@@ -369,7 +372,9 @@ export function shapeAnthropic({ body: input, rules, requested, upstreamModel, c
   }
   if (thinking) body.thinking = thinking;
   else delete body.thinking;
-  const thinkingDisabled = !thinking || thinking.type === "disabled";
+  // Thinking turned off by name: no thinking object is the model's own default, which thinks on the current models and
+  // takes every level they have on the older ones (the API, 12-05).
+  const thinkingDisabled = !!thinking && (thinking.type === "disabled" || thinking.type === "between_tools");
 
   // Thinking blocks without a signature (from an ACP agent or another provider) are rejected by Anthropic when
   // replayed; drop them from earlier assistant turns. Signed blocks stay so the cache prefix is untouched.
@@ -396,7 +401,7 @@ export function shapeAnthropic({ body: input, rules, requested, upstreamModel, c
     thinkingDisabled,
     changes,
     caps,
-  }); // no thinking object at all counts as disabled (Opus 5 rejects xhigh/max then too)
+  });
   if (level) {
     if (clientEffort !== level)
       changes.push(`effort ${clientEffort ? `${clientEffort} -> ` : ""}${level} (from ${source})`);

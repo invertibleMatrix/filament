@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mergeRules, parseModelSuffix, shapeAnthropic, shapeOpenAI, shapeHeaders } from "../src/rules.js";
 import { upstreamModelOf } from "../src/app/plan.js";
 import { findRoute } from "../src/core/routing.js";
+import { traitsOf } from "../src/core/model-traits.js";
 
 const rules = mergeRules();
 const req = (model) => parseModelSuffix(model, rules);
@@ -146,7 +147,55 @@ test("upstreamModelOf: a route that keeps the effort suffix forwards the client'
   assert.equal(at("gpt-5"), "gpt-5");
 });
 
-test("a request with no thinking object is treated as thinking-disabled for effort caps", () => {
-  const { body } = shapeAnthropic({ body: { model: "claude-opus-5", max_tokens: 100, output_config: { effort: "max" }, messages: [{ role: "user", content: "hi" }] }, rules, requested: req("claude-opus-5") });
-  assert.notEqual(body.output_config?.effort, "max", JSON.stringify(body.output_config));
+// This test asserted the opposite until 12-05: that a request with no thinking object counts as thinking disabled and
+// so has its effort capped at high. The API said otherwise that day (claude-opus-5-5, claude-opus-5, claude-sonnet-5-5
+// and claude-haiku-5-5 think by default and took max and xhigh with no thinking object; claude-opus-4-8 took max
+// without thinking), so the cap held every loop turn, which sends no thinking object unless the chat sets a budget,
+// to high on every model.
+// (fails before: yes — the request went at high, the level chosen dropped without a word to the person)
+test("a request with no thinking object keeps the effort chosen; thinking turned off by name caps it", () => {
+  const shape = (/** @type {string} */ name, /** @type {any} */ thinking) =>
+    shapeAnthropic({ body: { model: name, max_tokens: 100, ...(thinking ? { thinking } : {}), output_config: { effort: "max" }, messages: [{ role: "user", content: "hi" }] }, rules, requested: req(name) }).body;
+  for (const name of ["claude-opus-5", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"]) assert.equal(shape(name).output_config?.effort, "max", name);
+  assert.equal(shape("claude-opus-5-max").output_config?.effort, "max", "a suffix's level as well");
+  assert.equal(shape("claude-opus-5", { type: "disabled" }).output_config?.effort, "high", "disabled thinking keeps the cap");
+});
+
+// What the API took on 12-05, request by request (Claude API, anthropic-version 2023-06-01): Haiku 5.5 refused
+// `thinking.type: "enabled"` with a 400 and took adaptive thinking, `display`, and every level low to max; Opus 5.5
+// refused `disabled` with a 400; Sonnet 5.5 refused `disabled` with a 400 naming `between_tools`, and took that;
+// Opus 5 took `disabled` at low; Opus 4.8 refused `speed` with a 400; Opus 5.5 and Fable 5.2 took `speed: "fast"`.
+// (fails before: yes — Haiku 5.5 read as Haiku 4.5: a thinking budget it refuses and no effort; `disabled` forwarded
+// to Opus 5.5 and Sonnet 5.5; fast mode asked of Opus 4.8 and never of Fable 5.2)
+test("the Claude 5.5 generation is shaped as the API takes it", () => {
+  const shape = (/** @type {string} */ name, /** @type {any} */ over = {}) =>
+    shapeAnthropic({ body: { model: name, max_tokens: 32000, messages: [{ role: "user", content: "hi" }], ...over }, rules, requested: req(name) }).body;
+
+  const haiku = shape("claude-haiku-5-5-low", { thinking: { type: "enabled", budget_tokens: 16000 }, temperature: 0.5 });
+  assert.deepEqual(haiku.thinking, { type: "adaptive", display: "summarized" });
+  assert.equal(haiku.output_config?.effort, "low");
+  assert.equal(haiku.temperature, undefined, "a sampling value it refuses goes");
+  assert.equal(shape("claude-haiku-5-5-max").output_config?.effort, "max");
+  const older = shape("claude-haiku-4-5-low", { thinking: { type: "adaptive" } });
+  assert.deepEqual(older.thinking, { type: "enabled", budget_tokens: 16000 }, "Haiku 4.5 keeps its budget");
+  assert.equal(older.output_config, undefined, "and takes no effort");
+
+  const opus55 = shape("claude-opus-5-5-low", { thinking: { type: "disabled" } });
+  assert.equal(opus55.thinking, undefined);
+  assert.equal(opus55.output_config?.effort, "low");
+  assert.deepEqual(shape("claude-opus-5-low", { thinking: { type: "disabled" } }).thinking, { type: "disabled" }, "Opus 5 turns it off itself");
+
+  const sonnet55 = shape("claude-sonnet-5-5-max", { thinking: { type: "disabled" } });
+  assert.deepEqual(sonnet55.thinking, { type: "between_tools" });
+  assert.equal(sonnet55.output_config?.effort, "high", "between_tools at high or below");
+
+  assert.equal(shape("claude-opus-4-8-fast").speed, undefined);
+  assert.equal(shape("claude-opus-5-5-fast").speed, "fast");
+  assert.equal(shape("claude-fable-5-2-fast").speed, "fast");
+
+  assert.equal(traitsOf("claude-opus-5-5")?.effortDefault, "medium");
+  assert.equal(traitsOf("claude-haiku-5-5")?.effortDefault, "medium");
+  assert.deepEqual(traitsOf("claude-haiku-5-5")?.efforts, ["low", "medium", "high", "xhigh", "max"]);
+  assert.deepEqual(traitsOf("claude-haiku-4-5")?.efforts, []);
+  assert.equal(traitsOf("claude-sonnet-5-5")?.effortDefault, "high");
 });
