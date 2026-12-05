@@ -155,8 +155,10 @@ async function runningSwitch(client, chat, { now, carry }) {
   /** @type {any} */
   const answered = await client.post(at, { when: "step", id: p.id, ...(carry ? { carry } : {}) });
   const q = answered?.switch?.pending || p;
+  // A level alone keeps the turn's cache where its model takes one inside the conversation (core/effort-marks.js).
+  const cache = q.kind === "effort" ? (q.cache === "keeps" ? ", its cache kept" : ", its cache written once more") : "";
   return {
-    lines: [moves ? `The running turn ends at its next step, and Filament starts the next turn on ${q.name}${q.carry ? `, carrying ${q.carry}` : ""}.` : `The running turn goes on on ${q.name} from its next step.`],
+    lines: [moves ? `The running turn ends at its next step, and Filament starts the next turn on ${q.name}${q.carry ? `, carrying ${q.carry}` : ""}.` : `The running turn goes on on ${q.name} from its next step${cache}.`],
     json: { running: true, pending: q, answered: "step" },
   };
 }

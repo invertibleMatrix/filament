@@ -7,8 +7,11 @@
 
 import { namesAgentUpstream } from "../../core/schema.js";
 import { agentKey } from "../../core/catalogues.js";
-import { readModelName, turnModelName } from "../../core/model-caps.js";
+import { capsAt, readModelName, turnModelName } from "../../core/model-caps.js";
+import { findRoute, findUpstream, upstreamSupports } from "../../core/routing.js";
+import { bareModel, mergeRules, takesEffortInPlace, thinkingAsSent, thinkingOff } from "../../core/shaping.js";
 import { upstreamOfModel, upstreamsOffProblem } from "../engine.js";
+import { upstreamModelOf } from "../plan.js";
 import { parseAgentModel } from "../agent/turn.js";
 
 /**
@@ -99,4 +102,29 @@ export function runsOnOf(cfg, eff, fallback = null) {
     name: turnModelName(cfg, eff, named),
     problem: problem || null,
   };
+}
+
+/**
+ * Whether a change of level alone keeps the cache of a turn of Filament's loop on `name` (core/switch-kind.js
+ * `effortKeepsCache`), planned as the pipeline plans the turn's requests: the name read and routed as the parse and
+ * route stages read it, the request going out in the loop's Anthropic format (the route's own, else the upstream's
+ * where it speaks it, app/plan.js), and the model it is sent taking a level inside the conversation at that provider
+ * with the rules in force there (core/shaping.js `takesEffortInPlace`, core/effort-marks.js). A coding agent's turn sets
+ * its own level, and is never said to.
+ * @param {any} cfg @param {string} name  the name the turn sends, at its level
+ */
+export function levelKeepsCache(cfg, name) {
+  const inner = parseAgentModel(name)?.model || name;
+  const requested = readModelName(cfg, inner);
+  const route = findRoute(cfg, requested.base) || findRoute(cfg, inner);
+  const up = route ? findUpstream(cfg, route.upstream) : null;
+  if (!route || !up || namesAgentUpstream(cfg, up.id)) return false;
+  const format = route.format && route.format !== "auto" ? route.format : upstreamSupports(up, "anthropic") ? "anthropic" : "openai";
+  if (format !== "anthropic" || !upstreamSupports(up, "anthropic")) return false;
+  const rules = mergeRules(cfg.rules, up.rules, route.rules);
+  const sent = upstreamModelOf(cfg, { upstream: up.id }, route, requested, rules);
+  const caps = capsAt(cfg, up, sent, rules);
+  // The loop never asks thinking off by name; the rules may, and the model may not take it (core/shaping.js).
+  const thinking = thinkingAsSent(undefined, { rules, model: bareModel(sent), caps });
+  return takesEffortInPlace(sent, rules, { thinkingDisabled: thinkingOff(thinking), caps });
 }

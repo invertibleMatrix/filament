@@ -16,7 +16,7 @@
 // through routing's injected lookups.
 import { EFFORT_LEVELS, UPSTREAM_TYPES, isAgentUpstream, isMachineUpstream } from "./schema.js";
 import { findRoute, findUpstream, renderUpstreamModel, listedParse, discoveredCapsFor, discoveredWindowsOf, agentWindowOf, withEffort } from "./routing.js";
-import { matches, mergeRules, parseModelSuffix, bareModel } from "./shaping.js";
+import { askedEffort, matches, mergeRules, parseModelSuffix, bareModel } from "./shaping.js";
 import { traitsOf } from "./model-traits.js";
 import { isList } from "./lists.js";
 import { contextWindowWithSource, rowFieldFor, fastMultiplierFor, flexMultiplierFor, maxOutputWithSource } from "./pricing.js";
@@ -24,7 +24,7 @@ import { contextWindowWithSource, rowFieldFor, fastMultiplierFor, flexMultiplier
 /** `agent`: a window a coding agent named itself (routing's `agentWindowOf`). @typedef {"operator" | "agent" | "endpoint" | "rules" | "builtin" | null} CapSource */
 /**
  * @typedef {{
- *   upstream: string | null, sent: string, wire: "anthropic" | "openai" | null, agent: boolean,
+ *   upstream: string | null, sent: string, wire: "anthropic" | "openai" | null, agent: boolean, levelInPlace: boolean,
  *   effort: { levels: string[] | null, source: CapSource, default: string | null, defaultSource: CapSource },
  *   fast: { available: boolean, declared: boolean | null, source: CapSource, multiplier: number | null, multiplierSource: CapSource,
  *     params: Record<string, unknown> | null, missing?: "params" },
@@ -205,6 +205,11 @@ export function capsAt(cfg, up, sent, rules = mergeRules(cfg?.rules, up?.rules))
     sent: String(sent || ""),
     wire,
     agent,
+    // Whether the provider takes a level inside the conversation (core/shaping.js `takesEffortInPlace`): Anthropic's own
+    // API, as probed 12-05 (the `anthropic` type, routing's `?beta=true` provider too). A gateway that speaks its format
+    // may refuse the entry or drop it and lose the level; another machine's Filament sends the model on to a provider
+    // this one cannot name; a coding agent sets its own level.
+    levelInPlace: up?.type === "anthropic",
     effort: effortOf(row, listed, rules, name, traits),
     fast: fastOf(row, cfg, up, sent, name, wire, rules),
     flex: flexOf(row, cfg, up, sent, wire),
@@ -289,6 +294,20 @@ export function flexParse(cfg, parsed) {
  * @param {any} cfg @param {string} name
  */
 export const readModelName = (cfg, name) => flexParse(cfg, listedParse(cfg, name) || parseModelSuffix(name, cfg?.rules));
+
+/**
+ * The level a request named `name` asks with no level of its own in its body, as Filament's own loop sends each: its
+ * effort suffix, else the default its route's rules say, in the rules' order (core/shaping.js `askedEffort`); null for
+ * the model's own. Before the model's levels fit it, as the wire fits each request's.
+ * @param {any} cfg @param {string} name
+ * @returns {string | null}
+ */
+export function levelOfName(cfg, name) {
+  const read = readModelName(cfg, name);
+  const route = findRoute(cfg, read.base) || findRoute(cfg, String(name || ""));
+  const up = route ? findUpstream(cfg, route.upstream) : null;
+  return askedEffort({ requested: read, rules: mergeRules(cfg?.rules, up?.rules, route?.rules) }).level;
+}
 
 /**
  * The session's model.flex on its name (Providers P5): `-flex` on the base, before any effort or fast suffix

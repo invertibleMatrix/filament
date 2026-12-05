@@ -79,6 +79,9 @@
  *   (adapters/agents/acp/room-step.js); null where no window is known
  * @property {SwitchHook | null} [switching]  a session turn's: the change of its chat's model or effort made while it
  *   runs (sessions/service.js `switchHook`, the owner's of 12-05)
+ * @property {string | null} [lastEndedOn]  a session turn of Filament's own loop: the name the newest turn its history holds
+ *   ended on, at its level (the turn's row, agent/turn.js `setTurnModel`) — the level the conversation's requests last
+ *   went out at, where that turn ran on the same model (core/effort-marks.js)
  */
 
 /**

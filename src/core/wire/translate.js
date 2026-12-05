@@ -5,6 +5,7 @@ import { usageFromAnthropic, usageFromOpenAI } from "./usage.js";
 import { parseKnown, createSseEventReader } from "./sse.js";
 import { INCOMPLETE_STREAM } from "./errors.js";
 import { DEFAULT_OUTPUT_TOKENS } from "../tokens.js";
+import { isEffortMark } from "../effort-marks.js";
 
 const isObj = (v) => v && typeof v === "object" && !Array.isArray(v);
 const EFFORT_OAI_TO_ANT = {
@@ -352,6 +353,7 @@ export function anthropicToOpenaiRequest(src, { maxTokensField = "max_tokens", i
     Array.isArray(src.system) ? src.system : src.system ? [{ type: "text", text: src.system }] : [],
   );
   if (sys) out.messages.push({ role: "system", content: sys });
+  let marks = 0;
   for (const m of src.messages || []) {
     if (!m) continue;
     if (m.role === "system") {
@@ -412,13 +414,16 @@ export function anthropicToOpenaiRequest(src, { maxTokensField = "max_tokens", i
     }
     if (carriedMedia.length)
       notes.push(`${mediaWords(carriedMedia)} from tool results carried in a user message after the tool messages (OpenAI tool messages take text only)`);
-    const rest = blocks.filter((b) => b.type !== "tool_result");
+    // Where the conversation's level changed (core/effort-marks.js): this format sends the level on the request alone.
+    marks += blocks.filter(isEffortMark).length;
+    const rest = blocks.filter((b) => b.type !== "tool_result" && !isEffortMark(b));
     if (rest.length || carried.length) {
       const parts = [...carried, ...rest.map((b) => openaiPart(b, notes, USER_ATTACHED))].filter(Boolean);
       const onlyText = parts.every((p) => p.type === "text");
       out.messages.push({ role: "user", content: onlyText ? parts.map((p) => p.text).join("") : parts });
     }
   }
+  if (marks) notes.push(`${marks} effort mark${marks === 1 ? "" : "s"} left out: OpenAI format sends the level on the request alone`);
   if (Array.isArray(src.tools) && src.tools.length) {
     const custom = src.tools.filter((t) => t && t.name && (t.input_schema || !t.type || t.type === "custom"));
     if (custom.length !== src.tools.length)

@@ -8,11 +8,13 @@
 // a summary that takes the first away leaves the second its own. Pure: the turn keeps and reads them (agent/turn.js),
 // the loop says what it added (agent/loop.js).
 import { pinHashOf } from "../../core/fold.js";
+import { isEffortMark } from "../../core/effort-marks.js";
 import { stripMessageMemoryBlocks } from "../../services/memory/brain.js";
 
 /**
- * What a turn's start said on its message: `head` ahead of it, `tail` after it, each a text block, in the order said.
- * @typedef {{ head: string[], tail: string[] }} Said
+ * What a turn's start said on its message: `head` ahead of it, `tail` after it, each a text block, in the order said;
+ * and the mark of a change of level its first round put after them (`mark`, core/effort-marks.js), where it did.
+ * @typedef {{ head: string[], tail: string[], mark?: import("../../core/effort-marks.js").EffortMark | null }} Said
  */
 /**
  * A turn of the chain as a request's messages are matched to it: its number, and its message's words as the archive
@@ -20,8 +22,11 @@ import { stripMessageMemoryBlocks } from "../../services/memory/brain.js";
  * @typedef {{ n: number, key: string }} TurnPin
  */
 
-/** A person's message: the user's, not the results of the model's calls alone. @param {any} m */
-const isPerson = (m) => m?.role === "user" && (typeof m.content === "string" || (Array.isArray(m.content) && m.content.some((/** @type {any} */ b) => b?.type !== "tool_result")));
+/**
+ * A person's message: the user's, not the results of the model's calls alone, nor those with the mark of where the
+ * level changed (core/effort-marks.js). @param {any} m
+ */
+const isPerson = (m) => m?.role === "user" && (typeof m.content === "string" || (Array.isArray(m.content) && m.content.some((/** @type {any} */ b) => b?.type !== "tool_result" && !isEffortMark(b))));
 
 /**
  * Which turn each of a request's person messages is, read from the newest back: a message is the newest of the turns
@@ -53,12 +58,12 @@ export function turnsOf(messages, turns, { own = false } = {}) {
 }
 
 /**
- * The message with what its turn's start said on it, as the turn said it: `head` ahead, `tail` after.
+ * The message with what its turn's start said on it, as the turn said it: `head` ahead, `tail` after, its mark last.
  * @param {any} m @param {Said} said
  */
 export function withSaid(m, said) {
   const head = (said?.head || []).map((text) => ({ type: "text", text }));
-  const tail = (said?.tail || []).map((text) => ({ type: "text", text }));
+  const tail = [...(said?.tail || []).map((text) => ({ type: "text", text })), ...(said?.mark ? [said.mark] : [])];
   if (!head.length && !tail.length) return m;
   const blocks = Array.isArray(m?.content) ? m.content : [{ type: "text", text: String(m?.content ?? "") }];
   return { ...m, content: [...head, ...blocks, ...tail] };

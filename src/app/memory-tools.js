@@ -22,7 +22,7 @@ import { saysCache } from "../core/cache-facts.js";
 import { createSseEventReader } from "../core/wire/sse.js";
 import { clip, durationWords, headChars, tailChars } from "../core/text.js";
 import { withTrace } from "../services/memory/trace.js";
-import { MEMORY_CHARS, MEMORY_WAIT_MS, REMEMBERED_KINDS, projectOf } from "../services/memory/brain.js";
+import { MEMORY_CHARS, MEMORY_WAIT_MS, REMEMBERED_KINDS, loadedMessagesText, projectOf } from "../services/memory/brain.js";
 import { RECALL_TOOL, recallAsync } from "./sessions/recall.js";
 // The recall tool (HarnessV2 §6.4) rides the same loop: the model asks for an archived turn or tool result by its
 // pointer, Filament answers from the session's archive and asks the upstream again. Offered by the session's document
@@ -408,15 +408,7 @@ async function memoryCall(scope, name, a, tally) {
       // kept, and the middle goes, said (the owner's of 11-10: a cut from the end lost the newest of a 30,000-token load).
       const budget = Math.min(30000, Math.max(200, Number(a.budget_tokens) || 4000));
       return capMiddle(
-        r.text ||
-          (r.messages
-            ? r.messages
-                .map(
-                  (m) =>
-                    `${m.role}: ${typeof m.content === "string" ? m.content : JSON.stringify(m.content)}`,
-                )
-                .join("\n\n")
-            : ""),
+        r.text || (r.messages ? loadedMessagesText(r.messages) : ""),
         Math.max(60000, budget * 4),
       );
     }

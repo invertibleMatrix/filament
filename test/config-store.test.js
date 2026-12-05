@@ -158,11 +158,13 @@ test("a stored Worktree off loads as Where they edit's Session folder; a chat's 
 });
 
 // (fails before: yes for betweenToolsModels — the pattern Sonnet 5.5's `between_tools` is read by (12-05) was saved
-// unchecked, and shaping would meet a pattern that cannot be read)
-test("every thinking family's pattern is checked as a regular expression before it is saved", () => {
+// unchecked, and shaping would meet a pattern that cannot be read; and for effort.inPlaceModels, the models a level is
+// sent to inside the conversation (12-05))
+test("every model family's pattern is checked as a regular expression before it is saved", () => {
   for (const key of ["adaptiveOnlyModels", "rejectsDisabledModels", "betweenToolsModels", "noAdaptiveModels", "displayModels"]) {
     const cfg = normalizeConfig({ rules: { thinking: { [key]: "claude-(" } } });
     assert.ok(validateConfig(cfg).errors.includes(`rules.thinking.${key} is not a valid regular expression`), key);
   }
-  assert.ok(!validateConfig(normalizeConfig({})).errors.some((e) => e.startsWith("rules.thinking.")), "the defaults read");
+  assert.ok(validateConfig(normalizeConfig({ rules: { effort: { inPlaceModels: "claude-(" } } })).errors.includes("rules.effort.inPlaceModels is not a valid regular expression"));
+  assert.ok(!validateConfig(normalizeConfig({})).errors.some((e) => e.startsWith("rules.thinking.") || e.startsWith("rules.effort.")), "the defaults read");
 });

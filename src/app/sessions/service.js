@@ -95,8 +95,9 @@ import { WAKE_HEAD, guidanceParts, isGuidance, isWatchWake } from "../../core/wa
 import { flowAskLine, isFlowDrive, isFlowEnd, isFlowNews, isFlowSaid, isFlowStart, isHandoffBlock } from "../../core/flow.js";
 import { openGraphText, planAskLine, planReadyOf } from "../../core/task-graph.js";
 import { copiedBoundary } from "./copies.js";
-import { leftAsSwitched, modelNameOf, runsOnOf, switchKnobsOf, switchKnobsRead } from "./switch-runs-on.js";
+import { leftAsSwitched, levelKeepsCache, modelNameOf, runsOnOf, switchKnobsOf, switchKnobsRead } from "./switch-runs-on.js";
 import { switchKind } from "../../core/switch-kind.js";
+import { isEffortMark } from "../../core/effort-marks.js";
 import { copyPath } from "../../core/worktree-copy.js";
 import { specKey } from "../../adapters/tools/mcp-client.js";
 
@@ -2748,13 +2749,16 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   }
 
   /**
-   * The user's message as content blocks: a string becomes one text block; a block list is taken as sent.
+   * The user's message as content blocks: a string becomes one text block; a block list is taken as sent, save a mark
+   * of where the level changed, which only Filament's loop puts on a message (core/effort-marks.js): one a client sent
+   * would set the level the conversation's requests go at.
    * @param {any} content
    */
   function contentBlocks(content) {
     if (typeof content === "string") return content.trim() ? [{ type: "text", text: content }] : null;
-    if (Array.isArray(content) && content.length && content.every((b) => b && typeof b === "object" && typeof b.type === "string")) return content;
-    return null;
+    if (!Array.isArray(content) || !content.every((b) => b && typeof b === "object" && typeof b.type === "string")) return null;
+    const blocks = content.filter((b) => !isEffortMark(b));
+    return blocks.length ? blocks : null;
   }
 
   /**
@@ -4215,6 +4219,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         // A change of the chat's model or effort made while the turn runs, which it follows at its next step where the
         // person said so (`switchHook`, the owner's of 12-05).
         ...(live.switching ? { switching: switchHook(chain, live) } : {}),
+        // Filament's own loop: the name the newest turn the model reads ended on, at its level — the level the
+        // conversation was last sent at, which a change of level since is marked against (core/effort-marks.js).
+        ...(!agentUp && viewed.at(-1)?.model ? { lastEndedOn: String(viewed.at(-1)?.model) } : {}),
       };
       const before = lastN(all);
       live.since = before;
@@ -4894,7 +4901,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const knobs = switchKnobsOf(eff, chain.model);
     const cfg = config.get();
     const read = knobs === sw.knobs ? null : runsOnOf(cfg, eff, chain.model);
-    const k = read ? switchKind(sw.on, read.runsOn) : null;
+    // A level alone keeps the loop's cache where its model takes one inside the conversation (core/effort-marks.js).
+    const k = read ? switchKind(sw.on, read.runsOn, { effortKeepsCache: !sw.on.agent && !read.runsOn.agent && levelKeepsCache(cfg, read.name) }) : null;
     /** @type {PendingSwitch | null} */
     let next = null;
     if (read && k && k.kind !== "none") {

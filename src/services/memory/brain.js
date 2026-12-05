@@ -46,6 +46,7 @@ import { COMPACTION_PROMPT_RE } from "../trim.js";
 import { localDay } from "../daily-usage.js";
 import { METRIC_DAYS, METRIC_DAYS_MAX, memoryMetrics } from "./metrics.js";
 import { normWords, segmentsOf, segmentCounts, shortestWord } from "./words.js";
+import { withoutMarks } from "../../core/effort-marks.js";
 
 export const MEMORY_TAG = "filament-memory";
 /** @param {string} t */
@@ -1145,6 +1146,14 @@ export const REMEMBERED_KINDS = Object.freeze(["fact", "rule", "preference", "de
 const KIND_REFUSAL = "memory: a memory is remembered as ";
 /** Whether a remember was refused for its kind: the caller's to fix. @param {string} message */
 export const isKindRefusal = (message) => message.startsWith(KIND_REFUSAL);
+/**
+ * A loaded session's messages as text (filament_memory_load's full view, and a load a request asked for): each its role
+ * and its words, its blocks as JSON, save a mark of where the level changed (core/effort-marks.js), Filament's alone and
+ * never the model's to read.
+ * @param {readonly any[]} messages
+ */
+export const loadedMessagesText = (messages) =>
+  messages.map((m) => `${m.role}: ${typeof m.content === "string" ? m.content : JSON.stringify(withoutMarks(m).content)}`).join("\n\n");
 /**
  * The most characters a memory's text holds, whatever its kind: what `remember` and `correct` take, and what a learning
  * run files. A text is stored whole, trimmed and its lines kept; one longer is refused, never cut, so whoever wrote it
@@ -3613,16 +3622,7 @@ export class MemoryBrain {
           ...(sit.confined ? { within: sit.project.id } : {}),
           others: !own,
         });
-        const text =
-          r?.text ||
-          (r?.messages
-            ? r.messages
-                .map(
-                  (m) =>
-                    `${m.role}: ${typeof m.content === "string" ? m.content : JSON.stringify(m.content)}`,
-                )
-                .join("\n\n")
-            : "");
+        const text = r?.text || (r?.messages ? loadedMessagesText(r.messages) : "");
         if (text) {
           const h = sit.scan
             ? sit.scan.hashAt(sit.newestIndex)

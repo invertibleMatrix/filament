@@ -38,10 +38,11 @@ import { waitedCommands } from "./commands.js";
 import { runHand, RESULT_BUDGET_BYTES, createSightingsKeeper, attendShells, takeShellExits, peekShellExits, tellShellExits, untellShellExits, changedSightings, peekSightings, forgetSighting, runningShellsOf, wakes, comeBackOf } from "../../adapters/tools/hands.js";
 import { staleNote } from "./stale.js";
 import { putSaidBack } from "./turn-said.js";
+import { effortMark, isEffortMark } from "../../core/effort-marks.js";
 import { runWebHand, isWebTool } from "../../adapters/tools/web-hands.js";
 import { callRoom, contextWindowForModel, findRoute, findUpstream, outputCeiling } from "../../core/routing.js";
 import { sessionWindowFor } from "../../core/model-families.js";
-import { modelCapsFor, readModelName, routeWires } from "../../core/model-caps.js";
+import { levelOfName, modelCapsFor, readModelName, routeWires } from "../../core/model-caps.js";
 import { parseModelSuffix } from "../../core/shaping.js";
 import { estimateTokens, estimateBodyTokens, fittedMaxTokens, lowerOutputTo, THINKING_MIN } from "../../core/tokens.js";
 import { MediaResult } from "../../core/media.js";
@@ -158,8 +159,9 @@ function saidEntries(archive, chain, self) {
   for (const s of archive.saidOf(chain)) {
     const m = archive.getMessage(s.hash)?.message;
     if (!m || m._filament_truncated || !Array.isArray(m.content)) continue;
-    const texts = m.content.map((/** @type {any} */ b) => String(b?.text ?? ""));
-    said.set(s.n, { head: texts.slice(0, s.head), tail: texts.slice(s.head) });
+    const texts = m.content.filter((/** @type {any} */ b) => !isEffortMark(b)).map((/** @type {any} */ b) => String(b?.text ?? ""));
+    const mark = m.content.find(isEffortMark);
+    said.set(s.n, { head: texts.slice(0, s.head), tail: texts.slice(s.head), ...(mark ? { mark: effortMark(mark.effort, mark.top) } : {}) });
   }
   const turns = said.size && archive.turnPinsOf ? archive.turnPinsOf(chain).filter((/** @type {any} */ t) => t.id !== String(self ?? "")) : [];
   return { said, turns };
@@ -293,6 +295,8 @@ const TURN_META = Object.freeze(["hooksStarted", "hooksSaid", "mcpSeen", "moves"
  * @property {boolean} [unattended]  a session's own turn nobody is at the page for (pipeline/context.js `unattended`)
  * @property {import("../pipeline/context.js").SwitchHook | null} [switching]  a session's own turn: a change of the
  *   chat's model or effort made while it runs, as the person chose to take it (sessions/service.js `switchHook`)
+ * @property {string | null} [lastEndedOn]  a session's own turn: the name the newest turn its history holds ended on, at
+ *   its level (pipeline/context.js `lastEndedOn`)
  */
 
 /** Where the model name `agent/<model>` points, or null when the name is not the loop's. @param {string} name */
@@ -703,7 +707,7 @@ export function createAgentLoopTurn(deps) {
   }
 
   /** @param {AgentTurnArgs} args */
-  async function runTurn({ agent, format, body, rec, res, inboundHeaders, clientAbort, memState, runEvents = false, earlier = null, weights = null, handover = null, resumeAhead = null, goesOn = null, by = null, unattended = false, switching = null }) {
+  async function runTurn({ agent, format, body, rec, res, inboundHeaders, clientAbort, memState, runEvents = false, earlier = null, weights = null, handover = null, resumeAhead = null, goesOn = null, by = null, unattended = false, switching = null, lastEndedOn = null }) {
     /** When this request began: its outcome's time (M7-D48). */
     const startedAt = Date.now();
     /** Why its request was cut: Filament's stop (`cutAll`), else its client's hang-up. */
@@ -1525,6 +1529,20 @@ export function createAgentLoopTurn(deps) {
     const keepsSaid = !!saidChain && anew && !!memState?.prep?.turn && !!archiveOf?.putMessage && !!archiveOf?.mergeTurnMeta;
     /** What waits for those lines to be kept: a mark that they were told. @type {(() => void)[]} */
     const onSaidKept = [];
+    /**
+     * The level the conversation's previous request went out at (loop.js `levelBefore`): the chat's newest turn's, its
+     * row naming the model it ended on at its level, where that is the model this turn starts on through the same
+     * provider. Undefined elsewhere — a fork's or a sub-agent's run, another model's turn, a chat with none —: no level
+     * holds there but the conversation's marks'.
+     * @type {string | null | undefined}
+     */
+    const levelBefore = (() => {
+      if (host || forked || !lastEndedOn) return undefined;
+      const was = parseAgentModel(lastEndedOn)?.model || lastEndedOn;
+      const read = readModelName(cfg, was);
+      if (read.base !== readModelName(cfg, model).base || (findRoute(cfg, was)?.upstream ?? null) !== (findRoute(cfg, model)?.upstream ?? null)) return undefined;
+      return levelOfName(cfg, was);
+    })();
     if (promptSaid) {
       messages = withNote(messages, promptSaid);
       said.tail.push(promptSaid);
@@ -1848,9 +1866,9 @@ export function createAgentLoopTurn(deps) {
     let saidKept = false;
     const keepSaid = () => {
       saidKept = true;
-      if (!keepsSaid || (!said.head.length && !said.tail.length)) return;
+      if (!keepsSaid || (!said.head.length && !said.tail.length && !said.mark)) return;
       try {
-        const stored = archiveOf.putMessage("user", { role: "user", content: [...said.head, ...said.tail].map((text) => ({ type: "text", text })) });
+        const stored = archiveOf.putMessage("user", { role: "user", content: [...[...said.head, ...said.tail].map((text) => ({ type: "text", text })), ...(said.mark ? [said.mark] : [])] });
         archiveOf.mergeTurnMeta(memState.prep.turn, { said: { head: said.head.length, hash: stored.hash } });
         for (const f of onSaidKept) f();
       } catch (e) {
@@ -2799,6 +2817,13 @@ export function createAgentLoopTurn(deps) {
         // person chose to take there.
         profile: () => profile,
         takeSwitch,
+        // Where the turn's first round asks another level than the conversation was last sent at, its message is marked
+        // (core/effort-marks.js), and the mark kept with what its start said on it, where that is kept (`keepSaid`).
+        levelBefore,
+        ...(keepsSaid ? { ownMark: (/** @type {import("../../core/effort-marks.js").EffortMark | null} */ m) => void (said.mark = m) } : {}),
+        // A turn of this chat that keeps no lines of its start would send a mark on its message once, and the message
+        // bare after: its message is never marked (a sub-agent's or a fork's run keeps its conversation whole instead).
+        ownUnmarked: !!saidChain && !keepsSaid,
         messages,
         weights,
         compact,

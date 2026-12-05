@@ -4,6 +4,7 @@
 // cut to a line's worth, or whole where a harness chat's fresh agent session is seeded (`whole`, HarnessV4_Tasks A7):
 // a turn the composition sends whole reaches the agent whole. Another model's reasoning is never replayed.
 import { carriesReturned } from "./responses.js";
+import { isEffortMark } from "../effort-marks.js";
 
 /** A message's content as text: a call's input cut at 800 characters and a result at 4,000, unless `whole`. */
 const render = (content, whole) => {
@@ -53,12 +54,13 @@ export function stripReminders(text) {
 
 /**
  * An Anthropic user message's content that only answers tool calls: tool results, and none of the person's words beside
- * them (a reminder a client adds is none of theirs). @param {unknown} content
+ * them (a reminder a client adds is none of theirs, nor a mark of where the level changed, core/effort-marks.js).
+ * @param {unknown} content
  */
 export const answersCallsOnly = (content) =>
   Array.isArray(content) &&
   content.some((b) => b?.type === "tool_result") &&
-  content.every((b) => b?.type === "tool_result" || (b?.type === "text" && !stripReminders(b.text).text) || (typeof b === "string" && !stripReminders(b).text));
+  content.every((b) => b?.type === "tool_result" || isEffortMark(b) || (b?.type === "text" && !stripReminders(b.text).text) || (typeof b === "string" && !stripReminders(b).text));
 
 /** Whether a flattened message is a turn of the person's: a user message, not one that only answers tool calls. */
 export const isUserTurn = (/** @type {{ role: string, toolResults?: boolean }} */ m) => m.role === "user" && !m.toolResults;

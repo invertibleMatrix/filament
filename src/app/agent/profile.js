@@ -8,19 +8,23 @@
 
 import { findRoute, findUpstream, renderUpstreamModel, thinkingOnWire } from "../../core/routing.js";
 import { mergeRules, parseModelSuffix } from "../../core/shaping.js";
+import { levelOfName } from "../../core/model-caps.js";
 import { estimateTokens } from "../../core/tokens.js";
 import { mediaWeights } from "../pipeline/dispatch/pdfs.js";
 import { calibFactor } from "../../services/token-calib.js";
 
 /**
  * What one round of the loop is sent with: the model's name, Filament's level, speed and tier on it; the system
- * prompt; the tools; the most a reply may write; the thinking asked for.
+ * prompt; the tools; the most a reply may write; the thinking asked for; the level its requests ask, its name's or its
+ * rules' default, null for the model's own (`effort`, core/model-caps.js `levelOfName`: where it is given, the loop
+ * marks where the conversation's level changes, core/effort-marks.js).
  * @typedef {object} RoundProfile
  * @property {string} model
  * @property {string} [system]
  * @property {readonly any[]} tools
  * @property {number} maxTokens
  * @property {{ type: string, budget_tokens: number } | null} thinking
+ * @property {string | null} [effort]
  */
 
 /**
@@ -53,6 +57,7 @@ export function profileFor(cfg, { model, system, tools, maxTokens, thinking, win
     tools,
     maxTokens,
     thinking,
+    effort: levelOfName(cfg, model),
     window: window.tokens || 0,
     windowSource: window.source,
     fixed: estimateTokens(String(system ?? "")) + estimateTokens(JSON.stringify(tools ?? [])),

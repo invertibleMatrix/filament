@@ -111,6 +111,10 @@ describe("filament set while a chat's turn runs", () => {
       assert.equal(said.code, EXIT.ok, said.text);
       assert.match(said.out.join("\n"), /\nA turn runs in this chat on agent\/brain-model: it goes on there, and its next turn uses \S+\. --now switches it at its next step\.$/);
       assert.equal((await switchOf(id))?.pending?.follows, null, "nothing was answered");
+      // (fails before: yes — the line said nothing of the cache; brain-model takes no level inside the conversation)
+      const plain = await run(["set", "model.effort", "high", "--chat", id, "--now"]);
+      assert.equal(plain.code, EXIT.ok, plain.text);
+      assert.match(plain.out.join("\n"), /\nThe running turn goes on on \S+ from its next step, its cache written once more\.$/);
       const now = await run(["set", "model.effort", "high", "--chat", id, "--now", "--json"]);
       assert.equal(now.code, EXIT.ok, now.text);
       const j = JSON.parse(now.out.join("\n"));

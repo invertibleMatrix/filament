@@ -1596,6 +1596,8 @@ test("dry-run turn: a composed message reads as text — strings as they are, to
   assert.equal(dryRunText([{ type: "thinking", thinking: "hmm hmm" }, { type: "text", text: "Done." }]), "(thinking · 7 chars)\nDone.");
   assert.equal(dryRunText(null), "");
   assert.equal(dryRunText([{ type: "odd" }]), "[odd]");
+  // (fails before: yes — a mark of where the level changed read "[filament_effort]", a block the model never gets)
+  assert.equal(dryRunText([{ type: "tool_result", content: "ok" }, { type: "filament_effort", effort: "low", top: "high" }]), "↳ tool_result · 2 chars\nok");
   // The draft is cut to what fits the query string once URL-encoded — by bytes, not characters (CJK encodes 9:1).
   const { dryRunDraft } = await import("../src/ui/lib/settings/knobs.js");
   assert.equal(dryRunDraft("hi"), "hi"); assert.equal(dryRunDraft(""), "");

@@ -41,6 +41,7 @@ export const FAMILIES = {
   noEffort: "claude-(haiku-[34]|sonnet-4[-.]?5|opus-4[-.]?[0-5]$|3[-.])",
   fastMode: "claude-(opus-5([-.]5)?|fable-5[-.]2|mythos-5[-.]2)$",
   longWindow: "claude-(opus-4[-.]?[78]|opus-5|sonnet-5|fable-5[-.]1)",
+  effortInPlace: "claude-(opus-5[-.]5|sonnet-5[-.]5|fable-5[-.]2)",
 };
 
 // ---------------------------------------------------------------------------------------------------
@@ -180,6 +181,18 @@ export const RULES = group(
         "Opus 5 and Haiku 5.5 return 400 for `xhigh`/`max` with thinking disabled, as Sonnet 5.5 does with `between_tools`. `none` disables the cap.",
         { options: ["none", "low", "medium", "high"] },
       ),
+      inPlaceModels: p(
+        "regex",
+        FAMILIES.effortInPlace,
+        "Models that take a new effort level in the middle of a conversation (on an Anthropic-format upstream).",
+        "When a chat's level changes, during a turn or between turns, Filament's agent loop marks the message where it changed. For these models the mark is sent there as the level's own entry, and the request's `output_config.effort` stays at the level the conversation's cache was written with, so the whole cache is read and nothing is written again. Any other model is sent the new level on the request itself, which writes the conversation's cache again from its first reply that thought. Not while thinking is turned off by name, and only on Anthropic's own API (an `anthropic`-type upstream): a gateway that speaks its format may refuse the entry, or drop it and the level with it, and another machine's Filament sends the model on to a provider of its own, so there the level goes on the request. Anthropic tested 12-05: Opus 5.5, Sonnet 5.5 and Fable 5.2 follow the entry from the next reply; Haiku 5.5 ignores it. Empty: no model, every change goes on the request itself.",
+      ),
+      inPlaceBeta: p(
+        "string",
+        "mid-conversation-output-config-2026-07-01",
+        "Beta flag added to the `anthropic-beta` header when a level rides the conversation.",
+        "Anthropic requires it alongside an effort entry inside `messages`. Update if Anthropic renames the beta.",
+      ),
     }),
 
     resilience: group(
@@ -282,7 +295,7 @@ export const RULES = group(
     ),
 
     speed: group(
-      "Fast mode: the same model served faster for a higher price. Anthropic's is `speed: \"fast\"` (up to 2.5x output speed for roughly double the price; research preview, Claude Opus 5.5, Opus 5 and Opus 4.8 only). Other providers ask for theirs with fields of their own — xAI's and OpenAI's priority processing is `service_tier: \"priority\"` — declared per model on the Upstreams page (`tune`: fast mode, its multiplier and its request fields). The harness offers it as the model.fast setting wherever it exists; Filament prices a fast request at the model's fastMultiplier. The other way is a flex tier (cheaper, slower; OpenAI's `service_tier: \"flex\"`), declared the same way on an OpenAI-format provider and offered as the model.flex setting — asked for with a `-flex` suffix, never together with fast mode (fast wins).",
+      "Fast mode: the same model served faster for a higher price. Anthropic's is `speed: \"fast\"` (up to 2.5x output speed for roughly double the price; research preview, Claude Opus 5.5, Opus 5, Fable 5.2 and Mythos 5.2 only). Other providers ask for theirs with fields of their own — xAI's and OpenAI's priority processing is `service_tier: \"priority\"` — declared per model on the Upstreams page (`tune`: fast mode, its multiplier and its request fields). The harness offers it as the model.fast setting wherever it exists; Filament prices a fast request at the model's fastMultiplier. The other way is a flex tier (cheaper, slower; OpenAI's `service_tier: \"flex\"`), declared the same way on an OpenAI-format provider and offered as the model.flex setting — asked for with a `-flex` suffix, never together with fast mode (fast wins).",
       {
         mode: p(
           "enum",

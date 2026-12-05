@@ -127,8 +127,9 @@ each conversation: its archive is the transcript, and every request is built fro
 - **A model or effort picked while a turn runs** asks on a card over the box: **At its next step** (recommended) or
   **From its next turn** (unanswered: the next turn). Filament's loop, Codex, Claude Code and Cursor's CLI go on in
   the same turn on another of their models or levels; another engine or account ends the turn at its next step, and
-  Filament starts the next there carrying the form chosen (what is sent meanwhile waits). A line in the conversation
-  marks the switch. From a shell: `filament set model.name <model> --chat <id> --now`. What each agent takes: skill
+  Filament starts the next there with the form chosen (what is sent meanwhile waits). A line marks the switch. On the
+  loop, a level keeps the whole cache on Opus 5.5, Sonnet 5.5 and Fable 5.2 at Anthropic's API
+  (`rules.effort.inPlaceModels`), in a turn or between turns. Shell: `filament set model.name <model> --chat <id> --now`. Each agent: skill
   **filament-coding-agents**.
 - A turn runs until the model ends it, the person stops it, or a call fails: no round cap and no clock. **Retry** under
   a failed turn of Filament's own loop goes on from its last finished round (its message is not sent again, no call

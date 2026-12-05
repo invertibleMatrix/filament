@@ -355,6 +355,7 @@ export function validateConfig(cfg) {
   for (const pat of ["adaptiveOnlyModels", "rejectsDisabledModels", "betweenToolsModels", "noAdaptiveModels", "displayModels"])
     rx(cfg.rules?.thinking?.[pat], `rules.thinking.${pat}`);
   rx(cfg.rules?.speed?.models, "rules.speed.models");
+  rx(cfg.rules?.effort?.inPlaceModels, "rules.effort.inPlaceModels");
   rx(cfg.rules?.tools?.forcedToolChoiceModels, "rules.tools.forcedToolChoiceModels");
   (cfg.rules?.effort?.modelCaps || []).forEach((c, i) => rx(c?.match, `rules.effort.modelCaps[${i}].match`));
   (cfg.rules?.params?.stripRules || []).forEach((c, i) =>

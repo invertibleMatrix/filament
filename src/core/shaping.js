@@ -2,8 +2,9 @@
 // Request shaping engine. Pure functions: take a parsed body plus merged rules, return a new body and a
 // list of human-readable changes. No I/O here so it is easy to unit test and to preview ("dry run").
 import { EFFORT_LEVELS, RULES, defaultsOf } from "./schema.js";
-import { builtinEffortsOf } from "./model-traits.js";
+import { builtinEffortsOf, traitsOf } from "./model-traits.js";
 import { ownUserAgent } from "./headers.js";
+import { hasMarks, isEffortMark, marksOf, withoutMarks } from "./effort-marks.js";
 
 const EFFORT_RANK = Object.fromEntries(EFFORT_LEVELS.map((l, i) => [l, i]));
 const isObj = (v) => v && typeof v === "object" && !Array.isArray(v);
@@ -107,30 +108,37 @@ export function allowedEffortsFor(model, rules, caps = /** @type {any} */ (null)
 const levelsFrom = (caps) =>
   caps?.effort?.source === "operator" ? " (levels from its Upstreams page row)" : caps?.effort?.source === "endpoint" ? " (levels from the provider's model list)" : "";
 
-function resolveEffort({ requested, clientEffort, rules, model, thinkingDisabled, changes, caps = /** @type {any} */ (null) }) {
-  let source = null,
-    level = null;
+/**
+ * The level a request asks, before the model's levels fit it: the first of `rules.effort.sources` that says one (the
+ * name's suffix, the client's own `output_config.effort`, the rules' default). Null for none: the model's own.
+ * @param {{ requested: { suffixEffort?: string | null }, clientEffort?: unknown, rules: any }} o
+ * @returns {{ level: string | null, source: "suffix" | "client" | "default" | null }}
+ */
+export function askedEffort({ requested, clientEffort, rules }) {
   for (const src of rules.effort.sources || []) {
-    if (src === "suffix" && requested.suffixEffort) {
-      level = requested.suffixEffort;
-      source = "suffix";
-      break;
-    }
-    if (src === "client" && typeof clientEffort === "string" && clientEffort) {
-      level = clientEffort.toLowerCase();
-      source = "client";
-      break;
-    }
-    if (src === "default" && rules.effort.default && rules.effort.default !== "none") {
-      level = rules.effort.default;
-      source = "default";
-      break;
-    }
+    if (src === "suffix" && requested.suffixEffort) return { level: requested.suffixEffort, source: "suffix" };
+    if (src === "client" && typeof clientEffort === "string" && clientEffort) return { level: clientEffort.toLowerCase(), source: "client" };
+    if (src === "default" && rules.effort.default && rules.effort.default !== "none") return { level: rules.effort.default, source: "default" };
   }
+  return { level: null, source: null };
+}
+
+function resolveEffort({ requested, clientEffort, rules, model, thinkingDisabled, changes, caps = /** @type {any} */ (null) }) {
+  const { level, source } = askedEffort({ requested, clientEffort, rules });
   if (!level) return { level: null, source: null };
+  return { level: fitEffort(level, { rules, model, thinkingDisabled, changes, caps }), source };
+}
+
+/**
+ * A level as the model is sent it: one the rules or the model do not take clamped, dropped or passed as
+ * `rules.effort.onUnsupported` says, the cap while thinking is turned off by name applied. Null where none goes.
+ * @param {string} level @param {{ rules: any, model: string, thinkingDisabled: boolean, changes: string[], caps?: any }} o
+ * @returns {string | null}
+ */
+function fitEffort(level, { rules, model, thinkingDisabled, changes, caps = null }) {
   if (!(level in EFFORT_RANK)) {
     changes.push(`effort "${level}" is not a known level, dropped`);
-    return { level: null, source };
+    return null;
   }
 
   const allowed = allowedEffortsFor(model, rules, caps);
@@ -140,21 +148,85 @@ function resolveEffort({ requested, clientEffort, rules, model, thinkingDisabled
   }
   if (allowed.size === 0) {
     changes.push(`effort removed: ${bareModel(model)} accepts no effort field${levelsFrom(caps)}`);
-    return { level: null, source };
+    return null;
   }
-  if (allowed.has(level)) return { level, source };
+  if (allowed.has(level)) return level;
 
   const mode = rules.effort.onUnsupported;
-  if (mode === "pass") return { level, source };
+  if (mode === "pass") return level;
   if (mode === "drop") {
     changes.push(`effort "${level}" not allowed for ${bareModel(model)}${levelsFrom(caps)}, dropped`);
-    return { level: null, source };
+    return null;
   }
   const lower =
     EFFORT_LEVELS.filter((l) => allowed.has(l) && EFFORT_RANK[l] <= EFFORT_RANK[level]).pop() ||
     EFFORT_LEVELS.filter((l) => allowed.has(l))[0];
   changes.push(`effort "${level}" not allowed for ${bareModel(model)}${levelsFrom(caps)}, clamped to "${lower}"`);
-  return { level: lower, source };
+  return lower;
+}
+
+/**
+ * Whether a request to `model` sends the levels its conversation's marks say where they changed (core/effort-marks.js),
+ * each as its own entry there, its own level staying where the cache was written: a model `rules.effort.inPlaceModels`
+ * names, one that takes an effort at all, thinking not turned off by name (Anthropic's rule for the entry, as read
+ * 12-05); and at a provider the planner's caps say takes it (`caps.levelInPlace`, core/model-caps.js: Anthropic's own
+ * API), the rules alone deciding where none were passed, as for fast mode. The planner's switch weighs a change of level
+ * by it, as each request is shaped by it.
+ * @param {string} model @param {any} rules @param {{ thinkingDisabled?: boolean, caps?: any }} [o]
+ */
+export function takesEffortInPlace(model, rules, { thinkingDisabled = false, caps = null } = {}) {
+  const name = bareModel(model);
+  return !thinkingDisabled && (!caps || caps.levelInPlace === true) && matches(rules.effort?.inPlaceModels, name) && !matches(rules.thinking?.noAdaptiveModels, name) && allowedEffortsFor(name, rules, caps).size > 0;
+}
+
+/**
+ * The conversation's marks sent where they stand (`takesEffortInPlace`): each after its user message as an entry of its
+ * own, `{ role: "system", content: [], output_config: { effort } }`, the request's own level the marks' `top`, the beta
+ * header asked; else taken out, the request's own level the one it asked. One entry for each mark, never one left out
+ * or added: a reply's thinking is bound to what came before it, and an entry that came and went between two requests
+ * would have the provider refuse the later one. A mark at the model's own level is sent at the level the model says it
+ * uses (core/model-traits.js), else at high, Anthropic's.
+ * @param {any} body  the shaped body, its `messages` its own copy @param {{ rules: any, model: string, inPlace: boolean,
+ *   thinkingDisabled: boolean, changes: string[], extraBetas: string[], caps?: any }} o
+ */
+function applyEffortMarks(body, { rules, model, inPlace, thinkingDisabled, changes, extraBetas, caps = null }) {
+  if (!Array.isArray(body.messages) || !hasMarks(body.messages)) return;
+  const marks = marksOf(body.messages);
+  if (!inPlace) {
+    for (const { at } of marks) body.messages[at] = withoutMarks(body.messages[at]);
+    const why = thinkingDisabled
+      ? "thinking is turned off, and a level inside the conversation goes only with thinking"
+      : caps && caps.levelInPlace !== true
+        ? `the provider at ${caps.upstream} is not Anthropic's own API, the one seen to take a level inside the conversation`
+        : `${model} takes no level inside the conversation`;
+    changes.push(`${marks.length} effort mark${marks.length === 1 ? "" : "s"} left out: ${why}, so the request's own level is the one`);
+    return;
+  }
+  /** What a mark's level goes as, said once for each level the model does not take. */
+  const fitted = new Map();
+  const fit = (/** @type {string | null} */ level) => {
+    const asked = level || traitsOf(model)?.effortDefault || "high";
+    if (!fitted.has(asked)) fitted.set(asked, fitEffort(asked, { rules, model, thinkingDisabled, changes, caps }) || traitsOf(model)?.effortDefault || "high");
+    return fitted.get(asked);
+  };
+  /** @type {any[]} */
+  const out = [];
+  for (const m of body.messages) {
+    if (m?.role !== "user" || !Array.isArray(m.content) || !m.content.some(isEffortMark)) {
+      out.push(m);
+      continue;
+    }
+    out.push(withoutMarks(m));
+    for (const b of m.content) if (isEffortMark(b)) out.push({ role: "system", content: [], output_config: { effort: fit(b.effort) } });
+  }
+  body.messages = out;
+  const top = marks[0].top;
+  const level = top ? fitEffort(top, { rules, model, thinkingDisabled, changes, caps }) : null;
+  if (level) body.output_config = { ...(isObj(body.output_config) ? body.output_config : {}), effort: level };
+  else if (isObj(body.output_config) && "effort" in body.output_config) dropEffort(body);
+  if (rules.effort.inPlaceBeta) extraBetas.push(rules.effort.inPlaceBeta);
+  const now = fit(marks[marks.length - 1].effort);
+  changes.push(`effort ${now} from the conversation's newest mark, ${marks.length} change${marks.length === 1 ? "" : "s"} of level sent where ${marks.length === 1 ? "it" : "they"} came; the request's own level stays ${level || "the model's default"}, as its cache was written`);
 }
 
 /**
@@ -300,16 +372,17 @@ function applyStreamMode(body, rules, changes) {
 // ---------------------------------------------------------------------------------------------------
 // Anthropic Messages format
 // ---------------------------------------------------------------------------------------------------
-export function shapeAnthropic({ body: input, rules, requested, upstreamModel, caps = /** @type {any} */ (null) }) {
-  const body = shallowBody(input, "messages");
-  const changes = [];
-  const model = bareModel(upstreamModel || requested.base);
-  body.model = upstreamModel || requested.base;
-  if (input.model !== body.model) changes.push(`model ${input.model} -> ${body.model}`);
 
-  // --- thinking ---
+/**
+ * The thinking object an Anthropic request to `model` goes with, from the one it asked (`asked`, none for the model's
+ * own): `rules.thinking.mode` applied, then what the model takes, then what its row or its provider's listing says.
+ * Undefined where none goes. The wire shapes each request by it, and the planner's switch weighs a change by it.
+ * @param {any} asked @param {{ rules: any, model: string, caps?: any, changes?: string[] }} o
+ * @returns {any}
+ */
+export function thinkingAsSent(asked, { rules, model, caps = null, changes = [] }) {
   const t = rules.thinking;
-  let thinking = isObj(body.thinking) ? { ...body.thinking } : undefined;
+  let thinking = isObj(asked) ? { ...asked } : undefined;
   const adaptiveOnly = matches(t.adaptiveOnlyModels, model);
   const noAdaptive = matches(t.noAdaptiveModels, model);
 
@@ -370,11 +443,30 @@ export function shapeAnthropic({ body: input, rules, requested, upstreamModel, c
     changes.push(`thinking removed (${model} takes no extended thinking: ${caps.thinking.source === "operator" ? "its row on the Upstreams page" : "its provider's listing"} says so)`);
     thinking = undefined;
   }
+  return thinking;
+}
+
+/**
+ * Whether a thinking object as sent (`thinkingAsSent`) turns thinking off by name. No thinking object is the model's
+ * own default, which thinks on the current models and takes every level they have on the older ones (the API, 12-05).
+ * @param {any} thinking
+ */
+export const thinkingOff = (thinking) => !!thinking && (thinking.type === "disabled" || thinking.type === "between_tools");
+
+export function shapeAnthropic({ body: input, rules, requested, upstreamModel, caps = /** @type {any} */ (null) }) {
+  const body = shallowBody(input, "messages");
+  const changes = [];
+  const model = bareModel(upstreamModel || requested.base);
+  body.model = upstreamModel || requested.base;
+  if (input.model !== body.model) changes.push(`model ${input.model} -> ${body.model}`);
+
+  // --- thinking ---
+  const t = rules.thinking;
+  const noAdaptive = matches(t.noAdaptiveModels, model);
+  const thinking = thinkingAsSent(body.thinking, { rules, model, caps, changes });
   if (thinking) body.thinking = thinking;
   else delete body.thinking;
-  // Thinking turned off by name: no thinking object is the model's own default, which thinks on the current models and
-  // takes every level they have on the older ones (the API, 12-05).
-  const thinkingDisabled = !!thinking && (thinking.type === "disabled" || thinking.type === "between_tools");
+  const thinkingDisabled = thinkingOff(thinking);
 
   // Thinking blocks without a signature (from an ACP agent or another provider) are rejected by Anthropic when
   // replayed; drop them from earlier assistant turns. Signed blocks stay so the cache prefix is untouched.
@@ -448,6 +540,10 @@ export function shapeAnthropic({ body: input, rules, requested, upstreamModel, c
     else if (sp.mode === "never") changes.push("speed removed (rule: never)");
     delete body.speed;
   }
+
+  // --- where the conversation's level changed (core/effort-marks.js): before the cache markers, which mark the last
+  // block of a user message ---
+  applyEffortMarks(body, { rules, model, inPlace: takesEffortInPlace(model, rules, { thinkingDisabled, caps }), thinkingDisabled, changes, extraBetas, caps });
 
   applyStrips(body, rules, model, changes);
   applyMaxTokens(body, rules, changes);

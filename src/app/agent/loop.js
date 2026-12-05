@@ -30,6 +30,7 @@ import { modeHeardIn, modeToSay } from "../../core/mode-words.js";
 import { dateToSay } from "../../core/date-words.js";
 import { createQuiet } from "../../core/quiet.js";
 import { switchWords } from "../../core/switch-kind.js";
+import { markNewest, topOf } from "../../core/effort-marks.js";
 import { cardOf } from "../../core/tool-vocab.js";
 import { editsSaid } from "../../core/call-place.js";
 import { inBrief, withoutArtifactFiles } from "../../core/messages.js";
@@ -226,6 +227,14 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  * @property {(() => SwitchTaken | null) | null} [takeSwitch]  at each round's start, before the profile is read: takes a
  *   change of the chat's model or effort the person chose to take while the turn runs, moving the profile, and says what
  *   it took, or null
+ * @property {string | null} [levelBefore]  the level the conversation's previous request went out at, on the model and
+ *   provider the turn runs on (the chat's previous turn's, agent/turn.js); null for the model's own, absent where none
+ *   did: where the turn's first round asks another, its message is marked (core/effort-marks.js)
+ * @property {(mark: import("../../core/effort-marks.js").EffortMark | null) => void} [ownMark]  the mark of a change of
+ *   level the turn's own message carries as its first round goes out, or null for none: kept with it as what its start
+ *   said is (agent/turn-said.js), so every later turn sends it as this one does
+ * @property {boolean} [ownUnmarked]  the turn's own message is never marked: a turn of a chat that keeps no lines of its
+ *   start (agent/turn.js `keepsSaid`) would send the mark once, and the message bare after
  * @property {string} [model]  the backing model (an ordinary route name), where `profile` is not given
  * @property {any[]} messages  the client's conversation, Anthropic-shaped
  * @property {import("../../core/tokens.js").BlockWeights | null} [weights]  what the conversation's blocks weigh, as
@@ -662,6 +671,15 @@ async function loopTurn(a, ctl) {
   const first = profileNow();
   let { model, system, tools, maxTokens } = first;
   let thinkingParam = first.thinking ?? null;
+  /** The level the round's name asks, null for the model's own; absent where the profile says none (no marks then). */
+  let levelAsked = "effort" in first ? first.effort ?? null : undefined;
+  /**
+   * The level the conversation's previous request went out at, its marks aside (core/effort-marks.js `topOf`), on the
+   * model and provider the turn runs on: the chat's previous turn's at the first round, this turn's own after it.
+   * Undefined where none did.
+   * @type {string | null | undefined}
+   */
+  let levelBase = a.levelBefore;
   let offered = new Set(tools.map((t) => t.name));
   // A graph task's sub-agent is offered report (HarnessV3-TaskGraph G2-4): its run ends with one, which its result
   // carries, and it is asked for one once as it would end without. One that carries it refused in words — the main
@@ -683,6 +701,7 @@ async function loopTurn(a, ctl) {
     const p = profileNow();
     ({ model, system, maxTokens } = p);
     thinkingParam = p.thinking ?? null;
+    levelAsked = "effort" in p ? p.effort ?? null : undefined;
     if (p.tools === tools) return;
     tools = p.tools;
     offered = new Set(tools.map((t) => t.name));
@@ -3643,6 +3662,8 @@ async function loopTurn(a, ctl) {
         compactStoodDown = false;
         overflowRetried = false;
         capNoted = false;
+        // Another model, provider or window holds no cache of the conversation's: no level holds there but its marks'.
+        levelBase = undefined;
         if (took.changed.includes("model") || took.changed.includes("upstream")) {
           unboundRetried = false;
           imagesRefused = "";
@@ -3719,6 +3740,22 @@ async function loopTurn(a, ctl) {
         kind: "window",
         text: `(Filament: the turn reached the ${comp.window.toLocaleString()}-token context window and compaction cannot make the request fit (≈${overBy.toLocaleString()} tokens with the system prompt and tools); ${above("the work so far")}. Run /autofit to summarize the oldest turns into one, then send again — or send a smaller message, fold the earlier turns from the compaction card (/compaction), or switch to a model with a larger window.)`,
       });
+    }
+    // Where the level this round asks is not the one the conversation holds — a switch taken, a change between turns, a
+    // fold that took the marks that held it — the newest message, which has not gone out, is marked (core/effort-marks.js):
+    // a model that takes a level inside the conversation is sent it there and reads its whole cache, any other is sent it
+    // on the request (core/shaping.js). Last before the call, so nothing put on the message after lands past its mark. The
+    // turn's own message keeps its mark with what its start said on it (`ownMark`), so later turns send it as this one.
+    if (levelAsked !== undefined) {
+      const own = convo.length === workFrom;
+      // A mark the turn's message could not keep is never put on it (`ownUnmarked`), as its start's lines are not
+      // (`saidAt`): its level rides the request where no earlier mark holds one, else holds from the turn's first results.
+      if (!(own && a.ownUnmarked)) {
+        const { newest, mark } = markNewest(convo, levelAsked, levelBase);
+        if (newest !== convo.at(-1)) convo[convo.length - 1] = newest;
+        if (own) a.ownMark?.(mark);
+      }
+      levelBase = topOf(convo, levelAsked);
     }
     round++;
     go("planning", `round ${round}`);

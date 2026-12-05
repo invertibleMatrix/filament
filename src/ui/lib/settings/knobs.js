@@ -243,7 +243,9 @@ export function mapCells(preview, { minPct = 1.5 } = {}) {
 export function dryRunText(content) {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return content == null ? "" : JSON.stringify(content);
-  return content.map((b) => {
+  // A mark of where the chat's level changed (core/effort-marks.js `EFFORT_MARK`; a page never imports core) is no
+  // block the model reads: the wire sends it as the request's level, or as a level of its own where it came.
+  return content.filter((b) => b?.type !== "filament_effort").map((b) => {
     if (!b || typeof b !== "object") return String(b);
     if (b.type === "text") return String(b.text ?? "");
     if (b.type === "tool_use" || b.type === "server_tool_use") return `⚙ ${b.name || "tool"}(${JSON.stringify(b.input ?? {})})`;

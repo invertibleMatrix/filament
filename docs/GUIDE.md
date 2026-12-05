@@ -1161,7 +1161,7 @@ How effort reaches each kind of upstream:
 
 | Upstream | Effort becomes |
 |---|---|
-| Anthropic and Anthropic-compatible | `output_config.effort`, capped per model (`rules.effort.modelCaps`), removed for models without effort. |
+| Anthropic and Anthropic-compatible | `output_config.effort`, capped per model (`rules.effort.modelCaps`), removed for models without effort. In Filament's agent loop, a chat's change of level on a model that takes one inside the conversation (`rules.effort.inPlaceModels`), on Anthropic's own API, goes where it came, as its own entry, the request's level staying the one its cache was written at. |
 | OpenAI-compatible | `reasoning_effort` (or `reasoning.effort` when the tool used that shape). |
 | Coding agents | Part of the model id when the agent spells effort that way (Cursor: `grok-4.6-xhigh`), a session option when the agent offers one (Claude Code: `effort` with default/low/medium/high/xhigh/max), otherwise ignored with a note. |
 | Qoder cloud | Ignored (Qoder's models pick their own). |
@@ -1949,7 +1949,7 @@ documented in the Parameters reference (Docs page → "Every parameter"); here i
 | Group | In plain words |
 |---|---|
 | `thinking` | Which thinking configuration goes upstream: keep the tool's (`client`), force `adaptive`, `disabled`, or `strip`. Converts the legacy `{enabled, budget_tokens}` shape into `adaptive` for models that need it, sets `display: summarized` so thinking is visible, removes `disabled` for models that reject it (Sonnet 5.5 is sent `between_tools`, its own way to turn thinking off), and strips unsigned thinking blocks from history. |
-| `effort` | Where effort comes from (suffix, then the tool, then a default), which levels are allowed, what to do with an unsupported level (`clamp`, `drop`, `pass`), per-model caps (Opus/Sonnet 4.6 have no `xhigh`; Haiku 4.5 has no effort), and the cap when thinking is turned off. A request with no thinking object keeps its level: the model then thinks by its own default. |
+| `effort` | Where effort comes from (suffix, then the tool, then a default), which levels are allowed, what to do with an unsupported level (`clamp`, `drop`, `pass`), per-model caps (Opus/Sonnet 4.6 have no `xhigh`; Haiku 4.5 has no effort), and the cap when thinking is turned off. A request with no thinking object keeps its level: the model then thinks by its own default. `inPlaceModels` (Opus 5.5, Sonnet 5.5, Fable 5.2) and `inPlaceBeta`: the models a chat's change of level is sent to inside the conversation, so their whole cache is kept (see [Switching the model or effort while a turn runs](#switching-the-model-or-effort-while-a-turn-runs)). |
 | `speed` | Anthropic fast mode: only when asked (`-fast`), always, or never; which models accept it; the beta flag. |
 | `translate` | Cross-format translation on or off, whether reasoning crosses formats, the default `max_tokens` for OpenAI-style requests that have none, and which OpenAI length field to use. |
 | `params` | Fields to strip (sampling parameters that Claude 4.7+ rejects, by default), `max_tokens` default / minimum / maximum, whether to force streaming on or off, and whether OpenAI streams should ask for a usage chunk. |
@@ -9209,7 +9209,14 @@ it:
 
 - **Filament's own loop** takes a level, fast mode, the tier, another model, the same model through another provider
   and another window, at the start of its next round, before any call goes out. A level keeps the system prompt and
-  the tools byte for byte; another model gets the system prompt written for it and its own reply room, and the old
+  the tools byte for byte. On Claude Opus 5.5, Sonnet 5.5 and Fable 5.2 (`rules.effort.inPlaceModels`) it keeps the
+  whole cache too: the change goes into the conversation where it came, after the newest results (Anthropic's
+  per-message effort, with its beta header), and every request after goes at the level the cache was written at,
+  the newest change holding from where it stands; the card says *its cache kept*. On any other model, and at any
+  provider but Anthropic's own API (an `anthropic`-type upstream; a gateway that speaks its format, or another
+  machine's Filament, which sends the model on to a provider of its own), the level rides the request, which writes the conversation's cache once more from its first reply that thought; the card says
+  *written once more*. A level changed between turns goes the same way, on the turn's message. Another model gets the
+  system prompt written for it and its own reply room, and the old
   model's thinking leaves (the new one cannot read it). Where the conversation is past the new model's line, room is
   made first: by the old model from its cache while it is warm and the session's summary writer lets it fork it, else
   by the writer chosen for the new one (the card names which). A model that cannot run the turn as it stands (one
