@@ -89,6 +89,13 @@ export const roomWords = (failed = null) =>
     : "[Filament: your context reached the compaction line the person set, so your turn was paused and your context compacted: the summary above stands for your work before it.]";
 
 /**
+ * Filament's word that carries a coding agent's turn on once it was paused to follow a change of its model or effort
+ * (adapters/agents/acp/room-step.js `follow`) that was not made: the person took it back by the time its session could
+ * be set on it, or its session did not take it. The session is set back to what it ran on.
+ */
+export const SWITCH_GONE = "[Filament: your turn was paused for a change of your model or effort that the person made while it ran, and the change was not made: go on with the task from where you left off.]";
+
+/**
  * A carry-on prompt read back: each part's words, whose they are and where they begin in it — its opening line and the
  * parts' heads are Filament's own. Null where `text` is no prompt `carryOnPrompt` writes, so nothing else reads as one.
  * @param {string} text @returns {{ text: string, by: SentBy, at: number }[] | null}

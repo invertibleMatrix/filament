@@ -39,7 +39,7 @@ import { heldAtStart, heldOpened, heldUnknownSaid, heldWanted } from "./own-agen
 import { grokRefusal, heldCall, refusesAtCall } from "./held-calls.js";
 import { chatKeyOf } from "../chat-servers.js";
 import { LOOP_TOOLS_OF, MCP_CHANGE_BLOCK, mcpChangeNote } from "../../../core/mcp-change.js";
-import { applySessionSettings, askingMode } from "./configure.js";
+import { applySessionSettings, askingMode, restoreSession, sessionAsIs, setsModel } from "./configure.js";
 import { composePrompt, countTaken, DEFAULT_STEERING_PROMPT, doorBlocks, modeAhead, modeBlocks, steerPrompt, told, tookWithin, unheard } from "./prompt.js";
 import { handsOffOf, toolsOffBlocks } from "../../../core/tools-off.js";
 import { addedBlocks } from "../../../core/added-folders.js";
@@ -47,7 +47,7 @@ import { createTextReader, createUpdateReader, turnUsage, diffLineCounts, CURSOR
 import { declinedWords, refusedPrompt } from "../../../core/refusal-words.js";
 import { createNextStep } from "./next-step.js";
 import { ROOM_LEFT, createRoomStep } from "./room-step.js";
-import { carryOnPrompt, roomWords } from "../../../core/relay-words.js";
+import { SWITCH_GONE, carryOnPrompt, roomWords } from "../../../core/relay-words.js";
 import { createQueued } from "./queued.js";
 import { createOpenEnd } from "./open-end.js";
 import { LIST_WAIT_MS, leftRunning, leftRunningWords, startedSince } from "../left-running.js";
@@ -5794,10 +5794,11 @@ export class AcpBridge extends TurnBridge {
    *   onEvent?: (ev: any) => any, signal?: AbortSignal | null, force?: AbortSignal | null, mode?: string | null,
    *   conversationId?: string | null, effort?: string | null, resumeSessionId?: string | null, mcpBase?: string | null,
    *   chain?: string | null, context?: import("../context.js").AgentContext | null, bare?: boolean, tasksHeldMs?: number,
-   *   ownTurns?: number, lineNow?: (() => number | null) | null }} opts
+   *   ownTurns?: number, lineNow?: (() => number | null) | null, follow?: import("../turn-bridge.js").FollowHook | null }} opts
    *   `ownTurns`: a later prompt of the request's own turn, the user turns its history holds of that turn so far
    *   (prompt.js `ownTurnsSeen`). `lineNow`: the chat's compaction line as it stands, read at each step (a chat's own
    *   turn; none for a side agent's), so a line moved under what the agent holds makes room in its turn (room-step.js).
+   *   `follow`: a change of the chat's model or effort, read at each step, which the turn follows there (room-step.js).
    * @param {{ flat: any[], convKey: string, cwd: string, turn?: BridgeTurn | null }} at
    */
   async #runTurn(
@@ -5822,6 +5823,7 @@ export class AcpBridge extends TurnBridge {
       tasksHeldMs = 0,
       ownTurns = 0,
       lineNow = null,
+      follow = null,
     },
     { flat, convKey, cwd, turn = null },
   ) {
@@ -6536,15 +6538,21 @@ export class AcpBridge extends TurnBridge {
     // the agent wait for the cycle that runs them (its cancel would answer their prompts cancelled, which no probe has
     // read yet), nor while one of its own agents works beside the turn, nor once the person sent the plan the agent
     // proposed back (its adapter ended the turn for it).
+    const roomed = !!lineNow && profile.cancelKeepsWork && sessionCan(proc).reportsCompaction;
+    // A change of the chat's model or effort the person said step to while the turn runs (`follow`, the owner's of 12-05:
+    // "i should be able to switch models and efforts in a running turn"), on an agent whose cancel keeps the turn's work:
+    // followed at the same step, under the same guards, and set on the session before the turn goes on (`followSwitch`).
+    const follows = !!follow && profile.cancelKeepsWork;
     const room =
-      lineNow && profile.cancelKeepsWork && sessionCan(proc).reportsCompaction
+      roomed || follows
         ? createRoomStep({
             cancel,
             running: () => out.tools.some((t) => t.status !== "completed" && t.status !== "failed"),
             due: () => {
+              if (!roomed) return false;
               let line = null;
               try {
-                line = lineNow();
+                line = lineNow?.() ?? null;
               } catch {}
               const held = heldNow();
               if (!line || line <= 0 || !held || !ownOut || stopping() || turn.planBack) return false;
@@ -6555,8 +6563,44 @@ export class AcpBridge extends TurnBridge {
               const at = pointOf(conv).point?.at ?? null;
               return held >= line && at != null && at > line && !queued?.waiting() && !agentsAtWork() && offersCompact();
             },
+            follow: () => follows && !!ownOut && !stopping() && !turn.planBack && !queued?.waiting() && !agentsAtWork() && !!followAsk(),
           })
         : null;
+    /** What the turn runs on: the model and effort its prompts were sent with, and a change of them it followed since. */
+    let runOn = { modelId: modelId ?? null, effort: effort ?? null };
+    /** What the session was set to last: what the turn runs on, or a change it is being set on (`followSwitch`). */
+    let setOn = runOn;
+    /** The session's own level of effort, which a change back to the model's default sets it to: none where it names none. */
+    const ownLevel = () => (conv.effortOptions || []).find((/** @type {string} */ e) => String(e).toLowerCase() === "default") ?? null;
+    /**
+     * The change of the chat's model or effort waiting for the agent's next step (`follow`), where the session takes it:
+     * another model by a name no session is set to (`default`: configure.js `setsModel`), one the agent takes only as
+     * its process starts (`modelSelection` "arg", its session offering no model option), or runs in a process of its own
+     * (Claude Code's that its variable names, `#customModel`), and a change back to the model's default level where the
+     * session names no such level to set, are said it cannot (`follow.cannot`): its next turn runs on them. Null where
+     * none waits.
+     * @returns {import("../turn-bridge.js").FollowAsk | null}
+     */
+    const followAsk = () => {
+      const ask = follow?.asked() ?? null;
+      if (!ask) return null;
+      const who = agentTitle(upstream);
+      const own = (/** @type {string | null} */ m) => this.#customModel(upstream, m, proc.key);
+      const why =
+        ask.modelId === setOn.modelId
+          ? null
+          : !setsModel(conv, ask.modelId)
+            ? `${who} sets no model by the name ${ask.modelId} inside its session, so its next turn runs on it`
+            : own(ask.modelId) !== own(setOn.modelId)
+              ? `${who} runs ${ask.modelId} in a process of its own, so its next turn runs on it`
+              : !conv.modelConfig && modelSelection(acp) !== "session"
+                ? `${who} takes its model as its process starts, so its next turn runs on ${ask.modelId}`
+                : null;
+      const level = !why && ask.effort == null && setOn.effort != null && !ownLevel() ? `${who}'s session names no default level to go back to inside the turn` : null;
+      if (!why && !level) return ask;
+      follow?.cannot(ask.id, /** @type {string} */ (why || level));
+      return null;
+    };
     /**
      * Room was made and what the agent holds after it leaves too little under the line (room-step.js `ROOM_LEFT`): it
      * is the last made in this turn, as another would come after little work, or land past the line at once.
@@ -6584,7 +6628,7 @@ export class AcpBridge extends TurnBridge {
       const { step: _was, ...point } = out.point;
       out.point = step ? { ...point, step: true } : point;
     };
-    if (room) pointSteps(true);
+    if (roomed) pointSteps(true);
     /**
      * Words into the turn wait while room is made at the chat's line, from the turn's cancel until it goes on (room-step.js
      * `idle`): a prompt queued then would run ahead of the turn's own, and words into it would meet none. Where a stop
@@ -6750,9 +6794,11 @@ export class AcpBridge extends TurnBridge {
       // it: the one before a call keeps the fork to reading, the one as its turn would end holds it for the verdict.
       const ways = readProfile(proc.initResult).sessions;
       const forks = held.claude.pre && held.claude.stop && !!ways.fork && !!(ways.delete || ways.close) && conv.mcpNative !== true && conv.steering !== true && turn.bridge !== "full" && turn.bridge !== "native";
+      // A change of the chat's model or effort is followed at the agent's next step, within this run (`follows`).
       const hooked = {
         ...held.steer,
         ...(forks ? { fork: { can: () => this.#forkable(turn), weigh: (/** @type {string} */ prompt, /** @type {AbortSignal} */ signal) => this.#weighFork(turn, upstream, prompt, signal) } } : {}),
+        ...(follows ? { follows: /** @type {const} */ ("step") } : {}),
       };
       // Words that take the turn over go as a prompt of their own, which agy's model reads as the person's: Filament's
       // own go at the end of its next tool answer instead (`prompts`, checkpoint.js "tool-answer"). An agent with no way
@@ -6858,6 +6904,62 @@ export class AcpBridge extends TurnBridge {
         else if (!after) weighAfter = true;
         return roomWords();
       };
+      /**
+       * The session set on `side` as a turn's start sets its model and effort (configure.js), what the agent answered said
+       * in the turn's notes as there; a change back to the model's default level sets the session's own (`ownLevel`). Its
+       * mode stays as the turn made it (`modeAsIs`): the agent's own move into its plan, or the mode its plan was accepted in.
+       * → why the session is not on what of `side` moved from what it was set to last, where it is not (the agent refused
+       * it, offers none such, or answered with another: configure.js `missed`); null where it is.
+       * @param {{ modelId: string | null, effort: string | null }} side @returns {Promise<string | null>}
+       */
+      const setSession = async (side) => {
+        const from = setOn;
+        const level = side.effort ?? (from.effort != null ? ownLevel() : null);
+        const done = await applySessionSettings({ proc, conv, acp, modelId: side.modelId, typed: upstream.models || [], keyed: this.#keyedOf(upstream.id).names, effort: level, mode: null, modeOverride: null, modeAsIs: true, notes, structured, signal, step: (s) => onEvent({ type: "step", ...s }), facts: out }).catch((e) => {
+          if (!signal?.aborted) throw e;
+          return null;
+        });
+        setOn = { modelId: side.modelId, effort: side.effort };
+        out.agentModel = answeringModel(null, out, conv);
+        return (side.modelId !== from.modelId && done?.missed.model) || (side.effort !== from.effort && done?.missed.effort) || null;
+      };
+      /**
+       * A change of the chat's model or effort the turn was cancelled to follow (room-step.js `moved`): the session is set
+       * on it as it stands, and again as it stands once the agent answered, as the person may change it meanwhile; once it
+       * runs on the change last asked, the change is the turn's (`follow.took`, in the same step as that ask). One the
+       * session did not take is said it cannot, with why. One not taken leaves the session as it stood at the step, set
+       * back by the agent's own values for it (configure.js `restoreSession`), the agent told the change was not made.
+       * → Filament's word the turn goes on with; null where a stop came meanwhile, which ends the turn.
+       * @returns {Promise<string | null>}
+       */
+      const followSwitch = async () => {
+        const was = sessionAsIs(conv);
+        let asked = followAsk();
+        while (asked && (asked.modelId !== setOn.modelId || asked.effort !== setOn.effort)) {
+          const missed = await setSession(asked);
+          if (stopping()) return null;
+          if (missed) {
+            follow?.cannot(asked.id, `${agentTitle(upstream)}'s session did not take it inside the turn, as ${missed}: its next turn starts on it`);
+            asked = null;
+            break;
+          }
+          asked = followAsk();
+        }
+        const took = asked ? (follow?.took(asked.id) ?? null) : null;
+        if (took) {
+          runOn = setOn;
+          return took;
+        }
+        if (setOn !== runOn) {
+          await restoreSession({ proc, conv, was, notes, signal }).catch((e) => {
+            if (!signal?.aborted) throw e;
+          });
+          if (stopping()) return null;
+          setOn = runOn;
+          out.agentModel = answeringModel(null, out, conv);
+        }
+        return SWITCH_GONE;
+      };
       // The session has what the prompt carries once it goes out: a turn stopped before this told it nothing, and the
       // next tells it again (the bug report's L21).
       told(conv, { userTurns, command, skipped });
@@ -6874,25 +6976,29 @@ export class AcpBridge extends TurnBridge {
       results.push(answer);
       resultsAt = heardAt(answer);
       // A turn cancelled at its next step goes on there, as its next prompt: with the words waiting for it (AC-D6), each
-      // one sent by then, in its order, under whose it is; and where it was cancelled to make room at the chat's line
-      // (room-step.js), once the agent compacted, with Filament's word of it ahead of them.
+      // one sent by then, in its order, under whose it is; where it was cancelled to make room at the chat's line
+      // (room-step.js), once the agent compacted, with Filament's word of it ahead of them; and where it was cancelled to
+      // follow a change of the chat's model or effort, once its session runs on it, with Filament's word of that.
       // A stop, however it came, ends it there; so does the person sending back the plan the agent proposed, which its
       // adapter answers as a cancel.
       while ((next || room) && results.at(-1)?.stopReason === "cancelled" && !stopping() && !turn.planBack) {
         const made = room?.take() ? await makeRoom() : null;
         if (stopping()) break;
+        const moved = room?.moved() ? await followSwitch() : null;
+        if (stopping()) break;
         const words = next?.take() ?? null;
-        if (made == null && words == null) break;
-        const carried = ask([{ type: "text", text: carryOnPrompt([...(made != null ? [{ text: made, by: /** @type {const} */ ("filament") }] : []), ...(words || [])]) }]);
-        // The turn goes on: words held while room was made go into it now.
+        if (made == null && moved == null && words == null) break;
+        const filaments = [made, moved].flatMap((text) => (text != null ? [{ text, by: /** @type {const} */ ("filament") }] : []));
+        const carried = ask([{ type: "text", text: carryOnPrompt([...filaments, ...(words || [])]) }]);
+        // The turn goes on: words held while the step was cut go into it now.
         room?.went();
         const answer = await carried;
         results.push(answer);
         resultsAt = heardAt(answer);
       }
-      // Only a prompt of the loop above goes on after a cancel: no room is made past it, and words held for a cancel the
+      // Only a prompt of the loop above goes on after a cancel: no step is cut past it, and words held for a cancel the
       // agent's own end came before go now.
-      room?.stop();
+      room?.end();
       room?.went();
       /** Filament's words the turn went on with already: each carries it on once, whichever call they refused. @type {Set<string>} */
       const carriedPast = new Set();
@@ -7040,10 +7146,10 @@ export class AcpBridge extends TurnBridge {
       }
       reader.flush();
       next?.end();
-      // Words held while room was made go now: the turn is over, and they go as the next message.
-      room?.stop();
+      // Words held while the step was cut go now: the turn is over, and they go as the next message.
+      room?.end();
       room?.went();
-      if (room) pointSteps(offersCompact());
+      if (roomed) pointSteps(offersCompact());
       if (stopped) await this.#leftRunning({ stopped, upstream, notes, onEvent });
       // The windows as the turn left them, a failed turn's too: one stopped by the plan shows the window that ran out.
       if (out.account !== undefined) out.account = this.#accountRecord(upstream.id);

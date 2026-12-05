@@ -231,7 +231,8 @@ function costSoFar(s, usd) {
 // With `~holds <n>`, its context holds n tokens as it starts (`usage_update`); with `~stepcompact`, it then compacts its
 // own context and hands its summary over (`compacting`), its context left at 31,000; a `/compact` the session is asked for
 // after the cancel (FAKE_ACP_OWN_COMPACT) keeps what it did for the prompt that carries it on, as Claude Code compacts
-// a cancelled turn's work in (the parity probe's `lineStep`). Under FAKE_ACP_STEERING it takes words steered in, and
+// a cancelled turn's work in (the parity probe's `lineStep`). With `~stepplan`, the agent moves itself into its plan
+// mode as it starts, as Claude's EnterPlanMode does. Under FAKE_ACP_STEERING it takes words steered in, and
 // reads them as Claude Code reads a steer, once the call that runs as they come has ended: its echo of them (a raw
 // user message) right after that call's end.
 // Its account as claude-agent-acp 0.76 says it (AC3-6): FAKE_ACP_AUTH declares `_meta.authStatus` and pushes
@@ -2854,6 +2855,10 @@ async function handle(m) {
       notify(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "stepping… " } });
       const holding = /~holds (\d+)/i.exec(text);
       if (holding) notify(sessionId, { sessionUpdate: "usage_update", used: Number(holding[1]), size: 200000 });
+      if (/~stepplan\b/i.test(text)) {
+        s.mode = "plan";
+        notify(sessionId, { sessionUpdate: "current_mode_update", currentModeId: "plan" });
+      }
       if (/~stepcompact\b/i.test(text)) {
         const own = compacting(sessionId, "u_sc", raw, false);
         own.start();

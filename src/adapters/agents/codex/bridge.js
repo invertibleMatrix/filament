@@ -2736,10 +2736,13 @@ export class CodexBridge extends TurnBridge {
       // A fork of the thread weighs the person's note while Codex works on (k16, MT-20), where its version forks a thread
       // and Filament's hooks reach the turn: the fork's verdict goes to Codex with them, as Filament's own words do.
       const forks = !!hooked.hooks && codexProfile(proc.version).sessions.fork ? { fork: { can: () => this.#forkable(turn), weigh: (/** @type {string} */ prompt, /** @type {AbortSignal} */ s) => this.#weighFork(turn, upstream, prompt, s) } } : {};
+      // Each `turn/start` names its model and effort: a change of the chat's the turn follows from its next prompt, in
+      // the same thread (`follows`, app/acp-turn.js `followInTurn`).
       /** @type {import("../turn-bridge.js").Steer} */
       const steer = {
         at: "live",
         images: true,
+        follows: "prompt",
         ...hooked,
         ...forks,
         send: countTaken(conv, userTurns, async (text, images = []) => {

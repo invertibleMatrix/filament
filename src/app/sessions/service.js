@@ -5,7 +5,7 @@
 // fork. One live turn per session; a second sender gets 409 and the steer mailbox.
 import { createHash, randomBytes } from "node:crypto";
 import { outputCeiling, findRoute, findUpstream, renderUpstreamModel, priceCardFor, upstreamSupports, oneMToAdd } from "../../core/routing.js";
-import { agentFollowsInTurn, agentKey, agentTitle } from "../../core/catalogues.js";
+import { agentFollowsInTurn, agentHoldsLineInTurn, agentKey, agentTitle } from "../../core/catalogues.js";
 import { leadingTeams, teamsOn } from "../../core/teams-on.js";
 import { isAgentUpstream } from "../../core/schema.js";
 import { nameIn, CARRY_WORDS } from "../../core/context-words.js";
@@ -478,10 +478,11 @@ export function settingsChangeOfLine(line) {
  * to read what the turn holds so far, as its engine handed it over (`SwitchHook.soFar`), null until it did; `moving`:
  * the move to another engine the turn ends for, from the step its engine said so (`SwitchHook.moving`); `takes`: the
  * parts of a change its engine follows inside the turn, any move to another engine besides, and why it follows no
- * other, null for every change (`switchStart`).
+ * other, with whether its session keeps the compaction line of the window the turn began in (`line`, core/catalogues.js
+ * `agentHoldsLineInTurn`), null for every change (`switchStart`).
  * @typedef {{ on: import("../../core/switch-kind.js").RunsOn, name: string, knobs: string, pending: PendingSwitch | null,
  *   handed: PendingSwitch | null, soFar: (() => import("../pipeline/context.js").SwitchSoFar | null) | null, moving: PendingSwitch | null,
- *   takes: { parts: readonly import("../../core/switch-kind.js").SwitchPart[], why: string } | null }} TurnSwitch
+ *   takes: { parts: readonly import("../../core/switch-kind.js").SwitchPart[], why: string, line: boolean } | null }} TurnSwitch
  */
 
 /**
@@ -4813,10 +4814,11 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     try {
       const read = runsOnOf(cfg, eff, chain.model);
       if (!read) return null;
-      const parts = read.runsOn.agent ? agentFollowsInTurn(findUpstream(cfg, read.runsOn.upstream)) : null;
+      const agent = read.runsOn.agent ? findUpstream(cfg, read.runsOn.upstream) : null;
+      const parts = read.runsOn.agent ? agentFollowsInTurn(agent) : null;
       const who = sideName(cfg, read.runsOn, read.name);
       /** @type {TurnSwitch["takes"]} */
-      const takes = parts ? { parts, why: parts.length ? `${who} takes a change of its ${parts.join(" or ")} inside the running turn, any other at its next turn` : `${who} takes a change of its model or effort at its next turn, not inside the one running` } : null;
+      const takes = parts ? { parts, why: parts.length ? `${who} takes a change of its ${parts.join(" or ")} inside the running turn, any other at its next turn` : `${who} takes a change of its model or effort at its next turn, not inside the one running`, line: agentHoldsLineInTurn(agent) } : null;
       return { on: read.runsOn, name: read.name, knobs: switchKnobsOf(eff, chain.model), pending: null, handed: null, soFar: null, moving: null, takes };
     } catch (/** @type {any} */ e) {
       log("warn", `sessions: session ${chain.id}: what its turn runs on was not read (${e?.message || e}): a change of its model or effort reaches its next turn`);
@@ -4875,21 +4877,45 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     }
     const before = sw.pending;
     const knobs = switchKnobsOf(eff, chain.model);
-    const read = knobs === sw.knobs ? null : runsOnOf(config.get(), eff, chain.model);
+    const cfg = config.get();
+    const read = knobs === sw.knobs ? null : runsOnOf(cfg, eff, chain.model);
     const k = read ? switchKind(sw.on, read.runsOn) : null;
     /** @type {PendingSwitch | null} */
     let next = null;
     if (read && k && k.kind !== "none") {
       const same = !!before && before.knobs === knobs && before.kind === k.kind && before.name === read.name;
       // A move to another engine every engine follows, by ending its turn; any other change where each part of it is one
-      // the engine sends at its next step.
-      const stays = sw.takes && k.kind !== "engine" && !k.changed.every((p) => sw.takes?.parts.includes(p)) ? sw.takes.why : null;
+      // the engine sends at its next step, and, on a coding agent whose session keeps the turn's compaction line, another
+      // model where its window is the one the turn runs in (`otherWindow`).
+      const stays = sw.takes && k.kind !== "engine" ? (!k.changed.every((p) => sw.takes?.parts.includes(p)) ? sw.takes.why : k.kind === "model" && sw.takes.line ? otherWindow(cfg, eff, sw, read) : null) : null;
       next = { ...k, id: same ? before.id : ++switchIds, name: read.name, problem: read.problem, follows: same ? before.follows : null, carry: same ? before.carry : null, cannot: same ? before.cannot : null, stays, to: read.runsOn, knobs, at: same ? before.at : now() };
     }
     const moved = JSON.stringify(switchView({ ...sw, pending: before })) !== JSON.stringify(switchView({ ...sw, pending: next }));
     sw.pending = next;
     if (moved && !quiet) publish?.(chain.id, { type: "switch", ...switchView(sw) });
     return next;
+  }
+
+  /**
+   * Why a coding agent's running turn whose session keeps its compaction line (`TurnSwitch.takes.line`) does not follow
+   * another of its models: one whose window is not the one the turn runs in, by Filament's word for each (`sessionWindowFor`: the window the agent named for it, else the tables'), one
+   * nobody named counted as another. The turn's compaction line is drawn from the window it began in, and the agent's
+   * session holds it until it opens again (Claude Code's auto-compact window, acp/toolset.js `claudeCompactWindow`; the
+   * step that makes room at it, acp/room-step.js), so inside the turn a model of a smaller window would be filled past
+   * it with no room made, and one of a bigger made room at too low a line. Its next turn draws the line from the new
+   * window, and opens the session again on it. Null where the windows are the same.
+   * @param {any} cfg @param {any} eff @param {TurnSwitch} sw @param {{ name: string }} read
+   */
+  function otherWindow(cfg, eff, sw, read) {
+    /** @param {string} name */
+    const windowOf = (name) => sessionWindowFor(cfg, parseAgentModel(name)?.model || name, eff.model?.window).tokens || null;
+    const from = windowOf(sw.name);
+    const to = windowOf(read.name);
+    if (from === to) return null;
+    /** @param {number | null} w */
+    const n = (w) => (w ? `${w.toLocaleString()} tokens` : "a window nobody named yet");
+    const model = parseAgentModel(read.name)?.model || read.name;
+    return `${sideName(cfg, sw.on, sw.name)} keeps the compaction line of the window its turn began in (${n(from)}) until its session opens again, so ${model} (${n(to)}) goes in at its next turn`;
   }
 
   /**

@@ -48,6 +48,10 @@
  *   drive C6): what is typed while it works can go in at its next step, as the prompt that carries the turn on (AC-D6)
  * @property {string} [cancelKeepsWorkFrom]  the version of its adapter from which a turn it cancels keeps what it did,
  *   as probed: that version and later ones keep it (`cancelKeepsWork`), an earlier one's is not known
+ * @property {true} [sessionHoldsLine]  its session is handed the chat's compaction line, drawn from its model's window,
+ *   as it opens, and keeps it until it opens again (Claude Code's auto-compact window, acp/toolset.js
+ *   `claudeCompactWindow`, and the step that makes room at it, acp/room-step.js): another of its models whose window is
+ *   another waits for its next turn (`agentHoldsLineInTurn`)
  * @property {string} [thinkingDisplayFrom]  a version of its adapter whose Claude Code was seen taking how it shows its
  *   thinking (`--thinking-display`, HarnessV3-ACP AC-R2): that version and later ones are asked to show it, as recent
  *   models leave it out unless asked; an earlier one's Claude Code may not know the option, and would refuse the
@@ -447,6 +451,9 @@ export const KNOWN_AGENTS = [
     // Probed on 0.93.0 and 0.114.0, on a stand-in for its model (scripts/parity-probe.mjs `lineStep`): a turn cancelled
     // as a call ended keeps the call and its outcome, its `/compact` then compacts them in, and a prompt goes on.
     cancelKeepsWorkFrom: "0.93.0",
+    // Its session takes the chat's compaction line as its auto-compact window from 0.87.0 (acp/profile.js
+    // `COMPACT_WINDOW_FROM`), under every adapter that follows a switch inside its turn.
+    sessionHoldsLine: true,
     modeAliases: { agent: ["bypassPermissions", "acceptEdits", "default"], plan: ["plan"], ask: ["default"] },
     install: { npm: "@agentclientprotocol/claude-agent-acp" },
     about: "Anthropic's coding agent, on your Claude Pro or Max plan.",
@@ -817,21 +824,36 @@ export function agentKey(u) {
   );
 }
 /** @type {readonly import("./switch-kind.js").SwitchPart[]} */
-const CODEX_FOLLOWS = Object.freeze(["model", "effort"]);
+const MODEL_AND_EFFORT = Object.freeze(["model", "effort"]);
 /** @type {readonly import("./switch-kind.js").SwitchPart[]} */
 const FOLLOWS_NONE = Object.freeze([]);
 /**
  * What of a change of the chat's model a coding agent follows inside its running turn (the owner's of 12-05: "i should
  * be able to switch models and efforts in a running turn"), as the parts of it its next step sends (core/switch-kind.js
  * `SwitchPart`): Codex names the model and the effort at each `turn/start` on a thread, so a turn interrupted at a quiet
- * step goes on in the same thread on another of its models or levels (app/acp-turn.js `followInTurn`). None for every
- * other agent: its next turn takes the change. A move to another engine, provider or account each one follows, by
- * ending its turn there.
+ * step goes on in the same thread on another of its models or levels (app/acp-turn.js `followInTurn`); an agent over
+ * ACP whose cancel keeps what its turn did (`cancelKeepsWork`: Cursor's CLI, Claude Code from the adapter probed first)
+ * is cancelled at its next step, set on the change and carried on in the same session (acp/room-step.js `follow`) — an
+ * older adapter than that says, as its turn meets the change, that its next turn takes it. None for every other agent:
+ * its next turn takes the change. A move to another engine, provider or account each one follows, by ending its turn
+ * there.
  * @param {{ type?: string, acp?: { command?: string } } | null | undefined} u
  * @returns {readonly import("./switch-kind.js").SwitchPart[]}
  */
 export function agentFollowsInTurn(u) {
-  return u?.type === "codex" ? CODEX_FOLLOWS : FOLLOWS_NONE;
+  if (u?.type === "codex") return MODEL_AND_EFFORT;
+  const known = confirmedOf(u);
+  return known.cancelKeepsWork || known.cancelKeepsWorkFrom ? MODEL_AND_EFFORT : FOLLOWS_NONE;
+}
+/**
+ * Whether a coding agent's session keeps the chat's compaction line of the window its turn began in until it opens
+ * again (`sessionHoldsLine`: Claude Code), so that inside its turn a model of a smaller window would be filled past
+ * it with no room made, and one of a bigger made room at too low a line: such a change waits for its next turn, which
+ * draws the line from the new window. Codex and Cursor's CLI size their own context to each of their models.
+ * @param {{ type?: string, acp?: { command?: string } } | null | undefined} u
+ */
+export function agentHoldsLineInTurn(u) {
+  return confirmedOf(u).sessionHoldsLine;
 }
 /**
  * An upstream's program by its name alone: its command's file, without its folder or its extension, in lower case.
@@ -870,7 +892,8 @@ function folderVars(u) {
 /**
  * What drives saw of an upstream's agent beyond what it declares (HarnessV3-ACP AC-D5): whether a turn it cancels
  * keeps what it did (`cancelKeepsWork`, AC3's drive C6), or the adapter version from which it does as probed
- * (`cancelKeepsWorkFrom`), the adapter version from which its Claude Code takes how
+ * (`cancelKeepsWorkFrom`), whether its session keeps the chat's compaction line it was opened with (`sessionHoldsLine`),
+ * the adapter version from which its Claude Code takes how
  * it shows its thinking (`thinkingDisplayFrom`, AC-R2), and the one from which its Claude Code tells its model of a
  * quiet stretch by itself (`ownQuietFrom`, MT-23), and the one from which its adapter keeps an idle session
  * uncompacted at its session's word (`idleOffFrom`), whether the input it reports holds what it read from its
@@ -886,7 +909,7 @@ function folderVars(u) {
  * agent over ACP that the catalogue knows, by its command; of a registry agent probed (`PROBED_AGENTS`), by its
  * program's name, its tool limits alone.
  * @param {{ type?: string, acp?: { command?: string } } | null | undefined} u
- * @returns {{ cancelKeepsWork: boolean, cancelKeepsWorkFrom: string | null, thinkingDisplayFrom: string | null, ownQuietFrom: string | null, idleOffFrom: string | null, cachedInInput: boolean, promptSteersFrom: string | null, usageCommandFrom: string | null, toolLimitsOf: string | null, refusalEndsTurnFrom: string | null, refusalCancelsTurn: boolean, toolHooksFrom: string | null, askPlugin: boolean, sessionsShareProcess: boolean }}
+ * @returns {{ cancelKeepsWork: boolean, cancelKeepsWorkFrom: string | null, sessionHoldsLine: boolean, thinkingDisplayFrom: string | null, ownQuietFrom: string | null, idleOffFrom: string | null, cachedInInput: boolean, promptSteersFrom: string | null, usageCommandFrom: string | null, toolLimitsOf: string | null, refusalEndsTurnFrom: string | null, refusalCancelsTurn: boolean, toolHooksFrom: string | null, askPlugin: boolean, sessionsShareProcess: boolean }}
  */
 export function confirmedOf(u) {
   const acp = (u?.type || "acp") === "acp";
@@ -897,6 +920,7 @@ export function confirmedOf(u) {
   return {
     cancelKeepsWork: known?.cancelKeepsWork === true,
     cancelKeepsWorkFrom: known?.cancelKeepsWorkFrom || null,
+    sessionHoldsLine: known?.sessionHoldsLine === true,
     thinkingDisplayFrom: known?.thinkingDisplayFrom || null,
     ownQuietFrom: known?.ownQuietFrom || null,
     idleOffFrom: known?.idleOffFrom || null,

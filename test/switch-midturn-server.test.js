@@ -72,6 +72,8 @@ const cfg = {
     { id: "off", name: "Off", type: "anthropic", baseUrl: "http://127.0.0.1:9", apiKey: "k", enabled: false },
     { id: "cc-a", type: "acp", acp: { command: "claude-agent-acp" } },
     { id: "cc-b", type: "acp", acp: { command: "claude-agent-acp" } },
+    { id: "gk", type: "acp", acp: { command: "grok" } },
+    { id: "cu", type: "acp", acp: { command: "agent" } },
   ],
   routes: [
     { match: "opus", upstream: "anth" },
@@ -80,6 +82,8 @@ const cfg = {
     { match: "gone", upstream: "off" },
     { match: "a/*", upstream: "cc-a", upstreamModel: "{1}" },
     { match: "b/*", upstream: "cc-b", upstreamModel: "{1}" },
+    { match: "g/*", upstream: "gk", upstreamModel: "{1}" },
+    { match: "c/*", upstream: "cu", upstreamModel: "{1}" },
   ],
 };
 const config = { get: () => cfg };
@@ -450,12 +454,13 @@ describe("the switch on the server", () => {
   // (fails before: yes — a change a coding agent follows only at its next turn was offered at its next step, recommended,
   // the step taken, and the turn refused it there)
   test("a coding agent's turn follows a move alone inside the turn: another model or level of its own stays, said from its weighing, its step refused", async () => {
-    const t = await held("a/opus");
+    // Grok's CLI, whose cancel no probe found keeping its turn's work (core/catalogues.js `agentFollowsInTurn`).
+    const t = await held("g/grok-4");
     try {
-      t.s.patchSettings(t.id, { patch: { model: { name: "a/sonnet" } } });
+      t.s.patchSettings(t.id, { patch: { model: { name: "g/grok-code" } } });
       const p = t.s.switchOf(t.id)?.pending;
-      assert.deepEqual([p?.kind, p?.stays], ["model", "cc-a takes a change of its model or effort at its next turn, not inside the one running"]);
-      assert.throws(() => t.s.answerSwitch(t.id, { when: "step" }), refused(409, /^cc-a takes a change of its model or effort at its next turn, not inside the one running: the change waits for the next turn$/));
+      assert.deepEqual([p?.kind, p?.stays], ["model", "gk takes a change of its model or effort at its next turn, not inside the one running"]);
+      assert.throws(() => t.s.answerSwitch(t.id, { when: "step" }), refused(409, /^gk takes a change of its model or effort at its next turn, not inside the one running: the change waits for the next turn$/));
       assert.equal(t.hook.now(), null, "never handed");
       assert.equal(t.s.answerSwitch(t.id, { when: "next" }).pending?.follows, false, "next is taken");
       t.s.patchSettings(t.id, { patch: { model: { name: "opus" } } });
@@ -472,6 +477,38 @@ describe("the switch on the server", () => {
       assert.equal(loop.s.switchOf(loop.id)?.pending?.stays, null, "Filament's loop follows every change");
     } finally {
       await loop.end();
+    }
+    // Claude Code's cancel keeps its turn's work (from its adapter 0.93.0): its own model is followed at its next step,
+    // where an older adapter says its next turn takes it (test/switch-acp.test.js).
+    const cc = await held("a/opus");
+    try {
+      cc.s.patchSettings(cc.id, { patch: { model: { name: "a/sonnet" } } });
+      assert.deepEqual([cc.s.switchOf(cc.id)?.pending?.kind, cc.s.switchOf(cc.id)?.pending?.stays], ["model", null]);
+    } finally {
+      await cc.end();
+    }
+  });
+
+  // (fails before: yes — Claude Code's own model was never followed inside its turn; and the review of 12-05: the first cut
+  // of this change followed a model of another window, under the compaction line its session holds for the turn's)
+  test("a coding agent's model of another window than its turn's stays for its next turn, said with both windows", async () => {
+    const t = await held("a/opus");
+    try {
+      t.s.patchSettings(t.id, { patch: { model: { name: "a/opus[1m]" } } });
+      const p = t.s.switchOf(t.id)?.pending;
+      assert.deepEqual([p?.kind, p?.stays], ["model", "cc-a keeps the compaction line of the window its turn began in (a window nobody named yet) until its session opens again, so a/opus[1m] (1,000,000 tokens) goes in at its next turn"]);
+      assert.throws(() => t.s.answerSwitch(t.id, { when: "step" }), refused(409, /goes in at its next turn: the change waits for the next turn$/));
+      assert.equal(t.hook.now(), null, "never handed");
+    } finally {
+      await t.end();
+    }
+    // Cursor's CLI sizes its own context to each of its models (core/catalogues.js `agentHoldsLineInTurn`): followed.
+    const cu = await held("c/opus");
+    try {
+      cu.s.patchSettings(cu.id, { patch: { model: { name: "c/opus[1m]" } } });
+      assert.deepEqual([cu.s.switchOf(cu.id)?.pending?.kind, cu.s.switchOf(cu.id)?.pending?.stays], ["model", null]);
+    } finally {
+      await cu.end();
     }
   });
 

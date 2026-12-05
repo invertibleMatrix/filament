@@ -18,6 +18,12 @@
 // person asked for: its events lose the `manual` its agent says of a `/compact`, so the record says it compacted at the
 // line. Room that leaves the agent holding half the line or more (`ROOM_LEFT`) is the last made in the turn: another
 // would come after little work, and the next after less, each a whole pass of the agent's over its context.
+// The same step carries a change of the chat's model or effort that the agent follows inside its turn (`follow`, the
+// owner's of 12-05: "i should be able to switch models and efforts in a running turn"): the turn is cancelled there,
+// under the same guards, and the bridge sets the change on the session as a turn's start sets its model and effort
+// (configure.js), then carries the turn on with Filament's word of it, in the same run. Room and a switch due at one step
+// share its cancel. A switch is followed whatever room the turn may still make; neither is once the bridge carries the
+// turn on no more (`end`).
 
 import { echoOf } from "./queued.js";
 
@@ -28,15 +34,20 @@ import { echoOf } from "./queued.js";
 export const ROOM_LEFT = 0.5;
 
 /**
- * @param {{ cancel: () => void, running: () => boolean, due: () => boolean }} o  `cancel`: the turn's cancel, sent to
- *   the agent; `running`: whether a call of the turn still runs; `due`: whether room is owed now (the line as it
- *   stands, what the agent holds, and nothing of the person's on its way to the agent)
+ * @param {{ cancel: () => void, running: () => boolean, due: () => boolean, follow?: () => boolean }} o  `cancel`: the
+ *   turn's cancel, sent to the agent; `running`: whether a call of the turn still runs; `due`: whether room is owed now
+ *   (the line as it stands, what the agent holds, and nothing of the person's on its way to the agent); `follow`:
+ *   whether a change of the chat's model or effort the agent follows inside its turn waits now, under the same guards
  */
-export function createRoomStep({ cancel, running, due }) {
+export function createRoomStep({ cancel, running, due, follow = () => false }) {
   /** The turn was cancelled to make room, and the bridge has not taken it up yet. */
   let cut = false;
+  /** The turn was cancelled to follow a change of the chat's model or effort, and the bridge has not taken it up yet. */
+  let moving = false;
   /** No more room is made in this turn: what was made left the agent past the line, or none could be made. */
   let done = false;
+  /** No step is cut in this turn any more, for room or a switch: the bridge carries it on no more (`end`). */
+  let over = false;
   /**
    * Words steered into the running turn that the agent has not read yet (its echo of them says it did: Claude Code's
    * raw user message, word for word, once the running call ended, as probed offline on its adapter 0.114.0,
@@ -49,8 +60,11 @@ export function createRoomStep({ cancel, running, due }) {
    * compaction, and no room is made on it.
    */
   let counted = true;
-  /** While room is made, from the cancel until the turn goes on: words sent meanwhile wait for `go`. */
-  /** @type {{ wait: Promise<void>, go: () => void } | null} */
+  /**
+   * While the step is cut, from the cancel until the turn goes on: words sent meanwhile wait for `go`. `room`: room is
+   * made in it, whose compaction the agent says meanwhile.
+   * @type {{ wait: Promise<void>, go: () => void, room: boolean } | null}
+   */
   let making = null;
   /**
    * The compaction the agent said while room was made, its events merged: its state, its figures, its error, and what
@@ -62,20 +76,21 @@ export function createRoomStep({ cancel, running, due }) {
     /**
      * The turn's event sink, watched: a call of the turn's own thread (no sub-agent's, whether an ACP session of its own
      * or a call inside one of the agent's own tasks, nor the one that proposes a plan) that ends with none still running
-     * is the step room is made at, where it is owed then, the agent read every word steered in, and it said what it
-     * holds since room was last made. The agent's echo of words steered in (its raw user message) says it read them.
+     * is the step the turn is cut at, where the agent read every word steered in: for room where it is owed then and the
+     * agent said what it holds since room was last made, for a switch where one waits. The agent's echo of words steered
+     * in (its raw user message) says it read them.
      * @param {(ev: any) => any} onEvent @returns {(ev: any) => any}
      */
     watch(onEvent) {
       return (ev) => {
-        if (making && ev?.type === "compaction" && !ev.subagent) {
+        if (making?.room && ev?.type === "compaction" && !ev.subagent) {
           const { manual: _asked, ...own } = ev;
           said = { ...said, ...own };
           return onEvent(own);
         }
-        if (ev?.type === "usage" && !ev.subagent && Number(ev.usage?.used) > 0 && (!making || said?.state === "completed")) {
+        if (ev?.type === "usage" && !ev.subagent && Number(ev.usage?.used) > 0 && (!making?.room || said?.state === "completed")) {
           counted = true;
-          if (making) said = { ...said, held: Number(ev.usage.used) };
+          if (making?.room) said = { ...said, held: Number(ev.usage.used) };
         }
         const echo = unread.length && ev?.type === "raw" ? echoOf(ev.message) : null;
         if (echo) {
@@ -84,14 +99,21 @@ export function createRoomStep({ cancel, running, due }) {
         }
         const r = onEvent(ev);
         const step = ev?.type === "tool" && !ev.subagent && !ev.parentToolCallId && ev.kind !== "switch_mode" && (ev.status === "completed" || ev.status === "failed");
-        if (step && !cut && !done && !making && counted && !unread.length && !running() && due()) {
-          cut = true;
-          counted = false;
-          said = null;
-          /** @type {() => void} */
-          let go = () => {};
-          making = { wait: new Promise((r) => (go = r)), go };
-          cancel();
+        if (step && !over && !making && !unread.length && !running()) {
+          const room = !done && counted && due();
+          const move = follow();
+          if (room || move) {
+            cut = room;
+            moving = move;
+            if (room) {
+              counted = false;
+              said = null;
+            }
+            /** @type {() => void} */
+            let go = () => {};
+            making = { wait: new Promise((r) => (go = r)), go, room };
+            cancel();
+          }
         }
         return r;
       };
@@ -120,16 +142,27 @@ export function createRoomStep({ cancel, running, due }) {
       cut = false;
       return true;
     },
-    /** No more room is made in this turn. */
+    /** Whether the turn was cancelled to follow a change of the chat's model or effort: true once, as the bridge takes it up. */
+    moved() {
+      if (!moving) return false;
+      moving = false;
+      return true;
+    },
+    /** No more room is made in this turn: a switch is still followed. */
     stop() {
       done = true;
     },
-    /** The turn went on after the room made, or ended: words held meanwhile go. */
+    /** No step is cut in this turn any more, for room or a switch: the bridge carries it on no more. */
+    end() {
+      over = true;
+      done = true;
+    },
+    /** The turn went on after the step it was cut at, or ended: words held meanwhile go. */
     went() {
       making?.go();
       making = null;
     },
-    /** Settles once no room is being made. @returns {Promise<void>} */
+    /** Settles once the turn is cut at no step. @returns {Promise<void>} */
     idle() {
       return making ? making.wait : Promise.resolve();
     },

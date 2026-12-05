@@ -49,12 +49,25 @@ export const offeredAuto = (offered = []) =>
   offered.find((m) => String(m).toLowerCase() === "auto") || offered.find((m) => /^auto-/i.test(String(m))) || null;
 
 /**
+ * Whether a session is set to a model by its name (`applySessionSettings`): `auto` where its agent offers a pick of its
+ * own (`offeredAuto`), any other name but `default`; `default`, and `auto` where none is offered, are the session's
+ * model as it is.
+ * @param {{ availableModels?: string[] }} conv @param {string | null | undefined} named
+ */
+export const setsModel = (conv, named) => !!named && (named === "auto" ? !!offeredAuto(conv.availableModels) : named !== "default");
+
+/**
  * Each switch waits for the agent's answer as long as it takes (HarnessV3-FailurePoints §4 B): the turn's stop
  * (`signal`) ends the wait, and it ends the whole, thrown, not noted as a switch the agent refused. Each is said as it
  * starts (`step`, §5.1 item 2): the turn names what it waits on. `typed`: the names typed on the upstream's card
  * (its `models`, HarnessV4_Tasks E9). `keyed`: the models the account's API key offers beyond the agent's own list
  * (bridge.js `#keyOffers`). `facts`: the turn's, which keep that the agent answered the set of its model with another
- * (`modelKept`).
+ * (`modelKept`). `modeAsIs`: the session's mode is left as it stands, `mode`, `modeOverride` and `asks` unread: a change
+ * of its model or effort inside its turn (bridge.js `followSwitch`) sets those alone, the mode staying as the turn made
+ * it (the agent's own move into its plan, or the mode the person accepted its plan in). → `missed`: why the session is
+ * not on the model, or the effort, asked for, where it is not (the agent refused it, offers none such, or answered with
+ * another), each said in the notes as well; null where it is, or where nothing was asked of it.
+ * @returns {Promise<{ missed: { model: string | null, effort: string | null } }>}
  */
 export async function applySessionSettings({
   proc,
@@ -72,6 +85,7 @@ export async function applySessionSettings({
   signal = /** @type {AbortSignal | null} */ (null),
   step = /** @type {((s: { step: "mode" | "model" | "effort", to: string }) => void) | null} */ (null),
   facts = /** @type {Record<string, any> | null} */ (null),
+  modeAsIs = false,
 }) {
   /** @param {string} method @param {any} params */
   const ask = (method, params) => proc.request(method, params, 0, signal);
@@ -81,47 +95,53 @@ export async function applySessionSettings({
   const stopped = (e) => {
     if (signal?.aborted) throw e;
   };
-  // Mode can change on any turn (`@plan` / `@ask` / `@agent` / any agent mode id as a suffix, or the upstream default).
-  // Names differ per agent, so aliases map the common words onto what this agent offers.
-  const aliases = { ...MODE_ALIASES, ...(acp.modeAliases || {}) };
-  let wanted = resolveMode(mode, conv.availableModes, aliases);
-  // A turn that names its mode ends the agent's own planning (HarnessV3-ACP AC3-3).
-  if (modeOverride) conv.keepPlan = false;
-  // A harness session's switch answers the agent (HarnessV3-ACP AC3-2, `asks`): a mode in which the agent asks nobody
-  // — the upstream's default, or the common word `agent` — gives way to the one in which it asks. A mode the person
-  // names on the turn (`@bypassPermissions`), or a plan or ask mode, stays.
-  const answers = asks && !modeOverride && wanted && [...aliases.agent, "agent"].includes(wanted);
-  const asking = answers ? askingMode(conv) : null;
-  // One that offers no mode known to ask — a registry agent's `ask`/`code`/`auto` — is never switched into one that
-  // asks nobody: the switch would never hear of a call (the review of 11-10). It keeps the mode its session opened in.
-  const kept = answers && !asking && wanted !== conv.mode;
-  // The agent in its plan mode by its own move, or told to keep planning (`conv.keepPlan`, AC3-3), plans on until its
-  // plan is accepted: any other mode would end its planning, the upstream's own too (the bug report's L24).
-  if (conv.keepPlan && conv.mode === "plan" && wanted !== "plan") {
-    notes.push("acp: mode plan kept: the agent plans on until its plan is accepted");
-    wanted = "plan";
-  } else if (asking && asking !== wanted) {
-    notes.push(`acp: mode ${asking} instead of ${wanted}: the agent asks before it acts, and the switch Filament holds for this turn answers`);
-    wanted = asking;
-  } else if (kept) {
-    notes.push(`acp: mode ${conv.mode || "as its session opened"} kept, not ${wanted}: the agent offers no mode Filament knows to ask before it acts, and ${wanted} would run its calls without the switch Filament holds for this turn`);
-    wanted = conv.mode || null;
-  }
-  if (kept) {
-    // Nothing to switch: the mode it opened in stands.
-  } else if (!wanted)
-    pushNote(notes, structured, { kind: "mode-not-offered", mode, has: conv.availableModes || [] });
-  else if (wanted !== conv.mode) {
-    try {
-      say({ step: "mode", to: wanted });
-      await ask("session/set_mode", { sessionId: conv.sessionId, modeId: wanted });
-      notes.push(`acp: mode ${conv.mode} -> ${wanted}${wanted !== mode ? ` (alias of ${mode})` : ""}`);
-      conv.mode = wanted;
-    } catch (/** @type {any} */ e) {
-      stopped(e);
-      notes.push(`acp: mode ${wanted} not applied (${e.message})`);
+  /** Why the session is not on what was asked of it, the first word for each. */
+  const missed = { model: /** @type {string | null} */ (null), effort: /** @type {string | null} */ (null) };
+  if (!modeAsIs) await setMode();
+  /** The session's mode. */
+  async function setMode() {
+    // Mode can change on any turn (`@plan` / `@ask` / `@agent` / any agent mode id as a suffix, or the upstream default).
+    // Names differ per agent, so aliases map the common words onto what this agent offers.
+    const aliases = { ...MODE_ALIASES, ...(acp.modeAliases || {}) };
+    let wanted = resolveMode(mode, conv.availableModes, aliases);
+    // A turn that names its mode ends the agent's own planning (HarnessV3-ACP AC3-3).
+    if (modeOverride) conv.keepPlan = false;
+    // A harness session's switch answers the agent (HarnessV3-ACP AC3-2, `asks`): a mode in which the agent asks nobody
+    // — the upstream's default, or the common word `agent` — gives way to the one in which it asks. A mode the person
+    // names on the turn (`@bypassPermissions`), or a plan or ask mode, stays.
+    const answers = asks && !modeOverride && wanted && [...aliases.agent, "agent"].includes(wanted);
+    const asking = answers ? askingMode(conv) : null;
+    // One that offers no mode known to ask — a registry agent's `ask`/`code`/`auto` — is never switched into one that
+    // asks nobody: the switch would never hear of a call (the review of 11-10). It keeps the mode its session opened in.
+    const kept = answers && !asking && wanted !== conv.mode;
+    // The agent in its plan mode by its own move, or told to keep planning (`conv.keepPlan`, AC3-3), plans on until its
+    // plan is accepted: any other mode would end its planning, the upstream's own too (the bug report's L24).
+    if (conv.keepPlan && conv.mode === "plan" && wanted !== "plan") {
+      notes.push("acp: mode plan kept: the agent plans on until its plan is accepted");
+      wanted = "plan";
+    } else if (asking && asking !== wanted) {
+      notes.push(`acp: mode ${asking} instead of ${wanted}: the agent asks before it acts, and the switch Filament holds for this turn answers`);
+      wanted = asking;
+    } else if (kept) {
+      notes.push(`acp: mode ${conv.mode || "as its session opened"} kept, not ${wanted}: the agent offers no mode Filament knows to ask before it acts, and ${wanted} would run its calls without the switch Filament holds for this turn`);
+      wanted = conv.mode || null;
     }
-  } else if (modeOverride) notes.push(`acp: mode ${wanted}`);
+    if (kept) {
+      // Nothing to switch: the mode it opened in stands.
+    } else if (!wanted)
+      pushNote(notes, structured, { kind: "mode-not-offered", mode, has: conv.availableModes || [] });
+    else if (wanted !== conv.mode) {
+      try {
+        say({ step: "mode", to: wanted });
+        await ask("session/set_mode", { sessionId: conv.sessionId, modeId: wanted });
+        notes.push(`acp: mode ${conv.mode} -> ${wanted}${wanted !== mode ? ` (alias of ${mode})` : ""}`);
+        conv.mode = wanted;
+      } catch (/** @type {any} */ e) {
+        stopped(e);
+        notes.push(`acp: mode ${wanted} not applied (${e.message})`);
+      }
+    } else if (modeOverride) notes.push(`acp: mode ${wanted}`);
+  }
   // Session-level model selection. Two shapes: an agent whose "model" option lists complete ids (Claude Code adapter:
   // opus, opus[1m], sonnet…), or one that lists base models plus one option per parameter (Cursor: effort, fast,
   // thinking, context). For the second, a flat name such as cursor-grok-4.6-xhigh-fast is taken apart into the base
@@ -132,25 +152,9 @@ export async function applySessionSettings({
   // none, the session's model as it is, as for `default`.
   const ownAuto = named === "auto" ? offeredAuto(conv.availableModels) : null;
   const modelId = ownAuto || named;
-  const switchable = !!modelId && (!!ownAuto || (modelId !== "auto" && modelId !== "default"));
-  // → the model the answer names as the session's current one, or null where it names none.
-  const absorb = (r) => {
-    if (Array.isArray(r?.configOptions)) {
-      const o = readSessionOffer({ configOptions: r.configOptions });
-      conv.paramOptions = o.params;
-      conv.effortOptions = o.efforts;
-      conv.effortConfigId = o.effortConfigId;
-      conv.effort = o.currentEffort ?? conv.effort;
-      if (o.models.length) {
-        conv.availableModels = o.models;
-        // Its words for its models: an answer that names its ids alone does not take them back.
-        conv.modelLabels = { ...conv.modelLabels, ...o.modelLabels };
-      }
-      if (o.currentModel) conv.modelId = o.currentModel;
-      return o.currentModel || null;
-    }
-    return null;
-  };
+  const switchable = setsModel(conv, named);
+  /** @param {any} r */
+  const absorb = (r) => absorbOffer(conv, r);
   // The set is verified: an answer that names another current model than the one set says the agent kept that one.
   // The session's model is then the agent's word, the turn's record says so, and the turn names it as the model that
   // answers where its agent's messages name none (bridge.js `answeringModel`) — with the agent's own word that it is
@@ -158,21 +162,11 @@ export async function applySessionSettings({
   const verified = (set, now) => {
     if (!now || String(now).toLowerCase() === String(set).toLowerCase()) return;
     notes.push(`acp: the agent answered the set of model ${set} with ${now} as its current model, and is kept on it`);
+    missed.model ??= `it answered the set of ${set} with ${now} as its current model`;
     conv.modelId = now;
     if (facts) facts.modelKept = true;
   };
-  const paramsNow = () =>
-    conv.paramOptions ??
-    (conv.effortOptions?.length
-      ? [
-          {
-            id: conv.effortConfigId || "effort",
-            values: conv.effortOptions,
-            current: conv.effort ?? null,
-            category: "thought_level",
-          },
-        ]
-      : []);
+  const paramsNow = () => paramsOf(conv);
   // A reopened session's word for its model proves nothing (`conv.modelUnproven`, sessions.js `resumedConversation`):
   // Claude Code resumes a session on its default where it cannot restore the model the session ran on, and its
   // adapter still names that model as the current one (claude-agent-acp 0.93 session-model.js: no set on a resume) —
@@ -210,6 +204,8 @@ export async function applySessionSettings({
         if (String(p.current) !== String(val)) {
           if (!p.values.includes(val)) {
             notes.push(`acp: ${pid} ${val} not offered (has ${p.values.join("/")})`);
+            if (pid === variant.effortParam) missed.effort ??= `it offers no ${pid} ${val} (it has ${p.values.join("/")})`;
+            else missed.model ??= `it offers no ${pid} ${val} (it has ${p.values.join("/")})`;
             continue;
           }
           await setOpt(pid, val);
@@ -221,24 +217,26 @@ export async function applySessionSettings({
       notes.push(
         `acp: model ${variant.base}${applied.length ? ` (${applied.map(([k, v]) => label(k, v)).join(", ")})` : ""}`,
       );
-      if (variant.unknown.length)
+      if (variant.unknown.length) {
         pushNote(notes, structured, { kind: "model-name-ignored", ignored: variant.unknown });
+        missed.model ??= `it has no setting for ${variant.unknown.join(", ")} of the name`;
+      }
       effortHandled = true;
-      if (effort && !applied.some(([k]) => k === variant?.effortParam))
-        pushNote(notes, structured, {
-          kind: "effort-not-applied",
-          effort,
-          reason: variant.effortParam
-            ? `${variant.base} offers ${paramsNow()
-                .find((x) => x.id === variant?.effortParam)
-                ?.values.join("/")}`
-            : `${variant.base} has no effort setting`,
-        });
+      if (effort && !applied.some(([k]) => k === variant?.effortParam)) {
+        const reason = variant.effortParam
+          ? `${variant.base} offers ${paramsNow()
+              .find((x) => x.id === variant?.effortParam)
+              ?.values.join("/")}`
+          : `${variant.base} has no effort setting`;
+        pushNote(notes, structured, { kind: "effort-not-applied", effort, reason });
+        missed.effort ??= reason;
+      }
       const eff = paramsNow().find((x) => x.id === variant?.effortParam);
       if (eff) conv.effort = eff.current;
     } catch (/** @type {any} */ e) {
       stopped(e);
       notes.push(`acp: model ${variant.base} not applied (${e.message})`);
+      missed.model ??= `it refused ${variant.base} (${e.message})`;
     }
   } else if ((modelSelection(acp) === "session" || conv.modelConfig) && switchable) {
     // A name typed on the upstream's card is taken exactly or not at all (HarnessV4_Tasks E9): its closest match would
@@ -256,7 +254,7 @@ export async function applySessionSettings({
       : isTyped
         ? offeredAs(String(modelId)) || offeredAs(card) || null
         : matchOffered(modelId, conv.availableModels, conv.modelLabels);
-    if (!target)
+    if (!target) {
       pushNote(notes, structured, {
         kind: "model-not-offered",
         model: card ?? fromKey ?? modelId,
@@ -264,6 +262,8 @@ export async function applySessionSettings({
         keeping: conv.modelId || "default",
         ...(isTyped ? { typed: true } : fromKey ? { keyed: true } : {}),
       });
+      missed.model ??= `${card ?? fromKey ?? modelId} is not a model it offers`;
+    }
     // A reopened session's model is set again (`setAgain`).
     else if (target !== conv.modelId || conv.modelUnproven) {
       const from = conv.modelId || "default";
@@ -295,6 +295,7 @@ export async function applySessionSettings({
       } catch (/** @type {any} */ e) {
         stopped(e);
         notes.push(`acp: model ${target} not applied (${e.message})`);
+        missed.model ??= `it refused ${target} (${e.message})`;
       }
     } else notes.push(`acp: model ${target}`);
   } else if (modelId) notes.push(`acp: model ${modelId}`);
@@ -302,8 +303,10 @@ export async function applySessionSettings({
   if (effort && !effortHandled) {
     if (conv.effortOptions?.length) {
       const tgt = matchOffered(effort, conv.effortOptions);
-      if (!tgt) notes.push(`acp: effort ${effort} not offered (agent has ${conv.effortOptions.join("/")})`);
-      else if (tgt !== conv.effort) {
+      if (!tgt) {
+        notes.push(`acp: effort ${effort} not offered (agent has ${conv.effortOptions.join("/")})`);
+        missed.effort ??= `it offers no effort ${effort} (it has ${conv.effortOptions.join("/")})`;
+      } else if (tgt !== conv.effort) {
         try {
           say({ step: "effort", to: tgt });
           await ask("session/set_config_option", { sessionId: conv.sessionId, configId: conv.effortConfigId || "effort", value: tgt });
@@ -312,6 +315,7 @@ export async function applySessionSettings({
         } catch (/** @type {any} */ e) {
           stopped(e);
           notes.push(`acp: effort ${tgt} not applied (${e.message})`);
+          missed.effort ??= `it refused effort ${tgt} (${e.message})`;
         }
       } else notes.push(`acp: effort ${tgt}`);
     } else if (!("effortOptions" in conv) && !acp.effortTemplate) {
@@ -332,14 +336,99 @@ export async function applySessionSettings({
           effort,
           reason: `this agent has no effort setting (${e.message.slice(0, 80)})`,
         });
+        missed.effort ??= "it has no effort setting";
       }
-    } else if (!acp.effortTemplate)
-      pushNote(notes, structured, {
-        kind: "effort-not-applied",
-        effort,
-        reason: conv.modelConfig
-          ? `${conv.modelId || "this model"} offers no effort levels`
-          : "this agent has no effort setting; choose it by model name or set acp.effortTemplate",
-      });
+    } else if (!acp.effortTemplate) {
+      const reason = conv.modelConfig ? `${conv.modelId || "this model"} offers no effort levels` : "this agent has no effort setting; choose it by model name or set acp.effortTemplate";
+      pushNote(notes, structured, { kind: "effort-not-applied", effort, reason });
+      missed.effort ??= reason;
+    }
   }
+  return { missed };
+}
+
+/**
+ * The session's offer as an answer to a set names it, kept on its conversation (its options, its model, its effort).
+ * → the model the answer names as the session's current one, or null where it names none.
+ * @param {any} conv @param {any} r
+ */
+function absorbOffer(conv, r) {
+  if (Array.isArray(r?.configOptions)) {
+    const o = readSessionOffer({ configOptions: r.configOptions });
+    conv.paramOptions = o.params;
+    conv.effortOptions = o.efforts;
+    conv.effortConfigId = o.effortConfigId;
+    conv.effort = o.currentEffort ?? conv.effort;
+    if (o.models.length) {
+      conv.availableModels = o.models;
+      // Its words for its models: an answer that names its ids alone does not take them back.
+      conv.modelLabels = { ...conv.modelLabels, ...o.modelLabels };
+    }
+    if (o.currentModel) conv.modelId = o.currentModel;
+    return o.currentModel || null;
+  }
+  return null;
+}
+
+/**
+ * A session's options beside its model as its conversation keeps them: each of a model's parameters (Cursor), else its
+ * effort alone (Claude Code adapter), each with its `id`, `values` and `current` one.
+ * @param {any} conv
+ */
+const paramsOf = (conv) =>
+  conv.paramOptions ??
+  (conv.effortOptions?.length ? [{ id: conv.effortConfigId || "effort", values: conv.effortOptions, current: conv.effort ?? null, category: "thought_level" }] : []);
+
+/**
+ * A session's model and options as they stand, by the agent's own values for them, for `restoreSession`.
+ * @param {any} conv @returns {SessionAsIs}
+ * @typedef {{ model: string | null, params: [string, string | null][] }} SessionAsIs
+ */
+export const sessionAsIs = (conv) => ({ model: conv.modelId ?? null, params: paramsOf(conv).map((p) => [p.id, p.current ?? null]) });
+
+/**
+ * A session set back to the model and options it stood on (`sessionAsIs`), by the agent's own values: the model first,
+ * as the options change with it, then each option that differs. A change of the chat's model or effort its turn was
+ * cut for and did not take (bridge.js `followSwitch`) leaves the session on what the turn runs on, whatever of it was
+ * set. Each set back said in the notes; one the agent refuses is said so. → whether the session stands as it did.
+ * @param {{ proc: any, conv: any, was: SessionAsIs, notes: string[], signal?: AbortSignal | null }} o
+ */
+export async function restoreSession({ proc, conv, was, notes, signal = null }) {
+  /** @param {string} method @param {any} params */
+  const ask = (method, params) => proc.request(method, params, 0, signal);
+  const back = "set back: the change of the chat's model or effort was not made";
+  let whole = true;
+  if (was.model != null && conv.modelId !== was.model) {
+    const from = conv.modelId || "default";
+    try {
+      if (conv.modelConfig) absorbOffer(conv, await ask("session/set_config_option", { sessionId: conv.sessionId, configId: conv.modelConfigId || "model", value: was.model }));
+      else await ask("session/set_model", { sessionId: conv.sessionId, modelId: was.model });
+      conv.modelId = was.model;
+      notes.push(`acp: model ${from} -> ${was.model} (${back})`);
+    } catch (/** @type {any} */ e) {
+      if (signal?.aborted) throw e;
+      notes.push(`acp: model ${was.model} not set back (${e.message})`);
+      whole = false;
+    }
+  }
+  for (const [id, value] of was.params) {
+    const p = paramsOf(conv).find((x) => x.id === id);
+    if (value == null || !p || String(p.current) === String(value)) continue;
+    const from = p.current ?? "default";
+    try {
+      const r = await ask("session/set_config_option", { sessionId: conv.sessionId, configId: id, value });
+      // An answer that names no options leaves the conversation's word for this one to the set itself.
+      if (Array.isArray(r?.configOptions)) absorbOffer(conv, r);
+      else {
+        p.current = value;
+        if (id === (conv.effortConfigId || "effort")) conv.effort = value;
+      }
+      notes.push(`acp: ${id} ${from} -> ${value} (${back})`);
+    } catch (/** @type {any} */ e) {
+      if (signal?.aborted) throw e;
+      notes.push(`acp: ${id} ${value} not set back (${e.message})`);
+      whole = false;
+    }
+  }
+  return whole;
 }

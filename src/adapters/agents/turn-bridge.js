@@ -304,8 +304,23 @@ const ASK_IDS = new WeakMap();
  * keeps them (app/agent-run.js `hooked`): the session's from then on, as the words `send` took are — the next prompt
  * counts the history's turns of them as seen (acp/prompt.js `tookWithin`), so the next message never hands the turn
  * back as one the session missed (a later prompt of the turn counts the turn's own whole: `ownTurnsSeen`).
+ * `follows`: how the agent follows a change of the chat's model or effort inside its running turn (app/acp-turn.js
+ * `moveIfAsked`, the owner's of 12-05): `prompt`, its bridge sends a model and an effort with each prompt in the same
+ * session (Codex's `turn/start`), so the prompt running is cancelled at a quiet step and the turn goes on with its next;
+ * `step`, its bridge follows the change at the agent's next step itself, within the prompt's run (the run's `follow`,
+ * `FollowHook`: acp/room-step.js); none, the agent's next turn takes it.
  * @typedef {import("../../core/media.js").SteerImage} SteerImage
- * @typedef {{ at: "live" | "next" | "queued" | "none", send: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean | "after">, interrupt?: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean>, images?: boolean, vetoes?: true, hooks?: true, hookMost?: HookMost, atStop?: true, beforeModel?: true, endsUnhooked?: true, hookAfterEnd?: true, shellPatches?: true, rewrites?: true, prompts?: true, fork?: SteerFork, heard?: (text: string) => void }} Steer
+ * @typedef {{ at: "live" | "next" | "queued" | "none", send: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean | "after">, interrupt?: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean>, images?: boolean, vetoes?: true, hooks?: true, hookMost?: HookMost, atStop?: true, beforeModel?: true, endsUnhooked?: true, hookAfterEnd?: true, shellPatches?: true, rewrites?: true, prompts?: true, fork?: SteerFork, heard?: (text: string) => void, follows?: "prompt" | "step" }} Steer
+ */
+/**
+ * A change of the chat's model or effort that a bridge follows at its agent's next step, inside the running turn (the
+ * steer's `follows` "step"), as the turn hands it (app/acp-turn.js `followHook`): `asked`, at each step, the change
+ * waiting, as the agent's next prompt would send it (its model id and effort) under the id the chat's switch gave it,
+ * null where none waits; `took`, once the session runs on the one last asked, which is then what the turn runs on:
+ * Filament's word of it to the agent, null where the switch holds it no more; `cannot`, where the session cannot take
+ * it, why, said to the person (the agent's next turn runs on it).
+ * @typedef {{ id: number, modelId: string, effort: string | null }} FollowAsk
+ * @typedef {{ asked: () => FollowAsk | null, took: (id: number) => string | null, cannot: (id: number, why: string) => void }} FollowHook
  */
 /**
  * The most bytes of Filament's words (UTF-8) one answer of the agent's hook after a call, and of the one as its turn

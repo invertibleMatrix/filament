@@ -878,6 +878,12 @@ export function createAcpTurn(deps) {
     /** The way into the agent's running turn, as its newest prompt's session gave it. @type {Steer | null} */
     let steerNow = null;
     /**
+     * How the agent follows a change of the chat's model or effort inside its turn (the steer's `follows`), as its newest
+     * prompt's session said it: kept between its prompts, where no way into it stands.
+     * @type {Steer["follows"] | null}
+     */
+    let followsBy = null;
+    /**
      * Whether the newest prompt's session ran Filament's hook as its turn would end (the steer's `hooks`, k3): what keeps
      * its turn going goes with that hook's block (`stopSaid`), else with the prompt its turn's end sends (`owed`).
      */
@@ -2833,6 +2839,7 @@ export function createAcpTurn(deps) {
       if (steer) {
         endHooked = !!steer.hooks;
         endMayGoUnhooked = !!steer.endsUnhooked;
+        followsBy = steer.follows ?? null;
       }
       steerNow = steer;
       const moved = moveSteer;
@@ -4452,10 +4459,12 @@ export function createAcpTurn(deps) {
      * At the agent's next step: where the person said step to a move to another engine, provider or account
      * (`switching.now()` hands it), the service takes the turn's end for it (`switching.moving`) and the agent cancels its
      * turn here — not stopped: its reply closes on where the chat went, and the next turn goes on there. Another model or
-     * level of the same agent is followed in the same session where the agent sends it at its next step
-     * (core/catalogues.js `agentFollowsInTurn`, `followInTurn`), else not inside the running turn, as the service says
-     * from the change on (sessions/service.js `switchStart`); one handed it all the same is said it cannot
-     * (`switching.cannot`), and its next turn runs on it. A step whose hook after its call is still to come ends with
+     * level of the same agent is followed in the same session where its catalogue says it sends one at its next step
+     * (core/catalogues.js `agentFollowsInTurn`), the way its bridge says (`followsBy`): from the turn's next prompt
+     * (`followInTurn`), or, while a prompt runs, at the agent's next step within its run, where nothing of the person's is
+     * on its way to the agent (`followHook`), with no prompt running from the next; else not inside the running turn, as
+     * the service says from the change on (sessions/service.js `switchStart`), and one handed it all the same is said it
+     * cannot (`switching.cannot`): its next turn runs on it. A step whose hook after its call is still to come ends with
      * that hook (`hooksDue`, `stepHooked`).
      */
     const moveIfAsked = () => {
@@ -4464,7 +4473,9 @@ export function createAcpTurn(deps) {
       if (!s) return;
       if (s.kind !== "engine") {
         const follows = agentFollowsInTurn(upstream);
-        if (s.changed.every((p) => follows.includes(p))) return followInTurn(s);
+        const way = s.changed.every((p) => follows.includes(p)) ? followsBy : null;
+        if (way === "step" && steerNow) return;
+        if (way) return followInTurn(s);
         return void switching?.cannot(s.id, `${agentName} takes a change of its model or effort at its next turn, not inside the one running`);
       }
       const line = switching?.moving?.(s.id) ?? null;
@@ -4560,6 +4571,50 @@ export function createAcpTurn(deps) {
       if (o.cancelled) return switchedInTurnLine(moved, true);
       return moved ? `${switchedInTurnLine(moved, false)}\n\n${words}` : words;
     };
+    /** The change last handed to a bridge that follows it at the agent's next step (`followHook`), and what it sends. */
+    /** @type {{ s: import("./pipeline/context.js").TurnSwitchTo, side: { modelId: string, effort: string | null, windowName: string } } | null} */
+    let following = null;
+    /**
+     * A change of the chat's model or effort as a bridge that follows it at the agent's next step reads it there (the
+     * steer's `follows` "step", adapters/agents/acp/room-step.js `follow`): as the turn's next prompt would send it
+     * (`sideOf`); none once the turn is stopped or moved away, nor a move to another engine (`moveIfAsked` ends the turn
+     * for it), nor one its agent does not send at its next step. One the turn cannot go on on is said so
+     * (`switching.cannot`); one the wire would not tell apart from what runs is taken at once, with no cancel. `took`:
+     * the session runs on the one last handed, now the turn's (`takeSwitch`) → Filament's word of it to the agent.
+     * @type {import("../adapters/agents/turn-bridge.js").FollowHook | null}
+     */
+    const followHook = switching
+      ? {
+          asked: () => {
+            following = null;
+            // One the turn's next prompt takes already (`switchOwed`) is no step's.
+            if (stopCtl.signal.aborted || clientAbort.signal.aborted || movedAway || switchOwed) return null;
+            const s = switching.now();
+            if (!s || s.kind === "engine" || !s.changed.every((p) => agentFollowsInTurn(upstream).includes(p))) return null;
+            const side = sideOf(s.name);
+            if (typeof side === "string") {
+              switching.cannot(s.id, side);
+              return null;
+            }
+            if (side.modelId === modelId && side.effort === effortSent) {
+              takeSwitch({ s, side });
+              return null;
+            }
+            following = { s, side };
+            return { id: s.id, modelId: side.modelId, effort: side.effort };
+          },
+          took: (/** @type {number} */ id) => {
+            const o = following;
+            following = null;
+            const moved = o && o.s.id === id ? takeSwitch(o) : null;
+            return moved ? switchedInTurnLine(moved, false) : null;
+          },
+          cannot: (/** @type {number} */ id, /** @type {string} */ why) => {
+            following = null;
+            switching.cannot(id, why);
+          },
+        }
+      : null;
     /** Whether a prompt was written to the agent (its bridge's `sent` step): the turn made a model call, or tried to. */
     let promptSent = false;
     /** Whether a prompt written to the agent has yet to reach it (`reachedNow`). */
@@ -5934,6 +5989,9 @@ export function createAcpTurn(deps) {
             // The chat's line as it stands, for the chat's own turn: one moved under what its agent holds makes room at
             // the agent's next step (room-step.js). A sub-agent's line never moves, and Filament's own call has none.
             lineNow: chatTurn && !ownCall ? lineNow : null,
+            // A change of the chat's model or effort, followed at the agent's next step where its bridge does so itself (the
+            // steer's `follows` "step", room-step.js); a call of Filament's own runs on what it was asked on.
+            follow: ownCall ? null : followHook,
           };
           // One prompt of the turn's to the agent: a lead's workers' reports go into it as they land (AC6-4). Once it
           // has ended there is no way into it: what comes meanwhile waits for the next one. `ownTurns`: a later one's
