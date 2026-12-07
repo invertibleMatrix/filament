@@ -3,9 +3,11 @@
 # Filament
 
 **Any model. Any agent. One memory.**
-
 [Download](https://filamentdev.com/download) · [Features](https://filamentdev.com/features) ·
 [Guide](https://filamentdev.com/guide) · [Changelog](https://filamentdev.com/changelog)
+
+#Discord community
+https://discord.gg/bQd8kPxpE
 
 Filament is an open-source agent harness for developers: a desktop app for Windows, macOS and Linux, and a server for
 Linux. Its own coding agent runs on any model you have a key or a plan for. Claude Code, Codex and Cursor run inside it
@@ -193,3 +195,6 @@ so please give a changed version you share a name of its own. The official build
 [filamentdev.com](https://filamentdev.com) come with their own [terms](https://filamentdev.com/terms).
 
 Third-party code included in Filament keeps its own licence: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+#Discord community
+https://discord.gg/bQd8kPxpE
