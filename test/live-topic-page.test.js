@@ -27,6 +27,7 @@ import { attachmentBlock } from "../src/ui/harness/composer/attachments.js";
 import { awayBack, awayNext, queueAdd, queueState, queuedAnswer, queuedFiles, queuedOverrules, queuedText, queuedVia } from "../src/ui/harness/composer/queue.js";
 import { againOf, steerForkOf, steerForkRefusal, STEER_FORK_USAGE } from "../src/ui/harness/lib/labels.js";
 import { isClientView } from "../src/ui/harness/widgets/compaction.js";
+import { switchWay } from "../src/ui/lib/card-picks.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { footerEl } from "../src/ui/harness/conversation/turn.js";
 
@@ -2518,8 +2519,8 @@ describe("a message that waits for a running turn", () => {
     const answerOf = (key) => {
       const at = APP_SRC.indexOf(`  ${key}: (chat, turn`);
       const end = APP_SRC.indexOf("\n  },\n", at);
-      const names = ["turnRunsIn", "sendAsked", "sendAgain"];
-      return new Function(...names, `return ({\n${APP_SRC.slice(at, end)}\n  },\n});`)(...names.map((n) => lifted[n]))[key];
+      const names = ["turnRunsIn", "sendAsked", "sendAgain", "switchWay"];
+      return new Function(...names, `return ({\n${APP_SRC.slice(at, end)}\n  },\n});`)(...names.map((n) => ({ ...lifted, switchWay })[n]))[key];
     };
     const onSendAsIs = answerOf("onSendAsIs");
     const onSwitch = answerOf("onSwitch");

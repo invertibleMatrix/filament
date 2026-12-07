@@ -344,7 +344,8 @@ describe("an agent's thread, as the main transcript draws a turn", () => {
     const head = /** @type {any} */ (conv.head);
     const more = () => head.querySelectorAll(".sav-head-acts button").find((/** @type {any} */ b) => b.getAttribute("aria-haspopup") === "menu");
     await until(() => more() && !more().classList.contains("hidden"), "its ⋯");
-    assert.deepEqual(head.querySelectorAll(".sav-head-acts button").filter((/** @type {any} */ b) => !b.classList.contains("hidden")).map((/** @type {any} */ b) => b.getAttribute("title")), ["Stop it now — what it finished is kept as its report", "Run in background…"], "Stop, then ⋯");
+    // Then the chevron that opens its details (the owner's of 12-07).
+    assert.deepEqual(head.querySelectorAll(".sav-head-acts button").filter((/** @type {any} */ b) => !b.classList.contains("hidden")).map((/** @type {any} */ b) => b.getAttribute("title")), ["Stop it now — what it finished is kept as its report", "Run in background…", "Show details"], "Stop, then ⋯, then its details");
     for (const [n, way] of ["auto-report", "report to me"].entries()) {
       more().dispatch("click");
       const items = doc.document.body.querySelectorAll(".zc-menu .zc-menu-item");

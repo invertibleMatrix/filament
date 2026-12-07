@@ -3468,8 +3468,9 @@ home to its project, open or not; **Compact and send** moves it under **Working*
 starts), a turn that stopped on an error (the line says why), a thread of yours on the
 side that asks you, and an agent your agent started — or one you asked yourself, in New agent or with `/subagent` — that
 failed or was cut off (*Reviewer · for Fix the login bug*, in red: *failed: the connection was reset*) — pressing it
-opens its thread in the Agents tab, where **Retry** is, and the row goes once that thread is opened there (or once it
-runs again); a second failure brings it back. One stopped by you, by your agent or at a budget needs nothing of you,
+opens its chat with its thread in a tile beside it (over the chat where the window has no room for the panes), where
+**Retry** is, and the row goes once that thread is opened there or in the Agents tab (or once it runs again); a second
+failure brings it back. Any agent's line under a chat in Now opens the same way: its chat, the thread beside it. One stopped by you, by your agent or at a budget needs nothing of you,
 nor does one that started by itself; a graph task is its graph's. **Working**: each chat whose agent runs, with its round and
 what it does now ("round 75 · running npm test"), and what works for a chat shows under it, a line each under its row in the order they started: the agents your
 agent started (*Explorer · Find every caller of login()*), and those you started yourself — marked **yours**. A chat whose turn is over
@@ -7191,7 +7192,9 @@ task graph's, and a coding agent's own. Each agent is a **thread**.
   of one line beside a shield: the note's first sentence, cut where the card ends, with **What it was told** opening its
   words whole (a note of one sentence reads whole and opens nothing). Under it and under each message into its run,
   yours or its lead's, a receipt says what became of it: *Waits for its next step*, *✓ Read at its next step*, *Never
-  read: its run ended first* or *Taken back: it never went*. Its head leads with the agent's task, as
+  read: its run ended first* or *Taken back: it never went*. Its head stands folded to one line at first: the agent's
+  tile, its task, its state with its time and its buttons. The chevron at its right (**Show details**) opens the rest
+  described here, and one opened stays open while the page is open. Its head leads with the agent's task, as
   its row does, beside the agent's glyph on a tile that wears the row's state (a turning ring at work, an orange *!*
   while it asks you, a green arrow with changes to apply, a red cross failed). Under the task, chips name the agent it
   runs as, its model with the level it thinks at ("GLM-5.3 at max") behind its maker's mark, where it edits and who
@@ -8518,8 +8521,34 @@ the same page as Settings (a project holds none of these). A chat follows your d
   - **Making room** — **Instant fold up to** (*Off*, 10K, 20K — the default —, 40K): the most a fold may leave of the earlier turns, the
     system prompt and tools not counted, for the card to offer it.
 
-**When your message would go past the line**, it waits in the chat, flagged *waits for room*, and a card above it asks
-*Make room before this message?* and says in one sentence why and what the chosen way does: "This chat is past your
+**Filament answers these cards itself, unless you ask it to ask.** Settings › Experimental has two switches, both
+off by default: **Ask before a handoff** (the switch's card, and the card over a running turn) and **Ask before
+compacting** (the cards below: past the line, after a break, after an update, a lost session). Off, Filament gives the
+card's own Recommended answer and your message goes, with no card. The turn's record notes what it chose ("asked:
+room was made by the side model's summary, as its card recommends"). One rule gives both the card's Recommended and
+Filament's answer:
+
+- **Past the line**: the agent's own way where it is the one it takes now, else the kind the chat chose, else the
+  one the cache favours (the same model while it is warm, the side model once it is cold), else the instant fold where
+  it leaves the earlier turns within the instant line. Where none of those can run, any way that can, the fold past
+  its line among them.
+- **After a break**, and **for a lost session**: Send it as it is. A lost session's new one carries the fullest form
+  that fits under the line.
+- **After an update**: the instant fold within its line, else the side model's summary, else Send it as it is.
+- **A way that fails gives way to the next.** A summary whose writer's provider ran out of its allowance, or refuses
+  the account, is never chosen, even where its cache still reads warm: the health board holds it. A summary that fails
+  as it is written is struck, and the next way is taken. Your message is never left waiting on a card nobody showed.
+  A compaction you stop (its row's **Stop**, or the box's) brings the card up after all, and so does the room the
+  line still needs after a switch's summary you stopped.
+- **Your own messages only.** Filament's own turns (a wake, a goal's next round, the turn that goes on after a
+  restart) never ask: they make room by the chat's own settings at the line. An unattended send keeps its refusal.
+
+With a switch on, its cards ask as below; a card per chat setting (**Then**, **Back after a break**, **After an
+update**) still decides which ones ask. A card you bring up yourself (`/compaction`, **Compact now…**) always shows.
+Through the API a turn's `carry`, `sendAsIs` or Compact and send is followed as it is.
+
+**When your message would go past the line** (with **Ask before compacting** on), it waits in the chat, flagged
+*waits for room*, and a card above it asks *Make room before this message?* and says in one sentence why and what the chosen way does: "This chat is past your
 170K line (≈181K), so Claude Code will compact the chat before your message goes." Under it:
 
 - The ways themselves, each with what it does and costs, how it reads the turns, and on its right what it leaves and
@@ -8551,8 +8580,10 @@ the same page as Settings (a project holds none of these). A chat follows your d
   goes out where it stood, without the chat being drawn again.
 - If the compaction fails or you stop it, the card comes back with its answers and says why. The message still waits.
 - The same card asks when the cache has gone cold, or when the agent no longer has a session of the chat. There the
-  flag reads *waits for your answer*, and **Send it as it is** heads the ways: it sends the message unchanged and pays
-  for the whole re-read once — it is no compaction. Chosen, the button reads **Send**. **Just send from now on**, under
+  flag reads *waits for your answer*, and **Send it as it is** heads the ways, chosen and Recommended, the answer
+  Filament gives where the card does not ask: it sends the message unchanged and pays for the whole re-read once —
+  it is no compaction. Compacting at every cold cache would summarize the chat after each short pause. Chosen, the
+  button reads **Send**; a way picked makes room first. **Just send from now on**, under
   More ways, stops that question
   (switch it back in **How earlier turns are kept › Back after a break**).
 - **After an update**, the same card asks *Update the session before this message?*, and says what changed: "What this
@@ -8674,8 +8705,15 @@ Then and Back after a break; under How it makes room, its way; and under Advance
 - **What a form left out can be read back.** Where a count stands for a turn's tool calls, it names the turn —
   "filament_recall({ turn: 4 }) brings its output back" — and a coding agent has `filament_recall` among Filament's
   tools in every chat: it reads that chat's own record whole, a turn's tool output among it, never memory.
-- **A switch asks first, every time.** The first message after you switch the chat to another account or another
-  model of a coding agent (the composer's model menu, *Continue on* on a limit card) stops, and a card says what
+- **A switch asks first, where you let it.** With **Settings › Experimental › Ask before a handoff** off (the
+  default), Filament answers the switch's card as it recommends, and your message goes: where the chat fits under the
+  new side's line it goes as it is (into Filament's loop the copy as it stands; into a coding agent's new session the
+  chat's form, Whole on another account of the same agent, each stepping down to the fullest form that fits; back on an
+  agent whose session is still up, the turns it missed). Where it does not fit: a summary by the side that answered
+  last from its warm cache (never one whose provider just ran out), else into Filament's loop the instant fold within
+  its line, else the side model's summary, else it goes as it is and the new side's line makes room. One that fails
+  gives way to the next. With the switch on, the card asks: the first message after you switch the chat to another
+  account or another model of a coding agent (the composer's model menu, *Continue on* on a limit card) stops, and a card says what
   happens now: the new side starts a new session of the chat and Filament hands it its own copy — the newest
   compaction's summary and the turns since, or every turn — while the agent's thinking stays behind and nothing is
   cached there yet. Back on an agent whose session of the chat is still up, the card says it goes on in it and is handed
@@ -8742,6 +8780,15 @@ changed and what the turn runs on, and two ways.
   start.
 - **From its next turn**: this turn finishes as it runs now, and your next message runs on the change. A card you
   leave unanswered does the same.
+
+That card is there only with **Settings › Experimental › Ask before a handoff** on. Off (the default), Filament takes
+a change made on the chat itself (its model menu, its effort chip, `/set`, `filament set --chat`) at the turn's next
+step, and one quiet line over the box says so: *Switching the effort from High
+to Low at its next step*, or *Moving to Claude Code at its next step*. A move to another engine carries what the
+switch's card would recommend, picked as the turn that goes on there starts (see *A switch asks first, where you let
+it*), a summary that fails giving way to the next way. A change no turn could run on, or one its engine takes only at
+its next turn, waits for that turn, the line saying why; so does one from your defaults or a project's settings, which
+every chat on them takes at its next turn. An answer given from the CLI or the API stands.
 
 While it waits, a line says when the next step comes: once you answer what the agent asks, once the call running now
 ends, or once its next call ends. If the turn ends first, your next message runs on the change (or, for another

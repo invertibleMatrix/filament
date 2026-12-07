@@ -35,7 +35,7 @@ import { h, morphChildren, placeChildren, setHtml } from "../../lib/dom.js";
 import { ICONS } from "../lib/icons.js";
 import { menu, pageViewOnly, sheet } from "../lib/ui.js";
 import { keepingFocus } from "../lib/keep-focus.js";
-import { guestConversation, subagentConversation } from "../subagent-viewer.js";
+import { guestConversation, retryStrip, subagentConversation } from "../subagent-viewer.js";
 import { guestOf } from "../lib/guest-thread.js";
 import { createModelSelect } from "../composer/model.js";
 import { createAttachments, pdfRefused } from "../composer/attachments.js";
@@ -1251,9 +1251,7 @@ export function createSideView(io, o = {}) {
       shown.askKey = key;
       ui.asks.classList.toggle("hidden", !asking && !failed);
       if (failed) {
-        ui.asks.replaceChildren(mk("div", { class: "ask-strip sd-retry", role: "group", "aria-label": "It failed" },
-          mk("span", { class: "ask-what" }, failed.status === "aborted" ? "It was cut off before it answered." : "It failed before it answered."),
-          mk("button", { class: "inst-btn", type: "button", "data-writes": "", title: "Ask it the same question again, in this thread", onclick: () => retry(failed) }, "Retry")));
+        ui.asks.replaceChildren(retryStrip(mk, failed, { onRetry: () => retry(failed) }));
       } else if (!asking || !row) ui.asks.replaceChildren();
       else ui.asks.replaceChildren(workerAskBlock(mk, { id: row.id, name: row.card?.name || "It", asking, answer: io.answer, always: io.always, ...(o.place ? { place: o.place } : {}) }));
     }

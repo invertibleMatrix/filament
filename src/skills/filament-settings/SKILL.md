@@ -160,6 +160,8 @@ A chat's tool switches (`loop.tools`, a map of tool names: **Ask for secrets** i
 | **Parallelize tasks** | `experimental.parallelizeTasks`; one chat's own is `subagents.parallelize` |
 | **Weigh your messages aside** | `loop.steerFork` |
 | **Use memory** | `filament memory on\|off` |
+| **Ask before a handoff** | `experimental.askHandoff`: off, a switch of model, coding agent or account carries the chat over as its card's Recommended would, with no card |
+| **Ask before compacting** | `experimental.askCompaction`: off, Filament makes room as the compaction card's Recommended would, with no card; the chat's own `context.compaction.mode`, `resumeQuestion` and `changeQuestion` still say whether there is a question at all |
 | **Cursor through its SDK** | `experimental.cursorSdk` |
 | About › **Version**, **Updates**, **Running for**, **Restart Filament**, **Open the console**, **Records** | |
 

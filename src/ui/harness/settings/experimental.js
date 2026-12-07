@@ -25,6 +25,8 @@ export const SEARCH_ROWS = Object.freeze([
   { path: "experimental.parallelizeTasks", label: "Parallelize tasks", words: "parallel sub-agents tasks at once plan every chat consent start card" },
   { label: "Weigh your messages aside", words: "steer fork message while it works correction question tasks letter" },
   { label: "Use memory", words: "memory off on turn off disable recall learn engine everywhere" },
+  { path: "experimental.askHandoff", label: "Ask before a handoff", words: "switch model card handoff carry summary fold automatic seamless" },
+  { path: "experimental.askCompaction", label: "Ask before compacting", words: "compaction card cold cache line make room automatic" },
   { path: "experimental.cursorSdk", label: "Cursor through its SDK", words: "cursor sdk api key coding agent second way official" },
 ]);
 
@@ -47,6 +49,13 @@ export const PARALLEL_DESC = "Turning this on is your consent: in every chat, wh
 /** What Cursor through its SDK does, under its switch; its schema's words say it whole on hover. */
 export const CURSOR_SDK_DESC = "Cursor is its CLI: its permission questions come to your chat's switch, and it signs in with your Cursor login. On, Settings › Coding agents offers Cursor's SDK beside it, signed in with an API key Cursor makes, each key an account. Its agent approves its own tools, so its shell and file tools are off and Filament's checked ones do that work; a chat stricter than Auto also runs without its sub-agents and your MCP servers. Off, an SDK account you have stays in your settings, its models out of the pickers.";
 
+
+/** What Ask before a handoff does, under its switch (the owner's of 12-07: "an automatic handoff strategy which does not
+ *  need an input"); its schema's words say it whole on hover. */
+export const HANDOFF_DESC = "On: switching a chat to another model, coding agent or account asks on a card how the chat carries over, and a switch made while a turn runs asks when it is taken. Off: Filament chooses as the card's Recommended would: the chat as it is where it fits, else a summary first, from the warm cache of the model that answered last where it can, and the turn says what it chose.";
+
+/** What Ask before compacting does, under its switch; its schema's words say it whole on hover. */
+export const COMPACTION_ASK_DESC = "On: a message past the chat's line, after its cache went cold, or after what it sends ahead changed asks on a card how to make room. Off: Filament makes room as the card's Recommended would, and a message after a break goes as it is. The card you bring up yourself still asks.";
 
 /**
  * Memory's model as the page says it: the one set, else what names a chat where none is set, or why none does. `md`:
@@ -101,6 +110,9 @@ export function renderExperimental(body, cb = {}, io = {}) {
         kit.head("Planning"),
         kit.field("experimental.parallelizeTasks", { label: "Parallelize tasks", desc: PARALLEL_DESC }),
         steerEl,
+        kit.head("Switching and making room"),
+        kit.field("experimental.askHandoff", { label: "Ask before a handoff", desc: HANDOFF_DESC }),
+        kit.field("experimental.askCompaction", { label: "Ask before compacting", desc: COMPACTION_ASK_DESC }),
         kit.head("Coding agents"),
         kit.field("experimental.cursorSdk", { label: "Cursor through its SDK", desc: CURSOR_SDK_DESC }),
         kit.head("Memory"),

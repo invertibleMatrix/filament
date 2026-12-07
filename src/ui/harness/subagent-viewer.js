@@ -42,6 +42,7 @@ import { failureCard, failureWords } from "./lib/failure.js";
 import { cardsEl, keepOutputs, noticesEl } from "./conversation/timeline.js";
 import { shimNote } from "./conversation/turn.js";
 import { answersKey, workerAskBlock } from "./conversation/decisions.js";
+import { markFailureSeen } from "./lib/failures-seen.js";
 import { thinkEl } from "./conversation/reasoning.js";
 import { visualCard } from "./conversation/visual.js";
 import { artifactCard } from "./conversation/artifact.js";
@@ -958,18 +959,58 @@ function exchangeView(ex, index, o) {
 }
 
 /**
+ * A failed or cut-off thread's Retry strip: its words and the button that asks it the same question again, in that
+ * thread (the owner's word of 10-24) — the Agents tab's over its box, the tile's in its foot.
+ * @param {typeof h} mk @param {{ status: string }} failed @param {{ busy?: boolean, onRetry: () => void }} o
+ */
+export function retryStrip(mk, failed, { busy = false, onRetry }) {
+  return mk("div", { class: "ask-strip sd-retry", role: "group", "aria-label": "It failed" },
+    mk("span", { class: "ask-what" }, failed.status === "aborted" ? "It was cut off before it answered." : "It failed before it answered."),
+    mk("button", { class: "inst-btn", type: "button", "data-writes": "", title: "Ask it the same question again, in this thread", ...(busy ? { disabled: true } : {}), onclick: () => onRetry() }, "Retry"));
+}
+
+/** The thread heads opened to their details while the page lives, by their chat and agent: the rest are folded. */
+const headsOpen = new Set();
+
+/**
+ * A thread's head folded to one line until it is opened (the owner's of 12-07: "sub agents details should be
+ * collapsable and by default it should be collapsed into a single line"): its tile, its task, its state with its time
+ * and its buttons stay; its facts, its context's gauge and its figures show once its chevron opens it. One opened stays
+ * open while the page lives, drawn again or shown in the other host.
+ * @param {HTMLElement} head  the `.sav-head`, its `.sav-head-acts` where the chevron goes @param {string} key
+ */
+function foldHead(head, key) {
+  const words = (/** @type {boolean} */ open) => (open ? "Hide details" : "Show details");
+  const toggle = button({ icon: "chevronDown", variant: "ghost", size: "icon-md", class: "sav-fold", title: words(false), ariaExpanded: false, onClick: () => set(!headsOpen.has(key)) });
+  toggle.setAttribute("aria-label", words(false));
+  /** @param {boolean} open */
+  const set = (open) => {
+    if (open) headsOpen.add(key);
+    else headsOpen.delete(key);
+    head.classList.toggle("is-folded", !open);
+    toggle.setAttribute("aria-expanded", open ? "true" : "false");
+    toggle.setAttribute("aria-label", words(open));
+    toggle.title = words(open);
+  };
+  head.querySelector(".sav-head-acts")?.append(toggle);
+  set(headsOpen.has(key));
+}
+
+/**
  * One sub-agent's conversation as the parts a host mounts: its head (who, its state, its buttons), its body (every
  * exchange) and its foot (the follow-up). `mount` says where the body scrolls and which element's place in the
  * document means it is still shown; `close` lets go of what it follows.
  * @param {{ chainId: string, id: string, toast: (msg: string, kind?: string) => void, main: MainDoor,
  *   held?: import("./lib/held-asks.js").HeldAsks | null, onAskSelf?: ((tag: string) => void) | null,
  *   answer?: ((id: string, a: import("./conversation/decisions.js").WorkerAnswer) => Promise<boolean>) | null,
- *   always?: ((id: string, offer: any, ask: number | null) => Promise<boolean>) | null }} o
+ *   always?: ((id: string, offer: any, ask: number | null) => Promise<boolean>) | null,
+ *   again?: ((id: string) => Promise<unknown>) | null }} o
  *   `main`: the session's main agent, for the answers' "Send to main agent"; `held`: where words wait for its answer
  *   that its run could not take while it works; `onAskSelf`: a new thread with the saved agent of this one, for a
- *   thread the main agent asked; `answer` and `always`: a call of its that waits for you, answered in its foot — for a host that draws no strip of its own
+ *   thread the main agent asked; `answer` and `always`: a call of its that waits for you, answered in its foot — for a host that draws no strip of its own;
+ *   `again`: a failed thread's Retry in its foot, for such a host too, where its failure is then seen
  */
-export function subagentConversation({ chainId, id, toast, main, held = null, onAskSelf = null, answer = null, always = null }) {
+export function subagentConversation({ chainId, id, toast, main, held = null, onAskSelf = null, answer = null, always = null, again = null }) {
   const routes = subagentRoutes(chainId);
   /** @type {import("./lib/subagents.js").SubagentRow | null} */
   let sa = null;
@@ -1010,6 +1051,7 @@ export function subagentConversation({ chainId, id, toast, main, held = null, on
     h("div", { class: "sav-head-top" }, avatar, h("div", { class: "sav-head-text" }, title, meta), h("div", { class: "sav-head-acts" }, thereBtn, stopBtn, moreBtn)),
     // Its state and its context's gauge, under its words.
     h("div", { class: "sav-head-line" }, pill, ctx, figs));
+  foldHead(head, `${chainId}\u0000${id}`);
   const body = h("div", { class: "sav-body" }, h("div", { class: "sav-loading gradient" }, "Loading"));
   /** Its worktree's changes, its newest exchange's to show (`holdWork`): the files, the diff on demand, Apply. */
   const workBox = h("section", { class: "sav-work hidden" });
@@ -1048,6 +1090,8 @@ export function subagentConversation({ chainId, id, toast, main, held = null, on
   const askEl = h("div", { class: "sav-asks hidden" });
   /** The call it shows: drawn again only when another waits, so a Deny's half-typed why survives the clock's ticks. */
   let askShown = "";
+  /** Its Retry, pressed and not yet answered. */
+  let retrying = false;
   // Its follow-up goes to the thread: a view-only device's page has no box for it (harness.css `data-writes`).
   const box = h("div", { class: "sav-foot", "data-writes": "" }, input, send);
   const foot = h("div", { class: "sav-foot-box" }, askEl, heldEl, whyEl, box);
@@ -1369,12 +1413,31 @@ export function subagentConversation({ chainId, id, toast, main, held = null, on
    */
   function paintAsk() {
     const asking = answer && always && sa && running() ? yourAsk(sa.progress) : null;
-    const key = asking ? answersKey(asking) : "";
+    // A failed or cut-off thread's Retry, as the Agents tab offers it: shown here, its failure is seen, and Now's row for
+    // it goes (lib/failures-seen.js).
+    const failed = !asking && again && sa && (sa.status === "failed" || sa.status === "aborted") ? sa : null;
+    if (failed) markFailureSeen(failed);
+    const key = asking ? answersKey(asking) : failed ? `failed:${failed.id}:${failed.exchanges.length}:${retrying}` : "";
     if (key === askShown) return;
     askShown = key;
-    askEl.classList.toggle("hidden", !asking);
+    askEl.classList.toggle("hidden", !asking && !failed);
+    if (failed && again) return void askEl.replaceChildren(retryStrip(h, failed, { busy: retrying, onRetry: () => retryNow(again) }));
     if (!asking || !sa || !answer || !always) return void askEl.replaceChildren();
     askEl.replaceChildren(workerAskBlock(h, { id: sa.id, name: sa.card?.name || "It", asking, answer, always }));
+  }
+
+  /** Its Retry pressed: asked once at a time, the thread read again once it goes on. @param {(id: string) => Promise<unknown>} go */
+  function retryNow(go) {
+    if (!sa || retrying) return;
+    retrying = true;
+    paintAsk();
+    go(sa.id).then(
+      () => load(),
+      (/** @type {any} */ e) => toast(String(e?.message || e), "err"),
+    ).finally(() => {
+      retrying = false;
+      paintAsk();
+    });
   }
 
   /** The agent read again: whoever awaits it has a look that started after the ask. */
@@ -1780,8 +1843,9 @@ export function guestConversation({ id, toast, follow = followRun }) {
   /** @type {ReturnType<typeof rowBadge> | undefined} */
   let badgeKey;
   const head = h("div", { class: "sav-head" },
-    h("div", { class: "sav-head-top" }, avatar, h("div", { class: "sav-head-text" }, title, meta)),
+    h("div", { class: "sav-head-top" }, avatar, h("div", { class: "sav-head-text" }, title, meta), h("div", { class: "sav-head-acts" })),
     h("div", { class: "sav-head-line" }, pill));
+  foldHead(head, `guest\u0000${id}`);
   const body = h("div", { class: "sav-body" }, h("div", { class: "sav-loading gradient" }, "Loading"));
   const whyEl = h("div", { class: "sav-why" });
   const foot = h("div", { class: "sav-foot-box hidden" }, whyEl);

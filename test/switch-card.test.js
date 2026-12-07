@@ -131,6 +131,22 @@ describe("the card over the running turn", () => {
     assert.deepEqual(said.at(-1), ["next", null]);
   });
 
+  // (fails before: yes — the owner's of 12-07: with Ask before a handoff off the card still asked, "it should be automatic
+  // and seamless")
+  test("a change no card asks about (asks false): one quiet line of what the turn does with it, nothing to answer", () => {
+    /** @param {any} p */
+    const line = (p) => /** @type {any} */ (switchNowCard({ on: ON, pending: { ...p, asks: false }, move: null }, { onAnswer: () => true, kept: {} }));
+    const taken = line({ ...EFFORT, follows: true });
+    assert.ok(taken.classList.contains("ix-switch-line"));
+    assert.equal(taken.textContent, "Switching the effort from High to Low at its next step");
+    assert.equal(taken.querySelectorAll("button").length, 0, "nothing to answer");
+    assert.equal(line({ ...ENGINE, follows: true }).textContent, "Moving to Claude Sonnet 5.5 at its next step");
+    assert.equal(line({ ...MODEL, problem: "no key for zai." }).textContent, "The model from Claude Opus 5.5 to GLM-5.3 at the next turn: this turn cannot run on GLM-5.3 (no key for zai)");
+    assert.equal(line({ ...MODEL, stays: "cc takes a change of its model at its next turn" }).textContent, "The model from Claude Opus 5.5 to GLM-5.3 at the next turn: cc takes a change of its model at its next turn");
+    assert.equal(line({ ...MODEL, follows: false }).textContent, "The model from Claude Opus 5.5 to GLM-5.3 at the next turn", "an answer of next from a shell stands");
+    assert.ok(/** @type {any} */ (switchNowCard({ on: ON, pending: { ...EFFORT, asks: true }, move: null }, { kept: {} })).classList.contains("ix-switch-now"), "asked: the card");
+  });
+
   // (fails before: yes — a pick and the figures' arrival drew the radios anew: the focus fell to the page, as Space on one
   // and a click both did in Chromium, and the arrows moved nothing (the review of 12-06))
   test("the keyboard keeps its place: a pick, the figures' arrival and the arrows leave the focus on the choice's radio, the group one Tab stop", async () => {

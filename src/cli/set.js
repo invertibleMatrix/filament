@@ -116,6 +116,10 @@ export async function runSet(client, r) {
     if ("error" in parsed) throw new CliError(cliWords(parsed.error), EXIT.usage);
     change = { patch: { [path]: parsed.value } };
   }
+  // Without --now, a turn running in the chat goes on as it is and its next turn takes the change: said in the write
+  // itself, so where Filament would take it at the turn's next step by itself (Settings › Experimental › Ask before a
+  // handoff off), it waits all the same, no step coming between.
+  if (place.kind === "chat" && SWITCH_KNOBS.includes(path) && !now) change.runningTurn = "next";
   /** @type {any} */
   const done = await client[place.write](place.route, change);
   /** @type {{ path: string, from: any, to: any }[]} */
@@ -159,6 +163,11 @@ async function runningSwitch(client, chat, { now, carry, sideModel, path, wrote,
   // Its engine follows no such change inside a turn: --now is refused in the server's words.
   if (!now && p.stays)
     return { lines: [`A turn runs in this chat on ${sw.on.name}: it goes on there (${p.stays}), and its next turn uses ${p.name}.`], json: { running: true, pending: p, answered: null } };
+  // Taken at the turn's next step by Filament itself, no card asking (Settings › Experimental › Ask before a handoff
+  // off): with --now there is nothing to answer, but a --carry, and without it the change waiting is more than this
+  // command's own.
+  if (p.asks === false && p.follows === true && !carry)
+    return { lines: [stepLine(p)], json: { running: true, pending: p, answered: null } };
   if (!now)
     return {
       lines: [`A turn runs in this chat on ${sw.on.name}: it goes on there, and its next turn uses ${p.name}. --now switches it at its next step${moves ? `: it ends there, and the next turn goes on on ${p.name} (--carry <form> says what it carries)` : ""}.`],
@@ -171,12 +180,22 @@ async function runningSwitch(client, chat, { now, carry, sideModel, path, wrote,
   /** @type {any} */
   const answered = await client.post(at, { when: "step", id: p.id, ...(carry ? { carry } : {}), ...(sideModel ? { sideModel } : {}) });
   const q = answered?.switch?.pending || p;
-  // A level alone keeps the turn's cache where its model takes one inside the conversation (core/effort-marks.js).
-  const cache = q.kind === "effort" ? (q.cache === "keeps" ? ", its cache kept" : ", its cache written once more") : "";
   return {
-    lines: [moves ? `The running turn ends at its next step, and Filament starts the next turn on ${q.name}${q.carry ? `, carrying ${q.carry}${q.sideModel ? ` written by ${q.sideModel}` : ""}` : ""}.` : `The running turn goes on on ${q.name} from its next step${cache}.`],
+    lines: [stepLine(q)],
     json: { running: true, pending: q, answered: "step" },
   };
+}
+
+/**
+ * What a change taken at the running turn's next step does: a move ends the turn there for the next to start on the
+ * other side, with what it carries; any other goes on in it, a level saying what becomes of its cache
+ * (core/effort-marks.js). @param {any} q  the change, as the switch says it
+ */
+function stepLine(q) {
+  const cache = q.kind === "effort" ? (q.cache === "keeps" ? ", its cache kept" : ", its cache written once more") : "";
+  return q.kind === "engine"
+    ? `The running turn ends at its next step, and Filament starts the next turn on ${q.name}${q.carry ? `, carrying ${q.carry}${q.sideModel ? ` written by ${q.sideModel}` : ""}` : ""}.`
+    : `The running turn goes on on ${q.name} from its next step${cache}.`;
 }
 
 /**

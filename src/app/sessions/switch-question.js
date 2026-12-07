@@ -28,8 +28,9 @@ import { CARRY_FORMS } from "../../services/session-settings.js";
 /**
  * The instant fold a switch into Filament's loop can make first: Filament's copy folded, every turn to your words, one
  * line per tool call and the reply, with no model call. `after` what the copy weighs then, `now` what it weighs as it
- * stands, on the same measure, `turns` how many it folds.
- * @typedef {{ after: number, turns: number, now: number }} FoldFirst
+ * stands, on the same measure, `turns` how many it folds; `instant`, what it leaves of the earlier turns is within the
+ * instant line (`context.compaction.instantTokens`), the one fold Filament chooses for the person.
+ * @typedef {{ after: number, turns: number, now: number, instant: boolean }} FoldFirst
  */
 
 /**

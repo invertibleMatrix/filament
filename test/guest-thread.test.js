@@ -310,7 +310,8 @@ describe("its thread, drawn", () => {
     // (fails before: yes — its head wore no maker's mark) The kind it runs as, "Explore", names no maker: no model, no mark.
     assert.equal(head.querySelectorAll(".sav-meta .mk").length, 0, "no letter of its kind for a mark");
     assert.match(head.querySelector(".sav-status").textContent, /^Running\d+s$/);
-    assert.equal(head.querySelectorAll("button").length, 0, "no Stop, no Apply, no Detach: none of it is Filament's to do (AG-155)");
+    // Its one button is the chevron that opens its details (the owner's of 12-07).
+    assert.deepEqual(head.querySelectorAll("button").map((/** @type {any} */ b) => b.getAttribute("title")), ["Show details"], "no Stop, no Apply, no Detach: none of it is Filament's to do (AG-155)");
     assert.deepEqual([foot.classList.contains("hidden"), foot.textContent], [false, "Claude Code's own agent: Claude Code continues it, and it stops with the main agent's turn. To change what it does, tell the main agent."]);
     assert.deepEqual([foot.querySelectorAll("textarea").length, foot.querySelectorAll("button").length], [0, 0], "no box and no way to ask it yourself");
     assert.match(body.querySelector(".sav-label").textContent, /^Claude Code asked/);

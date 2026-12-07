@@ -483,7 +483,7 @@ describe("Side: the words held for an agent still at work (AG-101)", () => {
   // (the transcript audit, 2026-10-23: words reach a working agent now; held are those its run could not take then)
   test("the thread part holds what its working agent's run could not take, sends it when it answers, and draws the lines over its box", () => {
     const viewer = readFileSync(new URL("../src/ui/harness/subagent-viewer.js", import.meta.url), "utf8");
-    assert.match(viewer, /export function subagentConversation\(\{ chainId, id, toast, main, held = null, onAskSelf = null, answer = null, always = null \}\) \{/);
+    assert.match(viewer, /export function subagentConversation\(\{ chainId, id, toast, main, held = null, onAskSelf = null, answer = null, always = null, again = null \}\) \{/);
     assert.match(viewer, /const why = String\(\/\*\* @type \{any\} \*\/ \(e\)\?\.message \|\| e\);\n\s*if \(held && running\(\)\) \{\n\s*held\.hold\(chainId, id, text\);\n\s*input\.value = "";/);
     assert.match(viewer, /if \(sa\.status !== "running"\) void held\?\.settled\(chainId, id\);/);
     assert.match(viewer, /input\.disabled = sending;\n\s*send\.toggleAttribute\("disabled", sending\);/, "the box takes words while it works");
@@ -493,7 +493,7 @@ describe("Side: the words held for an agent still at work (AG-101)", () => {
     assert.match(viewer, /offHeld\(\);/, "let go with the thread");
     const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
     assert.match(app, /const heldAsks = createHeldAsks\(\);/);
-    assert.match(app, /\bpane = renderThreadPane\(body, \{ chainId: subagentStore\.chainId\(\), id, toast, main: mainDoor, held: heldAsks, onAskSelf: \(tag\) => views\.side\.fresh\(tag\), head, onOpen: \(\) => views\.side\.open\(id\), answer: \(aid, words\) => answerWorker\(aid, words\), always: \(aid, offer, ask\) => alwaysWorker\(aid, offer, ask\) \}\);/);
+    assert.match(app, /\bpane = renderThreadPane\(body, \{ chainId: subagentStore\.chainId\(\), id, toast, main: mainDoor, held: heldAsks, onAskSelf: \(tag\) => views\.side\.fresh\(tag\), head, onOpen: \(\) => views\.side\.open\(id\), answer: \(aid, words\) => answerWorker\(aid, words\), always: \(aid, offer, ask\) => alwaysWorker\(aid, offer, ask\), again: \(aid\) => retrySubagent\(aid\) \}\);/);
     assert.match(app, /if \(r\.status !== "running" && heldAsks\.of\(chain, r\.id\)\?\.error === null\) void heldAsks\.settled\(chain, r\.id\);/, "the list's word sends too; a refused one waits for Send again");
     const css = readFileSync(new URL("../src/ui/harness.css", import.meta.url), "utf8");
     // Its foot gives way in a short pane: a call that waits for you scrolls in the room left, its box whole under it (the

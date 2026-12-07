@@ -1,0 +1,183 @@
+// @ts-check
+// What a card recommends, and what Filament answers in its place where Settings › Experimental says no card asks (the
+// owner's of 12-07): the page's copy of src/core/card-picks.js, which the server answers by — the layers keep the page
+// and the server apart, so each has its own, and test/card-picks.test.js holds the two equal. Pure.
+
+/** The forms a coding agent's fresh session carries the chat in, fullest first (session-settings.js `CARRY_FORMS`). */
+export const FORMS_FULLEST = Object.freeze(["plain", "fold+2", "fold", "words"]);
+
+/**
+ * The form a fresh session carries the chat in: from `start` down, the fullest that fits under the line once its own
+ * prompt and tools (`own`) are counted; null where none does. A form nobody weighed fits: nothing says it does not.
+ * @param {Record<string, { tokens?: number } | undefined> | null} forms  what each form's history weighs
+ * @param {{ start: string, usable: number | null, own?: number }} o
+ * @returns {string | null}
+ */
+export function fullestFitting(forms, { start, usable, own = 0 }) {
+  const from = Math.max(0, FORMS_FULLEST.indexOf(start));
+  return FORMS_FULLEST.slice(from).find((id) => {
+    const t = Number(forms?.[id]?.tokens) || 0;
+    return !t || !usable || t + own <= usable;
+  }) ?? null;
+}
+
+/**
+ * The way a switch carries the chat over to the side switched to (app/sessions/switch-question.js `SwitchQuestion`).
+ * Where it fits under that side's line it goes as it is: into Filament's loop the copy as composed (`send`); into a
+ * coding agent's fresh session whole on another login of the same agent (`account`), else the chat's own form
+ * (`suggested`), each stepping down to the fullest form that fits; back in an agent's session that is still up, the
+ * turns it missed in that form. Where it does not fit, room first: the side that answered last writes a summary from its
+ * warm cache (`handoff`, which the question lists only where that side can write one now); into the loop, the instant
+ * fold where what it leaves stays within the instant line and fits; the side model's summary; else it goes as it is,
+ * and the side switched to makes room at its own line.
+ * @param {any} q  the switch's question
+ * @param {{ forms?: Record<string, { tokens?: number } | undefined> | null }} [o]  `forms`: what each form's history
+ *   weighs in the fresh session, its own prompt and tools aside (`q.own`)
+ * @returns {string}  into the loop one of switch-question.js `LOOP_CARRIES`, into a coding agent one of `AGENT_CARRIES`
+ */
+export function switchPick(q, { forms = null } = {}) {
+  const usable = Number(q?.usable) > 0 ? Number(q.usable) : null;
+  const warm = !!q?.handoff && q.handoff.cache?.state === "warm";
+  if (q?.loop) {
+    const held = Number(q.held) || 0;
+    if (!held || !usable || held < usable) return "send";
+    if (warm) return "handoff";
+    if (q.fold?.instant === true && Number(q.fold.after) < usable) return "fold";
+    if (q.side) return "side";
+    return "send";
+  }
+  const start = q?.account ? "plain" : FORMS_FULLEST.includes(q?.suggested) ? String(q.suggested) : "words";
+  const fitting = fullestFitting(q?.resumes ? null : forms, { start, usable, own: Number(q?.own) || 0 });
+  if (fitting) return fitting;
+  if (warm) return "handoff";
+  if (q?.side) return "side";
+  return start;
+}
+
+/**
+ * What a switch's answer does, as the card's press does it: `room`, the room made before the message goes — the handoff by
+ * the side that answered last, the side model's summary, or, into Filament's loop alone, the instant fold of its copy —;
+ * else the message goes past the question (`send`), or with the form a coding agent's fresh session carries (`carry`;
+ * Folded is one of those, into an agent).
+ * @param {string} pick  `switchPick`'s, or the person's on the card @param {any} q  the switch's question
+ * @returns {{ room: "handoff" | "side" | "fold" } | { send: true } | { carry: string }}
+ */
+export function switchWay(pick, q) {
+  if (pick === "handoff" && q?.handoff) return { room: "handoff" };
+  if (pick === "side" && q?.side) return { room: "side" };
+  if (pick === "fold" && q?.loop && q.fold) return { room: "fold" };
+  if (pick === "send") return { send: true };
+  return { carry: pick };
+}
+
+/**
+ * The form a coding agent's lost session starts its new one in (the card's `lost`): the fullest that fits under the
+ * line, else the form the server named (`carry`), else Whole. Each form is weighed as the chat's preview sweeps it
+ * (`whole`, else its history and what rides beside it), shifted by what the question weighed beyond the server's own
+ * form (`tokens`): the preview weighs the copy with no message, the question with the one sent.
+ * @param {Record<string, { tokens?: number, fixed?: number, whole?: number } | undefined> | null} sweep
+ * @param {{ carry?: string | null, tokens?: number | null, usable?: number | null }} ask
+ * @returns {string}
+ */
+export function carryPick(sweep, { carry = null, tokens = null, usable = null }) {
+  const whole = (/** @type {{ tokens?: number, fixed?: number, whole?: number } | undefined} */ f) => (Number(f?.whole) > 0 ? Number(f?.whole) : Number(f?.tokens) > 0 ? Number(f?.tokens) + (Number(f?.fixed) || 0) : null);
+  const base = carry ? whole(sweep?.[carry]) : null;
+  const shift = base && Number(tokens) > base ? Number(tokens) - base : 0;
+  const weighed = Object.fromEntries(FORMS_FULLEST.map((id) => {
+    const w = whole(sweep?.[id]);
+    return [id, { tokens: w == null ? 0 : w + shift }];
+  }));
+  return fullestFitting(weighed, { start: "plain", usable: Number(usable) > 0 ? Number(usable) : null }) || (carry && FORMS_FULLEST.includes(carry) ? carry : "plain");
+}
+
+/**
+ * The kind of compaction a chat chose, as the card names it: the instant fold (`context.compaction.method` fold), or one
+ * summary by the same model or by a side model (`context.compaction.writer`); null where it chose neither, and the
+ * cache decides (`roomPick`).
+ * @param {{ method?: unknown, writer?: unknown } | null | undefined} compaction  the chat's `context.compaction`
+ * @returns {"same" | "side" | "fold" | null}
+ */
+export function chosenKind(compaction) {
+  if (compaction?.method === "fold") return "fold";
+  return compaction?.writer === "session" ? "same" : compaction?.writer === "model" ? "side" : null;
+}
+
+/**
+ * The way a coding agent's session makes room now, by the plan's `agent`: the plan's — but a suggested Self whose
+ * cache has gone cold since the plan was weighed is Filament's way (Ours), as the server would say now.
+ * @param {any} a  the plan's `agent` @param {number} now
+ * @returns {"own" | "self" | "ours"}
+ */
+export const wayNow = (a, now) => (a.suggested && a.way === "self" && Number(a.warmUntil) <= now ? "ours" : a.way);
+
+/**
+ * The way the compaction card recommends, from the server's plan (app/sessions/compactor.js `plan`), or null where none
+ * can run. A coding agent's own way where it takes one now (`wayNow`), else the kind the chat chose (`chosen`), else by
+ * the cache — the same model while its cache is warm, else the side model —, else the instant fold; the fold only
+ * where what it leaves stays within the instant line. A coding agent's session has no same model's kind of Filament's:
+ * the agent writing it is its own way. Where what the chat sends ahead of its history changed (`changed`): the instant
+ * fold, else the side model's summary — the kind the chat chose first where it is one of them —, and never an agent's
+ * own compaction, whose session goes on keeping what it already loaded in its old form.
+ * @param {{ plan: any, agent: boolean, now: number, chosen?: string | null, changed?: boolean }} o
+ * @returns {"way:own" | "way:self" | "same" | "side" | "fold" | null}
+ */
+export function roomPick({ plan, agent, now, chosen = null, changed = false }) {
+  if (!plan?.native || !plan.methods) return null;
+  const a = agent ? plan.agent || null : null;
+  const w = plan.writers || {};
+  const fold = plan.methods.fold;
+  const kinds = a ? ["side", "fold"] : ["same", "side", "fold"];
+  /** Whether a way can run now and may be chosen for the person. @param {string | null} id */
+  const can = (id) => {
+    if (!id) return false;
+    if (id === "way:own") return !!a?.own && !changed;
+    if (id === "way:self") return !!a?.self;
+    if (!kinds.includes(id)) return false;
+    if (id === "fold") return !!fold?.possible && fold.instant === true;
+    return !!(id === "same" ? w.session : w.side)?.possible;
+  };
+  const takes = a ? wayNow(a, now) : "ours";
+  const byCache = plan.recommended === "session" ? "same" : plan.recommended === "model" ? "side" : null;
+  const order = changed ? [chosen === "fold" || chosen === "side" ? chosen : null, "fold", "side"] : [takes !== "ours" ? `way:${takes}` : null, chosen, byCache, "fold"];
+  return /** @type {"way:own" | "way:self" | "same" | "side" | "fold" | null} */ (order.find(can) || null);
+}
+
+/**
+ * The way Filament makes room with where the one recommended cannot be taken (`roomPick` null, or each it gave failed
+ * and was struck from the plan): any way that can run, the costly and the long ones among them, before a message waits
+ * on a card nobody asked for (the owner's of 12-07: "there should be fallbacks just in case one strategy about
+ * compaction of handoff fails it tries the next one in order"). A coding agent's own ways first (its own compaction
+ * never after a change in what it is sent ahead), then the same model's summary on a cold cache, the side model's, and
+ * the instant fold past its line — never one switched off (`instantTokens` 0), which the card does not offer. Null where
+ * none can run.
+ * @param {{ plan: any, agent: boolean, changed?: boolean }} o
+ * @returns {"way:own" | "way:self" | "same" | "side" | "fold" | null}
+ */
+export function roomLastResort({ plan, agent, changed = false }) {
+  if (!plan?.native || !plan.methods) return null;
+  const a = agent ? plan.agent || null : null;
+  const w = plan.writers || {};
+  /** @type {["way:own" | "way:self" | "same" | "side" | "fold", boolean][]} */
+  const ways = [
+    ["way:own", !!a?.own && !changed],
+    ["way:self", !!a?.self],
+    ["same", !a && !!w.session?.possible],
+    ["side", !!w.side?.possible],
+    ["fold", !!plan.methods.fold?.possible && (plan.methods.fold.instant === true || Number(plan.instantTokens) > 0)],
+  ];
+  return ways.find(([, can]) => can)?.[0] ?? null;
+}
+
+/**
+ * What the card that asks before a message recommends, by why it asks (`kind`): past the line (`size`), the way to make
+ * room (`roomPick`), or null where none can run; after a break (`cold`) and for a coding agent's lost session (`lost`),
+ * Send it as it is (`send`); after a change in what the chat sends ahead (`changed`), the way to make room, else Send it
+ * as it is.
+ * @param {"size" | "cold" | "lost" | "changed"} kind @param {Parameters<typeof roomPick>[0]} o
+ * @returns {"send" | ReturnType<typeof roomPick>}
+ */
+export function askPick(kind, o) {
+  if (kind === "cold" || kind === "lost") return "send";
+  if (kind === "changed") return roomPick({ ...o, changed: true }) || "send";
+  return roomPick(o);
+}

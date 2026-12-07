@@ -20,6 +20,7 @@ import { copyText } from "../lib/clipboard.js";
 import { richDiff } from "../lib/diff-render.js";
 import { alternativesOf, limitWords, summaryWords, whenWords } from "../../lib/accounts.js";
 import { CARRY_WORDS } from "../../lib/context-words.js";
+import { askPick, carryPick, switchPick } from "../../lib/card-picks.js";
 import { LEVELS, prettyModel } from "../lib/families.js";
 import { carryStep } from "../widgets/carry.js";
 import { compactingRow } from "./compacting.js";
@@ -395,7 +396,7 @@ export function errorBanner(message, cb = {}) {
  * @typedef {{ from: { upstream: string, name: string, model: string | null }, to: { upstream: string, name: string, model: string | null },
  *   account: boolean, sameModel: boolean, resumes?: boolean, compacted: boolean, suggested: string, session: string,
  *   window: number | null, usable: number | null, own: number | null, handoff?: Handoff | null, side?: Handoff | null,
- *   fold?: { after: number, turns: number } | null, loop?: boolean,
+ *   fold?: { after: number, turns: number, instant?: boolean } | null, loop?: boolean,
  *   fromAgent?: boolean, answeredBefore?: boolean, held?: number | null }} SwitchAsk
  */
 
@@ -616,7 +617,8 @@ const SEND = "send";
  * (phase 3): its question and one sentence — why it asks and what the chosen way does (`askSentence`) —, then the ways
  * themselves, each a choice with what it does and costs, its tag (Recommended, Costly), and on its right what it
  * leaves and how long it takes: Send it as it is first where the cache has gone cold or the session is lost (the
- * owner's rules of 10-31), then the main ones in the order they came (`WayChoice.main`: the agent's own, then the
+ * owner's rules of 10-31), chosen first there as Filament answers where no card asks (lib/card-picks.js `askPick`),
+ * then the main ones in the order they came (`WayChoice.main`: the agent's own, then the
  * three kinds — the same model, a side model, the instant fold), Send it as it is after them where you held the
  * message, then the rest under More ways with the way to stop being asked. Under the ways, for this compaction only,
  * the side model that writes its summary (`writerPicker`) — nothing is written to the session. At its foot what the
@@ -625,8 +627,8 @@ const SEND = "send";
  * sent again, one that could not gives the card back, with why on it. Brought up by you (`/compaction`, Compact now…:
  * `summoned`), it has no way to stop being asked; while a turn runs (`midTurn`) its one act folds that turn's older
  * rounds at its next step. A lost session's card lists, under its sentence, the forms its new session can carry the
- * turns in, each weighed (`carryOptions`, `carryChoices`; the owner's of 11-06): the server's own marked, and one picked
- * goes with the answer — Send it as it is, or Compact and send (`carry`) — while the sentence, the Send row and the
+ * turns in, each weighed (`carryOptions`, `carryChoices`; the owner's of 11-06): the fullest that fits marked and chosen
+ * (`carryPick`), and one picked goes with the answer — Send it as it is, or Compact and send (`carry`) — while the sentence, the Send row and the
  * facts weigh it.
  * @param {string} message
  * @param {Ask} ask
@@ -658,8 +660,12 @@ export function askCard(message, ask, cb = {}) {
   let opts = null;
   /** Whether the person picked a way, so a reweigh never moves their pick. */
   let picked = !!kept.picked;
+  // After a break and for a lost session, Send it as it is comes first, chosen and tagged Recommended, the ways after it
+  // untagged but Costly (the owner's of 12-07): the answer Filament gives where no card asks (lib/card-picks.js
+  // `askPick`, which weighs no plan for these). Otherwise the way recommended, once the ways come.
+  const sendsFirst = canSend && (ask.kind === "cold" || ask.kind === "lost") && askPick(ask.kind, { plan: null, agent: false, now: 0 }) === "send";
   /** The way chosen: an id of the ways, SEND, or null — the session's own way, before the ways come. @type {string | null} */
-  let chosen = picked ? kept.chosen ?? null : null;
+  let chosen = picked ? kept.chosen ?? null : sendsFirst ? SEND : null;
   /** The way chosen, kept where it is the person's. @param {string | null} id */
   const choose = (id) => {
     chosen = id;
@@ -672,8 +678,9 @@ export function askCard(message, ask, cb = {}) {
   const onceNow = () => (once.model == null ? null : { model: once.model });
   // A lost session's new one carries the turns in a form: the card weighs each, the server's own chosen first.
   const carries = ask.kind === "lost" && !!cb.carryOptions;
-  /** The form the new session carries: the server's, until one is picked. @type {string | null} */
-  let carry = ask.kind === "lost" ? kept.carry || ask.carry || null : null;
+  /** The form the new session carries: the one picked, else the fullest that fits once the forms are weighed
+   *  (`carryChoices`), the server's own until then. @type {string | null} */
+  let carry = ask.kind === "lost" ? kept.carry || null : null;
   /** @type {CarryChoice[]} */
   let forms = [];
   /** The question as the form picked weighs it: the sentence, the Send row and the facts say that form's size. @returns {Ask} */
@@ -737,6 +744,9 @@ export function askCard(message, ask, cb = {}) {
     const open = (opts?.ways || []).filter((o) => !o.disabled);
     return (open.find((o) => o.recommended) || open.find((o) => !o.over))?.id || null;
   };
+  // After an update with no way recommended (no instant fold within its line, no side model), Send it as it is is the
+  // card's Recommended, as it is the answer Filament gives where no card asks (lib/card-picks.js `askPick`).
+  const sendsBest = () => ask.kind === "changed" && canSend && !!opts && !opts.ways.some((o) => o.recommended && !o.disabled);
   // The one act, by the way chosen.
   const act = cb.onCompact
     ? button("primary sm ix-ask-act", "", "", () => {
@@ -840,6 +850,8 @@ export function askCard(message, ask, cb = {}) {
     choose(id);
     paint();
   };
+  /** A way's tag: Recommended goes to Send it as it is where it comes first (`sendsFirst`). @param {WayChoice} o */
+  const tagOf = (o) => (sendsFirst && o.tag === "Recommended" ? "" : o.tag);
   /** A way as a row: a choice, its name and what it does — or why it cannot run now — and what it costs; on its right
    *  what it leaves and how long it takes. @param {WayChoice} o */
   const wayRow = (o) => h("button", {
@@ -854,7 +866,7 @@ export function askCard(message, ask, cb = {}) {
   },
     h("span", { class: "ix-way-dot", "aria-hidden": "true" }),
     h("span", { class: "ix-way-text" },
-      h("b", {}, o.label, o.tag ? h("span", { class: `ix-choice-tag${o.tag === "Costly" ? " is-costly" : ""}` }, o.tag) : null),
+      h("b", {}, o.label, tagOf(o) ? h("span", { class: `ix-choice-tag${o.tag === "Costly" ? " is-costly" : ""}` }, o.tag) : null),
       o.title ? h("span", { class: "ix-way-line" }, o.disabled ? `Can't run now. ${o.title.replace(/^./, (c) => c.toUpperCase())}` : o.title) : null,
       !o.disabled && (o.note || o.cost) ? h("span", { class: "ix-way-sub" }, [o.note, o.cost].filter(Boolean).join(" · ")) : null),
     !o.disabled && (o.after || o.pace) ? h("span", { class: "ix-way-fig" }, o.after ? h("span", {}, o.after) : null, o.pace ? h("span", {}, o.pace) : null) : null);
@@ -870,7 +882,7 @@ export function askCard(message, ask, cb = {}) {
       onclick: () => pick(SEND),
     },
       h("span", { class: "ix-way-dot", "aria-hidden": "true" }),
-      h("span", { class: "ix-way-text" }, h("b", {}, "Send it as it is"), h("span", { class: "ix-way-line" }, asIsLine(a, opts?.agentName || ""))),
+      h("span", { class: "ix-way-text" }, h("b", {}, "Send it as it is", sendsFirst || sendsBest() ? h("span", { class: "ix-choice-tag" }, "Recommended") : null), h("span", { class: "ix-way-line" }, asIsLine(a, opts?.agentName || ""))),
       a.tokens != null ? h("span", { class: "ix-way-fig" }, h("span", {}, `${a.estimated ? "≈" : ""}${tok(a.tokens)}`)) : null);
   };
   /** Ways by name, quoted, as a sentence says them: “A”, “B” and “C”. @param {WayChoice[]} list */
@@ -961,10 +973,11 @@ export function askCard(message, ask, cb = {}) {
       if (!r) return;
       opts = r;
       const open = r.ways.filter((o) => !o.disabled);
-      // Chosen first: the recommended way; else the first that can run, a fold past the instant line never (`over`: the
-      // person's to pick); with none, Send it as it is where the card offers it. A pick of the person's stays.
+      // Chosen first: Send it as it is after a break or for a lost session (`sendsFirst`); else the recommended way; else
+      // the first that can run, a fold past the instant line never (`over`: the person's to pick); with none, Send it as
+      // it is where the card offers it. A pick of the person's stays.
       if (!picked || (chosen !== SEND && !open.some((o) => o.id === chosen)))
-        choose(compactWay() || (canSend ? SEND : null));
+        choose(sendsFirst || sendsBest() ? SEND : compactWay() || (canSend ? SEND : null));
       // The card's first ways (§4.12): the main ones that can run and the one chosen; with none that can run, every
       // main one, each with why. Kept as they came.
       for (const o of r.ways) if ((o.main && !o.disabled) || o.recommended || o.id === chosen) first.add(o.id);
@@ -1029,13 +1042,14 @@ const SWITCH_FORMS = ["plain", "fold+2", "fold", "words"];
  * What a lost session's card lists (the owner's of 11-06: a moved chat's card weighed its copy as Words, 4.5K, and
  * called it "all of Filament's copy"): each form the new session can carry the turns in, fullest first, with what the
  * request weighs in it — the preview's sweep, the history and what rides beside it (`forms[form].whole`) — and, past the
- * line, that room is made first; the form the server carries (`ask.carry`, else Whole) marked as the default.
+ * line, that room is made first; the fullest that fits marked as the default, else the form the server carries
+ * (`ask.carry`, else Whole) — the one Filament takes where no card asks (lib/card-picks.js `carryPick`).
  * @param {any} pv  the session's compose preview @param {Ask} ask
  * @returns {{ ways: CarryChoice[] }}
  */
 export function carryChoices(pv, ask) {
   const sweep = pv?.forms || {};
-  const first = ask.carry && SWITCH_FORMS.includes(ask.carry) ? ask.carry : "plain";
+  const first = carryPick(sweep, { carry: ask.carry ?? null, tokens: ask.tokens ?? null, usable: ask.usable ?? null });
   /** @param {any} f */
   const wholeOf = (f) => (Number(f?.whole) > 0 ? Number(f.whole) : Number(f?.tokens) > 0 ? Number(f.tokens) + (Number(f.fixed) || 0) : null);
   // The preview weighs the copy with no message, the question with the one you sent: every form is shifted by that, so
@@ -1066,16 +1080,16 @@ export function carryChoices(pv, ask) {
 /**
  * What a switch's card lists (HarnessV4_Tasks A7): each form the new session can carry the turns in, fullest first,
  * with what it weighs there — the preview's sweep (`forms[form].tokens`) and the agent's own prompt and tools
- * (`own`) — and, past the new side's line, that room is made before it goes. Chosen first: on an account switch, Whole
- * where it fits, else the fullest form that fits (Whole where none does); on another, the form the server suggests (the
- * session's own, `context.carry`). A form the preview did not weigh is listed without a figure, and so is every form
- * where the new side goes on in its own session (`resumes`): it is handed the turns it missed, which the preview's
- * figures, of the whole copy, do not weigh.
- * Where the model that answered last can write a summary first (`handoff`; the owner's of 11-08), it is listed after
- * the forms, chosen first where no form fits; the side model's (`side`; the owner's of 11-27) after it, chosen first
- * there where no handoff is listed. Into a model Filament calls (`loop`) there is no form to choose: Send as it is, the
- * copy as composed with what it weighs, the handoffs — the one the server suggests chosen first — and the instant fold
- * (`fold`, the owner's of 12-07), with no model call.
+ * (`own`) — and, past the new side's line, that room is made before it goes. A form the preview did not weigh is
+ * listed without a figure, and so is every form where the new side goes on in its own session (`resumes`): it is handed
+ * the turns it missed, which the preview's figures, of the whole copy, do not weigh. Where the model that answered last
+ * can write a summary first (`handoff`; the owner's of 11-08), it is listed after the forms, and the side model's
+ * (`side`; the owner's of 11-27) after it. Into a model Filament calls (`loop`) there is no form to choose: Send as it
+ * is, the copy as composed with what it weighs, the handoffs and the instant fold (`fold`, the owner's of 12-07), with
+ * no model call. Chosen first: the way Filament takes where no card asks (lib/card-picks.js `switchPick`) — as it is
+ * where it fits, Whole on another login of the same agent and the chat's own form on another (`context.carry`), each
+ * stepping down to the fullest that fits; else a summary from the warm cache of the side that answered last, the instant
+ * fold within its line, the side model's summary.
  * @param {any} pv  the session's compose preview @param {SwitchAsk} q
  * @returns {SwitchOptions}
  */
@@ -1084,21 +1098,20 @@ export function switchChoices(pv, q) {
     const held = Number(q.held) || 0;
     const fits = !held || !q.usable || held < q.usable;
     const size = !held ? "" : fits ? `≈${fmt.n(held)} tokens` : `≈${fmt.n(held)} tokens, past the line at ${fmt.n(Number(q.usable))}: room is made first`;
-    const handoff = q.handoff && q.suggested === "handoff";
-    const side = !!q.side && (q.suggested === "side" || (q.suggested === "handoff" && !q.handoff));
+    const first = switchPick(q);
     return {
       ways: [
         {
           id: "send",
           label: "Send as it is",
           sub: [size, q.compacted ? "the summary, then every turn since, as it stands" : "every turn as it stands"].filter(Boolean).join(" · "),
-          recommended: !handoff && !side,
+          recommended: first === "send",
           disabled: false,
           title: fits ? "" : "The copy does not fit under the line, so room is made before the message goes",
         },
-        ...(q.handoff ? [handoffChoice(q, !!handoff)] : []),
-        ...(q.side ? [sideChoice(q, side)] : []),
-        ...(q.fold ? [foldChoice(q)] : []),
+        ...(q.handoff ? [handoffChoice(q, first === "handoff")] : []),
+        ...(q.side ? [sideChoice(q, first === "side")] : []),
+        ...(q.fold ? [foldChoice(q, first === "fold")] : []),
       ],
       suggest: "send",
     };
@@ -1110,8 +1123,7 @@ export function switchChoices(pv, q) {
     const weighs = t ? t + own : null;
     return { id, weighs, fits: weighs == null || !q.usable || weighs <= q.usable };
   });
-  const noneFits = rows.every((r) => !r.fits);
-  const first = q.handoff && noneFits ? "handoff" : q.side && noneFits ? "side" : q.account ? rows.find((r) => r.fits)?.id || "plain" : SWITCH_FORMS.includes(q.suggested) ? q.suggested : "words";
+  const first = switchPick(q, { forms: sweep });
   return {
     ways: [...rows.map((r) => {
       const named = CARRY_WORDS.find((x) => x.id === r.id);
@@ -1165,16 +1177,16 @@ function sideChoice(q, first) {
  * The instant fold as a switch into Filament's loop lists it (the owner's of 12-07: on the switch's card "the instant
  * fold should be available same as" on the compaction card): Filament folds its copy first, every tool call to one
  * line, with no model call, and the model switched to starts from it.
- * @param {SwitchAsk} q
+ * @param {SwitchAsk} q @param {boolean} first
  * @returns {SwitchChoice}
  */
-function foldChoice(q) {
+function foldChoice(q, first) {
   const f = /** @type {{ after: number, turns: number }} */ (q.fold);
   return {
     id: "fold",
     label: "Instant fold first",
     sub: `≈${fmt.n(f.after)} tokens after · your words and the answers stay, each tool call one line · no model call`,
-    recommended: false,
+    recommended: first,
     disabled: false,
     title: `Filament folds its copy, ${f.turns === 1 ? "1 turn" : `${f.turns} turns`} to your words, one line per tool call and the reply; then the message goes`,
   };
@@ -1385,10 +1397,12 @@ export function switchCard(message, ask, cb = {}) {
  * turn sends on it, `to` what it runs on, `problem` why no turn could run on it now, `follows` the person's answer (true:
  * at the turn's next step; false: at its next turn; null: none yet, which is the next turn), `carry` what a move
  * carries, `cannot` why the turn said it could not follow it, `stays` why the turn's engine follows no such change
- * inside a turn, as it said at the turn's start (its next turn runs on it).
+ * inside a turn, as it said at the turn's start (its next turn runs on it); `asks`, whether a card asks the person
+ * (Settings › Experimental › Ask before a handoff, the owner's of 12-07): where none does, Filament answered it as the
+ * card recommends, and a line says what the turn does.
  * @typedef {{ id: number, kind: "effort" | "model" | "engine", changed: string[], cache: "keeps" | "rewrites" | "cold",
  *   account: boolean, name: string, to: RunsOnView, problem: string | null, follows: boolean | null, carry: string | null, sideModel?: string | null,
- *   cannot: string | null, stays?: string | null }} PendingSwitchView
+ *   cannot: string | null, stays?: string | null, asks?: boolean }} PendingSwitchView
  */
 
 /**
@@ -1559,6 +1573,26 @@ const carrySaid = (carry, w, { sideModel = null, loop = false } = {}) => {
  */
 
 /**
+ * A change of the model or effort made while the turn runs that no card asks about (`asks` false, the owner's of 12-07:
+ * "it should be automatic and seamless"): one quiet line over the message box, with no answer to give — what the turn
+ * does with it, as Filament answered it: at its next step, a move there carrying what is picked as its next turn starts;
+ * or at its next turn, with why.
+ * @param {SwitchState} sw @param {PendingSwitchView} p
+ * @returns {HTMLElement}
+ */
+export function switchNowLine(sw, p) {
+  const { to } = switchSides(sw, null);
+  const what = switchedWhat(sw.on, p);
+  const why = p.problem ? `this turn cannot run on ${to} (${p.problem.replace(/\.$/, "")})` : p.cannot ? `this turn could not switch (${p.cannot.replace(/\.$/, "")})` : p.stays ? p.stays.replace(/\.$/, "") : "";
+  const words = p.follows === true
+    ? p.kind === "engine" ? `Moving to ${to} at its next step` : `Switching ${what} at its next step`
+    : `${what.replace(/^./, (c) => c.toUpperCase())} at the next turn${why ? `: ${why}` : ""}`;
+  return h("div", { class: "ix-switch-line", role: "status", "aria-label": "Switch while the turn runs" },
+    h("span", { class: "ix-switch-line-tile", "aria-hidden": "true", html: ICONS.arrowRightLeft }),
+    h("span", {}, words));
+}
+
+/**
  * The card over a chat's running turn for a change of its model or effort made while it runs (the owner's of 12-05: "i
  * should be able to switch models and efforts in a running turn"), in every tab of the chat, drawn from the server's
  * switch. Asked: what changed, and the two answers as rows — At its next step (recommended) or From its next turn —
@@ -1583,6 +1617,7 @@ export function switchNowCard(sw, cb = {}) {
   const p = sw.pending;
   const move = sw.move && sw.move.phase !== "taken" && sw.move.phase !== "ending" ? sw.move : null;
   if (!move && !p) return null;
+  if (!move && p && p.asks === false) return switchNowLine(sw, p);
   /** @type {SwitchWeightsView | null} */
   let w = null;
   const title = h("span", { class: "ix-ask-title" });

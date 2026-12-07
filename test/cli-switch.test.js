@@ -126,6 +126,35 @@ describe("filament set while a chat's turn runs", () => {
     });
   });
 
+  // (fails before: yes — the owner's of 12-07: with Ask before a handoff off, Filament took the command's change at the
+  // turn's next step by itself, where the command said the running turn goes on as it is)
+  test("Ask before a handoff off: without --now the running turn still goes on as it is, as the command says; with --now it follows", async () => {
+    const set = (/** @type {boolean} */ on) => shim.api("/api/config/fields", { method: "PATCH", body: { set: { "experimental.askHandoff": on } } });
+    assert.equal((await set(false)).status, 200);
+    try {
+      const id = await chat();
+      await heldTurn(id, async () => {
+        const said = await run(["set", "model.effort", "high", "--chat", id]);
+        assert.equal(said.code, EXIT.ok, said.text);
+        assert.match(said.out.join("\n"), /it goes on there, and its next turn uses \S+\./);
+        assert.equal((await switchOf(id))?.pending?.follows, false, "its next turn, as the command said");
+        const now = await run(["set", "model.effort", "high", "--chat", id, "--now"]);
+        assert.equal(now.code, EXIT.ok, now.text);
+        assert.equal((await switchOf(id))?.pending?.follows, true);
+        // (fails before: yes — the review of 12-07: a change that also moves what the page moved was refused in words that
+        // sent the person to a card no chat showed, though Filament took it at the turn's next step)
+        const page = await shim.api(`/api/sessions/${encodeURIComponent(id)}/settings`, { method: "PATCH", body: { patch: { model: { name: "brain-other" } } } });
+        assert.equal(page.status, 200, await page.clone().text());
+        const both = await run(["set", "model.effort", "low", "--chat", id, "--now"]);
+        assert.equal(both.code, EXIT.ok, both.text);
+        assert.match(both.out.join("\n"), /\nThe running turn goes on on \S+ from its next step\.$/);
+        assert.equal((await switchOf(id))?.pending?.follows, true);
+      });
+    } finally {
+      await set(true);
+    }
+  });
+
   // (fails before: yes — no --now, nor --carry)
   test("a move to another engine with --now and --carry: the turn ends at its next step, and the next goes on there carrying it", async () => {
     const id = await chat();

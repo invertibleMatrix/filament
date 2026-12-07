@@ -2362,6 +2362,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // Environment section by the loop's own capture (HarnessV3-SystemPrompt SP-D7).
     modelProblem: (name) => plainModelProblem(config.get(), name, destinationFor)?.why || null,
     backingModelProblem: subagentModelProblem,
+    // A model whose every upstream the health board holds as a wall (an allowance spent, an account refused): it writes
+    // no summary now, a switch's handoff among them (the owner's of 12-07).
+    walled: (name) => walledProblem(config.get(), name, (id) => health.wallOf(id)),
     environment: deps.environment,
     agentCards,
     // A coding agent's session makes room with the agent writing Filament's summary of it (HarnessV3-ACP AC5-4).

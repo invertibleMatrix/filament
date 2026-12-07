@@ -1921,6 +1921,11 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
    move's forms as capsules, and when the turn's next step comes in a quiet line under the sentence. */
 .ix-switch-waits { font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
 .ix-switch-now .ix-ask-hint { flex-basis: 100%; }
+/* The same change where no card asks (Settings › Experimental › Ask before a handoff off, the owner's of 12-07): one
+   quiet line over the message box, nothing to answer. */
+.ix-switch-line { display: flex; align-items: center; gap: 8px; padding: 4px 10px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
+.ix-switch-line-tile { display: grid; place-items: center; flex: none; color: var(--color-sys-teal-text); }
+.ix-switch-line-tile svg { width: 14px; height: 14px; }
 .ix-ask-field { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .ix-ask-tail {
   width: 56px; padding: 2px 6px; border: 1px solid var(--color-input-border); border-radius: 6px;
@@ -3922,6 +3927,21 @@ details.memory-note[open] > summary.card-title { margin-bottom: 4px; }
    start falls outside it: rules stand only between two parts on one line. */
 .sav-head-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; min-width: 0; margin-left: 58px; overflow: hidden; }
 .sav-head-line:not(:has(> :not(.hidden, .sav-figs:empty))) { display: none; }
+/* Folded to one line until its chevron opens it (subagent-viewer.js `foldHead`): a smaller tile, its task, its state with
+   its time, then its buttons; its facts, its gauge and its figures wait for the chevron. */
+.sav-head.is-folded { flex-direction: row; align-items: center; gap: 10px; }
+.sav-head.is-folded > .sav-head-top { display: contents; }
+.sav-head.is-folded .sav-head-text { justify-content: center; }
+.sav-head.is-folded .sav-meta, .sav-head.is-folded .sav-ctx, .sav-head.is-folded .sav-figs { display: none; }
+.sav-head.is-folded .sav-title { font-size: var(--text-ui-lg); }
+.sav-head.is-folded .sav-avatar { width: 30px; height: 30px; border-radius: 8px; }
+.sav-head.is-folded .sav-avatar-ic > svg { width: 16px; height: 16px; }
+.sav-head.is-folded .sav-avatar > .sd-badge { width: 14px; height: 14px; }
+.sav-head.is-folded > .sav-head-line { order: 1; flex: none; flex-wrap: nowrap; margin-left: 0; }
+.sav-head.is-folded .sav-head-acts { order: 2; }
+.sav-fold .zc-btn-ic svg { transition: transform 150ms ease; }
+.sav-fold[aria-expanded="true"] .zc-btn-ic svg { transform: rotate(180deg); }
+[data-motion="reduced"] .sav-fold .zc-btn-ic svg { transition: none; }
 .sav-title { font-size: var(--text-ui-xl); font-weight: 600; line-height: 1.3; letter-spacing: -0.015em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sav-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; font-size: var(--text-ui-sm); color: var(--inst-label-3); }
 .sav-fact { min-width: 0; }

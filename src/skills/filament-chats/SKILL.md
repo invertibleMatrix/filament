@@ -207,22 +207,23 @@ each conversation: its archive is the transcript, and every request is built fro
   (`context.compaction.method`); **Summaries written by** (`context.compaction.writer`, `context.compaction.model`);
   tool results kept or a line (`context.results`). Settings › Context for every new chat; the ring's **How earlier
   turns are kept** for this chat. **Change…** sets a model's window for every chat on it.
-- Past the line, the message waits: *Make room before this message?* — same model, side model, instant fold, or the
-  agent's own way; **Compact and send** or **Not now**.
+- Settings › Experimental **Ask before compacting**/**a handoff**, off by default: Filament takes each card's
+  Recommended.
+- Past the line, the message waits: *Make room before this message?*, with same model, side model, instant fold, or
+  the agent's own way; **Compact and send** or **Not now**.
 - **Back after a break** (`context.compaction.resumeQuestion`): a message once the cache went cold (five minutes or an
   hour, by its route) reads the whole chat again at full price, so the card asks first; *Send as it is* stops it.
 - **After an update** (`context.compaction.changeQuestion`): once what the chat sends ahead of its history changed
   (Filament updated, a connector, a tool, a skill, the web or the browser switched), the card asks *Update the session
   before this message?*; **Just send from now on** stops it. In a coding agent's chat a switch that opens its session
-  again (a tool, the browser, memory's tools, the skill tool) asks too. The turn Filament sends after a restart to go
-  on with one the restart cut off answers it itself: an Instant fold and a fresh agent session, else Send as it is
-  where nothing folds; the next message asks nothing.
+  again (a tool, the browser, memory's tools, the skill tool) asks too. After a restart, the turn that goes on with
+  the cut one answers it itself: an Instant fold and a fresh agent session, else Send as it is; the next asks nothing.
 - **Compact now…** on the ring, or `/compaction`, brings the card up by hand.
 - After a compaction: a row "turns 1–4 compacted · 380k → 41k" with **Show summary** and **Undo** until the next send.
 - Sub-agents compact on their own at 85% of their window. Switching a coding agent's account or model asks first:
-  the card lists the forms the new session can carry the turns in and, where a summary would leave the chat smaller,
-  **Summary by** the model that answered last, and **Summary by** the side model (`context.compaction.model`, else
-  memory's), written from Filament's copy, which works even when the account left behind has reached its limit.
+  the card lists the forms the new session can carry the turns in and, where a summary leaves the chat smaller,
+  **Summary by** the model that answered last or the side model (`context.compaction.model`, else memory's), from
+  Filament's copy, even when the account left behind has reached its limit.
 - Two windows on one chat: the first writes, the other follows until you type, send or press anything there — every
   press stays offered in it and takes the chat over. A view-only device's page offers none that acts on the chat.
 

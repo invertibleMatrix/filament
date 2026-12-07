@@ -60,12 +60,15 @@ const deferred = () => {
   return { promise, resolve };
 };
 
-// Models on Filament's loop through two providers, one switched off, and on two logins of one coding agent.
+// Models on Filament's loop through two providers, one switched off, and on two logins of one coding agent. A change
+// asks the person, as before Settings › Experimental › Ask before a handoff (the owner's of 12-07): a test of Filament's
+// own answer turns it off itself.
 const cfg = {
   server: { host: "127.0.0.1" },
   rules: { effort: { suffixes: ["low", "medium", "high"] } },
   agentLoop: { permissions: "edit" },
   memory: { enabled: true },
+  experimental: { askHandoff: true },
   upstreams: [
     { id: "anth", type: "anthropic", baseUrl: "http://127.0.0.1:9", apiKey: "k" },
     { id: "anth2", type: "anthropic", baseUrl: "http://127.0.0.1:9", apiKey: "k" },
@@ -200,7 +203,7 @@ describe("the switch on the server", () => {
       assert.deepEqual(t.s.switchOf(t.id), { on: { name: "opus", ...on("opus") }, takes: null, pending: null, moving: null }, "the turn holds what it runs on, nothing pending");
       assert.equal(t.hook.now(), null);
       t.s.patchSettings(t.id, { patch: { model: { effort: "high" } } });
-      const pending = { id: 1, kind: "effort", changed: ["effort"], cache: "rewrites", account: false, name: "opus-high", to: on("opus", "high"), problem: null, follows: null, carry: null, cannot: null, stays: null, set: { "model.effort": "high" } };
+      const pending = { id: 1, kind: "effort", changed: ["effort"], cache: "rewrites", account: false, name: "opus-high", to: on("opus", "high"), problem: null, follows: null, carry: null, cannot: null, stays: null, set: { "model.effort": "high" }, asks: true };
       assert.deepEqual(t.switches().map((e) => e.pending), [null, pending], "said as the turn started, then once, unanswered");
       assert.equal(t.hook.now(), null, "unanswered: the turn runs on as it was");
       assert.deepEqual(t.s.answerSwitch(t.id, { when: "next" }).pending, { ...pending, follows: false });
@@ -567,6 +570,79 @@ describe("the switch on the server", () => {
       assert.deepEqual([p?.kind, p?.account], ["engine", true]);
     } finally {
       await t.end();
+    }
+  });
+
+  // (fails before: yes — the owner's of 12-07: a change while the turn ran waited on a card's answer, "it should be
+  // automatic and seamless")
+  test("Ask before a handoff off: a change is taken at the turn's next step unasked, a move too; one no turn could run on, or its engine takes at its next turn, waits for it; an answer given stands", async () => {
+    cfg.experimental.askHandoff = false;
+    try {
+      const t = await held("opus");
+      try {
+        t.s.patchSettings(t.id, { patch: { model: { effort: "high" } } });
+        assert.deepEqual([t.s.switchOf(t.id)?.pending?.follows, t.s.switchOf(t.id)?.pending?.asks], [true, false], "taken, nobody asked");
+        assert.equal(t.hook.now()?.name, "opus-high", "handed at its next step");
+        assert.equal(t.s.answerSwitch(t.id, { when: "next" }).pending?.follows, false, "an answer from a shell stands");
+        assert.equal(t.s.switchOf(t.id)?.pending?.follows, false, "weighed again, still");
+        t.s.patchSettings(t.id, { patch: { model: { name: "gone", effort: null } } });
+        assert.deepEqual([t.s.switchOf(t.id)?.pending?.problem != null, t.s.switchOf(t.id)?.pending?.follows], [true, null], "no turn could run on it: it waits");
+        assert.equal(t.hook.now(), null);
+        t.s.patchSettings(t.id, { patch: { model: { name: "a/opus" } } });
+        assert.deepEqual([t.s.switchOf(t.id)?.pending?.kind, t.s.switchOf(t.id)?.pending?.follows, t.s.switchOf(t.id)?.pending?.carry], ["engine", true, null], "a move, its carry picked as its turn starts");
+        assert.equal(t.hook.now()?.kind, "engine");
+        // `filament set` without --now: its change waits for the next turn, said in the write itself.
+        t.s.patchSettings(t.id, { patch: { model: { name: "sonnet" } }, runningTurn: "next" });
+        assert.deepEqual([t.s.switchOf(t.id)?.pending?.name, t.s.switchOf(t.id)?.pending?.follows], ["sonnet", false], "the command's next turn");
+        assert.equal(t.hook.now(), null);
+      } finally {
+        await t.end();
+      }
+      const g = await held("g/grok-4");
+      try {
+        g.s.patchSettings(g.id, { patch: { model: { name: "g/grok-code" } } });
+        const p = g.s.switchOf(g.id)?.pending;
+        assert.deepEqual([!!p?.stays, p?.follows], [true, null], "its engine takes it at its next turn: it waits");
+        assert.equal(g.hook.now(), null);
+      } finally {
+        await g.end();
+      }
+    } finally {
+      cfg.experimental.askHandoff = true;
+    }
+  });
+
+  // (fails before: yes — the review of 12-07: with Ask before a handoff off, a level or a model changed in your defaults
+  // was taken at the next step by every turn running on them, where a card nobody answered let each finish as it ran;
+  // and `filament set` without --now put back a change the page had made, or one it made nothing of)
+  test("Ask before a handoff off: only a change made on the chat itself is taken unasked; one from your defaults waits for each chat's next turn; a command's next turn holds its own change alone", async () => {
+    cfg.experimental.askHandoff = false;
+    const c = /** @type {any} */ (cfg);
+    try {
+      const t = await held("opus");
+      try {
+        c.sessions = { defaults: { model: { effort: "high" } } };
+        t.s.weighSwitch(t.id);
+        assert.deepEqual([t.s.switchOf(t.id)?.pending?.name, t.s.switchOf(t.id)?.pending?.follows], ["opus-high", false], "from your defaults: its next turn");
+        assert.equal(t.hook.now(), null);
+        delete c.sessions;
+        t.s.weighSwitch(t.id);
+        assert.equal(t.s.switchOf(t.id)?.pending ?? null, null);
+        // The page's change, then a command's write of another knob without --now: the change waiting is the two, and
+        // the page's stands as Filament took it.
+        t.s.patchSettings(t.id, { patch: { model: { effort: "high" } } });
+        assert.equal(t.s.switchOf(t.id)?.pending?.follows, true);
+        t.s.patchSettings(t.id, { patch: { model: { name: "sonnet" } }, runningTurn: "next" });
+        assert.deepEqual([t.s.switchOf(t.id)?.pending?.name, t.s.switchOf(t.id)?.pending?.follows], ["sonnet-high", true], "more than the command's own: as taken");
+        // A command's write that changes nothing leaves the change waiting as it is.
+        t.s.patchSettings(t.id, { patch: { model: { name: "sonnet" } }, runningTurn: "next" });
+        assert.equal(t.s.switchOf(t.id)?.pending?.follows, true);
+      } finally {
+        delete c.sessions;
+        await t.end();
+      }
+    } finally {
+      cfg.experimental.askHandoff = true;
     }
   });
 

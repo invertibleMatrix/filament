@@ -18,7 +18,7 @@ import { renderConnect, rotateWords, SETUPS } from "../src/ui/harness/settings/c
 import { renderDataPrivacy } from "../src/ui/harness/settings/data-privacy.js";
 import { renderAbout, restartWords, uptimeWords, checkedWords, UPDATES_DESC } from "../src/ui/harness/settings/about.js";
 import { renderMemoryEngine } from "../src/ui/harness/settings/memory-engine.js";
-import { renderExperimental, sideWords, NAME_DESC, PARALLEL_DESC, STEER_FORK_WORDS, MEMORY_OFF_WORDS, CURSOR_SDK_DESC } from "../src/ui/harness/settings/experimental.js";
+import { renderExperimental, sideWords, NAME_DESC, PARALLEL_DESC, STEER_FORK_WORDS, MEMORY_OFF_WORDS, CURSOR_SDK_DESC, HANDOFF_DESC, COMPACTION_ASK_DESC } from "../src/ui/harness/settings/experimental.js";
 import { SECTIONS } from "../src/ui/harness/settings/page.js";
 import { OTHER_ENGINE_WORDS, RESTART_WORDS, stallWords, uninstallWords } from "../src/ui/lib/engine.js";
 import { routeFor } from "../src/ui/harness/lib/router.js";
@@ -582,8 +582,8 @@ describe("Experimental", () => {
   test("naming chats with memory's model: off until turned on, kept at once; the model it names with, and where it is set", async () => {
     const p = await open(renderExperimental, { gets: (path) => (path === "/memory/models" ? { models: { summarizer: "", effort: "", curatorUsesModel: true, now: "mock-1", from: "default", whyNone: null } } : undefined) });
     // Your defaults not read here: no Weigh your messages aside, and no heading over nothing.
-    assert.deepEqual(labels(p.body), ["Name chats with memory's model", "Memory's model", "Parallelize tasks", "Cursor through its SDK", "Use memory"]);
-    assert.deepEqual(all(p.body, "nset-h").map((n) => textOf(n)), ["Chats", "Planning", "Coding agents", "Memory"]);
+    assert.deepEqual(labels(p.body), ["Name chats with memory's model", "Memory's model", "Parallelize tasks", "Ask before a handoff", "Ask before compacting", "Cursor through its SDK", "Use memory"]);
+    assert.deepEqual(all(p.body, "nset-h").map((n) => textOf(n)), ["Chats", "Planning", "Switching and making room", "Coding agents", "Memory"]);
     const name = rowOf(p.body, "Name chats with memory's model");
     assert.equal(textOf(all(name, "settings-row-desc")[0]), NAME_DESC);
     assert.equal(textOf(all(name, "nset-from")[0]), "Filament's default", "off by Filament's default");
@@ -607,6 +607,24 @@ describe("Experimental", () => {
     button(row, "Parallelize tasks").dispatch("click");
     await settle();
     assert.deepEqual(p.writes().map((w) => w.set), [{ "experimental.parallelizeTasks": true }]);
+  });
+
+  // (fails before: yes — the owner's of 12-07: "a switch inside Settings -> Experimental which if turned on will show the
+  // handoff card otherwise it should be automatic and seamless", one for the handoff card and one for the compaction card)
+  test("Ask before a handoff and Ask before compacting: off until turned on, kept at once, their words under them and their schema's on hover", async () => {
+    const p = await open(renderExperimental, { gets: () => undefined });
+    for (const [label, desc, path, hover] of /** @type {const} */ ([
+      ["Ask before a handoff", HANDOFF_DESC, "experimental.askHandoff", /^On: when you switch a chat to another model, coding agent or account, a card asks how it carries the chat over/],
+      ["Ask before compacting", COMPACTION_ASK_DESC, "experimental.askCompaction", /^On: a message that would go past the chat's compaction line/],
+    ])) {
+      const row = rowOf(p.body, label);
+      assert.equal(textOf(all(row, "settings-row-desc")[0]), desc);
+      assert.equal(textOf(all(row, "nset-from")[0]), "Filament's default", `${label}: off by Filament's default`);
+      assert.match(all(row, "settings-row-text")[0].attrs.title, hover);
+      button(row, label).dispatch("click");
+      await settle();
+      assert.deepEqual(p.writes().at(-1)?.set, { [path]: true });
+    }
   });
 
   // (fails before: yes — the owner's of 11-10: Cursor's SDK stood beside its CLI in Settings › Coding agents, no switch)
@@ -633,8 +651,8 @@ describe("Experimental", () => {
       return { layer: {}, flat: { "loop.steerFork": fork }, sources: { "loop.steerFork": fork ? "yours" : "default" }, ...(init.method === "PATCH" ? { changes: [{ path: "loop.steerFork" }] } : {}) };
     };
     const p = await open(renderExperimental, { gets: (path, init) => (path === "/defaults/settings" ? defaults(init) : undefined) });
-    assert.deepEqual(labels(p.body), ["Name chats with memory's model", "Memory's model", "Parallelize tasks", "Weigh your messages aside", "Cursor through its SDK", "Use memory"]);
-    assert.deepEqual(all(p.body, "nset-h").map((n) => textOf(n)), ["Chats", "Planning", "While your agent works", "Coding agents", "Memory"]);
+    assert.deepEqual(labels(p.body), ["Name chats with memory's model", "Memory's model", "Parallelize tasks", "Weigh your messages aside", "Ask before a handoff", "Ask before compacting", "Cursor through its SDK", "Use memory"]);
+    assert.deepEqual(all(p.body, "nset-h").map((n) => textOf(n)), ["Chats", "Planning", "While your agent works", "Switching and making room", "Coding agents", "Memory"]);
     const row = rowOf(p.body, "Weigh your messages aside");
     assert.equal(textOf(all(row, "settings-row-desc")[0]), STEER_FORK_WORDS);
     assert.match(STEER_FORK_WORDS, /^On: a message you send while Filament's own agent, or Claude Code, works goes first to a fork of its conversation/);

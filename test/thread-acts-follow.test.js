@@ -11,8 +11,13 @@ import { until } from "./helpers/wait.js";
 const g = /** @type {any} */ (globalThis);
 const realFetch = g.fetch;
 const row = agentRow("sa_d1", { report: "The build passes." });
-g.fetch = async (/** @type {string} */ url) =>
-  String(url).split("?")[0].endsWith("/subagents/sa_d1") ? new Response(JSON.stringify({ subagent: row }), { status: 200, headers: { "content-type": "application/json" } }) : new Promise(() => {});
+/** A failed thread, its status as the test sets it. */
+const failedRow = agentRow("sa_failed", { status: "failed", error: "the connection was reset" });
+const rows = { sa_d1: row, sa_failed: failedRow };
+g.fetch = async (/** @type {string} */ url) => {
+  const one = Object.entries(rows).find(([id]) => String(url).split("?")[0].endsWith(`/subagents/${id}`));
+  return one ? new Response(JSON.stringify({ subagent: one[1] }), { status: 200, headers: { "content-type": "application/json" } }) : new Promise(() => {});
+};
 const STUBS = {
   requestAnimationFrame: (/** @type {(t: number) => void} */ f) => setTimeout(() => f(0), 0),
   MutationObserver: class { observe() {} disconnect() {} },
@@ -45,6 +50,77 @@ after(() => {
     else g[k] = had[k];
   }
   g.fetch = realFetch;
+});
+
+// (fails before: yes — the owner's of 12-07: the head drew every fact on lines of its own, open, with no way to fold it)
+test("a thread's head stands folded to one line until its chevron opens it, and one opened stays open drawn again", async () => {
+  const { subagentConversation, guestConversation } = await import("../src/ui/harness/subagent-viewer.js");
+  const main = { state: () => /** @type {const} */ ("idle"), outside: () => null, start: () => {}, write: () => {} };
+  const draw = () => subagentConversation({ chainId: "c1", id: "sa_fold", toast: () => {}, main });
+  const conv = draw();
+  const head = /** @type {any} */ (conv.head);
+  const fold = head.querySelector(".sav-fold");
+  try {
+    assert.equal(head.classList.contains("is-folded"), true, "folded at first");
+    assert.deepEqual([fold.getAttribute("aria-expanded"), fold.getAttribute("aria-label")], ["false", "Show details"]);
+    fold.click();
+    assert.equal(head.classList.contains("is-folded"), false);
+    assert.deepEqual([fold.getAttribute("aria-expanded"), fold.getAttribute("aria-label")], ["true", "Hide details"]);
+  } finally {
+    conv.close();
+  }
+  const again = draw();
+  const other = subagentConversation({ chainId: "c1", id: "sa_other", toast: () => {}, main });
+  const guest = guestConversation({ id: "run1:agent1", toast: () => {}, follow: /** @type {any} */ (() => ({ stop() {} })) });
+  try {
+    assert.equal(/** @type {any} */ (again.head).classList.contains("is-folded"), false, "the one opened, drawn again, stays open");
+    assert.equal(/** @type {any} */ (other.head).classList.contains("is-folded"), true, "another stands folded");
+    assert.equal(/** @type {any} */ (guest.head).classList.contains("is-folded"), true, "a coding agent's own agent too");
+    /** @type {any} */ (again.head).querySelector(".sav-fold").click();
+    assert.equal(/** @type {any} */ (again.head).classList.contains("is-folded"), true, "folded again");
+  } finally {
+    again.close();
+    other.close();
+    guest.close?.();
+  }
+});
+
+// (fails before: yes — a failed thread's Retry was the Agents tab's alone: opened from Now in its tile beside the chat,
+// as the owner's of 12-07 has it, it offered none, and Now's row for it never went)
+test("a failed thread in a host that draws no strip of its own: Retry in its foot, its failure seen, a press asks it again", async () => {
+  const { subagentConversation } = await import("../src/ui/harness/subagent-viewer.js");
+  const { failureSeen } = await import("../src/ui/harness/lib/failures-seen.js");
+  const { h } = await import("../src/ui/lib/dom.js");
+  const main = { state: () => /** @type {const} */ ("idle"), outside: () => null, start: () => {}, write: () => {} };
+  /** @type {string[]} */
+  const asked = [];
+  const conv = subagentConversation({ chainId: "c1", id: "sa_failed", toast: () => {}, main, again: async (id) => void asked.push(id) });
+  try {
+    const scroll = h("div", { class: "scroll" }, conv.body);
+    doc.document.body.append(h("div", { class: "host" }, conv.head, scroll, conv.foot));
+    conv.mount(scroll);
+    const foot = /** @type {any} */ (conv.foot);
+    const retry = () => foot.querySelectorAll(".sav-asks button").find((/** @type {any} */ b) => String(b.textContent) === "Retry");
+    await until(() => retry(), "Retry in its foot");
+    assert.match(String(foot.querySelector(".sav-asks .ask-what")?.textContent), /^It failed before it answered\.$/);
+    assert.equal(failureSeen(failedRow), true, "Now's row for it goes");
+    retry().click();
+    await until(() => asked.length === 1, "asked again");
+    assert.deepEqual(asked, ["sa_failed"]);
+  } finally {
+    conv.close();
+  }
+  // A host that draws its own strip (the Agents tab) hands no door: none in the foot.
+  const own = subagentConversation({ chainId: "c1", id: "sa_failed", toast: () => {}, main });
+  try {
+    const scroll = h("div", { class: "scroll" }, own.body);
+    doc.document.body.append(h("div", { class: "host" }, own.head, scroll, own.foot));
+    own.mount(scroll);
+    await until(() => /** @type {any} */ (own.head).querySelector(".sav-status")?.textContent?.startsWith("Failed"), "its state read");
+    assert.equal(/** @type {any} */ (own.foot).querySelectorAll(".sav-asks button").length, 0);
+  } finally {
+    own.close();
+  }
 });
 
 // (fails before: yes — the performance pass of 12-04 kept the thread's second's tick only while it ran: once it had

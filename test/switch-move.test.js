@@ -611,6 +611,35 @@ describe("a move to another engine, provider or account while the turn runs", ()
     assert.ok((await next.json()).switchQuestion);
   });
 
+  // (fails before: yes — the owner's of 12-07: a move nobody answered waited for the turn's end, and the next message
+  // asked the switch's card)
+  test("Ask before a handoff off: a move nobody answers is taken at the next step, the turn that goes on carrying what the card recommends, said in its notes", async () => {
+    const off = await shim.api("/api/config/fields", { method: "PATCH", body: { set: { "experimental.askHandoff": false } } });
+    assert.equal(off.status, 200, await off.clone().text());
+    try {
+      const { at, id } = await newChat("agent/brain-model");
+      let n = 0;
+      brain = async (b) => {
+        n++;
+        if (n === 2) await setModel(at, "ag/fake-big");
+        if (n <= 2) return anthropicReply("", { model: b.model, stop: "tool_use", blocks: [toolUse(`r${n}`, "read", { path: `big${n}.txt` })] });
+        return anthropicReply("done on brain-model", { model: b.model });
+      };
+      const r = await shim.api(`${at}/turns`, { method: "POST", body: { content: "read the big files one by one", stream: false } });
+      assert.equal(r.status, 200, await r.clone().text());
+      assert.ok((await r.text()).includes(movedLine("ag")), "the turn moved at its next step, unasked");
+      const [moved, on] = await finished(id, 2);
+      assert.deepEqual(moved.meta?.moved, { to: "ag/fake-big" }, "nobody named a form");
+      assert.deepEqual([on.meta?.by, on.meta?.facts?.upstream], ["switch", "ag"]);
+      // Into another coding agent the chat's own form (Words) fits its million-token window: it carries that.
+      assert.equal(on.meta?.composed?.form, "words");
+      const notes = (await shim.record(String(on.requestIds?.at(-1) || "")))?.changes || [];
+      assert.ok(notes.includes("compose: asked: ag's fresh session carries the chat as Words, as the switch's card recommends"), JSON.stringify(notes));
+    } finally {
+      await shim.api("/api/config/fields", { method: "PATCH", body: { set: { "experimental.askHandoff": true } } });
+    }
+  });
+
   // (fails before: yes — `switch` was no kind of turn, refused 400)
   test("the turn that goes on is Filament's to start, and only where a move is owed", async () => {
     const { at } = await newChat("agent/brain-model");

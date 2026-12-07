@@ -10,6 +10,7 @@
 import { h } from "../lib/dom.js";
 import { fmt } from "../lib/format.js";
 import { FORK_TRANSCRIPT_WORDS } from "../lib/context-words.js";
+import { switchWay } from "../lib/card-picks.js";
 import { api, apiShared, postTurn, newSendId, followRun, setRemotePage, setViewOnlyApi, VIEW_ONLY_REFUSED, whenReadOnly } from "./lib/api.js";
 import { viewOnlyNow } from "../lib/api.js";
 import { sourceNames } from "../lib/providers.js";
@@ -563,7 +564,7 @@ const rail = createPaneHost(shell.paneHost, {
         mine,
         onChange: (fn) => subagentStore.onChange(fn),
         make: () => {
-          pane = renderThreadPane(body, { chainId: subagentStore.chainId(), id, toast, main: mainDoor, held: heldAsks, onAskSelf: (tag) => views.side.fresh(tag), head, onOpen: () => views.side.open(id), answer: (aid, words) => answerWorker(aid, words), always: (aid, offer, ask) => alwaysWorker(aid, offer, ask) });
+          pane = renderThreadPane(body, { chainId: subagentStore.chainId(), id, toast, main: mainDoor, held: heldAsks, onAskSelf: (tag) => views.side.fresh(tag), head, onOpen: () => views.side.open(id), answer: (aid, words) => answerWorker(aid, words), always: (aid, offer, ask) => alwaysWorker(aid, offer, ask), again: (aid) => retrySubagent(aid) });
           besideThreads.set(id, pane);
           return pane;
         },
@@ -863,6 +864,15 @@ subagentStore.onChange(() => { if (rail.front().some((t) => parseThreadTabId(t))
 const showBeside = (id) => {
   rail.openTab(threadTabId(id), { asked: false });
   return rail.whereIs(threadTabId(id)) === "front";
+};
+/**
+ * A failed thread's Retry goes on in that thread (the owner's word of 10-24), from the Agents tab or its tile beside the
+ * chat. @param {string} id
+ */
+const retrySubagent = async (id) => {
+  const row = await subagentRoutes(subagentStore.chainId()).retry(id);
+  await subagentStore.refresh();
+  return row;
 };
 /**
  * "Open beside", pressed: the thread in its own tab beside the chat — over it where the window has no room. Where it
@@ -2875,13 +2885,14 @@ const transcript = createTimeline(shell.convFrame, {
   // calls, Send as it is sends it past the card, and the instant fold folds the copy first; on either, the handoff has
   // the model that answered last write its summary first, or the side model, the one picked on the card where one was
   // (`roomAndSend`, the owner's of 11-08 and 12-07).
+  // What each answer does is the server's own word for it where no card asks (lib/card-picks.js `switchWay`).
   onSwitch: (chat, turn, form, ask, o) => {
     if (turnRunsIn(chat)) return false;
-    if (form === "handoff" && ask?.switch?.handoff) return roomAndSend(chat, turn, switchRoom(ask.switch.handoff));
-    if (form === "side" && ask?.switch?.side) return roomAndSend(chat, turn, switchRoom(ask.switch.side, o?.sideModel ?? null));
-    if (form === "fold" && ask?.switch?.loop && ask.switch.fold) return roomAndSend(chat, turn, switchRoom({ way: "fold" }));
-    if (form === "send") return sendAsked(chat, turn, { sendAsIs: true });
-    return sendAsked(chat, turn, { carry: form });
+    const s = ask?.switch;
+    const way = switchWay(form, s);
+    if ("room" in way) return roomAndSend(chat, turn, way.room === "handoff" && s?.handoff ? switchRoom(s.handoff) : way.room === "side" && s?.side ? switchRoom(s.side, o?.sideModel ?? null) : switchRoom({ way: "fold" }));
+    if ("send" in way) return sendAsked(chat, turn, { sendAsIs: true });
+    return sendAsked(chat, turn, { carry: way.carry });
   },
   // A switch's card lists the forms its new session can carry, each weighed by the session's one preview
   // (`switchChoices`); one into a model Filament calls lists Send as it is and the handoff, weighed by the server.
@@ -3246,12 +3257,7 @@ const views = createViews({
       return row;
     },
     enhance: (prompt, o) => subagentRoutes(subagentStore.chainId()).enhance(prompt, o),
-    // A failed thread's Retry goes on in that thread (the owner's word of 10-24).
-    retry: async (id) => {
-      const row = await subagentRoutes(subagentStore.chainId()).retry(id);
-      await subagentStore.refresh();
-      return row;
-    },
+    retry: (id) => retrySubagent(id),
     cache: () => subagentStore.cache(),
     modelProblem: async (model) => String((await api(`/subagents/model-problem?model=${encodeURIComponent(model)}`))?.problem || "") || null,
     answer: (id, words) => answerWorker(id, words),
@@ -4976,11 +4982,13 @@ const sidebar = createSidebar(shell.sidebarHost, {
   },
   // A fresh task that receives the session as memory material on its first turn (the row itself opens it in place).
   onLoadSession: (s) => { loadIntoNewTask(s); leaveScreen(); },
-  // A thread a row of Now names: its chat, then the thread in Sub Agents.
+  // A thread a row of Now names: its chat, the thread in its tile beside it — over the chat where the window has no room
+  // for the panes —, not the Agents tab (the owner's of 12-07: "clicking any sub agent from the left side bar should
+  // open that sub agent on the right side instead of opening the Agents page"). Its tile belongs to the chat just shown
+  // (`selectChat` hands the rail its chat at once), and draws the thread once the agents' list is that chat's.
   onOpenThread: (s, id) => {
-    openSession(s, { push: true });
-    views.show("side");
-    views.side.open(id);
+    openSession(s, { push: true, view: "chat" });
+    rail.openTab(threadTabId(id));
     leaveScreen();
   },
   onOpenFolder: () => openFolder(),

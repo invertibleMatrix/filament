@@ -152,7 +152,9 @@ A model or level picked while an agent's turn runs is asked on the card over the
   follows (*model, effort*), as it said at its last start, else *next turn*.
 - **Another engine or account** (another agent, Filament's loop, another login, another `model.window`): every agent's
   turn ends at its next step (none of its own background agents at work, never at the call that proposes a plan), and
-  Filament starts the next turn there carrying what the card chose (into an agent: `words`, `fold`, `fold+2`, `plain`;
+  Filament starts the next turn there carrying what the card chose, or where nobody chose (Settings › Experimental ›
+  Ask before a handoff off, the default: the change is taken at the next step with no card, a quiet line saying so)
+  what the card recommends, picked as that turn starts (into an agent: `words`, `fold`, `fold+2`, `plain`;
   into Filament's loop: `send` as it is, or `fold`, every tool call folded to one line with no model call; either way,
   or a summary first: `handoff`, `side`). A `side` summary's writer is the side model, or one picked on the card for
   this switch alone. What is sent meanwhile waits; a Stop wins; a turn ending first moves nothing.
@@ -160,7 +162,7 @@ A model or level picked while an agent's turn runs is asked on the card over the
   after the switch run on that model. Codex counts no usage by model, so its footer names the one it ended on.
 - From a shell: `filament set model.name <model> --chat <id> --now`, with `--carry <form>` for a move (and
   `--side-model <model>` with `--carry side`, the summary's writer this once); without
-  `--now` the running turn goes on as it is, and its next turn takes the change. `--now` answers its own change alone:
+  `--now` the running turn goes on as it is, and its next turn takes the change, Ask before a handoff on or off. `--now` answers its own change alone:
   one waiting that also moves a setting the command did not set is refused, the setting written, for the card.
 
 ## Filament's tools in each agent

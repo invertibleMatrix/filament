@@ -28,6 +28,7 @@ import { compactionFacts, compactionWords } from "../lib/labels.js";
 import { group, row, section, segmented, tok, usd, clock, ago, kids, spanWords } from "./kit.js";
 import { windowFacts, heldFigure } from "./context.js";
 import { createModelSelect } from "../composer/model.js";
+import { roomPick, wayNow } from "../../lib/card-picks.js";
 
 /** The band the line may take, as the server's (app/sessions/compaction.js): under the lowest a compaction has next to
  *  no room to land beneath the line; past the highest the reply has no room. How low is worth it hangs on the window,
@@ -53,12 +54,8 @@ export const WAYS = Object.freeze(WAY_WORDS.map((w) => Object.freeze({
   line: w.line,
 })));
 
-/**
- * The way Compact now takes in an agent's session, by the plan's `agent`: the server's — but a suggested Self whose
- * cache has gone cold since the figures came is Ours, as the server would say now. @param {any} a @param {number} now
- * @returns {"own" | "self" | "ours"}
- */
-export const wayNow = (a, now) => (a.suggested && a.way === "self" && Number(a.warmUntil) <= now ? "ours" : a.way);
+/** The way Compact now takes in an agent's session (lib/card-picks.js `wayNow`, the rule the server answers by). */
+export { wayNow };
 
 /**
  * Whether a coding agent's cache has gone cold (the plan's `agent`; HarnessV4_Tasks U3-6, UX-9): Filament weighs what it
@@ -389,12 +386,9 @@ export function askChoices({ plan, agent, agentName, now, chosen = null, changed
   /** @type {("same" | "side" | "fold")[]} */
   const order = a ? ["side", "fold"] : warm ? ["same", "side", "fold"] : ["side", "fold", "same"];
   const kinds = order.map(kind);
-  // A fold past the instant line is offered, never recommended.
-  const can = (/** @type {string | null} */ id) => !!id && !(id === "fold" && fold?.instant !== true) && [...own, ...kinds].some((r) => r.id === id && !r.disabled);
-  const takes = a ? wayNow(a, now) : "ours";
-  const byCache = plan.recommended === "session" ? "same" : plan.recommended === "model" ? "side" : null;
-  // An agent's own way comes before the kind chosen, which is its copy's (Ours).
-  const pick = (changed ? [chosen === "fold" || chosen === "side" ? chosen : null, "fold", "side"] : [takes !== "ours" ? `way:${takes}` : null, chosen, byCache, "fold"]).find(can) || null;
+  // The one rule the server answers by where no card asks (lib/card-picks.js): a fold past the instant line is offered,
+  // never recommended, and an agent's own way comes before the kind chosen, which is its copy's (Ours).
+  const pick = roomPick({ plan, agent, now, chosen, changed });
   // A kind the session chose stays first on a cold cache, and still says what it costs.
   for (const r of [...own, ...kinds]) if (r.id === pick) Object.assign(r, { recommended: true, tag: r.tag || "Recommended" });
   return [...own, ...kinds.filter((k) => k.id === pick), ...kinds.filter((k) => k.id !== pick)];

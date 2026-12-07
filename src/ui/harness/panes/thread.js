@@ -18,9 +18,10 @@ import { guestConversation, subagentConversation } from "../subagent-viewer.js";
  *   held?: import("../lib/held-asks.js").HeldAsks | null, onAskSelf?: ((tag: string) => void) | null,
  *   head?: HTMLElement | null, onOpen?: () => void,
  *   answer?: ((id: string, a: import("../conversation/interaction.js").PermissionAnswer) => Promise<boolean>) | null, always?: ((id: string, offer: any) => Promise<boolean>) | null,
- *   conversation?: typeof subagentConversation, guest?: typeof guestConversation }} o
+ *   again?: ((id: string) => Promise<unknown>) | null, conversation?: typeof subagentConversation, guest?: typeof guestConversation }} o
  *   `head`: the tile's place for its own controls; `onOpen`: the thread in the Sub Agents tab; `answer`, `always`: a
- *   call of its that waits for you, answered in its foot; `conversation` and `guest`: the tests' seams
+ *   call of its that waits for you, answered in its foot; `again`: a failed thread's Retry, in its foot too;
+ *   `conversation` and `guest`: the tests' seams
  * @returns {{ close: () => void, focusFollowUp: () => void }}  `close` lets go of what the thread follows
  */
 export function renderThreadPane(body, o) {
@@ -28,7 +29,7 @@ export function renderThreadPane(body, o) {
   const guest = o.guest || guestConversation;
   const conv = guestOf(o.id)
     ? guest({ id: o.id, toast: o.toast })
-    : conversation({ chainId: o.chainId, id: o.id, toast: o.toast, main: o.main, held: o.held || null, onAskSelf: o.onAskSelf || null, answer: o.answer || null, always: o.always || null });
+    : conversation({ chainId: o.chainId, id: o.id, toast: o.toast, main: o.main, held: o.held || null, onAskSelf: o.onAskSelf || null, answer: o.answer || null, always: o.always || null, again: o.again || null });
   const scroller = h("div", { class: "thp-scroll" }, conv.body);
   const root = h("div", { class: "thp", "data-thread": o.id }, h("div", { class: "thp-head" }, conv.head), scroller, conv.foot);
   body.replaceChildren(root);

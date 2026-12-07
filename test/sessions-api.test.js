@@ -96,8 +96,9 @@ const ops = [];
 const summaries = [];
 // A listener private to this machine, as a real config has: the loop works in a session's folder only then (no roots).
 // A test that weighs the history against a line has a plain model's session ("m"): an agent/ model's carries the loop's
-// prompt and tools too, the loop being always on (the owner's of 11-09).
-const config = { get: () => ({ server: { host: "127.0.0.1" }, rules: { effort: { suffixes: ["low", "medium", "high"] } }, agentLoop: { permissions: "edit" }, memory: { enabled: true }, routes: [], upstreams: [] }) };
+// prompt and tools too, the loop being always on (the owner's of 11-09). The cards that ask before a message ask, as
+// before their Experimental switches (the owner's of 12-07): a test of Filament's own answer turns them off itself.
+const config = { get: () => ({ server: { host: "127.0.0.1" }, rules: { effort: { suffixes: ["low", "medium", "high"] } }, agentLoop: { permissions: "edit" }, memory: { enabled: true }, experimental: { askHandoff: true, askCompaction: true }, routes: [], upstreams: [] }) };
 const memory = new MemoryService({
   sidecar,
   getConfig: config.get,
@@ -3197,5 +3198,203 @@ describe("a question out of time ends there", () => {
     archive.mergeMeta(id, { paused: undefined });
     await new Promise((r) => setTimeout(r, 400));
     assert.deepEqual(told, []);
+  });
+});
+
+describe("Filament answers the card where Settings › Experimental says none asks (the owner's of 12-07)", () => {
+  /**
+   * A session of a plain model ("m") whose window the history will pass at its line, with the cards' switches as
+   * `ask` says, and `extra` deps (`walled`).
+   * @param {{ ask?: { askHandoff?: boolean, askCompaction?: boolean }, extra?: any }} [o]
+   */
+  const past = async ({ ask = {}, extra = {} } = {}) => {
+    const pipe = fakePipeline({ resultText: () => "x".repeat(40000), finalText: () => "y".repeat(40000) });
+    let window = 40000;
+    const s = createSessions({ ...deps(pipe), config: { get: () => ({ ...config.get(), experimental: { askHandoff: false, askCompaction: false, ...ask }, upstreams: [{ id: "u", type: "anthropic", pricing: { m: { input: 1, output: 1, contextTokens: window } } }], routes: [{ match: "*", upstream: "u", upstreamModel: "{model}", enabled: true }] }) }, ...extra });
+    const { id } = s.create({ cwd: folder, model: "agent/m" });
+    window += Math.ceil((await s.preview(id, {})).current.fixed / 0.85 / 100) * 100;
+    await s.turn(id, { content: "one" }, fakeReq(), new FakeRes());
+    await s.turn(id, { content: "two" }, fakeReq(), new FakeRes());
+    return { s, id, pipe };
+  };
+  /** What Filament chose in the card's place, from the turn's notes. @param {any} r */
+  const chose = (r) => r.report.notes.filter((/** @type {string} */ n) => n.startsWith("asked: "));
+  /** The chat's compactions, made before the turn as at its start. @param {any} s @param {string} id */
+  const madeIn = async (s, id) => (await s.preview(id, {})).compactions.map((/** @type {any} */ c) => [c.toTurn, c.method]);
+
+  // (fails before: yes — a message past the line was refused with the card's question whatever the person had said)
+  test("past the line, Ask before compacting off: room is made as the card recommends and the message goes, its notes saying so; on, the card asks", async () => {
+    const { s, id } = await past();
+    const r = await s.turn(id, { content: "three" }, fakeReq(), new FakeRes());
+    assert.equal(r.report.needsCompaction, false);
+    assert.deepEqual((await madeIn(s, id)).map(([to]) => to), [2], "room made for it first");
+    assert.equal(s.transcript(id).turns.length, 3, "the turn ran");
+    assert.equal(chose(r).length, 1, chose(r).join("\n"));
+    assert.match(chose(r)[0], /^asked: room was made by .+, (as its card recommends|the one way left that could run): Settings › Experimental › Ask before compacting is off$/);
+    const on = await past({ ask: { askCompaction: true } });
+    await assert.rejects(on.s.turn(on.id, { content: "three" }, fakeReq(), new FakeRes()), (/** @type {any} */ e) => e.status === 409 && e.extra.needsCompaction === true, "the card asks");
+  });
+
+  // (fails before: yes — the owner's of 12-07: "if provider runs out of limits the filament will think that the cache
+  // is still warm … so maybe there should be fallbacks just in case one strategy about compaction of handoff fails")
+  test("a way that fails gives way to the next the rule lists, and one whose provider ran out is never tried: the message still goes", async () => {
+    const was = memory.callModel;
+    let calls = 0;
+    // Every summary fails, as a provider out of its allowance answers: the instant fold, which calls no model, is next.
+    memory.callModel = async () => { calls++; throw new Error("insufficient balance: please recharge"); };
+    try {
+      const { s, id } = await past();
+      const r = await s.turn(id, { content: "three" }, fakeReq(), new FakeRes());
+      assert.equal(s.transcript(id).turns.length, 3, "the turn ran");
+      assert.equal((await madeIn(s, id)).at(-1)?.[1], "fold", "the fold made room");
+      const said = chose(r);
+      assert.ok(said.some((n) => /could not make room \(/.test(n)), said.join("\n"));
+      assert.match(String(said.at(-1)), /^asked: room was made by Filament's instant fold, /);
+      assert.ok(calls > 0, "the summary was tried first");
+    } finally {
+      memory.callModel = was;
+    }
+    // Held as out of its allowance on the health board: struck before anything is tried, though its cache reads warm.
+    const before = summaries.length;
+    const walled = await past({ extra: { walled: () => "its allowance is spent" } });
+    const r = await walled.s.turn(walled.id, { content: "three" }, fakeReq(), new FakeRes());
+    assert.equal((await madeIn(walled.s, walled.id)).at(-1)?.[1], "fold");
+    assert.equal(summaries.length, before, "no summary was asked of a writer held out");
+    assert.equal(chose(r).length, 1, chose(r).join("\n"));
+    assert.match(chose(r)[0], /^asked: room was made by Filament's instant fold, /);
+  });
+
+  // (fails before: yes — the review of 12-07: Filament answered the question for any turn, so a send nobody sees a card
+  // for — an unattended one, as a wake or a goal's round — had room made for it, where its refusal stood before)
+  test("only the person's own message is answered: an unattended send keeps its refusal, nothing made for it", async () => {
+    const pipe = fakePipeline({ resultText: () => "x", finalText: () => "y" });
+    let window = 20000;
+    const s = createSessions({ ...deps(pipe), config: { get: () => ({ ...config.get(), experimental: { askHandoff: false, askCompaction: false }, upstreams: [{ id: "u", type: "anthropic", pricing: { m: { input: 1, output: 1, contextTokens: window } } }], routes: [{ match: "*", upstream: "u", upstreamModel: "{model}", enabled: true }] }) } });
+    const { id } = s.create({ cwd: folder, model: "agent/m", settings: { context: { compaction: { mode: "auto", thresholdPercent: 100 } } } });
+    window += (await s.preview(id, {})).current.fixed;
+    await s.turn(id, { content: "one" }, fakeReq(), new FakeRes());
+    // The message alone leaves no room for a reply: refused as the reply floor, whoever sends it.
+    const big = [{ type: "text", text: "z".repeat(67000) }];
+    await assert.rejects(s.turn(id, { content: big, unattended: true }, fakeReq(), new FakeRes()), (/** @type {any} */ e) => e.status === 409 && e.extra?.needsCompaction === true);
+    assert.deepEqual(await madeIn(s, id), [], "nothing made for a send no card is shown for");
+    await assert.rejects(s.turn(id, { content: big }, fakeReq(), new FakeRes()), (/** @type {any} */ e) => e.status === 409 && e.extra?.needsCompaction === true, "room made, the message still past the floor: the card asks");
+    assert.equal((await madeIn(s, id)).length, 1, "the person's: room made first");
+  });
+
+  // (fails before: yes — the review of 12-07: while Filament made room for a send, no turn held the chat, and the chat's
+  // Stop found nothing to stop: the summary ran to its end)
+  test("the chat's Stop reaches the room Filament makes for a send: nothing is written, the message not sent", async () => {
+    const was = memory.callModel;
+    /** @type {() => void} */
+    let started = () => {};
+    const began = new Promise((r) => void (started = () => r(null)));
+    let calls = 0;
+    memory.callModel = (/** @type {any} */ o) => {
+      calls++;
+      started();
+      return new Promise((_, reject) => o.signal?.addEventListener("abort", () => reject(new Error("aborted"))));
+    };
+    try {
+      const { s, id } = await past();
+      assert.equal(s.stopSendRoom(id), false, "none made: nothing to stop");
+      const sending = s.turn(id, { content: "three" }, fakeReq(), new FakeRes()).then(() => null, (/** @type {any} */ e) => e);
+      await began;
+      assert.equal(s.stopSendRoom(id), true);
+      const e = await sending;
+      assert.equal(e?.extra?.needsCompaction, true, "the card asks, the person having stopped the way Filament chose");
+      assert.equal(calls, 1, "no other way taken after the stop");
+      assert.deepEqual(await madeIn(s, id), []);
+      assert.equal(s.transcript(id).turns.length, 2, "the message not sent");
+      assert.equal(s.stopSendRoom(id), false);
+    } finally {
+      memory.callModel = was;
+    }
+  });
+
+  // (fails before: yes — after a break the card asked, with no answer but the person's)
+  test("after a break, Ask before compacting off: the message goes as the chat stands", async () => {
+    let skew = 0;
+    const cfg = { ...config.get(), experimental: { askHandoff: false, askCompaction: false }, upstreams: [{ id: "u", type: "anthropic" }], routes: [{ match: "*", upstream: "u", upstreamModel: "{model}", enabled: true }] };
+    const s = createSessions({ ...deps(fakePipeline()), config: { get: () => cfg }, now: () => Date.now() + skew });
+    const { id } = s.create({ cwd: folder, model: "agent/m" });
+    await s.turn(id, { content: "turn 1" }, fakeReq(), new FakeRes());
+    archive.mergeTurnMeta(archive.turnBodies(id).at(-1).turnId, { facts: { upstream: "u", model: "m", tokens: { input: 10, output: 5, cacheRead: 900, cacheWrite: 100 } } });
+    skew = 6 * 60_000;
+    const r = await s.turn(id, { content: "turn 2" }, fakeReq(), new FakeRes());
+    assert.deepEqual(chose(r), ["asked: the message went as the chat stands after its cache went cold, as its card recommends: Settings › Experimental › Ask before compacting is off"]);
+    assert.deepEqual(await madeIn(s, id), [], "nothing compacted");
+  });
+});
+
+describe("a switch Filament answers where Ask before a handoff is off (the owner's of 12-07)", () => {
+  /**
+   * A chat on "m" with one turn answered by it, switched to "m2". `ask`: Ask before a handoff; `walled`: the health
+   * board's word on a model.
+   * @param {{ ask?: boolean, walled?: ((name: string) => string | null) | null }} [o]
+   */
+  const switched = async ({ ask = false, walled = null } = {}) => {
+    // Tool output a summary would shrink: a handoff is offered only where it leaves the chat smaller.
+    const pipe = fakePipeline({ resultText: () => "x".repeat(40000) });
+    const s = createSessions({ ...deps(pipe), config: { get: () => ({ ...config.get(), experimental: { askHandoff: ask, askCompaction: true }, upstreams: [{ id: "u", type: "anthropic" }], routes: [{ match: "*", upstream: "u", upstreamModel: "{model}", enabled: true }] }) }, walled });
+    const { id } = s.create({ cwd: folder, model: "agent/m" });
+    await s.turn(id, { content: "one" }, fakeReq(), new FakeRes());
+    archive.mergeTurnMeta(archive.turnBodies(id).at(-1).turnId, { facts: { upstream: "u", model: "m", tokens: { input: 10, output: 5, cacheRead: 900, cacheWrite: 100 } } });
+    s.patchSettings(id, { patch: { model: { name: "agent/m2" } } });
+    return { s, id, pipe };
+  };
+
+  // (fails before: yes — a switch's card asked whatever the person had said, and a handoff by a model whose provider ran
+  // out was offered from a cache that read warm)
+  test("on, the card asks, offering the handoff of the model that answered last, but not where its provider ran out; off, the message goes as the card recommends, said in its notes", async () => {
+    const on = await switched({ ask: true });
+    await assert.rejects(on.s.turn(on.id, { content: "two" }, fakeReq(), new FakeRes()), (/** @type {any} */ e) => {
+      assert.equal(e.status, 409);
+      assert.equal(e.extra.switchQuestion?.handoff?.by, "m", JSON.stringify(e.extra.switchQuestion));
+      return true;
+    });
+    const out = await switched({ ask: true, walled: (name) => (name === "m" ? "its allowance is spent" : null) });
+    const asked = await out.s.turn(out.id, { content: "two" }, fakeReq(), new FakeRes()).then(() => null, (/** @type {any} */ e) => e);
+    assert.equal(asked?.extra?.switchQuestion?.handoff ?? null, null, "no handoff by a model held out");
+    const off = await switched();
+    const r = await off.s.turn(off.id, { content: "two" }, fakeReq(), new FakeRes());
+    assert.equal(off.s.transcript(off.id).turns.length, 2, "the turn ran");
+    assert.deepEqual(r.report.notes.filter((/** @type {string} */ n) => n.startsWith("asked: ")), ["asked: the switch to m2 went as the chat stands, as its card recommends: Settings › Experimental › Ask before a handoff is off"]);
+  });
+
+  // (fails before: yes — the review of 12-07: a handoff the person stopped sent the message without it, and the line it
+  // was past then had another summary started for it, unasked)
+  test("a handoff the person stopped: the message goes without it, and the room the line needs is the card's", async () => {
+    const was = memory.callModel;
+    /** @type {() => void} */
+    let started = () => {};
+    const began = new Promise((r) => void (started = () => r(null)));
+    let calls = 0;
+    // The first summary waits until it is stopped; any after it is written at once.
+    memory.callModel = async (/** @type {any} */ o) => {
+      if (++calls > 1) return "SUMMARY: the chat so far.";
+      started();
+      return new Promise((_, reject) => o.signal?.addEventListener("abort", () => reject(new Error("aborted"))));
+    };
+    try {
+      // m2's window holds the chat's prompt and tools and little more: the chat is past its line. The model that answered
+      // last is held out, and the instant fold is off: the side model's summary is the way.
+      let small = 1_000_000;
+      const pipe = fakePipeline({ resultText: () => "x".repeat(40000) });
+      const s = createSessions({ ...deps(pipe), walled: (/** @type {string} */ name) => (name === "m" ? "its allowance is spent" : null), config: { get: () => ({ ...config.get(), experimental: { askHandoff: false, askCompaction: false }, upstreams: [{ id: "u", type: "anthropic", pricing: { m2: { input: 1, output: 1, contextTokens: small } } }], routes: [{ match: "*", upstream: "u", upstreamModel: "{model}", enabled: true }] }) } });
+      const { id } = s.create({ cwd: folder, model: "agent/m", settings: { context: { compaction: { instantTokens: 0, model: "side-1" } } } });
+      await s.turn(id, { content: "one" }, fakeReq(), new FakeRes());
+      archive.mergeTurnMeta(archive.turnBodies(id).at(-1).turnId, { facts: { upstream: "u", model: "m", tokens: { input: 10, output: 5, cacheRead: 900, cacheWrite: 100 } } });
+      small = Math.ceil(((await s.preview(id, {})).current.fixed + 2000) / 0.85);
+      s.patchSettings(id, { patch: { model: { name: "agent/m2" } } });
+      const sending = s.turn(id, { content: "two" }, fakeReq(), new FakeRes()).then(() => null, (/** @type {any} */ e) => e);
+      await began;
+      assert.equal(s.stopSendRoom(id), true);
+      const e = await sending;
+      assert.equal(e?.extra?.needsCompaction, true, `the card asks: ${e?.message}`);
+      assert.equal(calls, 1, "no summary started after the stop");
+      assert.equal(s.transcript(id).turns.length, 1, "the message waits for the card");
+    } finally {
+      memory.callModel = was;
+    }
   });
 });

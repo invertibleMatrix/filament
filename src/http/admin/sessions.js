@@ -252,11 +252,15 @@ export function sessionRoutes(a) {
     to?.place
       ? { place: String(to.place) }
       : { name: String(to?.name || ""), made: to?.made === true, ...(Array.isArray(to?.copy) ? { copy: to.copy.map(String) } : {}) };
-  /** A settings change body: `{ patch, unset }`, or the document itself as the patch. @param {any} b */
+  /**
+   * A settings change body: `{ patch, unset }`, or the document itself as the patch; a chat's `runningTurn: "next"`
+   * with them, the change waiting for its running turn's next turn (sessions/service.js `patchSettings`), as `filament
+   * set` without --now says. @param {any} b
+   */
   const changeOf = (b) => {
     if (!b || typeof b !== "object" || Array.isArray(b)) return null;
     const hasKeys = "patch" in b || "unset" in b;
-    return { patch: hasKeys ? b.patch || {} : b, unset: hasKeys && Array.isArray(b.unset) ? b.unset : [] };
+    return { patch: hasKeys ? b.patch || {} : b, unset: hasKeys && Array.isArray(b.unset) ? b.unset : [], ...(hasKeys && b.runningTurn === "next" ? { runningTurn: /** @type {const} */ ("next") } : {}) };
   };
   /**
    * The chat's own turn's pause while it waits for the person (`meta.paused`, as the transcript's `paused` says it): not
@@ -379,7 +383,9 @@ export function sessionRoutes(a) {
     const stopRun = (runId) => (force ? runs?.force?.(runId, { from }) : runs?.steer?.(runId, { kind: "stop", text: "", from }))?.ok === true;
     const took = force ? "forced" : "steered";
     const holder = sessionTurns.holder(chain.key);
-    if (holder?.window !== "harness") return { holder: null, stopped: null, runs: null };
+    // No turn holds it yet: a send whose room Filament makes in a card's place (sessions/service.js `stopSendRoom`)
+    // stops there, its message not sent.
+    if (holder?.window !== "harness") return { holder: null, stopped: sessions?.stopSendRoom?.(chain.id) ? "cancelled" : null, runs: null };
     // A loop running under the turn's request gets the stop steer: its stop signal cuts what is running (the model
     // call, a command, a foreground sub-agent) and the loop ends the turn `stopped`, in its words, with its work
     // archived. A turn whose request id is not out yet (one not streamed writes its head at its end) is found by its
