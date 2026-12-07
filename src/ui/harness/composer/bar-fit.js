@@ -8,7 +8,7 @@
 // way (`is-squeezed`), so nothing covers Send.
 
 /** The folds, in the order they go: each a class on the row, `fold-<name>`. */
-export const FOLDS = Object.freeze(["mode", "usage", "team", "context", "model", "effort"]);
+export const FOLDS = Object.freeze(["mode", "usage", "context", "model", "effort"]);
 
 /** The least time between two fits a folded row's changed words ask for. */
 export const AGAIN_MS = 400;

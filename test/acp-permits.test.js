@@ -918,22 +918,6 @@ describe("the switch's parts, one at a time (HarnessV3-ACP AC3-2)", () => {
     assert.equal(theirs.judge(agy("cat notes.md", chat), chat).verdict, "run");
   });
 
-  // (fails before: yes — a yes was the person's alone, and counted towards the project's always-allow; TG2-D41)
-  test("a worker's lead's yes is judged again as the person's is, in its own name, and counts towards nothing", () => {
-    /** @type {string[]} */
-    const counted = [];
-    const learned = { allowed: () => false, recordAllow: (/** @type {string} */ name) => (counted.push(name), null), offered: () => null };
-    /** @param {any[]} [rules] @param {string} [mode] */
-    const p = (rules = [], mode = "ask") => createAgentPermits({ rules, modeNow: () => /** @type {any} */ (mode), learned });
-    const call = [{ name: "bash", input: { command: "npm test" } }];
-    assert.deepEqual(p().allowed(call, root, { by: "lead" }), { verdict: "run", mode: "ask", notes: [], how: "ran: its lead allowed it" });
-    assert.deepEqual(counted, []);
-    assert.match(p([{ tool: "bash", pattern: "npm *", verdict: "deny" }]).allowed(call, root, { by: "lead" }).how, /^its lead said yes, but the rule .* refuses it now$/);
-    assert.equal(p([], "read-only").allowed(call, root, { by: "lead" }).how, "its lead said yes, but this session is read-only now");
-    assert.equal(p().allowed(call, root).how, "ran: the person allowed it");
-    assert.deepEqual(counted, ["bash"], "the person's yes still counts");
-  });
-
   // (fails before: yes — nothing read a command for the developer's folder)
   test("a command names the developer's folder outside the worktree: however a shell says a path, and never for a folder or a worktree whose name only begins the same", () => {
     const F = "C:\\Users\\dev\\proj";
@@ -1467,7 +1451,7 @@ describe("the switch's parts, one at a time (HarnessV3-ACP AC3-2)", () => {
 
   // (fails before: yes — the bug hunt of 10-30: an MCP call was judged as a command whatever its agent said of it, so
   // read-only refused a tool its agent says only reads, and a held plan held it)
-  test("an MCP tool's call its agent says only reads is judged as the loop judges one its server vouches for: it runs in every mode, under a held plan too; one that says nothing is a command, as before", () => {
+  test("an MCP tool's call its agent says only reads is judged as the loop judges one its server vouches for: it runs in every mode; one that says nothing is a command, as before", () => {
     const reads = loopCalls({ name: "mcp__docs__search", kind: "read", title: "mcp__docs__search", rawInput: { query: "tabs" } }, "claude");
     const other = loopCalls({ name: "mcp__docs__search", kind: "other", title: "mcp__docs__search", rawInput: { query: "tabs" } }, "claude");
     assert.deepEqual([reads, other], [[{ name: "mcp__docs__search", input: { query: "tabs" }, reads: true }], [{ name: "mcp__docs__search", input: { query: "tabs" } }]]);
@@ -1477,8 +1461,6 @@ describe("the switch's parts, one at a time (HarnessV3-ACP AC3-2)", () => {
     assert.deepEqual(modes.map((m) => at(m).judge(/** @type {any} */ (reads), root).verdict), ["run", "run", "run", "run"]);
     assert.deepEqual(modes.map((m) => at(m).judge(/** @type {any} */ (other), root).verdict), ["refuse", "ask", "ask", "run"]);
     assert.equal(at("read-only").allowed(/** @type {any} */ (reads), root).verdict, "run", "a yes judged again under read-only stands");
-    const plan = createAgentPermits({ rules: [], modeNow: () => "edit", learned: null, held: () => true, onHeld: () => {} });
-    assert.deepEqual([plan.judge(/** @type {any} */ (reads), root).verdict, plan.judge(/** @type {any} */ (other), root).verdict], ["run", "refuse"], "a held plan's reads run");
     assert.equal(at("read-only").judge([{ name: "bash", input: { command: "touch x" }, reads: true }], root).verdict, "refuse", "a hand's call is judged by itself");
   });
 

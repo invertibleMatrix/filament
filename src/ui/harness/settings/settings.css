@@ -280,12 +280,10 @@
 /* A text area that grows with its words. */
 .set-area { min-height: 96px; height: auto; padding: 8px; resize: vertical; font-family: var(--mono); line-height: 1.45; }
 
-/* --- Teams (HarnessV3-Views V5) ----------------------------------------------------------------------------------
-   The workers' model above; your teams, then those that ship, each a card in one column, so a card opened to how
-   its team works stretches no neighbour. A team wears the Team view's purple tile (views/team.css) and a role its
-   glyph, lit purple when the team adds words to it. The editor takes the list's place, its foot kept in sight at the
-   body's bottom edge: why Save waits, or a refusal, then Cancel, a gray capsule, and Save, the page's one blue button.
-   Beside the sidebars a 960px window leaves the page some 450px: a card's buttons wrap under its name. */
+/* --- A card's editor rows (HarnessV3-Views V5; Library › Agents): a card in one column, its details under it, its
+   models in order, its words with their count; the editor's foot kept in sight at the body's bottom edge: why Save
+   waits, or a refusal, then Cancel, a gray capsule, and Save, the page's one blue button. Beside the sidebars a 960px
+   window leaves the page some 450px: a card's buttons wrap under its name. */
 
 .tset-model { margin-top: 4px; }
 .tset-sec { display: flex; flex-direction: column; gap: 10px; margin-top: 24px; }
@@ -333,7 +331,7 @@
 .tset-from::before { content: "·"; margin-right: 6px; color: var(--aq-label-3); }
 
 .tset-hint { margin: 0; font-size: var(--text-ui-sm); line-height: 1.45; color: var(--aq-label-2); }
-/* A team's models in order and its most at once (team_v2_plan TV2-D8). */
+/* A card's models in order (team_v2_plan TV2-D8). */
 .tset-models-ed { display: flex; flex-direction: column; gap: 6px; }
 .tset-model-row { display: flex; align-items: center; gap: 8px; }
 .tset-model-n { min-width: 40px; font-size: var(--text-ui-xs); color: var(--aq-label-3); }
@@ -345,13 +343,6 @@
 .tset-count:empty { display: none; }
 .tset-count.is-near { color: var(--color-sys-orange-text); }
 .tset-count.is-over { color: var(--color-sys-red-text); }
-.tset-erole { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--aq-hairline); border-radius: 12px; background: var(--aq-card); }
-.tset-erole-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.tset-erole-word { flex: none; font-size: var(--text-ui-sm); font-weight: 650; color: var(--aq-label); }
-.tset-erole-does { min-width: 0; font-size: var(--text-ui-sm); color: var(--aq-label-2); }
-/* A member's own model and effort, in the team's editor: one row under its line. */
-.tset-member-runs { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.tset-member-runs .tset-models-ed { flex: 1; min-width: 180px; }
 .tset-error, .tset-why { flex: 1; min-width: 0; margin: 0; font-size: var(--text-ui-sm); line-height: 1.4; }
 .tset-error { color: var(--color-sys-red-text); }
 .tset-why { color: var(--aq-label-2); }
@@ -359,22 +350,18 @@
 .tset-failed { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 
 /* --- Agents: your saved agents (HarnessV4_Tasks E15 steps 2 and 4) -----------------------------------------------
-   A card per agent, in the frame a team's card has: its name with the tag you type, its good-for line, the model under it.
+   A card per agent: its name with the tag you type, its good-for line, the model under it.
    Opened, a card is a short table — Good for, Thinks, May do, Model, Sees, Its answer, Used by — a label column and
    its words. */
 .aset-tag { margin-left: 8px; font-weight: 500; }
 .aset-model { font-size: var(--text-ui-xs); color: var(--aq-label-3); }
 .aset-group-does { font-size: var(--text-ui-sm); font-weight: 400; color: var(--aq-label-2); }
 .aset-half { display: flex; align-items: baseline; gap: 8px; margin: 6px 0 -2px; font-size: var(--text-ui-sm); font-weight: 650; color: var(--aq-label); }
-.aset-team-who { color: var(--aq-label-3); }
 .aset-groups .tset-drole { grid-template-columns: 16px 9em minmax(0, 1fr); }
 .aset-groups .tset-drole-word { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; }
 .aset-groups .tset-drole-words { display: flex; flex-direction: column; gap: 1px; }
 .tset-drole-facts { color: var(--aq-label-3); }
 .tset-drole-line.is-none { color: var(--aq-label-3); }
-.aset-members { display: flex; flex-direction: column; gap: 8px; }
-.aset-members .tset-erole-does { flex: 1; }
-.aset-lead-line { margin: 0; }
 .aset-fact { display: grid; grid-template-columns: 6.5em minmax(0, 1fr); align-items: start; gap: 10px; font-size: var(--text-ui-sm); line-height: 1.45; }
 .aset-fact-label { font-weight: 600; color: var(--aq-label-2); }
 .aset-fact-value { overflow-wrap: anywhere; color: var(--aq-label); }

@@ -4,8 +4,7 @@
 // all, those files with git's conflict markers for it to resolve, as the developer's "both"; "mine" applies the rest and
 // keeps the folder's version of those files, its change to them set aside and readable after; "send_back" has the
 // sub-agent redo its change on the folder as it stands, as the developer's Send back to rebase, its report coming back
-// as any report does. Left out, nothing is applied, and the refusal names those ways. A team's lead, whose applies
-// Filament checks, takes send_back alone.
+// as any report does. Left out, nothing is applied, and the refusal names those ways.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -14,9 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { applyTaskWork, captureTaskWork, openTaskWorktree, removeTaskWorktree } from "../src/adapters/git/worktree.js";
 import { appliedResult, createSubagentRegistry } from "../src/app/agent/subagents.js";
-import { inputRefusal } from "../src/app/agent/team-tools.js";
 import { createAgentCardStore } from "../src/services/agent-cards.js";
-import { BRIEF, leadOf } from "./helpers/team.js";
 
 /** @type {string[]} */
 const made = [];
@@ -81,10 +78,12 @@ test("overlap answers every file that stops an apply: mine keeps yours of each, 
 
 /**
  * A registry over a real folder whose sub-agent works in its own copy as `work` says, by exchange; each brief it was
- * sent is kept in `briefs`.
+ * sent is kept in `briefs`. `afterEdits`: the session's `loop.verify.afterEdits`; `ran`: each command Filament ran as a
+ * check, kept.
  * @param {string} dir @param {(o: { n: number, cwd: string }) => void} work @param {string[]} [briefs]
+ * @param {{ afterEdits?: string, ran?: string[] }} [o]
  */
-const working = (dir, work, briefs = []) => {
+const working = (dir, work, briefs = [], { afterEdits = "", ran = [] } = {}) => {
   const cards = createAgentCardStore({ dataDir: null });
   let n = 0;
   /** @type {ReturnType<typeof createSubagentRegistry>} */
@@ -93,9 +92,10 @@ const working = (dir, work, briefs = []) => {
     log: () => {},
     events: { publish: () => {} },
     runs: null,
+    runCheck: async (command) => (ran.push(command), { exit: 0, output: "ok", stopped: false }),
     context: {
       card: (tag) => cards.find(tag),
-      settings: () => ({ subagents: { ask: [], workspace: "worktree" }, loop: { permissions: "edit" } }),
+      settings: () => ({ subagents: { ask: [], workspace: "worktree" }, loop: { permissions: "edit", ...(afterEdits ? { verify: { afterEdits } } : {}) } }),
       session: () => ({ cwd: dir, model: "m", projectId: null }),
       view: async () => null,
       brief: async () => null,
@@ -249,73 +249,33 @@ test("a sub-agent's report says how to apply its change, and that overlap answer
   }
 });
 
-// (fails before: yes — the lead's worker took no overlap)
-test("a lead's overlap: send_back alone — its worker redoes its change on the folder, and its report reaches the lead; markers or mine are refused before anything runs", () => {
-  assert.equal(inputRefusal("worker", { agent_id: "sa_1", apply_changes: true, overlap: "send_back" }), null);
-  for (const overlap of ["markers", "mine"]) {
-    const no = inputRefusal("worker", { agent_id: "sa_1", apply_changes: true, overlap });
-    assert.equal(no?.text, `Nothing done: overlap takes send_back alone in a lead's apply — Filament checks the folder with each change you apply, so nothing goes in half-merged. Send it back, or apply it once the files it overlaps are as its change needs them.`);
-  }
-  assert.equal(inputRefusal("worker", { agent_id: "sa_1", prompt: "go on", overlap: "send_back" })?.text, "Nothing done: overlap goes with apply_changes, for a change that overlaps edits in your folder.");
-});
-
-/** A lead's registry over `dir`, its worker's runs scripted by `runs`, each brief kept. @param {string} dir @param {((wd: string) => void)[]} runs @param {string[]} briefs */
-const leading = (dir, runs, briefs) => {
-  /** @type {ReturnType<typeof createSubagentRegistry>} */
-  const registry = createSubagentRegistry({
-    config: () => ({ agentLoop: {} }),
-    log: () => {},
-    events: { publish: () => {} },
-    runs: null,
-    runCheck: async () => ({ exit: 0, output: "ok", stopped: false }),
-    context: {
-      settings: () => ({ subagents: { pool: [{ model: "", seats: 8 }] }, loop: { permissions: "edit", rules: [], verify: {} } }),
-      session: () => ({ cwd: dir, model: "m-session", projectId: null, client: "harness" }),
-      view: async () => null,
-      brief: async () => null,
-      modelProblem: () => null,
-      mark: () => null,
-      folderProblem: () => null,
-    },
-    call: async ({ body, headers = {} }) => {
-      const id = String(headers["x-filament-subagent"]);
-      const host = registry.hostOf(id);
-      briefs.push(String(body.messages.at(-1).content.at(-1).text));
-      const runId = `run-${briefs.length}`;
-      registry.attach(id, runId);
-      (runs.shift() || (() => {}))(String(host?.workdir));
-      registry.finish(id, { status: "done", error: null, report: "Done.", stoppedBy: null, convo: [...body.messages, { role: "assistant", content: [{ type: "text", text: "Done." }] }], rounds: 1, toolCalls: 1, tokensIn: 1, tokensOut: 1, spentUsd: 0, roundIds: [runId] });
-      return { ok: true, status: 200, json: { content: [{ type: "text", text: "Done." }] }, id: runId, upstream: "m", retryAfter: null, shouldRetry: null };
-    },
-  });
-  return registry;
-};
-
-// (fails before: yes — the same)
-test("a lead's apply refused where its worker's change overlaps the folder names send_back, which sends it back: it redoes its change on the folder, and its report reaches the lead", async () => {
+// (fails before: no — a guard kept from folder-check.test.js as Teams left (the plan's p8): Filament checks the folder
+// after a graph task's merge alone (graph-gate.test.js); the developer's apply and the agent's go in as they always did)
+test("a plain apply, the developer's or the agent's, runs no check of the folder: afterEdits set, nothing runs", async () => {
   const dir = repo();
   /** @type {string[]} */
-  const briefs = [];
-  const registry = leading(dir, [(wd) => writeFileSync(join(wd, "a.txt"), ITS), (wd) => writeFileSync(join(wd, "a.txt"), TEN.replace("3\n", "three, yours — and THREE, its\n"))], briefs);
-  const lead = leadOf(registry, dir);
-  const launched = await lead.tools.agent(lead.call(BRIEF));
-  assert.equal(launched.ok, true, launched.text);
-  const id = String(launched.agentId);
-  await until(() => registry.get(id)?.status === "done", "its report");
-  lead.door.inbox.take();
-  writeFileSync(join(dir, "a.txt"), YOURS);
-  const no = await lead.tools.worker(lead.call({ agent_id: id, apply_changes: true }));
-  assert.equal(no.text, `Nothing applied: 1 file does not come through cleanly — a.txt: 1 change overlaps yours. Your folder is as it was. To go on, call worker again with agent_id "${id}", apply_changes: true and overlap: "send_back": it redoes its change on your folder as it stands, and reports again.`);
-  const back = await lead.tools.worker(lead.call({ agent_id: id, apply_changes: true, overlap: "send_back" }));
-  assert.equal(back.text, `Nothing applied: 1 file does not come through cleanly — a.txt: 1 change overlaps yours. Your folder is as it was. Sent back: sub-agent ${id} redoes its change on your folder as it stands now, git's conflict markers in its copy of a.txt for it to resolve. Its report reaches you as a message, and its work waits for your apply again.`);
-  await until(() => briefs.length === 2 && registry.get(id)?.status === "done", "its second run");
-  assert.match(briefs[1], /^\[Filament: your lead sent your work back to rebase: the folder changed since you started/);
-  /** @type {any[]} */
-  const taken = [];
-  await until(() => (taken.push(...lead.door.inbox.take()), taken.some((d) => d.from === id && d.kind === "report" && d.exchange === 1)), "its report at the lead's door");
-  const ap = await lead.tools.worker(lead.call({ agent_id: id, apply_changes: true }));
-  assert.equal(ap.ok, true, ap.text);
-  assert.equal(read(join(dir, "a.txt")), TEN.replace("3\n", "three, yours — and THREE, its\n"));
+  const ran = [];
+  const registry = working(dir, ({ n, cwd }) => writeFileSync(join(cwd, `c${n}.txt`), "sea\n"), [], { afterEdits: "npm test", ran });
+  /** @type {string[]} */
+  const ids = [];
+  for (const prompt of ["add c1.txt", "add c2.txt"]) {
+    const r = /** @type {any} */ (registry.launch({ origin: "owner", chainId: "c1", prompt }));
+    assert.equal(r.ok, true, String(r.error || ""));
+    await r.done;
+    ids.push(String(r.id));
+  }
+  const own = /** @type {any} */ (await registry.apply(ids[0], "c1", "owner"));
+  assert.equal(own.ok, true, own.error);
+  assert.equal("check" in own, false);
+  const door = registry.openTurn({ chainId: "c1", runId: "turn-1", cwd: dir, mode: "edit", model: "m", thinking: null, fork: null });
+  try {
+    const r = await door.subagents.run({ id: "toolu_1", input: { description: "apply", agent_id: ids[1], apply_changes: true }, emit: () => {}, signal: null });
+    assert.equal(r.text, `Applied the changes of sub-agent ${ids[1]} to your folder: 1 file (+1 −0) — c2.txt.`);
+  } finally {
+    door.close();
+  }
+  assert.deepEqual(ran, [], "no check of the folder ran");
+  assert.deepEqual([read(join(dir, "c1.txt")), read(join(dir, "c2.txt"))], ["sea\n", "sea\n"]);
 });
 
 // (fails before: yes — the swarm's review of 11-10: a sub-agent's work in its own copy on another machine takes markers

@@ -101,7 +101,7 @@ describe("said on the run under the call", () => {
   test("a coding agent's call: under its own call where Filament finds it, without where it does not; a refusal says none", async () => {
     const w = worldOf();
     const tools = createAgentTools(/** @type {any} */ ({
-      memory: null, memoryToolsOn: () => false, graphs: () => null, turns: { get: () => null }, subagents: () => null, membersOf: () => null,
+      memory: null, memoryToolsOn: () => false, graphs: () => null, turns: { get: () => null }, subagents: () => null,
       space: { store: w.spaces, projectOf: () => "p1", nameOf: (/** @type {string} */ c) => NAMES[c] || c, on: () => true, routines: { runNow: async () => "", arm: () => {} }, runOf: () => null },
     }));
     /** @type {any[]} */

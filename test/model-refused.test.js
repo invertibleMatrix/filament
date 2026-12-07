@@ -17,7 +17,7 @@ import { runAgentTurn } from "../src/app/agent/loop.js";
 import { toolSetFor } from "../src/app/agent/tools.js";
 import { worded } from "../src/core/failure.js";
 import { fakeUpstream, startApp } from "./helpers/app.js";
-import { leadOf, running, watched } from "./helpers/team.js";
+import { launched, turnOf, watched } from "./helpers/registry.js";
 import { removeDirs } from "./helpers/wait.js";
 
 const ZAI_MODEL = "Your current subscription plan does not yet include access to GLM-5.3-FlashX";
@@ -157,18 +157,18 @@ describe("through the front door", () => {
 });
 
 // (fails before: yes — the lead read a rate's line: "through 10 tries over 3 min", and to follow it up in a few minutes
-// or launch it again, which the pool would put on the same model)
-test("a worker that stops on a model its provider refuses: its lead reads that only the developer can change the pool's model", async () => {
+// or launch it again, which the pool would put on the same model; the agent reads so since Teams went, the plan's p8)
+test("a sub-agent that stops on a model its provider refuses: the agent reads that only the developer can change the pool's model", async () => {
   const w = watched({ sub: { pool: [{ model: "zai/glm-5.3-flashx", seats: 2 }] } });
-  const l = leadOf(w.registry, w.dir);
-  const { id, r } = await running(w, l);
+  const t = turnOf(w);
+  const { id, r } = await launched(w, t);
   const failure = worded({ what: "round 3's model call", where: "glm-5.3-flashx at zai", said: ZAI_MODEL, code: null, status: 429, tries: 1, began: 0, at: 2_000, streamed: { thinking: 0, text: 0 }, kept: "2 finished rounds are kept", next: null, cause: { kind: "model", provider: "zai", resets: null } });
   r.finish({ status: "failed", report: "", error: "round 3's model call failed", failure });
   await w.registry.settled(id);
-  const [d] = l.door.inbox.take();
+  const [d] = t.door.inbox.take();
   assert.equal(
     d.text,
-    `[Filament: your builder ${id} ("Fix the parser") stopped on its provider, not on its task: zai says this account may not use this model — "${ZAI_MODEL}" (HTTP 429). It was not tried again: every try of zai/glm-5.3-flashx meets the same refusal. Tell the developer: the session's pool needs a model zai serves this account in place of zai/glm-5.3-flashx.]`,
+    `[Filament: your background sub-agent ${id} ("Fix the parser") stopped on its provider, not on its task: zai says this account may not use this model — "${ZAI_MODEL}" (HTTP 429). It was not tried again: every try of zai/glm-5.3-flashx meets the same refusal. Tell the developer: the session's pool needs a model zai serves this account in place of zai/glm-5.3-flashx.]`,
   );
-  l.door.close();
+  t.door.close();
 });

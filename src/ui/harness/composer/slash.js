@@ -1,8 +1,8 @@
 // @ts-check
 // The slash and mention panels (AgentPlanUX §5.8): `/` lists commands and agents; `@` lists your saved
 // agents first where a tag would address them — at the start of a message, among its leading tags (HarnessV4_Tasks
-// E15 step 2) — and later in a message to the main agent, where a tag names an agent or a team for the main agent to
-// use (HarnessV4_OneAgent_Plan OA2, L28) — then sessions, and the project's files and folders by the letters typed, in
+// E15 step 2) — and later in a message to the main agent, where a tag names an agent for the main agent to use
+// (HarnessV4_OneAgent_Plan OA2, L28) — then sessions, and the project's files and folders by the letters typed, in
 // order (the owner's of 11-04: "press @ and tag the files from a project"): a folder picked opens on what it holds, and
 // lines typed after a path (`#L10-40`) ride on the file picked; `@#` and a name lists the project's names its language
 // servers know, a pick tagging the name's file with its lines (the owner's LSP of 11-04); `#` lists sessions. Typing filters; arrows
@@ -22,15 +22,13 @@ import { api } from "../lib/api.js";
 import { ICONS } from "../lib/icons.js";
 import { WORDS } from "../lib/words.js";
 import { chatTag, fileTag, noteSkillNames } from "../lib/labels.js";
-import { state } from "../state.js";
-import { teamsOn } from "../../lib/teams-on.js";
 
 /** The chats' section where the chat's model has no memory tools to load a tagged one: picked, it is pasted in at Send. */
 export const PASTED_IN = "Pasted in at Send — this chat has no memory tools";
 
 /**
  * A row of the panel. `again`: picked, it is typed in and the panel opens on what it names (a folder's files).
- * @typedef {{ label: string, insert: string, detail?: string, prefixLine?: string, picker?: string, section?: string, mono?: boolean, kind?: string, tag?: string, brief?: string, again?: boolean }} Row
+ * @typedef {{ label: string, insert: string, detail?: string, prefixLine?: string, picker?: string, section?: string, mono?: boolean, kind?: string, tag?: string, again?: boolean }} Row
  */
 
 /**
@@ -51,7 +49,6 @@ const KINDS = /** @type {Record<string, { icon: string, tone: string }>} */ ({
   agent: { icon: "bot", tone: "var(--color-sys-purple)" },
   model: { icon: "sparkles", tone: "var(--color-sys-gray)" },
   card: { icon: "atSign", tone: "var(--color-sys-purple)" },
-  team: { icon: "users", tone: "var(--color-sys-yellow)" },
   "agent-command": { icon: "squareSlash", tone: "var(--color-sys-purple)" },
   file: { icon: "fileText", tone: "var(--color-sys-blue)" },
   folder: { icon: "folder", tone: "var(--color-sys-blue)" },
@@ -62,10 +59,8 @@ const KINDS = /** @type {Record<string, { icon: string, tone: string }>} */ ({
 /** What each trigger finds, for the panel's head. */
 const HEADS = /** @type {Record<string, string>} */ ({ "/": "Commands", "@": "Chats and files", "#": WORDS.pastChats, $: "Skills" });
 /** The `@` panel's head where a tag would address a saved agent. */
-const HEAD_WITH_AGENTS = "Agents, teams, chats and files";
-/** The same while Settings › Experimental's Teams switch is off (src/ui/lib/teams-on.js). */
-const HEAD_WITH_AGENTS_ALONE = "Agents, chats and files";
-/** The `@` panel's head later in a message to the main agent, where a tag names an agent or a team for it to use (L28). */
+const HEAD_WITH_AGENTS = "Agents, chats and files";
+/** The `@` panel's head later in a message to the main agent, where a tag names an agent for it to use (L28). */
 const HEAD_WITH_USE = "For your agent to use";
 
 /**
@@ -81,12 +76,10 @@ function marked(label, q) {
 /**
  * @param {{ onInsert: (text: string, o?: { prefixLine?: string }) => void, onToast?: (msg: string) => void, getChain?: () => string, getFolder?: () => string,
  *   onOpenModel?: (query: string) => void, modelMatches?: (query: string) => boolean, modelKey?: () => string, getAgentRun?: () => string | null, onActive?: (id: string | null) => void,
- *   getCards?: () => import("../lib/agent-cards.js").AgentCard[], getTeams?: () => { key: string, name: string, line?: string }[],
- *   onBrief?: (team: string) => void, memoryTools?: () => boolean }} cb
+ *   getCards?: () => import("../lib/agent-cards.js").AgentCard[], memoryTools?: () => boolean }} cb
  *   `onActive`: the highlighted row's id (the text field owns the focus and announces it), null when the panel closes;
  *   `getAgentRun`: on a coding agent's chat, a run of the agent's, whose session's commands the panel offers;
- *   `getCards`: your saved agents; `getTeams`: the teams, whose row opens the team's Brief (`onBrief`) and sends nothing;
- *   `memoryTools`: false where the chat's model has no memory tools to load a tagged chat; `onOpenModel`: the box's
+ *   `getCards`: your saved agents; `memoryTools`: false where the chat's model has no memory tools to load a tagged chat; `onOpenModel`: the box's
  *   model picker, opened on the words typed (`modelMatches`: whether they find a model there; `modelKey`: its key)
  * @returns {{ el: HTMLElement, open: (kind: string, query: string, o?: { agents?: boolean, use?: boolean }) => void, move: (dir: number) => void, choose: () => boolean, close: () => void, isOpen: () => boolean }}
  */
@@ -98,7 +91,7 @@ function marked(label, q) {
 export const typedOf = (command) => `${command.split(/\s*</)[0]} `;
 
 /** The commands typed most, first in the `/` list (the design pass of 10-24, UX7). */
-const EVERYDAY = Object.freeze(["/btw <question>", "/steer-fork <message>", "/subagent <task>", "/status", "/cost", "/help", "/flow <words>", "/plan <words>", "/craft <words>", "/team <name>", "/settings"]);
+const EVERYDAY = Object.freeze(["/btw <question>", "/steer-fork <message>", "/subagent <task>", "/status", "/cost", "/help", "/flow <words>", "/plan <words>", "/craft <words>", "/settings"]);
 /**
  * The four that make room, next, each saying how it differs from the others.
  * @returns {[string, string][]}
@@ -202,7 +195,7 @@ export function createSlashPanel(cb) {
   let loading = false;
   /** The `@` panel is open where a tag would address a saved agent: they lead its rows. */
   let withAgents = false;
-  /** The `@` stands later in a message to the main agent: a tag there names an agent or a team for it to use (`usesIn`). */
+  /** The `@` stands later in a message to the main agent: a tag there names an agent for it to use (`usesIn`). */
   let withUse = false;
 
   const EMPTY = { "/": "No matching commands", "@": "No matching chats or files", "#": "No past chats match", $: "No skills yet — Library › Skills adds them" };
@@ -222,7 +215,7 @@ export function createSlashPanel(cb) {
     /** @type {(HTMLElement | null)[]} */
     const out = [h("div", { class: "slash-head" },
       h("kbd", { class: "slash-trigger" }, kind || "/"),
-      h("span", { class: "slash-head-title" }, typed ? h("span", { class: "slash-query" }, typed) : (kind === "@" && withAgents ? (teamsOn(state.config) ? HEAD_WITH_AGENTS : HEAD_WITH_AGENTS_ALONE) : kind === "@" && withUse ? HEAD_WITH_USE : HEADS[kind]) || "Suggestions"),
+      h("span", { class: "slash-head-title" }, typed ? h("span", { class: "slash-query" }, typed) : (kind === "@" && withAgents ? HEAD_WITH_AGENTS : kind === "@" && withUse ? HEAD_WITH_USE : HEADS[kind]) || "Suggestions"),
       h("span", { class: "slash-head-count" }, loading ? "Searching…" : rows.length ? `${rows.length} ${rows.length === 1 ? "result" : "results"}` : ""))];
     const list = h("div", { class: "slash-list" });
     let section = "";
@@ -278,13 +271,6 @@ export function createSlashPanel(cb) {
       cb.onOpenModel?.(r.picker);
       return;
     }
-    // A team is sent from its Brief (team_v2_plan §10 O5): the tag typed goes, and the Brief opens on the team.
-    if (r.brief) {
-      cb.onInsert("");
-      close();
-      cb.onBrief?.(r.brief);
-      return;
-    }
     // A folder is typed in, and the panel opens on what it holds — anew: no row of the last search stays to be picked.
     if (r.again) {
       cb.onInsert(r.insert);
@@ -316,19 +302,6 @@ export function createSlashPanel(cb) {
   const uses = (q) => {
     return cards(q).map((r) => ({ ...r, section: "Agents" }));
   };
-  /**
-   * The teams later in a message to the main agent: choosing one writes its key, and the main agent is told to start it
-   * with its team tool; nothing starts at Send. @param {string} q
-   */
-  const teamUses = (q) =>
-    (cb.getTeams?.() || [])
-      .filter((t) => !q || t.key.includes(q) || t.name.toLowerCase().includes(q))
-      .map((t) => /** @type {Row} */ ({ section: "Teams", kind: "team", label: t.name, tag: `@${t.key}`, insert: `@${t.key} `, detail: t.line || "" }));
-  /** The teams, by name or key: choosing one opens its Brief — on the side or in charge — and starts nothing. @param {string} q */
-  const teams = (q) =>
-    (cb.getTeams?.() || [])
-      .filter((t) => !q || t.key.includes(q) || t.name.toLowerCase().includes(q))
-      .map((t) => /** @type {Row} */ ({ section: "Send a team", kind: "team", label: t.name, tag: `@${t.key}`, insert: "", detail: "Opens its Brief — Send starts it", brief: t.key }));
   /**
    * Past chats: picked, one is tagged where it was typed — its id for the model to load where it needs it, nothing
    * pasted in at Send; where the chat's model has no memory tools, its visible first line pastes it in at Send.
@@ -405,7 +378,7 @@ export function createSlashPanel(cb) {
    * @param {string} k  "/", "@", "#" or "$"
    * @param {string} query
    * @param {{ agents?: boolean, use?: boolean, anew?: boolean }} [o]  `agents`: the `@` stands where a tag addresses a
-   *   saved agent; `use`: later in a message to the main agent, where a tag names an agent or a team for it to use;
+   *   saved agent; `use`: later in a message to the main agent, where a tag names an agent for it to use;
    *   `anew`: a list of its own, not a refinement of the one shown (a folder picked opens on what it holds)
    */
   async function open(k, query, o = {}) {
@@ -441,7 +414,7 @@ export function createSlashPanel(cb) {
         // On an agent's chat, the agent's own commands lead: they are what its chat is for.
         next = [...(await agentCommands(q)), ...cmds, ...modelRow(cb, query)];
       } else if (k === "@") {
-        const agents = withAgents ? [...cards(q), ...teams(q)] : withUse ? [...uses(q), ...teamUses(q)] : [];
+        const agents = withAgents ? cards(q) : withUse ? uses(q) : [];
         // The agents are on the page already: they show while the chats and files are searched. The chats come before
         // the files, found by their names too (the owner's word of 11-02: a chat was found under every file).
         if (reopened && agents.length) { rows = agents; hi = 0; paint(); }

@@ -84,10 +84,9 @@ const turnPresses = (b, h) => typeof b?.allow === "boolean" || b?.modeSwitch ===
 /** A settings row's body as the change it writes: `{ patch?, unset? }`, or the patch itself (sessions.js `changeOf`). @param {any} b */
 const changeIn = (b) => (b && typeof b === "object" && ("patch" in b || "unset" in b) ? b : { patch: b });
 /**
- * A saved agent's body that names commands it runs without asking (agent-cards.js `mayRun`): a sub-agent launched as
- * it runs each unasked from then on, in every chat. A list emptied, and any other field, is no press. @param {any} b
+ * A saved agent's body that names commands it runs without asking (agent-cards.js `mayRun`) is weighed in `agents.js`
+ * alongside orchestrator worker grants (`workers.ask`, `workers.parallelize`) and copied sources.
  */
-const runsUnasked = (b) => Array.isArray(b?.mayRun) && b.mayRun.some((/** @type {unknown} */ c) => String(c ?? "").trim());
 /**
  * A body that makes a Space of your own reading past its own folder (app/own-spaces.js `reachList`: `folder` where it
  * names none): the folders it lists are its layer's added folders, where the agent reads without asking (s-rows,
@@ -126,12 +125,10 @@ const bringsBack = (b) => b?.archived === false;
  * write the configuration a piece at a time — a provider added or changed, a model's backups — by the configuration's
  * own weigher (config.js `pressNeeded`), which reads a kept key sent to an address it did not go to
  * (session-settings.js `keysMove`); a Space of your own made reading past its folder, or its reach widened
- * (own-spaces.js `widens`); a team a chat's main agent may start by itself made to change files, or seated with a card
- * it had not, and one that changes files made or renamed under a name that agent's list holds (services/teams.js
- * `writesMore`); an archived project brought back, which arms its routines and watchers again.
+ * (own-spaces.js `widens`); an archived project brought back, which arms its routines and watchers again.
  * An Always allow typed as chat words (`@mem confirm`, `@mem correct`) is the turn's service's to weigh, as
  * `/set` is (commands/mem.js `memAsksLess`). The kept upstream tested as it is kept, a provider with a key of its own,
- * a reach narrowed, a team made read-only or not on the agent's list, and a project archived are no press.
+ * a reach narrowed, and a project archived are no press.
  * @type {[string, PressClass][]}
  */
 export const PRESS_TABLE = [
@@ -459,26 +456,19 @@ export const PRESS_TABLE = [
   ["POST /sessions/:id/wait/skip", CHAT],
   ["POST /sessions/:id/page", CHAT],
   ["POST /sessions/:id/lines/:line/fork", CHAT],
-  // teams.js
-  ["GET /teams", READS],
-  // A press where the body names the team's check (services/teams.js `checksUnasked`), or where a team a chat's main
-  // agent may start by itself would change files, or seat a card, as the one kept did not (`writesMore`).
-  ["POST /teams", kept("teams.js, services/teams.js `checksUnasked`, `writesMore`")],
-  ["PUT /teams/:key", kept("teams.js, services/teams.js `checksUnasked`, `writesMore`")],
-  ["DELETE /teams/:key", NARROWS],
+  // slots.js
   ["GET /subagents/slots", READS],
   ["PUT /subagents/slots", SETTING],
-  // A team the main agent could not send by itself, named (session-settings.js `namesMore`): one that builds changes files.
-  ["PUT /subagents/teams", kept("teams.js")],
   // agents.js
   ["GET /agents", READS],
   ["POST /subagents/seats", READS],
   ["GET /subagents/model-problem", READS],
   // A saved agent the main agent could not ask by itself, named (`namesMore`): it runs the commands its card names unasked.
   ["PUT /subagents/ask", kept("agents.js")],
-  // A copy that takes its source's commands is weighed where the source is known (agents.js).
-  ["POST /agents", body(runsUnasked)],
-  ["PUT /agents/:tag", body(runsUnasked)],
+  // Commands a saved agent runs unasked (`mayRun`) and orchestrator worker grants (`workers.ask`, `workers.parallelize`)
+  // are weighed against the kept card or copy source in agents.js.
+  ["POST /agents", kept("agents.js")],
+  ["PUT /agents/:tag", kept("agents.js")],
   ["DELETE /agents/:tag", NARROWS],
   // files.js
   ["GET /files/tree", READS],
@@ -626,19 +616,6 @@ export const PRESS_TABLE = [
   ["POST /space/:project/asks", body((b) => namesMode(b?.model))],
   ["GET /space/:project/procedures", READS],
   ["GET /space/:project/week.md", READS],
-  // beside.js
-  ["GET /sessions/:id/beside", READS],
-  ["GET /sessions/:id/beside/runs-on", READS],
-  ["GET /sessions/:id/beside/reads", READS],
-  ["POST /sessions/:id/beside", CHAT],
-  ["PATCH /sessions/:id/beside/:tid", CHAT],
-  ["POST /sessions/:id/beside/:tid/notify", CHAT],
-  ["GET /sessions/:id/beside/:tid/verify", READS],
-  ["GET /sessions/:id/beside/:tid/lead", READS],
-  ["GET /sessions/:id/beside/:tid/result", READS],
-  ["POST /sessions/:id/beside/:tid/sent", CHAT],
-  ["DELETE /sessions/:id/beside/:tid", NARROWS],
-  ["POST /sessions/:id/beside/:tid/stop", NARROWS],
   // flows.js
   ["GET /sessions/:id/flows", READS],
   ["GET /sessions/:id/flows/uncommitted", READS],

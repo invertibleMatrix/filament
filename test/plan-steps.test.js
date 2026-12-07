@@ -21,8 +21,7 @@ import { drawGraph } from "../src/ui/harness/views/task-graph.js";
 import { fakeH, textOf } from "./helpers/fake-dom.js";
 
 const T1 = 1000;
-/** @type {{ at: number, crew: import("../src/core/task-graph.js").Crew }} */
-const AT = { at: T1, crew: "agent" };
+const AT = { at: T1 };
 /** @param {string} text @param {string} [status] */
 const I = (text, status = "pending") => ({ text, status });
 /** @param {any} graph @param {any} input @returns {any} */
@@ -32,7 +31,7 @@ const tasks = (graph, input) => {
   return r.graph;
 };
 /** @param {any} graph @param {{ text: string, status: string }[]} items @param {number} [at] @returns {any} */
-const plan = (graph, items, at = T1) => tg.applyPlan(graph, items, { at, crew: "agent" });
+const plan = (graph, items, at = T1) => tg.applyPlan(graph, items, { at });
 /** @param {any} graph @param {string} id @returns {any} */
 const task = (graph, id) => graph.tasks.find((/** @type {any} */ t) => t.id === id);
 /** A graph of the agent's own, its w1 running. */
@@ -75,10 +74,10 @@ test("as it was otherwise: an item naming a task ticks it; nothing of the agent'
   Object.assign(task(given, "s1"), { state: "running", startedAt: T1, agent: "sa_1" });
   assert.equal(task(plan(given, STEPS).graph, "s1").list, undefined);
   // Two of its own running: the one started last.
-  const later = tg.applyTasks(tasks(running(), { action: "add", tasks: [{ id: "ck", name: "One plan" }] }), { action: "start", ids: ["ck"] }, { at: T1 + 1, crew: "agent" });
+  const later = tg.applyTasks(tasks(running(), { action: "add", tasks: [{ id: "ck", name: "One plan" }] }), { action: "start", ids: ["ck"] }, { at: T1 + 1 });
   assert.ok(later.ok);
   const two = later.graph;
-  const late = tg.applyPlan(two, STEPS, { at: T1 + 1, crew: "agent" });
+  const late = tg.applyPlan(two, STEPS, { at: T1 + 1 });
   assert.deepEqual([task(late.graph, "ck").list?.length, task(late.graph, "w1").list], [3, undefined]);
 });
 
@@ -92,7 +91,7 @@ test("a coding agent's checklist reaches the graph as the loop's does: the runne
     },
   };
   const memory = { enabled: () => true, isOpen: () => true, cfg: () => ({}) };
-  const tools = createAgentTools({ memory, memoryToolsOn: () => true, graphs: () => /** @type {any} */ (runner), turns: createAgentTurns(), subagents: () => null, membersOf: () => null });
+  const tools = createAgentTools({ memory, memoryToolsOn: () => true, graphs: () => /** @type {any} */ (runner), turns: createAgentTurns(), subagents: () => null });
   /** @type {any[]} */
   const told = [];
   const at = { cwd: "C:/p", upstream: "claude", chain: "ch_1", turn: "t_1", graph: true, emit: (/** @type {any} */ e) => told.push(e) };
@@ -117,19 +116,19 @@ test("a coding agent's checklist through the real runner: its running task's ste
   };
   const registry = { launch: () => ({ ok: false, error: "none" }), slots: () => 4, tell: () => {}, stop: () => ({ ok: true }), resumable: () => null, checkProblem: () => null, runProblem: () => null, guard: () => {} };
   let t = T1;
-  const runner = createGraphRunner({ archive, registry: /** @type {any} */ (registry), events: { publish: () => {} }, crew: () => "agent", log: () => {}, now: () => t++ });
+  const runner = createGraphRunner({ archive, registry: /** @type {any} */ (registry), events: { publish: () => {} }, log: () => {}, now: () => t++ });
   const memory = { enabled: () => true, isOpen: () => true, cfg: () => ({}) };
-  const tools = createAgentTools({ memory, memoryToolsOn: () => true, graphs: () => /** @type {any} */ (runner), turns: createAgentTurns(), subagents: () => null, membersOf: () => null });
+  const tools = createAgentTools({ memory, memoryToolsOn: () => true, graphs: () => /** @type {any} */ (runner), turns: createAgentTurns(), subagents: () => null });
   /** @type {any[]} */
   const told = [];
   const at = { cwd: "C:/p", upstream: "claude", chain: "ch_1", turn: "t_1", graph: true, emit: (/** @type {any} */ e) => told.push(e) };
-  assert.ok(runner.apply("ch_1", { action: "add", goal: "Watchers", tasks: [{ id: "w1", name: "Watchers in the store" }] }, { crew: "agent" }).ok);
-  assert.ok(runner.apply("ch_1", { action: "start", ids: ["w1"] }, { crew: "agent" }).ok);
+  assert.ok(runner.apply("ch_1", { action: "add", goal: "Watchers", tasks: [{ id: "w1", name: "Watchers in the store" }] }).ok);
+  assert.ok(runner.apply("ch_1", { action: "start", ids: ["w1"] }).ok);
   const r = await tools.call("checklist", { items: STEPS }, at);
   assert.match(r.text, /Your checklist is w1's steps: 1 of 3 done, said on its box\./, r.text);
   assert.deepEqual(meta.get("ch_1").graph.tasks.map((/** @type {any} */ x) => [x.id, x.list?.length ?? 0]), [["w1", 3]]);
   assert.ok(told.some((e) => e.type === "graph"), "the graph drawn");
-  assert.ok(runner.apply("ch_1", { action: "done", id: "w1", summary: "Stored" }, { crew: "agent" }).ok);
+  assert.ok(runner.apply("ch_1", { action: "done", id: "w1", summary: "Stored" }).ok);
   const next = await tools.call("checklist", { items: [I("Draw the page", "doing"), I("Wire the route")] }, at);
   assert.match(next.text, /p1/, next.text);
   // (the re-read of 67038d835: this pinned "a new graph of its own, w1's closed" — a graph with a goal is its planner's
@@ -165,8 +164,8 @@ test("a task's steps sent again once it stopped running are still its steps: no 
 test("a task whose helper ended, and a step whose sub-tasks were all dropped, take its checklist as their steps; one a helper works on does not", () => {
   const helped = running();
   Object.assign(task(helped, "w1"), { helper: { agent: "sa_9" } });
-  assert.deepEqual(task(tg.applyPlan(helped, STEPS, { at: T1, crew: "agent", helping: () => false }).graph, "w1").list, STEPS);
-  assert.equal(task(tg.applyPlan(helped, STEPS, { at: T1, crew: "agent", helping: () => true }).graph, "w1").list, undefined);
+  assert.deepEqual(task(tg.applyPlan(helped, STEPS, { at: T1, helping: () => false }).graph, "w1").list, STEPS);
+  assert.equal(task(tg.applyPlan(helped, STEPS, { at: T1, helping: () => true }).graph, "w1").list, undefined);
   const stepped = tasks(null, { action: "add", goal: "Watchers", tasks: [{ id: "w1", name: "Watchers in the store" }, { id: "s1", name: "The store's table", under: "w1" }] });
   const alone = tasks(tasks(stepped, { action: "drop", ids: ["s1"], reason: "folded into w1" }), { action: "start", ids: ["w1"] });
   assert.deepEqual(task(plan(alone, STEPS).graph, "w1").list, STEPS);
@@ -259,7 +258,7 @@ test("beside a task at work, a stopped task's steps none of which were ticked do
   // A task whose helper ended holds the steps, its box still drawing the helper: on its card.
   const helped = running();
   Object.assign(task(helped, "w1"), { helper: { agent: "sa_9" } });
-  assert.match(tg.applyPlan(helped, STEPS, { at: T1, crew: "agent", helping: () => false }).text, /^Your checklist is w1's steps: 1 of 3 done, kept on its card\. /);
+  assert.match(tg.applyPlan(helped, STEPS, { at: T1, helping: () => false }).text, /^Your checklist is w1's steps: 1 of 3 done, kept on its card\. /);
   // Being checked, said so.
   const checking = tasks(plan(running(), STEPS).graph, { action: "done", id: "w1", summary: "Stored" });
   Object.assign(task(checking, "w1"), { state: "checking" });
@@ -360,15 +359,15 @@ test("a coding agent's checklist sent again after its graph closed, through the 
   };
   const registry = { launch: () => ({ ok: false, error: "none" }), slots: () => 4, tell: () => {}, stop: () => ({ ok: true }), resumable: () => null, checkProblem: () => null, runProblem: () => null, guard: () => {} };
   let t = T1;
-  const runner = createGraphRunner({ archive, registry: /** @type {any} */ (registry), events: { publish: () => {} }, crew: () => "agent", log: () => {}, now: () => t++ });
+  const runner = createGraphRunner({ archive, registry: /** @type {any} */ (registry), events: { publish: () => {} }, log: () => {}, now: () => t++ });
   const memory = { enabled: () => true, isOpen: () => true, cfg: () => ({}) };
-  const tools = createAgentTools({ memory, memoryToolsOn: () => true, graphs: () => /** @type {any} */ (runner), turns: createAgentTurns(), subagents: () => null, membersOf: () => null });
+  const tools = createAgentTools({ memory, memoryToolsOn: () => true, graphs: () => /** @type {any} */ (runner), turns: createAgentTurns(), subagents: () => null });
   const at = { cwd: "C:/p", upstream: "claude", chain: "ch_1", turn: "t_1", graph: true, emit: () => {} };
-  assert.ok(runner.apply("ch_1", { action: "add", goal: "Watchers", tasks: [{ id: "w1", name: "Watchers in the store" }] }, { crew: "agent" }).ok);
-  assert.ok(runner.apply("ch_1", { action: "start", ids: ["w1"] }, { crew: "agent" }).ok);
+  assert.ok(runner.apply("ch_1", { action: "add", goal: "Watchers", tasks: [{ id: "w1", name: "Watchers in the store" }] }).ok);
+  assert.ok(runner.apply("ch_1", { action: "start", ids: ["w1"] }).ok);
   await tools.call("checklist", { items: STEPS }, at);
-  assert.ok(runner.apply("ch_1", { action: "done", id: "w1", summary: "Stored" }, { crew: "agent" }).ok);
-  assert.ok(runner.apply("ch_1", { action: "close", reason: "The watchers are stored" }, { crew: "agent" }).ok);
+  assert.ok(runner.apply("ch_1", { action: "done", id: "w1", summary: "Stored" }).ok);
+  assert.ok(runner.apply("ch_1", { action: "close", reason: "The watchers are stored" }).ok);
   const r = await tools.call("checklist", { items: STEPS.map((s) => I(s.text, "done")) }, at);
   assert.match(r.text, /Your checklist is w1's steps: 3 of 3 done, kept on its card though it is done\. Its task graph stays closed\./, r.text);
   const kept = meta.get("ch_1").graph;
@@ -439,7 +438,7 @@ test("its box says the step it is on, and its card lists them, each with its mar
 });
 
 test("the agents' words: on every engine, a checklist kept while a task of the graph runs is that task's steps, named in task or by naming none of the graph's", () => {
-  assert.equal(PROMPT_VERSION, 140);
+  assert.equal(PROMPT_VERSION, 141);
   assert.match(CODER_GRAPH_TEXT, /its items are tasks of yours on this graph, p1, p2, … in the order you first gave them[^]*While a task you added with the tasks tool runs \(start it first\), a checklist that names it in task, or names none of the graph's tasks, is that task's steps instead: Filament says them on its box, and makes no task of them, so list only that task's steps there\./);
   assert.match(PROMPT.graph, /doing starts it, done ends it\. While a task you added with the tasks tool runs \(start it first\), a checklist that names it in task, or names none of the graph's tasks, is that task's steps instead: Filament says them on its box, and makes no task of them\./);
   // The field both doors take, the loop's plan and a coding agent's checklist.

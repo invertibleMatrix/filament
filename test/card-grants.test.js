@@ -103,7 +103,7 @@ test("a card's commands grant as a brief's may_run does, beside it; the record a
   assert.equal(withCardRuns([" "], brief), brief, "no commands of its own: the brief's alone");
   assert.deepEqual(withCardRuns(["npm test"], null), { check: [], mayRun: [], card: ["npm test"] });
   const both = withCardRuns(["npm test"], brief);
-  assert.deepEqual(both, { check: ["npm run build"], mayRun: ["npx tsc"], card: ["npm test"] }, "a team's brief adds its grants to its worker's card's");
+  assert.deepEqual(both, { check: ["npm run build"], mayRun: ["npx tsc"], card: ["npm test"] }, "a launch's grants go beside its card's");
   const place = { at: { root: tmpdir(), shell: SHELL.kind }, readsOnly: () => ({ ok: false }), outside: () => false };
   const used = grantFor(/** @type {any} */ (both), "npx tsc --noEmit && npm test -- --grep money", "bash", place);
   assert.deepEqual(used, ["npx tsc", "npm test"]);
@@ -119,7 +119,7 @@ test("a card's commands grant as a brief's may_run does, beside it; the record a
   );
   assert.equal(
     grantsNote(/** @type {any} */ (both)),
-    "[Filament: your card and your lead's brief let you run these commands in your worktree without waiting for anyone's answer — each as written, or followed by more words: `npm run build`, `npx tsc`, `npm test`. Anything else follows the session's mode and the developer's rules, as it would without these. When you report, Filament runs your check — `npm run build` — in your worktree before your lead hears of it; if it fails, its output comes back to you.]",
+    "[Filament: your card and the agent that launched you let you run these commands in your worktree without waiting for anyone's answer — each as written, or followed by more words: `npm run build`, `npx tsc`, `npm test`. Anything else follows the session's mode and the developer's rules, as it would without these. When you report, Filament runs your check — `npm run build` — in your worktree before the agent hears of it; if it fails, its output comes back to you.]",
   );
 });
 

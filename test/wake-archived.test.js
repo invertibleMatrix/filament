@@ -234,15 +234,32 @@ test("a turn that is not the person's own writing never brings a chat back: a sy
   assert.deepEqual(await archivedNow(id), [false, null], "the person's own message");
 });
 
-// (fails before: yes — a team's own chat lies archived with the chat it runs beside, by that chat's word alone: a
-// message written in the team's chat left both archived)
-test("the person writes in a team's own chat beside a chat they archived: the two come back together, as they were archived", async () => {
+// (fails before: yes — the review of the p8/p9 fixes: a team's own chat, kept to read since Teams became orchestrators,
+// still ran a turn the person wrote in it; and its page knew nothing of the chat it worked for)
+test("a team's own chat, kept to read, runs no turn: it says so and where its work goes on, and lies archived with the chat it worked for", async () => {
   const main = await chat();
   await send(main, "hello");
-  const team = String(/** @type {any} */ (shim.app).sessions.create({ cwd: root, model: "m-1", preset: "plain", kind: "team", beside: main }).id);
-  await send(team, "hello");
+  // As an older Filament left one: a harness chat of the team's, beside the chat it worked for.
+  const a = /** @type {any} */ (shim.app.memory.archive);
+  const team = String(a.chainForKey(`n:team-${Date.now()}`, { cwd: root, client: "harness", model: "m-1", kind: "team" }).id);
+  a.mergeMeta(team, { native: true, cwd: root, beside: { team: "bughunters", name: "BugHunters", ask: "a hunt" } });
+  a.link(team, main, "beside");
+  const refused = await ask(team, { content: "hello" });
+  assert.equal(refused.status, 409);
+  const body = /** @type {any} */ (await refused.json());
+  assert.deepEqual([body.pastTeam, /it is kept to read and runs no turn/.test(body.error)], [true, true], body.error);
+  assert.deepEqual((await transcript(team)).pastTeam, { main }, "its page's bar opens the chat it worked for");
+  // (fails before: yes — the review of 12-07: the person's launch there, a side run or a task started again of its graph,
+  // started work whose report could never wake it; a kept report sent into it was used up, read by nobody; a rebase
+  // started its worker again; and a compaction asked a model to fold its record)
+  for (const path of ["subagents", "subagents/sa_gone/follow-up", "subagents/sa_gone/send", "subagents/sa_gone/rebase", "graph/side-run", "graph/tasks/t1/start", "compact"]) {
+    const r = await shim.api(`/api/sessions/${encodeURIComponent(team)}/${path}`, { method: "POST", body: { prompt: "Map it", tasks: [{ id: "t1", model: "m-1", folder: "copy" }], starts: "now" } });
+    const b = /** @type {any} */ (await r.json());
+    assert.deepEqual([r.status, b.pastTeam, b.error], [409, true, body.error], `${path}: refused in the turn's words`);
+  }
+  assert.equal((await transcript(main)).pastTeam, undefined, "nothing for any other chat");
   await archive(main, true);
   assert.deepEqual([shim.app.sessions.notByItself(main), shim.app.sessions.notByItself(team)], ["the person archived it", "the person archived it"], "archived together");
-  await send(team, "hello again");
-  assert.deepEqual([await archivedNow(main), shim.app.sessions.notByItself(team), await listed(main)], [[false, null], null, true], "back together");
+  assert.equal((await ask(team, { content: "hello again" })).status, 409, "archived, it still runs none");
+  assert.deepEqual(await archivedNow(main), [true, "the person archived it"], "and brings back nothing");
 });

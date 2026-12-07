@@ -26,7 +26,7 @@ describe("Filament's lsp tool for any coding agent", () => {
   const pool = createLspPool();
   /** The chat as the server reads it at a call: null where its settings could not be read. @type {any} */
   let chat = null;
-  const tools = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: createAgentTurns(), subagents: () => null, membersOf: () => null, lsp: { pool: () => pool, at: () => chat }, redactOf: () => chat?.redact ?? null });
+  const tools = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: createAgentTurns(), subagents: () => null, lsp: { pool: () => pool, at: () => chat }, redactOf: () => chat?.redact ?? null });
   /** A call's place: the chat's own agent, its permit saying yes, or as `more` says. @param {Record<string, any>} [more] */
   const ctxOf = (more = {}) => /** @type {any} */ ({ chain: "c1", cwd: folder, upstream: "codex", launch: "k", permit: async () => ({ asked: false }), ...more });
   before(() => {
@@ -38,9 +38,9 @@ describe("Filament's lsp tool for any coding agent", () => {
   });
 
   // (fails before: yes — k14: no coding agent was given it)
-  test("listed for a harness chat's own agent, a lead and a sub-agent, each in its folder; never for a call of no chat's seat", () => {
+  test("listed for a harness chat's own agent and a sub-agent, each in its folder; never for a call of no chat's seat", () => {
     const has = (/** @type {any} */ ctx) => tools.list(ctx).some((t) => t.name === "lsp");
-    assert.deepEqual([has(ctxOf()), has(ctxOf({ launch: "", team: true })), has(ctxOf({ launch: "", by: { id: "sa_1", name: "Reviewer" } })), has(ctxOf({ launch: "" })), has(ctxOf({ cwd: "" }))], [true, true, true, false, false]);
+    assert.deepEqual([has(ctxOf()), has(ctxOf({ launch: "", by: { id: "sa_1", name: "Reviewer" } })), has(ctxOf({ launch: "" })), has(ctxOf({ cwd: "" }))], [true, true, false, false]);
     assert.ok(tools.has("lsp"));
   });
 

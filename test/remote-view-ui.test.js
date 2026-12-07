@@ -115,7 +115,7 @@ describe("the composer", () => {
   // and another tab's claim put Take over here over the view-only bar; the review of p4-view-ui)
   test("on a view-only page its shortcuts' doors write nothing, and another tab's claim offers no Take over here", () => {
     const b = box();
-    const takeOver = () => b.host.querySelectorAll(".read-only-bar").find((/** @type {any} */ x) => !x.classList.contains("view-only-bar") && !x.classList.contains("there-bar"));
+    const takeOver = () => b.host.querySelectorAll(".read-only-bar").find((/** @type {any} */ x) => !x.classList.contains("view-only-bar") && !x.classList.contains("there-bar") && !x.classList.contains("kept-bar"));
     b.c.setViewOnly(true);
     b.c.cycleMode();
     assert.deepEqual(b.changes, [], "the mode stays as the chat has it");
@@ -145,7 +145,7 @@ describe("the composer", () => {
       getChat: () => ({ chainId: "c1", turns: [] }),
       onTakeOver: () => void takes++,
     });
-    const line = () => host.querySelectorAll(".read-only-bar").find((/** @type {any} */ x) => !x.classList.contains("view-only-bar") && !x.classList.contains("there-bar"));
+    const line = () => host.querySelectorAll(".read-only-bar").find((/** @type {any} */ x) => !x.classList.contains("view-only-bar") && !x.classList.contains("there-bar") && !x.classList.contains("kept-bar"));
     const ta = host.querySelector(".composer-input");
     c.setReadOnly(true, "Open on MacBook Pro — type here to take it over");
     assert.equal(line().classList.contains("hidden"), false);
@@ -249,6 +249,29 @@ describe("the composer", () => {
     b.c.setThere(null);
     assert.equal(there().classList.contains("hidden"), true);
     assert.equal(b.ta.getAttribute("contenteditable"), "true");
+    b.press("hello");
+    assert.deepEqual(b.sent, ["hello"], "another chat's box sends again");
+  });
+
+  // (fails before: yes — the review of the p8/p9 fixes: a team's own chat, kept to read since Teams became orchestrators,
+  // took words and sent a turn the server refuses)
+  test("a team's own chat kept to read: its bar says so with the way to the chat it worked for, the box takes no words and sends nothing; open again once it is none", () => {
+    const b = box();
+    const kept = () => b.host.querySelector(".kept-bar");
+    const act = /** @type {any} */ (h("button", { type: "button" }, "Open the chat it worked for"));
+    b.c.setKept({ words: "A team's own chat, kept to read.", acts: [act] });
+    assert.deepEqual([kept().classList.contains("hidden"), kept().querySelector(".ro-words").textContent, kept().querySelector(".ro-acts").children[0]], [false, "A team's own chat, kept to read.", act]);
+    assert.equal(b.ta.placeholder, "This chat is kept to read: write in the chat it worked for");
+    assert.equal(b.ta.getAttribute("aria-readonly"), "true");
+    b.press("hello");
+    b.sendBtn.onclick();
+    assert.deepEqual(b.sent, [], "Enter and Send send nothing");
+    b.c.setViewOnly(true);
+    assert.equal(kept().classList.contains("hidden"), true, "a view-only page says what it is over it");
+    b.c.setViewOnly(false);
+    assert.equal(kept().classList.contains("hidden"), false);
+    b.c.setKept(null);
+    assert.equal(kept().classList.contains("hidden"), true);
     b.press("hello");
     assert.deepEqual(b.sent, ["hello"], "another chat's box sends again");
   });
@@ -558,7 +581,7 @@ test("the page's client asks the server no write on a view-only page and says wh
   // on and Catch me up stood; Check now and the window's Change… said the page "sends nothing")
   assert.match(app, /const stateReady = api\("\/state"\)\n    \.then\(tookState\)\n    \.catch\(\(\) => stateAgain\(1000\)\);/, "a failed read of /state is read again");
   assert.match(app, /if \(!\(status >= 400 && status < 500\)\) stateAgain\(Math\.min\(ms \* 2, 30_000\)\);/);
-  assert.match(app, /before: \(\) => api\("\/state"\)\.then\(\(st\) => \{ state\.config = st\.config \|\| \{\}; heardDevice\(st\); teamsSwitched\(\); configMoved\(\); \}\),/, "and the device heard wherever it is read");
+  assert.match(app, /before: \(\) => api\("\/state"\)\.then\(\(st\) => \{ state\.config = st\.config \|\| \{\}; heardDevice\(st\); configMoved\(\); \}\),/, "and the device heard wherever it is read");
   assert.match(app, /async function useResetCredit\(upstream\) \{\n  if \(viewOnlyPage\(\)\) \{\n    toast\(VIEW_ONLY_REFUSED, "err"\);\n    return null;\n  \}\n  const a = state\.accounts/, "refused before its question");
   assert.match(app, /function armResume\(chat, at\) \{\n  if \(at != null && viewOnlyPage\(\)\) return void toast\(VIEW_ONLY_REFUSED, "err"\);/, "no continue armed");
   assert.match(app, /catchUpLine\.paint\(!viewOnlyPage\(\) && !!id && movedChains\.has\(id\)\);/, "no Catch me up");

@@ -26,17 +26,12 @@
 // What was refused is told (`onStray`), so the turn can say to the worker where its work goes: the agent itself hears
 // only a no. The same fence (`strayOf`) holds a worker on Filament's own loop in its worktree, in every mode (loop.js
 // `fence`): under Auto its hands are not fenced, and its change would land past its lead's apply (TG2-D55's drive).
-// A team's lead answers to the switch as any agent does (HarnessV4_Tasks decision 9): it was held at read-only, since
-// its workers do the work, and it has hands of its own now.
 // A worker in its own worktree runs the commands its brief grants without anyone's answer (`grants`,
 // HarnessV3-TaskGraph-v2 TG2-D44): the switch's own ask turns into a run, after the fence and the rules have spoken.
-// A worker whose lead reviews its plan (`held`, TG2-D50) has its changes and commands refused until its lead's go —
-// after the fence, ahead of the rules, the mode and its grants — and its reads run; what was refused is told
-// (`onHeld`), as the agent hears only a no.
 // A routine's run calls the connections' tools the person switched it on with without asking (`acts`,
 // HarnessV4_SpacesPlugins_Plan A2c), as the loop's own does: the gate's ask or read-only refusal turns into a run, and
 // the rules still judge it after.
-// The chat's own seat — its agent, or a team's lead in charge of it — runs the commands the chat keeps always allowed
+// The chat's own seat — its agent — runs the commands the chat keeps always allowed
 // (`alwaysRun`, d-allow, agent/chat-always.js) as a worker runs its brief's grants: the gate's own ask turns into a run,
 // read at each request, and an ask for a command the project offers no always-allow for carries what a press of
 // "Always allow in this chat" would keep (`keeps`).
@@ -1069,9 +1064,7 @@ const kindOf = (c) => (isMcpTool(c.name) ? (c.reads === true ? "read" : "mutate"
  * The session's switch over an agent's requests, for one turn.
  * @param {{ rules: import("./agent/rules.js").Rule[], modeNow: () => import("./agent/prompt.js").PermissionMode,
  *   learned: Learned | null, confine?: string | null, folder?: string | null, onStray?: ((s: Stray) => void) | null,
- *   grants?: import("./agent/grants.js").Grants | null, held?: (() => boolean) | null,
- *   onHeld?: (() => void) | null, reads?: readonly string[], browserAllowed?: ((site: string) => boolean) | null,
- *   browserTeam?: import("./browser/registry.js").TeamOf | null,
+ *   grants?: import("./agent/grants.js").Grants | null, reads?: readonly string[], browserAllowed?: ((site: string) => boolean) | null,
  *   look?: { start: (about: import("../core/second-look.js").LookAbout) => import("../core/second-look.js").LookRef, stop: (look: import("../core/second-look.js").LookRef) => void } | null,
  *   acts?: ReadonlySet<string> | null, agentsDevice?: boolean, grantsHold?: (() => boolean) | null,
  *   alwaysRun?: (() => import("./agent/chat-always.js").Kept[]) | null, readsAs?: (() => import("./agent/prompt.js").PermissionMode) | null,
@@ -1081,14 +1074,11 @@ const kindOf = (c) => (isMcpTool(c.name) ? (c.reads === true ? "read" : "mutate"
  *   session's own agent, and for a worker that shares the folder; `folder`: the developer's folder that worktree
  *   copies, which a worker's command may not reach nor its reads; `onStray`: told each request the fence refused,
  *   which tells its agent why (the verdict's `told`); `grants`: what a worker's brief lets it run without anyone's
- *   answer, held to `confine` — with none, nothing is granted; `held`: its changes and commands wait for its lead's
- *   review of its plan now (TG2-D50), asked at each request; `onHeld`: told each request refused for that, as
- *   `onStray` is; `reads`: the folders the chat adds to the
+ *   answer, held to `confine` — with none, nothing is granted; `reads`: the folders the chat adds to the
  *   working folder (`loop.addedFolders`), where a command that only reads may read too (HarnessV4_Overnight_Plan
  *   OV-D23); `browserAllowed`: the sites the developer let the chat's agents act on in its browser, which a call of
  *   Filament's `browser` tool is judged by (HarnessV4_AgentTools_Plan AT-D7): looking runs, acting asks once per site in
  *   Edit, as the loop's gate (`browserGate`) — its input the call's, and `page`, the page its agent's tab shows;
- *   `browserTeam`: a team's worker's team, whose lead's yes holds for its workers alone, as its question says;
  *   `look`: a review rule's second look (HarnessV4_Space_Plan S3b), the Reviewer in the chat — none, and the card
  *   says there is none; `acts`: the connections' tools a routine's run calls without asking (A2c, core/routines.js
  *   `routineActs`) — none outside a run; `agentsDevice`: the chat is one another machine's agents started, for whom
@@ -1104,7 +1094,7 @@ const kindOf = (c) => (isMcpTool(c.name) ? (c.reads === true ? "read" : "mutate"
  *   agents' chat reads with the read hand alone of Filament's data folder, as the words that named it said
  * @returns {Permits}
  */
-export function createAgentPermits({ rules, modeNow, learned, confine = null, folder = null, onStray = null, grants = null, held = null, onHeld = null, reads = [], browserAllowed = null, browserTeam = null, look = null, acts = null, agentsDevice = false, grantsHold = null, alwaysRun = null, readsAs = null, ownFiled = null }) {
+export function createAgentPermits({ rules, modeNow, learned, confine = null, folder = null, onStray = null, grants = null, reads = [], browserAllowed = null, look = null, acts = null, agentsDevice = false, grantsHold = null, alwaysRun = null, readsAs = null, ownFiled = null }) {
   /**
    * A read of exactly a part kept as a file for this chat's conversation (`ownFiled`): the one place in Filament's data
    * folder another machine's agents' chat reads — a file named by its bytes' hash, never a folder, a search or a command,
@@ -1172,7 +1162,7 @@ export function createAgentPermits({ rules, modeNow, learned, confine = null, fo
    * @param {ReturnType<typeof readsOnly>} reads
    */
   const gateOf = (mode, c, root, reads) => {
-    if (c.name === BROWSER) return browserGate(mode, c.input, { page: String(c.input?.page || ""), allowed: (site) => !!browserAllowed?.(site), team: browserTeam });
+    if (c.name === BROWSER) return browserGate(mode, c.input, { page: String(c.input?.page || ""), allowed: (site) => !!browserAllowed?.(site) });
     const g = gate(mode, c.name, c.input, learned && liftable(c) ? learned.allowed : null, kindOf(c), readerOf(c, reads), root, heldOf(root, c.shell), c.shell);
     // A routine's run acts through the connections' tools the person switched it on with, read-only or not
     // (HarnessV4_SpacesPlugins_Plan A2c), as the loop's own does: the rules still judge it after.
@@ -1284,10 +1274,6 @@ export function createAgentPermits({ rules, modeNow, learned, confine = null, fo
       if (confine && calls.some((c) => c.input?.press)) {
         return { verdict: "refuse", mode, notes, how: "refused: a Space's button or an app's tool runs in the project's folder, outside the worktree it works in", why: "Filament, as a Space's button or an app's tool runs in the developer's folder, outside the worktree it works in" };
       }
-      if (held?.() && calls.some((c) => changesOrRuns(c.name, kindOf(c), c.input) || c.input?.press)) {
-        onHeld?.();
-        return { verdict: "refuse", mode, notes, how: "refused: its plan waits for its lead's review (plan_review)", why: "Filament, as its plan waits for its lead's review", ...(onHeld ? { told: /** @type {const} */ (true) } : {}) };
-      }
       const all = calls.map((c) => {
         const hit = ruleFor(rules, c.name, c.input, placeOf(c, root), c.called ?? null);
         // A review rule leaves a command that only reads to the gate (SG-D13).
@@ -1384,7 +1370,7 @@ export function createAgentPermits({ rules, modeNow, learned, confine = null, fo
       }
       return null;
     },
-    allowed(calls, root, { by, always } = {}) {
+    allowed(calls, root, { always } = {}) {
       /** @type {string[]} */
       const notes = [];
       const mode = modeHere(notes);
@@ -1394,29 +1380,26 @@ export function createAgentPermits({ rules, modeNow, learned, confine = null, fo
       if (out) return strayed(out, mode, notes);
       // Nor another machine's agents' call into Filament's data folder (s0d), but a read of a part kept for its chat.
       if (agentsDevice && calls.some((c) => !filedRead(c, root) && filamentFolderNamed(c, root))) return { verdict: "refuse", mode, notes, how: `refused: ${FILAMENT_FOLDER_WORDS}`, why: `Filament, as ${FILAMENT_FOLDER_WORDS}` };
-      // A worker's lead's yes (HarnessV3-TaskGraph-v2 TG2-D41) is judged as the person's is, in its own name — and
-      // refused in the loop's words for a yes the rules or the mode overrule now (loop.js `answered`).
-      const who = by === "lead" ? "its lead" : "the person";
-      const yes = by === "lead" ? "Not run: your lead said yes, but" : "Not run: the developer said yes, but";
+      // A yes the rules or the mode overrule now is refused in the loop's words (loop.js `answered`).
+      const yes = "Not run: the developer said yes, but";
       // A yes to writes the gate asks about as outside the chat's folder lets each past the fence, that write alone
       // (A2b), as the loop's own does (loop.js `outsideYes`): only where every write of the request is one.
       let past = calls.some((c) => c.name === "write" || c.name === "edit");
       for (const c of calls) {
         const hit = ruleFor(rules, c.name, c.input, placeOf(c, root), c.called ?? null);
         if (hit?.verdict === "deny")
-          return { verdict: "refuse", mode, notes, how: `${who} said yes, but the rule ${describeRule(hit.rule)} refuses it now`, why: `the rule ${describeRule(hit.rule)}`, text: denialText(c.name, hit.rule, hit.subject, yes) };
+          return { verdict: "refuse", mode, notes, how: `the person said yes, but the rule ${describeRule(hit.rule)} refuses it now`, why: `the rule ${describeRule(hit.rule)}`, text: denialText(c.name, hit.rule, hit.subject, yes) };
         const g = c.name === BROWSER ? gateOf(mode, c, root, reads) : gate(mode, c.name, c.input, null, kindOf(c), readerOf(c, reads), root, heldOf(root, c.shell), c.shell);
         if (g.verdict === "refuse") {
           const why = "why" in g && typeof g.why === "string" ? g.why : null;
-          const text = c.name === BROWSER || by === "lead" ? String(g.text || readOnlyRefusal(c.name, { why })).replace(/^Not run: /, `${yes} `) : readOnlyRefusal(c.name, { yes: true, why });
-          return { verdict: "refuse", mode, notes, how: `${who} said yes, but this session is read-only now`, why: "this session's read-only mode", text };
+          const text = c.name === BROWSER ? String(g.text || readOnlyRefusal(c.name, { why })).replace(/^Not run: /, `${yes} `) : readOnlyRefusal(c.name, { yes: true, why });
+          return { verdict: "refuse", mode, notes, how: "the person said yes, but this session is read-only now", why: "this session's read-only mode", text };
         }
         if ((c.name === "write" || c.name === "edit") && !(g.verdict === "ask" && "outside" in g && g.outside)) past = false;
       }
       const outside = past ? { outside: /** @type {const} */ (true) } : {};
-      // It counts towards nothing: the project's always-allow is learned from the person's yes alone.
-      if (by === "lead") return { verdict: "run", mode, notes, how: "ran: its lead allowed it", ...outside };
-      // Nor a yes to an agent that offered only its always (the bug hunt of 5d57bbe8a): its card offers none of the
+      // A yes counts towards the project's always-allow, but not a yes to an agent that offered only its always (the bug
+      // hunt of 5d57bbe8a): its card offers none of the
       // project's, which could never stop it asking (`judge`'s `always` asks whatever was learned), and the agent keeps
       // the grant itself.
       if (always) return { verdict: "run", mode, notes, how: "ran: the person allowed it, as the agent's always", ...outside };

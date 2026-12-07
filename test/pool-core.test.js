@@ -4,7 +4,7 @@
 // and the pool's editor say. The registry over them is test/pool-launch.test.js.
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import { CHAT_ROWS_MOST, DEFAULT_POOL, POOL_ROWS, byCardProblem, byTeamProblem, lendsWords, poolKept, poolLine, poolName, poolNote, poolOf, poolProblem, poolTotal, seatsOf, takeSeat } from "../src/core/pool.js";
+import { CHAT_ROWS_MOST, DEFAULT_POOL, POOL_ROWS, byCardProblem, lendsWords, poolKept, poolLine, poolName, poolNote, poolOf, poolProblem, poolTotal, seatsOf, takeSeat } from "../src/core/pool.js";
 
 const NOW = 1_000_000;
 /** @typedef {import("../src/core/pool.js").ModelFacts} ModelFacts */
@@ -65,8 +65,8 @@ describe("a row's effort", () => {
 
 // (fails before: yes — every row needed its seats, and the lead's line said each row's count)
 // (fails before: yes — the owner's plan of 11-05: a chat set its agents' models in one list alone, for every agent)
-describe("a chat's own rows for an agent and for a team", () => {
-  test("by card: each tag a list as the chat's list holds; by team: its lead's and its workers', each such a list; what is wrong said in words", () => {
+describe("a chat's own rows for an agent", () => {
+  test("by card: each tag a list as the chat's list holds; what is wrong said in words", () => {
     assert.equal(byCardProblem({ sec: [{ model: "m-a", effort: "low" }, { model: "" }], builder: [{ model: "m-b" }] }), null);
     assert.equal(byCardProblem({}), null, "none: every card as its card says");
     assert.equal(byCardProblem([]), "must be { tag: [{ model, effort? }] }: the models each agent runs on in this chat, in order");
@@ -77,15 +77,8 @@ describe("a chat's own rows for an agent and for a team", () => {
     // tag, up to 129 characters, was refused)
     assert.equal(byCardProblem({ Reviewer: [{ model: "m" }] }), `"Reviewer" is no agent's tag`);
     assert.equal(byCardProblem({ [`p${"x".repeat(63)}:${"y".repeat(64)}`]: [{ model: "m" }] }), null, "a plugin's agent's");
-    assert.equal(byTeamProblem({ BugHunters: { workers: [{ model: "m" }] } }), `"BugHunters" is no team's key`);
     const many = Object.fromEntries(Array.from({ length: CHAT_ROWS_MOST + 1 }, (_, i) => [`a${i}`, [{ model: "m" }]]));
     assert.equal(byCardProblem(many), `holds at most ${CHAT_ROWS_MOST} agents`);
-    assert.equal(byTeamProblem({ builders: { lead: [{ model: "m-a", effort: "high" }], workers: [{ model: "m-b" }, { model: "" }] }, bughunters: { workers: [{ model: "m-c" }] } }), null);
-    assert.equal(byTeamProblem({ builders: {} }), null, "neither: as the team says");
-    assert.equal(byTeamProblem("builders"), "must be { key: { lead?, workers? } }: the models each team's lead and workers run on in this chat, each in order");
-    assert.equal(byTeamProblem({ builders: [{ model: "m" }] }), '["builders"] must be { lead?, workers? }, each a list of { model, effort? } rows');
-    assert.equal(byTeamProblem({ builders: { crew: [] } }), `["builders"] holds "crew": a team's rows are { lead?, workers? }`);
-    assert.equal(byTeamProblem({ builders: { workers: [{ model: "m", seats: 2, most: 1 }] } }), `["builders"].workers [0] holds "most": a row is { model, effort? }`);
   });
 });
 

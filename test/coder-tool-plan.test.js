@@ -7,15 +7,11 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { buildAgentTools, createAgentTools } from "../src/app/agent-tools.js";
-import { LEAD_TASKS_TOOL, coderAgentToolFor, leadToolsOf, teamAgentToolFor } from "../src/app/agent/tools.js";
+import { coderAgentToolFor } from "../src/app/agent/tools.js";
 import { descriptionCapOf } from "../src/core/tool-limits.js";
 import { PROBED_TOOL_LIMITS } from "../src/core/tool-limits-probed.js";
 /** @type {import("../src/app/agent/tools.js").Askable[]} */
 const ASKS = /** @type {any} */ ([{ tag: "product", name: "Product", goodFor: "Weighs a plan against the product.", may: "read" }]);
-const MEMBERS = /** @type {any} */ ([
-  { tag: "hunter", name: "Hunter", goodFor: "Finds bugs.", line: "", may: "read", card: "hunter" },
-  { tag: "fixer", name: "Fixer", goodFor: "Fixes bugs.", line: "", may: "edit", card: "fixer" },
-]);
 
 /** Every text of a definition, its description and each field's at any depth, by where it stands. @param {any} def */
 const textsOf = (def) => {
@@ -32,18 +28,8 @@ const textsOf = (def) => {
   return out;
 };
 
-/** Every definition a coding agent's session may be offered: the build's, a launch's agent tool and a lead's of any team. */
-const everyDef = () => {
-  const lead = /** @type {Record<string, any>} */ (leadToolsOf(MEMBERS) || {});
-  return [
-    ...buildAgentTools(),
-    coderAgentToolFor({ asks: [] }),
-    coderAgentToolFor({ asks: ASKS }),
-    coderAgentToolFor({ asks: ASKS, machines: true }),
-    teamAgentToolFor(ASKS, null),
-    ...Object.values(lead),
-  ];
-};
+/** Every definition a coding agent's session may be offered: the build's and a launch's agent tool. */
+const everyDef = () => [...buildAgentTools(), coderAgentToolFor({ asks: [] }), coderAgentToolFor({ asks: ASKS }), coderAgentToolFor({ asks: ASKS, machines: true })];
 
 /** What a session's tools from Filament are made with, every switch the list reads on. */
 const TOOLS_DEPS = {
@@ -52,9 +38,7 @@ const TOOLS_DEPS = {
   graphs: () => null,
   turns: { get: () => null },
   subagents: () => /** @type {any} */ ({ offer: () => ({ asks: [] }), asks: () => [] }),
-  membersOf: () => null,
   artifacts: /** @type {any} */ ({}),
-  beside: /** @type {any} */ ({ fires: () => true, on: () => true }),
   thread: /** @type {any} */ ({ starts: () => true, on: () => true }),
   flow: /** @type {any} */ ({ fires: () => true, on: () => true }),
   browsers: () => /** @type {any} */ ({}),
@@ -65,7 +49,7 @@ const TOOLS_DEPS = {
 /** A session's tools from Filament, with every switch the list reads on. */
 const toolsWith = () => createAgentTools(TOOLS_DEPS);
 /** A call's place: the chat's own agent with everything on, or as `more` changes it. @param {Record<string, any>} [more] */
-const ctxOf = (more = {}) => /** @type {any} */ ({ cwd: "/p", upstream: "claude-code", chain: "c1", turn: "1", graph: true, launch: true, visuals: true, artifacts: true, beside: true, thread: true, flow: true, browser: true, skills: true, ...more });
+const ctxOf = (more = {}) => /** @type {any} */ ({ cwd: "/p", upstream: "claude-code", chain: "c1", turn: "1", graph: true, launch: true, visuals: true, artifacts: true, thread: true, flow: true, browser: true, skills: true, ...more });
 
 describe("a coding agent's tool texts (the owner's tool plan of 11-08)", () => {
   // (fails before: yes — the thread tool with machine, 2,092 characters, past the 2,033 Grok Build keeps; nor was it
@@ -80,11 +64,10 @@ describe("a coding agent's tool texts (the owner's tool plan of 11-08)", () => {
     assert.deepEqual(bad, []);
     assert.ok(buildAgentTools().some((d) => d.name === "thread" && "machine" in (d.inputSchema?.properties || {})), "the build reads the thread tool with machine too");
     // What each agent keeps of a description it declares up front, at each version probed (tool-limits-probed.js).
-    // (fails before: yes — x96: a team lead's tasks tool went past Grok Build's, which read it cut)
     const long = Object.entries(PROBED_TOOL_LIMITS).flatMap(([agent, kept]) =>
       kept.flatMap(({ version, limits }) => {
         const cap = descriptionCapOf(limits, false);
-        return cap == null ? [] : [...everyDef(), LEAD_TASKS_TOOL].filter((d) => String(d.description).length > cap).map((d) => `${agent}@${version}: ${d.name}`);
+        return cap == null ? [] : everyDef().filter((d) => String(d.description).length > cap).map((d) => `${agent}@${version}: ${d.name}`);
       }),
     );
     assert.deepEqual(long, []);
@@ -105,7 +88,7 @@ describe("a coding agent's tool texts (the owner's tool plan of 11-08)", () => {
 
 describe("a coding agent's tool list (the owner's tool plan of 11-08)", () => {
   const MEMORY = ["search", "grep", "load", "sessions", "remember", "correct", "confirm", "close", "forget"].map((n) => `filament_memory_${n}`);
-  const REST = ["visual_guide", "show_visual", "artifact", "team", "thread", "flow", "browser", "skill_craft"];
+  const REST = ["visual_guide", "show_visual", "artifact", "thread", "flow", "browser", "skill_craft"];
 
   test("the chat's own agent: the most used first, memory's reads before its writes, then the rest", () => {
     const list = toolsWith().list(ctxOf());
@@ -133,20 +116,11 @@ describe("a coding agent's tool list (the owner's tool plan of 11-08)", () => {
     assert.ok(!names.includes("tasks"));
   });
 
-  test("a graph task's sub-agent and a worker: report and ask_lead, after memory's", () => {
-    const names = (/** @type {any} */ more) => toolsWith().list(ctxOf({ launch: false, graph: false, ...more }));
-    const task = names({ report: true, by: { id: "sa_2", exchange: 0 } });
+  test("a graph task's sub-agent: report, after memory's, and no checklist", () => {
+    const task = toolsWith().list(ctxOf({ launch: false, graph: false, report: true, by: { id: "sa_2", exchange: 0 } }));
     assert.ok(task.find((t) => t.name === "report"));
     assert.ok(task.findIndex((t) => t.name === "report") > task.findIndex((t) => t.name === "filament_memory_forget"));
-    const worker = names({ asksLead: "w1", by: { id: "sa_3", exchange: 0 } });
-    assert.ok(worker.find((t) => t.name === "ask_lead"));
-    assert.ok(!worker.some((t) => t.name === "checklist"));
-  });
-
-  test("a team's lead: its tasks, agent, worker and wait first", () => {
-    const list = toolsWith().list(ctxOf({ launch: false, team: true }));
-    const at = (/** @type {string} */ n) => list.find((t) => t.name === n);
-    assert.deepEqual(list.slice(0, 7).map((t) => t.name), ["tasks", "checklist", "filament_recall", "agent", "worker", "wait", "envelope"]);
+    assert.ok(!task.some((t) => t.name === "checklist"));
   });
 });
 
@@ -173,7 +147,7 @@ describe("Filament's checklist for a coding agent (agent-tools.js)", () => {
 
   // (fails before: yes — the nudge map of 11-10, c-mirror: a coding agent's checklist answered its count alone, where the
   // loop's goes on its task graph)
-  test("on the chat's task graph, from the call's folder, its answer the graph's; a lead's stays off it", async () => {
+  test("on the chat's task graph, from the call's folder, its answer the graph's", async () => {
     /** @type {any[]} */
     const planned = [];
     const runner = { plan: (/** @type {string} */ chain, /** @type {any} */ items, /** @type {any} */ o) => (planned.push([chain, items.length, o]), { text: "Your checklist starts your task graph: p1, p2.", view: { rev: 1 }, changed: true, more: Promise.resolve("p1 changed a.js") }) };
@@ -186,8 +160,5 @@ describe("Filament's checklist for a coding agent (agent-tools.js)", () => {
     // A coding agent's list, as its tasks calls are (`solo`): its tick's words offer no sub-agent, which its tool refuses.
     assert.deepEqual(planned, [["c1", 2, { cwd: "/p", solo: true }]]);
     assert.deepEqual(events.map((e) => e.type), ["plan", "graph"]);
-    const lead = await tools.call("checklist", { items }, ctxOf({ team: true, emit: () => {} }));
-    assert.equal(lead.text, "Checklist recorded: 2 items (0 done).");
-    assert.equal(planned.length, 1, "a lead's checklist is not on its graph");
   });
 });

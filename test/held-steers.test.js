@@ -66,20 +66,6 @@ describe("held steers (decision 2)", () => {
     assert.deepEqual(held.texts(), []);
   });
 
-  // (fails before: yes — found by the Bug Hunter, 10-19: a held message kept a team's result only as words)
-  test("a message that carries a team's result keeps the result and the person's own words, for the run or the queue", async () => {
-    /** @type {any[]} */
-    const posted = [];
-    const held = createHeldSteers({ post: async (_run, m) => { posted.push(m.text); return { message: { id: "s-1" } }; } });
-    const result = { kind: "team", name: "Bug Hunter's result", text: "Found: 15", team: { id: "t-1", main: "c-1", n: 3 } };
-    const m = held.hold("note", "Found: 15\n\nfix the first three", [], { teams: [result], typed: "fix the first three" });
-    assert.deepEqual([m.teams, m.typed], [[result], "fix the first three"]);
-    assert.equal("teams" in held.hold("note", "plain"), false, "none carried: none kept");
-    const out = await held.flush("r-1");
-    assert.deepEqual(out.map((r) => r.held.teams?.length || 0), [1, 0], "the flush hands back what each carried, for the page to say sent");
-    assert.deepEqual(posted, ["Found: 15\n\nfix the first three", "plain"]);
-  });
-
   test("the bubble says what it waits for: the run to start, or the run's next step", () => {
     assert.equal(steerWords({ kind: "note", text: "x", held: true }).state, "Waiting for the run to start…");
     assert.equal(steerWords({ kind: "veto", text: "x", held: true }).state, "veto — Waiting for the run to start…");
@@ -122,12 +108,12 @@ describe("the page's wiring", () => {
     const queues = send.indexOf("!agentTakesWords(chat.live.steer)");
     assert.ok(queues > 0 && queues < send.indexOf("if (chat.live && chat.live.runId && !chat.live.turn.paused) {"));
     // A veto too, where the agent's run says it hears one (k2: its hook before a call carries it).
-    assert.match(send, /const kind = modifier === "veto" && \(!agentTurn \|\| chat\.live\.vetoes === true\) \? "veto" : "note";\s+(?:\/\/[^\n]*\s+|const (?:interrupt|how|team|images|files|over) = [^\n]*\s+|: [^\n]*\s+|if \(team\.others\.length [^\n]*\s+return refuse\([^\n]*\s+)*try \{\s+const out = await steerPost/, "a coding agent's turn takes notes: Ctrl+Enter is one too");
+    assert.match(send, /const kind = modifier === "veto" && \(!agentTurn \|\| chat\.live\.vetoes === true\) \? "veto" : "note";\s+(?:\/\/[^\n]*\s+|const (?:interrupt|how|images|files|over) = [^\n]*\s+|: [^\n]*\s+|if \(attachments\.length [^\n]*\s+return refuse\([^\n]*\s+)*try \{\s+const out = await steerPost/, "a coding agent's turn takes notes: Ctrl+Enter is one too");
     // (fails before: yes — found by the Bug Hunter, 10-19: a team's result held here was said sent at once, its card's
     // Send gone, though no run had read it yet) It is held with its result and the person's own words, and said sent
     // only once the run takes it.
     // The row it went by (`via`, the owner's of 11-09) goes with it to the run.
-    assert.match(noRun, /const team = teamWords\(attachments, text\);\s+const m = chat\.live\.held\.hold\(kind, team\.words, overrules, \{ teams: team\.teamed, typed: text, \.\.\.\(kind === "note" \? \{ use: useTags, useTeams: useKeys \} : \{\}\), weigh \}\);\s+(?:\/\/[^\n]*\s+)*if \(via\) Object\.assign\(m, \{ via \}\);\s+transcript\.addSteer\(chat\.live\.turn, \{ id: m\.id, kind, text, held: true, read: false, unread: false, \.\.\.\(team\.named\.length \? \{ files: team\.named, shots: team\.named\.map\(\(\) => null\) \} : \{\}\), \.\.\.\(overrules\.length \? \{ overrules: overrules\.map\(\(o\) => \(\{ name: o\.name \}\)\) \} : \{\}\) \}\);\s+return;/);
+    assert.match(noRun, /const m = chat\.live\.held\.hold\(kind, text, overrules, \{ \.\.\.\(kind === "note" \? \{ use: useTags \} : \{\}\), weigh \}\);\s+(?:\/\/[^\n]*\s+)*if \(via\) Object\.assign\(m, \{ via \}\);\s+transcript\.addSteer\(chat\.live\.turn, \{ id: m\.id, kind, text, held: true, read: false, unread: false, \.\.\.\(overrules\.length \? \{ overrules: overrules\.map\(\(o\) => \(\{ name: o\.name \}\)\) \} : \{\}\) \}\);\s+return;/);
     assert.doesNotMatch(noRun.slice(0, noRun.indexOf("const ready = away ? readyAway(chat, why) : await readySession(chat, { opens: fresh, why });")), /teamSent\(/);
     assert.match(send, /held: createHeldSteers\(\{ post: steerPost \}\)/, "every turn the page sends has its own");
   });
@@ -142,12 +128,12 @@ describe("the page's wiring", () => {
     assert.match(send, /chat\.live = null;[\s\S]*requeueHeld\(chat, live, live\.held\.release\(\)\);\s+(?:\/\/[^\n]*\n\s+)*const endedBy = [^\n]+\n(?:\s*\/\/[^\n]*\n)+\s+if \(chatOf\(state\.currentId\) === chat\) composer\.setLive\(false, null, endedBy\);/, "queued before the queue drains, after the chat is free");
     const deliver = app.slice(app.indexOf("async function deliverHeld("), app.indexOf("function requeueHeld("));
     assert.match(deliver, /if \(r\.out\) \{\s+transcript\.addSteer\(live\.turn, \{ id: r\.out\?\.message\?\.id \|\| r\.held\.id/, "the bubble takes the mailbox's id, which the run's events name");
-    assert.match(deliver, /noteOverruled\(chat, r\.held\.overrules \|\| \[\], r\.held\.text\);\s+teamSent\(r\.held\.teams \|\| \[\], "steered"\);\s+if \(r\.out\?\.use\?\.length\) live\.turn\.useNoted = true;\s+\} else refused\.push\(r\.held\);/, "a team's result is sent once the run takes it");
+    assert.match(deliver, /noteOverruled\(chat, r\.held\.overrules \|\| \[\], r\.held\.text\);\s+if \(r\.out\?\.use\?\.length\) live\.turn\.useNoted = true;\s+\} else refused\.push\(r\.held\);/);
     assert.match(deliver, /else refused\.push\(r\.held\);[\s\S]*requeueHeld\(chat, live, refused\);/);
     assert.match(deliver, /if \(live\.runKind === "coding-agent" && !agentTakesWords\(live\.steer\)\) return requeueHeld\(chat, live, live\.held\.release\(\), agentQueuesWords\(live\.own\)\);/, "a coding agent that takes none mid-turn: all wait for its end");
     const requeue = app.slice(app.indexOf("function requeueHeld("), app.indexOf("async function stopCurrent("));
     // The row each was sent by goes with it, which no run heard (the owner's of 11-09).
-    assert.match(requeue, /const queued = list\.map\(\(m\) => \(m\.teams\?\.length\s+\? \{ text: m\.typed \?\? "", files: m\.teams, \.\.\.\(m\.overrules\?\.length \? \{ overrules: m\.overrules \} : \{\}\), \.\.\.queuedVia\(m\) \}\s+: m\.overrules\?\.length \|\| m\.via \? \{ text: m\.text, files: \[\], \.\.\.\(m\.overrules\?\.length \? \{ overrules: m\.overrules \} : \{\}\), \.\.\.queuedVia\(m\) \} : m\.text\)\);\s+queueNext\(chat, queued, said \|\| /, "one that carries a team's result is queued with the result beside the person's words again");
+    assert.match(requeue, /const queued = list\.map\(\(m\) => \(m\.overrules\?\.length \|\| m\.via \? \{ text: m\.text, files: \[\], \.\.\.\(m\.overrules\?\.length \? \{ overrules: m\.overrules \} : \{\}\), \.\.\.queuedVia\(m\) \} : m\.text\)\);\s+queueNext\(chat, queued, said \|\| /, "one that overrules or names the row it was sent by is queued with them again");
     assert.match(requeue, /function queueNext\(chat, texts, said\) \{\s+if \(chatOf\(state\.currentId\) !== chat\) return queueAdd\(queueOf\(chat\), texts\);\s+composer\.enqueue\(texts\);/, "another chat shown: its own queue keeps them");
   });
   // (fails before: yes — HarnessV3-Views V3's drive: a page reloaded mid-turn said "The turn is starting" all the turn
@@ -203,11 +189,11 @@ describe("the page's wiring", () => {
     assert.match(composer, /else if \(ok === "queue"\) \{\s+queue\.push\(asQueued\(text, files, overrules, via\)\);\s+paintQueue\(\);\s+\}/);
     const enqueue =composer.slice(composer.indexOf("enqueue(texts) {"), composer.indexOf("setStopping(on) {"));
     assert.match(enqueue, /if \(!live && !queue\.paused\(\)\) drain\(\);/);
-    assert.match(composer, /: agentQueues \? "A coding agent is working — what you send now goes out when it ends"\s+(?:\/\/[^\n]*\n\s+)?: waitsForEnd\(\) \? "A turn is running — what you send now goes out when it ends"\s+(?:\/\/[^\n]*\n\s+)*: steerable \? \(lead \? `Tell \$\{theLead\(\)\} — it reads your words at its next step` : "A turn is running — what you send now is read at its next step"\)\s+: agentTurn && runKnown \? `The \$\{lead \? "lead" : "agent"\} is working — what you send now is read at its next step`\s+: unfollowed \? "A turn is running — what you send now goes out when it ends"\s+: agentTurn \? "The agent is starting — what you send now is held until it's up"\s+: "The turn is starting — what you send now reaches its run as soon as it starts"/);
+    assert.match(composer, /: agentQueues \? "A coding agent is working — what you send now goes out when it ends"\s+(?:\/\/[^\n]*\n\s+)?: waitsForEnd\(\) \? "A turn is running — what you send now goes out when it ends"\s+(?:\/\/[^\n]*\n\s+)*: steerable \? "A turn is running — what you send now is read at its next step"\s+: agentTurn && runKnown \? "The agent is working — what you send now is read at its next step"\s+: unfollowed \? "A turn is running — what you send now goes out when it ends"\s+: agentTurn \? "The agent is starting — what you send now is held until it's up"\s+: "The turn is starting — what you send now reaches its run as soon as it starts"/);
   });
   test("the holder's phase reaches the page's own live turn, and its fold says it", () => {
     assert.match(app, /if \(chat\.live && \(msg\.holder\?\.window === "harness" \|\| !msg\.holder\)\) transcript\.phase\(chat\.live\.turn, msg\.holder\?\.phase \|\| null\);/);
     assert.match(timeline, /phase\(turn, phase\) \{\s+turn\.phase = phase \|\| null;\s+if \(!owned\(turn\)\) return;\s+const fold = view\.get\(turn\)\?\.fold;\s+fold\?\.setState\?\.\(turnPhaseWords\(turn\.phase\)\);/);
-    assert.match(turnJs, /setState\(turnPhaseWords\(turn\.phase\) \|\| \(turn\.aligned \? liveWords\(turn\.aligned, turn\.engine\?\.kind === "team"\) : ""\)\);/, "a fold drawn again (a chat switched back) says it too");
+    assert.match(turnJs, /setState\(turnPhaseWords\(turn\.phase\) \|\| \(turn\.aligned \? liveWords\(turn\.aligned\) : ""\)\);/, "a fold drawn again (a chat switched back) says it too");
   });
 });

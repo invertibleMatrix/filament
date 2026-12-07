@@ -75,7 +75,6 @@ const tools = {
     memoryToolsOn: () => false,
     turns: createAgentTurns(),
     subagents: () => null,
-    membersOf: () => null,
     graphs: () => ({
       apply: (/** @type {string} */ _chain, /** @type {any} */ input, /** @type {any} */ opts) => {
         const r = applyTasks(null, input, { at: 1, ...opts });
@@ -86,7 +85,7 @@ const tools = {
   memoryOn: () => true,
 };
 /** Filament's own tools with memory on and open: a chat memory works in lists memory's tools. */
-const withMemory = createAgentTools({ memory: { enabled: () => true, isOpen: () => true }, memoryToolsOn: () => true, turns: createAgentTurns(), subagents: () => null, membersOf: () => null, graphs: () => null });
+const withMemory = createAgentTools({ memory: { enabled: () => true, isOpen: () => true }, memoryToolsOn: () => true, turns: createAgentTurns(), subagents: () => null, graphs: () => null });
 
 let dir = "";
 before(() => {
@@ -115,7 +114,7 @@ describe("an ACP agent (AC4-1, AC4-4, AC4-5)", () => {
     const { body, context } = prepared(text, o);
     /** @type {any[]} */
     const events = [];
-    const out = await bridge.run({ upstream: up, modelId: o.model || "fake-a", format: "anthropic", body, conversationId: o.chat || "chat", onEvent: (/** @type {any} */ ev) => events.push(ev), mcpBase: o.mcpBase || MCP_BASE, context, toolsAt: { chain: "ch_1", turn: "t_1", graph, team: !!o.team }, ...(o.reseed ? { reseed: o.reseed } : {}) });
+    const out = await bridge.run({ upstream: up, modelId: o.model || "fake-a", format: "anthropic", body, conversationId: o.chat || "chat", onEvent: (/** @type {any} */ ev) => events.push(ev), mcpBase: o.mcpBase || MCP_BASE, context, toolsAt: { chain: "ch_1", turn: "t_1", graph, ...(o.at || {}) }, ...(o.reseed ? { reseed: o.reseed } : {}) });
     return { out, events, context };
   }
 
@@ -260,26 +259,6 @@ describe("an ACP agent (AC4-1, AC4-4, AC4-5)", () => {
     assert.equal(events.find((e) => e.type === "session")?.facts, out);
   });
 
-  test("a session whose agent starts leading a team opens again, its MCP server carrying the team's tools; one that takes no MCP server over HTTP leads through the relay", async () => {
-    const up = upstream("leadish", { FAKE_ACP_CLAUDE: "1", FAKE_ACP_SESSION_CAPS: "resume,close" });
-    const calls = () => lines(join(dir, "leadish-calls.jsonl"));
-    const first = await turn(up, "hello", { chat: "lead" });
-    const [open] = calls().filter((c) => c.method === "session/new");
-    assert.equal(bridge.contextForMcpToken(String(open.mcpUrl).split("/").pop())?.team, false);
-    const led = await turn(up, "lead them", { chat: "lead", team: true });
-    const reopened = calls().filter((c) => c.method === "session/resume").at(-1);
-    assert.equal(reopened?.sessionId, first.out.sessionId, "the same session, opened again");
-    assert.equal(bridge.contextForMcpToken(String(reopened.mcpUrl).split("/").pop())?.team, true);
-    assert.ok(led.out.notes.some((/** @type {string} */ n) => n.endsWith("resumed again: the task graph, memory's tools, the team it leads, what Filament's agent tool offers it, or the project's Space, changed the tools it takes")), led.out.notes.join("\n"));
-    // (fails before: yes — the review of 11-10: an agent that takes no MCP server over HTTP could not lead; the relay
-    // carries the team's tools to it over stdio)
-    const deaf = upstream("deafish", { FAKE_ACP_MCP_CAPS: "none" });
-    await turn(deaf, "lead them", { chat: "deaf", team: true });
-    const deafOpen = lines(join(dir, "deafish-calls.jsonl")).filter((c) => c.method === "session/new").at(-1);
-    assert.equal(deafOpen.servers, undefined, "Filament's own server alone, as the relay");
-    assert.equal(bridge.contextForMcpToken(String(deafOpen.mcpUrl).split("/").pop())?.team, true, "its team's tools reach it");
-  });
-
   // (fails before: yes — the review of 21d92f3df: a session kept the tools it opened with when Memory settings came to
   // leave its chat out: the agent was offered memory's tools there, and told by Filament's server as it connected that it
   // has them, on every request; and a chat taken back in was offered none of them until a new session)
@@ -308,7 +287,7 @@ describe("an ACP agent (AC4-1, AC4-4, AC4-5)", () => {
     /** A turn of the chat, its task graph on. `leftOut`: Memory settings leave the chat out now. @param {string} text @param {boolean} leftOut */
     const say = (text, leftOut) => {
       const { body, context } = prepared(text, { graph: true });
-      return b.run({ upstream: up, modelId: "fake-a", format: "anthropic", body, conversationId: "memout", onEvent: () => {}, mcpBase, context, toolsAt: { chain: "ch_1", turn: "t_1", graph: true, team: false, leftOut } });
+      return b.run({ upstream: up, modelId: "fake-a", format: "anthropic", body, conversationId: "memout", onEvent: () => {}, mcpBase, context, toolsAt: { chain: "ch_1", turn: "t_1", graph: true, leftOut } });
     };
     /** How many of Filament's tools such a session lists. @param {boolean} leftOut */
     const listing = (leftOut) => withMemory.list({ cwd: "", upstream: "", chain: "ch_1", turn: null, graph: true, leftOut }).length + DOOR;
@@ -323,7 +302,7 @@ describe("an ACP agent (AC4-1, AC4-4, AC4-5)", () => {
       assert.ok(listing(false) > listing(true), "memory's tools are among those a chat memory works in lists");
       assert.deepEqual(lines(join(dir, "memout-prompts.jsonl")).map((p) => p.mcpTools), [listing(false), listing(true), listing(true), listing(false)], "what the agent listed as its session opened");
       assert.deepEqual(told.map((w) => /its memory tools search and keep/.test(w)), [true, false, true], "what Filament's server told it as it connected");
-      for (const r of [out, back]) assert.ok(r.notes.some((/** @type {string} */ n) => n.endsWith("resumed again: the task graph, memory's tools, the team it leads, what Filament's agent tool offers it, or the project's Space, changed the tools it takes")), r.notes.join("\n"));
+      for (const r of [out, back]) assert.ok(r.notes.some((/** @type {string} */ n) => n.endsWith("resumed again: the task graph, memory's tools, what Filament's agent tool offers it, or the project's Space, changed the tools it takes")), r.notes.join("\n"));
       assert.equal(still.notes.some((/** @type {string} */ n) => / again: /.test(n)), false, still.notes.join("\n"));
     } finally {
       b.shutdown();
@@ -349,7 +328,7 @@ describe("an ACP agent (AC4-1, AC4-4, AC4-5)", () => {
     const by = { id: "sa_00000001", exchange: 1, name: "Audit" };
     try {
       const { body, context } = prepared("look into it");
-      await b.run({ upstream: up, modelId: "fake-a", format: "anthropic", body, conversationId: "subish", onEvent: () => {}, mcpBase, context, toolsAt: { chain: "ch_1", turn: "t_1", graph: false, team: false, by, space: false } });
+      await b.run({ upstream: up, modelId: "fake-a", format: "anthropic", body, conversationId: "subish", onEvent: () => {}, mcpBase, context, toolsAt: { chain: "ch_1", turn: "t_1", graph: false, by, space: false } });
       const names = withMemory.list({ cwd: "", upstream: "", chain: "ch_1", turn: null, graph: false, by, space: false }).map((t) => t.name);
       assert.ok(names.includes("envelope") && !withMemory.list({ cwd: "", upstream: "", chain: "ch_1", turn: null, graph: false }).some((t) => t.name === "envelope"), names.join(", "));
       assert.deepEqual(lines(join(dir, "subish-prompts.jsonl")).map((p) => p.mcpTools), [names.length + DOOR], "what it listed as its session opened");
@@ -369,7 +348,7 @@ describe("an ACP agent (AC4-1, AC4-4, AC4-5)", () => {
     const by = { id: "sa_00000002", exchange: 1, name: "Builder" };
     try {
       const { body, context } = prepared("~slowstart build it");
-      const running = b.run({ upstream: up, modelId: "fake-a", format: "anthropic", body, conversationId: "longish", onEvent: () => {}, mcpBase: MCP_BASE, context, toolsAt: { chain: "ch_1", turn: "t_1", graph: false, team: false, by, space: false } });
+      const running = b.run({ upstream: up, modelId: "fake-a", format: "anthropic", body, conversationId: "longish", onEvent: () => {}, mcpBase: MCP_BASE, context, toolsAt: { chain: "ch_1", turn: "t_1", graph: false, by, space: false } });
       const conv = /** @type {any} */ (await until(() => [...b.convs.values()].find((c) => c.mcpToken && c.upstreamId === "longish") || null, "its session"));
       b.sweep(Date.now() + 31 * 60_000);
       const ctx = b.contextForMcpToken(conv.mcpToken);
@@ -391,7 +370,7 @@ describe("an ACP agent (AC4-1, AC4-4, AC4-5)", () => {
     /** A turn of the chat, no tool of Filament's but memory's. @param {string} text @param {boolean} leftOut */
     const say = (text, leftOut) => {
       const { body, context } = prepared(text);
-      return b.run({ upstream: up, modelId: "fake-a", format: "anthropic", body, conversationId: "memonly", onEvent: () => {}, mcpBase: MCP_BASE, context, toolsAt: { chain: "ch_1", turn: "t_1", graph: false, team: false, leftOut } });
+      return b.run({ upstream: up, modelId: "fake-a", format: "anthropic", body, conversationId: "memonly", onEvent: () => {}, mcpBase: MCP_BASE, context, toolsAt: { chain: "ch_1", turn: "t_1", graph: false, leftOut } });
     };
     try {
       const first = await say("hello", false);
@@ -408,8 +387,9 @@ describe("an ACP agent (AC4-1, AC4-4, AC4-5)", () => {
   });
 
   // (fails before: no — a guard the mutation pass asked for: an agent that connected as its session reopened at the
-  // address it had was listed no team tools, and passed every test)
-  test("a session reopened in a process of its own — a model switch, or Filament's restart — as its chat starts to lead lists the team's tools as it connects", async () => {
+  // address it had was listed no team tools, and passed every test; driven by the visuals' switch since Teams went, the
+  // plan's p8)
+  test("a session reopened in a process of its own — a model switch, or Filament's restart — as its chat's tools change lists them as it connects", async () => {
     const mcp = new McpToolServer({ bridge, tools });
     const server = http.createServer((req, res) => {
       let raw = "";
@@ -419,15 +399,15 @@ describe("an ACP agent (AC4-1, AC4-4, AC4-5)", () => {
     await new Promise((r) => server.listen(0, "127.0.0.1", () => r(undefined)));
     const mcpBase = `http://127.0.0.1:${/** @type {import("node:net").AddressInfo} */ (server.address()).port}`;
     try {
-      const up = upstream("relead", { FAKE_ACP_CLAUDE: "1", FAKE_ACP_SESSION_CAPS: "resume,close" });
-      const calls = () => lines(join(dir, "relead-calls.jsonl"));
-      await turn(up, "plan it", { chat: "relead", mcpBase }, true);
-      await turn(up, "lead them", { chat: "relead", mcpBase, team: true, model: "fake-b" }, true);
+      const up = upstream("redraw", { FAKE_ACP_CLAUDE: "1", FAKE_ACP_SESSION_CAPS: "resume,close" });
+      const calls = () => lines(join(dir, "redraw-calls.jsonl"));
+      await turn(up, "plan it", { chat: "redraw", mcpBase }, true);
+      await turn(up, "draw it", { chat: "redraw", mcpBase, at: { visuals: true }, model: "fake-b" }, true);
       const [open] = calls().filter((c) => c.method === "session/new");
       const reopened = calls().filter((c) => c.method === "session/resume").at(-1);
       assert.deepEqual([reopened?.sessionId, reopened?.mcpUrl, reopened?.pid === open.pid], [open.sessionId, open.mcpUrl, false], "the same session at the same address, in another process");
-      const listed = lines(join(dir, "relead-prompts.jsonl")).map((p) => p.mcpTools);
-      assert.deepEqual(listed, [2 + DOOR, 6 + DOOR], "the graph's tool and the checklist; then the lead's tasks, the checklist, agent, worker, wait and envelope; each beside the door");
+      const listed = lines(join(dir, "redraw-prompts.jsonl")).map((p) => p.mcpTools);
+      assert.deepEqual(listed, [2 + DOOR, 4 + DOOR], "the graph's tool and the checklist; then those and the two visual tools; each beside the door");
     } finally {
       await new Promise((r) => server.close(() => r(undefined)));
     }
@@ -459,7 +439,7 @@ describe("an ACP agent (AC4-1, AC4-4, AC4-5)", () => {
     /** @param {AcpBridge} b @param {string} text */
     const say = (b, text) => {
       const { body, context } = prepared(text, { graph: true });
-      return b.run({ upstream: up, modelId: "fake-a", format: "anthropic", body, conversationId: "restarted", onEvent: () => {}, mcpBase, context, toolsAt: { chain: "ch_1", turn: "t_1", graph: true, team: false } });
+      return b.run({ upstream: up, modelId: "fake-a", format: "anthropic", body, conversationId: "restarted", onEvent: () => {}, mcpBase, context, toolsAt: { chain: "ch_1", turn: "t_1", graph: true } });
     };
     const one = started();
     /** @type {AcpBridge | null} */
@@ -531,7 +511,7 @@ describe("an ACP agent (AC4-1, AC4-4, AC4-5)", () => {
     let sent = null;
     const { body, context } = prepared("hello");
     const out = await bridge.run({
-      upstream: up, modelId: "fake-a", format: "anthropic", body, conversationId: "before-prompt", signal: ac.signal, mcpBase: MCP_BASE, context, toolsAt: { chain: "ch_1", turn: "t_1", graph: false, team: false },
+      upstream: up, modelId: "fake-a", format: "anthropic", body, conversationId: "before-prompt", signal: ac.signal, mcpBase: MCP_BASE, context, toolsAt: { chain: "ch_1", turn: "t_1", graph: false },
       onEvent: (/** @type {any} */ ev) => {
         if (ev.type !== "session" || !ev.steer) return;
         sent = ev.steer.send("one more thing");
@@ -591,7 +571,7 @@ describe("Codex (AC4-1, AC4-2, AC4-4, AC4-5)", () => {
     const { body, context } = prepared(text, o);
     /** @type {any[]} */
     const events = [];
-    const out = await bridge.run({ upstream: up, modelId: "gpt-6-astra", format: "anthropic", body, conversationId: o.chat || "chat", onEvent: (/** @type {any} */ ev) => events.push(ev), mcpBase: MCP_BASE, context, toolsAt: { chain: "ch_2", turn: "t_2", graph, team: !!o.team }, ...(o.reseed ? { reseed: o.reseed } : {}) });
+    const out = await bridge.run({ upstream: up, modelId: "gpt-6-astra", format: "anthropic", body, conversationId: o.chat || "chat", onEvent: (/** @type {any} */ ev) => events.push(ev), mcpBase: MCP_BASE, context, toolsAt: { chain: "ch_2", turn: "t_2", graph }, ...(o.reseed ? { reseed: o.reseed } : {}) });
     return { out, events, context };
   }
   /** The text of the newest turn/start. @param {string} id */
@@ -716,19 +696,14 @@ describe("Codex (AC4-1, AC4-2, AC4-4, AC4-5)", () => {
     assert.equal(events.find((e) => e.type === "session")?.facts, out);
   });
 
-  test("a session whose agent leads a team: Codex lets one of Filament's calls run 600 s, its server carries the team's tools, and the lead's start opens the thread again", async () => {
-    const up = upstream("cx-lead");
-    await turn(up, "hello", { chat: "lead" });
-    const [start] = heard("cx-lead", "thread/start");
+  // A team's lead's half, its server carrying the team's tools, went with Teams (the plan's p8).
+  test("Codex lets one of Filament's calls run 600 s", async () => {
+    const up = upstream("cx-wait");
+    await turn(up, "hello", { chat: "wait" });
+    const [start] = heard("cx-wait", "thread/start");
     const server = start.params.config["mcp_servers.filament"];
-    assert.equal(server.tool_timeout_sec, 600, "a lead's wait, and its order waiting for the developer, may hold a call that long");
-    const ctx = bridge.contextForMcpToken(server.url.split("/").pop());
-    assert.deepEqual([ctx?.team, ctx?.patienceMs], [false, 600_000]);
-    await turn(up, "lead them", { chat: "lead", team: true });
-    assert.equal(heard("cx-lead", "thread/unsubscribe").length, 1, "let go of the thread without the team's tools");
-    const [resume] = heard("cx-lead", "thread/resume");
-    const led = bridge.contextForMcpToken(resume.params.config["mcp_servers.filament"].url.split("/").pop());
-    assert.deepEqual([led?.team, led?.patienceMs, bridge.contextForMcpToken(server.url.split("/").pop())], [true, 600_000, null]);
+    assert.equal(server.tool_timeout_sec, 600, "the agent's wait for its sub-agents, and a call waiting for the developer, may hold a call that long");
+    assert.equal(bridge.contextForMcpToken(server.url.split("/").pop())?.patienceMs, 600_000);
   });
 
   // (fails before: yes — the review of 21d92f3df: a thread kept the MCP server it opened with when Memory settings came to
@@ -739,11 +714,11 @@ describe("Codex (AC4-1, AC4-2, AC4-4, AC4-5)", () => {
     /** A turn of the chat, its task graph on. `leftOut`: Memory settings leave the chat out now. @param {string} text @param {boolean} leftOut */
     const say = (text, leftOut) => {
       const { body, context } = prepared(text, { graph: true });
-      return bridge.run({ upstream: up, modelId: "gpt-6-astra", format: "anthropic", body, conversationId: "memout", onEvent: () => {}, mcpBase: MCP_BASE, context, toolsAt: { chain: "ch_2", turn: "t_2", graph: true, team: false, leftOut } });
+      return bridge.run({ upstream: up, modelId: "gpt-6-astra", format: "anthropic", body, conversationId: "memout", onEvent: () => {}, mcpBase: MCP_BASE, context, toolsAt: { chain: "ch_2", turn: "t_2", graph: true, leftOut } });
     };
     /** The token of Filament's server each open gave the thread, oldest first. */
     const tokens = () => [...heard("cx-memout", "thread/start"), ...heard("cx-memout", "thread/resume")].map((m) => String(m.params.config["mcp_servers.filament"].url).split("/").pop() || "");
-    const said = "opened again: the task graph, memory's tools, the team it leads, what Filament's agent tool offers it, the project's Space, or the visuals', the artifacts' or the team tool's switch, changed the tools it takes";
+    const said = "opened again: the task graph, memory's tools, what Filament's agent tool offers it, the project's Space, or the visuals' or the artifacts' switch, changed the tools it takes";
     const first = await say("hello", false);
     const out = await say("left out", true);
     assert.equal(heard("cx-memout", "thread/unsubscribe").length, 1, "let go of the thread given memory's tools");
@@ -779,7 +754,7 @@ describe("Codex (AC4-1, AC4-2, AC4-4, AC4-5)", () => {
     const whileOpening = async (chat, confined) => {
       const before = heard("cx-confined", "thread/start").length;
       const { body, context } = prepared("hello");
-      const run = bridge.run({ upstream: up, modelId: "gpt-6-astra", format: "anthropic", body, conversationId: chat, onEvent: () => {}, mcpBase: MCP_BASE, context, toolsAt: { chain: "ch_2", turn: "t_2", graph: false, team: false, ...(confined ? { confined: true } : {}) } });
+      const run = bridge.run({ upstream: up, modelId: "gpt-6-astra", format: "anthropic", body, conversationId: chat, onEvent: () => {}, mcpBase: MCP_BASE, context, toolsAt: { chain: "ch_2", turn: "t_2", graph: false, ...(confined ? { confined: true } : {}) } });
       await until(() => heard("cx-confined", "thread/start").length > before, "its thread to open");
       const token = String(heard("cx-confined", "thread/start").at(-1).params.config["mcp_servers.filament"].url).split("/").pop() || "";
       const kept = await keptAt(token);
@@ -837,7 +812,7 @@ describe("Cursor's SDK (AC4-1, AC4-5)", () => {
     const { body, context } = prepared(text, o);
     /** @type {any[]} */
     const events = [];
-    const out = await bridge.run({ upstream: { ...up, acp: { cwdDefault: dir } }, modelId: "grok-4.6", format: "anthropic", body, conversationId: "sdk-chat", onEvent: (/** @type {any} */ ev) => events.push(ev), context, toolsAt: { chain: "ch_3", turn: "t_3", graph, team: !!o.team } });
+    const out = await bridge.run({ upstream: { ...up, acp: { cwdDefault: dir } }, modelId: "grok-4.6", format: "anthropic", body, conversationId: "sdk-chat", onEvent: (/** @type {any} */ ev) => events.push(ev), context, toolsAt: { chain: "ch_3", turn: "t_3", graph } });
     return { out, events };
   }
 
@@ -849,7 +824,7 @@ describe("Cursor's SDK (AC4-1, AC4-5)", () => {
     const on = await turn("~graph", { graph: true }, true);
     const sent = log().filter((e) => e.event === "send").at(-1);
     assert.ok(sent.customTools.includes("tasks"), JSON.stringify(sent.customTools));
-    assert.ok(!sent.customTools.includes("agent"), "no team's tools where the agent leads none");
+    assert.ok(!sent.customTools.includes("agent"), "no agent tool where the session launches none");
     assert.match(sent.prompt, /^Filament's context for this session changed since your last message:\n\n<filament-context kind="tasks">/);
     assert.match(on.out.text, /graph:Added a\./);
     assert.deepEqual(on.out.tools.map((/** @type {any} */ t) => [t.title, t.routed]), [["tasks", false]], "a call to Filament's own tool is no file tool's routed call");
@@ -859,12 +834,6 @@ describe("Cursor's SDK (AC4-1, AC4-5)", () => {
   test("a turn's result is the facts its session event carried, the object itself", async () => {
     const { out, events } = await turn("hello");
     assert.equal(events.find((e) => e.type === "session")?.facts, out);
-  });
-
-  test("while the agent leads a team, its team's tools go with each message, the lead's tasks among them", async () => {
-    await turn("lead them", { graph: true, team: true }, true);
-    const sent = log().filter((e) => e.event === "send").at(-1);
-    assert.deepEqual(["tasks", "agent", "worker", "wait"].filter((n) => sent.customTools.includes(n)), ["tasks", "agent", "worker", "wait"], JSON.stringify(sent.customTools));
   });
 
   // (fails before: no — HarnessV4_Tasks B5: Cursor's refused seed ran in no test, its fake SDK refusing none)
@@ -879,7 +848,7 @@ describe("Cursor's SDK (AC4-1, AC4-5)", () => {
         let asked = 0;
         const reseed = async () => (asked++, { body: prepared("two", { history: echoed("one, briefly") }).body, headers: { [COMPACTION_HEADER]: id } });
         const before = log().filter((e) => e.event === "create").length;
-        const out = await bridge.run({ upstream: { ...up, acp: { cwdDefault: dir } }, modelId: "grok-4.6", format: "anthropic", body, conversationId: chat, onEvent: (/** @type {any} */ ev) => events.push(ev), context, toolsAt: { chain: "ch_3", turn: "t_3", graph: false, team: false }, reseed });
+        const out = await bridge.run({ upstream: { ...up, acp: { cwdDefault: dir } }, modelId: "grok-4.6", format: "anthropic", body, conversationId: chat, onEvent: (/** @type {any} */ ev) => events.push(ev), context, toolsAt: { chain: "ch_3", turn: "t_3", graph: false }, reseed });
         return { out, asked, made: log().filter((e) => e.event === "create").length - before, said: events.filter((e) => e.type === "text" && e.own).map((e) => e.text) };
       };
       const r = await tried("sdk-reseed-a", "7");

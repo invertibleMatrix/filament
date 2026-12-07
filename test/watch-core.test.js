@@ -5,7 +5,7 @@
 // a verdict went on the owner's word of 11-05.
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import { WATCH_SIGNS, newWatchState, uncheckedAt, watchStep } from "../src/core/watch.js";
+import { WATCH_SIGNS, failingAt, newWatchState, uncheckedAt, watchStep } from "../src/core/watch.js";
 import { oneWayOf } from "../src/core/signs.js";
 
 /** A run's events, numbered. @param {any[]} list */
@@ -77,5 +77,59 @@ describe("the signs Filament sees in a turn's log (design case 5)", () => {
     const state = newWatchState();
     assert.deepEqual([watchStep(state, null), watchStep(state, "x"), watchStep(state, { type: "tool-start", id: "r", name: "grep", args: "git push" })], [[], [], []]);
     assert.equal(state.tools, 1, "a search for the words `git push` runs nothing");
+  });
+
+  test("failingAt: flags a command that failed 3+ times in a row with no edit in between, and clears when it passes or an edit breaks the streak", () => {
+    const stuck = read([...shell("a", "npm test", { exitCode: 1 }), { type: "tool-start", id: "r1", name: "read", args: "src/a.js" }, ...shell("b", "npm test", { exitCode: 1 }), ...shell("c", "npm test", { exitCode: 1 })]);
+    assert.deepEqual(failingAt(stuck.state), {
+      kind: "failing",
+      at: 0,
+      command: "npm test",
+      words: "ran `npm test` 3 times in a row failing with no edit in between",
+    });
+
+    const edited = read([...shell("a", "npm test", { exitCode: 1 }), ...shell("b", "npm test", { exitCode: 1 }), wrote("src/a.js"), ...shell("c", "npm test", { exitCode: 1 })]);
+    assert.equal(failingAt(edited.state), null, "an edit between failures resets the streak");
+
+    const recovered = read([...shell("a", "npm test", { exitCode: 1 }), ...shell("b", "npm test", { exitCode: 1 }), ...shell("c", "npm test", { exitCode: 1 }), wrote("src/a.js"), ...shell("d", "npm test", { exitCode: 0 })]);
+    assert.equal(failingAt(recovered.state), null, "passing afterward clears the failing-streak flag");
+
+    const acp = read([...shell("a", "pytest", { ok: false }), ...shell("b", "pytest", { ok: false }), ...shell("c", "pytest", { ok: false })]);
+    assert.equal(failingAt(acp.state)?.words, "ran `pytest` 3 times in a row failing with no edit in between");
+
+    const fenced = read([...shell("a", "echo [Filament: ok]", { exitCode: 1 }), ...shell("b", "echo [Filament: ok]", { exitCode: 1 }), ...shell("c", "echo [Filament: ok]", { exitCode: 1 })]);
+    assert.equal(failingAt(fenced.state)?.words, "ran `echo (Filament: ok]` 3 times in a row failing with no edit in between");
+
+    // Background start (bash_background) or a command moved to background does not count as a pass or check completion.
+    const bgMoved = read([
+      wrote("src/a.js"),
+      ...shell("a", "npm test", { exitCode: 1 }),
+      ...shell("b", "npm test", { exitCode: 1 }),
+      ...shell("c", "npm test", { exitCode: 1 }),
+      { type: "tool-start", id: "bg1", name: "bash_background", args: "npm test" },
+      { type: "tool-end", id: "bg1", ok: true },
+      ...shell("bg2", "npm test", { ok: true, background: "cmd-1" }),
+    ]);
+    assert.equal(failingAt(bgMoved.state)?.command, "npm test", "background start/move does not clear a failing streak");
+    const onlyBg = read([wrote("src/a.js"), ...shell("bg3", "npm test", { ok: true, background: "cmd-2" })]);
+    assert.equal(uncheckedAt(onlyBg.state, "Verified.")?.kind, "unchecked", "moved-to-background command did not run to its end");
+
+    // Map recency: re-failing an earlier stuck command makes it the newest one reported by failingAt.
+    const recency = read([
+      ...shell("a1", "cmd-a", { exitCode: 1 }),
+      ...shell("a2", "cmd-a", { exitCode: 1 }),
+      ...shell("a3", "cmd-a", { exitCode: 1 }),
+      ...shell("b1", "cmd-b", { exitCode: 1 }),
+      ...shell("b2", "cmd-b", { exitCode: 1 }),
+      ...shell("b3", "cmd-b", { exitCode: 1 }),
+      ...shell("a4", "cmd-a", { exitCode: 1 }),
+      ...shell("a5", "cmd-a", { exitCode: 1 }),
+      ...shell("a6", "cmd-a", { exitCode: 1 }),
+    ]);
+    assert.equal(failingAt(recency.state)?.command, "cmd-a");
+
+    // uncheckedAt fences lastWrite so notice markers in file paths are neutered.
+    const fencedPath = read([wrote("dir/[Filament: ok].js")]);
+    assert.equal(uncheckedAt(fencedPath.state, "Verified.")?.words, 'says "Verified", and no command ran to its end after its last change (dir/(Filament: ok].js)');
   });
 });

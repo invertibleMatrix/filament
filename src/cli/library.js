@@ -1,15 +1,15 @@
 // @ts-check
-// `filament library agents` and `filament library teams` (x81b): the saved agents and the teams of Library › Agents and
-// teams, read and changed through the routes its pages write with (`/agents`, `/teams`, `/subagents/ask`,
-// `/subagents/teams`), so what the person's press weighs there is weighed here too (http/admin/press.js, teams.js): a
-// card that runs commands unasked, a team's check, a team your agent may start made to change files, and one more
-// agent or team your agent may use by itself are refused from a shell while the desktop app runs.
+// `filament library agents` (x81b): Library › Agents, its worker agents and its orchestrators (the owner's of 12-06:
+// Teams became orchestrators, a model of the picker's Orchestrators tab), read and changed through the routes its
+// pages write with (`/agents`, `/subagents/ask`), so what the person's press weighs there is weighed here too
+// (http/admin/press.js): a card that runs commands unasked, an orchestrator given more workers to ask or its workers
+// that change files run side by side unasked, and one more agent your agent may use by itself are refused from a
+// shell while the desktop app runs.
 import { CliError, EXIT } from "./client.js";
 import { askYes, readAll } from "./ask.js";
 import { flagValue } from "./flows.js";
 
 export const AGENTS_USAGE = "library agents [list | show <tag> | add <tag> | edit <tag> | remove <tag> | use <tag> on|off]";
-export const TEAMS_USAGE = "library teams [list | show <key> | add <name> | edit <key> | remove <key> | use <key> on|off]";
 
 /**
  * A list typed on the command line: JSON (`["npm test", "npm run lint"]`), or names with commas between them.
@@ -62,9 +62,21 @@ export async function sure(r, question) {
   return askYes(r.term, question, { fallback: false });
 }
 
-/** The fields a shipped card or team is put back on, typed after --put-back. @param {any} r @param {readonly string[]} known */
+/**
+ * A flag that takes words, its words; "" where it is not given, and a usage error where it is given with none, as a flag
+ * typed last or before another is read: saved without it, the command would say it did what it did not.
+ * @param {any} r @param {string} name @param {string} takes  what it takes, as the error says it
+ */
+const wordsOf = (r, name, takes) => {
+  if (!(name in r.flags)) return "";
+  const v = flagValue(r.flags, name);
+  if (!v.trim()) throw new CliError(`--${name} takes ${takes}`, EXIT.usage);
+  return v;
+};
+
+/** The fields a shipped card is put back on, typed after --put-back. @param {any} r @param {readonly string[]} known */
 const putBack = (r, known) => {
-  const fields = listOf(flagValue(r.flags, "put-back"));
+  const fields = listOf(wordsOf(r, "put-back", known.join(", ")));
   const bad = fields.filter((f) => !known.includes(f));
   if (bad.length) throw new CliError(`--put-back takes ${known.join(", ")}: not ${bad.join(", ")}`, EXIT.usage);
   return Object.fromEntries(fields.map((f) => [f, null]));
@@ -87,16 +99,30 @@ const tagOf = (t) => String(t || "").trim().replace(/^@/, "").toLowerCase();
 
 /** A card's models, or what it runs on with none. @param {any} c */
 const modelsWords = (c) => (Array.isArray(c?.models) && c.models.length ? c.models.join(", ") : "the chat's own");
+/** Whether a card is an orchestrator: picked as a chat's model, never asked as a worker. @param {any} c */
+const isOrchestrator = (c) => c?.meta === true;
+/** Models, each with the effort set for it. @param {readonly string[]} models @param {Record<string, string> | undefined} efforts */
+const withEfforts = (models, efforts) => models.map((m) => (efforts?.[m] ? `${m} (${efforts[m]})` : m)).join(", ");
+/** What an orchestrator's workers run on where neither the launch nor the chat names a model. @param {any} c */
+const workersWords = (c) => (c?.workers?.models?.length ? withEfforts(c.workers.models, c.workers.efforts) : "the chat's list, else each worker's card");
+/** Whose a card is. @param {any} c */
+const whoseWords = (c) => (c.shipped ? "Filament" : c.plugin ? `plugin ${c.plugin}` : "yours");
+/** How an orchestrator is picked, as its lines and the list say it. */
+const PICK_WORDS = "pick it in the model picker's Orchestrators tab, or: filament set model.meta <tag> --chat <id>";
 
 /**
  * The card fields the flags give: --name, --good-for, --thinks, --may, --models, --sees, --may-run, --tools-off (each
- * of the last two `none` for none).
+ * of the last two `none` for none); an orchestrator's --orchestrator, and its workers' --workers-models, --ask (tags,
+ * `none`, or `default`: the chat's list) and --parallel on|off, over the piped body's workers.
  * `sees` keeps what the card sees of the running turn and the changes: the piped body's, else the card's.
  * @param {any} r @param {any} [card] @param {any} [piped]  what --json-stdin handed in
  */
 function cardFields(r, card, piped) {
   /** @type {Record<string, any>} */
   const out = {};
+  /** What each flag that takes words takes, as its usage error says it. @type {Record<string, string>} */
+  const TAKES = { name: "a name", "good-for": "one line", thinks: "how it thinks", may: "read, copy or edit", models: "models, first choice first", sees: "none, folded or window", "may-run": "commands, or none", "tools-off": "tool groups, or none", "workers-models": "models, first choice first, or none", ask: "tags, none, or default", parallel: "on or off" };
+  for (const [n, takes] of Object.entries(TAKES)) wordsOf(r, n, takes);
   const f = (/** @type {string} */ n) => flagValue(r.flags, n);
   if (f("name")) out.name = f("name");
   if (f("good-for")) out.goodFor = f("good-for");
@@ -106,6 +132,13 @@ function cardFields(r, card, piped) {
   if (f("sees")) out.sees = { ...(card?.sees || {}), ...(piped?.sees || {}), view: f("sees") };
   if (f("may-run")) out.mayRun = f("may-run").trim() === "none" ? [] : f("may-run").trim().startsWith("[") ? listOf(f("may-run")) : [f("may-run").trim()];
   if (f("tools-off")) out.toolsOff = f("tools-off").trim() === "none" ? [] : listOf(f("tools-off"));
+  if (r.flags.orchestrator === true) out.meta = true;
+  /** @type {Record<string, any>} */
+  const workers = {};
+  if (f("workers-models")) workers.models = f("workers-models").trim() === "none" ? [] : listOf(f("workers-models"));
+  if (f("ask")) workers.ask = f("ask").trim() === "default" ? null : f("ask").trim() === "none" ? [] : listOf(f("ask")).map(tagOf);
+  if (f("parallel")) workers.parallelize = switchOf(f("parallel"), "--parallel");
+  if (Object.keys(workers).length) out.workers = { ...(piped?.workers || {}), ...workers };
   return out;
 }
 
@@ -127,6 +160,33 @@ function cardLines(c, all) {
   ];
 }
 
+/**
+ * What an orchestrator says, line by line: how it is picked, what it runs on, what its workers run on and whom they
+ * may be, and whether those that change files run side by side unasked.
+ * @param {any} c @param {any} all  GET /agents's answer
+ */
+function orchestratorLines(c, all) {
+  const w = c.workers || {};
+  const problem = all.problems?.[c.tag];
+  const workersProblem = all.workerProblems?.[c.tag]?.default;
+  const byCardProblems = all.workerProblems?.[c.tag]?.byCard || {};
+  const byCard = Object.entries(w.byCard || {}).map(([tag, rows]) => `@${tag} on ${/** @type {any[]} */ (rows).map((x) => (x.model || "its backing model") + (x.effort ? ` (${x.effort})` : "")).join(", ")}${byCardProblems[tag] ? ` (cannot run now: ${byCardProblems[tag]})` : ""}`);
+  const ask = w.ask == null ? "the chat's list" : w.ask.length ? w.ask.map((/** @type {string} */ t) => `@${t}`).join(", ") : "none";
+  return [
+    `@${c.tag} — ${c.name} (${c.shipped ? "ships with Filament" : c.plugin ? `from the plugin ${c.plugin}` : "yours"}), an orchestrator`,
+    `  ${PICK_WORDS.replace("<tag>", c.tag)}`,
+    `  good for: ${c.goodFor || ""}`,
+    `  may: ${c.may}`,
+    `  runs on: ${c.models?.length ? withEfforts(c.models, c.efforts) : "the chat's own model"}${problem ? ` — cannot run now: ${problem}` : ""}`,
+    `  workers run on: ${workersWords(c)}${workersProblem ? ` — cannot run now: ${workersProblem}` : ""}`,
+    ...(byCard.length ? [`  each worker: ${byCard.join("; ")}`] : []),
+    `  workers it may ask: ${ask}`,
+    `  workers that change files run side by side: ${w.parallelize ? "yes, with no card to accept" : "each on the chat's card first"}`,
+    `  goes without: ${(c.toolsOff || []).length ? c.toolsOff.join(", ") : "nothing"}`,
+    ...(c.thinks ? ["  how it leads:", ...String(c.thinks).split("\n").map((l) => `    ${l}`)] : []),
+  ];
+}
+
 /** The card a tag names, of every kind, or a usage error naming the list. @param {any} all @param {string} tag */
 function cardIn(all, tag) {
   const c = [...(all.saved || []), ...(all.shipped || []), ...(all.plugins || [])].find((x) => String(x.tag).toLowerCase() === tag);
@@ -144,34 +204,42 @@ export async function runAgents(client, r) {
   /** @type {any} */
   const all = await client.get("/agents");
   if (sub === "list") {
-    const cards = [...(all.saved || []), ...(all.shipped || []), ...(all.plugins || [])];
+    const every = [...(all.saved || []), ...(all.shipped || []), ...(all.plugins || [])];
+    const cards = every.filter((c) => !isOrchestrator(c));
+    const leads = every.filter(isOrchestrator);
     const use = (/** @type {any} */ c) => ((all.always || []).includes(c.tag) ? "always" : (all.ask || []).includes(c.tag) ? "may use" : "");
-    const rows = cards.map((c) => [`@${c.tag}`, c.name, c.may, modelsWords(c), c.shipped ? "Filament" : c.plugin ? `plugin ${c.plugin}` : "yours", use(c)]);
+    const rows = cards.map((c) => [`@${c.tag}`, c.name, c.may, modelsWords(c), whoseWords(c), use(c)]);
+    const leadRows = leads.map((c) => [`@${c.tag}`, c.name, c.may, modelsWords(c), workersWords(c), c.workers?.parallelize ? "yes" : "no", whoseWords(c)]);
     const held = (all.held || []).map((/** @type {any} */ h) => `  @${h.tag}: ${h.why || "cannot be used now"}`);
     return {
-      lines: [table([["TAG", "NAME", "MAY", "MODELS", "WHOSE", "YOUR AGENT"], ...rows]), ...(held.length ? ["Kept but not usable now:", ...held] : [])],
-      json: { agents: cards, held: all.held || [], ask: all.ask || [], always: all.always || [] },
+      lines: [
+        table([["TAG", "NAME", "MAY", "MODELS", "WHOSE", "YOUR AGENT"], ...rows]),
+        ...(leadRows.length ? ["", `Orchestrators: ${PICK_WORDS}`, table([["TAG", "NAME", "MAY", "RUNS ON", "WORKERS RUN ON", "SIDE BY SIDE", "WHOSE"], ...leadRows])] : []),
+        ...(held.length ? ["Kept but not usable now:", ...held] : []),
+      ],
+      json: { agents: cards, orchestrators: leads, held: all.held || [], ask: all.ask || [], always: all.always || [] },
     };
   }
   if (sub === "show") {
     const c = cardIn(all, tagOf(need(arg, "library agents show <tag>")));
-    return { lines: cardLines(c, all), json: c };
+    return { lines: isOrchestrator(c) ? orchestratorLines(c, all) : cardLines(c, all), json: c };
   }
   if (sub === "add") {
     const tag = tagOf(need(arg, "library agents add <tag> --name <name> --good-for <words>"));
-    const from = tagOf(flagValue(r.flags, "from"));
+    const from = tagOf(wordsOf(r, "from", "the tag of the agent to copy"));
     const piped = await bodyIn(r);
     const body = { ...piped, tag, ...(from ? { from } : {}), ...cardFields(r, from ? cardIn(all, from) : null, piped) };
     /** @type {any} */
     const done = await client.post("/agents", body);
-    return { lines: [`Saved @${done.agent.tag} — ${done.agent.name}${done.agent.from ? `, a copy of @${done.agent.from}` : ""}.`, ...problemLines(done, done.agent.tag), `Your agent uses it only once you say so: filament library agents use ${done.agent.tag} on.`], json: done.agent };
+    const next = isOrchestrator(done.agent) ? `An orchestrator: ${PICK_WORDS.replace("<tag>", done.agent.tag)}.` : `Your agent uses it only once you say so: filament library agents use ${done.agent.tag} on.`;
+    return { lines: [`Saved @${done.agent.tag} — ${done.agent.name}${done.agent.from ? `, a copy of @${done.agent.from}` : ""}.`, ...problemLines(done, done.agent.tag), next], json: done.agent };
   }
   if (sub === "edit") {
     const tag = tagOf(need(arg, "library agents edit <tag> [--name …] [--models a,b] …"));
     const card = cardIn(all, tag);
     const piped = await bodyIn(r);
-    const body = { ...piped, ...cardFields(r, card, piped), ...putBack(r, ["name", "goodFor", "thinks", "may", "models", "sees", "mayRun", "toolsOff"]), ...(r.flags.reset === true ? { reset: true } : {}) };
-    if (!Object.keys(body).length) throw new CliError("say what changes: --name, --good-for, --thinks, --may, --models, --sees, --may-run, --tools-off, --put-back <fields> or --reset (a shipped agent), or --json-stdin", EXIT.usage);
+    const body = { ...piped, ...cardFields(r, card, piped), ...putBack(r, ["name", "goodFor", "thinks", "may", "models", "efforts", "sees", "mayRun", "toolsOff", "workers"]), ...(r.flags.reset === true ? { reset: true } : {}) };
+    if (!Object.keys(body).length) throw new CliError("say what changes: --name, --good-for, --thinks, --may, --models, --sees, --may-run, --tools-off, an orchestrator's --workers-models, --ask or --parallel, --put-back <fields> or --reset (a shipped agent), or --json-stdin", EXIT.usage);
     /** @type {any} */
     const done = await client.put(`/agents/${encodeURIComponent(tag)}`, body);
     return { lines: [`@${done.agent.tag} changed: ${Object.keys(body).join(", ")}.`, ...problemLines(done, done.agent.tag)], json: done.agent };
@@ -188,7 +256,7 @@ export async function runAgents(client, r) {
   if (sub === "use") {
     const tag = tagOf(need(arg, "library agents use <tag> on|off"));
     const on = switchOf(need(rest[0], "library agents use <tag> on|off"), "use");
-    cardIn(all, tag);
+    if (isOrchestrator(cardIn(all, tag))) throw new CliError(`@${tag} is an orchestrator: it leads a chat and is never asked as a worker. To lead one, ${PICK_WORDS.replace("<tag>", tag)}`, EXIT.usage);
     if ((all.always || []).includes(tag)) return { lines: [`Your agent can always use @${tag}.`], json: { tag, use: true } };
     // The tags whose card exists, as the page writes them: one left by an agent that is gone is no agent to name.
     const cards = new Set([...(all.saved || []), ...(all.shipped || []), ...(all.plugins || [])].map((c) => String(c.tag).toLowerCase()));
@@ -201,132 +269,11 @@ export async function runAgents(client, r) {
 }
 
 /** Why a card's models cannot run an agent now, where they cannot. @param {any} done @param {string} tag */
-const problemLines = (done, tag) => (done?.problems?.[tag] ? [`Its models cannot run an agent now: ${done.problems[tag]}`] : []);
-
-/** A team's models, or the chat's own. @param {string[] | undefined} m */
-const teamModels = (m) => (Array.isArray(m) && m.length ? m.join(", ") : "the chat's own");
-
-/** What a team says, line by line. @param {any} t @param {string[]} starts */
-function teamLines(t, starts) {
+const problemLines = (done, tag) => {
+  const w = done?.workerProblems?.[tag];
   return [
-    `${t.name} (\`${t.key}\`, ${t.shipped ? "ships with Filament" : "yours"})${t.line ? ` — ${t.line}` : ""}`,
-    `  lead: @${t.lead?.tag} (${t.lead?.name || ""}), runs on ${teamModels(t.leadModels)}`,
-    `  workers: ${(t.members || []).map((/** @type {any} */ m) => `@${m.card || m.tag}${m.card ? ` as ${m.name}` : ""}${m.own?.model ? ` on ${m.own.model}` : ""}`).join(", ") || "none"}`,
-    `  workers run on: ${teamModels(t.models)}`,
-    `  read-only: ${t.readOnly ? "yes" : "no"}`,
-    `  check: ${t.check || "none"}`,
-    `  your agent may use it: ${starts.includes(t.key) ? "yes" : "no"}`,
+    ...(done?.problems?.[tag] ? [`Its models cannot run an agent now: ${done.problems[tag]}`] : []),
+    ...(w?.default ? [`Its workers' models cannot run now: ${w.default}`] : []),
+    ...Object.entries(w?.byCard || {}).map(([t, why]) => `What @${t} runs on under it cannot run now: ${why}`),
   ];
-}
-
-/** The team a key or name names, or a usage error naming the list. @param {any} all @param {string} key */
-function teamIn(all, key) {
-  const k = key.trim().toLowerCase();
-  const t = [...(all.saved || []), ...(all.shipped || [])].find((x) => x.key === k || String(x.name).toLowerCase() === k);
-  if (!t) throw new CliError(`no team ${key}: filament library teams lists them`, EXIT.usage);
-  return t;
-}
-
-/**
- * A seat as a team keeps it, from the seat GET /teams shows: its card's tag (`card` where the seat has a name of its
- * own, whose id is that name), that name, its line, and the model and effort of its own (`own`), never its card's.
- * @param {any} m
- */
-const seatOf = (m) => ({
-  tag: String(m.card || m.tag),
-  ...(m.card ? { name: String(m.name) } : {}),
-  line: String(m.line || ""),
-  ...(m.own?.model ? { model: m.own.model } : {}),
-  ...(m.own?.effort ? { effort: m.own.effort } : {}),
-});
-
-/**
- * The team fields the flags give: --name, --lead, --members, --models, --lead-models, --read-only. A seat --members
- * names again keeps its own name, line, model and effort (the piped body's seats, else the team's); one new is the
- * card's alone.
- * @param {any} r @param {any[]} [seats]  the seats as they stand
- */
-function teamFields(r, seats = []) {
-  /** @type {Record<string, any>} */
-  const out = {};
-  const f = (/** @type {string} */ n) => flagValue(r.flags, n);
-  if (f("name")) out.name = f("name");
-  if (f("lead")) out.lead = tagOf(f("lead"));
-  if (f("members")) {
-    const left = [...seats];
-    out.members = listOf(f("members")).map((t) => {
-      const tag = tagOf(t);
-      const at = left.findIndex((m) => String(m?.tag || "").toLowerCase() === tag);
-      return at >= 0 ? left.splice(at, 1)[0] : { tag };
-    });
-  }
-  if (f("models")) out.models = listOf(f("models"));
-  if (f("lead-models")) out.leadModels = listOf(f("lead-models"));
-  if (f("read-only")) out.readOnly = switchOf(f("read-only"), "--read-only");
-  return out;
-}
-
-/**
- * `filament library teams …`. → the lines to say, and the answer for --json.
- * @param {any} client @param {any} r  the command's run, its words after `teams`
- * @returns {Promise<{ lines: string[], json: any }>}
- */
-export async function runTeams(client, r) {
-  const [sub = "list", ...rest] = r.words;
-  /** @type {any} */
-  const all = await client.get("/teams");
-  /** The config's list of the teams your agent may start (what `use` writes). @type {string[]} */
-  const listed = (all.agentTeams || []).map(String);
-  // Your defaults' own list, where they keep one, which a new chat takes over the config's (`subagents.teams`).
-  /** @type {any} */
-  const defaults = await client.get("/defaults/settings").catch(() => null);
-  const ownList = defaults?.sources?.["subagents.teams"] === "yours" && Array.isArray(defaults?.flat?.["subagents.teams"]) ? defaults.flat["subagents.teams"].map(String) : null;
-  const keyOf = (/** @type {string} */ n) => [...(all.saved || []), ...(all.shipped || [])].find((x) => x.key === n.toLowerCase() || String(x.name).toLowerCase() === n.toLowerCase())?.key ?? n;
-  const starts = [...new Set([...listed, ...(ownList || []).map(keyOf)])];
-  const ownWords = ownList ? [`Your defaults keep a list of their own (subagents.teams: ${ownList.join(", ") || "none"}), which new chats take over this one: filament set subagents.teams <names> --defaults changes it.`] : [];
-  if (sub === "list") {
-    const teams = [...(all.saved || []), ...(all.shipped || [])];
-    const rows = teams.map((t) => [t.key, t.name, `@${t.lead?.tag}`, (t.members || []).map((/** @type {any} */ m) => `@${m.tag}`).join(", "), t.readOnly ? "yes" : "no", t.shipped ? "Filament" : "yours", starts.includes(t.key) ? "may use" : ""]);
-    return { lines: [table([["KEY", "NAME", "LEAD", "WORKERS", "READ-ONLY", "WHOSE", "YOUR AGENT"], ...rows])], json: { teams, held: all.held || [], agentTeams: listed, ...(ownList ? { defaultsList: ownList } : {}) } };
-  }
-  if (sub === "show") {
-    const t = teamIn(all, need(rest.join(" "), "library teams show <key>"));
-    return { lines: teamLines(t, starts), json: t };
-  }
-  if (sub === "add") {
-    const from = flagValue(r.flags, "from");
-    const name = rest.join(" ").trim();
-    if (!name && !from) throw new CliError("usage: filament library teams add <name> --lead <tag> --members <tag,tag…> (or --from <key> to Duplicate one)", EXIT.usage);
-    const piped = await bodyIn(r);
-    const source = from ? teamIn(all, from) : null;
-    const body = { ...piped, ...teamFields(r, piped.members || (source?.members || []).map(seatOf)), ...(name ? { name } : {}), ...(source ? { from: source.key } : {}) };
-    /** @type {any} */
-    const done = await client.post("/teams", body);
-    return { lines: [`Saved the team ${done.team.name} (\`${done.team.key}\`)${done.team.from ? `, a Duplicate of \`${done.team.from}\`` : ""}.`, `Put it in charge of a chat with /team ${done.team.key}; your agent uses it by itself only once you say so: filament library teams use ${done.team.key} on.`], json: done.team };
-  }
-  if (sub === "edit") {
-    const t = teamIn(all, need(rest[0], "library teams edit <key> [--name …] [--members a,b] …"));
-    const piped = await bodyIn(r);
-    const body = { ...piped, ...teamFields(r, piped.members || (t.members || []).map(seatOf)), ...putBack(r, ["name", "lead", "members"]), ...(r.flags.reset === true ? { reset: true } : {}) };
-    if (!Object.keys(body).length) throw new CliError("say what changes: --name, --lead, --members, --models, --lead-models, --read-only, --put-back <fields> or --reset (a shipped team), or --json-stdin", EXIT.usage);
-    /** @type {any} */
-    const done = await client.put(`/teams/${encodeURIComponent(t.key)}`, body);
-    return { lines: [`${done.team.name} (\`${done.team.key}\`) changed: ${Object.keys(body).join(", ")}.`], json: done.team };
-  }
-  if (sub === "remove") {
-    const t = teamIn(all, need(rest[0], "library teams remove <key>"));
-    if (t.shipped) throw new CliError(`${t.name} ships with Filament and stays: filament library teams edit ${t.key} --reset puts it back as it ships`, EXIT.usage);
-    if (!(await sure(r, `Remove the team ${t.name}?`))) return { lines: ["Nothing removed."], json: { removed: null } };
-    /** @type {any} */
-    const done = await client.del(`/teams/${encodeURIComponent(t.key)}`);
-    return { lines: [`Removed the team \`${done.removed}\`.`], json: { removed: done.removed } };
-  }
-  if (sub === "use") {
-    const t = teamIn(all, need(rest[0], "library teams use <key> on|off"));
-    const on = switchOf(need(rest[1], "library teams use <key> on|off"), "use");
-    const teams = on ? [...new Set([...listed, t.key])] : listed.filter((k) => k !== t.key);
-    await client.put("/subagents/teams", { teams });
-    return { lines: [on ? `Your agent may start ${t.name} by itself in every chat that has not chosen its own.` : `Your agent no longer starts ${t.name} by itself.`, ...ownWords], json: { key: t.key, use: on, ...(ownList ? { defaultsList: ownList } : {}) } };
-  }
-  throw new CliError(`no library teams command "${sub}" — filament help library`, EXIT.usage);
-}
+};

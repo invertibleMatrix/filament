@@ -65,7 +65,7 @@ const NONE_MORE = { needs: [], works: [], done: [] };
  *   compacting?: () => ReadonlyMap<string, { at: number }>, there?: () => ReadonlyMap<string, { state: string, machine: { name: string } }>,
  *   onOpen: (row: NowRow) => void, onSeen: (chains: string[]) => void,
  *   onCount?: (needs: number, works: number) => void, onRows?: () => void, current?: () => string | null, marked?: () => string | null, seen?: (r: any) => boolean,
- *   beside?: (chain: string) => { main: string, name: string } | null, call?: typeof api, h?: typeof h,
+ *   call?: typeof api, h?: typeof h,
  *   drawIn?: (host: any, nodes: any[]) => void,
  *   place?: boolean, held?: () => number, onMoved?: () => void, paint?: (draw: () => void) => void,
  *   onMenu?: (row: NowRow, anchor: HTMLElement) => void, onDelete?: (row: NowRow) => void,
@@ -100,8 +100,7 @@ const NONE_MORE = { needs: [], works: [], done: [] };
  *   its button read each thread's state from the rows (sidebar.js `chatNow`); `current`: the chain of
  *   the chat open now, which stays placed, and whose own row (not its threads') is marked — unless `marked` says
  *   another, or none (a Space on screen: the reviewer of 10-29); `seen`: whether a thread's failure was seen
- *   (lib/failures-seen.js, the page's own); `beside`: a team on the side's chat, drawn as a line under the chat it works
- *   for (none: its own row, as the tray's card draws it); `h`: what draws its
+ *   (lib/failures-seen.js, the page's own); `h`: what draws its
  *   elements (the page's, or a test's fake DOM; the tray's card draws the same rows, HarnessV3-Native NA3b); `drawIn`:
  *   how a draw goes into its host — in place (dom.js `morphChildren`, the page's: a row drawn again is the element
  *   that stood, so the pointer resting on it keeps its hover and a press on it lands; the owner's of 11-01), or a fake
@@ -313,7 +312,7 @@ export function createNow(o) {
    * @param {boolean} [force]  the person's own press: nothing waits for the pointer
    */
   function refresh(force = false) {
-    groups = nowRows({ runs, folds, threads, chats: o.chats, unread: o.unread(), holders: o.holders(), commands: o.commands?.() || new Map(), comeBacks: o.comeBacks?.() || new Map(), idleWakes: o.idleWakes?.() || new Map(), wakesAgain: o.wakesAgain?.() || new Map(), stretches: o.stretches?.() || new Map(), flows: o.flows?.() || new Map(), apps: o.apps?.() || [], asked: o.asked?.() || new Map(), compacting: o.compacting?.() || new Map(), there: o.there?.() || new Map(), seen, now: Date.now(), beside: o.beside });
+    groups = nowRows({ runs, folds, threads, chats: o.chats, unread: o.unread(), holders: o.holders(), commands: o.commands?.() || new Map(), comeBacks: o.comeBacks?.() || new Map(), idleWakes: o.idleWakes?.() || new Map(), wakesAgain: o.wakesAgain?.() || new Map(), stretches: o.stretches?.() || new Map(), flows: o.flows?.() || new Map(), apps: o.apps?.() || [], asked: o.asked?.() || new Map(), compacting: o.compacting?.() || new Map(), there: o.there?.() || new Map(), seen, now: Date.now() });
     grouped = withThreads(groups, { chats: o.chats, made: (c) => stayRow(c, 0, { runs, chats: o.chats }) });
     const pressed = force || forced;
     forced = false;
@@ -397,21 +396,16 @@ export function createNow(o) {
 
   /**
    * What this Now draws: every group whole, or — the bar's own — a chat's row only where it stands here, with those that
-   * stay a while (`stayRow`) under Done, newest first — or, at work, under Working. A chat drawn as a line under a chat's
-   * row — a team on the side's at work — stays nowhere else where that row is here, and under Working where a hold keeps
-   * it from coming (the review of 11-01: it stood under Done, "finished", as its team worked). A lead that stays a while
-   * stays with its threads, as one group.
+   * stay a while (`stayRow`) under Done, newest first — or, at work, under Working. A lead that stays a while stays with
+   * its threads, as one group.
    */
   function viewOf() {
     if (!o.place) return grouped;
     // A Space's button running is no chat's: it stands here alone.
     const here = (/** @type {NowRow} */ r) => !!r.thread || !!r.space || placed.has(r.chain);
     const rows = [...grouped.needs, ...grouped.works, ...grouped.done].filter((r) => !r.thread && !r.space);
-    /** The chats drawn as lines under rows: theirs, and their threads'. @param {NowRow[]} list @returns {string[]} */
-    const lines = (list) => list.flatMap((r) => [...r.under.flatMap((u) => (u.chain ? [u.chain] : [])), ...lines(r.threads || [])]);
-    const rowed = new Set([...rows.flatMap((r) => [r.chain, ...(r.threads || []).map((t) => t.chain)]), ...lines(rows.filter(here))]);
-    const atWork = new Set(lines(rows));
-    const stays = [...placed].filter(([c]) => !rowed.has(c)).map(([c, since]) => stayRow(c, since, { runs, chats: o.chats, working: atWork.has(c) }));
+    const rowed = new Set(rows.flatMap((r) => [r.chain, ...(r.threads || []).map((t) => t.chain)]));
+    const stays = [...placed].filter(([c]) => !rowed.has(c)).map(([c, since]) => stayRow(c, since, { runs, chats: o.chats }));
     const stay = withThreads({ needs: [], works: stays.filter((r) => r.group === "works"), done: stays.filter((r) => r.group === "done") }, { chats: o.chats, made: (c) => stayRow(c, 0, { runs, chats: o.chats }) });
     const newest = (/** @type {NowRow} */ a, /** @type {NowRow} */ b) => groupAt(b) - groupAt(a);
     return {
@@ -532,24 +526,23 @@ export function createNow(o) {
   }
 
   /**
-   * A line under a row: an agent at work for its chat, a worker under its lead, a team on the side — under a thread in
-   * its lead's group (`sub`), one step further in, and there an agent of the thread's that asks you or failed says so in
-   * place of its age, in its tone.
+   * A line under a row: an agent at work for its chat — under a thread in its lead's group (`sub`), one step further in,
+   * and there an agent of the thread's that asks you or failed says so in place of its age, in its tone.
    * @param {import("./lib/now.js").NowLine} u @param {NowRow} r  the row it is under @param {number} now @param {boolean} [sub]
    */
   function lineEl(u, r, now, sub = false) {
-    /** Its own thread, in its chat; a team on the side's own chat. */
-    const go = () => o.onOpen({ ...r, key: u.key, chain: u.chain || r.chain, thread: u.thread, title: u.name, under: [] });
-    const title = u.thread ? `Open its thread: ${u.name}${u.yours ? " — you started it" : ""}${u.fact ? ` · ${u.fact}` : ""}` : `Open its chat: ${u.name}`;
-    const badge = u.tone === "asks" ? "needs" : u.tone === "error" ? "err" : u.waits ? "done" : null;
+    /** Its own thread, in its chat. */
+    const go = () => o.onOpen({ ...r, key: u.key, chain: r.chain, thread: u.thread, title: u.name, under: [] });
+    const title = `Open its thread: ${u.name}${u.yours ? " — you started it" : ""}${u.fact ? ` · ${u.fact}` : ""}`;
+    const badge = u.tone === "asks" ? "needs" : u.tone === "error" ? "err" : null;
     return mk("div", {
       class: `now-under${sub ? " is-sub" : ""}`, role: "button", tabindex: "0", "data-key": `line:${u.key}`, "data-flip": `line:${u.key}`, title, onclick: go,
       onkeydown: (/** @type {KeyboardEvent} */ e) => {
         if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); }
       },
     },
-      // An agent's maker's mark, turning in its ring while it works — a worker whose change waits for its lead has
-      // finished, one that asks you or failed wears its badge —; a team on the side's turn, its spinner.
+      // An agent's maker's mark, turning in its ring while it works — one that asks you or failed wears its badge —; one
+      // whose model is not known, a spinner.
       u.ranOn
         ? makerMark(mk, makerOf(u.ranOn), badge ? { small: true, badge } : { small: true, run: true })
         : mk("span", { class: "now-under-spin", html: ICONS.loader }),

@@ -15,7 +15,7 @@ import { CliError, EXIT } from "./client.js";
 import { flagValue } from "./flows.js";
 import { need } from "./library.js";
 
-export const THREADS_USAGE = "threads [list] <chat> | threads start <chat> --brief <words> [--title <t>] [--model <m>] [--provider <p>] [--effort <level>] [--folder <path>] [--on-machine <name>] [--notify] [--yes] [--copy] | threads letters <chat> | threads back <thread>";
+export const THREADS_USAGE = "threads [list] <chat> | threads start <chat> --brief <words> [--title <t>] [--as <orchestrator>] [--model <m>] [--provider <p>] [--effort <level>] [--folder <path>] [--on-machine <name>] [--notify] [--yes] [--copy] | threads letters <chat> | threads back <thread>";
 
 const enc = encodeURIComponent;
 /** What a thread does now, in words: one on another machine as its follower here last read it. */
@@ -28,7 +28,7 @@ const BACK_WAIT_MS = THREAD_BACK_MS + 5 * 60_000;
  * The start's flags that take words, by the thread tool's field each fills: `--on-machine` its machine, as `--machine`
  * names the Filament a command talks to (commands.js `ready`).
  */
-const WORD_FLAGS = /** @type {const} */ ([["title", "title"], ["model", "model"], ["provider", "provider"], ["effort", "effort"], ["folder", "folder"], ["on-machine", "machine"]]);
+const WORD_FLAGS = /** @type {const} */ ([["title", "title"], ["as", "as"], ["model", "model"], ["provider", "provider"], ["effort", "effort"], ["folder", "folder"], ["on-machine", "machine"]]);
 
 /** A chat in a line's words: its title and id. @param {{ id: string, title?: string }} c */
 const chatWords = (c) => `${c.title ? `"${c.title}" ` : ""}(${c.id})`;

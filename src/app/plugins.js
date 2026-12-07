@@ -220,7 +220,6 @@ export function pluginAgentCard(p, file, text) {
   return {
     tag: `${tagPart(p.name)}:${tagPart(own)}`,
     name: own.slice(0, 40),
-    partOf: null,
     goodFor,
     thinks: body.slice(0, SKILL_BODY_CAP),
     may,
@@ -229,6 +228,8 @@ export function pluginAgentCard(p, file, text) {
     sees: { view: "none", running: false, changes: null },
     mayRun: [],
     toolsOff,
+    meta: false,
+    workers: null,
     shipped: false,
     from: null,
     plugin: p.id,

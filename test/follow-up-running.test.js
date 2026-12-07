@@ -3,13 +3,13 @@
 // than strict). The loop's agent tool and a coding agent's send a follow-up to one still working as a message, read at
 // its next step, as a lead's worker tool does — no longer refused until its report. A coding agent's follow-up may name a
 // task of its own, so the work it asks for is tracked under it; a task another sub-agent works on now stays refused, in
-// words. Against a scripted registry (helpers/team.js `watched`).
+// words. Against a scripted registry (helpers/registry.js `watched`).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { watched } from "./helpers/team.js";
+import { watched } from "./helpers/registry.js";
 import { until } from "./helpers/wait.js";
 
 /**

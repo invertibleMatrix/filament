@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { effortsIn, modelList } from "../src/ui/harness/library/model-list.js";
 import { prettyModel } from "../src/ui/harness/lib/families.js";
 import { fakeH } from "./helpers/fake-dom.js";
-import { modelSelects } from "./helpers/team-view.js";
+import { modelSelects } from "./helpers/views-io.js";
 import { all, every } from "./helpers/agents-page.js";
 
 const member = (/** @type {string} */ id) => ({ id, effort: null, speed: null, thinking: null, window: null });

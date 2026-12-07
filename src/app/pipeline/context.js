@@ -191,10 +191,7 @@
  *   the request it works for): false keeps its memory tools, and the `x-filament-chain` of Filament's own calls for
  *   it, to its own project's sessions
  * @property {any} requested  the model name parsed: base, suffix effort, original
- * @property {{ model: string, team?: string } | null} agent  the agent loop the model name resolved to (`agent/<model>`),
- *   or null; the engine stage's team lead carries its team's key
- * @property {{ team: string } | null} [lead]  the session's team, led by the coding agent the name reaches (the engine
- *   stage's, HarnessV3-ACP AC6-3): the agent's turn leads it
+ * @property {{ model: string } | null} agent  the agent loop the model name resolved to (`agent/<model>`), or null
  * @property {any} route  the route (or the agent loop's synthetic route)
  * @property {string[]} [notes]  what the stages before the record changed about the request — the session's engine
  *   (Step 5 D1) — for the record's notes

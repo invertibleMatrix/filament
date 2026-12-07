@@ -284,8 +284,8 @@ describe("a fork of Claude's session weighs the person's note while it works (k1
     await said(t.runId, (e) => e.type === "round-cache", "Claude's call, read from its cache");
     const [opened] = since(from, "session/new");
     const listed = callsIn(seen).find((s) => s.what === "open" && s.sessionId === opened.sessionId).tools.map((/** @type {any} */ x) => x.name);
-    assert.ok(listed.includes("thread") && listed.includes("team"), JSON.stringify(listed));
-    const off = await shim.api(`/api/sessions/${encodeURIComponent(id)}/settings`, { method: "PATCH", body: { patch: { loop: { tools: { thread: false, team: false } } } } });
+    assert.ok(listed.includes("thread") && listed.includes("flow"), JSON.stringify(listed));
+    const off = await shim.api(`/api/sessions/${encodeURIComponent(id)}/settings`, { method: "PATCH", body: { patch: { loop: { tools: { thread: false, flow: false } } } } });
     assert.equal(off.status, 200, await off.clone().text());
     await weighed(t.runId, "look at lib/ too ~forktries");
     await until(() => since(from, "fork tried").length > 0 || null, "the fork's tries");
@@ -486,8 +486,8 @@ describe("a fork of Codex's thread weighs the person's note while it works (k16,
     const t = await turn(id, "~hooked ~cached");
     await said(t.runId, (e) => e.type === "round-cache", "Codex's call, read from its cache");
     const opened = lines(logs.seen).slice(from).find((s) => s.what === "open");
-    assert.ok(["thread", "team"].every((n) => opened.tools.some((/** @type {any} */ x) => x.name === n)), JSON.stringify(opened.tools.map((/** @type {any} */ x) => x.name)));
-    const off = await shim.api(`/api/sessions/${encodeURIComponent(id)}/settings`, { method: "PATCH", body: { patch: { loop: { tools: { thread: false, team: false } } } } });
+    assert.ok(["thread", "flow"].every((n) => opened.tools.some((/** @type {any} */ x) => x.name === n)), JSON.stringify(opened.tools.map((/** @type {any} */ x) => x.name)));
+    const off = await shim.api(`/api/sessions/${encodeURIComponent(id)}/settings`, { method: "PATCH", body: { patch: { loop: { tools: { thread: false, flow: false } } } } });
     assert.equal(off.status, 200, await off.clone().text());
     const r = await shim.api(`/api/runs/${encodeURIComponent(t.runId)}/steer`, { method: "POST", body: { kind: "note", text: "look at lib/ too", from: "chat", weigh: true } });
     assert.equal(r.status, 200, await r.clone().text());

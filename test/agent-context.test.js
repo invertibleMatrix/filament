@@ -86,7 +86,7 @@ describe("memory's blocks, lifted out of an agent's request (AC4-2)", () => {
 
   // (fails before: yes — the parity plan's k6: a coding agent never heard how Filament wants work done, the permission
   // pause, messages relayed mid-task, its context window, how a turn ends, nor never to stop Filament)
-  test("the loop's working rules stand for a harness chat's agent, in its own prompt's lines; a part's and a lead's less what their seat says", () => {
+  test("the loop's working rules stand for a harness chat's agent, in its own prompt's lines; a part's less what its seat says", () => {
     const body = { system: "Be brief.", messages: [{ role: "user", content: "hi" }] };
     const main = agentContext({ format: "anthropic", body: structuredClone(body), graph: false, work: "main" });
     assert.deepEqual(main.standing.map((b) => b.id), ["work", "threads"], "and when a thread, standing where its session lists the thread tool (version 132)");
@@ -100,9 +100,6 @@ describe("memory's blocks, lifted out of an agent's request (AC4-2)", () => {
     assert.deepEqual(part.standing.map((b) => b.id), ["role", "work"], "after its part");
     for (const line of [PROMPT.ambiguity, PROMPT.permission, PROMPT.steering, PROMPT.report]) assert.ok(!part.standing[1].text.includes(line), `its part says its own: ${line.slice(0, 30)}`);
     assert.ok(part.standing[1].text.includes(PROMPT.work));
-    const lead = agentContext({ format: "anthropic", body: structuredClone(body), graph: false, work: "lead" });
-    assert.ok(!lead.standing[0].text.includes(PROMPT.headWork), "a lead's own words say how it leads");
-    assert.match(lead.standing[0].text, /Never stop or restart it/);
     assert.deepEqual(agentContext({ format: "anthropic", body: structuredClone(body), graph: false }).standing, [], "none where the turn is no harness chat's");
   });
 
@@ -118,7 +115,7 @@ describe("memory's blocks, lifted out of an agent's request (AC4-2)", () => {
     // One source for when to ask: the loop's own line says the same.
     assert.ok(PROMPT.ask.startsWith("Use ask when the decision is genuinely the developer's — direction, risk, taste — and include your recommendation; when the answer is one of a few, give them as options, your recommendation first. "));
     assert.ok(!agentContext({ format: "anthropic", body: structuredClone(body), graph: false, work: "main" }).standing[0].text.includes("when the decision is genuinely"), "none without a question tool to name");
-    for (const who of /** @type {const} */ (["part", "lead"])) assert.ok(!agentContext({ format: "anthropic", body: structuredClone(body), graph: false, work: who, ask }).standing.some((b) => b.text.includes("when the decision is genuinely")), `${who}: nobody it asks mid-task`);
+    assert.ok(!agentContext({ format: "anthropic", body: structuredClone(body), graph: false, work: "part", ask }).standing.some((b) => b.text.includes("when the decision is genuinely")), "a part: nobody it asks mid-task");
     // Codex's and Antigravity's own, as their probes saw them (s4-standing, SS-08), and Grok Build's (t-grok-ask).
     assert.equal(agentOwnAsk({ type: "codex", acp: { command: "codex" } }), "request_user_input");
     assert.equal(agentOwnAsk({ type: "acp", acp: { command: "agy" } }), "ask_question");
@@ -138,18 +135,17 @@ describe("memory's blocks, lifted out of an agent's request (AC4-2)", () => {
     const text = agentContext({ format: "anthropic", body: structuredClone(body), graph: false, work: "main", ask: "ask_question", wakes }).standing[0].text;
     assert.ok(text.includes(`Filament puts the question on the developer's page, and the turn waits for their answer, which comes back as its result.\n${line}\n${PROMPT.permission}`), text);
     assert.ok(!agentContext({ format: "anthropic", body: structuredClone(body), graph: false, work: "main" }).standing[0].text.includes("come_back"), "none without a timer of its own to name");
-    for (const who of /** @type {const} */ (["part", "lead"])) assert.ok(!agentContext({ format: "anthropic", body: structuredClone(body), graph: false, work: who, wakes }).standing.some((b) => b.text.includes(line)), `${who}: no come_back of its own`);
+    assert.ok(!agentContext({ format: "anthropic", body: structuredClone(body), graph: false, work: "part", wakes }).standing.some((b) => b.text.includes(line)), "a part: no come_back of its own");
     // A sub-agent's run ends with its report: it sets no timer of its own.
     const part = agentContext({ format: "anthropic", body: structuredClone(body), graph: false, work: "part", wakes }).standing[0].text;
     assert.ok(part.includes(`${PROMPT.work}\n- Set no timer with your client's own schedule: your run ends with your report, and nothing of Filament's waits for it to fire.\n`), part);
-    assert.ok(!agentContext({ format: "anthropic", body: structuredClone(body), graph: false, work: "lead", wakes }).standing[0].text.includes("schedule"), "a lead keeps its own");
     // Named where come_back stands in for it: a main agent given the agent tool in the person's own chat (agent-tools.js
-    // `comesBack`), and a sub-agent; never a lead, a main agent without the agent tool, or another machine's agents' chat.
+    // `comesBack`), and a sub-agent; never a main agent without the agent tool, or another machine's agents' chat.
     // (fails before: yes — the reviewer's finding: the line went to every main agent, come_back offered or not)
     const named = (/** @type {any} */ o) => wakesNamed(wakes, { launch: true, theirs: false, ...o });
     assert.deepEqual(
-      [named({ seat: "main" }), named({ seat: "part", launch: false }), named({ seat: "lead" }), named({ seat: "main", launch: false }), named({ seat: "main", theirs: true }), named({ seat: null })],
-      ["schedule", "schedule", null, null, null, null],
+      [named({ seat: "main" }), named({ seat: "part", launch: false }), named({ seat: "main", launch: false }), named({ seat: "main", theirs: true }), named({ seat: null })],
+      ["schedule", "schedule", null, null, null],
     );
     assert.equal(wakesNamed(null, { seat: "main", launch: true, theirs: false }), null, "none of its own");
   });
@@ -177,8 +173,6 @@ describe("memory's blocks, lifted out of an agent's request (AC4-2)", () => {
     assert.match(String(main.standing[1].gone), /care with actions no longer stands/);
     const part = agentContext({ format: "anthropic", body: structuredClone(body), graph: false, work: "part", care: true });
     assert.ok(part.standing[1].text.includes(PROMPT.subagentCareAsk) && !part.standing[1].text.includes(PROMPT.careAsk), "a part does nothing hard to undo unless its task says to");
-    const lead = agentContext({ format: "anthropic", body: structuredClone(body), graph: false, work: "lead", care: true });
-    assert.ok(lead.standing[1].text.includes(PROMPT.leadCare), "a lead answers for its workers");
     assert.deepEqual(agentContext({ format: "anthropic", body: structuredClone(body), graph: false, work: "main" }).standing.map((b) => b.id), ["work", "threads"], "none where its own program gives them");
     assert.deepEqual(agentContext({ format: "anthropic", body: structuredClone(body), graph: false, care: true }).standing, [], "none where the turn is no harness chat's");
   });
@@ -259,13 +253,13 @@ describe("memory's blocks, lifted out of an agent's request (AC4-2)", () => {
     const { CODER_CHECKLIST_TOOL, CODER_TASKS_TOOL } = await import("../src/app/agent/tools.js");
     const { planAskLine } = await import("../src/core/task-graph.js");
     const { JUST_DO_TEXT } = await import("../src/ui/harness/lib/plan-ask.js");
-    const lines = { plan: String(PROMPT.plan), planOrGraph: String(PROMPT.planOrGraph), planOnGraph: String(PROMPT.planOnGraph), coder: CODER_GRAPH_TEXT.split("\n")[1] };
+    const lines = { plan: String(PROMPT.plan), planOnGraph: String(PROMPT.planOnGraph), coder: CODER_GRAPH_TEXT.split("\n")[1] };
     for (const [name, text] of Object.entries(lines)) {
       assert.match(text, /^Before you start work that breaks into more than one step|^- Before you start work that breaks into more than one step/, `${name}: before it starts, anything past one step`);
       assert.match(text, /never do work of more than one step with(out it| neither)/i, `${name}: never neither`);
       assert.match(text, /only a question you answer straight, or a single step, needs (none|neither)/i, `${name}: what needs none`);
     }
-    for (const text of [lines.planOrGraph, lines.planOnGraph, lines.coder, String(PROMPT.graph), CODER_TASKS_TOOL.description, CODER_CHECKLIST_TOOL.description, planAskLine()])
+    for (const text of [lines.planOnGraph, lines.coder, String(PROMPT.graph), CODER_TASKS_TOOL.description, CODER_CHECKLIST_TOOL.description, planAskLine()])
       assert.match(text, /work that branches \(a step with steps of its own\)|work that branches goes on it/i, `a tree goes on the graph: ${text.slice(0, 80)}`);
     for (const text of [String(PROMPT.graph), CODER_GRAPH_TEXT]) assert.match(text, /Just do it skips planning first, never the checklist or the graph/);
     assert.match(CODER_CHECKLIST_TOOL.description, /publish it before you start any work of more than one step/);
@@ -288,7 +282,6 @@ describe("memory's blocks, lifted out of an agent's request (AC4-2)", () => {
     assert.match(line, /its items are tasks of yours on this graph, p1, p2, … in the order you first gave them, each moved by its status \(doing starts it, done ends it\), and tasks change adds what pays to one by its id \(a check, needs\)\./);
     assert.match(line, /Work that branches \(a step with steps of its own\) goes on this graph, its steps as sub-tasks under it, and so does work whose pieces need one another or can run side by side, that runs on over many turns or past a compaction, or whose tasks must keep what it needs to go on/);
     assert.doesNotMatch(CODER_GRAPH_TEXT, /as tasks on this graph where you have none/);
-    assert.match(String(PROMPT.planOrGraph), /steps you take yourself one after another on the plan tool's checklist; work that branches \(a step with steps of its own\), or whose pieces need one another or can run side by side, runs on over many turns, or keeps notes, files and whole documents behind its tasks, on the tasks tool's graph \(below\)\. Only a question you answer straight, or a single step, needs neither/);
   });
 });
 
@@ -425,7 +418,7 @@ describe("Filament's own tools for a coding agent (AC4-2, AC4-5)", () => {
         return r.ok ? { ok: true, text: r.text, view: { tasks: r.graph?.tasks.length } } : { ok: false, error: r.error };
       },
     };
-    return { applied, tools: createAgentTools({ memory, memoryToolsOn: () => memoryOn, graphs: () => runner, turns: createAgentTurns(), subagents: () => null, membersOf: () => null }) };
+    return { applied, tools: createAgentTools({ memory, memoryToolsOn: () => memoryOn, graphs: () => runner, turns: createAgentTurns(), subagents: () => null }) };
   };
   const at = { cwd: "C:/p", upstream: "claude", chain: "ch_1", turn: "t_1", graph: true };
 
@@ -447,7 +440,7 @@ describe("Filament's own tools for a coding agent (AC4-2, AC4-5)", () => {
     const told = [];
     const r = await tools.call("tasks", { action: "add", goal: "ship", tasks: [{ id: "a", name: "A" }] }, { ...at, emit: (ev) => told.push(ev) });
     assert.match(r.text, /^Added a\./);
-    assert.deepEqual(applied.map((x) => [x.chain, x.opts]), [["ch_1", { crew: "agent", solo: true, cwd: "C:/p" }]], "the call's folder, where what its tasks change is read (E41 P2 case 11)");
+    assert.deepEqual(applied.map((x) => [x.chain, x.opts]), [["ch_1", { solo: true, cwd: "C:/p" }]], "the call's folder, where what its tasks change is read (E41 P2 case 11)");
     assert.deepEqual(told, [{ type: "graph", graph: { tasks: 1 } }]);
     const refused = await tools.call("tasks", { action: "add", goal: "ship", tasks: [{ id: "a", name: "A", by: "sub-agent" }] }, at);
     assert.deepEqual([refused.isError, refused.text], [true, `a: by is no field of a task — its fields are id, name, needs, writes, acceptance, check, goal, steps, thread, found_by, under\nThe call: ${TASK_CALLS.add}`]);
@@ -512,18 +505,19 @@ describe("Filament's MCP server for a session given only Filament's own tools", 
   });
 
   // (fails before: yes — the review of 11-08: the team's and the flow's lines keyed on the session's flags, while each
-  // tool is listed only where its chat resolves, so an agent was told of a tool it did not have)
-  test("the team's and the flow's tools are named only where the session's list has them", async () => {
+  // tool is listed only where its chat resolves, so an agent was told of a tool it did not have; the team's went with
+  // Teams, the plan's p8)
+  test("the flow tool is named only where the session's list has it", async () => {
     /** @param {string[]} names */
     const server = (names) =>
       new McpToolServer({
-        bridge: { contextForMcpToken: () => ({ conv: null, turn: null, cwd: "C:/p", upstream: { id: "codex", acp: {} }, native: false, chain: "ch_1", graph: true, beside: true, flow: true }), hands: { readTextFile: async () => ({ content: "" }) } },
+        bridge: { contextForMcpToken: () => ({ conv: null, turn: null, cwd: "C:/p", upstream: { id: "codex", acp: {} }, native: false, chain: "ch_1", graph: true, flow: true }), hands: { readTextFile: async () => ({ content: "" }) } },
         tools: { ...own, list: () => names.map((name) => ({ name, description: name, inputSchema: { type: "object" } })) },
       });
     const without = (await ask(server(["tasks"]), { method: "initialize", params: {} })).result.instructions;
-    assert.ok(!without.includes("`team`") && !without.includes("`flow`"), without);
-    const given = (await ask(server(["tasks", "team", "flow"]), { method: "initialize", params: {} })).result.instructions;
-    assert.ok(given.includes(" Its `team` sends a team to work beside this chat") && given.includes(" Its `flow` designs a flow"), given);
+    assert.ok(!without.includes("`flow`"), without);
+    const given = (await ask(server(["tasks", "flow"]), { method: "initialize", params: {} })).result.instructions;
+    assert.ok(given.includes(" Its `flow` designs a flow") && !given.includes("`team`"), given);
   });
 
   // (fails before: yes — the review of 11-08: the words sent a client's own memory away where Filament's memory was off,

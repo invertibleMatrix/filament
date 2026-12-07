@@ -4,8 +4,8 @@
 // choice on, off by default: then the new worktree is given a copy of them, uncommitted, and the folder keeps its own.
 // Against real repositories under the system's temp folder: what the worktree gets (changed, added, deleted and
 // untracked files, nothing git ignores, no embedded repository), no commit on its branch past its start, the folder byte
-// for byte as it was; teams beside and the flow's runner asking for it only where the person did; the words the flow's
-// card and its main agent read.
+// for byte as it was; an orchestrator box's start and the flow's runner asking for it only where the person did; the
+// words the flow's card and its main agent read.
 import { test, describe, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -14,12 +14,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bringUncommitted } from "../src/adapters/git/carry.js";
 import { leftBehind, ownWorktree } from "../src/adapters/git/places.js";
-import { createTeamsBeside } from "../src/app/teams-beside.js";
 import { createFlowRunner } from "../src/app/flow-runner.js";
 import { createFlowStore } from "../src/services/flow-store.js";
 import { SHIPPED_CARDS } from "../src/services/agent-cards.js";
 import { OWN_CARDS } from "./helpers/flow-cards.js";
-import { SHIPPED_TEAMS } from "../src/services/teams.js";
 import { worksIn } from "../src/core/flow.js";
 import { flowRoutes } from "../src/http/admin/flows.js";
 import { createRouter } from "../src/http/router.js";
@@ -185,60 +183,61 @@ describe("a new worktree given the folder's uncommitted files (carry.js bringUnc
 });
 
 /**
- * Teams beside over fakes, as flow-parts.test.js holds them: chats made, turns posted, places asked — each in `order`,
- * the places' own list. @param {any} places
+ * A flow's runner over fakes whose first box is the shipped Orchestrator, which writes: chats made, turns posted, places
+ * asked — each in `order`, the places' own list. @param {any} places
  */
-function besideWorld(places) {
+function boxWorld(places) {
   /** @type {Map<string, any>} */
   const chains = new Map([["c1", { id: "c1", kind: "harness", meta: {} }]]);
   /** @type {string[]} */
   const order = places.order;
   let n = 0;
-  const teamsList = Object.entries(SHIPPED_TEAMS).map(([key, t]) => ({ key, name: t.name, readOnly: /** @type {any} */ (t).readOnly === true, models: [], leadModels: [], leadModel: null, lead: { tag: t.lead, name: t.name }, most: null, fired: { notify: false, verify: false } }));
-  const archive = {
-    getChain: (/** @type {string} */ id) => chains.get(id) || null,
-    // As the archive reads a head and writes keys: none for a chat it does not hold.
-    chainHead: (/** @type {string} */ id) => (chains.has(id) ? { id, kind: chains.get(id).kind || "interactive" } : null),
-    mergeMeta: (/** @type {string} */ id, /** @type {any} */ patch) => (chains.has(id) ? Object.assign(chains.get(id).meta, patch) : null),
-    mainOf: (/** @type {string} */ id) => chains.get(id)?.beside || null,
-    besideOf: (/** @type {string} */ main) => [...chains.values()].filter((c) => c.beside === main).map((c) => c.id),
+  const roster = {
+    cards: Object.entries(SHIPPED_CARDS).map(([tag, c]) => ({ tag, name: c.name, goodFor: c.goodFor, may: /** @type {any} */ (c).may, meta: /** @type {any} */ (c).meta === true })),
+    teams: [],
   };
-  const beside = createTeamsBeside({
-    archive: () => archive,
+  const runner = createFlowRunner({
+    store: createFlowStore({ dir: null }),
+    archive: () => ({
+      getChain: (/** @type {string} */ id) => chains.get(id) || null,
+      mergeMeta: (/** @type {string} */ id, /** @type {any} */ patch) => (chains.has(id) ? Object.assign(chains.get(id).meta, patch) : null),
+      besideOf: () => [],
+      threadsOf: () => ({ started: [], lead: null }),
+    }),
+    registry: () => ({ notice: () => ({ ok: true }), get: () => null, list: () => [] }),
     sessions: {
-      launchInfo: () => ({ cwd: "H:/repo", model: "m-1", full: "m-1" }),
-      settingsOf: () => ({ effective: { subagents: {} }, sources: {} }),
-      recordFor: async () => "<main-chat>the record</main-chat>",
       create: (/** @type {any} */ o) => {
         const id = `t${++n}`;
         order.push(`chat ${id}`);
-        chains.set(id, { id, kind: "team", beside: o.beside, cwd: o.cwd, meta: {} });
+        chains.set(id, { id, kind: "interactive", thread: o.thread, cwd: o.cwd, meta: {} });
         return { id };
       },
+      launchInfo: () => ({ cwd: "H:/repo", model: "m-1", full: "m-1" }),
+      settingsOf: () => ({ effective: {} }),
       besideFacts: () => ({ busy: true, asking: false, turns: 1, last: null }),
-      teamMark: (/** @type {string} */ _main, /** @type {any} */ m) => ({ ...m, afterTurn: 1 }),
-      cancelTurn: () => false,
     },
-    teams: /** @type {any} */ ({ find: (/** @type {unknown} */ k) => teamsList.find((t) => t.key === String(k ?? "")) || null, list: () => teamsList }),
-    registry: () => ({ list: () => [], modelChoice: async (/** @type {string} */ name) => ({ model: name, why: "" }), cardModels: () => [] }),
-    postTurn: async (chain) => {
+    places,
+    roster: () => roster,
+    postTurn: async (/** @type {string} */ chain) => {
       order.push(`turn ${chain}`);
       return { status: 200, body: null };
     },
-    reach: { busy: () => false, post: async () => ({ status: 200, body: null }), steer: () => ({ ok: false }) },
-    remove: async () => {},
-    events: { publish: () => {} },
+    events: { publish: () => {}, subscribe: () => () => {} },
     now: () => 0,
-    settleMs: 0,
-    places,
   });
-  return { beside, chains, order };
+  /** A flow of the box and a gate after it, its Bring as given, started. @param {boolean} bring */
+  const start = async (bring) => {
+    const d = runner.create("c1", { goal: "build it", title: "Build", steps: [{ boxes: [{ kind: "agent", agent: "orchestrator", meta: true, words: "Build it.", id: "build" }] }, { boxes: [{ agent: "reviewer", words: "Gate.", id: "check", gate: true, needs: ["build"] }] }] });
+    if (bring) runner.edit("c1", d.id, { bring: true });
+    runner.start("c1", d.id);
+    for (let i = 0; i < 15; i++) await new Promise((r) => setImmediate(r));
+    return runner.get("c1", d.id);
+  };
+  return { runner, chains, order, start };
 }
 
-describe("teams beside bring the edits where the flow's fire asks (OA5)", () => {
-  const MADE = { ok: true, name: "flow-x", branch: "flow-x", folder: "H:/repo-flow-x", cwd: "H:/repo-flow-x", main: "H:/repo", place: "H:/repo", commit: "abc123" };
-  // (the plan's p6) Builders builds it: it does the four build teams' work.
-  const FIRE = { team: "builders", ask: "Your part: Build it.", by: "flow", flow: { id: "f1", box: "build" } };
+describe("an orchestrator box brings the edits where the flow asks (OA5)", () => {
+  const MADE = { ok: true, name: "flow-build", branch: "flow-build", folder: "H:/repo-flow-build", cwd: "H:/repo-flow-build", main: "H:/repo", place: "H:/repo", commit: "abc123" };
   /** @param {any} answer  what `bring` answers */
   const placesOf = (answer) => {
     const p = {
@@ -260,62 +259,90 @@ describe("teams beside bring the edits where the flow's fire asks (OA5)", () => 
   };
 
   // (fails before: yes — `bring` was never asked, and the place said nothing of it)
-  test("asked: the folder's uncommitted files copied in before its chat is made and its lead starts, said on its place", async () => {
+  test("asked: the folder's uncommitted files copied in before its chat is made and its orchestrator starts, said on its place", async () => {
     const places = placesOf({ ok: true, files: ["a.txt", "new.txt"], stays: [] });
-    const w = besideWorld(places);
-    const row = await w.beside.fire("c1", { ...FIRE, own: { name: "flow-x", bring: true } });
-    assert.deepEqual(places.brought, [["H:/repo", "H:/repo-flow-x", "abc123"]], "from the place it was made from, at the commit it was made at");
-    assert.deepEqual(w.order, ["brought", "chat t1", "turn t1"], "before its chat is made and its lead reads a file");
-    assert.deepEqual(row.place, { kind: "worktree", name: "flow-x", branch: "flow-x", folder: "H:/repo-flow-x", cwd: "H:/repo-flow-x", brought: { files: 2, stays: [] } });
-    assert.deepEqual(w.chains.get(row.id).meta.beside.place.brought, { files: 2, stays: [] }, "kept with it");
+    const w = boxWorld(places);
+    const f = await w.start(true);
+    assert.deepEqual(places.brought, [["H:/repo", "H:/repo-flow-build", "abc123"]], "from the place it was made from, at the commit it was made at");
+    assert.deepEqual(w.order, ["brought", "chat t1", "turn t1"], "before its chat is made and its orchestrator reads a file");
+    assert.deepEqual(f.place, { kind: "worktree", name: "flow-build", branch: "flow-build", folder: "H:/repo-flow-build", cwd: "H:/repo-flow-build", brought: { files: 2, stays: [] } });
+    assert.deepEqual(w.chains.get("t1").meta.flowBox.place.brought, { files: 2, stays: [] }, "kept with its chat");
   });
 
-  test("not asked — the default — nothing is brought; a box after the first, in the flow's worktree, brings nothing", async () => {
+  test("not asked — the default — nothing is brought", async () => {
     const places = placesOf({ ok: true, files: ["a.txt"], stays: [] });
-    const w = besideWorld(places);
-    const row = await w.beside.fire("c1", { ...FIRE, own: { name: "flow-x" } });
+    const w = boxWorld(places);
+    const f = await w.start(false);
     assert.deepEqual(places.brought, []);
-    assert.equal("brought" in /** @type {any} */ (row.place), false);
-    await w.beside.fire("c1", { ...FIRE, own: { use: { kind: "worktree", name: "flow-x", branch: "flow-x", folder: "H:/repo-flow-x", cwd: "H:/repo-flow-x" }, bring: true } });
-    assert.deepEqual(places.brought, [], "a worktree in use is given nothing again");
+    assert.equal(f.place?.kind, "worktree");
+    assert.equal("brought" in /** @type {any} */ (f.place), false);
+    assert.deepEqual(w.order, ["chat t1", "turn t1"]);
   });
 
-  test("a copy that fails takes the worktree back and refuses the fire in words: no chat, no turn", async () => {
+  test("a copy that fails takes the worktree back and fails the box in words: no chat, no turn", async () => {
     const places = placesOf({ ok: false, error: "git restore exited 128" });
-    const w = besideWorld(places);
-    await assert.rejects(w.beside.fire("c1", { ...FIRE, own: { name: "flow-x", bring: true } }), /your uncommitted edits could not be brought into its worktree: git restore exited 128/);
-    assert.deepEqual(places.back, ["H:/repo-flow-x"]);
+    const w = boxWorld(places);
+    const f = await w.start(true);
+    const box = f.steps[0].boxes[0];
+    assert.equal(box.state, "failed");
+    assert.match(String(box.error), /your uncommitted edits could not be brought into its worktree: git restore exited 128/);
+    assert.equal(box.failedOn, "bring");
+    assert.deepEqual(places.back, ["H:/repo-flow-build"]);
     assert.deepEqual(w.order, ["brought"], "no chat made, no turn posted");
   });
 });
 
 describe("the flow's runner asks for it only where the person switched it on (OA5)", () => {
   const ROSTER = {
-    cards: [...Object.entries(SHIPPED_CARDS).map(([tag, c]) => ({ tag, name: c.name, goodFor: c.goodFor })), ...OWN_CARDS.map(({ tag, name, goodFor }) => ({ tag, name, goodFor }))],
-    teams: Object.entries(SHIPPED_TEAMS).map(([key, t]) => ({ key, name: t.name, readOnly: /** @type {any} */ (t).readOnly === true })),
+    cards: [
+      ...Object.entries(SHIPPED_CARDS).map(([tag, c]) => ({ tag, name: c.name, goodFor: c.goodFor, may: /** @type {any} */ (c).may, meta: /** @type {any} */ (c).meta === true })),
+      ...OWN_CARDS.map(({ tag, name, goodFor, may }) => ({ tag, name, goodFor, may, meta: false })),
+    ],
+    teams: [],
   };
   const TREE = { kind: "worktree", name: "flow-a-lexer", branch: "flow-a-lexer", folder: "H:/repo-flow-a-lexer", cwd: "H:/repo-flow-a-lexer" };
-  const LEXER = { goal: "build a lexer", title: "A lexer", steps: [{ boxes: [{ kind: "team", agent: "builders", words: "Build it.", id: "build" }] }, { boxes: [{ agent: "skeptic", words: "Gate.", id: "check", gate: true, needs: ["build"] }] }] };
+  const LEXER = { goal: "build a lexer", title: "A lexer", steps: [{ boxes: [{ kind: "agent", agent: "orchestrator", meta: true, words: "Build it.", id: "build" }] }, { boxes: [{ agent: "skeptic", words: "Gate.", id: "check", gate: true, needs: ["build"] }] }] };
   /** @param {{ uncommitted?: ((id: string) => Promise<import("../src/adapters/git/places.js").LeftBehind>) | null }} [o] */
   const world = ({ uncommitted = null } = {}) => {
     /** @type {any[]} */
     const fired = [];
     /** @type {string[]} */
     const asked = [];
+    /** @type {Map<string, any>} */
     const chains = new Map([["c1", { id: "c1", kind: "harness", meta: {} }]]);
+    /** @type {Record<string, any>} */
+    const facts = {};
     const runner = createFlowRunner({
       store: createFlowStore({ dir: null }),
-      archive: () => ({ getChain: (/** @type {string} */ id) => chains.get(id) || null, mergeMeta: () => ({}), besideOf: () => [] }),
-      registry: () => ({ notice: () => ({ ok: true }), get: () => null }),
-      besides: () => ({
-        fire: async (/** @type {string} */ _main, /** @type {any} */ input) => {
-          fired.push(input);
-          return { id: `t${fired.length}`, state: "working", place: input.own?.use || { ...TREE, ...(input.own?.bring ? { brought: { files: 3, stays: [] } } : {}) } };
-        },
-        row: () => null,
-        list: () => [],
+      archive: () => ({
+        getChain: (/** @type {string} */ id) => chains.get(id) || null,
+        mergeMeta: (/** @type {string} */ id, /** @type {any} */ p) => (chains.has(id) ? Object.assign(chains.get(id).meta, p) : null),
+        besideOf: () => [],
+        threadsOf: () => ({ started: [], lead: null }),
       }),
-      sessions: { besideFacts: () => ({ last: null }) },
+      registry: () => ({ notice: () => ({ ok: true }), get: () => null, list: () => [] }),
+      sessions: {
+        create: (args) => {
+          const id = `t${fired.length}`;
+          chains.set(id, { id, kind: "interactive", thread: args.thread, meta: {} });
+          facts[id] = { busy: true, asking: false, turns: 1, last: null };
+          return { id };
+        },
+        launchInfo: () => ({ cwd: "H:/repo", model: "m-1", full: "m-1" }),
+        settingsOf: () => ({ effective: {} }),
+        besideFacts: (id) => facts[id] || { last: null },
+      },
+      places: {
+        own: async (_cwd, name) => {
+          fired.push({ own: { name } });
+          return { ok: true, ...TREE, name, branch: name, main: "H:/repo", place: "H:/repo", commit: "c0" };
+        },
+        bring: async () => {
+          if (fired.length) fired.at(-1).own.bring = true;
+          return { ok: true, files: ["a.txt", "b.txt", "c.txt"], stays: [] };
+        },
+        takeBack: async () => null,
+      },
       roster: () => ROSTER,
       postTurn: async () => ({ status: 200, body: null }),
       events: { publish: () => {}, subscribe: () => () => {} },
@@ -398,23 +425,23 @@ describe("the words: the draft's, the worktree's, the main agent's (OA5)", () =>
 
   // (fails before: yes — nothing said the folder's uncommitted files stay behind, and nothing offered to bring them)
   test("a draft says plainly that your uncommitted files stay here, or that they are copied in; nothing where there is nothing to say", () => {
-    assert.equal(bringNote(draft(), 3), "Its first team that writes starts a new branch from your folder's last commit, so your 3 uncommitted files stay here.");
-    assert.equal(bringNote(draft(), 1), "Its first team that writes starts a new branch from your folder's last commit, so your uncommitted file stays here.");
-    assert.equal(bringNote(draft({ bring: true }), 3), "Its first team that writes starts a new branch from your folder's last commit, and your 3 uncommitted files are copied into it as uncommitted edits: nothing is committed, and your folder keeps them.");
-    assert.equal(bringNote(draft({ bring: true }), 0), "Its first team that writes starts a new branch from your folder's last commit, and what is uncommitted in your folder as it starts is copied into it as uncommitted edits: nothing is now.");
+    assert.equal(bringNote(draft(), 3), "Its first writing box starts a new branch from your folder's last commit, so your 3 uncommitted files stay here.");
+    assert.equal(bringNote(draft(), 1), "Its first writing box starts a new branch from your folder's last commit, so your uncommitted file stays here.");
+    assert.equal(bringNote(draft({ bring: true }), 3), "Its first writing box starts a new branch from your folder's last commit, and your 3 uncommitted files are copied into it as uncommitted edits: nothing is committed, and your folder keeps them.");
+    assert.equal(bringNote(draft({ bring: true }), 0), "Its first writing box starts a new branch from your folder's last commit, and what is uncommitted in your folder as it starts is copied into it as uncommitted edits: nothing is now.");
     assert.equal(bringNote(draft(), 0), null, "nothing uncommitted, the switch off: nothing to say");
     assert.equal(bringNote(draft(), null), null, "no worktree would be made");
-    assert.equal(bringNote(draft({ steps: [{ why: "", boxes: [{ id: "read", kind: "team", writes: false }] }] }), 3), null, "no team that writes");
+    assert.equal(bringNote(draft({ steps: [{ why: "", boxes: [{ id: "read", kind: "team", writes: false }] }] }), 3), null, "no writing box");
     assert.equal(bringNote(draft({ state: "running" }), 3), null);
     assert.equal(BRING_WORDS.label, "Bring my uncommitted edits");
   });
 
   test("its worktree says what it was given — the tooltip that it was made from the last commit stays — and the main agent hears it", () => {
-    const title = "H:/repo-flow-x\nMade from your folder's last commit when its first team that writes started; every box after it works there, never in your folder. Nothing is merged: the branch is yours to merge, or to let go";
+    const title = "H:/repo-flow-x\nMade from your folder's last commit when its first writing box started; every box after it works there, never in your folder. Nothing is merged: the branch is yours to merge, or to let go";
     assert.deepEqual(worksWords({ place: tree }), { words: "Works in its own worktree · branch flow-x", title, worktree: true }, "not asked: as it was");
     assert.deepEqual(worksWords({ place: { ...tree, brought: { files: 3, stays: [] } } }), { words: "Works in its own worktree · branch flow-x · your 3 uncommitted files brought", title: `${title}\nYour 3 uncommitted files were copied in as uncommitted edits; your folder keeps them.`, worktree: true });
     assert.deepEqual(worksWords({ place: { ...tree, brought: { files: 0, stays: ["nested"] } } }), { words: "Works in its own worktree · branch flow-x · nothing uncommitted to bring", title: `${title}\nNothing was uncommitted in your folder to copy in. nested stayed: not a plain file.`, worktree: true });
-    assert.equal(worksIn({ ...tree, brought: { files: 1, stays: [] } }), "Works in: the worktree H:/repo-flow-x, on branch flow-x — made from the folder's last commit when its first team box that writes started, the folder's uncommitted file copied in, uncommitted; every box after it works there, never in your folder, and nothing of it is merged.");
+    assert.equal(worksIn({ ...tree, brought: { files: 1, stays: [] } }), "Works in: the worktree H:/repo-flow-x, on branch flow-x — made from the folder's last commit when its first writing box started, the folder's uncommitted file copied in, uncommitted; every box after it works there, never in your folder, and nothing of it is merged.");
     assert.match(worksIn(/** @type {any} */ (tree)), /started; every box after it works there/, "not asked: as it was");
   });
 

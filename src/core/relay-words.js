@@ -1,15 +1,32 @@
 // @ts-check
 // A message Filament relays into an agent's turn while it works, in the words its model reads: under whose it is — the
-// developer's, a team's lead's, the main agent's, Filament's own — with how many, to acknowledge before acting on them.
-// One text for Filament's own loop, which carries them with a round's results (agent/loop.js), its workers' and leads'
-// turns (app/agent-worker.js `workerNote`, app/agent-lead.js), and a coding agent with no way into its running turn,
+// developer's, the main agent's, Filament's own — with how many, to acknowledge before acting on them. One text for
+// Filament's own loop, which carries them with a round's results (agent/loop.js), its sub-agents' turns
+// (app/agent-worker.js `workerNote`), and a coding agent with no way into its running turn,
 // whose tail of Filament's next tool answer carries the developer's (app/acp-turn.js `deliver`) — so the parity judge
 // reads the developer's words there as theirs (core/parity/harness.js `readingOf`). And the prompt that carries a
 // coding agent's turn on once Filament cancelled it at a step, written and read back here alone.
 import { shortHash } from "./hash.js";
 
+/**
+ * Whose word a note to a sub-agent is when Filament itself speaks, why a coding agent's call was refused: neither the
+ * main agent's nor the developer's.
+ */
+export const FILAMENT = "filament";
+/**
+ * Whose stop ended a run, and what it ended, as the run's last words say ("the agent stopped this task"): the
+ * developer's turn; or a task that was another's to end — the agent's whose task graph dropped it (HarnessV3-TaskGraph
+ * G2), Filament's own, or a team worker's lead's on a run kept from before Teams became orchestrators. The loop's and a
+ * coding agent's turn say it alike. @param {string | null | undefined} from
+ */
+export const whoseStop = (from) =>
+  from === "lead" ? { who: "your team's lead", what: "task" } : from === "agent" ? { who: "the agent", what: "task" } : from === FILAMENT ? { who: "Filament", what: "task" } : { who: "the developer", what: "turn" };
+
 export const STEERING_HEAD = "Message from the developer, relayed by Filament";
-/** A team's worker hears its lead's messages apart from the developer's, in their own block (HarnessV3-AtHome P2). */
+/**
+ * A team's worker heard its lead's messages apart from the developer's, in their own block (HarnessV3-AtHome P2): none
+ * is sent since Teams became orchestrators, and a conversation kept from before reads them as words (agent/loop.js).
+ */
 export const LEAD_HEAD = "Message from your team's lead, relayed by Filament";
 /**
  * The same for a sub-agent, from the session's agent that launched it: a graph task's planner (HarnessV3-TaskGraph-v2
@@ -17,14 +34,14 @@ export const LEAD_HEAD = "Message from your team's lead, relayed by Filament";
  */
 export const AGENT_HEAD = "Message from the main agent, relayed by Filament";
 /**
- * The head of Filament's own block of words to a worker (`FILAMENT`, looks.js) — a stuck one sent to its lead
- * (HarnessV3-TaskGraph-v2 TG2-D59), why a call of a coding agent's was refused: neither the developer's nor its lead's.
+ * The head of Filament's own block of words to a sub-agent (`FILAMENT`), why a call of a coding agent's was refused:
+ * neither the developer's nor the main agent's.
  */
 export const FILAMENT_HEAD = "Word from Filament, which runs this session and answers your permission requests";
 
 /**
  * Who sent words that wait for a coding agent's next step: the person, or Filament — its own words, or another's it
- * relays (a sub-agent's lead's, the agent that planned its task), which say whose inside them.
+ * relays (the agent that launched a sub-agent or planned its task), which say whose inside them.
  * @typedef {"person" | "filament"} SentBy
  */
 /** Whose words a part of a carry-on prompt is, said ahead of them. @param {SentBy} by */

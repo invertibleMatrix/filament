@@ -71,22 +71,20 @@ test("the Side tab's own words: none of the launcher's (spawn, view, aggressive,
 });
 
 // (fails before: yes — each of these said "sub-agent")
-test("the words where both kinds are in view say which: a sub-agent, the main agent's, a team's workers", async () => {
+test("the words where both kinds are in view say which: a sub-agent, the main agent's", async () => {
   const { turnStateWords, settingChangeWords } = await import("../src/ui/harness/lib/labels.js");
-  const { leaderState, whoOfTask, carryOnWords } = await import("../src/ui/harness/lib/team.js");
+  const { whoOfTask, carryOnWords } = await import("../src/ui/harness/lib/agent-words.js");
   const { deliveredWords } = await import("../src/ui/harness/conversation/turn.js");
   const { OUTCOME_FILTERS } = await import("../src/ui/lib/outcomes.js");
   const { SECTIONS } = await import("../src/ui/lib/settings/knobs.js");
-  assert.deepEqual([turnStateWords({ to: "waiting", why: "its background agents" }), turnStateWords({ to: "waiting", why: "the developer's" }), turnStateWords({ to: "waiting", why: "x" }, true)],
-    ["waiting for its agents", "waiting for your agent", "waiting for its workers"]);
-  assert.deepEqual([leaderState({ live: false, paused: false, waits: false, atWork: 2, team: false }).title, leaderState({ live: false, paused: false, waits: false, atWork: 2, team: true }).title],
-    ["Its agents are at work", "Its workers are at work"]);
+  assert.deepEqual([turnStateWords({ to: "waiting", why: "its background agents" }), turnStateWords({ to: "waiting", why: "the developer's" })],
+    ["waiting for its agents", "waiting for your agent"]);
   assert.deepEqual([whoOfTask("sub-agent").word, whoOfTask("explorer").word], ["Agent", "Explorer"]);
-  assert.equal(carryOnWords("t3", { resumes: null, crew: "agent" }), "I sent t3 back to a new agent — carry on.");
+  assert.equal(carryOnWords("t3", { resumes: null }), "I sent t3 back to a new agent — carry on.");
   assert.equal(deliveredWords({ deliveries: 1 }), "with 1 message from agents");
   // A flow's start told to the main agent is Filament's word, not an agent's (HarnessV4_OneAgent_Plan OA3, OA-D8).
   assert.equal(deliveredWords({ deliveries: 1, flowStarts: 1 }), "with the flow you started");
   assert.equal(deliveredWords({ deliveries: 4, flowStarts: 2, shellExits: 1 }), "with the 2 flows you started and 1 message from agents and 1 background shell exit");
-  assert.deepEqual(OUTCOME_FILTERS.map((f) => f.label), ["All", "Turns", "Agents", "Team workers"]);
+  assert.deepEqual(OUTCOME_FILTERS.map((f) => f.label), ["All", "Turns", "Agents"]);
   assert.equal(SECTIONS.find((/** @type {any} */ s) => s.id === "agents")?.title, "Engine and agents");
 });

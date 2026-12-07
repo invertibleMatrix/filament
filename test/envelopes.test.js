@@ -88,7 +88,8 @@ test("a report's subject is its first line's, bold or not; none is none; and eve
   const long = subjectOf(`Subject: ${"x".repeat(300)}`);
   assert.deepEqual([long.length, long.endsWith("…")], [SUBJECT_CHARS, true]);
   assert.ok(PROMPT_VERSION >= 43, "the subject lines came in version 43");
-  for (const k of /** @type {const} */ (["subagentReport", "workerReport"])) assert.match(PROMPT[k], /Start it with one line, "Subject: " and what you found or did in under 20 words/, k);
+  // A team worker's report went with Teams (the plan's p8): a sub-agent's is every worker's now.
+  assert.match(PROMPT.subagentReport, /Start it with one line, "Subject: " and what you found or did in under 20 words/);
   assert.match(PROMPT.cardAnswer, /its first line "Subject: " and your verdict or your result in under 20 words/);
 });
 

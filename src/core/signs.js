@@ -1,14 +1,13 @@
 // @ts-check
-// The signs on a worker's trail (HarnessV3-TaskGraph-v2 §12, TG2-D15): the moments someone reading along would look up
-// at — it said its plan, it made its first change, it wrote outside its files, the same command failed again, it waits
-// for an answer (the developer's on a call, or, TG2-D49, its lead's to its question), and (TG2-D48) it asked to run or
-// started a step that cannot be undone, or its context was compacted, which may have taken its brief. Each is a rule
-// over the run's events, no model's judgment: a sign makes the lead's look due at once and is named in it. It stops,
-// refuses and delays nothing.
+// The signs on a worker's trail (HarnessV3-TaskGraph-v2 §12, TG2-D15): the moments worth a look on its run — it said
+// its plan, it made its first change, it wrote outside its files, the same command failed again, it waits for the
+// developer's answer on a call, and (TG2-D48) it asked to run or started a step that cannot be undone, or its context
+// was compacted, which may have taken its brief. Each is a rule over the run's events, no model's judgment: the watch
+// (core/watch.js) reads a command failing again from them. It stops, refuses and delays nothing.
 //
 // The plan is a sign once the run goes on from it — its first call, or its next round: a first reply that is also the
-// last is the worker's report, which reaches its lead by itself. A plan is what the worker said: its thinking is none,
-// as no lead reads a worker's thinking (HarnessV3-TaskGraph-v2 TG2-D60).
+// last is the worker's report, which reaches the agent that launched it by itself. A plan is what the worker said: its
+// thinking is none, as no agent reads a worker's thinking (HarnessV3-TaskGraph-v2 TG2-D60).
 //
 // The steps that cannot be undone are one list (`oneWayOf`): the signs read it here, the watcher (core/watch.js) and a
 // brief's grants (app/agent/grants.js) from here.
@@ -24,7 +23,7 @@ import { unnoticed } from "./notices.js";
  * @property {SignKind} kind
  * @property {number} round  the round it showed in
  * @property {number} at  the event that showed it (0 where the event carried no number)
- * @property {string} words  how a look names it: a command or a path in them is the worker's, and opens no notice of
+ * @property {string} words  how it is said: a command or a path in them is the worker's, and opens no notice of
  *   Filament's (core/notices.js `unnoticed`)
  */
 /**
@@ -86,7 +85,7 @@ export function oneWayOf(command) {
 
 /**
  * What a compaction left a summary of, in a look's words (TG2-D48) — or null for one that folded nothing: a fold that
- * stood down, a Compact that found too little, one that failed (the rule the lead's watch counts compactions by,
+ * stood down, a Compact that found too little, one that failed (the rule the watch counts compactions by,
  * app/agent/subagents.js `relay`). On Filament's loop a worker's brief stays whole and its oldest rounds fold; a coding
  * agent's own compaction may take its brief.
  * @param {any} e  the run's compaction event
@@ -188,12 +187,6 @@ export function signStep(state, e, files = null) {
     }
     case "ask":
       if (!e.waits) break;
-      // A question to its lead (TG2-D49) is the lead's to answer: it has no call, and no command to be. Its plan, while its
-      // lead reviews it (TG2-D50), waits for a go.
-      if (e.kind === "lead") {
-        sign("asks", e.plan ? "sent you its plan, and waits for your go" : "asks you a question, and waits for your answer");
-        break;
-      }
       sign("asks", `waits for the developer's answer${e.tool ? ` (${e.tool})` : ""}`);
       // A call that waits shows its command whole: a step that cannot be undone is a sign while the answer can be no.
       if (e.command) oneWay(String(e.command), "asks to run");

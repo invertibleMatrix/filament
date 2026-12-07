@@ -1087,18 +1087,10 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
   /**
    * An agent's question to the person (HarnessV3-ACP AC2-4): on the card of the agent's own call it belongs to, else on
    * a card of its own in the open round, as a call of the round's. The page draws its form from the event, and answers
-   * it by its id while the event says it waits. A team's worker's question to its lead (HarnessV3-TaskGraph-v2 TG2-D49),
-   * which Filament's ask_lead raised, is its lead's to answer, in the registry: the run says it waits, in the round it
-   * asked in — a sign there, so its lead's look is due at once — and its call's card is the agent's own.
+   * it by its id while the event says it waits.
    * @param {any} ev
    */
   const onAsk = (ev) => {
-    if (ev.kind === "lead") {
-      if (!round) openRound(null);
-      const options = Array.isArray(ev.options) ? ev.options.map(String) : [];
-      publish({ type: "ask", round, kind: "lead", tool: "ask_lead", question: cut(String(ev.question || ""), 400), ...(options.length ? { options } : {}), waits: true, ask: Number(ev.ask) || 0, ...(ev.plan ? { plan: true } : {}) });
-      return;
-    }
     const id = String(ev.id || "");
     const form = ev.form;
     if (!id || !form || asks.has(id)) return;
@@ -1559,6 +1551,9 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
           }
           const item = ev.itemId ? String(ev.itemId) : null;
           roundFor(ev.messageId ? String(ev.messageId) : null, true, item);
+          // A wake or background completion that resumes output without opening a new round leaves waiting once the
+          // agent speaks or thinks again.
+          if (state === "waiting") go("planning", `round ${round}`);
           lastItem = item;
           if (ev.type === "text") roundText += words;
           else roundThinking += words;
@@ -1803,6 +1798,7 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
       if (closing) return;
       took(text, images);
       if (after) go("planning", "words queued at the agent ran as its next prompt", { woke: true });
+      else if (state === "waiting") go("planning", "Filament's words to the agent");
     },
     /**
      * Filament's words its agent read from a hook of its own (k3), which its stream never says: the archive keeps them

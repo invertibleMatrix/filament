@@ -4,7 +4,7 @@
 // them — and the item's status moves it, forward only: doing starts it, done ends it (checked first where it has a
 // check), blocked marks it. An item is matched by its text, case and spacing aside; one that left the list is dropped
 // unless a task needs it; someone else's task follows its worker. A list that names none of a finished graph's tasks
-// closes it and starts a new one. The plan tool, a lead's plan, a coding agent's and a sub-agent's stay as they were.
+// closes it and starts a new one. The plan tool, a coding agent's and a sub-agent's stay as they were.
 // The cases of §14.6, in order.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -21,11 +21,9 @@ import { drawGraph } from "../src/ui/harness/views/task-graph.js";
 import { fakeH, textOf } from "./helpers/fake-dom.js";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { removeDirs } from "./helpers/wait.js";
-import { MEMBERS } from "./helpers/roster.js";
 
 const T1 = 1000;
-/** @type {{ at: number, crew: import("../src/core/task-graph.js").Crew }} */
-const AT = { at: T1, crew: "agent" };
+const AT = { at: T1 };
 /** @param {any} r @returns {any} */
 const ok = (r) => (assert.ok(r.ok, JSON.stringify(r)), r);
 /** @param {string} text @param {string} [status] */
@@ -37,7 +35,7 @@ const states = (graph) => graph.tasks.map((/** @type {any} */ t) => `${t.id}:${t
 /** A tasks call, taken. @param {any} graph @param {any} input @returns {any} */
 const tasks = (graph, input) => ok(tg.applyTasks(graph, input, AT)).graph;
 /** A plan call against the graph. @param {any} graph @param {{ text: string, status: string }[]} items @param {number} [at] @returns {any} */
-const plan = (graph, items, at = T1) => tg.applyPlan(graph, items, { at, crew: "agent" });
+const plan = (graph, items, at = T1) => tg.applyPlan(graph, items, { at });
 const NUDGE = "Give one a check, needs or a sub-agent with tasks change, by its id.";
 /** The three items most cases open with. */
 const THREE = [I("Read the parser", "done"), I("Fix the trailing comma", "doing"), I("Run the tests")];
@@ -212,7 +210,7 @@ test("a red check opens a ticked task again, and the list sent again still sayin
   g = /** @type {any} */ (tg.checked(g, "p1", RED, T1 + 1)).graph;
   assert.equal(task(g, "p1").state, "running");
   // Its verdict says how a checklist's task is ticked again.
-  assert.match(tg.endText(g, "p1", { crew: "agent" }), /Fix the cause — never the check — set its item on your checklist to doing while you do, then to done again\./);
+  assert.match(tg.endText(g, "p1"), /Fix the cause — never the check — set its item on your checklist to doing while you do, then to done again\./);
   // The list sent again for p2, p1 still done: p1 stays open, said so.
   const again = plan(g, [I("Fix the parser", "done"), I("Run the tests", "doing")]);
   assert.equal(task(again.graph, "p1").state, "running");
@@ -228,7 +226,7 @@ test("a red check opens a ticked task again, and the list sent again still sayin
   let own = tasks(null, { action: "add", goal: "g", tasks: [{ id: "t1", name: "Fix", check: ["npm test"] }] });
   own = tasks(tasks(own, { action: "start", ids: ["t1"] }), { action: "done", id: "t1", summary: "fixed" });
   own = /** @type {any} */ (tg.checked(own, "t1", RED, T1 + 1)).graph;
-  assert.match(tg.endText(own, "t1", { crew: "agent" }), /Fix the cause — never the check — then mark it done again \(tasks done\)\./);
+  assert.match(tg.endText(own, "t1"), /Fix the cause — never the check — then mark it done again \(tasks done\)\./);
 });
 
 // ---- case 8: a new checklist closes a finished graph -----------------------------------------------------------------
@@ -339,10 +337,10 @@ function rig(/** @type {Record<string, any>} */ extra = {}) {
     },
     openGraphs: () => [...chains.values()].filter((c) => c.meta.graph && !c.meta.graph.closed).map((c) => ({ id: c.id, graph: structuredClone(c.meta.graph) })),
   };
-  const runner = createGraphRunner({ archive, registry: /** @type {any} */ (registry), events: { publish: (topic, e) => published.push({ topic, e }) }, crew: () => "agent", log: () => {}, now: () => state.t++, ...extra });
+  const runner = createGraphRunner({ archive, registry: /** @type {any} */ (registry), events: { publish: (topic, e) => published.push({ topic, e }) }, log: () => {}, now: () => state.t++, ...extra });
   return { runner, told, launches, published, folderChecks, graph: () => chains.get("c1").meta.graph };
 }
-const TURN = { runId: "turn-1", cwd: "/p", mode: null, model: "m", thinking: null, team: null };
+const TURN = { runId: "turn-1", cwd: "/p", mode: null, model: "m", thinking: null };
 /** How a check went, as the registry hands it: one command's end. @param {string} command @param {number} exit */
 const RAN = (command, exit) => ({ ran: true, commands: [command], runs: [{ command, exit, ms: 4000, output: exit === 0 ? "ok" : "FAIL", stopped: false }], bounces: 0, stopped: false });
 const tick = () => new Promise((r) => setImmediate(r));
@@ -355,7 +353,7 @@ test("the runner: a plan call keeps the graph and draws it, starts a sub-agent's
   assert.deepEqual([first.changed, first.view.tasks.map((/** @type {any} */ t) => t.id)], [true, ["p1", "p2"]]);
   assert.equal(r.graph().tasks.length, 2);
   assert.equal(r.published.filter((p) => p.topic === "graph").length, 1, "the page hears it");
-  ok(r.runner.apply("c1", { action: "change", tasks: [{ id: "p2", needs: ["p1"], ...WORKER }, { id: "p1", check: ["npm test"] }] }, { crew: "agent" }));
+  ok(r.runner.apply("c1", { action: "change", tasks: [{ id: "p2", needs: ["p1"], ...WORKER }, { id: "p1", check: ["npm test"] }] }));
   const done = r.runner.plan("c1", [I("Fix the parser", "done"), I("Write more tests")]);
   assert.match(done.text, /Checking p1: Filament runs its check/);
   assert.deepEqual([r.folderChecks.length, r.folderChecks[0].commands, r.folderChecks[0].o.id], [1, ["npm test"], "check-p1"]);
@@ -380,7 +378,7 @@ test("the runner: a red check's task is ticked again only through doing — an i
   const r = rig({ onGraphKept: (/** @type {string} */ chainId) => heard.push(chainId) });
   r.runner.attach("c1", TURN);
   r.runner.plan("c1", [I("Fix the parser", "doing"), I("Write more tests")]);
-  ok(r.runner.apply("c1", { action: "change", tasks: [{ id: "p1", check: ["npm test"] }] }, { crew: "agent" }));
+  ok(r.runner.apply("c1", { action: "change", tasks: [{ id: "p1", check: ["npm test"] }] }));
   r.runner.plan("c1", [I("Fix the parser", "done"), I("Write more tests")]);
   r.folderChecks[0].done(RAN("npm test", 1));
   await tick();
@@ -427,9 +425,9 @@ test("a done and a tick say what else is open beside the graph — the graph's o
   const asked = [];
   const r = rig({ alsoOpen: (/** @type {string} */ _c, /** @type {Set<string>} */ skip) => (asked.push([...skip]), "Also still open, beside your graph: sub-agent sa_9.") });
   r.runner.attach("c1", TURN);
-  ok(r.runner.apply("c1", { action: "add", goal: "G", tasks: [{ id: "t1", name: "One" }, { id: "t2", name: "Two" }] }, { crew: "agent" }));
-  assert.doesNotMatch(ok(r.runner.apply("c1", { action: "start", ids: ["t1"] }, { crew: "agent" })).text, /Also still open/);
-  assert.match(ok(r.runner.apply("c1", { action: "done", id: "t1", summary: "One done." }, { crew: "agent" })).text, /\nAlso still open, beside your graph: sub-agent sa_9\.$/);
+  ok(r.runner.apply("c1", { action: "add", goal: "G", tasks: [{ id: "t1", name: "One" }, { id: "t2", name: "Two" }] }));
+  assert.doesNotMatch(ok(r.runner.apply("c1", { action: "start", ids: ["t1"] })).text, /Also still open/);
+  assert.match(ok(r.runner.apply("c1", { action: "done", id: "t1", summary: "One done." })).text, /\nAlso still open, beside your graph: sub-agent sa_9\.$/);
   assert.equal(asked.length, 1);
   const s = rig({ alsoOpen: () => "Also still open, beside your graph: letter lt_1." });
   s.runner.attach("c1", TURN);
@@ -439,16 +437,10 @@ test("a done and a tick say what else is open beside the graph — the graph's o
   const n = rig();
   n.runner.plan("c1", [I("Fix the parser", "doing")]);
   assert.doesNotMatch(n.runner.plan("c1", [I("Fix the parser", "done")]).text, /Also still open/);
-  // (fails before: yes — the hunt of a-next, sa_16f6bbd4: an item sent done as it was added ended no task, and a lead's
-  // done heard the main agent's list as its own)
+  // (fails before: yes — the hunt of a-next, sa_16f6bbd4: an item sent done as it was added ended no task)
   const b = rig({ alsoOpen: () => "Also still open, beside your graph: letter lt_1." });
   b.runner.attach("c1", TURN);
   assert.doesNotMatch(b.runner.plan("c1", [I("Read the parser", "done"), I("Fix it", "doing")]).text, /Also still open/, "made done as it was added");
-  const l = rig({ alsoOpen: () => "Also still open, beside your graph: letter lt_1." });
-  l.runner.attach("c1", TURN);
-  ok(l.runner.apply("c1", { action: "add", goal: "G", tasks: [{ id: "t1", name: "One" }] }, { crew: "agent" }));
-  ok(l.runner.apply("c1", { action: "start", ids: ["t1"] }, { crew: "agent" }));
-  assert.doesNotMatch(ok(l.runner.apply("c1", { action: "done", id: "t1", summary: "One done." }, { crew: MEMBERS })).text, /Also still open/, "a lead's call");
 });
 
 // (fails before: yes — FabeleHelper's of 11-10: each done of a turn said the whole list again)
@@ -476,11 +468,11 @@ test("also open, within a turn: a later done says only what came since, counting
     },
   });
   r.runner.attach("c1", TURN);
-  ok(r.runner.apply("c1", { action: "add", goal: "G", tasks: ["t1", "t2", "t3", "t4"].map((id) => ({ id, name: id.toUpperCase() })) }, { crew: "agent" }));
+  ok(r.runner.apply("c1", { action: "add", goal: "G", tasks: ["t1", "t2", "t3", "t4"].map((id) => ({ id, name: id.toUpperCase() })) }));
   /** @param {string} id */
   const finish = (id) => {
-    ok(r.runner.apply("c1", { action: "start", ids: [id] }, { crew: "agent" }));
-    return ok(r.runner.apply("c1", { action: "done", id, summary: `${id} done.` }, { crew: "agent" })).text;
+    ok(r.runner.apply("c1", { action: "start", ids: [id] }));
+    return ok(r.runner.apply("c1", { action: "done", id, summary: `${id} done.` })).text;
   };
   const WHOLE = 'Also still open, beside your graph: sub-agent sa_9 ("Map the parser"): 3 files of its work wait to be applied; background command bc_1: `npm test` in /p, running for 2 min.';
   assert.ok(finish("t1").endsWith(`\n${WHOLE}`));
@@ -489,7 +481,7 @@ test("also open, within a turn: a later done says only what came since, counting
   assert.ok(finish("t3").endsWith('\nAlso still open, beside your graph: letter lt_1, "Second opinion", from the chat "Fable" (aco2a1bn), 1 min ago: it waits for your reply (new); 2 as said before.'));
   assert.equal(new Set(sets).size, 1, "one turn, one set");
   rows = list([]);
-  r.runner.begin("c1", "agent");
+  r.runner.begin("c1");
   assert.ok(finish("t4").endsWith(`\n${WHOLE}`), "a new turn whose start said none of it: said whole");
 });
 
@@ -512,11 +504,11 @@ test("also open, in a turn whose start said the list: its dones say none of it a
   // As server.js wires the runner to the list.
   const r = rig({ alsoOpen: (/** @type {string} */ c, /** @type {Set<string>} */ skip, /** @type {Set<string>} */ said) => so.also(c, skip, said) });
   r.runner.attach("c1", TURN);
-  ok(r.runner.apply("c1", { action: "add", goal: "G", tasks: ["t1", "t2", "t3"].map((id) => ({ id, name: id.toUpperCase() })) }, { crew: "agent" }));
+  ok(r.runner.apply("c1", { action: "add", goal: "G", tasks: ["t1", "t2", "t3"].map((id) => ({ id, name: id.toUpperCase() })) }));
   /** @param {string} id */
   const finish = (id) => {
-    ok(r.runner.apply("c1", { action: "start", ids: [id] }, { crew: "agent" }));
-    return ok(r.runner.apply("c1", { action: "done", id, summary: `${id} done.` }, { crew: "agent" })).text;
+    ok(r.runner.apply("c1", { action: "start", ids: [id] }));
+    return ok(r.runner.apply("c1", { action: "done", id, summary: `${id} done.` })).text;
   };
   // A turn whose start said nothing: its done names three and counts three, which the next start owes.
   so.begin("c1");
@@ -524,7 +516,7 @@ test("also open, in a turn whose start said the list: its dones say none of it a
   so.ended("c1", false);
   so.over("c1");
   // The next turn: its start says the list whole, as its first prompt carries it.
-  r.runner.begin("c1", "agent");
+  r.runner.begin("c1");
   const start = so.due("c1");
   assert.equal(start?.why, "more");
   so.begin("c1");
@@ -542,24 +534,24 @@ test("all done, by the runner: the tick that ends the last weighs it against the
   let personAt = null;
   const r = rig({ personAt: () => personAt });
   r.runner.attach("c1", TURN);
-  ok(r.runner.apply("c1", { action: "add", goal: "Fix the parser", tasks: [{ id: "t1", name: "Fix it" }] }, { crew: "agent" }));
+  ok(r.runner.apply("c1", { action: "add", goal: "Fix the parser", tasks: [{ id: "t1", name: "Fix it" }] }));
   personAt = 10_000_000;
-  const done = ok(r.runner.apply("c1", { action: "done", id: "t1", summary: "Fixed." }, { crew: "agent" })).text;
+  const done = ok(r.runner.apply("c1", { action: "done", id: "t1", summary: "Fixed." })).text;
   assert.match(done, /^Done: t1\. Its one task is done\. Before you close, weigh what was done against the goal "Fix the parser" and what the person asked since the graph began: /, done);
-  assert.match(String(r.runner.begin("c1", "agent")), /"Fix the parser": its one task is done, and it is still open\. Weigh what was done against its goal and what the person asked since it began: /);
-  assert.equal(r.runner.begin("c1", "agent"), null, "once more, then nothing");
+  assert.match(String(r.runner.begin("c1")), /"Fix the parser": its one task is done, and it is still open\. Weigh what was done against its goal and what the person asked since it began: /);
+  assert.equal(r.runner.begin("c1"), null, "once more, then nothing");
   // (fails before: yes — FabeleHelper's of 11-10) After a compaction it comes back though it was heard: the fold's and a
   // switch's graph block (`open`), and a coding agent's where-you-are (`where` back).
-  assert.match(String(r.runner.where("c1", "agent", { back: true })), /"Fix the parser": its one task is done, and it is still open\. /);
-  assert.equal(r.runner.open("c1", "agent"), r.runner.where("c1", "agent", { back: true }));
-  assert.equal(r.runner.where("c1", "agent"), null, "a turn's start: said");
+  assert.match(String(r.runner.where("c1", { back: true })), /"Fix the parser": its one task is done, and it is still open\. /);
+  assert.equal(r.runner.open("c1"), r.runner.where("c1", { back: true }));
+  assert.equal(r.runner.where("c1"), null, "a turn's start: said");
   // A checklist's graph has no goal: weighed against what the person asked, and what is left goes on its checklist — its
   // steps go there, never on a graph (FabeleHelper's of 11-10) —, at the tick and at the next turn's start.
   const s = rig();
   s.runner.attach("c1", TURN);
   s.runner.plan("c1", [I("Fix the parser", "doing")]);
   assert.match(s.runner.plan("c1", [I("Fix the parser", "done")]).text, / p1 done\. Its one task is done\. Before you close, weigh what was done against what the person asked: what was asked that no item did goes on your checklist as items \(send the whole list with them\); /);
-  assert.match(String(s.runner.begin("c1", "agent")), /its one task is done, and it is still open\. Weigh what was done against what the person asked: what was asked that no item did goes on your checklist as items \(send the whole list with them\); if nothing is left, close it/);
+  assert.match(String(s.runner.begin("c1")), /its one task is done, and it is still open\. Weigh what was done against what the person asked: what was asked that no item did goes on your checklist as items \(send the whole list with them\); if nothing is left, close it/);
 });
 
 // (fails before: yes)
@@ -567,19 +559,19 @@ test("the runner: a held graph stays held — a plan call starts no sub-agent's 
   const r = rig();
   r.runner.attach("c1", TURN);
   r.runner.plan("c1", [I("Fix the parser", "doing"), I("Write more tests")]);
-  ok(r.runner.apply("c1", { action: "change", tasks: [{ id: "p2", needs: ["p1"], ...WORKER }] }, { crew: "agent" }));
+  ok(r.runner.apply("c1", { action: "change", tasks: [{ id: "p2", needs: ["p1"], ...WORKER }] }));
   r.runner.stop("c1");
   assert.ok(r.graph().held);
   r.runner.plan("c1", [I("Fix the parser", "done"), I("Write more tests")]);
   assert.deepEqual([r.launches.length, !!r.graph().held, task(r.graph(), "p1").state], [0, true, "done"]);
   // Its next tasks call lets go of the hold.
-  ok(r.runner.apply("c1", { action: "show" }, { crew: "agent" }));
+  ok(r.runner.apply("c1", { action: "show" }));
   assert.deepEqual([r.launches.map((l) => l.task.id), r.graph().held], [["p2"], null]);
   // A graph of done tasks, one with a check, closed by a new checklist.
   const s = rig();
   s.runner.attach("c1", TURN);
   s.runner.plan("c1", [I("Fix the parser", "doing")]);
-  ok(s.runner.apply("c1", { action: "change", tasks: [{ id: "p1", check: ["npm test"] }] }, { crew: "agent" }));
+  ok(s.runner.apply("c1", { action: "change", tasks: [{ id: "p1", check: ["npm test"] }] }));
   s.runner.plan("c1", [I("Fix the parser", "done")]);
   s.folderChecks[0].done(RAN("npm test", 0));
   await tick();
@@ -626,10 +618,9 @@ describe("the plan call in the session's loop", () => {
     await removeDirs(shim.dataDir, parent);
   });
   const reply = (/** @type {any[]} */ blocks, stop = "end_turn") => anthropicReply("", { model: "brain-model", stop, blocks, usage: { input_tokens: 30, output_tokens: 7 } });
-  /** A session in the folder: the agent's on Filament's loop, or — `engine.mode` team — a team's lead's. @param {any} engine */
-  const create = async (engine) => {
-    const model = engine.mode === "team" ? "brain-model" : "agent/brain-model";
-    const r = await shim.api("/api/sessions", { method: "POST", body: { cwd: parent, model, preset: "plain", settings: { engine, subagents: { pool: [{ model: "", seats: 1 }] } } } });
+  /** A session in the folder: the agent's on Filament's loop. */
+  const create = async () => {
+    const r = await shim.api("/api/sessions", { method: "POST", body: { cwd: parent, model: "agent/brain-model", preset: "plain", settings: { subagents: { pool: [{ model: "", seats: 1 }] } } } });
     if (r.status !== 200) assert.fail(`HTTP ${r.status}: ${await r.text()}`);
     return String((await r.json()).id);
   };
@@ -654,7 +645,7 @@ describe("the plan call in the session's loop", () => {
 
   // (fails before: yes — the plan call's answer was its line alone, and the graph stayed empty)
   test("the agent's plan call answers with the graph's words, and the page hears the graph", async () => {
-    const id = await create({ supervise: false });
+    const id = await create();
     const r = await planTurn(id);
     assert.equal(r.answer, `Plan recorded: 2 items (1 done). Your checklist starts your task graph: p1, p2. ${NUDGE} 1 of 2 done · running: p2.`);
     assert.deepEqual(r.graph.tasks.map((/** @type {any} */ t) => `${t.id}:${t.state}`), ["p1:done", "p2:running"]);
@@ -662,16 +653,10 @@ describe("the plan call in the session's loop", () => {
     assert.ok(kinds.includes("plan") && kinds.includes("graph"), kinds.join(","));
   });
 
-  // (fails before: no — the guard)
-  test("for a team's lead, the plan call is as it was, byte for byte", async () => {
-    const led = await planTurn(await create({ mode: "team", team: "builders", supervise: false }));
-    assert.deepEqual([led.answer, led.graph], ["Plan recorded: 2 items (1 done).", null]);
-  });
-
   // (fails before: yes — the plan tool took no `task`: the list went to t2, started last, and a wrong one was recorded as
   // t2's steps too)
   test("the agent's plan call that names its task: the named task's steps, where the one started last would take them; a wrong one is the call's error, and draws nothing", async () => {
-    const id = await create({ supervise: false });
+    const id = await create();
     const STEPS = [I("Read the parser", "done"), I("Fix the trailing comma", "doing")];
     /** The calls in order, each once its last one's answer is in. @type {[string, string, any][]} */
     const calls = [
@@ -730,16 +715,16 @@ test("the Plan view: a checklist task's card says so where it says who does it, 
 // (fails before: yes)
 test("show, and the graph a summary brings back, say which tasks are from the checklist and which are blocked", () => {
   const g = plan(null, [I("Read the parser", "done"), I("Fix the trailing comma", "blocked")]).graph;
-  const shown = tg.showText(g, "agent");
+  const shown = tg.showText(g);
   assert.match(shown, /^The task graph — your checklist$/m);
   assert.match(shown, /^- p1 "Read the parser" — done: ticked on the checklist · from your checklist$/m);
   assert.match(shown, /^- p2 "Fix the trailing comma" — ready, blocked · from your checklist$/m);
-  assert.equal(tg.openGraphText(g, "agent"), shown);
+  assert.equal(tg.openGraphText(g), shown);
   assert.match(ok(tg.applyTasks(g, { action: "show", id: "p2" }, AT)).text, /^p2 "Fix the trailing comma" — ready, blocked · from your checklist$/m);
   // A sub-agent's brief names no goal the graph does not have.
   const given = tasks(g, { action: "change", tasks: [{ id: "p2", ...WORKER }] });
-  assert.doesNotMatch(tg.briefText(given, "p2", "agent"), /The work:/);
-  assert.match(tg.briefText(tasks(given, { action: "change", goal: "Ship the parser" }), "p2", "agent"), /^The work: Ship the parser$/m);
+  assert.doesNotMatch(tg.briefText(given, "p2"), /The work:/);
+  assert.match(tg.briefText(tasks(given, { action: "change", goal: "Ship the parser" }), "p2"), /^The work: Ship the parser$/m);
 });
 
 // ---- case 16: the prompt ---------------------------------------------------------------------------------------------
@@ -748,11 +733,11 @@ test("show, and the graph a summary brings back, say which tasks are from the ch
 // does that mean those are being done in parallel?" A spinner is a status the agent sets, and its words let it leave
 // one item doing as it took up the next, and start its own independent tasks together to work them one by one.)
 test("a spinner says work goes on: the checklist's doing is the item the agent is on, a task starts as work on it begins — another, or several, only while something works them at once; the prompt's version moved with these words", () => {
-  assert.equal(PROMPT_VERSION, 140);
+  assert.equal(PROMPT_VERSION, 141);
   const ONE = "One item doing at a time: the one you are on; another only while a sub-agent or a background command works it.";
   assert.ok(TOOL_TEXT.plan.endsWith(` ${ONE}`), TOOL_TEXT.plan);
   // A coding agent's says next that its items are tasks on its graph (version 119, c-mirror).
-  assert.ok(TOOL_TEXT.coderChecklist.endsWith(` ${ONE} Unless you lead a team, its items are tasks of yours on your task graph (p1, p2, … in the order you first gave them): doing starts one, done ends it.`), TOOL_TEXT.coderChecklist);
+  assert.ok(TOOL_TEXT.coderChecklist.endsWith(` ${ONE} Its items are tasks of yours on your task graph (p1, p2, … in the order you first gave them): doing starts one, done ends it.`), TOOL_TEXT.coderChecklist);
   const coder = /** @type {any} */ (CODER_TASKS_TOOL).input_schema.properties;
   const own = PROMPT.graph;
   for (const [text, start] of /** @type {[string, RegExp][]} */ ([
@@ -767,10 +752,8 @@ test("a spinner says work goes on: the checklist's doing is the item the agent i
     assert.doesNotMatch(text, /start together|several at once when independent/);
   }
   // The loop's tasks tool says the same (the nudge map of 11-10: it still said "several at once when they are independent").
-  for (const text of [TOOL_TEXT.tasks, TOOL_TEXT.tasksReads]) {
-    assert.match(text, /start — ids of your own tasks whose needs are done, as work on each begins \(several at once only where sub-agents or commands work them meanwhile\), or /);
-    assert.doesNotMatch(text, /several at once when they are independent/);
-  }
+  assert.match(TOOL_TEXT.tasks, /start — ids of your own tasks whose needs are done, as work on each begins \(several at once only where sub-agents or commands work them meanwhile\), or /);
+  assert.doesNotMatch(TOOL_TEXT.tasks, /several at once when they are independent/);
 });
 
 // (fails before: yes — the nudge map of 11-10: "Started t1, t2: yours, so you do them now." and "p1, p2 started" said
@@ -806,17 +789,14 @@ test("two of the agent's own tasks at work at once are said — by a start and b
 });
 
 // (fails before: yes)
-test("the prompt: the agent's graph section says its checklist is on the graph and its plan line gives the checklist first; a lead's and a prompt with no graph keep theirs; version 36 (37 since a lead's own hands, HarnessV4_Tasks decision 9; 38 since E23's model fields)", () => {
-  assert.equal(PROMPT_VERSION, 140);
+test("the prompt: the agent's graph section says its checklist is on the graph and its plan line gives the checklist first; a prompt with no graph keeps its own; version 36 (37 since a lead's own hands, HarnessV4_Tasks decision 9; 38 since E23's model fields)", () => {
+  assert.equal(PROMPT_VERSION, 141);
   const on = systemPromptFor({ root: "/p", delegateRead: false, graph: true });
   assert.ok(on.includes(PROMPT.planOnGraph));
-  assert.ok(!on.includes(PROMPT.planOrGraph));
   assert.equal(PROMPT.planOnGraph, "Before you start work that breaks into more than one step, publish a checklist with the plan tool, and update it as items finish: its items are tasks on your task graph (below), and work that branches (a step with steps of its own) goes on the graph with the tasks tool, its steps as sub-tasks under it. Only a question you answer straight, or a single step, needs neither; never do work of more than one step with neither: the developer follows the work by them, live. Do not narrate a todo list in prose.");
   assert.match(PROMPT.graph, /^- Your checklist is on your task graph: each item you give the plan tool is a task of yours there, p1, p2, … in the order you first gave them, and its status moves the task — doing starts it, done ends it\. /);
   assert.match(PROMPT.graph, /\n- What the graph does for you: a task's check — one to five commands — runs in a copy of the folder once you mark it done, and a red one opens it again with the output; /);
   assert.doesNotMatch(PROMPT.graph, /Nothing has to go on it\./);
-  const lead = systemPromptFor({ root: "/p", delegateRead: false, graph: true, lead: { name: "Architect", persona: "You lead." } });
-  assert.ok(lead.includes(PROMPT.planOrGraph) && !lead.includes(PROMPT.planOnGraph) && !lead.includes(PROMPT.graph));
   // A prompt with no graph — a sub-agent's, a fork's — keeps the plain plan line.
   const noGraph = systemPromptFor({ root: "/p", delegateRead: false });
   assert.ok(noGraph.includes(PROMPT.plan) && !noGraph.includes(PROMPT.planOnGraph));
@@ -828,7 +808,7 @@ test("the prompt: the agent's graph section says its checklist is on the graph a
 // ---- a-ticks: batch ticks, skipped items and reworded items are said (the nudge map of 11-10) ----------------------
 
 /** A plan call in a turn of the chat's. @param {any} graph @param {{ text: string, status: string }[]} items @param {number} turn @returns {any} */
-const planIn = (graph, items, turn) => tg.applyPlan(graph, items, { at: T1, crew: "agent", turn });
+const planIn = (graph, items, turn) => tg.applyPlan(graph, items, { at: T1, turn });
 const BATCH = /tick each item doing as you start it and done as you finish it — the person follows your work by them\./;
 
 // (fails before: yes — items ticked done in a heap, none doing first, were taken in silence: the person saw nothing move

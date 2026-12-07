@@ -12,20 +12,15 @@ import { h } from "../src/ui/lib/dom.js";
 import { capsuleWords, createStatusCapsule } from "../src/ui/harness/conversation/status-panel.js";
 import { createLiveLine, liveLineOf } from "../src/ui/harness/conversation/live-line.js";
 import { turnStateWords } from "../src/ui/harness/lib/labels.js";
-import { teamShown } from "../src/ui/harness/views/host.js";
 import { tileWords, watchAll } from "../src/ui/harness/lib/side.js";
 import { contextGauge } from "../src/ui/harness/lib/subagents.js";
 import { createWatchAll, WATCH_EMPTY } from "../src/ui/harness/views/side-watch.js";
 import { parseThreadTabId, tabCanOpen, threadTabId } from "../src/ui/harness/panes/pane-data.js";
 import { renderThreadPane } from "../src/ui/harness/panes/thread.js";
 import { createSideView } from "../src/ui/harness/views/side.js";
-import { handSection } from "../src/ui/harness/widgets/hand.js";
-import { teamRow } from "../src/core/roster.js";
-import { teamStore } from "./helpers/team.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { buttonsOf, fakeDrawIn, fakeH, textOf } from "./helpers/fake-dom.js";
 import { agentRow, guestRowOf, NOW, sideIO, sideSeams } from "./helpers/side-view.js";
-import "./helpers/teams-on-page.js";
 
 const read = (/** @type {string} */ p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 
@@ -111,7 +106,7 @@ describe("the capsule and the live line on the page", () => {
   });
 
   // (fails before: yes — proposal_ux §4.2: the status was a floating panel alone)
-  test("the capsule: hidden while nothing runs or waits, its two parts and its tone; a team's workers are the Team tab's", () => {
+  test("the capsule: hidden while nothing runs or waits, its two parts and its tone; a worker of a team before teams became orchestrators counts as any sub-agent", () => {
     panelPref = null;
     const c = createStatusCapsule({ onOpenPlan: () => {}, onGoal: () => {} });
     const el = /** @type {any} */ (c.el);
@@ -124,9 +119,9 @@ describe("the capsule and the live line on the page", () => {
     // An agent that asks you turns it orange, and says so first.
     c.set({ turn: { phase: "ended", startedAt: null, round: 0, error: "" }, subagents: [asking("s1"), working("s2")] });
     assert.deepEqual([el.classList.contains("is-asks"), el.classList.contains("is-working"), ...parts()], [true, false, "Needs you · 1", "2 working", false]);
-    // A team's worker at work lights the Team tab, not the capsule.
+    // A worker of a team (before teams became orchestrators) is a sub-agent like any: no Team tab holds it now.
     c.set({ turn: { phase: "ended", startedAt: null, round: 0, error: "" }, subagents: [working("w1", { team: { name: "Architect", role: "builder" } })] });
-    assert.equal(hidden(el), true);
+    assert.deepEqual([hidden(el), ...parts()], [false, "Working", "1 agent", false]);
     // A turn that stopped on an error: the rule and the error's words.
     c.set({ turn: { phase: "failed", startedAt: null, round: 0, error: "Error: the key was refused" } });
     assert.deepEqual([el.classList.contains("is-stopped"), ...parts()], [true, "Stopped", "the key was refused", false]);
@@ -235,59 +230,6 @@ describe("the capsule and the live line on the page", () => {
     const own = renderThreadPane(/** @type {any} */ (h("div", {})), { chainId: "c1", id: "run_1~a2", toast: () => {}, main: /** @type {any} */ ({}), head: head2, conversation: conv(false), guest: conv(true) });
     own.focusFollowUp();
     assert.deepEqual([made[1].own, head2.textContent], [true, "kept"]);
-  });
-});
-
-describe("the teams are in every chat (team_v2_plan TV2-D1; U13-D5: on the Agents tab)", () => {
-  // (fails before: yes — proposal_ux R4 hid it in a chat no team led, so a team was found only on Overview's sheet:
-  // the owner's words of 10-19, "if there is no team tab then how can a team start from main session"; U13-D5, 10-20:
-  // the tab is the Agents tab's, whose Teams row is in every chat but a team's own)
-  test("every chat with a session has its Teams row on the Agents tab, a team leading or not; the Teams tab itself never shows", () => {
-    const chat = (/** @type {Record<string, any>} */ o = {}) => ({ chainId: "c1", viewTab: "chat", view: { settings: { engine: { mode: "solo" } } }, ...o });
-    for (const c of [chat(), chat({ view: { settings: { engine: { mode: "team", team: "architect" } } } }), { chainId: null }, null]) assert.equal(teamShown(c), false);
-    assert.match(read("src/ui/harness/views/host.js"), /home: \(\) => teamsOn\(state\.config\) && !o\.team\.beside\?\.main\?\.\(\),/, "a team's own chat sends no team of its own, nor any chat while Settings › Experimental's Teams switch is off");
-  });
-
-  // (§10 O1: Lead with this team is Put in charge…, which opens the team's Brief; the Teams tab draws its home, not the
-  // sheet's cards)
-  test("the page: the tab shows by the chat alone; Who runs this chat hands it to a team through its Brief, closing its sheet first", () => {
-    const host = read("src/ui/harness/views/host.js");
-    assert.match(host, /tabs\.shown\("team", teamShown\(chat\)\);/);
-    const sheet = read("src/ui/harness/setup-sheet.js");
-    assert.match(sheet, /const hand = id === "who" && teamsOn\(state\.config\) \? o\.hand\?\.\(\) : null;/, "none while Settings › Experimental's Teams switch is off");
-    assert.match(sheet, /handSection\(\{ \.\.\.hand, lead: \(team\) => \{ s\.close\(\); hand\.lead\(team\); \}, newTeam: \(\) => \{ s\.close\(\); hand\.newTeam\(\); \} \}\)/);
-    assert.match(sheet, /box\.replaceChildren\(\.\.\.\[handEl, history, mcp\?\.el, \.\.\.cards\]/, "the teams come first on the sheet");
-    const app = read("src/ui/harness/app.js");
-    assert.match(app, /wait: null,\n(\s*\/\/.*\n)*\s*lead: \(team\) => openBriefNow\(\{ team: team\.key, way: "charge" \}\),/, "Put in charge… opens the team's Brief, In charge: its Send hands over, after a running turn where one runs");
-    assert.match(app, /hand: \(\) => handOf\(c\),/, "the sheet's teams");
-    assert.match(read("src/ui/harness/widgets/overview-setup.js"), /t \? link\(mk, "Back to your agent…", \(\) => ctx\.team\?\.back\(\)\) : ctx\.team\?\.on\?\.\(\) === false \? null : link\(mk, "Hand it to a team…", \(\) => ctx\.team\?\.open\(\)\),/, "Overview's Hand it to a team… opens the Team tab, and is not offered while Settings › Experimental's Teams switch is off; Back to your agent… still is");
-  });
-
-  // (fails before: yes — d-side, 11-12: BugHunters' card said who leads whom and Put in charge…, and nothing of what
-  // that means for a team the server holds to reading; the person learned it from the mode chip, after the send)
-  test("Who runs this chat: the card of a team that changes no file says, over Put in charge…, that the chat only reads while it is in charge; a team that builds, and one of yours whose workers all read, say nothing more; the press is the same", () => {
-    const store = teamStore();
-    store.create({ name: "Readers", lead: "product", members: [{ tag: "reviewer" }] });
-    const teams = store.list().map(teamRow);
-    /** @type {string[]} */
-    const led = [];
-    const hand = /** @type {any} */ (handSection({ team: null, teams, wait: null, lead: (t) => { led.push(t.key); }, newTeam: () => {} }, /** @type {any} */ (fakeH)));
-    /** A team's card. @param {string} name */
-    const cardOf = (name) => all(hand, (x) => x.tag === "section" && x.attrs?.["aria-label"] === `${name} team`)[0];
-    /** The quiet lines on a card: who leads whom, then what In charge means where that is to be said. @param {string} name */
-    const quiet = (name) => byClass(cardOf(name), "hand-card-who").map((p) => textOf(p));
-    assert.deepEqual(quiet("BugHunters"), ["BugHunters leads Hunter, Checker", "The chat only reads while it is in charge, whatever its mode: BugHunters changes no file."]);
-    assert.deepEqual(byClass(cardOf("BugHunters"), "hand-card-reads").map((p) => p.tag), ["p"], "a line of its own, under who leads whom");
-    assert.deepEqual([quiet("Builders"), quiet("Readers")], [["Builders leads Scout, Builder, Tester, Reviewer"], ["Product leads Reviewer"]], "neither is held to reading");
-    // The press is what it was: its Brief, In charge (above) — the words the person pressed.
-    const press = button(cardOf("BugHunters"), "Put in charge…");
-    assert.equal(press.attrs.title, "Open the BugHunters' Brief, In charge: your first words to its lead; Send hands this chat over");
-    press.dispatch("click");
-    assert.deepEqual(led, ["bughunters"]);
-    // Leading already, it holds the chat so: the line stands, with no press.
-    const leading = /** @type {any} */ (handSection({ team: /** @type {any} */ ({ key: "bughunters" }), teams, wait: null, lead: () => {}, newTeam: () => {} }, /** @type {any} */ (fakeH)));
-    const on = all(leading, (x) => x.tag === "section" && x.attrs?.["aria-label"] === "BugHunters team")[0];
-    assert.deepEqual([byClass(on, "hand-card-reads").map((p) => textOf(p)), button(on, "Put in charge…")], [["The chat only reads while it is in charge, whatever its mode: BugHunters changes no file."], undefined]);
   });
 });
 

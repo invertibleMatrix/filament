@@ -132,11 +132,11 @@ describe("a coding agent hears the loop's mid-turn lines", () => {
   // (fails before: yes — the review of 11-11, d-fails: what starts the count again was written twice, and the coding
   // path's knew only a command and an edit: a sub-agent's change Claude applied between two failed runs, a task's it
   // merged or a command it started in the background was no change, and its third run was said to have failed with
-  // nothing changed between)
-  test("Claude applies a sub-agent's change, merges a task's or starts a command between the second failed run and the third: nothing is said; a call that changes nothing keeps the count", async () => {
+  // nothing changed between; a task's merge went with Teams, the plan's p8)
+  test("Claude applies a sub-agent's change or starts a command between the second failed run and the third: nothing is said; a call that changes nothing keeps the count", async () => {
     const id = await open();
     await say(id, "one");
-    for (const between of [`agent ${JSON.stringify({ agent_id: "sa_1", apply_changes: true })}`, `tasks ${JSON.stringify({ action: "merge", id: "t1", reason: "its check is flaky" })}`, `background_command ${JSON.stringify({ command: "npm run build", description: "Build" })}`]) {
+    for (const between of [`agent ${JSON.stringify({ agent_id: "sa_1", apply_changes: true })}`, `background_command ${JSON.stringify({ command: "npm run build", description: "Build" })}`]) {
       const from = mark();
       const notes = await (await begin(id, `~queue ~threefails ~callbetween ${between}`)).end();
       assert.deepEqual(since(from), [], `${between}: ${since(from).join("\n----\n")}`);

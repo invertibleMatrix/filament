@@ -1,14 +1,15 @@
 // @ts-check
 // The Agents tab's model and words (HarnessV4_Tasks E15 step 5; U12, the owner's words of 10-18; U13-D5, the Sub Agents
-// and Teams tabs made one): every agent that works for the session is a thread there — yours, the main agent's, a team's
-// workers and the graph's, those that start by themselves, a coding agent's own — and every team, in charge of it or on
-// its side, a row with its crew under it (`teamItems`, `withTeams`). Here, without a document: the list by what each needs of you (U12-D3), a row's
-// tag of who started it and its one fact — what it does now, while it works — the seats a list holds (U12-D5), the
-// tab's badge (AG-107), what the main agent does now for the strip under the tab, and a new thread — the starts as
-// tiles, rows of the server's starts table; the saved agents as the box's @ menu groups them (U12-D6); what a card and a
-// start choose with what the person changed for this thread alone, its model and effort among them (U12-D7); the chips
-// under the box, why it does not go yet, and the launch it makes: an agent asked by its tag (AG-102), so its card stands
-// in the chat too. And Watch all's (proposal_ux §4.7): the agents at work, and what each one's tile says.
+// and Teams tabs made one): every agent that works for the session is a thread there — yours, the main agent's, the
+// graph's, those that start by themselves, a coding agent's own — and each flow and your agent's own work a row among
+// them (`withTeams`; Teams, whose rows they were, became orchestrators: the plan's p8). Here, without a document: the
+// list by what each needs of you (U12-D3), a row's tag of who started it and its one fact — what it does now, while it
+// works — the seats a list holds (U12-D5), the tab's badge (AG-107), what the main agent does now for the strip under
+// the tab, and a new thread — the starts as tiles, rows of the server's starts table; the saved agents as the box's @
+// menu groups them (U12-D6); what a card and a start choose with what the person changed for this thread alone, its
+// model and effort among them (U12-D7); the chips under the box, why it does not go yet, and the launch it makes: an
+// agent asked by its tag (AG-102), so its card stands in the chat too. And Watch all's (proposal_ux §4.7): the agents
+// at work, and what each one's tile says.
 import { fmt } from "../../lib/format.js";
 import { clocked } from "../../lib/dom.js";
 import { SUBAGENT_VIEW_WORDS } from "../../lib/context-words.js";
@@ -17,11 +18,8 @@ import { levelWords, prettyModel } from "./families.js";
 import { formatWorkedFor, sessionAge, toolLabel } from "./labels.js";
 import { contextGauge, effortAt, machineWords } from "./subagents.js";
 import { cardIcon, handedWords, MAY_WORDS } from "./agent-cards.js";
-import { askWords, cardState, configuredWords, teamWords, whoOf, yourAsk } from "./team.js";
+import { askWords, teamWords, whoOf, yourAsk } from "./agent-words.js";
 import { makerOf } from "./makers.js";
-import { framesOf } from "./boards.js";
-import { CHECKING_WORDS, findingChips, notifiedWords, workersWords } from "./beside.js";
-import { changesFiles, usualWay } from "./brief.js";
 
 /** What an agent may do, lowest first (services/agent-cards.js CARD_MAY). */
 const MAY_ORDER = Object.freeze(["read", "copy", "edit"]);
@@ -48,11 +46,10 @@ export const NO_COPY_YET = "Nothing to copy yet: a live copy is your agent's new
 /**
  * What the person chose for the thread they are about to start. A null field follows the shortcut, else the card;
  * `changes` undefined follows them too, and null is "no change". `folder`: it edits in the session's folder, with no
- * copy — theirs alone to choose. `effort`: how hard it thinks, "" for the session's default (U12-D7). `team`: a team
- * picked in the agent's place — its Brief starts it, never this box.
+ * copy — theirs alone to choose. `effort`: how hard it thinks, "" for the session's default (U12-D7).
  * @typedef {{ start: string | null, tag: string, view: string | null, running: boolean | null, changes: string | null | undefined,
  *   may: "read" | "copy" | "edit" | null, folder: boolean, deliver: boolean | null, model: string, effort: string,
- *   pause: boolean, inform: boolean, team: string | null }} SideDraft
+ *   pause: boolean, inform: boolean }} SideDraft
  */
 /**
  * What the open session says of a thread about to start. `defaultModel`: what a card that names no model runs on
@@ -117,7 +114,7 @@ export const NO_SESSION_YET = "A side question reads the session: send a first m
 export const BTW_START = "ask";
 
 /** A draft on a shortcut: every choice follows it. @param {string | null} start @param {string} tag @returns {SideDraft} */
-export const draftOn = (start, tag) => ({ start, tag, view: null, running: null, changes: undefined, may: null, folder: false, deliver: null, model: "", effort: "", pause: false, inform: false, team: null });
+export const draftOn = (start, tag) => ({ start, tag, view: null, running: null, changes: undefined, may: null, folder: false, deliver: null, model: "", effort: "", pause: false, inform: false });
 
 /** Start…'s quick starts, in their order (U13 W3); the Ask start is what Start… begins on, with no tile of its own. */
 const QUICK = Object.freeze(["catchup", "review", "job"]);
@@ -235,36 +232,6 @@ export function lineParts(c, facts) {
     effort: c.fork ? "Your agent's effort" : effortName(c.effort),
     more: extras ? `More · ${extras}` : "More",
   };
-}
-
-/**
- * What a team picked in Start… runs on, over the box (the owner's 10-21: its models and effort are its Brief's, and
- * nothing in the box said so): its lead's model and effort, its crew's and how many at once, whether it changes files —
- * as its Brief opens on it, its last run's picks in this browser first. In charge, its lead runs on this chat's model.
- * @param {{ team: any, on: import("./beside.js").BesideOn, picks: import("./brief.js").Picks | null, seats: string[] }} o
- *   `seats`: this chat's list's models, in order — none where it holds no list of its own
- * @returns {string}
- */
-export function teamLine({ team, on, picks, seats }) {
-  const effort = (/** @type {string} */ e) => effortName(e).toLowerCase();
-  const charge = usualWay(team) === "charge";
-  const lead = charge
-    ? "In charge, its lead runs on this chat's model"
-    : `Its lead on ${on.lead ? prettyModel(on.lead) : "this chat's model"}${picks?.effort ? `, ${effort(picks.effort)}` : ""}`;
-  const members = Array.isArray(team?.members) ? team.members : [];
-  const who = members.length === 1 ? `${members[0].name}s` : "its workers";
-  // Its crew as the server runs it (teams-beside.js `runsOn`; the review of 0376f5a4f): on what the answer names for it —
-  // the team's, this chat's rows for it, a pick —, else each member's card's, else this chat's list; with none of its
-  // own, in charge this chat's model, beside it its lead's.
-  const listed = on.from === "chat" || on.from === "project";
-  const named = on.workers?.length && !listed ? on.workers : [];
-  const models = named.length ? named : listed ? on.workers || [] : seats;
-  const more = models.length > 1 ? ` (then ${models.length - 1} more)` : "";
-  const first = named.length ? prettyModel(named[0]) : `each card's, else ${models[0] ? prettyModel(models[0]) : charge ? "this chat's model" : on.lead ? prettyModel(on.lead) : "its lead's model"}`;
-  // Its crew thinks as its lead does where nothing is picked for them — no level named, as its lead's model may take
-  // another than picked —, its lead as the main agent (the review of 11-05).
-  const crew = `${who} on ${first}${more}, ${picks?.workersEffort ? effort(picks.workersEffort) : "as hard as its lead"}`;
-  return `${lead} · ${crew} · ${changesFiles(team) ? "changes files" : "reads only"}${picks ? " — as last time" : ""}.`;
 }
 
 /**
@@ -420,28 +387,10 @@ const ordered = (rows) => [...rows].sort((a, b) => Number(b.status === "running"
 export const isGuest = (r) => /** @type {any} */ (r).guest === true;
 
 /**
- * Whether a thread waits for you (U12-D3): its agent asks you — a worker's question to its lead is its lead's
- * (HarnessV3-TaskGraph-v2 TG2-D49) — or its changes wait for Apply. A coding agent's own never does: it is its agent's.
+ * Whether a thread waits for you (U12-D3): its agent asks you, or its changes wait for Apply. A coding agent's own never does: it is its agent's.
  * @param {SubagentRow | GuestRow} r
  */
 export const needsYou = (r) => !isGuest(r) && (r.status === "running" ? !!yourAsk(r.progress) : (Number(r.work?.pending) || 0) > 0);
-
-/** What such a change waits for, as every place that lists it says: "2 files for its lead to apply". */
-export const LEADS_APPLY = "for its lead to apply";
-
-/**
- * The workers whose change that waits is their lead's to apply, not yours, by id: its team leads the chat
- * (`team.charge`, as the chat's settings say), you did not start it, and its lead is at work — at its turn (`live`), or
- * due back for a worker still at work. The lead gone, or the chat handed back to your agent, it is yours. Now's rows,
- * the Changes tab and its mark read it here, so no place calls yours what its lead is about to apply.
- * @param {readonly any[]} rows  a chat's agents @param {boolean} live  the chat's turn is at work
- * @returns {Set<string>}
- */
-export function leadApplies(rows, live) {
-  if (!live && !rows.some((r) => !!r.team?.name && r.status === "running")) return new Set();
-  const theirs = (/** @type {any} */ r) => !isGuest(r) && r.status !== "running" && !!r.team?.charge && r.origin !== "owner" && r.origin !== "command" && r.origin !== "self";
-  return new Set(rows.filter((r) => theirs(r) && (Number(r.work?.pending) || 0) > 0).map((r) => String(r.id)));
-}
 
 /**
  * The session's agents by what they need of you (HarnessV4_Tasks U12-D3): Needs you, Working, Done — newest first in
@@ -514,13 +463,21 @@ export function seatsLine(limit) {
 /**
  * Whose list the Agents tab's corner shows, as its chip's tag, and as a line: `lead`, then `tail` — the chat's own, else
  * none: a list is a chat's own alone (the owner's plan of 11-05; no other layer holds one), and with none its agents
- * run on its main agent's model — a coding agent's too, on its own account (the owner's of 11-06). `own`: the chat's
- * own list, the one Use the default drops.
+ * run on its main agent's model — a coding agent's too, on its own account (the owner's of 11-06). When an orchestrator
+ * is active (`metaName`), a session-layer list acts as a live all-workers override ahead of the orchestrator's worker
+ * defaults. `own`: the chat's own list, the one Use the default drops.
  * @param {string} source  the settings layer the list comes from: session, else none of the chat's
+ * @param {string} [metaName]  the active orchestrator's display name, if any
  * @returns {{ tag: string, lead: string, tail: string, own: boolean }}
  */
-export function seatsFrom(source) {
-  if (source === "session") return { tag: "This chat", lead: "This chat's own list", tail: "", own: true };
+export function seatsFrom(source, metaName = "") {
+  if (source === "session") {
+    if (metaName)
+      return { tag: "Override", lead: "Overrides all workers in this chat", tail: ` (ahead of ${metaName}'s worker models, unless a card above sets its own)`, own: true };
+    return { tag: "This chat", lead: "This chat's own list", tail: "", own: true };
+  }
+  if (metaName)
+    return { tag: metaName, lead: `Using ${metaName}'s worker settings`, tail: " — pick a list here to override all workers in this chat at once", own: false };
   return { tag: "Default", lead: "None set", tail: ": its agents run on this chat's model, as its main agent does", own: false };
 }
 
@@ -528,15 +485,19 @@ export function seatsFrom(source) {
  * The list's foot (the owner's of 12-04, design artifact agents-tab-redrawn-bryh): the gear's seat in a line that opens
  * it. The makers of the models its agents run on, a mark each (the nameless row is the main agent's model); whose list
  * it is, in a word; how many are at work of the room it has ("2 of 8"; with no limit, how many are at work); and the
- * seat's words whole for its hover. Null where the chat's settings are not read yet, as the seat.
- * @param {{ rows?: unknown, source: string, main: string } | null} pool  `io.pool`'s; its rows each `{ model }`
+ * seat's words whole for its hover. Null where the chat's settings are not read yet, as the seat. Under an orchestrator
+ * with worker models of its own and no list of the chat's, its makers are of those (core/worker-model.js: the
+ * orchestrator's list comes before your defaults' and the main agent's model).
+ * @param {{ rows?: unknown, source: string, main: string, meta?: { tag: string, name: string, models?: readonly string[] } | null } | null} pool  `io.pool`'s; its rows each `{ model }`
  * @param {{ max: number | null, running: number } | null | undefined} limit  the facts' `seats`
  * @returns {{ makers: import("./makers.js").Maker[], whose: string, count: string, share: number | null, full: boolean, title: string } | null}
  */
 export function seatsFoot(pool, limit) {
   if (!pool) return null;
-  const from = seatsFrom(pool.source);
-  const rows = Array.isArray(pool.rows) && pool.rows.length ? pool.rows : [{}];
+  const metaName = pool.meta?.name || "";
+  const from = seatsFrom(pool.source, metaName);
+  const metaModels = !from.own && Array.isArray(pool.meta?.models) ? pool.meta.models.map(String).filter(Boolean) : [];
+  const rows = metaModels.length ? metaModels.map((model) => ({ model })) : Array.isArray(pool.rows) && pool.rows.length ? pool.rows : [{}];
   const models = rows.map((r) => String(r?.model || "") || pool.main).filter(Boolean);
   /** @type {Map<string, import("./makers.js").Maker>} */
   const makers = new Map();
@@ -548,15 +509,15 @@ export function seatsFoot(pool, limit) {
   const running = Math.max(0, Number(limit?.running) || 0);
   const max = limit?.max == null || !Number.isFinite(Number(limit.max)) ? null : Math.max(0, Number(limit.max) || 0);
   const count = !limit ? "" : max ? `${running} of ${max}` : running ? `${running} at work` : max === 0 ? "none can run" : "none at work";
-  return { makers: [...makers.values()], whose: from.own ? "this chat's list" : "this chat's model", count, share: line?.share ?? null, full: !!line?.full, title: [`${from.lead}${from.tail}`, line?.words].filter(Boolean).join(". ") };
+  const whose = from.own ? "this chat's list" : metaName || "this chat's model";
+  return { makers: [...makers.values()], whose, count, share: line?.share ?? null, full: !!line?.full, title: [`${from.lead}${from.tail}`, line?.words].filter(Boolean).join(". ") };
 }
 
 /**
- * What the Agents tab's gear sets, by its settings' paths (the owner's of 11-05): whom the agent may ask — the cards, and
- * the teams a list of the chat's own names (a `/set`, a settings card) —, the list, the rows for agents and teams, and
- * the chat's own Parallelize tasks (the card's Always accept in this chat).
+ * What the Agents tab's gear sets, by its settings' paths (the owner's of 11-05): whom the agent may ask, the list, the
+ * rows for agents, and the chat's own Parallelize tasks (the card's Always accept in this chat).
  */
-export const GEAR_PATHS = Object.freeze(["subagents.ask", "subagents.teams", "subagents.pool", "subagents.byCard", "subagents.byTeam", "subagents.parallelize"]);
+export const GEAR_PATHS = Object.freeze(["subagents.ask", "subagents.pool", "subagents.byCard", "subagents.parallelize"]);
 /** The gear's paths a chat's settings' sources say it holds of its own: its dot, and what Reset all drops. @param {any} sources @returns {string[]} */
 export const ownGearPaths = (sources) => GEAR_PATHS.filter((p) => sources?.[p] === "session");
 
@@ -587,10 +548,9 @@ const lineOf = (s, n) => {
  * the call it is in (`now`), its newest words, the files it changed (`changes`); its foot's round and what its context
  * holds (`context`: its words, the share of its window it fills and how near its line that is; `tip`: the whole, with
  * where it compacts, lib/subagents.js `contextGauge`). A coding agent's own says what its agent told it, its calls and
- * tokens (`figures`). `name`: its role's, which its glyph is named by. `modelTip`: a team's worker whose seat names
- * another model than the one it runs on, that one (`configuredWords`).
+ * tokens (`figures`). `name`: its role's, which its glyph is named by.
  * @param {SubagentRow | GuestRow} r @param {number} now
- * @returns {{ name: string, title: string, model: string, modelTip?: string, took: string, tag: string, tagTone: "task" | "",
+ * @returns {{ name: string, title: string, model: string, took: string, tag: string, tagTone: "task" | "",
  *   ask: (ReturnType<typeof askWords> & { question: boolean }) | null, now: { label: string, text: string } | null, words: string,
  *   changes: string, round: number, context: { held: string, fill: number | null, tone: "" | "warn" | "error" } | null,
  *   figures: string, tip: string, own: boolean }}
@@ -629,12 +589,10 @@ export function tileWords(r, now) {
   // What its context holds, with the share of its window where one is known; where it compacts is its thread's head's,
   // and the foot's tooltip here.
   const gauge = contextGauge(p);
-  const configured = configuredWords(s);
   return {
     name: s.card?.name || s.description,
     title: look.title,
     model: s.model ? `${prettyModel(s.model)}${effortAt(s.effort)}` : "",
-    ...(s.model && configured ? { modelTip: `${s.model} · ${configured}` } : {}),
     took: formatWorkedFor(Math.max(0, now - Number(last?.startedAt ?? s.startedAt))),
     tag: look.tag,
     tagTone: look.tagTone,
@@ -687,10 +645,8 @@ export function sideRow(r, now) {
   const pending = Number(r.work?.pending) || 0;
   const asking = running ? yourAsk(r.progress) : null;
   /** @type {[string, "works" | "asks" | "ok" | "apply" | "warn" | "error"]} */
-  // A worker's question to its lead is its lead's (HarnessV3-TaskGraph-v2 TG2-D49): it works on, and says so. So is its
-  // plan (TG2-D50).
   const [fact, tone] = running
-    ? asking ? [askLine(asking), "asks"] : r.progress?.asking ? [r.progress.asking.plan ? "sent its lead its plan" : "asks its lead", "works"] : [callWords(r.progress?.tool) || "working", "works"]
+    ? asking ? [askLine(asking), "asks"] : [callWords(r.progress?.tool) || "working", "works"]
     : r.status === "failed" ? ["failed", "error"]
     : r.status === "aborted" ? ["cut off", "error"]
     : pending ? [`${pending} file${pending === 1 ? "" : "s"} to apply`, "apply"]
@@ -858,38 +814,31 @@ export function sideBadge(rows, watch) {
   return unread ? { text: String(unread), words: `${unread} answer${unread === 1 ? "" : "s"} you have not opened` } : null;
 }
 
-/** The Agents tab's pane for the teams themselves, with none chosen: what a team is, the two ways, each team (U13-D5). */
-export const TEAM_HOME = "team:home";
-/** The Agents tab's row of the team in charge of this chat. */
-export const TEAM_CHARGE = "team:charge";
-/** Whether a list's id is a team's, not an agent's thread. @param {string} id */
+/**
+ * Whether a list's id is a row of the tab's own, not an agent's thread: a flow's, the Flows row, your agent's own work
+ * (lib/flow.js `FLOW_ITEM`, lib/agent-work.js `WORK_ITEM`). Their ids keep the `team:` the Teams rows they stood
+ * among had, so a pane a chat kept open opens again. @param {string} id
+ */
 export const isTeamItem = (id) => String(id).startsWith("team:");
-/** A team on the side's row, by its chat. @param {string} id */
-export const sideTeamItem = (id) => `team:side:${id}`;
-/** A team's own chat, its own row. @param {string} id */
-export const selfTeamItem = (id) => `team:self:${id}`;
 
 /**
- * A team as a row of the Agents tab (HarnessV4_Tasks U13-D5): the team in charge of this chat, each team on its side,
- * and in a team's own chat that team; its crew under it, a line each. A crew member of this chat opens its thread; one
- * of a team on the side, its team's board.
- * @typedef {{ id: string, way: "charge" | "side" | "self" | "flow", group: "lead" | "needs" | "works" | "done", key: string, name: string,
+ * A flow as a row of the Agents tab (HarnessV4_Flow_Plan F5; lib/flow.js `flowRow`), with its boxes' agents under it,
+ * a line each; each opens its thread.
+ * @typedef {{ id: string, way: "flow", group: "needs" | "works" | "done", key: string, name: string,
  *   tag: string, task: string, fact: string, tone: "works" | "asks" | "ok" | "warn" | "error", at: number,
  *   crew: { id: string, name: string, fact: string, tone: "works" | "asks" | "ok" | "warn" | "error", icon: string, thread: boolean }[],
- *   crewIds: string[], look?: { icon: string, tone: string }, drop?: { id: string, state: string, keeps?: boolean }, bars?: import("./flow.js").StepBar[] }} TeamItem
- *   `at`: when it began, for its place among the agents of its part — a team on the side when it was sent, a flow
- *   when it started (else drawn); the team in charge, in a part of its own, 0;
- *   `crewIds`: this chat's agents its crew lines stand for, which the list then leaves out; `look`: its face where it is
- *   no team's — a flow's (lib/flow.js `flowRow`); `drop`: a row the person may delete (`dropOf`) — a team on the side, by
- *   its chat's id, or a flow, by its own — its state, and whether a worktree of its own stays (`keeps`); `bars`: a
- *   flow's steps, a bar each (lib/flow.js `stepBar`)
+ *   crewIds: string[], look: { icon: string, tone: string }, drop?: { id: string, state: string, keeps?: boolean }, bars?: import("./flow.js").StepBar[] }} TeamItem
+ *   `at`: when it started (else drawn), for its place among the agents of its part; `crewIds`: this chat's agents its
+ *   lines stand for, which the list then leaves out; `look`: its face; `drop`: a row the person may delete (`dropOf`)
+ *   by its own id, its state, and whether a worktree of its own stays (`keeps`); `bars`: its steps, a bar each
+ *   (lib/flow.js `stepBar`)
  */
 
 /**
  * What deleting a row of the Agents tab is (the owner's ask of 10-23: "right click threads in Agents tab and be able to
  * delete those for cleanup"): its menu's label; why it cannot go now (`busy`); the confirm's title and words; the toast
  * once it went; and the list's id it stands for (`at`).
- * @typedef {{ kind: "agent" | "team" | "flow", id: string, at: string, label: string, busy: string | null, title: string,
+ * @typedef {{ kind: "agent" | "flow", id: string, at: string, label: string, busy: string | null, title: string,
  *   description: string, done: string }} ThreadDrop
  */
 /** Why a thing at work cannot go: its Stop comes first. */
@@ -899,7 +848,7 @@ export const DROP_FLOW_BUSY = "It has not ended: stop it first";
 
 /**
  * What deleting a row is, or null for one that is no thread of the chat's to delete: a coding agent's own agent (its
- * agent's, read from its runs), the team in charge, this team, a crew line, the Teams and Flows rows.
+ * agent's, read from its runs), a crew line, the Flows row.
  * @param {{ kind: "agent", row: SubagentRow | GuestRow } | { kind: "item", item: TeamItem }} x @returns {ThreadDrop | null}
  */
 export function dropOf(x) {
@@ -921,105 +870,27 @@ export function dropOf(x) {
   }
   const t = x.item;
   if (!t.drop) return null;
-  if (t.way === "flow") {
-    const ran = t.drop.state !== "draft";
-    return {
-      kind: "flow", id: t.drop.id, at: t.id, label: "Delete flow…",
-      busy: t.drop.state === "running" || t.drop.state === "holds" || t.drop.state === "cut" ? DROP_FLOW_BUSY : null,
-      title: "Delete this flow?",
-      description: [
-        ran ? `“${t.task}” leaves this chat, with its boxes' threads and its teams' chats.` : `“${t.task}” leaves this chat; nothing of it ran.`,
-        t.drop.keeps ? "Its worktree and its branch stay: nothing of them is deleted." : "",
-        "This cannot be undone.",
-      ].filter(Boolean).join(" "),
-      done: "Flow deleted",
-    };
-  }
+  const ran = t.drop.state !== "draft";
   return {
-    kind: "team", id: t.drop.id, at: t.id, label: "Delete team chat…", busy: t.drop.state === "working" ? DROP_BUSY : null,
-    title: "Delete this team's chat?",
+    kind: "flow", id: t.drop.id, at: t.id, label: "Delete flow…",
+    busy: t.drop.state === "running" || t.drop.state === "holds" || t.drop.state === "cut" ? DROP_FLOW_BUSY : null,
+    title: "Delete this flow?",
     description: [
-      `The ${t.name} team's chat leaves this chat's side, with its lead's and its workers' threads.`,
-      t.drop.state === "asking" ? "Its lead's question goes unanswered: the team stops first." : "",
-      "A result already sent to your agent stays in the chat. This cannot be undone.",
+      ran ? `“${t.task}” leaves this chat, with its boxes' threads and chats.` : `“${t.task}” leaves this chat; nothing of it ran.`,
+      t.drop.keeps ? "Its worktree and its branch stay: nothing of them is deleted." : "",
+      "This cannot be undone.",
     ].filter(Boolean).join(" "),
-    done: "Team chat deleted",
+    done: "Flow deleted",
   };
 }
 
-/** A worker's frame's tone as a row's. @param {string} tone @returns {TeamItem["tone"]} */
-const frameTone = (tone) => (tone === "asks" ? "asks" : tone === "done" ? "ok" : tone === "failed" ? "error" : tone === "stopped" ? "warn" : "works");
+/** Each part of the list, in its order, with its title where it holds flows alone. */
+const PARTS = Object.freeze([["needs", "Needs you"], ["works", "Working"], ["done", "Done"]]);
 
 /**
- * A crew as lines, each its member's name and number and its state in a word.
- * @param {readonly any[]} rows @param {number} now @param {boolean} thread  this chat's own: each opens its thread
- */
-const crewLines = (rows, now, thread) =>
-  framesOf(rows, now).map((f) => ({ id: f.id, name: `${f.name} ${f.n}`, fact: f.state.toLowerCase(), tone: frameTone(f.tone), icon: f.look.icon, thread }));
-
-/** What a team on the side's row says of it now. @param {import("./beside.js").BesideRow} r */
-function besideFact(r) {
-  if (r.state === "asking") return "its lead asks you";
-  if (r.state === "working") return workersWords(r) || "its lead works on it";
-  if (r.state === "stopped") return r.cut ? "stopped when Filament did: Resume… goes on" : "stopped before it finished";
-  const found = findingChips(r.findings || null).map((c) => c.words).join(" · ");
-  // Where its result went, as its card's row says it (views/beside.js): to your agent, to BugHunters' check, else it waits.
-  return [found || (r.result ? "its result is in" : "done"), notifiedWords(r) ? "sent to your agent" : r.verifiedBy ? CHECKING_WORDS : r.result ? "waits for you" : ""].filter(Boolean).join(" · ");
-}
-/** @param {import("./beside.js").BesideRow} r @returns {TeamItem["tone"]} */
-const besideTone = (r) => (r.state === "asking" ? "asks" : r.state === "working" ? "works" : r.state === "stopped" ? "warn" : "ok");
-
-/**
- * The teams as rows of the Agents tab: the team in charge first, in a part of its own; each team on the side by what
- * it needs of you, as an agent's row is; in a team's own chat, that team alone.
- * @param {{ leading: import("./team.js").Leading | null, live: boolean, paused: boolean, rows: readonly any[],
- *   beside: readonly import("./beside.js").BesideRow[], self: import("./beside.js").BesideRow | null,
- *   boards: (tid: string) => any[], now: number }} s  `paused`: the lead in charge waits for your answer; `rows`: this
- *   chat's agents; `boards`: the agents of a team on the side, as its board holds them
- * @returns {TeamItem[]}
- */
-export function teamItems(s) {
-  if (s.self) {
-    const r = s.self;
-    const crew = s.rows.filter((x) => !!x.team);
-    return [{
-      id: selfTeamItem(r.id), way: "self", group: r.state === "asking" ? "needs" : r.state === "working" ? "works" : "done", key: r.team.key, name: r.team.name,
-      tag: "this team", task: r.ask, fact: besideFact(r), tone: besideTone(r), at: Number(r.at) || 0, crew: crewLines(crew, s.now, true), crewIds: crew.map((x) => String(x.id)),
-    }];
-  }
-  /** @type {TeamItem[]} */
-  const out = [];
-  if (s.leading) {
-    const t = s.leading;
-    const crew = s.rows.filter((x) => x.team && (!x.team.key || x.team.key === t.key));
-    const asks = s.paused || crew.some((x) => cardState(x) === "asking");
-    const works = s.live || crew.some((x) => x.status === "running");
-    out.push({
-      id: TEAM_CHARGE, way: "charge", group: "lead", key: t.key, name: t.name, tag: "in charge",
-      task: t.problem ? `It cannot lead now: ${t.problem}` : `${t.lead.name} answers your messages${t.members.length ? `; ${t.members.map((m) => m.name).join(", ")} under it` : ""}`,
-      fact: asks ? "waits for your answer" : works ? "working" : "ready for your next message",
-      tone: t.problem ? "warn" : asks ? "asks" : works ? "works" : "ok", at: 0,
-      crew: crewLines(crew, s.now, true), crewIds: crew.map((x) => String(x.id)),
-    });
-  }
-  for (const r of s.beside) {
-    const live = r.state === "working" || r.state === "asking";
-    out.push({
-      id: sideTeamItem(r.id), way: "side", group: r.state === "asking" ? "needs" : r.state === "working" ? "works" : "done", key: r.team.key, name: r.team.name,
-      tag: "on the side", task: r.ask, fact: besideFact(r), tone: besideTone(r), at: Number(r.at) || 0, crew: live ? crewLines(s.boards(r.id), s.now, false) : [], crewIds: [],
-      drop: { id: r.id, state: r.state },
-    });
-  }
-  return out;
-}
-
-/** Each part of the list, in its order, with its title where it holds teams alone. */
-const PARTS = Object.freeze([["lead", "In charge of this chat"], ["needs", "Needs you"], ["works", "Working"], ["done", "Done"]]);
-
-/**
- * A part's teams and agents in one order, newest first (the owner's 10-24: the agent they ran last sat under nine older
- * teams, which stood at the head of Done whatever their age): each team or flow takes its place among the agents by
- * when it began, the agents keep `sideGroups`' order, and at the same moment the team goes first.
+ * A part's flows and agents in one order, newest first (the owner's 10-24: the agent they ran last sat under nine older
+ * rows, which stood at the head of Done whatever their age): each flow takes its place among the agents by when it
+ * began, the agents keep `sideGroups`' order, and at the same moment the flow goes first.
  * @template R
  * @param {readonly TeamItem[]} items @param {readonly R[]} rows @param {(r: R) => number} atOf
  * @returns {({ item: TeamItem } | { row: R })[]}
@@ -1038,9 +909,8 @@ function byTime(items, rows, atOf) {
 }
 
 /**
- * The list with the teams in it: the team in charge in a part of its own on top; each other team or flow among the
- * agents of its part by when it began (`entries`, the order the list draws); the agents a team's row stands for leave
- * the list, under their team.
+ * The list with the flows in it: each among the agents of its part by when it began (`entries`, the order the list
+ * draws); the agents a flow's row stands for leave the list, under their flow.
  * @template R
  * @param {{ id: string, title: string, rows: R[] }[]} groups  `sideGroups`' @param {readonly TeamItem[]} items @param {(r: R) => string} idOf
  * @param {(r: R) => number} [atOf]  when a row began its newest work (`rowAt`)
@@ -1060,43 +930,35 @@ export function withTeams(groups, items, idOf, atOf = (r) => rowAt(/** @type {an
 
 /**
  * What the list's head says of it, beside its title (the owner's of 12-04, design artifact agents-tab-redrawn-bryh): how
- * many need you and how many are at work, as its parts count them, the team in charge by its state; with neither, how
- * many are done; nothing with nobody in it.
+ * many need you and how many are at work, as its parts count them; with neither, how many are done; nothing with
+ * nobody in it.
  * @param {readonly { id: string, entries: readonly ({ item: { tone: string } } | { row: unknown })[] }[]} parts  `withTeams`'
  */
 export function listSum(parts) {
   const count = (/** @type {string} */ id) => parts.find((p) => p.id === id)?.entries.length || 0;
-  const lead = (parts.find((p) => p.id === "lead")?.entries || []).map((e) => ("item" in e ? e.item.tone : ""));
-  const needs = count("needs") + lead.filter((t) => t === "asks").length;
-  const works = count("works") + lead.filter((t) => t === "works").length;
+  const needs = count("needs");
+  const works = count("works");
   const done = count("done");
   if (!needs && !works) return done ? `${done} done` : "";
   return [needs ? `${needs} need${needs === 1 ? "s" : ""} you` : "", works ? `${works} at work` : ""].filter(Boolean).join(" · ");
 }
 
 /**
- * The Agents tab's badge (U13-D5): how many work for this chat or need you — your agents, a team's crew, a lead in
- * charge at work, the teams on the side — with the orange dot while one asks you, the blue while they work; else the
- * answers you have not opened (`sideBadge`).
+ * The Agents tab's badge (U13-D5): how many work for this chat or need you — your agents, the flows — with the orange
+ * dot while one asks you, the blue while they work; else the answers you have not opened (`sideBadge`).
  * @param {import("../views/tabs.js").Badge | null} side  `sideBadge`'s
- * @param {{ text?: string, dot: "works" | "asks", words: string } | null} team  `teamBadge`'s
- * @param {readonly import("./beside.js").BesideRow[]} beside @param {{ works: number, asks: number }} mine  `mineAtWork`'s
+ * @param {{ works: number, asks: number }} mine  `mineAtWork`'s
  * @param {{ works: number, asks: number }} [flows]  the chat's flows that run, and those that wait for you (lib/flow.js);
  *   a draft is not counted: it waits for nobody until you choose to start it
  * @returns {import("../views/tabs.js").Badge | null}
  */
-export function agentsBadge(side, team, beside, mine, flows = { works: 0, asks: 0 }) {
-  const working = beside.filter((r) => r.state === "working").length;
-  const asking = beside.filter((r) => r.state === "asking").length;
-  const asks = mine.asks > 0 || team?.dot === "asks" || asking > 0 || flows.asks > 0;
-  if (!asks && !mine.works && !team && !working && !flows.works) return side?.text ? side : null;
-  const n = mine.works + (Number(team?.text) || (team ? 1 : 0)) + working + asking + flows.works + flows.asks;
+export function agentsBadge(side, mine, flows = { works: 0, asks: 0 }) {
+  const asks = mine.asks > 0 || flows.asks > 0;
+  if (!asks && !mine.works && !flows.works) return side?.text ? side : null;
+  const n = mine.works + flows.works + flows.asks;
   const words = [
     mine.asks ? (mine.asks === 1 ? "an agent asks you" : `${mine.asks} agents ask you`) : "",
     mine.works > mine.asks ? `${mine.works - mine.asks} working` : "",
-    team?.words || "",
-    working ? `${working} ${working === 1 ? "team" : "teams"} on the side at work` : "",
-    asking ? `${asking} on the side ${asking === 1 ? "asks" : "ask"} you` : "",
     flows.asks ? `${flows.asks === 1 ? "a flow waits" : `${flows.asks} flows wait`} for you` : "",
     flows.works ? `${flows.works === 1 ? "a flow runs" : `${flows.works} flows run`}` : "",
   ].filter(Boolean).join(" · ");
@@ -1104,9 +966,9 @@ export function agentsBadge(side, team, beside, mine, flows = { works: 0, asks: 
 }
 
 /**
- * Your agents at work for this chat, and those asking you, as the Agents tab counts them: none of a team's crew (the
- * team's badge counts them), your agent's own at work, nor one that started by itself or a flow's box at work (its flow
- * counts, HarnessV4_Flow_Plan F5) — each counts while it asks you, as `sideBadge` has it.
+ * Your agents at work for this chat, and those asking you, as the Agents tab counts them: none of an older chat's team
+ * crew, your agent's own at work, nor one that started by itself or a flow's box at work (its flow counts,
+ * HarnessV4_Flow_Plan F5) — each counts while it asks you, as `sideBadge` has it.
  * @param {readonly any[]} rows @returns {{ works: number, asks: number }}
  */
 export const mineAtWork = (rows) => {

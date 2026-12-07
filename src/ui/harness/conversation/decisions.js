@@ -2,13 +2,12 @@
 // The dock's decisions (HarnessV3-Views VW-D1, VW-D6, V3): what waits for the developer sits above the composer, in
 // whichever view shows — the session's own pause (a permission or a question), a coding agent's questions while its
 // turn runs (HarnessV3-ACP AC2-4, agent-ask.js), and each worker's waiting call on one line. The
-// turn that asked keeps a line pointing here (timeline.js). In the Team view a worker's card asks instead, so its line
-// leaves the dock. A worker's answers — Deny with a line for why, Always allow when an offer stands, and Allow — are
-// drawn here once, for the dock's lines and the Team view's cards alike.
+// turn that asked keeps a line pointing here (timeline.js). A worker's answers — Deny with a line for why, Always allow
+// when an offer stands, and Allow — are drawn here once.
 import { h, placeChildren } from "../../lib/dom.js";
 import { ICONS } from "../lib/icons.js";
 import { offerWords } from "../lib/labels.js";
-import { askKey, askWords, cardState, loopWaitWords, whoOf } from "../lib/team.js";
+import { askKey, askWords, cardState, loopWaitWords, whoOf } from "../lib/agent-words.js";
 import { inlineMarks, kids } from "../widgets/kit.js";
 import { ALWAYS_ONLY, inputBlock, permissionBlock, reviewWords } from "./interaction.js";
 import { secondLookView } from "./second-look.js";
@@ -192,7 +191,7 @@ export function workerAskBlock(mk, o) {
 }
 
 /**
- * A worker's waiting call on one line (VW-D10) — a review rule's with its second look under it (SG-D13) —: its glyph, who asks — a click opens its card in the Team view — what it
+ * A worker's waiting call on one line (VW-D10) — a review rule's with its second look under it (SG-D13) —: its glyph, who asks — a click opens its thread on the Agents tab — what it
  * wants to do, and the answers.
  * @param {Mk} mk @param {any} row
  * @param {{ answer: (id: string, a: WorkerAnswer) => Promise<boolean>, always: (id: string, offer: import("../lib/labels.js").Offer, ask: number | null) => Promise<boolean>, reveal: (id: string) => void, place?: Place, look?: typeof secondLookView }} o
@@ -236,7 +235,7 @@ export function workerLine(mk, row, o) {
  *   keys?: () => "free" | "resting" | null,
  * }} DecisionsIO  `answer`: the session's question answered, its words sent as the next message ("" leaves the answer to
  *   the composer); `permit`: the session's waiting call answered by the card's press, with Deny's words; `always`: the offer standing for the paused call's shape confirmed; `alwaysInChat`: what the waiting command's card offered to always allow in this chat (d-allow), kept — the press's answer follows it, and a dock given none draws no such row; `workerAnswer`/`workerAlways`: a worker's waiting call answered; `reveal`: a worker's
- *   card, in the Team view; `agentAnswer`: a coding agent's question answered on its run ("" once the run took it, else
+ *   thread, on the Agents tab; `agentAnswer`: a coding agent's question answered on its run ("" once the run took it, else
  *   why not); `agentPlan`: a coding agent's plan answered with one of its own ways on, the same; `agentPermission`: a
  *   coding agent's request the session's switch asked about, allowed or denied — Deny's words for the agent; `agentKeep`:
  *   what the person typed on an agent's secret's card, sent to its keeper ("" once kept, else why not); `open`: a
@@ -278,11 +277,11 @@ function loopWaits(mk, p, coder) {
 }
 
 /**
- * The dock's decisions. `paint` takes the chat on screen, its sub-agents, the view that shows and the team that leads;
+ * The dock's decisions. `paint` takes the chat on screen and its sub-agents;
  * each block is kept while what it asks holds, so the words typed into it survive the run's events.
  * @param {DecisionsIO} io
  * @param {{ h?: Mk, place?: Place, later?: (fn: () => void, ms: number) => void }} [o]  the tests' fake DOM and clock
- * @returns {{ el: any, paint: (s: { chat: any, rows: any[], view: string, team: { key?: string, name: string, icon: string, members?: readonly import("../lib/team.js").TeamMember[] } | null, coder?: string }) => void, focus: () => void }}
+ * @returns {{ el: any, paint: (s: { chat: any, rows: any[], coder?: string }) => void, focus: () => void }}
  *   `coder`: the coding agent that is the chat's model now, by name, "" for Filament's loop — which alone answers the
  *   question its turn paused on
  */
@@ -308,7 +307,7 @@ export function createDecisions(io, o = {}) {
   /**
    * A decision's block takes the focus: a question or a permission on its chosen answer, which the arrows move and
    * Enter sends. A coding agent's question takes it whole: its keys are the block's. `flash`: a moment's ring says
-   * where, as the Team view's reveal does.
+   * where.
    * @param {any} block @param {boolean} flash
    */
   const take = (block, flash) => {
@@ -382,8 +381,7 @@ export function createDecisions(io, o = {}) {
           : agentAskBlock(mk, a, { answer: (x) => io.agentAnswer(s.chat, a, x), plan: (x) => io.agentPlan(s.chat, a, x), ...(io.agentKeep ? { keep: (/** @type {string} */ v) => /** @type {NonNullable<typeof io.agentKeep>} */ (io.agentKeep)(s.chat, a, v) } : {}), open: io.open, mode }));
       });
       questions = keys.map((k) => asked.get(k));
-      // In the Team view the worker's card asks: its line leaves the dock, and comes back, as it was, outside it.
-      const shown = s.view === "team" ? [] : asking.map((r) => /** @type {{ el: any }} */ (lines.get(r.id)).el);
+      const shown = asking.map((r) => /** @type {{ el: any }} */ (lines.get(r.id)).el);
       place(el, kids([pause?.el, ...questions, ...shown]));
       el.classList.toggle("is-empty", !pause && !questions.length && !shown.length);
       // A decision that appears on top takes the keys where the developer types nothing (HarnessV4_Tasks U1), as a

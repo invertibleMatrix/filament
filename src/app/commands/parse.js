@@ -96,13 +96,6 @@ export function parseSettingsCommand(text) {
   return { verb: "settings", name: "", valueText: "", arg: rest };
 }
 
-/** `/team …` (commands/team.js): the rest of the first line is the argument — a team's name may have spaces. */
-export function parseTeamCommand(text) {
-  const first = String(text || "").trim().split(/\n/)[0].trim();
-  const m = /^\/teams?(?:\s+(.*))?$/i.exec(first);
-  return m ? { arg: String(m[1] || "").trim() } : null;
-}
-
 /** `/graph …` (commands/graph.js): this session's task graph, shown; the rest of the first line is the argument. */
 export function parseGraphCommand(text) {
   const head = headOf(text, "/graph");

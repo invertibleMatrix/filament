@@ -1790,7 +1790,7 @@ export const CONFIG_SCHEMA = group("Filament configuration.", {
         "boolean",
         true,
         "End a commit Filament's agent makes with Filament's co-author line.",
-        "Filament's agent loop is told that a commit you ask for ends its message with the trailer `Co-authored-by: Filament <noreply@filamentdev.com>`, so the repository's history shows the work Filament helped with — the chat's agent, its sub-agents and a team's lead and workers alike. Coding agents are told the same in their standing context, and Claude Code's own attribution setting carries the line (and \"Made with Filament\" on a pull request) in place of its own. Off: the message is in the repository's own style alone, and Claude Code's attribution stays hidden. Codex's own line is its ChatGPT workspace's to say: no setting of Codex's turns it off. It is one sentence of the loop's prompt, either way the same bytes turn to turn, so the provider's cache holds; a flip takes effect at each chat's next turn, which writes the cache anew once — Claude Code's session is opened again with its new setting then.",
+        "Filament's agent loop is told that a commit you ask for ends its message with the trailer `Co-authored-by: Filament <noreply@filamentdev.com>`, so the repository's history shows the work Filament helped with — the chat's agent and its sub-agents alike. Coding agents are told the same in their standing context, and Claude Code's own attribution setting carries the line (and \"Made with Filament\" on a pull request) in place of its own. Off: the message is in the repository's own style alone, and Claude Code's attribution stays hidden. Codex's own line is its ChatGPT workspace's to say: no setting of Codex's turns it off. It is one sentence of the loop's prompt, either way the same bytes turn to turn, so the provider's cache holds; a flip takes effect at each chat's next turn, which writes the cache anew once — Claude Code's session is opened again with its new setting then.",
       ),
     },
   ),
@@ -1857,18 +1857,18 @@ export const CONFIG_SCHEMA = group("Filament configuration.", {
         "The cheap model behind `delegate_read` — a route name.",
         "`delegate_read` has that model read a set of files and answer one question, so the agent's own context never carries the files. Empty: the tool is not offered and the agent reads for itself. It must be a plain route: an `agent/…` name or a coding-agent upstream here would give the reader hands of its own, so such a value is refused at the start of the turn and the tool is left out, with a note in the reply.",
       ),
-      subagents: group("Sub-agents: a fresh agent loop on one task, launched by the agent (the `agent` tool), from the harness's spawn widget, or by `/subagent` in a chat Filament runs; a team's workers are sub-agents its lead launches. A session's `subagents.*` settings override `ask`, `teams`, `worktree` and `workspace`; `slots` holds across every chat.", {
+      subagents: group("Sub-agents: a fresh agent loop on one task, launched by the agent (the `agent` tool), from the harness's spawn widget, or by `/subagent` in a chat Filament runs; an orchestrator's workers are sub-agents it launches. A session's `subagents.*` settings override `ask`, `worktree` and `workspace`; `slots` holds across every chat.", {
         slots: p(
           "list",
           [],
-          "How many agents run on each model at once, across every chat and every team.",
-          "Each entry is `{upstream, model, n}`: a source's id (a provider's upstream, or a coding agent's account), the model's name as that source receives it, and how many agents run on it at once, 1 to 64; each model once at each source. A model with no entry has no limit. Every chat's sub-agents and every lead's workers share these: a launch takes a free slot, the next row of its list takes it where one is full, a team's worker waits for one where every slot is busy (its card says for what), and others are refused in words. A number counts agents only: Filament's gate on requests holds to what the provider showed, never to this (a price card's `maxConcurrency` caps nothing either). A provider's 429 lowers a model's number for a while; its rate-limit headers count requests a minute, and lower none. Each model's row on Settings › Providers, or on its coding agent's page, writes it.",
+          "How many agents run on each model at once, across every chat.",
+          "Each entry is `{upstream, model, n}`: a source's id (a provider's upstream, or a coding agent's account), the model's name as that source receives it, and how many agents run on it at once, 1 to 64; each model once at each source. A model with no entry has no limit. Every chat's sub-agents share these: a launch takes a free slot, the next row of its list takes it where one is full, a flow's box waits for one where every slot is busy (its card says for what), and others are refused in words. A number counts agents only: Filament's gate on requests holds to what the provider showed, never to this (a price card's `maxConcurrency` caps nothing either). A provider's 429 lowers a model's number for a while; its rate-limit headers count requests a minute, and lower none. Each model's row on Settings › Providers, or on its coding agent's page, writes it.",
         ),
         lineMost: p(
           "number",
           SIDE_LINE_MOST,
           "The most tokens a sub-agent's context holds before it compacts. 0: no ceiling, only 85% of its model's window.",
-          `Every sub-agent — one launched by name or by \`/subagent\`, a fork, a graph task, a team's worker, on Filament's own loop or on a coding agent — compacts at the lower of this and 85% of its model's context window: at ${SIDE_LINE_MOST.toLocaleString("en-US")} by default, a model with a window of 1M compacts long before 85% of it, where a sub-agent's work stays sharp and a round costs less. 0 takes the ceiling away: 85% of its window alone. Else a whole number of tokens, ${SIDE_LINE_LEAST.toLocaleString("en-US")} or more; less is refused in words. A sub-agent reads it as it launches and keeps it until it ends, after a restart too: a change holds for the sub-agents launched after it, and a running one's line never moves, which would open a coding agent's session again and lose its cache. Codex is handed it as its thread's auto-compact limit and Claude Code as its auto-compact window, so each compacts by itself in the middle of a turn; another coding agent's earlier exchanges give way at it before a follow-up. A chat's own line is \`context.compaction.thresholdPercent\`. Library › Agents and teams sets it, in thousands.`,
+          `Every sub-agent — one launched by name or by \`/subagent\`, a fork, a graph task, an orchestrator's worker, on Filament's own loop or on a coding agent — compacts at the lower of this and 85% of its model's context window: at ${SIDE_LINE_MOST.toLocaleString("en-US")} by default, a model with a window of 1M compacts long before 85% of it, where a sub-agent's work stays sharp and a round costs less. 0 takes the ceiling away: 85% of its window alone. Else a whole number of tokens, ${SIDE_LINE_LEAST.toLocaleString("en-US")} or more; less is refused in words. A sub-agent reads it as it launches and keeps it until it ends, after a restart too: a change holds for the sub-agents launched after it, and a running one's line never moves, which would open a coding agent's session again and lose its cache. Codex is handed it as its thread's auto-compact limit and Claude Code as its auto-compact window, so each compacts by itself in the middle of a turn; another coding agent's earlier exchanges give way at it before a follow-up. A chat's own line is \`context.compaction.thresholdPercent\`. Library › Agents sets it, in thousands.`,
           // The least a ceiling may be, which the page's field reads rather than holding a copy of its own.
           { least: SIDE_LINE_LEAST },
         ),
@@ -1877,13 +1877,6 @@ export const CONFIG_SCHEMA = group("Filament configuration.", {
           [],
           "The saved agents a session's main agent may ask, by tag.",
           "Empty: nobody. Each tag names a card in the harness's Library, where a card's tick “Your agent may use it” writes this list. The `agent` tool then lists these agents, each with the line that says what it is good for, and the agent's instructions say when to ask one. A session's own `subagents.ask` replaces the list for that session.",
-          { itemType: "string" },
-        ),
-        teams: p(
-          "array",
-          ["bughunters"],
-          "The teams a session's main agent may start on the side by itself, by key.",
-          "Each key names a team on the harness's Library › Agents page, where its tick \"Your agent may use it\" writes this list; the one that ships ticked reads and changes nothing (BugHunters), and a team that changes files starts by itself only once you tick it. A key no team has is left out, and a list of none but those is this default again. The `team` tool's send refuses any other in words, and its status names the rest as yours to send. A team you start yourself is always yours. Empty: none. A session's own `subagents.teams` replaces this list.",
           { itemType: "string" },
         ),
         worktree: p(
@@ -1943,7 +1936,7 @@ export const CONFIG_SCHEMA = group("Filament configuration.", {
         "boolean",
         false,
         "The welcome tour was seen.",
-        "Off: the harness opens the welcome tour once, on a data folder whose harness has no chat yet — connecting a coding agent or a key, the model new chats start on and its effort, how the agent asks, memory and its side model, the chats you had in other coding agents, a project folder, the agents and teams, the rest of Filament, and what you set. Finished, skipped or closed, it is on, and the tour opens by itself again only while nothing can answer — no coding agent connected, no model that answers —; else when asked: the command center's Welcome tour, the help menu's, or `/welcome`.",
+        "Off: the harness opens the welcome tour once, on a data folder whose harness has no chat yet — connecting a coding agent or a key, the model new chats start on and its effort, how the agent asks, memory and its side model, the chats you had in other coding agents, a project folder, the agents, the rest of Filament, and what you set. Finished, skipped or closed, it is on, and the tour opens by itself again only while nothing can answer — no coding agent connected, no model that answers —; else when asked: the command center's Welcome tour, the help menu's, or `/welcome`.",
       ),
       card: p(
         "boolean",
@@ -1951,6 +1944,11 @@ export const CONFIG_SCHEMA = group("Filament configuration.", {
         "The left bar's card that asks to open the welcome tour.",
         "On: a card at the left bar's foot, the kind the update's is, asks to open the welcome tour, on every page the tour opens on; it stays, the tour opened or not, until its Don't show again turns this off. Off: no card; Settings › General's Open the tour, the command center's Welcome tour and `/welcome` still open the tour.",
       ),
+    }),
+    notices: group("Cards at the left bar's foot that say once what an update changed.", {
+      teamsMoved: p("array", [], "What moving your teams to orchestrators said.", "Teams became orchestrators in Library › Agents: the update that did it lists here what moved (each team of yours an orchestrator, the chats teams led on their orchestrators) and what could not, and the left bar's card shows it until its Don't show again empties the list. Empty: no card.", {
+        itemType: "string",
+      }),
     }),
     coach: group("The first-run tips: small bubbles beside a control each, shown once (src/ui/harness/coach/coach.json lists them).", {
       seen: p("array", [], "The tips seen, by their ids.", "A tip seen — Got it, Next, a click on its control, Esc, or Skip tips for all of them — never shows again. Empty: each shows the first time its moment comes. The tips' own file can show them all again after each restart (`replayOnRestart`).", {
@@ -2005,19 +2003,13 @@ export const CONFIG_SCHEMA = group("Filament configuration.", {
       "boolean",
       false,
       "Parallelize tasks.",
-      "On, in every chat, it is your consent: where tasks of your agent's task graph can run at once — truly independent: none needs another's work — your agent starts them on sub-agents itself (a coding agent with Filament's agent tool), and no card asks you first. Each works in its own worktree, so they may share a file, the second to land merging at its apply — unless sub-agents work in the chat's folder (Agent loop › Where they edit: Session folder), where tasks that share a file run one after another; tasks that need each other stay in order. Your agent's prompt says so — a coding agent's context —, so when you switch it each chat's prompt is written anew once, at its next message. A plan asked for, or offered and taken, puts the tasks that wait on no other on sub-agents, and they start once you approve it. None in a chat a team leads, whose lead plans its workers' tasks in parallel already. Off, it asks you on a card first: where tasks can run at once your agent suggests them on one, and a sub-agent that changes files it launches is held on one; they start on your Accept, or after 60 seconds if you say nothing; Ignore, or One at a time, keeps the work with your agent. A reviewer, which only reads, is never held. The Plan shows the card's Run them in parallel while it stands.",
+      "On, in every chat, it is your consent: where tasks of your agent's task graph can run at once — truly independent: none needs another's work — your agent starts them on sub-agents itself (a coding agent with Filament's agent tool), and no card asks you first. Each works in its own worktree, so they may share a file, the second to land merging at its apply — unless sub-agents work in the chat's folder (Agent loop › Where they edit: Session folder), where tasks that share a file run one after another; tasks that need each other stay in order. Your agent's prompt says so — a coding agent's context —, so when you switch it each chat's prompt is written anew once, at its next message. A plan asked for, or offered and taken, puts the tasks that wait on no other on sub-agents, and they start once you approve it. Under an orchestrator, its own Run parallel file-editing workers says it instead, a chat's own switch over it. Off, it asks you on a card first: where tasks can run at once your agent suggests them on one, and a sub-agent that changes files it launches is held on one; they start on your Accept, or after 60 seconds if you say nothing; Ignore, or One at a time, keeps the work with your agent. A reviewer, which only reads, is never held. The Plan shows the card's Run them in parallel while it stands.",
     ),
     cursorSdk: p(
       "boolean",
       false,
       "Cursor through its SDK.",
       "On: Settings › Coding agents offers Cursor a second way beside Cursor, its CLI — Cursor's SDK (`@cursor/sdk`) inside Filament's process, signed in with an API key Cursor makes, each key an account of its own — and its models stand in the pickers. Its agent approves its own tools, so its shell and file tools are off and Filament's checked ones do that work; a chat stricter than Auto also runs without its sub-agents and your MCP servers. Off: Cursor is its CLI alone, whose permission questions come to your chat's switch and which signs in with your Cursor login; an upstream on the SDK stays in your settings, its models out of the pickers, and a turn sent to it says to turn this on.",
-    ),
-    teams: p(
-      "boolean",
-      false,
-      "Teams.",
-      "On: teams — a lead that plans, briefs and checks, and workers that do the work, Builders and BugHunters among them — are offered everywhere: Library › Agents and teams holds them, a chat's Agents tab sends one on the side or puts one in charge, your agent has its team tool, `/team` hands a chat to one, and a flow's box may be one. Off: no team starts and nothing offers one — the Library's page is Agents, your agent has no team tool, `/team` answers that teams are off (`/team off` still gives a chat back), and a chat set to be led by a team is answered by your agent, its setting kept for when this is on again. A team already at work finishes, and the team work in your chats stays in their transcripts. Your teams and their settings stay as they are. Switching it writes each chat's tools anew once, at its next message.",
     ),
   }),
 });

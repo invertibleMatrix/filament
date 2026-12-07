@@ -23,9 +23,11 @@ import { basename, dirname, join } from "node:path";
 
 const USAGE = { version: 2, starts: "a new usage file" };
 
-/** The stores that read a versioned file, as this build reads them: each reads its own row. */
+/**
+ * The stores that read a versioned file, as this build reads them: each reads its own row. No store reads teams.json since
+ * Teams went (the plan's p8): app/teams-moved.js reads it once, raw, and leaves it as it is for a build from before.
+ */
 export const STORE_FILES = Object.freeze({
-  teams: /** @type {StoreFile} */ ({ file: "teams.json", version: 2, starts: "no saved teams" }),
   agents: /** @type {StoreFile} */ ({ file: "agents.json", version: 1, starts: "no saved agents" }),
   spaces: /** @type {StoreFile} */ ({ dir: "spaces", version: 1, starts: "an empty Space" }),
   usage: /** @type {StoreFile} */ ({ file: "daily-usage.json", ...USAGE }),

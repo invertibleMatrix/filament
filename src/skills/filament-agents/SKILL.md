@@ -1,6 +1,6 @@
 ---
 name: filament-agents
-description: Filament's agents beside the main one — builder and reviewer sub-agents, saved agents and their cards (made, edited, copied and put back step by step in Library › Agents and teams), the Agents tab, worktrees and applying their changes, models and effort for them, the card that asks before a builder starts (Parallelize tasks), envelopes and letters, and the task graph with its checklist, checks, checkpoints and notes (teams, flows and threads have skills of their own: filament-teams, filament-flows, filament-threads). Load it when the person asks how to run agents side by side, wants a saved agent made, changed or run on other models, asks why a sub-agent did or did not do something, how to plan, or how letters work.
+description: Filament's agents beside the main one — builder and reviewer sub-agents, saved agents and their cards (made, edited, copied and put back step by step in Library › Agents), the Agents tab, worktrees and applying their changes, models and effort for them, the card that asks before a builder starts (Parallelize tasks), envelopes and letters, and the task graph with its checklist, checks, checkpoints and notes (orchestrators, flows and threads have skills of their own: filament-orchestrators, filament-flows, filament-threads). Load it when the person asks how to run agents side by side, wants a saved agent made, changed or run on other models, asks why a sub-agent did or did not do something, how to plan, or how letters work.
 ---
 
 # Agents beside the main one, and the plan
@@ -16,7 +16,7 @@ description: Filament's agents beside the main one — builder and reviewer sub-
 5. Work of more than one step is planned: short steps on the **checklist**, branching or long work on the **task
    graph** (`tasks`).
 6. Never ask a running agent to stop by a letter: stop it with `agent_id` and `stop: true`.
-7. The person makes saved agents in Library › **Agents and teams** › **New agent…**; this chat's overrides (who may be
+7. The person makes saved agents in Library › **Agents** › **New agent…**; this chat's overrides (who may be
    used, what each runs on) are the Agents tab's gear.
 
 ## Sub-agents: the `agent` tool
@@ -29,14 +29,16 @@ description: Filament's agents beside the main one — builder and reviewer sub-
 | `model`, `provider`, `effort` | only where the person asks; `list_models: true` lists them (`effort`: model, low … max) |
 | `run_in_background` | true: the report comes as a message or a sealed envelope; `wait` waits for it |
 | `agent_id` with `prompt` / `stop` / `apply_changes` / `mark_applied` / `sync` | follow up, stop, apply its change, mark it applied, bring this folder into its copy |
+| `check` | optional 1-5 verification commands run in an editing sub-agent's worktree after it reports (auto-bounces up to twice on failure) |
+| `reason` | with `apply_changes`, why a change whose `check` failed goes in anyway |
 | `overlap` | where its change overlaps edits here: `markers`, `mine`, `send_back` |
 | `context` | `none` (the default), `folded`, `window`, `fork` (a live copy; the loop only) |
 | `changes` | hand it a patch: `running`, `turn`, `uncommitted`, `since:<ref>` |
 | `attach` | up to 8 files or pictures |
 | `machine`, `cwd`, `list_machines` | another machine (skill **filament-machines**) |
 
-- A `changes` patch, and `show_changes`, hold back what holds a secret — a secret's file by its name or folder
-  (`.env`, a key, credentials), or one whose first lines hold a private key — named with why, none of its lines.
+- A `changes` patch holds back what holds a secret: a secret's file by its name or folder
+  (`.env`, a key, credentials), or one whose first lines hold a private key, named with why, none of its lines.
 - A coding agent's `agent` tool waits by default (`run_in_background` false), takes no `fork`, and has `task` to tie
   a launch to a graph task.
 - **Its copy**: a git worktree under `.git/filament-worktrees`, no branch. No repository or no commit yet: it works in
@@ -47,33 +49,33 @@ description: Filament's agents beside the main one — builder and reviewer sub-
 - **May do** (a card's level): read only, runs in its own copy with nothing kept, or edits in its own copy that the
   person applies. A call lowers it, never raises it, and the chat's permission mode is over all of it.
 - A sub-agent the main agent launched by itself never asks the person: a call that needs a yes is refused, and its
-  report says what it would have run. One the person started (the Agents tab, `/subagent`) and a team's worker wait
-  for the person's **Allow**, **Always allow** or **Deny**, the question in its thread and above the chat's box, for
+  report says what it would have run. One the person started (the Agents tab, `/subagent`) waits for the
+  person's **Allow**, **Always allow** or **Deny**, the question in its thread and above the chat's box, for
   `loop.cardWait` at most (Settings › Permissions › **Cards wait for your answer**); then Filament says no and it goes
   on.
 - A read-only sub-agent (the Reviewer, or May lowered to reading) changes nothing, and reads where the chat's mode lets
   the main agent read: Full access, anywhere; Edit automatically or Ask before changes, a read-only command outside the
   folder asks on its card where the person launched it, and where the agent did its report says what it would have
   run; Read-only, inside the folder.
-- **Coding agents' own sub-agents** are off where the chat has Filament's `agent` tool (or the agent leads a team):
+- **Coding agents' own sub-agents** are off where the chat has Filament's `agent` tool:
   Claude Code's Agent and Task, Codex's multi-agent tools, Qoder's, Copilot CLI's `task`; Grok Build's are refused at
   the call; Cursor's CLI and Antigravity keep theirs and are asked in words to use Filament's. Sub-agents launch none
   of their own.
-- **Models**: with none named, this chat's rows for that kind, else the card's, else the chat's list
-  (`subagents.pool`), else the main agent's model. How many run at once is each model's **Agents at once** in
+- **Models**: with none named, this chat's rows for that kind, else the chat's list (`subagents.pool`), else an
+  orchestrator's where one leads the chat, else the card's, else the main agent's model. How many run at once is each model's **Agents at once** in
   Settings › Providers. A graph task runs on the main agent's model.
-- `wait` (`seconds`, at most 600) returns when a report lands or a message comes; a `sleep` while one works is refused.
+- `wait` (`seconds`, at most 600) returns when a report lands or a message comes; if it times out while sub-agents are still running, its answer includes one-line live status for each running worker. A `sleep` while one works is refused.
 
 ## Saved agents
 
 A saved agent is a **card**: tag, name, what it is good for, how it thinks, what it may do, its tools, its models, what
-it sees. Six ship: **Product**, **End user**, **Builder**, **Reviewer** (yours to ask), and the leads of Builders and
-BugHunters (their team's). Builder and Reviewer are also the `agent` tool's `builder` and `reviewer`.
+it sees. Four ship: **Product**, **End user**, **Builder**, **Reviewer**; Builder and Reviewer are also the `agent`
+tool's `builder` and `reviewer`. Two orchestrators ship beside them: **Orchestrator** and **Bug Hunter**.
 
-**Make one, step by step** (Library › **Agents and teams** › **New agent…**; saving starts nothing):
+**Make one, step by step** (Library › **Agents** › **New agent…**; saving starts nothing):
 1. **Tag**: what the person types after `@` (`@qa`, 24 characters at most). It stays once saved.
-2. **Name** (40 characters), and **Good for**: one line on what to use it for (160). No other agent or team may have
-   the name.
+2. **Name** (40 characters), and **Good for**: one line on what to use it for (160). No other agent may have the
+   name.
 3. **How it thinks**: the paragraph it works by, up to 4,000 characters (what it looks for, what it reports, what it
    never does).
 4. **May do**: **Read only: it changes nothing** (a new card's start), **Runs in its own copy, nothing kept**, or
@@ -88,11 +90,18 @@ BugHunters (their team's). Builder and Reviewer are also the `agent` tool's `bui
    **And the code changes, as a patch**. A new card sees only what it is asked.
 8. **Save**. The card's foot has its one tick, **Your agent may use it**: the main agent may then use it by itself.
 
+**An orchestrator** (**New orchestrator…** beside New agent…; Orchestrator and Bug Hunter ship) takes the same
+**Tag**, **Name**, **Good for**, **How it thinks** and **Its tools**; in place of May do, **Permissions** (it may change
+files, or reads only); in place of Model, **Backing model**: the models it runs on in order, each at an effort (none:
+the chat's current model); and **Workers**: **Default worker models**, **Per-worker model overrides**, **Worker agents
+it may use** (the chat's default list, or specific ones) and **Run parallel file-editing workers**. It is picked in a
+chat's model picker under **Orchestrators**, never asked by `@` nor launched as a worker (skill
+**filament-orchestrators**).
+
 **Change one**: its **Edit** (the tag stays). A shipped card is yours to change in place, all but its tag; each part
 changed shows *changed* with **Put back**, a newer shipped word **Show** and **Take Filament's**, and **Put back all**
 gives the whole card back. **Make a copy** opens the editor on a card of your own (a new tag). **Delete** takes one of
-the person's away after a sheet asks; a shipped card is never deleted, and one a team uses waits until the team lets go
-of it. A plugin's agent has no Edit: **Make a copy** to change it.
+the person's away after a sheet asks; a shipped card is never deleted. A plugin's agent has no Edit: **Make a copy** to change it.
 
 **From a shell**, for the person: `filament library agents` lists the cards (whose each is, its models, whether your
 agent uses it); `library agents show <tag>` gives one whole. `filament library agents add qa --name QA --good-for
@@ -112,30 +121,31 @@ will be before making it, and use only the words and models the person wants; `f
 - The main agent may use a card ticked **Your agent may use it** (Builder and Reviewer always), one ticked for this
   chat (the Agents tab's gear, or the Start board's row), or one the newest message names in plain words ("ask Product
   about this plan"). A card it asks by itself then says *The main agent asked*, with **Overrule**.
-- **Models**, the first that is set: the start's pick, this chat's rows (**Who runs on what**: `subagents.byCard`,
-  `subagents.byTeam`), the card's, this chat's list (**Agents run on**, `subagents.pool`), the main agent's model.
+- **Models**, the first that is set: the start's pick, this chat's row for that agent (**Who runs on what**,
+  `subagents.byCard`), this chat's list (**Agents run on**, `subagents.pool`), the orchestrator's where one leads the
+  chat (its row for that agent, then its workers' models), the card's, the main agent's model.
   "Spawn Kimi K3 on OpenRouter at high" names `model`, `provider`, `effort`; `/subagent model="Kimi K3" provider=openrouter
   effort=high <task>` does it from the box.
 
 ## The Agents tab
 
-- **Agents tab** (Alt+3): *In charge of this chat*, *Needs you*, *Working*, *Done*, newest first; **List** or
+- **Agents tab** (Alt+3): *Needs you*, *Working*, *Done*, newest first; **List** or
   **Tiles** (every agent at work, a tile each: a press on it opens its thread; its foot has **Open beside** and
   **Stop**).
 - **Its gear** (*Agents in this chat*, this chat's overrides): **Your agent may use** (a tick per agent), **Who runs on
-  what** (each agent's and each team's lead's and workers' model here, and whose it is), **Agents run on** (this chat's
+  what** (each agent's model here, and where it comes from), **Agents run on** (this chat's
   list, models in order, each at an effort; **Use the default** clears it), **Reset all for this chat**, **Edit defaults
   in Library**. The Start board's Sub-agents card holds the same. The line under the list (*Run on this chat's list ·
   2 of 8*) shows the same seat and opens the gear.
 - **New agent** (Alt+A): **Quick starts** **Catch me up**, **Review my last change**, **Try it in a copy**; or **Who** (a
-  card per saved agent and team, the same pick as the box's @ chip), then the chips under the box: the model, the effort, **Sees** (nothing, folded, its context window,
+  card per saved agent, the same pick as the box's @ chip), then the chips under the box: the model, the effort, **Sees** (nothing, folded, its context window,
   a live copy), **May** (a level up to its card's), **Answer** (stays with you, or goes to your agent when done) and
   **More** (your agent waits for it; your agent is told it began). **Enhance** turns rough words into a brief. Nothing
   starts before Send. `/btw <question>` asks the Reviewer aside.
 - **A thread**: what the agent was shown, its calls and answers as they come; its box asks it more. Under an answer:
   **Send to main agent** (*Now*, *With my next message*), **Copy**; **Apply** brings an edit's change in; **Retry** on
   one that failed or was cut off. A question it has waits over its box with **Allow**, **Always allow**, **Deny**.
-- **Delete, for cleanup**: right-click a row, **Delete thread…**, **Delete team chat…** or **Delete flow…** (its
+- **Delete, for cleanup**: right-click a row, **Delete thread…** or **Delete flow…** (its
   worktree and branch stay); asks once, cannot be undone; something at work must be stopped first. A saved agent's
   card in the chat folds to one line; **Hide** takes it off the chat, and the chat menu's **Show N hidden agent cards**
   brings it back. It leaves by itself, once, when its answer reached your agent or its finished thread is opened.
@@ -144,11 +154,12 @@ will be before making it, and use only the words and models the person wants; `f
   **Accept**, **Always accept in this chat**, **One at a time** / **Keep it with the agent**; it starts by itself after
   60 s. With Parallelize tasks on, the agent starts independent graph tasks on sub-agents itself.
 
-## Teams (Experimental)
+## Orchestrators
 
-A **lead** that plans, briefs and checks, and **workers**, both saved agents; `/team <key>` puts one in charge, and a
-team on the side works in a chat of its own. Making and editing one, the Brief, what it runs on, its result and the
-`team` tool: skill **filament-teams**.
+A chat or a thread run as an **orchestrator** plans, hands work to workers (sub-agents) and checks what they bring;
+it is picked in the model picker's **Orchestrators** tab, on a backing model switched as any model is. Making one,
+what it and its workers run on, Orchestrator and Bug Hunter, and what became of Teams: skill
+**filament-orchestrators**.
 
 ## Envelopes and letters
 
@@ -174,7 +185,7 @@ with its lead, how it shows on the page and `filament threads`: skill **filament
 
 ## Flows
 
-Saved agents and teams in steps beside a chat; `/flow <words>` has the agent draft one with the `flow` tool, and only
+Saved agents and orchestrators in steps beside a chat; `/flow <words>` has the agent draft one with the `flow` tool, and only
 the person's **Start** runs it. Drafting, boxes and gates, Start beside or In place, driving one and saved flows: skill
 **filament-flows**.
 
@@ -204,4 +215,5 @@ the person's **Start** runs it. Drafting, boxes and gates, Start beside or In pl
 - **"Where are its changes?"**: in its worktree until **Apply** or `apply_changes`.
 - **"Why a card before a builder starts?"**: Parallelize tasks is off; **Accept**, or **Always accept in this chat**.
 - **"How many at once?"**: each model's **Agents at once** in Settings › Providers.
-- **"Why can't the agent send Builders?"**: teams are off (Experimental), or the team is not in the chat's list.
+- **"Why can't the agent ask Orchestrator?"**: an orchestrator leads a chat or a thread (the model picker's
+  **Orchestrators** tab, or a thread's `as`); it is never a worker.

@@ -1,5 +1,6 @@
 // @ts-check
-// HarnessV4_Tasks E15 step 2: saved agents as data. Five leads ship with Filament, read-only; your own are saved in
+// HarnessV4_Tasks E15 step 2: saved agents as data. Four worker agents and two orchestrators ship with Filament, each
+// yours to change in place and never deleted; your own are saved in
 // agents.json in the data folder, version 1. A card is a tag, a name, the line that says what it is good for, the
 // paragraph that says how it thinks, what it may do, a model and what it sees — one kind of agent (OA1). Every refusal is said in words, with the status the
 // admin API answers.
@@ -8,9 +9,9 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync, existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AGENT_CARDS_FILE, CARD_LIMITS, CARD_TOOLS, SHIPPED_CARDS, askablesOf, cardTag, createAgentCardStore, placesOf, teamClashes } from "../src/services/agent-cards.js";
+import { AGENT_CARDS_FILE, CARD_LIMITS, CARD_TOOLS, SHIPPED_CARDS, askablesOf, cardTag, createAgentCardStore, placesOf } from "../src/services/agent-cards.js";
 import { CARD_TOOL_NAMES, cardOffTools, cardRefusals, launchKinds } from "../src/app/agent/tools.js";
-import { findingsFormat } from "../src/core/beside.js";
+import { findingsFormat } from "../src/core/findings.js";
 
 const folder = () => mkdtempSync(join(tmpdir(), "filament-agents-"));
 /** @param {() => any} fn @param {number} status @param {RegExp} words */
@@ -31,39 +32,36 @@ describe("the shipped agents", () => {
   // (fails before: yes — the plan's p6: Bug Hunter and Verifier were two teams, each with a Lead of its own; they are one,
   // BugHunters, led by its own)
   // (fails before: yes — the owner's word of 11-05: Explainer and Watcher shipped, starting by themselves)
-  test("four agents and the two teams' own Leads, in order, each with its line, its paragraph and its level; each starts apart, and none by itself", () => {
+  // (fails before: yes — the plan's p8: the Leads of Builders and BugHunters shipped, each part of its team, until
+  // orchestrators took their teams' work)
+  test("four worker agents and two orchestrators, in order, each with its line, its paragraph and its level; each starts apart, and none by itself", () => {
     const store = createAgentCardStore({ dataDir: null });
-    assert.deepEqual(Object.keys(SHIPPED_CARDS), ["product", "enduser", "buildlead", "huntlead", "builder", "reviewer"]);
+    assert.deepEqual(Object.keys(SHIPPED_CARDS), ["product", "enduser", "builder", "reviewer", "orchestrator", "bughunter"]);
     assert.equal(store.list().some((c) => "kind" in c), false, "no card has a kind");
-    assert.deepEqual(store.list().map((c) => [c.tag, c.name, c.may, c.partOf, c.shipped]), [
+    assert.deepEqual(store.list().map((c) => [c.tag, c.name, c.may, c.meta, c.shipped]), [
       // OA1's levels: reads only — Reviewer; runs in its own copy — End user; edits in its own copy — Product, Builder.
-      ["product", "Product", "edit", null, true],
+      ["product", "Product", "edit", false, true],
       // (fails before: yes — HarnessV4_ShippedAgents_Plan SA5, Q1: End user read only, so it could describe your app
       // but never use it)
-      ["enduser", "End user", "copy", null, true],
-      // (fails before: yes — HarnessV4_Tasks E15 step 6, AG-168: a team's lead was a text of the team's, no card to ask;
-      // OA-D4: each is now part of its team; the plan's p6: the four build teams' Leads are Builders')
-      ["buildlead", "Builders", "read", "builders", true],
-      // (fails before: yes — team_v2_plan §5.6: the Bug Hunter's and the Verifier's leads)
-      // (fails before: yes — the plan's p6: the two were one team's, BugHunters')
-      ["huntlead", "BugHunters", "read", "bughunters", true],
-      ["builder", "Builder", "edit", null, true],
-      ["reviewer", "Reviewer", "read", null, true],
+      ["enduser", "End user", "copy", false, true],
+      ["builder", "Builder", "edit", false, true],
+      ["reviewer", "Reviewer", "read", false, true],
+      ["orchestrator", "Orchestrator", "edit", true, true],
+      ["bughunter", "Bug Hunter", "read", true, true],
     ]);
     assert.equal(store.list().some((c) => "starts" in c), false, "every card starts when it is asked, and only then");
     for (const c of store.list()) {
       assert.ok(c.goodFor.length > 20 && c.goodFor.length <= CARD_LIMITS.goodFor && !/[\r\n]/.test(c.goodFor), `${c.tag}'s line`);
       assert.equal(cardTag(c.tag), c.tag);
       assert.equal(c.model, null, `${c.tag}: no model of its own (AG-11)`);
-      // (the plan's p6: BugHunters' Lead says what the Bug Hunter's and the Verifier's said, each under 1,200 characters,
-      // so its words are under the two's — and a hunt's range and its Hunters' findings merged in code, a few hundred more;
-      // the owner's of 11-04: Builders' Lead carries a second paragraph, how it leads, in the owner's words)
-      assert.ok(c.thinks.length > 300 && c.thinks.length < ({ huntlead: 2800, buildlead: 1400 }[c.tag] ?? 1200), `${c.tag}'s paragraph`);
+      // (Bug Hunter says what BugHunters' Lead said, the Bug Hunter's and the Verifier's before it, with a hunt's range
+      // and its findings list merged in code; Orchestrator says how it leads, in the owner's words)
+      assert.ok(c.thinks.length > 300 && c.thinks.length < ({ orchestrator: 1600, bughunter: 2800 }[c.tag] ?? 1200), `${c.tag}'s paragraph (${c.thinks.length})`);
       // (fails before: yes — the owner's words of 10-19: a second opinion that saw the session "would actually be the same
       // as of the main agent"; and of 10-31: a worker handed the session takes on its bias, one handed nothing answers apart)
       assert.deepEqual(c.sees, { view: "none", running: false, changes: null }, `${c.tag} sees none`);
     }
-    assert.ok(SHIPPED_CARDS.huntlead.thinks.endsWith(`\n\n${findingsFormat()}`), "BugHunters' Lead ends with the one findings list, for a hunt and a check alike");
+    assert.ok(SHIPPED_CARDS.bughunter.thinks.endsWith(`\n\n${findingsFormat()}`), "Bug Hunter ends with the shared findings list");
   });
 
   // (fails before: yes — HarnessV4_ShippedAgents_Plan SA1: a shipped agent's name was a copy's to change)
@@ -108,7 +106,6 @@ describe("your agents", () => {
       assert.deepEqual(made, {
         tag: "security",
         name: "Security",
-        partOf: null,
         goodFor: SECURITY.goodFor,
         thinks: SECURITY.thinks,
         may: "read",
@@ -119,6 +116,8 @@ describe("your agents", () => {
         sees: { view: "folded", running: false, changes: "turn" },
         mayRun: [],
         toolsOff: [],
+        meta: false,
+        workers: null,
         shipped: false,
         from: null,
         createdAt: 1000,
@@ -174,13 +173,13 @@ describe("your agents", () => {
     refuses(() => store.create({ ...SECURITY, goodFor: "one\ntwo" }), 400, /An agent's "good for" line is one line, up to 160 characters\./);
     refuses(() => store.create({ ...SECURITY, goodFor: undefined }), 400, /An agent needs a "good for" line: what to ask it, in up to 160 characters\./);
     refuses(() => store.create({ ...SECURITY, thinks: "x".repeat(4001) }), 400, /How an agent thinks is up to 4,000 characters \(this has 4,001\)\./);
-    refuses(() => store.create({ ...SECURITY, kind: "lead" }), 400, /^unknown field `kind`: an agent has a tag, a name, goodFor, thinks, may, models, sees, mayRun and toolsOff$/);
+    refuses(() => store.create({ ...SECURITY, kind: "lead" }), 400, /^unknown field `kind`: an agent has a tag, a name, goodFor, thinks, may, models, sees, mayRun, toolsOff, meta and workers$/);
     refuses(() => store.create({ ...SECURITY, model: "a\nb" }), 400, /model must be a model's name on one line, or null for the session's own\./);
     refuses(() => store.create({ ...SECURITY, sees: { view: "fork" } }), 400, /sees\.view must be one of none, folded, window\./);
     refuses(() => store.create({ ...SECURITY, sees: { view: "moderate" } }), 400, /sees\.view must be one of none, folded, window\./);
     refuses(() => store.create({ ...SECURITY, sees: { view: "folded", changes: "all" } }), 400, /sees\.changes must be one of turn, uncommitted, or null\./);
     refuses(() => store.create({ ...SECURITY, sees: { view: "folded", depth: 2 } }), 400, /unknown field `sees\.depth`/);
-    refuses(() => store.create({ ...SECURITY, tools: ["bash"] }), 400, /unknown field `tools`: an agent has a tag, a name, goodFor, thinks, may, models, sees, mayRun and toolsOff/);
+    refuses(() => store.create({ ...SECURITY, tools: ["bash"] }), 400, /unknown field `tools`: an agent has a tag, a name, goodFor, thinks, may, models, sees, mayRun, toolsOff, meta and workers/);
     refuses(() => store.create({ ...SECURITY, toolsOff: ["bash", "web"] }), 400, /^`bash` is not among the tools an agent goes without: shell, browser, web, mcp, visuals, space\.$/);
     refuses(() => store.create({ ...SECURITY, toolsOff: "web" }), 400, /^toolsOff must be a list of the tools an agent goes without/);
     assert.deepEqual(store.list().filter((c) => !c.shipped), [], "nothing was saved by a refused save");
@@ -188,28 +187,15 @@ describe("your agents", () => {
 
   // (fails before: yes — an advisor needed words and read only, and a card a team used kept its kind; OA1: one kind)
   test("a card is one kind of agent (OA1): without words or with, reading only or changing files, a copy keeping its source's level; it starts apart", () => {
-    const store = createAgentCardStore({ dataDir: null, usedBy: (tag) => (tag === "fixer" ? "Fixer leads the Night team" : null) });
+    const store = createAgentCardStore({ dataDir: null });
     const plain = store.create({ ...SECURITY, tag: "plain", thinks: "" });
-    assert.deepEqual([plain.thinks, plain.may, plain.sees, plain.partOf], ["", "read", { view: "none", running: false, changes: null }, null]);
+    assert.deepEqual([plain.thinks, plain.may, plain.sees], ["", "read", { view: "none", running: false, changes: null }]);
     const fixer = store.create({ ...SECURITY, tag: "fixer", name: "Fixer", may: "edit" });
     assert.equal(fixer.may, "edit");
     const copy = store.create({ tag: "pm-copy", from: "product" });
-    assert.deepEqual([copy.may, copy.partOf], ["edit", null], "a copy keeps its source's level");
-    const lead = store.create({ tag: "lead2", from: "buildlead", name: "My builder lead" });
-    assert.equal(lead.partOf, null, "a copy of a team's own Lead is yours, part of no team");
+    assert.equal(copy.may, "edit", "a copy keeps its source's level");
     // (the owner's word of 11-05: no agent starts by itself)
     refuses(() => store.create({ ...SECURITY, tag: "watch2", starts: "running" }), 400, /^unknown field `starts`/);
-  });
-
-  // (fails before: yes — HarnessV4_OneAgent_Plan OA1 case 8: an agent could take a team's name)
-  test("an agent never takes a team's name: a save or a rename that would is refused in words, in any case; its own name kept is no clash", () => {
-    const store = createAgentCardStore({ dataDir: null, teamNamed: (name) => (name.trim().toLowerCase() === "builders" ? "Builders" : null) });
-    refuses(() => store.create({ ...SECURITY, tag: "meth", name: "builders" }), 400, /^A team is called Builders: an agent and a team never share a name — pick another\.$/);
-    refuses(() => store.create({ tag: "meth2", from: "buildlead" }), 400, /^A team is called Builders/);
-    store.create(SECURITY);
-    refuses(() => store.update("security", { name: "Builders" }), 400, /^A team is called Builders/);
-    assert.equal(store.update("security", { name: "Security" }).name, "Security");
-    assert.deepEqual(store.list().filter((c) => !c.shipped).map((c) => c.tag), ["security"], "nothing was saved by a refused save");
   });
 
   test("a save the disk refuses changes nothing in the store", () => {
@@ -371,12 +357,10 @@ describe("a shipped agent, yours to change in place (SA1)", () => {
     }
   });
 
-  test("checked as yours are: its name never a team's, its level fitting its commands; a refused save changes nothing", () => {
-    const store = createAgentCardStore({ dataDir: null, teamNamed: (name) => (["methodical", "bughunters"].includes(name.trim().toLowerCase()) ? name.trim() : null) });
-    refuses(() => store.update("enduser", { name: "Methodical" }), 400, /^A team is called Methodical: an agent and a team never share a name — pick another\.$/);
-    assert.equal(store.update("huntlead", { name: "BugHunters", thinks: "Hunt." }).name, "BugHunters", "the name it ships with is no clash");
+  test("checked as yours are: its level fitting its commands; a refused save changes nothing", () => {
+    const store = createAgentCardStore({ dataDir: null });
     refuses(() => store.update("reviewer", { mayRun: ["npm test"] }), 400, /^Reviewer only reads, so it runs no commands of its own/);
-    assert.deepEqual([store.find("enduser")?.name, store.find("reviewer")?.set], ["End user", []]);
+    assert.deepEqual(store.find("reviewer")?.set, []);
   });
 
   // (SA-D3: your words stay when Filament ships new ones, and the card says so)
@@ -412,11 +396,6 @@ describe("a shipped agent, yours to change in place (SA1)", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  });
-
-  test("a shipped agent's name you set meets the teams' as yours does", () => {
-    const teams = [{ key: "methodical", name: "Methodical" }];
-    assert.deepEqual(teamClashes([{ tag: "enduser", name: "Methodical", shipped: true, set: ["name"] }, { tag: "product", name: "Product", shipped: true, set: [] }], teams), ["Methodical (@enduser) has the name of the team Methodical: an agent and a team never share a name — rename one on Library › Agents and teams"]);
   });
 
   // (Builder and Reviewer hold the agent tool's own two places: the tool's words say each one's level as it stands)
@@ -568,23 +547,128 @@ describe("the file, read at start", () => {
   });
 });
 
-// (fails before: yes — the bug round of 10-23: an agents file written by hand was read before the teams, and a name or a
-// tag it shared with a team went unsaid)
-test("an agents file that meets the teams is said, with what to rename; nothing of it is dropped", () => {
-  const lines = teamClashes(
-    [
-      { tag: "mine", name: "Hunters" },
-      { tag: "ok", name: "Fine" },
-      { tag: "buildlead", name: "Builders", shipped: true, partOf: "builders" },
-    ],
-    [
-      { key: "mine", name: "Mine" },
-      { key: "hunters", name: "Hunters" },
-      { key: "builders", name: "Builders" },
-    ],
-  );
-  assert.deepEqual(lines, [
-    "Hunters (@mine) has the name of the team Hunters: an agent and a team never share a name — rename one on Library › Agents and teams",
-    "@mine (Hunters) is the key of the team Mine: @ names either — give the agent another tag on Library › Agents and teams",
-  ]);
+describe("orchestrators (meta models)", () => {
+  test("shipped Orchestrator and Bug Hunter have expected defaults, can edit workers in place, and cannot switch meta kind", () => {
+    const dir = folder();
+    try {
+      const store = createAgentCardStore({ dataDir: dir });
+      const orch = store.find("orchestrator");
+      const hunter = store.find("bughunter");
+      assert.deepEqual([orch?.meta, orch?.may, orch?.workers], [true, "edit", { models: [], efforts: {}, byCard: {}, ask: null, parallelize: true }]);
+      assert.deepEqual([hunter?.meta, hunter?.may, hunter?.workers], [true, "read", { models: [], efforts: {}, byCard: {}, ask: null, parallelize: true }]);
+      // Orchestrators are excluded from askablesOf (never asked as worker sub-agents).
+      assert.deepEqual(askablesOf(["product", "orchestrator", "bughunter", "reviewer"], store.find).map((a) => a.tag), ["product", "reviewer"]);
+      // Edit workers in place on shipped orchestrator, persist, put back with null, and reset.
+      const set = store.update("orchestrator", {
+        models: [{ model: "opus", effort: "high" }],
+        workers: { models: [{ model: "flash", effort: "low" }], byCard: { "@Reviewer": [{ model: "sonnet", effort: "medium" }] }, ask: ["product"], parallelize: false },
+      });
+      assert.deepEqual(set.workers, { models: ["flash"], efforts: { flash: "low" }, byCard: { reviewer: [{ model: "sonnet", effort: "medium" }] }, ask: ["product"], parallelize: false });
+      assert.deepEqual(set.set, ["models", "efforts", "workers"]);
+      assert.deepEqual(set.ships?.workers, { models: [], efforts: {}, byCard: {}, ask: null, parallelize: true });
+      const reloaded = createAgentCardStore({ dataDir: dir }).find("orchestrator");
+      assert.deepEqual(reloaded?.workers, set.workers);
+      const putBack = store.update("orchestrator", { workers: null });
+      assert.deepEqual(putBack.workers, { models: [], efforts: {}, byCard: {}, ask: null, parallelize: true });
+      assert.deepEqual(putBack.set, ["models", "efforts"]);
+      // Shipped cards cannot switch between worker and orchestrator, and shipped workers cannot hold workers settings.
+      refuses(() => store.update("orchestrator", { meta: false }), 400, /cannot switch between worker and orchestrator/);
+      refuses(() => store.update("orchestrator", { meta: null }), 400, /cannot switch between worker and orchestrator/);
+      refuses(() => store.update("reviewer", { meta: true }), 400, /cannot switch between worker and orchestrator/);
+      refuses(() => store.update("reviewer", { workers: { parallelize: true } }), 400, /is a worker agent, not an orchestrator/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("custom orchestrators persist, copy cleanly, block recursion and meta-prefix models, and prune deleted custom workers atomically", () => {
+    const dir = folder();
+    try {
+      const store = createAgentCardStore({ dataDir: dir });
+      store.create({ ...SECURITY, tag: "sec-worker", name: "Sec Worker" });
+      const custom = store.create({
+        tag: "release-lead",
+        name: "Release Lead",
+        goodFor: "Coordinates release verification across workers",
+        thinks: "Delegate checks and verify diffs.",
+        may: "edit",
+        meta: true,
+        models: ["meta/llama-4"], // provider named "meta" must NOT be blocked
+        workers: { models: [{ model: "zai/glm-5.3", effort: "high" }], byCard: { "sec-worker": [{ model: "" }] }, ask: ["sec-worker", "product"], parallelize: true },
+      });
+      assert.equal(custom.meta, true);
+      assert.deepEqual(custom.models, ["meta/llama-4"]);
+      assert.deepEqual(custom.workers, { models: ["zai/glm-5.3"], efforts: { "zai/glm-5.3": "high" }, byCard: { "sec-worker": [{ model: "" }] }, ask: ["sec-worker", "product"], parallelize: true });
+      // Round-trip through disk.
+      const again = createAgentCardStore({ dataDir: dir });
+      assert.deepEqual(again.find("release-lead")?.workers, custom.workers);
+      // Copy orchestrator -> inherits meta/workers; copy with meta: false -> clears workers; copy worker with meta: true -> gets defaults.
+      const copyOrch = store.create({ from: "orchestrator", tag: "orch-copy", name: "Orch Copy" });
+      assert.deepEqual([copyOrch.meta, copyOrch.workers?.parallelize], [true, true]);
+      const copyAsWorker = store.create({ from: "orchestrator", tag: "as-worker", name: "As Worker", meta: false });
+      assert.deepEqual([copyAsWorker.meta, copyAsWorker.workers], [false, null]);
+      const workerToOrch = store.create({ from: "reviewer", tag: "rev-orch", name: "Rev Orch", meta: true });
+      assert.deepEqual([workerToOrch.meta, workerToOrch.workers], [true, { models: [], efforts: {}, byCard: {}, ask: null, parallelize: false }]);
+      // Provider model prefixes like @cf/... and @preset/... are allowed; exact @orchestrator / meta: tags are refused.
+      const providerPrefixed = store.create({ tag: "cf-worker", name: "CF Worker", goodFor: "Uses Cloudflare and OpenRouter models", models: ["@cf/meta/llama-3", "@preset/fast"] });
+      assert.deepEqual(providerPrefixed.models, ["@cf/meta/llama-3", "@preset/fast"]);
+      store.remove("cf-worker");
+      // Partial workers update preserves untouched fields on both shipped and custom orchestrators.
+      const partialShipped = store.update("orchestrator", { workers: { ask: ["product"] } });
+      assert.deepEqual(partialShipped.workers, { models: [], efforts: {}, byCard: {}, ask: ["product"], parallelize: true }, "partial workers edit preserves shipped parallelize: true");
+      store.update("orchestrator", { workers: null });
+      const partialCustom = store.update("release-lead", { workers: { parallelize: false } });
+      assert.deepEqual(partialCustom.workers, { models: ["zai/glm-5.3"], efforts: { "zai/glm-5.3": "high" }, byCard: { "sec-worker": [{ model: "" }] }, ask: ["sec-worker", "product"], parallelize: false }, "partial workers edit preserves models, efforts, byCard, and ask");
+      store.update("release-lead", { workers: { parallelize: true } });
+      // Recursion and prefix guards.
+      refuses(() => store.create({ tag: "bad-m1", name: "Bad M1", goodFor: "x", models: ["@orchestrator"] }), 400, /orchestrator cannot be used as a backing or worker model/);
+      refuses(() => store.create({ tag: "bad-m2", name: "Bad M2", goodFor: "x", models: ["meta:bughunter"] }), 400, /orchestrator cannot be used as a backing or worker model/);
+      refuses(() => store.create({ tag: "bad-w1", name: "Bad W1", goodFor: "x", meta: true, workers: { models: ["@bughunter"] } }), 400, /orchestrator cannot be used as a backing or worker model/);
+      refuses(() => store.create({ tag: "bad-w2", name: "Bad W2", goodFor: "x", meta: true, workers: { byCard: { reviewer: [{ model: "meta:orchestrator" }] } } }), 400, /orchestrator cannot be used as a worker model/);
+      refuses(() => store.create({ tag: "bad-w3", name: "Bad W3", goodFor: "x", meta: true, workers: { ask: ["bughunter"] } }), 400, /is an orchestrator and cannot be asked as a worker/);
+      refuses(() => store.create({ tag: "bad-w4", name: "Bad W4", goodFor: "x", meta: true, workers: { byCard: { orchestrator: [{ model: "m-1" }] } } }), 400, /is an orchestrator and cannot be run as a worker/);
+      refuses(() => store.create({ tag: "bad-w5", name: "Bad W5", goodFor: "x", meta: true, workers: { ask: ["bad-w5"] } }), 400, /cannot include itself/);
+      refuses(() => store.create({ tag: "bad-w6", name: "Bad W6", goodFor: "x", meta: true, workers: { byCard: { "bad-w6": [{ model: "m-1" }] } } }), 400, /cannot list itself/);
+      refuses(() => store.create({ tag: "bad-w7", name: "Bad W7", goodFor: "x", meta: true, workers: { ask: ["buildlead"] } }), 400, /^There is no worker agent `@buildlead` for workers\.ask\.$/);
+      refuses(() => store.create({ tag: "bad-w8", name: "Bad W8", goodFor: "x", meta: true, workers: { ask: ["nobody"] } }), 400, /There is no worker agent `@nobody`/);
+      refuses(() => store.create({ tag: "bad-w9", name: "Bad W9", goodFor: "x", meta: false, workers: { parallelize: true } }), 400, /is a worker agent, not an orchestrator/);
+      // Cannot flip a referenced worker to meta: true while an orchestrator uses it.
+      refuses(() => store.update("sec-worker", { meta: true }), 400, /Release Lead \(`@release-lead`\) uses `@sec-worker` as a worker/);
+      // Also reference sec-worker from shipped orchestrator override, then delete sec-worker -> both pruned atomically.
+      store.update("orchestrator", { workers: { byCard: { "sec-worker": [{ model: "m-1" }] }, ask: null, parallelize: true } });
+      store.remove("sec-worker");
+      assert.deepEqual(store.find("release-lead")?.workers?.ask, ["product"]);
+      assert.deepEqual(store.find("release-lead")?.workers?.byCard, {});
+      assert.deepEqual(store.find("orchestrator")?.workers, { models: [], efforts: {}, byCard: {}, ask: null, parallelize: true });
+      assert.deepEqual(store.find("orchestrator")?.set, [], "shipped override cleared once pruning returned it to default");
+      // Two-pass disk reload prunes hand-edited recursive references regardless of key order (both early and late, self, shipped orchestrators),
+      // and shipped overrides check `workers` independently from `may`/`mayRun`.
+      const onDisk = JSON.parse(readFileSync(join(dir, AGENT_CARDS_FILE), "utf8"));
+      onDisk.agents = {
+        "early-orch": { name: "Early Orch", goodFor: "Appears first", thinks: "", may: "read", models: [], sees: { view: "none", running: false, changes: null }, mayRun: [], meta: true, workers: { models: [], efforts: {}, byCard: {}, ask: null, parallelize: false } },
+        "hand-orch": { name: "Hand Orch", goodFor: "Hand edited", thinks: "", may: "edit", models: [], sees: { view: "none", running: false, changes: null }, mayRun: [], meta: true, workers: { models: [], efforts: {}, byCard: { "early-orch": [{ model: "m-1" }], "late-orch": [{ model: "m-1" }], "hand-orch": [{ model: "m-1" }], bughunter: [{ model: "m-1" }] }, ask: ["early-orch", "late-orch", "hand-orch", "bughunter", "reviewer", "stale-ghost"], parallelize: false } },
+        "late-orch": { name: "Late Orch", goodFor: "Appears after", thinks: "", may: "read", models: [], sees: { view: "none", running: false, changes: null }, mayRun: [], meta: true, workers: { models: [], efforts: {}, byCard: {}, ask: null, parallelize: false } },
+        "stale-ghost": { name: "Broken", goodFor: "x", thinks: "", may: "read", models: [], sees: {}, mayRun: [] },
+      };
+      onDisk.shipped = {
+        reviewer: { may: "edit", workers: { parallelize: true } },
+      };
+      writeFileSync(join(dir, AGENT_CARDS_FILE), JSON.stringify(onDisk));
+      /** @type {string[]} */
+      const warns = [];
+      const reloaded = createAgentCardStore({ dataDir: dir, log: (l, m) => l === "warn" && warns.push(m) });
+      assert.deepEqual(reloaded.find("hand-orch")?.workers?.ask, ["reviewer", "stale-ghost"]);
+      assert.deepEqual(reloaded.find("hand-orch")?.workers?.byCard, {});
+      assert.equal(reloaded.find("reviewer")?.may, "edit", "stray workers override on shipped worker does not drop valid may override");
+      assert.equal(reloaded.find("reviewer")?.workers, null);
+      assert.ok(warns.some((w) => w.includes("@early-orch") && w.includes("@hand-orch")), warns.join("\n"));
+      assert.ok(warns.some((w) => w.includes("@late-orch") && w.includes("@hand-orch")), warns.join("\n"));
+      // create() blocks creating an orchestrator under a tag still listed as a worker; deleting the held card prunes it.
+      refuses(() => reloaded.create({ tag: "stale-ghost", name: "Ghost Orch", goodFor: "x", meta: true }), 400, /Hand Orch \(`@hand-orch`\) lists `@stale-ghost` as a worker/);
+      reloaded.remove("stale-ghost");
+      assert.deepEqual(reloaded.find("hand-orch")?.workers?.ask, ["reviewer"], "deleting held card prunes dangling worker ref");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

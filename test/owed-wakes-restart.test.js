@@ -13,7 +13,7 @@
 // come-back and the idle check-in were gone)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
@@ -538,36 +538,57 @@ test("un-archiving a chat lets go of the start's hold on it: its come-back armed
 });
 
 // (fails before: yes — the review of 11-11: a team's chat keeps what any chat does, and the start's sweep woke it for a
-// report or a come-back, though a team beside a chat goes on only on the person's Resume…, and a flow's box on their Go on)
+// report or a come-back, though a team beside a chat goes on only on the person's Resume…, and a flow's box on their Go on;
+// and again for an orchestrator's box, a chat of its own marked `flowBox` — p8c's review: the sweep read `beside` alone)
 test("a team's chat and a flow's box keep what any chat does, and the start goes on with neither: what it gave back waits for the person's word", async () => {
   const r = await restartRig();
   try {
     const main = await r.chat();
     await r.send(main, "hello");
-    const team = String(r.shim.app.sessions.create({ cwd: r.root, model: "m-1", preset: "plain", kind: "team", beside: main }).id);
-    // Its lead sets a come-back, kept with the team's chat as with any chat; a worker's report waits for it too.
+    /** @type {any} */
+    const archive = r.shim.app.memory.archive;
+    /** A chat a team had beside `main`, as an older Filament left it: no new one starts since teams became orchestrators. @param {string} id */
+    const pastTeam = (id) => {
+      archive.setChainKind(id, "team");
+      archive.link(id, main, "beside", 1);
+    };
+    // Its lead set a come-back, kept with the team's chat as with any chat; a worker's report waits for it too.
+    const team = await r.chat();
     await r.send(team, "come back later.");
+    pastTeam(team);
     assert.ok(r.owedOf(team)?.comeBack?.id, `a team's chat keeps its come-back: ${JSON.stringify(r.owedOf(team))}`);
     r.shim.app.sessions.saveSubagentQueue(team, [/** @type {any} */ ({ text: REPORT, from: "sa_owed4", description: "Audit", kind: "report", wakes: true })]);
     r.comeBackAhead(team);
-    // A flow's team box, with a report waiting.
-    const box = String(r.shim.app.sessions.create({ cwd: r.root, model: "m-1", preset: "plain", kind: "team", beside: main }).id);
+    // A flow's team box, with a report waiting: kept to read as every team's chat, its box starts afresh on its card's Go on.
+    const box = await r.chat();
     await r.send(box, "hello");
-    r.shim.app.memory.archive?.mergeMeta(box, { beside: { flow: "fl_1", ask: "Build it", at: Date.now(), firedBy: "you" } });
+    pastTeam(box);
+    archive.mergeMeta(box, { beside: { flow: "fl_1", ask: "Build it", at: Date.now(), firedBy: "you" } });
     r.shim.app.sessions.saveSubagentQueue(box, [/** @type {any} */ ({ text: REPORT, from: "sa_owed5", description: "Audit", kind: "report", wakes: true })]);
+    // A flow's box as an orchestrator runs it: a thread chat of the main one, marked with its flow (flow-runner.js),
+    // which the stop cut, a report waiting.
+    const orchestrated = await r.chat();
+    await r.send(orchestrated, "hello");
+    archive.link(orchestrated, main, "thread", 1);
+    archive.mergeMeta(orchestrated, { flowBox: { id: "fl_2", box: "build" } });
+    const built = { id: "build", kind: "agent", agent: "orchestrator", meta: true, name: "Orchestrator", words: "Build it", needs: [], gate: false, readOnly: false, model: null, sees: null, state: "cut", run: { thread: orchestrated }, result: null, verdict: null, goneOn: false, sentBack: 0, sends: 0, error: null, usd: 0, startedAt: 1, endedAt: null, past: [], ran: [] };
+    const flows = join(r.shim.dataDir, "flows");
+    mkdirSync(flows, { recursive: true });
+    writeFileSync(join(flows, `${main.replace(/[^A-Za-z0-9_-]/g, "_")}.json`), JSON.stringify({ version: 1, flows: [{ id: "fl_2", chainId: main, title: "Build", goal: "Build it", state: "cut", at: 1, steps: [{ why: "", boxes: [built] }] }] }));
+    r.shim.app.sessions.saveSubagentQueue(orchestrated, [/** @type {any} */ ({ text: REPORT, from: "sa_owed6", description: "Audit", kind: "report", wakes: true })]);
     await r.again(undefined, { wakeClock: r.held });
     const swept = await r.shim.app.owedWokenAtStart;
     assert.deepEqual(
-      [team, box].map((id) => swept.filter((x) => x.chainId === id).map((x) => [x.woke, x.why])),
-      [[[false, TEAM_WAITS]], [[false, FLOW_WAITS]]],
+      [team, box, orchestrated].map((id) => swept.filter((x) => x.chainId === id).map((x) => [x.woke, x.why])),
+      [[[false, TEAM_WAITS]], [[false, TEAM_WAITS]], [[false, FLOW_WAITS]]],
       JSON.stringify(swept),
     );
     // The team's come-back comes, and wakes nothing either.
     r.held.advance(AHEAD_MS);
     await until(() => (r.owedOf(team)?.untold || []).some((/** @type {any} */ x) => x.kind === "wake") || null, "the team's come-back told", { timeoutMs: 20_000 });
     await sleepMs(1500);
-    assert.deepEqual([(await r.transcript(team)).turns.length, (await r.transcript(box)).turns.length], [1, 1], "no turn of Filament's");
-    assert.deepEqual([await r.queued(team), await r.queued(box)], [1, 1], "their reports wait");
+    assert.deepEqual([(await r.transcript(team)).turns.length, (await r.transcript(box)).turns.length, (await r.transcript(orchestrated)).turns.length], [1, 1, 1], "no turn of Filament's");
+    assert.deepEqual([await r.queued(team), await r.queued(box), await r.queued(orchestrated)], [1, 1, 1], "their reports wait");
   } finally {
     await r.close();
   }
@@ -758,12 +779,15 @@ test("a chat with no turn of the person's — a routine's run, an ask's — is m
     archive.mergeMeta(askNew, { ask: { app: "a1", at: Date.now() } });
     await opens(askNew, "ask");
     reportWaits(askNew, "sa_a2");
-    // A team's own chat beside, opened by its lead's first message now.
+    // A team's own chat beside, opened by its lead's first message now, as an older Filament left it: no new one starts
+    // since teams became orchestrators.
     const main = await r.chat();
     await r.send(main, "hello");
-    const team = String(r.shim.app.sessions.create({ cwd: r.root, model: "m-1", preset: "plain", kind: "team", beside: main }).id);
+    const team = await r.chat();
+    archive.setChainKind(team, "team");
+    archive.link(team, main, "beside", 1);
     archive.mergeMeta(team, { beside: { ask: "Build it", at: Date.now(), firedBy: "you" } });
-    await opens(team, "team");
+    openedAt(team, "team", Date.now());
     reportWaits(team, "sa_t1");
     for (const id of [routineOld, askOld, routineNew, askNew, team]) assert.equal(archive.metaOf(id, ["personAt"])?.personAt, undefined, "no moment of the person's kept");
     await r.again();

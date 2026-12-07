@@ -22,11 +22,10 @@ import { button, menu, resizeHandle, tooltip } from "../lib/ui.js";
 import { PANE_MIN, PANE_MIN_CONV, dockFor, fitPane, panesWidth, roomHides, rowsFor } from "../lib/layout.js";
 import { lastPaneWidth, rememberPaneWidth } from "../state.js";
 import { comboOf } from "../shortcuts.js";
-import { fileTabId, parseFileTabId, parseResultTabId, parseThreadTabId, closedTabsOf, tabCanOpen } from "./pane-data.js";
+import { fileTabId, parseFileTabId, parseThreadTabId, closedTabsOf, tabCanOpen } from "./pane-data.js";
 import { refreshCodeViewer, renderCodeViewer } from "./code-viewer.js";
 import { renderArtifactPane } from "./artifact.js";
 import { artifactTabId, markOf, parseArtifactTabId, titleOfName } from "../lib/artifacts.js";
-import { possessive } from "../lib/labels.js";
 import { dragTab } from "./tile-drag.js";
 import * as T from "./tiles.js";
 
@@ -79,7 +78,6 @@ const FRAME_PAD = 8;
  *   dragging?: (on: boolean) => void, onChange?: () => void,
  *   artifact?: { onTell: (text: string) => void, onAsk: (text: string) => void, onFull: (name: string) => void },
  *   thread?: { render: (body: HTMLElement, id: string, head: HTMLElement) => () => void, label: (id: string) => { label: string, icon: string } | null },
- *   result?: { render: (body: HTMLElement, id: string) => () => void, label: (id: string) => string | null },
  *   onClosed?: (id: string) => void, only?: string, pop?: PopOut | null, elsewhere?: (id: string) => void,
  *   top?: { show: (id: string) => void, moved: () => void }, onInsert?: (text: string) => void }} cb
  *   `room`: the split row's width, the window's, and the row's height (the shell's); `paint`: the shell paints the frame;
@@ -87,8 +85,7 @@ const FRAME_PAD = 8;
  *   `refresh`, where it has one, answers the run's pulse in place of a whole draw: what it holds under the cursor (a
  *   slider mid-drag, a list opened) stays. `artifact`: what an artifact's tab does with its failure's Tell the agent, its
  *   page's ask (AF-D8) and its Open full (HarnessV4_Artifacts_Plan AF-D35). `thread`: an agent's thread drawn into a
- *   tile's body — what it answers lets it go — and its tab's name and glyph, null while the agent is not known. `result`: a
- *   team's result (team_v2_plan §10 O3), drawn and let go the same way, and its team's name. `only`: the one tab a
+ *   tile's body — what it answers lets it go — and its tab's name and glyph, null while the agent is not known. `only`: the one tab a
  *   popped window shows (BS4) — one tile, the whole frame, its layout kept nowhere; `pop`: the desktop app's Pop out,
  *   none in a browser's tab; `elsewhere`: in a popped window, a tab its pane opens — the main window opens it. `top`:
  *   the views host's, a tab on top shown as the chat's view, and the tabs on top moved (UX10). `onInsert`: a file's
@@ -230,24 +227,19 @@ export function createPaneHost(host, cb) {
   /** Every tab knows its label, icon and tone, open or closed. @param {string} id */
   const defOf = (id) => {
     const file = parseFileTabId(id);
-    if (file) return { id, label: file.path.split("/").pop() || file.path, title: file.path, icon: "fileCode2", tone: "var(--color-sys-gray)", file, artifact: null, thread: null, result: null, pane: null };
+    if (file) return { id, label: file.path.split("/").pop() || file.path, title: file.path, icon: "fileCode2", tone: "var(--color-sys-gray)", file, artifact: null, thread: null, pane: null };
     const artifact = parseArtifactTabId(id);
     if (artifact) {
       const known = artifactLabels.get(id);
-      return { id, label: known?.label || titleOfName(artifact), title: known?.label || titleOfName(artifact), icon: known?.icon || markOf(""), tone: "var(--color-sys-purple)", file: null, artifact, thread: null, result: null, pane: null };
+      return { id, label: known?.label || titleOfName(artifact), title: known?.label || titleOfName(artifact), icon: known?.icon || markOf(""), tone: "var(--color-sys-purple)", file: null, artifact, thread: null, pane: null };
     }
     const thread = parseThreadTabId(id);
     if (thread) {
       const known = cb.thread?.label(thread) || null;
-      return { id, label: known?.label || "Agent", title: `${known?.label || "Agent"}'s thread`, icon: known?.icon || "bot", tone: "var(--color-sys-indigo)", file: null, artifact: null, thread, result: null, pane: null };
-    }
-    const result = parseResultTabId(id);
-    if (result) {
-      const name = cb.result?.label(result) || "A team";
-      return { id, label: `${possessive(name)} result`, title: `${possessive(name)} result`, icon: "users", tone: "var(--color-sys-pink)", file: null, artifact: null, thread: null, result, pane: null };
+      return { id, label: known?.label || "Agent", title: `${known?.label || "Agent"}'s thread`, icon: known?.icon || "bot", tone: "var(--color-sys-indigo)", file: null, artifact: null, thread, pane: null };
     }
     const pane = paneOf(id);
-    return pane ? { id, label: pane.label, title: pane.label, icon: pane.icon, tone: pane.tone || "var(--color-sys-gray)", file: null, artifact: null, thread: null, result: null, pane } : null;
+    return pane ? { id, label: pane.label, title: pane.label, icon: pane.icon, tone: pane.tone || "var(--color-sys-gray)", file: null, artifact: null, thread: null, pane } : null;
   };
 
   /** The chat's key, re-keying its items and its panes once it is sent (held under the page's key until then). */
@@ -603,7 +595,6 @@ export function createPaneHost(host, cb) {
     const kept = /** @type {HTMLElement | null} */ (v.body.firstElementChild);
     if (def?.artifact && kept?.dataset.artifactTab === def.artifact) return;
     if (def?.thread && v.letGo && kept?.dataset.thread === def.thread) return;
-    if (def?.result && v.letGo && kept?.dataset.result === def.result) return;
     // A file's tab drawn already reads its file again and draws what changed in place: a turn's end drew the viewer
     // anew, its bar's buttons new elements under a resting pointer (the owner's of 11-01: buttons blinking under a
     // resting pointer, clicks lost).
@@ -617,11 +608,6 @@ export function createPaneHost(host, cb) {
     if (!def) return;
     const ctx = ctxFor(id, v);
     if (def.thread) v.letGo = cb.thread?.render(v.body, def.thread, v.tools) || null;
-    else if (def.result) {
-      v.letGo = cb.result?.render(v.body, def.result) || null;
-      const el = /** @type {HTMLElement | null} */ (v.body.firstElementChild);
-      if (el) el.dataset.result = def.result;
-    }
     else if (def.file) {
       renderCodeViewer(v.body, { ...ctx, path: def.file.path, cwd: def.file.cwd, ...(cb.onInsert ? { onInsert: cb.onInsert } : {}) });
       const el = /** @type {HTMLElement | null} */ (v.body.firstElementChild);

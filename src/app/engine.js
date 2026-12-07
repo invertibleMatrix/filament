@@ -1,18 +1,13 @@
 // @ts-check
-// The session's engine (HarnessV3 §11, Step 5 D1), as pure answers: what answers a harness turn whose session chose an
-// engine (engine.mode) — the model the turn names, or a team whose lead is the agent loop on it
-// (HarnessV3-AtHome P2) or the coding agent the name reaches (HarnessV3-ACP AC6-3) — and the synthetic route
-// the parse stage and the engine stage both build. The engine stage applies it and the settings answer reads the same
-// answers here, so the two never disagree; the chat commands' gate asks `filamentRuns`. The teams are handed in
-// (services/teams.js), so the answers stay pure over their inputs.
+// The session's engine (HarnessV3 §11, Step 5 D1), as pure answers: what answers a harness turn — the agent loop on the
+// model the turn names, a coding agent's own turn, or the model itself — and the synthetic route the parse stage
+// builds; the chat commands' gate asks `filamentRuns`.
 import { findRoute, findUpstream, offWhere, offWhy, renderUpstreamModel } from "../core/routing.js";
 import { isAgentUpstream } from "../core/schema.js";
 import { parseModelSuffix } from "../core/shaping.js";
 import { readModelName } from "../core/model-caps.js";
 import { ENTRY_UPSTREAMS } from "../core/turn-facts.js";
 import { wallWords } from "../core/provider-cause.js";
-import { foldedTeamWords } from "../core/folded-teams.js";
-import { TEAMS_OFF_WHY, teamsOn } from "../core/teams-on.js";
 
 /**
  * Whether a harness session's turn that names `name` runs on the agent loop — the harness runs on the loop, period:
@@ -36,11 +31,6 @@ export const agentRoute = (agent) => ({
   fallbacks: [],
   captures: [],
 });
-
-/**
- * The teams the engine reads: a team by its key or name (services/teams.js).
- * @typedef {{ find: (text: unknown) => { key: string, name: string } | null }} Teams
- */
 
 /**
  * The coding agent a model name reaches, or null: the upstream its route lands on — the primary or any fallback — when
@@ -181,121 +171,13 @@ export function walledUntil(cfg, name, wallOf, now = Date.now()) {
 }
 
 /**
- * Why a team's lead cannot run on `name`, in words — or null. A team leads on the agent loop, which needs an API model
- * on every model its route may fall back to, or on the coding agent its route goes to first
- * (HarnessV3-ACP AC6-3), which leads as itself — never on one a fallback reaches, as the loop cannot fail over to an
- * agent. The request then keeps its own turn: it goes to the name as sent, and the record, `/team` and the settings
- * answer say why.
- * @param {any} cfg @param {string} name
+ * The engine a turn is stamped with (HarnessV3-AtHome AH-O7), by the agent the request resolved to: the agent loop, or
+ * null where no loop runs the turn — a model answers it, or a coding agent runs its own. A turn an older Filament
+ * stamped with a team's lead keeps that stamp, which the transcript reads (ui/harness/conversation/past-teams.js).
+ * @param {{ model?: string } | null | undefined} agent
+ * @returns {{ kind: "loop" } | null}
  */
-function coderProblem(cfg, name) {
-  const coder = codingAgentOf(cfg, name);
-  if (!coder || agentSessionOf(cfg, name)) return null;
-  return `"${name}" falls back to the coding agent upstream "${coder}", which runs its own turns (a team leads on the agent loop with an API model on every model its route falls back to, or on a coding agent its route goes to first)`;
-}
-
-/**
- * Whether a session is a team's own chat beside a main one (its chain's kind `team`), which its team leads whatever
- * Settings › Experimental's Teams switch says (`engineProblem`). Read from the archive as the session is found, so a
- * turn memory leaves out is a team chat's all the same; no archive, or no such chain, is none.
- * @param {any} archive @param {unknown} chain
- */
-export function isTeamChat(archive, chain) {
-  if (!chain) return false;
-  try {
-    return archive?.getChain?.(String(chain))?.kind === "team";
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Why the engine a session chose cannot run, in words — null when it can, or when the model answers by choice. The
- * record's note says it per request; `/set` and `/team` say it the moment the setting is written. A team leads on the
- * agent loop, only a team that exists does, and its lead launches its workers with the agent tool — a session that
- * switched that tool off has no team to lead it. A key Filament does not ship says which team does its work
- * (core/folded-teams.js): nothing of the session is converted. While Settings › Experimental's Teams switch is off
- * no team leads a chat (core/teams-on.js), but a team's own chat beside a main one (`teamChat`): it is its team's
- * work, which finishes.
- * @param {{ mode: string, team?: string | null, agentOff?: boolean }} engine
- * @param {any} cfg
- * @param {Teams | null} [teams]
- * @param {boolean} [teamChat]  the session is a team's own chat (its chain's kind `team`)
- * @returns {string | null}
- */
-export function engineProblem(engine, cfg, teams = null, teamChat = false) {
-  if (engine.mode !== "team") return null;
-  if (!teamChat && !teamsOn(cfg)) return TEAMS_OFF_WHY;
-  if (!engine.team) return "engine.mode is team but engine.team names no team (/team lists them)";
-  if (!teams?.find(engine.team)) {
-    const folded = foldedTeamWords(engine.team);
-    return `engine.team names \`${engine.team}\`, which is no team${folded ? ` — ${folded}` : ""} (/team lists them)`;
-  }
-  if (engine.agentOff) return "engine.mode is team but this session switched the agent tool off (loop.tools.agent) — a team's lead launches its workers with it";
-  return null;
-}
-
-/**
- * Why the session's engine cannot answer a request that names `model`, in words, or null: the engine's own problem
- * (`engineProblem`), else a name that falls back to a coding agent, on which no team can lead — the loop needs an API
- * model, and a team leads on a coding agent only where its route goes to it first. An `agent/` name is the loop's
- * already. The record's note says it per request; `/team` and `/set` say it of the name the chat carries, the settings
- * answer of the one the session carries.
- * @param {{ mode: string, team?: string | null, agentOff?: boolean }} engine
- * @param {any} cfg
- * @param {{ model: string, agent: { model: string } | null }} asked  the name the request carries, and what parse made of it
- * @param {Teams | null} [teams]
- * @param {boolean} [teamChat]  the session is a team's own chat (`engineProblem`)
- * @returns {string | null}
- */
-export function engineProblemFor(engine, cfg, { model, agent }, teams = null, teamChat = false) {
-  if (engine.mode === "model") return null;
-  return engineProblem(engine, cfg, teams, teamChat) || (agent ? null : coderProblem(cfg, model));
-}
-
-/**
- * What the session's engine makes of one request: the agent it now resolves to, and the record's note. Pure over its
- * inputs, so the words are pinned without a pipeline. A team's lead is the harness's loop on the model the turn names,
- * and the agent carries the team's key; or, for a name whose route goes to a coding agent first, that agent as itself
- * (`lead`, HarnessV3-ACP AC6-3): the request stays the agent's, with the team's key. Either leads in a chat Memory
- * settings leave out as in any chat: its turn rides the chat's session (stages/situate.js `turnMemState`), and memory
- * keeps out of its team's work — its workers' calls, their briefs and what their reports teach.
- * @param {{ mode: string, team?: string | null, agentOff?: boolean }} engine
- * @param {any} cfg
- * @param {{ model: string, agent: { model: string } | null }} asked  the name the request carries, and what parse made of it
- * @param {Teams | null} [teams]
- * @param {boolean} [teamChat]  the session is a team's own chat (`engineProblem`)
- * @returns {{ agent?: { model: string, team?: string }, lead?: { team: string }, note: string | null }}
- */
-export function engineFor(engine, cfg, { model, agent }, teams = null, teamChat = false) {
-  if (engine.mode === "model") return { note: null };
-  const problem = engineProblemFor(engine, cfg, { model, agent }, teams, teamChat);
-  if (problem) return { note: `engine: ${problem} — the request went to ${model} as named` };
-  const team = /** @type {{ key: string, name: string }} */ (teams?.find(engine.team));
-  if (!agent && agentSessionOf(cfg, model)) return { lead: { team: team.key }, note: `engine: team ${team.name} answers this session's turns (engine.team), its lead the coding agent ${model}` };
-  const lead = agent?.model || model;
-  return {
-    agent: { ...agent, model: lead, team: team.key },
-    note: `engine: team ${team.name} answers this session's turns (engine.team), its lead on ${lead}`,
-  };
-}
-
-/**
- * The engine a turn is stamped with (HarnessV3-AtHome AH-O7), by the agent the request resolved to: the agent loop
- * alone, or a team's lead with the team's name as it was then — on the loop, or the coding agent that leads the team
- * as itself (`lead`, the engine stage's `ctx.lead`). Null when no loop runs the turn and no team leads it — a model
- * answers it, or a coding agent runs its own. The composer tells the loop's other engine's turns by it, and the
- * transcript draws its dividers, the lead's signature and the Team view's Leading from it.
- * @param {{ model?: string, team?: string } | null | undefined} agent
- * @param {Teams | null} [teams]
- * @param {{ team: string } | null} [lead]
- * @returns {{ kind: "loop" } | { kind: "team", team: string, name: string } | null}
- */
-export function turnEngine(agent, teams = null, lead = null) {
-  const team = agent?.team || lead?.team || "";
-  if (team) return { kind: "team", team, name: teams?.find(team)?.name || team };
-  return agent ? { kind: "loop" } : null;
-}
+export const turnEngine = (agent) => (agent ? { kind: "loop" } : null);
 
 /**
  * Whether Filament itself runs this request's turn — it composes the session (the harness), or the name is the agent

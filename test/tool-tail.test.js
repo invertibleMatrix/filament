@@ -17,7 +17,7 @@ import { limitsKey, toolLimitsAt } from "../src/core/tool-limits.js";
 import { resultBudget } from "../src/core/result-fit.js";
 
 /** Filament's tools over a chat's tails, its task graph a fake whose answers say what it did. @param {ReturnType<typeof createToolTails>} tails */
-const toolsOf = (tails) => createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => /** @type {any} */ ({ apply: () => ({ ok: true, text: "Added t1." }) }), turns: createAgentTurns(), subagents: () => null, membersOf: () => null, tails });
+const toolsOf = (tails) => createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => /** @type {any} */ ({ apply: () => ({ ok: true, text: "Added t1." }) }), turns: createAgentTurns(), subagents: () => null, tails });
 /** Owed words under Filament's head line, as an answer's end carries them. @param {string} words */
 const tailed = (words) => `${TAIL_HEAD}\n\n${words}`;
 /** What the event loop has queued, run. */
@@ -70,7 +70,6 @@ test("a sub-agent's own turn owes its own tail: only its calls' answers take it 
   tails.owe("c1", { text: "[Filament: the chat's own.]" });
   assert.equal(await answered(tools, "tasks", ADD, { ...AT, ...by("sa_2") }), "Added t1.", "another sub-agent's");
   assert.equal(await answered(tools, "tasks", ADD, { ...AT, report: true }), "Added t1.", "a task's report that names no sub-agent");
-  assert.equal(await answered(tools, "tasks", ADD, { ...AT, asksLead: "w1" }), "Added t1.", "a worker's that names none");
   assert.equal(await answered(tools, "tasks", ADD, { ...AT, ...by("sa_1") }), `Added t1.\n\n${tailed("[Filament: your background command bg_1 ended.]")}`, "its own");
   assert.equal(await answered(tools, "tasks", ADD, { ...AT, ...by("sa_1") }), "Added t1.", "once");
   assert.equal(await answered(tools, "tasks", ADD, AT), `Added t1.\n\n${tailed("[Filament: the chat's own.]")}`, "the chat's agent's own, untouched by the sub-agent's call");
@@ -321,4 +320,39 @@ test("the rest of words an answer carried part of goes ahead of what was owed al
   tails.owe("c1", { text: "later words" });
   tails.owe("c1", { text: "the rest" }, true);
   assert.equal(tails.take("c1"), "the rest\n\nlater words");
+});
+
+// (fails before: yes — owed words waiting on a hook or tail could not be taken back atomically when the agent went
+// idle on a backgrounded call, leaving a risk of either stalling forever or double-delivering)
+test("cancel takes back one waiting entry without firing said or dropped, and returns false once take or drop took it", () => {
+  const tails = createToolTails();
+  /** @type {string[]} */
+  const marks = [];
+  /** @param {string} m */
+  const mark = (m) => () => void marks.push(m);
+  const first = { text: "first", said: mark("said1"), dropped: mark("drop1") };
+  const second = { text: "second", said: mark("said2"), dropped: mark("drop2") };
+  tails.owe("c1", first);
+  tails.owe("c1", second);
+  assert.equal(tails.cancel("c1", first), true, "still queued: removed atomically");
+  assert.equal(tails.cancel("c1", first), false, "already removed: false");
+  assert.deepEqual(marks, [], "neither said nor dropped fired on cancel");
+  assert.equal(tails.owes("c1"), true, "other waiting entries remain");
+  assert.equal(tails.take("c1"), "second");
+  assert.deepEqual(marks, ["said2"]);
+  assert.equal(tails.cancel("c1", second), false, "already taken: false");
+  const third = { text: "third", dropped: mark("drop3") };
+  tails.owe("c1", third);
+  assert.equal(tails.cancel("c1", third), true);
+  assert.equal(tails.owes("c1"), false, "chain cleaned up when last entry cancelled");
+  tails.drop("c1");
+  assert.deepEqual(marks, ["said2"], "cancelled entry never dropped later");
+  // Once take() cut an entry into a head + rest piece, cancelling the original entry returns false.
+  const long = { text: "a line of text\n".repeat(120), said: mark("saidLong") };
+  tails.owe("c1", long);
+  const head = tails.take("c1", null, 300);
+  assert.ok(head.includes(CUT_LINE), "cut into head + rest");
+  assert.equal(tails.cancel("c1", long), false, "already taken into a cut piece: cannot cancel original entry");
+  assert.ok(tails.take("c1").includes(REST_LINE));
+  assert.deepEqual(marks, ["said2", "saidLong"]);
 });

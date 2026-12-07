@@ -435,7 +435,7 @@ test("the page's send: plain words alone go there; the model is read as the send
   const { readFileSync } = await import("node:fs");
   const app = readFileSync("src/ui/harness/app.js", "utf8");
   const send = app.slice(app.indexOf("async function sendMessage("), app.indexOf("async function stopCurrent("));
-  assert.match(send, /if \(!away && fresh && !chat\.chainId && !chat\.making && \(chat\.runOn \|\| chat\.runOnBusy\)\) \{\s+if \(brief \|\| flowAsk != null \|\| planAsk != null \|\| goalAsk \|\| forkAsk != null \|\| useCards\.length \|\| useTeamRows\.length\)\s+return refuse\("Run on sends plain words[^"]*", true, false\);\s+return runOnFirst\(chat, text, attachments, why\);\s+\}\s+const ready = away/);
+  assert.match(send, /if \(!away && fresh && !chat\.chainId && !chat\.making && \(chat\.runOn \|\| chat\.runOnBusy\)\) \{\s+if \(brief \|\| flowAsk != null \|\| planAsk != null \|\| goalAsk \|\| forkAsk != null \|\| useCards\.length\)\s+return refuse\("Run on sends plain words[^"]*", true, false\);\s+return runOnFirst\(chat, text, attachments, why\);\s+\}\s+const ready = away/);
   const ask = app.slice(app.indexOf("async function askAgents("), app.indexOf("// The dock's decisions"));
   assert.ok(ask.indexOf("chat.runOn || chat.runOnBusy") > 0 && ask.indexOf("chat.runOn || chat.runOnBusy") < ask.indexOf("await readySession("), "asking agents before the first message there is refused before any session is made");
   const first = app.slice(app.indexOf("async function runOnFirst("), app.indexOf("function allowRunOnSend("));

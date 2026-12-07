@@ -10,7 +10,6 @@ import { stubDocument } from "./helpers/dom-stub.js";
 import { startApp } from "./helpers/app.js";
 import { CONFIG_SCHEMA } from "../src/core/schema.js";
 import { FIELD_SECTIONS } from "../src/app/config-fields.js";
-import "./helpers/teams-on-page.js";
 import { state } from "../src/ui/harness/state.js";
 
 /** @type {typeof import("../src/ui/harness/views/welcome.js")} */
@@ -243,7 +242,7 @@ describe("the welcome tour", () => {
   // button that closed the tour for Settings › Import)
   test("its rail: ten steps in three groups — Your chats after Memory, before Your work —, the one on lit and those seen ticked; a click jumps; Previous, Next, Finish; Skip", async () => {
     const { t, done, steps, kept } = open();
-    assert.deepEqual(qa(".wel-step").map((b) => text(b.querySelector(".wel-label"))), ["Welcome", "Connect a model", "Default model", "How it asks", "Memory", "Your chats", "Your work", "Agents and teams", "Everything else", "Ready"]);
+    assert.deepEqual(qa(".wel-step").map((b) => text(b.querySelector(".wel-label"))), ["Welcome", "Connect a model", "Default model", "How it asks", "Memory", "Your chats", "Your work", "Agents", "Everything else", "Ready"]);
     assert.deepEqual(W.WELCOME_STEPS.filter((st) => st.group === "Set up").map((st) => st.id), ["welcome", "connect", "model", "asks", "memory", "import", "work"]);
     assert.deepEqual(qa(".wel-group-label").map(text), ["Set up", "Discover", "Start"]);
     assert.equal(qa(".wel-step")[0].getAttribute("aria-current"), "step");
@@ -253,7 +252,7 @@ describe("the welcome tour", () => {
     assert.equal(text(q(".wel-pagehead .wel-h")), "Every coding agent you have, in one window", "not the sheet's title again");
     assert.deepEqual([qa(".wel-plan-step").length, buttons("Set it up").length], [0, 0], "one way on, Next; the rail is the steps ahead");
     qa(".wel-step")[7].dispatch("click");
-    assert.ok(q(".wel-team"), "Agents and teams shows");
+    assert.ok(q(".wel-team"), "Agents shows");
     assert.equal(t.step(), 7);
     assert.equal(text(q(".wel-eyebrow")), "Step 8 of 10 · Discover");
     assert.equal(text(q(".wel-where-at")), "Step 8 of 10");
@@ -1497,77 +1496,52 @@ describe("the welcome tour", () => {
 
   // (fails before: yes — the agents and teams were words only: whom your agent may bring in was set nowhere in the tour,
   // the owner's of 11-05)
-  test("Agents and teams: the four explained, with examples that work on day one; whom your agent may bring in by itself ticked here as in Library", async () => {
+  test("Agents: the four explained, with examples that work on day one; whom your agent may bring in by itself ticked here as in Library, orchestrators never among them", async () => {
     /** @type {any[]} */
     const puts = [];
-    const { examples, done } = open(
+    const { examples, done, calls } = open(
       {
         "GET /agents": {
-          shipped: [{ tag: "builder", name: "Builder", goodFor: "builds", shipped: true }, { tag: "reviewer", name: "Reviewer", goodFor: "reviews", shipped: true }, { tag: "bh-lead", name: "BugHunters lead", partOf: "bughunters", shipped: true }],
-          saved: [{ tag: "product", name: "Product", goodFor: "product calls" }],
+          shipped: [
+            { tag: "builder", name: "Builder", goodFor: "builds", shipped: true },
+            { tag: "reviewer", name: "Reviewer", goodFor: "reviews", shipped: true },
+            { tag: "orchestrator", name: "Orchestrator", goodFor: "leads work", shipped: true, meta: true },
+          ],
+          saved: [{ tag: "product", name: "Product", goodFor: "product calls" }, { tag: "my-orch", name: "My Orch", goodFor: "leads", meta: true }],
           ask: [],
           always: ["builder", "reviewer"],
         },
-        "GET /teams": { shipped: [{ key: "bughunters", name: "BugHunters", line: "finds bugs and checks them" }], saved: [], agentTeams: [] },
         "PUT /subagents/ask": (/** @type {any} */ b) => (puts.push(["ask", b]), { ok: true, ask: b.tags }),
-        "PUT /subagents/teams": (/** @type {any} */ b) => (puts.push(["teams", b]), { agentTeams: b.teams }),
       },
       { step: stepOf("team") },
     );
     await settle();
-    assert.deepEqual(W.TEAM_CARDS.map((c) => c.title), ["The main agent", "Sub-agents", "Side agents", "Teams"]);
-    assert.deepEqual(qa(".wel-team .wel-card-title").map(text), ["The main agent", "Sub-agents", "Side agents", "Teams"]);
+    assert.deepEqual(W.TEAM_CARDS.map((c) => c.title), ["The main agent", "Sub-agents", "Side agents", "Orchestrators"]);
+    assert.deepEqual(qa(".wel-team .wel-card-title").map(text), ["The main agent", "Sub-agents", "Side agents", "Orchestrators"]);
     const names = qa(".wel-team .wel-rows .wel-row-name").map(text);
-    assert.deepEqual(names, ["Builder", "Reviewer", "Product", "BugHunters team"], "a team's own lead runs only with its team: never ticked");
+    assert.deepEqual(names, ["Builder", "Reviewer", "Product"], "an orchestrator is picked in the model picker, never ticked");
     assert.deepEqual(qa(".wel-always").map((r) => text(r.querySelector(".wel-badge"))), ["Always", "Always"]);
     const product = q('.wel-tick[data-tag="product"]');
     product.checked = true;
     product.dispatch("change");
     await settle();
-    const team = q('.wel-tick[data-team="bughunters"]');
-    team.checked = true;
-    team.dispatch("change");
-    await settle();
-    assert.deepEqual(puts, [["ask", { tags: ["product"] }], ["teams", { teams: ["bughunters"] }]]);
-    assert.equal(facts()["Agents and teams"], "3 agents, 1 team");
+    assert.deepEqual(puts, [["ask", { tags: ["product"] }]]);
+    assert.equal(facts().Agents, "3 agents");
+    assert.deepEqual(calls.filter((c) => c.path === "/teams"), [], "no teams are read");
+    assert.match(text(q(".wel-team")), /Library › Agents holds the cards/);
     // (fails before: yes — Product's review of 11-06: "the change you just made" before any, and a bare /parallel before a plan)
     assert.equal(q(".wel-card-side .wel-example"), null, "side agents want a plan first: no example");
     q(".wel-card-sub .wel-example").dispatch("click");
     assert.deepEqual([examples, done], [["Have a sub-agent find where this project handles errors, while you go on."], ["finish"]]);
-  });
-
-  // (fails before: yes — the owner's of 11-17: teams stood in the tour while untested and unfinished)
-  test("Agents, while Settings › Experimental's Teams switch is off: no team's card, row or read, the step named Agents; Everything else has no Teams", async () => {
-    const config = state.config;
-    state.config = { ...config, experimental: { ...config?.experimental, teams: false } };
-    try {
-      const { calls } = open(
-        {
-          "GET /agents": { shipped: [{ tag: "builder", name: "Builder", shipped: true }, { tag: "reviewer", name: "Reviewer", shipped: true }], saved: [], ask: [], always: ["builder", "reviewer"] },
-          "GET /teams": { shipped: [{ key: "bughunters", name: "BugHunters", line: "finds bugs and checks them" }], saved: [], agentTeams: ["bughunters"] },
-        },
-        { step: stepOf("team") },
-      );
-      await settle();
-      assert.deepEqual(qa(".wel-team .wel-card-title").map(text), ["The main agent", "Sub-agents", "Side agents"]);
-      assert.deepEqual(qa(".wel-team .wel-rows .wel-row-name").map(text), ["Builder", "Reviewer"]);
-      assert.deepEqual(calls.filter((c) => c.path === "/teams"), [], "the teams are not read");
-      assert.equal(facts().Agents, "2 agents");
-      assert.ok(!("Agents and teams" in facts()));
-      assert.match(text(q(".wel-team")), /Library › Agents holds the cards/);
-      closeIt();
-      open({}, { step: stepOf("discover") });
-      assert.ok(qa(".wel-feat .wel-card-title").length > 0);
-      assert.equal(qa(".wel-feat .wel-card-title").map(text).includes("Teams"), false);
-      closeIt();
-    } finally {
-      state.config = config;
-    }
+    open({}, { step: stepOf("discover") });
+    const feats = qa(".wel-feat .wel-card-title").map(text);
+    assert.deepEqual([feats.includes("Orchestrators"), feats.includes("Teams")], [true, false], "Everything else names Orchestrators, and no Teams");
+    closeIt();
   });
 
   // (fails before: yes — the tour listed shipped and saved cards only, so a tick here wrote the ask list without the
   // plugins' agents Library had ticked)
-  test("Agents and teams: a plugin's agent is listed as Library lists it, and a tick here keeps its tick", async () => {
+  test("Agents: a plugin's agent is listed as Library lists it, and a tick here keeps its tick", async () => {
     /** @type {any[]} */
     const puts = [];
     open(
@@ -1579,7 +1553,6 @@ describe("the welcome tour", () => {
           ask: ["pr-check"],
           always: ["builder", "reviewer"],
         },
-        "GET /teams": { shipped: [], saved: [], agentTeams: [] },
         "PUT /subagents/ask": (/** @type {any} */ b) => (puts.push(b.tags), { ok: true, ask: b.tags }),
       },
       { step: stepOf("team") },

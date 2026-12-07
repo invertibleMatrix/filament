@@ -21,8 +21,8 @@
 // no turn of its ran (`createStillOpen`). Every other end it hears by itself: a command's end is told to it, a sub-agent's
 // report comes to it, and its agent tells it of its own tasks.
 //
-// Made fuller (the owner's of 11-09, d1): what else waits for the main agent or the person — a graph task's change and a
-// team worker's that wait to be applied, a dropped task's change still in its copy, each with how long it waited and
+// Made fuller (the owner's of 11-09, d1): what else waits for the main agent or the person — a graph task's change that
+// waits to be applied, a dropped task's change still in its copy, each with how long it waited and
 // how far the folder moved on since; a sub-agent's work that could not be saved; a deleted chat's work on the
 // repository's refs; Filament's copies on disk; worktrees, branches and forks left over. Each line ends with its id: the
 // agent dismisses a line that no longer holds (a false alarm) with its envelope tool, and the chat keeps a mark of what
@@ -78,26 +78,23 @@ export const MORE_WAIT_MS = 1_500;
  * chat keeps it until a list its agent hears says it (`openFailed` in its meta): when, the failure in words (`said`),
  * where it failed on a provider's word (`where`: each coding agent and provider's model of a route with backups that
  * failed in it, the last one's last; none where no provider said why), and the sub-agents at work for the main agent as
- * it failed (`agents`), a graph task's among them — never a team's worker: those of its lead's team are `workers`, none
- * where it leads no team (item 7 of the review of eb-subs-open: its team's words say nothing of the failure).
- * @typedef {{ at: number, said: string, where: FailedWhere[], agents: string[], workers?: string[] }} FailedTurn
+ * it failed (`agents`), a graph task's among them.
+ * @typedef {{ at: number, said: string, where: FailedWhere[], agents: string[] }} FailedTurn
  */
 /** Where a turn failed on its provider's word (core/failure.js `FailedOn`). @typedef {import("../../core/failure.js").FailedOn} FailedWhere */
 /**
  * A failed turn as the list says it (`openList`): the turn as the chat keeps it, and those of the graph's tasks at work
  * as it failed that still work on a provider where it failed — the list leaves a graph's tasks to the graph's words
- * (`openWork`), which say nothing of it —, and so the lead's workers at work as it failed that still work (`team`)
- * where the list leaves them to its team's words.
- * @typedef {FailedTurn & { graph: readonly { id: string, description: string, task: string, on: OpenOn | null }[],
- *   team?: readonly { id: string, description: string, on: OpenOn | null }[] }} OpenFailed
+ * (`openWork`), which say nothing of it.
+ * @typedef {FailedTurn & { graph: readonly { id: string, description: string, task: string, on: OpenOn | null }[] }} OpenFailed
  */
 /**
  * A change that waits outside the registry's open work (the owner's of 11-09): a graph task's that is ready (`graph`), a
  * dropped task's still in its copy (`dropped`), a failed or done one's (`ended`, `state` which) — `task` and `title` its
  * graph's —, an earlier try at a task of the graph, which another sub-agent took since (`try`), an earlier graph's
- * task's, which no task of the graph holds now (`earlier`, its `task` the id it had), or a team worker's (`worker`);
+ * task's, which no task of the graph holds now (`earlier`, its `task` the id it had);
  * `id`, the sub-agent whose change it is. `mark`: its work's base and head.
- * @typedef {{ kind: "graph" | "dropped" | "ended" | "try" | "earlier" | "worker", id: string, task?: string, title?: string, description?: string, state?: "failed" | "done", files: number, mark: string, since?: number | null, drift?: number | null }} OpenChange
+ * @typedef {{ kind: "graph" | "dropped" | "ended" | "try" | "earlier", id: string, task?: string, title?: string, description?: string, state?: "failed" | "done", files: number, mark: string, since?: number | null, drift?: number | null }} OpenChange
  */
 /**
  * What git and the disk say of a chat's folder, read by `more` (server.js): how many commits the folder has that each
@@ -182,22 +179,18 @@ export const sealedWaitText = (list, now) => {
   return `[Filament: ${one ? "one envelope is" : `${list.length} envelopes are`} still sealed${Number.isFinite(oldest) ? `, ${one ? "for" : "the oldest for"} ${tookWords(now - oldest)}` : ""}, oldest first:\n${list.map(listedLine).join("\n")}\nOpen ${one ? "it" : "them"} with Filament's envelope tool at your next stopping point: what ${one ? "it says waits" : "they say wait"} for you until then.]`;
 };
 /**
- * Whether a sub-agent was at work as the main agent's turn failed: its own, or its team's worker.
+ * Whether a sub-agent was at work as the main agent's turn failed.
  * @param {string} id @param {FailedTurn | null | undefined} failed
  */
-const atWorkAs = (id, failed) => !!failed && (failed.agents.includes(id) || !!failed.workers?.includes(id));
+const atWorkAs = (id, failed) => !!failed && failed.agents.includes(id);
 /**
- * Those at work as a turn failed, in words — the line's ("3 sub-agents of yours and a worker of your team were"), or the
- * card's ("3 sub-agents and a team worker were"). @param {FailedTurn} f @param {boolean} card
+ * Those at work as a turn failed, in words — the line's ("3 sub-agents of yours were"), or the card's ("3 sub-agents
+ * were"). @param {FailedTurn} f @param {boolean} card
  */
 const atWorkWords = (f, card) => {
   const a = f.agents.length;
-  const w = f.workers?.length || 0;
-  const who = [
-    ...(a ? [a === 1 ? `a sub-agent${card ? "" : " of yours"}` : `${a} sub-agents${card ? "" : " of yours"}`] : []),
-    ...(w ? [card ? (w === 1 ? "a team worker" : `${w} team workers`) : w === 1 ? "a worker of your team" : `${w} workers of your team`] : []),
-  ].join(" and ");
-  const said = `${who} ${a + w === 1 ? "was" : "were"}`;
+  const who = a === 1 ? `a sub-agent${card ? "" : " of yours"}` : `${a} sub-agents${card ? "" : " of yours"}`;
+  const said = `${who} ${a === 1 ? "was" : "were"}`;
   return card ? `${said[0].toUpperCase()}${said.slice(1)}` : said;
 };
 /**
@@ -207,7 +200,7 @@ const atWorkWords = (f, card) => {
 const stopsToo = (w) => `${w.name}, where your last turn failed — ${w.cause} — and may stop on the same`;
 /**
  * Where a sub-agent at work runs where the main agent's last turn failed (`FailedTurn`): one of those at work as it
- * failed — its own, or its team's worker —, on an upstream it failed on — and on the same model, where the provider
+ * failed, on an upstream it failed on — and on the same model, where the provider
  * refused the turn its model alone, or on one the window bounds, where the plan meters that model apart
  * (`FailedWhere.models`). Its provider's name and the cause in words, or null where it runs elsewhere or nothing says.
  * @param {{ id: string, on?: OpenOn | null }} a @param {FailedTurn | null | undefined} failed
@@ -289,10 +282,10 @@ const standsAs = (key, then, now) => {
 
 /**
  * What is open for one agent, a line and a key for each thing: first, where the main agent's last turn failed while
- * sub-agents of its worked and one of them is open still (`failed`), that failure, a graph task's sub-agent still at
- * work where it failed, and its team's worker; the commands oldest first, then the agent's own
+ * sub-agents of its worked and one of them is open still (`failed`), that failure, and a graph task's sub-agent still
+ * at work where it failed; the commands oldest first, then the agent's own
  * background tasks, then the sub-agents working — one that asks the person says so —, those whose work waits, a graph
- * task's change that is ready and a team worker's, a dropped task's change still in its copy, a failed or done one's, an
+ * task's change that is ready, a dropped task's change still in its copy, a failed or done one's, an
  * earlier try's at a task and an earlier graph's, those that failed, and a sub-agent's work that could not be saved.
  * None where nothing is. `agent`: whose they are — null for the session's main agent, who reaches every command of the
  * session's, a sub-agent's (`subagent:<id>`) its own. A command's secrets are
@@ -303,7 +296,7 @@ const standsAs = (key, then, now) => {
  * that stands as it did is left out of the lines and the keys. `project`: false for a chat in no project, whose lines
  * name no Space: its Plan page where it has what is left, else the person's word. `failed`: the main agent's last turn
  * failed while sub-agents worked (`OpenFailed`) — said as a thing open (`failed:<at>`) where one at work as it failed is
- * listed, or a graph task's or a team worker of the list's own lines works where it failed, so every block that says
+ * listed, or a graph task's of the list's own lines works where it failed, so every block that says
  * the list says it too; one at work where it failed says so (`failedWhere`). `sealed`: the envelopes still sealed for
  * the agent, oldest first, whoever sent them: a row each, with how long it waited (`since`), and a line on the card
  * (`plain`) — none among the lines and keys a block says, which their own list says (EN-D6), nor one the agent
@@ -379,7 +372,7 @@ export function openList({ shells, agent, agents = [], tasks = [], theirs = null
   };
   const named = (/** @type {{ id: string, description?: string }} */ a) => `sub-agent ${a.id}${a.description ? ` ("${oneLine(a.description, 80)}")` : ""}`;
   // The main agent's last turn failed while sub-agents worked: said while a line below ties it to one of them — one at
-  // work where it failed, a graph task's or its team's worker among them, or one failed since —; else nothing of it
+  // work where it failed, a graph task's among them, or one failed since —; else nothing of it
   // touches what is open (a failure no provider's, those on other providers, those that ended by themselves since:
   // their own lines say so).
   /** @template {{ id: string, on: OpenOn | null }} T @param {readonly T[]} xs */
@@ -389,9 +382,8 @@ export function openList({ shells, agent, agents = [], tasks = [], theirs = null
       return w ? [{ ...x, w }] : [];
     });
   const stillWhere = atWorkWhere(failed?.graph || []);
-  const teamWhere = atWorkWhere(failed?.team || []);
   const tied = (/** @type {OpenAgent} */ a) => atWorkAs(a.id, failed) && (a.running ? !!failedWhere(a, failed) : a.failed != null && !a.files);
-  const failedNow = !!failed && (stillWhere.length > 0 || teamWhere.length > 0 || agents.some(tied));
+  const failedNow = !!failed && (stillWhere.length > 0 || agents.some(tied));
   kind(
     failedNow && failed ? [failed] : [],
     (f) => `failed:${f.at}`,
@@ -407,14 +399,6 @@ export function openList({ shells, agent, agents = [], tasks = [], theirs = null
     (g) => `${named(g)}, on task ${g.task} of your task graph: still working on ${stopsToo(g.w)}; the graph says its end`,
     (left) => `${more(left.length, "graph tasks' sub-agents working where your last turn failed")}: ${left.map((g) => g.id).join(", ")}`,
     (g) => ({ group: "running", tone: "run", title: agentTitle(g), detail: `Sub-agent at work on task ${g.task} · on ${g.w.name}, where the agent's last turn failed`, act: "thread", agent: g.id }),
-  );
-  kind(
-    failedNow ? teamWhere : [],
-    (t) => `failed:${failed?.at}:${t.id}`,
-    () => "",
-    (t) => `worker ${t.id}${t.description ? ` ("${oneLine(t.description, 80)}")` : ""} of your team: still working on ${stopsToo(t.w)}; its report comes to you`,
-    (left) => `${more(left.length, "workers of your team working where your last turn failed")}: ${left.map((t) => t.id).join(", ")}`,
-    (t) => ({ group: "running", tone: "run", title: t.description ? oneLine(t.description, 90) : `Team worker ${t.id}`, detail: `Team worker at work: its report comes to the agent · on ${t.w.name}, where the agent's last turn failed`, act: "thread", agent: t.id }),
   );
   const mine = shells.filter((s) => agent === null || s.agent === agent).sort((a, b) => a.startedAt - b.startedAt);
   kind(
@@ -488,15 +472,6 @@ export function openList({ shells, agent, agents = [], tasks = [], theirs = null
     (c) => [`${task(c)}: ${many(c.files, "file")} of sub-agent ${c.id}'s change wait${c.files === 1 ? "s" : ""} to be applied${waitedWords(c, now)}`, ` — agent with agent_id "${c.id}" and apply_changes: true, or leave it`],
     (left) => more(left.length, "tasks whose change waits"),
     (c) => ({ group: "waiting", tone: "wait", title: taskTitle(c), detail: [`${many(c.files, "file")} to apply, from its sub-agent`, ...waitedView(c, now)].join(" · "), act: "review", agent: c.id }),
-    (c) => c.since ?? null,
-  );
-  kind(
-    changes.filter((c) => c.kind === "worker"),
-    (c) => `worker:${c.id}:waits`,
-    (c) => c.mark,
-    (c) => [`worker ${c.id}${c.description ? ` ("${oneLine(c.description, 80)}")` : ""} of your team: ${many(c.files, "file")} of its change wait${c.files === 1 ? "s" : ""} to be applied${waitedWords(c, now)}`, " — worker with its agent_id and apply_changes: true, or leave it"],
-    (left) => more(left.length, "workers whose change waits"),
-    (c) => ({ group: "waiting", tone: "wait", title: c.description ? oneLine(c.description, 90) : `Team worker ${c.id}`, detail: [`Team worker · ${many(c.files, "file")} to apply`, ...waitedView(c, now)].join(" · "), act: "review", agent: c.id }),
     (c) => c.since ?? null,
   );
   kind(
@@ -639,33 +614,32 @@ export const stillOpenLines = (o) => openList(o).lines;
  */
 /**
  * The sub-agents' registry, as the list reads it (subagents.js `openWork`), one sub-agent by its id (`get`), and the
- * ids of those whose end comes to a session's main agent, a graph task's among them — a team's workers unless `workers`
- * is false (`workingFor`), and the session's envelopes still sealed, oldest first (`envelopes`).
- * @typedef {{ openWork?: (chainId: string, o?: { since?: number, workers?: boolean }) => OpenAgent[], get?: (id: string) => OpenSeen | null | undefined,
- *   workingFor?: (chainId: string, o?: { workers?: boolean }) => string[], envelopes?: (chainId: string) => readonly SealedEnvelope[] }} OpenRegistry
+ * ids of those whose end comes to a session's main agent, a graph task's among them (`workingFor`), and the session's
+ * envelopes still sealed, oldest first (`envelopes`).
+ * @typedef {{ openWork?: (chainId: string, o?: { since?: number }) => OpenAgent[], get?: (id: string) => OpenSeen | null | undefined,
+ *   workingFor?: (chainId: string) => string[], envelopes?: (chainId: string) => readonly SealedEnvelope[] }} OpenRegistry
  */
 /** Where a sub-agent the registry holds runs (`OpenOn`). @param {OpenSeen | null | undefined} seen @returns {OpenOn | null} */
 const onOf = (seen) => (seen ? { upstream: seen.upstream ?? null, name: seen.provider ?? null, model: seen.model ?? null, sent: seen.upstreamModel ?? null } : null);
 /**
  * How a chat stands now for one of its agents (`openList`): for its main agent (`agent` null), every command of the
  * session's, its coding agent's own background tasks (`tasks`) and its sub-agents, as `registry` says them — those that
- * failed since `since`, and a team's workers unless `workers` is false —; for a sub-agent, its own commands. And the
+ * failed since `since` —; for a sub-agent, its own commands. And the
  * letters that wait for its reply (`letters`). `theirs`: the coding agent's own tasks in another session, for its main
- * agent. `changes`, and what the folder holds (`more`), for its main agent: a worker's change that waits is said as one
- * (`worker`), never as a sub-agent's too, and not where `workers` is false. A sub-agent's change that waits says when its exchange ended, and the
+ * agent. `changes`, and what the folder holds (`more`), for its main agent: a graph task's change that waits is said
+ * as one, never as a sub-agent's too. A sub-agent's change that waits says when its exchange ended, and the
  * folder's drift since it started (`more.drift`), by the registry's word on it. `failed`: the main agent's last turn
- * failed while sub-agents worked (`FailedTurn`): where each of those still at work runs is read (`OpenAgent.on`) — a
- * worker of its lead's team where `workers` is false too, which the list then says in a line of its own. For its main
+ * failed while sub-agents worked (`FailedTurn`): where each of those still at work runs is read (`OpenAgent.on`). For
+ * its main
  * agent, the session's envelopes still sealed, as `registry` names them.
- * @param {{ session: string, agent: string | null, registry?: OpenRegistry | null, tasks?: readonly OwnTask[], theirs?: TheirTasks | null, letters?: readonly OwedLetter[], since?: number, workers?: boolean,
+ * @param {{ session: string, agent: string | null, registry?: OpenRegistry | null, tasks?: readonly OwnTask[], theirs?: TheirTasks | null, letters?: readonly OwedLetter[], since?: number,
  *   changes?: readonly OpenChange[], more?: OpenMore | null, dismissed?: Readonly<Record<string, string>>, failed?: FailedTurn | null, now?: number }} o
  * @returns {OpenList}
  */
-export const openOf = ({ session, agent, registry = null, tasks = [], theirs = null, letters = [], since = 0, workers = true, changes = [], more = null, dismissed = {}, failed = null, now = Date.now() }) => {
+export const openOf = ({ session, agent, registry = null, tasks = [], theirs = null, letters = [], since = 0, changes = [], more = null, dismissed = {}, failed = null, now = Date.now() }) => {
   if (!session) return { lines: [], keys: [], plain: [], rows: [], all: [] };
   const main = agent === null;
   const drift = more?.drift || {};
-  changes = changes.filter((c) => workers || c.kind !== "worker");
   const said = new Set(changes.map((c) => c.id));
   /** Each of those at work as the turn failed, read of the registry once. @type {Map<string, OpenSeen | null>} */
   const seenNow = new Map();
@@ -673,7 +647,7 @@ export const openOf = ({ session, agent, registry = null, tasks = [], theirs = n
     if (!seenNow.has(id)) seenNow.set(id, registry?.get?.(id) ?? null);
     return seenNow.get(id) ?? null;
   };
-  const agents = (main ? registry?.openWork?.(session, { since, workers }) || [] : [])
+  const agents = (main ? registry?.openWork?.(session, { since }) || [] : [])
     .filter((a) => !(said.has(a.id) && !a.running && a.files > 0))
     .map((a) => {
       if (a.running) return main && atWorkAs(a.id, failed) ? { ...a, on: onOf(seenOf(a.id)) } : a;
@@ -681,22 +655,11 @@ export const openOf = ({ session, agent, registry = null, tasks = [], theirs = n
       if (a.files > 0) return { ...a, since: Number(seen?.endedAt) || null, drift: drift[a.id] ?? null, mark: String(seen?.work?.sig || a.files) };
       return seen?.endedAt ? { ...a, mark: String(seen.endedAt) } : a;
     });
-  // Those of the graph's tasks at work as the turn failed that work still — a lead's run by its workers —: the list
-  // leaves them to the graph's words.
-  const atWork = failed ? [...failed.agents, ...(failed.workers || [])] : [];
+  // Those of the graph's tasks at work as the turn failed that work still: the list leaves them to the graph's words.
   const graph = main && failed
-    ? atWork.flatMap((id) => {
+    ? failed.agents.flatMap((id) => {
         const seen = seenOf(id);
         return seen?.task && seen.status === "running" ? [{ id, description: String(seen.description || ""), task: String(seen.task), on: onOf(seen) }] : [];
-      })
-    : [];
-  // And the lead's workers at work as it failed that work still, where the list leaves them to its team's words
-  // (`workers` false), which say nothing of it.
-  const listed = new Set(agents.map((a) => a.id));
-  const team = main && failed
-    ? (failed.workers || []).flatMap((id) => {
-        const seen = seenOf(id);
-        return !listed.has(id) && !seen?.task && seen?.status === "running" ? [{ id, description: String(seen.description || ""), on: onOf(seen) }] : [];
       })
     : [];
   return openList({
@@ -720,7 +683,7 @@ export const openOf = ({ session, agent, registry = null, tasks = [], theirs = n
         }
       : {}),
     dismissed: main ? dismissed : {},
-    failed: main && failed ? { ...failed, graph, team } : null,
+    failed: main && failed ? { ...failed, graph } : null,
     now,
   });
 };
@@ -734,15 +697,15 @@ export const stillOpenOf = (o) => openOf(o).lines;
 /**
  * One sub-agent of a chat as the registry lists it (subagents.js `list`), as much as the list reads of it.
  * @typedef {{ id: string, chainId?: string, status: string, origin?: string, aside?: boolean, description?: string, task?: string | null,
- *   team?: unknown, endedAt?: number | null, attempt?: { dropped?: string | null } | null, work?: { pending?: number, sig?: string } | null, rebaseDue?: boolean, remote?: unknown }} OpenSub
+ *   endedAt?: number | null, work?: { pending?: number, sig?: string } | null, rebaseDue?: boolean, remote?: unknown }} OpenSub
  */
 
 /**
  * Whether a sub-agent's change waits for an apply, as the person's Changes says it (panes/changes-places.js, its copy's
  * block): it works no more, its work holds files, and no rebase it was sent to is due. The one test of a change that
  * waits (Fable52's of 11-10: Changes showed what Still open left out): each is Still open's — the registry's
- * (`openWork`) or a graph's and a team's (`changesOf`) — but the developer's own kept aside, one that started by itself,
- * an attempt another won, and one its graph task is at work on still (`atWorkOn`), which the graph beside the card shows.
+ * (`openWork`) or a graph's (`changesOf`) — but the developer's own kept aside, one that started by itself,
+ * and one its graph task is at work on still (`atWorkOn`), which the graph beside the card shows.
  * @param {OpenSub} s
  */
 export const waitsInChanges = (s) => s.status !== "running" && Number(s.work?.pending) > 0 && !s.rebaseDue;
@@ -754,11 +717,10 @@ export const waitsInChanges = (s) => s.status !== "running" && Number(s.work?.pe
 const atWorkOn = (t) => ["waiting", "running", "paused", "checking", "review"].includes(t.state) || (t.state === "merging" && t.step !== "yours");
 
 /**
- * A chat's graph tasks' and team workers' changes that wait (`OpenChange`), from its sub-agents (`subs`) and its task
+ * A chat's graph tasks' changes that wait (`OpenChange`), from its sub-agents (`subs`) and its task
  * graph (`meta.graph`): every one Changes shows waiting (`waitsInChanges`) whose task is at work on it no more — a task's
  * sub-agent's change ready for its apply (core/task-graph.js `yours`), or one whose task was dropped, failed or was done
- * since, an earlier try's at a task another sub-agent took since, an earlier graph's —, and a team's worker's that no
- * graph task holds. Not one that works now, nor an attempt another won, nor the developer's own kept aside.
+ * since, an earlier try's at a task another sub-agent took since, an earlier graph's. Not one that works now, nor the developer's own kept aside.
  * @param {readonly OpenSub[]} subs
  * @param {{ startedAt?: number, tasks?: readonly { id: string, name?: string, state: string, step?: string | null, agent?: string | null, resume?: string | null }[] } | null} graph
  * @returns {OpenChange[]}
@@ -768,7 +730,7 @@ export function changesOf(subs, graph) {
   /** @type {OpenChange[]} */
   const out = [];
   for (const s of subs) {
-    if (!waitsInChanges(s) || s.attempt?.dropped || s.aside || s.origin === "self") continue;
+    if (!waitsInChanges(s) || s.aside || s.origin === "self") continue;
     const files = Number(s.work?.pending);
     const base = { id: s.id, files, mark: String(s.work?.sig || files), since: Number(s.endedAt) || null };
     if (s.task) {
@@ -789,7 +751,7 @@ export function changesOf(subs, graph) {
       // A failed task's, or a done one's its merge left (Fable52's of 11-10): the graph says how its task ended, and no
       // word of the change that waits.
       else if (!atWorkOn(t)) out.push({ kind: "ended", task: t.id, title: t.name || "", state: t.state === "failed" ? "failed" : "done", ...base });
-    } else if (s.team) out.push({ kind: "worker", description: s.description || "", ...base });
+    }
   }
   return out;
 }
@@ -936,18 +898,17 @@ export const RECALL_AFTER = "[Filament: filament_recall with no arguments lists 
  * agent that takes no MCP server of Filament's has no filament_recall to call, and with nothing open nothing is said to
  * it ("") — the owner's of 11-08.
  * After a turn that failed while sub-agents worked (`failed`): the list as each of them stands now, the failure its
- * first line (`openList`); `who`, those that were at work — a lead's team's workers among them, named so.
+ * first line (`openList`).
  * @param {readonly string[]} lines @param {OpenWhy} why @param {boolean} [recall] @param {boolean} [dismiss]  whether
  *   its session has Filament's envelope tool, whose dismiss the reminder names (`goThrough`): as `recall` unless told
- * @param {string} [who]
  */
-export function openWords(lines, why, recall = true, dismiss = recall, who = "sub-agents of yours") {
+export function openWords(lines, why, recall = true, dismiss = recall) {
   const changed = "A sub-agent's change you were told waits for you to apply it was applied or dropped since.";
   if (!lines.length)
     return why === "changed" ? `[Filament: ${changed} Nothing else is still open now.]` : why === "waits" || why === "more" || why === "long" || why === "failed" ? "" : recall ? `[Filament: This chat's context was compacted ${why === "compacted" ? "just now" : "earlier"}.]\n${RECALL_AFTER}` : "";
   const lead =
     why === "failed"
-      ? `Your last turn failed while ${who} were at work: where each stands now is in this list, with what else is open.`
+      ? `Your last turn failed while sub-agents of yours were at work: where each stands now is in this list, with what else is open.`
       : why === "compacted"
       ? "You compacted your context just now, and its summary may have left out what is still open."
       : why === "lost"
@@ -971,8 +932,8 @@ export function openWords(lines, why, recall = true, dismiss = recall, who = "su
  * What the chat keeps of what its main agent heard of the list (`openHeard` in its meta): the keys as they stood when it
  * was told, and since, at each end of a turn it took in — or `lost`, its own compaction nothing was said after, or a
  * fold of Filament's (`fold`), which brings nothing back after it. None where it was never told, or nothing it was told
- * is open any more. Its keys leave out a team's workers, whom a lead hears in its team's words, and its agent's own
- * tasks, which its agent tells it of. `whose`: the sub-agent of each key a task of the graph names (`leftByGraph`),
+ * is open any more. Its keys leave out its agent's own tasks, which its agent tells it
+ * of. `whose`: the sub-agent of each key a task of the graph names (`leftByGraph`),
  * which the key does not say — asked, once the key went, whether its change did.
  * @typedef {{ keys: string[], whose?: Record<string, string> } | { lost: true, fold?: true }} OpenHeard
  */
@@ -987,7 +948,7 @@ const leftByGraph = (key) => /^graph:.+:(dropped|failed|done)$/.test(key);
  * A key whose going the agent hears of by nothing else: a sub-agent's change that waited for it, applied or dropped by
  * someone else — one a task of the graph left behind too (`leftByGraph`). A command's end is told to it, a sub-agent's
  * report comes to it, and one that runs and one that asks are the same sub-agent at work. A graph task's change ready
- * for its apply and a worker's are the graph's and the team's to say, and what the folder holds is said when a block
+ * for its apply is the graph's to say, and what the folder holds is said when a block
  * is: none of them forces a turn's start to say the list. @param {string} key
  */
 const unheardOnItsOwn = (key) => (key.startsWith("agent:") && key.endsWith(":waits")) || leftByGraph(key);
@@ -1124,7 +1085,7 @@ export function createStillOpen({ registry = null, archive = () => null, tasks =
     const where = (Array.isArray(f.where) ? f.where : [])
       .filter((/** @type {any} */ w) => w && isCauseKind(w.kind) && w.provider)
       .map((/** @type {any} */ w) => ({ kind: w.kind, provider: String(w.provider), model: w.model ? String(w.model) : null, ...(w.sent ? { sent: String(w.sent) } : {}), ...(Array.isArray(w.models) && w.models.length ? { models: w.models.map(String) } : {}) }));
-    return { at: Number(f.at) || 0, said: String(f.said || ""), where, agents: f.agents.map(String), ...(Array.isArray(f.workers) && f.workers.length ? { workers: f.workers.map(String) } : {}) };
+    return { at: Number(f.at) || 0, said: String(f.said || ""), where, agents: f.agents.map(String) };
   };
   /** Keep a failed turn, or let it go (null) — written only where it moves. @param {string} chain @param {FailedTurn | null} f */
   const keepFailed = (chain, f) => {
@@ -1217,14 +1178,13 @@ export function createStillOpen({ registry = null, archive = () => null, tasks =
       });
   };
   /**
-   * How the chat stands now for one of its agents: its main agent's (`agent` null) whole list — without its team's
-   * workers where `workers` is false: a lead hears them in its team's words; with its coding agent's own background
-   * tasks where `agentSession`, the session being told, runs them, and with `others` those another session runs (the
+   * How the chat stands now for one of its agents: its main agent's (`agent` null) whole list — with its coding agent's
+   * own background tasks where `agentSession`, the session being told, runs them, and with `others` those another session runs (the
    * agent the chat moved off, or one of its sessions before) —, a sub-agent's (`subagent:<id>`) own commands. What the
    * agent dismissed and still stands so is left out.
-   * @param {string} chain @param {string | null} [agent] @param {{ workers?: boolean, agentSession?: string | null, others?: boolean }} [o]
+   * @param {string} chain @param {string | null} [agent] @param {{ agentSession?: string | null, others?: boolean }} [o]
    */
-  const of = (chain, agent = null, { workers = true, agentSession = null, others = false } = {}) =>
+  const of = (chain, agent = null, { agentSession = null, others = false } = {}) =>
     openOf({
       session: chain,
       agent,
@@ -1233,15 +1193,14 @@ export function createStillOpen({ registry = null, archive = () => null, tasks =
       theirs: agent === null && chain && others ? theirs(chain, agentSession) : null,
       letters: chain ? owedOf(chain, agent) : [],
       since: agent === null && chain ? since(chain) : 0,
-      workers,
       changes: agent === null && chain ? changes(chain) || [] : [],
       more: agent === null && chain ? kept.get(chain)?.more || null : null,
       dismissed: agent === null && chain ? dismissedOf(chain) : {},
       failed: agent === null && chain ? failedOf(chain) : null,
       now: now(),
     });
-  /** The main agent's list as the chat keeps what it heard: without its team's workers or its agent's own tasks. @param {string} chain */
-  const followed = (chain) => of(chain, null, { workers: false });
+  /** The main agent's list as the chat keeps what it heard: without its agent's own tasks. @param {string} chain */
+  const followed = (chain) => of(chain, null);
   /**
    * What was dismissed and no longer stands as it was — gone, or changed since and so listed again — is let go. One the
    * folder's reads say, only once they are in, and only where its part of them was read: a read git refused or failed
@@ -1346,8 +1305,7 @@ export function createStillOpen({ registry = null, archive = () => null, tasks =
    * open, where its last turn failed while sub-agents of its worked and one of them is open still (`failed`, the list's
    * `failed:<at>` line, unheard), where a change it was told waits for it went since (`unheardOnItsOwn`), or where one still waits, unsaid for
    * WAITS_AGAIN turns, or where an answer of its last turn counted what it never named (`openMore`, "more") — with its
-   * keys. Null where nothing is to say. The list leaves out a team's workers and the agent's
-   * own tasks. `recall`: whether the session has Filament's tools, recall's among them (`openWords`); where it has none
+   * keys. Null where nothing is to say. The list leaves out the agent's own tasks. `recall`: whether the session has Filament's tools, recall's among them (`openWords`); where it has none
    * and nothing is open, nothing is to say, and the compaction stays unheard. `dismiss`: whether it has Filament's
    * envelope tool (`openWords`), as `recall` unless told.
    * @param {string} chain @param {{ recall?: boolean, dismiss?: boolean }} [o]
@@ -1364,8 +1322,7 @@ export function createStillOpen({ registry = null, archive = () => null, tasks =
     }
     // Its last turn failed while sub-agents worked, and one of them is open still: the list says so in a line of its own.
     const f = failedOf(chain);
-    const who = !f?.workers?.length ? undefined : f.agents.length ? "sub-agents of yours and workers of your team" : "workers of your team";
-    if (f && failedSaid(f, n)) return { text: openWords(n.lines, "failed", recall, dismiss, who), keys: n.keys, why: "failed" };
+    if (f && failedSaid(f, n)) return { text: openWords(n.lines, "failed", recall, dismiss), keys: n.keys, why: "failed" };
     const all = new Set(n.all);
     /** Whether a change the agent heard waits went since. @param {string} k */
     const went = (k) => (leftByGraph(k) ? !all.has(k) && changeWent(h?.whose?.[k]) : wentFrom(all, k));
@@ -1532,8 +1489,7 @@ export function createStillOpen({ registry = null, archive = () => null, tasks =
     /**
      * A turn of the main agent's failed — not one stopped, nor cut by a hang-up, nor one a backup on its route served
      * after it — while sub-agents of its worked (`FailedTurn`): the chat keeps it, with those at work for its main agent
-     * now, a graph task's among them and no team's worker (`workingFor`), and apart the workers of the team that leads
-     * it, whose team's words say nothing of it, for the list its next turn's start says
+     * now, a graph task's among them (`workingFor`), for the list its next turn's start says
      * (`due`, "failed") and every list after until one it hears says it. The newest failure is the one said: it takes
      * the place of one kept before, whose sub-agents at work are among those at work now or ended since, their own
      * lines saying so — but a turn that failed with none at work leaves what an earlier one kept. `said`: the failure
@@ -1541,11 +1497,9 @@ export function createStillOpen({ registry = null, archive = () => null, tasks =
      * @param {string} chain @param {{ said: string, where?: readonly FailedWhere[] }} f
      */
     failed(chain, f) {
-      const working = chain ? registry?.workingFor?.(chain, { workers: false }) || [] : [];
-      const own = new Set(working);
-      const workers = chain ? (registry?.workingFor?.(chain) || []).filter((id) => !own.has(id)) : [];
-      if (!working.length && !workers.length) return;
-      keepFailed(chain, { at: now(), said: oneLine(redactSecrets(f.said || "the turn failed"), 300), where: (f.where || []).map((w) => ({ ...w, ...(w.models ? { models: [...w.models] } : {}) })), agents: [...working], ...(workers.length ? { workers } : {}) });
+      const working = chain ? registry?.workingFor?.(chain) || [] : [];
+      if (!working.length) return;
+      keepFailed(chain, { at: now(), said: oneLine(redactSecrets(f.said || "the turn failed"), 300), where: (f.where || []).map((w) => ({ ...w, ...(w.models ? { models: [...w.models] } : {}) })), agents: [...working] });
       const t = turns.get(chain);
       if (t) t.failed = true;
     },
@@ -1723,8 +1677,7 @@ export function createStillOpen({ registry = null, archive = () => null, tasks =
         d[id] = r.mark;
         if (twin) d[twin] = r.mark;
         if (!dismissed.includes(id)) dismissed.push(id);
-        // A team's worker's is its lead's, in its own tool's words.
-        const agent = r.view?.act === "review" && !id.startsWith("worker:") ? r.view.agent : null;
+        const agent = r.view?.act === "review" ? r.view.agent : null;
         if (agent && !waits.includes(agent)) waits.push(agent);
       }
       if (dismissed.length) keepDismissed(chain, d);

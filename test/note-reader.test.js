@@ -96,7 +96,7 @@ describe("the card's rows open the reader", () => {
   test("a note's row and a text file's open it, with what the row says of them; a picture and other files as before", () => {
     /** @type {any} */
     let g = null;
-    for (const input of [{ action: "add", goal: "G", tasks: [{ id: "t1", name: "Design" }] }]) g = /** @type {any} */ (applyTasks(g, input, { at: 1_000, crew: "agent" })).graph;
+    for (const input of [{ action: "add", goal: "G", tasks: [{ id: "t1", name: "Design" }] }]) g = /** @type {any} */ (applyTasks(g, input, { at: 1_000 })).graph;
     const view = graphView(g, { t1: { notes: 1, files: 2 } });
     /** @type {any[]} */
     const read = [];
@@ -121,7 +121,7 @@ describe("the Plan view reads a kept note in the reader", () => {
   // (fails before: yes — the note opened beneath its row, and the graph's next rev closed it)
   test("a press on a note's row reads it whole in the sheet, saying what it is and whose; the view's draws leave it be", async () => {
     const NOW = 1_000_000;
-    const g = /** @type {any} */ (applyTasks(null, { action: "add", goal: "G", tasks: [{ id: "t1", name: "Design" }] }, { at: NOW - 120_000, crew: "agent" })).graph;
+    const g = /** @type {any} */ (applyTasks(null, { action: "add", goal: "G", tasks: [{ id: "t1", name: "Design" }] }, { at: NOW - 120_000 })).graph;
     let view = graphView(g, { t1: { notes: 1, files: 0 } });
     /** @type {string[]} */
     const asked = [];

@@ -6,8 +6,8 @@
 // read-only still, and reads where the mode it reads under lets a read land (turn.js `sessionMode`'s `readsAs`): its
 // launching turn's where that turn fixed one, else the chat's as it stands. The readers' `anywhere` and the gate's `held`
 // are read-only-commands.test.js's and read-only-powershell.test.js's; here, the mode it reads under, and a Reviewer
-// fired from the page's launch route and by the chat's agent, on Filament's own loop and on a coding agent. A team that
-// changes no file reads so too, held to reading for what it changes alone: its lead and the workers it launches.
+// fired from the page's launch route and by the chat's agent, on Filament's own loop and on a coding agent. An
+// orchestrator that changes no file reads so too, held to reading for what it changes alone: it and the workers it launches.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
@@ -84,7 +84,7 @@ describe("through the app: a Reviewer reads where its chat reads (the owner's of
       if (!mark) return reply([{ type: "text", text: "Heard." }]);
       const last = call.body.messages.at(-1);
       const results = (Array.isArray(last?.content) ? last.content : []).filter((/** @type {any} */ c) => c?.type === "tool_result");
-      // A lead woken by its worker's report goes on in the conversation its mark opened: it has made its calls.
+      // An agent woken by its worker's report goes on in the conversation its mark opened: it has made its calls.
       if (!results.length && got.has(mark)) return reply([{ type: "text", text: `Looked (${mark}).` }]);
       if (!results.length) return reply(/** @type {any[]} */ (plans.get(mark)), "tool_use");
       got.set(mark, { ...(got.get(mark) || {}), ...Object.fromEntries(results.map((/** @type {any} */ c) => [c.tool_use_id, c])) });
@@ -96,7 +96,7 @@ describe("through the app: a Reviewer reads where its chat reads (the owner's of
         cfg.upstreams = [
           { id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true },
           { id: "claudeish", name: "claudeish", type: "acp", acp: { command: process.execPath, args: [FAKE], env: {}, cwdDefault: folder, permissions: "allow-all", hints: false } },
-          // A coding agent in a team's lead seat: Filament's team tools reach it over the MCP server it is given.
+          // A coding agent run as an orchestrator: Filament's agent tool reaches it over the MCP server it is given.
           { id: "leadish", name: "leadish", type: "acp", acp: { command: process.execPath, args: [FAKE], env: { FAKE_ACP_MCP_CAPS: "http" }, cwdDefault: folder, permissions: "allow-all", hints: false } },
         ];
         cfg.routes = [
@@ -225,11 +225,11 @@ describe("through the app: a Reviewer reads where its chat reads (the owner's of
     assert.ok(judged.includes(`permission: claudeish asked to run \`${command}\` — ran without asking: it only reads`), judged.join("\n"));
   });
 
-  // A team that changes no file (BugHunters) in charge of a chat reads as a Reviewer does: its lead's own reads, and
-  // those of the Hunter it launches, under the chat's mode, while its turn stays held to reading for what it changes.
-  /** A chat led by BugHunters, in a mode. @param {string} model @param {string} mode @param {any} [more] */
+  // An orchestrator that changes no file (Bug Hunter) in charge of a chat reads as a Reviewer does: its own reads, and
+  // those of the worker it launches, under the chat's mode, while its turn stays held to reading for what it changes.
+  /** A chat run as the Bug Hunter, in a mode. @param {string} model @param {string} mode @param {any} [more] */
   const ledChat = async (model, mode, more = {}) => {
-    const res = await shim.api("/api/sessions", { method: "POST", body: { cwd: folder, model, preset: "plain", settings: { loop: { permissions: mode }, engine: { mode: "team", team: "bughunters" }, ...more } } });
+    const res = await shim.api("/api/sessions", { method: "POST", body: { cwd: folder, model, preset: "plain", settings: { loop: { permissions: mode }, model: { meta: "bughunter" }, ...more } } });
     assert.equal(res.status, 200, await res.clone().text());
     return String((await res.json()).id);
   };
@@ -247,20 +247,21 @@ describe("through the app: a Reviewer reads where its chat reads (the owner's of
     toolUse("wr", "write", { path: join(folder, "made.txt"), content: "x\n" }),
     toolUse("ec", "bash", { command: "echo made > made2.txt" }),
   ];
-  /** The lead's launch of a Hunter, whose goal carries its mark. @param {string} mark */
-  const hunt = (mark) => ({ role: "hunter", description: "Look further", goal: `${mark}: read the far notes too.`, steps: ["Read the far notes"], acceptance: "what they say" });
+  /** The orchestrator's launch of a Reviewer, whose prompt carries its mark. @param {string} mark */
+  const hunt = (mark) => ({ subagent_type: "reviewer", description: "Look further", prompt: `${mark}: read the far notes too.`, run_in_background: false });
   /** What a run's calls got back. @param {string} mark */
   const results = async (mark) => /** @type {Record<string, any>} */ (await until(() => got.get(mark) || null, `${mark}'s results`, { timeoutMs: 20_000 }));
-  /** The chat's Hunter, a worker that may only read. @param {string} id */
+  /** The chat's Reviewer, a worker that may only read. @param {string} id */
   const hunter = async (id) => {
-    const row = (await rows(id)).find((r) => r.team?.role === "hunter");
-    assert.deepEqual([row?.may, row?.team?.role], ["read", "hunter"], JSON.stringify(row));
+    const row = (await rows(id)).find((r) => r.card?.tag === "reviewer");
+    assert.deepEqual([row?.may, row?.card?.tag], ["read", "reviewer"], JSON.stringify(row));
   };
 
   // (fails before: yes — a team that changes no file held its turn to reading whole: its lead read under read-only, and
   // the Hunter it launched carried read-only as the mode it reads under: each one's read was refused "outside the
-  // allowed task folder" and its cat "is outside the working folder", in a chat whose agent reads anywhere)
-  test("a chat in Full access led by a team that changes no file: its lead and the Hunter it launches each read and cat a file outside the folder; neither writes, and nothing is made", async () => {
+  // allowed task folder" and its cat "is outside the working folder", in a chat whose agent reads anywhere; the
+  // orchestrator that took its place is held to the same)
+  test("a chat in Full access run as an orchestrator that changes no file: it and the worker it launches each read and cat a file outside the folder; neither writes, and nothing is made", async () => {
     const id = await ledChat("agent/brain-model", "auto");
     plans.set("MARK-LEADALL", [...reach(), toolUse("ag", "agent", hunt("MARK-HUNTALL"))]);
     plans.set("MARK-HUNTALL", reach());
@@ -277,8 +278,8 @@ describe("through the app: a Reviewer reads where its chat reads (the owner's of
   });
 
   // (fails before: no — pinned: in a chat in Read-only, or under a turn that names read-only in a chat in Full access,
-  // the lead and its Hunter read inside the folder alone, as the chat's agent would)
-  test("led by that team in Read-only, and under a turn that names read-only in Full access: its lead's and its Hunter's read and cat outside the folder are refused", async () => {
+  // the orchestrator and its worker read inside the folder alone, as the chat's agent would)
+  test("run as that orchestrator in Read-only, and under a turn that names read-only in Full access: its own and its worker's read and cat outside the folder are refused", async () => {
     for (const [mode, named, lead, worker] of [["read-only", undefined, "MARK-LEADIN", "MARK-HUNTIN"], ["auto", "read-only", "MARK-LEADNAMED", "MARK-HUNTNAMED"]]) {
       const id = await ledChat("agent/brain-model", String(mode));
       plans.set(String(lead), [...reach(), toolUse("ag", "agent", hunt(String(worker)))]);
@@ -298,7 +299,7 @@ describe("through the app: a Reviewer reads where its chat reads (the owner's of
   // (fails before: yes — a coding agent leading a team that changes no file was judged as a Read-only chat's: its own
   // cat of a file outside the folder was refused in a chat in Full access, and its Hunter, launched over Filament's
   // tools, read under read-only too)
-  test("a coding agent in Full access leading that team: its own command that reads outside the folder runs without asking, and its Hunter reads and cats there; in Read-only its command is refused", async () => {
+  test("a coding agent in Full access run as that orchestrator: its own command that reads outside the folder runs without asking, and its worker reads and cats there; in Read-only its command is refused", async () => {
     const pool = { subagents: { pool: [{ model: "brain-model", seats: 4 }] } };
     const command = `cat ${fw(notes)}`;
     /** Its run's judged permissions. @param {string} runId */

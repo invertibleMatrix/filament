@@ -73,6 +73,7 @@ import {
   resolveSettings,
   spaceLayerOf,
   resolveChainSettings,
+  withMetaBacking,
   sliceConfigOf,
   unflatten,
 } from "../session-settings.js";
@@ -324,7 +325,8 @@ export class MemoryService {
   /**
    * @param {{ getConfig: () => any, dataDir: string, log?: (level: string, msg: string) => void, selfBase?: () => string,
    *   windowFor?: (model: string) => number | null, now?: () => number, sidecar?: any, records?: { byId: Map<string, any> } | null,
-   *   home?: string, repoState?: ((folder: string) => any) | null, mayAsk?: (folder: string) => boolean }} o
+   *   home?: string, repoState?: ((folder: string) => any) | null, mayAsk?: (folder: string) => boolean,
+   *   agentCards?: { find: (tag: string) => any } | null, modelProblem?: ((model: string) => string | null | undefined) | null }} o
    */
   constructor({
     getConfig,
@@ -338,6 +340,8 @@ export class MemoryService {
     home = homedir(),
     repoState = null,
     mayAsk = () => true,
+    agentCards = null,
+    modelProblem = null,
   }) {
     // Where other coding agents keep their chats (the Import section reads under it).
     this.home = home;
@@ -361,6 +365,8 @@ export class MemoryService {
     // Whether the disk may be asked of a folder a request names, as the folder rules say (the composition root's): a
     // network share they keep out is never asked, and stands in its own project, as written.
     this.mayAsk = mayAsk;
+    this.agentCards = agentCards;
+    this.modelProblem = modelProblem;
     this.policies = new SessionPolicies({
       archive: () => this.archive,
       archiveWhy: () => this.archiveWhy(),
@@ -1125,7 +1131,8 @@ export class MemoryService {
   #chatModelBase(chainId) {
     const head = this.archive?.chainHead(String(chainId)) || null;
     if (!head?.native) return String(head?.model || "");
-    const eff = resolveChainSettings(/** @type {Archive} */ (this.archive), this.getConfig(), head.id)?.effective;
+    const raw = resolveChainSettings(/** @type {Archive} */ (this.archive), this.getConfig(), head.id);
+    const eff = raw && this.agentCards ? withMetaBacking(raw, { agentCards: this.agentCards, modelProblem: this.modelProblem }).effective : raw?.effective;
     return String(eff?.model?.name || head.model || "").trim();
   }
   /** Why memory learns a chat with no model, in words. @param {string | null} [chainId] */
@@ -1261,7 +1268,8 @@ export class MemoryService {
     const head = this.archive?.chainHead(String(chainId)) || null;
     if (!head?.native) return String(head?.model || "");
     const cfg = this.getConfig();
-    const eff = resolveChainSettings(/** @type {Archive} */ (this.archive), cfg, head.id)?.effective;
+    const raw = resolveChainSettings(/** @type {Archive} */ (this.archive), cfg, head.id);
+    const eff = raw && this.agentCards ? withMetaBacking(raw, { agentCards: this.agentCards, modelProblem: this.modelProblem }).effective : raw?.effective;
     const name = String(eff?.model?.name || head.model || "").trim();
     return name ? turnModelName(cfg, eff, name) : "";
   }
@@ -1835,17 +1843,12 @@ export class MemoryService {
    * @returns {{ layer: any, changes: { path: string, from: any, to: any, live: boolean }[], errors: string[], card?: any }}
    */
   patchSessionSettings(chainId, { patch = {}, unset = [] } = {}, { via = "settings", audit = true, title = null, card = false } = {}) {
-    const kept = teamChatKeeps(this.archive?.getChain?.(String(chainId)), this.archive?.chainSettings?.(String(chainId)), patch, unset);
-    if (kept) return { layer: null, changes: [], errors: [kept] };
     // The card needs both states, so the state before the write is read only when a card was asked for.
     const before = card ? this.#cardState(chainId) : null;
-    // Who answered before, read only where the write names the engine.
-    const ledBefore = touchesEngine(patch, unset) ? leaderOf(this.docFor(String(chainId)).effective) : undefined;
     /** @type {ReturnType<MemoryService["patchSessionSettings"]>} */
     const r = this.policies.patchSession(chainId, { patch, unset });
     if (r.errors.length || !r.changes.length) return r;
     this.#mirrorSession(chainId, r.changes);
-    if (ledBefore !== undefined) this.#markEngine(String(chainId), ledBefore);
     if (before) r.card = settingsChangeCard(before, this.#cardState(chainId), { changes: r.changes });
     if (audit) {
       const named = r.changes.filter((c) => !c.path.startsWith("display."));
@@ -1865,18 +1868,6 @@ export class MemoryService {
     const moved = r.changes.find((c) => c.path === "display.archived" && !c.from !== !c.to);
     this.onSessionEvent?.(chainId, { type: "settings", ...(moved ? (moved.to ? { archived: true } : { unarchived: true }) : {}) });
     return r;
-  }
-  /**
-   * A switch of who answers the session — a team's lead, or the agent — marked on the chat with the turn it follows
-   * (Bug Hunter #13, 10-19: a chat handed back to the same team with no turn between drew no divider, and its
-   * "Leading for" counted from the first take-over). The page reads them with the transcript's other boundaries.
-   * @param {string} chainId @param {string | null} ledBefore  the team that led before the write, null for the agent
-   */
-  #markEngine(chainId, ledBefore) {
-    const a = this.archive;
-    const led = leaderOf(this.docFor(chainId).effective);
-    if (!a || led === ledBefore) return;
-    a.appendMeta(chainId, "engineMarks", { from: ledBefore, to: led, at: this.now(), afterTurn: a.newestTurnN(chainId) }, ENGINE_MARKS);
   }
   /**
    * One state of a change card (Facade D4): the document's values and their layers as they stand now — read once
@@ -2460,15 +2451,24 @@ export class MemoryService {
   }
   async deleteSession(chainId) {
     if (!this.brain) throw new Error(`no archive: ${this.archiveWhy()}`);
-    // The teams beside it go with it (team_v2_plan §9 Q9): read before its links go.
-    const beside = /** @type {Archive} */ (this.archive).besideOf(String(chainId));
-    const remote = this.#remoteThreadsOf([String(chainId), ...beside.map(String)]);
-    const leads = this.#remoteLeadsOf([String(chainId), ...beside.map(String)]);
-    const r = /** @type {Archive} */ (this.archive).deleteChain(chainId);
+    // Legacy team chats beside it and orchestrator flow-box chats go with it: read before its links go.
+    const arch = /** @type {Archive} */ (this.archive);
+    const beside = arch.besideOf(String(chainId));
+    const flowBoxes = (arch.threadsOf?.(String(chainId))?.started || []).filter((tid) => {
+      try {
+        return !!(arch.metaOf ? arch.metaOf(tid, ["flowBox"])?.flowBox : arch.getChain(tid)?.meta?.flowBox);
+      } catch {
+        return false;
+      }
+    });
+    const owned = [...new Set([...beside, ...flowBoxes].map(String))];
+    const remote = this.#remoteThreadsOf([String(chainId), ...owned]);
+    const leads = this.#remoteLeadsOf([String(chainId), ...owned]);
+    const r = arch.deleteChain(chainId);
     if (!r) throw new Error("no such session");
     const gone = [String(r.id)];
-    for (const id of beside) {
-      const t = /** @type {Archive} */ (this.archive).deleteChain(id);
+    for (const id of owned) {
+      const t = arch.deleteChain(id);
       if (!t) continue;
       gone.push(String(t.id));
       r.turns += t.turns;
@@ -3569,22 +3569,6 @@ export class MemoryService {
     }
   }
   /**
-   * A team's lead said a worker's reported work fell short (M7-D50): the outcome its run's request kept, not corrected
-   * yet, counts as corrected by the lead. Nothing is marked while memory is off or closed. Never throws: the follow-up
-   * that carries the correction goes on whatever happens here. → how many were marked.
-   * @param {{ chainId: string, request: string }} c
-   */
-  correctWorker(c) {
-    const a = this.archive;
-    if (!a || !this.enabled()) return 0;
-    try {
-      return Number(a.outcomes.correctWorker(c.chainId, c.request)) || 0;
-    } catch (e) {
-      this.log("warn", `memory: a lead's correction was not kept: ${/** @type {any} */ (e)?.message || e}`);
-      return 0;
-    }
-  }
-  /**
    * How models did (M7-D52): the outcomes of the last `days`, in `project` or everywhere, of `kind` or every kind, by
    * model and kind. @param {{ project?: string | null, days?: number, kind?: string | null }} [o]
    */
@@ -4198,36 +4182,4 @@ export class MemoryService {
     if (!this.store?.diagnose) throw new Error("memory engine unavailable");
     return this.store.diagnose();
   }
-}
-
-/** The switches of who answers a chat it keeps, newest last. */
-const ENGINE_MARKS = 100;
-
-/** The team whose lead answers under a document, else null: the agent. @param {any} eff */
-const leaderOf = (eff) => (eff?.engine?.mode === "team" && eff.engine.team ? String(eff.engine.team) : null);
-
-/** Whether a write names the engine's mode or team. @param {any} patch @param {string[]} unset */
-function touchesEngine(patch, unset) {
-  const keys = Object.keys(patch || {});
-  return keys.some((k) => k === "engine" || k === "engine.mode" || k === "engine.team") || (Array.isArray(unset) ? unset : []).some((u) => u === "engine" || u === "engine.mode" || u === "engine.team");
-}
-
-/**
- * Why a write would change who a team's own chat is, else null (team_v2_plan §5.3; found by the Bug Hunter, 10-19: In
- * charge could hand a team's chat to another team). Its team is the chat — its lead started from the main chat's record
- * — so no write sets another team on it, or gives it back to an agent; its birth, which sets the team, still writes.
- * @param {any} chain @param {any} layer  its settings layer as it stands @param {any} patch @param {string[]} unset
- */
-function teamChatKeeps(chain, layer, patch, unset) {
-  if (chain?.kind !== "team") return null;
-  const had = layer?.engine?.team ?? layer?.["engine.team"];
-  if (!had) return null;
-  /** @param {string} k */
-  const asked = (k) => patch?.[`engine.${k}`] ?? patch?.engine?.[k];
-  const gone = (Array.isArray(unset) ? unset : []).some((u) => u === "engine" || u === "engine.mode" || u === "engine.team");
-  const mode = asked("mode");
-  const team = asked("team");
-  if (gone || (mode !== undefined && mode !== "team") || (team !== undefined && team !== had))
-    return "a team's own chat keeps its team: put a team in charge of its main chat instead";
-  return null;
 }

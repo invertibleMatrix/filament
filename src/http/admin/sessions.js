@@ -38,6 +38,7 @@ import { rangeBlock } from "../../core/hunt-range.js";
 import { yourFilesCheck } from "../../app/agent/instructions.js";
 import { spaceable } from "../../core/space.js";
 import { allCommands, commandsOf, stopByPerson } from "../../app/agent/commands.js";
+import { PAST_TEAM_WORDS } from "../../core/legacy-teams.js";
 import { OUTBOX_WAIT_MOST } from "../../app/letters.js";
 import { cancelComeBack, comeBacksNow, stopChatShells } from "../../adapters/tools/hands.js";
 import { cancelByPerson } from "../../app/agent/come-back.js";
@@ -48,7 +49,7 @@ import { fullControl, grantEnds, machineIdOf } from "../../services/devices.js";
 import { cleanName } from "../../services/machine.js";
 import { THREAD_LIMITS } from "../../core/threads.js";
 import { folderKeyOf, inFolder } from "../../services/copies.js";
-import { agentsPage } from "../../core/teams-on.js";
+import { AGENTS_PAGE } from "../../core/folded-cards.js";
 
 /** The area's one way to answer: the body with every MCP server's credentials masked. @type {typeof send} */
 const sendJson = (res, status, obj, extra) => send(res, status, maskAnswer(obj), extra);
@@ -109,8 +110,6 @@ const PERMIT_OPTIONS = Object.freeze([
   { id: "allow", label: "Allow" },
   { id: "deny", label: "Deny" },
 ]);
-/** A worker's plan its lead reviews (TG2-D50): its go — the words beside it, or alone, are its corrections. */
-const PLAN_OPTIONS = Object.freeze([{ id: "go", label: "Go: let it start" }]);
 /** A coding agent's plan with no ways on of its own, and a link it asks the person to open: their outcomes. */
 const FORM_OPTIONS = Object.freeze({
   plan: [
@@ -177,6 +176,17 @@ export function sessionRoutes(a) {
   const threadArchiveOf = () => {
     if (!a.threadArchive) throw Object.assign(new Error("threads are not wired in this Filament"), { status: 503 });
     return a.threadArchive;
+  };
+  /**
+   * Whether a chat is a team's own of an older Filament, kept to read (core/legacy-teams.js `PAST_TEAM_WORDS`): it runs
+   * no turn, so no work started there could report back, nor a report sent into it be read. @param {string} id
+   */
+  const keptToRead = (id) => {
+    try {
+      return memory.archive?.getChain?.(id)?.kind === "team";
+    } catch {
+      return false;
+    }
   };
   /** @returns {import("../../app/agent/subagents.js").SubagentRegistry} */
   const subagentsOn = () => {
@@ -289,7 +299,7 @@ export function sessionRoutes(a) {
     const evts = runs?.waitingAsks ? runs.waitingAsks(id) : runs?.events(id, { since: Math.max(0, (Number(run.events) || 0) - ASK_EVENTS), limit: ASK_EVENTS, types: ["ask", "ask-end"] })?.events || [];
     const ended = new Set(evts.filter((e) => e.type === "ask-end").map((e) => String(e.id)));
     return evts
-      .filter((e) => e.type === "ask" && e.waits === true && e.kind !== "lead" && typeof e.id === "string" && e.id && !ended.has(e.id))
+      .filter((e) => e.type === "ask" && e.waits === true && typeof e.id === "string" && e.id && !ended.has(e.id))
       .map((e) => {
         const f = e.form || {};
         const one = oneQuestion(f);
@@ -301,18 +311,15 @@ export function sessionRoutes(a) {
       });
   };
   /**
-   * A sub-agent's call or question that waits for the person (`progress.asking`, registry `ask` and `askLead`): its
-   * call's permission, its question to its lead — which the person answers too —, or its plan its lead reviews.
+   * A sub-agent's call or question that waits for the person (`progress.asking`, registry `ask`): its call's
+   * permission, or a question its chat on another machine asks there (the remote-agents plan's s-asks).
    * @param {any} s  its row @param {any} q  its `progress.asking` @returns {Ask}
    */
   const subagentAsk = (s, q) => {
-    const lead = q.to === "lead";
-    const plan = lead && q.plan === true;
-    // A question its chat on another machine asks there (the remote-agents plan's s-asks) is answered as its lead's is.
-    const question = lead || q.kind === "question";
+    const question = q.kind === "question";
     const command = question ? "" : String(q.command || q.args || "");
-    const options = !question ? PERMIT_OPTIONS.map((o) => ({ ...o })) : plan ? PLAN_OPTIONS.map((o) => ({ ...o })) : (Array.isArray(q.options) ? q.options : []).map((/** @type {any} */ label, /** @type {number} */ i) => ({ id: String(i + 1), label: String(label) }));
-    return { id: `${s.id}.${q.n}`, kind: plan ? "plan" : question ? "question" : "permission", from: String(s.id), runId: s.runId || null, tool: String(q.tool || ""), question: String(q.question || ""), ...(command ? { command } : {}), options, words: true, at: Number(q.at) || null };
+    const options = !question ? PERMIT_OPTIONS.map((o) => ({ ...o })) : (Array.isArray(q.options) ? q.options : []).map((/** @type {any} */ label, /** @type {number} */ i) => ({ id: String(i + 1), label: String(label) }));
+    return { id: `${s.id}.${q.n}`, kind: question ? "question" : "permission", from: String(s.id), runId: s.runId || null, tool: String(q.tool || ""), question: String(q.question || ""), ...(command ? { command } : {}), options, words: true, at: Number(q.at) || null };
   };
   /**
    * Every ask waiting in the chat now: its own turn's, its coding agent's, its sub-agents'. A caller that joins late —
@@ -515,7 +522,7 @@ export function sessionRoutes(a) {
           for (const s of subagents?.list(c.id) || []) if (s.status === "running") subagents?.stop(s.id, { from: "filament" });
         });
         step("task graph", () => graphs?.stop(c.id));
-        step("teams", () => a.besides?.stopAll(c.id));
+        step("results", () => a.results?.drop(c.id));
         step("flows", () => flows?.drop(c.id));
         await stopChatShells(c.id).catch(() => 0);
         if (chain && !(await turnEnded(chain.key, 30_000))) log("warn", `[copies] chat ${c.id}'s turn did not end within 30 s of its stop: it is deleted all the same`);
@@ -883,6 +890,8 @@ export function sessionRoutes(a) {
         const b = await r.json();
         if (!b || typeof b.prompt !== "string") return sendJson(r.res, 400, { error: "a JSON object is required: { prompt, description?, as? (a saved agent's tag, or a list of tags), models? (with one tag: that agent asked once on each of these models, all or none), images? ([{ name, mediaType, data }]), start?, worker? (an agent's tag: launched in its place, where `as` asks it by its tag), may? (read | copy | edit: lower than the card's, never higher), model?, effort? (model | low | medium | high | xhigh | max: the session's, else max, where none is named), view?, running?, changes?, memory?, worktree?, deliver?, pause?, inform?, hunts? (a graph task's id: the task a Hunter hunts bugs in), range? (with hunts: the files it hunts in) }" });
         if (memory.archive && !memory.archive.hasChain(r.params.id)) return sendJson(r.res, 404, { error: "no such session" });
+        // A team's own chat is kept to read: no sub-agent's report could wake it.
+        if (keptToRead(r.params.id)) return sendJson(r.res, 409, { error: PAST_TEAM_WORDS, pastTeam: true });
         // The pictures that go with the task: each agent asked gets them after its words.
         const pics = readImages(b.images);
         if ("error" in pics) return sendJson(r.res, 400, { error: pics.error });
@@ -912,7 +921,7 @@ export function sessionRoutes(a) {
         if (hunts && b.range != null && sessions?.huntRange) {
           const got = await sessions.huntRange(r.params.id, b.range, { label: `the files task ${hunts} named and changed` });
           if (!got.ok) return sendJson(r.res, 400, { error: `the range cannot be hunted in: ${got.error}` });
-          rangeText = got.range ? rangeBlock(got.range, "alone") : null;
+          rangeText = got.range ? rangeBlock(got.range) : null;
         }
         const asked = !b.prompt.trim() && row?.task ? row.task : b.prompt;
         const prompt = rangeText ? `${rangeText}\n\n${asked}` : asked;
@@ -968,7 +977,7 @@ export function sessionRoutes(a) {
         if (Array.isArray(b.models)) {
           const tag = String((Array.isArray(b.as) ? (b.as.length === 1 ? b.as[0] : "") : b.as) ?? "").trim().replace(/^@/, "").toLowerCase();
           if (!tag) return sendJson(r.res, 400, { error: "`models` asks one saved agent on several models: `as` names its tag" });
-          if (!a.agentCards?.find(tag)) return sendJson(r.res, 400, { error: `there is no agent \`@${tag}\` — ${agentsPage(config.get())} lists them` });
+          if (!a.agentCards?.find(tag)) return sendJson(r.res, 400, { error: `there is no agent \`@${tag}\` — ${AGENTS_PAGE} lists them` });
           const models = [...new Set(b.models.map((/** @type {unknown} */ m) => String(m ?? "").trim().replace(/^agent\//, "")).filter(Boolean))];
           if (models.length < 2) return sendJson(r.res, 400, { error: "`models` names fewer than two models: one model is `model`" });
           const full = noRoom(models.length, models);
@@ -996,7 +1005,7 @@ export function sessionRoutes(a) {
           const tags = [...new Set(b.as.map((/** @type {unknown} */ t) => String(t ?? "").trim().replace(/^@/, "").toLowerCase()).filter(Boolean))];
           if (!tags.length) return sendJson(r.res, 400, { error: "`as` names no agent: a tag, or a list of tags" });
           const unknown = tags.filter((t) => !a.agentCards?.find(t));
-          if (unknown.length) return sendJson(r.res, 400, { error: `there is no agent ${unknown.map((t) => `\`@${t}\``).join(", ")} — ${agentsPage(config.get())} lists them` });
+          if (unknown.length) return sendJson(r.res, 400, { error: `there is no agent ${unknown.map((t) => `\`@${t}\``).join(", ")} — ${AGENTS_PAGE} lists them` });
           // Each on the launch's model, else its card's first: one that names none takes a row of the chat's list.
           const named = typeof b.model === "string" && b.model.trim() ? b.model.trim() : "";
           const full = noRoom(tags.length, tags.map((t) => named || String(a.agentCards?.find(t)?.models?.[0] || a.agentCards?.find(t)?.model || "")).filter(Boolean));
@@ -1180,10 +1189,9 @@ export function sessionRoutes(a) {
         return out.ok ? sendJson(r.res, 200, { ok: true, told: out.told, asking: out.asking ?? null }) : sendJson(r.res, 409, { error: out.error });
       })),
     ],
-    // A team's worker's waiting call (HarnessV3-AtHome P2 step 4): the developer's answer — `allow: true`, their press of
+    // A sub-agent's waiting call (HarnessV3-AtHome P2 step 4): the developer's answer — `allow: true`, their press of
     // Allow, runs the call; without it the words answer it "Not run" in them, whatever they say; with `modeSwitch: true`
-    // the words are their permission switch, and the call is judged again under the mode now in force (AH-F1). To a
-    // worker's plan its lead reviews (TG2-D50), `go: true` lets it start; without it the words are corrections. `ask`,
+    // the words are their permission switch, and the call is judged again under the mode now in force (AH-F1). `ask`,
     // when given, is the number of the question it answers (HarnessV3-TaskGraph-v2 TG2-D42): one settled, or never
     // asked, is answered 409 with the one that waits now. A question another machine's chat asks there takes `choice`,
     // the number of one of its choices, or the words alone — never `allow`. Only the session's writer answers, as only it
@@ -1193,12 +1201,12 @@ export function sessionRoutes(a) {
       "/sessions/:id/subagents/:sid/answer",
       guard(writes(async (r) => {
         const b = await r.json();
-        if (!b || typeof b.answer !== "string" || !b.answer.trim()) return sendJson(r.res, 400, { error: "a JSON object is required: { answer, allow?, go? } — allow: true runs the call, go: true lets a plan start; without them, answer says what to do instead" });
+        if (!b || typeof b.answer !== "string" || !b.answer.trim()) return sendJson(r.res, 400, { error: "a JSON object is required: { answer, allow? } — allow: true runs the call; without it, answer says what to do instead" });
         if (b.ask != null && !(Number.isInteger(b.ask) && b.ask >= 1)) return sendJson(r.res, 400, { error: "ask is the number of the question the answer is for: a whole number from 1" });
         if (b.choice != null && typeof b.choice !== "string") return sendJson(r.res, 400, { error: "choice is the number of the question's choice, from 1, as a string" });
         const sa = subagentsOn().get(r.params.sid);
         if (!sa || sa.chainId !== r.params.id) return sendJson(r.res, 404, { error: "no such sub-agent in this session" });
-        const out = subagentsOn().answer(sa.id, r.params.id, b.answer, { allow: b.allow === true, go: b.go === true, modeSwitch: b.modeSwitch === true, n: b.ask ?? null, choice: b.choice ?? null });
+        const out = subagentsOn().answer(sa.id, r.params.id, b.answer, { allow: b.allow === true, modeSwitch: b.modeSwitch === true, n: b.ask ?? null, choice: b.choice ?? null });
         return out.ok ? sendJson(r.res, 200, { ok: true, subagent: subagentsOn().get(sa.id) }) : sendJson(r.res, 409, { error: out.error });
       })),
     ],
@@ -1285,7 +1293,7 @@ export function sessionRoutes(a) {
           const out = runs.answer(head, tail, answer);
           return out.ok ? done() : sendJson(r.res, out.gone || out.busy ? 409 : 400, { error: out.error });
         }
-        // A sub-agent's: its call's press, its plan's go, or its question's answer — numbered, so it settles that ask alone.
+        // A sub-agent's: its call's press, or its question's answer — numbered, so it settles that ask alone.
         const n = Number(tail);
         const reg = subagentsOn();
         /** @type {{ ok: boolean, error?: string }} */
@@ -1293,10 +1301,6 @@ export function sessionRoutes(a) {
         if (ask.kind === "permission") {
           if (allow === null) return sendJson(r.res, 400, { error: noPress });
           out = reg.answer(head, chainId, words || (allow ? "yes" : "no"), { allow, n });
-        } else if (ask.kind === "plan") {
-          const go = b.go === true || choice?.id === "go";
-          if (!go && !words) return sendJson(r.res, 400, { error: "a plan is answered by its go (go: true, or choice go), or by the words that correct it" });
-          out = reg.answer(head, chainId, words || "go", { go, n });
         } else {
           const said = choice?.label || words;
           if (!said) return sendJson(r.res, 400, { error: noAnswer });
@@ -1324,6 +1328,7 @@ export function sessionRoutes(a) {
       guard(writes(async (r) => {
         const b = await r.json();
         if (!b || typeof b.prompt !== "string") return sendJson(r.res, 400, { error: "a JSON object is required: { prompt, changes?, again? }" });
+        if (keptToRead(r.params.id)) return sendJson(r.res, 409, { error: PAST_TEAM_WORDS, pastTeam: true });
         // `again`: Retry on a thread that failed — its question asked again in the same thread (the owner's word of 10-24).
         const out = subagentsOn().followUp(r.params.sid, { prompt: b.prompt, chainId: r.params.id, by: "owner", ...(typeof b.changes === "string" ? { changes: b.changes } : {}), ...(b.again === true ? { again: true } : {}) });
         if (!out.ok) return sendJson(r.res, 400, { error: out.error });
@@ -1334,6 +1339,7 @@ export function sessionRoutes(a) {
       "POST",
       "/sessions/:id/subagents/:sid/send",
       guard(writes(async (r) => {
+        if (keptToRead(r.params.id)) return sendJson(r.res, 409, { error: PAST_TEAM_WORDS, pastTeam: true });
         const b = (await r.json()) || {};
         // `when`: "now" (the running turn's next step, else the next turn) or "next" (with your next message, which
         // a turn running now does not read by itself).
@@ -1356,6 +1362,7 @@ export function sessionRoutes(a) {
       guard(writes(async (r) => {
         if (!graphs) return sendJson(r.res, 503, { error: "the task graph is not wired in this Filament" });
         if (memory.archive && !memory.archive.hasChain(r.params.id)) return sendJson(r.res, 404, { error: "no such session" });
+        if (keptToRead(r.params.id)) return sendJson(r.res, 409, { error: PAST_TEAM_WORDS, pastTeam: true });
         const b = (await r.json()) || {};
         const out = graphs.sendBack(r.params.id, String(r.params.task || "").toLowerCase(), { fresh: b.fresh === true });
         return out.ok ? sendJson(r.res, 200, { ok: true, text: out.text, waits: out.waits, resumes: out.resumes, again: out.again, graph: out.view }) : sendJson(r.res, 409, { error: out.error });
@@ -1403,6 +1410,7 @@ export function sessionRoutes(a) {
       guard(writes(async (r) => {
         if (!graphs) return sendJson(r.res, 503, { error: "the task graph is not wired in this Filament" });
         if (memory.archive && !memory.archive.hasChain(r.params.id)) return sendJson(r.res, 404, { error: "no such session" });
+        if (keptToRead(r.params.id)) return sendJson(r.res, 409, { error: PAST_TEAM_WORDS, pastTeam: true });
         const b = (await r.json()) || {};
         const starts = b.starts === "turn" ? "turn" : b.starts === "now" || b.starts == null ? "now" : null;
         if (!starts) return sendJson(r.res, 400, { error: 'starts is "now" or "turn"' });
@@ -1585,6 +1593,7 @@ export function sessionRoutes(a) {
       "/sessions/:id/subagents/:sid/rebase",
       guard(writes(async (r) => {
         if (memory.archive && !memory.archive.hasChain(r.params.id)) return sendJson(r.res, 404, { error: "no such session" });
+        if (keptToRead(r.params.id)) return sendJson(r.res, 409, { error: PAST_TEAM_WORDS, pastTeam: true });
         const out = await subagentsOn().rebase(r.params.sid, r.params.id);
         if (!out.ok) return sendJson(r.res, 409, { error: out.error });
         return sendJson(r.res, 200, { ...out, subagent: subagentsOn().get(r.params.sid) });
@@ -1640,14 +1649,14 @@ export function sessionRoutes(a) {
       guard(writes(async (r) => {
         const b = await r.json();
         if (!b || typeof b !== "object" || typeof b.brief !== "string")
-          return sendJson(r.res, 400, { error: "a JSON object is required: { brief, title?, model?, provider?, effort?, folder?, notify?, machine?, yes?, copy? }" });
+          return sendJson(r.res, 400, { error: "a JSON object is required: { brief, title?, as?, model?, provider?, effort?, folder?, notify?, machine?, yes?, copy? }" });
         for (const k of ["notify", "yes", "copy"]) if (k in b && typeof b[k] !== "boolean") return sendJson(r.res, 400, { error: `${k} is true or false` });
         if (!a.threadTool) return sendJson(r.res, 503, { error: "threads are not wired in this Filament" });
         if (memory.archive && !memory.archive.hasChain(r.params.id)) return sendJson(r.res, 404, { error: "no such session" });
         const at = threadAtOf(a.threadTool, r.params.id);
         if (!at) return sendJson(r.res, 403, { error: "this chat starts no threads: a team's chat, a sub-agent's and another machine's agents' chat do not" });
         if (at.on && !at.on()) return sendJson(r.res, 403, { error: "the thread tool is switched off for this chat (its Tools): switch it on to start one" });
-        const input = { title: b.title, brief: b.brief, model: b.model, provider: b.provider, effort: b.effort, folder: b.folder, notify: b.notify === true, machine: b.machine };
+        const input = { title: b.title, as: b.as, brief: b.brief, model: b.model, provider: b.provider, effort: b.effort, folder: b.folder, notify: b.notify === true, machine: b.machine };
         /** What a start would ask the person for, where it asked and the body did not answer: a folder, or a copy. */
         const wanted = { folder: /** @type {import("../../app/threads.js").ThreadFolder | null} */ (null), copy: /** @type {import("../../app/agent/remote-agents.js").SendAsk | null} */ (null) };
         const hangUp = new AbortController();

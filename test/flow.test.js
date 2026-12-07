@@ -42,23 +42,25 @@ import {
   newsOf,
   newsMark,
 } from "../src/core/flow.js";
+import { boxFromTeam } from "../src/core/legacy-teams.js";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SHIPPED_CARDS } from "../src/services/agent-cards.js";
-import { SHIPPED_TEAMS } from "../src/services/teams.js";
 import { createSavedFlows } from "../src/services/saved-flows.js";
+import { createFlowStore } from "../src/services/flow-store.js";
 import { OWN_CARDS } from "./helpers/flow-cards.js";
 
 /** @type {import("../src/core/flow.js").Roster} */
 const ROSTER = {
-  cards: [...Object.entries(SHIPPED_CARDS).map(([tag, c]) => ({ tag, name: c.name, goodFor: c.goodFor, may: /** @type {any} */ (c).may })), ...OWN_CARDS.map(({ tag, name, goodFor, may }) => ({ tag, name, goodFor, may }))],
-  teams: Object.entries(SHIPPED_TEAMS).map(([key, t]) => ({ key, name: t.name, readOnly: /** @type {any} */ (t).readOnly === true })),
+  cards: [
+    ...Object.entries(SHIPPED_CARDS).map(([tag, c]) => ({ tag, name: c.name, goodFor: c.goodFor, may: /** @type {any} */ (c).may, meta: /** @type {any} */ (c).meta === true })),
+    ...OWN_CARDS.map(({ tag, name, goodFor, may }) => ({ tag, name, goodFor, may, meta: false })),
+  ],
 };
 /** The roster as the server gives it (server.js): no team's own Lead (OA-D4), none that starts by itself. */
 const SERVED = {
   cards: ROSTER.cards.filter((c) => !(/** @type {any} */ (SHIPPED_CARDS)[c.tag]?.partOf) && !(/** @type {any} */ (SHIPPED_CARDS)[c.tag]?.starts)),
-  teams: ROSTER.teams,
 };
 const OWNER =
   "hey pm plan a desktop app for harness and hey architect think of a good architecture as well. hey designer do come up with some design and mocks if needed. hey verifier before the plan goes to builder you need to make sure things are good. hey builder spawn bulders to implement the plan. hey bug hunter once implementation is done check for bugs";
@@ -73,8 +75,8 @@ const example = () =>
         { why: "The plan comes first.", boxes: [{ id: "plan", agent: "pm", words: "Plan a desktop app for the harness." }] },
         { why: "Both need only the plan.", boxes: [{ id: "arch", agent: "engineer", words: "A good architecture.", needs: ["plan"] }, { id: "mocks", agent: "designer", words: "Mocks if needed.", needs: ["plan"] }] },
         { why: "Nothing is built before it is checked.", boxes: [{ id: "check", agent: "reviewer", words: "Check the plan before it is built.", gate: true, needs: ["plan", "arch", "mocks"] }] },
-        { why: "The build reads it all.", boxes: [{ id: "build", team: "builders", words: "Build it.", needs: ["plan", "arch", "mocks", "check"] }] },
-        { why: "The hunt reads the build.", boxes: [{ id: "hunt", team: "bughunters", words: "Hunt for bugs in what was built.", needs: ["build"] }] },
+        { why: "The build reads it all.", boxes: [{ id: "build", agent: "orchestrator", words: "Build it.", needs: ["plan", "arch", "mocks", "check"] }] },
+        { why: "The hunt reads the build.", boxes: [{ id: "hunt", agent: "bughunter", words: "Hunt for bugs in what was built.", needs: ["build"] }] },
       ],
     },
     ROSTER,
@@ -93,8 +95,9 @@ describe("flowOf: a flow's shape", () => {
     assert.equal(f.drawn, "agent");
     assert.equal(f.steps.length, 5);
     assert.deepEqual(f.steps[1].boxes.map((b) => [b.id, b.name, b.kind, b.state, b.needs]), [["arch", "Engineer", "agent", "waits", ["plan"]], ["mocks", "Designer", "agent", "waits", ["plan"]]]);
-    assert.equal(f.steps[3].boxes[0].name, "Builders");
-    assert.equal(f.steps[3].boxes[0].kind, "team");
+    assert.equal(f.steps[3].boxes[0].name, "Orchestrator");
+    assert.equal(f.steps[3].boxes[0].kind, "agent");
+    assert.equal(f.steps[3].boxes[0].meta, true);
     assert.equal(f.steps[1].why, "Both need only the plan.");
     assert.equal(f.title, "Plan a desktop app for the harness");
   });
@@ -133,6 +136,21 @@ describe("flowOf: a flow's shape", () => {
       writeFileSync(join(dir, "flows-saved.json"), JSON.stringify({ version: 1, flows: { mine: { name: "Mine", steps: [{ why: "", boxes: kept }], at: 1 } } }));
       const saved = createSavedFlows({ dataDir: dir }).find("mine");
       assert.deepEqual(saved?.steps[0].boxes.map((/** @type {any} */ b) => [b.id, b.sees]), want, "a saved flow, as it is read");
+      // Legacy kind:"team" boxes map cleanly to orchestrator boxes on load, in both saved-flows and flow-store.
+      assert.deepEqual(saved?.steps[0].boxes.slice(4).map((/** @type {any} */ b) => [b.kind, b.agent, b.meta]), [["agent", "orchestrator", true], ["agent", "orchestrator", true]]);
+      writeFileSync(
+        join(dir, "c1.json"),
+        JSON.stringify({
+          version: 1,
+          flows: [{ id: "fl-leg", chainId: "c1", title: "Legacy", goal: "g", state: "draft", steps: [{ why: "", boxes: [{ id: "b1", kind: "team", agent: "builders", words: "build", needs: [] }, { id: "b2", kind: "team", agent: "bughunters", words: "hunt", needs: ["b1"] }] }] }],
+        }),
+      );
+      const loaded = createFlowStore({ dir }).get("c1", "fl-leg");
+      assert.deepEqual(
+        loaded?.steps[0].boxes.map((b) => [b.kind, b.agent, b.meta]),
+        [["agent", "orchestrator", true], ["agent", "bughunter", true]],
+        "legacy flow-store boxes normalize to orchestrators",
+      );
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -142,28 +160,28 @@ describe("flowOf: a flow's shape", () => {
 describe("checkFlow: the refusals, in words", () => {
   test("the owner's example passes", () => assert.equal(checkFlow(example(), ROSTER), null));
   test("a team chat draws no flow", () => assert.match(String(checkFlow(example(), ROSTER, { teamChat: true })), /a team's own chat draws no flow/));
-  test("a flow of one box points at the Brief, an ask, or what a review needs", () => {
-    const team = flowOf({ goal: "g", steps: [{ boxes: [{ team: "builders", words: "w" }] }] }, ROSTER, { id: "f", chainId: "c", at: 0 });
-    assert.match(String(checkFlow(team, ROSTER)), /Builders team's Brief/);
+  test("a flow of one box points at a thread, an ask, or what a review needs", () => {
+    const orch = flowOf({ goal: "g", steps: [{ boxes: [{ agent: "orchestrator", words: "w" }] }] }, ROSTER, { id: "f", chainId: "c", at: 0 });
+    assert.match(String(checkFlow(orch, ROSTER)), /start a thread as Orchestrator instead/);
     const ask = flowOf({ goal: "g", steps: [{ boxes: [{ agent: "pm", words: "w" }] }] }, ROSTER, { id: "f", chainId: "c", at: 0 });
     assert.match(String(checkFlow(ask, ROSTER)), /ask PM instead/);
   });
   // (OA3 case 2, L4: "@qa" where no QA exists)
-  test("an agent or a team nobody has is refused with who there is", () => {
+  test("an agent or orchestrator nobody has is refused with who there is", () => {
     const f = example();
     f.steps[0].boxes[0].agent = "qa";
     const said = String(checkFlow(f, SERVED));
     assert.match(said, /^no agent of the person's is called "qa": theirs are product \(Product\), enduser \(End user\), builder \(Builder\), reviewer \(Reviewer\), pm \(PM\), designer \(Designer\)/);
-    assert.match(said, /and their teams [^—]*bughunters \(BugHunters\)[^—]*— pick one of them, or ask the person$/);
+    assert.match(said, /orchestrator \(Orchestrator\), bughunter \(Bug Hunter\) — pick one of them, or ask the person$/);
     const g = example();
     g.steps[3].boxes[0].agent = "ghosts";
-    assert.match(String(checkFlow(g, ROSTER)), /no team of the person's is called "ghosts": theirs are /);
-    assert.equal(strangerWords("team", "x", { cards: [], teams: [] }), 'no team of the person\'s is called "x": theirs are none — pick one, or ask the person');
+    assert.match(String(checkFlow(g, ROSTER)), /no agent of the person's is called "ghosts": theirs are /);
+    assert.equal(strangerWords("agent", "x", { cards: [] }), 'no agent of the person\'s is called "x": theirs are none — pick one of them, or ask the person');
   });
-  test("a gate is an agent box past the first step that needs what it checks; it may share its step", () => {
+  test("a gate is a worker agent box past the first step that needs what it checks; it may share its step", () => {
     const f = example();
     f.steps[3].boxes[0].gate = true;
-    assert.match(String(checkFlow(f, ROSTER)), /a gate is an agent box/);
+    assert.match(String(checkFlow(f, ROSTER)), /a gate is a worker agent box/);
     const g = example();
     g.steps[0].boxes[0].gate = true;
     assert.match(String(checkFlow(g, ROSTER)), /a gate checks what came before it, so it cannot be the first step/);
@@ -192,7 +210,7 @@ describe("checkFlow: the refusals, in words", () => {
     assert.deepEqual([...brokenNeeds(f)], [["arch", ["Designer"]]]);
     const g = example();
     box(g, "hunt").needs = ["ghost"];
-    assert.match(String(checkFlow(g, ROSTER)), /BugHunters \(step 5\) needs "ghost", which is no box of this flow/);
+    assert.match(String(checkFlow(g, ROSTER)), /Bug Hunter \(step 5\) needs "ghost", which is no box of this flow/);
     assert.deepEqual([...brokenNeeds(g)], [["hunt", ["ghost"]]]);
     const h = example();
     box(h, "hunt").needs = ["hunt"];
@@ -204,14 +222,31 @@ describe("checkFlow: the refusals, in words", () => {
   });
   test("two writers in one step; one drawn Reads only passes", () => {
     const f = example();
-    f.steps[3].boxes.push({ ...f.steps[3].boxes[0], id: "b9", agent: "builders", name: "Builders" });
-    assert.match(String(checkFlow(f, ROSTER)), /step 4 has 2 boxes that write \(Builders, Builders\): two writers side by side change the same files/);
+    f.steps[3].boxes.push({ ...f.steps[3].boxes[0], id: "b9", agent: "orchestrator", name: "Orchestrator" });
+    assert.match(String(checkFlow(f, ROSTER)), /step 4 has 2 boxes that write \(Orchestrator, Orchestrator\): two writers side by side change the same files/);
     f.steps[3].boxes[1].readOnly = true;
     assert.equal(checkFlow(f, ROSTER), null);
-    // A team that reads only as it ships never writes, whatever the box says; an agent box writes in no folder.
+    // A read-only orchestrator never writes, whatever the box says; a worker agent box writes in its own copy at most.
     assert.equal(writes(f.steps[4].boxes[0], ROSTER), false);
     assert.equal(writes(f.steps[3].boxes[0], ROSTER), true);
     assert.equal(writes(box(f, "arch"), ROSTER), false);
+  });
+  // (fails before: yes — p8c's review: only a box named "builders" counted, a team of yours that wrote read as reading only)
+  test("a box a team ran writes as the orchestrator that team moved onto; a card tagged as a team's key is that card", () => {
+    const moved = { docs: "docs", hunters: "bughunter" };
+    /** A box a team ran, as a flow's file reads it (core/legacy-teams.js `boxFromTeam`). @param {string} agent */
+    const ran = (agent) => {
+      const b = /** @type {any} */ ({ id: "b", kind: "team", agent, readOnly: false, run: { team: "c-team" } });
+      boxFromTeam(b, moved);
+      return b;
+    };
+    const docs = { tag: "docs", name: "Docs crew", may: "edit", meta: true };
+    const roster = { ...ROSTER, cards: [...ROSTER.cards, docs], moved };
+    assert.equal(writes(ran("builders"), roster), true, "the shipped team's box: the Orchestrator's");
+    assert.equal(writes(ran("docs"), roster), true, "your team's box: the orchestrator it became");
+    assert.equal(writes(ran("hunters"), roster), false, "a team that moved onto a read-only orchestrator");
+    const own = { ...roster, cards: [...roster.cards, { tag: "10x-engineer", name: "10x Engineer", may: "read", meta: true }] };
+    assert.equal(writes(/** @type {any} */ ({ id: "b", kind: "agent", meta: true, agent: "10x-engineer", readOnly: false, run: null }), own), false, "a box of a card of that tag, not the team's");
   });
   test("an empty step, no words, no goal, too many steps", () => {
     const f = example();
@@ -281,7 +316,7 @@ describe("handOff: the results of the boxes a box needs (FL-D4, OA-D5)", () => {
     box(f, "check").verdict = { go: true, why: "" };
     const h = handOff(f, box(f, "hunt"));
     assert.equal(h?.count, 1);
-    assert.match(String(h?.text), /BUILDERS RESULT/);
+    assert.match(String(h?.text), /ORCHESTRATOR RESULT/);
     assert.doesNotMatch(String(h?.text), /PM RESULT|ENGINEER RESULT/);
   });
   test("an agent's artifacts by title and address, its changes in its own copy said; a gate's verdict on its block", () => {
@@ -386,8 +421,8 @@ describe("the end message (FL-D11)", () => {
     assert.ok(m.startsWith(FLOW_END_HEAD));
     assert.match(m, /^3\. Reviewer \(gate\) — go$/m);
     assert.match(m, /^2\. Engineer \(agent\) — done; Designer \(agent\) — done, changes in its own copy$/m);
-    assert.match(m, /what its agents changed in their own copies waits on their threads/);
-    assert.match(m, /<flow-result step="5" box="BugHunters">\nBugHunters result\n<\/flow-result>/);
+    assert.match(m, /what its worker agents changed in their own copies waits on their threads/);
+    assert.match(m, /<flow-result step="5" box="Bug Hunter">\nBug Hunter result\n<\/flow-result>/);
     assert.doesNotMatch(m, /PM result/, "only the last step's results go whole");
     assert.equal(isFlowEnd({ content: [{ type: "text", text: m }] }), true);
     assert.equal(isFlowEnd({ content: "hello" }), false);
@@ -416,8 +451,8 @@ describe("what the main agent reads of a flow (OA-D6, OA-D8)", () => {
     assert.match(t, /^Step 2 — why here: Both need only the plan\.$/m);
     assert.match(t, /^- arch: Engineer \(agent\) · needs plan \(PM\) · "A good architecture\."$/m);
     assert.match(t, /^- check: Reviewer \(gate\) · needs plan \(PM\), arch \(Engineer\), mocks \(Designer\) · /m);
-    assert.match(t, /^- build: Builders \(team, writes\) · needs /m);
-    assert.match(t, /^- hunt: BugHunters \(team, reads only\) · needs build \(Builders\)/m);
+    assert.match(t, /^- build: Orchestrator \(orchestrator, writes\) · needs /m);
+    assert.match(t, /^- hunt: Bug Hunter \(orchestrator, reads only\) · needs build \(Orchestrator\)/m);
     assert.match(t, /<\/flow>$/);
     const f = example();
     f.state = "running";
@@ -435,7 +470,7 @@ describe("what the main agent reads of a flow (OA-D6, OA-D8)", () => {
     f.drawn = "hand";
     assert.match(startNotice(f), /drawn by them[\s\S]*its end waits for the person, who left Tell my agent when done off/);
   });
-  test("the line ahead of a /flow message: the rules of a flow and the person's agents and teams; or that the tool is off", () => {
+  test("the line ahead of a /flow message: the rules of a flow and the person's agents and orchestrators; or that the tool is off", () => {
     const l = flowAskLine(SERVED);
     assert.ok(l.startsWith(FLOW_ASK_HEAD));
     assert.match(l, /with Filament's flow tool, action "draft"/);
@@ -443,9 +478,9 @@ describe("what the main agent reads of a flow (OA-D6, OA-D8)", () => {
     assert.match(l, /^- pm: PM, edits in its own copy — Is it worth building/m);
     assert.match(l, /^- reviewer: Reviewer, reads only — /m);
     assert.match(l, /^- builder: Builder, edits in its own copy — /m);
-    assert.match(l, /^- bughunters: BugHunters, reads only$/m, "no line, no dash");
-    assert.match(l, /^- builders: Builders, writes$/m);
-    assert.match(l, /Two boxes that write never share a step\. In a git project the flow works in a worktree of its own from its first team box that writes on, never in this chat's folder/);
+    assert.match(l, /^- bughunter: Bug Hunter, reads only/m);
+    assert.match(l, /^- orchestrator: Orchestrator, writes/m);
+    assert.match(l, /Two boxes that write never share a step\. In a git project the flow works in a worktree of its own from its first writing orchestrator box on, never in this chat's folder/);
     assert.doesNotMatch(l, /^- buildlead: Builders, (reads|edits|runs)/m, "a team's own Lead is its team's (OA-D4)");
     assert.match(l, /\n\]$/);
     assert.match(flowAskLine(SERVED, { off: true }), /Filament's flow tool is off in this chat, so you cannot draw it/);
@@ -457,7 +492,7 @@ describe("what the main agent reads of a flow (OA-D6, OA-D8)", () => {
     assert.match(flowAskLine(SERVED, { off: "plain" }), /this chat is a plain chat, whose model runs no tools, so you cannot draw it\. Say so: the person draws it by hand in the Agents tab, under Flows, or runs this chat on Filament's agent loop; you may describe/);
     assert.doesNotMatch(agent, /settings turn it on/);
     assert.match(flowAskLine(SERVED, { off: "none" }), /Filament keeps no flows here, so you cannot draw it\. Say so; you may describe/);
-    assert.match(rosterWords({ cards: [], teams: [] }), /Their agents \(a box's "agent"\):\n\(none\)\nTheir teams \(a box's "team"\):\n\(none\)/);
+    assert.match(rosterWords({ cards: [] }), /Their worker agents \(a box's "agent"\):\n\(none\)\nTheir orchestrators \(a box's "agent", leads a linked thread and delegates to workers\):\n\(none\)/);
   });
 });
 
@@ -473,7 +508,7 @@ describe("where a flow works (OA5)", () => {
     assert.equal(placeLine(TREE), "its changes are on branch flow-plan-a-desktop-app, in the worktree H:/filament-flow-plan-a-desktop-app");
     assert.equal(placeLine({ kind: "folder", folder: "H:/x", why: "it is not in a git repository" }), "its changes are in the folder");
     assert.equal(placeLine(null), "");
-    assert.match(worksIn(TREE), /^Works in: the worktree H:\/filament-flow-plan-a-desktop-app, on branch flow-plan-a-desktop-app — made from the folder's last commit when its first team box that writes started; every box after it works there, never in your folder, and nothing of it is merged\.$/);
+    assert.match(worksIn(TREE), /^Works in: the worktree H:\/filament-flow-plan-a-desktop-app, on branch flow-plan-a-desktop-app — made from the folder's last commit when its first writing box started; every box after it works there, never in your folder, and nothing of it is merged\.$/);
     assert.equal(worksIn({ kind: "folder", folder: "H:/x", why: "its git repository has no commit yet" }), "Works in: the folder — its git repository has no commit yet, so its boxes that write change your folder's files.");
     assert.equal(worksIn(undefined), "");
   });
@@ -489,7 +524,7 @@ describe("where a flow works (OA5)", () => {
     box(f, "build").startedAt = 5;
     const t = flowText(f, ROSTER);
     assert.match(t, /^What it is for: .*\nWorks in: the worktree H:\/filament-flow-plan-a-desktop-app/m);
-    assert.match(t, /^- build: Builders \(team, writes in the flow's worktree on branch flow-plan-a-desktop-app\) · /m);
+    assert.match(t, /^- build: Orchestrator \(orchestrator, writes in the flow's worktree on branch flow-plan-a-desktop-app\) · /m);
     const n = newsOf(mark, f);
     assert.match(String(n?.text), /- Works in: the worktree H:\/filament-flow-plan-a-desktop-app/);
     assert.match(String(n?.short), /works on branch flow-plan-a-desktop-app/);
@@ -497,9 +532,9 @@ describe("where a flow works (OA5)", () => {
     assert.equal(newsOf({ ...newsMark(f), place: undefined }, f)?.short.includes("works on branch"), true, "a mark kept before OA5 has none: it is told");
     for (const s of f.steps) for (const b of s.boxes) done(b, `${b.name} result`);
     box(f, "check").verdict = { go: true, why: "" };
-    const m = endMessage(f);
+    const m = endMessage(f, ROSTER);
     assert.match(m, /<flow-end title="Plan a desktop app for the harness">\nWorks in: the worktree/);
-    assert.match(m, /^4\. Builders \(team, writes in the flow's worktree on branch flow-plan-a-desktop-app\) — done; its changes are on branch flow-plan-a-desktop-app, in the worktree H:\/filament-flow-plan-a-desktop-app$/m);
+    assert.match(m, /^4\. Orchestrator \(orchestrator, writes in the flow's worktree on branch flow-plan-a-desktop-app\) — done; its changes are on branch flow-plan-a-desktop-app, in the worktree H:\/filament-flow-plan-a-desktop-app$/m);
     assert.match(m, /on the flow's own branch, in its worktree, or in the folder[\s\S]*Nothing of it is merged/);
   });
   // (fails before: yes — HarnessV4_DesignPass_Plan, case 13: neither said a box's pictures)
@@ -546,4 +581,27 @@ describe("the status line and the seats", () => {
     assert.equal(flowLine(g), "Flow · step 3 of 5 · your review");
   });
   test("the widest step's agent boxes", () => assert.equal(seatsOf(example()), 2));
+  test("legacy completed builders box still counts as writes, demoted orchestrator card is refused by checkFlow, and seatsOf respects live roster", () => {
+    // A box the Builders team ran, as a flow's file reads it (core/legacy-teams.js `boxFromTeam`): its run names the team's chat.
+    const legacy = { id: "b1", kind: "team", agent: "builders", name: "Builders", words: "build", needs: [], gate: false, readOnly: false, state: "done", run: { team: "c-old" } };
+    boxFromTeam(legacy, {});
+    assert.equal(writes(/** @type {any} */ (legacy), ROSTER), true, "legacy finished builders box still displays as writing");
+    const orchRoster = { cards: [{ tag: "custom-o", name: "Custom O", meta: true, may: "edit" }, { tag: "reviewer", name: "Reviewer", meta: false, may: "read" }] };
+    const demotedRoster = { cards: [{ tag: "custom-o", name: "Custom O", meta: false, may: "edit" }, { tag: "reviewer", name: "Reviewer", meta: false, may: "read" }] };
+    const f = flowOf({
+      title: "Demoted",
+      goal: "Test",
+      steps: [
+        { why: "Step 1", boxes: [{ id: "a", kind: "agent", agent: "custom-o", words: "go", needs: [] }] },
+        { why: "Step 2", boxes: [{ id: "b", kind: "agent", agent: "reviewer", words: "check", needs: ["a"] }] },
+      ],
+    }, orchRoster, { id: "f1", chainId: "c1", at: 1 });
+    assert.match(String(checkFlow(f, demotedRoster)), /is now a worker agent, not an orchestrator/);
+    assert.equal(seatsOf(f, demotedRoster), 1, "seatsOf reads live roster meta flag");
+    // (fails before: yes — the review of the p8/p9 fixes: read again on the roster where its card became a worker, the box
+    // drawn as an orchestrator's lost its mark, and passed as a worker's)
+    const again = flowOf({ title: "Demoted", goal: "Test", steps: [{ why: "Step 1", boxes: [{ id: "a", kind: "agent", agent: "custom-o", meta: true, words: "go", needs: [] }] }, { why: "Step 2", boxes: [{ id: "b", kind: "agent", agent: "reviewer", words: "check", needs: ["a"] }] }] }, demotedRoster, { id: "f2", chainId: "c1", at: 1 });
+    assert.equal(again.steps[0].boxes[0].meta, true);
+    assert.match(String(checkFlow(again, demotedRoster)), /is now a worker agent, not an orchestrator/);
+  });
 });

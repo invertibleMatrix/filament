@@ -76,7 +76,7 @@ export function firstOf(answer, n) {
  * @returns {import("../router.js").RouteRow[]}
  */
 export function runRoutes(a) {
-  const { runs, sseClients, sessionWriters = null, liveWords = null, bridge = null, config = null, subagents = null, memory = null, besides = null, sessions = null, letters = null } = a;
+  const { runs, sseClients, sessionWriters = null, liveWords = null, bridge = null, config = null, subagents = null, memory = null, sessions = null, letters = null } = a;
   /**
    * The developer's waiting message changed or taken back (HarnessV4_Tasks C34). @param {any} r @param {boolean} edit
    */
@@ -303,12 +303,11 @@ export function runRoutes(a) {
         // names the answers the registry found, so its bubble says whose after a reload.
         const chainOf = b?.kind === "note" && Array.isArray(b?.overrules) && b.overrules.length ? runs.getRun(id)?.meta?.chain : null;
         const whose = (chainOf ? subagents?.overruleFrames?.(String(chainOf), b.overrules) || [] : []).map((/** @type {any} */ d) => ({ agentId: d.from, exchange: Number(d.exchange) || 0, name: d.description }));
-        // A note that names agents or teams with an `@` past its start (HarnessV4_OneAgent_Plan OA2 case 6): nothing
-        // starts — the running turn reads the line beside the note, telling it to use them, and they join whom the turn
-        // named, for its end to say which went unused. A team's own chat starts no teams.
+        // A note that names agents with an `@` past its start (HarnessV4_OneAgent_Plan OA2 case 6): nothing starts — the
+        // running turn reads the line beside the note, telling it to use them, and they join whom the turn named, for its
+        // end to say which went unused.
         const chat = b?.kind === "note" ? String(runs.getRun(id)?.meta?.chain || "") : "";
-        const teamChat = !!chat && memory?.archive?.getChain?.(chat)?.kind === "team";
-        const uses = chat ? [...(subagents?.usesOf?.(b?.use) || []), ...(teamChat ? [] : besides?.usesOf(b?.useTeams) || [])] : [];
+        const uses = chat ? subagents?.usesOf?.(b?.use) || [] : [];
         // One that overrules answers or names agents to use speaks to the agent's work: it goes straight in, unweighed.
         // `weigh`: the person asked that a fork weigh it first (the ⌄ menu's Weigh aside first, `/steer-fork`).
         const straight = whose.length ? "it overrules what agents answered, which speaks to the agent's work" : uses.length ? "it names agents for the agent to use" : "";
@@ -322,13 +321,12 @@ export function runRoutes(a) {
           subagents?.notice?.(noted, { text: useLine(use, { note: true }), description: use.map((n) => n.name).join(", ") });
           sessions?.useInTurn?.(noted, use);
         }
-        // A note is the developer's words too: the saved agents and teams it names join their message's, and the chats
+        // A note is the developer's words too: the saved agents it names join their message's, and the chats
         // it tags are its agent's to write letters to (app/letters.js) — where they typed it: the chat's counts for each
         // message of theirs (its letters, its threads, the guidance sent to it) start again with their words alone,
         // never with a note Filament, a lead, an agent or a watcher relays.
         if (noted) {
           subagents?.heard?.(noted, String(b?.text || ""), { add: true });
-          if (!teamChat) besides?.heard(noted, String(b?.text || ""), { add: true });
           if (typedByDeveloper({ from: b?.from })) letters?.heard(noted, String(b?.text || ""));
         }
         // …and one the person typed — not words Filament, a lead or an agent relays — is their word in the chat, as their

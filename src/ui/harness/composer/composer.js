@@ -34,7 +34,7 @@ import { createOverruleLine, withOverruled } from "./overrule-line.js";
 import { addressed, askDraft, leadingTags, unknownTagsPast } from "../lib/agent-cards.js";
 import { BTW_USAGE, btwOf } from "../lib/side.js";
 import { CRAFT_USAGE, craftOf } from "../lib/craft.js";
-import { sourceWords, sourceOfKnob, agentTakesWords, compactionCardOf, possessive, steerForkOf } from "../lib/labels.js";
+import { sourceWords, sourceOfKnob, agentTakesWords, compactionCardOf, steerForkOf } from "../lib/labels.js";
 import { awayKeys, putAway } from "../../lib/accounts.js";
 import { prefs } from "../prefs.js";
 import { comboOf, composerKeys } from "../shortcuts.js";
@@ -52,6 +52,8 @@ const NO_ASK_FACTS = Object.freeze({ defaultModel: "", tokens: null, running: fa
 export const VIEW_ONLY_WORDS = "This device is view-only: it reads this Filament and sends nothing";
 /** The box's words there. */
 const VIEW_ONLY_PLACEHOLDER = "View-only — this device reads the chat and sends nothing";
+/** The box's words in a chat kept to read: a team's own chat, gone with Teams. */
+const KEPT_PLACEHOLDER = "This chat is kept to read: write in the chat it worked for";
 
 /** A tuning that asks for nothing: Auto, the standard speed and window, no thinking. */
 const NO_TUNING = Object.freeze({ effort: null, speed: "standard", thinking: "off", window: 0 });
@@ -59,11 +61,11 @@ const NO_TUNING = Object.freeze({ effort: null, speed: "standard", thinking: "of
 /**
  * @param {HTMLElement} host
  * @param {{ onSend: (text: string, attachments: any[], modifier: "normal" | "veto", o?: { queued?: boolean, overrules?: import("./overrule-line.js").Overruling[], sendAsIs?: boolean, carry?: string, modeSwitch?: boolean, via?: import("./queue.js").SendVia, why?: { said: string, again: boolean } }) => (boolean | "queue" | void | Promise<boolean | "queue" | void>), onStop: () => void, onForceStop?: () => void, getChat: () => any, onToast?: (msg: string) => void, onOpenOverview?: () => void,
- *   onSettingChange?: (path: string, value: any | null) => void, onSettingsWrite?: (change: { patch?: any, unset?: string[] }) => void, onLive?: () => void, onDraft?: () => void, onHeldChange?: () => void, newChatEffort?: () => string | null, onTakeOver?: () => void,
+ *   onSettingChange?: (path: string, value: any | null) => void, onSettingsWrite?: (change: { patch?: any, unset?: string[] }) => void, onLive?: () => void, onDraft?: () => void, onHeldChange?: () => void, newChatEffort?: () => string | null, newChatEffortBy?: () => string | null, onTakeOver?: () => void,
  *   onForgetRule?: (rule: import("./mode.js").RuleRow) => void, onModel?: (name: string) => void,
+ *   onPickMeta?: (card: any) => void, onClearMeta?: () => void, onOpenWorkers?: () => void,
  *   onPlanDetails?: () => void, onRunMoved?: () => void,
  *   agentCards?: () => import("../lib/agent-cards.js").AgentCard[], askFacts?: () => import("./ask-line.js").AskFacts,
- *   teams?: () => { key: string, name: string, line?: string }[], onBrief?: (team: string | null, ask?: string, typed?: string) => void, canBrief?: () => boolean, whyNoBrief?: () => string | null,
  *   onAsk?: (ask: { tags: string[], question: string, changes: string | null, files: any[] }) => (boolean | string | void | Promise<boolean | string | void>),
  *   isFile?: (word: string) => Promise<boolean>, onAskDraft?: (on: boolean) => void,
  *   onSide?: (ask: { question: string, files: any[] }) => (boolean | void | Promise<boolean | void>),
@@ -124,13 +126,10 @@ export function createComposer(host, cb) {
    * @type {string | null}
    */
   let thereOn = null;
-  /** Whether the box takes no words and sends nothing: a view-only device's page, or a stand-in's chat. */
-  const shut = () => viewOnly || thereOn !== null;
-  /** A team's lead answers this session (HarnessV3-Views VW-D8): what is typed goes to it. */
-  let lead = false;
-  /** Its team's name, for the box's words (team_v2_plan §10 O4); "" names none. */
-  let leadName = "";
-  const theLead = () => (leadName ? `${possessive(leadName)} lead` : "the lead");
+  /** The chat is kept to read (a team's own chat: Teams became orchestrators): no turn of it runs. */
+  let kept = false;
+  /** Whether the box takes no words and sends nothing: a view-only device's page, a stand-in's chat, or one kept to read. */
+  const shut = () => viewOnly || thereOn !== null || kept;
   /** The chat is a thread (core/threads.js): its box says the person's words come before its lead's brief. */
   let thread = false;
   /** The box's own send waits for the turn's end (`waitsForEnd`). */
@@ -142,8 +141,12 @@ export function createComposer(host, cb) {
     onForget: (rule) => cb.onForgetRule?.(rule),
   });
   const model = createModelSelect({
+    includeOrchestrators: true,
     onPick: (f) => pickFamily(f),
     onUseDefault: () => { markModel(); cb.onSettingChange?.("model.name", null); },
+    onPickMeta: (card) => cb.onPickMeta?.(card),
+    onClearMeta: () => cb.onClearMeta?.(),
+    onOpenWorkers: () => cb.onOpenWorkers?.(),
   });
   /** The coding agents' accounts (`setAccounts`): the picker's tabs, and whose maker an agent's own model's tile wears. @type {import("../../lib/accounts.js").AgentRow[]} */
   let accounts = [];
@@ -154,17 +157,10 @@ export function createComposer(host, cb) {
   });
   // What the box's message may carry is what Filament takes in one request, as the page read it with the config.
   const atts = createAttachments({ onChange: () => refresh(), onReject: (msg) => cb.onToast?.(msg) }, { most: () => Number(state.config?.server?.maxBodyBytes) || 0 });
-  /** The teams a message may start by naming them: those its Brief could send. */
-  const briefable = () => (cb.onBrief && (cb.canBrief?.() ?? true) && cb.teams?.()) || [];
-  // Whom the draft is for, over the box: a draft that starts with a saved agent's tag is that agent's, one that
-  // starts with a team's name the team's (U13-D13).
+  // Whom the draft is for, over the box: a draft that starts with a saved agent's tag is that agent's.
   const ask = createAskLine({
     cards: () => cb.agentCards?.() || [],
     facts: () => cb.askFacts?.() || NO_ASK_FACTS,
-    teams: briefable,
-    // Past its start a message names a team for the main agent to use, whether or not a Brief could open here.
-    uses: () => cb.teams?.() || [],
-    whyNoBrief: () => cb.whyNoBrief?.() || null,
     // A held draft's unknown word becomes the agent picked.
     onPick: (word, tag) => {
       ta.value = ta.value.replace(new RegExp(`@${word}(?![A-Za-z0-9-])`), `@${tag}`);
@@ -212,7 +208,7 @@ export function createComposer(host, cb) {
   };
   /**
    * Where an `@` typed after `before` stands: at the start, among the leading tags, where a tag addresses saved agents
-   * (`agents`); later in a message to the main agent, where a tag names an agent or a team for the main agent to use
+   * (`agents`); later in a message to the main agent, where a tag names an agent for the main agent to use
    * (`use`, HarnessV4_OneAgent_Plan OA2); neither in a command, in a message that is the agents' own, or with no agents.
    * @param {string} before @returns {{ agents: boolean, use: boolean }}
    */
@@ -220,7 +216,7 @@ export function createComposer(host, cb) {
     if (!cb.onAsk) return { agents: false, use: false };
     if (leadingTags(before).question === "") return { agents: true, use: false };
     const draft = before.trimStart();
-    return { agents: false, use: !draft.startsWith("/") && !addressed(draft, cb.agentCards?.() || [], briefable()).to.length };
+    return { agents: false, use: !draft.startsWith("/") && !addressed(draft, cb.agentCards?.() || []).to.length };
   };
   /** The `@` panel's places for a trigger typed after `before`. @param {string} trigger @param {string} before */
   const atPlace = (trigger, before) => (trigger === "@" ? tagPlace(before) : { agents: false, use: false });
@@ -278,7 +274,10 @@ export function createComposer(host, cb) {
     const now = tuningNow();
     if (!now || now.at.family.effort?.via !== "setting") return "the new chat";
     const shown = now.tuning.effort;
-    return shown && shown !== def ? `your defaults say ${levelWords(def)}: ${levelWords(shown)} on this model until you change it` : "from your defaults until you change it";
+    // The held orchestrator's effort for this model, where it names one, else your defaults' (`cb.newChatEffortBy`).
+    const by = cb.newChatEffortBy?.() || null;
+    const says = by ? `${by} says` : "your defaults say";
+    return shown && shown !== def ? `${says} ${levelWords(def)}: ${levelWords(shown)} on this model until you change it` : `from ${by || "your defaults"} until you change it`;
   };
   /** A new chat's effort picked, or put back on your defaults (`touched` false). @param {boolean} touched @param {string | null} [level] */
   const pickNewEffort = (touched, level = null) => {
@@ -411,19 +410,20 @@ export function createComposer(host, cb) {
       ? VIEW_ONLY_PLACEHOLDER
       : thereOn !== null
         ? `This thread runs on ${thereOn}: write in it there`
+        : kept
+        ? KEPT_PLACEHOLDER
         : live
         ? agentQueues && ownAgent ? `${ownAgent} is working on its own — what you send now goes out when it's done`
           : agentQueues ? "A coding agent is working — what you send now goes out when it ends"
           // Wait for the turn's end (HS-D72) holds a message on every engine, a steerable run's too.
           : waitsForEnd() ? "A turn is running — what you send now goes out when it ends"
-          // A team in charge is named (team_v2_plan §10 O4): "Tell Builders's lead". The send key's row, Send at its next
-          // step, in its own words (the owner's of 11-09): whatever an agent's run does with a note, it reads it then.
-          : steerable ? (lead ? `Tell ${theLead()} — it reads your words at its next step` : "A turn is running — what you send now is read at its next step")
-          : agentTurn && runKnown ? `The ${lead ? "lead" : "agent"} is working — what you send now is read at its next step`
+          // The send key's row, Send at its next step, in its own words (the owner's of 11-09): whatever an agent's run
+          // does with a note, it reads it then.
+          : steerable ? "A turn is running — what you send now is read at its next step"
+          : agentTurn && runKnown ? "The agent is working — what you send now is read at its next step"
           : unfollowed ? "A turn is running — what you send now goes out when it ends"
           : agentTurn ? "The agent is starting — what you send now is held until it's up"
           : "The turn is starting — what you send now reaches its run as soon as it starts"
-        : lead ? `Tell ${theLead()}`
         : thread ? THREAD_HINT
         : cb.getChat()?.turns?.length ? "Ask for follow-up changes" : "Ask Filament anything, @ to ask an agent or add context, / for commands, $ for skills";
   };
@@ -460,9 +460,6 @@ export function createComposer(host, cb) {
       const m = cb.getChat()?.view?.settings?.effective?.memory;
       return !m || (m.enabled !== false && m.tools !== false);
     },
-    // The teams, where a tag would address an agent: a pick opens the team's Brief and sends nothing (team_v2_plan §10 O5).
-    getTeams: briefable,
-    onBrief: (team) => cb.onBrief?.(team),
     // A coding agent's chat offers the agent's own commands, read by its newest run (AC1-6).
     getAgentRun: () => (modelIsAgent ? [...(cb.getChat()?.turns || [])].reverse().find((/** @type {any} */ t) => t.runId)?.runId || null : null),
     onActive: (id) => { if (id) ta.setAttribute("aria-activedescendant", id); else ta.removeAttribute("aria-activedescendant"); },
@@ -721,12 +718,6 @@ export function createComposer(host, cb) {
     }
     if (!asWritten && cb.onAsk) {
       const who = ask.read(text, files);
-      // A draft that opens with a team's name (U13-D13): its Brief opens, filled with the rest, and its Send starts
-      // the team. The draft stays in the box until the team starts — a Brief closed loses nothing.
-      if (who.team) {
-        cb.onBrief?.(who.team.team.key, who.team.ask, text);
-        return;
-      }
       // The agents' message: it never joins the session's own send, its queue or the running turn (L-94).
       if (who.to.length) {
         if (who.stop) {
@@ -745,11 +736,11 @@ export function createComposer(host, cb) {
         });
         return;
       }
-      // A first `@word` that names no agent (AG-4), or `@words` past the start that name no agent and no team
+      // A first `@word` that names no agent (AG-4), or `@words` past the start that name no agent
       // (HarnessV4_OneAgent_Plan OA-D11, L4: "@qa" where no QA exists): Filament's own at-command and a file of the
       // project go on as written; the first of the rest is held once, and Enter again sends it as written.
       const first = who.unknown[0];
-      const words = (first ? [first] : unknownTagsPast(text, cb.agentCards?.() || [], cb.teams?.() || [])).filter((w) => !OWN_AT_WORDS.has(w.toLowerCase()));
+      const words = (first ? [first] : unknownTagsPast(text, cb.agentCards?.() || [])).filter((w) => !OWN_AT_WORDS.has(w.toLowerCase()));
       if (words.length && !ask.passes(text)) {
         Promise.all(words.map((w) => Promise.resolve(cb.isFile ? cb.isFile(w) : false).catch(() => false))).then((files) => {
           if (ta.value.trim() !== text) return;
@@ -775,9 +766,8 @@ export function createComposer(host, cb) {
     const via = live ? { row: weighs ? "aside" : modifier === "veto" && (!agentTurn || agentVetoes) ? "veto" : modifier === "interrupt" ? "interrupt" : agentQueues || unfollowed ? "when-done" : "next-step", by } : null;
     // A steer carries words, and pictures where the turn's run says it reads them (`liveReadsPictures`): a message
     // with any other file, or into a run that reads none, waits in the queue, whole, and goes when the turn ends — one
-    // to weigh aside stays in the box. A team's result is words (team_v2_plan §10 O3): it goes in with them.
-    const plain = files.filter((f) => f.kind !== "team");
-    const unsteered = live && plain.length && !(liveReadsPictures && plain.every((f) => f.kind === "image"));
+    // to weigh aside stays in the box.
+    const unsteered = live && files.length && !(liveReadsPictures && files.every((f) => f.kind === "image"));
     if (unsteered && weighs) return void cb.onToast?.("A message weighed aside takes words, and pictures where the turn reads them: send its other files once the turn ends");
     const overrules = takeOverruling(text);
     ta.value = "";
@@ -797,7 +787,7 @@ export function createComposer(host, cb) {
         // Refused: back in the box, before what it holds by then — another message refused, words typed since.
         if (ok === false) backInBox(text, files, overrules);
         // Nothing can steer this turn (a coding agent's): the message waits in the queue for its end, whole — its
-        // pictures and a team's result with it (found by the Bug Hunter, 10-19: only the result was kept).
+        // pictures with it.
         else if (ok === "queue") {
           queue.push(asQueued(text, files, overrules, via));
           paintQueue();
@@ -1008,6 +998,7 @@ export function createComposer(host, cb) {
     const s = view?.settings || {};
     viewSettings = hasSession ? s : null;
     if (!hasSession) {
+      model.setMeta(currentChat()?.meta || null);
       if (!live) paintPlaceholder();
       effort.setNote(newChatNote());
       mode.setRules([]);
@@ -1020,10 +1011,12 @@ export function createComposer(host, cb) {
     // it shows is another chat's (a switch, a reload): a pick in this window carries the painted tuning, and would
     // write that chat's levels into this session — so it steps aside until this chat's document lands.
     if (!s.effective) {
-      if (facesOf !== currentChat()) effort.setFamily(null, null);
+      if (facesOf !== currentChat()) { effort.setFamily(null, null); model.setMeta(null); }
       return;
     }
     const word = (path) => sourceWords(sourceOfKnob(path, s));
+    const metaTag = String(s.effective?.model?.meta || "").trim() || null;
+    model.setMeta(metaTag);
     const modelName = String(s.effective?.model?.name || "");
     const effortValue = String(s.effective?.model?.effort || "");
     // A stored name may carry the suffix (D6; `/set model.name` takes one): the display splits it, and the level
@@ -1197,6 +1190,7 @@ export function createComposer(host, cb) {
     viewOnly = on;
     viewOnlyBar.classList.toggle("hidden", !on);
     thereBar.classList.toggle("hidden", thereOn === null || on);
+    keptBar.classList.toggle("hidden", !kept || on);
     paintShut();
   };
 
@@ -1217,6 +1211,24 @@ export function createComposer(host, cb) {
     const on = t ? t.machine : null;
     if (thereOn === on) return;
     thereOn = on;
+    paintShut();
+  };
+
+  // A team's own chat (Teams became orchestrators, 12-07): kept to read, it runs no turn, so its box takes no words and
+  // sends nothing, and its bar says so, with the way to the chat it worked for, where its work goes on.
+  const keptWords = h("span", { class: "ro-words" });
+  const keptActs = h("span", { class: "ro-acts" });
+  const keptBar = h("div", { class: "read-only-bar kept-bar hidden", role: "status" },
+    h("span", { class: "ro-ic", html: ICONS.archive }),
+    keptWords,
+    keptActs);
+  /** @param {{ words: string, acts: HTMLElement[] } | null} k */
+  const setKept = (k) => {
+    keptWords.textContent = k?.words || "";
+    keptActs.replaceChildren(...(k?.acts || []));
+    keptBar.classList.toggle("hidden", !k || viewOnly);
+    if (kept === !!k) return;
+    kept = !!k;
     paintShut();
   };
 
@@ -1262,10 +1274,7 @@ export function createComposer(host, cb) {
     e.stopPropagation();
     menu([
       ...(cb.onAsk ? [{ label: "Ask an agent", icon: "atSign", tone: "var(--color-sys-purple)", kbd: "@", desc: "Its tag starts the message: it answers beside the chat, and the main agent hears nothing", onClick: openAsk }] : []),
-      // A team starts from its Brief (team_v2_plan §10 O5): this opens it; its Send starts the team. A chat not yet
-      // begun has none to brief: the Start picks who runs it.
-      ...(cb.onBrief && (cb.canBrief?.() ?? true) ? [{ label: "Send a team…", icon: "users", tone: "var(--color-sys-yellow)", desc: "Opens its Brief — on the side or in charge; nothing starts until its Send", onClick: () => cb.onBrief?.(null) }] : []),
-      ...(cb.onAsk || (cb.onBrief && (cb.canBrief?.() ?? true)) ? [{ type: "separator" }] : []),
+      ...(cb.onAsk ? [{ type: "separator" }] : []),
       { type: "label", label: "Add to the message" },
       { label: "Files", icon: "fileText", tone: "var(--color-sys-blue)", kbd: "@", onClick: () => openPanel("@") },
       { label: WORDS.pastChats, icon: "hash", tone: "var(--color-sys-indigo)", kbd: "#", onClick: () => openPanel("#") },
@@ -1293,6 +1302,7 @@ export function createComposer(host, cb) {
     atts.overlay,
     viewOnlyBar,
     thereBar,
+    keptBar,
     readOnlyBar,
     planBar,
     ask.el,
@@ -1425,15 +1435,11 @@ export function createComposer(host, cb) {
      */
     setThere(t) { setThere(t); },
     /**
-     * Who answers (HarnessV3-Views VW-D8): a team's lead takes the messages; the box's words say so, naming its team
-     * (`name`, team_v2_plan §10 O4).
-     * @param {{ lead: boolean, name?: string }} s
+     * The chat is kept to read (a team's own chat): its bar says so, with the page's way to the chat it worked for, and
+     * the box takes no words; null for any other chat.
+     * @param {{ words: string, acts: HTMLElement[] } | null} k
      */
-    setTeam(s) {
-      lead = !!s.lead;
-      leadName = lead ? String(s.name || "") : "";
-      paintPlaceholder();
-    },
+    setKept(k) { setKept(k); },
     /** The chat shown is a thread (lib/thread-head.js): while nothing runs, its box says so. @param {boolean} on */
     setThread(on) {
       if (thread === !!on) return;
@@ -1441,9 +1447,9 @@ export function createComposer(host, cb) {
       paintPlaceholder();
     },
     /**
-     * The team in charge changes no file (lib/team.js `readingTeam`): the chat only reads while it leads, whatever its
-     * mode, and the mode chip says so — null while none does. `own`: the chat is that team's own.
-     * @param {{ name: string, own?: boolean } | null} by
+     * A read-only orchestrator in charge, or a chat pinned to read: the chat only reads while it is, whatever its mode,
+     * and the mode chip says so — null while neither is.
+     * @param {{ name: string, kind: "orchestrator" | "pinned" } | null} by
      */
     setReading(by) { mode.setReading(by); },
     /** Offer Force stop (or take the offer back): the stop sent a while ago has not ended the turn. @param {boolean} on */
@@ -1525,6 +1531,13 @@ export function createComposer(host, cb) {
       planNotice = n;
       paintPlan();
     },
+    /**
+     * Orchestrator presets (`meta: true` cards) shown under the model picker's Orchestrators tab; `read`: the list was
+     * read once, so a chat's tag none of them holds is gone. @param {any[]} cards @param {boolean} [read]
+     */
+    setOrchestrators(cards, read = true) { model.setOrchestrators(cards, read); },
+    /** The active orchestrator tag (`model.meta`), or null for a standard agent. @param {string | null} tag */
+    setMeta(tag) { model.setMeta(tag); },
     /** The server's model families (the catalogue's `families`): the picker's rows and the tuning's offers. @param {any[]} list */
     setFamilies(list) {
       families = Array.isArray(list) ? list : [];
@@ -1544,15 +1557,6 @@ export function createComposer(host, cb) {
     },
     /** @param {string} text */
     fill(text) { ta.value = text; slash.close(); refresh(); ta.focus(); },
-    /**
-     * An attachment the page made (team_v2_plan §10 O3: a team's result, Send to your agent…): in the box beside what
-     * it holds, the caret in the box for the person's words. Nothing is sent. @param {any} item
-     */
-    attach(item) {
-      atts.put(item);
-      refresh();
-      ta.focus();
-    },
     /**
      * Files the page hands the box (a board task's, sent to a chat: the owner's of 11-02), each taken as a dropped one
      * is — read, a picture drawn smaller where it must be, refused in words past what the box takes. Nothing is sent.

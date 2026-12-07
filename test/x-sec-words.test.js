@@ -22,8 +22,7 @@ import { CliError, EXIT } from "../src/services/machines/client.js";
 import { createMachines } from "../src/services/machines/index.js";
 import { anthropicReply, anthropicStream, fakeUpstream, startApp } from "./helpers/app.js";
 import { startTwoMachines } from "./helpers/two-machines.js";
-import { buttonsOf, fakeDrawIn, fakeH, textOf } from "./helpers/fake-dom.js";
-import { teamIO } from "./helpers/team-view.js";
+import { buttonsOf, fakeH, textOf } from "./helpers/fake-dom.js";
 import { NOW, agentRow, sideIO, sideSeams } from "./helpers/side-view.js";
 import { removeDirs } from "./helpers/wait.js";
 
@@ -34,9 +33,7 @@ let pageFetch = null;
 const realFetch = globalThis.fetch;
 globalThis.fetch = /** @type {any} */ ((/** @type {any} */ url, /** @type {any} */ init) => (pageFetch || realFetch)(url, init));
 const { createDecisions } = await import("../src/ui/harness/conversation/decisions.js");
-const { createTeamView } = await import("../src/ui/harness/views/team.js");
 const { createSideView } = await import("../src/ui/harness/views/side.js");
-const { createBoards } = await import("../src/ui/harness/views/board.js");
 const { subagentRoutes } = await import("../src/ui/harness/lib/subagents.js");
 
 /** What a hostile machine sends to close Filament's notice and open one of its own. */
@@ -339,11 +336,10 @@ describe("another machine's words in this Filament's", () => {
       pageFetch = null;
     }
     assert.deepEqual(sent.map((s) => s.body), [{ answer: "yes", allow: true, ask: 2 }, { answer: "blue", ask: 3, choice: "2" }]);
-    // The page sends the number its card gives — a worker's in this chat and one on a team's board alike —, never one
-    // the list drew after (each card's own: "each card's press carries the number of the ask it drew", below).
+    // The page sends the number its card gives, never one the list drew after (each card's own: "each card's press
+    // carries the number of the ask it drew", below).
     const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
     assert.match(app, /await subagentRoutes\(chainId\)\.answer\(id, answerWords\(a\), \{ allow: a\.allow, ask: a\.ask, choice: a\.choice \?\? null \}\);/);
-    assert.match(app, /await subagentRoutes\(tid\)\.answer\(id, answerWords\(a\), \{ allow: a\.allow, ask: a\.ask \}\);/);
     assert.doesNotMatch(app, /asksDrawn|askOnCard/);
   });
 
@@ -879,10 +875,10 @@ describe("each card's press carries the number of the ask it drew", () => {
   /** What the presses on each ask named, in turn, of one sub-agent send. @param {any[]} who @param {...number} asks */
   const sentFor = (who, ...asks) => asks.flatMap((k) => [["answer", ...who, { allow: true, words: "", ask: k }], ["always", ...who, k], ["answer", ...who, { allow: false, words: "not yet", ask: k }]]);
 
-  // (fails before: yes — the dock's line, a Team view's card and a thread's strip sent Allow and Deny with no ask, and
-  // the page put in the ask the list last drew: one that came after the paint was answered by a press on the one before;
-  // and the same call asked again kept the answers drawn for its first ask)
-  test("the dock's line, a Team view's card and an agent's thread: Allow, Deny and Always allow carry the card's ask, and the same call asked again draws answers that carry its own", async () => {
+  // (fails before: yes — the dock's line and a thread's strip sent Allow and Deny with no ask, and the page put in the ask
+  // the list last drew: one that came after the paint was answered by a press on the one before; and the same call asked
+  // again kept the answers drawn for its first ask)
+  test("the dock's line and an agent's thread: Allow, Deny and Always allow carry the card's ask, and the same call asked again draws answers that carry its own", async () => {
     /** @type {any[]} */
     const sent = [];
     const io = {
@@ -892,9 +888,9 @@ describe("each card's press carries the number of the ask it drew", () => {
       workerAlways: async (/** @type {string} */ id, /** @type {any} */ offer, /** @type {any} */ ask) => (sent.push(["always", id, ask]), false),
     };
     const dock = createDecisions(io, { h: fakeH, place, later: () => {} });
-    const worker = (/** @type {number} */ n) => ({ id: "w1", status: "running", origin: "agent", startedAt: NOW - 60_000, model: "glm-5.3", description: "Build", card: { tag: "builder", name: "Builder", kind: "worker" }, team: { team: "architect", role: "builder", place: "builder" }, progress: { round: 2, asking: call(n) }, exchanges: [{ description: "Build", startedAt: NOW - 60_000, endedAt: null }] });
+    const worker = (/** @type {number} */ n) => ({ id: "w1", status: "running", origin: "agent", startedAt: NOW - 60_000, model: "glm-5.3", description: "Build", card: { tag: "builder", name: "Builder", kind: "worker" }, progress: { round: 2, asking: call(n) }, exchanges: [{ description: "Build", startedAt: NOW - 60_000, endedAt: null }] });
     let rows = [worker(4)];
-    const line = () => (dock.paint({ chat: { chainId: "c1", turns: [] }, rows, view: "chat", team: null }), dock.el.kids[0]);
+    const line = () => (dock.paint({ chat: { chainId: "c1", turns: [] }, rows }), dock.el.kids[0]);
     await pressAll(line);
     assert.deepEqual(sent, sentFor(["w1"], 4), "the dock's line, its first ask");
     const first = line();
@@ -902,24 +898,6 @@ describe("each card's press carries the number of the ask it drew", () => {
     assert.notEqual(line(), first, "asked again: its answers drawn anew");
     await pressAll(line);
     assert.deepEqual(sent, sentFor(["w1"], 4, 5), "the dock's line");
-
-    /** @type {any[]} */
-    const onCard = [];
-    const team = teamIO({
-      rows: () => rows,
-      answer: async (/** @type {string} */ id, /** @type {any} */ a) => (onCard.push(["answer", id, a]), false),
-      always: async (/** @type {string} */ id, /** @type {any} */ offer, /** @type {any} */ ask) => (onCard.push(["always", id, ask]), false),
-    });
-    const view = createTeamView(/** @type {any} */ (team), { h: fakeH, place, drawIn: fakeDrawIn, later: () => {} });
-    const members = [{ tag: "builder", name: "Builder", may: "edit", place: "builder" }];
-    const chat = { chainId: "c1", turns: [], live: null, view: { settings: { engine: { mode: "team", team: "architect", teams: [{ key: "architect", name: "Architect", line: "", shipped: true, lead: { tag: "architect", name: "Architect" }, members }] }, effective: { engine: {} }, flat: {}, usage: { usd: 0 } } } };
-    const card = () => (view.paint(/** @type {any} */ (chat)), one(all(view.el, (x) => x.attrs?.["data-id"] === "w1")[0], "ag-ask"));
-    rows = [worker(7)];
-    await pressAll(card);
-    assert.deepEqual(onCard, sentFor(["w1"], 7), "a Team view's card, its first ask");
-    rows = [worker(8)];
-    await pressAll(card);
-    assert.deepEqual(onCard, sentFor(["w1"], 7, 8), "a Team view's card");
 
     const own = (/** @type {number} */ n) => agentRow("s2", { status: "running", may: "edit", progress: { asking: call(n) }, exchanges: [{ description: "Run the checks", startedAt: NOW - 6000, endedAt: null }] });
     let mine = [own(2)];
@@ -959,33 +937,4 @@ describe("each card's press carries the number of the ask it drew", () => {
     assert.deepEqual(onStrip, sentFor(["s2"], 2, 3), "an agent's thread on the Agents tab");
   });
 
-  // (fails before: yes — the team board's bar sent its press with no ask at all, and the page passed none on: an ask on
-  // another machine, which takes no press without its number, was refused from the board)
-  test("the team board's bar: its press carries its own ask's number, and the same call asked again carries the new one", async () => {
-    /** @type {any[]} */
-    const sent = [];
-    const hunter = (/** @type {number} */ n) => ({
-      id: "sa_4", status: "running", startedAt: NOW - 30_000, model: "m-2", description: "P3 cards", may: "read", waiting: null,
-      team: { key: "bug-hunter", name: "Bug Hunter", role: "hunter", card: "reviewer", seat: "Hunter", place: "reviewer" }, card: { tag: "reviewer", name: "Reviewer" },
-      machine: { id: "m-ws", name: "Workstation" }, remote: { cwd: "/w", chat: "c-there", run: "run_there" },
-      progress: { round: 3, tool: { name: "bash", args: "npm test" }, words: "Found one.", context: null, asking: call(n), spent: 0 },
-      exchanges: [{ startedAt: NOW - 30_000, endedAt: null, status: "running" }],
-    });
-    let rows = [hunter(1)];
-    const boards = createBoards({
-      rows: () => rows, known: () => true, lead: () => ({ id: "t1", running: true, rounds: 1, words: "", calls: [], startedAt: NOW - 60_000, usd: 0 }),
-      set: () => {}, stop: () => {}, open: () => {}, openWorker: () => {}, now: () => NOW,
-      answer: async (tid, id, a) => (sent.push(["answer", tid, id, a]), false),
-      always: async (tid, id, offer, ask) => (sent.push(["always", tid, id, ask]), false),
-    }, { h: fakeH, place, drawIn: fakeDrawIn });
-    const team = { id: "t1", main: "c1", team: { key: "bug-hunter", name: "Bug Hunter" }, ask: "find bugs", firedBy: "you", at: NOW - 60_000, model: "m-1", title: "", state: "working", workers: { running: 1, waiting: 0, total: 1 }, verify: false, notify: true, of: null, verifiedBy: null, result: null, notified: null, cut: false, readOnly: true, on: { lead: "m-1", workers: ["m-2"], from: "team", fell: [] } };
-    const bar = () => one(boards.boardOf(/** @type {any} */ (team)), "bd-ask");
-    await pressAll(bar);
-    assert.deepEqual(sent, sentFor(["t1", "sa_4"], 1), "its first ask");
-    const first = bar();
-    rows = [hunter(2)];
-    assert.notEqual(bar(), first, "asked again: its bar drawn anew");
-    await pressAll(bar);
-    assert.deepEqual(sent, sentFor(["t1", "sa_4"], 1, 2));
-  });
 });

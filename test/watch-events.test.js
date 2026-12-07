@@ -43,7 +43,7 @@ const trig = (t) => {
 };
 /** A graph change the agent's tasks tool made. @param {any} g @param {any} input @param {number} [at] @returns {any} */
 const apply = (g, input, at = T) => {
-  const r = tg.applyTasks(g, input, { at, crew: "agent" });
+  const r = tg.applyTasks(g, input, { at });
   assert.ok(r.ok, JSON.stringify(r));
   return r.graph;
 };
@@ -422,11 +422,11 @@ describe("the sources say their events", () => {
     };
     const registry = { launch: () => ({ ok: false }), slots: () => 4, tell: () => {}, stop: () => ({ ok: true }), resumable: () => null, checkProblem: () => null, runProblem: () => null, guard: () => {} };
     const state = { t: T };
-    const runner = createGraphRunner({ archive, registry: /** @type {any} */ (registry), events: { publish: () => {} }, crew: () => "agent", log: () => {}, now: () => state.t++, onGraphKept: (c, was, next) => kept.push({ c, was, next }) });
-    runner.attach("c1", { runId: "turn-1", cwd: "/p", mode: null, model: "m", thinking: null, team: null });
-    assert.ok(runner.apply("c1", { action: "add", goal: "G", tasks: [{ id: "t1", name: "One" }] }, { crew: "agent" }).ok);
-    assert.ok(runner.apply("c1", { action: "start", ids: ["t1"] }, { crew: "agent" }).ok);
-    assert.ok(runner.apply("c1", { action: "done", id: "t1", summary: "Did it" }, { crew: "agent" }).ok);
+    const runner = createGraphRunner({ archive, registry: /** @type {any} */ (registry), events: { publish: () => {} }, log: () => {}, now: () => state.t++, onGraphKept: (c, was, next) => kept.push({ c, was, next }) });
+    runner.attach("c1", { runId: "turn-1", cwd: "/p", mode: null, model: "m", thinking: null });
+    assert.ok(runner.apply("c1", { action: "add", goal: "G", tasks: [{ id: "t1", name: "One" }] }).ok);
+    assert.ok(runner.apply("c1", { action: "start", ids: ["t1"] }).ok);
+    assert.ok(runner.apply("c1", { action: "done", id: "t1", summary: "Did it" }).ok);
     assert.equal(kept[0].was, null, "the first keep: no graph before it");
     const last = kept.at(-1);
     assert.deepEqual(graphChanges(last.was, last.next).tasks.map((t) => [t.task, t.state]), [["t1", "done"]]);

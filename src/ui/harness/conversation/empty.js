@@ -134,10 +134,10 @@ export function knownFolders() {
  * model runs on, by its name ("Claude Code"), for the board's greyed parts (D8); `modelWords`: the start's model as the
  * composer's chip names it.
  * @typedef {{ body: () => any | null, text: () => string, permission: () => string, setPermission: (id: string) => void,
- *   models: () => any[], families?: () => any[], teams?: () => any[], teamsOn?: () => boolean, mainModel: () => string, modelWords?: () => string, agentName?: () => string, poolFacts?: import("../widgets/pool.js").PoolChipIO["facts"],
+ *   models: () => any[], families?: () => any[], mainModel: () => string, modelWords?: () => string, agentName?: () => string, poolFacts?: import("../widgets/pool.js").PoolChipIO["facts"],
  *   agents?: () => { cards: readonly import("../lib/agent-cards.js").AgentCard[], asks: readonly string[],
  *     find?: (tag: string) => import("../lib/agent-cards.js").AgentCard | null },
- *   manageAgents?: () => void, manageMcp?: () => void, manageSkills?: () => void, teamNames?: (keys: unknown) => string[],
+ *   manageAgents?: () => void, manageMcp?: () => void, manageSkills?: () => void,
  *   kept?: () => boolean, clearKept?: () => void, viewOnly?: () => boolean }} StartHooks
  *   `kept`: the box holds words typed in this folder before and not sent, as they were put back; `clearKept`: the box
  *   emptied, and what was kept with it; `viewOnly`: the page is a view-only device's (the owner's remote Filament of
@@ -180,7 +180,7 @@ export const VIEW_ONLY_START_WORDS = "This device is view-only: it reads this Fi
  *   shown beside this list as its chats are (the owner's of 12-02); `openFolderOn`: a new project on one of them, its
  *   Start shown so with its own Open folder; `runOn`: where the new chat runs (`RunOnHooks`); `alsoOn`: the other machines
  *   that have a project's repository, by their names, as the desk lists their chats
- * @returns {{ el: HTMLElement, refresh: () => void, paintChip: () => void, paintStart: () => void, placesMoved: (msg: any) => void, draftChanged: () => void, openFolder: () => void }}
+ * @returns {{ el: HTMLElement, refresh: () => void, paintChip: () => void, paintStart: () => void, placesMoved: (msg: any) => void, draftChanged: () => void, openFolder: () => void, showWorkers: () => void }}
  */
 export function createEmptyState(cb) {
   const greetText = h("span", { class: "greet-text" });
@@ -565,13 +565,10 @@ export function createEmptyState(cb) {
     modelWords: () => cb.start?.modelWords?.() || "",
     poolFacts: (rows) => cb.start?.poolFacts?.(rows) ?? Promise.resolve(null),
     families: () => cb.start?.families?.() || [],
-    teams: () => cb.start?.teams?.() || [],
-    teamsOn: () => cb.start?.teamsOn?.() !== false,
     agents: () => cb.start?.agents?.() || { cards: [], asks: [] },
     manageAgents: () => cb.start?.manageAgents?.(),
     manageMcp: () => cb.start?.manageMcp?.(),
     manageSkills: () => cb.start?.manageSkills?.(),
-    teamNames: (keys) => cb.start?.teamNames?.(keys) || [],
     reset: () => hold({}),
     worksIn: { control: worksIn.control, line: worksIn.line },
   });
@@ -663,5 +660,7 @@ export function createEmptyState(cb) {
     openFolder: () => {
       if (!viewOnly()) openFolderDialog();
     },
+    /** The board's Sub-agents card in view, its Who runs on what open (the model picker's Workers…). */
+    showWorkers: () => board.showWorkers(),
   };
 }

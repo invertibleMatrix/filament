@@ -93,7 +93,7 @@ function archiveOn(starter) {
  * @param {{ starter?: any, known?: string[], turn?: () => Promise<{ status: number, body: any }>, models?: Record<string, string | null>, facts?: Map<string, any>,
  *   meta?: any, threadOf?: string, effective?: any, archive?: ReturnType<typeof archiveOn>, slow?: boolean, modeOf?: (model: string) => string | null,
  *   cwd?: string, places?: any, hold?: boolean, remote?: { start: (o: any) => Promise<any> }, mainEffort?: { level: string, asked: boolean },
- *   upstreamOf?: (model: string) => string | null, projects?: boolean }} [o]
+ *   upstreamOf?: (model: string) => string | null, projects?: boolean, agentCards?: { find: (w: unknown) => any, list: () => any[] } | null }} [o]
  *   `mainEffort`: the starter's effort, as the registry reads it (subagents.js `mainEffort`); `upstreamOf`: who serves a model.
  *   `projects`: a chat made in a folder makes its project, as Filament's sessions do (each folder's own, `p:<folder>`),
  *   and a project dropped (`dropProject`) is noted in `dropped`.
@@ -155,6 +155,7 @@ function rig(o = {}) {
     }),
     chatEffortOf: (model, wanted, asked) => (calls.efforts.push([model, wanted, asked]), { name: model, effort: wanted }),
     ...(o.upstreamOf ? { upstreamOf: o.upstreamOf } : {}),
+    ...(o.agentCards ? { agentCards: () => o.agentCards ?? null } : {}),
     postTurn: (id, body) => (posted.push({ id, body }), o.turn ? o.turn() : new Promise(() => {})),
     letters: {
       threadsAlone: letters.threadsAlone,
@@ -207,17 +208,17 @@ describe("the thread tool", () => {
   test("its words: one linked chat, its brief first, letters both ways, notify, and its limit; brief alone is required", () => {
     assert.equal(THREAD_TOOL.name, "thread");
     assert.deepEqual(THREAD_TOOL.input_schema.required, ["brief"]);
-    assert.deepEqual(Object.keys(THREAD_TOOL.input_schema.properties), ["title", "brief", "model", "provider", "effort", "folder", "notify"]);
+    assert.deepEqual(Object.keys(THREAD_TOOL.input_schema.properties), ["title", "brief", "as", "model", "provider", "effort", "folder", "notify"]);
     assert.match(THREAD_TOOL.description, /envelope tool, no tag needed/);
     // (fails before: yes — th-prompt: the words said it was not for a quick piece of work, and nothing of a workstream)
-    assert.match(THREAD_TOOL.description, / For a workstream \(work that needs its own sub-agents, this chat's full permissions, its own model, many steps, or the person's attention along the way\), not for a bounded job that ends in one answer \(agent: a review, a search, one build step\), nor for a large job a team does \(team\)\. Start only as many as you can keep track of, 5 per message of the person's at most\. /);
+    assert.match(THREAD_TOOL.description, / For a workstream \(work that needs its own sub-agents, this chat's full permissions, its own model, many steps, or the person's attention along the way\), not for a bounded job that ends in one answer \(agent: a review, a search, one build step\)\. Start only as many as you can keep track of, 5 per message of the person's at most\. /);
     // (fails before: yes — the words said nothing of a thread's own threads: a thread was refused any start until its
     // person wrote in it, and there was no depth)
     assert.match(THREAD_TOOL.description, / Threads go 2 levels deep: a thread may start threads of its own, and a thread's thread starts none\. A thread the person has not written in counts its starts in its lead's 5; one they wrote in counts its own\.$/);
     assert.equal(THREAD_LIMITS.depth, 2);
     assert.match(THREAD_TOOL.description, /your brief \(brief\): say who leads, what it does, and what it sends back and when\./);
     // (fails before: yes — version 136, the owner's of 12-02: the words said only that a model left out is this chat's)
-    assert.match(THREAD_TOOL.description, / model, provider and effort pick what it runs on, as you would say them; each left out is this chat's\. /);
+    assert.match(THREAD_TOOL.description, / as makes it an orchestrator; model, provider and effort pick what it runs on, as you would say them; each left out is the orchestrator's, else this chat's\. /);
     assert.match(THREAD_TOOL.input_schema.properties.provider.description, /Left out: this chat's, where it serves the model\.$/);
     assert.match(THREAD_TOOL.input_schema.properties.effort.description, /Left out: this chat's\.$/);
     assert.equal(THREAD_LIMITS.perMessage, 5);
@@ -1160,5 +1161,100 @@ describe("a thread's own branch", () => {
     // A title with no letters of its own in a branch's: named by when it starts.
     assert.equal(threadBranch("修复登录", new Date(2026, 11, 1, 9, 5).getTime()), "thread/1201-0905");
     assert.equal(threadBranch(`Owner gate: ${"every path ".repeat(8)}`, 0), "thread/owner-gate-every-path-every-path-every-p", "40 of its letters at most");
+  });
+});
+
+describe("threads as Orchestrators (as / meta:<tag>)", () => {
+  const CARDS = [
+    { tag: "orchestrator", name: "Orchestrator", meta: true, may: "edit", models: ["opus-5", "sonnet-5"], efforts: { "opus-5": "high", "sonnet-5": "medium" } },
+    { tag: "bughunter", name: "Bug Hunter", meta: true, may: "read", models: ["sonnet-5"], efforts: { "sonnet-5": "high" } },
+    { tag: "reviewer", name: "Reviewer", meta: false, may: "read", models: ["sonnet-5"] },
+  ];
+  const agentCards = {
+    list: () => CARDS,
+    find: (/** @type {unknown} */ w) => {
+      const k = String(w ?? "").trim().toLowerCase();
+      return CARDS.find((c) => c.tag === k || c.name.toLowerCase() === k) || null;
+    },
+  };
+
+  test("as: orchestrator resolves backing model and effort from the preset, sets model.meta, and reports 'as Orchestrator'", async () => {
+    const r = rig({ agentCards, models: { "opus-5": null, "sonnet-5": "claude-code/sonnet-5" }, effective: { loop: { permissions: "edit" } } });
+    const t = await r.threads.start("s1", { title: "Build auth", brief: "Implement auth.", as: "orchestrator" });
+    assert.deepEqual(t.meta, { tag: "orchestrator", name: "Orchestrator" });
+    assert.equal(t.model, "claude-code/sonnet-5", "falls back to second model in preset priority list");
+    assert.equal(t.effort, "medium", "uses preset effort for chosen backing model");
+    assert.equal(r.made[0].settings.model.meta, "orchestrator");
+    assert.equal(r.made[0].settings.model.effort, "medium");
+    const at = threadAtOf({ start: (chain, input, ctx) => r.threads.start(chain, input, ctx), starts: () => true, on: () => true }, "s1");
+    const call = await threadCall({ title: "Build UI", brief: "Build UI.", as: "orchestrator", model: "custom-m", effort: "low" }, /** @type {any} */ (at));
+    assert.equal(call.ok, true);
+    assert.match(String(call.ok && call.text), /^Started the thread "Build UI" \(t2\) as Orchestrator \(@orchestrator\) on custom-m at low effort/);
+  });
+
+  test("read-only orchestrator shares starter folder without overwriting permissions, and model: meta:<tag> works identically", async () => {
+    const GIT_ENV = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
+    const repo = join(root, "orch-repo");
+    mkdirSync(repo);
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo, env: GIT_ENV, windowsHide: true });
+    writeFileSync(join(repo, "x.txt"), "x\n");
+    execFileSync("git", ["add", "."], { cwd: repo, env: GIT_ENV, windowsHide: true });
+    execFileSync("git", ["commit", "-q", "-m", "init"], { cwd: repo, env: GIT_ENV, windowsHide: true });
+    const ownCalls = [];
+    const r = rig({
+      cwd: repo,
+      known: [repo],
+      agentCards,
+      effective: { loop: { permissions: "auto" } },
+      places: { own: async (...a) => { ownCalls.push(a); return { ok: false, error: "should not run" }; }, takeBack: async () => null },
+    });
+    const t = await r.threads.start("s1", { title: "Audit", brief: "Find bugs.", model: "meta:bughunter" });
+    assert.deepEqual(t.meta, { tag: "bughunter", name: "Bug Hunter" });
+    assert.equal(t.shares, "reads", "read-only orchestrator shares starter folder instead of making a worktree");
+    assert.equal(ownCalls.length, 0);
+    assert.equal(r.made[0].settings.loop.permissions, "auto", "keeps starter permissions so Full-access read scope (readsAs) stays intact");
+    assert.equal(r.made[0].settings.model.meta, "bughunter");
+    assert.equal(r.archive.meta.get(t.id)?.readOnlyMeta, true, "pins readOnlyMeta on shared-folder read-only orchestrator thread");
+  });
+
+  test("agent-started orchestrator thread inherits parallelize off when starter chat lacks parallelize consent, and remote-only orchestrators pass through to remote.start", async () => {
+    const parallelCards = [
+      { tag: "orchestrator", name: "Orchestrator", meta: true, may: "edit", models: ["sonnet-5"], efforts: {}, workers: { parallelize: true } },
+    ];
+    const store = {
+      list: () => parallelCards,
+      find: (/** @type {unknown} */ w) => parallelCards.find((c) => c.tag === String(w ?? "").trim().toLowerCase()) || null,
+    };
+    const r = rig({ agentCards: store, effective: { loop: { permissions: "edit" } } });
+    await r.threads.start("s1", { title: "Sub work", brief: "Work.", as: "orchestrator" });
+    assert.equal(r.made[0].settings.subagents?.parallelize, false, "holds parallelize off when starter chat has parallelize off");
+
+    /** @type {any[]} */
+    const got = [];
+    const started = { id: "st2", title: "Remote custom", model: "sonnet-5", effort: null, meta: { tag: "remote-only", name: "remote-only" }, folder: "/w", branch: null, shares: null, made: false, asked: false, notify: false, machine: { name: "Box", chat: "c10", mode: "edit", sent: "edit", copy: false, stays: { allows: 0, folders: 0 } } };
+    const r2 = rig({ agentCards: store, remote: { start: async (o) => (got.push(o), started) } });
+    await r2.threads.start("s1", { title: "Remote custom", brief: "Go.", machine: "Box", as: "remote-only" });
+    assert.equal(got[0].meta.tag, "remote-only", "remote-only orchestrator tag passed to remote.start for remote capability check");
+  });
+
+  test("refuses worker cards in as/meta:, unknown orchestrators, and meta-in-meta", async () => {
+    const r = rig({ agentCards });
+    await assert.rejects(r.threads.start("s1", { brief: "x", as: "reviewer" }), /worker agent, not an orchestrator/);
+    await assert.rejects(r.threads.start("s1", { brief: "x", model: "meta:reviewer" }), /worker agent, not an orchestrator/);
+    await assert.rejects(r.threads.start("s1", { brief: "x", as: "ghost" }), /no orchestrator is called "ghost"/);
+    await assert.rejects(r.threads.start("s1", { brief: "x", as: "orchestrator", model: "meta:bughunter" }), /another orchestrator cannot back one/);
+    await assert.rejects(r.threads.start("s1", { brief: "x", as: "orchestrator", model: "bughunter" }), /another orchestrator cannot back one/);
+  });
+
+  test("remote orchestrator thread forwards meta, preset models, and efforts to remote.start", async () => {
+    /** @type {any[]} */
+    const got = [];
+    const started = { id: "st1", title: "Remote orch", model: "sonnet-5", effort: "medium", meta: { tag: "orchestrator", name: "Orchestrator" }, folder: "/w", branch: null, shares: null, made: false, asked: false, notify: false, machine: { name: "Box", chat: "c9", mode: "edit", sent: "edit", copy: false, stays: { allows: 0, folders: 0 } } };
+    const r = rig({ agentCards, remote: { start: async (o) => (got.push(o), started) } });
+    const out = await r.threads.start("s1", { title: "Remote orch", brief: "Work.", machine: "Box", as: "orchestrator" });
+    assert.equal(out, started);
+    assert.deepEqual(got[0].meta, { tag: "orchestrator", name: "Orchestrator", may: "edit", shipped: undefined });
+    assert.deepEqual(got[0].models, ["opus-5", "sonnet-5", "claude-code/sonnet", "sonnet"]);
+    assert.deepEqual(got[0].efforts, { "opus-5": "high", "sonnet-5": "medium" });
   });
 });

@@ -350,13 +350,13 @@ describe("AH-C2: nothing in src reads what only an earlier build wrote", () => {
 });
 
 describe("AH-C5: the orchestration engine is gone, end to end (HarnessV3-AtHome P2)", () => {
-  // Teams took its place: a lead on the agent loop, its workers sub-agents. The engine's names, its settings, its tools
-  // and the word for it are out of the code, the docs, the scripts and the tests. A hit is one of them back.
+  // Teams took its place (a lead on the agent loop, its workers sub-agents), and orchestrators took Teams' (the owner's
+  // of 12-06: an orchestrator is a model of the picker's Orchestrators tab, its workers sub-agents). The engine's names,
+  // its settings, its tools and the word for it are out of the code, the docs, the scripts and the tests. A hit is one of
+  // them back. Orchestrators wear the word "orchestrator" and its short `orch`, so what stays banned is the engine's own
+  // word, "orchestration", with its settings, tools and headers below, each by its name.
   const GONE = [
-    /orchestrat/i,
-    /\borch(?:[A-Z]\w*|-\w+)?\b/,
-    /[a-z]Orch(?:[A-Z]\w*)?\b/,
-    /\bORCH(?:_[A-Z]+)*\b/,
+    /orchestration/i,
     /\bfilament_(?:task|ask_client|read)\b/,
     /\bdelegateOf\b/,
     /x-filament-delegate-of/,
@@ -387,5 +387,70 @@ describe("AH-C5: the orchestration engine is gone, end to end (HarnessV3-AtHome 
           for (const re of GONE) if (re.test(line)) hits.push(`${f}:${i + 1} ${re}`);
         });
     assert.deepEqual(hits.slice(0, 40), [], `${hits.length} hits`);
+  });
+});
+
+describe("Teams and their read-along are gone (the owner's of 12-06: Teams became orchestrators)", () => {
+  // What Teams left is read where a person's data still holds it (core/legacy-teams.js, app/teams-moved.js, an old team
+  // chat's transcript in conversation/past-teams.js); their modules, and the read-along that showed a lead looks at its
+  // workers, are out of the tree. A hit is one of them back, or a module that reaches for one.
+  const GONE_MODULES = [
+    "src/app/agent-lead.js",
+    "src/app/agent/beside-tool.js",
+    "src/app/agent/looks.js",
+    "src/app/agent/roster-words.js",
+    "src/app/agent/team-tools.js",
+    "src/app/commands/team.js",
+    "src/app/pipeline/stages/engine.js",
+    "src/app/teams-beside.js",
+    "src/core/beside.js",
+    "src/core/folded-teams.js",
+    "src/core/roster.js",
+    "src/core/teams-on.js",
+    "src/http/admin/beside.js",
+    "src/http/admin/teams.js",
+    "src/services/teams.js",
+    "src/ui/harness/conversation/beside-marks.js",
+    "src/ui/harness/conversation/in-charge.js",
+    "src/ui/harness/conversation/team-turns.js",
+    "src/ui/harness/lib/beside.js",
+    "src/ui/harness/lib/boards.js",
+    "src/ui/harness/lib/brief.js",
+    "src/ui/harness/lib/team.js",
+    "src/ui/harness/library/teams.js",
+    "src/ui/harness/panes/team-result.js",
+    "src/ui/harness/views/beside.js",
+    "src/ui/harness/views/board.js",
+    "src/ui/harness/views/brief.js",
+    "src/ui/harness/views/team.css",
+    "src/ui/harness/views/team.js",
+    "src/ui/harness/views/teams-home.js",
+    "src/ui/harness/views/teams.css",
+    "src/ui/harness/widgets/hand.js",
+    "src/ui/harness/widgets/team.js",
+    "src/ui/lib/teams-on.js",
+  ];
+  const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+  /** @param {string} at @returns {string[]} */
+  const walk = (at) => readdirSync(at, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(at, e.name)) : [join(at, e.name)]));
+
+  // (fails before: yes — every one of them was in the tree, and the server, the loop and the harness imported them)
+  test("no module of Teams or of the read-along is in the tree, and none is imported or linked", () => {
+    const here = GONE_MODULES.filter((f) => readdirSync(join(ROOT, dirname(f))).includes(f.split("/").pop() || ""));
+    assert.deepEqual(here, []);
+    const names = GONE_MODULES.map((f) => f.split("/").pop());
+    const files = ["src", "test", "scripts", "bin"].flatMap((d) => walk(join(ROOT, d))).filter((f) => /\.(?:js|mjs|html)$/.test(f) && !f.includes(`${join("harness", "vendor")}`));
+    /** @type {string[]} */
+    const hits = [];
+    for (const f of files) {
+      const text = readFileSync(f, "utf8");
+      for (const m of text.matchAll(/(?:\bfrom\s+|\bimport\s*\(?\s*|<link[^>]*href=|<script[^>]*src=)["']([^"']+)["']/g)) {
+        const target = m[1].split("/").pop();
+        // The page's own links name the server's paths: /ui/… is src/ui/….
+        const at = m[1].startsWith("/ui/") ? join(ROOT, "src", m[1]) : resolve(dirname(f), m[1]);
+        if (names.includes(target) && GONE_MODULES.includes(relative(ROOT, at).split("\\").join("/"))) hits.push(`${relative(ROOT, f)}: ${m[1]}`);
+      }
+    }
+    assert.deepEqual(hits, []);
   });
 });

@@ -30,7 +30,6 @@ export function workspaceSetting(sub) {
  * @property {"loop" | "acp"} engine  Filament's loop, or a coding agent
  * @property {boolean} [noRepo]  the folder is in no repository, or one with no commit yet
  * @property {boolean} [checked]  a worker or a graph task with a check, or a brief or card that names commands
- * @property {boolean} [attempt]  one of several attempts at one brief
  * @property {boolean} [hooks]  the session has hooks on write, edit or read
  * @property {boolean} [localMcp]  it has MCP servers that run on this computer, started in its folder at its first step
  * @property {readonly (number | null)[]} [moves]  its card's newest launches in this repository, newest last: how many
@@ -52,7 +51,6 @@ export function workspaceKind(a) {
   if (a.setting === "patch" || a.setting === "worktree") return { kind: a.setting, rule: 4, why: `the chat's setting says ${a.setting}` };
   if (a.may === "copy") return { kind: "worktree", rule: 6, why: "it runs in a copy that keeps nothing" };
   if (a.checked) return { kind: "worktree", rule: 7, why: "it runs commands: a check, or its brief's" };
-  if (a.attempt) return { kind: "worktree", rule: 8, why: "one of several attempts" };
   if (a.hooks) return { kind: "worktree", rule: 9, why: "the session has hooks on its file tools" };
   const last = (a.moves || []).slice(-MOVED_LAUNCHES);
   if (last.length === MOVED_LAUNCHES && last.every((n) => n != null && n <= MOVED_WITHIN)) return { kind: "worktree", rule: 10, why: `its card's last ${MOVED_LAUNCHES} launches here each moved to a worktree within ${MOVED_WITHIN} calls` };

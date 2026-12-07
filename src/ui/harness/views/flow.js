@@ -1,6 +1,6 @@
 // @ts-check
 // A flow on the page (HarnessV4_Flow_Plan F5; its F0 mock, HarnessV4_Flow_Plan-mock.html; HarnessV4_OneAgent_Plan
-// OA3, OA4): the person's agents and teams, and their own review, in steps beside the chat, which run top to bottom — a
+// OA3, OA4): the person's agents and orchestrators, and their own review, in steps beside the chat, which run top to bottom — a
 // step's boxes side by side, each step with its why, each box with what it needs — and wear cyan (orange while the
 // flow waits for you, gray once stopped). One card draws a flow wherever it shows: its head (the tile, where it stands,
 // its title), what it waits for — a restart's Go on, a gate's verdict with Send back, Go on anyway and Stop, your
@@ -27,10 +27,10 @@ import { toggle } from "../lib/fields.js";
 import { kids } from "../widgets/kit.js";
 import { doneMark } from "../lib/marks.js";
 import { cardIcon, cardTone } from "../lib/agent-cards.js";
-import { leadLook } from "../lib/brief.js";
+import { leadLook } from "../lib/agent-words.js";
 import {
-  BRING_FAILED_WORDS, BRING_WORDS, COUNT_HELD_WORDS, DRAFT_NOTE, FLOW_HOME, KIND_TIPS, KIND_WORDS, START_WAYS, TELL_WORDS, agentActs, backOffers, boxBadge, boxLine, boxOf, boxesOf,
-  bringFailed, bringNote, countNote, endWords, ended, flowFig, flowOfItem, gateWords, isLive, money, moveBox, needsWords, needsYou, placeNote, placeWords, savedLine, statusOf, stepNow,
+  BRING_FAILED_WORDS, BRING_WORDS, COUNT_HELD_WORDS, DRAFT_NOTE, FLOW_HOME, KIND_TIPS, KIND_WORDS, START_WAYS, TELL_WORDS, agentActs, backOffers, boxBadge, boxKindKey, boxLine, boxOf, boxesOf,
+  bringFailed, bringNote, chatRunOf, countNote, endWords, ended, flowFig, flowOfItem, gateWords, goesOnInChat, isChatBox, isLive, money, moveBox, needsWords, needsYou, placeNote, placeWords, savedLine, statusOf, stepNow,
   stepsBody, sumLine, tookOf, worksWords, writeTip,
 } from "../lib/flow.js";
 import { menu } from "../lib/ui.js";
@@ -43,15 +43,13 @@ import { motion } from "../bar-flight.js";
 /** @typedef {import("../lib/flow.js").Flow} Flow */
 /** @typedef {import("../lib/flow.js").FlowBox} FlowBox */
 /** @typedef {import("../lib/flow.js").FlowRoutes} FlowRoutes */
-/** @typedef {{ tag: string, name: string, kind?: string, goodFor?: string, from?: string | null }} Card */
-/** @typedef {{ key: string, name: string, line?: string, readOnly?: boolean }} Team */
+/** @typedef {{ tag: string, name: string, kind?: string, goodFor?: string, may?: string, meta?: boolean, from?: string | null }} Card */
 
 /**
  * What a flow's card reads and does — the host's.
  * @typedef {{
  *   rows: () => Flow[],
  *   cards: () => Card[],
- *   teams: () => Team[],
  *   seats?: () => number | null,
  *   uncommitted?: () => import("../lib/flow.js").Uncommitted | null,
  *   recount?: () => void,
@@ -59,12 +57,11 @@ import { motion } from "../bar-flight.js";
  *   editBox?: (flow: Flow, step: number, index: number | null) => void,
  *   save?: (flow: Flow) => void,
  *   openThread: (id: string) => void,
- *   openTeam: (id: string) => void,
+ *   openChat?: (id: string) => void,
  *   openFlow: (id: string) => void,
  *   putBack?: (words: string) => void,
  *   saved?: () => import("../lib/flow.js").SavedFlow[] | null,
  *   loadSaved?: () => void,
- *   teamsOn?: () => boolean,
  *   created?: (flow: Flow) => void,
  *   now?: () => number,
  *   every?: (fn: () => void, ms: number) => () => void,
@@ -73,19 +70,18 @@ import { motion } from "../bar-flight.js";
  * }} FlowIO  `press`: a route called through the host — the flow it answers stands in the list at once, a refusal is
  *   said; null where it was refused; `editBox`: a box's sheet (views/flow-sheet.js), `index` null for a new box at the
  *   step's end, a `step` past the last for a new step; `save`: Save as a flow…'s sheet; `openThread`: an agent box's
- *   thread on the Agents tab; `openTeam`: a team box's chat; `openFlow`: the flow's row on the Agents tab;
+ *   thread on the Agents tab; `openChat`: an orchestrator box's chat (a legacy team box's too); `openFlow`: the flow's row on the Agents tab;
  *   `putBack`: Discard's words back in the message box; `saved`: the saved flows, null until read, and `loadSaved`
  *   reads them; `created`: a flow drawn by hand or from a saved one; `changes`: what the list saw change in a flow a
- *   moment ago, played on its card (flow-moves.js); `live`: what a box at work does now — its agent's round and tool,
- *   a team's workers — null where it is not known; `every`: a clock that calls `fn` each `ms` until the stop it answers
+ *   moment ago, played on its card (flow-moves.js); `live`: what a box at work does now — its agent's round and tool
+ *   — null where it is not known; `every`: a clock that calls `fn` each `ms` until the stop it answers
  *   is called, the page's own where none is given; `uncommitted`: the count of uncommitted files a draft's worktree
  *   would leave in the chat's folder (lib/flow.js `bringNote`, `countNote`): whether it is asked now, which holds Start,
  *   and why it failed; `recount`: Count again, after a failed one
  */
 /**
- * What a box at work does now (the Designer's of 10-28): its agent's round, the tool it runs or its newest words; a
- * team box, its workers at work and waiting.
- * @typedef {{ round?: number, tool?: { name: string, args?: string } | null, words?: string, team?: string }} BoxLive
+ * What a box at work does now (the Designer's of 10-28): its agent's round, the tool it runs or its newest words.
+ * @typedef {{ round?: number, tool?: { name: string, args?: string } | null, words?: string }} BoxLive
  */
 /**
  * A box at work's live line, kept across the card's draws: its words and its tool, the box they say, and what each said
@@ -130,16 +126,19 @@ export function createFlowCards(io, o = {}) {
   /** A link-styled press. @param {string} label @param {string} title @param {() => void} fn */
   const link = (label, title, fn) => mk("button", { class: "br-link", type: "button", title, onclick: fn }, label, glyph("chevronRight", "br-link-ic"));
 
-  /** A box's face: its card's glyph and colour, a team's with its crown, your review's. @param {Pick<FlowBox, "kind" | "agent">} b @param {string} size */
+  /** A box's face: its card's glyph and colour (an orchestrator wears its crown/bug), a legacy team's, or your review's. @param {Pick<FlowBox, "kind" | "agent" | "meta">} b @param {string} size */
   const faceOf = (b, size) => {
-    if (b.kind === "team") {
+    if (b.kind === "review") return mk("span", { class: `pf ${size} t-gray`, "aria-hidden": "true" }, glyph("user", "pf-ic"));
+    const c = io.cards().find((x) => x.tag === b.agent) || null;
+    if (c) return mk("span", { class: `pf ${size} t-${cardTone(c)}`, "aria-hidden": "true" }, glyph(cardIcon(c), "pf-ic"));
+    if (b.kind === "team" || b.meta) {
       const look = leadLook(b.agent);
       return mk("span", { class: `pf ${size} t-${look.tone}`, "aria-hidden": "true" }, glyph(look.icon, "pf-ic"), glyph("crown", "pf-crown"));
     }
-    if (b.kind === "review") return mk("span", { class: `pf ${size} t-gray`, "aria-hidden": "true" }, glyph("user", "pf-ic"));
-    const c = io.cards().find((x) => x.tag === b.agent) || null;
-    return mk("span", { class: `pf ${size} t-${c ? cardTone(c) : "gray"}`, "aria-hidden": "true" }, glyph(c ? cardIcon(c) : "bot", "pf-ic"));
+    return mk("span", { class: `pf ${size} t-gray`, "aria-hidden": "true" }, glyph("bot", "pf-ic"));
   };
+  /** Open a linked orchestrator (or legacy team) chat. @param {string} id */
+  const openBoxChat = (id) => io.openChat?.(id);
 
   /** @type {Map<string, CardState>} */
   const states = new Map();
@@ -211,7 +210,7 @@ export function createFlowCards(io, o = {}) {
         mk("div", { class: "fl-goal", title: f.goal }, `“${f.title}”`)),
       ...kids([
         where === "dock" && f.state !== "draft" ? link("Open its steps", "The flow on the Agents tab: each box, what it was handed and its answer", () => io.openFlow(f.id)) : null,
-        stops ? button("Stop", f.drives ? "Stop the flow: every box at work stops; what is done stays, and your agent hears it" : "Stop the flow: every box at work stops, as a team or an agent stops; what is done stays", () => void io.press((r) => r.stop(f.id)), { icon: "square" }) : null,
+        stops ? button("Stop", f.drives ? "Stop the flow: every box at work stops; what is done stays, and your agent hears it" : "Stop the flow: every box at work stops, as an orchestrator or an agent stops; what is done stays", () => void io.press((r) => r.stop(f.id)), { icon: "square" }) : null,
       ]));
   };
 
@@ -227,9 +226,9 @@ export function createFlowCards(io, o = {}) {
   };
 
   /**
-   * A box at work's live line (the Designer's of 10-28): "at work · round 4 · 1m 12s" — a team's "its lead · 2 at work
-   * · 3m 10s" — and under it the tool its agent runs, else its newest words, else Thinking…; kept across the card's
-   * draws and said again in place as its agent moves and each second (`live`).
+   * A box at work's live line (the Designer's of 10-28): "at work · round 4 · 1m 12s" — an orchestrator's "its
+   * orchestrator and workers at work · 3m 10s" — and under it the tool its agent runs, else its newest words, else
+   * Thinking…; kept across the card's draws and said again in place as its agent moves and each second (`live`).
    * @param {FlowBox} b @param {CardState} s @param {"pane" | "dock"} where
    */
   const liveOf = (b, s, where) => {
@@ -269,12 +268,13 @@ export function createFlowCards(io, o = {}) {
     const x = io.live?.(b) || null;
     const took = b.startedAt ? formatWorkedFor(now() - b.startedAt) : "";
     const sent = b.sentBack ? `sent back${b.sentBack > 1 ? ` ${b.sentBack} times` : ""}` : "";
-    const words = b.kind === "team"
-      ? [sent, x?.team ? `its lead · ${x.team}` : "its lead and its workers at work", took]
+    const chatBox = isChatBox(b);
+    const words = chatBox
+      ? [sent, "its orchestrator and workers at work", took]
       : [sent, "at work", x?.round ? `round ${x.round}` : "", took];
     const said = words.filter(Boolean).join(" · ");
     if (n.said !== said) n.line.replaceChildren((n.said = said));
-    const doing = b.kind === "team" || !x ? "" : x.tool ? x.tool : String(x.words || "").trim().split("\n").filter(Boolean).at(-1) || "Thinking…";
+    const doing = chatBox || !x ? "" : x.tool ? x.tool : String(x.words || "").trim().split("\n").filter(Boolean).at(-1) || "Thinking…";
     const did = doing ? JSON.stringify(doing) : "";
     if (n.did === did && n.did) return;
     n.did = did;
@@ -334,7 +334,7 @@ export function createFlowCards(io, o = {}) {
       mk("div", { class: "fl-callout-t" }, mk("b", {}, "Stopped by a restart"),
         mk("div", {}, f.drives
           ? `Filament restarted while step ${stepNow(f) + 1} ran. Your agent's turn goes on by itself and may retry or skip what was cut; Go on resumes it all yourself.`
-          : `Filament restarted while step ${stepNow(f) + 1} ran. Nothing goes on by itself. Go on resumes its team boxes where they were cut, starts its cut asks again, and runs the steps after them.`)),
+          : `Filament restarted while step ${stepNow(f) + 1} ran. Nothing goes on by itself. Go on resumes its orchestrator boxes where they were cut, starts its cut asks again, and runs the steps after them.`)),
       button("Go on", "Resume the boxes the restart cut, then the steps after them", () => void io.press((r) => r.goOn(f.id)), { primary: true, icon: "play" }));
 
   /** The line went with a decision: gone from both places. @param {CardState} s */
@@ -392,7 +392,7 @@ export function createFlowCards(io, o = {}) {
         mk("span", { class: "tg-badge is-asking" }, "Waits for you")),
       b.words ? mk("p", { class: "fl-gate-why" }, b.words) : null,
       ...reads.map((x) => x.result?.text
-        ? mk("details", { class: "fl-read" }, mk("summary", {}, `Read ${x.name}'s ${x.gate ? "verdict and answer" : x.kind === "team" ? "reply" : "answer"}`), mk("div", { class: "fl-ans" }, x.result.text))
+        ? mk("details", { class: "fl-read" }, mk("summary", {}, `Read ${x.name}'s ${x.gate ? "verdict and answer" : isChatBox(x) ? "reply" : "answer"}`), mk("div", { class: "fl-ans" }, x.result.text))
         : mk("p", { class: "fl-q" }, `${x.name}: ${x.state === "skipped" ? "skipped, it handed on nothing" : "no answer"}`)),
       mk("label", { class: "fl-field", "data-writes": "" }, mk("span", { class: "fl-field-l" }, "Your line: it goes on with the flow, or with what you send back"), fx.line),
       mk("div", { class: "fl-foot" },
@@ -423,23 +423,25 @@ export function createFlowCards(io, o = {}) {
       b.error ? mk("p", { class: "fl-gate-why" }, b.error[0].toUpperCase() + b.error.slice(1)) : null,
       bring ? mk("p", { class: "fl-note" }, glyph("gitFork", "fl-note-ic"), BRING_FAILED_WORDS.note) : null,
       mk("div", { class: "fl-foot" },
-        button("Retry", bring ? "Its worktree is made again, and the copy of your uncommitted edits tried again" : b.kind === "team" ? "Its chat goes on from where it stopped" : "It starts again, handed the same", () => act(f, b.id, "retry"), { primary: true, icon: "rotateCcw" }),
+        button("Retry", bring ? "Its worktree is made again, and the copy of your uncommitted edits tried again" : goesOnInChat(b) ? "Its chat goes on from where it stopped" : "It starts again, handed the same", () => act(f, b.id, "retry"), { primary: true, icon: "rotateCcw" }),
         bring ? retryWithout(f, b) : null,
         button("Skip", "It hands on nothing; the boxes after it are told it was skipped", () => act(f, b.id, "skip")),
         button("Stop the flow", "Every box at work stops; what is done stays", () => void io.press((r) => r.stop(f.id)), { quiet: true })));
   };
 
-  /** A team box whose lead asks you, or whose reply ends on a question (FL-D18): nothing is handed on until it ends. @param {Flow} f @param {FlowBox} b */
-  const asksOf = (f, b) =>
-    mk("div", { class: "fl-gate is-asks", role: "group", "aria-label": `${b.name} asks you` },
+  /** An orchestrator (or legacy team) box that asks you, or whose reply ends on a question (FL-D18): nothing is handed on until it ends. @param {Flow} f @param {FlowBox} b */
+  const asksOf = (f, b) => {
+    const cid = chatRunOf(b);
+    return mk("div", { class: "fl-gate is-asks", role: "group", "aria-label": `${b.name} asks you` },
       mk("div", { class: "fl-gate-top" }, faceOf(b, "s32"),
         mk("div", { class: "fl-gate-ht" }, mk("b", {}, `${b.name} asks you`), mk("div", { class: "fl-q" }, `step ${(boxOf(f, b.id)?.step ?? 0) + 1} · it hands on nothing until it ends`)),
         mk("span", { class: "tg-badge is-asking" }, "Asks you")),
       b.error ? mk("p", { class: "fl-gate-why" }, b.error[0].toUpperCase() + b.error.slice(1)) : null,
       b.result?.text ? mk("div", { class: "fl-ans is-short" }, b.result.text) : null,
       mk("div", { class: "fl-foot" },
-        b.run?.team ? button("Open its chat to answer", "Answer in its chat: its next reply is handed on", () => io.openTeam(String(b.run?.team)), { primary: true, reads: true }) : null,
-        b.kind === "team" && b.result ? button("Hand on anyway", "Its reply goes on as its result, question and all", () => act(f, b.id, "hand-on")) : null));
+        cid ? button("Open its chat to answer", "Answer in its chat: its next reply is handed on", () => openBoxChat(cid), { primary: true, reads: true }) : null,
+        isChatBox(b) && b.result ? button("Hand on anyway", "Its reply goes on as its result, question and all", () => act(f, b.id, "hand-on")) : null));
+  };
 
   /** What the flow waits for now, as a card of its own: a restart's, a gate's, a held box's, your review, a box that asks. @param {Flow} f @param {"pane" | "dock"} where */
   const waitsOf = (f, where) => {
@@ -498,10 +500,12 @@ export function createFlowCards(io, o = {}) {
     const badge = boxBadge(b);
     const asks = b.state === "asking" || (f.hold?.box === b.id && f.state === "holds");
     const working = !draft && b.state === "working";
+    const kk = boxKindKey(b);
+    const chatBox = isChatBox(b);
     const tags = kids([
-      mk("span", { class: "fl-tag", title: KIND_TIPS[b.kind] }, KIND_WORDS[b.kind]),
+      mk("span", { class: "fl-tag", title: KIND_TIPS[kk] }, KIND_WORDS[kk]),
       b.writes ? mk("span", { class: "fl-tag is-write", title: writeTip(b) }, glyph("pencil", "fl-tag-ic"), "writes") : null,
-      (b.kind === "team" && !b.writes) || (b.kind === "agent" && b.readOnly) ? mk("span", { class: "fl-tag", title: "Changes no file" }, glyph("eye", "fl-tag-ic"), "reads only") : null,
+      (chatBox && !b.writes) || (!chatBox && b.kind === "agent" && b.readOnly) ? mk("span", { class: "fl-tag", title: "Changes no file" }, glyph("eye", "fl-tag-ic"), "reads only") : null,
       b.gate ? mk("span", { class: "fl-tag is-gate", title: "The next step waits for its verdict" }, glyph("shieldAlert", "fl-tag-ic"), "gate") : null,
     ]);
     const press = () => {
@@ -575,7 +579,9 @@ export function createFlowCards(io, o = {}) {
     const live = isLive(b);
     const open = !ended(f) && f.state !== "draft";
     const nextStarted = f.steps.slice(at + 1).some((st) => st.boxes.some((x) => x.state !== "waits"));
-    const answerWord = b.gate ? "Its verdict and answer" : b.kind === "team" ? "The reply it ended on" : b.kind === "review" ? "What you said" : "Its answer";
+    const chatBox = isChatBox(b);
+    const cid = chatRunOf(b);
+    const answerWord = b.gate ? "Its verdict and answer" : chatBox ? "The reply it ended on" : b.kind === "review" ? "What you said" : "Its answer";
     const readWhole = async () => {
       if (s.reading.has(b.id)) return;
       s.reading.add(b.id);
@@ -588,7 +594,7 @@ export function createFlowCards(io, o = {}) {
     return mk("div", { class: `fl-detail${b.state === "asking" ? " is-asks" : ""}`, "data-detail": b.id },
       mk("div", { class: "fl-d-top" }, faceOf(b, "s32"),
         mk("div", { class: "fl-d-who" }, mk("b", {}, b.name),
-          mk("div", { class: "fl-q" }, [b.gate ? "the flow's gate" : b.kind === "review" ? "your review" : b.kind === "agent" ? (b.readOnly ? "an agent, reading only" : "an agent at its card's level") : b.writes ? "a team that writes" : "a team that reads only", `step ${at + 1}`, b.state === "done" && b.endedAt ? ["done", tookOf(b, t) ? `in ${tookOf(b, t)}` : ""].join(" ").trim() : "", money(b.usd)].filter(Boolean).join(" · "))),
+          mk("div", { class: "fl-q" }, [b.gate ? "the flow's gate" : b.kind === "review" ? "your review" : chatBox ? (b.writes ? "an orchestrator that writes" : "an orchestrator that reads only") : b.readOnly ? "a worker agent, reading only" : "a worker agent at its card's level", `step ${at + 1}`, b.state === "done" && b.endedAt ? ["done", tookOf(b, t) ? `in ${tookOf(b, t)}` : ""].join(" ").trim() : "", money(b.usd)].filter(Boolean).join(" · "))),
         mk("span", { class: `tg-badge ${badge.cls}` }, badge.words)),
       b.error && b.state !== "done" ? mk("p", { class: "fl-note is-warn" }, glyph("info", "fl-note-ic"), b.error[0].toUpperCase() + b.error.slice(1)) : null,
       bringFailed(f, b) ? mk("p", { class: "fl-note" }, glyph("gitFork", "fl-note-ic"), BRING_FAILED_WORDS.note) : null,
@@ -597,7 +603,7 @@ export function createFlowCards(io, o = {}) {
       ...kids([b.words ? mk("div", { class: "fl-d-sect" }, b.kind === "review" ? "What you look at" : "Asked") : null, b.words ? mk("p", { class: "fl-d-words" }, b.words) : null]),
       mk("div", { class: "fl-d-sect" }, b.kind === "review" ? "It shows you" : "Handed"),
       mk("div", { class: "fl-handed" }, mk("span", { class: "fl-hchip", title: f.goal }, glyph("user"), "your words"),
-        ...before.map((x) => mk("span", { class: `fl-hchip${x.box.state === "skipped" ? " is-skipped" : ""}`, title: x.box.state === "skipped" ? "Skipped: it handed on nothing" : `Its ${x.box.gate ? "verdict and answer" : "result"}, whole up to 60,000 characters` }, faceOf(x.box, "s16"), x.box.state === "skipped" ? `${x.box.name}: skipped` : `${x.box.name}'s ${x.box.gate ? "verdict" : x.box.kind === "team" ? "reply" : "answer"}`))),
+        ...before.map((x) => mk("span", { class: `fl-hchip${x.box.state === "skipped" ? " is-skipped" : ""}`, title: x.box.state === "skipped" ? "Skipped: it handed on nothing" : `Its ${x.box.gate ? "verdict and answer" : "result"}, whole up to 60,000 characters` }, faceOf(x.box, "s16"), x.box.state === "skipped" ? `${x.box.name}: skipped` : `${x.box.name}'s ${x.box.gate ? "verdict" : isChatBox(x.box) ? "reply" : "answer"}`))),
       text ? mk("div", { class: "fl-d-sect" }, answerWord) : null,
       text ? mk("div", { class: "fl-ans" }, text) : null,
       b.result?.more && whole == null ? mk("button", { class: "br-link", type: "button", onclick: () => void readWhole() }, s.reading.has(b.id) ? "Reading…" : `Read it whole: ${Number(b.result.chars || 0).toLocaleString("en-US")} characters`, glyph("chevronDown", "br-link-ic")) : null,
@@ -607,10 +613,10 @@ export function createFlowCards(io, o = {}) {
         ...b.past.map((p) => mk("div", { class: "fl-past" }, mk("b", {}, p.verdict?.go ? "Verdict: go" : p.verdict ? `Verdict: not yet${p.verdict.why ? ` — ${p.verdict.why}` : ""}` : "No verdict"), mk("div", { class: "fl-ans is-short" }, p.text)))) : null,
       mk("div", { class: "fl-foot" }, ...kids([
         b.run?.sub ? button("Open its thread", "Its whole exchange, on the Agents tab", () => io.openThread(String(b.run?.sub)), { reads: true }) : null,
-        b.run?.team ? button(b.state === "asking" ? "Open its chat to answer" : "Open its chat", "Its team chat: its lead, its workers, its questions", () => io.openTeam(String(b.run?.team)), { primary: b.state === "asking" }) : null,
-        open && b.kind === "team" && b.state === "asking" && b.result ? button("Hand on anyway", "Its reply goes on as its result, question and all", () => act(f, b.id, "hand-on")) : null,
-        open && b.kind === "team" && b.state === "done" && !nextStarted && f.state !== "holds" ? button("Hand on its newest reply", "What its lead said last in its chat becomes its result, before the next step starts", () => act(f, b.id, "take")) : null,
-        open && (b.state === "failed" || b.state === "stopped" || b.state === "cut") ? button("Retry", bringFailed(f, b) ? "Its worktree is made again, and the copy of your uncommitted edits tried again" : b.kind === "team" ? "Its chat goes on from where it stopped" : "It starts again, handed the same", () => act(f, b.id, "retry"), { primary: true, icon: "rotateCcw" }) : null,
+        cid ? button(b.state === "asking" ? "Open its chat to answer" : "Open its chat", "Its linked thread chat: its workers and questions", () => openBoxChat(cid), { primary: b.state === "asking", reads: true }) : null,
+        open && chatBox && b.state === "asking" && b.result ? button("Hand on anyway", "Its reply goes on as its result, question and all", () => act(f, b.id, "hand-on")) : null,
+        open && chatBox && b.state === "done" && !nextStarted && f.state !== "holds" ? button("Hand on its newest reply", "What it said last in its chat becomes its result, before the next step starts", () => act(f, b.id, "take")) : null,
+        open && (b.state === "failed" || b.state === "stopped" || b.state === "cut") ? button("Retry", bringFailed(f, b) ? "Its worktree is made again, and the copy of your uncommitted edits tried again" : goesOnInChat(b) ? "Its chat goes on from where it stopped" : "It starts again, handed the same", () => act(f, b.id, "retry"), { primary: true, icon: "rotateCcw" }) : null,
         open && bringFailed(f, b) ? retryWithout(f, b) : null,
         open && live ? button("Stop", "Stop this box: the flow holds at it, with Retry, Skip and Stop", () => act(f, b.id, "stop")) : null,
         open && b.state !== "done" && b.state !== "skipped" ? button("Skip", "It hands on nothing; the boxes after it are told it was skipped", () => act(f, b.id, "skip"), { quiet: true }) : null,
@@ -683,7 +689,7 @@ export function createFlowCards(io, o = {}) {
         e?.send ? button("Send its end", "One message to your agent: a line for each box and the last step's results whole", () => void io.press((r) => r.send(f.id)), { primary: true }) : null,
         io.save ? button("Save as a flow…", "Keep its steps to start again on other words", () => io.save?.(f)) : null,
         mk("span", { class: "th-sp" }),
-        button("Remove", "Take it off this chat's list; its boxes' threads and team chats stay", () => void io.press((r) => r.remove(f.id)), { quiet: true }),
+        button("Remove", "Take it off this chat's list; its boxes' threads and chats stay", () => void io.press((r) => r.remove(f.id)), { quiet: true }),
       ])),
     ]);
   };
@@ -781,7 +787,7 @@ const flash = (el, cls, ms) => {
 };
 
 /**
- * The Agents tab's pane for a flow's row (U13-D5's teams part): that flow whole; for the Flows row, a new flow by hand
+ * The Agents tab's pane for a flow's row (U13-D5's parts): that flow whole; for the Flows row, a new flow by hand
  * or from a saved one (F6), and the saved flows. The Flows row's home is drawn again at each key typed into its field,
  * each press on a start and each read of the saved flows, in place (dom.js `morphChildren`), its rows, Forget and New
  * flow keyed by what they are, so the one under a resting pointer is the element that stood: its hover holds and a
@@ -809,8 +815,8 @@ export function createFlowPane(io, cards, o = {}) {
   let chat = null;
   let shown = "";
 
-  /** The name a saved box shows, from the person's agents and teams; your review's own. @param {{ kind: string, agent: string }} b */
-  const nameOf = (b) => (b.kind === "review" ? "Your review" : (b.kind === "team" ? io.teams().find((t) => t.key === b.agent)?.name : io.cards().find((c) => c.tag === b.agent)?.name) || b.agent);
+  /** The name a saved box shows, from the person's worker agents and orchestrators; your review's own. @param {{ kind: string, agent: string }} b */
+  const nameOf = (b) => (b.kind === "review" ? "Your review" : io.cards().find((c) => c.tag === b.agent)?.name || b.agent);
 
   const make = async () => {
     const words = String(goal.value || "").trim();
@@ -826,13 +832,8 @@ export function createFlowPane(io, cards, o = {}) {
   };
 
   function paintHome() {
-    const kept = io.saved?.() ?? null;
-    if (kept == null) io.loadSaved?.();
-    // While Settings › Experimental's Teams switch is off (`teamsOn`) a saved flow with a team box is no start: its
-    // Start would be refused.
-    const teams = io.teamsOn?.() !== false;
-    const saved = kept && (teams ? kept : kept.filter((s) => !s.steps.some((st) => st.boxes.some((b) => b.kind === "team"))));
-    if (!teams && from && saved && !saved.some((s) => s.key === from)) from = "";
+    const saved = io.saved?.() ?? null;
+    if (saved == null) io.loadSaved?.();
     const words = String(goal.value || "").trim();
     const row = (/** @type {string} */ key, /** @type {string} */ name, /** @type {string} */ line, /** @type {any} */ extra = null) =>
       mk("div", { class: `fl-from${from === key ? " is-on" : ""}`, role: "radio", "aria-checked": from === key ? "true" : "false", tabindex: "0", "data-key": `from:${key}`, onclick: () => { from = key; paintHome(); } },
@@ -842,7 +843,7 @@ export function createFlowPane(io, cards, o = {}) {
     drawIn(el, kids([
       mk("div", { class: "fl-head", "data-key": "head" }, mk("span", { class: "fl-tile" }, glyph("waypoints")),
         mk("div", { class: "fl-ht" }, mk("h3", { class: "tv-h is-big" }, "Flows"),
-          mk("p", { class: "bes-line" }, `${teams ? "Your agents and teams" : "Your agents"} in steps beside this chat. A step's boxes run side by side; each box is handed your words and the results of the boxes it needs; a gate, or your own review, holds the steps after it for your word. Nothing runs until you press Start. Or type /flow and your words in the message box: your agent designs it for you.`))),
+          mk("p", { class: "bes-line" }, "Your agents and orchestrators in steps beside this chat. A step's boxes run side by side; each box is handed your words and the results of the boxes it needs; a gate, or your own review, holds the steps after it for your word. Nothing runs until you press Start. Or type /flow and your words in the message box: your agent designs it for you."))),
       goalField,
       mk("div", { class: "fl-d-sect", "data-key": "from", "data-writes": "" }, "Start from"),
       mk("div", { class: "fl-froms", role: "radiogroup", "aria-label": "Start from", "data-key": "froms", "data-writes": "" },

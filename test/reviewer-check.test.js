@@ -104,7 +104,7 @@ describe("a coding agent's sub-agent (Filament's tools over its MCP server)", ()
       checksOf: (/** @type {string} */ id) => (id === "sa_look" ? ["npm test"] : []),
       runCheck: async (/** @type {string} */ id) => (asked.push(id), { ok: /** @type {const} */ (true), text: "ran it" }),
     };
-    const tools = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: { get: () => null }, subagents: () => registry, membersOf: () => null });
+    const tools = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: { get: () => null }, subagents: () => registry });
     const at = (/** @type {any} */ ctx) => tools.list({ cwd: tmpdir(), upstream: "u", turn: null, graph: false, chain: "c1", ...ctx }).find((t) => t.name === RUN_CHECK) || null;
     assert.ok(at({ by: { id: "sa_look", exchange: 1 } }), "a sub-agent holding a check");
     assert.equal(at({ by: { id: "sa_other", exchange: 1 } }), null, "one with none");

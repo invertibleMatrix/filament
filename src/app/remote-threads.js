@@ -98,6 +98,7 @@ const MODELS_SAID = 8;
  * of the lead's folder, `cwd`), whether its first reply comes back, the lead's mode now and its effective settings, and
  * what the lead's turn gives a start (`ctx`).
  * @typedef {{ starter: { id: string, title: string }, brief: string, title: string, machine: string, model: string | null, models: string[], effort: string | null,
+ *   efforts?: Record<string, string> | null, fallbackEffort?: string | null, meta?: { tag: string, name: string, may?: string, shipped?: boolean } | null,
  *   folder: string, cwd: string, notify: boolean, mode: string | null, effective: any, ctx: import("./threads.js").ThreadCtx }} RemoteStart
  */
 /**
@@ -109,7 +110,7 @@ const MODELS_SAID = 8;
  * in the lead's repository here (`repo`), the commit sent (`base`), and its bring backs (`back`). `start`: its start's
  * key, by which a restart knows that start was answered (`resume`).
  * @typedef {{ machine: { id: string, name: string }, chat: string, cwd: string, model: string, mode: string | null, copy: string | null, cursor: number, briefed: boolean,
- *   answered?: boolean, brief?: unknown[] | null, ended?: { why: string, at: number }, branch?: string, repo?: string, base?: string, back?: ThreadBack, start?: string }} RemoteThread
+ *   meta?: { tag: string, name: string }, answered?: boolean, brief?: unknown[] | null, ended?: { why: string, at: number }, branch?: string, repo?: string, base?: string, back?: ThreadBack, start?: string }} RemoteThread
  */
 /**
  * A thread's bring backs (`bringBack`): its newest capture brought here (`capture`, null before the first), its branch's
@@ -1035,6 +1036,14 @@ export function createRemoteThreads(deps) {
         throw refused(502, String(e?.message || e));
       }
       const name = at.machine.name;
+      if (o.meta) {
+        if (at.meta !== true)
+          throw refused(400, `${name} does not support orchestrator threads yet: update Filament on ${name}, or start a standard thread without as`);
+        if (!Array.isArray(at.orchestrators) || !at.orchestrators.includes(o.meta.tag)) {
+          const avail = Array.isArray(at.orchestrators) && at.orchestrators.length ? ` (available there: ${at.orchestrators.join(", ")})` : "";
+          throw refused(400, `"${o.meta.name}" (${o.meta.tag}) is not available on ${name}${avail}: pick an orchestrator on ${name}, create "${o.meta.tag}" in Library > Agents on ${name}, or start a standard thread with its instructions in the brief`);
+        }
+      }
       const model = o.model ? (at.models.includes(o.model) ? o.model : null) : (o.models.find((x) => at.models.includes(x)) ?? null);
       if (!model) {
         const said = at.models.slice(0, MODELS_SAID).join(", ");
@@ -1042,6 +1051,8 @@ export function createRemoteThreads(deps) {
         const what = o.model ? o.model : `this chat's model${o.models[0] ? ` (${o.models[0]})` : ""}`;
         throw refused(400, `${what} does not answer on ${name}${said ? `: name a model that does (${said}${more})` : ", and no model answers there now"}`);
       }
+      const rawCardEffort = !o.model && o.efforts && typeof o.efforts[model] === "string" ? o.efforts[model] : null;
+      const effort = o.effort ?? (rawCardEffort === "model" ? null : rawCardEffort || o.fallbackEffort || null);
       const mode = o.mode && /** @type {readonly string[]} */ (PERMISSION_MODES).includes(o.mode) ? o.mode : null;
       const runs = mode ? (at.modes?.[mode] ?? null) : null;
       const kept = threadKeepsOf(o.effective);
@@ -1072,7 +1083,8 @@ export function createRemoteThreads(deps) {
           throw refused(e?.said ? 403 : 502, String(e?.message || e));
         }
       }
-      const settings = { ...(o.effort ? { model: { effort: o.effort } } : {}), ...(mode ? { loop: { permissions: mode } } : {}) };
+      const modelSettings = { ...(effort ? { effort } : {}), ...(o.meta ? { meta: o.meta.tag } : {}) };
+      const settings = { ...(Object.keys(modelSettings).length ? { model: modelSettings } : {}), ...(mode ? { loop: { permissions: mode } } : {}) };
       const self = String(deps.self?.() || "");
       const lead = { chat: o.starter.id, title: o.starter.title.replace(/\s+/g, " ").trim().slice(0, THREAD_LIMITS.title), notify: o.notify, ...(kept.keeps ? { keeps: kept.keeps } : {}), ...(self ? { machine: self } : {}) };
       // The start's key, where that machine takes one, kept before it is asked: an answer lost on its way back, or a stop
@@ -1093,7 +1105,7 @@ export function createRemoteThreads(deps) {
       // brief is kept on it until that machine takes it, so a stop meanwhile can post it again (`settle`).
       const content = [briefBlock({ from: o.starter.id, title: o.starter.title, brief: o.brief })];
       /** @type {RemoteThread} */
-      const rt = { machine: at.machine, chat, cwd, model, mode: runs ?? mode, copy, cursor: 0, briefed: false, answered: false, brief: content, ...(key ? { start: key } : {}) };
+      const rt = { machine: at.machine, chat, cwd, model, mode: runs ?? mode, copy, cursor: 0, briefed: false, answered: false, brief: content, ...(o.meta ? { meta: { tag: o.meta.tag, name: o.meta.name } } : {}), ...(key ? { start: key } : {}) };
       /** @type {string | null} */
       let id = null;
       try {
@@ -1145,7 +1157,8 @@ export function createRemoteThreads(deps) {
         id: standIn,
         title: o.title,
         model,
-        effort: o.effort,
+        effort,
+        ...(o.meta ? { meta: { tag: o.meta.tag, name: o.meta.name } } : {}),
         folder: cwd,
         branch,
         shares: null,

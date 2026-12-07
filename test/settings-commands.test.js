@@ -53,7 +53,8 @@ describe("Phase 2B: the value grammar and name matching (D10/D9)", () => {
     const model = knobByName("model");
     assert.ok(!("path" in model) && "candidates" in model, "a name that is a group of settings too is no one setting");
     assert.ok(model.candidates.includes("context.compaction.model") && model.candidates.includes("model.name"));
-    assert.deepEqual(knobByName("mode"), { candidates: ["context.compaction.mode", "engine.mode"] });
+    // The engine's mode went with Teams: the compaction's is the one setting that ends so.
+    assert.deepEqual(knobByName("mode"), { path: "context.compaction.mode" });
     const near = knobByName("stubcharss");
     assert.ok(Array.isArray(near.suggestions) && near.suggestions.includes("context.view.stubChars"));
     assert.deepEqual(knobByName(""), { candidates: [] });
@@ -101,31 +102,6 @@ describe("Phase 2B: the command replies", () => {
     assert.match(again.text, /it was 400, from this session/);
   });
 
-  // (fails before: yes — /set on an engine knob said the value was set and no more, while the turns went on to the model)
-  test("/set on an engine knob says when the engine the session now names cannot run, and why; nothing when it can, or from any other knob", () => {
-    const teams = { find: (/** @type {unknown} */ t) => (t === "architect" ? { key: "architect", name: "Architect" } : null) };
-    const named = { model: "m-1", agent: { model: "m-1" } };
-    const harness = chainOf("h:cmd-engine");
-    const set = (/** @type {string} */ text) => {
-      const [name, ...value] = text.split(" ");
-      return settingsSetReply(svc, harness, { verb: "set", name, valueText: value.join(" "), raw: text }, { teams, named }).text;
-    };
-    // (fails before: yes — the words were the loop's off switch's, which the loop no longer has, the owner's of 11-09:
-    // a team no team store holds stands for an engine that cannot run)
-    const cannot = "This session's engine cannot run yet: engine.team names `nobody`, which is no team (/team lists them) — until it can, its turns go to the session's model.";
-    assert.doesNotMatch(set("engine.team nobody"), /cannot run yet/, "no team mode yet");
-    const mode = set("engine.mode team");
-    assert.match(mode, /^`engine\.mode` is /);
-    assert.ok(mode.includes(cannot), mode);
-    assert.doesNotMatch(set("context.compaction.keepWhole 2"), /cannot run yet/, "another knob's write says nothing of the engine");
-    assert.doesNotMatch(set("engine.mode model"), /cannot run yet/);
-    set("engine.team architect");
-    assert.doesNotMatch(set("engine.mode team"), /cannot run yet/, "with a team that is one, it can");
-    // A lead launches its workers with the agent tool: switching it off says the team cannot lead.
-    const off = set('loop.tools {"agent": false}');
-    assert.ok(off.includes("This session's engine cannot run yet: engine.mode is team but this session switched the agent tool off (loop.tools.agent) — a team's lead launches its workers with it — until it can, its turns go to the session's model."), off);
-  });
-
   test("/set: its usage, a value the session holds already, a bad value, an unknown or ambiguous name", () => {
     const chain = chainOf("h:cmd-2");
     const bare = settingsSetReply(svc, chain, { verb: "set", name: "", valueText: "", raw: "" });
@@ -140,7 +116,7 @@ describe("Phase 2B: the command replies", () => {
     assert.match(bad.text, /^memory\.turnTokens takes a whole number/);
     const unknown = settingsSetReply(svc, chain, { verb: "set", name: "foo", valueText: "1", raw: "" });
     assert.match(unknown.text, /There is no setting called `foo`\./);
-    const ambiguous = settingsSetReply(svc, chain, { verb: "set", name: "mode", valueText: "x", raw: "" });
+    const ambiguous = settingsSetReply(svc, chain, { verb: "set", name: "model", valueText: "x", raw: "" });
     assert.match(ambiguous.text, /matches more than one setting/);
   });
 
@@ -331,7 +307,7 @@ describe("Phase 2B: the commands in a harness chat, through the real pipeline", 
   // (fails before: yes — the commands asked memory's situation for the chat's session, and memory had made none: /set,
   // /settings, /preset, /team and /graph answered "No archive" (there is no /preset since the owner's of 11-07), /subagent that Filament could not identify the chat,
   // /autofit that its session was none of Filament's, and nothing was written, though the turn's header named the session)
-  test("in a chat memory leaves out, the commands reach the chat's session: /set writes its own layer, and /settings, /subagent, /team, /graph and /autofit answer for it", async () => {
+  test("in a chat memory leaves out, the commands reach the chat's session: /set writes its own layer, and /settings, /subagent, /graph and /autofit answer for it", async () => {
     const { up, shim, id, turn, close } = await harnessChat({ leftOut: true });
     try {
       up.reset();
@@ -339,14 +315,13 @@ describe("Phase 2B: the commands in a harness chat, through the real pipeline", 
       assert.equal(flatten(shim.app.memory.archive.chainSettings(id))["context.view.stubChars"], 200, "/set wrote the session's own layer");
       assert.match(await turn("/settings stubChars"), /^- in force: 200 · from this session$/m);
       assert.match(await turn("/subagent list"), /^No sub-agents in this session yet\./);
-      assert.match(await turn("/team"), /^\*\*Teams\*\* — this chat's turns go to your agent\./);
       assert.match(await turn("/graph"), /^\*\*Task graph\*\* — the agent has the tasks tool/);
       assert.match(await turn("/autofit status"), /^\/autofit already inside the margin: [\d,]+ \(its prompt and tools ≈[\d,]+, the history ≈\d+\) of a 200,000-token window/, "the session's own numbers, the loop's part said apart");
       assert.equal(up.received.length, 0, "no command reached the model");
       // The chat keeps its own turns (the decision of 11-02): each command answered on its session is a command turn of
       // its transcript, and none of them reaches a model's history.
       const turns = shim.app.memory.archive.getTurns(id);
-      assert.equal(turns.length, 6, "each command's turn");
+      assert.equal(turns.length, 5, "each command's turn");
       assert.ok(turns.every((/** @type {any} */ t) => t.meta?.command === true), "each a command's");
     } finally {
       await close();

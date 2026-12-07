@@ -9,8 +9,7 @@ import { h } from "../../lib/dom.js";
 import { api } from "../lib/api.js";
 import { confirmDialog, sheet } from "../lib/ui.js";
 import { pickPlace, placeChoices } from "../space/pick-place.js";
-import { state } from "../state.js";
-import { agentsPage } from "../../lib/teams-on.js";
+import { AGENTS_PAGE } from "../../lib/agents-page.js";
 
 /** A hook's moment, in the sheet's words: when it runs, without asking anyone. @param {{ event: string, matcher: string }} x */
 export function hookWhen(x) {
@@ -53,7 +52,7 @@ export function partsList(v, { hooksBox = null } = {}) {
   if (skillNames.length) rows.push(li(h("b", {}, count(skillNames.length, "skill")), " → skills the agent loads when a request matches: ", skillNames.join(", ")));
   const commands = (p.commands || []).map((/** @type {string} */ c) => `/${name}:${(c.split("/").pop() || c).replace(/\.md$/i, "")}`);
   if (commands.length) rows.push(li(h("b", {}, count(commands.length, "command")), " → skills you can type: ", commands.join(", ")));
-  if ((p.agents || []).length) rows.push(li(h("b", {}, count(p.agents.length, "agent")), ` → saved agents, tagged ${name}:<name>, in ${agentsPage(state.config)}`));
+  if ((p.agents || []).length) rows.push(li(h("b", {}, count(p.agents.length, "agent")), ` → saved agents, tagged ${name}:<name>, in ${AGENTS_PAGE}`));
   const hooks = runnableHooks(p.hooks);
   for (const x of hooks) rows.push(li(h("b", {}, "A hook"), " runs ", code(x.command), ` ${hookWhen(x)}, without asking`));
   if (hooks.length && hooksBox)

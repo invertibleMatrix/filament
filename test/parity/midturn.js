@@ -10,7 +10,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { keepComeBack, peekShellExits, runningShellsOf, stopShell } from "../../src/adapters/tools/hands.js";
-import { PROMPT } from "../../src/app/agent/prompt.js";
 import { WAITS_LONG_MS } from "../../src/app/agent/still-open.js";
 import { QUIET_MARK } from "../../src/core/quiet.js";
 import { STALE_MARK } from "../../src/core/drift.js";
@@ -18,7 +17,7 @@ import { judge, readingOf, scriptOf } from "../../src/core/parity/harness.js";
 import { trait } from "../../src/core/parity/traits.js";
 import { FIXTURES, anthropicReply } from "../helpers/app.js";
 import { gate, until } from "../helpers/wait.js";
-import { brainSays, script, systemOf } from "./stage.js";
+import { brainSays, script } from "./stage.js";
 
 /** @typedef {import("../../src/core/parity/harness.js").Probe} Probe */
 /** @typedef {import("../../src/core/parity/harness.js").Observation} Observation */
@@ -195,10 +194,10 @@ const ASKS = new Set(["cursor", "acp"]);
 const POOL = { subagents: { pool: [{ model: "brain-model", seats: 4 }] } };
 
 /**
- * A coding agent's turn that launches a background sub-agent (`LAUNCH`, or a worker a lead's `launch` names), once the
- * launch's answer reached the agent, as its fake logs it: the run names a call of Filament's tools by the tool only where
- * the agent says it (Claude Code, Codex). `then`: what the turn's prompt says ahead of the launch, which its fake does
- * after it; `after`: calls of Filament's tools its prompt names after the launch, made one after another (`~mcpthen`).
+ * A coding agent's turn that launches a background sub-agent (`LAUNCH`), once the launch's answer reached the agent, as
+ * its fake logs it: the run names a call of Filament's tools by the tool only where the agent says it (Claude Code,
+ * Codex). `then`: what the turn's prompt says ahead of the launch, which its fake does after it; `after`: calls of
+ * Filament's tools its prompt names after the launch, made one after another (`~mcpthen`).
  * @param {Stage} stage @param {AgentId} agent @param {string} id
  * @param {Record<string, unknown>} [launch] @param {string} [then] @param {[string, Record<string, unknown>][]} [after]
  */
@@ -217,11 +216,11 @@ async function launched(stage, agent, id, launch = LAUNCH, then = "", after = []
  * agent meanwhile is said in the wait's answer. `meanwhile`: what happens once the wait has begun — the sub-agent let go
  * to report among it; it is let go after, where it was not. An agent with no way into its running turn (`NO_WAY_IN`)
  * hears those calls in its prompt instead, after the launch, as its model would make them. A way in that refuses the
- * words never waits: its sub-agent is let go at once. `launch`: a lead's worker, launched instead. → what the turn left.
+ * words never waits: its sub-agent is let go at once. → what the turn left.
  * @param {Stage} stage @param {AgentId} agent @param {string} id @param {{ open: () => void }} sub  the gate its sub-agent waits at
- * @param {{ calls?: [string, Record<string, unknown>][], meanwhile?: (runId: string) => unknown, launch?: Record<string, unknown> }} [o]
+ * @param {{ calls?: [string, Record<string, unknown>][], meanwhile?: (runId: string) => unknown }} [o]
  */
-async function waited(stage, agent, id, sub, { calls = [], meanwhile, launch } = {}) {
+async function waited(stage, agent, id, sub, { calls = [], meanwhile } = {}) {
   // When a call reaches Filament's tools, as its MCP server hands it over: the run shows a call of Filament's only as it
   // ends where the agent's own message is what draws it (Claude's) or it is announced whole at its end (Cursor's CLI,
   // Antigravity), so a wait's start is timed here. What the agent is handed is read from its fake's log all the same.
@@ -249,7 +248,7 @@ async function waited(stage, agent, id, sub, { calls = [], meanwhile, launch } =
     return { answer: made.get(tool)?.[n] };
   };
   try {
-    t = await launched(stage, agent, id, launch, "", ahead);
+    t = await launched(stage, agent, id, LAUNCH, "", ahead);
     if (ahead.length) {
       await until(() => made.has("wait"), "wait, at Filament");
       await meanwhile?.(t.runId);
@@ -277,10 +276,6 @@ const answered = (call) => {
   const content = call.body?.messages?.at(-1)?.content;
   return Array.isArray(content) && content.some((/** @type {any} */ b) => b?.type === "tool_result");
 };
-/** A chat whose agent leads a team that reads along, a look whenever something is new; its workers on the loop's model. */
-const TEAM = { engine: { mode: "team", team: "builders", lookSeconds: 0 }, ...POOL };
-/** The worker a lead launches. */
-const SCOUT = { role: "scout", description: "Map it under a look", goal: "know what is here", steps: ["List the files"], acceptance: "every file is named" };
 /** What a fork that weighs the person's message is asked (agent/steer-fork.js), which tells its request from the loop's. */
 const FORK_ASK = "The person's message, sent while the agent worked:";
 /** What is still open, said where a sub-agent's change waited long in the turn (agent/still-open.js `openWords`). */
@@ -505,33 +500,6 @@ export const STEPS = {
     const session = agent === "native" ? (await turn(stage, id, "read on")).session : await nextStep(stage, agent, id, "", { between: apply, heard: "read again before you edit" });
     return stage.observe(agent, "mt-12", from, { main: [session] });
   },
-  // A lead's look at its workers: the chat's agent leads a team that reads along (`TEAM`), launches a scout, and waits;
-  // the scout's first step is held until the wait began, so what it did is new to the look the wait ends with. The
-  // scout's requests are told from the lead's by the role each system prompt opens with.
-  async "mt-13"(stage, agent) {
-    const LEAD = PROMPT.leadRole.slice(0, 40);
-    const WORKER = PROMPT.workerRole.slice(0, 40);
-    const work = gate();
-    const lead = script([brainSays.call("a1", "agent", SCOUT), brainSays.call("w1", "wait", { seconds: 30 }), brainSays.call("w2", "wait", { seconds: 30 })]);
-    stage.brain(async (call) => {
-      if (call.kind !== "anthropic" || !systemOf(call.body).includes(WORKER)) return lead(call);
-      if (answered(call)) return brainSays.words("SCOUT REPORT: mapped.");
-      await work.promise;
-      return brainSays.call("g1", "glob", { pattern: "*" });
-    });
-    const from = stage.mark(agent);
-    const id = await stage.open(agent, { settings: TEAM });
-    if (agent !== "native") {
-      await waited(stage, agent, id, work, { launch: SCOUT });
-      // The coding agent is the lead: each of its sessions is.
-      return stage.observe(agent, "mt-13", from, { main: [], others: "lead" });
-    }
-    const t = await stage.start(id, "map it with a scout");
-    await until(async () => (await stage.events(t.runId)).some((e) => e.type === "tool-start" && e.name === "wait"), "the lead's wait");
-    work.open();
-    await t.done;
-    return stage.observe(agent, "mt-13", from, { kindOf: (sys) => (sys.includes(LEAD) ? "lead" : sys.includes(WORKER) ? "subagent" : null) });
-  },
   // A shell sleep while a background sub-agent of the agent's runs: the loop's, at the call. A coding agent's own
   // shell's sleep, in the turn its launch holds: put to Filament as its permission (its fake's `~permbash`; Antigravity's
   // run_command, asked as agy asks before every command, `~agyrun`), or Codex's command run with its hooks around it
@@ -711,7 +679,6 @@ export const probes = (stage) => (void stage, {
   "MT-10": { step: "mt-10", marker: "sealed — from your background sub-agent" },
   "MT-11": { step: "mt-11", marker: "[Filament: this came while you are on" },
   "MT-12": { step: "mt-12", marker: "read again before you edit" },
-  "MT-13": { step: "mt-13", marker: "[Filament: a look at your" },
   // Filament's agent tool answers a background launch in its words: how its report comes, and never to sleep or poll.
   "MT-14": { step: "mt-09", marker: "call wait — never sleep or poll" },
   "MT-15": { step: "mt-15", marker: "Not run: this command only sleeps" },

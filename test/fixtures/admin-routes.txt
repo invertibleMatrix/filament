@@ -14,7 +14,6 @@ DELETE /api/remote-work/*
 DELETE /api/remote/devices/*
 DELETE /api/remote/pair
 DELETE /api/runs/*/steer/*
-DELETE /api/sessions/*/beside/*
 DELETE /api/sessions/*/flows/*
 DELETE /api/sessions/*/subagents/*
 DELETE /api/sessions/*/subagents/*/mark-applied
@@ -28,7 +27,6 @@ DELETE /api/space/*/pulls/*
 DELETE /api/space/*/routines/*
 DELETE /api/space/*/tasks/*
 DELETE /api/space/*/tasks/*/files/*
-DELETE /api/teams/*
 DELETE /api/token-calib
 DELETE /api/upstreams/*
 GET /api/acp/*/offer
@@ -159,12 +157,6 @@ GET /api/sdk/status
 GET /api/sessions/*
 GET /api/sessions/*/archive
 GET /api/sessions/*/asks
-GET /api/sessions/*/beside
-GET /api/sessions/*/beside/*/lead
-GET /api/sessions/*/beside/*/result
-GET /api/sessions/*/beside/*/verify
-GET /api/sessions/*/beside/reads
-GET /api/sessions/*/beside/runs-on
 GET /api/sessions/*/browser
 GET /api/sessions/*/browser/shot
 GET /api/sessions/*/commands
@@ -238,7 +230,6 @@ GET /api/start
 GET /api/state
 GET /api/subagents/model-problem
 GET /api/subagents/slots
-GET /api/teams
 GET /api/telemetry
 GET /api/templates
 GET /api/terminal
@@ -263,7 +254,6 @@ PATCH /api/config/fields
 PATCH /api/defaults/settings
 PATCH /api/remote/devices/*
 PATCH /api/runs/*/steer/*
-PATCH /api/sessions/*/beside/*
 PATCH /api/sessions/*/settings
 PATCH /api/space/*/own
 PATCH /api/space/*/settings
@@ -401,10 +391,6 @@ POST /api/sessions/*/agent-tasks/*/stop
 POST /api/sessions/*/archive
 POST /api/sessions/*/asks/*/answer
 POST /api/sessions/*/autofit
-POST /api/sessions/*/beside
-POST /api/sessions/*/beside/*/notify
-POST /api/sessions/*/beside/*/sent
-POST /api/sessions/*/beside/*/stop
 POST /api/sessions/*/bring-back
 POST /api/sessions/*/browser
 POST /api/sessions/*/come-back/cancel
@@ -505,7 +491,6 @@ POST /api/spaces/own
 POST /api/spaces/pause
 POST /api/star/seen
 POST /api/subagents/seats
-POST /api/teams
 POST /api/templates/*/*
 POST /api/terminal
 POST /api/terminal/*/input
@@ -532,6 +517,4 @@ PUT /api/skills/*/file
 PUT /api/space/*/dashboards/*/secrets/*
 PUT /api/subagents/ask
 PUT /api/subagents/slots
-PUT /api/subagents/teams
 PUT /api/tabs/open
-PUT /api/teams/*

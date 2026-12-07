@@ -18,9 +18,9 @@ import { callsByLaunch, readCalls } from "../lib/run-calls.js";
 import { chipActions } from "./tools/layout.js";
 import { askCard, askFlag, askOf, errorBanner, limitCard, switchCard } from "./interaction.js";
 import { signedOutBanner } from "../../lib/accounts.js";
-import { engineDividers, foldsOf, loopWaitWords, orderRows, taskNote, waitWords, workerCalled } from "../lib/team.js";
+import { loopWaitWords, taskNote, waitWords, workerCalled } from "../lib/agent-words.js";
 import { listEndsKey } from "../lib/subagents.js";
-import { engineDivider, engineSig, orderRowsEl } from "./team-turns.js";
+import { engineDivider, engineDividers, engineSig, orderRows, orderRowsEl, teamMarkRow } from "./past-teams.js";
 import { api } from "../lib/api.js";
 import { claimWords } from "../../lib/claims.js";
 import { runChanges } from "../lib/turn-changes.js";
@@ -42,7 +42,6 @@ import { createLiveLine } from "./live-line.js";
 import { memoryNoteEl } from "./cards.js";
 import { filesRewoundRow, rewoundRow } from "./rewound.js";
 import { followStore, subagentMarkRow } from "./subagent-marks.js";
-import { besideMarkRow } from "./beside-marks.js";
 import { sideOfferRow } from "./side-offer.js";
 import { heldAnswered, heldLaunchRow, heldRound } from "./held-launch.js";
 import { thinkEl } from "./reasoning.js";
@@ -319,7 +318,8 @@ function envelopeOpen(e) {
     return opensThere(far.machine)
       ? h("button", { class: "subagent-open", type: "button", title: `Open ${far.title} on ${far.machine.name}, where it is`, onclick: () => void openChatThere(far.machine, far.chat, far.title) }, "Open")
       : h("span", { class: "env-there", title: `${far.title} is a chat on ${far.machine.name}: open it there` }, `on ${far.machine.name}`);
-  const go = e.via === "team" ? chipActions.openTeam : e.via === "flow" ? chipActions.openFlow : e.via === "chat" ? chipActions.openChat : chipActions.openSubagent;
+  // A team's letter (before teams became orchestrators) opens its chat, kept read-only under the chat it worked for.
+  const go = e.via === "team" || e.via === "chat" ? chipActions.openChat : e.via === "flow" ? chipActions.openFlow : chipActions.openSubagent;
   if (!go || !e.agentId) return null;
   const title = e.via === "team" ? "Open the team's chat: its result whole" : e.via === "flow" ? "Open the flow: its end whole" : e.via === "chat" ? "Open the chat that wrote it" : e.via === "agent" ? "Open the sub-agent that wrote it" : "Open its conversation: its report whole";
   return h("button", { class: "subagent-open", type: "button", title, onclick: () => go?.(e.agentId) }, "Open");
@@ -1702,7 +1702,7 @@ export function createTimeline(host, cb) {
       return wrap;
     }
     // A team beside fired, or its result in (team_v2_plan §5.4): the page's own card, never sent to the agent.
-    if (b.type === "team") return h("div", { class: "boundary-row is-subagent is-beside" }, besideMarkRow(b));
+    if (b.type === "team") return h("div", { class: "boundary-row is-subagent is-beside" }, teamMarkRow(b));
     // The side-by-side card (Phase 5): the graph's, drawn by the page; its Accept and Ignore are the chat's.
     if (b.type === "side") return chat?.chainId ? sideOfferRow(b, String(chat.chainId)) : null;
     // The card for sub-agents that change files, while Parallelize tasks is off: its Accept and One at a time are the chat's.
@@ -1890,13 +1890,12 @@ export function createTimeline(host, cb) {
    * through `historyCards` — its sub-agents' calls apart —, the markdown the blocks were read into, and the boxes the
    * archived work's cards were drawn in. Kept, every turn's, they grew a page with every turn it had drawn or followed
    * (the owner's window of 12-02: 56 MB to 287 MB in eight hours). Kept where something reads them with no row: a turn
-   * still at work, its follow aligning it, and the chat's newest that ran — the Plan view reads its checklist and the
-   * Team view its rounds while the transcript is hidden (views/host.js `unread`, which passes rewound turns over; lib/
-   * team.js `ownLast`), and a turn of the page's own whose log is not let go of whole: its follow aligns it still, keeps
-   * it for the chat's next reading (app.js `letGoOfRun`), or had none to align. A turn the chat no longer holds — a
-   * reading made it anew, its alignment and its blocks carried onto the new one (lib/turn-reads.js) — has nothing of its
-   * own to let go. What the Team view counts of its folds stays (`foldsRead`, lib/team.js `foldsOf`). Its `runRead`
-   * null, its next draw reads its run (`drawTurn`), a turn of the page's own as one read from its session.
+   * still at work, its follow aligning it, and the chat's newest that ran — the Plan view reads its checklist while the
+   * transcript is hidden (views/host.js `unread`, which passes rewound turns over; lib/agent-words.js `ownLast`), and a
+   * turn of the page's own whose log is not let go of whole: its follow aligns it still, keeps it for the chat's next
+   * reading (app.js `letGoOfRun`), or had none to align. A turn the chat no longer holds — a reading made it anew, its
+   * alignment and its blocks carried onto the new one (lib/turn-reads.js) — has nothing of its own to let go. Its
+   * `runRead` null, its next draw reads its run (`drawTurn`), a turn of the page's own as one read from its session.
    * @param {any} c  the chat whose turns they are @param {Iterable<any>} gone
    */
   function letReadsGo(c, gone) {
@@ -1906,7 +1905,6 @@ export function createTimeline(host, cb) {
     for (const turn of gone) {
       if (!mine.has(turn) || read.includes(turn) || !(turn.status === "done" || turn.status === "error" || turn.status === "stopped")) continue;
       if (!turn.history && !turn.alignCache?.whole) continue;
-      if (turn.aligned) turn.foldsRead = foldsOf(turn);
       turn.aligned = null;
       turn.alignCache = undefined;
       turn.runRead = null;
@@ -2149,7 +2147,7 @@ export function createTimeline(host, cb) {
     point(turn, v);
     // An unanswered turn (the reply never landed in the archive): said under the bubble, not left blank — and why,
     // when a restart cut it off (2b-C D8), with what was kept of it (HarnessV4_Tasks U1).
-    if (turn.status === "open" && !c.live) v.shim = h("div", { class: "turn-open-note" }, openTurnWords(turn));
+    if (turn.status === "open" && !c.live) v.shim = h("div", { class: "turn-open-note" }, openTurnWords(turn, { kept: !!c.pastTeam }));
     // A plan its agent offered before a restart cut the turn off: written as it was made, its card stands still.
     if (turn.status === "open") v.offer = offerOf(c, turn);
     if (turn.status === "done" || turn.status === "stopped" || turn.status === "error") {
@@ -2812,6 +2810,11 @@ export function createTimeline(host, cb) {
     /** The Start's Open folder, asked by the page's address (`#/new-folder`). */
     openFolder() {
       empty.openFolder();
+    },
+
+    /** The Start's Sub-agents card in view, its Who runs on what open: the model picker's Workers… on a new chat. */
+    showWorkers() {
+      empty.showWorkers();
     },
 
     /** A repository's places read again and moved (`git-moved`): Works in's, where they are its folder's. @param {any} msg */
@@ -3520,7 +3523,7 @@ export function createTimeline(host, cb) {
       if (mine) api_.placeCards(turn, al);
       // What the turn is doing now rides the live fold's label (Step 4 D6) — the call running now, named (AC1-6); an
       // ended turn's label is its final words.
-      if (mine) view.get(turn)?.fold?.setState?.(liveWords(al, turn.engine?.kind === "team"));
+      if (mine) view.get(turn)?.fold?.setState?.(liveWords(al));
       if (mine) paintLive();
       const seen = new Set(turn.steers.map((s) => s.id));
       // A steer the event log carries first (it can beat the POST that sent it) is drawn from here: the POST's

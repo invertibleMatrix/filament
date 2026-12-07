@@ -420,6 +420,38 @@ test("refused in words before anything is made: a model that does not answer the
   }
 });
 
+test("remote orchestrator thread: succeeds when remote advertises meta + orchestrator tag, refuses cleanly before copy/chat when missing", async () => {
+  const withMeta = machineSide({ at: { machine: { id: "m1", name: "Box" }, models: ["m-1", "m-2"], modes: null, meta: true, orchestrators: ["orchestrator", "bughunter"] } });
+  const t = await withMeta.runner.start(startOf({
+    folder: "/w",
+    models: ["m-9", "m-2"],
+    meta: { tag: "orchestrator", name: "Orchestrator", may: "edit" },
+    efforts: { "m-2": "high" },
+    effective: {},
+    ctx: {},
+  }));
+  assert.deepEqual(t.meta, { tag: "orchestrator", name: "Orchestrator" });
+  assert.equal(t.model, "m-2");
+  assert.equal(t.effort, "high");
+  assert.deepEqual(withMeta.calls[1][2].settings.model, { meta: "orchestrator", effort: "high" });
+  assert.deepEqual(withMeta.meta.get("st1").remoteThread.meta, { tag: "orchestrator", name: "Orchestrator" });
+  withMeta.runner.stop();
+
+  const older = machineSide({ at: { machine: { id: "m1", name: "Box" }, models: ["m-1"], modes: null, meta: false, orchestrators: [] } });
+  await assert.rejects(
+    older.runner.start(startOf({ meta: { tag: "orchestrator", name: "Orchestrator", may: "edit" } })),
+    (/** @type {any} */ e) => e.status === 400 && /Box does not support orchestrator threads yet/.test(e.message),
+  );
+  assert.ok(!older.calls.some((c) => c[0] === "copy-for" || c[0] === "chat"), "refused before copy or chat");
+
+  const missingCustom = machineSide({ at: { machine: { id: "m1", name: "Box" }, models: ["m-1"], modes: null, meta: true, orchestrators: ["orchestrator", "bughunter"] } });
+  await assert.rejects(
+    missingCustom.runner.start(startOf({ meta: { tag: "my-lead", name: "My Lead", may: "edit" } })),
+    (/** @type {any} */ e) => e.status === 400 && /"My Lead" \(my-lead\) is not available on Box/.test(e.message),
+  );
+  assert.ok(!missingCustom.calls.some((c) => c[0] === "copy-for" || c[0] === "chat"), "refused before copy or chat");
+});
+
 // (fails before: yes — rt2a)
 test("a brief that machine refuses at once takes the start back, its chat there archived; one refused past the wait tells the lead by letter and takes it back; one taken past it is briefed; a stand-in that cannot be made archives its chat there", async () => {
   const early = machineSide({ brief: async () => ({ status: 400, why: "Box said m-1 cannot run now" }) });

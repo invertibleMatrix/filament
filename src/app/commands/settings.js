@@ -3,7 +3,7 @@
 // runs — the primitive under the feature commands. Commands write only the session's own layer, through the one
 // writer; the project layer and the global settings are edited on the dashboard.
 import { answerWith, commandChain, openCommandRecord } from "./answer.js";
-import { engineProblemFor, isTeamChat } from "../engine.js";
+import { metaPatchProblem } from "../../core/meta-words.js";
 import {
   KNOBS,
   UNREAD_VALUE,
@@ -16,7 +16,7 @@ import {
   parseKnobText,
   reachOf,
   scopeOf,
-  sessionEngineOf,
+  sessionMetaOf,
 } from "../../services/session-settings.js";
 import { holdsCredentials, maskKnob } from "../../services/mcp-servers.js";
 
@@ -30,7 +30,7 @@ const shownText = (path, v) => formatKnobText(path, maskKnob(path, v));
 /** Where a value came from, in the words `/settings` uses. Exported (Facade D6) so a test can pin the page's
  * `sourceWords` layer words equal to the server's. @param {string | undefined} source */
 export const sourceWord = (source) =>
-  source === "session" ? "this session" : source === "project" ? "this project" : source === "global" ? "your global settings" : "the built-in default";
+  source === "session" ? "this session" : source === "orchestrator" ? "the active orchestrator" : source === "project" ? "this project" : source === "global" ? "your global settings" : "the built-in default";
 
 /** The reach in words, for the exact-name explanation. @param {string} path */
 const reachWords = (path) =>
@@ -45,11 +45,10 @@ const reachWords = (path) =>
  * where it came from.
  * @param {any} memory @param {string | null} chainId  the session the command acts on (answer.js `commandChain`)
  * @param {{ verb: "set" | "unset", name: string, valueText: string, raw: string }} cmd
- * @param {{ teams?: import("../engine.js").Teams | null, named?: { model: string, agent: { model: string } | null } }} [o]
- *   `teams`: where the engine finds a session's team; `named`: the name this chat's request carries and what parse
- *   made of it
+ * @param {{ agentCards?: { find: (tag: string) => any } | null, subagents?: { runningWriters?: (chainId: string) => readonly { id: string, name: string, tag: string }[] } | null }} [o]
+ *   `agentCards`/`subagents`: validate `model.meta` and guard switching to read-only while writers run
  */
-export function settingsSetReply(memory, chainId, cmd, { teams = null, named = { model: "", agent: null } } = {}) {
+export function settingsSetReply(memory, chainId, cmd, { agentCards = null, subagents = null } = {}) {
   if (!chainId) return { text: `No archive, so this chat has no session to set anything on. ${memory.archiveWhy()}`, chainId: null };
   if (!String(cmd.name || "").trim() && cmd.verb === "set")
     return { text: "Usage: /set <setting> <value> — /settings lists what is in force.", chainId };
@@ -72,6 +71,15 @@ export function settingsSetReply(memory, chainId, cmd, { teams = null, named = {
   if (cmd.verb === "set") {
     const parsed = parseKnobText(path, cmd.valueText);
     if ("error" in parsed) return { text: parsed.error, chainId };
+    const metaErr = path === "model.meta"
+      ? metaPatchProblem({
+          findCard: agentCards ? (t) => agentCards.find(t) : null,
+          runningWriters: subagents?.runningWriters ? () => subagents.runningWriters?.(chainId) || [] : null,
+          wasMeta: sessionMetaOf(doc.effective),
+          patch: { [path]: parsed.value },
+        })
+      : null;
+    if (metaErr) return { text: `Cannot set \`${path}\`: ${metaErr.message}.`, chainId };
     const r = memory.patchSessionSettings(chainId, { patch: { [path]: parsed.value } }, { via: `/set ${path}`, card: true });
     if (r.errors?.length) return { text: `Memory command failed: ${r.errors.join("; ")}`, chainId };
     // A value the session already holds — from its own layer or an identical one below — writes nothing; the reply
@@ -81,8 +89,6 @@ export function settingsSetReply(memory, chainId, cmd, { teams = null, named = {
     const lines = [
       `\`${path}\` is ${shownText(path, parsed.value)} for this session (it was ${shownText(path, old)}, from ${oldSource}). The next request uses it.`,
     ];
-    const engine = engineLine(memory, chainId, path, teams, named);
-    if (engine) lines.push(engine);
     return { text: lines.join("\n"), chainId, card: r.card };
   }
   // /unset: no write when the session's own layer holds nothing
@@ -95,9 +101,8 @@ export function settingsSetReply(memory, chainId, cmd, { teams = null, named = {
   if (r.errors?.length) return { text: `Memory command failed: ${r.errors.join("; ")}`, chainId };
   const after = memory.docFor(chainId).flat[path];
   const follows = sourceWord(memory.docFor(chainId).sources[path]);
-  const engine = engineLine(memory, chainId, path, teams, named);
   return {
-    text: `\`${path}\` follows ${follows} again: ${shownText(path, after)}.${engine ? `\n${engine}` : ""}`,
+    text: `\`${path}\` follows ${follows} again: ${shownText(path, after)}.`,
     chainId,
     card: r.card,
   };
@@ -131,19 +136,6 @@ export function setAsksLess(cmd) {
   if (cmd.verb === "unset") return asksLess({ unset: [found.path] });
   const parsed = parseKnobText(found.path, cmd.valueText);
   return !("error" in parsed) && asksLess({ patch: { [found.path]: parsed.value } });
-}
-
-/**
- * After an `engine.*` write — or a `loop.tools` one, which can take a team's lead its agent tool — the line that says
- * the engine the session now names cannot run for this chat's name (app/engine.js's words): a setting written is not a
- * setting obeyed.
- * @param {any} memory @param {string} chainId @param {string} path @param {import("../engine.js").Teams | null} teams
- * @param {{ model: string, agent: { model: string } | null }} named
- */
-function engineLine(memory, chainId, path, teams, named) {
-  if (!path.startsWith("engine.") && path !== "loop.tools") return null;
-  const problem = engineProblemFor(sessionEngineOf(memory.docFor(chainId).effective), memory.getConfig(), named, teams, isTeamChat(memory.archive, chainId));
-  return problem ? `This session's engine cannot run yet: ${problem} — until it can, its turns go to the session's model.` : null;
 }
 
 /**
@@ -270,12 +262,10 @@ function sourceBelow(doc, path) {
 export function answerSettingsCommand(ctx, deps, cmd) {
   const rec = openCommandRecord(ctx, deps, { upstream: ctx.route.upstream });
   const chainId = commandChain(ctx, deps);
-  const teams = deps.teams || null;
-  const named = { model: ctx.body.model, agent: ctx.agent };
   const r =
     cmd.verb === "settings"
       ? settingsListReply(deps.memory, chainId, { arg: cmd.arg })
-      : settingsSetReply(deps.memory, chainId, /** @type {any} */ (cmd), { teams, named });
+      : settingsSetReply(deps.memory, chainId, /** @type {any} */ (cmd), { agentCards: deps.agentCards || null, subagents: deps.subagents || null });
   // The record names its session before it is written, so the log's line and the live feed carry it.
   if (r.chainId) rec.memory = { ...(rec.memory || {}), chain: r.chainId };
   answerWith(ctx, deps, rec, r.text, {

@@ -13,7 +13,7 @@ import { fakeH, textOf } from "./helpers/fake-dom.js";
 
 const AT = 1_000;
 /** @param {Record<string, any>} [o] @returns {any} */
-const opts = (o = {}) => ({ at: AT, crew: "agent", ...o });
+const opts = (o = {}) => ({ at: AT, ...o });
 /** One call that must go through. @param {any} g @param {any} input @param {Record<string, any>} [o] @returns {{ ok: true, graph: any, text: string, changed: boolean }} */
 const ok = (g, input, o) => {
   const r = applyTasks(g, input, opts(o));
@@ -44,13 +44,13 @@ describe("g1: every reader of the graph says where tasks meet by the folder the 
     assert.ok(added.text.endsWith(`\n${FOLDER}`), added.text);
     // As Filament keeps it: the session's sharing stamped on the graph.
     const kept = { ...added.graph, shared: true };
-    assert.ok(showText(kept, "agent").includes(`\n${FOLDER}\n`), showText(kept, "agent"));
-    assert.ok(String(openGraphText(kept, "agent")).includes(`\n${FOLDER}\n`));
+    assert.ok(showText(kept).includes(`\n${FOLDER}\n`), showText(kept));
+    assert.ok(String(openGraphText(kept)).includes(`\n${FOLDER}\n`));
     assert.deepEqual(merges(kept), { t1: [["t2", "folder"]], t2: [["t1", "folder"]] });
     // A show hears the live word, as the add does, whatever the graph was kept with.
     assert.ok(ok(added.graph, { action: "show" }, { shared: true }).text.includes(`\n${FOLDER}\n`));
     // Kept with none, and told none: each in a worktree of its own.
-    assert.ok(showText(added.graph, "agent").includes(`\n${MERGES}\n`));
+    assert.ok(showText(added.graph).includes(`\n${MERGES}\n`));
     assert.deepEqual(merges(added.graph), { t1: [["t2"]], t2: [["t1"]] });
     // The live word stands over the kept one: sharing turned off since, the add's answer says a merge.
     const off = ok(kept, { action: "add", tasks: [sub("t3", ["docs/x.md"])] }, { shared: false });
@@ -61,7 +61,7 @@ ${MERGES}`), off.text);
 
 describe("g1: the side run's guard weighs every hand that writes in the folder now", () => {
   /** @param {any} graph @param {[string, "copy" | "yours"][]} picks @param {Record<string, any>} [more] */
-  const run = (graph, picks, more = {}) => sideRun(graph, picks.map(([id, folder]) => ({ id, model: "m", folder })), { at: AT, crew: "agent", starts: "now", ...more });
+  const run = (graph, picks, more = {}) => sideRun(graph, picks.map(([id, folder]) => ({ id, model: "m", folder })), { at: AT, starts: "now", ...more });
   const CLASH = (/** @type {string} */ a, /** @type {string} */ b) => `${a} and ${b} both write src/a.js, both in your folder at once: one would write over the other's edits — run one in its own copy, or one at a time`;
 
   // (fails before: yes — the guard compared side runs with each other alone)
@@ -85,7 +85,7 @@ describe("g1: the side run's guard weighs every hand that writes in the folder n
   // (fails before: yes — the same)
   test("a graph worker in the folder writing the file refuses it — launched there, or not said and the sub-agents share it; in its worktree it goes", () => {
     const g = walk(null, [{ action: "add", goal: "g", tasks: [sub("w1", ["src/a.js"]), own("t1", ["src/a.js"])] }]);
-    const as = String(runsAs(task(g, "w1"), "agent"));
+    const as = String(runsAs(task(g, "w1")));
     assert.deepEqual(run(/** @type {any} */ (launched(g, "w1", "sa-1", AT, as, "folder")), [["t1", "yours"]]), { ok: false, error: CLASH("t1", "w1") });
     assert.ok(run(/** @type {any} */ (launched(g, "w1", "sa-1", AT, as, "worktree")), [["t1", "yours"]]).ok);
     // One launched before its workspace was kept: the session's sharing says where.
@@ -98,7 +98,7 @@ describe("g1: the side run's guard weighs every hand that writes in the folder n
   // (fails before: no — a guard of the picks; kept as it stood)
   test("two hands already in the folder refuse no pick of other files", () => {
     let g = walk(null, [{ action: "add", goal: "g", tasks: [own("t0", ["src/a.js"]), sub("w1", ["src/a.js"]), own("t1", ["docs/x.md"])] }, { action: "start", id: "t0" }]);
-    g = /** @type {any} */ (launched(g, "w1", "sa-1", AT, String(runsAs(task(g, "w1"), "agent")), "folder"));
+    g = /** @type {any} */ (launched(g, "w1", "sa-1", AT, String(runsAs(task(g, "w1"))), "folder"));
     assert.ok(run(g, [["t1", "yours"]]).ok);
   });
 });
@@ -184,15 +184,15 @@ describe("also weighed: a plan's go, a checklist's turn, a merge's kept files", 
 
   // (fails before: yes — a checklist's task kept no turn, so after a compaction its line named none)
   test("a checklist's task keeps the turn it was added in", () => {
-    const r = applyPlan(null, [{ text: "Map it", status: "doing" }], { at: AT, crew: "agent", turn: 7 });
+    const r = applyPlan(null, [{ text: "Map it", status: "doing" }], { at: AT, turn: 7 });
     assert.deepEqual([task(r.graph, "p1").addedTurn, task(r.graph, "p1").changedTurn], [7, 7]);
-    assert.equal(task(applyPlan(null, [{ text: "Map it", status: "doing" }], { at: AT, crew: "agent" }).graph, "p1").addedTurn, undefined);
+    assert.equal(task(applyPlan(null, [{ text: "Map it", status: "doing" }], { at: AT }).graph, "p1").addedTurn, undefined);
   });
 
   // (fails before: yes — a file whose change the merge set aside, the folder's version kept, read as the task's uncommitted)
   test("applied, not committed never names a file the merge kept as the folder had it", () => {
     let g = ok(null, { action: "add", goal: "g", tasks: [sub("w1", ["a.txt", "c.txt"])] }).graph;
-    g = launched(g, "w1", "sa-1", AT, String(runsAs(task(g, "w1"), "agent")));
+    g = launched(g, "w1", "sa-1", AT, String(runsAs(task(g, "w1"))));
     g = /** @type {any} */ (taskEnded(g, "w1", END("sa-1", { files: [{ path: "a.txt", added: 1, removed: 1 }, { path: "c.txt", added: 1, removed: 0 }] }), AT)).graph;
     g = taskMerged(/** @type {any} */ (applyAsked(g, "sa-1")).graph, "w1", [{ path: "c.txt", added: 1, removed: 0 }], AT, null, { kept: ["a.txt"] });
     assert.deepEqual(task(/** @type {any} */ (uncommittedRead(g, ["a.txt", "c.txt"])), "w1").uncommitted, ["c.txt"]);
@@ -203,7 +203,7 @@ describe("g2: the send-back counter is a try's, cleared where a new one begins",
   /** w1 sent back by its merge twice, by Filament itself, and its change ready again. */
   const twice = () => {
     let g = ok(null, { action: "add", goal: "g", tasks: [sub("w1", ["src/a.js"])] }).graph;
-    const as = String(runsAs(task(g, "w1"), "agent"));
+    const as = String(runsAs(task(g, "w1")));
     for (const n of [1, 2]) {
       g = /** @type {any} */ (launched(g, "w1", "sa-1", AT, as));
       g = /** @type {any} */ (taskEnded(g, "w1", END("sa-1", { files: A }), AT)).graph;
@@ -224,11 +224,11 @@ describe("g2: the send-back counter is a try's, cleared where a new one begins",
   // (fails before: yes — the count stood for good: a new round's first overlap was refused as the third)
   test("a merge that goes in clears it: the task reopened, its first overlap goes back by itself again", () => {
     const { g, as } = twice();
-    assert.equal(rebaseRefusal(g, "sa-1", "w1", "agent", { asked: false, why: "x" }), MERGED_TWICE);
+    assert.equal(rebaseRefusal(g, "sa-1", "w1", { asked: false, why: "x" }), MERGED_TWICE);
     const merged = taskMerged(g, "w1", A, AT);
     assert.equal(task(merged, "w1").rebases, undefined);
     const again = mergingAgain(ok(merged, { action: "start", id: "w1" }).graph, as);
-    assert.equal(rebaseRefusal(again, "sa-1", "w1", "agent", { asked: false, why: "x" }), null);
+    assert.equal(rebaseRefusal(again, "sa-1", "w1", { asked: false, why: "x" }), null);
   });
 
   // (fails before: yes — the same, for a reopen of one done before the counter was cleared at its merge)
@@ -247,7 +247,7 @@ describe("g2: the send-back counter is a try's, cleared where a new one begins",
     assert.deepEqual([task(failed, "w1").state, task(failed, "w1").rebases, task(failed, "w1").overlapped], ["failed", 2, true]);
     const started = ok(failed, { action: "start", id: "w1", note: "redo it on the folder" }).graph;
     assert.deepEqual([task(started, "w1").rebases, task(started, "w1").overlapped], [undefined, undefined]);
-    assert.equal(rebaseRefusal(mergingAgain(started, as), task(mergingAgain(started, as), "w1").agent, "w1", "agent", { asked: false, why: "x" }), null);
+    assert.equal(rebaseRefusal(mergingAgain(started, as), task(mergingAgain(started, as), "w1").agent, "w1", { asked: false, why: "x" }), null);
   });
 });
 
@@ -255,7 +255,7 @@ describe("g2: the Plan's merge standing on a writer that shares no file", () => 
   // (fails before: yes — the chip was drawn from shares alone, null for a writer no other task shares files with)
   test("a lone writer sent back by its merge says so on its box", () => {
     let g = ok(null, { action: "add", goal: "g", tasks: [sub("w1", ["src/a.js"])] }).graph;
-    g = launched(g, "w1", "sa-1", AT, String(runsAs(task(g, "w1"), "agent")));
+    g = launched(g, "w1", "sa-1", AT, String(runsAs(task(g, "w1"))));
     g = /** @type {any} */ (taskEnded(g, "w1", END("sa-1", { files: A }), AT)).graph;
     g = /** @type {any} */ (sentToRebase(/** @type {any} */ (applyAsked(g, "sa-1")).graph, "sa-1", "redo it", { asked: false, why: "src/a.js: both changed line 3" })).graph;
     const view = /** @type {any} */ (graphView(g));

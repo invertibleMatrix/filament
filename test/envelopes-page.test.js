@@ -102,7 +102,7 @@ describe("the cards on the page", () => {
         envelopeState: () => now,
         watchSubagents: (/** @type {() => void} */ fn) => { watchers.add(fn); return () => watchers.delete(fn); },
         openSubagent: (/** @type {string} */ id) => went.push(`agent ${id}`),
-        openTeam: (/** @type {string} */ id) => went.push(`team ${id}`),
+        openChat: (/** @type {string} */ id) => went.push(`chat ${id}`),
         openFlow: (/** @type {string} */ id) => went.push(`flow ${id}`),
       });
       const a = alignEvents(RUN);
@@ -123,10 +123,10 @@ describe("the cards on the page", () => {
       for (const fn of watchers) fn();
       assert.equal(text(team, ".env-state"), "Opened in turn 3, at step 2");
       assert.ok(team.classList.contains("is-opened") && !team.classList.contains("is-sealed"));
-      // Open goes to whoever sent it.
+      // Open goes to whoever sent it: a past team's letter to its chat, kept read-only.
       scout.querySelector(".subagent-open").dispatch("click");
       team.querySelector(".subagent-open").dispatch("click");
-      assert.deepEqual(went, ["agent sa_1", "team team_1"]);
+      assert.deepEqual(went, ["agent sa_1", "chat team_1"]);
       assert.equal(team.querySelector(".subagent-open").getAttribute("title"), "Open the team's chat: its result whole");
       // The third step: where one of an earlier turn opened, and the reminder.
       const third = cardsEl(a.byRound.get(2), { runId: "run-1" });
@@ -140,7 +140,7 @@ describe("the cards on the page", () => {
       assert.deepEqual(thread.map((c) => text(c, ".env-state")), ["Opened at step 2", "Not opened in this run"]);
       assert.equal(watchers.size, before, "a thread's card hears nothing of the open chat's store");
       // No page to follow (a card drawn outside the harness): it says what its own run knows.
-      for (const k of /** @type {const} */ (["envelopeState", "watchSubagents", "openTeam", "openSubagent", "openFlow"])) chipActions[k] = null;
+      for (const k of /** @type {const} */ (["envelopeState", "watchSubagents", "openChat", "openSubagent", "openFlow"])) chipActions[k] = null;
       const bare = cardsEl(alignEvents(RUN).byRound.get(0), { runId: "run-1" }).filter((r) => r.classList.contains("env-card"));
       assert.deepEqual(bare.map((c) => text(c, ".env-state")), ["Opened at step 2", "Sealed"]);
       assert.equal(bare[1].querySelector(".subagent-open"), null, "no way there: no Open");
@@ -292,7 +292,7 @@ describe("the page's wiring", () => {
     assert.match(src("app/agent/subagents.js"), /const envelopesMoved = \(chainId\) => events\.publish\("subagents", \{ type: "subagent-envelopes", chainId \}\);/);
     const app = src("ui/harness/app.js");
     assert.match(app, /chipActions\.envelopeState = \(n\) => \{[\s\S]{0,200}t\.aligned\?\.opened\?\.get\?\.\(n\)[\s\S]{0,200}return \{ sealed: holdsShown\(subagentStore\) \? subagentStore\.sealed\(n\) : null, later: null \};/);
-    assert.match(app, /chipActions\.openTeam = \(id\) => \{ void openBesideChat\(id\); \};/);
+    assert.match(app, /chipActions\.openChat = \(chain\) => openChain\(chain\);/);
     assert.match(app, /chipActions\.openFlow = \(id\) => openFlowRow\(id\);/);
     assert.match(src("ui/harness/subagent-viewer.js"), /cardsEl\(cell, \{[^}]*asksApart: false, steers: false, ownChat: false \}\)/, "an agent's thread: its cards know only its run");
   });

@@ -16,6 +16,7 @@ import { shortHash } from "./hash.js";
 import { secretFileOf } from "./secret-files.js";
 import { namedText } from "./space.js";
 import { clip } from "./text.js";
+import { STEERING_HEAD, relayedWords } from "./relay-words.js";
 
 export const WAKES = Object.freeze(/** @type {const} */ (["new", "chat", "you"]));
 /**
@@ -1148,6 +1149,19 @@ export function guideBlocks(notes) {
   }
   return [...by].map(([title, texts]) => guideBlock(title, texts));
 }
+
+/**
+ * The messages that reached an agent between its prompts, in the words the loop's boundary says them: the developer's
+ * under their heading (core/relay-words.js `STEERING_HEAD`), and a watcher's guidance, no message of theirs, under its
+ * own, with how to weigh it (`guideBlocks`). What a coding agent with no way into its running turn hears with its next
+ * prompt (app/acp-turn.js).
+ * @param {readonly { text: string, from?: string, title?: string }[]} notes
+ */
+export const heardBlock = (notes) => {
+  const typed = notes.filter((m) => m.from !== WATCHER);
+  const theirs = typed.length ? [relayedWords(STEERING_HEAD, typed.map((m) => m.text))] : [];
+  return [...theirs, ...guideBlocks(notes)].join("\n\n");
+};
 
 /**
  * The most a watcher wakes in an hour — a run, or a turn in the chat it wakes —, counted in wake-ups, never in money:

@@ -125,21 +125,20 @@ test("/autofit splits the part over the servers by their tools, and names them w
 });
 
 // (fails before: yes — a team's lead carried no MCP server, so the line weighed the lead's part alone: HarnessV4_Tasks
-// decision 9 gives a lead the session's servers, as any agent has them)
-test("a session handed to a team: its lead carries the session's MCP servers, and the line weighs their share with the lead's part, as the lead measures it", async () => {
+// decision 9 gives a lead the session's servers, as any agent has them; an orchestrator, which took a lead's place, is
+// held to the same)
+test("a session run as an orchestrator: its requests carry the session's MCP servers, and the line weighs their share as its turn measures it", async () => {
   const id = await sessionWith([NOTES]);
   const sent = await turnFixed(id, "hi");
   assert.equal(await fixedOf(id), sent, "the servers' share in, as the loop measured it");
-  await patch(id, { patch: { engine: { mode: "team", team: "architect" } } });
+  await patch(id, { patch: { model: { meta: "orchestrator" } } });
   const led = await fixedOf(id);
   const mark = up.received.length;
-  const leadSent = await turnFixed(id, "lead it");
+  const ledSent = await turnFixed(id, "lead it");
   const calls = up.received.slice(mark);
-  assert.ok(calls.length > 0 && calls.every((/** @type {any} */ c) => (c.body?.tools || []).some((/** @type {any} */ t) => String(t.name).startsWith("mcp__notes__"))), "the lead's requests carry the server's tools");
-  // The server's share was weighed beside the main agent's tools, and an estimate rounds up once for its whole text:
-  // beside the lead's tools the same share can come out a token or two either way.
-  assert.ok(Math.abs(led - leadSent) <= 2, `the lead's part as the lead measured it, the server's share in it: ${led} and ${leadSent}`);
-  assert.equal(await fixedOf(id), leadSent);
+  assert.ok(calls.length > 0 && calls.every((/** @type {any} */ c) => (c.body?.tools || []).some((/** @type {any} */ t) => String(t.name).startsWith("mcp__notes__"))), "the orchestrator's requests carry the server's tools");
+  assert.equal(led, ledSent, "the part as the orchestrator's turn measured it, the server's share in it");
+  assert.equal(await fixedOf(id), ledSent);
 });
 
 // (fails before: yes — the Hunter on B4: the skill tool rides where skills are listed, and the board left it out of

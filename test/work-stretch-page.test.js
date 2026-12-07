@@ -74,9 +74,9 @@ test("the bar keeps each chat's stretch as the feed says it and the holders read
     await until(() => age() === "1h", `from its turn's start again: ${age()}`);
     // The feed dropped a word: the holders read sets it right.
     const set = sb.loadHolders();
-    reads.shift()?.({ holders: [], stretches: [{ chainId: "c1", since, waits: { commands: 1, agents: 0, tasks: 0, teams: 0 } }] });
+    reads.shift()?.({ holders: [], stretches: [{ chainId: "c1", since, waits: { commands: 1, agents: 0, tasks: 0, results: 0 } }] });
     await set;
-    assert.deepEqual([...state.stretches], [["c1", { since, waits: { commands: 1, agents: 0, tasks: 0, teams: 0 } }]]);
+    assert.deepEqual([...state.stretches], [["c1", { since, waits: { commands: 1, agents: 0, tasks: 0, results: 0 } }]]);
     await until(() => age() === "1d", `the read's word drawn: ${age()}`);
     // A read asked before the feed's word lands after it: the feed's word stands.
     const older = sb.loadHolders();

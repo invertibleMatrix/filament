@@ -1,12 +1,12 @@
-/* The Agents tab (HarnessV4_Tasks E15 step 5; U12; U13-D5, views/side.js): the session's agents and its teams on the
-   left by what they need of you — a team's row with its crew under it — its gear over them, this chat's agent settings
-   in a sheet: whom the main agent may ask, who runs on what, the seat; the open one's thread — or the launcher, a team's pane, or Watch all's
-   tiles (side-watch.js) — on the right; and under both a strip that says what the main agent does. The dock is not in
-   this tab (AG-100): a thread has its own box — but under the team in charge, whose lead is who you talk to. Tokens
-   only: every colour and size comes from the theme's sheets. */
+/* The Agents tab (HarnessV4_Tasks E15 step 5; U12; U13-D5, views/side.js): the session's agents and its flows on the
+   left by what they need of you — a flow's row with its boxes at work under it — its gear over them, this chat's agent
+   settings in a sheet: whom the main agent may ask, who runs on what, the seat; the open one's thread — or the launcher,
+   a pane (Flows, Your agent's work), or Watch all's tiles (side-watch.js) — on the right; and under both a strip that
+   says what the main agent does. The dock is not in this tab (AG-100): a thread has its own box. Tokens only: every
+   colour and size comes from the theme's sheets. */
 
 .conv-frame.view-side > .vw-side { display: flex; flex: 1 1 auto; min-height: 0; container: side / inline-size; }
-.conv-frame.view-side:not(.side-team) > .dock { display: none; }
+.conv-frame.view-side > .dock { display: none; }
 .sd { --accent: var(--color-sys-blue); --accent-text: var(--color-sys-blue-text); flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; color: var(--inst-label); font-variant-numeric: tabular-nums; }
 .sd-main { flex: 1; min-height: 0; display: flex; }
 .sd .sd-caret { display: inline-flex; flex: none; color: var(--inst-label-3); }
@@ -61,14 +61,11 @@
 .sd-list-foot-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .sd-list-foot .sd-meter { flex: none; width: 56px; }
 .sd-list-foot-n { flex: none; font-variant-numeric: tabular-nums; }
-/* A team's row (U13-D5): its lead's glyph on a tile in its team's colour, under what it was asked the team and how it
-   works for the chat in a tag — gold in charge, blue on the side — and its crew under it, a line each. */
+/* A flow's row (lib/side.js `TeamItem`): its glyph on a tile in its tone, its tag, and its boxes at work under it, a
+   line each. */
 .sd-av.is-team { border-color: color-mix(in oklab, var(--pf, var(--color-sys-purple)) 22%, transparent); background: color-mix(in oklab, var(--pf, var(--color-sys-purple)) 16%, transparent); color: var(--pf-text, var(--color-sys-purple-text)); }
 .sd-row.is-done .sd-av.is-team { background: none; }
 .sd-team-row .sd-row-meta > .sd-row-name { flex: 0 1 auto; max-width: 40%; font-size: inherit; font-weight: 600; color: var(--inst-label-2); }
-.sd-row-tag.is-side { background: color-mix(in oklab, var(--color-sys-blue) 15%, transparent); color: color-mix(in oklab, var(--color-sys-blue-text) 72%, var(--inst-label)); }
-.sd-row-tag.is-charge { background: color-mix(in oklab, var(--color-sys-yellow) 14%, transparent); color: color-mix(in oklab, var(--color-sys-yellow-text) 80%, var(--inst-label)); }
-.sd-team-row.is-charge { box-shadow: inset 2px 0 0 color-mix(in oklab, var(--color-sys-yellow) 70%, transparent); }
 .sd-crew-row { align-items: center; gap: 8px; padding: 4px 8px 4px 22px; }
 .sd-av.is-crew { width: 22px; height: 22px; margin: 0; border: 0; border-radius: 6px; background: color-mix(in oklab, var(--pf, var(--color-sys-blue)) 14%, transparent); color: var(--pf-text, var(--color-sys-blue-text)); }
 .sd-av.is-crew > svg { width: 12px; height: 12px; }
@@ -85,7 +82,7 @@
 .sd-bars > i.is-error { background: var(--color-sys-red); }
 .sd-bars > i.is-warn { background: var(--inst-label-3); }
 .sd-row.is-done .sd-bars > i.is-done { background: color-mix(in oklab, var(--color-sys-green) 45%, transparent); }
-/* A team's pane: the Team view, scrolled on its own. */
+/* The tab's pane (views/host.js: Flows, Your agent's work), scrolled on its own. */
 .sd-team { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; container: team / inline-size; }
 /* No thread yet: what a new thread is. */
 .sd-none { margin: 14px 8px 0; font-size: var(--text-ui-sm); line-height: 1.5; color: var(--inst-label-2); }
@@ -268,7 +265,7 @@ html.app-frame .zc-sheet.sd-gear-sheet { height: auto; }
 .sd-short-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .sd-short-name { font-size: var(--text-ui-caption); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sd-short-sub { font-size: var(--text-ui-sm); line-height: 1.35; color: var(--inst-label-3); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
-/* Who: every saved agent and team, a card each, four across (two where the column is narrow); a team's glyph its crown. */
+/* Who: every saved agent, a card each, four across (two where the column is narrow). */
 .sd-who-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .sd-who-card { position: relative; display: flex; flex-direction: column; align-items: flex-start; padding: 11px 12px 12px; }
 .sd-who-ic {
@@ -277,7 +274,6 @@ html.app-frame .zc-sheet.sd-gear-sheet { height: auto; }
 }
 .sd-who-ic svg { width: 15px; height: 15px; }
 .sd-who-card:hover .sd-who-ic, .sd-who-card.is-on .sd-who-ic { color: var(--inst-label); }
-.sd-who-card.is-team .sd-who-ic { color: var(--color-sys-yellow-text); }
 .sd-who-name { max-width: 100%; margin-top: 9px; font-size: var(--text-ui-caption); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sd-who-desc { margin-top: 2px; font-size: var(--text-ui-sm); line-height: 1.35; color: var(--inst-label-3); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 .sd-who-check { position: absolute; top: 10px; right: 10px; display: none; color: var(--color-sys-blue-text); }
@@ -290,10 +286,6 @@ html.app-frame .zc-sheet.sd-gear-sheet { height: auto; }
 .sd-note.is-warn { color: var(--color-sys-orange-text); }
 .sd-note.is-stop { color: var(--inst-label); }
 .sd-note.is-stop.is-pressed { color: var(--color-sys-orange-text); font-weight: 600; }
-/* A team picked in Start… (the owner's 10-21): what it runs on, as its Brief opens on it. */
-.sd-note.sd-team-line { display: flex; align-items: flex-start; gap: 6px; color: var(--inst-label); }
-.sd-team-line-ic { display: inline-flex; flex: none; margin-top: 2px; color: var(--color-sys-yellow-text); }
-.sd-team-line-ic svg { width: 13px; height: 13px; }
 .sd-link { padding: 0; border: 0; background: none; cursor: pointer; font: inherit; font-weight: 550; color: var(--color-sys-blue-text); }
 .sd-link:hover { text-decoration: underline; text-underline-offset: 2px; }
 .sd-enhanced { display: flex; align-items: baseline; gap: 8px; padding: 0 7px; font-size: var(--text-ui-sm); line-height: 1.45; color: var(--inst-label-2); }
@@ -315,20 +307,7 @@ html.app-frame .zc-sheet.sd-gear-sheet { height: auto; }
   transition: background-color var(--t-fast) var(--ease);
 }
 .sd-agent:hover { background: color-mix(in oklab, var(--color-sys-blue) 22%, transparent); }
-.sd-agent.is-team { background: color-mix(in oklab, var(--color-sys-yellow) 16%, transparent); color: color-mix(in oklab, var(--color-sys-yellow-text) 55%, var(--inst-label)); }
-.sd-agent.is-team:hover { background: color-mix(in oklab, var(--color-sys-yellow) 24%, transparent); }
 .sd-agent .sd-caret { color: inherit; opacity: 0.7; }
-.sd-how { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; min-width: 0; }
-.sd-way {
-  display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border: 0; border-radius: 999px; background: none;
-  box-shadow: inset 0 0 0 1px var(--inst-sep); cursor: pointer; font: inherit; font-size: var(--text-ui-sm); color: var(--inst-label-2);
-  transition: background-color var(--t-fast) var(--ease);
-}
-.sd-way:hover { background: var(--inst-card-hover); color: var(--inst-label); }
-.sd-way { color: var(--inst-label); }
-.sd-way.is-usual { box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--color-sys-yellow) 60%, transparent); }
-.sd-way-ic { display: inline-flex; color: var(--color-sys-yellow-text); }
-.sd-way-ic svg { width: 13px; height: 13px; }
 .sd-agent-ic { display: inline-flex; margin-right: 2px; }
 .sd-agent-ic svg { width: 14px; height: 14px; }
 .sd-agent-at { opacity: 0.7; }
@@ -394,7 +373,7 @@ html.app-frame .zc-sheet.sd-gear-sheet { height: auto; }
 /* The floating side pane overlays the frame: the tab yields to it, as the other views do. */
 .app-shell.pane-float-open .vw-side { padding-right: calc(var(--pane-w, 0px) + 16px); transition: padding-right 280ms var(--ease-out); }
 [data-motion="off"] .app-shell.pane-float-open .vw-side { transition: none; }
-/* A view drawn inside the tab (a team's cards, its plan) yields nothing of its own: the tab's room is the pane's whole
+/* A view drawn inside the tab (a pane, its plan) yields nothing of its own: the tab's room is the pane's whole
    width, and the same room made twice leaves a card some 30 px wide beside a result opened there. */
 .app-shell.pane-float-open .vw-side :is(.vw-plan, .vw-team, .vw-pane) { padding-right: 0; }
 

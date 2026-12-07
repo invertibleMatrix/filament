@@ -13,7 +13,7 @@ import { menu } from "../lib/ui.js";
 import { foldWords, messageTimeLabel, referenceChips, stopReasonText, factsLine, footerFacts, FACT_LABELS, turnPhaseWords, skipWaitWords, liveWords, placeName, RESUMED_WORDS, UNANSWERED_WORDS, movedOnWords, goalRoundWords, wokeWords, IDLE_TOLD, SYNCED_WORDS, TEAM_RESULT_WORDS, WATCHED_WORDS, GUIDED_WORDS, GUIDE_SUB_WORDS, reviewedWords, steerFromWords, BRIEF_WORDS, BRIEF_TIP, FLOW_END_WORDS, FLOW_DRIVE_WORDS, FLOW_ON_WORDS, FLOW_BACK_WORDS, outsideGitWords } from "../lib/labels.js";
 import { PLAN_DEPTH_CHOICES, planReadyWords } from "../lib/plan-ask.js";
 import { cardEl } from "./cards.js";
-import { engineTag } from "./team-turns.js";
+import { engineTag } from "./past-teams.js";
 import { pictureThumb, SENT_TYPES } from "../lib/picture-view.js";
 import { comeBackNote } from "../lib/come-back.js";
 import { forkable, unsent } from "./history.js";
@@ -24,7 +24,6 @@ import { chipActions } from "./tools/layout.js";
 import { WATCH_PRESS } from "./watch-line.js";
 import { listOf } from "../../lib/lists.js";
 import { state } from "../state.js";
-import { teamsOn } from "../../lib/teams-on.js";
 import { agoWords } from "../lib/your-space.js";
 import { exactWords } from "../lib/thread-letters.js";
 
@@ -351,7 +350,7 @@ export function flowOfferEl(turn, onPress) {
   const words = turn.userText && turn.userText !== "(attachments)" ? String(turn.userText).trim() : "";
   if (turn.flowOffer !== true || turn.status !== "done" || turn.stopped || !words) return null;
   return h("div", { class: "turn-offer" },
-    h("button", { class: "zc-btn zc-btn-v-outline zc-btn-s-sm", type: "button", "data-writes": "", title: `Sends /flow with your words: your agent drafts a flow of ${teamsOn(state.config) ? "your agents and teams" : "your agents"} over the message box, and nothing runs until you press Start`, onclick: () => onPress(words) },
+    h("button", { class: "zc-btn zc-btn-v-outline zc-btn-s-sm", type: "button", "data-writes": "", title: `Sends /flow with your words: your agent drafts a flow of your agents over the message box, and nothing runs until you press Start`, onclick: () => onPress(words) },
       h("span", { class: "zc-btn-ic", html: ICONS.waypoints }), "Run as a flow"),
     h("span", { class: "turn-offer-why" }, "Your agent offers to draw your message as a flow"));
 }
@@ -909,7 +908,7 @@ export function workFold(turn, { onSkip = null } = {}) {
   };
   // A fold redrawn while the turn compacts before its request (decision 1 of the codebase pass) keeps saying so; one
   // redrawn mid-run says what the run does now.
-  setState(turnPhaseWords(turn.phase) || (turn.aligned ? liveWords(turn.aligned, turn.engine?.kind === "team") : ""));
+  setState(turnPhaseWords(turn.phase) || (turn.aligned ? liveWords(turn.aligned) : ""));
   setSkip(turn.phase);
   /** @type {HTMLElement} */
   let label;

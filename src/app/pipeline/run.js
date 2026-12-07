@@ -5,7 +5,6 @@
 import { parseAndAuthenticate } from "./stages/parse.js";
 import { situate } from "./stages/situate.js";
 import { chatCommand } from "./stages/chat-command.js";
-import { engine } from "./stages/engine.js";
 import { route } from "./stages/route.js";
 import { composed } from "./stages/composed.js";
 import { memoryPrepare } from "./stages/memory-prepare.js";
@@ -31,7 +30,6 @@ export function createPipeline(deps, { agentTurn, agentLoop }) {
     parseAndAuthenticate,
     situate,
     chatCommand,
-    engine,
     route,
     composed,
     memoryPrepare,

@@ -1,6 +1,6 @@
 // @ts-check
 // The Library (proposal_ux §4.15, phase 7): what Filament keeps for you across chats, each kind on a page of its own —
-// Agents and teams, Skills (HarnessV4_Skills_Plan S1-6), Memory, Plugins & Connectors (HarnessV4_SpacesPlugins_Plan
+// Agents, Skills (HarnessV4_Skills_Plan S1-6), Memory, Plugins & Connectors (HarnessV4_SpacesPlugins_Plan
 // B5's Plugins and the Connectors of the owner's word of 10-26, Settings › MCP servers before it, one page since the
 // owner's of 11-09: a plugin brings connectors, and a connector is an MCP server without the rest), Accounts & limits
 // (ui-limits: every coding agent account's plan at once); Artifacts keeps its page (`#/artifacts`). A full-frame screen over
@@ -17,16 +17,15 @@ import { renderSkills, renderSkillPage, skillsPlace } from "./skills.js";
 import { renderMemoryBrowser } from "./memory.js";
 import { renderPlugins } from "./plugins.js";
 import { renderAccounts } from "./accounts.js";
-import { state } from "../state.js";
-import { agentsLabel, teamsOn } from "../../lib/teams-on.js";
+import { AGENTS_LABEL } from "../../lib/agents-page.js";
 
 /** The Library's pages (router.js LIBRARY_PAGES), in the left bar's order: its name, glyph and line. */
 export const LIBRARY = Object.freeze({
   agents: Object.freeze({
-    label: "Agents and teams",
+    label: AGENTS_LABEL,
     icon: "atSign",
     // U13's one page: the words a newcomer reads first (the owner's vibe coder of 10-20), short (the owner's of 11-09).
-    line: "Agents any chat can ask, and teams that put one in charge of workers. Nothing here starts anything: you do that in a chat.",
+    line: "Orchestrators you pick in a chat's model picker, and worker agents any chat can ask. Nothing here starts anything: you do that in a chat.",
   }),
   // HarnessV4_Skills_Plan S1-6 (the Designer's of 10-27): built like Connectors, a skill on per place.
   skills: Object.freeze({
@@ -54,9 +53,6 @@ export const LIBRARY = Object.freeze({
   }),
 });
 
-/** The agents' page while Settings › Experimental's Teams switch is off (src/ui/lib/teams-on.js): your agents alone. */
-const AGENTS_ALONE = Object.freeze({ ...LIBRARY.agents, line: "Agents any chat can ask. Nothing here starts anything: you do that in a chat." });
-
 /**
  * @param {HTMLElement} host  the conversation's frame
  * @param {{ page: string, scope?: string, part?: string }} at  the page, and the workspace Library › Memory opens on,
@@ -65,18 +61,17 @@ const AGENTS_ALONE = Object.freeze({ ...LIBRARY.agents, line: "Agents any chat c
  * @param {{ onClose: () => void, onToast?: (msg: string, kind?: string) => void, getChain?: () => string | undefined,
  *   onChanged?: () => void, start?: string | null, onCraft?: (skill: string) => void,
  *   accounts?: Omit<Parameters<typeof renderAccounts>[1], "acts" | "onToast"> }} cb
- *   `onChanged`: an agent, a team or a list of seats changed; `start`: what Agents and teams opens on ("new", "new-team",
- *   "groups", "agents"); `accounts`: what Accounts & limits reads and does (the app's accounts and agents keepers, its
+ *   `onChanged`: an agent or an orchestrator changed; `start`: what Agents opens on ("new", "new-orchestrator"); `accounts`: what Accounts & limits reads and does (the app's accounts and agents keepers, its
  *   sheets, Now)
  */
 export function renderLibrary(host, at, cb) {
   const page = /** @type {keyof typeof LIBRARY} */ (Object.hasOwn(LIBRARY, at.page) ? at.page : "agents");
-  const it = page === "agents" && !teamsOn(state.config) ? { ...AGENTS_ALONE, label: agentsLabel(state.config) } : LIBRARY[page];
+  const it = LIBRARY[page];
   // A result or a door held for this page, or for a part of it (Connectors, on Plugins & Connectors).
   const taken = takeJump((s) => libraryPage(libraryOf(s)?.page) === page);
   host.querySelector(":scope > .library")?.remove();
   const acts = h("span", { class: "lib-top-acts" });
-  // A page's own acts beside its title: Agents and teams' New agent… and New team….
+  // A page's own acts beside its title: Agents' New orchestrator… and New agent….
   const titleActs = h("span", { class: "lib-title-acts" });
   const body = h("div", { class: "lib-body" });
   // One skill's own page: its name after the page's in the crumb, its name and words in the title.
@@ -105,7 +100,7 @@ export function renderLibrary(host, at, cb) {
     ? h("button", { class: "ghost sm", type: "button", onclick: backToSkills }, "Back to Skills")
     : h("button", { class: "ghost sm", type: "button", onclick: cb.onClose }, "Back to chat");
   acts.append(back);
-  // Agents and teams has its New agent… and New team… beside its title.
+  // Agents has its New orchestrator… and New agent… beside its title.
   if (page === "agents") {
     const start = taken?.start || cb.start || null;
     renderLibraryAgents(body, { ...cb, start, acts: titleActs });

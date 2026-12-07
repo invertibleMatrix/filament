@@ -8,7 +8,7 @@
 // (L47-D1). The pane is views/agent-work.js.
 import { prettyModel } from "./families.js";
 import { formatWorkedFor } from "./labels.js";
-import { yourAsk } from "./team.js";
+import { yourAsk } from "./agent-words.js";
 import { lineOf, money, stepBar } from "./flow.js";
 
 /** The Agents tab's row for your agent's own work: a team's part of the list (lib/side.js `isTeamItem`), its pane the picture. */
@@ -59,8 +59,9 @@ const endedState = (status) => (status === "done" ? "done" : status === "failed"
 const sentOf = (v) => (v && typeof v.run === "string" && v.run ? { run: v.run, round: Number.isInteger(v.round) ? v.round : null } : { run: null, round: null });
 
 /**
- * The boxes: each ask your agent made — an exchange by "agent" of a thread no team runs (L47-D4); one of yours, one that
- * started by itself and a flow's box are not its own — and each of a coding agent's own agents.
+ * The boxes: each ask your agent made — an exchange by "agent" of a thread no team ran (L47-D4; a team's worker is kept
+ * from before Teams became orchestrators); one of yours, one that started by itself and a flow's box are not its own —
+ * and each of a coding agent's own agents.
  * @param {readonly import("./subagents.js").SubagentRow[]} rows @param {readonly import("./subagents.js").GuestRow[]} own
  * @returns {WorkBox[]}
  */

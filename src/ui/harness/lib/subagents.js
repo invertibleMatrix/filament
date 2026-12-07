@@ -11,7 +11,7 @@ import { api } from "./api.js";
 import { onBus } from "./bus.js";
 import { formatWorkedFor } from "./labels.js";
 import { LEVELS, prettyModel } from "./families.js";
-import { teamWords, timesWords } from "./team.js";
+import { teamWords, timesWords } from "./agent-words.js";
 import { onceAFrame } from "./once-a-frame.js";
 import { oneBehind } from "./one-behind.js";
 import { whenPageShown } from "./page-shown.js";
@@ -164,15 +164,13 @@ export const sentWords = (when, into) =>
 /**
  * How a running exchange goes (the server's Progress): its round, its newest tool, what its newest round sent against
  * its window, its compactions, its newest words, what it has spent so far, and the call that waits for the developer —
- * with the always-allow waiting for that call's shape — or a worker's question to its lead (`to`, HarnessV3-TaskGraph-v2
- * TG2-D49), with its options, its number and when it asked, or its plan (`plan`, TG2-D50); and whether its changes wait
- * for its lead's review of its plan (`held`).
+ * with the always-allow waiting for that call's shape —, its options where it is a question, its number and when it
+ * asked.
  * @typedef {{ round: number, tool: { name: string, args: string } | null,
  *   context: { tokens: number, window: number | null, usable: number | null, estimated?: true } | null,
  *   compactions: { round: number, at: number, how: string }[], words: string, spent: number | null,
  *   asking: { tool: string, args: string, question: string,
- *     offer?: { itemId: number, tool: string, shape: string }, to?: "lead", options?: string[], n?: number, at?: number, plan?: boolean } | null,
- *   held?: boolean }} SubagentProgress
+ *     offer?: { itemId: number, tool: string, shape: string }, options?: string[], n?: number, at?: number } | null }} SubagentProgress
  */
 /**
  * What a running agent's context holds, as its gauge says it (the owner's of 11-12: "it's token count as well and also
@@ -482,11 +480,11 @@ export function mergeProgress(rows, chainId, msg) {
 
 /**
  * Where a running agent's progress says it stands, beside its live line (its round, its call, what it spent): what it
- * asks, you or its lead, and its changes held for its lead's review. The list's readers that draw no live line — the
+ * asks you. The list's readers that draw no live line — the
  * status, the dock, the agents' band, the order rows, the widgets — read only this of it.
  * @param {SubagentProgress | null | undefined} p
  */
-export const standingOf = (p) => JSON.stringify([p?.asking ?? null, !!p?.held]);
+export const standingOf = (p) => JSON.stringify(p?.asking ?? null);
 
 /**
  * What moved since the store's listeners last heard: `list`, the list or where an agent stands in it (a read, an

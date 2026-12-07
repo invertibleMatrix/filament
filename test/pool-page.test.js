@@ -90,7 +90,8 @@ describe("the list's rows on the page", () => {
     const app = readFileSync("src/ui/harness/app.js", "utf8");
     assert.equal(app.split("chat?.chainId ? subagentStore.nextSeat() : null)").length - 1, 2, "the Side tab's facts and the ask line's");
     assert.doesNotMatch(app, /poolFirst\(/);
-    assert.match(app, /if \(change\.patch\?\.subagents\?\.pool \|\| change\.unset\?\.some\(\(p\) => p === "subagents\.pool"\)\) void subagentStore\.refresh\(\);/,
+    // An orchestrator picked or left moves the lists too: its workers' defaults stand under the chat's own.
+    assert.match(app, /if \(change\.patch\?\.subagents\?\.pool \|\| change\.unset\?\.some\(\(p\) => p === "subagents\.pool" \|\| p === "model\.meta"\) \|\| change\.patch\?\.model\?\.meta !== undefined\) void subagentStore\.refresh\(\);/,
       "a list that changed is read again");
   });
 

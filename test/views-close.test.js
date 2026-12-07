@@ -16,7 +16,6 @@ import { redactSecrets } from "../src/core/redact.js";
 import { ALWAYS_ONLY, permissionBlock } from "../src/ui/harness/conversation/interaction.js";
 import { answerControls, questionOf, workerLine } from "../src/ui/harness/conversation/decisions.js";
 import { foldSplit, settingsRowWords } from "../src/ui/harness/lib/labels.js";
-import { teamBadge } from "../src/ui/harness/lib/team.js";
 
 const settingsFor = (session) => resolveSettings({ session }).effective;
 const NEW = { role: "user", content: [{ type: "text", text: "what now" }] };
@@ -535,13 +534,6 @@ test("V6-10: a turn's own row takes the words of the transcript's row before tha
   const tl = readFileSync("src/ui/harness/conversation/timeline.js", "utf8");
   assert.match(tl, /const moved = row && \(tr\.boundaries \|\| \[\]\)\.find\(\(b\) => b\.type === "settings" && Number\(b\.beforeTurn\) === Number\(row\.n\)\);/);
   assert.match(tl, /const mine = \(turn\.boundaries \|\| \[\]\)\.find\(\(b\) => b\.type === "settings"\);/);
-});
-
-// (fails before: yes — the V6 run: the tab said 2 beside "Workers · 1 at work": it counted the lead)
-test("V6-13: the Team tab's number is the workers at work, as the Workers row counts them; the lead's work is its dot", () => {
-  const worker = { id: "w1", status: "running", team: { team: "methodical", role: "tester" }, progress: { round: 2 } };
-  assert.deepEqual(teamBadge({ live: true, paused: false, rows: [worker], leads: true }), { text: "1", dot: "works", words: "1 at work" });
-  assert.deepEqual(teamBadge({ live: true, paused: false, rows: [], leads: true }), { dot: "works", words: "the lead works" }, "the lead alone: a dot, no number");
 });
 
 // (fails before: yes — the V6 bench: the rule's note on a worker's `node --test test/money.test.js 2>&1` named

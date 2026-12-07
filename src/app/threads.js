@@ -36,21 +36,22 @@ const tooDeep = (from) =>
   `a thread of a thread starts none of its own, as threads go ${THREAD_LIMITS.depth} levels deep: say in your reply which thread you would start and why, or ask your lead for it in a letter (Filament's envelope tool, to: "${from}")`;
 
 /**
- * What a start asks for: its title, model and who serves it, effort, folder, brief, whether its first reply comes
- * back as a letter, and the machine it runs on (`machine`: another machine kept for this Filament's agents, where its
- * folder is a path there; none for this one).
- * @typedef {{ title?: unknown, model?: unknown, provider?: unknown, effort?: unknown, folder?: unknown, brief?: unknown, notify?: unknown, machine?: unknown }} ThreadStart
+ * What a start asks for: its title, orchestrator preset (`as`), model and who serves it, effort, folder, brief, whether
+ * its first reply comes back as a letter, and the machine it runs on (`machine`: another machine kept for this
+ * Filament's agents, where its folder is a path there; none for this one).
+ * @typedef {{ title?: unknown, as?: unknown, model?: unknown, provider?: unknown, effort?: unknown, folder?: unknown, brief?: unknown, notify?: unknown, machine?: unknown }} ThreadStart
  */
 /**
  * A thread started: its chat, title, the model it runs on, its folder, whether that folder became a project now
- * (`made`), and whether the person was asked for the folder and said yes (`asked`). `branch`: the branch of the worktree
+ * (`made`), and whether the person was asked for the folder and said yes (`asked`). `meta`: the orchestrator preset
+ * leading it, when started as one. `branch`: the branch of the worktree
  * of its own it works in, null for none. `shares`: why it works in its starter's own folder, on its files as they are —
  * "named" (the start named that folder), "reads" (it may only read), or why git could make it no worktree there —; null
  * where it does not. `machine`: one started on another machine (app/remote-threads.js), `id` its stand-in here: that
  * machine's name, its chat there, the mode it runs in there (`mode`, as that machine's grants let the lead's, `sent`;
  * null where it says none), whether it works in a copy of the lead's folder sent there, and what of the lead's
  * settings stays here (its allow rules and added folders); `asked` there is the person's yes for that copy.
- * @typedef {{ id: string, title: string, model: string, effort: string | null, folder: string, branch: string | null, shares: string | null, made: boolean, asked: boolean, notify: boolean,
+ * @typedef {{ id: string, title: string, model: string, effort: string | null, meta?: { tag: string, name: string } | null, folder: string, branch: string | null, shares: string | null, made: boolean, asked: boolean, notify: boolean,
  *   machine?: { name: string, chat: string, mode: string | null, sent: string | null, copy: boolean, stays: { allows: number, folders: number } } }} ThreadStarted
  */
 /**
@@ -101,6 +102,8 @@ const tooDeep = (from) =>
  *   places?: { own: (cwd: string, name: string) => Promise<({ ok: true } & ThreadTree) | { ok: false, outside: string } | { ok: false, error: string, cannot?: "roots" | "lacks" }>, takeBack: (made: { main: string, folder: string, branch: string }) => Promise<string | null>,
  *     template?: (chatId: string, made: ThreadTree) => unknown, untemplate?: (chatId: string, why: string) => unknown },
  *   remote?: { start: (o: import("./remote-threads.js").RemoteStart) => Promise<ThreadStarted> } | null,
+ *   agentCards?: () => { list: () => import("../services/agent-cards.js").AgentCard[], find: (tag: string) => import("../services/agent-cards.js").AgentCard | null } | null,
+ *   parallelFor?: (chainId: string) => boolean,
  *   log?: (level: string, msg: string) => void,
  *   wait?: (ms: number) => Promise<void>,
  * }} deps
@@ -512,9 +515,72 @@ export function createThreads(deps) {
   const askedFor = (p) => (!p.known ? { folder: p.folder, fresh: true } : !p.own ? { folder: p.folder, fresh: false } : null);
 
   /**
-   * What a start needs, read and judged before anyone is asked and anything is made: its starter, brief, model and
-   * effort, title, place and where its starter stands among the links (`standingOf`) — or the refusal, in words.
-   * Counts nothing: `start` takes the slot on the chat its start rests on.
+   * Resolve an orchestrator preset from `as` or `model` (supporting `meta:<tag>`, `@<tag>`, tag, or exact name).
+   * Refuses worker cards passed via `as` or `meta:`, and refuses meta-in-meta when both `as` and a `meta:` model are passed.
+   * When `remote` is true and `as` (or `meta:<tag>`) is not found locally, passes the tag forward so the remote
+   * machine validates it against its own `/remote/me` orchestrators list (allowing remote-only custom orchestrators).
+   * @param {string} asInput @param {string} modelInput @param {string} providerInput @param {{ remote?: boolean }} [o]
+   * @returns {{ metaCard: { tag: string, name: string, may?: string, shipped?: boolean, models?: readonly string[], efforts?: Readonly<Record<string, string>>, workers?: { parallelize?: boolean } | null } | null, backingNamed: string }}
+   */
+  const resolveMeta = (asInput, modelInput, providerInput, { remote = false } = {}) => {
+    const store = deps.agentCards?.() || null;
+    const cards = store ? store.list() : [];
+    const metas = cards.filter((c) => c.meta);
+    const metaList = () => metas.map((c) => `${c.tag} (${c.name})`).join(", ") || "none";
+    /** @param {string} word */
+    const cleanTag = (word) => word.replace(/^(?:meta:|@)/i, "").trim().toLowerCase();
+    /** @param {string} word */
+    const lookupCard = (word) => {
+      const cleaned = cleanTag(word);
+      if (!cleaned) return null;
+      return store?.find(cleaned) || cards.find((c) => c.tag === cleaned) || cards.find((c) => c.name.toLowerCase() === cleaned) || null;
+    };
+    const isMetaPrefix = (/** @type {string} */ s) => /^meta:[a-z0-9-]+$/i.test(s);
+    if (asInput) {
+      const card = lookupCard(asInput);
+      if (!card) {
+        if (remote) {
+          const tag = cleanTag(asInput);
+          if (!/^[a-z][a-z0-9-]{1,23}$/.test(tag)) throw refused(400, `invalid orchestrator tag "${asInput}"`);
+          if (modelInput && isMetaPrefix(modelInput)) throw refused(400, "model names a backing model when as names an orchestrator; another orchestrator cannot back one");
+          return { metaCard: { tag, name: tag, shipped: false, models: [], efforts: {} }, backingNamed: modelInput };
+        }
+        throw refused(400, `no orchestrator is called "${asInput}": available orchestrators are ${metaList()}`);
+      }
+      if (!card.meta) throw refused(400, `"${card.name}" (${card.tag}) is a worker agent, not an orchestrator: use the agent tool for workers, or pick an orchestrator (${metaList()})`);
+      if (modelInput) {
+        if (isMetaPrefix(modelInput)) throw refused(400, "model names a backing model when as names an orchestrator; another orchestrator cannot back one");
+        const maybe = !providerInput && !modelInput.includes("/") ? lookupCard(modelInput) : null;
+        if (maybe?.meta) throw refused(400, "model names a backing model when as names an orchestrator; another orchestrator cannot back one");
+      }
+      return { metaCard: card, backingNamed: modelInput };
+    }
+    if (modelInput && isMetaPrefix(modelInput)) {
+      const card = lookupCard(modelInput);
+      if (!card) {
+        if (remote) {
+          const tag = cleanTag(modelInput);
+          if (!/^[a-z][a-z0-9-]{1,23}$/.test(tag)) throw refused(400, `invalid orchestrator tag "${modelInput.slice(5)}"`);
+          if (providerInput) throw refused(400, "provider names who serves a backing model: pass as for the orchestrator and model with provider for its backing model");
+          return { metaCard: { tag, name: tag, shipped: false, models: [], efforts: {} }, backingNamed: "" };
+        }
+        throw refused(400, `no orchestrator is called "${modelInput.slice(5)}": available orchestrators are ${metaList()}`);
+      }
+      if (!card.meta) throw refused(400, `"${card.name}" (${card.tag}) is a worker agent, not an orchestrator: use the agent tool for workers, or pick an orchestrator (${metaList()})`);
+      if (providerInput) throw refused(400, "provider names who serves a backing model: pass as for the orchestrator and model with provider for its backing model");
+      return { metaCard: card, backingNamed: "" };
+    }
+    if (modelInput && !providerInput && !modelInput.includes("/")) {
+      const card = lookupCard(modelInput);
+      if (card?.meta) return { metaCard: card, backingNamed: "" };
+    }
+    return { metaCard: null, backingNamed: modelInput };
+  };
+
+  /**
+   * What a start needs, read and judged before anyone is asked and anything is made: its starter, brief, orchestrator,
+   * model and effort, title, place and where its starter stands among the links (`standingOf`) — or the refusal, in
+   * words. Counts nothing: `start` takes the slot on the chat its start rests on.
    * @param {string} starterId @param {ThreadStart} input
    */
   const checked = async (starterId, input) => {
@@ -544,9 +610,13 @@ export function createThreads(deps) {
     if (problem) throw refused(400, problem);
     const brief = String(input.brief).replace(/\r\n?/g, "\n").trim();
     const info = deps.sessions.launchInfo(starter.id) || {};
-    // Its model: the one named, as its starter's agent says it, by who serves it where several do; else the starter's.
-    const named = String(input.model ?? "").trim();
+    // Its orchestrator and backing model: `as` or a meta-model name selects an orchestrator preset; `model` (with
+    // optional `provider`) overrides its backing model, else the orchestrator's priority models, else the starter's.
+    const asInput = String(input.as ?? "").trim();
+    const rawModel = String(input.model ?? "").trim();
     const provider = String(input.provider ?? "").trim();
+    const machine = String(input.machine ?? "").trim();
+    const { metaCard, backingNamed: named } = resolveMeta(asInput, rawModel, provider, { remote: !!machine });
     if (provider && !named) throw refused(400, "provider names who serves the thread's model: name the model too");
     if (namesMode(named)) throw refused(400, "name the model alone: a thread asks as its starter does, so its coding agent's mode is not named");
     const wanted = input.effort == null || String(input.effort).trim() === "" ? null : String(input.effort).trim().toLowerCase();
@@ -563,19 +633,33 @@ export function createThreads(deps) {
         return null;
       }
     };
-    // On another machine (app/remote-threads.js): its model, mode and folder are that machine's to say, read as it
-    // starts; nothing here is asked of this machine's models or folders.
-    const machine = String(input.machine ?? "").trim();
+    // On another machine (app/remote-threads.js): its model, mode, orchestrator and folder are that machine's to say,
+    // read as it starts; nothing here is asked of this machine's models or folders.
     if (machine) {
       if (!deps.remote) throw refused(400, "this Filament starts no thread on another machine");
       if (provider) throw refused(400, `provider names who serves a model on this machine: a thread on ${machine} runs on a model named alone, as list_models with machine lists that machine's`);
-      const models = [...new Set([info.full, info.model].filter(Boolean).map(String))];
-      const level = wanted ?? inherited(null)?.level ?? null;
-      const there = { machine, model: named || null, models, effort: level && level !== "model" ? level : null, folder: String(input.folder ?? "").trim(), cwd: String(info.cwd || "") };
-      return { there, starter, brief, title, stands, lead: null, place: null };
+      const metaModels = !named && Array.isArray(metaCard?.models) ? metaCard.models : [];
+      const models = [...new Set([...metaModels, info.full, info.model].filter(Boolean).map(String))];
+      const inh = wanted ? null : inherited(null)?.level ?? null;
+      const hasMetaEfforts = !wanted && !named && !!metaCard?.efforts && Object.keys(metaCard.efforts).length > 0;
+      const level = wanted ?? (hasMetaEfforts ? null : inh);
+      const there = {
+        machine,
+        model: named || null,
+        models,
+        effort: level && level !== "model" ? level : null,
+        ...(hasMetaEfforts ? { efforts: metaCard.efforts } : {}),
+        ...(hasMetaEfforts && inh && inh !== "model" ? { fallbackEffort: inh } : {}),
+        ...(metaCard ? { meta: { tag: metaCard.tag, name: metaCard.name, may: metaCard.may, shipped: metaCard.shipped } } : {}),
+        folder: String(input.folder ?? "").trim(),
+        cwd: String(info.cwd || ""),
+      };
+      return { there, starter, brief, title, stands, lead: null, place: null, metaCard };
     }
     const own = String(info.full || info.model || "");
     let model = own;
+    /** @type {string | null} */
+    let cardEffort = null;
     if (named) {
       // A model named alone runs at its starter's provider first, where that serves it.
       const prefer = provider || !own ? null : (deps.upstreamOf?.(own) ?? null);
@@ -585,12 +669,29 @@ export function createThreads(deps) {
       // A name with no mode in it whose route sets one names it all the same (the second read of 11-12).
       const routed = deps.modeOf?.(model) ?? null;
       if (routed) throw refused(400, `${named} sets its coding agent's mode (${routed}) by its route, and a thread asks as its starter does: name another model, or leave it out for this chat's`);
+    } else if (metaCard?.models?.length) {
+      const prefer = own ? (deps.upstreamOf?.(own) ?? null) : null;
+      for (const raw of metaCard.models) {
+        if (!raw || namesMode(raw)) continue;
+        const c = (await deps.registry()?.modelChoice?.(raw, null, prefer)) || null;
+        if (!c?.model) continue;
+        const picked = String(c.model);
+        if (namesMode(picked) || deps.modeOf?.(picked)) continue;
+        model = picked;
+        cardEffort = typeof metaCard.efforts?.[raw] === "string" && metaCard.efforts[raw] ? metaCard.efforts[raw] : null;
+        break;
+      }
     }
     if (!model) throw refused(400, "this chat has no model to start a thread on: name one");
-    const main = wanted ? null : inherited(model);
-    const lead = wanted ? (wanted !== "model" ? deps.chatEffortOf(model, wanted, true) : { name: model, effort: null }) : main && main.level !== "model" ? deps.chatEffortOf(model, main.level, main.asked) : { name: model, effort: null };
+    const main = wanted || cardEffort ? null : inherited(model);
+    const chosenEffort = wanted ?? cardEffort;
+    const lead = chosenEffort
+      ? (chosenEffort !== "model" ? deps.chatEffortOf(model, chosenEffort, true) : { name: model, effort: null })
+      : main && main.level !== "model"
+        ? deps.chatEffortOf(model, main.level, main.asked)
+        : { name: model, effort: null };
     const place = placeOf(info, input);
-    return { there: null, starter, brief, lead, place, title, stands };
+    return { there: null, starter, brief, lead, place, title, stands, metaCard };
   };
 
   return {
@@ -695,7 +796,7 @@ export function createThreads(deps) {
           deps.started?.(starter.id, t.id);
           return t;
         }
-        const { lead, place } = c;
+        const { lead, place, metaCard } = c;
         const { folder, there } = place;
         // Its folder: the starter's, unless it names one. One no project holds yet becomes one only on the person's
         // yes, Full access aside; another project's is asked for as a write there would be. One that is not there is
@@ -720,11 +821,16 @@ export function createThreads(deps) {
         const asking = askingOf(starter.id, stands.depth + 1 >= THREAD_LIMITS.depth);
         // Its starter's turn held to reading holds the thread so (`ThreadCtx.mode`), over the chat's own mode.
         const loop = ctx.mode?.() === "read-only" ? { ...asking.loop, permissions: "read-only" } : asking.loop;
-        const settings = { ...asking, loop, ...(lead.effort ? { model: { effort: lead.effort } } : {}) };
+        // An agent-started orchestrator thread never grants itself parallel writing sub-agents when its starter chat
+        // does not have parallelize consent (`parallelFor(starter.id)` false).
+        const starterParallel = deps.parallelFor ? deps.parallelFor(starter.id) : (deps.sessions.settingsOf(starter.id)?.effective?.subagents?.parallelize === true);
+        const holdParallel = metaCard?.workers?.parallelize === true && !starterParallel;
+        const modelSettings = { ...(lead.effort ? { effort: lead.effort } : {}), ...(metaCard ? { meta: metaCard.tag } : {}) };
+        const settings = { ...asking, loop, ...(holdParallel ? { subagents: { parallelize: false } } : {}), ...(Object.keys(modelSettings).length ? { model: modelSettings } : {}) };
         // Its own branch (the owner's design of 11-30: two threads editing the same files is the real risk): one its
-        // starter's folder would hold works in a worktree of its own. One that may only read shares the folder, and
-        // reads what is not committed there too; a folder the start named is worked in as named.
-        const reads = loop.permissions === "read-only";
+        // starter's folder would hold works in a worktree of its own. One that may only read (including a read-only
+        // orchestrator such as Bug Hunter) shares the folder and reads uncommitted edits while preserving `readsAs`.
+        const reads = loop.permissions === "read-only" || metaCard?.may === "read";
         const own = !place.named && there.ok && !reads && deps.places ? await ownTree(folder, title) : null;
         const tree = own?.tree ?? null;
         const shares = place.named ? (place.own ? "named" : null) : reads ? "reads" : (own?.shares ?? null);
@@ -760,6 +866,14 @@ export function createThreads(deps) {
             deps.archive().mergeMeta(chat.id, { threadTree: { main: tree.main, folder: tree.folder, branch: tree.branch, place: tree.place } });
           } catch (/** @type {any} */ e) {
             log("warn", `threads: ${chat.id}'s worktree could not be kept on its chat, so archiving it leaves its folder (${e?.message || e})`);
+          }
+        // Pin read-only protection on a shared-folder read-only orchestrator thread so it stays fail-closed even if the
+        // custom orchestrator card is later deleted or edited to `may: "edit"`.
+        if (metaCard?.may === "read")
+          try {
+            deps.archive().mergeMeta(chat.id, { readOnlyMeta: true });
+          } catch (/** @type {any} */ e) {
+            log("warn", `threads: ${chat.id}'s readOnlyMeta pin could not be kept (${e?.message || e})`);
           }
         // Kept before the brief is posted, the reply owed before its turn can end: a turn that ends within the post's
         // wait, and a restart, find both.
@@ -824,8 +938,8 @@ export function createThreads(deps) {
             },
             () => {},
           );
-        log("info", `threads: ${starter.id} started thread ${chat.id} on ${lead.name} in ${cwd}${made ? " (made)" : ""}${tree ? ` on its branch ${tree.branch}` : ""}`);
-        return { id: chat.id, title, model: lead.name, effort: lead.effort, folder: cwd, branch: tree?.branch ?? null, shares, made: made || !place.known, asked, notify };
+        log("info", `threads: ${starter.id} started thread ${chat.id}${metaCard ? ` as ${metaCard.tag}` : ""} on ${lead.name} in ${cwd}${made ? " (made)" : ""}${tree ? ` on its branch ${tree.branch}` : ""}`);
+        return { id: chat.id, title, model: lead.name, effort: lead.effort, ...(metaCard ? { meta: { tag: metaCard.tag, name: metaCard.name } } : {}), folder: cwd, branch: tree?.branch ?? null, shares, made: made || !place.known, asked, notify };
       } catch (e) {
         deps.letters.threadDropped(stands.rests);
         throw e;

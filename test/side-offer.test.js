@@ -37,8 +37,6 @@ const made = [];
 after(() => removeDirs(...made));
 
 const T0 = Date.UTC(2026, 10, 3, 9, 0);
-/** @type {import("../src/core/task-graph.js").Crew} */
-const AGENT = "agent";
 /** @param {any} r @returns {any} */
 const ok = (r) => (assert.ok(r.ok, JSON.stringify(r)), r);
 /** api and ui ready and apart; docs needs api. */
@@ -51,7 +49,7 @@ const ADD = {
     { id: "docs", name: "The docs", needs: ["api"], writes: ["docs/GUIDE.md"], steps: ["Say it"] },
   ],
 };
-const graph = () => ok(tg.applyTasks(null, ADD, { at: T0, crew: AGENT })).graph;
+const graph = () => ok(tg.applyTasks(null, ADD, { at: T0 })).graph;
 /** @type {import("../src/core/task-graph.js").SidePick[]} */
 const PICKS = [{ id: "api", model: "m-main", folder: "copy" }, { id: "ui", model: "m-main", folder: "copy" }];
 
@@ -59,23 +57,23 @@ const PICKS = [{ id: "api", model: "m-main", folder: "copy" }, { id: "ui", model
  * The agent's suggestion of `ids` (the owner's of 11-10): its tasks call after turn `turn`.
  * @param {any} g @param {string[]} [ids] @param {number} [at] @param {number} [turn]
  */
-const suggest = (g, ids = ["api", "ui"], at = T0 + 1, turn = 2) => ok(tg.applyTasks(g, { action: "parallel", ids }, { at, crew: AGENT, turn })).graph;
+const suggest = (g, ids = ["api", "ui"], at = T0 + 1, turn = 2) => ok(tg.applyTasks(g, { action: "parallel", ids }, { at, turn })).graph;
 
 describe("the card in the graph", () => {
   // (fails before: yes — the owner's of 11-10: Filament offered the card by itself at a turn's end, which "could actually
   // be dangerous": the card is the agent's to put)
   test("the agent puts the card: a call's answer names the tasks that can run side by side, and its parallel suggests them", () => {
-    const added = ok(tg.applyTasks(null, ADD, { at: T0, crew: AGENT }));
+    const added = ok(tg.applyTasks(null, ADD, { at: T0 }));
     assert.deepEqual(tg.sideBySide(added.graph), ["api", "ui"]);
     assert.ok(added.text.endsWith("\nThe graph lets api and ui run side by side: none needs another's work. Whether they should is your call — truly independent, each worth a sub-agent of its own, none you are working on yourself. If so, suggest them to the person: {\"action\":\"parallel\",\"ids\":[\"api\",\"ui\"]} puts a card in the chat that starts each on a sub-agent on their Accept, or by itself after 60 seconds; a builder you launch for one yourself is held on a card the same way. If not, do them yourself, in order."), added.text);
     assert.equal("offer" in added.graph, false, "no card by itself");
-    const r = ok(tg.applyTasks(added.graph, { action: "parallel", ids: ["ui", "api"] }, { at: T0 + 1, crew: AGENT, turn: 2 }));
+    const r = ok(tg.applyTasks(added.graph, { action: "parallel", ids: ["ui", "api"] }, { at: T0 + 1, turn: 2 }));
     // (fails before: yes — the review of ef73c2a9d: "start none of them yourself" held them for good where the person
     // ignored the card, which the agent never heard)
     // (fails before: yes — the owner's of 11-14: the answer said nothing of the card's 60 seconds, and let the agent take
     // up their work while it stood)
     assert.equal(r.text, "Suggested api and ui to the person on a card in the chat: its Accept starts each on a sub-agent, its Ignore keeps them yours, and with no answer it answers itself in 60 seconds. Do none of their work until it is answered — go on with your other work, or end your turn where none is left: the answer is told to you.");
-    assert.match(ok(tg.applyTasks(r.graph, { action: "show" }, { at: T0 + 1, crew: AGENT })).text, /\nA card in the chat suggests api and ui to the person: leave them until they Accept or Ignore it\.(\n|$)/, "a show says it while it stands");
+    assert.match(ok(tg.applyTasks(r.graph, { action: "show" }, { at: T0 + 1 })).text, /\nA card in the chat suggests api and ui to the person: leave them until they Accept or Ignore it\.(\n|$)/, "a show says it while it stands");
     // It answers itself 60 seconds after it is put (the plan of 11-14): no model named here, so its tasks stay the agent's then.
     const answers = { until: T0 + 1 + tg.SIDE_ANSWER_MS, onTimeout: "decline", why: "no model is known for them to run on" };
     assert.deepEqual(r.graph.offer, { ids: ["api", "ui"], at: T0 + 1, turn: 2, model: null, ...answers }, "in the graph's order");
@@ -88,11 +86,11 @@ describe("the card in the graph", () => {
     assert.deepEqual(["offer" in ignored, tg.graphView(ignored)?.offer], [false, undefined]);
   });
 
-  test("a suggestion is refused in words: one task, a task that is none, one that cannot run side by side, a plan that waits, Parallelize tasks on, a lead, no graph", () => {
+  test("a suggestion is refused in words: one task, a task that is none, one that cannot run side by side, a plan that waits, Parallelize tasks on, no graph", () => {
     const g = graph();
     /** @param {any} graph @param {any} input @param {any} [o] */
     const no = (graph, input, o = {}) => {
-      const r = tg.applyTasks(graph, { action: "parallel", ...input }, { at: T0 + 1, crew: AGENT, ...o });
+      const r = tg.applyTasks(graph, { action: "parallel", ...input }, { at: T0 + 1, ...o });
       assert.equal(r.ok, false, JSON.stringify(r));
       return /** @type {any} */ (r).error;
     };
@@ -103,10 +101,6 @@ describe("the card in the graph", () => {
     assert.match(no(g, { ids: ["api", "ui"] }, { planning: true }), /^the plan waits for the person's Approve: suggest nothing to start in this turn/);
     assert.match(no(g, { ids: ["api", "ui"] }, { parallel: true }), /^Parallelize tasks is on — the person's consent: no card asks them\. Start the tasks that can run at once yourself, now: by: sub-agent/);
     assert.match(no(g, { ids: ["api", "ui"] }, { parallel: true, solo: true }), /yourself, now: Filament's agent tool, one each, the task in task$/);
-    assert.match(no(g, { ids: ["api", "ui"] }, { crew: [{ tag: "builder" }] }), /^action must be one of add, start, done, change, drop, close, show, keep, read, find, merge/);
-    // (fails before: yes — the review of 67038d835, its finding 10: under Parallelize tasks, or in a planning turn, a
-    // lead heard the agent's refusal — "Start the tasks that can run at once yourself" — of an action it does not have)
-    for (const o of [{ parallel: true }, { planning: true }]) assert.match(no(g, { ids: ["api", "ui"] }, { crew: [{ tag: "builder" }], ...o }), /^action must be one of add, start, done, change, drop, close, show, keep, read, find, merge/, JSON.stringify(o));
     assert.match(no(null, { ids: ["api", "ui"] }), /graph/);
   });
 
@@ -115,7 +109,7 @@ describe("the card in the graph", () => {
   // (fails before: yes — FabeleHelper's of 11-10: a coding agent's task could carry no goal or steps, so the card's Accept
   // briefed its sub-agent with the task's name alone; and a suggestion of a task with no steps went through)
   test("a coding agent's own task carries goal and steps, the card's sub-agent briefed with them; one with no steps is refused on a card, in words", () => {
-    const solo = { at: T0, crew: AGENT, solo: true };
+    const solo = { at: T0, solo: true };
     const g = ok(tg.applyTasks(null, { action: "add", goal: "Ship", tasks: [{ id: "api", name: "The route", writes: ["src/http/a.js"], goal: "The route answers 200", steps: ["Write it", "Test it"] }, { id: "ui", name: "The card", writes: ["src/ui/card.js"] }] }, solo)).graph;
     assert.deepEqual([g.tasks[0].goal, g.tasks[0].steps], ["The route answers 200", ["Write it", "Test it"]]);
     const bare = tg.applyTasks(g, { action: "parallel", ids: ["api", "ui"] }, { ...solo, turn: 1 });
@@ -124,7 +118,7 @@ describe("the card in the graph", () => {
     const given = ok(tg.applyTasks(g, { action: "change", tasks: [{ id: "ui", goal: "The card shows", steps: ["Draw it"] }] }, solo)).graph;
     const offered = ok(tg.applyTasks(given, { action: "parallel", ids: ["api", "ui"] }, { ...solo, turn: 1 })).graph;
     // The card's Accept: the picks carry no brief of their own.
-    const run = /** @type {any} */ (tg.sideRun(offered, PICKS, { at: T0 + 1, crew: AGENT, starts: "now" }));
+    const run = /** @type {any} */ (tg.sideRun(offered, PICKS, { at: T0 + 1, starts: "now" }));
     assert.ok(run.ok, JSON.stringify(run));
     assert.deepEqual(run.graph.tasks.map((/** @type {any} */ t) => [t.id, t.by, t.goal, t.steps]), [
       ["api", "sub-agent", "The route answers 200", ["Write it", "Test it"]],
@@ -135,7 +129,7 @@ describe("the card in the graph", () => {
   // (fails before: yes — the review of 67038d835, its finding 2: the answer that said api and ui may run side by side
   // printed the parallel call with both, and the graph refused that very call: ui has no steps)
   test("the graph's own words offer no call it refuses: the call names the tasks that have steps, and the words say what the others lack", () => {
-    const solo = { at: T0, crew: AGENT, solo: true };
+    const solo = { at: T0, solo: true };
     const MAY = "run side by side: none needs another's work. Whether they should is your call — truly independent, each worth a sub-agent of its own, none you are working on yourself.";
     const CARD = "puts a card in the chat that starts each on a sub-agent on their Accept, or by itself after 60 seconds; a builder you launch for one yourself is held on a card the same way";
     const api = { id: "api", name: "The route", writes: ["src/http/a.js"], steps: ["Write it"] };
@@ -156,17 +150,17 @@ describe("the card in the graph", () => {
   // (fails before: yes — the same review's finding 6: a start, a done and a drop read T1 as t1, and parallel alone
   // answered that "API and Ui are no tasks in the graph")
   test("parallel reads its ids as every action reads them: API is api", () => {
-    const r = ok(tg.applyTasks(graph(), { action: "parallel", ids: ["API", "Ui", "api"] }, { at: T0 + 1, crew: AGENT, turn: 2 }));
+    const r = ok(tg.applyTasks(graph(), { action: "parallel", ids: ["API", "Ui", "api"] }, { at: T0 + 1, turn: 2 }));
     assert.deepEqual(r.graph.offer.ids, ["api", "ui"]);
     assert.deepEqual(suggest(graph(), /** @type {any} */ ("API, UI")).offer.ids, ["api", "ui"], "ids as one string");
   });
 
   test("the agent judges: a ready task of its own the graph never named — it names no writes — may go on its card", () => {
-    const g = ok(tg.applyTasks(null, { action: "add", goal: "Look", tasks: [{ id: "look", name: "Read the logs", steps: ["Read them"] }, { id: "api", name: "The route", writes: ["src/http/a.js"], steps: ["Write it"] }] }, { at: T0, crew: AGENT })).graph;
+    const g = ok(tg.applyTasks(null, { action: "add", goal: "Look", tasks: [{ id: "look", name: "Read the logs", steps: ["Read them"] }, { id: "api", name: "The route", writes: ["src/http/a.js"], steps: ["Write it"] }] }, { at: T0 })).graph;
     assert.deepEqual(tg.sideBySide(g), [], "the graph names none: look says no writes");
     assert.deepEqual(suggest(g, ["api", "look"]).offer.ids, ["look", "api"], "in the graph's order");
     // (fails before: yes — the review of ef73c2a9d: one meant to change files ran read-only on Accept, unsaid)
-    const r = ok(tg.applyTasks(g, { action: "parallel", ids: ["api", "look"] }, { at: T0 + 1, crew: AGENT, turn: 2 }));
+    const r = ok(tg.applyTasks(g, { action: "parallel", ids: ["api", "look"] }, { at: T0 + 1, turn: 2 }));
     assert.match(r.text, / look names no writes, so on Accept it runs read-only: it reads and reports, changing nothing\. If it changes files, name them \(change, writes\): the card shows it as it stands\.$/);
     // (fails before: yes — the review of ef73c2a9d: ids as one string split on the letter s)
     assert.deepEqual(suggest(g, /** @type {any} */ ("look api")).offer.ids, ["look", "api"], "ids as one string, apart by spaces");
@@ -176,7 +170,7 @@ describe("the card in the graph", () => {
   // plan went, the agent never suggesting it again)
   test("a planning turn's change lets the card go: once the plan goes, the agent suggests again", () => {
     const offered = suggest(graph());
-    const r = ok(tg.applyTasks(offered, { action: "change", tasks: [{ id: "docs", name: "The docs, whole" }] }, { at: T0 + 2, crew: AGENT, planning: true }));
+    const r = ok(tg.applyTasks(offered, { action: "change", tasks: [{ id: "docs", name: "The docs, whole" }] }, { at: T0 + 2, planning: true }));
     assert.ok(r.graph.planning, "it waits for the person's Approve");
     assert.equal("offer" in r.graph, false);
     assert.equal(tg.sideOfferOf(tg.planGo(r.graph)), null, "approved: no card by itself");
@@ -184,9 +178,9 @@ describe("the card in the graph", () => {
 
   test("the card stands while each of its tasks is ready and the agent's own; the side run that takes them lets it go", () => {
     const offered = suggest(graph());
-    const started = ok(tg.applyTasks(offered, { action: "start", ids: ["api"] }, { at: T0 + 2, crew: AGENT })).graph;
+    const started = ok(tg.applyTasks(offered, { action: "start", ids: ["api"] }, { at: T0 + 2 })).graph;
     assert.deepEqual([tg.sideOfferOf(started), tg.graphView(started)?.offer], [null, undefined], "the agent started one itself");
-    const claimed = ok(tg.sideRun(offered, PICKS, { at: T0 + 2, crew: AGENT, starts: "now" })).graph;
+    const claimed = ok(tg.sideRun(offered, PICKS, { at: T0 + 2, starts: "now" })).graph;
     assert.equal("offer" in claimed, false, "its Accept, or the Plan page's sheet");
   });
 
@@ -197,31 +191,31 @@ describe("the card in the graph", () => {
     const planning = { ...offered, planning: { at: T0 + 2 } };
     assert.equal(tg.sideOfferOf(planning), null, "a plan reworked: the card leaves");
     assert.match(String(tg.cardGone(planning, T0 + 1)), /^that card is gone: the plan is being reworked and waits for your Approve — nothing started$/);
-    const held = tg.sideRun(planning, PICKS, { at: T0 + 3, crew: AGENT, starts: "now", card: T0 + 1 });
+    const held = tg.sideRun(planning, PICKS, { at: T0 + 3, starts: "now", card: T0 + 1 });
     assert.deepEqual([held.ok, /** @type {any} */ (held).gone], [false, true]);
     assert.deepEqual(tg.sideOfferOf({ ...planning, planning: null })?.ids, ["api", "ui"], "the plan approved: it stands again");
     // Its own card, while it stands: its tasks go.
     assert.equal(tg.cardGone(offered, T0 + 1), null);
-    ok(tg.sideRun(offered, PICKS, { at: T0 + 3, crew: AGENT, starts: "now", card: T0 + 1 }));
+    ok(tg.sideRun(offered, PICKS, { at: T0 + 3, starts: "now", card: T0 + 1 }));
     // Another card's Accept, one for a task it does not offer: nothing.
-    const other = tg.sideRun(offered, PICKS, { at: T0 + 3, crew: AGENT, starts: "now", card: T0 });
+    const other = tg.sideRun(offered, PICKS, { at: T0 + 3, starts: "now", card: T0 });
     assert.deepEqual([other.ok, /** @type {any} */ (other).gone], [false, true]);
     assert.match(/** @type {any} */ (other).error, /^that card is gone: its tasks were started, changed or ignored since, or another card took its place — nothing started/);
-    const outside = tg.sideRun(offered, [...PICKS, { id: "docs", model: "m-main", folder: "copy" }], { at: T0 + 3, crew: AGENT, starts: "now", card: T0 + 1 });
+    const outside = tg.sideRun(offered, [...PICKS, { id: "docs", model: "m-main", folder: "copy" }], { at: T0 + 3, starts: "now", card: T0 + 1 });
     assert.deepEqual([outside.ok, /** @type {any} */ (outside).error], [false, "the card offers api and ui, not docs — nothing started"]);
     // The agent went on and started one itself: the card's Accept starts neither, the other one either.
-    const started = ok(tg.applyTasks(offered, { action: "start", ids: ["api"] }, { at: T0 + 4, crew: AGENT })).graph;
-    const late = tg.sideRun(started, [PICKS[1]], { at: T0 + 5, crew: AGENT, starts: "now", card: T0 + 1 });
+    const started = ok(tg.applyTasks(offered, { action: "start", ids: ["api"] }, { at: T0 + 4 })).graph;
+    const late = tg.sideRun(started, [PICKS[1]], { at: T0 + 5, starts: "now", card: T0 + 1 });
     assert.deepEqual([late.ok, /** @type {any} */ (late).gone], [false, true]);
     // The Plan page's sheet names no card: the person picked those tasks there, now.
-    ok(tg.sideRun(started, [PICKS[1]], { at: T0 + 5, crew: AGENT, starts: "now" }));
+    ok(tg.sideRun(started, [PICKS[1]], { at: T0 + 5, starts: "now" }));
   });
 
   // (fails before: yes — the hunt of side-card: Ignore took a card gone since — its tasks started, its plan reworked —
   // from a page that had not heard the graph)
   test("Ignore takes only the card that stands: one whose tasks started, or whose plan is reworked, refuses it — nothing ignored", () => {
     const offered = suggest(graph());
-    const started = ok(tg.applyTasks(offered, { action: "start", ids: ["api"] }, { at: T0 + 2, crew: AGENT })).graph;
+    const started = ok(tg.applyTasks(offered, { action: "start", ids: ["api"] }, { at: T0 + 2 })).graph;
     assert.equal(tg.offerIgnored(started, T0 + 1), null, "its tasks started since");
     assert.equal(tg.cardGone(started, T0 + 1, "nothing ignored"), "that card is gone: its tasks were started, changed or ignored since, or another card took its place — nothing ignored; the Plan shows them as they are now");
     const planning = { ...offered, planning: { at: T0 + 2 } };
@@ -238,29 +232,29 @@ describe("the card in the graph", () => {
     const ignored = /** @type {any} */ (tg.offerIgnored(suggest(graph()), T0 + 1));
     assert.deepEqual(ignored.told.filter((/** @type {string} */ m) => m.startsWith("ignored:")), ["ignored:api", "ignored:ui"]);
     const task = (/** @type {string} */ id) => ({ action: "add", tasks: [{ id, name: id.toUpperCase(), writes: [`${id}.js`], check: ["node -e 0"] }] });
-    const one = ok(tg.applyTasks(ignored, task("x"), { at: T0 + 2, crew: AGENT }));
+    const one = ok(tg.applyTasks(ignored, task("x"), { at: T0 + 2 }));
     assert.equal(one.text.includes("can run side by side"), false, `x alone beside the ignored: ${one.text}`);
-    const two = ok(tg.applyTasks(one.graph, task("y"), { at: T0 + 3, crew: AGENT }));
+    const two = ok(tg.applyTasks(one.graph, task("y"), { at: T0 + 3 }));
     assert.match(two.text, /\nThe graph lets x and y run side by side: none needs another's work/);
     assert.equal(tg.graphView(two.graph)?.offer, undefined, "no card by itself");
-    assert.match(String(tg.whereText(two.graph, { crew: AGENT })), /\n- Side by side now: x, y\n/);
+    assert.match(String(tg.whereText(two.graph)), /\n- Side by side now: x, y\n/);
     // The person asked again in words: the agent suggests them, and they are ignored no more.
     const back = suggest(two.graph, ["api", "ui"], T0 + 4, 4);
     assert.deepEqual(back.offer.ids, ["api", "ui"]);
     assert.deepEqual(back.told.filter((/** @type {string} */ m) => m.startsWith("ignored:")), [], "ignored no more");
-    assert.match(String(tg.whereText(back, { crew: AGENT })), /\n- Side by side now: api, ui, x, y\n/);
-    const more = ok(tg.applyTasks(back, task("z"), { at: T0 + 5, crew: AGENT }));
+    assert.match(String(tg.whereText(back)), /\n- Side by side now: api, ui, x, y\n/);
+    const more = ok(tg.applyTasks(back, task("z"), { at: T0 + 5 }));
     assert.match(more.text, /\nThe graph lets api, ui, x, y and z run side by side/, "the agent's answers say them again");
   });
 
   test("a suggestion's answer says its card alone, the set counted as said; a coding agent's answers suggest it too; Parallelize tasks on says to run them now", () => {
-    const added = ok(tg.applyTasks(null, ADD, { at: T0, crew: AGENT }));
-    const r = ok(tg.applyTasks(added.graph, { action: "parallel", ids: ["api", "ui"] }, { at: T0 + 1, crew: AGENT, turn: 1 }));
+    const added = ok(tg.applyTasks(null, ADD, { at: T0 }));
+    const r = ok(tg.applyTasks(added.graph, { action: "parallel", ids: ["api", "ui"] }, { at: T0 + 1, turn: 1 }));
     assert.equal(r.text.includes("can run side by side"), false, r.text);
     assert.ok(r.graph.told.includes("side:api,ui"), "counted as said");
-    const coder = ok(tg.applyTasks(null, ADD, { at: T0, crew: AGENT, solo: true }));
+    const coder = ok(tg.applyTasks(null, ADD, { at: T0, solo: true }));
     assert.match(coder.text, /The graph lets api and ui run side by side: none needs another's work\. Whether they should is your call[^\n]* If so, suggest them to the person: \{"action":"parallel"/);
-    const on = ok(tg.applyTasks(null, ADD, { at: T0, crew: AGENT, parallel: true }));
+    const on = ok(tg.applyTasks(null, ADD, { at: T0, parallel: true }));
     assert.match(on.text, /The graph lets api and ui run side by side: none needs another's work\. Whether they should is your call[^\n]* If so, Parallelize tasks is on, so run them at once now: change them to by: sub-agent/);
   });
 });
@@ -321,7 +315,7 @@ function rig({ forkPays = false, refuseFork = false } = {}) {
     newestTurnN: () => 2,
   };
   let t = T0;
-  const runner = createGraphRunner({ archive, registry: /** @type {any} */ (registry), events: { publish: (topic, e) => void published.push([topic, e]) }, crew: () => AGENT, log: () => {}, now: () => t++, parallel: () => switches.parallel });
+  const runner = createGraphRunner({ archive, registry: /** @type {any} */ (registry), events: { publish: (topic, e) => void published.push([topic, e]) }, log: () => {}, now: () => t++, parallel: () => switches.parallel });
   return { runner, launches, published, notices, tells, switches, g: () => chains.get("c1").meta.graph };
 }
 
@@ -329,7 +323,7 @@ describe("the runner", () => {
   test("the agent's suggestion keeps the card with the graph after the turn it came in, and the pages hear it; Ignore by its own card alone; the side run lets it go", () => {
     const r = rig();
     assert.equal(r.runner.offered("c1"), null, "no card by itself");
-    const said = ok(r.runner.apply("c1", { action: "parallel", ids: ["api", "ui"] }, { crew: AGENT }));
+    const said = ok(r.runner.apply("c1", { action: "parallel", ids: ["api", "ui"] }));
     assert.match(said.text, /^Suggested api and ui to the person on a card in the chat/);
     const card = /** @type {any} */ (r.runner.offered("c1"));
     assert.deepEqual([card.ids, card.turn, card.tasks.map((/** @type {any} */ t) => t.writes)], [["api", "ui"], 2, [["src/http/a.js"], ["src/ui/card.js"]]]);
@@ -343,7 +337,7 @@ describe("the runner", () => {
     // turn for the answer)
     assert.deepEqual(r.notices, []);
     assert.deepEqual(r.tells.map((d) => [d.text, d.wakes, d.about]), [["[Filament: the person ignored the card that suggested api and ui: they stay yours — do them yourself, as you planned; suggest them again only if the person asks]", true, "card"]], "told by the way that wakes it, as the card's answer");
-    ok(r.runner.apply("c1", { action: "parallel", ids: ["api", "ui"] }, { crew: AGENT }));
+    ok(r.runner.apply("c1", { action: "parallel", ids: ["api", "ui"] }));
     assert.deepEqual(r.runner.offered("c1")?.ids, ["api", "ui"], "suggested again: it stands again");
     ok(r.runner.sideRun("c1", PICKS, { starts: "now" }));
     assert.deepEqual([r.runner.offered("c1"), "offer" in r.g()], [null, false], "Accepted: the card goes");
@@ -354,12 +348,12 @@ describe("the runner", () => {
   // them again only if the person asks", where a suggestion is refused)
   test("an Ignore under Parallelize tasks says what holds there: no card can suggest its tasks again", () => {
     const r = rig();
-    ok(r.runner.apply("c1", { action: "parallel", ids: ["api", "ui"] }, { crew: AGENT }));
+    ok(r.runner.apply("c1", { action: "parallel", ids: ["api", "ui"] }));
     const card = /** @type {any} */ (r.runner.offered("c1"));
     r.switches.parallel = true;
     ok(r.runner.ignoreOffer("c1", card.at));
     assert.deepEqual(r.tells.map((d) => d.text), ["[Filament: the person ignored the card that suggested api and ui: they stay yours — do them yourself, as you planned; Parallelize tasks is on, so no card can suggest them again]"]);
-    assert.equal(r.runner.apply("c1", { action: "parallel", ids: ["api", "ui"] }, { crew: AGENT }).ok, false, "as the note says");
+    assert.equal(r.runner.apply("c1", { action: "parallel", ids: ["api", "ui"] }).ok, false, "as the note says");
     assert.equal(tg.ignoredNote(["api"], true), "[Filament: the person ignored the card that suggested api: it stays yours — do it yourself, as you planned; Parallelize tasks is on, so no card can suggest it again]");
   });
 
@@ -367,7 +361,7 @@ describe("the runner", () => {
   // an Ignore is told to you", and the Accept came as a notice, which wakes no ended turn)
   test("the card's Accept is told by the way that wakes the agent, a chat with no turn running too, as the card's answer", () => {
     const r = rig();
-    ok(r.runner.apply("c1", { action: "parallel", ids: ["api", "ui"] }, { crew: AGENT }));
+    ok(r.runner.apply("c1", { action: "parallel", ids: ["api", "ui"] }));
     const card = /** @type {any} */ (r.runner.offered("c1"));
     ok(r.runner.sideRun("c1", PICKS, { starts: "now", card: card.at }));
     assert.deepEqual(r.notices, []);
@@ -377,9 +371,9 @@ describe("the runner", () => {
   // (fails before: yes — the hunt of side-card)
   test("Ignore from a page that had not heard the graph: refused once the agent started a task of the card — nothing marked", () => {
     const r = rig();
-    ok(r.runner.apply("c1", { action: "parallel", ids: ["api", "ui"] }, { crew: AGENT }));
+    ok(r.runner.apply("c1", { action: "parallel", ids: ["api", "ui"] }));
     const card = /** @type {any} */ (r.runner.offered("c1"));
-    ok(r.runner.apply("c1", { action: "start", ids: ["api"] }, { crew: AGENT }));
+    ok(r.runner.apply("c1", { action: "start", ids: ["api"] }));
     const late = r.runner.ignoreOffer("c1", card.at);
     assert.deepEqual([late.ok, /** @type {any} */ (late).error], [false, "that card is gone: its tasks were started, changed or ignored since, or another card took its place — nothing ignored; the Plan shows them as they are now"]);
     assert.deepEqual((r.g().told || []).filter((/** @type {string} */ m) => m.startsWith("ignored:")), [], "nothing marked");
@@ -398,11 +392,11 @@ describe("the runner", () => {
     ok(refused.runner.sideRun("c1", PICKS, { starts: "now" }));
     assert.deepEqual(how(refused.launches), [["api", "brief", "m-main"], ["ui", "brief", "m-main"]], "the fork refused, its brief");
     const turn = rig({ forkPays: false });
-    turn.runner.attach("c1", { runId: "r1", cwd: "/p", mode: null, model: "m-main", thinking: null, team: null, forkable: () => true });
+    turn.runner.attach("c1", { runId: "r1", cwd: "/p", mode: null, model: "m-main", thinking: null, forkable: () => true });
     ok(turn.runner.sideRun("c1", PICKS, { starts: "now" }));
     assert.deepEqual(how(turn.launches), [["api", "fork", "m-main"], ["ui", "fork", "m-main"]], "a running turn's own word, as its tasks hear it");
     const coder = rig({ forkPays: true });
-    coder.runner.attach("c1", { runId: "r1", cwd: "/p", mode: null, model: "claude-code", thinking: null, team: null });
+    coder.runner.attach("c1", { runId: "r1", cwd: "/p", mode: null, model: "claude-code", thinking: null });
     ok(coder.runner.sideRun("c1", PICKS, { starts: "now" }));
     assert.deepEqual(how(coder.launches), [["api", "brief", "m-main"], ["ui", "brief", "m-main"]], "a coding agent's turn forks nothing");
   });

@@ -12,14 +12,14 @@ const AT = 1_000;
  * @param {any} g @param {any} input @param {number} [at] @returns {{ ok: true, graph: any, text: string, changed: boolean }}
  */
 const ok = (g, input, at = AT) => {
-  const r = applyTasks(g, input, { at, crew: "agent" });
+  const r = applyTasks(g, input, { at });
   assert.ok(r.ok, r.ok ? "" : r.error);
   return r;
 };
 /** One call that must be refused: its words, the graph left as it was. @param {any} g @param {any} input */
 const no = (g, input) => {
   const before = JSON.stringify(g);
-  const r = applyTasks(g, input, { at: AT, crew: "agent" });
+  const r = applyTasks(g, input, { at: AT });
   assert.equal(r.ok, false, "refused");
   assert.equal(JSON.stringify(g), before, "the graph is left as it was");
   return r.ok ? "" : r.error;
@@ -232,7 +232,7 @@ const WEIGH = (head, goal, asked = false) =>
 test("all done, the person wrote since: a goal that holds $& or $' is said as it is, by a call's answer and a tick's", () => {
   const goal = "Escape $& and $' in sed's replacement, and $1 too";
   const g = walk(null, [{ action: "add", goal, tasks: [T("a", "A"), T("b", "B")] }, { action: "start", ids: ["a"] }, { action: "done", id: "a", summary: "x" }, { action: "start", ids: ["b"] }]);
-  const o = { at: AT, crew: /** @type {const} */ ("agent"), personAt: AT + 1 };
+  const o = { at: AT, personAt: AT + 1 };
   const done = /** @type {any} */ (applyTasks(g, { action: "done", id: "b", summary: "y" }, o));
   assert.equal(done.text, `Done: b. ${WEIGH("All 2 tasks are done", goal, true)}`);
   assert.deepEqual(done.graph.told.filter((/** @type {string} */ m) => m.startsWith("end")), ["end"]);
@@ -264,7 +264,7 @@ test("all done: the answer that makes it so weighs the work against the goal —
   assert.equal(ok(again, { action: "done", id: "t4", summary: "Docs again." }).text, `Done: t4. ${WEIGH("All 4 tasks are done", "Ship the parser")}`);
   // The person wrote since the graph began (when they last wrote, `personAt`): the answer says what they asked too.
   /** @param {number} personAt */
-  const lastAt = (personAt) => applyTasks(d3, { action: "done", id: "t4", summary: "Docs." }, { at: AT, crew: "agent", personAt });
+  const lastAt = (personAt) => applyTasks(d3, { action: "done", id: "t4", summary: "Docs." }, { at: AT, personAt });
   assert.equal(/** @type {any} */ (lastAt(AT + 1)).text, `Done: t4. ${WEIGH("All 4 tasks are done", "Ship the parser", true)}`);
   assert.equal(/** @type {any} */ (lastAt(AT - 1)).text, `Done: t4. ${WEIGH("All 4 tasks are done", "Ship the parser")}`, "they wrote before it began: the goal alone");
   // One task: said as one.
@@ -272,31 +272,31 @@ test("all done: the answer that makes it so weighs the work against the goal —
   assert.equal(ok(one, { action: "done", id: "a", summary: "x" }).text, `Done: a. ${WEIGH("Its one task is done", "Fix it")}`);
   // Filament's own words of an end — a check's verdict here — say it as a call's answer does, and once.
   const checked = { ...d4.graph, told: undefined };
-  assert.equal(endText(checked, "t4", { crew: "agent" }), `[Filament: task t4 "Update the docs" is done.\n${WEIGH("All 4 tasks are done", "Ship the parser")}]`);
+  assert.equal(endText(checked, "t4"), `[Filament: task t4 "Update the docs" is done.\n${WEIGH("All 4 tasks are done", "Ship the parser")}]`);
   const said = /** @type {any} */ (endSaid(checked));
   assert.deepEqual(said.told, ["end"]);
   assert.equal(endSaid(said), null, "said once");
-  assert.equal(endText(said, "t4", { crew: "agent" }), `[Filament: task t4 "Update the docs" is done.\nAll 4 tasks are done — close the graph with its outcome (tasks close).]`);
+  assert.equal(endText(said, "t4"), `[Filament: task t4 "Update the docs" is done.\nAll 4 tasks are done — close the graph with its outcome (tasks close).]`);
   assert.equal(endSaid(d3), null, "not all done: nothing to mark");
   // A turn's start: once more, while it stays open; then nothing.
-  const where = String(whereText(said, { crew: "agent", personAt: AT + 1 }));
+  const where = String(whereText(said, { personAt: AT + 1 }));
   assert.equal(where, `[Filament: where you are — your task graph "Ship the parser": all 4 tasks are done, and it is still open. Weigh what was done against its goal and what the person asked since it began: what was asked that no task did goes in as tasks (tasks add); if nothing is left, close it with its outcome (tasks close).]`);
   const heard = /** @type {any} */ (endHeard(said));
   assert.deepEqual(heard.told, ["end", "end:turn"]);
-  assert.equal(whereText(heard, { crew: "agent" }), null, "said once more, then not");
+  assert.equal(whereText(heard), null, "said once more, then not");
   assert.equal(endHeard(heard), null);
-  assert.equal(whereText({ ...heard, closed: { at: AT, reason: "shipped" } }, { crew: "agent" }), null, "closed");
+  assert.equal(whereText({ ...heard, closed: { at: AT, reason: "shipped" } }), null, "closed");
   // (fails before: yes — FabeleHelper's of 11-10: after a compaction the loop's fold, a switch and a coding agent heard
   // nothing of a graph left open with all done, though the summary may have lost it — the very agent this is for)
   // After a compaction it is said again, whoever heard it at a turn's start; the graph's block is that.
-  assert.equal(whereText(heard, { crew: "agent", again: true }), where.replace(" and what the person asked since it began", ""));
-  assert.equal(openGraphText(heard, "agent", null, whereText(heard, { crew: "agent", again: true }), { done: true }), whereText(heard, { crew: "agent", again: true }));
-  assert.equal(openGraphText({ ...heard, closed: { at: AT, reason: "shipped" } }, "agent", null, "WHERE", { done: true }), null, "closed: nothing comes back");
+  assert.equal(whereText(heard, { again: true }), where.replace(" and what the person asked since it began", ""));
+  assert.equal(openGraphText(heard, null, whereText(heard, { again: true }), { done: true }), whereText(heard, { again: true }));
+  assert.equal(openGraphText({ ...heard, closed: { at: AT, reason: "shipped" } }, null, "WHERE", { done: true }), null, "closed: nothing comes back");
   // Only to its own planner, where the caller asks (`done`): one reading another's chat has nothing open to read.
-  assert.equal(openGraphText(heard, "agent", null, "WHERE"), null);
+  assert.equal(openGraphText(heard, null, "WHERE"), null);
   // A task whose check still runs is at work: the block says it.
   const checking = { ...d3, tasks: d3.tasks.map((/** @type {any} */ t) => (t.id === "t4" ? { ...t, state: "checking" } : t)) };
-  assert.match(String(whereText(checking, { crew: "agent" })), /\n- On it: t4 "Update the docs" — /);
+  assert.match(String(whereText(checking)), /\n- On it: t4 "Update the docs" — /);
 });
 
 // (fails before: yes — the same: a change rewrote a team task's brief)
@@ -373,10 +373,10 @@ test("show: the whole graph — the goal, every task in a line, what waits on wh
       "A task whole: tasks show with its id.",
     ].join("\n"),
   );
-  assert.equal(showText(g, "agent"), whole.text);
+  assert.equal(showText(g), whole.text);
   const later = walk(g, [{ action: "start", id: "t1" }, { action: "done", id: "t1", summary: "Mapped: parse() in src/parse.js:12." }, { action: "start", id: "t3" }, { action: "change", tasks: [{ id: "t4", needs: ["t3"] }] }, { action: "drop", ids: ["t2"], reason: "tests exist" }]);
   assert.equal(
-    showText(later, "agent"),
+    showText(later),
     [
       "The task graph — Ship the parser",
       "1 of 3 done · running: t3 · 1 dropped.",
@@ -417,9 +417,9 @@ test("the view a page draws: each task's layer by its needs, ready and critical,
 // (fails before: yes — the same: nothing brought a graph back after a summary)
 test("what comes back after a summary", () => {
   const g = base();
-  assert.equal(openGraphText(g, "agent"), showText(g, "agent"), "an open graph comes back whole");
-  assert.equal(openGraphText(null, "agent"), null);
+  assert.equal(openGraphText(g), showText(g), "an open graph comes back whole");
+  assert.equal(openGraphText(null), null);
   const allDone = walk(g, [{ action: "start", id: "t1" }, ...["t1", "t2", "t3", "t4"].map((id) => ({ action: "done", id, summary: "ok", ...(id === "t3" ? { evidence: "npm test: 40 passed" } : {}) }))]);
-  assert.equal(openGraphText(allDone, "agent"), null, "nothing open, nothing to carry");
-  assert.equal(openGraphText(ok(g, { action: "close", reason: "stopped" }).graph, "agent"), null, "a closed graph is not carried");
+  assert.equal(openGraphText(allDone), null, "nothing open, nothing to carry");
+  assert.equal(openGraphText(ok(g, { action: "close", reason: "stopped" }).graph), null, "a closed graph is not carried");
 });

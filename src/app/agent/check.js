@@ -58,9 +58,9 @@ const endOf = (text, n) => {
  * What the lead's report says of Filament's check, after the worker's words: it passed, with the end of its output and
  * how often it went back first; it failed after going back, with the output and what an apply needs; a stop cut it;
  * or why it did not run.
- * @param {CheckOutcome} c
+ * @param {CheckOutcome} c @param {{ tool?: "agent" | "worker" }} [o]
  */
-export function checkWords(c) {
+export function checkWords(c, { tool = "worker" } = {}) {
   if (!c.ran) return c.words;
   const runs = runsWords(c);
   if (c.stopped) return `Filament was running its check when it was stopped: ${runs}, so its change is unchecked.`;
@@ -69,27 +69,26 @@ export function checkWords(c) {
     return `Filament ran its check after it reported: ${runs}${back}.${endOf(String(c.runs.at(-1)?.output), GREEN_LINES)}`;
   }
   const back = c.bounces === 1 ? ", the second run — it went back to the worker once, with the output" : c.bounces > 1 ? ", the third run — it went back to the worker twice, with the output each time" : "";
-  return `Filament ran its check after it reported: ${runs}${back}.${endOf(String(failedRun(c)?.output), RED_LINES)}\n\nApply it only with a reason (worker with apply_changes and reason), or follow up on it.`;
+  return `Filament ran its check after it reported: ${runs}${back}.${endOf(String(failedRun(c)?.output), RED_LINES)}\n\nApply it only with a reason (${tool} with apply_changes and reason), or follow up on it.`;
 }
 
 /**
  * What a worker reads when Filament sends it back (TG2-D45): its check failed — the commands that passed before it, and
- * the one that failed with the end of its output — its lead hears once the check passes or after the second time, and
- * it fixes the cause, never the check. A graph task's worker (V2-1) reads of its task's check, and — under the
- * session's agent, no lead's — of the agent (`agent`). One whose check its report named (`named`, TG2-D63) reads that
+ * the one that failed with the end of its output — the agent hears once the check passes or after the second time, and
+ * it fixes the cause, never the check. A graph task's worker (V2-1) reads of its task's check. One whose check its report named (`named`, TG2-D63) reads that
  * those commands are its task's check now, and stay it.
  * @param {Extract<CheckOutcome, { ran: true }>} c @param {number} n  this return: 1 or 2
- * @param {{ task?: boolean, agent?: boolean, named?: boolean }} [o]
+ * @param {{ task?: boolean, named?: boolean }} [o]
  */
-export function bounceText(c, n, { task = false, agent = false, named = false } = {}) {
+export function bounceText(c, n, { task = false, named = false } = {}) {
   const blocks = c.runs.map((r) =>
     r.exit === 0
       ? `$ ${r.command}\npassed (exit 0, ${durationWords(r.ms)})`
       : `$ ${r.command}\n${r.exit === null ? "it ended without an exit code" : `exit ${r.exit}`} after ${durationWords(r.ms)} — the end of its output:\n${lastLines(r.output, RED_LINES) || "(no output)"}`,
   );
-  const who = agent ? "the agent" : "your lead";
-  const Who = agent ? "The agent" : "Your lead";
-  const ran = named ? "the commands your report named in checked — your task's check now —" : `your ${task ? "task's" : "brief's"} check`;
+  const who = "the agent";
+  const Who = "The agent";
+  const ran = named ? "the commands your report named in checked — your task's check now —" : task ? "your task's check" : "the check for this task";
   return `[Filament: you reported, and Filament ran ${ran} in your worktree before ${who} heard of it. It failed:\n\n${blocks.join("\n\n")}\n\n${Who} hears your report once the check passes, or after Filament has sent it back to you twice — this is the ${n === 1 ? "first" : "second"} time. Fix the cause the output shows, never the check: a test weakened or skipped to get green is still a failure. Run the check yourself, then report again.${named ? " They stay your task's check whatever a later report names." : ""}]`;
 }
 
@@ -332,25 +331,6 @@ export function undoneNote(target, c) {
   return `agent: sub-agent ${target}'s changes undone — ${b.own ? `its own check ${q(b.command)} failed in the folder` : `${q(b.command)} failed with them and passed without`} (${how})`;
 }
 
-/**
- * What a worker reads when the folder's check sends its change back (TG2-D55): the command, why it is its change's,
- * that the apply was undone and its worktree now holds the folder with its change in it, what to do, and the output.
- * @param {FolderRun} b @param {number} n  this return: 1 or 2
- */
-export function folderBackText(b, n) {
-  const what = b.own
-    ? `your brief's check ${q(b.command)} passed in your worktree, and fails with the rest of the folder${b.before && b.before.exit !== 0 ? ", and without your change too" : ""}`
-    : `${q(b.command)} passes without your change and fails with it`;
-  const r = b.after;
-  return `[Filament: your lead applied your change to the developer's folder, and the folder's check failed with it: ${what}. The apply was undone. Your worktree now holds the developer's folder with your change in it, so the command fails here as it did there; Filament runs it again when you report. Make your change pass with the rest of the folder, never by weakening the check, run it yourself, and report again. This is the ${n === 1 ? "first" : "second"} time Filament sent your change back for the folder's check; after the second, your lead decides.\n\n$ ${r.command}\n${r.exit === null ? "it ended without an exit code" : `exit ${r.exit}`} after ${durationWords(r.ms)} — the end of its output:\n${lastLines(r.output, RED_LINES) || "(no output)"}]`;
-}
-
-/** Why Filament did not check the folder after an apply, where it meant to. */
-export const FOLDER_NOT_CHECKED = Object.freeze({
-  cut: "Filament's check of the folder with them was cut before it finished: the apply stands, unchecked.",
-  /** @param {string} error */
-  failed: (error) => `Filament could not check the folder with them (${error}).`,
-});
 /** Why Filament did not check the folder after a graph's merge (HarnessV3-TaskGraph-v2 V2-2), where it meant to. */
 export const MERGE_NOT_CHECKED = Object.freeze({
   cut: "Filament's check of the folder with it was cut before it finished: the merge stands, unchecked.",

@@ -22,14 +22,14 @@ import { removeDirs } from "./helpers/wait.js";
 const AT = 1_000;
 /** @param {any} g @param {any} input */
 const ok = (g, input) => {
-  const r = applyTasks(g, input, { at: AT, crew: "agent" });
+  const r = applyTasks(g, input, { at: AT });
   assert.ok(r.ok, r.ok ? "" : r.error);
   return r;
 };
 /** A refused call: its words, the graph as it was. @param {any} g @param {any} input */
 const no = (g, input) => {
   const before = JSON.stringify(g);
-  const r = applyTasks(g, input, { at: AT, crew: "agent" });
+  const r = applyTasks(g, input, { at: AT });
   assert.equal(r.ok, false, "refused");
   assert.equal(JSON.stringify(g), before, "the graph is left as it was");
   return r.ok ? "" : r.error;

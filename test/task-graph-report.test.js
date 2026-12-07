@@ -3,19 +3,19 @@
 // agent, a sub-agent or an explorer — with its goal and steps, and a send-back's note; the prompt's graph section says
 // what Filament does with such a task. The report tool is offered to a graph task's sub-agent alone, whose prompt says
 // so in place of a sub-agent's report line; the loop keeps the report for the run's result, answers one that does not
-// read in its words, and asks once for one the run would end without. Version 16. A team's lead's graph is G3's
-// (task-graph-team.test.js), which made version 17.
+// read in its words, and asks once for one the run would end without. Version 16. A team's lead's graph was G3's, which
+// made version 17, gone with Teams (the plan's p8).
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
-import { LEAD_TASKS_TOOL, REPORT_TOOL, SUBAGENT_OFF, TASKS_TOOL, argSummary, isLoopTool, loopToolArgs, toolSetFor } from "../src/app/agent/tools.js";
+import { REPORT_TOOL, SUBAGENT_OFF, TASKS_TOOL, argSummary, isLoopTool, loopToolArgs, toolSetFor } from "../src/app/agent/tools.js";
 import { PROMPT, PROMPT_VERSION, TOOL_TEXT, systemPromptFor } from "../src/app/agent/prompt.js";
 import { SHIPPED_CARDS } from "../src/services/agent-cards.js";
 import { runAgentTurn } from "../src/app/agent/loop.js";
 import { REPORT_ASK, REPORT_IN, REPORT_STATUSES, TASK_BY } from "../src/core/task-graph.js";
 import { REPORT_NOT_YOURS } from "../src/app/agent/tools.js";
-import { asV54Prompt, asV38Builder, asV42, asV79Tools, asV83WebSearch, asV98Tools } from "./helpers/team.js";
+import { asV54Prompt, asV42, asV79Tools, asV83WebSearch, asV98Tools } from "./helpers/words-then.js";
 
 const sha = (/** @type {string} */ s) => createHash("sha256").update(s).digest("hex");
 /** The hands differ by platform (powershell on Windows; bash's words): the loop's own tools are what G2 touches. */
@@ -46,13 +46,12 @@ describe("who does a task", () => {
     assert.match(TOOL_TEXT.tasks, /Filament starts it once its needs are done, and its report ends it/);
     // (and since version 104, a done task reopened by the same start)
     assert.match(TOOL_TEXT.tasks, /or a failed sub-agent's task to send it back, or a done task to reopen it for another round, with note for its sub-agent, which goes on where it stopped \(fresh: true for a new one\)/);
-    // The agent's sets carry it; a team's lead's carries its own (G3).
+    // The agent's sets carry it.
     assert.equal(loopToolArgs({ graph: true }).find((t) => t.name === "tasks"), TASKS_TOOL);
-    assert.equal(loopToolArgs({ lead: true, graph: true }).find((t) => t.name === "tasks"), LEAD_TASKS_TOOL);
   });
 
   // (fails before: yes — the graph's section said nothing of who does a task)
-  test("the agent's graph section says what Filament does with a sub-agent's task; a lead's is its own", () => {
+  test("the agent's graph section says what Filament does with a sub-agent's task", () => {
     const off = systemPromptFor({ root: "/p", delegateRead: false });
     const on = systemPromptFor({ root: "/p", delegateRead: false, graph: true });
     // The agent's plan line with the graph on gives the checklist first, the checklist on the graph (V2-5).
@@ -61,8 +60,6 @@ describe("who does a task", () => {
     assert.match(PROMPT.graphSubagents, /by: explorer, a sub-agent that reads, runs only what reads — no tests, no builds — and reports what it found/);
     assert.match(PROMPT.graphSubagents, /its acceptance check; an explorer's is one it can make by reading\./);
     assert.match(PROMPT.graphSubagents, /you do not start or finish it/);
-    const lead = systemPromptFor({ root: "/p", delegateRead: false, lead: { name: "Architect", persona: "You lead." }, graph: true });
-    assert.ok(lead.includes(`${PROMPT.headGraph}\n${PROMPT.leadGraph}\n\n`) && !lead.includes(PROMPT.graph) && !lead.includes(PROMPT.graphSubagents));
   });
 });
 
@@ -79,7 +76,7 @@ describe("the report tool", () => {
     const wide = loopToolArgs({ disabled: SUBAGENT_OFF, report: true, delegateRead: true, web: { fetch: true, search: true } });
     assert.deepEqual(names(wide).slice(names(wide).indexOf("report")), ["report", "delegate_read", "web_fetch", "web_search"]);
     assert.equal(toolSetFor({ delegateRead: false, disabled: SUBAGENT_OFF, report: true }), toolSetFor({ delegateRead: false, disabled: [...SUBAGENT_OFF].reverse(), report: true }), "one frozen set per choice");
-    for (const args of [{}, { lead: true, graph: true }]) assert.ok(!loopToolArgs(args).some((t) => t.name === "report"), "never the agent's with its graph off, nor a lead's");
+    assert.ok(!loopToolArgs({}).some((t) => t.name === "report"), "never the agent's with its graph off");
     const graph = loopToolArgs({ graph: true, delegateRead: true, web: { fetch: true, search: true } });
     assert.deepEqual(names(graph).slice(names(graph).indexOf("report") - 1), ["thread", "report", "delegate_read", "web_fetch", "web_search"], "the agent's, after its own");
     assert.deepEqual(REPORT_TOOL.input_schema.required, ["status", "did", "met", "evidence"]);
@@ -94,7 +91,7 @@ describe("the report tool", () => {
 
   // (fails before: yes — PROMPT_VERSION was 15, and a task's sub-agent had a sub-agent's report line)
   test("a task's sub-agent's prompt: its report line in place of a sub-agent's, and nothing else moves; version 16, 17 since G3, 18 since FailurePoints step 5, 24 since the lead reads along, 25 since it answers a worker's call, 27 since a reading lead's worker asks it, 29 since every worker of a team asks it, 30 since a sub-agent whose agent reads along is told its thinking is its own, 31 since a lead may launch a brief as attempts, 32 since a model that takes no tools told why it has none (HarnessV4_Tasks E4), 33 since a task's check Filament runs itself (V2-1)", () => {
-    assert.equal(PROMPT_VERSION, 140);
+    assert.equal(PROMPT_VERSION, 141);
     for (const card of [SHIPPED_CARDS.builder, SHIPPED_CARDS.reviewer]) {
       const plain = systemPromptFor({ root: "/p", delegateRead: false, toolsOff: SUBAGENT_OFF, subagent: true, card });
       assert.equal(systemPromptFor({ root: "/p", delegateRead: false, toolsOff: SUBAGENT_OFF, subagent: true, card, task: "work" }), plain.replace(PROMPT.subagentReport, PROMPT.taskReport));
@@ -104,20 +101,18 @@ describe("the report tool", () => {
   });
 
   // (fails before: no — a guard the plan asked for: without report, a sub-agent's tools and prompt are what they were —
-  // their bytes, pinned as they stood at G2's start; a team's worker's pinned again as HarnessV4_Tasks E15 step 4
-  // wrote its role's line from its card on purpose: "a builder", where the line said "the team's builder"; and once
-  // more as version 29 let every worker of a team ask its lead, on purpose: HarnessV3-TaskGraph-v2 TG2-D58 — without
-  // it, it is version 28's 4f81d656…; the tools weighed with the visuals, artifacts and the Space off, as E16, E18 and
-  // proposal_ux §4.14 added them after the rest, the team tool after them (team_v2_plan §5.5) and the flow tool after
-  // it (HarnessV4_OneAgent_Plan OA3) and the thread tool after that (th3): pinned in visuals.test.js, artifacts.test.js,
-  // space-server.test.js, teams-beside.test.js, flow-tool.test.js and thread-offer.test.js; the prompts weighed without the subject line version 43 asked every
+  // their bytes, pinned as they stood at G2's start (a team's worker's went with Teams, the plan's p8); the tools
+  // weighed with the visuals, artifacts and the Space off, as E16, E18 and proposal_ux §4.14 added them after the rest,
+  // the flow tool after them (HarnessV4_OneAgent_Plan OA3) and the thread tool after that (th3): pinned in
+  // visuals.test.js, artifacts.test.js, space-server.test.js, flow-tool.test.js and thread-offer.test.js; the prompts
+  // weighed without the subject line version 43 asked every
   // report for, HarnessV4_Envelopes_Plan EN1: asV42, envelopes.test.js; the tools weighed without the lsp tool version
   // 80 put after the hands, the owner's LSP of 11-04: asV79Tools, lsp-tool.test.js; and without the envelope version 81
   // gave a sub-agent to write the agent that launched it, the owner's of 11-04: letters.test.js)
   test("without report, a sub-agent's tools and prompt are byte for byte what they were", () => {
     const tools = [
-      [{ disabled: [...SUBAGENT_OFF, "envelope", "show_visual", "artifact", "space", "team", "flow", "thread"] }, "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"],
-      [{ disabled: [...SUBAGENT_OFF, "envelope", "show_visual", "artifact", "space", "team", "flow", "thread"], delegateRead: true, web: { fetch: true, search: true } }, "f9eb1e452a272e5c687c5fb137f0bbcca1b9f390d879128c209f04b5f08b4dc8"],
+      [{ disabled: [...SUBAGENT_OFF, "envelope", "show_visual", "artifact", "space", "flow", "thread"] }, "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"],
+      [{ disabled: [...SUBAGENT_OFF, "envelope", "show_visual", "artifact", "space", "flow", "thread"], delegateRead: true, web: { fetch: true, search: true } }, "f9eb1e452a272e5c687c5fb137f0bbcca1b9f390d879128c209f04b5f08b4dc8"],
     ];
     for (const [args, hash] of tools) {
       // And with web_search as version 83 had it, before it took several searches at once (asV83WebSearch); and the
@@ -130,7 +125,6 @@ describe("the report tool", () => {
     const prompts = [
       [{ root: "/p", delegateRead: false, subagent: true, readOnly: true, toolsOff: SUBAGENT_OFF }, "ad5635fde46397d307006dfb62a43d7ee07bec1358d27c2cb50959cd69218f32"],
       [{ root: "/p", delegateRead: true, subagent: true, toolsOff: SUBAGENT_OFF, web: { fetch: true, search: false }, environment: "# Environment\nx" }, "c188a90e95abd93f828557c48fe0a04f1bdc992f84c00f1b0cbad5a97f42a019"],
-      [{ root: "/p", delegateRead: false, subagent: true, toolsOff: SUBAGENT_OFF, card: asV38Builder(SHIPPED_CARDS.builder), worker: { team: "Architect", words: "" } }, "618e650c135deb852254fca749431154caded15a38e9d6e385df85e9a00bb660"],
     ];
     for (const [args, hash] of prompts) {
       assert.equal(sha(asV42(asV54Prompt(systemPromptFor(/** @type {any} */ (args))))), hash, JSON.stringify(args));

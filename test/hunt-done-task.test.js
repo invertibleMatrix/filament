@@ -85,8 +85,6 @@ describe("the card", () => {
     assert.ok(go && !("disabled" in go.attrs));
     go.dispatch("click");
     assert.deepEqual(p.pressed, ["t1"]);
-    // Under a lead, its words are the lead's.
-    assert.match(textOf(byClass(huntOf(drawGraph(viewAfter(RUN), { h: fakeH, now: NOW, chosen: "t1", hunt: pane(), crew: "team" }).el), "tg-card-quiet")[0]), /Its findings go to the lead:/);
   });
 
   test("no card on a task not done, nor without the page's hunt; a closed graph keeps it", () => {

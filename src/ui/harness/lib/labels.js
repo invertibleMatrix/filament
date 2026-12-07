@@ -844,24 +844,25 @@ function createAlignment() {
         if (s) s.plan = Array.isArray(e.items) ? e.items : [];
         break;
       }
-      // A team's worker waits for the developer's answer (HarnessV3-AtHome P2), or asks its lead (`to`,
-      // HarnessV3-TaskGraph-v2 TG2-D49) — its plan, while its lead reviews it (`plan`, TG2-D50): its row says so until it
-      // is settled.
+      // A worker waits for the developer's answer (HarnessV3-AtHome P2) — in an older Filament's records, a team's worker
+      // asked its lead (`to`, HarnessV3-TaskGraph-v2 TG2-D49), or sent it its plan (`plan`, TG2-D50): its row says so
+      // until it is settled.
       case "subagent-ask": {
         const s = subOf(c, e.parent);
         if (s) s.asking = { tool: e.tool, args: e.args, ...(e.to === "lead" ? { to: "lead", ...(e.plan ? { plan: true } : {}) } : {}) };
         break;
       }
-      // Its lead answered it (HarnessV3-TaskGraph-v2 TG2-D41): the card says so, and what it said — to its question, an
-      // answer, never a no (TG2-D49); to its plan, its go or its corrections (TG2-D50).
+      // In an older Filament's records its lead answered it (HarnessV3-TaskGraph-v2 TG2-D41): the card says so, and what it
+      // said — to its question, an answer, never a no (TG2-D49); to its plan, its go or its corrections (TG2-D50).
       case "subagent-ask-end": {
         const s = subOf(c, e.parent);
         if (s) s.asking = null;
         if (s && e.by === "lead") (s.answers ||= []).push(e.to === "lead" ? { by: "lead", question: true, ...(e.plan ? { plan: true } : {}), words: String(e.words || "") } : { by: "lead", allowed: e.allowed === true, words: String(e.words || "") });
         break;
       }
-      // A look at the lead's workers (HarnessV3-TaskGraph-v2 TG2-D22), or at the agent's graph's sub-agents (V2-0c):
-      // whom it showed, their rounds and signs, and its size; a row in the round that read it.
+      // In an older Filament's records, before read-along went with Teams: a look at the lead's workers
+      // (HarnessV3-TaskGraph-v2 TG2-D22), or at the agent's graph's sub-agents (V2-0c) — whom it showed, their rounds and
+      // signs, and its size; a row in the round that read it.
       case "look":
         c.looks.push({ workers: (Array.isArray(e.workers) ? e.workers : []).map((/** @type {any} */ w) => ({ id: String(w?.id || ""), fromRound: Number(w?.fromRound) || 0, toRound: Number(w?.toRound) || 0, signs: Array.isArray(w?.signs) ? w.signs.map(String) : [] })), tokens: Number(e.tokens) || 0 });
         break;
@@ -1439,17 +1440,6 @@ export function projectCountWords(here, inNow, pinned) {
   return [here ? `${chats(here)} here` : "No chats here", inNow ? `${inNow} in Now` : "", pinned ? `${pinned} pinned` : ""].filter(Boolean).join(" · ");
 }
 
-/**
- * A team on the side's chat as the list of team chats names it — its team, and the chat it works for — for one this
- * page never opened: started in another window, or before the page opened. Null for a chat the list has no team for.
- * @param {readonly any[]} rows  the team chats, as the sessions list answers `kind=team` @param {string} chain
- * @returns {{ name: string, main: string } | null}
- */
-export function besideNamed(rows, chain) {
-  const s = rows.find((x) => x?.id === chain && x.beside?.main);
-  return s ? { name: String(s.beside.name || s.title || "A team"), main: String(s.beside.main) } : null;
-}
-
 /** Timeline section for a session stamp. @param {string | null | undefined} when */
 export function timelineBucket(when) {
   if (!when) return "Older";
@@ -1923,11 +1913,12 @@ export function referenceChips(text) {
  */
 export function sourceWords(source, preset) {
   return source === "session" ? "this session"
-    : source === "project" ? "this project"
-      : source === "global" ? "your global settings"
-        : source === "preset" ? (preset ? `preset ${presetWords(preset)}` : "the applied preset")
-          : source === "default" ? "the built-in default"
-            : "another layer";
+    : source === "orchestrator" ? "the active orchestrator"
+      : source === "project" ? "this project"
+        : source === "global" ? "your global settings"
+          : source === "preset" ? (preset ? `preset ${presetWords(preset)}` : "the applied preset")
+            : source === "default" ? "the built-in default"
+              : "another layer";
 }
 
 const PERMISSION_WORDS = { "read-only": "Read-only", edit: "Edit automatically", ask: "Ask before changes", auto: "Full access" };
@@ -2187,6 +2178,9 @@ const HELD_YOURS = new Map([
   ["its project is archived", "this chat's project is archived"],
 ]);
 
+/** Why a team's own chat of an older Filament went on with no cut turn, whatever its mark says: it is kept to read. */
+const KEPT_WORDS = "this chat is kept to read: Teams became orchestrators, which lead in the chat they work for";
+
 /**
  * What an open turn of the history says where its reply would stand (HarnessV4_Tasks U1). One a restart cut off says
  * so, and what the next start kept of it from its run's log (`cut`: its rounds and calls, HarnessV4_Tasks A2) — the
@@ -2195,22 +2189,25 @@ const HELD_YOURS = new Map([
  * nothing is kept. One Filament cannot account for keeps its plain words.
  * What became of it, where Filament's start chose (`cut.resume`, HarnessV3-TaskGraph-v2 TG2-D83): it went on with it in
  * the next turn, or did not, and why — the chat archived, or its project, said to the person as theirs (`HELD_YOURS`).
+ * `kept`: the chat is a team's own of an older Filament, kept to read (its transcript's `pastTeam`): no message goes on
+ * there, whatever words an older Filament's mark holds.
  * @param {{ cutOff?: boolean, cut?: { rounds?: number, tools?: number, logged?: number, resume?: "going" | { held?: string, refused?: string } } | null }} turn
+ * @param {{ kept?: boolean }} [o]
  */
-export function openTurnWords(turn) {
+export function openTurnWords(turn, { kept = false } = {}) {
   if (!turn.cutOff) return "no reply was recorded for this turn";
   const head = "cut off before its reply — Filament stopped while it ran";
   if (!turn.cut) return head;
   const r = turn.cut.resume;
   const went = r === "going" ? ", and Filament went on with it below" : "";
   const said = r && typeof r === "object" ? String(r.refused || r.held || "") : "";
-  const why = HELD_YOURS.get(said) || said;
-  const not = why ? `. Filament did not go on by itself: ${why}. Send a message to go on` : "";
+  const why = kept ? KEPT_WORDS : HELD_YOURS.get(said) || said;
+  const not = why ? `. Filament did not go on by itself: ${why}${kept ? "" : ". Send a message to go on"}` : "";
   const rounds = Number(turn.cut.rounds) || 0, tools = Number(turn.cut.tools) || 0;
   if (!rounds && !tools) return `${head}. Its run's log shows no work before that${went || not}`;
   if (!(Number(turn.cut.logged) > 0)) return `${head}. Nothing of it is kept: it was cut before a reply was whole, and a reply joins its run's log only then${went || not}`;
-  const kept = [rounds ? `${rounds} round${rounds === 1 ? "" : "s"}` : "", tools ? `${tools} tool call${tools === 1 ? "" : "s"}` : ""].filter(Boolean).join(", ");
-  return `${head}. What it had done is kept from its run's log (${kept})${went || `: the agent has it with your next message${not}`}`;
+  const work = [rounds ? `${rounds} round${rounds === 1 ? "" : "s"}` : "", tools ? `${tools} tool call${tools === 1 ? "" : "s"}` : ""].filter(Boolean).join(", ");
+  return `${head}. What it had done is kept from its run's log (${work})${went || (kept ? not : `: the agent has it with your next message${not}`)}`;
 }
 
 /** The turn Filament sent to go on with one a restart cut off (TG2-D83), in its message's place. */
@@ -2434,6 +2431,7 @@ export function settingChangeWords(path, to, from) {
     // Settings › Memory under a project (the owner's of 11-09), by its rows' names.
     case "privacy.learn": return reset ? "Memory reads its chats: inherits again" : to ? "Memory reads its chats" : "Memory reads none of its chats";
     case "privacy.index": return reset ? "Searchable: inherits again" : to ? "Its chats are searchable" : "Its chats are kept out of search";
+    // Teams' settings, on a chat's changes kept from before Teams became orchestrators.
     case "engine.mode": return reset ? "Engine: the model" : to === "team" ? "Engine: a team" : "Engine: the model";
     case "engine.team": return reset ? "Team: none" : `Team: ${to}`;
     case "engine.supervise": return reset ? "The lead reads along: the default" : to ? "The lead reads along with its workers" : "The lead looks at its workers only when it waits";
@@ -3164,18 +3162,17 @@ const DEVELOPERS_WAIT = /^the developer's\b/;
  * provider busy for a moment, said in the loop's own words: "kimi-cn is overloaded — trying again in 8 s (try 3 of
  * 10)" (HarnessV3-AtHome AH-F4); carrying `queue`, for a slot at its provider, in the dispatch's: "waiting for a slot:
  * k3 runs 1 call at a time at kimi-cn (…), held by a sub-agent's compaction fork (…)" (AH-F5). "" for anything else.
- * A team's lead waits for its workers (`team`), in those words. A coding agent's prompt that went out says so in its
- * run's words ("sent — Claude is working"), and its thinking before any words what it has thought so far ("thinking ·
- * about 2,400 tokens", HarnessV3-FailurePoints §5.1 item 2).
- * @param {{ to?: string, why?: string, retry?: any, queue?: any, tokens?: number } | null | undefined} e @param {boolean} [team]
+ * A coding agent's prompt that went out says so in its run's words ("sent — Claude is working"), and its thinking
+ * before any words what it has thought so far ("thinking · about 2,400 tokens", HarnessV3-FailurePoints §5.1 item 2).
+ * @param {{ to?: string, why?: string, retry?: any, queue?: any, tokens?: number } | null | undefined} e
  */
-export function turnStateWords(e, team = false) {
+export function turnStateWords(e) {
   const why = String(e?.why || "");
   if (e?.to === "sent") return why;
   if (e?.to === "planning") return e.tokens ? `thinking · about ${numberEn(Number(e.tokens))} tokens` : "thinking";
   if (e?.to === "observing") return "reading results";
   if (e?.to === "waiting" && (e.retry || e.queue)) return why;
-  if (e?.to === "waiting") return DEVELOPERS_WAIT.test(why) ? "waiting for your agent" : team ? "waiting for its workers" : "waiting for its agents";
+  if (e?.to === "waiting") return DEVELOPERS_WAIT.test(why) ? "waiting for your agent" : "waiting for its agents";
   if (e?.to === "acting") {
     const m = /^(\d+) tool call/.exec(why);
     if (m) return `running ${m[1]} tool call${m[1] === "1" ? "" : "s"}`;
@@ -3251,16 +3248,15 @@ export function callWords(t) {
  * folder ("in filament-wt", HarnessV4_Git_Plan GW-D65); then the call running now, named; how many run at once; with
  * none running, the loop's own state (`turnStateWords`). Every engine's turn reads the same.
  * @param {any} al  the aligned run (alignEvents)
- * @param {boolean} [team]
  * @returns {string}
  */
-export function liveWords(al, team = false) {
+export function liveWords(al) {
   const where = al?.place ? `in ${placeName(al.place.place)}` : "";
-  return [where, doingWords(al, team)].filter(Boolean).join(" · ");
+  return [where, doingWords(al)].filter(Boolean).join(" · ");
 }
 
-/** What the turn does now, without where. @param {any} al @param {boolean} team @returns {string} */
-function doingWords(al, team) {
+/** What the turn does now, without where. @param {any} al @returns {string} */
+function doingWords(al) {
   // An agent's question waits for the person (HarnessV3-ACP AC2-4): that's the turn's state, whichever call asked.
   if (al?.waiting?.length) return "waiting for your answer";
   const running = [...(al?.byRound?.values() || [])]
@@ -3268,7 +3264,7 @@ function doingWords(al, team) {
     .filter((t) => t?.state === "running");
   if (running.length === 1) return callWords(running[0]);
   if (running.length > 1) return `running ${running.length} tool calls`;
-  return turnStateWords(al?.turnState, team);
+  return turnStateWords(al?.turnState);
 }
 
 /**

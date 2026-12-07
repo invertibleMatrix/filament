@@ -171,7 +171,7 @@ test("a tag that names no agent, or no tag at all, starts none", async () => {
   const mark = up.received.length;
   const unknown = await ask(id, { prompt: QUESTION, as: ["product", "nobody", "@ghost"] });
   assert.equal(unknown.status, 400);
-  assert.equal(unknown.json.error, "there is no agent `@nobody`, `@ghost` — Library › Agents and teams lists them");
+  assert.equal(unknown.json.error, "there is no agent `@nobody`, `@ghost` — Library › Agents lists them");
   const none = await ask(id, { prompt: QUESTION, as: ["", " @ "] });
   assert.equal(none.status, 400);
   assert.equal(none.json.error, "`as` names no agent: a tag, or a list of tags");
@@ -199,7 +199,7 @@ test("one saved agent asked on several models at once: one launch per model, eac
   const refusals = [
     [{ as: ["product", "builder"], models: ["m-a", "m-b"] }, 400, "`models` asks one saved agent on several models: `as` names its tag"],
     [{ as: "product", models: ["m-a", "agent/m-a"] }, 400, "`models` names fewer than two models: one model is `model`"],
-    [{ as: "ghost", models: ["m-a", "m-b"] }, 400, "there is no agent `@ghost` — Library › Agents and teams lists them"],
+    [{ as: "ghost", models: ["m-a", "m-b"] }, 400, "there is no agent `@ghost` — Library › Agents lists them"],
   ];
   for (const [body, status, error] of refusals) {
     const no = await ask(id, { prompt: QUESTION, .../** @type {any} */ (body) });
@@ -296,7 +296,7 @@ test("`/subagent as=product` typed in a session: Product's answer is the command
   );
   assert.deepEqual(up.received.slice(mark).map(asWhom), ["Product"], "one request, Product's: the main agent ran no turn");
   const none = await shim.api(at(id, "/turns"), { method: "POST", body: { content: `/subagent as=pn ${QUESTION}`, stream: false } });
-  assert.equal(textOf(await none.json()), "`@pn` was not asked: there is no agent `@pn` — Library › Agents and teams lists them.");
+  assert.equal(textOf(await none.json()), "`@pn` was not asked: there is no agent `@pn` — Library › Agents lists them.");
 });
 
 // (fails before: yes — found by E15 step 2's live drive: the line over the composer waited 27 s for its sizes in a
@@ -462,9 +462,9 @@ test("an agent asked before the turn stopped to ask is told, at its next questio
 });
 
 // (fails before: no — the E15 plan's case 25, shown: a saved agent asked in a session a team runs is no worker of the
-// team and no lead of it)
-test("in a session a team runs, a tag asks the agent you name: it answers as itself, with no worker to send and no team to lead", async () => {
-  const s = await shim.api("/api/sessions", { method: "POST", body: { cwd: folder, model: "m-1", preset: "plain", settings: { engine: { mode: "team", team: "architect" } } } });
+// team and no lead of it; an orchestrator's since Teams went, p8)
+test("in a session an orchestrator runs, a tag asks the agent you name: it answers as itself, with no workers to send and no orchestrator's words", async () => {
+  const s = await shim.api("/api/sessions", { method: "POST", body: { cwd: folder, model: "m-1", preset: "plain", settings: { model: { meta: "orchestrator" } } } });
   assert.equal(s.status, 200, await s.clone().text());
   const id = String((await s.json()).id);
   const mark = up.received.length;
@@ -473,11 +473,11 @@ test("in a session a team runs, a tag asks the agent you name: it answers as its
   const sa = await ended(id, r.json.subagents[0].id);
   assert.deepEqual([sa.card.tag, sa.team, sa.may, sa.status], ["product", null, "edit", "done"], "at its card's level (OA1)");
   const calls = up.received.slice(mark);
-  assert.deepEqual(calls.map(asWhom), ["Product"], "one request, Product's: the team's lead was not woken");
+  assert.deepEqual(calls.map(asWhom), ["Product"], "one request, Product's: the orchestrator was not woken");
   const tools = (calls[0].body.tools || []).map((/** @type {any} */ t) => t.name);
   // It reads only by its mode: a call that writes is refused when made (subagents.test.js). What it is not handed
   // at all is every tool that sends, launches or asks.
-  for (const name of ["worker", "agent", "wait", "tasks", "plan", "ask"]) assert.ok(!tools.includes(name), `${name} — among: ${tools.join(", ")}`);
+  for (const name of ["agent", "wait", "tasks", "plan", "ask"]) assert.ok(!tools.includes(name), `${name} — among: ${tools.join(", ")}`);
   assert.ok(tools.includes("read"), tools.join(", "));
-  assert.ok(!JSON.stringify(calls[0].body.system).includes("Architect"), "nothing of the team's words in its instructions");
+  assert.ok(!JSON.stringify(calls[0].body.system).includes("You are an orchestrator"), "nothing of the orchestrator's words in its instructions");
 });

@@ -14,6 +14,7 @@ import { loopSystem } from "../src/app/agent/system.js";
 import { CONFIG_SCHEMA, FILAMENT_TRAILER } from "../src/core/schema.js";
 import { SUBAGENT_OFF } from "../src/app/agent/tools.js";
 import { SHIPPED_CARDS } from "../src/services/agent-cards.js";
+import { META_GONE_TEXT, metaContextText } from "../src/core/meta-words.js";
 import { environmentText } from "../src/app/agent/environment.js";
 import { SHELL } from "../src/adapters/tools/shell.js";
 import { HAND_TOOLS } from "../src/adapters/tools/hands.js";
@@ -29,11 +30,11 @@ import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
 describe("the prompt's sections", () => {
   const ENV = "# Environment\nCaptured when this session started: …";
   test("the version: 10 gave the prompt its sections and the Environment, 11 the tools at Claude Code's level, 12 a team's lead and its workers, 13 the lead's watch, messages and corrections and the developer's answer to a worker, 14 how a lead's orders reach the work, 15 the task graph's section, 16 its sub-agents' tasks and their report, 17 a lead's graph, its workers' and its reviewers' report lines, 18 a failed graph task sent back to its last worker, 19 a saved agent's card, 23 a sub-agent the developer launched waits for their answer, 24 a lead that reads along with its workers, 25 its answer to a worker that waits for the developer's, 26 a team that briefs, checks and answers as a real team does, 27 a lead that looks when something is new, workers that ask it and plans it reviews, 28 a coding agent's third read of a worker it leads, its brief and reports whole, 29 a team that works as engineers with a senior lead: a lead that plans the whole work first, and every worker that may ask it, 30 a lead that reads what its workers say and do, never what they think, 31 a lead that may launch a brief as two or three attempts at once, 32 a model that takes no tools told why it has none (HarnessV4_Tasks E4), 33 a task's check Filament runs itself (HarnessV3-TaskGraph-v2 V2-1), 39 a saved agent that starts apart and the context window, 40 a crew's models as an order (U13-D12)", () => {
-    assert.equal(PROMPT_VERSION, 140);
+    assert.equal(PROMPT_VERSION, 141);
   });
 
   // (fails before: yes — no word on when a thread and when a sub-agent; the owner's design of 11-30, card 8)
-  test("the main agent with the thread tool reads when a thread and when a sub-agent; a sub-agent, a lead, a worker and a chat without the tool do not", () => {
+  test("the main agent with the thread tool reads when a thread and when a sub-agent; a sub-agent and a chat without the tool do not", () => {
     const p = systemPromptFor({ root: "R", delegateRead: false });
     assert.ok(p.includes(PROMPT.threadOrAgent));
     assert.equal(PROMPT.threadOrAgent, "Thread or sub-agent. Use a sub-agent (agent) for a bounded job that ends in one answer: a review, a search, one build step. Use a thread (thread) for a workstream: work that needs its own sub-agents, this chat's full permissions, its own model, many steps, or the person's attention along the way. Give each thread its own files, its own branch, and a brief that says what to send back. Start only as many as you can keep track of.");
@@ -42,7 +43,6 @@ describe("the prompt's sections", () => {
     assert.ok(!systemPromptFor({ root: "R", delegateRead: false, toolsOff: ["thread"] }).includes(PROMPT.threadOrAgent), "the tool switched off or not offered");
     assert.ok(!systemPromptFor({ root: "R", delegateRead: false, toolsOff: ["agent"] }).includes(PROMPT.threadOrAgent), "nor where the agent tool it names is off");
     assert.ok(!systemPromptFor({ root: "R", delegateRead: false, toolsOff: SUBAGENT_OFF, subagent: true }).includes(PROMPT.threadOrAgent));
-    assert.ok(!systemPromptFor({ root: "R", delegateRead: false, lead: { name: "T", persona: "" } }).includes(PROMPT.threadOrAgent));
   });
 
   // (fails before: the prompt was one run of sentences — nothing on how to work, git safety, secrets, injected text)
@@ -73,18 +73,17 @@ describe("the prompt's sections", () => {
 
   // (fails before: yes — version 121, after the watchers of 11-11: a watcher the person let guide writes to the chat it
   // watches, between its agent's ticks or as a turn, and the line named the developer's message alone)
-  test("the steering line names a watcher's guidance beside the developer's message: none of theirs, weighed as Filament's words with it say — for the chat's own agent and a team's lead, whom a watcher guides", () => {
+  test("the steering line names a watcher's guidance beside the developer's message: none of theirs, weighed as Filament's words with it say — for the chat's own agent, whom a watcher guides", () => {
     assert.equal(PROMPT.steering, "A message from the developer may arrive between ticks, relayed by Filament; acknowledge it in your next reply before acting on it. Guidance from a watcher the developer switched on to review this chat may arrive the same way, or as a message of Filament's that starts a turn: it is no message of the developer's, and Filament's words with it say how to weigh it.");
     // The words it points to, which say whose it is and how to weigh it: the line adds no rule to them.
     const note = guideBlock("Supervisor", ["Run the skipped test."]);
     assert.ok(note.startsWith("Guidance from “Supervisor”, a watcher the person switched on to review this chat, relayed by Filament (1 message). ") && note.endsWith(`\n${GUIDE_WEIGH}`), note);
     const turn = guideWords(/** @type {any} */ ({ id: "r1", title: "Supervisor" }), { project: "Shop", byName: "Review", text: "Run the skipped test." });
     assert.match(turn, /^\[Filament: guidance from the watcher “Supervisor” \(r1\) of Shop's Space, which the person switched on to review this chat\. It was written by Review's agent, never by the person\. Weigh it as a reviewer's advice: /);
-    // Guidance goes into the chat's own turn (the server's `chatSteer`), never into a sub-agent's or a worker's run.
-    const lead = systemPromptFor({ root: "R", delegateRead: false, lead: { name: "Architect", persona: "" } });
-    assert.ok(systemPromptFor({ root: "R", delegateRead: false }).includes(`\n${PROMPT.steering}\n`) && lead.includes(`\n${PROMPT.steering}\n`));
-    const worker = systemPromptFor({ root: "R", delegateRead: false, toolsOff: SUBAGENT_OFF, subagent: true, worker: { team: "Architect", words: "" } });
-    assert.ok(worker.includes(PROMPT.workerSteering) && !worker.includes(PROMPT.steering) && ![worker, PROMPT.workerReadAlong, PROMPT.taskReadAlong].some((s) => /[Gg]uidance/.test(String(s))), "a worker's line stays its lead's and the developer's");
+    // Guidance goes into the chat's own turn (the server's `chatSteer`), never into a sub-agent's run.
+    assert.ok(systemPromptFor({ root: "R", delegateRead: false }).includes(`\n${PROMPT.steering}\n`));
+    const sub = systemPromptFor({ root: "R", delegateRead: false, toolsOff: SUBAGENT_OFF, subagent: true });
+    assert.ok(!sub.includes(PROMPT.steering) && !/[Gg]uidance/.test(sub), "a sub-agent's prompt says nothing of a watcher");
   });
 
   // (fails before: yes — every sub-agent read that nobody can approve a call for it)
@@ -95,13 +94,8 @@ describe("the prompt's sections", () => {
     assert.ok(attended.includes(PROMPT.attendedPermission) && !attended.includes(PROMPT.subagentPermission));
     assert.equal(attended.replace(PROMPT.attendedPermission, PROMPT.subagentPermission), plain);
     assert.match(PROMPT.attendedPermission, /waits for their answer/);
-    // The main agent's own prompt, a lead's and a worker's never read it.
-    for (const other of [
-      systemPromptFor({ root: "R", delegateRead: false, attended: true }),
-      systemPromptFor({ root: "R", delegateRead: false, attended: true, lead: { name: "Architect", persona: "" } }),
-      systemPromptFor({ root: "R", delegateRead: false, toolsOff: SUBAGENT_OFF, subagent: true, attended: true, worker: { team: "Architect" } }),
-    ])
-      assert.ok(!other.includes(PROMPT.attendedPermission));
+    // The main agent's own prompt never reads it.
+    assert.ok(!systemPromptFor({ root: "R", delegateRead: false, attended: true }).includes(PROMPT.attendedPermission));
   });
 
   test("the overlay replaces the role and the report only", () => {
@@ -120,8 +114,6 @@ describe("Filament's co-author line on a commit (version 108, sessions.commitTra
   const SEATS = /** @type {Record<string, any>} */ ({
     agent: { root: "R", delegateRead: false },
     subagent: { root: "R", delegateRead: false, toolsOff: SUBAGENT_OFF, subagent: true },
-    lead: { root: "R", delegateRead: false, lead: { name: "Architect", persona: "" } },
-    worker: { root: "R", delegateRead: false, toolsOff: SUBAGENT_OFF, subagent: true, worker: { team: "Architect" } },
   });
 
   // (fails before: yes — the git line had one sentence on a commit, and nothing said Filament's line)
@@ -331,7 +323,7 @@ describe("the Environment through real loop turns", () => {
     dirs.push(shim.dataDir);
     try {
       /** @param {any} d */
-      const seats = (d) => ({ prompt: d.loop.prompt, builder: d.subagents.workers.builder, reviewer: d.subagents.workers.reviewer, lead: d.teams.lead, ...d.teams.workers });
+      const seats = (d) => ({ prompt: d.loop.prompt, builder: d.subagents.workers.builder, reviewer: d.subagents.workers.reviewer });
       const on = await (await shim.api("/api/prompts")).json();
       for (const [seat, text] of Object.entries(seats(on))) assert.ok(String(text).includes(PROMPT.careTrailer), `${seat}: Filament's line`);
       const flip = await shim.api("/api/config/fields", { method: "PATCH", body: { set: { "sessions.commitTrailer": false } } });
@@ -393,24 +385,21 @@ describe("the Environment through real loop turns", () => {
     }
   });
 
-  // (fails before: yes — the page showed no team's prompt: a lead's and its workers' bytes were nowhere to read)
-  test("Settings → Prompts shows a team's: its lead's prompt and tools, and each worker's prompt by role, with the same section", async () => {
+  // (fails before: yes — the page showed a team's lead and workers, which Teams' removal took away (the plan's p8), and no
+  // word of an orchestrator, whose instructions a chat on it is given in Filament's context)
+  test("Settings → Prompts shows each orchestrator's instructions as a chat on it is given them, and what a chat that leaves one hears", async () => {
     const shim = await startApp({ memory: true, configure });
     dirs.push(shim.dataDir);
     try {
-      const { teams } = await (await shim.api("/api/prompts")).json();
-      const section = environmentText(await TEST_ENVIRONMENT(root));
-      assert.ok(String(teams.lead).startsWith(`${PROMPT.leadRole}\n`) && teams.lead.includes("# Your team: «the team»\n«the team's persona»"), teams.lead);
-      assert.deepEqual(teams.leadTools, [...HAND_TOOLS.map((t) => t.name), "lsp", "ask", "plan", "agent", "worker", "wait", "envelope", "visual_guide", "show_visual", "artifact", "space"]);
-      assert.deepEqual(Object.keys(teams.workers), ["scout", "builder", "tester", "reviewer"]);
-      assert.deepEqual(teams.roleMay, { scout: "read", builder: "edit", tester: "edit", reviewer: "read" });
-      // Each seat speaks with its card's words: the Scout Reviewer's, the Tester Builder's.
-      const cardOf = /** @type {Record<string, string>} */ ({ scout: "reviewer", builder: "builder", tester: "builder", reviewer: "reviewer" });
-      for (const [role, text] of Object.entries(teams.workers)) {
-        assert.ok(text.startsWith(`${PROMPT.workerRole}\n${SHIPPED_CARDS[cardOf[role]].thinks}\nTeam «the team» asks of you: «the team's own line for this worker»`), text);
-        assert.ok(text.endsWith(`\n\n${section}`), `the ${role}'s prompt ends with the Environment of ${root}`);
+      const said = await (await shim.api("/api/prompts")).json();
+      assert.equal(said.teams, undefined, "no team's prompts: Teams are gone");
+      const { cards, gone } = said.orchestrators;
+      assert.deepEqual(cards.map((/** @type {any} */ c) => [c.tag, c.name, c.may]), [["orchestrator", "Orchestrator", "edit"], ["bughunter", "Bug Hunter", "read"]]);
+      for (const c of cards) {
+        assert.equal(c.text, metaContextText(/** @type {any} */ (SHIPPED_CARDS)[c.tag]), `${c.tag}: the block a chat on it is given`);
+        assert.ok(c.text.startsWith('<filament-context kind="orchestrator">\n') && !c.text.includes("—"), c.text);
       }
-      assert.ok(teams.lead.endsWith(`\n\n${section}`));
+      assert.equal(gone, META_GONE_TEXT);
     } finally {
       await shim.stop();
     }
@@ -432,10 +421,8 @@ describe("the Environment through real loop turns", () => {
       const head = `<filament-context kind="role">\nThese are Filament's instructions for this session, not background.\n`;
       // A coding agent's own sub-agent runs in Builder's place, with Builder's words.
       assert.ok(coder.subagent.startsWith(`${head}${PROMPT.subagentRole}\n${SHIPPED_CARDS.builder.thinks}\n${PROMPT.subagentPermission}\n`), coder.subagent);
-      assert.ok(coder.worker.startsWith(`${head}${PROMPT.workerRole}\n${SHIPPED_CARDS.builder.thinks}\nTeam «the team» asks of you: «the team's own line for this worker»\n${PROMPT.workerPermission}\n`), coder.worker);
-      assert.ok(coder.lead.startsWith(`${head}${PROMPT.leadRole}\n${PROMPT.headTeam} «the team»\n«the team's persona»\n`), coder.lead);
-      for (const part of [coder.subagent, coder.worker, coder.lead]) assert.ok(part.endsWith("\n</filament-context>") && !part.includes(PROMPT.hands), "the agent's part, without the words that teach the loop's model its hands");
-      assert.deepEqual(coder.tools, { graph: "tasks", report: "report", lead: ["agent", "worker", "wait", "envelope"], hands: ["Read", "Write", "Edit", "Bash", "Glob", "Grep"] });
+      for (const part of [coder.subagent]) assert.ok(part.endsWith("\n</filament-context>") && !part.includes(PROMPT.hands), "the agent's part, without the words that teach the loop's model its hands");
+      assert.deepEqual(coder.tools, { graph: "tasks", report: "report", hands: ["Read", "Write", "Edit", "Bash", "Glob", "Grep"] });
       assert.deepEqual(subagents.off, [...SUBAGENT_OFF]);
       assert.deepEqual(subagents.off, ["ask", "plan", "agent", "wait"]);
     } finally {
@@ -480,10 +467,19 @@ describe("the Environment through real loop turns", () => {
       // A fork's browser runs, in tabs of its own (HarnessV4_AgentTools_Plan AT-D6): it is no refusal of a fork's; nor is
       // its envelope, which writes the main agent.
       // The craft tool is skill_craft since the owner's tool plan of 11-08 (CRAFT_NAME); a fork asks for no secret (t-secret-card).
-      block("what a fork hears when it calls ask, plan, tasks, agent, wait, worker, team, thread, flow, skill_craft, come_back or secret");
-      assert.ok(words.includes(" rides right after |plan| for the session's own agent — a team's lead too — and a sub-agent that runs one of the task graph's tasks is offered |report| to end with."), "the task graph's two tools are in the per-session notes");
+      block("what a fork hears when it calls ask, plan, tasks, agent, wait, thread, flow, skill_craft, come_back or secret");
+      assert.ok(words.includes(" rides right after |plan| for the session's own agent, and a sub-agent that runs one of the task graph's tasks is offered |report| to end with."), "the task graph's two tools are in the per-session notes");
       assert.ok(words.includes("A session a coding agent answers — Claude Code, Codex, Antigravity, Cursor — runs on that agent's own system prompt and tools"), "the page's opening says whose request the slots are");
-      assert.ok(textOf(block("a team — its lead's prompt and its workers'").el).includes("In a session a coding agent answers, that agent leads"));
+      const meta = block("an orchestrator: its instructions, as a chat on it is given them");
+      assert.deepEqual(
+        blocks(meta.el).slice(1).map((d) => [d.summary, textOf(d.el.kids.find((/** @type {any} */ k) => k?.tag === "pre"))]),
+        [
+          ["Orchestrator (@orchestrator), it may edit", payload.orchestrators.cards[0].text],
+          ["Bug Hunter (@bughunter), read-only", payload.orchestrators.cards[1].text],
+          ["what a chat that leaves its orchestrator hears", payload.orchestrators.gone],
+        ],
+      );
+      assert.ok(textOf(meta.el).includes("never rewrites the cached prompt"));
 
       const coder = block("a coding agent — what Filament gives its session");
       assert.deepEqual(
@@ -494,14 +490,12 @@ describe("the Environment through real loop turns", () => {
           ["the MCP server's own words, as the agent connects", payload.coder.server],
           ["the task graph's words", payload.coder.graph],
           ["its part as a sub-agent", payload.coder.subagent],
-          ["its part as a team's worker — a builder's; another role's has that role's line, as the team's block shows", payload.coder.worker],
-          ["its part as a team's lead", payload.coder.lead],
         ],
       );
       const said = textOf(coder.el);
       assert.ok(said.includes("None of ①, ② or ③ is sent to one, and no edit on this page reaches one."));
-      assert.ok(said.includes("|tasks| for the task graph, |report| on a run of one of the graph's tasks, and |agent, worker, wait, envelope| for a team's lead."), said.slice(0, 1800));
-      assert.ok(said.includes("|Read, Write, Edit, Bash, Glob, Grep|."));
+      assert.ok(said.includes("|tasks| for the task graph, |report| on a run of one of the graph's tasks. Where the bridge runs the agent's hands"), said.slice(0, 1800));
+      assert.ok(said.includes("|Read, Write, Edit, Bash, Glob, Grep|.") && !said.includes("team"), said);
     } finally {
       await shim.stop();
     }

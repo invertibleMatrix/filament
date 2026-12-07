@@ -20,7 +20,7 @@ import { runningNow } from "../src/ui/harness/views/task-graph.js";
 import { createViews } from "../src/ui/harness/views/host.js";
 import { usingWords } from "../src/ui/harness/conversation/browser-line.js";
 import { fakeH, fakeDrawIn } from "./helpers/fake-dom.js";
-import { teamIO, modelSelects } from "./helpers/team-view.js";
+import { partsIO, modelSelects } from "./helpers/views-io.js";
 import { sideIO, sideSeams } from "./helpers/side-view.js";
 
 const KNOWN = ["changes", "outputs", "files", "terminal", "browser", "run", "next-request", "plan"];
@@ -171,7 +171,7 @@ const graphAfter = (calls) => {
   /** @type {any} */
   let g = null;
   calls.forEach((input, i) => {
-    const r = /** @type {any} */ (applyTasks(g, input, { at: T0 + i * 60_000, crew: "agent" }));
+    const r = /** @type {any} */ (applyTasks(g, input, { at: T0 + i * 60_000 }));
     assert.ok(r.ok, r.error);
     g = r.graph;
   });
@@ -193,7 +193,6 @@ test("the plan's work under way: what of its graph runs as the head counts it â€
   assert.equal(runningNow(graphRunning(true), { atWork: true }), 2, "the agent's own and a sub-agent's");
   assert.equal(runningNow(graphRunning(true), { atWork: false }), 1, "between the agent's turns its own task waits: the sub-agent's alone");
   assert.equal(runningNow(graphRunning(false), { atWork: false }), 0);
-  assert.equal(runningNow(graphRunning(false), { atWork: false, crew: "team" }), 1, "a lead plans apart from the chat's turn");
   assert.equal(runningNow(null), 0);
 
   assert.equal(planAtWork(chatWith({ graph: graphRunning(true), live: true }), quiet), "work under way: 2 running");
@@ -222,7 +221,7 @@ test("the views' host tells the plan's work at each paint of its badges: none wh
     onShow: () => {},
     loadRun: () => new Promise(() => {}),
     later: () => {},
-    team: teamIO(),
+    parts: partsIO(),
     side: /** @type {any} */ (sideIO()),
     sideSeams: sideSeams().seams,
     place: (p, k) => p.replaceChildren(...k), drawIn: fakeDrawIn,

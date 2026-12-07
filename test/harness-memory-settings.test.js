@@ -845,7 +845,7 @@ test("Models (M7-D53): how each model's work went in the place picked — a card
   button(body, "Models").dispatch("click");
   await settle();
   assert.deepEqual(asked, ["?days=30&project=p1"]);
-  assert.deepEqual(all(frame(body), "set-seg").slice(1).map((s) => s.kids.map((/** @type {any} */ b) => textOf(b))), [["7 days", "30 days", "90 days", "Year"], ["All", "Turns", "Agents", "Team workers"]]);
+  assert.deepEqual(all(frame(body), "set-seg").slice(1).map((s) => s.kids.map((/** @type {any} */ b) => textOf(b))), [["7 days", "30 days", "90 days", "Year"], ["All", "Turns", "Agents"]]);
   const list = all(body, "mset-list")[0];
   assert.equal(textOf(list.kids[0]), "How each model's finished work went: held is done and never corrected. A record for you to read; Filament never picks or switches a model by it.");
   const cards = all(body, "mset-model");
@@ -865,7 +865,7 @@ test("Models (M7-D53): how each model's work went in the place picked — a card
   button(body, "Agents").dispatch("click");
   await settle();
   assert.deepEqual(asked.slice(1), ["?days=7&project=p1", "?days=7&project=p1&kind=subagent"]);
-  assert.equal(textOf(all(body, "mset-list")[0].kids[1]), "No finished agent runs here in the last 7 days. A turn's outcome is kept when it ends, an agent's or a team worker's when its run does.");
+  assert.equal(textOf(all(body, "mset-list")[0].kids[1]), "No finished agent runs here in the last 7 days. A turn's outcome is kept when it ends, an agent's when its run does.");
   all(body, "mset-scope").find((s) => textOf(s).startsWith("Everywhere"))?.dispatch("click");
   await settle();
   assert.equal(asked.at(-1), "?days=7&kind=subagent", "everywhere: every workspace");

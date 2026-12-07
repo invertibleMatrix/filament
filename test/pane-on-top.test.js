@@ -16,7 +16,7 @@ import { createViews, topOf, viewOf } from "../src/ui/harness/views/host.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { createComposer } from "../src/ui/harness/composer/composer.js";
 import { fakeH, fakeDrawIn, textOf, buttonsOf } from "./helpers/fake-dom.js";
-import { teamIO, modelSelects } from "./helpers/team-view.js";
+import { partsIO, modelSelects } from "./helpers/views-io.js";
 import { sideIO, sideSeams } from "./helpers/side-view.js";
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
@@ -476,7 +476,7 @@ describe("the header's tabs and the views host", () => {
       onShow: (chat) => void shown.push([chat.id, chat.viewTab]),
       loadRun: async () => {},
       later: () => {},
-      team: teamIO(),
+      parts: partsIO(),
       side: /** @type {any} */ (sideIO()),
       sideSeams: sideSeams().seams,
       drawIn: fakeDrawIn, place: (p, k) => p.replaceChildren(...k),

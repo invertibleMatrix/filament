@@ -19,10 +19,8 @@ import { readDesk, readDeskChats } from "../src/ui/harness/lib/desk.js";
 import { nowRows } from "../src/ui/harness/lib/now.js";
 import { ICONS } from "../src/ui/harness/lib/icons.js";
 import { createModelSelect, familyOn, modelTile } from "../src/ui/harness/composer/model.js";
-import { createTeamView } from "../src/ui/harness/views/team.js";
-import { fakeH, fakeDrawIn } from "./helpers/fake-dom.js";
+import { fakeH } from "./helpers/fake-dom.js";
 import { stubDocument } from "./helpers/dom-stub.js";
-import { teamIO } from "./helpers/team-view.js";
 
 const mk = /** @type {any} */ (fakeH);
 
@@ -196,7 +194,7 @@ const classed = (n, cls) => {
   return null;
 };
 
-// (fails before: yes — the model picker's rows, the composer's chip, a team's seats and the Changes pane's agents drew
+// (fails before: yes — the model picker's rows, the composer's chip and the Changes pane's agents drew
 // families.js `vendorOf`'s letter on the maker's hue: Claude Opus an "A" there and Claude's spark in the left bar;
 // `makerGlyph` and `familyOn` are new)
 test("a model's tile wears its maker's mark as the left bar does, white on its hue; its letter only where Filament has no mark", () => {
@@ -229,16 +227,6 @@ test("a model's maker is one for its tile and its pool group: an agent's own mod
   assert.deepEqual(groups, [{ family: "anthropic", model: "cc/default" }, { family: "cursor", model: "cu/auto" }, { family: "openai", model: "gpt-5.5" }]);
   for (const g of groups) assert.equal(modelTile({ model: g.model, agent: agentOf(g.model) }, {}, mk).attrs["data-maker"], g.family, `${g.model}: its tile's maker is its group's`);
   assert.deepEqual(poolFamilies([rows[0]]), [{ family: "other:cc/default", model: "cc/default" }], "no agent known: a family of its own, not Cursor's");
-});
-
-// (fails before: yes — the Team view's head drew `vendorOf`'s letter: your agent on Claude Code's own model a "C" on
-// Cursor's hue, as "default" read for Cursor's)
-test("the Team view's tile for your agent's model wears its maker's mark, a coding agent's own model its agent's", () => {
-  const io = teamIO({ model: () => "cc/default", account: () => /** @type {any} */ ({ upstream: "cc", agent: "claude-code" }) });
-  const view = createTeamView(/** @type {any} */ (io), { h: fakeH, place: (p, k) => p.replaceChildren(...k), drawIn: fakeDrawIn, later: () => {} });
-  view.paint({ chainId: "c1", turns: [], live: null, view: { settings: { engine: { mode: "model" }, effective: { engine: {} }, flat: {} } } });
-  const tile = classed(view.el, "tv-tile");
-  assert.deepEqual([tile?.attrs.class, tile?.attrs["data-maker"], tile?.attrs.html], ["mp-tile tv-tile", "anthropic", SPARK_SVG]);
 });
 
 describe("the composer's model chip and the model picker, on the stub document", () => {

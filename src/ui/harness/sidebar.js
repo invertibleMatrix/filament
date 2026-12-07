@@ -5,7 +5,7 @@
 // what finished, every project; D7) — under the rest while "Now on top" is off —, Pinned while something is, and
 // Projects (the archive's chats grouped by memory project, or by time) under a header with Add project and the
 // filter menu (Group by, Sort by, Now on top, Show archived, Rounds and agents, Expand or collapse all: V6) — and the
-// Library at the foot (Agents and teams, Skills, Memory, Plugins & Connectors, Artifacts, each with its count: V4; and
+// Library at the foot (Agents, Skills, Memory, Plugins & Connectors, Artifacts, each with its count: V4; and
 // Accounts & limits, with a bar per account and how many can run now in place of a count: the owner's of 12-02), which
 // folds as Now does (the owner's word of 10-26). One chat, one place (the Designer's of 10-27, on the owner's words:
 // "two same things showing at the same time is not a good design"): a chat Now has a row of its own for stands there and
@@ -27,7 +27,7 @@ import { onBus } from "./lib/bus.js";
 import { pageShown, whenPageShown } from "./lib/page-shown.js";
 import { atWork, deskHidden, onConfigMoved, setDeskHidden, state } from "./state.js";
 import { thereLine, thereRowWords, thereState } from "./lib/threads-pane.js";
-import { sessionAge, rowMoment, timelineBucket, workingWords, fromAgentsWords, threadsNested, threadParent, threadOfWords, THREAD_STEPS, threadsBelow, threadPlaces, threadsFolded, threadsFinished, finishedWords, firstMessageName, whereLine, apartMark, placeSaid, localProject, chipProject, branchWords, placeName, sideChatsUnder, besideNamed, projectCountWords } from "./lib/labels.js";
+import { sessionAge, rowMoment, timelineBucket, workingWords, fromAgentsWords, threadsNested, threadParent, threadOfWords, THREAD_STEPS, threadsBelow, threadPlaces, threadsFolded, threadsFinished, finishedWords, firstMessageName, whereLine, apartMark, placeSaid, localProject, chipProject, branchWords, placeName, sideChatsUnder, projectCountWords } from "./lib/labels.js";
 import { ICONS, glyphOf, icon } from "./lib/icons.js";
 import { menu, confirmDialog, dialog, tooltip, popover, toast, hoverCard } from "./lib/ui.js";
 import { copyText } from "./lib/clipboard.js";
@@ -36,7 +36,7 @@ import { chipTone, createNow } from "./now-list.js";
 import { awayWords, deskGroups, deskListKey, deskMarks, deskProjects, deskRoute, deskShows, ownKeysOf, readDesk } from "./lib/desk.js";
 import { createDeskInbox } from "./desk-inbox.js";
 import { createDeskWork } from "./desk-work.js";
-import { holdersWhileSent, teamLine, thereFact } from "./lib/now.js";
+import { holdersWhileSent, thereFact } from "./lib/now.js";
 import { wakeAgainFact, wakeAgainTitle } from "./lib/come-back.js";
 import { makerMark, makerOf, runOn } from "./lib/makers.js";
 import { accountName, cap, limitsGlance, whenWords } from "../lib/accounts.js";
@@ -44,7 +44,7 @@ import { barsSvg } from "./widgets/kit.js";
 import { barHold, notePlaces, playMoves } from "./bar-flight.js";
 import { WORDS } from "./lib/words.js";
 import { agentsCount } from "./lib/agent-cards.js";
-import { agentsLabel, teamsOn } from "../lib/teams-on.js";
+import { AGENTS_LABEL } from "../lib/agents-page.js";
 import { needYouWords, yourCount } from "./lib/your-space.js";
 import { deleteOwnSpace, newSpaceSheet } from "./space/new-space.js";
 import { ROUTINES, WATCHERS } from "./space/dashboards.js";
@@ -54,6 +54,7 @@ import { gitMovedFor } from "./lib/git-moved.js";
 import { updateNotice } from "./lib/update-notice.js";
 import { starNotice } from "./lib/star-notice.js";
 import { tourNotice } from "./lib/tour-notice.js";
+import { movedNotice } from "./lib/moved-notice.js";
 import { comboOf } from "./shortcuts.js";
 import { archiveChat } from "./archive-chat.js";
 import { threadsBackWords } from "./lib/thread-archive.js";
@@ -83,21 +84,13 @@ const KIND_LABEL = { tick: "round", subagent: "agent" };
  * page's name, glyph and what it holds.
  */
 const LIBRARY = /** @type {const} */ ([
-  { id: "agents", label: "Agents and teams", icon: "atSign", tip: "Your agents and teams, and the models each runs on by default" },
+  { id: "agents", label: AGENTS_LABEL, icon: "atSign", tip: "Your orchestrators and worker agents, and the models each runs on by default" },
   { id: "skills", label: "Skills", icon: "wandSparkles", tip: "What every agent knows how to do" },
   { id: "memory", label: "Memory", icon: "brain", tip: "What Filament knows" },
   { id: "plugins", label: "Plugins & Connectors", icon: "puzzle", tip: "Your connectors (MCP servers) and Claude Code's and Codex's plugins: the tools your chats reach" },
   { id: "artifacts", label: "Artifacts", icon: "shapes", tip: "The pages your agents made" },
   { id: "accounts", label: "Accounts & limits", icon: "gauge", tip: "How much of each coding agent's plan is left, when it resets, and what is spending it" },
 ]);
-/**
- * A Library row's name and what it holds, the agents' page as Settings › Experimental's Teams switch has it
- * (src/ui/lib/teams-on.js): Agents, your agents alone, while teams are off.
- * @param {typeof LIBRARY[number]} it
- */
-const libLabel = (it) => (it.id === "agents" ? agentsLabel(state.config) : it.label);
-/** @param {typeof LIBRARY[number]} it */
-const libTip = (it) => (it.id === "agents" && !teamsOn(state.config) ? "Your agents, and the models each runs on by default" : it.tip);
 /** How many of its chats' marks a folded project's head shows before saying how many more (the owner's answer of 12-01). */
 const STACK_MARKS = 3;
 /** How long the Library's counts stand before a look at the bar reads them again. */
@@ -149,14 +142,14 @@ export const VIEW_ONLY_BAR_WORDS = "This device is view-only: it reads this Fila
  *   onSpacePlaces?: (project: string) => void,
  *   onYourSpace?: () => void,
  *   onOpenThread?: (session: any, thread: string) => void, onOpenFolder?: () => void,
- *   besideChat?: (chain: string) => { name: string, main: string } | null,
  *   askedChats?: () => ReadonlyMap<string, { line: string, at: number, working?: boolean }>,
  *   compactingChats?: () => ReadonlyMap<string, { at: number }>,
  *   onHide: () => void, onProjectGone?: (cwd: string) => void, onDeleted?: (id: string) => void, onAtWork?: () => void, onNow?: () => void,
  *   onCommands?: () => void, onComeBacks?: () => void, onSpaces?: () => void, viewOnly?: () => boolean,
  *   openThere?: (machine: { id: string, name: string, flags: readonly string[] }, route: string) => void,
- *   tour?: { shows: () => boolean, open: () => void, letGo: () => unknown } }} cb
- *   `besideChat`: a team beside's chat the page heard of — its team, and the chat it runs beside; `askedChats`: the
+ *   tour?: { shows: () => boolean, open: () => void, letGo: () => unknown },
+ *   moved?: { lines: () => string[], open: () => void, letGo: () => unknown } }} cb
+ *   `askedChats`: the
  *   page's chats whose message a card stopped, each with its card's question, which Now lists as needing you — or at
  *   work, room made for that message or the message gone again; `compactingChats`: the chats whose compaction is
  *   written between their turns, and when it began, which Now lists under Working; `onDeleted`: a chat
@@ -170,7 +163,8 @@ export const VIEW_ONLY_BAR_WORDS = "This device is view-only: it reads this Fila
  *   — no project added, no folder opened, no Space made (p4-view-ui); `openThere`: another machine's chat opened —
  *   shown in place beside the bar (lib/desk-guest.js), else on its machine's whole page; `limits`: the coding agents'
  *   accounts, whose bars and count Accounts & limits' row shows (the app's accounts keeper); `tour`: the card that asks
- *   to open the welcome tour (lib/tour-notice.js), drawn again as the configuration moves
+ *   to open the welcome tour (lib/tour-notice.js), drawn again as the configuration moves; `moved`: the card that says
+ *   what the update that made Teams orchestrators moved (lib/moved-notice.js), drawn again the same way
  * @param {HTMLElement | null} [rail]  the rail the hidden bar leaves (shell.js); its buttons are drawn here
  */
 export function createSidebar(host, cb, rail = null) {
@@ -497,8 +491,6 @@ export function createSidebar(host, cb, rail = null) {
     // No chat's row marked while a Space is on screen: its row in the bar is the mark (`atSpace`); another machine's
     // chat shown in place is marked by its row (`showingThere`).
     marked: () => (spaceAt ? null : guestAt ? `m:${guestAt.machine}/chat:${guestAt.chain}` : (state.currentId ? state.chats.get(state.currentId)?.chainId || null : null)),
-    // A team on the side at work is a line under the chat it works for (the Designer's answer of 10-27).
-    beside: (chain) => besideOf(chain),
     // This Now decides where the bar's chats stand: here or under their project, never both.
     place: true,
     // The feed's threads' progress reaches it (`progressHeard`, the bus below): what a thread asks moves its row.
@@ -566,6 +558,9 @@ export function createSidebar(host, cb, rail = null) {
   /** The welcome tour's card, where the page hands its ways (`cb.tour`): drawn again as the configuration moves. */
   const tourCard = cb.tour ? tourNotice(cb.tour) : null;
   if (tourCard) onConfigMoved(tourCard.paint);
+  /** What the update that made Teams orchestrators moved, said once (`cb.moved`): drawn again as the configuration moves. */
+  const movedCard = cb.moved ? movedNotice(cb.moved) : null;
+  if (movedCard) onConfigMoved(movedCard.paint);
   /**
    * Machines' chats left out of the bar or listed: the bar drawn at once as the page's copy moves (`onConfigMoved`),
    * kept for the data folder, and said where it was not kept — the bar then as the configuration has it.
@@ -697,15 +692,6 @@ export function createSidebar(host, cb, rail = null) {
   }
 
   /**
-   * A team beside a chat's chat: its team and the chat it works for, as the page heard of it — else as the list of team
-   * chats names it, for one started in another window or before the page opened; null for a chat of the bar.
-   * @param {string} chain
-   */
-  function besideOf(chain) {
-    return (state.sessions || []).some((x) => x.id === chain) ? null : cb.besideChat?.(chain) || besideNamed(sideChats, chain);
-  }
-
-  /**
    * The whole list's threads by the chat each stands under (labels.js `threadParent`: its starter, or that one archived,
    * the nearest chat above it that is not), as last indexed, and the list they are of.
    */
@@ -754,13 +740,6 @@ export function createSidebar(host, cb, rail = null) {
     const idx = sessionsIndex();
     const s = idx.get(chain) || listedWhole.get(chain) || null;
     const c = chatByChain(chain);
-    // A team beside a chat is no row of the bar (team_v2_plan §5.3): Now names it by its team and the chat it works for,
-    // as it names an agent's thread ("Reviewer · for opus55", the Designer's answer of 10-27).
-    const beside = !s ? besideOf(chain) : null;
-    if (beside) {
-      const main = beside.main !== chain ? chatFacts(beside.main) : null;
-      return { title: `${teamLine(beside.name)} · for ${main?.title || "a chat"}`, project: main?.project || "", when: main?.when || 0, unread: false };
-    }
     if (!s && !c) return null;
     // The page's chat's name before what was typed: a chat the side model names in its first turn is in no list of the
     // server's until that turn ends (the owner's report of 11-07), as its row under Projects and the header read it.
@@ -902,10 +881,10 @@ export function createSidebar(host, cb, rail = null) {
   let limitsSaid = "";
   const libRows = LIBRARY.map((it) => {
     libCount[it.id] = h("span", { class: it.id === "accounts" ? "lib-count lib-limits" : "lib-count" });
-    libName[it.id] = h("span", { class: "lib-label" }, libLabel(it));
+    libName[it.id] = h("span", { class: "lib-label" }, it.label);
     const row = h("button", { class: "lib-row", type: "button", onclick: () => cb.onLibrary?.(it.id) },
       h("span", { class: "lib-ic", html: /** @type {any} */ (ICONS)[it.icon] }), libName[it.id], libCount[it.id]);
-    tooltip(row, { title: () => (it.id === "accounts" && limitsSaid ? `${libTip(it)}. ${limitsSaid}.` : libTip(it)) });
+    tooltip(row, { title: () => (it.id === "accounts" && limitsSaid ? `${it.tip}. ${limitsSaid}.` : it.tip) });
     libRow[it.id] = row;
     return row;
   });
@@ -1028,6 +1007,8 @@ export function createSidebar(host, cb, rail = null) {
     scrollRegion,
     // The desktop app's update, where it offers one (lib/update-notice.js): above the Library, out of the chats' way.
     updateNotice().el,
+    // What the update that made Teams orchestrators moved, until Don't show again (lib/moved-notice.js).
+    ...(movedCard ? [movedCard.el] : []),
     // The welcome tour, asked until Don't show again (lib/tour-notice.js).
     ...(tourCard ? [tourCard.el] : []),
     // A star on GitHub, asked once after a few hours of use (lib/star-notice.js).
@@ -1043,7 +1024,7 @@ export function createSidebar(host, cb, rail = null) {
     const it = LIBRARY.find((x) => x.id === id);
     if (!it) return;
     libCount[id].textContent = v == null ? "" : v.toLocaleString("en-US");
-    railLib[id]?.setAttribute("aria-label", v == null ? libLabel(it) : `${libLabel(it)}, ${v}`);
+    railLib[id]?.setAttribute("aria-label", v == null ? it.label : `${it.label}, ${v}`);
   };
   /** The reads of Plugins & Connectors' count asked: an answer to one asked before the last is let go. */
   let pluginsAsked = 0;
@@ -1059,14 +1040,11 @@ export function createSidebar(host, cb, rail = null) {
   }
   /** The reads of the agents' count asked: an answer to one asked before the last is let go. */
   let agentsAsked = 0;
-  /**
-   * The agents' count, read and drawn: with the others, and again when Settings › Experimental's Teams switch moves —
-   * your teams count in it while teams are on.
-   */
+  /** The agents' count, read and drawn with the others. */
   async function readAgentsCount() {
     const mine = ++agentsAsked;
-    const [agents, teams] = await Promise.all([api("/agents").catch(() => null), teamsOn(state.config) ? api("/teams").catch(() => null) : null]);
-    if (mine === agentsAsked) paintCount("agents", agentsCount(agents, teams));
+    const agents = await api("/agents").catch(() => null);
+    if (mine === agentsAsked) paintCount("agents", agentsCount(agents));
   }
   /** The Library's counts: each list's length, read once the chats are in and again when stale. A list that cannot be
    * read leaves its count blank, never a guess. */
@@ -1138,7 +1116,7 @@ export function createSidebar(host, cb, rail = null) {
       tooltip(b, kbd ? { title: label, kbd } : { title: label });
       return b;
     };
-    for (const it of LIBRARY) railLib[it.id] = btn(() => libLabel(it), it.icon, () => cb.onLibrary?.(it.id));
+    for (const it of LIBRARY) railLib[it.id] = btn(() => it.label, it.icon, () => cb.onLibrary?.(it.id));
     rail.append(h("div", { class: "rail-btns" },
       // New chat's key as the registry has it: Ctrl+N in the desktop app, another in a browser tab (the owner's of 11-09).
       btn(WORDS.newChat, "messageCirclePlus", () => cb.onNew(), comboOf("new-task"), "rail-new"),
@@ -3344,16 +3322,6 @@ export function createSidebar(host, cb, rail = null) {
   return {
     load, draw, drawOpen, loadRuns, loadHolders, cycleTask: cycleChat, placesMoved, openNext, atLibrary, atSpace, atYourSpace, paintAges,
     chatsMoved,
-    /**
-     * Settings › Experimental's Teams switch moved: the agents' row named as it has it, and its count read again where
-     * the Library's were read, your teams in it while teams are on.
-     */
-    teamsSwitched: () => {
-      const it = /** @type {typeof LIBRARY[number]} */ (LIBRARY.find((x) => x.id === "agents"));
-      libName.agents.textContent = libLabel(it);
-      railLib.agents?.setAttribute("aria-label", libLabel(it));
-      if (libraryAt) void readAgentsCount();
-    },
     /** The room in the top bar between Hide and Settings, where the chat's crumb stands while the bar shows. */
     crumbSlot,
     /** A chat Now has nothing left to show of — Not now gave its message back — home under its project at once. @param {string} chain */

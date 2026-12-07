@@ -310,7 +310,7 @@ describe("while a deleted Space waits, what an agent reads says so", () => {
   const SAYS = "This project's Space was deleted: the person brings it back, or makes a new one, on the project's page or from its menu (right-click it in the bar).";
   /** Filament's tools for a coding agent, over a Space store: c1 is the project's chat. @param {any} spaces */
   const toolsOver = (spaces) =>
-    createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: /** @type {any} */ ({ get: () => null }), subagents: () => null, membersOf: () => null, space: /** @type {any} */ ({ store: spaces, projectOf: (/** @type {string} */ c) => (c === "c1" ? P : null), nameOf: () => "login", on: () => true }) });
+    createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: /** @type {any} */ ({ get: () => null }), subagents: () => null, space: /** @type {any} */ ({ store: spaces, projectOf: (/** @type {string} */ c) => (c === "c1" ? P : null), nameOf: () => "login", on: () => true }) });
   // (fails before: yes — d-send's third follow-up: where the project's deleted Space waits for Bring back, the store's
   // refusal and the space tool's said the person makes one by adding something on its page, where every add is refused
   // until it is brought back or made anew)

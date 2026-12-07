@@ -24,7 +24,7 @@ export const SHAPE_MEANS = Object.fromEntries(FORMS.map((f) => [f.id, f.line]));
 export const SECTIONS = [
   { id: "model", title: "Model", blurb: "Which model the turns go to, with what effort and output ceiling.", prefixes: ["model."] },
   { id: "loop", title: "Loop", blurb: "What the agent may do without asking, and which tools it has.", prefixes: ["loop."] },
-  { id: "agents", title: "Engine and agents", blurb: "Which engine answers this session — the model you pick, the agent loop, or a team: a lead and its workers, and whether its orders wait for you — and the sub-agents: what they see of the conversation, and memories. What they run on is set on a chat's Agents tab and in Library; how many at once, on each model's row under its provider.", prefixes: ["engine.", "subagents."] },
+  { id: "agents", title: "Engine and agents", blurb: "The sub-agents: what they see of the conversation, and memories. The orchestrator a chat runs as is picked in its model picker; what its agents run on is set on a chat's Agents tab and in Library; how many at once, on each model's row under its provider.", prefixes: ["engine.", "subagents."] },
   { id: "context", title: "Context", blurb: "How completed turns reach the model: the result policy and compaction.", prefixes: ["context."] },
   { id: "memory", title: "Memory", blurb: "What memory injects and records for this session; off = muted, recording continues.", prefixes: ["memory."] },
   { id: "instructions", title: "Instructions, skills, hooks, servers", blurb: "Project instruction files, user-authored skills, shell hooks on tool events, MCP servers, the web hands, language servers, and what a new worktree gets a copy of.", prefixes: ["instructions.", "skills.", "hooks", "plugins.", "lsp.", "worktree."] },
@@ -34,17 +34,11 @@ export const SECTIONS = [
 ];
 
 /**
- * The knobs no settings editor offers: the models and efforts a chat's agents and teams run on, which its Agents tab
- * and a team's Brief set (the owner's plan of 11-05: three places at most — the Library's card or team, this chat's
- * Agents tab, a launch's pick). `/settings` still reads and sets them by name.
+ * The knobs no settings editor offers: the orchestrator a chat runs as, which its model picker sets, and the models and
+ * efforts its agents run on, which its Agents tab sets (the owner's plan of 11-05: three places at most — the Library's
+ * card, this chat's Agents tab, a launch's pick). `/settings` still reads and sets them by name.
  */
-export const HIDDEN_KNOBS = Object.freeze(["subagents.pool", "subagents.byCard", "subagents.byTeam", "engine.teamWorkers", "engine.teamEffort"]);
-
-/**
- * The knobs of teams: a settings editor offers none while Settings › Experimental's Teams switch is off
- * (src/ui/lib/teams-on.js). `/settings` still reads and sets them by name.
- */
-export const TEAM_KNOBS = Object.freeze(["engine.mode", "engine.team", "engine.agentTeams.notifyWhenDone", "engine.agentTeams.verifyFirst", "subagents.teams"]);
+export const HIDDEN_KNOBS = Object.freeze(["model.meta", "subagents.pool", "subagents.byCard"]);
 
 /** The knob paths of one section, in the document's declared order, but `HIDDEN_KNOBS`. @param {Section} section @param {Record<string, KnobInfo>} knobs */
 export function knobsOf(section, knobs) {

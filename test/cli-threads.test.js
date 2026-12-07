@@ -102,6 +102,23 @@ describe("filament threads, against a running Filament", () => {
     assert.equal((await run(["threads", t])).text, `Chat "Advisor" (${t}), a thread of "Lead" (${lead}): no threads. filament threads start ${t} --brief <words> starts one.`);
   });
 
+  // (fails before: yes — the plan's p9: the command line had no way to start a thread an orchestrator leads, as the
+  // thread tool's `as` does)
+  test("--as starts a thread an orchestrator leads, on the model the chat runs on", async () => {
+    const lead = chat("Hunt lead");
+    const said = await run(["threads", "start", lead, "--brief", "Hunt bugs in the parser.", "--title", "Parser hunt", "--as", "bughunter"]);
+    assert.equal(said.code, 0, said.text);
+    const [t] = threadsOf(lead);
+    assert.ok(t, "linked to its lead");
+    assert.match(said.text, new RegExp(`^Started the thread "Parser hunt" \\(${t}\\) as Bug Hunter \\(@bughunter\\) on \\S*brain-model`));
+    const settings = /** @type {any} */ (await (await shim.api(`/api/sessions/${t}/settings`)).json());
+    assert.equal(settings.flat["model.meta"], "bughunter");
+    await rests(t);
+    const nobody = await run(["threads", "start", lead, "--brief", "x", "--as", "nobody"]);
+    assert.equal(nobody.code, EXIT.failed, nobody.text);
+    assert.match(nobody.text, /no orchestrator is called "nobody"/);
+  });
+
   // (fails before: yes — as above)
   test("a new project folder waits on --yes, nothing started meanwhile; the chat's switch for the tool holds; a brief is needed", async () => {
     const lead = chat("Site lead");

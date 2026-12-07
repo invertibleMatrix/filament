@@ -2,8 +2,8 @@
 // steps (the owner's redesign of 10-23, HarnessV4_PlanGraph), the view drawn from a recorded run stream, the view's
 // three tabs, and the view with no plan yet — on the fake DOM; and G2's (G2-10, G2-11): the sub-agents' tasks
 // drawn — who does each, a running one's newest step, a merge, a failure and its report, the holds — the newest graph
-// by its rev, and the conversation's rows; and G3's (G3-7): a team's graph drawn — its roles, a review's rounds, a
-// worker that asks you, the lead's words — and the Plan view drawing it.
+// by its rev, and the conversation's rows; and G3's (G3-7): a review's rounds drawn, a sub-agent that asks you, and
+// the Plan view drawing them.
 // The graphs are the core's own (`applyTasks` and the runner's steps → `graphView`), as the `graph` run event, the
 // page's feed and the session's answer carry them.
 import { test, describe } from "node:test";
@@ -17,12 +17,10 @@ import { graphSteps, drawGraph, stateChanges, chosenTask, minutesWords } from ".
 import { renderPlan, planOf } from "../src/ui/harness/views/plan.js";
 import * as tgv from "../src/ui/harness/views/task-graph.js";
 import * as planView from "../src/ui/harness/views/plan.js";
-import * as teamLib from "../src/ui/harness/lib/team.js";
+import { taskNote } from "../src/ui/harness/lib/agent-words.js";
 import { fakeH, textOf, buttonsOf, fakeDrawIn } from "./helpers/fake-dom.js";
 import { laidOut } from "./helpers/plan-layout.js";
 import { stubDocument } from "./helpers/dom-stub.js";
-import { MEMBERS as LED } from "./helpers/roster.js";
-import { SHIPPED_CREW } from "../src/core/roster.js";
 import { atWork, state } from "../src/ui/harness/state.js";
 
 const T0 = 1_000_000;
@@ -285,7 +283,7 @@ describe("TaskGraph G1: the Plan view", () => {
 
   // (fails before: yes — with no plan the pane drew its tabs over "No run in this chat yet.", the switch in a bar of
   // tabs with nothing on them; until 10-29 it said where the task graph's switch was)
-  test("no plan yet: nothing said until the session's answer lands, then what a plan is, in the words of whoever plans", async () => {
+  test("no plan yet: nothing said until the session's answer lands, then what a plan is", async () => {
     const chat = chatOf("empty");
     const body = fakeH("div");
     renderPlan(body, { chat }, { h: fakeH, drawIn: fakeDrawIn, api: async () => null, now: () => NOW });
@@ -296,13 +294,6 @@ describe("TaskGraph G1: the Plan view", () => {
     assert.deepEqual([segLabels(body), byClass(body, "pv-bar").length], [[], 0], "no tabs, no bar");
     assert.equal(textOf(one(body, "pv-empty")), NO_PLAN);
     assert.deepEqual(switches(body), [], "no switch: the task graph is always on");
-    // A lead's session: the lead's words.
-    const led = /** @type {any} */ (chatOf("empty-lead"));
-    led.view.settings.engine = { mode: "team", team: "architect", teams: [] };
-    const lead = fakeH("div");
-    renderPlan(lead, { chat: led }, { h: fakeH, drawIn: fakeDrawIn, api: async () => null, now: () => NOW });
-    await settle();
-    assert.equal(textOf(one(lead, "pv-empty")), NO_PLAN.replace("the agent writes", "the lead writes"));
     // A chat with no session yet says the same.
     const draft = fakeH("div");
     renderPlan(draft, { chat: { ...chatOf("draft"), chainId: null } }, { h: fakeH, drawIn: fakeDrawIn, api: async () => null, now: () => NOW });
@@ -941,7 +932,7 @@ describe("TaskGraph G2: the sub-agents' tasks, drawn", () => {
     const { el } = drawGraph(graphView(waits), { h: fakeH, now: NOW });
     assert.equal(textOf(nodeOf(el, "t3")), "t3|Test the comma|sa-3 · waits for a slot · m, 4 of 4 busy");
     assert.equal(textOf(nodeOf(el, "t2")), "t2|Fix the parser|sa-2 · started 4 min ago", "the one at work is drawn as before");
-    assert.match(tg.showText(waits, "agent"), /\n- t3 "Test the comma" — running on sa-3, which waits for a slot \(m, 4 of 4 busy\) and starts by itself once one is free · /);
+    assert.match(tg.showText(waits), /\n- t3 "Test the comma" — running on sa-3, which waits for a slot \(m, 4 of 4 busy\) and starts by itself once one is free · /);
     const had = /** @type {any} */ (tg.slotEnded(waits, "t3", "sa-3"));
     assert.equal(textOf(nodeOf(drawGraph(graphView(had), { h: fakeH, now: NOW }).el, "t3")), "t3|Test the comma|sa-3 · started 4 min ago");
     assert.equal(tg.slotEnded(had, "t3", "sa-3"), null, "nothing waits on it any more");
@@ -1040,14 +1031,14 @@ describe("TaskGraph G2: the sub-agents' tasks, drawn", () => {
     const read = drawGraph(graphView(stopped), { h: fakeH, now: NOW, chosen: "t3" }).el;
     assert.deepEqual([textOf(one(read, "tg-card-stopped")), buttonsOf(one(read, "tg-card-stopped")).length], ["You stopped sa-3.", 0]);
     // (fails before: yes — HarnessV4_Tasks B11: a lead's own stop failed the task; the page had no words for one its
-    // lead set aside)
+    // lead set aside) A graph kept from before Teams became orchestrators may hold one.
     const byLead = stepped(AT_WORK, ended("t3", END("sa-3", { status: "stopped", stoppedBy: "lead", report: null, words: "I was adding the test." }), T0 + 260_000));
     const leads = drawGraph(graphView(byLead), { h: fakeH, now: NOW, chosen: "t3", onSendBack: () => {} }).el;
     assert.equal(lineOf(leads, "t3"), "stopped by its lead");
     assert.match(textOf(one(leads, "tg-card")), /\|Stopped by its lead\|The lead stopped sa-3\. It goes on with t3 where it stopped at /);
     // Let go by the planner's next tasks call, its card's line names who goes on with it.
     const ranAs = stepped(MAPPED, (g) => launched(g, "t3", "sa-3", T0 + 110_000, "sub-agent"), ended("t3", END("sa-3", { status: "stopped", stoppedBy: "harness", report: null }), T0 + 260_000));
-    const letGo = tg.release(ranAs, { crew: "agent", resumable: () => null });
+    const letGo = tg.release(ranAs, { resumable: () => null });
     assert.equal(lineOf(drawGraph(graphView(letGo), { h: fakeH, now: NOW }).el, "t3"), "sa-3 goes on with it");
     assert.equal(lineOf(drawGraph(graphView(MAPPED), { h: fakeH, now: NOW }).el, "t3"), "Filament starts it", "a task no one has had is Filament's to start");
   });
@@ -1150,10 +1141,10 @@ describe("TaskGraph G2: the sub-agents' tasks, drawn", () => {
       { agentId: "sa-3", kind: "task", description: "t3: Test the comma", task: "t3", state: "failed" },
     ]);
     assert.deepEqual(a.byRound.get(3)?.reports, [{ agentId: "sa-4", kind: "task", description: "t3: Test the comma", task: "t3", state: "waiting" }]);
-    // Their words, the agent's (lib/team.js's taskNote, since G3): the tasks Filament started, a task done, failed, or
+    // Their words, the agent's (lib/agent-words.js's taskNote, since G3): the tasks Filament started, a task done, failed, or
     // stopped and waiting again; Open for the sub-agent that ran it.
     const who = "“t3: Test the comma”";
-    assert.deepEqual([{ task: "" }, { task: "t3", state: "done" }, { task: "t3", state: "failed" }, { task: "t3", state: "waiting" }].map((r) => teamLib.taskNote(r, who, false)), [
+    assert.deepEqual([{ task: "" }, { task: "t3", state: "done" }, { task: "t3", state: "failed" }, { task: "t3", state: "waiting" }].map((r) => taskNote(r, who, false)), [
       { tone: "", ic: "→", text: "Filament started the graph's ready tasks — the agent heard which here" },
       { tone: "ok", ic: "✓", text: "Task “t3: Test the comma” is done" },
       { tone: "error", ic: "✕", text: "Task “t3: Test the comma” failed — the agent heard it here, with its choices" },
@@ -1164,8 +1155,12 @@ describe("TaskGraph G2: the sub-agents' tasks, drawn", () => {
   });
 });
 
-/** A team's work (G3-1): t1 a scout's, t2 a builder's that a reviewer reads, t3 a tester's. */
-const TEAM_WORK = {
+/**
+ * Work a reviewer reads (G3-1), as a team's lead planned it before Teams became orchestrators (the plan's p8): t1 a
+ * scout's, t2 a builder's that a reviewer reads, t3 a tester's. The core keeps a review only where a graph kept from
+ * before holds one; an older chat's graph is drawn in the agent's words.
+ */
+const REVIEWED_WORK = {
   action: "add",
   goal: "Ship the parser",
   tasks: [
@@ -1174,16 +1169,24 @@ const TEAM_WORK = {
     { id: "t3", name: "Test the comma", needs: ["t1"], by: "tester", writes: ["test/parse.test.js"], goal: "A test pins the trailing comma", steps: ["Add the test"], acceptance: "the new test passes" },
   ],
 };
+/**
+ * That work as a graph kept from before holds it: added in the agent's own words — a sub-agent where it writes, an
+ * explorer where it reads — each task then given the role and the review its lead planned.
+ */
+const keptWork = () => {
+  const added = /** @type {any} */ (applyTasks(null, { ...REVIEWED_WORK, tasks: REVIEWED_WORK.tasks.map(({ by, review, ...t }) => ({ ...t, by: t.writes ? "sub-agent" : "explorer" })) }, { at: T0 })).graph;
+  const planned = new Map(REVIEWED_WORK.tasks.map((t) => [t.id, t]));
+  return { ...added, tasks: added.tasks.map((/** @type {any} */ t) => ({ ...t, by: planned.get(t.id)?.by, review: !!planned.get(t.id)?.review })) };
+};
 /** @param {string} id @param {string} agent @param {number} at @param {string} as */
 const tookAs = (id, agent, at, as) => (/** @type {any} */ g) => launched(g, id, agent, at, /** @type {any} */ (as));
 /**
- * The team's graph step by step, as the core takes them (G3-2, G3-3) — built in each test, so a run against the code
- * before G3 fails test by test: t1 scouted; t2 built and its review to start, t3 at work; t2's reviewer reading; the
- * changes it asked; its builder fixing them.
+ * That graph step by step, as the core takes them (G3-2, G3-3) — built in each test, so a run against the code before
+ * G3 fails test by test: t1 scouted; t2 built and its review to start, t3 at work; t2's reviewer reading; the changes
+ * it asked; its builder fixing them.
  */
-const teamSteps = () => {
-  const start = /** @type {any} */ (applyTasks(null, TEAM_WORK, { at: T0, crew: LED })).graph;
-  const scouted = stepped(start, tookAs("t1", "sa-1", T0 + 10_000, "scout"), ended("t1", END("sa-1"), T0 + 100_000));
+const reviewSteps = () => {
+  const scouted = stepped(keptWork(), tookAs("t1", "sa-1", T0 + 10_000, "scout"), ended("t1", END("sa-1"), T0 + 100_000));
   const queued = stepped(
     scouted,
     tookAs("t2", "sa-2", T0 + 110_000, "builder"),
@@ -1195,53 +1198,52 @@ const teamSteps = () => {
   const fixing = stepped(asked, (g) => tg.fixLaunched(g, "t2"));
   return { scouted, queued, reading, asked, fixing };
 };
-describe("TaskGraph G3: a team's graph, drawn", () => {
-  // (fails before: yes — HarnessV3-TaskGraph G3-1, G3-7: no graph took a team's roles — the core refused them — and the
-  // view drew no role, knew no review and spoke of the agent alone)
-  test("the cards: a team's roles on its tiles, a review's round — its reviewer's newest tool, the changes asked, the fix — and the lead's words", () => {
-    const s = teamSteps();
+describe("TaskGraph G3: a review's rounds, drawn", () => {
+  // (fails before: yes — HarnessV3-TaskGraph G3-1, G3-7: the view knew no review)
+  test("the cards: a review's round — its reviewer's newest tool, the changes asked, the fix", () => {
+    const s = reviewSteps();
     /** @type {Map<string, any>} */
     const progress = new Map([["t2", { agent: "sa-4", round: 2, tool: { name: "read", args: "src/parse.js" }, asking: null }]]);
-    const { el } = drawGraph(graphView(s.reading), { h: fakeH, now: NOW, progress, crew: "team", members: LED });
+    const { el } = drawGraph(graphView(s.reading), { h: fakeH, now: NOW, progress });
     assert.deepEqual([textOf(nodeOf(el, "t1")), lineOf(el, "t1")], ["t1|Map the callers|1 min", "Found the 3 callers"]);
     assert.equal(textOf(nodeOf(el, "t2")), "t2|Fix the parser|Reviewer · round 1 of 2 · read src/parse.js");
-    assert.equal(textOf(nodeOf(el, "t3")), "t3|Test the comma|Tester · started 4 min ago");
+    assert.equal(textOf(nodeOf(el, "t3")), "t3|Test the comma|tester · started 4 min ago");
     assert.deepEqual(byClass(el, "tg-node").map((n) => [n.attrs["aria-label"], n.attrs.class]), [
-      ["t1 Map the callers: done (Scout)", "tg-node is-done"],
+      ["t1 Map the callers: done (scout)", "tg-node is-done"],
       ["t2 Fix the parser: in review (Builder); needs t1", "tg-node is-review"],
-      ["t3 Test the comma: running (Tester); needs t1", "tg-node is-running is-on"],
+      ["t3 Test the comma: running (tester); needs t1", "tg-node is-running is-on"],
     ]);
-    // Each seat says what it does in its tooltip, and wears its card's glyph in the task's card: the Scout Reviewer's
-    // eye, the Tester Builder's hammer ("Teams, improved and kept" of 11-03; the owner's yes of 11-05: not on the line).
-    assert.deepEqual(["t1", "t2", "t3"].map((id) => tipOf(el, id)[2]), ["Scout: it reads and reports", "Builder: it changes files in its own worktree", "Tester: it changes files in its own worktree"]);
+    // Each seat says what it does in its tooltip, and wears its place's glyph in the task's card: the Builder's hammer;
+    // a seat of no place under its tag and the bot (the owner's yes of 11-05: not on the line).
+    assert.deepEqual(["t1", "t2", "t3"].map((id) => tipOf(el, id)[2]), ["scout: it reads and reports", "Builder: it changes files in its own worktree", "tester: it changes files in its own worktree"]);
     assert.deepEqual([byClass(el, "tg-node").flatMap((n) => byClass(n, "role-tile")), byClass(el, "tg-node-by")], [[], []]);
-    const tile = (/** @type {string} */ id) => one(one(drawGraph(graphView(s.reading), { h: fakeH, now: NOW, chosen: id, crew: "team", members: LED }).el, "tg-card"), "tg-card-by");
+    const tile = (/** @type {string} */ id) => one(one(drawGraph(graphView(s.reading), { h: fakeH, now: NOW, chosen: id }).el, "tg-card"), "tg-card-by");
     assert.deepEqual(["t1", "t2", "t3"].map((id) => [tile(id).attrs.class, tile(id).attrs.html]), [
-      ["tg-card-by role-tile is-xs", ICONS.eye],
+      ["tg-card-by role-tile is-xs", ICONS.bot],
       ["tg-card-by role-tile is-xs", ICONS.hammer],
-      ["tg-card-by role-tile is-xs", ICONS.hammer],
+      ["tg-card-by role-tile is-xs", ICONS.bot],
     ]);
     assert.ok(one(nodeOf(el, "t2"), "tg-node-bar"), "its reviewer reads: the bar slides");
     assert.equal(one(nodeOf(el, "t2"), "tg-mark").attrs.class, "tg-mark is-review", "a review is work going on: its arc turns");
-    assert.equal(textOf(one(el, "tg-figs")), "1 of 3 done · 2 running · 5 min · $0.50 by workers");
+    assert.equal(textOf(one(el, "tg-figs")), "1 of 3 done · 2 running · 5 min · $0.50 by agents");
     // Its reviewer asked for changes; its builder fixes them, its newest tool from the feed.
-    const asked = drawGraph(graphView(s.asked), { h: fakeH, now: NOW, crew: "team", members: LED }).el;
+    const asked = drawGraph(graphView(s.asked), { h: fakeH, now: NOW }).el;
     assert.deepEqual([lineOf(asked, "t2"), one(nodeOf(asked, "t2"), "tg-node-bar")], ["changes asked · round 1 of 2", undefined], "nobody reads it now");
     progress.set("t2", { agent: "sa-2", round: 5, tool: { name: "edit", args: "src/parse.js" }, asking: null });
-    assert.equal(textOf(nodeOf(drawGraph(graphView(s.fixing), { h: fakeH, now: NOW, progress, crew: "team", members: LED }).el, "t2")), "t2|Fix the parser|fixing its review · round 1 of 2 · edit src/parse.js");
+    assert.equal(textOf(nodeOf(drawGraph(graphView(s.fixing), { h: fakeH, now: NOW, progress }).el, "t2")), "t2|Fix the parser|fixing its review · round 1 of 2 · edit src/parse.js");
     // The review to start: next, held with the graph, or stopped by the developer.
-    assert.equal(lineOf(drawGraph(graphView(s.queued), { h: fakeH, now: NOW, crew: "team", members: LED }).el, "t2"), "Reviewer · round 1 of 2 · starts next");
-    assert.equal(lineOf(drawGraph(graphView(hold(s.queued, T0 + 205_000)), { h: fakeH, now: NOW, crew: "team", members: LED }).el, "t2"), "Reviewer · round 1 of 2 · held until the lead's next tasks call");
+    assert.equal(lineOf(drawGraph(graphView(s.queued), { h: fakeH, now: NOW }).el, "t2"), "Reviewer · round 1 of 2 · starts next");
+    assert.equal(lineOf(drawGraph(graphView(hold(s.queued, T0 + 205_000)), { h: fakeH, now: NOW }).el, "t2"), "Reviewer · round 1 of 2 · held until the agent's next tasks call");
     const stopped = stepped(s.reading, (g) => tg.reviewEnded(g, "t2", END("sa-4", { status: "stopped", stoppedBy: "harness", report: null }), T0 + 210_000)?.graph);
-    assert.equal(lineOf(drawGraph(graphView(stopped), { h: fakeH, now: NOW, crew: "team", members: LED }).el, "t2"), "Reviewer · round 1 of 2 · stopped by the developer");
+    assert.equal(lineOf(drawGraph(graphView(stopped), { h: fakeH, now: NOW }).el, "t2"), "Reviewer · round 1 of 2 · stopped by the developer");
   });
 
   // (fails before: yes — the same refusal; and a task's detail said nothing of a review)
   test("a task's card: its review, each round with its reviewer and Open for its conversation, the one reading now, and what its review spent", () => {
-    const s = teamSteps();
+    const s = reviewSteps();
     /** @type {string[]} */
     const opened = [];
-    const fix = drawGraph(graphView(s.fixing), { h: fakeH, now: NOW, chosen: "t2", crew: "team", members: LED, onOpenAgent: (id) => opened.push(id) }).el;
+    const fix = drawGraph(graphView(s.fixing), { h: fakeH, now: NOW, chosen: "t2", onOpenAgent: (id) => opened.push(id) }).el;
     // One card (D9), a part a section: what it needs in its head, then its brief, its report, its details.
     const secs = byClass(one(fix, "tg-card"), "tg-sec").map((x) => textOf(x));
     assert.equal(textOf(one(one(fix, "tg-card"), "tg-card-head")), "t2|Fix the parser|running|Builder — sa-2 · started 4 min ago|Needs|t1");
@@ -1255,64 +1257,50 @@ describe("TaskGraph G3: a team's graph, drawn", () => {
     buttonsOf(one(fix, "tg-card")).find((b) => textOf(b) === "sa-4").dispatch("click");
     assert.deepEqual(opened, ["sa-4"]);
     // Its reviewer reads now: the round it reads.
-    assert.match(textOf(one(drawGraph(graphView(s.reading), { h: fakeH, now: NOW, chosen: "t2", crew: "team", members: LED }).el, "tg-card")), /\|Spent\|\$0\.25 · 1 min\|Review 1\|reading the change now · \|sa-4\|Goal\|/);
+    assert.match(textOf(one(drawGraph(graphView(s.reading), { h: fakeH, now: NOW, chosen: "t2" }).el, "tg-card")), /\|Spent\|\$0\.25 · 1 min\|Review 1\|reading the change now · \|sa-4\|Goal\|/);
   });
 
-  // (fails before: yes — the same refusal; and a worker's call waiting for your answer showed in the Team view alone,
-  // and the graph spoke of the agent and its sub-agents whoever planned)
-  test("a worker that asks you, in orange with its call; under a lead the agent's own task waits for a member, and the holds speak of the lead and its workers", () => {
-    const s = teamSteps();
+  // (fails before: yes — a sub-agent's call waiting for your answer showed in its thread alone)
+  test("a sub-agent that asks you, in orange with its call, its reviewer the same; a hold in the agent's words", () => {
+    const s = reviewSteps();
     /** @type {Map<string, any>} */
     const progress = new Map([["t3", { agent: "sa-3", round: 2, tool: null, asking: { tool: "bash", args: "npm install" } }]]);
-    const { el } = drawGraph(graphView(s.queued), { h: fakeH, now: NOW, progress, crew: "team", members: LED });
-    assert.deepEqual([textOf(nodeOf(el, "t3")), lineOf(el, "t3")], ["t3|Test the comma|Asks you", "Tester · wants to run npm install"]);
+    const { el } = drawGraph(graphView(s.queued), { h: fakeH, now: NOW, progress });
+    assert.deepEqual([textOf(nodeOf(el, "t3")), lineOf(el, "t3")], ["t3|Test the comma|Asks you", "tester · wants to run npm install"]);
     assert.deepEqual([one(nodeOf(el, "t3"), "tg-pill").attrs.class, one(nodeOf(el, "t3"), "tg-mark").attrs.class], ["tg-pill is-asking", "tg-mark is-asking"]);
-    assert.deepEqual([nodeOf(el, "t3").attrs.class, nodeOf(el, "t3").attrs["aria-label"], one(nodeOf(el, "t3"), "tg-node-bar")], ["tg-node is-asking is-on", "t3 Test the comma: asks you (Tester); needs t1", undefined]);
+    assert.deepEqual([nodeOf(el, "t3").attrs.class, nodeOf(el, "t3").attrs["aria-label"], one(nodeOf(el, "t3"), "tg-node-bar")], ["tg-node is-asking is-on", "t3 Test the comma: asks you (tester); needs t1", undefined]);
     // Its card (D9): what it asks you first, its report still to come — its worker runs.
     // (fails before: yes — the card said Filament would start it once a slot was free: a worker that asks you is at work)
-    assert.match(textOf(one(el, "tg-card")), /^t3\|Test the comma\|asks you\|Tester — sa-3 · started 4 min ago\|Needs\|t1\|It asks you\|wants to run npm install\|Goal\|.*\|Its report\|Its report shows here once its worker ends\.\|/);
+    assert.match(textOf(one(el, "tg-card")), /^t3\|Test the comma\|asks you\|tester — sa-3 · started 4 min ago\|Needs\|t1\|It asks you\|wants to run npm install\|Goal\|.*\|Its report\|Its report shows here once its agent ends\.\|/);
     // (fails before: yes — the Hunter of p4b: a review still to start was counted running, where its box's bar stood
     // still)
-    assert.equal(textOf(one(el, "tg-figs")), "1 of 3 done · |1 asks you| · 5 min · $0.50 by workers", "its review starts next: nothing runs; the worker asks you");
+    assert.equal(textOf(one(el, "tg-figs")), "1 of 3 done · |1 asks you| · 5 min · $0.50 by agents", "its review starts next: nothing runs; the worker asks you");
     // A call of the worker that held the task before — a send-back's — is not this one's.
     progress.set("t3", { agent: "sa-0", round: 9, tool: null, asking: { tool: "bash", args: "rm -rf build" } });
-    assert.equal(lineOf(drawGraph(graphView(s.queued), { h: fakeH, now: NOW, progress, crew: "team", members: LED }).el, "t3"), "Tester · started 4 min ago");
+    assert.equal(lineOf(drawGraph(graphView(s.queued), { h: fakeH, now: NOW, progress }).el, "t3"), "tester · started 4 min ago");
     // (fails before: yes — a reviewer's call waiting for your answer was drawn as its reading: "in review", its bar
     // sliding, counted running, and its card's answer opened the builder's thread)
     // Its reviewer asks you: the same orange, its thread a press away, and it runs not meanwhile.
     /** @type {string[]} */
     const opened = [];
     const reviewer = new Map([["t2", { agent: "sa-4", round: 2, tool: null, asking: { tool: "bash", args: "npm test" } }]]);
-    const reads = drawGraph(graphView(s.reading), { h: fakeH, now: NOW, progress: reviewer, chosen: "t2", crew: "team", members: LED, onOpenAgent: (id) => opened.push(id) }).el;
+    const reads = drawGraph(graphView(s.reading), { h: fakeH, now: NOW, progress: reviewer, chosen: "t2", onOpenAgent: (id) => opened.push(id) }).el;
     assert.deepEqual([textOf(nodeOf(reads, "t2")), lineOf(reads, "t2"), one(nodeOf(reads, "t2"), "tg-node-bar")], ["t2|Fix the parser|Asks you", "Reviewer · wants to run npm test", undefined]);
-    assert.equal(textOf(one(reads, "tg-figs")), "1 of 3 done · 1 running · |1 asks you| · 5 min · $0.50 by workers");
+    assert.equal(textOf(one(reads, "tg-figs")), "1 of 3 done · 1 running · |1 asks you| · 5 min · $0.50 by agents");
     assert.match(textOf(one(reads, "tg-card")), /^t2\|Fix the parser\|asks you\|.*\|It asks you\|wants to run npm test\|.*\|Review 1\|reading the change now · \|sa-4\|/);
     buttonsOf(one(reads, "tg-card")).find((b) => textOf(b) === "Answer in its thread").dispatch("click");
     assert.deepEqual(opened, ["sa-4"]);
-    // A graph the agent planned, now the lead's: its own task waits for a member; the lead's words in the holds.
-    const own = drawGraph(graphView(AT_WORK), { h: fakeH, now: NOW, chosen: "t4", crew: "team", members: LED }).el;
-    assert.deepEqual([textOf(nodeOf(own, "t4")), lineOf(own, "t4")], ["t4|Release", "the agent's own: it waits for a worker"]);
-    assert.equal(textOf(one(own, "tg-card")), "t4|Release|waiting|the agent's own — it waits for the lead to give it to a worker · added 5 min ago|Needs|t2|t3|When it is done|The lead gives it to a worker and Filament starts it, or the lead marks it done or drops it; it shows here.");
-    assert.deepEqual(byClass(one(own, "tg-card"), "tg-chip").map((x) => x.attrs.title), ["t2: running", "t3: running"]);
-    assert.equal(textOf(one(own, "tg-figs")), "1 of 4 done · 2 running · 5 min · $0.25 by workers");
-    const stopped = drawGraph(graphView(hold(MAPPED, T0 + 105_000)), { h: fakeH, now: NOW, crew: "team", members: LED }).el;
-    assert.deepEqual([textOf(one(stopped, "tg-callout")), lineOf(stopped, "t2")], ["Held| — since your stop: Filament starts no worker's task until the lead's next tasks call.", "held until the lead's next tasks call"]);
-  });
-
-  // (fails before: yes — the review of 11-03: with no team's members at hand, the Tester's seat read "tester" under the bot)
-  test("a seat of the shipped crew with no member list at hand: its seat's name and its card's glyph, from the settings answer's crew", () => {
-    const el = drawGraph(graphView(teamSteps().queued), { h: fakeH, now: NOW, crew: "agent", shippedCrew: SHIPPED_CREW, chosen: "t3" }).el;
-    assert.deepEqual([tipOf(el, "t3")[2], one(one(el, "tg-card"), "tg-card-by").attrs.html], ["Tester: it changes files in its own worktree", ICONS.hammer]);
+    const stopped = drawGraph(graphView(hold(MAPPED, T0 + 105_000)), { h: fakeH, now: NOW }).el;
+    assert.deepEqual([textOf(one(stopped, "tg-callout")), lineOf(stopped, "t2")], ["Held| — since your stop: Filament starts no agent's task until the agent's next tasks call.", "held until the agent's next tasks call"]);
   });
 
   // (fails before: yes — the same refusal; and nothing could open a task from elsewhere)
   test("the Plan view opens a task chosen from elsewhere, following it into view once", async () => {
-    const view = graphView(teamSteps().reading);
+    const view = graphView(reviewSteps().reading);
     /** The view as tall as it is laid out: 0 while it is hidden; t1's box at 144–196 px. */
     const size = { height: 0 };
     const page = laidOut(size);
     const chat = /** @type {any} */ (chatOf("chosen-elsewhere", { turns: [turnWith([{ n: 1, type: "graph", round: 1, graph: view }])] }));
-    chat.view.settings.engine = { mode: "team", team: "architect", teams: [] };
     /** @type {any} */
     let shown;
     const draw = () => {
@@ -1322,10 +1310,10 @@ describe("TaskGraph G3: a team's graph, drawn", () => {
     };
     let body = draw();
     assert.equal(one(body, "tg-foot"), undefined, "no foot: the head has Run log");
-    // The Team view's tasks still to come read the same graph.
+    // What else reads the session's tasks reads the same graph.
     assert.deepEqual(planView.graphOf(chat, { api: async () => null, onLand: () => {} }).tasks.map((/** @type {any} */ t) => [t.id, t.state]), [["t1", "done"], ["t2", "review"], ["t3", "running"]]);
-    // A waiting card of the Team view opens its task: its card, the view following it into sight though it was chosen
-    // — once: the developer's own scroll holds after.
+    // A task chosen elsewhere opens: its card, the view following it into sight though it was chosen — once: the
+    // developer's own scroll holds after.
     planView.chooseTask(chat, "t1");
     size.height = 100;
     body = draw();
@@ -1348,25 +1336,24 @@ describe("TaskGraph G3: a team's graph, drawn", () => {
     const app = readFileSync("src/ui/harness/app.js", "utf8");
     assert.match(app, /tool: msg\.progress\?\.tool \|\| null, asking: msg\.progress\?\.asking \|\| null \}\);/);
     const who = "“t2: Fix the parser”";
-    assert.deepEqual([{ task: "" }, { task: "t2", state: "failed" }, { task: "t2", state: "waiting" }, { task: "t2", state: "review" }].map((r) => teamLib.taskNote(r, who, true).text), [
+    assert.deepEqual([{ task: "" }, { task: "t2", state: "failed" }, { task: "t2", state: "waiting" }, { task: "t2", state: "review" }].map((r) => taskNote(r, who, true).text), [
       "Filament started the graph's ready tasks — the lead heard which here",
       "Task “t2: Fix the parser” failed — the lead heard it here, with its choices",
       "Task “t2: Fix the parser” was stopped — it waits for the lead's next tasks call",
       "The review of task “t2: Fix the parser” was stopped — it waits for the lead's next tasks call",
     ]);
-    assert.equal(teamLib.taskNote({ task: "t2", state: "review" }, who, false).text, "The review of task “t2: Fix the parser” was stopped — it waits for the agent's next tasks call");
+    assert.equal(taskNote({ task: "t2", state: "review" }, who, false).text, "The review of task “t2: Fix the parser” was stopped — it waits for the agent's next tasks call");
     const timeline = readFileSync("src/ui/harness/conversation/timeline.js", "utf8");
     assert.match(timeline, /const rows = cardsEl\(cell, \{ live, lead: turn\.engine\?\.kind === "team", runId: turn\.runId,/);
     assert.match(timeline, /kept\("report", cell\.reports \|\| \[\], \(r\) => reportNote\(r, lead\)\);/);
   });
 });
 
-describe("TaskGraph G3: a review to its end, and the Plan view under a lead", () => {
-  // (fails before: yes — the core refused a team's roles, and the view knew no review; a test the mutation pass asked
-  // for: no test drew a review to its end, a merge on the lead's word, a reviewer alone at work, or a graph the agent
-  // planned carried on by a team)
-  test("a review to its end — passed and merged, failed at its last round and merged on the lead's word, or never made — a reviewer alone at work, and a team carrying on the agent's graph", () => {
-    const s = teamSteps();
+describe("TaskGraph G3: a review to its end, and the Plan view's checklist and graph", () => {
+  // (fails before: yes — the view knew no review; a test the mutation pass asked for: no test drew a review to its end,
+  // a merge on the lead's word, or a reviewer alone at work)
+  test("a review to its end — passed and merged, failed at its last round and merged on the agent's word or a past lead's, or never made — and a reviewer alone at work", () => {
+    const s = reviewSteps();
     // Its builder fixed the changes asked; a second reviewer reads them.
     const reread = stepped(
       s.fixing,
@@ -1377,55 +1364,50 @@ describe("TaskGraph G3: a review to its end, and the Plan view under a lead", ()
     const round2 = (met) => (/** @type {any} */ g) =>
       tg.reviewEnded(g, "t2", END("sa-5", { report: { status: "done", did: "Read the change", met, evidence: met ? "a lone comma parses" : "a lone comma still throws", left: met ? "" : "parse() must take a lone comma" }, spentUsd: 0.05, ms: 20_000 }), T0 + 280_000)?.graph;
     const merged = stepped(reread, round2(true), (g) => taskMerged(g, "t2", [{ path: "src/parse.js", added: 34, removed: 2 }], T0 + 290_000));
-    const done = drawGraph(graphView(merged), { h: fakeH, now: NOW, chosen: "t2", crew: "team", members: LED }).el;
+    const done = drawGraph(graphView(merged), { h: fakeH, now: NOW, chosen: "t2" }).el;
     assert.equal(lineOf(done, "t2"), "applied · 1 file (+34 −2)");
     /** The card's part that says how the task's work ended. @param {any} el */
     const report = (el) => byClass(one(el, "tg-card"), "tg-sec").map((x) => textOf(x)).find((x) => /^(Its report|Why it failed)\|/.test(x));
     assert.equal(report(done), "Its report|Status|done · acceptance met|What it did|Took the lone comma too|Evidence|npm test: 42 passed|Applied|1 file (+34 −2)|Ran|npm test → exit 0|Spent|$0.15 · under a minute · $0.55 with its review|Review 1|changes asked — parse() must take a lone comma · |sa-4|Review 2|it does what the task asks — a lone comma parses · |sa-5");
-    // Its last round still asked for changes: it failed, and the lead merges its change as it stands.
+    // Its last round still asked for changes: it failed, and the agent applied its change as it stood, with its reason.
     const failed = stepped(reread, round2(false));
-    assert.equal(lineOf(drawGraph(graphView(failed), { h: fakeH, now: NOW, crew: "team", members: LED }).el, "t2"), "its review still asked for changes at round 2 of 2: parse() must take a lone comma");
-    const overruled = stepped(failed, (g) => /** @type {any} */ (applyTasks(g, { action: "merge", id: "t2", reason: "the lone comma is t5's" }, { at: T0 + 290_000, crew: LED })).graph);
-    const lead = drawGraph(graphView(overruled), { h: fakeH, now: NOW, chosen: "t2", crew: "team", members: LED }).el;
+    assert.equal(lineOf(drawGraph(graphView(failed), { h: fakeH, now: NOW }).el, "t2"), "its review still asked for changes at round 2 of 2: parse() must take a lone comma");
+    const overruled = stepped(failed, (g) => /** @type {any} */ (tg.applyAsked(g, "sa-2", { reason: "the lone comma is t5's" })).graph);
+    const agent = drawGraph(graphView(overruled), { h: fakeH, now: NOW, chosen: "t2" }).el;
+    assert.equal(lineOf(agent, "t2"), "3-way apply · on the agent's word");
+    assert.match(textOf(one(agent, "tg-card")), /\|Review\|a reviewer reads its change before it merges\|Merge\|as it stands, on the agent's word: the lone comma is t5's$/);
+    // A graph kept from before holds a lead's merge of it as it stood: on the lead's word.
+    const byLead = structuredClone(overruled);
+    byLead.tasks.find((/** @type {any} */ t) => t.id === "t2").overruledBy = "lead";
+    const lead = drawGraph(graphView(byLead), { h: fakeH, now: NOW, chosen: "t2" }).el;
     assert.equal(lineOf(lead, "t2"), "3-way apply · on the lead's word");
     assert.match(textOf(one(lead, "tg-card")), /\|Review\|a reviewer reads its change before it merges\|Merge\|as it stands, on the lead's word: the lone comma is t5's$/);
     // Its reviewer ended with no report: no review was made, and the task failed in those words.
     const unmade = stepped(s.reading, (g) => tg.reviewEnded(g, "t2", END("sa-4", { report: null, words: "I ran out of room" }), T0 + 230_000)?.graph);
     assert.equal(
-      report(drawGraph(graphView(unmade), { h: fakeH, now: NOW, chosen: "t2", crew: "team", members: LED }).el),
+      report(drawGraph(graphView(unmade), { h: fakeH, now: NOW, chosen: "t2" }).el),
       "Why it failed|its review could not be made: its reviewer ended without its report|Status|done · acceptance met|What it did|Took the trailing comma in parse()|Evidence|npm test: 41 passed|Changed|src/parse.js (+30 −0)|Ran|npm test → exit 0|Spent|$0.25 · 1 min · $0.50 with its review|Review 1|no report — its last words: I ran out of room · |sa-4",
     );
     // Its tester done, its reviewer alone at work: the card is the review's, and the time runs on.
     const alone = stepped(s.queued, ended("t3", END("sa-3", { report: { status: "done", did: "Added the test", met: true, evidence: "the new test passes", left: "" } }), T0 + 205_000), (g) => tg.reviewLaunched(g, "t2", "sa-4"));
-    const a = drawGraph(graphView(alone), { h: fakeH, now: NOW, crew: "team", members: LED }).el;
+    const a = drawGraph(graphView(alone), { h: fakeH, now: NOW }).el;
     assert.match(textOf(one(a, "tg-card")), /^t2\|Fix the parser\|in review\|Builder — sa-2 · started 4 min ago\|/);
-    assert.equal(textOf(one(a, "tg-figs")), "2 of 3 done · 1 running · 5 min · $0.75 by workers");
+    assert.equal(textOf(one(a, "tg-figs")), "2 of 3 done · 1 running · 5 min · $0.75 by agents");
     // The builder's newest step is its own: its reviewer's line waits for the reviewer's. A worker's report is to come.
     /** @type {Map<string, any>} */
     const builders = new Map([["t2", { agent: "sa-2", round: 7, tool: { name: "edit", args: "src/parse.js" }, asking: null }]]);
-    const reading = drawGraph(graphView(s.reading), { h: fakeH, now: NOW, progress: builders, crew: "team", members: LED }).el;
+    const reading = drawGraph(graphView(s.reading), { h: fakeH, now: NOW, progress: builders }).el;
     assert.equal(lineOf(reading, "t2"), "Reviewer · round 1 of 2");
-    assert.match(textOf(one(reading, "tg-card")), /\|Needs\|.*\|Its report\|Its report shows here once its worker ends\.\|/);
-    // A graph the agent planned, carried on by a team: a started task runs as the role the lead's team gives it.
-    const carried = drawGraph(graphView(stepped(MAPPED, tookAs("t2", "sa-2", T0 + 110_000, "builder"))), { h: fakeH, now: NOW, crew: "team", members: LED }).el;
-    assert.deepEqual(
-      [nodeOf(carried, "t2").attrs["aria-label"], tipOf(carried, "t2")[2], lineOf(carried, "t2"), nodeOf(carried, "t3").attrs["aria-label"], tipOf(carried, "t3")[2]],
-      ["t2 Fix the parser: running (Builder); needs t1", "Builder: it changes files in its own worktree", "Builder · started 4 min ago", "t3 Test the comma: ready (an agent); needs t1", "An agent does it, in its own worktree"],
-    );
+    assert.match(textOf(one(reading, "tg-card")), /\|Needs\|.*\|Its report\|Its report shows here once its agent ends\.\|/);
   });
 
-  // (fails before: yes — the Plan view spoke of the agent alone; a test the mutation pass asked for: no test had a task
-  // chosen again, or no graph yet under a lead)
-  test("the Plan view under a lead: the checklist planned last, the graph from before a press away and followed into sight; a task chosen again is brought back; no graph yet, in the lead's words", () => {
-    const view = graphView(teamSteps().reading);
+  // (a test the mutation pass asked for: no test had a task chosen again, or a checklist with no graph yet)
+  test("the Plan view: the checklist planned last, the graph from before a press away and followed into sight; a task chosen again is brought back; a checklist with no graph yet", () => {
+    const view = graphView(reviewSteps().reading);
     // The view 200 px tall; t3's box at 236–288 px.
     const page = laidOut({ height: 200 });
-    /** A lead's session whose turn carried these events. @param {string} id @param {any[]} events */
-    const leadChat = (id, events) => {
-      const c = /** @type {any} */ (chatOf(id, { turns: [turnWith(events)] }));
-      c.view.settings.engine = { mode: "team", team: "architect", teams: [] };
-      return c;
-    };
+    /** A session whose turn carried these events. @param {string} id @param {any[]} events */
+    const planned = (id, events) => /** @type {any} */ (chatOf(id, { turns: [turnWith(events)] }));
     /** @type {any} */
     let shown;
     const draw = (/** @type {any} */ c) => {
@@ -1433,16 +1415,16 @@ describe("TaskGraph G3: a review to its end, and the Plan view under a lead", ()
       shown = renderPlan(body, { chat: c }, { h: page.h, drawIn: fakeDrawIn, api: async () => null, now: () => NOW });
       return body;
     };
-    const chat = leadChat("lead-plan", [{ n: 1, type: "graph", round: 1, graph: view }, { n: 2, type: "plan", round: 2, items: [{ text: "Write the release notes", status: "doing" }] }]);
+    const chat = planned("checklist-plan", [{ n: 1, type: "graph", round: 1, graph: view }, { n: 2, type: "plan", round: 2, items: [{ text: "Write the release notes", status: "doing" }] }]);
     // The checklist was planned last: its page, the graph from before a press away (`pageOf`).
     const before = draw(chat);
-    assert.match(textOf(one(before, "pv-column")), /^Checklist\|0 of 1 done\|Write the release notes\|now\|The lead keeps a checklist for work this short\. .*\|The session's task graph is from before: 1 of 3 done\. \|Show the graph$/);
+    assert.match(textOf(one(before, "pv-column")), /^Checklist\|0 of 1 done\|Write the release notes\|between turns\|The agent keeps a checklist for work this short\. .*\|The session's task graph is from before: 1 of 3 done\. \|Show the graph$/);
     // Show the graph: the graph from before, the checklist a press back, and the view follows its choice.
     /** @type {any} */ (buttonsOf(before).find((b) => textOf(b) === "Show the graph")).dispatch("click");
     assert.deepEqual([byClass(before, "pv-column").length, byClass(before, "pv-back").length], [0, 1]);
     assert.deepEqual([page.inSight(nodeOf(before, "t3")), page.scroller().scrollTop], [true, 88], "the view follows its choice");
     // The developer scrolls away, and the same view drawn again stays there (a view made anew is a showing of its own,
-    // the owner's of 11-11); the task chosen again from the Team view is brought back.
+    // the owner's of 11-11); the task chosen again elsewhere is brought back.
     let body = draw(chat);
     const scroller = page.scroller();
     scroller.scrollTop = 0;
@@ -1453,23 +1435,23 @@ describe("TaskGraph G3: a review to its end, and the Plan view under a lead", ()
     planView.chooseTask(chat, "t3");
     body = draw(chat);
     assert.deepEqual([page.inSight(nodeOf(body, "t3")), page.scroller().scrollTop], [true, 88]);
-    // A lead's session with its checklist and no graph yet: its checklist, in the lead's words.
-    body = draw(leadChat("lead-none", [{ n: 1, type: "plan", round: 1, items: [{ text: "Write the release notes", status: "doing" }] }]));
-    assert.equal(textOf(one(body, "pv-quiet")), "The lead keeps a checklist for work this short. When work has pieces that wait on each other, or could run in parallel, it keeps a task graph — and the graph shows here instead.");
+    // A session with its checklist and no graph yet: its checklist.
+    body = draw(planned("checklist-none", [{ n: 1, type: "plan", round: 1, items: [{ text: "Write the release notes", status: "doing" }] }]));
+    assert.equal(textOf(one(body, "pv-quiet")), "The agent keeps a checklist for work this short. When work has pieces that wait on each other, or could run in parallel, it keeps a task graph — and the graph shows here instead.");
     assert.equal(byClass(body, "pv-other").length, 0, "no graph from before");
   });
 
   // (fails before: yes — the G3f drive: a review's row led with its reviewer's link, a colon after it — "sa-4 ›:
   // changes asked" — where what the round found belongs first)
   test("a review's round says what it found first and its reviewer's link after it; the round reading now the same", () => {
-    const s = teamSteps();
+    const s = reviewSteps();
     /** The card's report part. @param {any} el */
     const reportOf = (el) => byClass(one(el, "tg-card"), "tg-sec").find((x) => textOf(x).startsWith("Its report|"));
-    const end = reportOf(drawGraph(graphView(s.fixing), { h: fakeH, now: NOW, chosen: "t2", crew: "team", members: LED, onOpenAgent: () => {} }).el);
+    const end = reportOf(drawGraph(graphView(s.fixing), { h: fakeH, now: NOW, chosen: "t2", onOpenAgent: () => {} }).el);
     const kv = one(end, "tg-kv").kids;
     const parts = kv[kv.findIndex((/** @type {any} */ k) => textOf(k) === "Review 1") + 1].kids[0].kids;
     assert.deepEqual(parts.map((/** @type {any} */ p) => (typeof p === "string" ? p : `${p.tag}.${p.attrs.class}: ${textOf(p)}`)), ["changes asked — parse() must take a lone comma · ", "button.inst-link: sa-4"]);
-    const reading = reportOf(drawGraph(graphView(s.reading), { h: fakeH, now: NOW, chosen: "t2", crew: "team", members: LED }).el);
+    const reading = reportOf(drawGraph(graphView(s.reading), { h: fakeH, now: NOW, chosen: "t2" }).el);
     assert.match(textOf(reading), /\|Review 1\|reading the change now · \|sa-4$/, "with no way to open it, its id as words");
   });
 });
@@ -1522,13 +1504,11 @@ describe("TaskGraph: the agent's own task between its turns", () => {
   });
 
   // (fails before: no — a guard: what runs without the agent's turn stays running)
-  test("a sub-agent's task runs on without the agent's turn, and a team's lead plans apart from it: both stay as they are", () => {
+  test("a sub-agent's task runs on without the agent's turn", () => {
     const subs = drawGraph(graphView(AT_WORK), { h: fakeH, now: NOW, atWork: false }).el;
     assert.deepEqual(["t2", "t3"].map((id) => nodeOf(subs, id).attrs.class.split(" ")[1]), ["is-running", "is-running"]);
     assert.match(textOf(one(subs, "tg-figs")), /· 2 running ·/);
     assert.equal(byClass(subs, "is-paused").length, 0);
-    const team = drawGraph(viewAfter(RUN), { h: fakeH, now: NOW, atWork: false, crew: "team", members: LED }).el;
-    assert.equal(nodeOf(team, "t2").attrs.class.split(" ")[1], "is-running");
   });
 
   // (fails before: yes — the Plan view drew the graph's word whatever the chat's turn did)

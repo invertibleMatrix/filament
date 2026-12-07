@@ -140,7 +140,7 @@ describe("the space tool's lanes action", () => {
   test("a coding agent's call reads them, asking nothing", async () => {
     const store = createSpaceStore({ dir: null, now: () => AT });
     const tools = createAgentTools(/** @type {any} */ ({
-      memory: null, memoryToolsOn: () => false, graphs: () => null, turns: { get: () => null }, subagents: () => null, membersOf: () => null,
+      memory: null, memoryToolsOn: () => false, graphs: () => null, turns: { get: () => null }, subagents: () => null,
       space: { store, projectOf: () => "p1", nameOf: (/** @type {string} */ c) => c, on: () => true, lanes: (/** @type {string} */ p) => lanesOf().lanes.read(p) },
     }));
     const r = await tools.call("space", { action: "lanes" }, /** @type {any} */ ({ cwd: "/r", chain: "c3", permit: null }));

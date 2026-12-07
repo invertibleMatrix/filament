@@ -3,8 +3,8 @@
 // hover over my mouse over some interactive elements like buttons then those are just suppose to highlight only once
 // they quite a lot of time they start blinking … and during that sometimes the clicks even don't pass through so i have
 // to press more than once"). A pill's face, an open popover's live parts and an Overview tile are drawn again at every
-// frame of a streaming reply; they were made anew each time — a tile's Stop, the Cache popover's lifetime choice, the
-// Team popover's Back, a popover page's buttons and the field typed in on it new elements under a resting pointer, whose
+// frame of a streaming reply; they were made anew each time — a tile's Stop, the Cache popover's lifetime choice, a
+// popover page's buttons and the field typed in on it new elements under a resting pointer, whose
 // hover started over and where a press that began on the old one never clicked. Drawn in place (dom.js
 // `morphChildren`), each is the element that stood, its words and its handler the newest draw's.
 import { test, before, after } from "node:test";
@@ -22,8 +22,6 @@ let frame;
 let kit;
 /** @type {typeof import("../src/ui/harness/widgets/cache.js")} */
 let cache;
-/** @type {typeof import("../src/ui/harness/widgets/team.js")} */
-let team;
 /** @type {typeof import("../src/ui/harness/widgets/context.js")} */
 let context;
 before(async () => {
@@ -32,7 +30,6 @@ before(async () => {
   frame = await import("../src/ui/harness/widgets/frame.js");
   kit = await import("../src/ui/harness/widgets/kit.js");
   cache = await import("../src/ui/harness/widgets/cache.js");
-  team = await import("../src/ui/harness/widgets/team.js");
   context = await import("../src/ui/harness/widgets/context.js");
 });
 after(() => doc.restore());
@@ -62,7 +59,6 @@ const ctxOf = (view, over = {}) => ({
   write: () => {},
   preview: async () => null,
   subagents: { rows: () => [], models: () => [], sessionModel: () => "m" },
-  team: { open: () => {}, back: () => {}, wait: () => null },
   ...over,
 });
 
@@ -187,25 +183,6 @@ test("the open Cache popover drawn again keeps its lifetime choice; a press on i
   assert.equal(hour.getAttribute("aria-checked"), "true", "the choice painted on the button that stood");
   assert.equal(five.getAttribute("aria-checked"), "false");
   pill.close();
-  pill.el.remove();
-});
-
-test("the open Team popover drawn again keeps Back to your agent, and its press goes back", () => {
-  const FOUR = [{ tag: "scout", name: "Scout", may: "read", place: "scout" }, { tag: "builder", name: "Builder", may: "edit", place: "builder" }];
-  const teams = [{ key: "architect", name: "Architect", line: "Boundaries first", shipped: true, lead: { tag: "architect", name: "Architect" }, members: FOUR }];
-  const view = { settings: { engine: { mode: "team", team: "architect", teams }, effective: { engine: {} }, usage: { usd: 0.42 } } };
-  /** @type {string[]} */
-  const did = [];
-  const pill = frame.featureWidget(team.teamWidget(ctxOf(view, { team: { open: () => {}, back: () => did.push("back"), wait: () => null } })), { popover });
-  doc.document.body.append(pill.el);
-  pill.show();
-  const body = doc.document.body.querySelector(".widget-pop-team");
-  const back = button(body, "Back to your agent");
-  pill.paint();
-  pill.paint();
-  same(button(body, "Back to your agent"), back, "Back to your agent");
-  back.dispatch("click");
-  assert.deepEqual(did, ["back"]);
   pill.el.remove();
 });
 

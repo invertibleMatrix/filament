@@ -46,7 +46,7 @@ each conversation: its archive is the transcript, and every request is built fro
   of those at work, three at most, then "+N".
 - A chat's right-click: Pin, Rename, Archive, Mark as unread, Detach from its lead (a thread's), Copy path, Copy
   session ID, Fork, Load into a new chat, Delete.
-- **The Library** at the foot: **Agents and teams**, **Skills**, **Memory**, **Plugins & Connectors**, **Artifacts**,
+- **The Library** at the foot: **Agents**, **Skills**, **Memory**, **Plugins & Connectors**, **Artifacts**,
   **Accounts & limits** (a small bar per coding agent account, filled to its fullest plan window, amber from 80%, red
   once spent; and how many accounts can run now of those on, *3/4*, amber only when every one that can is near its
   limit, red when none can). Its head folds it as Now's does.
@@ -57,9 +57,8 @@ each conversation: its archive is the transcript, and every request is built fro
 
 - With no folder (*Work outside a project*), a chat lives in **Everything**, Filament's own folder. A folder outside
   `agentLoop.roots` is refused.
-- After a folder: three questions, the first request, then the cards. A change is held for this chat (a blue dot,
+- After a folder: two questions, the first request, then the cards. A change is held for this chat (a blue dot,
   **↺**) and nothing runs until Send.
-  - **Who runs it**: *The agent itself* or *A lead and its team* (teams: Experimental).
   - **Works in**: *This folder*, *Another worktree*, *A new worktree* (named from the message, `filament-<name>`
     beside the folder, made at send from the last commit; uncommitted files stay where they are; the worktree
     template `worktree.copy` copies ignored things like `.env` or `node_modules`).
@@ -87,7 +86,8 @@ each conversation: its archive is the transcript, and every request is built fro
   picked, and Grok Build is told the preview picked.
 - Settings › Permissions › **New chats start in** writes your defaults' `loop.permissions`, over the config's
   `agentLoop.permissions`. While the desktop app runs, Full access from a shell is refused: it needs the person's press.
-- While a team that only reads is in charge, the chip reads Read-only whatever the chat's mode.
+- While an orchestrator that only reads leads the chat (Bug Hunter), it reads only whatever the chat's mode; its
+  mode chip says Read-only.
 - Picking a mode while a question waits answers it: the action is judged again under the new mode. **Allow** given
   after the chat went Read-only is refused.
 - The shield chip's menu lists **Remembered rules**: commands always allowed in this chat, then the project's, each in
@@ -165,7 +165,8 @@ each conversation: its archive is the transcript, and every request is built fro
 - `/subagent <task>` (`model=`, `may=`, `start=ask|job|review|catchup`, `as=<tag>`…), `/subagent list|stop|apply <id>`;
   `/btw <question>` asks a reviewer aside (the main agent never sees it).
 - `/set <path> <value>`, `/unset <path>`, `/settings [all|prefix]`: this chat's own layer.
-- `/team`, `/team <name>`, `/team off` (Experimental › Teams); `/graph`, `/plan [words]`, `/flow <words>`.
+- `/set model.meta <orchestrator>`, `/unset model.meta` (skill **filament-orchestrators**); `/graph`, `/plan [words]`,
+  `/flow <words>`.
 - `/steer-fork <message>`: **Weigh aside first**, above.
 - `/craft <words>` opens the skill crafter; `/rewind`; `/welcome` (the tour).
 - Room: `/compact [what to keep]` (and `/clear` in a coding agent's chat), `/autofit [30-95|status]`, `/compaction`.

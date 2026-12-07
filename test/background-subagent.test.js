@@ -30,7 +30,7 @@ const allow = async () => ({ asked: false });
 // (fails before: yes — a sub-agent's session was offered no background_command, and its Claude Code kept its own
 // background tasks)
 test("a sub-agent's session is offered background_command, named as it connects, and its Claude Code is opened with its own background tasks and sub-agent tool off", () => {
-  const tools = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: { get: () => null }, subagents: () => null, membersOf: () => null, commands: createBackgroundCommands() });
+  const tools = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: { get: () => null }, subagents: () => null, commands: createBackgroundCommands() });
   const by = { id: "sa_00000001", exchange: 1, name: "Builder" };
   const listed = tools.list({ cwd: "/w", upstream: "cli", turn: null, graph: false, chain: "c1", by }).find((t) => t.name === BACKGROUND_COMMAND) || null;
   assert.ok(listed, "a sub-agent's");

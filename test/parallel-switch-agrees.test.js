@@ -16,8 +16,6 @@ import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
 
 const T0 = Date.UTC(2026, 10, 9, 12, 0);
-/** @type {import("../src/core/task-graph.js").Crew} */
-const AGENT = "agent";
 /** @param {any} r @returns {any} */
 const ok = (r) => (assert.ok(r.ok, JSON.stringify(r)), r);
 /** api and ui ready and apart; docs needs api. */
@@ -39,7 +37,7 @@ const ignoredMarks = (g) => (g?.told || []).filter((/** @type {string} */ m) => 
  */
 function rig(s) {
   /** @type {Map<string, any>} */
-  const chains = new Map([["c1", { id: "c1", meta: { graph: ok(tg.applyTasks(null, ADD, { at: T0, crew: AGENT })).graph } }]]);
+  const chains = new Map([["c1", { id: "c1", meta: { graph: ok(tg.applyTasks(null, ADD, { at: T0 })).graph } }]]);
   const registry = {
     launch: () => ({ ok: true, id: "sa_1", done: new Promise(() => {}), tree: Promise.resolve(true) }),
     room: () => ({ max: 4, running: 0, cwd: "/p", worktree: !s.shared }),
@@ -72,12 +70,12 @@ function rig(s) {
   /** @type {any[]} */
   const published = [];
   let t = T0;
-  const runner = createGraphRunner({ archive, registry: /** @type {any} */ (registry), events: { publish: (_topic, e) => void published.push(e) }, crew: () => AGENT, log: () => {}, now: () => t++, parallel: () => s.on });
+  const runner = createGraphRunner({ archive, registry: /** @type {any} */ (registry), events: { publish: (_topic, e) => void published.push(e) }, log: () => {}, now: () => t++, parallel: () => s.on });
   return { runner, published, g: () => chains.get("c1").meta.graph };
 }
 
 /** The agent's suggestion through the runner. @param {any} r @param {string[]} ids */
-const suggest = (r, ids) => r.runner.apply("c1", { action: "parallel", ids }, { crew: AGENT });
+const suggest = (r, ids) => r.runner.apply("c1", { action: "parallel", ids });
 
 describe("tasks ignored on a card, and the switch turned on since", () => {
   // (fails before: yes — the review of 11-09: with the switch on, the agent's answers and where-you-are still left out
@@ -88,17 +86,17 @@ describe("tasks ignored on a card, and the switch turned on since", () => {
     ok(suggest(r, ["api", "ui"]));
     const card = /** @type {any} */ (r.runner.offered("c1"));
     ok(r.runner.ignoreOffer("c1", card.at));
-    assert.equal(String(r.runner.where("c1", AGENT)).includes("Side by side now"), false, "off: held back, as before");
+    assert.equal(String(r.runner.where("c1")).includes("Side by side now"), false, "off: held back, as before");
     s.on = true;
-    assert.match(String(r.runner.where("c1", AGENT)), /\n- Side by side now: api, ui\n/, "where-you-are");
-    const said = ok(r.runner.apply("c1", { action: "add", tasks: [{ id: "more", name: "More", writes: ["src/more.js"], steps: ["Write it"] }] }, { crew: AGENT }));
+    assert.match(String(r.runner.where("c1")), /\n- Side by side now: api, ui\n/, "where-you-are");
+    const said = ok(r.runner.apply("c1", { action: "add", tasks: [{ id: "more", name: "More", writes: ["src/more.js"], steps: ["Write it"] }] }));
     assert.match(said.text, /\nThe graph lets api, ui and more run side by side: none needs another's work\. Whether they should is your call[^\n]* If so, Parallelize tasks is on, so run them at once now/, "the answer");
     assert.equal(said.view?.offer, undefined, "no card");
     s.on = false;
-    assert.equal(String(r.runner.where("c1", AGENT)).includes("Side by side now"), false, "off again: more alone beside the ignored");
+    assert.equal(String(r.runner.where("c1")).includes("Side by side now"), false, "off again: more alone beside the ignored");
     ok(suggest(r, ["api", "ui", "more"]));
     assert.deepEqual(ignoredMarks(r.g()), [], "suggested again: ignored no more");
-    assert.match(String(r.runner.where("c1", AGENT)), /\n- Side by side now: api, ui, more\n/);
+    assert.match(String(r.runner.where("c1")), /\n- Side by side now: api, ui, more\n/);
   });
 
   // (fails before: yes — the review of 11-09: an Ignore pressed with the switch on marked the tasks, which then held them
@@ -112,7 +110,7 @@ describe("tasks ignored on a card, and the switch turned on since", () => {
     const out = ok(r.runner.ignoreOffer("c1", card.at));
     assert.deepEqual([out.view.offer, r.runner.offered("c1"), ignoredMarks(r.g())], [undefined, null, []]);
     s.on = false;
-    assert.match(String(r.runner.where("c1", AGENT)), /\n- Side by side now: api, ui\n/);
+    assert.match(String(r.runner.where("c1")), /\n- Side by side now: api, ui\n/);
     assert.deepEqual(r.runner.ignoreOffer("c1", card.at), { ok: false, error: "that card is gone: its tasks were started, changed or ignored since, or another card took its place — nothing ignored; the Plan shows them as they are now" }, "cleared: gone");
   });
 });
@@ -123,8 +121,8 @@ describe("where the session's sub-agents share its folder", () => {
   test("the agent's suggestion takes what the answers say: never two that write one file", () => {
     const guard = { id: "api2", name: "The route's guard", writes: ["src/http/a.js"], steps: ["Guard it"] };
     const r = rig({ on: false, shared: true });
-    ok(r.runner.apply("c1", { action: "add", tasks: [guard] }, { crew: AGENT }));
-    assert.match(String(r.runner.where("c1", AGENT)), /\n- Side by side now: api, ui\n/, "where-you-are");
+    ok(r.runner.apply("c1", { action: "add", tasks: [guard] }));
+    assert.match(String(r.runner.where("c1")), /\n- Side by side now: api, ui\n/, "where-you-are");
     const refused = suggest(r, ["api", "ui", "api2"]);
     assert.equal(refused.ok, false);
     assert.match(/** @type {any} */ (refused).error, /^api and api2 both write src\/http\/a\.js, and this chat's sub-agents work in its folder, where they would write it at once: suggest one of them\n/);
@@ -132,7 +130,7 @@ describe("where the session's sub-agents share its folder", () => {
     assert.deepEqual(/** @type {any} */ (r.runner.offered("c1"))?.ids, ["api", "ui"], "the card");
     // In copies of their own, all three: the second to land merges at its apply.
     const apart = rig({ on: false });
-    ok(apart.runner.apply("c1", { action: "add", tasks: [guard] }, { crew: AGENT }));
+    ok(apart.runner.apply("c1", { action: "add", tasks: [guard] }));
     ok(suggest(apart, ["api", "ui", "api2"]));
     assert.deepEqual(/** @type {any} */ (apart.runner.offered("c1"))?.ids, ["api", "ui", "api2"]);
   });
@@ -197,9 +195,9 @@ describe("through a real Filament", () => {
     await up?.close();
     await removeDirs(shim?.dataDir, root);
   });
-  /** A new chat: its path. @param {any} [settings] */
-  const chat = async (settings = {}) => {
-    const created = await shim.api("/api/sessions", { method: "POST", body: { cwd: root, model: "agent/brain-model", preset: "plain", settings: { loop: { permissions: "auto" }, ...settings } } });
+  /** A new chat: its path. */
+  const chat = async () => {
+    const created = await shim.api("/api/sessions", { method: "POST", body: { cwd: root, model: "agent/brain-model", preset: "plain", settings: { loop: { permissions: "auto" } } } });
     assert.equal(created.status, 200, await created.clone().text());
     return `/api/sessions/${encodeURIComponent(String((await created.json()).id))}`;
   };
@@ -218,20 +216,12 @@ describe("through a real Filament", () => {
   const lineOf = (start) => String(up.received.flatMap((c) => lastTexts(c.body)).findLast((t) => t.startsWith(start)) ?? "");
 
   // (fails before: yes — the review of 11-09: a /plan sent with no `side` — another client's, or a page that had not heard
-  // the switch move — got no consent bullet though the switch was on; and a page's `side` reached a team's lead)
-  test("a /plan takes the switch from the config — never where a team leads the chat", async () => {
+  // the switch move — got no consent bullet though the switch was on)
+  test("a /plan takes the switch from the config, whatever a page sends", async () => {
     await parallelize(true);
     try {
       await send(await chat(), { content: "/plan the importer", plan: true });
       assert.match(lineOf("[Filament: the person typed /plan."), /\n- Parallelize tasks is on, which is their consent: /);
-      const led = await chat({ engine: { mode: "team", team: "builders" } });
-      for (const side of [false, true]) {
-        up.reset();
-        await send(led, { content: "/plan the linter", plan: true, ...(side ? { side: true } : {}) });
-        const line = lineOf("[Filament: the person typed /plan.");
-        assert.ok(line, "the lead heard the /plan");
-        assert.doesNotMatch(line, /Parallelize tasks is on/, `a team leads (side ${side})`);
-      }
     } finally {
       await parallelize(false);
     }

@@ -3,9 +3,9 @@
 // Its agent tool lists them — one frozen tool per list — and its instructions say when to ask, only where agents are
 // named. A named agent is asked as its card says and told who asks; its answer comes back framed as advice, with the
 // session's count (V4-D284, V4-D289). Any other word is refused in words (AG-50), as is a launch past the limit, which
-// says whose the running ones are (AG-49). A team's lead asks on its own tool, in the background (AG-52). The developer
-// overrules an answer in their own words: the agent reads whose
-// answer they stand over, and the session keeps it (L-27, AG-47).
+// says whose the running ones are (AG-49). The developer overrules an answer in their own words: the agent reads whose
+// answer they stand over, and the session keeps it (L-27, AG-47). A team's lead asked on its own tool (AG-52), until Teams
+// went (the plan's p8).
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -13,8 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSubagentRegistry } from "../src/app/agent/subagents.js";
 import { PROMPT, PROMPT_VERSION, TOOL_TEXT, systemPromptFor } from "../src/app/agent/prompt.js";
-import { AGENT_TOOL, SUBAGENT_OFF, TEAM_AGENT_TOOL, agentToolFor, coderAgentToolFor, leadToolSetFor, loopToolArgs, teamAgentToolFor, toolSetFor } from "../src/app/agent/tools.js";
-import { checkBrief, createTeamTools, isAsk } from "../src/app/agent/team-tools.js";
+import { AGENT_TOOL, SUBAGENT_OFF, agentToolFor, coderAgentToolFor, loopToolArgs, toolSetFor } from "../src/app/agent/tools.js";
 import { askablesOf, createAgentCardStore } from "../src/services/agent-cards.js";
 import { askLine, isAskLine, withoutAskLine } from "../src/core/messages.js";
 import { foldedTranscript, messagesTranscript, turnTranscript } from "../src/app/sessions/compaction.js";
@@ -25,8 +24,6 @@ import { KNOBS, globalLayer, resolveSettings, valueProblems } from "../src/servi
 import { fakeUpstream, anthropicReply, startApp } from "./helpers/app.js";
 import { until } from "./helpers/wait.js";
 import { OWN_CARDS, saveOwnCards } from "./helpers/flow-cards.js";
-import { SHIPPED_MEMBERS as TAGS } from "../src/core/roster.js";
-import { MEMBERS } from "./helpers/roster.js";
 import { whoTag } from "../src/ui/harness/lib/side.js";
 
 const root = tmpdir();
@@ -82,25 +79,13 @@ describe("the agent tool of a session that names agents", () => {
     assert.equal(loopToolArgs({}).find((t) => t.name === "agent"), AGENT_TOOL);
   });
 
-  test("a team's lead: its roles and the tags in one field, and a question needs no steps and no acceptance check", () => {
-    assert.equal(teamAgentToolFor([]), TEAM_AGENT_TOOL);
-    const tool = teamAgentToolFor(ASKS);
-    assert.equal(teamAgentToolFor([...ASKS]), tool);
-    assert.equal(tool.description, `${TOOL_TEXT.teamAgent}\n\n${TOOL_TEXT.teamAgentAsk} \`pm\` (PM): Scope, priority and what to leave out (edits in its own copy). \`designer\` (Designer): How it reads and feels (reads only).`);
-    assert.deepEqual(tool.input_schema.properties.role.enum, ["scout", "builder", "tester", "reviewer", "pm", "designer"]);
-    assert.deepEqual(tool.input_schema.required, ["role", "description", "goal"]);
-    assert.deepEqual(TEAM_AGENT_TOOL.input_schema.required, ["role", "description", "goal", "steps", "acceptance"], "with nobody named a brief is required whole");
-    assert.equal(leadToolSetFor({ delegateRead: false, asks: ASKS }).find((t) => t.name === "agent"), tool);
-    assert.equal(loopToolArgs({ lead: true, asks: ASKS }).find((t) => t.name === "agent"), tool);
-    assert.notEqual(tool, agentToolFor(ASKS), "the loop's and the lead's are two tools");
-  });
 });
 
 // (fails before: yes — the instructions said nothing of asking, of the count, or of when not to split work)
 describe("the instructions", () => {
   const base = { root: "R", delegateRead: false };
   test("say when to ask only where agents are named, the agent tool is on, and the run is the session's own agent", () => {
-    assert.equal(PROMPT_VERSION, 140);
+    assert.equal(PROMPT_VERSION, 141);
     const named = systemPromptFor({ ...base, asks: true });
     // (the owner's of 11-14: while Parallelize tasks is off, the line on the person's card stands between them)
     assert.ok(named.includes(`${PROMPT.agent}\n${PROMPT.agentRecipes}\n${PROMPT.parallelOff}\n${PROMPT.agentAsk}`), "what an answer is worth: after the agent tool's own line, its three recipes and the hold");
@@ -110,8 +95,6 @@ describe("the instructions", () => {
       assert.ok(!systemPromptFor({ ...base, asks: true, toolsOff: ["agent"] }).includes(words), "no tool, no line");
       assert.ok(!systemPromptFor({ ...base, asks: true, toolsOff: SUBAGENT_OFF, subagent: true, readOnly: true }).includes(words), "a sub-agent asks nobody");
     }
-    const lead = systemPromptFor({ ...base, asks: true, lead: { name: "Architect", persona: "" } });
-    assert.ok(lead.includes(`${PROMPT.teamAgent}\n${PROMPT.agentAsk}`), "a team's lead reads it after its own agent line");
   });
 
   // (fails before: yes — HarnessV4_Tasks E15 step 4, L-85: the agent was told what a sub-agent is, never when one pays)
@@ -119,7 +102,6 @@ describe("the instructions", () => {
     const words = PROMPT.agentRecipes;
     assert.ok(systemPromptFor(base).includes(`${PROMPT.agent}\n${words}\n`), "right after the agent tool's line, asked agents or none");
     assert.ok(!systemPromptFor({ ...base, toolsOff: ["agent"] }).includes(words), "no tool, no recipe");
-    assert.ok(!systemPromptFor({ ...base, lead: { name: "Architect", persona: "" } }).includes(words), "a team's lead plans by its own words");
     assert.ok(!systemPromptFor({ ...base, toolsOff: SUBAGENT_OFF, subagent: true }).includes(words), "a sub-agent launches none");
     assert.match(words, /^Three ways these sub-agents pay\. Map before a wide change: when reading the code yourself would put tens of thousands of tokens of files into this conversation, launch reviewers in one reply/);
     assert.match(words, /for a search or a few files, read here\./, "step 0's Run A: a map pays for a big read, not for a search");
@@ -134,12 +116,10 @@ describe("the instructions", () => {
 
   // (fails before: yes — found by E15 step 3's live drive: the rule stood among the tools' lines, and on a real model
   // the agent weighed two ways, picked one and changed the files without a thought of the agents it may ask: AG-73)
-  test("when to ask is a rule of how the agent works: it stands right after the rule on an unclear request, for the agent and for a team's lead", () => {
+  test("when to ask is a rule of how the agent works: it stands right after the rule on an unclear request", () => {
     const named = systemPromptFor({ ...base, asks: true });
     assert.ok(named.includes(`${PROMPT.ambiguity}\n- ${PROMPT.askFirst}\n\n${PROMPT.headTools}`), "the last rule under How you work");
     assert.ok(named.indexOf(PROMPT.askFirst) < named.indexOf(PROMPT.agent), "before any tool's line");
-    const lead = systemPromptFor({ ...base, asks: true, lead: { name: "Architect", persona: "" } });
-    assert.ok(lead.includes(`${PROMPT.ambiguity}\n- ${PROMPT.askFirst}\n`), "a team's lead reads it under its own rules");
     assert.match(PROMPT.askFirst, /^The developer named saved agents for you to consult; the agent tool lists them\./);
     assert.match(PROMPT.askFirst, /When you are choosing between ways that could both be right and the files cannot tell you which/);
     assert.match(PROMPT.askFirst, /ask the agent whose line fits before you pick, whether you will then decide yourself or put the choice to the developer\. Not for what you can check by reading\.$/);
@@ -179,8 +159,10 @@ describe("who may be asked is a list of tags", () => {
     const find = (/** @type {string} */ tag) => cards.find(tag);
     assert.deepEqual(askablesOf(["@Designer", "ghost", "pm", "designer", "", 7], find).map((a) => a.tag), ["designer", "pm"], "a deleted card's tag is left out (AG-53)");
     assert.deepEqual(askablesOf(["pm", "reviewer"], find).map((a) => [a.tag, a.may, a.from, "kind" in a]), [["pm", "edit", null, false], ["reviewer", "read", null, false]], "each with what it may do, and no kind");
-    // (fails before: yes — OA-D4: a team's head could be named for the agent to ask by itself)
-    assert.deepEqual(askablesOf(["tenx", "pm", "huntlead"], find).map((a) => a.tag), ["pm"], "a team's own Lead is its team's: never on a list");
+    // (fails before: yes — OA-D4: a team's head could be named for the agent to ask by itself; an orchestrator, as a
+    // team's Lead was, leads a chat and is never asked)
+    cards.create({ tag: "tenx", name: "10x Engineer", goodFor: "Leads the work fast", thinks: "You lead.", meta: true });
+    assert.deepEqual(askablesOf(["tenx", "pm", "orchestrator", "bughunter"], find).map((a) => a.tag), ["pm"], "an orchestrator, yours or one that ships: never on a list");
     assert.deepEqual(askablesOf(null, find), []);
     // What the main agent launches by itself are cards now: their tags are taken as any shipped card's.
     for (const [word, name] of [["builder", "Builder"], ["reviewer", "Reviewer"]])
@@ -204,6 +186,8 @@ function scripted({ ask = ["pm", "designer"], max = 4, serve = null, kept = null
   saveOwnCards(cards);
   // These read how an agent asked is shown the session: as they ship the leads see nothing, so these are set to see it.
   for (const tag of ["pm", "designer", "skeptic"]) cards.update(tag, { sees: { view: "folded", running: true } });
+  // An orchestrator of the person's own whose name holds an agent's (Engineer).
+  cards.create({ tag: "tenx", name: "10x Engineer", goodFor: "Leads the work fast", thinks: "You lead.", meta: true });
   /** @type {any[]} */ const posts = [];
   /** @type {any[]} */ const marks = [];
   /** @type {any[]} */ const published = [];
@@ -228,8 +212,6 @@ function scripted({ ask = ["pm", "designer"], max = 4, serve = null, kept = null
       brief: async () => null,
       modelProblem: () => null,
       agentOf: () => null,
-      // A team of the person's own whose name holds an agent's (Engineer).
-      teamNames: () => ["10x Engineer"],
       ...(kept ? { keepHeard: (/** @type {string} */ c, /** @type {string[]} */ t) => void kept.set(c, t), heardKept: (/** @type {string} */ c) => kept.get(c) || [] } : {}),
       mark: (chainId, m) => {
         const stored = { ...m, afterTurn: 7 };
@@ -367,8 +349,9 @@ describe("the agent asks a saved agent the developer's message names in plain wo
     assert.deepEqual(registry.heard("c1", "and the end-user's take", { add: true }), ["enduser"]);
     assert.deepEqual(registry.heard("c1", "Ask the explainer and the watcher what they saw"), [], "Explainer and Watcher ship no more (the owner's word of 11-05)");
     assert.deepEqual(registry.heard("c1", "see `skeptic.md` and src/skeptic/ — quite skeptical of it"), [], "a file, a path and another word are not its name");
-    // (fails before: yes — the Verifier's finding of 10-22: a team's name named the agent inside it)
-    assert.deepEqual(registry.heard("c1", "Spawn the Bug Hunter team, then a 10x Engineer's pass"), [], "Hunter in Bug Hunter, Engineer in the person's team 10x Engineer: not named there");
+    // (fails before: yes — the Verifier's finding of 10-22: a team's name named the agent inside it; an orchestrator's since
+    // Teams went)
+    assert.deepEqual(registry.heard("c1", "Spawn the Bug Hunter team, then a 10x Engineer's pass"), [], "Hunter in Bug Hunter, Engineer in the person's orchestrator 10x Engineer: not named there");
     assert.deepEqual(registry.heard("c1", "Have the Bug Hunters look, and send an Engineer over the parser"), ["engineer"], "named on its own, it is named");
   });
 
@@ -486,57 +469,6 @@ describe("the count and the limit", () => {
     await assert.rejects(call(door, "toolu_2", { run_in_background: false, description: "Two", prompt: QUESTION, subagent_type: "pm" }), { message: "The limit is 2 at once, and 2 are running, 1 of them the developer's own. Wait for one to finish." });
     gate.resolve();
     await until(() => registry.list("c1").every((s) => s.status === "done"), "both to end");
-    door.close();
-  });
-});
-
-// ---------------------------------------------------------------------------------------------------
-// A team's lead
-// ---------------------------------------------------------------------------------------------------
-
-const TEAM = { key: "architect", name: "Architect", members: MEMBERS };
-const BRIEF = { role: "builder", description: "Fix the parser", goal: "parse() accepts an empty file", steps: ["Return [] for an empty input"], acceptance: "the parser's tests pass" };
-const ASK_PM = { role: "pm", description: "Queue or refuse", goal: QUESTION };
-
-// (fails before: yes — a role that was no worker's was refused: a lead had no way to ask anyone but the developer)
-describe("a team's lead asks on its own tool", () => {
-  test("a role that is no worker's is a question, and its goal is all it needs", () => {
-    assert.equal(isAsk("agent", ASK_PM, TAGS), true);
-    assert.equal(isAsk("agent", BRIEF, TAGS), false, "a worker's launch is no question");
-    assert.deepEqual([isAsk("worker", ASK_PM, TAGS), isAsk("agent", {}, TAGS), isAsk("agent", { role: " " }, TAGS), isAsk("agent", { role: 3 }, TAGS)], [false, false, false, false]);
-    assert.equal(checkBrief(ASK_PM, MEMBERS), null);
-    assert.equal(checkBrief({ role: "pm", description: "Queue or refuse" }, MEMBERS), "goal is required: your question to the agent you ask, whole");
-  });
-
-  test("it asks in the background, the answer a message like a worker's report; one the session does not name is refused with the roles it may launch (AG-52)", async () => {
-    const gate = deferred();
-    const { registry, posts } = scripted({ serve: slowBy(gate) });
-    /** @type {any[]} */
-    const events = [];
-    const door = registry.openTurn({ chainId: "c1", runId: "lead-1", cwd: root, mode: null, model: "m-lead", thinking: null, fork: null, emit: (e) => events.push(e), lead: true, round: () => 2 });
-    const tools = createTeamTools({ registry });
-    const of = (/** @type {any} */ input, callId = "toolu_1") => ({ chainId: "c1", lead: { runId: "lead-1", callId }, cwd: root, mode: null, model: "m-lead", thinking: null, team: TEAM, input });
-    const res = await tools.agent(of({ ...ASK_PM, goal: `SLOW ${QUESTION}` }));
-    assert.equal(res.ok, true, res.text);
-    const id = String(res.agentId);
-    assert.equal(res.text, `Asked PM (${id}) in the background. Keep working: its answer arrives as a message when it finishes, and this turn does not end before it does. To wait for it, call wait. 1 running.`);
-    assert.equal(res.note, `agent: asked PM, a saved agent (${id}, m-sub, folded view) for team Architect in the background`);
-    const sa = registry.get(id);
-    assert.deepEqual([sa?.card?.tag, sa?.team, sa?.may, sa?.background, sa?.origin], ["pm", null, "edit", true, "agent"], "an agent asked is no worker of the team: it runs at its card's level");
-    await until(() => posts.length === 1, "PM's request to go out");
-    assert.equal(posts[0].body.messages[0].content.at(-1).text, `${ASKED_BY_AGENT}\n\nSLOW ${QUESTION}`);
-    const no = await tools.agent(of({ role: "skeptic", description: "Risk", goal: "What breaks?" }, "toolu_2"));
-    assert.deepEqual([no.ok, no.text], [false, "Not launched: `skeptic` is not one you may ask. This session's agent may ask: `pm` (PM), `designer` (Designer) — or launch a worker in a role (scout, builder, tester, reviewer)."]);
-    // (fails before: no — found writing this: the tool ended a refusal that was a sentence already with a second period)
-    assert.ok(!no.text.endsWith(".."));
-    // (fails before: yes — step 6: the refusal named four roles whoever the team's members were)
-    const mine = await tools.agent({ ...of({ role: "skeptic", description: "Risk", goal: "What breaks?" }, "toolu_3"), team: { key: "docs", name: "Docs", members: [MEMBERS[1], MEMBERS[3]] } });
-    assert.deepEqual([mine.ok, mine.text], [false, "Not launched: `skeptic` is not one you may ask. This session's agent may ask: `pm` (PM), `designer` (Designer) — or launch one of your team's workers (builder, reviewer)."]);
-    gate.resolve();
-    await until(() => registry.get(id)?.status === "done", "PM to answer");
-    const due = door.inbox.take();
-    assert.equal(due.length, 1);
-    assert.equal(due[0].text, `[Filament: PM (${id}), one of the developer's saved agents, whom you asked, finished. You asked:\nSLOW ${QUESTION}\n\nPM's answer:\n${ANSWER}\n\n${ADVICE}]`, "a lead follows up by asking anew: no agent_id line");
     door.close();
   });
 });

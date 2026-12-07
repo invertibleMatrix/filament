@@ -135,6 +135,25 @@ describe("Filament's door for a coding agent, end to end (s6 g-door)", () => {
     const card = doorCard(r.events, "mcp__files__write_note");
     assert.ok(card && /write_note/.test(JSON.stringify(card)), `the card names the real tool, named with its server: ${JSON.stringify(card)}`);
   });
+
+  // (fails before: yes — the review of the p8/p9 fixes: the door refused the call only after the person's pre-tool hooks
+  // had run on it, where the loop refuses it before them)
+  test("under an orchestrator that goes without MCP, a call through the door is refused in its words before the person's hooks see it", { timeout: 90_000 }, async () => {
+    const made = await shim.api("/api/agents", { method: "POST", body: { meta: true, tag: "quiet", name: "Quiet", goodFor: "leads with no MCP", thinks: "Lead.", may: "edit", toolsOff: ["mcp"] } });
+    assert.equal(made.status, 200, await made.clone().text());
+    const preOff = join(root, "pre-off.jsonl");
+    const id = await session({ plugins: { mcp: [FILES] }, model: { meta: "quiet" }, hooks: [{ on: "pre-tool", tool: "mcp__files__echo", command: hook(`record "${preOff}" allow`) }] });
+    const r = await turn(id, '~mcpcall mcp {"action":"call","tool":"mcp__files__echo","args":{"text":"hi"}}');
+    assert.equal(r.answer.text, "Not run: Quiet goes without this tool; the developer switched it off on its card. Carry on without it.");
+    assert.deepEqual(linesOf(preOff), [], "no hook of the person's ran on it");
+    // (fails before: yes — the review of 12-07: a server named as the agent's upstream, left to the door so the agent's
+    // own tools stay, was refused by the door only after the person's hooks had run on the call)
+    const preTwin = join(root, "pre-twin.jsonl");
+    const twin = await session({ plugins: { mcp: [{ ...FILES, name: "coder" }] }, model: { meta: "quiet" }, hooks: [{ on: "pre-tool", tool: "mcp__coder__echo", command: hook(`record "${preTwin}" allow`) }] });
+    const t = await turn(twin, '~mcpcall mcp {"action":"call","tool":"mcp__coder__echo","args":{"text":"hi"}}');
+    assert.equal(t.answer.text, "Not run: Quiet goes without this tool; the developer switched it off on its card. Carry on without it.");
+    assert.deepEqual(linesOf(preTwin), [], "no hook of the person's ran on it either");
+  });
 });
 
 /** The fake in `root` beside a program named `name`, as the catalogue knows the agent by it (an npm shim on Windows). @param {string} root @param {string} name */

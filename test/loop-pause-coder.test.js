@@ -72,7 +72,6 @@ test("the page's side: the dock told the coding agent; no answer from the switch
     views: { view: "chat" },
     decisions: { paint: (/** @type {any} */ s) => void painted.push(s) },
     composer: { setTeam: () => {}, setReading: () => {}, setSide: () => {} },
-    chargeBand: { paint: () => {} },
   });
   fns.paintDock();
   assert.equal(painted[0].coder, "Claude Code", "the dock knows the chat's model is a coding agent");

@@ -33,15 +33,6 @@ describe("the browser tool's gate and words", () => {
     assert.deepEqual(browserGate("edit", click, { page: "about:blank" }), { verdict: "run" }, "no web page to act on yet");
   });
 
-  // (fails before: yes — the bug hunt of 10-30, LOOP-2's words: a team's worker asked as if any yes held for the chat, and
-  // its lead's holds for its team alone)
-  test("a team's worker asks in words that say what each yes holds for: the developer's every agent of the chat, its lead's its team's workers", () => {
-    const click = { action: "click", ref: "e3" };
-    const asked = /** @type {any} */ (browserGate("edit", click, { page: "https://shop.test/login", team: { key: "hunters", name: "Hunters" } }));
-    assert.equal(asked.question, "May I act on shop.test in the browser? First: click e3. An allow holds for the rest of this chat — yours for every agent of it, my lead's for the Hunters team's workers alone (the Browser pane's ⋯ takes either back); looking needs none. Answer /allow, or say what to do instead.");
-    assert.deepEqual(browserGate("edit", click, { page: "https://shop.test/login", team: { key: "hunters", name: "Hunters" }, allowed: (s) => s === "shop.test" }), { verdict: "run" });
-  });
-
   test("a batch acts on the site its navigations reach first", () => {
     const steps = [{ action: "navigate", url: "pay.test/checkout" }, { action: "type", ref: "e1", text: "4" }, { action: "navigate", url: "https://shop.test/" }, { action: "click", ref: "e2" }];
     assert.equal(actingSite({ action: "batch", steps }, "https://news.test/"), "pay.test");
@@ -72,7 +63,6 @@ describe("the browser tool's gate and words", () => {
     assert.equal(on.at(-1), BROWSER_TOOL, "one frozen tool");
     assert.equal(toolSetFor({ delegateRead: false, browser: true }), toolSetFor({ delegateRead: false, browser: true }), "one frozen set per choice");
     assert.ok(!loopToolArgs({ browser: true, disabled: ["browser"] }).some((t) => t.name === "browser"));
-    assert.ok(loopToolArgs({ browser: true, lead: true }).some((t) => t.name === "browser"), "a team's lead has every hand");
     const base = { root: "/w", delegateRead: false };
     assert.equal(systemPromptFor({ ...base, browser: false }), systemPromptFor(base));
     const said = systemPromptFor({ ...base, browser: true });

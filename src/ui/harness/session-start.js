@@ -42,7 +42,7 @@ export function worksInPart(choice) {
  * they change (HarnessV4_Settings_Plan HS-D48). The model is the base name — never a suffixed one (Facade D6, FC 11). Where the
  * chat works (`worksInPart`): a place's folder stands for `cwd`, a new worktree rides as `worktree`, made from `cwd`
  * by the create.
- * @param {{ held?: Record<string, any>, permTouched?: boolean, effortTouched?: boolean, worksIn?: any, from?: { space: string } }} chat  the held choice
+ * @param {{ held?: Record<string, any>, permTouched?: boolean, effortTouched?: boolean, meta?: string | null, metaPinsModel?: boolean, backingTouched?: boolean, worksIn?: any, from?: { space: string } }} chat  the held choice
  * @param {string} cwd @param {string} model @param {string} [title]
  * @param {string} [perm]  the composer's permission mode at send time ("" = the default)
  * @param {string} [effort]  the composer's effort at send time ("" = Default)
@@ -51,8 +51,13 @@ export function worksInPart(choice) {
  * @returns {{ cwd: string, model: string, title?: string, autoTitle?: boolean, settings?: any, worktree?: { name: string, made: boolean, copy?: string[] }, from?: { space: string } }}
  */
 export function sessionStartBody(chat, cwd, model, title = "", perm = "", effort = "", held = {}) {
+  const meta = typeof chat.meta === "string" && chat.meta.trim() ? chat.meta.trim() : "";
+  // When an orchestrator defines its own backing model priority list and the user hasn't explicitly overridden the
+  // backing model for this chat, pass "" for top-level `model` so the server's `withMetaBacking` resolves `card.models`
+  // dynamically (with `source: "orchestrator"` and automatic health fallback).
+  const omitModel = !!meta && chat.metaPinsModel === true && !chat.backingTouched;
   /** @type {any} */
-  const body = { cwd, model, ...worksInPart(chat.worksIn) };
+  const body = { cwd, model: omitModel ? "" : model, ...worksInPart(chat.worksIn) };
   // A name given is the name; without one the server names the session by its first message that reaches the model.
   if (title) body.title = title;
   else body.autoTitle = true;
@@ -60,6 +65,7 @@ export function sessionStartBody(chat, cwd, model, title = "", perm = "", effort
   if (chat.from?.space) body.from = { space: chat.from.space };
   /** @type {Record<string, any>} */
   const flat = { ...(chat.held || {}) };
+  if (meta && !("model.meta" in flat)) flat["model.meta"] = meta;
   // The picker contributes `loop.permissions` only once the person picked — and never over a board change of the
   // same knob, which the held changes already hold.
   if (perm && chat.permTouched && !("loop.permissions" in flat)) flat["loop.permissions"] = perm;

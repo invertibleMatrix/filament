@@ -6,7 +6,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { stubDocument } from "./helpers/dom-stub.js";
-import { state } from "../src/ui/harness/state.js";
 
 /** @param {(sb: any, host: any, kept: Map<string, string>, opened: string[]) => Promise<void>} body @param {Map<string, string>} [kept] */
 async function withSidebar(body, kept = new Map()) {
@@ -48,20 +47,8 @@ test("the Library folds from its head, stays folded, and its folded head marks t
     const head = headOf(host);
     assert.equal(head.tagName, "BUTTON");
     assert.deepEqual([head.getAttribute("aria-expanded"), head.getAttribute("title")], ["true", "Fold Library"], "open at first");
-    // Plugins and Connectors are one row since the owner's of 11-09. Settings › Experimental's Teams switch off, as it
-    // ships: the first row is Agents; on, Agents and teams, and off again Agents (the owner's of 11-17).
+    // Plugins and Connectors are one row since the owner's of 11-09; the first row is Agents.
     assert.deepEqual(rowsOf(host), ["Agents", "Skills", "Memory", "Plugins & Connectors", "Artifacts", "Accounts & limits"]);
-    const config = state.config;
-    try {
-      state.config = { experimental: { teams: true } };
-      sb.teamsSwitched();
-      assert.deepEqual(rowsOf(host), ["Agents and teams", "Skills", "Memory", "Plugins & Connectors", "Artifacts", "Accounts & limits"]);
-      state.config = { experimental: { teams: false } };
-      sb.teamsSwitched();
-      assert.equal(rowsOf(host)[0], "Agents");
-    } finally {
-      state.config = config;
-    }
     allOf(footOf(host), "lib-row")[4].dispatch("click");
     assert.deepEqual(opened, ["artifacts"]);
 

@@ -14,9 +14,8 @@ export const AGENT_LOOP_ELSEWHERE = Object.freeze([
   "learnedPermissions.afterApprovals",
   // Each model's Agents at once on Settings › Providers, and on its coding agent's page.
   "subagents.slots",
-  // Library › Agents and teams: a card's or a team's "Your agent may use it"; under the Agents, Sub-agents compact by.
+  // Library › Agents: a card's "Your agent may use it"; under the Agents, Sub-agents compact by.
   "subagents.ask",
-  "subagents.teams",
   "subagents.lineMost",
   // The older switch: Where they edit (`subagents.workspace`) says it now, a stored off carried to the Session folder.
   "subagents.worktree",

@@ -87,7 +87,6 @@ describe("Filament's side of a coding agent's results", () => {
       graphs: () => null,
       turns: { get: () => null },
       subagents: () => null,
-      membersOf: () => null,
       commands: createBackgroundCommands({ registry: () => registry, graceMs: 50 }),
       redactOf: () => {
         if (unread) throw new Error("the settings could not be read");
@@ -124,7 +123,6 @@ describe("Filament's side of a coding agent's results", () => {
       graphs: () => null,
       turns: { get: () => null },
       subagents: () => null,
-      membersOf: () => null,
       commands: /** @type {any} */ ({
         call: async () => {
           throw new Error(`no shell took ${SECRET}`);

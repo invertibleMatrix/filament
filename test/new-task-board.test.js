@@ -5,19 +5,16 @@
 // request, every card open in two stacks — one screen since the design pass of 10-24, UX5 — each change marked with ↺
 // and one Undo all; every engine with every card, what it does not read greyed with why — D8; every control holds its
 // change through the host, never a fetch), and the host's wiring pinned in
-// the page's source — the board asks with the body the first send carries. Its first question asks who runs the
-// session (HarnessV4_Tasks E15 step 6, AG-173): the agent itself, or a lead with its team. The server half is in
-// new-task.test.js.
+// the page's source — the board asks with the body the first send carries. The server half is in new-task.test.js.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { anatomy, standing, engineWords, environmentWords, markOf, fromWords, knowsWords, headWords, sameValue, toolsAfter, whoRuns, teamSeats, createStartBoard, PARTS } from "../src/ui/harness/conversation/start-board.js";
-import { LEAD_MAY_PICK } from "../src/ui/harness/lib/team.js";
+import { anatomy, standing, engineWords, environmentWords, markOf, fromWords, knowsWords, headWords, sameValue, toolsAfter, createStartBoard, PARTS } from "../src/ui/harness/conversation/start-board.js";
 import { prettyModel } from "../src/ui/harness/lib/families.js";
 import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
-import { poolChips } from "./helpers/team-view.js";
+import { poolChips } from "./helpers/views-io.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (/** @type {string} */ f) => readFileSync(join(ROOT, f), "utf8");
@@ -66,8 +63,7 @@ const hidden = (/** @type {any} */ n) => n.classList.contains("hidden");
  * The board on the fake DOM with a recording host; `menu` hears the menus it opens. Every card shows (UX5); `card("context")`
  * is the first request, which says what the Context card said.
  * @param {{ held?: Record<string, any>, chat?: any, models?: any[], menu?: (items: any[], o: any) => void,
- *   agents?: { cards: any[], asks: string[] }, agentName?: string, worksIn?: { control: any, line: any }, live?: boolean,
- *   teamsOn?: () => boolean }} [o]
+ *   agents?: { cards: any[], asks: string[] }, agentName?: string, worksIn?: { control: any, line: any }, live?: boolean }} [o]
  */
 const boardWith = (o = {}) => {
   /** @type {any[]} */
@@ -88,7 +84,6 @@ const boardWith = (o = {}) => {
     chat: () => o.chat || {},
     reset: () => calls.push(["reset"]),
     ...(o.worksIn ? { worksIn: o.worksIn } : {}),
-    ...(o.teamsOn ? { teamsOn: o.teamsOn } : {}),
   };
   const modelSelect = () => ({ el: fakeH("span", { class: "fake-model-select" }), set() {}, setModels() {} });
   const pools = poolChips();
@@ -143,8 +138,6 @@ test("standing: the total over the window and the line — orange past the line 
 test("engineWords: one sentence per engine — the loop's first request, a coding agent's own context, plain chat, nothing yet", () => {
   assert.match(engineWords({ kind: "loop", model: "m" }), /agent loop runs this chat/);
   assert.match(engineWords({ kind: "agent", model: "agent/claude" }), /agent\/claude is a coding agent: it builds its own context/);
-  // (fails before: yes — HarnessV4_Tasks B12: a coding agent that leads a team read as an agent alone)
-  assert.equal(engineWords({ kind: "agent", model: "coder-one", team: { key: "architect", name: "Architect" } }), "Team Architect leads this chat, its lead the coding agent coder-one: it builds its own context, and Filament adds its lead's part and its team's tools");
   assert.match(engineWords({ kind: "model", model: "m" }), /plain chat/);
   assert.match(engineWords({ kind: "none", why: "no route matches x" }), /Nothing would answer yet — no route matches x/);
   assert.match(engineWords(null), /Choose a model/);
@@ -220,31 +213,22 @@ test("the loop's board: the questions, then the first request with the Context c
   assert.doesNotMatch(textOf(card("compaction")), /Sent as/);
 });
 
-// (fails before: no — a guard the mutation pass asked for: no board drew a team's engine)
-test("a team's lead builds the first request as the loop does (HarnessV3-AtHome P2): its sentence, and all six cards", () => {
-  assert.equal(engineWords({ kind: "team", model: "m", team: { key: "architect", name: "Architect" } }), "Team Architect leads this chat on Filament's agent loop — this is its lead's first request");
-  const { board, cards, card } = boardWith();
-  board.paint(answer({ engine: { kind: "team", model: "brain-model", team: { key: "architect", name: "Architect" } } }));
-  assert.equal(cards().filter(hidden).length, 0);
-  assert.equal(allWith(card("tools"), "nt-dim").length, 0, "nothing greyed: the lead is the loop");
-});
-
 // (fails before: yes — U5 phase 6, D8: another engine's board hid the cards it does not read, three for plain chat and
 // two for a coding agent, and nothing said what Filament adds to it)
 test("every engine has every card (D8): what it does not read is greyed under the line that says why, out of reach; the rest works", () => {
   const { board, cards, card, el, calls } = boardWith({ agentName: "Claude Code" });
   const dimOf = (/** @type {string} */ id) => allWith(card(id), "nt-dim");
-  board.paint(answer({ engine: { kind: "agent", model: "agent/claude" }, tools: { offered: [], off: ["artifact"], adds: ["browser", "show_visual", "team", "flow"], hands: "own", memory: 6, recall: false, mcp: ["github"] }, instructions: { files: [], missing: [], sessionChars: 0 }, skills: { on: [], list: [], triggered: [], problems: [] } }));
+  board.paint(answer({ engine: { kind: "agent", model: "agent/claude" }, tools: { offered: [], off: ["artifact"], adds: ["browser", "show_visual", "flow"], hands: "own", memory: 6, recall: false, mcp: ["github"] }, instructions: { files: [], missing: [], sessionChars: 0 }, skills: { on: [], list: [], triggered: [], problems: [] } }));
   assert.equal(cards().filter(hidden).length, 0, "all six");
   // Tools: its permission and what Filament adds work; the loop's switches that do not reach it are greyed with why.
   const tools = card("tools");
   assert.match(textOf(tools), /^Tools\|Claude Code's own, and what Filament adds\|Claude Code's own\|Permission mode/);
   // (fails before: yes — the owner's look of 10-24: every one of the loop's switches was greyed, the browser,
-  // pictures, artifacts, teams and flows among them, though each reaches Claude Code over Filament's MCP server)
+  // pictures, artifacts and flows among them, though each reaches Claude Code over Filament's MCP server)
   assert.equal(allWith(tools, "nt-card-tag")[0].classList.contains("is-dim"), false, "what Filament adds works: the head is not greyed");
-  assert.match(textOf(tools), /From Filament\|Browser\|Pictures\|Artifacts\|Teams\|Flows\|Filament's agent tool comes with every chat\.\|Plus memory's 6 tools\.\|Connectors\|github/);
+  assert.match(textOf(tools), /From Filament\|Browser\|Pictures\|Artifacts\|Flows\|Filament's agent tool comes with every chat\.\|Plus memory's 6 tools\.\|Connectors\|github/);
   const live = allWith(tools, "nt-chip").filter((/** @type {any} */ c) => c.attrs.role === "switch");
-  assert.deepEqual(live.map((/** @type {any} */ c) => [c.attrs["data-tool"], c.attrs["aria-checked"]]), [["browser", "true"], ["show_visual", "true"], ["artifact", "false"], ["team", "true"], ["flow", "true"]], "no Space chip: the chat has no project's");
+  assert.deepEqual(live.map((/** @type {any} */ c) => [c.attrs["data-tool"], c.attrs["aria-checked"]]), [["browser", "true"], ["show_visual", "true"], ["artifact", "false"], ["flow", "true"]], "no Space chip: the chat has no project's");
   live[1].dispatch("click");
   assert.deepEqual(calls.pop(), ["set", "loop.tools", { show_visual: false }]);
   live[2].dispatch("click");
@@ -253,7 +237,7 @@ test("every engine has every card (D8): what it does not read is greyed under th
   assert.deepEqual(calls.pop(), ["set", "plugins.browser", false], "the browser rides its plugin switch, as the loop's does");
   assert.match(textOf(tools), /Files, commands, the web's fetch and search, questions and plans: Claude Code's own tools, so the loop's switches for these don't reach it\./);
   assert.deepEqual([dimOf("tools").length, dimOf("tools")[0].attrs.inert, dimOf("tools")[0].attrs["aria-disabled"]], [1, "", "true"]);
-  assert.match(textOf(dimOf("tools")[0]), /^Files\|Read\|Find files\|Search text\|Language servers\|Write\|Edit\|Shell\|.*\|Team\|Ask you\|Plan\|Reader\|Web\|Fetch a page\|Web search$/, "its own to do, by family; nothing it is handed");
+  assert.match(textOf(dimOf("tools")[0]), /^Files\|Read\|Find files\|Search text\|Language servers\|Write\|Edit\|Shell\|.*\|Agents\|Ask you\|Plan\|Reader\|Web\|Fetch a page\|Web search$/, "its own to do, by family; nothing it is handed");
   assert.equal(allWith(dimOf("tools")[0], "inst-seg").length, 0, "the permission mode is not greyed: it reaches the agent");
   // Its client bridge native: Filament's six hands do its files and commands, and the card says so.
   board.paint(answer({ engine: { kind: "agent", model: "agent/claude" }, tools: { offered: [], off: [], adds: [], hands: "native", memory: 0, recall: false, mcp: [] } }));
@@ -673,262 +657,18 @@ test("the first request: what the model will get with your message, its figure o
 });
 
 // (fails before: yes — U5 phase 6: Works in was a chip in the sentence above the board)
-test("Works in is the second question where the page gives its control: the control in the row, its line under it", () => {
+test("Works in is the first question where the page gives its control: the control in the row, its line under it", () => {
   const control = fakeH("div", { class: "wi-ctl" });
   const line = fakeH("div", { class: "wi-line" });
   const { board, el } = boardWith({ worksIn: { control, line } });
   board.paint(answer());
   const ask = el.querySelector(".nt-ask");
-  assert.deepEqual(ask.kids.map((/** @type {any} */ q) => q.attrs["aria-label"]), ["who", "where", "from"]);
+  assert.deepEqual(ask.kids.map((/** @type {any} */ q) => q.attrs["aria-label"]), ["where", "from"]);
   const where = el.querySelector(".nt-where");
   assert.equal(textOf(where.querySelector(".nt-q-k")), "Works in|where it changes files");
   assert.equal(where.querySelector(".wi-ctl"), control);
   assert.equal(where.querySelector(".wi-line"), line);
-  assert.deepEqual(boardWith().el.querySelector(".nt-ask").kids.map((/** @type {any} */ q) => q.attrs["aria-label"]), ["who", "from"], "no control: no row");
-});
-
-// (fails before: yes — the owner's of 11-17: teams stood on every New Task board while untested and unfinished)
-test("Who runs it is not asked while Settings › Experimental's Teams switch is off, and asked again once it is on", () => {
-  let on = false;
-  const { board, el } = boardWith({ teamsOn: () => on });
-  const who = () => el.querySelector(".nt-ask").kids.find((/** @type {any} */ q) => q.attrs["aria-label"] === "who");
-  board.paint(answer());
-  assert.equal(hidden(who()), true, "off: the agent itself runs the task");
-  on = true;
-  board.paint(answer());
-  assert.equal(hidden(who()), false);
-  const bare = boardWith();
-  bare.board.paint(answer());
-  assert.equal(hidden(bare.el.querySelector(".nt-ask").kids.find((/** @type {any} */ q) => q.attrs["aria-label"] === "who")), false, "a host that says nothing of the switch asks it");
-});
-
-// (fails before: yes — the Tools card offered a Teams chip, on for a coding agent, while no chat had the team tool)
-test("the Tools card says no team tool while Settings › Experimental's Teams switch is off: none on the loop, on a coding agent, or greyed on another engine", () => {
-  let on = false;
-  const { board, card } = boardWith({ teamsOn: () => on });
-  const tools = (/** @type {any} */ a) => {
-    board.paint(a);
-    return {
-      chip: allWith(card("tools"), "nt-chip").some((/** @type {any} */ c) => c.attrs["data-tool"] === "team" || c.attrs.title === "team"),
-      head: textOf(card("tools")).includes("Teams beside"),
-    };
-  };
-  const loop = answer({ tools: { ...answer().tools, off: ["team"] } });
-  const agent = answer({ engine: { kind: "agent", model: "agent/claude" }, tools: { offered: [], off: [], adds: ["browser", "team", "flow"], hands: "own", memory: 0, recall: false, mcp: [] } });
-  const chat = answer({ engine: { kind: "model", model: "brain-model" } });
-  assert.deepEqual([tools(loop), tools(agent), tools(chat)], [{ chip: false, head: false }, { chip: false, head: false }, { chip: false, head: false }]);
-  on = true;
-  assert.deepEqual([tools(loop).chip, tools(agent).chip], [true, true]);
-});
-
-// ---- who runs the session (HarnessV4_Tasks E15 step 6, AG-173) -------------------------------------------------------
-
-/** The members every shipped team has, as the answer names them. */
-const FOUR = [
-  { tag: "scout", name: "Scout", may: "read", place: "scout" },
-  { tag: "builder", name: "Builder", may: "edit", place: "builder" },
-  { tag: "tester", name: "Tester", may: "edit", place: "tester" },
-  { tag: "reviewer", name: "Reviewer", may: "read", place: "reviewer" },
-];
-// Builders, the one shipped team that builds, and a team of yours.
-const WHO_TEAMS = [
-  { key: "builders", name: "Builders", line: "Builds it with its workers: planned, run in parallel where it can, each claim checked", shipped: true, check: null, lead: { tag: "buildlead", name: "Builders" }, members: FOUR },
-  { key: "docs", name: "Docs", line: "Is it worth building, and what is the smallest version", shipped: false, check: null, lead: { tag: "pm", name: "PM" }, members: [FOUR[1], { tag: "translator", name: "Translator", may: "copy", place: null }] },
-];
-/** The answer's `who`: the agent itself unless told otherwise. @param {Record<string, any>} [o] */
-const who = (o = {}) => ({ teams: WHO_TEAMS, asked: false, team: null, off: null, problem: null, ...o });
-/** Why no team leads where Filament's loop does not run the model (its route's own upstream switched off). */
-const LOOP_OFF = "Filament's agent loop does not run brain-model, and a team works on it";
-
-// (fails before: yes — step 6: a session could be handed to a team only after its first message, on the Team tab)
-test("whoRuns: the team that leads, whether a team may be picked, and the one line under the row", () => {
-  assert.deepEqual(whoRuns(answer({ who: who() })), { team: null, off: false, why: "", warn: false });
-  const led = whoRuns(answer({ who: who({ asked: true, team: "docs" }) }));
-  assert.deepEqual([led.team?.key, led.team?.name, led.team?.lead.name, led.team?.members.map((m) => m.name), led.team?.icon, led.off, led.why, led.warn],
-    ["docs", "Docs", "PM", ["Builder", "Translator"], "users", false, "", false]);
-  // No team can lead this chat: the second choice is off, and the line says why (case 32).
-  assert.deepEqual(whoRuns(answer({ who: who({ off: LOOP_OFF }) })), { team: null, off: true, why: `No team can lead this chat: ${LOOP_OFF}.`, warn: false });
-  // The start asks for a team that cannot answer: the agent itself does, said in orange.
-  assert.deepEqual(whoRuns(answer({ who: who({ asked: true, off: LOOP_OFF }) })), { team: null, off: true, why: `This start asks for a team, and the agent itself answers: ${LOOP_OFF}.`, warn: true });
-  assert.deepEqual(whoRuns(answer({ who: who({ asked: true, problem: 'it names the team "gone", and there is no such team' }) })),
-    { team: null, off: false, why: 'This start asks for a team, and the agent itself answers: it names the team "gone", and there is no such team.', warn: true });
-  assert.deepEqual(whoRuns(null), { team: null, off: false, why: "", warn: false }, "before the first answer: the agent itself");
-});
-
-// (fails before: yes — step 6: the board had no row for who runs the session)
-test("the first question asks who runs the session: the agent itself, or a lead with its team from the teams' menu — the two settings a hand-over writes, held", () => {
-  /** @type {[any[], any][]} */
-  const menus = [];
-  const { board, calls, el } = boardWith({ menu: (items, o) => menus.push([items, o]) });
-  board.paint(answer({ who: who() }));
-  const row = el.querySelector(".nt-who");
-  assert.equal(el.querySelector(".nt-ask").kids.indexOf(row), 0, "the first of the three questions");
-  const seg = row.querySelector(".nt-who-seg");
-  const [self, team] = buttonsOf(seg);
-  assert.deepEqual([textOf(row.querySelector(".nt-q-k")), seg.attrs.role, seg.attrs["aria-label"], textOf(self), textOf(team)],
-    ["Who runs it|one agent, or a lead and its team", "group", "Who runs it", "The agent itself", "A lead and its team"]);
-  // Alone, its line names the model below and what the other choice is (the mock's words).
-  assert.equal(textOf(row.querySelector(".nt-who-note")), "Brain Model — the model below. A lead plans and its workers do the work.");
-  assert.deepEqual([self.attrs["aria-pressed"], self.classList.contains("is-on"), team.attrs["aria-pressed"], team.classList.contains("is-on"), "disabled" in team.attrs, team.attrs.title],
-    ["true", true, "false", false, false, "Pick the team whose lead answers you"]);
-  assert.deepEqual([hidden(row.querySelector(".nt-who-run")), textOf(row.querySelector(".nt-who-why")), textOf(row.querySelector(".nt-who-mark")), row.classList.contains("is-changed")], [true, "", "", false]);
-  self.dispatch("click");
-  assert.deepEqual(calls, [], "the agent itself already runs it: nothing to hold");
-  team.dispatch("click");
-  const [items, at] = /** @type {[any[], any]} */ (menus.at(-1));
-  assert.equal(at.anchor, team);
-  // (fails before: yes — the design pass of 10-24, UX6: the shipped teams in one run, each saying its crew again; the
-  // owner's of 11-04: Builders drew a row per way its lead could lead) Builders is one row under They build.
-  assert.deepEqual(items.map((i) => (i.type === "check" ? [i.label, i.desc, !!i.checked] : i.type === "label" ? i.label : i.type)), [
-    "They build",
-    ["Builders", "Builders leads Scout, Builder, Tester, Reviewer", false],
-    "separator",
-    "Yours",
-    ["Docs", "PM leads Builder, Translator", false],
-  ]);
-  items.at(-1).onClick();
-  assert.deepEqual(calls, [["set", "engine.mode", "team"], ["set", "engine.team", "docs"]]);
-});
-
-// (fails before: yes — step 6: nothing before the first message said who a team is)
-test("with a team chosen the row names it: Run by its lead with its members; the agent itself drops the team and holds the model's own engine", () => {
-  /** @type {[any[], any][]} */
-  const menus = [];
-  const held = /** @type {Record<string, any>} */ ({ "engine.mode": "team", "engine.team": "docs" });
-  const { board, calls, el, pools } = boardWith({ held, menu: (items, o) => menus.push([items, o]) });
-  board.paint(answer({ engine: { kind: "team", model: "brain-model", team: { key: "docs", name: "Docs" } }, who: who({ asked: true, team: "docs" }) }));
-  const row = el.querySelector(".nt-who");
-  const [self, team] = buttonsOf(row.querySelector(".nt-who-seg"));
-  assert.deepEqual([textOf(team), team.attrs["aria-pressed"], team.classList.contains("is-on"), self.attrs["aria-pressed"], self.classList.contains("is-on"), team.attrs.title],
-    ["Docs team", "true", true, "false", false, "PM leads Builder, Translator"]);
-  const run = row.querySelector(".nt-who-run");
-  assert.equal(hidden(run), false);
-  // (fails before: yes — HarnessV4_Tasks E23-D6: Workers stood beside the team, "The crews' list" since U13; U13-D14 of
-  // 10-20: a team's crew runs on the chat's list, its row on this board's Side agents card)
-  assert.equal(textOf(run), "Run by PM, with Builder, Translator");
-  // A choice held for this chat is marked as every other is: its dot, and ↺ back to who the start says (UX5).
-  assert.equal(row.classList.contains("is-changed"), true);
-  const whoBack = buttonsOf(row.querySelector(".nt-who-mark"))[0];
-  assert.equal(whoBack.attrs["aria-label"], "Put back who runs it");
-  whoBack.dispatch("click");
-  assert.deepEqual(calls.splice(0), [["unset", "engine.mode"], ["unset", "engine.team"]]);
-  assert.equal(pools.made.find((/** @type {any} */ c) => /crews/.test(String(c.io.label || ""))), undefined, "no crews' chip");
-  // The menu checks the team that leads.
-  team.dispatch("click");
-  assert.deepEqual(/** @type {[any[], any]} */ (menus.at(-1))[0].filter((i) => i.type === "check").map((i) => !!i.checked), [false, true]);
-  // Back to the agent itself.
-  calls.length = 0;
-  self.dispatch("click");
-  assert.deepEqual(calls, [["unset", "engine.team"], ["set", "engine.mode", "model"]]);
-  board.paint(answer({ who: who() }));
-  assert.deepEqual([textOf(team), hidden(run), self.attrs["aria-pressed"]], ["A lead and its team", true, "true"]);
-});
-
-// (fails before: yes — step 6, cases 32 and 33)
-test("a task no team can lead has its second choice off, with why; a team the start holds is marked as changed here; a coding agent's team reads as today", () => {
-  const { board, calls, el } = boardWith();
-  board.paint(answer({ engine: { kind: "model", model: "brain-model" }, who: who({ off: LOOP_OFF }) }));
-  const row = el.querySelector(".nt-who");
-  const [self, team] = buttonsOf(row.querySelector(".nt-who-seg"));
-  const why = row.querySelector(".nt-who-why");
-  assert.deepEqual(["disabled" in team.attrs, team.attrs.title, textOf(why), why.classList.contains("is-warn"), why.attrs.role],
-    [true, `No team can lead this chat: ${LOOP_OFF}.`, `No team can lead this chat: ${LOOP_OFF}.`, false, "status"]);
-  // A start that asks for a team no team can answer: the agent itself answers, said in orange, and one click settles it.
-  board.paint(answer({ engine: { kind: "model", model: "brain-model" }, sources: { "engine.mode": "session", "engine.team": "session" }, who: who({ asked: true, off: LOOP_OFF }) }));
-  assert.deepEqual([textOf(why), why.classList.contains("is-warn"), self.attrs["aria-pressed"]], [`This start asks for a team, and the agent itself answers: ${LOOP_OFF}.`, true, "true"]);
-  self.dispatch("click");
-  assert.deepEqual(calls, [["unset", "engine.team"], ["set", "engine.mode", "model"]]);
-  // A team the start holds leads: the mark says it changed here; the team can be picked again.
-  board.paint(answer({ engine: { kind: "team", model: "brain-model", team: { key: "builders", name: "Builders" } }, sources: { "engine.mode": "session", "engine.team": "session" }, who: who({ asked: true, team: "builders" }) }));
-  assert.deepEqual(["disabled" in team.attrs, textOf(team), textOf(row.querySelector(".nt-who-mark")), textOf(why)], [false, "Builders team", "changed here", ""]);
-  assert.equal(textOf(row.querySelector(".nt-who-by")), "Run by Builders, with Scout, Builder, Tester, Reviewer");
-  // A coding agent that leads (case 33): the Context card's sentence stays its own.
-  const coder = boardWith();
-  coder.board.paint(answer({ engine: { kind: "agent", model: "coder-one", team: { key: "builders", name: "Builders" } }, who: who({ asked: true, team: "builders" }) }));
-  assert.match(textOf(coder.card("context")), /Team Builders leads this chat, its lead the coding agent coder-one: it builds its own context, and Filament adds its lead's part and its team's tools/);
-  assert.equal(textOf(coder.el.querySelector(".nt-who-by")), "Run by Builders, with Scout, Builder, Tester, Reviewer");
-});
-
-// (fails before: yes — d-side, 11-12: a start whose team changes no file said who runs it — "Run by BugHunters, with
-// Hunter, Checker" — and nothing of reading: the server holds every turn such a team leads to reading, whatever the
-// mode the Tools card below it shows)
-test("a team that changes no file chosen to run the chat: the line under the row says, before the first send, that the chat only reads while it is in charge; a team that builds, and one of yours whose workers all read, say nothing there", () => {
-  const READ = { may: "read", place: "reviewer" };
-  const teams = [
-    ...WHO_TEAMS,
-    { key: "bughunters", name: "BugHunters", line: "Finds bugs and checks claims, fixing nothing", shipped: true, readOnly: true, check: null, lead: { tag: "huntlead", name: "BugHunters" }, members: [{ tag: "hunter", card: "reviewer", name: "Hunter", ...READ }, { tag: "checker", card: "reviewer", name: "Checker", ...READ }] },
-    { key: "readers", name: "Readers", line: "", shipped: false, readOnly: false, check: null, lead: { tag: "product", name: "Product" }, members: [{ tag: "reviewer", name: "Reviewer", ...READ }] },
-  ];
-  const READS = "The chat only reads while it is in charge, whatever its mode: BugHunters changes no file.";
-  /** @param {string | null} team */
-  const led = (team) => answer({ engine: team ? { kind: "team", model: "brain-model", team: { key: team, name: team } } : { kind: "loop", model: "brain-model" }, who: who({ teams, asked: !!team, team }) });
-  const hunt = whoRuns(led("bughunters"));
-  assert.deepEqual([hunt.team?.name, hunt.off, hunt.why, hunt.warn], ["BugHunters", false, READS, false], "said, and no warning: it is what the team is");
-  assert.deepEqual([whoRuns(led("builders")).why, whoRuns(led("readers")).why, whoRuns(led(null)).why], ["", "", ""], "a team that builds; one whose workers all read, which nothing holds; the agent itself");
-  // What goes before it stands: no team can lead, or the start asks for one that cannot answer.
-  assert.equal(whoRuns(answer({ who: who({ teams, off: LOOP_OFF }) })).why, `No team can lead this chat: ${LOOP_OFF}.`);
-  // On the board: under Run by, in the row's quiet line — never in orange.
-  const { board, el } = boardWith();
-  board.paint(led("bughunters"));
-  const row = el.querySelector(".nt-who");
-  const why = row.querySelector(".nt-who-why");
-  assert.deepEqual([textOf(row.querySelector(".nt-who-by")), textOf(why), why.classList.contains("is-warn"), why.attrs.role], ["Run by BugHunters, with Hunter, Checker", READS, false, "status"]);
-  assert.equal(buttonsOf(row.querySelector(".nt-who-seg"))[1].attrs.title, "BugHunters leads Hunter, Checker", "the team's button says who leads whom, as before");
-  board.paint(led("builders"));
-  assert.deepEqual([textOf(row.querySelector(".nt-who-by")), textOf(why)], ["Run by Builders, with Scout, Builder, Tester, Reviewer", ""]);
-  board.paint(led("readers"));
-  assert.deepEqual([textOf(row.querySelector(".nt-who-by")), textOf(why)], ["Run by Product, with Reviewer", ""]);
-  board.paint(led(null));
-  assert.equal(textOf(why), "");
-});
-
-// (fails before: yes — GitHub issue #4: with a team chosen, the Sub-agents card said "They run on" the chat's model, as
-// though every worker ran on it, where its seats named models of their own; nothing said whose a worker's model was)
-test("a team chosen to run the chat: a row for its lead and each worker with its model and whose it is, the team's default, and that its lead may choose another as it runs; the chat's list is everyone else's", () => {
-  const teams = [WHO_TEAMS[0], { ...WHO_TEAMS[1], models: ["gpt-6.2-sol", "kimi-k3"] }];
-  // The server's word (`who.seats`, app/agent/subagents.js `seatsOf`).
-  const seats = { lead: { model: "claude-opus-5-5" }, crew: "team", members: [{ tag: "builder", model: "claude-sonnet-5-5", from: "seat" }, { tag: "translator", model: "gpt-6.2-sol", from: "team" }] };
-  const docs = answer({ engine: { kind: "team", model: "claude-opus-5-5", team: { key: "docs", name: "Docs" } }, who: who({ teams, asked: true, team: "docs", seats }) });
-  assert.deepEqual(teamSeats(docs)?.rows.map((r) => [r.kind, r.name, r.part, r.model, r.tag]), [
-    ["lead", "PM", "Lead", "claude-opus-5-5", "Chat's model"],
-    ["worker", "Builder", "", "claude-sonnet-5-5", "Team seat"],
-    ["worker", "Translator", "", "gpt-6.2-sol", "Team default"],
-    ["default", "Team default", "", "gpt-6.2-sol", `Then ${prettyModel("kimi-k3")}`],
-  ]);
-  const { board, card } = boardWith({ held: { "engine.mode": "team", "engine.team": "docs" } });
-  board.paint(docs);
-  const subs = card("subagents");
-  const part = subs.querySelector(".nt-seats");
-  assert.deepEqual([part.attrs.role, part.attrs["aria-label"]], ["group", "What the Docs team runs on"]);
-  const rows = allWith(part, "nt-seat");
-  // Each row reads as who, whose and what: its maker's mark is hidden from a screen reader, which reads the model's name.
-  assert.deepEqual(rows.map((r) => [textOf(r.querySelector(".inst-row-label")), textOf(r.querySelector(".inst-row-sub")), textOf(r.querySelector(".nt-seat-model"))]), [
-    ["PM", "Lead · Chat's model", prettyModel("claude-opus-5-5")],
-    ["Builder", "Team seat", prettyModel("claude-sonnet-5-5")],
-    ["Translator", "Team default", prettyModel("gpt-6.2-sol")],
-    ["Team default", `Then ${prettyModel("kimi-k3")}`, prettyModel("gpt-6.2-sol")],
-  ]);
-  assert.deepEqual(allWith(part, "nt-seat-mk").map((m) => m.attrs["aria-hidden"]), ["true", "true", "true", "true"]);
-  assert.equal(rows[1].attrs.title, `Builder: ${prettyModel("claude-sonnet-5-5")} — the model its team names for this seat`);
-  assert.equal(rows[0].attrs.title, `PM (lead): ${prettyModel("claude-opus-5-5")} — it leads as this chat's own agent, on the chat's model`);
-  assert.equal(textOf(part.querySelector(".inst-note")), LEAD_MAY_PICK);
-  /** The labels of the card's rows. */
-  const labels = () => allWith(card("subagents"), "inst-row-label").map((l) => textOf(l));
-  assert.ok(labels().includes("Everyone else runs on") && !labels().includes("They run on"), labels().join(" | "));
-  // Its head says what the workers run on, not the chat's list.
-  assert.deepEqual([headWords(docs, { permission: "edit", main: "claude-opus-5-5", held: {} }).subagents.value, textOf(subs.querySelector(".nt-card-tag"))], ["2 models", "2 models"]);
-  // The agent itself runs it: no team's rows, and the list's row as ever.
-  board.paint(answer({ who: who({ teams }) }));
-  assert.equal(card("subagents").querySelector(".nt-seats"), null);
-  assert.ok(labels().includes("They run on") && !labels().includes("Everyone else runs on"));
-  // An answer that holds no seats draws none: the list's row as ever.
-  assert.equal(teamSeats(answer({ who: who({ teams, asked: true, team: "docs" }) })), null);
-  // The Brief's pick before the team's default: its row says it is not used, and the workers say whose they run on.
-  const picked = { ...seats, crew: "brief", members: [{ tag: "builder", model: "claude-sonnet-5-5", from: "seat" }, { tag: "translator", model: "kimi-k3", from: "brief" }] };
-  assert.deepEqual(teamSeats(answer({ who: who({ teams, asked: true, team: "docs", seats: picked }) }))?.rows.slice(2).map((r) => [r.name, r.tag, r.says]), [
-    ["Translator", "The Brief's pick", "the model the Brief picked for the team's workers"],
-    ["Team default", `Then ${prettyModel("kimi-k3")} · Not used: the Brief's pick comes first`, "set aside here: the Brief's pick comes before it"],
-  ]);
+  assert.deepEqual(boardWith().el.querySelector(".nt-ask").kids.map((/** @type {any} */ q) => q.attrs["aria-label"]), ["from"], "no control: no row");
 });
 
 // ---- the host's wiring ---------------------------------------------------------------------------------------------
@@ -945,7 +685,7 @@ test("the host asks with the first send's own body (NT-D6) plus the draft, keeps
   assert.match(empty, /if \(mine !== asked \|\| chat\(\) !== c \|\| cb\.getFolder\(\) !== folder \|\| c\.chainId \|\| viewOnly\(\)\) return;/, "an answer for a chat or folder the page left is dropped, and one a view-only page would show");
   assert.doesNotMatch(empty, /preset-card|paintPresets/, "the preset cards are gone (NT-D3), and the presets with them (the owner's of 11-07)");
   const app = read("src/ui/harness/app.js");
-  const sends = [...app.matchAll(/sessionStartBody\(effortSaid\(chat\), ([^,]+), [^;]*composer\.heldSettings\(\)\)/g)].map((m) => m[1]);
+  const sends = [...app.matchAll(/sessionStartBody\(startChoiceOf\(chat\), ([^,]+), [^;]*composer\.heldSettings\(\)\)/g)].map((m) => m[1]);
   assert.deepEqual(sends, ["folder", "chat.cwd"], "the board's body and the create call's are the one builder over the same held choices");
   // (fails before: yes — the design pass of 10-24: a chat started in a folder left the chooser where it was, so the
   // board weighed the chooser's folder while the send used the chat's)

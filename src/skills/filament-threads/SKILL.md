@@ -14,8 +14,8 @@ Build, Qoder, Antigravity…) start one the same way, through Filament's tool.
 
 1. **Thread or sub-agent**: a sub-agent (`agent`) for a bounded job that ends in one answer: a review, a search, one
    build step. A thread for a workstream: work that needs its own sub-agents, the chat's full permissions, its own
-   model, many steps, or the person's attention along the way. A large job a team does: `team` (skill
-   **filament-teams**).
+   model, many steps, or the person's attention along the way. One an orchestrator leads: `as` (skill
+   **filament-orchestrators**).
 2. Its first message is your `brief`: who leads, what it does, what it sends back and when. It sees nothing else of
    this chat, and its agent is told the brief is not the person's words.
 3. In this chat's folder it works on a branch of its own: what is not committed here is not there. A copy sent to
@@ -31,6 +31,7 @@ Build, Qoder, Antigravity…) start one the same way, through Filament's tool.
 | --- | --- |
 | `brief` (required) | its first message, your words: its role, its task, who leads, what it sends back and when |
 | `title` | its name in the left bar; left out, the brief's first line |
+| `as` | an orchestrator to start it as, by its tag (`orchestrator`, `bughunter`, or one of the person's): it leads its own workers in the thread, `model` and `effort` then picking its backing model; left out, a standard agent (a `model` naming an orchestrator starts it as one too) |
 | `model`, `provider` | the model it runs on, as you would say it, and who serves it where several do; never a coding agent's mode in the name. Left out: this chat's model as it runs it, served as it is served; a model named alone runs at this chat's provider first, where that serves it |
 | `effort` | `model` (its model's own), `low`, `medium`, `high`, `xhigh` or `max`: the highest its model takes at or below it. Left out: this chat's effort, as a sub-agent inherits it |
 | `folder` | the whole path of the folder it works in (below) |
@@ -67,7 +68,7 @@ Refused in words before the person is asked, where no answer of theirs would let
 - *Not run: the person switched the thread tool off for this chat.* Its **Threads** switch (`thread` in
   `loop.tools`) is the person's.
 - The 5 starts since the person last wrote are used: wait for their word.
-- A thread of a thread, a team's chat, a sub-agent, a routine's run, another machine's agents' chat and a thread's
+- A thread of a thread, a sub-agent, a routine's run, another machine's agents' chat and a thread's
   stand-in for its chat on another machine start none.
 - A model that cannot run now, one named with its coding agent's mode or whose route sets one, a `provider` with no
   `model`, an `effort` the list lacks.
@@ -176,7 +177,7 @@ that lets this machine's **Agents** in (skill **filament-machines**):
 | --- | --- | --- |
 | A chat's lead and threads: each one's state, machine, branch, archived | `filament threads <chat>` (`--json`) | yes |
 | The letters between a chat and its threads and lead | `filament threads letters <chat>` | yes (asked first: a chat's letters are its words) |
-| A thread started as the chat's agent starts one | `filament threads start <chat> --brief <words>`, with `--title`, `--model`, `--provider`, `--effort`, `--folder`, `--on-machine <name>`, `--notify` | no |
+| A thread started as the chat's agent starts one | `filament threads start <chat> --brief <words>`, with `--title`, `--as <orchestrator>`, `--model`, `--provider`, `--effort`, `--folder`, `--on-machine <name>`, `--notify` | no |
 | A thread archived, brought back, detached | `filament chats archive <id> [--threads]`, `chats unarchive <id>`, `chats detach <id>` | no |
 | What a thread on another machine changed, onto its branch here now | `filament threads back <thread>` | no |
 

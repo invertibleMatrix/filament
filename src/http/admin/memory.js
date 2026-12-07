@@ -698,9 +698,9 @@ export function memoryRoutes(a) {
       "POST",
       "/memory/sessions/:id/delete",
       guard(async (r) => {
-        // The teams beside it go with it (team_v2_plan §9 Q9): each stopped first, then deleted with it. So do its
-        // flows (HarnessV4_Flow_Plan F4), each box at work stopped.
-        a.besides?.stopAll(r.params.id);
+        // What waited to reach its agent goes with it (app/result-delivery.js), and so do its flows
+        // (HarnessV4_Flow_Plan F4), each box at work stopped.
+        a.results?.drop(r.params.id);
         a.flows?.drop(r.params.id);
         // And what was kept behind its task graphs, and theirs (HarnessV4_TaskNotes_Plan E33, case 12).
         const beside = memory.archive?.besideOf?.(r.params.id) || [];

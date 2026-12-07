@@ -14,17 +14,17 @@ import { fakeH, textOf } from "./helpers/fake-dom.js";
 import { applyTasks, asMeant, briefText, carriedGraph, changedText, endText, graphView, jobs, launched, openGraphText, resumeText, runsAs, showText, sideApplied, spanClosed, spanOpened, taskEnded, taskMerged, threadEnded, threadsToClose, uncommittedRead, applyAsked } from "../src/core/task-graph.js";
 
 const AT = 1_000;
-/** @typedef {{ at?: number, crew?: import("../src/core/task-graph.js").Crew, resumable?: import("../src/core/task-graph.js").Resumable, turn?: number, kept?: any, threadOf?: any }} Opts */
+/** @typedef {{ at?: number, resumable?: import("../src/core/task-graph.js").Resumable, turn?: number, kept?: any, threadOf?: any }} Opts */
 /** One call that must go through. @param {any} g @param {any} input @param {Opts} [o] @returns {{ ok: true, graph: any, text: string, changed: boolean }} */
 const ok = (g, input, o = {}) => {
-  const r = applyTasks(g, input, { at: AT, crew: "agent", ...o });
+  const r = applyTasks(g, input, { at: AT, ...o });
   assert.ok(r.ok, r.ok ? "" : r.error);
   return /** @type {any} */ (r);
 };
 /** One call that must be refused: its words, the graph left as it was. @param {any} g @param {any} input @param {Opts} [o] */
 const no = (g, input, o = {}) => {
   const before = JSON.stringify(g);
-  const r = applyTasks(g, input, { at: AT, crew: "agent", ...o });
+  const r = applyTasks(g, input, { at: AT, ...o });
   assert.equal(r.ok, false, "refused");
   assert.equal(JSON.stringify(g), before, "the graph is left as it was");
   return r.ok ? "" : r.error;
@@ -41,7 +41,7 @@ const BRIEF = { goal: "parse() takes trailing commas", steps: ["Fix parse()"], a
 /** t1, a sub-agent's writer, merged and done; t2 of the planner's own needs it, and waits. */
 const mergedGraph = () => {
   let g = ok(null, { action: "add", goal: "Ship the parser", tasks: [{ id: "t1", name: "Fix the parser", by: "sub-agent", writes: ["src/parse.js"], ...BRIEF }, { id: "t2", name: "Document it", needs: ["t1"] }] }).graph;
-  g = /** @type {any} */ (launched(g, "t1", "sa-1", 2_000, String(runsAs(task(g, "t1"), "agent"))));
+  g = /** @type {any} */ (launched(g, "t1", "sa-1", 2_000, String(runsAs(task(g, "t1")))));
   g = /** @type {any} */ (taskEnded(g, "t1", END("sa-1", { files: FILES }), 3_000)).graph;
   const asked = /** @type {any} */ (applyAsked(g, "sa-1"));
   return /** @type {any} */ (taskMerged(asked.graph, "t1", FILES, 4_000));
@@ -61,7 +61,7 @@ describe("1: a start on a done task reopens it as a new round", () => {
     assert.deepEqual(graphView(r.graph)?.tasks.find((/** @type {any} */ t) => t.id === "t3")?.ready, false);
     // One box, with its rounds: the view says which round it is on.
     assert.deepEqual([graphView(r.graph)?.tasks.filter((/** @type {any} */ t) => t.id === "t1").length, graphView(r.graph)?.tasks[0].round], [1, 2]);
-    assert.match(showText(r.graph, "agent"), /\n- t1 "Map it" — running · round 2\n/);
+    assert.match(showText(r.graph), /\n- t1 "Map it" — running · round 2\n/);
     // Done again, the second round's record is its own; a third round counts on.
     const again = walk(r.graph, [{ action: "done", id: "t1", summary: "Mapped four." }, { action: "start", id: "t1" }]);
     assert.deepEqual([task(again, "t1").round, task(again, "t1").earlier.done], [3, { round: 2, summary: "Mapped four.", at: AT }]);
@@ -76,21 +76,21 @@ describe("1: a start on a done task reopens it as a new round", () => {
     assert.deepEqual([t1.state, t1.resume, t1.note, t1.round, t1.report, t1.merged, t1.summary, jobs(r.graph)], ["waiting", "sa-1", "Take tabs too", 2, null, null, "", [{ id: "t1", kind: "resume" }]]);
     assert.deepEqual(t1.earlier.done, { round: 1, summary: "Fixed parse().", at: 4_000, merged: { files: 1, added: 12, removed: 3 } });
     assert.equal(t1.earlier.agent, "sa-1");
-    assert.match(resumeText(r.graph, "t1", "agent"), /^\[Filament: the agent reopened task t1, which you had done \(Fixed parse\(\)\.\), for round 2\. The task is yours again: go on from where you stopped/);
-    assert.match(resumeText(r.graph, "t1", "agent"), /The agent's note for you: Take tabs too/);
+    assert.match(resumeText(r.graph, "t1"), /^\[Filament: the agent reopened task t1, which you had done \(Fixed parse\(\)\.\), for round 2\. The task is yours again: go on from where you stopped/);
+    assert.match(resumeText(r.graph, "t1"), /The agent's note for you: Take tabs too/);
     // fresh: a new one, the done round in its brief — its change is in the project it starts from.
     const anew = ok(g, { action: "start", id: "t1", fresh: true });
     assert.equal(anew.text, "Reopened t1 for round 2: a new sub-agent takes it once its needs are done and a slot is free, with the earlier rounds in its brief. t2 waits again, for t1's new round and its apply. 0 of 2 done · ready: t1.");
     assert.deepEqual([task(anew.graph, "t1").resume, jobs(anew.graph)], [null, [{ id: "t1", kind: "start" }]]);
-    assert.match(briefText(anew.graph, "t1", "agent"), /This task was done once — Fixed parse\(\)\. — and its planner reopened it for another round\.[\s\S]*Its change is merged into the project you start from: build on it, and do what this round asks\./);
+    assert.match(briefText(anew.graph, "t1"), /This task was done once — Fixed parse\(\)\. — and its planner reopened it for another round\.[\s\S]*Its change is merged into the project you start from: build on it, and do what this round asks\./);
     // Its end in the new round says it as any end does.
     const back = /** @type {any} */ (launched(anew.graph, "t1", "sa-2", 6_000, "sub-agent"));
     const done = /** @type {any} */ (taskEnded(back, "t1", END("sa-2", { files: FILES }), 7_000)).graph;
-    assert.match(endText(done, "t1", { crew: "agent" }), /^\[Filament: task t1 "Fix the parser" is ready: sub-agent sa-2/);
+    assert.match(endText(done, "t1"), /^\[Filament: task t1 "Fix the parser" is ready: sub-agent sa-2/);
   });
 
   // (fails before: yes — the same)
-  test("a change of a done task stays refused, saying a start reopens it; a step and a lead's own are not reopened", () => {
+  test("a change of a done task stays refused, saying a start reopens it; a step is not reopened", () => {
     const g = mergedGraph();
     assert.equal(no(g, { action: "change", tasks: [{ id: "t1", name: "x" }] }), "t1 is done — start it to reopen it, or add a new task for other work");
     const steps = walk(null, [{ action: "add", goal: "g", tasks: [{ id: "s1", name: "Step" }, { id: "a", name: "A", under: "s1" }] }, { action: "start", id: "a" }, { action: "done", id: "a", summary: "A done." }]);
@@ -159,11 +159,11 @@ describe("2: done, start and drop take tasks entries; a long name is cut, not re
   // (fails before: yes — a name past 120 characters was refused, and the model wrote the call again)
   test("asMeant: a name past 120 characters is cut, said as read as meant; goal, steps and acceptance keep their limits", () => {
     const long = `Fix ${"the parser ".repeat(14)}`.trim();
-    const r = asMeant({ action: "add", goal: "g", tasks: [{ id: "t1", name: long }] }, { crew: "agent" });
+    const r = asMeant({ action: "add", goal: "g", tasks: [{ id: "t1", name: long }] });
     const name = /** @type {any} */ (r.input).tasks[0].name;
     assert.deepEqual([name.length, name.endsWith("…"), r.said], [120, true, ["t1's name cut to 120 characters"]]);
     assert.equal(ok(null, r.input).graph.tasks[0].name, name);
-    const c = asMeant({ action: "change", tasks: [{ id: "t1", name: long }] }, { crew: "agent" });
+    const c = asMeant({ action: "change", tasks: [{ id: "t1", name: long }] });
     assert.deepEqual(c.said, ["t1's name cut to 120 characters"]);
     assert.equal(no(null, { action: "add", goal: "g", tasks: [{ id: "t1", name: "A", acceptance: "a".repeat(1001) }] }), "t1: acceptance is up to 1,000 characters (this one has 1,001)");
   });
@@ -237,27 +237,27 @@ describe("5: remembering", () => {
     // An add's needed_by changes the task it names.
     const nb = ok(c, { action: "add", tasks: [{ id: "t0", name: "First", needed_by: ["t1"] }] }, { turn: 16 }).graph;
     assert.deepEqual([task(nb, "t1").changedTurn, task(nb, "t0").addedTurn], [16, 16]);
-    const back = /** @type {string} */ (openGraphText(c, "agent"));
+    const back = /** @type {string} */ (openGraphText(c));
     assert.match(back, /\n- t1 "A" — ready · added turn 12\n/);
     assert.match(back, /\n- t2 "B, better" — ready · added turn 12, changed turn 15\n/);
     assert.match(back, /\nfilament_recall with a turn's number brings back what was said as a task was added or changed\.$/);
     // A show between compactions says none of it; a graph kept before the turns were kept, nothing.
-    assert.doesNotMatch(showText(c, "agent"), /turn 12/);
+    assert.doesNotMatch(showText(c), /turn 12/);
     const old = ok(null, { action: "add", goal: "g", tasks: [{ id: "t1", name: "A" }] }).graph;
     assert.equal(task(old, "t1").addedTurn, undefined);
-    assert.equal(openGraphText(old, "agent"), showText(old, "agent"));
+    assert.equal(openGraphText(old), showText(old));
   });
 
   // (fails before: yes — kept said counts alone: "keeps 2 notes, 1 file")
   test("after a compaction a task's line names what is kept behind it by title", () => {
     const g = ok(null, { action: "add", goal: "g", tasks: [{ id: "t1", name: "A" }] }).graph;
     const kept = { t1: { notes: 2, files: 1, titles: ["Design", "Checkpoint 1 · 14:02", "plan.md"] }, "": { notes: 1, files: 0, titles: ["Why"] } };
-    const back = /** @type {string} */ (openGraphText(g, "agent", kept));
+    const back = /** @type {string} */ (openGraphText(g, kept));
     assert.match(back, /\n- t1 "A" — ready · keeps "Design", "Checkpoint 1 · 14:02" and "plan.md"\n/);
     assert.match(back, /\nKept behind the graph itself: "Why"\.\n/);
-    assert.match(showText(g, "agent", kept), /\n- t1 "A" — ready · keeps 2 notes, 1 file\n/);
+    assert.match(showText(g, kept), /\n- t1 "A" — ready · keeps 2 notes, 1 file\n/);
     const many = { t1: { notes: 7, files: 0, titles: ["a", "b", "c", "d", "e", "f", "g"] } };
-    assert.match(/** @type {string} */ (openGraphText(g, "agent", many)), /keeps "a", "b", "c", "d", "e" and 2 more/);
+    assert.match(/** @type {string} */ (openGraphText(g, many)), /keeps "a", "b", "c", "d", "e" and 2 more/);
   });
 
   // (fails before: yes — nothing asked for the design behind a plan, which a compaction then lost)
@@ -280,7 +280,7 @@ describe("6: applied, not committed", () => {
     const g = mergedGraph();
     const read = /** @type {any} */ (uncommittedRead(g, ["src/parse.js", "README.md"]));
     assert.deepEqual(task(read, "t1").uncommitted, ["src/parse.js"]);
-    assert.match(showText(read, "agent"), /\n- t1 "Fix the parser" — done: Fixed parse\(\)\. · applied, not committed · by sub-agent/);
+    assert.match(showText(read), /\n- t1 "Fix the parser" — done: Fixed parse\(\)\. · applied, not committed · by sub-agent/);
     assert.match(ok(read, { action: "show", id: "t1" }).text, /\nApplied, not committed: src\/parse\.js is uncommitted in the folder\./);
     assert.deepEqual(graphView(read)?.tasks[0].uncommitted, ["src/parse.js"]);
     assert.equal(uncommittedRead(read, ["src/parse.js"]), null, "nothing moved");
@@ -296,12 +296,12 @@ describe("7: where a task's worker works, recorded at its launch", () => {
     const g = ok(null, { action: "add", goal: "g", tasks: [{ id: "t1", name: "Fix", by: "sub-agent", writes: ["src/parse.js"], ...BRIEF }, { id: "t2", name: "Own", writes: ["src/parse.js"] }] }).graph;
     const patch = /** @type {any} */ (launched(g, "t1", "sa-1", 2_000, "sub-agent", "patch"));
     assert.equal(task(patch, "t1").workspace, "patch");
-    assert.match(showText(patch, "agent"), /\n- t1 "Fix" — running on sa-1, in a patch of its own · by sub-agent/);
-    assert.match(showText(patch, "agent"), /t1 and t2 both write src\/parse\.js: whichever lands second merges three-way at its apply\./);
+    assert.match(showText(patch), /\n- t1 "Fix" — running on sa-1, in a patch of its own · by sub-agent/);
+    assert.match(showText(patch), /t1 and t2 both write src\/parse\.js: whichever lands second merges three-way at its apply\./);
     // In the folder, whatever the session's setting said: the two write in it at once.
     const folder = /** @type {any} */ (launched(g, "t1", "sa-1", 2_000, "sub-agent", "folder"));
-    assert.match(showText(folder, "agent"), /\n- t1 "Fix" — running on sa-1, in your folder · by sub-agent/);
-    assert.match(showText(folder, "agent"), /t1 and t2 both write src\/parse\.js, in your folder at once/);
+    assert.match(showText(folder), /\n- t1 "Fix" — running on sa-1, in your folder · by sub-agent/);
+    assert.match(showText(folder), /t1 and t2 both write src\/parse\.js, in your folder at once/);
     assert.equal(graphView(folder)?.tasks[0].workspace, "folder");
     assert.deepEqual(graphView(folder)?.tasks[0].mergesWith, [{ task: "t2", files: ["src/parse.js"], folder: true }]);
     // A launch that says none keeps none, as before.

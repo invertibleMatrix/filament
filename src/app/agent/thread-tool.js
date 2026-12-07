@@ -7,7 +7,7 @@
 // One tool of Filament's own, the same for both engines: the loop offers it, and a coding agent reaches it over Filament's
 // MCP server or as Cursor's custom tools (agent-tools.js). Offered to a harness chat's own agent while its
 // `loop.tools.thread` switch is on, which a thread at the deepest level is started with off (app/threads.js) — never to
-// a team's chat, a sub-agent, nor a chat of another machine's agents.
+// a sub-agent, nor a chat of another machine's agents.
 import { THREAD_LIMITS } from "../../core/threads.js";
 import { inNotice } from "../../core/notices.js";
 import { SUBAGENT_EFFORTS } from "../../core/schema.js";
@@ -15,7 +15,7 @@ import { fromJudged } from "../../adapters/agents/asks.js";
 import { SEND_COPY } from "./remote-agents.js";
 
 export const THREAD = "thread";
-/** A call where the chat starts no threads: no harness chat, a team's own, a sub-agent's, or another machine's agents'. */
+/** A call where the chat starts no threads: no harness chat, a sub-agent's, or another machine's agents'. */
 export const THREAD_OFF = "Not run: threads are started by a harness chat's own agent, and this is none.";
 /** A call made after the person switched the tool off for the chat. */
 export const THREAD_SWITCHED_OFF = "Not run: the person switched the thread tool off for this chat. Do the work here, or say in your answer which thread you would have started and why.";
@@ -25,10 +25,10 @@ export const THREAD_TOOL = Object.freeze({
   description:
     "Start a chat of its own linked to this one, for work that should stand apart and keep its own record: an advisor that reviews what you send it and remembers every earlier review, a worker that owns a part on another model, a project of its own in another folder. " +
     "Its first message is your brief (brief): say who leads, what it does, and what it sends back and when. The two of you write each other letters with Filament's envelope tool, no tag needed; the person sees both chats and may write in either. " +
-    "model, provider and effort pick what it runs on, as you would say them; each left out is this chat's. " +
+    "as makes it an orchestrator; model, provider and effort pick what it runs on, as you would say them; each left out is the orchestrator's, else this chat's. " +
     "It works on a branch of its own, in a git worktree made from this folder's last commit, so two threads never edit the same files and what is not committed here is not there; one that may only read works in this folder as it is. folder runs it in another folder, or in this one itself to share its files. " +
     "notify sends its first finished reply back to you as a letter; otherwise nothing comes back unless it writes. " +
-    "For a workstream (work that needs its own sub-agents, this chat's full permissions, its own model, many steps, or the person's attention along the way), not for a bounded job that ends in one answer (agent: a review, a search, one build step), nor for a large job a team does (team). " +
+    "For a workstream (work that needs its own sub-agents, this chat's full permissions, its own model, many steps, or the person's attention along the way), not for a bounded job that ends in one answer (agent: a review, a search, one build step). " +
     `Start only as many as you can keep track of, ${THREAD_LIMITS.perMessage} per message of the person's at most. ` +
     `Threads go ${THREAD_LIMITS.depth} levels deep: a thread may start threads of its own, and a thread's thread starts none. A thread the person has not written in counts its starts in its lead's ${THREAD_LIMITS.perMessage}; one they wrote in counts its own.`,
   input_schema: {
@@ -37,7 +37,8 @@ export const THREAD_TOOL = Object.freeze({
     properties: {
       title: { type: "string", description: `Its name in the left bar, ${THREAD_LIMITS.title} characters at most. Left out: the brief's first line.` },
       brief: { type: "string", description: `Its first message, your words: its role, its task, who leads, what it sends back and when. ${THREAD_LIMITS.brief} characters at most.` },
-      model: { type: "string", description: "The model it runs on, as you'd say it. Left out: this chat's model." },
+      as: { type: "string", description: "An orchestrator preset for the thread (such as orchestrator or bughunter). Left out: a standard agent." },
+      model: { type: "string", description: "The model it runs on (or an orchestrator preset when as is omitted, or its backing model when as is set), as you'd say it. Left out: the orchestrator's or this chat's model." },
       provider: { type: "string", description: "Who serves that model (a provider or a coding agent), where several do. Left out: this chat's, where it serves the model." },
       effort: { type: "string", enum: [...SUBAGENT_EFFORTS], description: "How hard it thinks (the highest level its model takes at or below it); model: its model's own. Left out: this chat's." },
       folder: { type: "string", description: "The whole path of the folder it works in. Left out: a git worktree of its own beside this chat's folder, on the branch thread/<its title>, or this chat's folder where it is in no git repository. This chat's own folder: its files as they are, shared with this chat. Another folder is judged as a write there would be; one that is no project yet, or is not there, asks the person first, Full access aside." },
@@ -282,7 +283,7 @@ const thereWords = (t, m) => {
  * A thread started, as the tool's answer and `filament threads start` say it: its title and chat, the model it runs on
  * and how hard it thinks, and where it works. @param {import("../threads.js").ThreadStarted} t
  */
-export const startedWords = (t) => `Started the thread "${t.title}" (${t.id}) on ${t.model}${t.effort ? ` at ${t.effort} effort` : ""}${t.machine ? thereWords(t, t.machine) : whereWords(t)}`;
+export const startedWords = (t) => `Started the thread "${t.title}" (${t.id})${t.meta ? ` as ${t.meta.name} (@${t.meta.tag})` : ""} on ${t.model}${t.effort ? ` at ${t.effort} effort` : ""}${t.machine ? thereWords(t, t.machine) : whereWords(t)}`;
 
 /** What comes back from a thread by itself, as its starter is told. @param {import("../threads.js").ThreadStarted} t */
 const backWords = (t) => (t.notify ? "Its first finished reply comes back to you as a letter." : "Nothing comes back by itself: it writes you when its brief says to.");
@@ -308,7 +309,7 @@ export async function threadCall(input, at, ctx = {}) {
   if (at.on && !at.on()) return no(THREAD_SWITCHED_OFF);
   try {
     const t = await at.start(
-      { title: input?.title, brief: input?.brief, model: input?.model, provider: input?.provider, effort: input?.effort, folder: input?.folder, notify: input?.notify === true, machine: input?.machine },
+      { title: input?.title, as: input?.as, brief: input?.brief, model: input?.model, provider: input?.provider, effort: input?.effort, folder: input?.folder, notify: input?.notify === true, machine: input?.machine },
       ctx,
     );
     return {

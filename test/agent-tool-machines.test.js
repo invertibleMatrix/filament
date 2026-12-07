@@ -19,7 +19,7 @@ import { BACKGROUND_COMMAND_TOOL, createBackgroundCommands } from "../src/app/ag
 import { HAND_TOOLS } from "../src/adapters/tools/hands.js";
 import { THREAD_TOOL_THERE } from "../src/app/agent/thread-tool.js";
 import { anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
-import { asV116Tools, asV119Tools, asV122Tools } from "./helpers/team.js";
+import { asV116Tools, asV119Tools, asV122Tools } from "./helpers/words-then.js";
 
 const sha = (/** @type {unknown} */ x) => createHash("sha256").update(JSON.stringify(x)).digest("hex");
 // The tools a Filament with no agents' machine sends, whole: main's, byte for byte (version 105's, pinned again as main's
@@ -42,8 +42,8 @@ const COMMAND_MACHINE_KEYS = ["machine", "cwd"];
 const OWN_BASH_BACKGROUND = /** @type {any} */ (HAND_TOOLS.find((t) => t.name === "bash_background"));
 /** A tool as a coding agent's list gives it, in the shape the loop's are. @param {any} t */
 const asDefined = (t) => ({ name: t.name, description: t.description, input_schema: t.inputSchema });
-const OWN_KEYS = ["description", "prompt", "subagent_type", "saved_agent", "model", "provider", "effort", "run_in_background", "agent_id", "stop", "apply_changes", "overlap", "mark_applied", "sync", "context", "changes", "attach", "list_models"];
-const CODER_KEYS = ["description", "prompt", "subagent_type", "saved_agent", "model", "provider", "effort", "run_in_background", "agent_id", "stop", "apply_changes", "overlap", "mark_applied", "sync", "task", "context", "changes", "attach", "list_models"];
+const OWN_KEYS = ["description", "prompt", "subagent_type", "saved_agent", "model", "provider", "effort", "run_in_background", "agent_id", "stop", "apply_changes", "overlap", "reason", "mark_applied", "sync", "context", "changes", "attach", "check", "list_models"];
+const CODER_KEYS = ["description", "prompt", "subagent_type", "saved_agent", "model", "provider", "effort", "run_in_background", "agent_id", "stop", "apply_changes", "overlap", "reason", "mark_applied", "sync", "task", "context", "changes", "attach", "check", "list_models"];
 const MACHINE_KEYS = ["machine", "cwd", "list_machines"];
 /** @type {import("../src/app/agent/tools.js").Askable[]} */
 const ASKS = [
@@ -59,7 +59,7 @@ const storeOf = (rows) => {
 };
 
 test("the version is 107", () => {
-  assert.equal(PROMPT_VERSION, 140);
+  assert.equal(PROMPT_VERSION, 141);
 });
 
 // (fails before: no — it guards that a Filament with no agents' machine sends the agent tool it always sent, byte for
@@ -101,7 +101,7 @@ describe("no machine kept for its agents: the tool as it was", () => {
 // (fails before: yes — the agent tool had no machine, list_machines or cwd, and its text never said a sub-agent could run
 // on another machine, though a launch there was taken: no model knew to ask for one)
 describe("a machine kept for its agents: machine, list_machines and cwd", () => {
-  test("the loop's agent tool: its three fields after its own, its sentence after its text; a lead's has none", () => {
+  test("the loop's agent tool: its three fields after its own, its sentence after its text", () => {
     const agent = loopToolArgs({ machines: true }).find((t) => t.name === "agent");
     assert.notEqual(agent, AGENT_TOOL);
     assert.ok(Object.isFrozen(agent));
@@ -115,8 +115,6 @@ describe("a machine kept for its agents: machine, list_machines and cwd", () => 
     const named = loopToolArgs({ machines: true, asks: ASKS }).find((t) => t.name === "agent");
     assert.ok(named.description.startsWith(`${TOOL_TEXT.agent} ${TOOL_TEXT.agentMachine}\n\n${TOOL_TEXT.agentAsk} `), named.description);
     assert.deepEqual(Object.keys(named.input_schema.properties), [...OWN_KEYS, ...MACHINE_KEYS]);
-    const lead = loopToolArgs({ machines: true, lead: true, graph: true });
-    assert.equal(sha(lead), sha(loopToolArgs({ lead: true, graph: true })), "a lead launches its team's members, never on another machine");
   });
 
   test("a coding agent's copy: the same fields and sentence, under 2,048 characters, its session's word another", () => {
@@ -161,7 +159,7 @@ describe("a machine kept for its agents: machine, list_machines and cwd", () => 
     /** @type {any[]} */
     let rows = [];
     const store = { reads: 0, list: () => (store.reads++, rows.map(({ token: _t, ...m }) => m)) };
-    const tools = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: createAgentTurns(), subagents: () => /** @type {any} */ ({ offer: () => ({ asks: [] }) }), membersOf: () => null, machines: /** @type {any} */ (store) });
+    const tools = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: createAgentTurns(), subagents: () => /** @type {any} */ ({ offer: () => ({ asks: [] }) }), machines: /** @type {any} */ (store) });
     const ctx = /** @type {any} */ ({ cwd: tmpdir(), upstream: "claude-code", chain: "c1", turn: null, graph: false, launch: true });
     const agentOf = () => /** @type {any} */ (tools.list(ctx).find((t) => t.name === "agent"));
     const none = agentOf();
@@ -173,7 +171,7 @@ describe("a machine kept for its agents: machine, list_machines and cwd", () => 
     const kept = agentOf();
     assert.deepEqual(Object.keys(kept.inputSchema.properties), [...CODER_KEYS, ...MACHINE_KEYS]);
     assert.ok(kept.description.endsWith(TOOL_TEXT.agentMachine));
-    // A call given no agent tool (a sub-agent's, a lead's) never reads the store.
+    // A call given no agent tool (a sub-agent's) never reads the store.
     const before = store.reads;
     tools.list(/** @type {any} */ ({ ...ctx, launch: false }));
     assert.equal(store.reads, before);
@@ -186,7 +184,7 @@ describe("a machine kept for its agents: machine, list_machines and cwd", () => 
     let rows = [remote("Mac", "full"), remote("Mac", "agent")];
     const store = { reads: 0, list: () => (store.reads++, rows.map(({ token: _t, ...m }) => m)) };
     const thread = /** @type {any} */ ({ starts: () => true, on: () => true });
-    const tools = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: createAgentTurns(), subagents: () => /** @type {any} */ ({ offer: () => ({ asks: [] }) }), membersOf: () => null, machines: /** @type {any} */ (store), thread });
+    const tools = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: createAgentTurns(), subagents: () => /** @type {any} */ ({ offer: () => ({ asks: [] }) }), machines: /** @type {any} */ (store), thread });
     const ctx = /** @type {any} */ ({ cwd: tmpdir(), upstream: "claude-code", chain: "c1", turn: null, graph: false, launch: true, thread: true });
     const threadOf = (/** @type {any} */ c) => /** @type {any} */ (tools.list(c).find((t) => t.name === "thread"));
     for (const c of [ctx, { ...ctx, launch: false }]) {
@@ -204,7 +202,7 @@ describe("a machine kept for its agents: machine, list_machines and cwd", () => 
   test("a chat whose meta cannot be read is taken as another machine's agents': its agent tool offers no machine", () => {
     const store = { list: () => [remote("Mac", "full"), remote("Mac", "agent")].map(({ token: _t, ...m }) => m) };
     const memory = /** @type {any} */ ({ archive: { metaOf: () => { throw new SyntaxError("Unexpected token } in JSON at position 3"); } } });
-    const tools = createAgentTools({ memory, memoryToolsOn: () => false, graphs: () => null, turns: createAgentTurns(), subagents: () => /** @type {any} */ ({ offer: () => ({ asks: [] }) }), membersOf: () => null, machines: /** @type {any} */ (store) });
+    const tools = createAgentTools({ memory, memoryToolsOn: () => false, graphs: () => null, turns: createAgentTurns(), subagents: () => /** @type {any} */ ({ offer: () => ({ asks: [] }) }), machines: /** @type {any} */ (store) });
     const tool = /** @type {any} */ (tools.list(/** @type {any} */ ({ cwd: tmpdir(), upstream: "claude-code", chain: "c1", turn: null, graph: false, launch: true })).find((t) => t.name === "agent"));
     assert.deepEqual(Object.keys(tool.inputSchema.properties), CODER_KEYS);
   });
@@ -216,10 +214,10 @@ describe("c-tools, no machine kept for its agents: the commands' tools as they w
   test("bash_background, whole, in every set; background_command as it is defined", () => {
     assert.equal(sha(asV122Tools(OWN_BASH_BACKGROUND)), BASH_BACKGROUND_SHA);
     assert.deepEqual(Object.keys(OWN_BASH_BACKGROUND.input_schema.properties), BASH_BACKGROUND_KEYS);
-    for (const set of [loopToolArgs({}), loopToolArgs({ machines: false }), loopToolArgs({ machines: false, disabled: ["agent"] }), loopToolArgs({ machines: true, lead: true })])
+    for (const set of [loopToolArgs({}), loopToolArgs({ machines: false }), loopToolArgs({ machines: false, disabled: ["agent"] })])
       assert.equal(set.find((t) => t.name === "bash_background"), OWN_BASH_BACKGROUND);
     assert.deepEqual(Object.keys(BACKGROUND_COMMAND_TOOL.input_schema.properties), BACKGROUND_COMMAND_KEYS);
-    const tools = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: createAgentTurns(), subagents: () => /** @type {any} */ ({ offer: () => ({ asks: [] }) }), membersOf: () => null, machines: /** @type {any} */ (storeOf([remote("Mac", "full")])), commands: createBackgroundCommands() });
+    const tools = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: createAgentTurns(), subagents: () => /** @type {any} */ ({ offer: () => ({ asks: [] }) }), machines: /** @type {any} */ (storeOf([remote("Mac", "full")])), commands: createBackgroundCommands() });
     const offered = tools.list(/** @type {any} */ ({ cwd: tmpdir(), upstream: "claude-code", chain: "c1", turn: null, graph: false, launch: true })).find((t) => t.name === "background_command");
     assert.equal(JSON.stringify(asDefined(offered)), JSON.stringify(BACKGROUND_COMMAND_TOOL), "the person's device alone: as it was");
   });
@@ -228,7 +226,7 @@ describe("c-tools, no machine kept for its agents: the commands' tools as they w
 // (fails before: yes — bash_background and background_command took no machine: a command ran on this machine alone, and
 // no text said it could run on another)
 describe("c-tools, a machine kept for its agents: machine and cwd on the commands' tools", () => {
-  test("bash_background: its two fields after its own, its sentence after its text, on its own switch; a lead's has none", () => {
+  test("bash_background: its two fields after its own, its sentence after its text, on its own switch", () => {
     const bg = /** @type {any} */ (loopToolArgs({ machines: true }).find((t) => t.name === "bash_background"));
     assert.notEqual(bg, OWN_BASH_BACKGROUND);
     assert.ok(Object.isFrozen(bg));
@@ -246,15 +244,14 @@ describe("c-tools, a machine kept for its agents: machine and cwd on the command
     const noBg = loopToolArgs({ machines: true, disabled: ["bash_background"] });
     assert.ok(!noBg.some((t) => t.name === "bash_background"));
     assert.equal(noBg.find((t) => t.name === "agent"), agent);
-    assert.equal(sha(loopToolArgs({ machines: true, lead: true, graph: true })), sha(loopToolArgs({ lead: true, graph: true })), "a lead's commands run here");
     assert.ok(TOOL_TEXT.commandMachine.length < 300, "one short sentence");
   });
 
-  test("a coding agent's background_command: the same two fields and sentence, the store read once a list, none for a lead", () => {
+  test("a coding agent's background_command: the same two fields and sentence, the store read once a list", () => {
     /** @type {any[]} */
     let rows = [remote("Mac", "full"), remote("Mac", "agent")];
     const store = { reads: 0, list: () => (store.reads++, rows.map(({ token: _t, ...m }) => m)) };
-    const tools = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: createAgentTurns(), subagents: () => /** @type {any} */ ({ offer: () => ({ asks: [] }), asks: () => [] }), membersOf: () => null, machines: /** @type {any} */ (store), commands: createBackgroundCommands() });
+    const tools = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: createAgentTurns(), subagents: () => /** @type {any} */ ({ offer: () => ({ asks: [] }), asks: () => [] }), machines: /** @type {any} */ (store), commands: createBackgroundCommands() });
     const ctx = /** @type {any} */ ({ cwd: tmpdir(), upstream: "claude-code", chain: "c1", turn: null, graph: false, launch: true });
     const list = tools.list(ctx);
     assert.equal(store.reads, 1, "one read for the agent tool and background_command both");
@@ -263,9 +260,6 @@ describe("c-tools, a machine kept for its agents: machine and cwd on the command
     assert.deepEqual(Object.keys(bg.inputSchema.properties), [...BACKGROUND_COMMAND_KEYS, ...COMMAND_MACHINE_KEYS]);
     assert.equal(JSON.stringify(bg.inputSchema.properties.machine), JSON.stringify(COMMAND_MACHINE_FIELDS.machine));
     assert.deepEqual(Object.keys(/** @type {any} */ (list.find((t) => t.name === "agent")).inputSchema.properties).slice(-3), MACHINE_KEYS);
-    // A team's lead runs its commands here: its background_command is the tool as it was.
-    const lead = tools.list(/** @type {any} */ ({ ...ctx, launch: false, team: true })).find((t) => t.name === "background_command");
-    assert.equal(JSON.stringify(asDefined(lead)), JSON.stringify(BACKGROUND_COMMAND_TOOL));
     rows = [];
     assert.equal(JSON.stringify(asDefined(tools.list(ctx).find((t) => t.name === "background_command"))), JSON.stringify(BACKGROUND_COMMAND_TOOL), "none kept again: as it was");
   });

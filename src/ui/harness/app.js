@@ -1,6 +1,6 @@
 // @ts-check
 // The harness application: the shell's frames filled with the three regions, the hash router (`#/` a new task,
-// `#/task/<chainId>` a session — `/plan`, `/team` or `/side` after it, its view; settings and the control room
+// `#/task/<chainId>` a session — `/plan` or `/side` after it, its view; settings and the control room
 // arrive with their screens and render the conversation meanwhile), and the turn's conductor — send (a plain message, a
 // resume, or a steer into a live run's mailbox), the stream into the transcript, the run's events onto the
 // same turn, the footer from the record, stop, fork, open. A task is a native session (HarnessV2 §3): the
@@ -29,7 +29,6 @@ import { fileWords, rewindButton, turnsWords } from "./conversation/rewound.js";
 import { askOf, askQuestion, carryChoices, switchChoices, switchNowCard, switchRunsLine, withoutAsked } from "./conversation/interaction.js";
 import { createStatusCapsule, createStatusPanel } from "./conversation/status-panel.js";
 import { waitingOn } from "./conversation/waiting-on.js";
-import { createChargeBand } from "./conversation/in-charge.js";
 import { turnNow, waitsForYou } from "./lib/overview.js";
 import { deskRoute, mergeKey } from "./lib/desk.js";
 import { HERE, folderKey, readPlaces, runOnTune, startThere, worksInFolder } from "./lib/run-on.js";
@@ -59,11 +58,9 @@ import { createPlanWatch } from "./lib/plan-watch.js";
 import { huntBrief } from "./views/task-graph.js";
 import { askOpenAgain, keepSealed, planOf } from "./views/plan.js";
 import { createDecisions, dockKeys } from "./conversation/decisions.js";
-import { asksYou, carryOnWords, compactionCount, crewOf, engineStamp, leadingTeam, ownLast, readingTeam, rebuildCost, sentBackWords, switchWait, toldWords, yourAsk } from "./lib/team.js";
-import { openBrief } from "./views/brief.js";
-import { PICKS_PREF, picksOf } from "./lib/brief.js";
+import { asksYou, carryOnWords, ownLast, sentBackWords, yourAsk } from "./lib/agent-words.js";
 import { familyName, locate, prettyModel, priceLine } from "./lib/families.js";
-import { NO_SESSION_YET, SIDE_EFFORTS, isGuest, ownGearPaths, rowIcon, sideTeamItem } from "./lib/side.js";
+import { NO_SESSION_YET, SIDE_EFFORTS, isGuest, ownGearPaths, rowIcon } from "./lib/side.js";
 import { craftOpenedWords, craftLineOf } from "./lib/craft.js";
 import { chatReleased, chatsToLet, keptOf, noteUnseenTurn, readSince, readsOnShow, releasesWithChat } from "./lib/release.js";
 import { pageShown, whenPageShown, stillWhileHidden } from "./lib/page-shown.js";
@@ -82,7 +79,7 @@ import { refreshBrowser, renderBrowser, setBrowserViewOnly } from "./panes/brows
 import { renderRun, refreshRun, showRunPart } from "./panes/run-pane.js";
 import { renderNextRequest, refreshNextRequest, draftMoved } from "./panes/next-request.js";
 import { refreshFiles, renderFiles } from "./panes/files.js";
-import { fileWhere, parseThreadTabId, resultTabId, threadTabId } from "./panes/pane-data.js";
+import { fileWhere, parseThreadTabId, threadTabId } from "./panes/pane-data.js";
 import { showLines } from "./panes/code-viewer.js";
 import { renderThreadPane, threadOnceListed } from "./panes/thread.js";
 import { renderControlRoom } from "./control-room.js";
@@ -96,7 +93,7 @@ import { copyText } from "./lib/clipboard.js";
 import { crashNoticeOf, addressWithoutCrash, CRASH_NOTICE_MS } from "./lib/crash-notice.js";
 import { standInWords, threadHeadOf } from "./lib/thread-head.js";
 import { threadsWaiting } from "./lib/thread-letters.js";
-import { branchWords, compactionWords, compactionFacts, firstMessageName, fromAgentsWords, threadsLinked, pauseOf, keptToast, againOf, agentQueuesWords, agentTakesWords, placeName, rowMoment, forkTreeWords, possessive, steerForkOf, STEER_FORK_USAGE, steerForkRefusal, turnRecord } from "./lib/labels.js";
+import { branchWords, compactionWords, compactionFacts, firstMessageName, fromAgentsWords, threadsLinked, pauseOf, keptToast, againOf, agentQueuesWords, agentTakesWords, placeName, rowMoment, forkTreeWords, steerForkOf, STEER_FORK_USAGE, steerForkRefusal, turnRecord } from "./lib/labels.js";
 import { moveSheet } from "./move-sheet.js";
 import { stopReached, runToForce, forceOutcome } from "./lib/stops.js";
 import { watchLive, LIVE_QUIET_MS } from "./lib/live-watch.js";
@@ -133,24 +130,19 @@ import { matchShortcut } from "./shortcuts.js";
 import { chipActions } from "./conversation/tools/layout.js";
 import { guideHands } from "./conversation/turn.js";
 import { applyFailure, createSubagentStore, drewIn, drewKept, madeIn, poolSeatsNow, rebaseFailure, subagentRoutes } from "./lib/subagents.js";
-import { RESUME_WORDS, besideRoutes, createBesideStore, resultAttachment, workersWords } from "./lib/beside.js";
-import { FLOW_TEAM_CHAT, FLOW_USAGE, FLOW_WORD, createFlowList, flowItem, flowRoutes, flowWordsOf, isFlowTeam } from "./lib/flow.js";
+import { FLOW_USAGE, FLOW_WORD, createFlowList, flowItem, flowRoutes, flowWordsOf } from "./lib/flow.js";
 import { createFlowCards, createFlowDock, createFlowPane, createFlowStatus } from "./views/flow.js";
 import { createWorkPane } from "./views/agent-work.js";
 import { workOf } from "./lib/agent-work.js";
 import { openBoxSheet, openSaveSheet } from "./views/flow-sheet.js";
-import { renderResultPane } from "./panes/team-result.js";
-import { createBoardStore } from "./lib/boards.js";
-import { besideActions } from "./conversation/beside-marks.js";
 import { sideActions } from "./conversation/side-offer.js";
 import { heldActions, heldGone } from "./conversation/held-launch.js";
 import { routineActions } from "./conversation/routine-card.js";
-import { JUST_DO_TEXT, PLAN_GO_TEXT, PLAN_TEAM_CHAT, planSendText, planWordsOf } from "./lib/plan-ask.js";
+import { JUST_DO_TEXT, PLAN_GO_TEXT, planSendText, planWordsOf } from "./lib/plan-ask.js";
 import { poolFamilies, poolLine, poolNext, poolPatch, poolRows } from "./lib/pool.js";
 import { onBus } from "./lib/bus.js";
 import { gitMovedFor } from "./lib/git-moved.js";
 import { holdWhileShown } from "../lib/put-away.js";
-import { TEAMS_OFF, teamsOn } from "../lib/teams-on.js";
 import { followTurnMemory } from "../lib/claims.js";
 import { followEngine } from "../lib/engine.js";
 import { accountName, followAccounts, noticeOf, othersOf, resetOutcomeWords } from "../lib/accounts.js";
@@ -160,9 +152,11 @@ import { openSshSetup } from "./ssh-setup.js";
 import { openInstall } from "./install-sheet.js";
 import { openWelcome, stepAt, tourOpensItself, keysIn } from "./views/welcome.js";
 import { tourCardShows } from "./lib/tour-notice.js";
+import { movedLines } from "./lib/moved-notice.js";
 import { createCoach } from "./coach/coach.js";
 import { keepCodingAgents } from "./lib/coding-agents.js";
-import { createAgentCardList, cardMarksKept, teamUsesIn, usesIn } from "./lib/agent-cards.js";
+import { createAgentCardList, cardMarksKept, tagOf, usesIn } from "./lib/agent-cards.js";
+import { clearChange, pickChange } from "./lib/meta-switch.js";
 import { createHeldAsks } from "./lib/held-asks.js";
 import { store } from "../lib/store.js";
 import { createClosedCards } from "./lib/closed-cards.js";
@@ -461,7 +455,7 @@ function paintAgents() {
   paintBand();
   const chat = chatOf(state.currentId);
   const chain = String(chat?.chainId || "");
-  const words = agentsMark(chain && subagentStore.chainId() === chain ? subagentStore.rows() : [], atWork(chain, chat));
+  const words = agentsMark(chain && subagentStore.chainId() === chain ? subagentStore.rows() : []);
   rail.mark("changes", words);
   paneButtons?.mark("changes", words);
 }
@@ -583,25 +577,6 @@ const rail = createPaneHost(shell.paneHost, {
       const r = subagentStore.row(id) || subagentStore.own().find((g) => g.id === id) || null;
       return r ? { label: isGuest(r) ? r.agent || "Agent" : r.card?.name || r.description || "Agent", icon: rowIcon(r) } : null;
     },
-  },
-  // A team's result beside the chat (team_v2_plan §10 O3, Open beside): read once; its foot follows its card's row.
-  result: {
-    render: (body, id) =>
-      renderResultPane(body, {
-        // A tab the page opens again at its start is drawn before the chat is read: nothing is asked of no chat, and
-        // the pane reads again once the teams beside are read.
-        load: () => {
-          const chain = besideStore.knownChat(id)?.main || besideStore.chainId();
-          return chain ? besideRoutes(chain).result(id) : Promise.reject(new Error("its chat is still opening"));
-        },
-        row: () => besideStore.row(id),
-        watch: (fn) => besideStore.onChange(fn),
-        send: () => besideIO.notify(id),
-        verify: () => besideIO.verify(id),
-        ask: () => besideIO.open(id),
-        openFile: (where) => chipActions.open?.(where.replace(/:\d+(?:[-–]\d+)?$/, "")),
-      }),
-    label: (id) => besideStore.row(id)?.team.name || besideStore.knownChat(id)?.name || null,
   },
   onClosed: (id) => { if (id === "outputs") store.set(OUTPUTS_CLOSED, "1"); },
   // Pop out (BS4): a tab in a window of its own; in a popped window, its one tab, its Follow the main window — turned
@@ -785,59 +760,18 @@ chipActions.readFile = (path) => {
 // The open session's sub-agents (HarnessV3 §15 item 86): one store feeds the status panel, the Agents widget and the
 // transcript's chips; each opens a sub-agent's conversation in the viewer.
 const subagentStore = createSubagentStore();
-// The teams beside the open chat (team_v2_plan §5.3, §5.4): the Team tab's cards and the transcript's marks read them.
-const besideStore = createBesideStore();
-// The working ones' live boards on the Teams tab (team_v2_plan §10 O2): each team chat's workers, kept live by the bus,
-// where its lead is and the room on every model, read again every few seconds while the tab shows.
-const boardStore = createBoardStore({
-  list: (tid) => subagentRoutes(tid).list(),
-  lead: (main, tid) => besideRoutes(main).lead(tid),
-  slots: () => api("/subagents/slots"),
-  // Wherever the Agents tab shows: a team on the side is a row there, its crew under it (U13-D5).
-  shown: () => views.shows("side") && document.visibilityState === "visible",
-});
-onBus((msg) => boardStore.heard(msg));
 // Your saved agents (HarnessV4_Tasks E15 step 2): the `@` panel lists them, a tag at a message's start asks one, and
 // the Agents tab beside the chat holds the conversations of those asked in the open session.
 const agentCards = createAgentCardList();
-/**
- * Every team, for a chat whose settings are not read — a new chat's, before its first message makes its session: its
- * message names teams too (the copies hunt of 10-23: "@bug-hunter" there was held as no agent's, then sent unsaid).
- * Read at the start and again when a team is saved. @type {{ key: string, name: string }[]}
- */
-let teamsKnown = [];
-/** Every team as Library holds it, its lead's and its workers' models and efforts with it: Who runs on what's. @type {any[]} */
-let teamsWhole = [];
-const readTeams = () =>
-  api("/teams")
-    .then((/** @type {any} */ t) => {
-      teamsWhole = [...(t?.shipped || []), ...(t?.saved || [])].filter((/** @type {any} */ x) => x && x.key);
-      teamsKnown = teamsWhole.map((/** @type {any} */ x) => ({ key: String(x.key), name: String(x.name || x.key) }));
-    })
-    .catch(() => {});
-/**
- * The teams a chat's message may name: its settings' list, else every team; none while Settings › Experimental's Teams
- * switch is off (src/ui/lib/teams-on.js). @param {any} chat @returns {any[]}
- */
-const teamsOf = (chat) => {
-  if (!teamsOn(state.config)) return [];
-  const e = chat?.view?.settings?.engine;
-  return Array.isArray(e?.teams) ? e.teams : teamsKnown;
-};
-/**
- * The teams a chat may send or put in charge, from its engine as the page last read it: none while Settings ›
- * Experimental's Teams switch is off. The engine's own list stays whole: a team that leads a chat is drawn from it.
- * @param {any} engine @returns {any[]}
- */
-const sendable = (engine) => (teamsOn(state.config) && Array.isArray(engine?.teams) ? engine.teams : []);
 // What you type to an agent that still works (HarnessV4_Tasks E15 step 5, AG-101): held, and sent once it answers —
 // from its thread in the Sub Agents tab, the Agents tab beside the chat or the sheet, whichever shows it.
 const heldAsks = createHeldAsks();
 /**
  * Whom the open chat's main agent may ask by itself, as the Sub Agents tab's foot row reads and writes it (HarnessV4_Tasks E15
  * step 3, AG-44): the chat's own list, or its project's, else the ticks on the cards — read here so a tick shows at
- * once. A coding agent's chat has it too: its agent asks through Filament's agent tool. Null for a chat not made yet
- * (its Start board has the row).
+ * once. A coding agent's chat has it too: its agent asks through Filament's agent tool. The chat's orchestrator's list
+ * (its Worker agents it may use) stands over the project's and the Library's, as the server reads it (subagents.js
+ * `asksOf`), and the chat's own over it. Null for a chat not made yet (its Start board has the row).
  * @returns {import("./widgets/may-ask.js").MayAsk | null}
  */
 const mayAskOf = () => {
@@ -847,24 +781,23 @@ const mayAskOf = () => {
   const from = String(st.sources?.["subagents.ask"] || "");
   const own = from === "session";
   const kept = Array.isArray(st.flat?.["subagents.ask"]) ? st.flat["subagents.ask"] : [];
+  const meta = activeMetaCard(chat);
+  const metaAsk = Array.isArray(meta?.workers?.ask) ? meta.workers.ask : null;
   /** @param {{ patch?: any, unset?: string[] }} change */
   const write = async (change) => {
     await writeSessionSettings(chat, change);
     views.side.paint();
   };
   return {
-    tags: own || from === "project" ? kept : agentCards.asks(),
-    sub: own ? "this chat's own" : from === "project" ? "this project's own" : MAY_ASK_SUB,
+    tags: own ? kept : metaAsk || (from === "project" ? kept : agentCards.asks()),
+    sub: own ? "this chat's own" : metaAsk ? `as ${meta?.name} sets it` : from === "project" ? "this project's own" : MAY_ASK_SUB,
     own,
     cards: agentCards.all(),
-    defaults: agentCards.asks(),
+    defaults: metaAsk || agentCards.asks(),
+    ...(metaAsk ? { defaultBy: `As ${meta?.name} sets it` } : {}),
     off: mayAskOff(st, chipActions.outsideClient?.() || null),
     onChange: (tags) => void write({ patch: setPath("subagents.ask", tags) }),
     onDefault: () => void write({ unset: ["subagents.ask"] }),
-    // As the team tool reads them (the engine answer's `agentTeams`): a team that is gone stands in no list, and none
-    // while teams are off.
-    teams: teamsOn(state.config) ? teamNames(st.engine?.agentTeams) : [],
-    onTeams: () => { location.hash = routeFor("library", { page: "agents" }); },
   };
 };
 /** The gear's paths this chat holds of its own (lib/side.js `ownGearPaths`). @param {any} chat @returns {string[]} */
@@ -895,8 +828,6 @@ async function resetChatAgents() {
   if (await writeSessionSettings(c, { unset })) toast("This chat's agents run as Library sets them again");
   views.side.paint();
 }
-/** The teams a list names (`subagents.teams`, by key), by their names; a key no team has, as it is. @param {unknown} keys */
-const teamNames = (keys) => (Array.isArray(keys) ? keys.map((k) => teamsKnown.find((t) => t.key === String(k))?.name || String(k)) : []);
 /**
  * The session's main agent, for a thread's "Send to main agent" (HarnessV4_Tasks E15 step 5, BW-8): what it does now,
  * the outside client that writes its turns where one does, and its turn begun through the page's own send — the one
@@ -977,7 +908,7 @@ const stopSubagent = (id) => {
 };
 /**
  * A row of the Agents tab deleted, the person asked once (the owner's ask of 10-23: "right click threads in Agents tab
- * and be able to delete those for cleanup"): an agent's thread, a team's chat on the side, or a flow with what it ran.
+ * and be able to delete those for cleanup"): an agent's thread, or a flow with what it ran.
  * Its list is read again. → whether it went.
  * @param {import("./lib/side.js").ThreadDrop} d
  */
@@ -988,20 +919,15 @@ async function removeThread(d) {
   if (!yes) return false;
   try {
     if (d.kind === "agent") await subagentRoutes(chainId).remove(d.id);
-    else if (d.kind === "team") await besideRoutes(chainId).remove(d.id);
     else await flowRoutes(chainId).remove(d.id, { runs: true });
   } catch (e) {
     toast(errText(e), "err");
     return false;
   }
   if (d.kind === "agent") subagentStore.refresh();
-  else if (d.kind === "team") {
-    besideStore.refresh();
-    sidebar.load();
-  } else {
+  else {
     flowList.drop(d.id);
     subagentStore.refresh();
-    besideStore.refresh();
   }
   toast(d.done);
   return true;
@@ -1346,8 +1272,8 @@ chipActions.visualWords = (text) => composer.add(text);
 chipActions.madeOf = (id, exchange) => madeIn(subagentStore.row(id), chatOf(state.currentId) || {}, id, exchange);
 chipActions.openArtifact = (name) => rail.openArtifactTab(name);
 // An envelope's card (HarnessV4_Envelopes_Plan EN5): whether the session's envelope of that number is still sealed, as
-// the store says, and the later turn of the open chat whose run opened it; Open goes to whoever sent it — a team's chat
-// beside this one, or a flow.
+// the store says, and the later turn of the open chat whose run opened it; Open goes to whoever sent it — a flow, or the
+// chat that wrote it (a past team's too).
 chipActions.envelopeState = (n) => {
   const chat = chatOf(state.currentId);
   for (const t of chat?.turns || []) {
@@ -1356,7 +1282,6 @@ chipActions.envelopeState = (n) => {
   }
   return { sealed: holdsShown(subagentStore) ? subagentStore.sealed(n) : null, later: null };
 };
-chipActions.openTeam = (id) => { void openBesideChat(id); };
 chipActions.openFlow = (id) => openFlowRow(id);
 // …and the chat that wrote a letter (app/letters.js); the open chat's lead on another machine, by the key its letters
 // here go by (the transcript's `threads.from.key`), is that chat on its machine — never a chat of this one's.
@@ -1441,164 +1366,6 @@ function markHeard(msg) {
   // A saved agent's card reads its answer from the mark it came back with: the cards drawn look again.
   if (mark.asked) subagentStore.touch();
 }
-// A team beside moved (team_v2_plan §5.4): its main chat's list is read again, and a fire's or a result's mark stands in
-// the open transcript at once (a reload draws it from the transcript's boundaries).
-onBus((msg) => {
-  if (msg?.type !== "beside") return;
-  besideStore.heard(msg);
-  if (!msg.mark) return;
-  const chat = chatOf(state.currentId);
-  if (!chat?.chainId || chat.chainId !== msg.main || !chat.turns.length) return;
-  const home = placeBoundary(chat.turns, { ...msg.mark, type: "team" });
-  if (home) transcript.drawBoundaries(home);
-});
-/**
- * A team beside's press, through its route; its row stands in the list at once, and a refusal is said in its words.
- * @param {(r: ReturnType<typeof besideRoutes>) => Promise<any>} fn @returns {Promise<any>}
- */
-async function besidePress(fn) {
-  // A team's own chat presses on its own row, which its main chat's routes answer.
-  const chain = besideStore.main() || besideStore.chainId();
-  if (!chain) return null;
-  try {
-    const out = await fn(besideRoutes(chain));
-    if (out?.team) besideStore.put(out.team);
-    return out;
-  } catch (e) {
-    toast(errText(e), "err");
-    return null;
-  }
-}
-/**
- * A team beside's own conversation, opened: its lead, its workers, its questions. It opens on the tab the press names —
- * Chat unless it says otherwise —, never on the one the chat was left on.
- * @param {string} id @param {string} [view]
- */
-function openBesideChat(id, view = "chat") {
-  const r = besideStore.row(id);
-  return openSession({ id, title: r?.title || "", cwd: sessionChat()?.cwd || "" }, { push: true, view });
-}
-/**
- * What Verify… fills BugHunters' Brief with: the team's result as claims to check, else null (said in a toast).
- * @param {string} id
- */
-async function verifyFill(id) {
-  const chain = besideStore.chainId();
-  if (!chain) return null;
-  try {
-    return await besideRoutes(chain).verifyAsk(id);
-  } catch (e) {
-    toast(errText(e), "err");
-    return null;
-  }
-}
-/** What the Teams tab's teams on the side read and do (views/beside.js). @type {import("./views/beside.js").BesideIO} */
-const besideIO = {
-  // A flow's team box is the flow's: its row is the flow's, on the Agents tab (HarnessV4_Flow_Plan F5).
-  rows: () => besideStore.rows().filter((r) => !isFlowTeam(r)),
-  brief: (fill) => openBriefNow(fill),
-  set: (id, patch) => { void besidePress((r) => r.set(id, patch)); },
-  // Send to your agent… (team_v2_plan §10 O3, the mock's D4): its result in this chat's message box, an attachment
-  // beside the person's words; the box's Send sends it, as the box sends anything. One press never sends.
-  notify: (id) => { void resultToBox(id); },
-  // Open beside (§10 O3): its result whole, in a tile beside the chat.
-  openResult: (id) => { rail.openTab(resultTabId(id)); },
-  // Verify…: BugHunters' Brief, filled with the team's result; Send there starts it.
-  verify: (id) => { void verifyFill(id).then((v) => { if (v) openBriefNow({ team: v.team, ask: v.ask, of: v.of, way: "side" }); }); },
-  stop: (id) => { void besidePress((r) => r.stop(id)); },
-  open: (id) => { void openBesideChat(id); },
-  main: () => besideStore.main(),
-  self: () => besideStore.self(),
-  openMain: () => {
-    const id = besideStore.main();
-    if (id) void openSession((state.sessions || []).find((/** @type {any} */ s) => s.id === id) || { id, title: "", cwd: "" }, { push: true, view: "chat" });
-  },
-  // Resume… (§9 Q8): its conversation, its message box filled to go on; Send goes on.
-  resume: (id) => { void openBesideChat(id).then((c) => { if (c && chatOf(state.currentId) === c) composer.fill(RESUME_WORDS); }); },
-  // A working team's live board (§10 O2): its workers and lead as the board store holds them; a worker's question
-  // answered in its team's chat, from here; a worker's thread in its team chat's Agents tab.
-  board: {
-    rows: (tid) => boardStore.rows(tid),
-    known: (tid) => boardStore.known(tid),
-    lead: (tid) => boardStore.lead(tid),
-    set: (id, patch) => { void besidePress((r) => r.set(id, patch)); },
-    stop: (id) => { void besidePress((r) => r.stop(id)); },
-    open: (id) => { void openBesideChat(id); },
-    here: (tid) => String(sessionChat()?.chainId || "") === tid,
-    openWorker: (tid, id) => {
-      void openBesideChat(tid, "side").then((c) => {
-        if (!c || chatOf(state.currentId) !== c) return;
-        views.side.open(id);
-      });
-    },
-    answer: (tid, id, words) => answerInTeam(tid, id, words),
-    // Always allow: the rule is the project's — a team on the side works in its main chat's folder — then a yes.
-    always: async (tid, id, offer, ask) => { const chat = sessionChat(); return !!chat && (await confirmOffer(chat, offer)) && (await answerInTeam(tid, id, { allow: true, words: "", ask })); },
-    usd: (n) => usd(n),
-  },
-  room: () => boardStore.room(),
-  openSlots: () => { location.hash = routeFor("settings", { section: "providers" }); },
-};
-/**
- * A team's result into the open chat's message box (team_v2_plan §10 O3): read whole, put in as an attachment. Said in
- * a toast where it cannot be read, or where the open chat is not the team's main chat.
- * @param {string} id
- */
-async function resultToBox(id) {
-  const main = besideStore.chainId();
-  const chat = sessionChat();
-  if (!main || chat?.chainId !== main) return;
-  try {
-    const res = await besideRoutes(main).result(id);
-    if (chatOf(state.currentId) !== chat) return;
-    composer.attach(resultAttachment(res, main));
-  } catch (e) {
-    toast(errText(e), "err");
-  }
-}
-/**
- * A team's result that went from the box (team_v2_plan §10 O3): its card says so from now on.
- * @param {any[]} attachments @param {"steered" | "sent"} how
- */
-function teamSent(attachments, how) {
-  for (const a of attachments) {
-    if (a?.kind !== "team" || !a.team?.id) continue;
-    void besideRoutes(a.team.main).sent(a.team.id, { n: a.team.n, how }).then((out) => besideStore.put(out?.team)).catch((e) => toast(errText(e), "err"));
-  }
-}
-/**
- * A message's teams' results, for a note to a running turn (team_v2_plan §10 O3): they are words, so they go in ahead
- * of the person's (`words`); the bubble names each (`named`); the rest of its files (`others`) are the run's to take.
- * @param {any[]} attachments @param {string} text
- */
-function teamWords(attachments, text) {
-  const teamed = attachments.filter((a) => a.kind === "team");
-  const words = [...teamed.map((a) => String(a.text || "")), text].filter(Boolean).join("\n\n");
-  return { teamed, others: attachments.filter((a) => a.kind !== "team"), words, named: teamed.map((a) => String(a.name)) };
-}
-/**
- * A worker's question in a team chat on the side, answered from its board (team_v2_plan §10 O2): Allow runs its call,
- * Deny answers it Not run in its words — the ask its bar showed (`ask`). True once the server took it; a refusal is said.
- * @param {string} tid @param {string} id @param {import("./conversation/decisions.js").WorkerAnswer} a @returns {Promise<boolean>}
- */
-async function answerInTeam(tid, id, a) {
-  try {
-    await subagentRoutes(tid).answer(id, answerWords(a), { allow: a.allow, ask: a.ask });
-    await boardStore.refresh(tid);
-    return true;
-  } catch (e) {
-    toast(errText(e), "err");
-    return false;
-  }
-}
-besideActions.row = (id) => (holdsShown(besideStore) ? besideStore.row(id) : null);
-besideActions.watch = (fn) => besideStore.onChange(fn);
-besideActions.set = besideIO.set;
-besideActions.notify = besideIO.notify;
-besideActions.open = besideIO.open;
-besideActions.openResult = besideIO.openResult;
-// Verify… from a transcript's mark opens BugHunters' Brief, filled; Send there starts it.
-besideActions.verify = besideIO.verify;
 
 // The side-by-side card (Phase 5): the graph's, after the turn whose end offered it. It reads the chat's graph as the
 // page last heard it, and its Accept and Ignore answer with the graph, which the page takes at once.
@@ -1731,8 +1498,8 @@ routineActions.openSpace = (project, watcher) => { location.hash = routeFor("spa
 routineActions.viewOnly = () => viewOnlyNow();
 
 // ---------------------------------------------------------------------------------------------------
-// Flows beside the chat (HarnessV4_Flow_Plan F5, F6; HarnessV4_OneAgent_Plan OA3): the person's agents and teams in
-// steps. `/flow <words>` asks the main agent to design one (OA-D6); its draft stands over the box — Start is the one
+// Flows beside the chat (HarnessV4_Flow_Plan F5, F6; HarnessV4_OneAgent_Plan OA3): the person's agents and orchestrators
+// in steps. `/flow <words>` asks the main agent to design one (OA-D6); its draft stands over the box — Start is the one
 // press that runs it — and so does what a flow waits for; each flow is a row of the Agents tab; its line is in the
 // header. The main agent hears of a flow at its Start and at its end (OA-D8, FL-D10).
 // ---------------------------------------------------------------------------------------------------
@@ -1780,24 +1547,19 @@ async function flowPress(fn) {
     return null;
   }
 }
-/** The teams the open chat may send. */
-const chatTeams = () => sendable(sessionChat()?.view?.settings?.engine);
 /** The Agents tab on a flow's row. @param {string} id */
 const openFlowRow = (id) => views.side.open(flowItem(id));
+/** Worker agents and orchestrators selectable as boxes in a Flow. */
+const flowCardsList = () => [...agentCards.all(), ...agentCards.orchestrators()];
 /** What a flow's cards read and do (views/flow.js). @type {import("./views/flow.js").FlowIO} */
 const flowIO = {
   rows: () => flowList.rows(),
-  cards: () => agentCards.all(),
-  teams: chatTeams,
+  cards: flowCardsList,
   // What moved in a flow a moment ago, played on its card; what a box at work does now (the Designer's of 10-28).
   changes: (id) => flowList.changes(id),
   live: (b) => {
-    if (b.run?.sub) {
-      const p = subagentStore.row(b.run.sub)?.progress;
-      return p ? { round: Number(p.round) || 0, tool: p.tool || null, words: String(p.words || "") } : null;
-    }
-    const r = b.run?.team ? besideStore.row(b.run.team) : null;
-    return r ? { team: workersWords(r) } : null;
+    const p = b.run?.sub ? subagentStore.row(b.run.sub)?.progress : null;
+    return p ? { round: Number(p.round) || 0, tool: p.tool || null, words: String(p.words || "") } : null;
   },
   seats: () => Number(subagentStore.seats()?.max) || null,
   uncommitted: () => flowList.uncommitted(),
@@ -1805,7 +1567,7 @@ const flowIO = {
   press: flowPress,
   editBox: (f, step, index) => {
     openBoxSheet({
-      flow: f, step, index, cards: () => agentCards.all(), teams: chatTeams,
+      flow: f, step, index, cards: flowCardsList,
       models: () => state.models || [],
       families: () => state.families || [],
       accounts: () => state.accounts || [],
@@ -1825,12 +1587,12 @@ const flowIO = {
     });
   },
   openThread: (id) => views.side.open(id),
-  openTeam: (id) => { void openBesideChat(id); },
+  // An orchestrator box's chat (a past team box's too), linked under this one.
+  openChat: (id) => openChain(id),
   openFlow: openFlowRow,
   // Discard puts the words back in the box where it is empty: nothing typed is lost.
   putBack: (words) => { if (!composer.draft().trim()) composer.fill(words); },
   saved: () => savedFlowsList,
-  teamsOn: () => teamsOn(state.config),
   loadSaved: () => loadSavedFlows(),
   created: (f) => openFlowRow(f.id),
 };
@@ -1839,7 +1601,6 @@ const flowPane = createFlowPane(flowIO, flowCards);
 // A box at work says what its agent does now, in place: as the agents' lists move, and each second for its clock (the
 // cards' own, which runs while a box at work is drawn).
 subagentStore.onChange(() => flowCards.live());
-besideStore.onChange(() => flowCards.live());
 /**
  * Your agent's own work, drawn as a flow (HarnessV4_OneAgent_Plan L47): the open chat's threads and its coding agent's own
  * agents, a step per reply of your agent; your messages name the replies.
@@ -1866,7 +1627,7 @@ function paintFlows() {
   flowCards.keep(flowList.rows());
   flowDock.paint(mine ? chat : null);
   flowStatus.paint(mine ? flowList.rows() : [], String(chat?.chainId || ""));
-  views.drawTeam();
+  views.drawAgents();
 }
 // A box picked, or edit mode turned on: the card shows it at once.
 flowCards.onStale(() => paintFlows());
@@ -1909,11 +1670,10 @@ async function sendTaskBack(id, fresh) {
   sendingBack.add(key);
   try {
     const out = await api(`/sessions/${encodeURIComponent(chainId)}/graph/tasks/${encodeURIComponent(id)}/start`, { method: "POST", body: fresh ? { fresh: true } : {} });
-    const crew = crewOf(chat.view?.settings?.engine);
     if (out.graph) takeGraph(chat, out.graph);
     const carries = out.waits === "turn" && chatOf(state.currentId) === chat && !composer.live().streaming && !asksYou(newestOnRecord(chat.turns));
-    toast(sentBackWords(id, { fresh, waits: carries ? null : out.waits, resumes: out.resumes || null, crew }));
-    if (carries) void sendOrQueue(carryOnWords(id, { resumes: out.resumes || null, crew, again: out.again === true }), { ours: true });
+    toast(sentBackWords(id, { fresh, waits: carries ? null : out.waits, resumes: out.resumes || null }));
+    if (carries) void sendOrQueue(carryOnWords(id, { resumes: out.resumes || null, again: out.again === true }), { ours: true });
   } catch (e) {
     toast(errText(e), "err");
   } finally {
@@ -2620,6 +2380,20 @@ async function tourCardOff() {
   }
 }
 
+/**
+ * The left bar's card for what moved when Teams became orchestrators let go, for the data folder (Don't show again,
+ * `ui.notices.teamsMoved` emptied): gone at once; a write refused is said, and the card is back as the page opens again.
+ */
+async function movedCardOff() {
+  state.config = { ...(state.config || {}), ui: { ...(state.config?.ui || {}), notices: { ...(state.config?.ui?.notices || {}), teamsMoved: [] } } };
+  configMoved();
+  try {
+    await api("/config/fields", { method: "PATCH", body: { set: { "ui.notices.teamsMoved": [] } } });
+  } catch (e) {
+    toast(`Don't show again was not kept: ${errText(e)}`, "err");
+  }
+}
+
 /** The tour seen, for the data folder: it opens by itself no more. */
 async function welcomeSeen() {
   if (state.config?.ui?.welcome?.seen) return;
@@ -2733,15 +2507,6 @@ const statusIO = {
 const statusPanel = createStatusPanel(statusIO);
 const statusCapsule = createStatusCapsule(statusIO);
 shell.convFrame.append(statusPanel.el);
-// A team in charge (team_v2_plan §10 O4; U13 W3): a band at the top of the chat, over every tab — "its crew is on the
-// Agents tab" opens the team there, and Back to your agent goes through the switch's sheet.
-const chargeBand = createChargeBand({
-  open: () => views.show("team"),
-  back: () => confirmSwitch(sessionChat()),
-  wait: (chat) => switchWait(chat, subagentStore.rows()),
-  own: () => !!besideStore.main(),
-});
-shell.convFrame.prepend(chargeBand.el);
 // A flow's line in the header (HarnessV4_Flow_Plan §4.8): a press opens the flow on the Agents tab.
 const flowStatus = createFlowStatus({ open: openFlowRow });
 headerModule.statusSlot.append(flowStatus.el);
@@ -3332,7 +3097,7 @@ const transcript = createTimeline(shell.convFrame, {
       const chat = chatOf(state.currentId);
       const folder = folderIn.value.trim() || chat?.cwd || "";
       if (!chat || chat.chainId) return null;
-      const body = sessionStartBody(effortSaid(chat), folder, composer.modelName() || chat.model || lastModel(), "", composer.permissionMode?.() || "", composer.effortValue(), composer.heldSettings());
+      const body = sessionStartBody(startChoiceOf(chat), folder, composer.modelName() || chat.model || lastModel(), "", composer.permissionMode?.() || "", composer.effortValue(), composer.heldSettings());
       return folder ? body : { ...body, outside: true };
     },
     text: () => composer.draft(),
@@ -3354,8 +3119,6 @@ const transcript = createTimeline(shell.convFrame, {
     },
     models: () => state.models || [],
     families: () => state.families || [],
-    teams: () => (teamsOn(state.config) ? teamsWhole : []),
-    teamsOn: () => teamsOn(state.config),
     mainModel: () => composer.modelName() || chatOf(state.currentId)?.model || "",
     modelWords: () => composer.modelWords(),
     agentName: () => chosenAgent()?.agentName || "",
@@ -3365,7 +3128,6 @@ const transcript = createTimeline(shell.convFrame, {
     manageAgents: () => { location.hash = routeFor("library", { page: "agents" }); },
     manageMcp: () => { location.hash = routeFor("library", { page: "connectors" }); },
     manageSkills: () => { location.hash = routeFor("library", { page: "skills" }); },
-    teamNames: (keys) => teamNames(keys),
   },
 });
 
@@ -3385,9 +3147,8 @@ const overview = createOverview({
   keep: (next) => { prefs.set("overviewLayout", JSON.stringify(next || {})); },
 });
 
-// The session's views (HarnessV3-Views VW-D1): the tabs in the header, and the Overview, Plan, Team and Sub Agents views
-// in the frame after the transcript — a task's run log is the Run pane. The dock's
-// decisions follow the view: in the Team view a worker's card asks, so its line leaves the dock.
+// The session's views (HarnessV3-Views VW-D1): the tabs in the header, and the Overview, Plan and Agents views in the
+// frame after the transcript — a task's run log is the Run pane.
 const views = createViews({
   frame: shell.convFrame,
   slot: shell.header.viewsSlot,
@@ -3427,44 +3188,13 @@ const views = createViews({
   onShow: (chat) => { syncAddress(chat); paintDock(); },
   loadRun: (turn) => transcript.loadRun(turn),
   onPainted: (c) => { if (c === chatOf(state.currentId)) paintStatus(c); },
-  team: {
+  // The Agents tab's parts beside its threads: the graph's tasks sent back, the chat's flows, each a row with the pane
+  // a flow's row shows (HarnessV4_Flow_Plan F5), and your agent's own work, drawn as a flow: its foot row and its pane (L47).
+  parts: {
     rows: () => subagentStore.rows(),
-    face: () => windowFace(chatOf(state.currentId)?.view || null, composer.live()),
-    model: () => baseModelOf(sessionChat()?.model || composer.modelName() || ""),
-    // A worker runs on the agent loop, or as a coding agent (HarnessV3-ACP AC6-1): every model is one it can run on.
-    models: () => state.models || [],
-    account: (model) => agentOf(model),
-    write: (change) => { const c = sessionChat(); if (c) writeSessionSettings(c, change); },
-    open: (id) => openSubagent(id),
-    stop: (id) => stopSubagent(id),
     sendBack: (id, fresh) => { sendTaskBack(id, fresh); },
-    answer: (id, words) => answerWorker(id, words),
-    always: (id, offer, ask) => alwaysWorker(id, offer, ask),
-    message: (id, words) => messageWorker(id, words),
-    back: () => confirmSwitch(sessionChat()),
-    // What Back to your agent costs, once (team_v2_plan §10 O4): the conversation cached again, as the switch's sheet says.
-    backCost: () => {
-      const c = sessionChat();
-      const held = c ? windowFace(c.view, composer.live()).tokens : 0;
-      if (!(held > 0)) return null;
-      const cost = rebuildCost(held, /** @type {any} */ (c?.view?.settings)?.price);
-      return { tokens: held, usd: cost ? cost.usd : null };
-    },
-    home: {
-      teams: () => sendable(sessionChat()?.view?.settings?.engine),
-      model: () => baseModelOf(sessionChat()?.model || composer.modelName() || ""),
-      seats: () => seatsOf(sessionChat()),
-      brief: (fill) => openBriefNow(fill),
-      newTeam: () => { agentsStart = "new-team"; location.hash = routeFor("library", { page: "agents" }); },
-      library: () => { location.hash = routeFor("library", { page: "agents" }); },
-      armed: () => { const c = sessionChat(); const a = c ? handOvers.get(String(c.chainId)) : null; return a ? { team: a.team, name: a.name } : null; },
-      disarm: () => { const c = sessionChat(); if (c) disarmHandOver(String(c.chainId), true); },
-    },
-    beside: besideIO,
-    // The chat's flows, each a row of the Agents tab, and the pane a flow's row shows (HarnessV4_Flow_Plan F5).
     flows: () => flowList.rows(),
     flow: flowPane,
-    // Your agent's own work, drawn as a flow: the Agents tab's foot row and its pane (L47).
     work: workPane,
   },
   // The Sub Agents tab (HarnessV4_Tasks E15 step 5, U12): a thread is one agent asked by its tag, every choice of its
@@ -3474,18 +3204,7 @@ const views = createViews({
     own: () => subagentStore.own(),
     chainId: () => subagentStore.chainId(),
     cards: () => agentCards.all(),
-    // Start…'s teams (U13 W3): a team picked there opens its Brief, which starts it.
-    teamsList: () => sendable(sessionChat()?.view?.settings?.engine),
-    brief: (fill) => openBriefNow(fill),
     starts: () => sideStarts,
-    // What a team picked there runs on, as its Brief would open: its own models, else its last run's picks here.
-    runsOn: async (team, pick) => {
-      const c = sessionChat();
-      if (!c?.chainId || unbriefable(c)) return null;
-      try { return await besideRoutes(String(c.chainId)).runsOn(team, pick); } catch { return null; }
-    },
-    lastPicks: (team) => picksOf(store.get(PICKS_PREF), team),
-    seats: () => seatsOf(sessionChat()),
     facts: () => sideFacts(),
     readSizes: (patches) => readSideSizes(patches),
     // An agent runs on the agent loop, or as a coding agent: every model is one it can run on.
@@ -3566,14 +3285,6 @@ const views = createViews({
   // The panes popped out on top (UX10): a tab each after Plan, the pane host's to draw.
   top: { el: rail.topFrame, list: () => rail.tops(), show: (id) => rail.showTop(id), back: (id) => rail.fromTop(id) },
 });
-// The Team tab paints again as the teams beside this chat move; the working ones' boards are followed.
-besideStore.onChange(() => {
-  const self = besideStore.self();
-  const live = (/** @type {any} */ r) => r.state === "working" || r.state === "asking";
-  boardStore.follow(besideStore.main() || besideStore.chainId() || "", [...besideStore.rows(), ...(self ? [self] : [])].filter(live).map((r) => r.id));
-  views.drawTeam();
-});
-boardStore.onChange(() => views.drawTeam());
 
 // The dock (the composer's grid) mounts into the conversation frame after the transcript's scroller and the views,
 // inside the frame, below the scroll region.
@@ -3600,13 +3311,6 @@ const composer = createComposer(shell.dock, {
   onStop: () => stopCurrent(),
   onForceStop: () => forceStopCurrent(),
   agentCards: () => agentCards.all(),
-  // The box's @ list and + menu open a team's Brief (team_v2_plan §10 O5): its Send starts the team.
-  teams: () => teamsOf(chatOf(state.currentId)),
-  // A draft that opens with a team's name fills its ask (U13-D13); the box keeps the draft until the team starts.
-  onBrief: (team, ask, typed) => openBriefNow(team ? { team, ...(ask ? { ask } : {}) } : {}, typed || ""),
-  canBrief: () => !unbriefable(sessionChat()),
-  // Why not, for a draft that opens with a team's name where none can be briefed (the line over the box says it).
-  whyNoBrief: () => unbriefable(sessionChat()),
   askFacts: () => askFacts(),
   onAsk: (ask) => askAgents(ask),
   // `/btw <question>` (HarnessV4_Tasks E15 step 5, BW-16): the Sub Agents tab's Ask launch with these words, working or
@@ -3642,7 +3346,10 @@ const composer = createComposer(shell.dock, {
   onDraft: () => draftChanged(),
   onHeldChange: () => transcript.startChanged(),
   // A new chat's effort until one is picked in it: your defaults' (`loadNewChatMode`).
-  newChatEffort: () => state.newChatEffort,
+  // A new chat holding an orchestrator runs at its effort for the model shown, where it names one (`withMetaBacking`
+  // applies it while no effort is picked), else at your defaults'.
+  newChatEffort: () => heldMetaEffort(chatOf(state.currentId))?.level || state.newChatEffort,
+  newChatEffortBy: () => heldMetaEffort(chatOf(state.currentId))?.by || null,
   // The controls are views of the session's settings (Facade D6): a change writes at once through the one
   // writer. A chat with no session yet holds the choice — the composer keeps it, the create call sends it.
   onSettingChange: async (path, value) => {
@@ -3657,7 +3364,20 @@ const composer = createComposer(shell.dock, {
         if (value === null) showStanding(chat);
       }
       // The model picked is the chat's, as its chip shows it, so the chat shown again starts on it.
-      if (path === "model.name") chat.model = composer.modelName() || chat.model;
+      if (path === "model.name") {
+        if (value === null) {
+          chat.backingTouched = false;
+          const metaCard = activeMetaCard(chat);
+          if (metaCard?.models?.length) {
+            const first = metaCard.models.find((m) => (state.models || []).some((r) => r.id === m)) || metaCard.models[0];
+            chat.model = first;
+            composer.setModel(first);
+          }
+        } else {
+          chat.backingTouched = true;
+          chat.model = composer.modelName() || chat.model;
+        }
+      }
       transcript.startChanged();
       return;
     }
@@ -3676,6 +3396,13 @@ const composer = createComposer(shell.dock, {
   onSettingsWrite: (change) => {
     const chat = chatOf(state.currentId);
     if (chat?.chainId) writeSessionSettings(chat, change);
+  },
+  onPickMeta: (card) => void pickOrchestrator(card),
+  onClearMeta: () => void clearOrchestrator(),
+  onOpenWorkers: () => {
+    const chat = chatOf(state.currentId);
+    if (chat?.chainId) views.side.openGear();
+    else transcript.showWorkers();
   },
   onTakeOver: () => claimWriting("take"),
   // Whose plan the next turn spends follows the model chosen (HarnessV3-ACP AC3-6).
@@ -3711,15 +3438,112 @@ composer.status.append(statusCapsule.el);
 // header reads them.
 composer.place.append(shell.header.place);
 
-// The cards moved, or the ticks on them: the box's line, the Sub Agents tab's foot rows, and an unborn chat's Start
-// board, which weighs the tool those ticks add.
+// The cards moved, or the ticks on them: the box's line, the model picker's Orchestrators tab, the Agents tab's foot
+// rows, and an unborn chat's Start board, which weighs the tool those ticks add.
+composer.setOrchestrators(agentCards.orchestrators(), agentCards.read());
 agentCards.onChange(() => {
+  composer.setOrchestrators(agentCards.orchestrators(), agentCards.read());
   composer.meter();
+  paintDock();
   views.side.paint();
   if (!chatOf(state.currentId)?.chainId) transcript.startChanged();
 });
 agentCards.load();
-void readTeams();
+
+/**
+ * The active orchestrator card for `chat`, if any — from the session's resolved settings once started, else the new
+ * chat's held choice.
+ * @param {any} chat
+ */
+function activeMetaCard(chat) {
+  const tag = metaTagOf(chat);
+  if (!tag) return null;
+  const c = agentCards.find(tag);
+  return c?.meta ? c : null;
+}
+
+/**
+ * The effort a new chat's held orchestrator names for the model it shows, and the orchestrator's name, or null.
+ * @param {any} chat @returns {{ level: string, by: string } | null}
+ */
+function heldMetaEffort(chat) {
+  if (!chat || chat.chainId) return null;
+  const card = activeMetaCard(chat);
+  if (!card || !chat.model) return null;
+  const level = card.efforts?.[chat.model];
+  return level ? { level: String(level), by: String(card.name || card.tag) } : null;
+}
+
+/**
+ * The held choice a create call carries (`sessionStartBody`), read at send time: the effort said in the model's name
+ * (`effortSaid`), and whether the held orchestrator names backing models of its own as Library holds it now, not as it
+ * did when it was picked: one emptied since sends the model the chip shows.
+ * @param {any} chat
+ */
+function startChoiceOf(chat) {
+  const card = activeMetaCard(chat);
+  return { ...effortSaid(chat), metaPinsModel: Array.isArray(card?.models) && card.models.length > 0 };
+}
+
+/**
+ * The orchestrator tag `chat` stands on (`model.meta`), or "": the session's resolved settings once started, else the
+ * new chat's held choice.
+ * @param {any} chat
+ */
+function metaTagOf(chat) {
+  if (!chat) return "";
+  return tagOf(chat.chainId ? chat.view?.settings?.effective?.model?.meta : chat.meta);
+}
+
+/**
+ * Pick an orchestrator from the model picker's Orchestrators tab.
+ * - On an unborn chat: holds `model.meta`; its backing models, where it names any, resolve on the server at the first
+ *   send (`withMetaBacking`) unless the person picks a backing model over them.
+ * - On a live session: writes `model.meta`, the backing model handed to its list or kept (lib/meta-switch.js
+ *   `pickChange`). A 409 running-writers refusal leaves the picker as it was and shows the server's message.
+ * @param {any} card
+ */
+async function pickOrchestrator(card) {
+  const chat = chatOf(state.currentId);
+  if (!chat || !card?.tag) return;
+  const tag = tagOf(card.tag);
+  if (metaTagOf(chat) === tag) return;
+  const hasModels = Array.isArray(card.models) && card.models.length > 0;
+  if (!chat.chainId) {
+    chat.meta = tag;
+    composer.setMeta(tag);
+    if (hasModels) {
+      chat.backingTouched = false;
+      const first = card.models.find((/** @type {string} */ m) => (state.models || []).some((/** @type {any} */ r) => r.id === m)) || card.models[0];
+      chat.model = first;
+      composer.setModel(first);
+    }
+    composer.newChatDefaultsRead();
+    paintDock();
+    transcript.startChanged();
+    return;
+  }
+  await writeSessionSettings(chat, pickChange(card, chat.view?.settings));
+}
+
+/**
+ * Leave the active orchestrator and return to a standard agent, keeping the backing model and the effort the chat runs
+ * at (lib/meta-switch.js `clearChange`) so the session and its prompt cache stay warm.
+ */
+async function clearOrchestrator() {
+  const chat = chatOf(state.currentId);
+  if (!chat) return;
+  if (!chat.chainId) {
+    chat.meta = null;
+    chat.backingTouched = false;
+    composer.setMeta(null);
+    composer.newChatDefaultsRead();
+    paintDock();
+    transcript.startChanged();
+    return;
+  }
+  await writeSessionSettings(chat, clearChange(chat.view?.settings));
+}
 
 /**
  * A bug hunt on a done task of the Plan tab's graph (HarnessV4_DesignPass_Plan UX9), the Reviewer's: briefed on what the task did
@@ -3811,14 +3635,20 @@ function poolFactsOf(chat, rows) {
  * The session's Agents on the side (AG-143, step 8; HarnessV4_Tasks E23-D6) — the value of `subagents.pool`, its
  * layer and the main agent's model — for the Agents tab's seats; null for a task
  * not started, whose Start board's card sets it.
- * @returns {{ rows: unknown, source: string, main: string } | null}
+ * @returns {{ rows: unknown, source: string, main: string, meta?: { tag: string, name: string, models: string[] } | null } | null}
  */
 function sidePoolOf() {
   const c = sessionChat();
   const s = c?.view?.settings;
   // Its settings not read yet (a turn's mark gave their hash alone): no seat, rather than the main agent's model.
   if (!c?.chainId || !settingsRead(s)) return null;
-  return { rows: s.flat?.["subagents.pool"], source: String(s.sources?.["subagents.pool"] || "default"), main: baseModelOf(c.model || composer.modelName() || "") };
+  const metaCard = activeMetaCard(c);
+  return {
+    rows: s.flat?.["subagents.pool"],
+    source: String(s.sources?.["subagents.pool"] || "default"),
+    main: baseModelOf(s.effective?.model?.name || c.model || composer.modelName() || ""),
+    meta: metaCard ? { tag: metaCard.tag, name: metaCard.name, models: Array.isArray(metaCard.workers?.models) ? metaCard.workers.models.map(String) : [] } : null,
+  };
 }
 
 /**
@@ -3836,33 +3666,33 @@ async function writeSidePool(rows) {
 }
 
 /**
- * This chat's own rows for its agents or its teams as Who runs on what left them (the owner's plan of 11-05), or null
- * where none is left: the whole map, written at once.
- * @param {"subagents.byCard" | "subagents.byTeam"} path @param {Record<string, any> | null} next
+ * This chat's own rows for its agents as Who runs on what left them (the owner's plan of 11-05), or null where none is
+ * left: the whole map, written at once.
+ * @param {Record<string, any> | null} next
  */
-async function writeChatRows(path, next) {
+async function writeChatRows(next) {
   const c = sessionChat();
   if (!c?.chainId) return;
-  const key = path === "subagents.byCard" ? "byCard" : "byTeam";
+  const path = "subagents.byCard";
   let wrote = false;
   await chatRowsAhead.write(`${c.chainId} ${path}`, next, async () => {
-    wrote = await writeSessionSettings(c, next ? { patch: { subagents: { [key]: next } } } : { unset: [path] });
+    wrote = await writeSessionSettings(c, next ? { patch: { subagents: { byCard: next } } } : { unset: [path] });
   });
   if (wrote) toast(next ? "This chat's agents run on its rows for them from their next start" : "Library's rows hold again in this chat");
   // Refused: painted again once its rows are no longer read ahead, as the server holds them (the review of 1cf449e2f).
   else applySessionView(c, { settings: {} });
 }
-/** This chat's rows for its agents or its teams written and not answered yet: a second edit builds on the first. */
+/** This chat's rows for its agents written and not answered yet: a second edit builds on the first. */
 const chatRowsAhead = rowsAhead();
-/** This chat's rows for its agents or its teams: the newest written, else as its settings say. @param {string} path */
+/** This chat's rows for its agents: the newest written, else as its settings say. @param {string} path */
 const chatRowsOf = (path) => {
   const c = sessionChat();
   return chatRowsAhead.read(`${c?.chainId} ${path}`, c?.view?.settings?.flat?.[path] ?? null);
 };
 
 /**
- * Who runs on what, on the Agents tab (widgets/runs-on.js): the chat's agents and teams, this chat's rows for them,
- * Library's, and its list for everyone else. Null for a chat whose settings are not read yet.
+ * Who runs on what, on the Agents tab (widgets/runs-on.js): the chat's agents, this chat's rows for them, the active
+ * orchestrator's, Library's, and its list for everyone else. Null for a chat whose settings are not read yet.
  * @returns {import("./widgets/runs-on.js").RunsOnIO | null}
  */
 function runsOnOf() {
@@ -3871,26 +3701,10 @@ function runsOnOf() {
   if (!c?.chainId || !settingsRead(s)) return null;
   return {
     cards: () => agentCards.all(),
-    card: (tag) => agentCards.find(tag),
-    teams: () => (teamsOn(state.config) ? teamsWhole : []),
+    meta: () => activeMetaCard(sessionChat()),
     byCard: () => chatRowsOf("subagents.byCard"),
-    byTeam: () => chatRowsOf("subagents.byTeam"),
-    setByCard: (next) => { void writeChatRows("subagents.byCard", next); },
-    setByTeam: (next) => { void writeChatRows("subagents.byTeam", next); },
-    // What the server runs (the review of 11-05): the team in charge's lead is the main agent — not one that cannot lead,
-    // whose turns go to the model —; a team beside takes this chat's list along only where it is its own; a Brief's pick
-    // for the crew in charge comes first.
-    leading: () => {
-      const engine = sessionChat()?.view?.settings?.engine;
-      return engine?.problem ? null : leadingTeam(engine)?.key ?? null;
-    },
+    setByCard: (next) => { void writeChatRows(next); },
     ownList: () => String(sessionChat()?.view?.settings?.sources?.["subagents.pool"] || "") === "session",
-    pick: () => {
-      const flat = sessionChat()?.view?.settings?.flat || {};
-      const model = String(flat["engine.teamWorkers"] || "");
-      const effort = String(flat["engine.teamEffort"] || "");
-      return model || effort ? { model, effort } : null;
-    },
     everyone: () => sidePoolOf()?.rows,
     main: () => sidePoolOf()?.main || "",
     models: () => state.models || [],
@@ -4205,24 +4019,31 @@ chipActions.cardClosed = {
 const loopSwitchAnswer = (chat, mode) => (chat.live || coderNameOf(chat) ? null : switchAnswer(newestOnRecord(chat.turns), mode));
 
 /**
- * The dock painted for the chat on screen, and the composer's words for who answers: a team's lead takes the
- * messages (VW-D8).
+ * What holds the chat to reading whatever its mode, or null: a chat started read-only in a folder it shares, or a
+ * read-only orchestrator. A tag Library no longer holds as an orchestrator reads too, as the server holds it
+ * (subagents.js `readOnlyMetaOf`, fail-closed), once the list was read and cannot be merely unread. The mode chip and
+ * Overview's What it may do say it alike.
+ * @param {any} chat @returns {{ name: string, kind: "orchestrator" | "pinned" } | null}
  */
+function readingOf(chat) {
+  if (chat?.view?.settings?.readOnlyPinned) return { name: "This chat", kind: "pinned" };
+  const metaTag = metaTagOf(chat);
+  const metaCard = activeMetaCard(chat);
+  if (metaCard?.may === "read") return { name: metaCard.name, kind: "orchestrator" };
+  if (metaTag && !metaCard && agentCards.read()) return { name: `${metaTag} (not in Library)`, kind: "orchestrator" };
+  return null;
+}
+
+/** The dock painted for the chat on screen, and the composer's mode chip for what holds the chat to reading. */
 function paintDock() {
   const chat = chatOf(state.currentId);
-  const team = leadingTeam(chat?.view?.settings?.engine);
   // A coding agent the chat's model: the loop's question waits for Filament's agent, and nothing answers it here.
   const coder = coderNameOf(chat);
-  decisions.paint({ chat, rows: chat?.chainId ? subagentStore.rows() : [], view: views.view, team, coder });
+  decisions.paint({ chat, rows: chat?.chainId ? subagentStore.rows() : [], coder });
   // The turn's pointer to the dock says what the dock does, as the chat's model changes.
   transcript.paintPointers();
-  // A team in charge that changes no file holds the chat to reading, whatever its mode: the mode chip says the mode in
-  // force — in a team's own chat too, which has no Back to your agent.
-  const reads = readingTeam(chat?.view?.settings?.engine);
-  composer.setReading(reads ? { name: reads.name, own: !!besideStore.main() } : null);
-  composer.setTeam({ lead: !!team && !team.problem, name: team?.name || "" });
-  // The band says a team runs the chat, with Back to your agent (team_v2_plan §10 O4; U13 W3).
-  chargeBand.paint(chat);
+  // A read-only orchestrator holds the chat to reading, whatever its mode: the mode chip says the mode in force.
+  composer.setReading(readingOf(chat));
 }
 
 /**
@@ -4289,24 +4110,6 @@ async function answerWorker(id, a) {
   try {
     await subagentRoutes(chainId).answer(id, answerWords(a), { allow: a.allow, ask: a.ask, choice: a.choice ?? null });
     await subagentStore.refresh();
-    return true;
-  } catch (e) {
-    toast(errText(e), "err");
-    return false;
-  }
-}
-
-/**
- * Your words to a working worker, past its lead (HarnessV4_Tasks decision 10): it reads them at its next step, and its
- * lead is told; the toast says when each hears them. True once it took them; else the toast says why not.
- * @param {string} id @param {string} words @returns {Promise<boolean>}
- */
-async function messageWorker(id, words) {
-  const chainId = subagentStore.chainId();
-  if (!chainId) return false;
-  try {
-    const out = await subagentRoutes(chainId).message(id, words);
-    toast(toldWords(subagentStore.rows().find((r) => r.id === id) || { id }, out));
     return true;
   } catch (e) {
     toast(errText(e), "err");
@@ -4401,8 +4204,7 @@ function switchAgent(chat, mode) {
 
 /**
  * The permission switch moved: each worker's waiting call is judged again under the mode now in force (AH-F1, V3) —
- * a call answered meanwhile is not waiting any more, and the server's refusal of it is no news. A worker's question to
- * its lead asks for no permission (HarnessV3-TaskGraph-v2 TG2-D49): the switch leaves it be.
+ * a call answered meanwhile is not waiting any more, and the server's refusal of it is no news.
  * @param {string | null | undefined} mode
  */
 function switchWorkers(mode) {
@@ -4415,323 +4217,6 @@ function switchWorkers(mode) {
     const failed = out.find((x) => x.status === "rejected" && !/409/.test(errText(x.reason)));
     if (failed?.status === "rejected") toast(errText(failed.reason), "err");
     subagentStore.refresh();
-  });
-}
-
-// ---- the Brief (team_v2_plan §10 O1) -------------------------------------------------------------------------------
-/** The models of a chat's list, in order: its team crews run on them (U13-D14). @param {any} c @returns {string[]} */
-function seatsOf(c) {
-  const s = c?.view?.settings || {};
-  return poolRows(s.flat?.["subagents.pool"]).map((r) => String(r.model || "")).filter(Boolean);
-}
-/** The Brief open now: one at a time. @type {{ close: () => void } | null} */
-let briefOpen = null;
-/**
- * Why no team can be briefed from this chat now, else null: a chat not yet begun has none to work with, and a team's own
- * chat keeps its team — a team is briefed from its main chat (found by the Bug Hunter, 10-19).
- * @param {any} chat
- */
-function unbriefable(chat) {
-  if (!teamsOn(state.config)) return TEAMS_OFF;
-  if (!chat?.chainId) return "A team works with a chat: send this chat's first message, then brief a team";
-  if (besideStore.main() || besideStore.knownChat(String(chat.chainId))) return "This is a team's own chat: brief a team from its main chat";
-  return null;
-}
-
-/**
- * A team's Brief, over the chat on screen, filled as a press asks: the Teams tab's Brief… and Send a team…, Verify…,
- * Who runs this chat's teams, a draft that opens with the team's name (U13-D13). Opening it starts nothing; its Send
- * does.
- * @param {import("./views/brief.js").BriefFill} [fill] @param {string} [typed]  the draft that opened it, which leaves
- *   the box once the team starts
- */
-function openBriefNow(fill = {}, typed = "") {
-  const chat = sessionChat();
-  const why = unbriefable(chat);
-  if (why || !chat) {
-    toast(why || "", "err");
-    return;
-  }
-  briefOpen?.close();
-  const chain = String(chat.chainId);
-  /** @returns {any} */
-  const settings = () => chat.view?.settings || {};
-  // The team started: the draft that opened its Brief leaves the box, where the box still holds it.
-  const started = () => {
-    if (!typed || chatOf(state.currentId) !== chat || composer.draft().trim() !== typed.trim()) return;
-    composer.setDraft("");
-    saveDraft(chat, "");
-  };
-  briefOpen = openBrief({
-    teams: () => { const e = settings().engine; return Array.isArray(e?.teams) ? e.teams : []; },
-    chat: () => {
-      const s = settings();
-      const turns = chat.turns || [];
-      const tokens = Number(windowFace(chat.view || null, chatOf(state.currentId) === chat ? composer.live() : null).tokens) || 0;
-      return {
-        title: chat.title || "",
-        model: baseModelOf(chat.model || composer.modelName() || ""),
-        live: !!chat.live,
-        round: Number(chat.live?.turn?.aligned?.maxRound) || null,
-        paused: asksYou(ownLast(turns)),
-        workersAtWork: subagentStore.rows().some((/** @type {any} */ r) => r.team && r.status === "running"),
-        tokens,
-        compactions: compactionCount(turns),
-        turns: turns.filter((/** @type {any} */ t) => !t.command).length,
-        cost: rebuildCost(tokens, s.price),
-        agentEffort: SIDE_EFFORTS.includes(String(s.effective?.model?.effort)) ? String(s.effective.model.effort) : "model",
-      };
-    },
-    models: () => state.models || [],
-    families: () => state.families || [],
-    accounts: () => state.accounts || [],
-    seats: () => seatsOf(chat),
-    reads: async (team, model) => { try { return await besideRoutes(chain).reads(team, model); } catch { return null; } },
-    preview: async (team, model) => {
-      try {
-        return String((await besideRoutes(chain).reads(team, model, true))?.text || "");
-      } catch (e) {
-        toast(errText(e), "err");
-        return null;
-      }
-    },
-    runsOn: async (team, pick) => { try { return await besideRoutes(chain).runsOn(team, pick); } catch { return null; } },
-    fire: async (body) => {
-      const out = await besidePress((r) => r.fire(body));
-      if (!out?.team) return false;
-      started();
-      toast(`The ${out.team.team.name} works on the side of this chat`);
-      views.side.open(sideTeamItem(String(out.team.id)));
-      return true;
-    },
-    handOver: async (o) => {
-      const ok = await handOver(chat, o);
-      if (ok) started();
-      return ok;
-    },
-    stopTurn: () => { if (chatOf(state.currentId) === chat) void stopCurrent(); },
-    usd: (n) => usd(n),
-  }, fill);
-}
-
-/**
- * The hand-overs that wait for a chat's running turn to end, by chat (team_v2_plan §10 O1, decision 2): kept with the
- * tab, so a reload keeps them and a closed window takes them, as it takes a chat's draft. One goes while its chat is
- * on this window's screen (`lookAtHandOvers`).
- * @type {Map<string, { team: string, name: string, words: string, workers: string | null, workersEffort?: string | null }>}
- */
-const handOvers = new Map();
-const HANDOVER_KEY = "filament.handovers";
-try {
-  for (const [k, v] of Object.entries(JSON.parse(sessionStorage.getItem(HANDOVER_KEY) || "{}"))) handOvers.set(k, /** @type {any} */ (v));
-} catch {}
-const keepHandOvers = () => {
-  try {
-    sessionStorage.setItem(HANDOVER_KEY, JSON.stringify(Object.fromEntries(handOvers)));
-  } catch {}
-};
-/** @type {any} */
-let handOverTimer = null;
-/**
- * A waiting hand-over's words back in its chat's box, as its draft (state.js `saveDraft`): the hand-over that held them
- * does not go — the person cancelled it, or its write was refused as it fired — and they are the person's to send or
- * to drop. What the box holds stays, after them.
- * @param {string} chain @param {string} words
- */
-function handOverWordsBack(chain, words) {
-  if (!String(words || "").trim()) return;
-  const shown = String(chatOf(state.currentId)?.chainId || "") === chain;
-  const had = shown ? composer.draft() : draftFor({ chainId: chain });
-  const draft = had && !had.startsWith(words) ? `${words}\n\n${had}` : had || words;
-  saveDraft({ chainId: chain }, draft);
-  if (shown) composer.setDraft(draft);
-}
-/**
- * A waiting hand-over taken off: fired, or its chat gone — or cancelled (`said`), whose words go back to the chat's box:
- * by the person, or by Settings › Experimental's Teams switch, off (`off`).
- * @param {string} chain @param {boolean} [said] @param {boolean} [off]
- */
-function disarmHandOver(chain, said = false, off = false) {
-  const had = handOvers.get(chain);
-  handOvers.delete(chain);
-  handOverAsked.delete(chain);
-  keepHandOvers();
-  if (!handOvers.size && handOverTimer) {
-    clearInterval(handOverTimer);
-    handOverTimer = null;
-  }
-  if (had && said) {
-    handOverWordsBack(chain, had.words);
-    toast(off
-      ? `The ${had.name} does not take over: teams are off in Settings › Experimental (Teams), and your words are back in its chat's box`
-      : `The ${had.name} does not take over: your agent keeps this chat, and your words are back in its box`);
-  }
-  views.drawTeam();
-}
-/** Settings › Experimental's Teams switch as the page last drew it: off, its default, until the configuration lands. */
-let teamsWere = false;
-/** Whether the configuration has landed, so the switch is known: a waiting hand-over waits for it (`lookAtHandOvers`). */
-let teamsHeard = false;
-/**
- * The configuration landed or was read again (src/ui/lib/teams-on.js). With its Teams switch off, a hand-over waiting for
- * a turn's end is taken off, its words back in its chat's box — one kept across a reload too, which the page restored
- * before it knew the switch. Where the switch moved, what offers a team is drawn again — the left bar's Library row, the
- * Agents tab, the Start board, the Library's page where it shows.
- */
-function teamsSwitched() {
-  const on = teamsOn(state.config);
-  teamsHeard = true;
-  if (!on) for (const chain of [...handOvers.keys()]) disarmHandOver(chain, true, true);
-  if (on === teamsWere) return;
-  teamsWere = on;
-  sidebar.teamsSwitched();
-  views.drawTeam();
-  views.side.paint();
-  transcript.startChanged();
-  const route = parseRoute(location.hash);
-  if (booted && route.kind === "library" && route.page === "agents") applyRoute(route);
-}
-/** When each waiting hand-over's chat was last asked after, off screen. @type {Map<string, number>} */
-const handOverAsked = new Map();
-/** How often a waiting hand-over's chat off screen is asked after: one deleted elsewhere takes its hand-over with it. */
-const HANDOVER_ASK_MS = 60_000;
-/**
- * The waiting hand-overs looked at: one whose chat is on screen and free goes now — its words back in the chat's box
- * where its write is refused —; one whose chat is on no screen of this window waits for it to be opened here; one whose
- * chat is gone — deleted in another tab or the console — goes with it (found by the Bug Hunter, 10-19: it stayed for
- * good, its timer ticking). None goes before the configuration lands: Settings › Experimental's Teams switch is not
- * known until then.
- */
-function lookAtHandOvers() {
-  if (!teamsHeard) return;
-  for (const [chain, o] of [...handOvers]) {
-    const chat = chatOf(state.currentId);
-    if (!chat || String(chat.chainId) !== chain) {
-      if (Date.now() - (handOverAsked.get(chain) || 0) < HANDOVER_ASK_MS) continue;
-      handOverAsked.set(chain, Date.now());
-      void api(`/sessions/${encodeURIComponent(chain)}/settings`).catch((e) => {
-        if (/404/.test(errText(e)) && handOvers.has(chain)) disarmHandOver(chain);
-      });
-      continue;
-    }
-    if (switchWait(chat, subagentStore.rows())) continue;
-    disarmHandOver(chain);
-    void handOverNow(chat, o).then((went) => { if (!went) handOverWordsBack(chain, o.words); });
-  }
-}
-const armHandOvers = () => {
-  if (!handOverTimer && handOvers.size) handOverTimer = setInterval(lookAtHandOvers, 2000);
-};
-armHandOvers();
-
-/**
- * In charge's Send: the team leads the chat, and the person's words are its lead's first message — now, or once the
- * running turn (and its workers) are done. → "now", "after", or false where it could not.
- * @param {any} chat @param {{ team: string, words: string, workers: string | null, workersEffort?: string | null }} o
- * @returns {Promise<"now" | "after" | false>}
- */
-async function handOver(chat, o) {
-  const t = (chat.view?.settings?.engine?.teams || []).find((/** @type {any} */ x) => x.key === o.team);
-  const name = String(t?.name || o.team);
-  const wait = switchWait(chat, subagentStore.rows());
-  if (wait && asksYou(ownLast(chat.turns))) {
-    toast(wait, "err");
-    return false;
-  }
-  if (wait) {
-    handOvers.set(String(chat.chainId), { ...o, name });
-    keepHandOvers();
-    armHandOvers();
-    toast(`The ${possessive(name)} lead takes over when this turn ends, with this chat open in this window — your words go to it first`);
-    views.show("team");
-    views.drawTeam();
-    return "after";
-  }
-  return (await handOverNow(chat, { ...o, name })) ? "now" : false;
-}
-
-/**
- * The hand-over done: the chat's engine set to the team — its workers' model and how hard they think where the Brief
- * picked them — then the words sent as its lead's first message.
- * @param {any} chat @param {{ team: string, name: string, words: string, workers: string | null, workersEffort?: string | null }} o
- */
-async function handOverNow(chat, o) {
-  const patch = {
-    // Its workers' model for this run, else the team's own: an earlier run's is not kept (U13-D8) — the pick comes
-    // before the team's own models and the chat's list; the chat's list stays as it is.
-    engine: { mode: "team", team: o.team, teamWorkers: o.workers || null, teamEffort: o.workersEffort || null },
-  };
-  const from = leadingTeam(chat.view?.settings?.engine)?.key ?? null;
-  const wrote = await writeSessionSettings(chat, { patch });
-  if (!wrote) return false;
-  markEngine(chat, from, o.team);
-  // The words are its lead's first message, sent from the chat on screen. A chat left while the team was set, or a
-  // send refused, keeps them in its box for the person's Send: never lost, never said sent (found by the Bug Hunter).
-  const shown = chatOf(state.currentId) === chat;
-  if (shown) views.show("chat");
-  const sent = shown ? await sendMessage(o.words, [], "normal", { boxed: true }) : false;
-  if (sent === false || sent === "queue") {
-    saveDraft(chat, o.words);
-    if (chatOf(state.currentId) === chat) composer.setDraft(o.words);
-    toast(`The ${possessive(o.name)} lead leads ${shown ? "this" : "that"} chat now — your words wait in its box: Send gives them to it`);
-    return true;
-  }
-  toast(`The ${possessive(o.name)} lead runs this chat now: Back to your agent is on the band at its top`);
-  return true;
-}
-
-/**
- * A switch of who answers, marked after the chat's newest turn at once, as the server marks it (Bug Hunter #13): the
- * divider and "Leading for" read it before the page reads the chat again, where the server's mark takes its place.
- * @param {any} chat @param {string | null} from @param {string | null} to  a team's key, null for your agent
- */
-function markEngine(chat, from, to) {
-  const last = newestOnRecord(chat?.turns);
-  if (!last || from === to) return;
-  last.boundariesAfter = [...(last.boundariesAfter || []), { type: "engine", from, to, at: Date.now(), afterTurn: last.n }];
-  if (chatOf(state.currentId) === chat) widgets.paint();
-}
-
-/**
- * The chat given back to your agent (VW-D5), confirmed on a sheet: the conversation carries over whole, and the
- * provider's cache rebuilds once — its price when the window's figure and the price card are known. The switch waits
- * for the session to be idle (switchWait), asked again here, as the sheet opens on what may have changed. A team takes
- * a chat from its Brief (`handOver`), never from here.
- * @param {any} chat
- */
-function confirmSwitch(chat) {
-  if (!chat?.chainId) return;
-  const wait = switchWait(chat, subagentStore.rows());
-  if (wait) {
-    toast(wait, "err");
-    return;
-  }
-  const s = chat.view?.settings || {};
-  const held = windowFace(chat.view, composer.live()).tokens;
-  const cost = rebuildCost(held, s.price);
-  const go = async () => {
-    d.close();
-    const from = leadingTeam(chat.view?.settings?.engine)?.key ?? null;
-    // What a Brief picked for a crew is its run's alone (U13-D8): your agent back drops it.
-    const wrote = await writeSessionSettings(chat, { unset: ["engine.mode", "engine.team", "engine.teamWorkers", "engine.teamEffort"] });
-    if (wrote) markEngine(chat, from, null);
-    if (wrote) toast("Your agent answers from your next message");
-  };
-  const d = dialog({
-    title: "Back to your agent?",
-    description: "Your agent reads the whole conversation and answers from your next message. What the workers finished stays on their cards.",
-    body: group(h,
-      row(h, {
-        icon: "refreshCw",
-        iconColor: "var(--color-sys-orange)",
-        label: "The cache rebuilds once",
-        sub: held > 0 ? `${tok(held)} tokens of this conversation, written to the cache again` : "This conversation is written to the cache again",
-        ...(cost ? { value: `≈ ${usd(cost.usd)}` } : {}),
-      })),
-    actions: [
-      { label: "Cancel", variant: "outline", onClick: () => d.close() },
-      { label: "Back to your agent", onClick: () => { void go(); } },
-    ],
   });
 }
 
@@ -4884,25 +4369,7 @@ function openSetup(id) {
     draft: () => composer.draft(),
     onChanged: () => void refreshSessionDoc(c),
     open: (other) => openSetup(other),
-    hand: () => handOf(c),
   });
-}
-/**
- * The teams a chat can be handed to (widgets/hand.js; R4, team_v2_plan TV2-D1), from its engine as the page last read
- * it: the Team tab and Who runs this chat draw them.
- * @param {any} c @returns {import("./widgets/hand.js").HandIO}
- */
-function handOf(c) {
-  const engine = c.view?.settings?.engine;
-  return {
-    team: leadingTeam(engine),
-    teams: sendable(engine),
-    wait: null,
-    // A team put in charge goes through its Brief (team_v2_plan §10 O1): the first words to its lead, what it reads,
-    // what it costs — and, while a turn runs, its hand-over waits for the turn's end.
-    lead: (team) => openBriefNow({ team: team.key, way: "charge" }),
-    newTeam: () => { agentsStart = "new-team"; location.hash = routeFor("library", { page: "agents" }); },
-  };
 }
 /**
  * Overview, at what one of the Session inspector's tabs held (R1): its setup sheet, or — the Context Map — the Next
@@ -4986,12 +4453,7 @@ const widgetContext = {
     forget: (id) => memoryWord("/memory/forget", { id, reason: "retired in the harness" }),
     answer: (id, answer) => memoryWord(`/memory/inbox/${encodeURIComponent(id)}`, { answer }),
   },
-  team: {
-    open: () => views.show("team"),
-    on: () => teamsOn(state.config),
-    back: () => confirmSwitch(sessionChat()),
-    wait: () => switchWait(sessionChat(), subagentStore.rows()),
-  },
+  reading: () => readingOf(sessionChat()),
   accounts: {
     session: () => spendsAgent(),
     check: (upstream) => checkAgent(upstream),
@@ -5056,9 +4518,10 @@ const settingFacts = () => {
     client: isClientView(view),
     line: { percent: cp.percent(), window: wf.window },
     permission: String(st.effective.loop?.permissions || "edit"),
+    reading: readingOf(chat),
     ...composer.tuneFacts(),
     memory: { on: st.effective.memory?.enabled !== false, source: String(st.sources?.["memory.enabled"] || "default") },
-    may: may ? { tags: [...may.tags], cards: may.cards.filter((c) => !c.partOf).map((c) => ({ tag: c.tag, name: c.name })) } : null,
+    may: may ? { tags: [...may.tags], cards: may.cards.map((c) => ({ tag: c.tag, name: c.name })) } : null,
     mayOff: may?.off || "",
   };
 };
@@ -5104,7 +4567,6 @@ const commandCenter = createCommandCenter({
     { id: "view-chat", label: "Show Chat", icon: "messageSquare", tone: "var(--color-sys-indigo)", shortcut: "view-chat", when: () => !!chatOf(state.currentId)?.chainId, run: () => views.show("chat") },
     { id: "view-overview", label: "Show Overview", icon: "layoutDashboard", tone: "var(--color-sys-indigo)", shortcut: "view-overview", when: () => !!chatOf(state.currentId)?.chainId, run: () => views.show("overview") },
     { id: "view-plan", label: "Show Plan", icon: "listTodo", tone: "var(--color-sys-indigo)", shortcut: "view-plan", when: () => !!chatOf(state.currentId)?.chainId, run: () => views.show("plan") },
-    { id: "view-team", label: "Show the teams", icon: "users", tone: "var(--color-sys-indigo)", shortcut: "view-team", when: () => teamsOn(state.config) && !!chatOf(state.currentId)?.chainId, run: () => views.show("team") },
     { id: "view-side", label: "Show Agents", icon: "users", tone: "var(--color-sys-indigo)", shortcut: "view-side", when: () => !!chatOf(state.currentId)?.chainId, run: () => views.show("side") },
     { id: "side-new", label: "Ask on the side", icon: "plus", tone: "var(--color-sys-indigo)", shortcut: "subagent", when: () => !viewOnlyPage() && !!chatOf(state.currentId)?.chainId, run: () => views.side.fresh() },
     { id: "catch-up", label: "Catch me up…", icon: "history", tone: "var(--color-sys-indigo)", when: () => !viewOnlyPage() && !!chatOf(state.currentId)?.chainId, run: () => catchUp() },
@@ -5143,7 +4605,6 @@ function onShortcutKey(e, asked = "") {
     "view-chat": () => views.show("chat"),
     "view-overview": () => views.show("overview"),
     "view-plan": () => views.show("plan"),
-    "view-team": () => { if (teamsOn(state.config)) views.show("team"); },
     "view-side": () => views.show("side"),
     sidebar: () => shell.setSidebar(!shell.sidebarOpen),
     pane: () => togglePane(),
@@ -5485,9 +4946,8 @@ const sidebar = createSidebar(shell.sidebarHost, {
   },
   onReveal: () => shell.setSidebar(true),
   onHide: () => shell.setSidebar(false),
-  // A chat deleted takes its waiting hand-over with it (found by the Bug Hunter, 10-19: it stayed, its timer ticking),
-  // and the page's chat on it; the Changes pane on screen reads again without it.
-  onDeleted: (id) => { if (handOvers.has(id)) disarmHandOver(id); leaveDeleted(id); chatDeleted(id); },
+  // A chat deleted takes the page's chat on it; the Changes pane on screen reads again without it.
+  onDeleted: (id) => { leaveDeleted(id); chatDeleted(id); },
   // A run began or ended, a turn's holder came or went: the views paint again — the Plan tab draws the agent's own task
   // paused once its turn has ended (state.js `atWork`).
   onAtWork: () => { views.pulse(); paintCrafterLine(); paintBrowserLine(); paintAgents(); },
@@ -5520,8 +4980,9 @@ const sidebar = createSidebar(shell.sidebarHost, {
   // The welcome tour's card at the bar's foot (the owner's of 12-05): asked until Don't show again, on a page the tour
   // opens on (`openTour`'s own).
   tour: { shows: () => !POPPED && !CHAT_ONLY && !viewOnlyPage() && tourCardShows(state.config), open: () => openTour(), letGo: () => tourCardOff() },
-  // A team beside's chat a row of Now names: its team and the chat it runs beside (team_v2_plan §5.3).
-  besideChat: (chain) => besideStore.knownChat(chain),
+  // What the update that made Teams orchestrators moved, said once (app/teams-moved.js `teamsNotice`), on a page whose
+  // Don't show again writes: a view-only device's page shows none, as it shows no tour card.
+  moved: { lines: () => (POPPED || CHAT_ONLY || viewOnlyPage() ? [] : movedLines(state.config)), open: () => { location.hash = routeFor("library", { page: "agents" }); }, letGo: () => movedCardOff() },
   // The chats whose message a card stopped: Now lists each as needing you (the owner's of 11-01).
   askedChats: () => askedChats(),
   compactingChats: () => compactingChats(),
@@ -5795,6 +5256,8 @@ async function hydrate(chat, { whole = false } = {}) {
   chat.remote = tr.remote || null;
   // …and those it waits on while it rests (the owner's design of 11-30): the feed says each change after.
   setThreadWaits(String(chat.chainId), tr.waits);
+  // A team's own chat, kept to read since Teams became orchestrators: the chat it worked for (`paintKept`).
+  chat.pastTeam = tr.pastTeam || null;
   // The agents asked in a session that has no turn yet (AG-24): with a turn, the turns hold their marks.
   chat.asked = turns.length ? [] : (Array.isArray(tr.boundaries) ? tr.boundaries : []).filter((/** @type {any} */ b) => b?.type === "subagent");
   // The cards for sub-agents that change files, as the read says them, where the feed said nothing later.
@@ -6784,15 +6247,6 @@ onBus((msg) => {
   chat.settingsFollow ||= settingsFollower({ held: () => chat.view?.settings?.hash || null, read: () => refreshSessionDoc(chat) });
   chat.settingsFollow(msg.hash);
 });
-// A team saved, edited or deleted elsewhere (another tab's Agents page): the open chat's settings document lists the
-// teams by name, so it is read again, and the Team view and widget repaint from it. The document's hash is the
-// session's own settings', which a team's save does not move: the read is not skipped for holding it.
-onBus((msg) => {
-  if (msg?.type !== "teams-changed") return;
-  void readTeams();
-  const chat = chatOf(state.currentId);
-  if (chat?.chainId) refreshSessionDoc(chat);
-});
 
 // Which tab writes the open session (HarnessV3-FixRound decision 22). The server keeps one writing tab per session;
 // this page asks for the session it shows and paints the answer — the composer says where it is open, this computer's
@@ -7280,10 +6734,9 @@ async function reloadSession() {
  */
 function armSessionView(chat) {
   if (!chat.chainId) return;
-  // The views draw from the view too — the Plan view who plans the graph, the Team view the team's mode — so a change
-  // made elsewhere (`/team`) reaches them.
+  // The views draw from the view too — the Plan view who plans the graph — so a change made elsewhere reaches them.
   // A booking moves the ledger alone, at each model call of the chat's and of its agents' (`spend`): the widgets that
-  // read it and the views' pulse (the Team view says the spend) repaint, the composer's controls and the dock stand.
+  // read it and the views' pulse repaint, the composer's controls and the dock stand.
   if (!chat._viewSub) {
     chat._viewSub = onSessionView(chat, (_view, part) => {
       if (chatOf(state.currentId) !== chat) return;
@@ -7324,7 +6777,7 @@ async function writeSessionSettings(chat, change, { signal } = {}) {
     applySessionView(chat, { settings: viewSettingsOf(doc) });
     // The list says how many agents the pool runs at once and which seat a launch takes next: a pool that changed is
     // read again, and so is one whose Workers changed — set or cleared, they count apart or with it (E23-D6).
-    if (change.patch?.subagents?.pool || change.unset?.some((p) => p === "subagents.pool")) void subagentStore.refresh();
+    if (change.patch?.subagents?.pool || change.unset?.some((p) => p === "subagents.pool" || p === "model.meta") || change.patch?.model?.meta !== undefined) void subagentStore.refresh();
     return true;
   } catch (e) {
     if (!signal?.aborted) toast(String(/** @type {any} */ (e)?.message || e), "err");
@@ -7713,7 +7166,7 @@ async function ensureSession(chat, model, permissions = "", effort = "", title =
  * @returns {Promise<string>}
  */
 async function makeSession(chat, model, permissions, effort, title) {
-  const row = await api("/sessions", { method: "POST", body: sessionStartBody(effortSaid(chat), chat.cwd, model, title, permissions, effort, composer.heldSettings()) });
+  const row = await api("/sessions", { method: "POST", body: sessionStartBody(startChoiceOf(chat), chat.cwd, model, title, permissions, effort, composer.heldSettings()) });
   if (title) chat.title = row.title || title;
   // What was typed while the session was made goes with the chat to its session's draft, and the files attached with
   // it. It is read before the chat's folder can move to a worktree: the Start's words are kept with the folder they were
@@ -7732,7 +7185,8 @@ async function makeSession(chat, model, permissions, effort, title) {
     }
   }
   chat.chainId = row.id;
-  chat.model = model;
+  chat.model = row.model || model;
+  delete chat.backingTouched;
   if (chat.id === state.currentId) claimWriting();
   // The project the archive filed it in: its sidebar row stands there before the archive lists it, where a chat in a
   // new worktree has no other chat in its folder to borrow it from (HarnessV4_Git_Plan GW-D54).
@@ -8031,6 +7485,7 @@ function paintThreadHead(chat) {
   headerModule.setThreadHead(head);
   composer.setThread(!!head && !chat?.remote);
   paintStandIn(chat);
+  paintKept(chat);
 }
 /** Bring back on its way from a stand-in's own page, by its chat. @type {Set<string>} */
 const standInBringing = new Set();
@@ -8069,6 +7524,24 @@ function paintStandIn(chat) {
     : null;
   composer.setThere({ machine: name, words, acts: bring ? [open, bring] : [open] });
 }
+/** What a kept chat's bar last showed: a paint that would show the same leaves its press as it is, the keyboard's place on it too. */
+let keptShown = "";
+/**
+ * A team's own chat (Teams became orchestrators, 12-07): kept to read, it runs no turn (the server refuses one), so its
+ * box takes no words, and its bar says so, with Open the chat it worked for where that chat is known. Nothing for any
+ * other chat.
+ * @param {any} chat
+ */
+function paintKept(chat) {
+  const past = chat?.pastTeam || null;
+  const main = past?.main ? String(past.main) : "";
+  const shown = past ? JSON.stringify([String(chat.chainId), main]) : "";
+  if (shown === keptShown) return;
+  keptShown = shown;
+  if (!past) return composer.setKept(null);
+  const open = main ? button({ size: "sm", variant: "outline", label: "Open the chat it worked for", title: "Its work goes on there, where an orchestrator can lead", onClick: () => openChain(main) }) : null;
+  composer.setKept({ words: "A team's own chat, kept to read: Teams became orchestrators, which lead in the chat they work for.", acts: open ? [open] : [] });
+}
 /**
  * Bring back pressed on a stand-in's own page (POST /sessions/:id/bring-back): what came, or why not, in a toast — the
  * Threads pane's card says it in its own line.
@@ -8104,7 +7577,7 @@ function thereHeard(chain, there) {
 
 /**
  * A task is being read: its unread mark, local and persisted, goes — in one write. The sessions list's row says whether
- * it is unread; a chat the list holds no row for (a team's, beside its main chat) says so on the row it was opened from.
+ * it is unread; a chat the list holds no row for says so on the row it was opened from.
  * @param {{ id: string, unread?: boolean }} s  the row opened
  */
 function markRead(s) {
@@ -8523,6 +7996,7 @@ async function readySession(chat, { title = "", opens = false, why = noRefusal()
   chat.following = true; // a new turn re-arms the tail follow, whatever the last read did
   // The session exists before its first turn; a model or permission mode picked since the last turn travels as a
   // settings change — the document is the one truth of what the loop may do (D10), never a per-turn override.
+  const born = !chat.chainId;
   try {
     await ensureSession(chat, model, perm, effort, title);
   } catch (e) {
@@ -8554,8 +8028,9 @@ async function readySession(chat, { title = "", opens = false, why = noRefusal()
   // first message here takes the composer's, written as the session's setting like a choice of the picker.
   if (!chat.model && !(await writeSessionSettings(chat, { patch: { model: { name: model } } }))) return null;
   // The document is the one truth (D6): the controls wrote the model, the effort and the mode at once, so the
-  // send carries no settings of its own.
-  chat.model = model;
+  // send carries no settings of its own. A session this send created keeps the model the server gave it (`row.model`:
+  // a held orchestrator's backing model, health-checked, where the create named none).
+  if (!born || !chat.model) chat.model = model;
   return { chat, model };
 }
 
@@ -8614,14 +8089,13 @@ async function sendMessage(text, attachments, modifier, { allow = null, card = n
   if (queued) keepQueues();
   const typed = text;
   // `/flow <words>` (HarnessV4_OneAgent_Plan OA3, OA-D6, L22): the words go to the main agent as its message, with
-  // Filament's line asking it to design a flow from them. The word alone says what to type after it; a team's own chat
-  // draws none; a turn waiting for your answer is answered first; while a turn runs it waits in the queue, whole, and
+  // Filament's line asking it to design a flow from them. The word alone says what to type after it; a turn waiting for
+  // your answer is answered first; while a turn runs it waits in the queue, whole, and
   // goes as a message of its own at the turn's end — never a note into the turn.
   const flowAsk = flowWordsOf(text);
   if (flowAsk != null) {
-    // A chat not shown is judged as itself — the team chats the page heard of — and its refusal is said in its queue.
+    // A chat not shown is judged as itself, and its refusal is said in its queue.
     if (!flowAsk) return refuse(FLOW_USAGE, !away, false);
-    if (away ? besideStore.knownChat(String(away.chainId || ""))?.main : besideStore.main()) return refuse(FLOW_TEAM_CHAT, !away, false);
     const at = away || chatOf(state.currentId);
     if (at?.live?.turn?.paused) return refuse("Your agent's turn waits for your answer: answer it first, then type /flow", !away);
     if (at?.live) {
@@ -8636,7 +8110,6 @@ async function sendMessage(text, attachments, modifier, { allow = null, card = n
   // the queue, whole, and goes as a message of its own at the turn's end.
   const planAsk = flowAsk == null ? planWordsOf(text) : null;
   if (planAsk != null) {
-    if (away ? besideStore.knownChat(String(away.chainId || ""))?.main : besideStore.main()) return refuse(PLAN_TEAM_CHAT, !away, false);
     const at = away || chatOf(state.currentId);
     if (at?.live?.turn?.paused) return refuse("Your agent's turn waits for your answer: answer it first, then type /plan", !away);
     if (at?.live) {
@@ -8667,19 +8140,16 @@ async function sendMessage(text, attachments, modifier, { allow = null, card = n
     text = forkAsk;
     if (!queued && !away) modifier = "fork";
   }
-  // The saved agents and teams the message names with an `@` past its start (HarnessV4_OneAgent_Plan OA2, L27: "there
-  // should be a process mid way instead of it immediately going to tagged agent"): nothing starts at Send. They go with
-  // it — as a turn, as a note into the running turn, or held with it for a run not known yet — and Filament tells the
-  // main agent to use them. A team's key is the team's, where a saved agent's tag holds the same word (U13-D13).
+  // The saved agents the message names with an `@` past its start (HarnessV4_OneAgent_Plan OA2, L27: "there should be
+  // a process mid way instead of it immediately going to tagged agent"): nothing starts at Send. They go with it — as a
+  // turn, as a note into the running turn, or held with it for a run not known yet — and Filament tells the main agent
+  // to use them.
   let chat = away || chatOf(state.currentId);
   // A send goes where the field it was typed under says.
   if (!chat) chat = newChat({ cwd: folderIn.value.trim() });
-  const teamsNow = teamsOf(chat);
   // A /flow's names are the flow's: none is for the agent to use now.
-  const useCards = flowAsk ? [] : usesIn(text, agentCards.all(), teamsNow);
+  const useCards = flowAsk ? [] : usesIn(text, agentCards.all());
   const useTags = useCards.map((c) => c.tag);
-  const useTeamRows = flowAsk ? [] : teamUsesIn(text, agentCards.all(), teamsNow);
-  const useKeys = useTeamRows.map((/** @type {any} */ t) => String(t.key));
   // Read-only is the chat shown's: a chat not shown that another tab writes refuses its send at the server, in words.
   if (!away && followsStill()) return refuse(readOnlyWords());
   // Whoever sends is caught up.
@@ -8714,22 +8184,19 @@ async function sendMessage(text, attachments, modifier, { allow = null, card = n
       : {};
     // Pictures go into a run that reads them, with the words (the composer sends them here only then); any other
     // file, or a run that reads none, and the message goes back to the box whole.
-    // A team's result is words (team_v2_plan §10 O3): it goes in ahead of the person's, and the bubble names it.
-    const team = teamWords(attachments, text);
-    if (team.others.length && !(chat.live.pictures && team.others.every((a) => a.kind === "image")))
+    if (attachments.length && !(chat.live.pictures && attachments.every((a) => a.kind === "image")))
       return refuse("This turn takes words only while it runs — your message is back in the box with its files");
-    const images = team.others.map((a) => ({ name: String(a.name || "picture"), mediaType: String(a.type || "image/png"), data: a.data }));
+    const images = attachments.map((a) => ({ name: String(a.name || "picture"), mediaType: String(a.type || "image/png"), data: a.data }));
     // The bubble draws them from the page's own bytes until the run's log names each by its ref (V4-D303).
-    const files = images.length || team.named.length ? { files: [...team.named, ...images.map((p) => p.name)], shots: [...team.named.map(() => null), ...images.map((p) => (SENT_TYPES.has(p.mediaType) ? { src: `data:${p.mediaType};base64,${p.data}` } : null))] } : {};
+    const files = images.length ? { files: images.map((p) => p.name), shots: images.map((p) => (SENT_TYPES.has(p.mediaType) ? { src: `data:${p.mediaType};base64,${p.data}` } : null)) } : {};
     // Whose answers the note overrules: the bubble says so, and the cards.
     const over = overrules.length ? { overrules: overrules.map((o) => ({ name: o.name })) } : {};
     try {
-      const out = await steerPost(chat.live.runId, { kind, text: team.words, ...(interrupt ? { interrupt: true } : {}), ...(images.length ? { images } : {}), ...(overrules.length ? { overrules } : {}), ...(kind === "note" && useTags.length ? { use: useTags } : {}), ...(kind === "note" && useKeys.length ? { useTeams: useKeys } : {}), ...(weigh ? { weigh: true } : {}), ...(via ? { via } : {}) });
+      const out = await steerPost(chat.live.runId, { kind, text, ...(interrupt ? { interrupt: true } : {}), ...(images.length ? { images } : {}), ...(overrules.length ? { overrules } : {}), ...(kind === "note" && useTags.length ? { use: useTags } : {}), ...(weigh ? { weigh: true } : {}), ...(via ? { via } : {}) });
       transcript.addSteer(chat.live.turn, { id: out?.message?.id || `local-${Date.now()}`, kind, text, read: false, unread: false, ...how, ...files, ...over });
       // It named some with an `@` for the turn to use: the turn's end says which it did not (OA-D12).
       if (out?.use?.length) chat.live.turn.useNoted = true;
       noteOverruled(chat, overrules, text);
-      teamSent(team.teamed, "steered");
     } catch (e) {
       // A 409 means no loop is listening: the message would never be heard. Say so on the bubble, not only in a toast.
       transcript.addSteer(chat.live.turn, { id: `local-${Date.now()}`, kind, text, read: false, unread: false, undelivered: true, ...files });
@@ -8744,14 +8211,10 @@ async function sendMessage(text, attachments, modifier, { allow = null, card = n
     // No run to steer yet (HarnessV3-CodebasePass decision 2): the turn is still composing, compacting at its line or
     // reading memory. The message is held, drawn as waiting for the run, and sent the moment the run is known.
     const kind = modifier === "veto" && !agentTurn ? "veto" : "note";
-    // A team's result is words (§10 O3): held with them, ahead of them — and said sent only once the run takes it
-    // (`deliverHeld`); a turn that ends with no run gives it back to the queue, still a team's result (found by the Bug
-    // Hunter, 10-19: it was said sent the moment it was held).
-    const team = teamWords(attachments, text);
-    const m = chat.live.held.hold(kind, team.words, overrules, { teams: team.teamed, typed: text, ...(kind === "note" ? { use: useTags, useTeams: useKeys } : {}), weigh });
+    const m = chat.live.held.hold(kind, text, overrules, { ...(kind === "note" ? { use: useTags } : {}), weigh });
     // The row it went by goes with it to the run (`steerPost`).
     if (via) Object.assign(m, { via });
-    transcript.addSteer(chat.live.turn, { id: m.id, kind, text, held: true, read: false, unread: false, ...(team.named.length ? { files: team.named, shots: team.named.map(() => null) } : {}), ...(overrules.length ? { overrules: overrules.map((o) => ({ name: o.name })) } : {}) });
+    transcript.addSteer(chat.live.turn, { id: m.id, kind, text, held: true, read: false, unread: false, ...(overrules.length ? { overrules: overrules.map((o) => ({ name: o.name })) } : {}) });
     return;
   }
   // A message waits for the chat on its row (`armWaiting`): the chat has one such row. What is typed meanwhile waits in
@@ -8788,7 +8251,7 @@ async function sendMessage(text, attachments, modifier, { allow = null, card = n
   // opens it in place; nothing is made here. It goes as plain words: what this page would make of a command, a brief or
   // the agents it names is not sent there.
   if (!away && fresh && !chat.chainId && !chat.making && (chat.runOn || chat.runOnBusy)) {
-    if (brief || flowAsk != null || planAsk != null || goalAsk || forkAsk != null || useCards.length || useTeamRows.length)
+    if (brief || flowAsk != null || planAsk != null || goalAsk || forkAsk != null || useCards.length)
       return refuse("Run on sends plain words as the chat's first message: once the chat opens there, send /flow, /plan, /goal, /steer-fork or @names in it", true, false);
     return runOnFirst(chat, text, attachments, why);
   }
@@ -8855,9 +8318,6 @@ async function sendMessage(text, attachments, modifier, { allow = null, card = n
     runId: null,
     boundaries: [],
     boundariesAfter: [],
-    // Who answers it (HarnessV3-AtHome AH-O7): the transcript stamps it so; the conversation's dividers and the lead's
-    // footer read it while it runs (VW-D8).
-    engine: engineStamp(chat.view?.settings?.engine),
     // Whose answers the message overrules, whole: its row says them by name, and a message a card stopped goes back to
     // the box with them (`takeBackAsked`).
     ...(overrules.length ? { overrules: [...overrules] } : {}),
@@ -9072,12 +8532,11 @@ async function sendMessage(text, attachments, modifier, { allow = null, card = n
       overrules: overrulesSent(overrules),
       carry,
       use: useTags,
-      useTeams: useKeys,
       flow: flowAsk != null,
       plan: planAsk != null,
       thread: !!brief,
       continues,
-      // Parallelize tasks rides no message: the session reads Settings › Experimental's switch for a /plan, a team's lead aside, and the agent's prompt says the rest once (the owner's of 11-09; the review of 11-09).
+      // Parallelize tasks rides no message: the session reads Settings › Experimental's switch for a /plan, and the agent's prompt says the rest once (the owner's of 11-09; the review of 11-09).
       load: first && chat.load ? chat.load : null,
       via,
       signal: aborter.signal,
@@ -9088,10 +8547,8 @@ async function sendMessage(text, attachments, modifier, { allow = null, card = n
         if (renumbered(chat.turns, turn, marks.turn)) chat.hydrateAfterSend = true;
         // The turn was taken: the session records the overrule with it, and the cards say so now.
         if (marks.status === 200) noteOverruled(chat, overrules, text);
-        // A team's result in it: its card says it went (team_v2_plan §10 O3).
-        if (marks.status === 200) teamSent(attachments, "sent");
         // Whom its words named with an `@` for the main agent to use (HarnessV4_OneAgent_Plan OA2): its row says so now.
-        if (marks.use) turn.use = [...useCards.map((c) => ({ tag: c.tag, name: c.name })), ...useTeamRows.map((/** @type {any} */ t) => ({ key: String(t.key), name: String(t.name || t.key) }))];
+        if (marks.use) turn.use = useCards.map((c) => ({ tag: c.tag, name: c.name }));
         // A /flow's message (OA3): Filament's line asking for a flow rode ahead of it; its row says so now.
         if (marks.flow) turn.flow = true;
         // A /plan's message: Filament's line asking for a plan rode ahead of it; its row says so now.
@@ -9398,24 +8855,21 @@ async function sendMessage(text, attachments, modifier, { allow = null, card = n
 function nowIn(chat) {
   if (chatOf(state.currentId) !== chat) return;
   headerModule.setNow(chat.live?.turn?.aligned?.place || null);
-  // Back to your agent greys as a turn starts and comes back as it ends (the 9 plausible of 10-19: it waited for the
-  // next repaint of anything else).
-  chargeBand.paint(chat);
-  // The browser's line goes as the turn ends, for the same reason: the runs list may have moved before it did.
+  // The browser's line goes as the turn ends: the runs list may have moved before it did.
   paintBrowserLine();
 }
 
 /** One message into a run's mailbox (the composer's Enter and Ctrl+Enter; `interrupt`: the menu's Interrupt and send, a
  *  note that interrupts its coding agent; `images`: the pictures it carries into a run that reads them).
  *  `overrules`: the saved agents' answers a note overrules (HarnessV4_Tasks E15 step 3) — Filament tells the agent
- *  whose, with the note. `use`, `useTeams`: the agents' tags and the teams' keys the note's words name with an `@` past
- *  their start (HarnessV4_OneAgent_Plan OA2): nothing starts — the running turn reads Filament's line beside the note,
+ *  whose, with the note. `use`: the agents' tags the note's words name with an `@` past their start
+ *  (HarnessV4_OneAgent_Plan OA2): nothing starts — the running turn reads Filament's line beside the note,
  *  telling it to use them, and the answer names them (`use`).
  *  `weigh`: the person asked that a fork of the turn weigh the note first (the ⌄ menu's Weigh aside first, `/steer-fork`).
  *  `via`: the row of the ⌄ menu it went by, and whether by a key or a click (the owner's of 11-09): its steer event keeps it.
- *  @param {string} runId @param {{ kind: string, text: string, interrupt?: boolean, images?: { name: string, mediaType: string, data: string }[], overrules?: import("./composer/overrule-line.js").Overruling[], use?: string[], useTeams?: string[], weigh?: boolean, via?: import("./composer/queue.js").SendVia }} m */
+ *  @param {string} runId @param {{ kind: string, text: string, interrupt?: boolean, images?: { name: string, mediaType: string, data: string }[], overrules?: import("./composer/overrule-line.js").Overruling[], use?: string[], weigh?: boolean, via?: import("./composer/queue.js").SendVia }} m */
 const steerPost = (runId, m) =>
-  api(`/runs/${encodeURIComponent(runId)}/steer`, { method: "POST", body: { kind: m.kind, text: m.text, from: "harness", ...(m.interrupt ? { interrupt: true } : {}), ...(m.images?.length ? { images: m.images } : {}), ...(m.overrules?.length ? { overrules: overrulesSent(m.overrules) } : {}), ...(m.use?.length ? { use: m.use } : {}), ...(m.useTeams?.length ? { useTeams: m.useTeams } : {}), ...(m.weigh ? { weigh: true } : {}), ...(m.via ? { via: m.via } : {}) } });
+  api(`/runs/${encodeURIComponent(runId)}/steer`, { method: "POST", body: { kind: m.kind, text: m.text, from: "harness", ...(m.interrupt ? { interrupt: true } : {}), ...(m.images?.length ? { images: m.images } : {}), ...(m.overrules?.length ? { overrules: overrulesSent(m.overrules) } : {}), ...(m.use?.length ? { use: m.use } : {}), ...(m.weigh ? { weigh: true } : {}), ...(m.via ? { via: m.via } : {}) } });
 
 /** A model a coding agent serves: its turns run no loop of Filament's; its run says whether it takes words mid-turn.
  *  @param {string} name */
@@ -9437,7 +8891,6 @@ async function deliverHeld(chat, live) {
     if (r.out) {
       transcript.addSteer(live.turn, { id: r.out?.message?.id || r.held.id, kind: r.held.kind, text: r.held.text, read: false, unread: false, ...(r.held.overrules?.length ? { overrules: r.held.overrules.map((/** @type {any} */ o) => ({ name: o.name })) } : {}) });
       noteOverruled(chat, r.held.overrules || [], r.held.text);
-      teamSent(r.held.teams || [], "steered");
       if (r.out?.use?.length) live.turn.useNoted = true;
     } else refused.push(r.held);
   }
@@ -9446,10 +8899,9 @@ async function deliverHeld(chat, live) {
 }
 
 /**
- * Held messages no run will read: off the turn, into the chat's queue (`queueNext`) — one that carries a team's result
- * as the person's words with the result beside them again, so the next turn sends it, and says so. No run heard the row
- * one was sent by (`via`, the owner's of 11-09): the turn it starts says it.
- * @param {any} chat @param {any} live @param {{ id: string, text: string, overrules?: any[], teams?: any[], typed?: string, via?: import("./composer/queue.js").SendVia }[]} list
+ * Held messages no run will read: off the turn, into the chat's queue (`queueNext`), so the next turn sends them, and
+ * says so. No run heard the row one was sent by (`via`, the owner's of 11-09): the turn it starts says it.
+ * @param {any} chat @param {any} live @param {{ id: string, text: string, overrules?: any[], via?: import("./composer/queue.js").SendVia }[]} list
  * @param {string} [said]  why, for the toast: by default, the turn ended before its run read them
  */
 function requeueHeld(chat, live, list, said) {
@@ -9457,9 +8909,7 @@ function requeueHeld(chat, live, list, said) {
   const gone = new Set(list.map((m) => m.id));
   live.turn.steers = live.turn.steers.filter((/** @type {any} */ s) => !gone.has(s.id));
   transcript.markSteers(live.turn);
-  const queued = list.map((m) => (m.teams?.length
-    ? { text: m.typed ?? "", files: m.teams, ...(m.overrules?.length ? { overrules: m.overrules } : {}), ...queuedVia(m) }
-    : m.overrules?.length || m.via ? { text: m.text, files: [], ...(m.overrules?.length ? { overrules: m.overrules } : {}), ...queuedVia(m) } : m.text));
+  const queued = list.map((m) => (m.overrules?.length || m.via ? { text: m.text, files: [], ...(m.overrules?.length ? { overrules: m.overrules } : {}), ...queuedVia(m) } : m.text));
   queueNext(chat, queued, said || (list.length === 1 ? "The turn ended before its run could read your message — it goes out as the next one" : `The turn ended before its run could read ${list.length} messages — they go out next, in order`));
 }
 
@@ -10121,7 +9571,7 @@ function paintStatus(chat) {
     phase: model.turn?.phase || "none",
     compacting: !!model.compacting,
     commands: model.commands || [],
-    agents: (model.subagents || []).filter((r) => !r.team && r.status === "running").length,
+    agents: (model.subagents || []).filter((r) => r.status === "running").length,
     comeBack: model.comeBack || null,
     stopped: newest?.status === "stopped" || !!newest?.stopped,
   }) : null, { onStop: (id, command) => void stopCommand(id, command) });
@@ -10136,7 +9586,7 @@ function paintStatus(chat) {
 }
 
 /**
- * The lists that follow one chat at a time — its sub-agents, the teams beside it, its flows — moved to the chat on
+ * The lists that follow one chat at a time — its sub-agents, its flows — moved to the chat on
  * screen. A switch moves them before it draws anything of the chat (selectChat), so no row, card or line drawn for it
  * reads the chat shown before. A chat being opened lets go of the lists of the chat shown before at once, and reads its
  * own once its transcript has landed (openSession). @param {any} chat
@@ -10145,7 +9595,6 @@ function storesFollow(chat) {
   if (!chat || chat.id !== state.currentId) return;
   const chain = opening.has(chat) ? null : chat.chainId || null;
   subagentStore.setChain(chain);
-  besideStore.setChain(chain);
   flowList.setChain(chain, chat.cwd);
 }
 
@@ -10339,7 +9788,7 @@ function openChain(chain) {
   openSession(row, { push: true });
   leaveScreen();
 }
-/** What Library › Agents and teams opens on, once: the Team view's New team asks for a new team's editor (HarnessV3-Views V5-5). */
+/** What Library › Agents opens on, once: a Settings page the Library took over names its start (`libraryOf`). */
 let agentsStart = /** @type {string | null} */ (null);
 /** The Agents page's start, taken: the next visit opens on the list. */
 const takeAgentsStart = () => {
@@ -10400,7 +9849,7 @@ function applyRoute(route) {
       onClose: () => { location.hash = backTo(); },
       onToast: toast,
       getChain: () => chatOf(state.currentId)?.chainId || "",
-      // A team, an agent or a list of seats changed: the open session's Team view and widget show it now.
+      // An agent or an orchestrator changed: the open session's Agents tab and widgets show it now.
       onChanged: () => { const c = chatOf(state.currentId); if (c) refreshSessionDoc(c); },
       start: route.page === "agents" ? takeAgentsStart() : null,
       // A made skill's Craft it in a chat… (the owner's word of 10-27): its crafter chat, opened.
@@ -10448,7 +9897,7 @@ function applyRoute(route) {
       onClose: () => { location.hash = backTo(); },
       onToast: toast,
       getChain: () => chatOf(state.currentId)?.chainId || "",
-      // A team made, changed or deleted, or the members' model: the open session's Team view and widget show it now.
+      // An agent or an orchestrator changed: the open session's Agents tab and widgets show it now.
       onChanged: () => { const c = chatOf(state.currentId); if (c) refreshSessionDoc(c); },
       // An import brought chats in: they are sessions now, and the sidebar lists them.
       onSessions: () => { sidebar.load(); },
@@ -10675,7 +10124,6 @@ async function boot() {
     state.config = st.config || {};
     state.platform = String(st.platform || "");
     heardDevice(st);
-    teamsSwitched();
     configMoved();
     // "New chats start on" is the data folder's (state.js): the chat the page opened on, unborn and its model the
     // page's own pick since, starts on it once the configuration says it; a browser's own choice from before is let go
@@ -10714,7 +10162,7 @@ async function boot() {
   const catalogue = createCatalogueKeeper({
     read: () => api("/models?all=1"),
     // The picker's tab labels follow the upstreams' names, which the same save may have changed.
-    before: () => api("/state").then((st) => { state.config = st.config || {}; heardDevice(st); teamsSwitched(); configMoved(); }),
+    before: () => api("/state").then((st) => { state.config = st.config || {}; heardDevice(st); configMoved(); }),
     paint: (models) => {
       state.models = models.models || models.data || [];
       nameModels();

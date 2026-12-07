@@ -27,8 +27,8 @@ const lead = (tag) => store.find(tag);
  * (the owner's words of 10-19). @param {string} tag @returns {any}
  */
 const seeing = (tag) => ({ ...store.find(tag), sees: { view: "folded", running: true, changes: null } });
-/** The saved agents as the page holds them. @returns {any[]} */
-const cards = () => store.list();
+/** The saved agents as the page holds them: never an orchestrator, a model of the picker's Orchestrators tab and no agent to ask (lib/agent-cards.js `all`). @returns {any[]} */
+const cards = () => store.list().filter((c) => !c.meta);
 /** A running agent's progress, said in part. @param {any} p */
 const live = (p) => liveLine(p);
 /** A card of your own. @param {string} tag @param {string} name @param {any} [o] @returns {any} */
@@ -230,10 +230,9 @@ describe("the line over the composer", () => {
     assert.match(line.el.textContent, /^No agent is called @prodct — pick one, or press Enter again to send this to the main agent as written/);
     const picks = line.el.querySelectorAll(".ask-pick");
     // (fails before: yes — the picks were the list's first eight: with ten cards shipping, never one of your own)
-    // The plan's p6: the four build teams' Leads are one, Builders', whose tag is further from what was typed; the Bug
-    // Hunter's and the Verifier's are one, BugHunters', so six cards ship (Explainer and Watcher went, the owner's word
-    // of 11-05) and each is a pick.
-    assert.deepEqual(picks.map((/** @type {any} */ b) => b.textContent), ["@product", "@enduser", "@builder", "@huntlead", "@reviewer", "@buildlead"], "the nearest to what was typed stand first");
+    // Four worker cards ship (Explainer and Watcher went, the owner's word of 11-05; the teams' Leads went with Teams), and
+    // each is a pick; an orchestrator is picked in the model picker, never asked.
+    assert.deepEqual(picks.map((/** @type {any} */ b) => b.textContent), ["@product", "@enduser", "@builder", "@reviewer"], "the nearest to what was typed stand first");
     assert.deepEqual(nearestCards("secrity", [...cards(), own("security", "Security"), own("sec-review", "Sec review")], 3).map((c) => c.tag), ["security", "sec-review", "enduser"]);
     assert.deepEqual(nearestCards("", cards(), 2).map((c) => c.tag), ["product", "enduser"], "nothing typed: the list's order");
     picks[0].dispatch("click");
@@ -245,29 +244,6 @@ describe("the line over the composer", () => {
     line.paint("@prodct should we really?", []);
     assert.ok(line.el.classList.contains("hidden"));
     assert.equal(line.passes("@prodct should we?"), false);
-  });
-
-  test("a first @word that is a team's, where no Brief opens (a chat not yet begun): the line says so, never 'No agent is called'", () => {
-    // d-side, 11-12: the Library's foot copies `@bughunters` for a chat's message box; pasted into a chat that has not
-    // begun, no Brief can open (`teams` is empty there), and the word read as an agent's that nobody is called.
-    // (fails before: yes — "No agent is called @bughunters — pick one, …" with six agents to pick)
-    let why = /** @type {string | null} */ ("A team works with a chat: send this chat's first message, then brief a team");
-    const line = createAskLine({ cards, facts: () => facts(), onPick: () => {}, teams: () => [], uses: () => [{ key: "bughunters", name: "BugHunters" }], whyNoBrief: () => why });
-    assert.deepEqual(line.read("@BugHunters look at what I changed", []).unknown, ["BugHunters"]);
-    line.hold("@BugHunters look at what I changed", "BugHunters");
-    line.paint("@BugHunters look at what I changed", []);
-    assert.equal(line.el.className, "ask-line is-held");
-    assert.equal(line.el.textContent, "BugHunters is a team. A team works with a chat: send this chat's first message, then brief a team. Or press Enter again to send this to the main agent as written");
-    assert.equal(line.el.querySelectorAll(".ask-pick").length, 0, "no agent to pick: the word names a team");
-    // The page gave no reason: the line still says what the word is.
-    why = null;
-    line.paint("@BugHunters look at what I changed", []);
-    assert.equal(line.el.textContent, "BugHunters is a team. Its Brief does not open here. Or press Enter again to send this to the main agent as written");
-    assert.equal(line.passes("@BugHunters look at what I changed"), true, "Enter again: it goes as written");
-    // A word that is nobody's is still said so there, and so is a team's word past the start's hold.
-    line.hold("@bughuntrs look", "bughuntrs");
-    line.paint("@bughuntrs look", []);
-    assert.match(line.el.textContent, /^No agent is called @bughuntrs — pick one/);
   });
 });
 

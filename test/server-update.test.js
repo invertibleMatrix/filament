@@ -668,10 +668,12 @@ describe("filament update, on a server installed by install.sh", () => {
   // folder: the older build started its stores empty over a newer build's files, and two of them saved over theirs)
   test("--back says, before it restarts, which stores' files the version it goes back to does not read, and what that version does with them", async () => {
     installed(["1.1.0", "1.2.0"], "1.2.0");
-    // 1.1.0 carries the stores' table (services/store-files.js): it reads the teams and a Space at version 1.
+    // 1.1.0 carries the stores' table (services/store-files.js): it reads the teams and a Space at version 1, and the
+    // agents at version 0, a version this build reads none of — its agents.json this build takes back; teams.json, which
+    // no store of this build reads since Teams went (the plan's p8), a build that reads its version does.
     mkdirSync(join(base, "1.1.0", "src", "services"), { recursive: true });
     writeFileSync(join(base, "1.1.0", "package.json"), '{"type":"module"}');
-    writeFileSync(join(base, "1.1.0", "src", "services", "store-files.js"), 'export const STORE_FILES = { teams: { file: "teams.json", version: 1, starts: "no saved teams" }, agents: { file: "agents.json", version: 1, starts: "no saved agents" }, spaces: { dir: "spaces", version: 1, starts: "an empty Space" } };\n');
+    writeFileSync(join(base, "1.1.0", "src", "services", "store-files.js"), 'export const STORE_FILES = { teams: { file: "teams.json", version: 1, starts: "no saved teams" }, agents: { file: "agents.json", version: 0, starts: "no saved agents" }, spaces: { dir: "spaces", version: 1, starts: "an empty Space" } };\n');
     writeFileSync(join(data, "teams.json"), JSON.stringify({ version: 2, teams: {} }));
     writeFileSync(join(data, "agents.json"), JSON.stringify({ version: 1, agents: {} }));
     mkdirSync(join(data, "spaces"));
@@ -682,12 +684,13 @@ describe("filament update, on a server installed by install.sh", () => {
     const back = await run(["update", "--back"]);
     assert.equal(back.code, EXIT.ok, back.err);
     const lines = back.out.split("\n");
-    assert.deepEqual(lines.slice(0, 3), [
+    assert.deepEqual(lines.slice(0, 4), [
       `current points at Filament 1.1.0 again (${join(base, "1.1.0")}); 1.2.0 is kept beside it — filament update --back goes back to it.`,
-      "teams.json is version 2, which Filament 1.1.0 does not read (it reads version 1): it sets the file aside whole under its version's name (teams.json.v2.<when>), saves nothing over it, and starts with no saved teams. Filament 1.2.0 takes it back when it runs again.",
+      "teams.json is version 2, which Filament 1.1.0 does not read (it reads version 1): it sets the file aside whole under its version's name (teams.json.v2.<when>), saves nothing over it, and starts with no saved teams. A build that reads version 2 takes it back when it runs again.",
+      "agents.json is version 1, which Filament 1.1.0 does not read (it reads version 0): it sets the file aside whole under its version's name (agents.json.v1.<when>), saves nothing over it, and starts with no saved agents. Filament 1.2.0 takes it back when it runs again.",
       "spaces/p1.json, spaces/p2.json, spaces/p3.json and 1 more are version 2, which Filament 1.1.0 does not read (it reads version 1): it sets each aside whole under its version's name (spaces/p1.json.v2.<when>), saves nothing over it, and starts with an empty Space. A build that reads version 2 takes each back when it runs again.",
     ]);
-    assert.ok(lines.length > 3, "then the restart's own line");
+    assert.ok(lines.length > 4, "then the restart's own line");
     assert.equal(state().ran, "1.1.0", "and restarted on it");
     assert.deepEqual(treeAt(data), tree, "nothing in the data folder is touched: the build that starts sets its files aside itself");
   });

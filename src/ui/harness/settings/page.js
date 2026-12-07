@@ -2,7 +2,7 @@
 // The settings page: a full-page two-column view in the content column (§5.10) — left nav grouped
 // Basics / Models and agents / New chats / Filament, right a scroll region of rows. The overlay stays
 // over the conversation: the transcript, composer and find bar stay mounted underneath. General's auto-archive
-// sweep runs from the app's start, not from here (general.js `startHourlySweep`). Agents and teams and
+// sweep runs from the app's start, not from here (general.js `startHourlySweep`). Agents and
 // Abilities (gone since, for Skills) moved to the Library (proposal_ux §4.16, phase 7), and since the owner's word of 10-23 ("from harness
 // settings remove these options") the nav lists them no more: the left bar's foot holds them; MCP servers followed on
 // 10-26, as the Library's Connectors (a part of Plugins & Connectors since 11-09). Their old addresses lead there (app.js), and the search still finds them and
@@ -34,8 +34,7 @@ import { renderDataPrivacy, SEARCH_ROWS as DATA_ROWS } from "./data-privacy.js";
 import { renderAbout, SEARCH_ROWS as ABOUT_ROWS } from "./about.js";
 import { SEARCH_ROWS as LIBRARY_AGENTS_ROWS } from "../library/agents.js";
 import { settingsSearch, lightRow, holdJump, takeJump } from "./search.js";
-import { state } from "../state.js";
-import { agentsLabel, teamsOn } from "../../lib/teams-on.js";
+import { AGENTS_LABEL } from "../../lib/agents-page.js";
 
 // The groups say what a person is doing (HarnessV4_Settings_Plan HS-D5): setting up the models and agents, deciding
 // how new chats behave, and Filament itself.
@@ -73,17 +72,10 @@ export const SECTIONS = [
  * Library there (router.js `libraryOf`), and their rows' results light the row on it.
  */
 export const LIBRARY_HITS = Object.freeze([
-  { id: "saved-agents", group: "Library", label: "Agents and teams" },
+  { id: "saved-agents", group: "Library", label: AGENTS_LABEL },
   { id: "skills", group: "Library", label: "Skills" },
   { id: "mcp-servers", group: "Library", label: "Connectors" },
 ]);
-/**
- * The Library's pages as the search finds them now: the agents' page named as Settings › Experimental's Teams switch has
- * it (src/ui/lib/teams-on.js). @param {any} cfg
- */
-export const libraryHits = (cfg) => LIBRARY_HITS.map((s) => (s.id === "saved-agents" ? { ...s, label: agentsLabel(cfg) } : s));
-/** The agents' page's words under its title while teams are off. */
-const AGENTS_ALONE = "In the Library now: every agent's card. The programs Filament runs for you — Claude Code, Codex, Cursor — are under Coding agents.";
 
 /** A section's page title: its own where it has one (Context's is the sheet's), else its name. @param {string} id */
 const sectionTitle = (id) => {
@@ -102,7 +94,7 @@ export const DESCRIPTIONS = {
   instructions: "What the agent is told and given in every chat that has not chosen its own: words for every chat, the project's instruction files, hooks and the web tools. Your skills are in Library › Skills.",
   "language-servers": "The programs that tell Filament's agents about code — where a name is defined, what uses it, a file's symbols and its problems — in every chat that has not chosen its own. Nothing is bundled: the ones Filament knows run where they are installed on this computer, beside your plugins' and your own.",
   context: "How earlier turns reach the model in a chat that has not chosen its own: what goes every turn, what happens when the window fills. A chat changes it for itself from its context ring: How earlier turns are kept.",
-  "saved-agents": "In the Library now: every agent's card and the teams built from them. The programs Filament runs for you — Claude Code, Codex, Cursor — are under Coding agents.",
+  "saved-agents": "In the Library now: every orchestrator and worker agent card. The programs Filament runs for you — Claude Code, Codex, Cursor — are under Coding agents.",
   skills: "In the Library: how-tos every agent can use, each a folder with a SKILL.md, and where each is on.",
   providers: "Where models come from when you hold a key or an account, and each model's agents at once: how many of Filament's agents run on it across your chats, with none set as many as needed. A model's backups, tried when its provider fails, are set on its provider's page, and used only while the switch at the top is on. The console calls these upstreams.",
   agents: "The coding agents Filament runs — Claude Code, Codex, Cursor and more from ACP's registry. Connect or install one here, sign in its accounts, see how much of each plan is left, and set each model's agents at once. A key for a provider's API goes under Providers.",
@@ -162,8 +154,8 @@ export function renderSettings(host, section, cb) {
   // A result in this section lights its row where it is; one elsewhere, or on a page the section opens on (a
   // provider's), draws that section first.
   const finder = settingsSearch({
-    sections: [...SECTIONS, ...libraryHits(state.config)],
-    descriptions: teamsOn(state.config) ? DESCRIPTIONS : { ...DESCRIPTIONS, "saved-agents": AGENTS_ALONE },
+    sections: [...SECTIONS, ...LIBRARY_HITS],
+    descriptions: DESCRIPTIONS,
     rows: PAGE_ROWS,
     onSearching: (on) => nav.classList.toggle("is-searching", on),
     open: (go) => {
@@ -207,9 +199,9 @@ export function renderSettings(host, section, cb) {
 }
 
 /**
- * What the sections are handed. `onChanged`: a change the open session's settings show (a team made, edited or
- * deleted, the members' model; a saved agent likewise); `start`: what the section opens on, where it takes one
- * (Providers: "provider:<id>", that provider's page; Agents and teams' starts are the Library's now); `accounts` and
+ * What the sections are handed. `onChanged`: a change the open session's settings show (a saved agent or an
+ * orchestrator made, edited or deleted); `start`: what the section opens on, where it takes one
+ * (Providers: "provider:<id>", that provider's page; the Agents' starts are the Library's now); `accounts` and
  * `agents`: the page's accounts and coding agents, as it keeps them; `signIn`: the sign-in sheet, for an account
  * (HarnessV3-ACP AC3-7); `install`: the install sheet, for an agent; `useResetCredit`: one of a Codex account's reset
  * credits, once the person says so (AC3-8).

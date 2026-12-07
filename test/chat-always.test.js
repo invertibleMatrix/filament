@@ -615,8 +615,9 @@ describe("Always allow in this chat, through a Filament", () => {
     assert.equal(ran(), "aaaab");
   });
 
-  // (fails before: yes — under Ask and under a team that writes the kept command paused the turn)
-  test("the loop's seat under each mode and a team in charge: read-only and a team that changes no file still refuse; Ask and a team that writes run it unasked; Full access asks nothing", async () => {
+  // (fails before: yes — under Ask and under a team that writes the kept command paused the turn; its orchestrators
+  // since Teams went, p8)
+  test("the loop's seat under each mode and an orchestrator in charge: read-only and an orchestrator that changes no file still refuse; Ask and an orchestrator that writes run it unasked; Full access asks nothing", async () => {
     assert.equal((await always(loopChat, { keeps: loopKeeps })).status, 200);
     await settle(loopChat, { patch: { loop: { permissions: "read-only" } } });
     const ro = await say(loopChat, run([adds("a")]));
@@ -631,17 +632,17 @@ describe("Always allow in this chat, through a Filament", () => {
     assert.equal((await changes(auto.runId)).some((c) => c.includes("always-allow")), false, "Full access asks nothing: nothing was lifted");
     assert.equal(ran(), "aaaabaa");
     await settle(loopChat, { patch: { loop: { permissions: "edit" } } });
-    // A team that changes no file, in charge: each turn it leads only reads.
-    await settle(loopChat, { patch: { engine: { mode: "team", team: "bughunters" } } });
+    // An orchestrator that changes no file, in charge: each turn it leads only reads.
+    await settle(loopChat, { patch: { model: { meta: "bughunter" } } });
     assert.equal((await say(loopChat, run([adds("a")]))).words, "DONE: refused");
     assert.equal(ran(), "aaaabaa");
-    // A team that writes: its lead is in the chat's own seat.
-    await settle(loopChat, { patch: { engine: { mode: "team", team: "builders" } } });
+    // An orchestrator that writes: it is in the chat's own seat.
+    await settle(loopChat, { patch: { model: { meta: "orchestrator" } } });
     const led = await say(loopChat, run([adds("a")]));
     assert.equal(led.words, "DONE: ran");
     assert.ok((await changes(led.runId)).includes(`agent: bash ran on this chat's always-allow \`${adds("a")}\``), (await changes(led.runId)).join("\n"));
     assert.equal(ran(), "aaaabaaa");
-    await settle(loopChat, { unset: ["engine.mode", "engine.team"] });
+    await settle(loopChat, { unset: ["model.meta"] });
   });
 
   // (fails before: no — guards: a sub-agent rides its chat's chain, a fork copies the meta it lists, and neither may
@@ -772,14 +773,14 @@ describe("the page: the card's row, its toast, and Remembered rules (d-allow §6
     const paused = labels.pauseOf({ kind: "permission", tool: "bash", question: "May I run this command?", command, keeps });
     assert.deepEqual(/** @type {any} */ (paused).keeps, keeps);
     const own = createDecisions(io, { h: fakeH, place, later: () => {} });
-    own.paint(/** @type {any} */ ({ chat: { id: "c1", turns: [{ n: 1, paused }] }, rows: [], view: "chat", team: null }));
+    own.paint(/** @type {any} */ ({ chat: { id: "c1", turns: [{ n: 1, paused }] }, rows: [], view: "chat" }));
     assert.equal(textOf(rows(own.el.kids[0])[1]), `Always allow in this chat|don't ask again to run exactly |${A}`);
     rows(own.el.kids[0])[1].dispatch("dblclick");
     // A coding agent's request the switch asks about.
     const form = fromJudged(/** @type {any} */ ({ agent: "Claude", call: "cb1", tool: "bash", words: "May I run this command?", command, keeps }));
     assert.deepEqual(/** @type {any} */ (form.judged)?.keeps, keeps, "the form carries it beside the project's offer");
     const theirs = createDecisions(io, { h: fakeH, place, later: () => {} });
-    theirs.paint(/** @type {any} */ ({ chat: { id: "c2", turns: [{ waiting: [{ type: "ask", round: 1, id: "q1", runId: "run_1", kind: "permission", waits: true, form }] }] }, rows: [], view: "chat", team: null }));
+    theirs.paint(/** @type {any} */ ({ chat: { id: "c2", turns: [{ waiting: [{ type: "ask", round: 1, id: "q1", runId: "run_1", kind: "permission", waits: true, form }] }] }, rows: [], view: "chat" }));
     assert.equal(textOf(rows(theirs.el.kids[0])[1]), `Always allow in this chat|don't ask again to run exactly |${A}`);
     rows(theirs.el.kids[0])[1].dispatch("dblclick");
     assert.deepEqual(did, [["chat", "c1", keeps], ["permit", "c1", true], ["chat", "c2", keeps], ["agent", "c2", "q1", true]]);

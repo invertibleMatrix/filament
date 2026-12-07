@@ -34,7 +34,6 @@ const tools = createAgentTools({
   graphs: () => null,
   turns: createAgentTurns(),
   subagents: () => null,
-  membersOf: () => null,
   skills: (chain, upstream, cwd) => {
     asked.push({ chain, upstream, cwd });
     return offered;
@@ -79,7 +78,7 @@ test("a coding agent loads a skill off in its chat on demand, turning nothing on
   writeFileSync(join(root, "skills", "pdf", "SKILL.md"), "---\nname: pdf\ndescription: Fill PDF forms\n---\nOpen the form.");
   const off = { name: "pdf", path: join(root, "skills", "pdf", "SKILL.md"), description: "Fill PDF forms" };
   const library = [off];
-  const own = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: createAgentTurns(), subagents: () => null, membersOf: () => null, skills: () => ({ ...loadSkills(doc), library }) });
+  const own = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: createAgentTurns(), subagents: () => null, skills: () => ({ ...loadSkills(doc), library }) });
   const look = await own.call("skill", { name: "pdf", action: "list" }, ctx({ skills: true }));
   assert.equal(look.isError, undefined);
   assert.match(look.text, /SKILL\.md/);

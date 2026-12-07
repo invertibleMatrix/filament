@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { createSubagentRegistry } from "../src/app/agent/subagents.js";
 import { createAgentCardStore } from "../src/services/agent-cards.js";
 import { useLine } from "../src/core/messages.js";
-import { addressed, askDraft, teamAddressed, teamUsesIn, unknownTagsPast, usesIn } from "../src/ui/harness/lib/agent-cards.js";
+import { askDraft, unknownTagsPast, usesIn } from "../src/ui/harness/lib/agent-cards.js";
 import { createAskLine, useLineWords } from "../src/ui/harness/composer/ask-line.js";
 import { createComposer } from "../src/ui/harness/composer/composer.js";
 import { createSlashPanel } from "../src/ui/harness/composer/slash.js";
@@ -26,17 +26,15 @@ import { OWN_CARDS, saveOwnCards } from "./helpers/flow-cards.js";
 const store = createAgentCardStore({ dataDir: null });
 // The person's own cards named here, beside the ones that ship (helpers/flow-cards.js).
 saveOwnCards(store);
-const cards = () => store.list().filter((c) => !c.partOf);
+const cards = () => store.list();
 /** @param {string} tag @returns {any} */
 const card = (tag) => store.find(tag);
 /** @param {string} text */
 const tagsIn = (text) => usesIn(text, cards()).map((c) => c.tag);
 const MESSAGE = "Fix the parser, and @skeptic check my plan first.";
 const SKEPTIC = { tag: "skeptic", name: "Skeptic" };
+/** A team a message named before Teams became orchestrators (the plan's p8), as an older turn keeps it. */
 const HUNTER = { key: "bughunters", name: "BugHunters" };
-const TEAMS = [HUNTER, { key: "builders", name: "Builders" }, { key: "skeptic", name: "A team that took an agent's tag" }];
-/** @param {string} text */
-const teamsIn = (text) => teamUsesIn(text, cards(), TEAMS).map((t) => t.key);
 /** What the line knows of a session. @param {any} [o] @returns {import("../src/ui/harness/composer/ask-line.js").AskFacts} */
 const facts = (o = {}) => ({ defaultModel: "zai/glm-5.3", tokens: { none: 0, folded: 38_000, window: 90_000 }, running: false, runningTokens: 0, limit: { max: 4, running: 0 }, refusedPictures: () => false, families: [], ...o });
 const settle = async () => {
@@ -54,7 +52,7 @@ describe("whom a message names for the main agent to use", () => {
   // then the owner's word of 11-05: Explainer and Watcher ship no more)
   test("Explainer and Watcher name nobody: held as any tag no card holds", () => {
     assert.deepEqual(tagsIn("fix it, then @explainer and @watcher, and @skeptic"), ["skeptic"]);
-    assert.deepEqual(unknownTagsPast("fix it, then @explainer", cards(), TEAMS), ["explainer"], "held as nobody's");
+    assert.deepEqual(unknownTagsPast("fix it, then @explainer", cards()), ["explainer"], "held as nobody's");
   });
 
   // Case 12: `@x` inside code or a path is never a tag.
@@ -68,30 +66,12 @@ describe("whom a message names for the main agent to use", () => {
     assert.deepEqual(tagsIn(""), []);
   });
 
-  test("a team's key past the message's start, each once, in order — the team's, where an agent's tag holds the same word", () => {
-    assert.deepEqual(teamsIn("Ship it, and @bughunters look over the lexer. @Builders then, and @bughunters again."), ["bughunters", "builders"]);
-    assert.deepEqual(teamsIn("and @skeptic too"), ["skeptic"], "a team's key is the team's");
-    assert.deepEqual(usesIn("and @skeptic too", cards(), TEAMS), [], "and not the agent's of the same tag");
-    assert.deepEqual(tagsIn("and @skeptic too"), ["skeptic"], "with no team of that key, the agent's");
-    assert.deepEqual(teamUsesIn("then @10x-engineer builds it", cards(), [{ key: "10x-engineer", name: "10x Engineer" }]).map((t) => t.key), ["10x-engineer"], "a key that starts with a digit");
-    for (const text of ["@pm should we? and @bughunters", "/btw @bughunters", "mail ops@bughunters.dev", "read @bughunters/notes.md", "the `@bughunters` key", ""]) assert.deepEqual(teamsIn(text), [], text);
-  });
-
   // (fails before: yes — L8, the fourth bug of 10-21: an unknown `@tag` mid-message was the message's words, unwarned)
-  test("the @words past the start that name no agent and no team: each once, as typed — none in code, a path, an address or a command", () => {
-    assert.deepEqual(unknownTagsPast("fix the login, then @QA verify it, and @skeptic, and @qa again", cards(), TEAMS), ["QA"]);
-    assert.deepEqual(unknownTagsPast("and @bughunters and @pm", cards(), TEAMS), [], "a team's key and an agent's tag name someone");
-    for (const text of ["@qa should we?", "/btw @qa", "mail ops@qa.dev", "read @qa/notes.md", "the `@qa` key", "@pm and @qa", ""]) assert.deepEqual(unknownTagsPast(text, cards(), TEAMS), [], text);
-  });
-
-  // Case 9: `@team-key …` at the start opens its Brief, unchanged.
-  test("a draft that opens with a team's key is the team's, its ask the rest; a card of the same tag set aside", () => {
-    const t = teamAddressed("@BugHunters, look over the lexer", TEAMS);
-    assert.deepEqual([t?.team.key, t?.ask], ["bughunters", "look over the lexer"]);
-    assert.equal(teamAddressed("  @skeptic is it sound?", TEAMS)?.team.key, "skeptic");
-    for (const text of ["@bughunterss look", "@bughunters/notes.md", "look @bughunters", "/btw @bughunters", "@pm @bughunters look", ""]) assert.equal(teamAddressed(text, TEAMS), null, text);
-    const pm = addressed("@pm @bughunters look", cards(), TEAMS);
-    assert.deepEqual([pm.to.map((c) => c.tag), pm.question], [["pm"], "@bughunters look"], "a team's key ends the leading tags: what follows is the question");
+  test("the @words past the start that name no agent: each once, as typed — none in code, a path, an address or a command", () => {
+    assert.deepEqual(unknownTagsPast("fix the login, then @QA verify it, and @skeptic, and @qa again", cards()), ["QA"]);
+    assert.deepEqual(unknownTagsPast("and @pm", cards()), [], "an agent's tag names someone");
+    assert.deepEqual(unknownTagsPast("and @bughunters too", cards()), ["bughunters"], "a team's key names nobody since Teams became orchestrators");
+    for (const text of ["@qa should we?", "/btw @qa", "mail ops@qa.dev", "read @qa/notes.md", "the `@qa` key", "@pm and @qa", ""]) assert.deepEqual(unknownTagsPast(text, cards()), [], text);
   });
 
   test("Ask an agent: an @ at the draft's start, or after the tags that already address agents, so it stays theirs", () => {
@@ -104,19 +84,16 @@ describe("Filament's line to the main agent", () => {
   // (fails before: yes — L27: a tag past the start asked the agent at Send, or started the team on the side)
   test("it says whom, that nothing has started, and which tool starts each — or that the tool is off", () => {
     assert.equal(useLine([SKEPTIC]), "[Filament: the developer wants you to use Skeptic (@skeptic) here, named with @ in this message. Nothing has started: launch the agent with Filament's agent tool (saved_agent \"skeptic\") when the work is ready for it, and say in your answer if you do not.]");
-    assert.equal(useLine([HUNTER], { note: true }), "[Filament: the developer wants you to use the BugHunters team (@bughunters) here, named with @ in the message they just sent you. Nothing has started: send the team with Filament's team tool (action \"send\", team \"bughunters\") when the work is ready for it, and say in your answer if you do not.]");
-    assert.equal(useLine([SKEPTIC, { tag: "pm", name: "PM" }, HUNTER]), "[Filament: the developer wants you to use Skeptic (@skeptic), PM (@pm) and the BugHunters team (@bughunters) here, named with @ in this message. Nothing has started: launch each agent with Filament's agent tool (saved_agent \"skeptic\" and \"pm\"); send the team with Filament's team tool (action \"send\", team \"bughunters\") when the work is ready for them, and say in your answer if you do not.]");
+    assert.equal(useLine([SKEPTIC], { note: true }), "[Filament: the developer wants you to use Skeptic (@skeptic) here, named with @ in the message they just sent you. Nothing has started: launch the agent with Filament's agent tool (saved_agent \"skeptic\") when the work is ready for it, and say in your answer if you do not.]");
+    assert.equal(useLine([SKEPTIC, { tag: "pm", name: "PM" }]), "[Filament: the developer wants you to use Skeptic (@skeptic) and PM (@pm) here, named with @ in this message. Nothing has started: launch each agent with Filament's agent tool (saved_agent \"skeptic\" and \"pm\") when the work is ready for them, and say in your answer if you do not.]");
     assert.equal(useLine([SKEPTIC], { off: { agent: true } }), "[Filament: the developer wants you to use Skeptic (@skeptic) here, named with @ in this message. Nothing has started: Filament's agent tool is off in this chat, so you cannot launch that agent, and say so in your answer.]");
-    assert.match(useLine([HUNTER], { off: { team: true } }), /Filament's team tool is off in this chat, so you cannot send that team, and say so in your answer\.\]$/);
+    assert.match(useLine([SKEPTIC, { tag: "pm", name: "PM" }], { off: { agent: true } }), /Filament's agent tool is off in this chat, so you cannot launch those agents, and say so in your answer\.\]$/);
   });
 
-  test("the registry: each card once, in order; a tag no card holds, or a team's own Lead's, is the message's words", () => {
+  test("the registry: each card once, in order; a tag no card holds is the message's words", () => {
     const registry = createSubagentRegistry({ config: () => ({ agentLoop: {} }), log: () => {}, events: { publish: () => {} }, runs: null, context: /** @type {any} */ ({ card: (/** @type {string} */ tag) => store.find(tag) }) });
     assert.deepEqual(registry.usesOf(["@Skeptic", "skeptic", "nobody", "", null, "pm"]), [SKEPTIC, { tag: "pm", name: "PM" }]);
     assert.deepEqual(registry.usesOf("skeptic"), []);
-    const head = store.list().find((c) => c.partOf);
-    assert.ok(head, "a team's own Lead ships");
-    assert.deepEqual(registry.usesOf([head.tag]), [], "a team's Lead is no agent to name (OA-D4)");
     // (fails before: yes — the bug round of 10-23) A tag no card holds is never named to use.
     assert.deepEqual(registry.usesOf(["explainer", "watcher", "skeptic"]), [SKEPTIC]);
     assert.deepEqual([...registry.usedSince("c1", 0)], [], "nobody used in a chat that launched none");
@@ -132,27 +109,18 @@ describe("the page", () => {
   after(() => doc.restore());
 
   // Case 1. (fails before: yes — the line said "Also to Skeptic · … its answer comes back to your agent")
-  test("the line over the box: For your agent to use, and nothing starts at Send — agents and teams alike", () => {
-    assert.deepEqual(useLineWords([card("skeptic")], []), { who: "Skeptic", facts: ["nothing starts at Send"] });
-    assert.equal(useLineWords([card("skeptic"), card("pm")], [HUNTER]).who, "Skeptic, PM and the BugHunters team");
-    const line = createAskLine({ cards, facts: () => facts(), onPick: () => {}, teams: () => TEAMS.slice(0, 2) });
+  test("the line over the box: For your agent to use, and nothing starts at Send", () => {
+    assert.deepEqual(useLineWords([card("skeptic")]), { who: "Skeptic", facts: ["nothing starts at Send"] });
+    assert.equal(useLineWords([card("skeptic"), card("pm")]).who, "Skeptic and PM");
+    const line = createAskLine({ cards, facts: () => facts(), onPick: () => {} });
     line.paint(MESSAGE, []);
     assert.equal(line.el.className, "ask-line is-use");
     assert.equal(line.el.textContent, "For your agent to use: Skeptic · nothing starts at Send");
     assert.deepEqual(line.read(MESSAGE, []).to, [], "the message is the main agent's");
-    line.paint("Ship it: @skeptic check the plan, @bughunters the lexer", [{ kind: "image" }]);
-    assert.equal(line.el.textContent, "For your agent to use: Skeptic and the BugHunters team · nothing starts at Send");
+    line.paint("Ship it: @skeptic check the plan, @pm the scope", [{ kind: "image" }]);
+    assert.equal(line.el.textContent, "For your agent to use: Skeptic and PM · nothing starts at Send");
     line.paint("Fix the parser.", []);
     assert.ok(line.el.classList.contains("hidden"));
-  });
-
-  // (fails before: yes — the copies hunt of 10-23: where no Brief could open, a new chat's first message, the line named
-  // no team the message named)
-  test("the line names a team the message names where no Brief can open", () => {
-    const line = createAskLine({ cards, facts: () => facts(), onPick: () => {}, teams: () => [], uses: () => TEAMS.slice(0, 2) });
-    line.paint("Ship it, then @bughunters the lexer", []);
-    assert.equal(line.el.textContent, "For your agent to use: the BugHunters team · nothing starts at Send");
-    assert.equal(teamAddressed("@bughunters look", []), null, "and a draft that opens with it opens no Brief");
   });
 
   // Case 4. (fails before: yes — the hold was for a first word only)
@@ -170,28 +138,28 @@ describe("the page", () => {
   });
 
   // L28. (fails before: yes — the list's head said "Agents to ask too", its sections that answers come back)
-  test("the @ list later in a message: its head says For your agent to use; a pick writes the tag or the key, and opens no Brief", async () => {
+  test("the @ list later in a message: its head says For your agent to use; a pick writes the tag", async () => {
     /** @type {string[]} */
     const inserted = [];
     const panel = createSlashPanel({
       onInsert: (text) => inserted.push(text),
       getCards: () => [/** @type {any} */ ({ tag: "skeptic", name: "Skeptic", goodFor: "What was not tested" })],
-      getTeams: () => [{ key: "bughunters", name: "BugHunters", line: "Finds bugs and checks claims" }],
     });
     await panel.open("@", "", { use: true });
     await settle();
     assert.equal(panel.el.querySelector(".slash-head-title")?.textContent, "For your agent to use");
-    assert.deepEqual(/** @type {any[]} */ (panel.el.querySelectorAll(".slash-section")).map((s) => s.textContent), ["Agents", "Teams"]);
-    assert.equal(panel.el.querySelectorAll(".slash-row").length, 2, "Skeptic and the team: no Explainer");
-    /** @type {any[]} */ (panel.el.querySelectorAll(".slash-row"))[1].dispatch("click");
-    assert.deepEqual(inserted, ["@bughunters "]);
+    assert.deepEqual(/** @type {any[]} */ (panel.el.querySelectorAll(".slash-section")).map((s) => s.textContent), ["Agents"]);
+    assert.equal(panel.el.querySelectorAll(".slash-row").length, 1, "Skeptic: no Explainer");
+    /** @type {any[]} */ (panel.el.querySelectorAll(".slash-row"))[0].dispatch("click");
+    assert.deepEqual(inserted, ["@skeptic "]);
     await panel.open("@", "", { agents: true, use: true });
     await settle();
-    assert.deepEqual(/** @type {any[]} */ (panel.el.querySelectorAll(".slash-section")).map((s) => s.textContent).slice(0, 2), ["Agents", "Send a team"], "at the start, as before");
+    assert.deepEqual(/** @type {any[]} */ (panel.el.querySelectorAll(".slash-section")).map((s) => s.textContent).slice(0, 1), ["Agents"], "at the start, as before");
     panel.close();
   });
 
-  // Cases 1 and 3. (fails before: yes — the row said "asked Skeptic too", and no turn said one went unused)
+  // Cases 1 and 3. (fails before: yes — the row said "asked Skeptic too", and no turn said one went unused) An older
+  // turn's team keeps its words.
   test("the message's row says whom, for your agent; the turn says whom it did not use; the line that named them is no agent's message", () => {
     assert.equal(deliveredWords({ deliveries: 2, asking: 1, use: [SKEPTIC] }), "");
     assert.equal(deliveredWords({ deliveries: 3, use: [SKEPTIC] }), "with 2 messages from agents");
@@ -242,7 +210,6 @@ describe("the box holds an @word past the start that names nobody (OA-D11)", () 
       getChat: () => ({ chainId: "c1", turns: [] }),
       onAsk: () => true,
       agentCards: () => cards(),
-      teams: () => [HUNTER],
       ...more,
     });
     const ta = host.querySelector(".composer-input");
@@ -266,24 +233,14 @@ describe("the box holds an @word past the start that names nobody (OA-D11)", () 
     assert.deepEqual(b.sent, ["fix the login, then @qa verify it"]);
   });
 
-  test("an agent's tag, a team's key, a file of the project, Filament's own @mem, a path or code goes at once", async () => {
+  test("an agent's tag, a file of the project, Filament's own @mem, a path or code goes at once", async () => {
     const b = box({ isFile: async (/** @type {string} */ w) => w === "Makefile" });
     // One at a time: a file is looked up before the draft goes, and the draft must still stand when the answer comes.
-    for (const text of ["fix it, then @skeptic check it", "fix it, then @bughunters look", "read @Makefile first", "fix it and @mem load s1", "read @src/app.js", "the `@qa` decorator"]) {
+    for (const text of ["fix it, then @skeptic check it", "read @Makefile first", "fix it and @mem load s1", "read @src/app.js", "the `@qa` decorator"]) {
       b.press(text);
       await settle();
     }
-    assert.deepEqual(b.sent, ["fix it, then @skeptic check it", "fix it, then @bughunters look", "read @Makefile first", "fix it and @mem load s1", "read @src/app.js", "the `@qa` decorator"]);
-  });
-
-  // (fails before: yes — the copies hunt of 10-23) A box where no Brief opens — no session yet — still names the team.
-  test("a team named past the start shows on the line where no Brief can open", async () => {
-    const b = box({ getChat: () => ({ chainId: null, turns: [] }) });
-    const ta = b.host.querySelector(".composer-input");
-    ta.value = "fix it, then @bughunters look";
-    ta.dispatch("input");
-    await settle();
-    assert.equal(b.line(), "For your agent to use: the BugHunters team · nothing starts at Send");
+    assert.deepEqual(b.sent, ["fix it, then @skeptic check it", "read @Makefile first", "fix it and @mem load s1", "read @src/app.js", "the `@qa` decorator"]);
   });
 });
 
@@ -311,7 +268,7 @@ describe("through the app", () => {
     return String((await s.json()).id);
   };
   /** The main agent's requests since a mark. @param {number} mark */
-  const mainSince = (mark) => up.received.slice(mark).filter((/** @type {any} */ c) => !asWhom(c) && !allIn(c).includes("<main-chat") && Array.isArray(c.body?.tools) && c.body.tools.length);
+  const mainSince = (mark) => up.received.slice(mark).filter((/** @type {any} */ c) => !asWhom(c) && Array.isArray(c.body?.tools) && c.body.tools.length);
   const lastTurn = async (/** @type {string} */ id) => (await (await shim.api(at(id, "/transcript"))).json()).turns.at(-1);
   /** A turn, sent as the page sends it. @param {string} id @param {any} body */
   const send = async (id, body) => {
@@ -329,8 +286,6 @@ describe("through the app", () => {
       const who = asWhom(call);
       if (who) return blocks([{ type: "text", text: `${who} SAYS the fix holds.` }]);
       const said = allIn(call);
-      // A team's lead, its first message the main chat's record: its hunt, at once.
-      if (said.includes("<main-chat")) return blocks([{ type: "text", text: "HUNT DONE: lexer.js:4 reads past the end." }]);
       if (said.includes("toolu_hold")) {
         await gate;
         return blocks([{ type: "text", text: "HELD AND GONE ON" }]);
@@ -338,10 +293,6 @@ describe("through the app", () => {
       if (said.includes("tool_result")) return blocks([{ type: "text", text: "MAIN DONE" }]);
       const words = wordsIn(call).join("\n");
       if (/launch skeptic/.test(words)) return blocks([{ type: "tool_use", id: "toolu_sk", name: "agent", input: { run_in_background: false, saved_agent: "skeptic", description: "check the fix", prompt: "Check the parser fix." } }], "tool_use");
-      if (/fire hunter/.test(words)) return blocks([{ type: "tool_use", id: "toolu_team", name: "team", input: { action: "send", team: "bughunters", ask: "Look over the lexer." } }], "tool_use");
-      // Builders, by words that do not name it: a name in the message would let the agent fire it.
-      if (/\(go m\)/.test(words)) return blocks([{ type: "tool_use", id: "toolu_team", name: "team", input: { action: "send", team: "builders", ask: "Build the lexer fix." } }], "tool_use");
-      if (/\(how stand\)/.test(words)) return blocks([{ type: "tool_use", id: "toolu_status", name: "team", input: { action: "status" } }], "tool_use");
       if (/work then hold/.test(words)) return blocks([{ type: "tool_use", id: "toolu_hold", name: "read", input: { path: "notes.txt" } }], "tool_use");
       return blocks([{ type: "text", text: "MAIN HEARD" }]);
     });
@@ -376,7 +327,7 @@ describe("through the app", () => {
     const r = await send(id, { content: MESSAGE, use: ["skeptic", "nobody"] });
     assert.deepEqual([r.headers.get("x-filament-use"), r.headers.get("x-filament-deliveries"), r.headers.get("x-filament-along")], ["1", "1", null]);
     assert.equal(up.received.slice(mark).filter((/** @type {any} */ c) => asWhom(c)).length, 0, "nobody else was asked");
-    assert.deepEqual(wordsIn(mainSince(mark)[0]), [useLine([SKEPTIC], { off: { agent: false, team: false } }), MESSAGE]);
+    assert.deepEqual(wordsIn(mainSince(mark)[0]), [useLine([SKEPTIC], { off: { agent: false } }), MESSAGE]);
     const t = await lastTurn(id);
     assert.deepEqual([t.use, t.unused, t.deliveries, t.user.content.length], [[SKEPTIC], [SKEPTIC], 1, 2], "its row names whom, and whom it did not use; the page draws the typed words alone");
     const { subagents } = await (await shim.api(at(id, "/subagents"))).json();
@@ -403,55 +354,6 @@ describe("through the app", () => {
     assert.deepEqual([plain.headers.get("x-filament-use"), plain.headers.get("x-filament-deliveries")], [null, null]);
     const t = await lastTurn(id);
     assert.deepEqual([t.use, t.unused], [undefined, undefined]);
-  });
-
-  /** The teams beside a chat, once there are `n`. @param {string} id @param {number} n */
-  const besideOf = (id, n) =>
-    until(async () => {
-      const { teams } = await (await shim.api(at(id, "/beside"))).json();
-      return (teams || []).length === n ? teams : null;
-    }, "the teams beside the chat", { timeoutMs: 20_000 });
-
-  // Case 5. (fails before: yes — the team started on the side at Send, fired by the developer)
-  test("a message that names a team: nothing starts at Send; the main agent may fire it, and does — fired by the agent, used", async () => {
-    const id = await newSession();
-    const mark = up.received.length;
-    const words = "Ship it, and @bughunters look over the lexer (fire hunter)";
-    const r = await send(id, { content: words, useTeams: ["bughunters", "nobody"] });
-    assert.deepEqual([r.headers.get("x-filament-use"), r.headers.get("x-filament-deliveries")], ["1", "1"]);
-    const main = mainSince(mark);
-    assert.deepEqual(wordsIn(main[0]), [useLine([HUNTER]), words]);
-    assert.ok(main.map(allIn).some((s) => s.includes("BugHunters started beside this chat")), main.map(allIn).join("\n"));
-    const teams = await besideOf(id, 1);
-    assert.deepEqual(teams.map((/** @type {any} */ t) => [t.team.key, t.firedBy]), [["bughunters", "agent"]]);
-    const t = await lastTurn(id);
-    assert.deepEqual([t.use, t.unused], [[HUNTER], []]);
-    // A team's own chat starts none — once its lead's turn is over.
-    await until(async () => {
-      const { teams: now } = await (await shim.api(at(id, "/beside"))).json();
-      return now?.[0] && now[0].state !== "working" && now[0].state !== "asking" ? now : null;
-    }, "the team's lead to end", { timeoutMs: 20_000 });
-    const own = await send(teams[0].id, { content: "and @bughunters again", useTeams: ["bughunters"] });
-    assert.equal(own.headers.get("x-filament-use"), null);
-  });
-
-  // (fails before: yes — OA2's "plain names = may; teams the same": a team the message names was not the agent's to fire)
-  test("a team the chat does not let its agent fire, and the message does not name, is refused; one it names in plain words is its to fire", async () => {
-    const id = await newSession();
-    const mark = up.received.length;
-    await send(id, { content: "Build it (go m)" });
-    assert.ok(mainSince(mark).map(allIn).some((s) => s.includes("Not sent: the Builders team is not one this chat lets you send by yourself")), "refused, in words");
-    assert.equal((await (await shim.api(at(id, "/beside"))).json()).teams.length, 0);
-    // The tool's status says so as the fire reads it.
-    const mark2 = up.received.length;
-    // (the plan's p6) Builders, the one shipped team that builds.
-    await send(id, { content: "Is the Builders team one to start? (how stand)" });
-    const status = mainSince(mark2).map(allIn).find((s) => s.includes("Teams you can send")) || "";
-    assert.match(status, /Teams you can send:\\n[^]*`builders` Builders/, status);
-    assert.doesNotMatch(status, /Teams only the person sends/, "named in plain words, it joins the one the chat lets its agent fire: no team is left the person's alone");
-    await send(id, { content: "Build it, and ask the Builders team to do it (go m)" });
-    assert.deepEqual((await besideOf(id, 1)).map((/** @type {any} */ t) => t.firedBy), ["agent"]);
-    assert.equal((await lastTurn(id)).unused, undefined, "named in plain words: no line about it");
   });
 
   // Case 6. (fails before: yes — a note's tag asked the agent at once)

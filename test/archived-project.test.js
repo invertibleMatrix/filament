@@ -35,7 +35,6 @@ import { spaceRun } from "../src/app/agent/space.js";
 import { createRoutines } from "../src/app/routines.js";
 import { openTurnWords } from "../src/ui/harness/lib/labels.js";
 import { glanceWords } from "../src/ui/harness/lib/your-space.js";
-import { seenWords } from "../src/ui/harness/lib/beside.js";
 
 const MINUTE_MS = 400;
 /** A command that runs until the test lets it end, by the file `gate` in the chat's folder. @param {string} gate */
@@ -118,7 +117,7 @@ describe("its chats take no turn Filament starts (a real Filament)", () => {
       memory: true,
       overrides: { idleWakeMinuteMs: MINUTE_MS },
       configure: (cfg) => {
-        // Its list of models names m-1: a team's model is read as a person names one, from that list.
+        // Its list of models names m-1.
         cfg.upstreams = [{ id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true, models: ["m-1"] }];
         cfg.routes = [{ match: "m-*", upstream: "m", upstreamModel: "{model}", enabled: true }];
         cfg.agentLoop = { ...cfg.agentLoop, enabled: true, permissions: "auto", roots: [base], readerModel: "" };
@@ -279,41 +278,6 @@ describe("its chats take no turn Filament starts (a real Filament)", () => {
     assert.equal(w()?.last?.events, 1);
   });
 
-  // A team's switches act by themselves as it ends (s-itself, 11-12): Then notify began a turn of the main chat, and
-  // Then verify sent BugHunters, in an archived project as in any. The team itself is the person's to send there.
-  // (fails before: yes — the main chat took a turn with the team's result by itself, and BugHunters started on the
-  // Builders' result)
-  test("a team's result in an archived project: Then notify starts no turn of the main chat by itself, and Then verify no BugHunters; its card says it reached nobody, and why; the person's Send to your agent… sends it still", async () => {
-    const { id, project } = await chatIn("team");
-    await send(id, "hello");
-    await archiveProject(project, true);
-    const WHY = "the chat's project is archived, and Filament starts no turn in it by itself";
-    const teams = async () => /** @type {any[]} */ ((await (await shim.api(`/api/sessions/${id}/beside`)).json()).teams || []);
-    /** A team sent by the person, and its row once its result is in and its switches acted. @param {Record<string, unknown>} body */
-    const ended = async (body) => {
-      const r = await shim.api(`/api/sessions/${id}/beside`, { method: "POST", body: { model: "m-1", ...body } });
-      assert.equal(r.status, 200, await r.clone().text());
-      const tid = String((await r.json()).team.id);
-      return until(async () => {
-        const x = (await teams()).find((t) => t.id === tid);
-        return x?.state === "done" && (x.missed || x.notified || x.verifiedBy) ? x : null;
-      }, `the ${body.team} team's result, and where it went`, { timeoutMs: 30_000 });
-    };
-    const hunt = await ended({ team: "bughunters", ask: "find bugs in the parser", notify: true });
-    assert.deepEqual([hunt.notified, hunt.missed], [null, `the result could not reach the main agent: ${WHY}`]);
-    assert.equal(seenWords(hunt), `Filament tried to hand it to your agent when the team ended and could not (${WHY}): your agent has not seen it — Send to your agent… still sends it`);
-    // Then verify: no BugHunters by itself on the Builders' result, which stands unsent as well.
-    const built = await ended({ team: "builders", ask: "build it", verify: true, notify: true });
-    assert.deepEqual([built.verifiedBy ?? null, built.notified, built.missed], [null, null, `the result could not reach the main agent: ${WHY}`]);
-    await sleepMs(600);
-    assert.deepEqual([(await teams()).filter((t) => t.of === built.id).length, (await transcript(id)).turns.length], [0, 1], "no check sent, and no turn of Filament's in the main chat");
-    // The person's own press sends it, as in any chat.
-    const pressed = await shim.api(`/api/sessions/${id}/beside/${hunt.id}/notify`, { method: "POST", body: {} });
-    assert.deepEqual([pressed.status, (await pressed.clone().json()).how], [200, "sent"], await pressed.clone().text());
-    const t = await turnsDone(id, 2);
-    assert.equal(t.turns[1].teamResult, true);
-    assert.equal((await teams()).find((x) => x.id === hunt.id)?.notified?.how, "sent");
-  });
 });
 
 describe("a restart's resume (a real Filament, started twice)", () => {

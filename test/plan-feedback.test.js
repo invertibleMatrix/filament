@@ -19,7 +19,7 @@ import { PEEK_MS, createPlanPeek, peekWords } from "../src/ui/harness/views/plan
 import { createViews } from "../src/ui/harness/views/host.js";
 import { fakeH, fakeDrawIn, textOf, buttonsOf } from "./helpers/fake-dom.js";
 import { laidOut } from "./helpers/plan-layout.js";
-import { teamIO, modelSelects } from "./helpers/team-view.js";
+import { partsIO, modelSelects } from "./helpers/views-io.js";
 import { sideIO, sideSeams } from "./helpers/side-view.js";
 
 const T0 = 1_000_000;
@@ -50,7 +50,7 @@ function graphAfter(calls) {
   /** @type {any} */
   let g = null;
   calls.forEach((input, i) => {
-    const o = { at: T0 + i * 60_000, crew: /** @type {const} */ ("agent") };
+    const o = { at: T0 + i * 60_000 };
     const r = /** @type {any} */ (input.plan ? applyPlan(g, input.plan, o) : applyTasks(g, input, o));
     assert.ok(r.ok, r.error);
     g = r.graph;
@@ -450,9 +450,9 @@ describe("the Plan's tab: no task chosen until the person chooses one", () => {
     const WORKER = { ...ADD, tasks: ADD.tasks.map((t) => (t.id === "t4" ? { ...t, by: "sub-agent", goal: "Released", steps: ["Tag it"], acceptance: "npm view shows it", writes: ["src/release.js"] } : t)) };
     /** @type {any} */
     let g = null;
-    for (const [input, at] of /** @type {[any, number][]} */ ([[WORKER, T0], [{ action: "start", id: "t1" }, T0 + 60_000], [{ action: "done", id: "t1", summary: "t1" }, T0 + 120_000]])) g = /** @type {any} */ (applyTasks(g, input, { at, crew: "agent" })).graph;
+    for (const [input, at] of /** @type {[any, number][]} */ ([[WORKER, T0], [{ action: "start", id: "t1" }, T0 + 60_000], [{ action: "done", id: "t1", summary: "t1" }, T0 + 120_000]])) g = /** @type {any} */ (applyTasks(g, input, { at })).graph;
     g = launched(g, "t4", "sa-4", T0 + 180_000, "sub-agent");
-    g = /** @type {any} */ (applyTasks(g, { action: "start", id: "t2" }, { at: T0 + 240_000, crew: "agent" })).graph;
+    g = /** @type {any} */ (applyTasks(g, { action: "start", id: "t2" }, { at: T0 + 240_000 })).graph;
     const page = laidOut({ height: 600, canvas: 100, width: 1640 });
     const chat = /** @type {any} */ (chatOf("tab-none", [graphTurn(graphView(g))]));
     const v = tabOf(page, chat);
@@ -646,7 +646,7 @@ describe("the views' host: a chat's task graph, live", () => {
       onShow: () => {},
       loadRun: () => new Promise(() => {}),
       later: tick.later,
-      team: teamIO(),
+      parts: partsIO(),
       side: /** @type {any} */ (sideIO()),
       sideSeams: sideSeams().seams,
       place: (p, k) => p.replaceChildren(...k), drawIn: fakeDrawIn,

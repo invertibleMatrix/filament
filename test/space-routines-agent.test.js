@@ -293,7 +293,7 @@ describe("the guide, and a coding agent's call", () => {
     assert.ok(g.includes('{"action":"routine","with":{"pauseAll":"the deploy key leaked; nothing should run until it is rotated"}}: Pause all'), g);
     const w = worldOf();
     const tools = createAgentTools(/** @type {any} */ ({
-      memory: null, memoryToolsOn: () => false, graphs: () => null, turns: { get: () => null }, subagents: () => null, membersOf: () => null,
+      memory: null, memoryToolsOn: () => false, graphs: () => null, turns: { get: () => null }, subagents: () => null,
       space: { store: w.spaces, projectOf: () => "p1", nameOf: (/** @type {string} */ c) => NAMES[c] || c, on: () => true, routines: { runNow: w.routines.runNow, arm: () => {} }, runOf: () => null },
     }));
     const r = await tools.call("space", call({ id: "r1", pause: "CI is red" }), /** @type {any} */ ({ cwd: "/r", chain: "c2", permit: null }));

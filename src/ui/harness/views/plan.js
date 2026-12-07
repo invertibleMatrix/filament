@@ -17,13 +17,13 @@ import { api, apiShared } from "../lib/api.js";
 import { routeFor } from "../lib/router.js";
 import { placesFirst } from "../space/space.js";
 import { openCleanUp } from "../space/footprint.js";
-import { crewOf, leadingTeam, listWords } from "../lib/team.js";
+import { listWords } from "../lib/agent-words.js";
 import { link } from "../widgets/kit.js";
 import { keepingFocus } from "../lib/keep-focus.js";
 import { MARKS } from "../lib/marks.js";
 import { atWork, state } from "../state.js";
 import { groupsOf } from "../lib/graph-boxes.js";
-import { crewWords, drawGraph, drawnView, huntBusyWords, huntGoTitle, huntGoWords, hunterLine, huntWhat, planText, runningNow, stateChanges } from "./task-graph.js";
+import { PLANNER_WORDS, drawGraph, drawnView, huntBusyWords, huntGoTitle, huntGoWords, hunterLine, huntWhat, planText, runningNow, stateChanges } from "./task-graph.js";
 import { createModelSelect } from "../composer/model.js";
 import { askSentence, openSideRunSheet, sideStartedWords } from "./side-run-sheet.js";
 import { planFacts } from "../lib/plan-watch.js";
@@ -461,14 +461,14 @@ export function planAtWork(chat, o) {
   if (!chat?.chainId) return null;
   const d = planOf(chat, viewsAnswer(chat, o));
   const working = atWork(chat.chainId, chat);
-  const n = d.graph ? runningNow(d.graph, { atWork: working, crew: crewOf(chat.view?.settings?.engine), progress: chat.taskProgress || null }) : 0;
+  const n = d.graph ? runningNow(d.graph, { atWork: working, progress: chat.taskProgress || null }) : 0;
   if (n) return `work under way: ${n} running`;
   const doing = working ? d.plan.find((p) => p?.status === "doing") : null;
   return doing ? `work under way: now ${String(doing.text || "an item of the checklist")}` : null;
 }
 
 /**
- * A task of the graph chosen from elsewhere — a waiting card of the Team view (HarnessV3-TaskGraph G3-7): the page
+ * A task of the graph chosen from elsewhere (HarnessV3-TaskGraph G3-7): the page
  * opens with the task's card, and follows the task into sight on the next draw.
  * @param {any} chat @param {string} id
  */
@@ -603,12 +603,8 @@ export function renderPlan(body, ctx, o = {}) {
   const read = () => {
     const answer = viewsAnswer(c, { api: ask, onLand: heard, held: !!ctx.held?.() });
     const p = planOf(c, answer);
-    const members = leadingTeam(c?.view?.settings?.engine)?.members || null;
     return {
       ...p,
-      crew: crewOf(c?.view?.settings?.engine),
-      members,
-      shippedCrew: c?.view?.settings?.engine?.shippedCrew || null,
       goal: goalOf(c, answer),
       open: stillOpenOf(c, answer),
       early: tooEarly(c, answer),
@@ -618,7 +614,7 @@ export function renderPlan(body, ctx, o = {}) {
   };
   let d = read();
   /** How the graph is drawn now (task-graph.js `drawnView`): what the pops and the task the view goes to read it as. */
-  const drawnAs = () => ({ atWork: d.atWork, crew: d.crew, progress: c?.taskProgress || null });
+  const drawnAs = () => ({ atWork: d.atWork, progress: c?.taskProgress || null });
   /** The tasks whose state changed since the last draw: each pops, once. @type {Set<string>} */
   let popped = new Set();
   /** What the last draw showed, as one string: a draw that would show the same is skipped. */
@@ -988,7 +984,7 @@ export function renderPlan(body, ctx, o = {}) {
       mk("p", { class: "tg-hunt-pop-name" }, t.name),
       still ? mk("p", { class: "tg-hunt-busy" }, still) : null,
       mk("div", { class: "tg-hunt-acts" }, popPick.el, go),
-      mk("p", { class: "tg-card-quiet" }, huntWhat(t.id, crewWords(d.crew).planner)),
+      mk("p", { class: "tg-card-quiet" }, huntWhat(t.id, PLANNER_WORDS.planner)),
       ...fired.map((s) => hunterLine(mk, s, clock(), ctx.openAgent ? (id) => { close(); ctx.openAgent?.(id); } : null)));
     // Laid over the box, in the view's own frame: the popover stands under it as under any trigger.
     const box = el?.getBoundingClientRect?.();
@@ -1059,9 +1055,6 @@ export function renderPlan(body, ctx, o = {}) {
       // question's answer (the review of c9eb95f24).
       onApprove: ctx.send && !d.atWork && !(c?.turns || []).at(-1)?.paused ? () => ctx.send?.(PLAN_GO_TEXT) : null,
       approveLater: !!ctx.send,
-      crew: d.crew,
-      members: d.members,
-      shippedCrew: d.shippedCrew,
       atWork: d.atWork,
       kept: keptPane(),
       hunt: huntPane(),
@@ -1124,7 +1117,7 @@ export function renderPlan(body, ctx, o = {}) {
       // A plan carried on in a new chat (piece E): its close opens that chat.
       onOpenChain: ctx.openChain || null,
       // The offer's button opens the side-run sheet (10-28); only the agent's own tasks are offered.
-      onSideBySide: (ctx.sideRun || ctx.send) && d.crew === "agent" ? openSide : null,
+      onSideBySide: ctx.sideRun || ctx.send ? openSide : null,
       sideAsked: mem.sideAsked || null,
     });
     fit = g.fit;
@@ -1457,8 +1450,8 @@ export function renderPlan(body, ctx, o = {}) {
   const checklistEl = () => {
     const done = d.plan.filter((/** @type {any} */ p) => p.status === "done").length;
     // Between the agent's turns nothing works on its item in progress: its arc still, said so, as the graph draws its own
-    // task (task-graph.js `betweenTurns`; the review of 67038d835). A team's lead keeps it apart from the chat's turn.
-    const still = !d.atWork && d.crew === "agent";
+    // task (task-graph.js `betweenTurns`; the review of 67038d835).
+    const still = !d.atWork;
     const goal = d.goal?.slice || d.goal?.text || "";
     const runLog = ctx.openRunLog ? link(mk, "Run log", ctx.openRunLog) : null;
     runLog?.setAttribute("data-key", "run-log");
@@ -1485,7 +1478,7 @@ export function renderPlan(body, ctx, o = {}) {
       page.other ? keyed("older", olderEl()) : null,
       goal ? null : keyed("goal", goalEl()));
   };
-  const keeps = () => (d.crew === "team" ? "The lead keeps" : "The agent keeps");
+  const keeps = () => "The agent keeps";
   /** Where the agent keeps a checklist now and the session's graph is from before: a press shows the graph (`pageOf`). */
   const olderEl = () => {
     const n = d.graph.counts;
@@ -1504,7 +1497,7 @@ export function renderPlan(body, ctx, o = {}) {
     mk("div", { class: "pv-empty" },
       mk("span", { class: "pv-empty-ic", html: ICONS.listTodo }),
       mk("h3", { class: "pv-empty-title" }, "No plan yet"),
-      mk("p", { class: "pv-empty-sub" }, `When the work has steps, ${d.crew === "team" ? "the lead" : "the agent"} writes its plan here as it goes: a checklist for a short straight list, a graph of tasks when its pieces depend on each other or could run in parallel.`),
+      mk("p", { class: "pv-empty-sub" }, `When the work has steps, the agent writes its plan here as it goes: a checklist for a short straight list, a graph of tasks when its pieces depend on each other or could run in parallel.`),
       goalEl());
 
   /** A draw made again for the canvas's height just measured: one, never another from it. */
@@ -1577,7 +1570,7 @@ export function renderPlan(body, ctx, o = {}) {
     // One moment for the drawing: a task's just done mark runs from when it was done (task-graph.js `justDoneOf`).
     const drawnNow = clock();
     const justDone = freshDone(drawnNow);
-    const shows = JSON.stringify([d.plan, d.graph, d.goal, d.open, d.early, d.crew, d.atWork, page, chosenNow(), mem.foldOpen, [...mem.opened], [...mem.steps], mem.dir, mem.order, mem.said?.words || null, [...mem.more], mem.keptRev || 0, mem.huntModel, [...mem.hunts], [...mem.hunting], listedHunters(), mem.sideAsked || null, [...justDone.keys()], [...undoing], mem.openGone || false, cleanDoing, d.open?.items?.some((/** @type {any} */ i) => i.view?.group === "left") ? projectOf(c) : null, Math.floor(clock() / CLOCK_MS)]);
+    const shows = JSON.stringify([d.plan, d.graph, d.goal, d.open, d.early, d.atWork, page, chosenNow(), mem.foldOpen, [...mem.opened], [...mem.steps], mem.dir, mem.order, mem.said?.words || null, [...mem.more], mem.keptRev || 0, mem.huntModel, [...mem.hunts], [...mem.hunting], listedHunters(), mem.sideAsked || null, [...justDone.keys()], [...undoing], mem.openGone || false, cleanDoing, d.open?.items?.some((/** @type {any} */ i) => i.view?.group === "left") ? projectOf(c) : null, Math.floor(clock() / CLOCK_MS)]);
     // The running tasks' newest steps, from the feed, apart: where they alone moved, the drawing as it stands says them.
     const steps = JSON.stringify(c?.taskProgress ? [...c.taskProgress] : null);
     if (shows + layout() === drawnKey) {

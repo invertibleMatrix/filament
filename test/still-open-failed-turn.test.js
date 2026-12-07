@@ -16,7 +16,6 @@ import { join } from "node:path";
 import { createStillOpen, failedWhere, goThrough, openWords } from "../src/app/agent/still-open.js";
 import { meteredWith } from "../src/core/agent-limits.js";
 import { createInternalCall } from "../src/app/internal-call.js";
-import { PROMPT } from "../src/app/agent/prompt.js";
 import { FAKE_ACP_AGENT, anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
 
@@ -85,71 +84,43 @@ describe("what the chat keeps of a failed turn", () => {
       },
       getCompactions: () => [],
     };
-    /** @type {Record<string, { status: string, description: string, upstream: string, provider: string, model: string, task?: string, team?: string }>} */
+    /** @type {Record<string, { status: string, description: string, upstream: string, provider: string, model: string, task?: string }>} */
     const subs = {
       sa_1: { status: "running", description: "Audit the cache", upstream: "m", provider: "m", model: "m-1" },
       sa_2: { status: "running", description: "Read the docs", upstream: "z", provider: "Z.ai", model: "glm" },
       sa_3: { status: "running", description: "Fix the parser", upstream: "m", provider: "m", model: "m-1", task: "t3" },
-      sa_4: { status: "running", description: "A worker", upstream: "m", provider: "m", model: "m-1", team: "crew" },
     };
-    // A team's worker only where its lead's workers are asked for, as the registry's `openWork` says them.
-    const mine = (/** @type {string} */ id, /** @type {boolean} */ workers) => !subs[id].task && (workers || !subs[id].team);
     const registry = {
-      openWork: (/** @type {string} */ _c, { workers = true } = {}) => Object.entries(subs).filter(([id, s]) => mine(id, workers) && (s.status === "running" || s.status === "failed")).map(([id, s]) => ({ id, description: s.description, running: s.status === "running", files: 0, ...(s.status === "failed" ? { failed: "usage limit reached" } : {}) })),
+      openWork: (/** @type {string} */ _c) => Object.entries(subs).filter(([, s]) => !s.task && (s.status === "running" || s.status === "failed")).map(([id, s]) => ({ id, description: s.description, running: s.status === "running", files: 0, ...(s.status === "failed" ? { failed: "usage limit reached" } : {}) })),
       get: (/** @type {string} */ id) => (subs[id] ? { chainId: "c1", ...subs[id] } : null),
-      workingFor: (/** @type {string} */ _c, { workers = true } = {}) => Object.entries(subs).filter(([, s]) => s.status === "running" && (workers || !s.team)).map(([id]) => id),
+      workingFor: (/** @type {string} */ _c) => Object.entries(subs).filter(([, s]) => s.status === "running").map(([id]) => id),
     };
     return { meta, subs, open: createStillOpen({ registry, archive: () => archive, now: () => NOW }) };
   };
-  const FAILED = `your last turn failed — round 2's model call to m-1 at m failed: usage limit reached (HTTP 429) — while 3 sub-agents of yours and a worker of your team were at work`;
+  const FAILED = `your last turn failed — round 2's model call to m-1 at m failed: usage limit reached (HTTP 429) — while 3 sub-agents of yours were at work`;
   const GRAPH = `sub-agent sa_3 ("Fix the parser"), on task t3 of your task graph: still working on m, where your last turn failed — ${OUT} — and may stop on the same; the graph says its end`;
-  const WORKER = `worker sa_4 ("A worker") of your team: still working on m, where your last turn failed — ${OUT} — and may stop on the same; its report comes to you`;
   const SA_1 = `sub-agent sa_1 ("Audit the cache"): still working; it works on m, where your last turn failed — ${OUT} — and may stop on the same; its report comes to you`;
   const SA_2 = `sub-agent sa_2 ("Read the docs"): still working; its report comes to you`;
 
   // (fails before: yes — the variant "runs" of the reproduction: the resumed turn's request said nothing of a sub-agent at
   // work as its turn failed on a usage limit, the last word of it "Launched … 1 running")
-  test("its next turn's start says where each stands: the failure first, a graph task's there and its team's worker, then one on its provider that may stop on the same", () => {
+  test("its next turn's start says where each stands: the failure first, a graph task's there, then one on its provider that may stop on the same", () => {
     const { meta, open } = rig();
     open.failed("c1", { said: SAID, where: onM([]).where });
-    assert.deepEqual(meta.openFailed.agents, ["sa_1", "sa_2", "sa_3"], "those at work as it failed, a graph task's among them, no team's worker");
-    assert.deepEqual(meta.openFailed.workers, ["sa_4"], "its team's workers, apart");
+    assert.deepEqual(meta.openFailed.agents, ["sa_1", "sa_2", "sa_3"], "those at work as it failed, a graph task's among them");
     const due = open.due("c1");
     assert.equal(due?.why, "failed");
-    assert.deepEqual(due?.keys, [`failed:${NOW}`, `failed:${NOW}:sa_3`, `failed:${NOW}:sa_4`, "agent:sa_1:working", "agent:sa_2:working"]);
-    assert.ok(String(due?.text).endsWith(`\n<open>\n- ${FAILED} [failed:${NOW}]\n- ${GRAPH} [failed:${NOW}:sa_3]\n- ${WORKER} [failed:${NOW}:sa_4]\n- ${SA_1} [agent:sa_1:working]\n- ${SA_2} [agent:sa_2:working]\n</open>`), due?.text);
-    // The Plan's card says it in the person's words: its worker is among the sub-agents at work there, said once.
+    assert.deepEqual(due?.keys, [`failed:${NOW}`, `failed:${NOW}:sa_3`, "agent:sa_1:working", "agent:sa_2:working"]);
+    assert.ok(String(due?.text).endsWith(`\n<open>\n- ${FAILED} [failed:${NOW}]\n- ${GRAPH} [failed:${NOW}:sa_3]\n- ${SA_1} [agent:sa_1:working]\n- ${SA_2} [agent:sa_2:working]\n</open>`), due?.text);
+    // The Plan's card says it in the person's words.
     const items = open.shown("c1").items;
-    assert.deepEqual(items.find((i) => i.key === `failed:${NOW}`)?.view, { group: "waiting", tone: "fail", title: "The agent's last turn failed", detail: "3 sub-agents and a team worker were at work as it failed: round 2's model call to m-1 at m failed: usage limit reached (HTTP 429)." });
+    assert.deepEqual(items.find((i) => i.key === `failed:${NOW}`)?.view, { group: "waiting", tone: "fail", title: "The agent's last turn failed", detail: "3 sub-agents were at work as it failed: round 2's model call to m-1 at m failed: usage limit reached (HTTP 429)." });
     assert.equal(items.find((i) => i.key === "agent:sa_1:working")?.view.detail, "Sub-agent at work: its report comes to the agent · on m, where the agent's last turn failed");
-    assert.equal(items.find((i) => i.key === "agent:sa_4:working")?.view.detail, "Sub-agent at work: its report comes to the agent · on m, where the agent's last turn failed");
-    assert.equal(items.filter((i) => i.view.agent === "sa_4").length, 1);
     // Heard: the list's lines say it no more, and no start says it again.
     open.ended("c1", true);
     assert.equal(meta.openFailed, undefined);
     assert.equal(open.due("c1"), null);
     assert.doesNotMatch(open.lines("c1").join("\n"), /where your last turn failed|your last turn failed/);
-  });
-
-  // (fails before: yes — item 7 of the review of eb-subs-open: a lead whose turn failed while its team's workers alone
-  // worked kept nothing, and its next turn heard nothing of the one on the provider it failed on)
-  test("a team's lead whose turn failed while its workers worked hears, once, the one at work where it failed; nothing of one elsewhere", () => {
-    const { meta, subs, open } = rig();
-    for (const id of ["sa_1", "sa_2", "sa_3"]) subs[id].status = "done";
-    subs.sa_5 = { status: "running", description: "Another worker", upstream: "z", provider: "Z.ai", model: "glm", team: "crew" };
-    open.failed("c1", { said: SAID, where: onM([]).where });
-    assert.deepEqual([meta.openFailed.agents, meta.openFailed.workers], [[], ["sa_4", "sa_5"]]);
-    const due = open.due("c1");
-    assert.equal(due?.why, "failed");
-    assert.deepEqual(due?.keys, [`failed:${NOW}`, `failed:${NOW}:sa_4`]);
-    const said = String(due?.text);
-    assert.ok(said.startsWith("[Filament: Your last turn failed while workers of your team were at work: where each stands now is in this list"), said);
-    assert.ok(said.endsWith(`\n<open>\n- your last turn failed — round 2's model call to m-1 at m failed: usage limit reached (HTTP 429) — while 2 workers of your team were at work [failed:${NOW}]\n- ${WORKER} [failed:${NOW}:sa_4]\n</open>`), said);
-    assert.doesNotMatch(said, /sa_5/, "one on another provider");
-    // Heard: no start says it again.
-    open.ended("c1", true);
-    assert.equal(meta.openFailed, undefined);
-    assert.equal(open.due("c1"), null);
   });
 
   // (fails before: yes — the review of 11-28: a compaction of the agent's own, Filament's fold or a summary before the
@@ -188,10 +159,9 @@ describe("what the chat keeps of a failed turn", () => {
     subs.sa_1.status = "failed";
     subs.sa_2.status = "done";
     subs.sa_3.status = "done";
-    subs.sa_4.status = "done";
     const due = open.due("c1");
     assert.equal(due?.why, "failed");
-    assert.match(String(due?.text), new RegExp(`\\n<open>\\n- your last turn failed — usage limit — while 3 sub-agents of yours and a worker of your team were at work \\[failed:${NOW}\\]\\n- sub-agent sa_1 \\("Audit the cache"\\): failed — usage limit reached; follow it up to try again, or leave it \\[agent:sa_1:failed\\]\\n</open>$`));
+    assert.match(String(due?.text), new RegExp(`\\n<open>\\n- your last turn failed — usage limit — while 3 sub-agents of yours were at work \\[failed:${NOW}\\]\\n- sub-agent sa_1 \\("Audit the cache"\\): failed — usage limit reached; follow it up to try again, or leave it \\[agent:sa_1:failed\\]\\n</open>$`));
     // A wake that failed before its model did anything, nothing at work: what the first kept stands.
     open.failed("c1", { said: "the wake failed", where: onM([]).where });
     assert.equal(meta.openFailed.said, "usage limit");
@@ -214,8 +184,8 @@ describe("what the chat keeps of a failed turn", () => {
     subs.sa_2.status = "done";
     subs.sa_3.status = "done";
     open.failed("c1", { said: "the second", where: onM([]).where });
-    assert.deepEqual([meta.openFailed.said, meta.openFailed.agents, meta.openFailed.workers], ["the second", ["sa_1"], ["sa_4"]], "those at work as it failed, its team's worker apart");
-    assert.equal(open.lines("c1")[0], `- your last turn failed — the second — while a sub-agent of yours and a worker of your team were at work [failed:${NOW}]`);
+    assert.deepEqual([meta.openFailed.said, meta.openFailed.agents], ["the second", ["sa_1"]], "those at work as it failed");
+    assert.equal(open.lines("c1")[0], `- your last turn failed — the second — while a sub-agent of yours was at work [failed:${NOW}]`);
     assert.equal(open.lines("c1")[1], `- ${SA_1} [agent:sa_1:working]`);
   });
 
@@ -937,102 +907,5 @@ describe("through the app", () => {
     const kept = keptOf(id);
     assert.equal(kept?.agents?.length, 1, JSON.stringify(kept));
     assert.deepEqual(kept?.where?.map((/** @type {any} */ w) => [w.kind, w.provider, w.model, w.sent ?? null]), [["model", "m2", "tw-1", "refused-tw-1"], ["out", "m2", "tw-1", "tw-1"]], JSON.stringify(kept));
-  });
-});
-
-describe("a team's lead, through the app", () => {
-  /** @type {string} */ let folder;
-  /** @type {any} */ let up;
-  /** @type {any} */ let shim;
-  /** The lead's round that met the account's limit, once. */
-  let tripped = false;
-  /** @type {() => void} */
-  let release = () => {};
-  const workersWait = new Promise((r) => (release = () => r(undefined)));
-  const LIMIT = () => ({ status: 429, json: { type: "error", error: { type: "rate_limit_error", message: `Claude AI usage limit reached|${Math.floor(Date.now() / 1000) + 3600}` } } });
-  /** A worker's brief, on the model it names. @param {string} description @param {string} model */
-  const brief = (description, model) => ({ role: "scout", description, goal: "know where parse() is", steps: ["Find parse()"], acceptance: "its file is named", model });
-  /** @param {any} b */
-  const sysOf = (b) => (Array.isArray(b?.system) ? b.system.map((/** @type {any} */ x) => x?.text ?? "").join("\n") : String(b?.system || ""));
-  /** @param {any} m */
-  const textOf = (m) => (typeof m?.content === "string" ? m.content : (m?.content || []).filter((/** @type {any} */ b) => b?.type === "text").map((/** @type {any} */ b) => b.text).join("\n"));
-  before(async () => {
-    folder = mkdtempSync(join(tmpdir(), "filament-failed-lead-"));
-    writeFileSync(join(folder, "a.txt"), "one\n");
-    up = await fakeUpstream(async (/** @type {any} */ call) => {
-      const b = call.body || {};
-      const blocks = (/** @type {any[]} */ list, stop = "end_turn") => anthropicReply("", { model: String(b.model || ""), stop, blocks: list, usage: { input_tokens: 5, output_tokens: 3 } });
-      const use = (/** @type {string} */ id, /** @type {any} */ input) => blocks([{ type: "tool_use", id, name: "agent", input }], "tool_use");
-      // Each worker stays at work until the test lets it go.
-      if (sysOf(b).includes(String(PROMPT.workerRole))) {
-        await workersWait;
-        return blocks([{ type: "text", text: "Subject: parse() lives in src/parse.js" }]);
-      }
-      const all = JSON.stringify(b.messages || []);
-      if (!all.includes("lead: map the parser")) return blocks([{ type: "text", text: "MODEL ANSWER" }]);
-      /** @param {string} id */
-      const answered = (id) => all.includes(`"tool_use_id":"${id}"`);
-      // The lead sends a worker on m, then one on z, and its next round meets m's limit.
-      if (!answered("toolu_on_m")) return use("toolu_on_m", brief("Map on m", "m/m-1"));
-      if (!answered("toolu_on_z")) return use("toolu_on_z", brief("Map on z", "z/z-1"));
-      if (!tripped) {
-        tripped = true;
-        return LIMIT();
-      }
-      return blocks([{ type: "text", text: "LEAD GOES ON" }]);
-    });
-    shim = await startApp({
-      memory: true,
-      configure: (/** @type {any} */ cfg) => {
-        cfg.upstreams = [
-          { id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true },
-          { id: "z", name: "Z.ai", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true },
-        ];
-        cfg.routes = [
-          // A model named with its provider's path, as a lead may name a worker's.
-          { match: "m/*", upstream: "m", upstreamModel: "{1}", enabled: true },
-          { match: "z/*", upstream: "z", upstreamModel: "{1}", enabled: true },
-        ];
-        cfg.agentLoop = { enabled: true, permissions: "edit", roots: [folder], readerModel: "" };
-        cfg.memory.autopilot = { enabled: false };
-      },
-    });
-  });
-  after(async () => {
-    release();
-    await shim.stop();
-    await up.close();
-    await removeDirs(folder);
-  });
-  /** @param {string} id */
-  const at = (id) => `/api/sessions/${encodeURIComponent(id)}`;
-
-  // (fails before: yes — item 7 of the review of eb-subs-open: the lead's turn that failed on m's limit kept nothing, as
-  // its workers are no sub-agents of its own list, and its next turn heard nothing of the worker at work on m)
-  test("a lead's turn fails on a usage limit while a worker works on that provider and another elsewhere: its next turn hears the first may stop on the same, nothing of the second", async () => {
-    const s = await shim.api("/api/sessions", { method: "POST", body: { cwd: folder, model: "m/m-1", preset: "plain", settings: { engine: { mode: "team", team: "builders", lookSeconds: 0 }, subagents: { pool: [{ model: "m/m-1", seats: 4 }, { model: "z/z-1", seats: 4 }] } } } });
-    assert.equal(s.status, 200, await s.clone().text());
-    const id = String((await s.json()).id);
-    const failed = await shim.api(`${at(id)}/turns`, { method: "POST", body: { content: "lead: map the parser", stream: false } });
-    assert.equal(failed.status, 502, await failed.clone().text());
-    const workers = (await (await shim.api(`${at(id)}/subagents`)).json()).subagents;
-    const onM = workers.find((/** @type {any} */ x) => x.description === "Map on m");
-    const onZ = workers.find((/** @type {any} */ x) => x.description === "Map on z");
-    assert.deepEqual([onM?.status, onM?.upstream, onZ?.status, onZ?.upstream], ["running", "m", "running", "z"], JSON.stringify(workers));
-    assert.deepEqual(/** @type {any} */ (shim.app).memory.archive.metaOf(id, ["openFailed"])?.openFailed?.workers, [onM.id, onZ.id], "the team's workers at work as it failed, oldest first");
-    const mark = up.received.length;
-    const r = await until(async () => {
-      const t = await shim.api(`${at(id)}/turns`, { method: "POST", body: { content: "the limit reset: go on", stream: false } });
-      return t.status === 409 ? null : t;
-    }, "the chat to take the message", { timeoutMs: 30_000 });
-    assert.equal(r.status, 200, await r.clone().text());
-    const asked = up.received.slice(mark).find((/** @type {any} */ c) => !sysOf(c.body).includes(String(PROMPT.workerRole)));
-    const said = textOf(asked?.body?.messages?.at(-1));
-    assert.match(said, /^the limit reset: go on\n\[Filament: Your last turn failed while workers of your team were at work: where each stands now is in this list/, said);
-    assert.match(said, /\n<open>\n- your last turn failed — round 3's model call to m\/m-1 failed: Claude AI usage limit reached\|\d+ \(HTTP 429\) — while 2 workers of your team were at work \[failed:\d+\]\n/, said);
-    assert.match(said, new RegExp(`\\n- worker ${onM.id} \\("Map on m"\\) of your team: still working on m, where your last turn failed — m says this account's allowance is used up — and may stop on the same; its report comes to you \\[failed:\\d+:${onM.id}\\]\\n`), said);
-    assert.ok(!said.includes(onZ.id), `nothing of the worker on Z.ai: ${said}`);
-    // Heard once: the chat keeps no failure, and no later start says it.
-    assert.equal(/** @type {any} */ (shim.app).memory.archive.metaOf(id, ["openFailed"])?.openFailed ?? null, null);
   });
 });

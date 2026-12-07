@@ -8,14 +8,12 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { applyTasks, graphView, sideBySide, whereText } from "../src/core/task-graph.js";
-import { MEMBERS as LED } from "./helpers/roster.js";
 
 const T0 = Date.UTC(2026, 9, 25, 15, 0);
-const AGENT = /** @type {const} */ ("agent");
 /** @param {any} r @returns {any} */
 const ok = (r) => (assert.ok(r.ok, JSON.stringify(r)), r);
-/** @param {any} g @param {any} call @param {{ crew?: any, solo?: boolean }} [o] */
-const call = (g, call, { crew = AGENT, solo = false } = {}) => ok(applyTasks(g, call, { at: T0, crew, solo }));
+/** @param {any} g @param {any} call @param {{ solo?: boolean }} [o] */
+const call = (g, call, { solo = false } = {}) => ok(applyTasks(g, call, { at: T0, solo }));
 /**
  * What the answer says, the loop's and a coding agent's alike (the owner's of 11-10): suggest them on a card, which
  * answers itself in 60 seconds; else do them yourself (the owner's of 11-14). @param {string[]} ids
@@ -63,7 +61,7 @@ describe("a call's answer says the safe chance once (case 16)", () => {
   // (fails before: yes — the review of d81fdac5e: a plan's go marked what can run side by side said, and dropped its words)
   test("a plan's go says what can run side by side, as any start does — once", () => {
     const three = { action: "add", goal: "G", tasks: ["a", "b", "c"].map((id) => ({ id, name: id.toUpperCase(), writes: [`${id}.js`], acceptance: "it loads" })) };
-    const planned = ok(applyTasks(null, three, { at: T0, crew: AGENT, planning: true }));
+    const planned = ok(applyTasks(null, three, { at: T0, planning: true }));
     assert.ok(!planned.text.includes("side by side"), "a plan waits for its Approve: nothing to start");
     const go = call(planned.graph, { action: "start", ids: ["a"] });
     assert.match(go.text, /\nThe graph lets b and c run side by side: /, go.text);
@@ -71,7 +69,7 @@ describe("a call's answer says the safe chance once (case 16)", () => {
   });
 
   // (fails before: yes — the answer named no way to run them at once)
-  test("a coding agent hears the same suggestion; three ready say all three; a lead hears nothing", () => {
+  test("a coding agent hears the same suggestion; three ready say all three", () => {
     const coder = [ADD, ...MAPPED].reduce((/** @type {any} */ g, c) => call(g, c, { solo: true }).graph, null);
     assert.deepEqual(coder.told, ["side:t2,t3"]);
     const said = call(null, ADD, { solo: true });
@@ -81,9 +79,6 @@ describe("a call's answer says the safe chance once (case 16)", () => {
     assert.ok(three.text.endsWith(`\n${SUGGEST(["t2", "t3", "t5"])}`), three.text);
     const two = call(three.graph, { action: "start", ids: ["t2"] }, { solo: true });
     assert.ok(!two.text.includes("side by side"), `one of three started: the two left were said — ${two.text}`);
-    const BRIEF = { goal: "Done", steps: ["Do it"], acceptance: "it passes" };
-    const lead = call(null, { action: "add", goal: "G", tasks: [{ id: "a", name: "A", by: "builder", writes: ["a.js"], ...BRIEF }, { id: "b", name: "B", by: "builder", writes: ["b.js"], ...BRIEF }] }, { crew: LED });
-    assert.ok(!lead.text.includes("side by side:") && !lead.graph.told, "its workers' tasks are Filament's to start");
   });
 
   // (fails before: no — held: what may not run at once is never offered)
@@ -115,11 +110,10 @@ describe("a call's answer says the safe chance once (case 16)", () => {
 describe("where you are and the page (cases 17, 19)", () => {
   // (fails before: yes — the block named them as ready alone)
   // (fails before: yes — the owner's of 11-10: the view carried the set, and the Plan offered it by itself)
-  test("the block's line, whenever it holds — a lead's never; the graph's view carries no set of Filament's own for the page", () => {
+  test("the block's line, whenever it holds; the graph's view carries no set of Filament's own for the page", () => {
     const g = [ADD, ...MAPPED].reduce((/** @type {any} */ x, c) => call(x, c).graph, null);
-    const where = String(whereText(g, { crew: AGENT }));
+    const where = String(whereText(g));
     assert.ok(where.includes('- Ready next: t2 "Write the tests", t3 "Fix the parser"\n- Side by side now: t2, t3\n- Waiting: t4 on t2, t3'), where);
-    assert.ok(!String(whereText(g, { crew: LED })).includes("Side by side"), "a lead's tasks are Filament's to start");
     assert.equal("side" in /** @type {any} */ (graphView(g)), false, "the Plan draws the agent's card alone");
   });
 });

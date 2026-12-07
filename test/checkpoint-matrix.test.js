@@ -14,6 +14,7 @@ import { startBlocks } from "../src/app/agent-context.js";
 const ALL = {
   exits: "EXITS",
   mode: "MODE",
+  meta: "META",
   date: "DATE",
   fileNews: { text: "NEWS WITH HUNKS", names: "NEWS BY NAME" },
   open: "OPEN",
@@ -22,7 +23,6 @@ const ALL = {
   nudges: "NUDGES",
   back: { files: ["src/a.js"], plan: [{ text: "map", status: "doing" }], graph: "GRAPH", open: ["- bg_1"], letters: [{ id: "l1", from: "sa_1", subject: "Done" }], ended: ["- sa_2 ended"], skills: [{ name: "pdf", turn: 3 }] },
   handover: "HANDOVER",
-  team: "TEAM",
   unplanned: "UNPLANNED",
   drift: "DRIFT",
   quiet: "QUIET",
@@ -39,10 +39,10 @@ const ALL = {
 /** A reader's blocks at every moment, by id, with how they reach it. @param {import("../src/app/agent/checkpoint.js").Reader} reader */
 const row = (reader) => Object.fromEntries(MOMENTS.map((m) => [m, `${compose(m, reader, ALL).blocks.map((b) => b.id).join(" ")} | ${viaOf(m, reader)}`]));
 
-const START = "shell-exits mode date file-news still-open sealed where | message";
+const START = "shell-exits mode meta date file-news still-open sealed where | message";
 const MAIN = {
   "turn-start": START,
-  switch: "shell-exits mode date file-news handover sealed | message",
+  switch: "shell-exits mode meta date file-news handover sealed | message",
   "after-compact": "back sealed | message",
   // The day first, then what is still open where a change waited long in the turn, and the envelopes still sealed where
   // one waited sealed so (still-open.js `waited`; the owner's of 12-03), ahead of what the call met; a stretch of steps
@@ -87,10 +87,6 @@ test("the composer's rules: each reader's blocks at each moment from every fact,
   // that runs Filament's hooks after its calls hears them with those hooks.
   assert.deepEqual(row({ ...READERS.claude, hooks: true }), coding("hook"));
   assert.deepEqual(row({ ...READERS.codingWorker, hooks: true }), sealedOff(coding("hook")));
-  // A coding lead hears its team as it stands after what comes back (team-tools.js `teamNow`); the loop's lead hears
-  // which of its workers ended inside what comes back (DIVERGENCE lead-team, lead-ended).
-  assert.deepEqual(row(READERS.loopLead), MAIN);
-  assert.deepEqual(row(READERS.codingLead), { ...coding("steer"), "after-compact": "back team sealed | steer" });
   // A sub-agent has no envelope tool.
   assert.deepEqual(row(READERS.loopWorker), sealedOff(MAIN));
   assert.deepEqual(row(READERS.codingWorker), sealedOff(coding("steer")));
@@ -226,7 +222,6 @@ test("every way what a loop hears differs from what a coding agent hears, as the
   assert.deepEqual([...composed].sort(), [...MOMENTS].sort());
   const pairs = [
     [READERS.loop, READERS.claude],
-    [READERS.loopLead, READERS.codingLead],
     [READERS.loopWorker, READERS.codingWorker],
     [READERS.loop, READERS.cursorCli],
   ];
@@ -296,7 +291,7 @@ test("an owed compaction's block rides the next turn's start in place of what is
   assert.deepEqual(compose("turn-start", READERS.claude, { ...ALL, owed: true, back: { .../** @type {any} */ (ALL.back), graph: null } }).blocks.map((b) => b.id), ["file-news", "back", "sealed", "where"]);
   // Where a summary's head holds where it stands already, it is not said again: what of it asks something of the turn
   // is, alone — and only then, as where it stands said whole carries it.
-  assert.deepEqual(compose("turn-start", READERS.loop, { ...ALL, whereHeld: true }).blocks.map((b) => b.id), ["shell-exits", "mode", "date", "file-news", "still-open", "sealed", "nudges"]);
+  assert.deepEqual(compose("turn-start", READERS.loop, { ...ALL, whereHeld: true }).blocks.map((b) => b.id), ["shell-exits", "mode", "meta", "date", "file-news", "still-open", "sealed", "nudges"]);
   assert.equal(compose("turn-start", READERS.loop, { ...ALL, whereHeld: true }).blocks.at(-1)?.text, "NUDGES");
 });
 

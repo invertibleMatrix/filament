@@ -1,9 +1,10 @@
 // @ts-check
 // team_v2_plan P2 (TV2-D8, TV2-D9): how many agents run on a model at once across Filament — one number per model at each
-// source, none set none (the owner's of 11-05) — shared by every chat's agents and every lead's workers. The rules
-// (core/slots.js), a seat that reads them (core/pool.js), the registry's launches over them — a row whose model is busy
-// is passed for the next, a lead's worker waits for room and starts once a slot frees, a team's own models. The field
-// that sets one, on its provider's model row, is in model-rows.test.js.
+// source, none set none (the owner's of 11-05) — shared by every chat's agents. The rules (core/slots.js), a seat that
+// reads them (core/pool.js), the registry's launches over them — a row whose model is busy is passed for the next, a
+// graph task's worker waits for room and starts once a slot frees, an orchestrator's worker models in order. The field
+// that sets one, on its provider's model row, is in model-rows.test.js. Which model a worker runs on, tier by tier, is
+// orchestrator-runtime.test.js's.
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
@@ -93,10 +94,10 @@ describe("a seat reads its model's slots (core/pool.js)", () => {
 
 /**
  * A registry over chats whose list and the slots the test holds: each name lands at source "zai". Each launch's request
- * waits until the test lets it go (`finish`).
- * @param {{ slots?: any[], pool?: any[] }} [o]
+ * waits until the test lets it go (`finish`). `meta`: the orchestrator card that leads every chat.
+ * @param {{ slots?: any[], pool?: any[], meta?: any }} [o]
  */
-function world({ slots = [], pool = [{ model: "flash" }] } = {}) {
+function world({ slots = [], pool = [{ model: "flash" }], meta = null } = {}) {
   const w = {
     slots,
     /** @type {Map<string, () => void>} */ gates: new Map(),
@@ -120,8 +121,8 @@ function world({ slots = [], pool = [{ model: "flash" }] } = {}) {
     events: { publish: () => {} },
     runs: null,
     context: {
-      card: (tag) => cards.find(tag),
-      settings: () => ({ subagents: { pool }, loop: { permissions: "edit" } }),
+      card: (tag) => (meta && tag === meta.tag ? meta : cards.find(tag)),
+      settings: () => ({ subagents: { pool }, loop: { permissions: "edit" }, ...(meta ? { model: { meta: meta.tag } } : {}) }),
       session: () => ({ cwd: root, model: "main", projectId: "p1" }),
       view: async () => ({ text: "", turns: 0 }),
       brief: async () => null,
@@ -143,20 +144,20 @@ function world({ slots = [], pool = [{ model: "flash" }] } = {}) {
   return w;
 }
 /**
- * A Bug Hunter's hunter, as its lead launches it: its Hunter, a Reviewer seated under that name, waiting for room where
+ * A graph task's explorer as the graph's runner launches it, on the planner's model: a Reviewer, waiting for room where
  * there is none.
- * @param {string} chainId @param {Record<string, any>} [more] @returns {any}
+ * @param {string} chainId @param {string} id @param {Record<string, any>} [more] @returns {any}
  */
-const HUNTER = (chainId, more = {}) => ({ origin: "agent", chainId, prompt: "Find the bugs in src/core/slots.js", description: "Hunt slots.js", background: true, team: { key: "bug-hunter", name: "Bug Hunter", role: "hunter", card: "reviewer", words: "" }, waits: true, ...more });
+const TASK = (chainId, id, more = {}) => ({ origin: "agent", chainId, prompt: `Map ${id}`, description: `${id}: map it`, worker: "reviewer", background: true, parentModel: "flash", task: { id, review: false }, requestId: "turn-1", waits: true, ...more });
 
 describe("the registry's launches over the slots", () => {
-  // (fails before: yes — team_v2_plan §5.7: every seat a chat's own; a lead's launch past its list was refused, and a
-  // model ran as many agents as every chat's lists added up)
-  test("a lead's worker with no free slot waits, its card saying for what; a launch of another chat on that model is refused; one ending lets the waiting one start", async () => {
+  // (fails before: yes — team_v2_plan §5.7: every seat a chat's own; a launch past its list was refused, and a model ran
+  // as many agents as every chat's lists added up)
+  test("a graph task's worker with no free slot waits, its card saying for what; a launch of another chat on that model is refused; one ending lets the waiting one start", async () => {
     const w = world({ slots: [{ upstream: "zai", model: "flash", n: 2 }] });
-    const a = /** @type {any} */ (w.registry.launch(HUNTER("c1")));
-    const b = /** @type {any} */ (w.registry.launch(HUNTER("c1")));
-    const c = /** @type {any} */ (w.registry.launch(HUNTER("c1")));
+    const a = /** @type {any} */ (w.registry.launch(TASK("c1", "t1")));
+    const b = /** @type {any} */ (w.registry.launch(TASK("c1", "t2")));
+    const c = /** @type {any} */ (w.registry.launch(TASK("c1", "t3")));
     assert.deepEqual([a.ok, b.ok, c.ok], [true, true, true]);
     for (let i = 0; i < 20; i++) await settle();
     assert.deepEqual(w.posted, [a.id, b.id], "two run; the third waits, its request not sent");
@@ -175,9 +176,9 @@ describe("the registry's launches over the slots", () => {
 
   test("a waiting worker stopped ends before it started, its request never sent; a raised number lets one start at once", async () => {
     const w = world({ slots: [{ upstream: "zai", model: "flash", n: 1 }] });
-    const a = /** @type {any} */ (w.registry.launch(HUNTER("c1")));
-    const b = /** @type {any} */ (w.registry.launch(HUNTER("c1")));
-    const c = /** @type {any} */ (w.registry.launch(HUNTER("c1")));
+    const a = /** @type {any} */ (w.registry.launch(TASK("c1", "t1")));
+    const b = /** @type {any} */ (w.registry.launch(TASK("c1", "t2")));
+    const c = /** @type {any} */ (w.registry.launch(TASK("c1", "t3")));
     for (let i = 0; i < 20; i++) await settle();
     w.registry.stop(b.id);
     const ended = await b.done;
@@ -195,8 +196,7 @@ describe("the registry's launches over the slots", () => {
   // slot free was refused, and its graph failed the task for good)
   test("a graph task's worker with no free slot waits, its answer saying for what and when it has its slot; one going on with its task waits too; a stop while it waits ends it before it started", async () => {
     const w = world({ slots: [{ upstream: "zai", model: "flash", n: 1 }] });
-    /** A graph task's explorer as the graph's runner launches it, on the planner's model. @param {string} id @returns {any} */
-    const task = (id) => ({ origin: "agent", chainId: "c1", prompt: `Map ${id}`, description: `${id}: map it`, worker: "reviewer", background: true, parentModel: "flash", task: { id, review: false }, requestId: "turn-1", waits: true });
+    const task = (/** @type {string} */ id) => TASK("c1", id);
     const a = /** @type {any} */ (w.registry.launch(task("t1")));
     const b = /** @type {any} */ (w.registry.launch(task("t2")));
     assert.deepEqual([a.ok, b.ok, a.waiting, b.waiting], [true, true, undefined, "flash, 1 of 1 busy"], "the first starts at once; the second waits, and says for what");
@@ -227,13 +227,14 @@ describe("the registry's launches over the slots", () => {
   });
 
   // (fails before: yes — a team's crew stopped at its own most, and a chat's at four, whatever its models' limits)
-  test("a team's own models in order: a busy first is passed for the next; with no limit on a model, nothing holds the rest back", async () => {
-    const w = world({ slots: [{ upstream: "zai", model: "kimi", n: 1 }] });
-    const rows = [{ model: "kimi", seats: Infinity }, { model: "flash", seats: Infinity }];
-    const a = /** @type {any} */ (w.registry.launch(HUNTER("c1", { rows })));
-    const b = /** @type {any} */ (w.registry.launch(HUNTER("c1", { rows })));
+  test("an orchestrator's worker models in order: a busy first is passed for the next; with no limit on a model, nothing holds the rest back", async () => {
+    const lead = { tag: "lead", name: "Lead", goodFor: "Leading", meta: true, may: "edit", workers: { models: ["kimi", "flash"] } };
+    const w = world({ slots: [{ upstream: "zai", model: "kimi", n: 1 }], meta: lead });
+    const look = () => /** @type {any} */ (w.registry.launch({ origin: "agent", chainId: "c1", prompt: "Find the bugs in src/core/slots.js", description: "Hunt slots.js", background: true, worker: "reviewer" }));
+    const a = look();
+    const b = look();
     assert.deepEqual([w.registry.get(a.id)?.model, w.registry.get(b.id)?.model], ["kimi", "flash"]);
-    const c = /** @type {any} */ (w.registry.launch(HUNTER("c1", { rows })));
+    const c = look();
     assert.deepEqual([w.registry.get(c.id)?.model, w.registry.get(c.id)?.waiting ?? null], ["flash", null], "flash has no limit: a third starts on it at once");
     for (let i = 0; i < 20; i++) await settle();
     assert.deepEqual(w.posted, [a.id, b.id, c.id]);
@@ -241,23 +242,5 @@ describe("the registry's launches over the slots", () => {
     await w.finish(a.id);
     await w.finish(c.id);
     assert.deepEqual([...w.registry.slotUse().keys()], [], "nothing holds a slot once they ended");
-  });
-});
-
-// (fails before: yes — U13-D8 of 10-20: a crew member ran on its own card's models before its team's)
-describe("which model a crew member runs on (U13-D8)", () => {
-  test("its team's own models before its own card's; its card's where the team names none; a lead's own pick over both", async () => {
-    const w = world();
-    w.cards.update("reviewer", { models: ["kimi"] });
-    const rows = [{ model: "flash", seats: 32 }];
-    const a = /** @type {any} */ (w.registry.launch(HUNTER("c1", { rows })));
-    const b = /** @type {any} */ (w.registry.launch(HUNTER("c1")));
-    const c = /** @type {any} */ (w.registry.launch(HUNTER("c1", { rows, model: "main" })));
-    assert.deepEqual([a.ok, b.ok, c.ok], [true, true, true]);
-    assert.deepEqual([w.registry.get(a.id)?.model, w.registry.get(b.id)?.model, w.registry.get(c.id)?.model], ["flash", "kimi", "main"]);
-    // The lead's lines say so too: no member's own model where its team names models.
-    assert.deepEqual(w.registry.modelsOf("c1", [{ tag: "hunter", card: "reviewer" }], "main", undefined, rows).members, [{ tag: "hunter", model: null }]);
-    assert.deepEqual(w.registry.modelsOf("c1", [{ tag: "hunter", card: "reviewer" }], "main", undefined, null).members, [{ tag: "hunter", model: "kimi" }]);
-    for (const x of [a, b, c]) await w.finish(x.id);
   });
 });

@@ -1,7 +1,7 @@
 // @ts-check
 // HarnessV3-TaskGraph-v2 V2-1 (§14.1; TG2-D1, TG2-D3): checked done. A task on the session's graph may carry a check —
 // one to five commands that prove it done — and Filament runs it itself: a worker's in its worktree once it reports, red
-// going back to it twice first, as a team worker's does (TG2-D45); the agent's own in a copy of the folder once it marks
+// going back to it twice first (TG2-D45); the agent's own in a copy of the folder once it marks
 // the task done, in the background, the task `checking` meanwhile — green done, red open again, red then green flaky;
 // at close, each distinct command once more on the folder as it stands. A check is read at the call as a brief's is
 // (TG2-D44). A task with no check is done, unchecked, and says so. A worker that stopped on its provider says so in one
@@ -15,12 +15,11 @@ import { join } from "node:path";
 import * as tg from "../src/core/task-graph.js";
 import { createGraphRunner } from "../src/app/agent/graph-runner.js";
 import { createSubagentRegistry } from "../src/app/agent/subagents.js";
-import { TASKS_TOOL, TASKS_READS_TOOL, LEAD_TASKS_TOOL, CODER_TASKS_TOOL } from "../src/app/agent/tools.js";
+import { TASKS_TOOL, CODER_TASKS_TOOL } from "../src/app/agent/tools.js";
 import { PROMPT_VERSION, TOOL_TEXT } from "../src/app/agent/prompt.js";
 import { drawGraph } from "../src/ui/harness/views/task-graph.js";
 import { copiesOf } from "./helpers/copies.js";
 import { fakeH, textOf } from "./helpers/fake-dom.js";
-import { membersOf } from "./helpers/roster.js";
 import { until } from "./helpers/wait.js";
 
 /** @type {string[]} */
@@ -32,9 +31,6 @@ after(() => {
     } catch {}
 });
 
-/** @type {{ crew: import("../src/core/task-graph.js").Crew }} */
-const AGENT = { crew: "agent" };
-const LED = membersOf({ scout: "Map what exists.", builder: "Build against the contract.", tester: "", reviewer: "Review against the contract." });
 /** @param {any} r @returns {any} */
 const ok = (r) => (assert.ok(r.ok, JSON.stringify(r)), r);
 /** @param {any} r @returns {string} */
@@ -64,7 +60,7 @@ const RAN = (runs, more = {}) => ({ ran: true, commands: runs.map((r) => r.comma
 
 // (fails before: yes — check was no field of a task: "t1: check is no field of a task")
 test("a task's check is one to five commands, for a task whose change is kept — every problem said at once", () => {
-  const added = ok(tg.applyTasks(null, OWN, { at: T1, ...AGENT }));
+  const added = ok(tg.applyTasks(null, OWN, { at: T1 }));
   assert.deepEqual([task(added.graph, "t1").check, task(added.graph, "t2").check, task(added.graph, "t3").check], [["npm test"], [], ["node --test test/more.test.js"]]);
   assert.deepEqual([task(added.graph, "t1").verdict, task(added.graph, "t2").verdict], [null, null]);
   const bad = no(
@@ -81,7 +77,7 @@ test("a task's check is one to five commands, for a task whose change is kept �
           { id: "e", name: "E", check: [`echo ${"x".repeat(600)}`] },
         ],
       },
-      { at: T1, ...AGENT },
+      { at: T1 },
     ),
   );
   assert.equal(
@@ -95,12 +91,10 @@ test("a task's check is one to five commands, for a task whose change is kept �
       "- e: a command of check is up to 500 characters (this one has 605)",
     ].join("\n"),
   );
-  // A team's member that changes nothing takes none; a coding agent's own task takes one.
-  const scout = no(tg.applyTasks(null, { action: "add", goal: "g", tasks: [{ id: "s", name: "S", by: "scout", goal: "Know", steps: ["Look"], acceptance: "listed", check: ["npm test"] }] }, { at: T1, crew: LED }));
-  assert.equal(scout, "s: check is for a task whose change is kept — your own, or one that changes files — and a scout changes nothing: its report is what is read");
-  ok(tg.applyTasks(null, { action: "add", goal: "g", tasks: [{ id: "c1", name: "C", check: ["npm test"] }] }, { at: T1, crew: "agent", solo: true }));
+  // A coding agent's own task takes one.
+  ok(tg.applyTasks(null, { action: "add", goal: "g", tasks: [{ id: "c1", name: "C", check: ["npm test"] }] }, { at: T1, solo: true }));
   // check: [] takes it away.
-  const changed = ok(tg.applyTasks(added.graph, { action: "change", tasks: [{ id: "t1", check: [] }] }, { at: T1, ...AGENT }));
+  const changed = ok(tg.applyTasks(added.graph, { action: "change", tasks: [{ id: "t1", check: [] }] }, { at: T1 }));
   assert.deepEqual(task(changed.graph, "t1").check, []);
 });
 
@@ -108,13 +102,13 @@ test("a task's check is one to five commands, for a task whose change is kept �
 test("each command is vetted as the call is read — the session's rules and a brief's rule speak through `vet`, among the call's other problems", () => {
   /** @param {readonly string[]} cmds */
   const vet = (cmds) => (cmds.includes("npm ci") ? "check's `npm ci` installs packages, and a worker's worktree uses your folder's installed ones: leave it out — what the task needs installed, the developer installs" : null);
-  const r = no(tg.applyTasks(null, { action: "add", goal: "g", tasks: [{ id: "a", name: "A", check: ["npm ci", "npm test"] }, { id: "b", name: "" }] }, { at: T1, ...AGENT, vet }));
+  const r = no(tg.applyTasks(null, { action: "add", goal: "g", tasks: [{ id: "a", name: "A", check: ["npm ci", "npm test"] }, { id: "b", name: "" }] }, { at: T1, vet }));
   assert.equal(r, "2 problems, so nothing of this call changed — one call can fix them all:\n- a: check's `npm ci` installs packages, and a worker's worktree uses your folder's installed ones: leave it out — what the task needs installed, the developer installs\n- b: name is required: a few words naming the task");
   // Only a check the call gives is vetted: one it keeps was, when it came.
   /** @type {string[][]} */
   const asked = [];
-  const g = ok(tg.applyTasks(null, OWN, { at: T1, ...AGENT, vet: (c) => (asked.push([...c]), null) })).graph;
-  ok(tg.applyTasks(g, { action: "change", tasks: [{ id: "t1", name: "Fix the parser well" }] }, { at: T1, ...AGENT, vet: (c) => (asked.push([...c]), null) }));
+  const g = ok(tg.applyTasks(null, OWN, { at: T1, vet: (c) => (asked.push([...c]), null) })).graph;
+  ok(tg.applyTasks(g, { action: "change", tasks: [{ id: "t1", name: "Fix the parser well" }] }, { at: T1, vet: (c) => (asked.push([...c]), null) }));
   assert.deepEqual(asked, [["npm test"], ["node --test test/more.test.js"]]);
 });
 
@@ -122,27 +116,27 @@ test("each command is vetted as the call is read — the session's rules and a b
 
 // (fails before: yes — done marked the task done at once, whatever proved it)
 test("the agent's done of a task with a check sets it checking and answers at once; a task of its own that needs it may start, a worker's waits", () => {
-  const g = ok(tg.applyTasks(null, OWN, { at: T1, ...AGENT })).graph;
-  const started = ok(tg.applyTasks(g, { action: "start", ids: ["t1"] }, { at: T1, ...AGENT })).graph;
-  const d = ok(tg.applyTasks(started, { action: "done", id: "t1", summary: "Empty input gives []" }, { at: T1 + 1, ...AGENT }));
+  const g = ok(tg.applyTasks(null, OWN, { at: T1 })).graph;
+  const started = ok(tg.applyTasks(g, { action: "start", ids: ["t1"] }, { at: T1 })).graph;
+  const d = ok(tg.applyTasks(started, { action: "done", id: "t1", summary: "Empty input gives []" }, { at: T1 + 1 }));
   assert.equal(task(d.graph, "t1").state, "checking");
   assert.equal(d.text, "Checking t1: Filament runs its check in a copy of your folder now (`npm test`); it is done once that passes. Its verdict reaches you either way, and wakes this chat if your turn has ended: go on with what does not need it. Next of yours: t2 \"Update the docs\" — start it as you take it up. 0 of 3 done · checking: t1.");
   assert.deepEqual(tg.jobs(d.graph), [], "a worker's task starts from checked work");
-  ok(tg.applyTasks(d.graph, { action: "start", ids: ["t2"] }, { at: T1 + 2, ...AGENT }));
-  assert.equal(no(tg.applyTasks(d.graph, { action: "done", id: "t1", summary: "again" }, { at: T1 + 2, ...AGENT })), "t1 is being checked now — its verdict reaches you as a message");
-  assert.equal(no(tg.applyTasks(d.graph, { action: "change", tasks: [{ id: "t1", name: "x" }] }, { at: T1 + 2, ...AGENT })), "t1 is being checked now — wait for its verdict");
-  assert.equal(no(tg.applyTasks(d.graph, { action: "drop", ids: ["t1"], reason: "x" }, { at: T1 + 2, ...AGENT })), "t1 is being checked now — wait for its verdict");
-  assert.match(tg.showText(d.graph, "agent"), /- t1 "Fix the parser" — being checked: `npm test` · writes src\/parse\.js/);
+  ok(tg.applyTasks(d.graph, { action: "start", ids: ["t2"] }, { at: T1 + 2 }));
+  assert.equal(no(tg.applyTasks(d.graph, { action: "done", id: "t1", summary: "again" }, { at: T1 + 2 })), "t1 is being checked now — its verdict reaches you as a message");
+  assert.equal(no(tg.applyTasks(d.graph, { action: "change", tasks: [{ id: "t1", name: "x" }] }, { at: T1 + 2 })), "t1 is being checked now — wait for its verdict");
+  assert.equal(no(tg.applyTasks(d.graph, { action: "drop", ids: ["t1"], reason: "x" }, { at: T1 + 2 })), "t1 is being checked now — wait for its verdict");
+  assert.match(tg.showText(d.graph), /- t1 "Fix the parser" — being checked: `npm test` · writes src\/parse\.js/);
   assert.equal(tg.graphView(d.graph)?.counts.checking, 1);
   // A task with no check is done at once, as before.
-  const own = ok(tg.applyTasks(d.graph, { action: "start", ids: ["t2"] }, { at: T1 + 3, ...AGENT })).graph;
-  assert.equal(task(ok(tg.applyTasks(own, { action: "done", id: "t2", summary: "Docs" }, { at: T1 + 4, ...AGENT })).graph, "t2").state, "done");
+  const own = ok(tg.applyTasks(d.graph, { action: "start", ids: ["t2"] }, { at: T1 + 3 })).graph;
+  assert.equal(task(ok(tg.applyTasks(own, { action: "done", id: "t2", summary: "Docs" }, { at: T1 + 4 })).graph, "t2").state, "done");
 });
 
 /** The graph with t1 done and checking. */
 const checkingGraph = () => {
-  const g = ok(tg.applyTasks(null, OWN, { at: T1, ...AGENT })).graph;
-  return ok(tg.applyTasks(g, { action: "done", id: "t1", summary: "Empty input gives []" }, { at: T1 + 1, ...AGENT })).graph;
+  const g = ok(tg.applyTasks(null, OWN, { at: T1 })).graph;
+  return ok(tg.applyTasks(g, { action: "done", id: "t1", summary: "Empty input gives []" }, { at: T1 + 1 })).graph;
 };
 
 // (fails before: yes — there was no verdict to read)
@@ -151,44 +145,44 @@ test("green: done, checked; red twice: open again with the end of its output; re
   assert.equal(green.state, "done");
   const t = task(green.graph, "t1");
   assert.deepEqual([t.state, t.verdict], ["done", { kind: "passed", runs: [{ command: "npm test", exit: 0, ms: 4000, first: null }], unrun: [], output: "", words: "", back: 0, at: T1 + 5 }]);
-  assert.equal(tg.endText(green.graph, "t1", { crew: "agent" }), '[Filament: task t1 "Fix the parser" passed its check: `npm test` passed (exit 0, 4 s). It is done.\nNow: 1 of 3 done · ready: t2, t3.]');
+  assert.equal(tg.endText(green.graph, "t1"), '[Filament: task t1 "Fix the parser" passed its check: `npm test` passed (exit 0, 4 s). It is done.\nNow: 1 of 3 done · ready: t2, t3.]');
   assert.deepEqual(tg.jobs(green.graph), [{ id: "t3", kind: "start" }], "checked: the worker's task starts");
-  assert.match(tg.showText(green.graph, "agent"), /- t1 "Fix the parser" — done, checked: Empty input gives \[\]/);
-  assert.match(String(tg.applyTasks(green.graph, { action: "show", id: "t1" }, { at: T1, ...AGENT }).ok && /** @type {any} */ (tg.applyTasks(green.graph, { action: "show", id: "t1" }, { at: T1, ...AGENT })).text), /\nCheck: `npm test`\nChecked: `npm test` passed \(exit 0, 4 s\)/);
+  assert.match(tg.showText(green.graph), /- t1 "Fix the parser" — done, checked: Empty input gives \[\]/);
+  assert.match(String(tg.applyTasks(green.graph, { action: "show", id: "t1" }, { at: T1 }).ok && /** @type {any} */ (tg.applyTasks(green.graph, { action: "show", id: "t1" }, { at: T1 })).text), /\nCheck: `npm test`\nChecked: `npm test` passed \(exit 0, 4 s\)/);
 
   const red = /** @type {any} */ (tg.checked(checkingGraph(), "t1", RAN([RUN("npm test", 1, { first: { exit: 1, ms: 3000 } })]), T1 + 5));
   assert.equal(red.state, "open");
   assert.deepEqual([task(red.graph, "t1").state, task(red.graph, "t1").verdict.kind, task(red.graph, "t1").verdict.output], ["running", "failed", "FAIL parse.test.js\n  expected [] to equal ['']"]);
   assert.equal(
-    tg.endText(red.graph, "t1", { crew: "agent" }),
+    tg.endText(red.graph, "t1"),
     "[Filament: task t1 \"Fix the parser\" did not pass its check, so it is open again: `npm test` failed (exit 1, 3 s), and again on a second run (exit 1, 4 s). Fix the cause — never the check — then mark it done again (tasks done).\nThe end of its output:\nFAIL parse.test.js\n  expected [] to equal ['']\nNow: 0 of 3 done · running: t1.]",
   );
   assert.equal(tg.jobs(red.graph).length, 0);
-  assert.equal(no(tg.applyTasks(red.graph, { action: "start", ids: ["t2"] }, { at: T1 + 6, ...AGENT })), "t2 can't start yet: it needs t1 (running) done first");
+  assert.equal(no(tg.applyTasks(red.graph, { action: "start", ids: ["t2"] }, { at: T1 + 6 })), "t2 can't start yet: it needs t1 (running) done first");
   // Done again, it is checked again.
-  assert.equal(task(ok(tg.applyTasks(red.graph, { action: "done", id: "t1", summary: "Fixed" }, { at: T1 + 7, ...AGENT })).graph, "t1").state, "checking");
+  assert.equal(task(ok(tg.applyTasks(red.graph, { action: "done", id: "t1", summary: "Fixed" }, { at: T1 + 7 })).graph, "t1").state, "checking");
 
   const flaky = /** @type {any} */ (tg.checked(checkingGraph(), "t1", RAN([RUN("npm test", 0, { first: { exit: 1, ms: 3000 } })]), T1 + 5));
   assert.deepEqual([flaky.state, task(flaky.graph, "t1").verdict.kind], ["done", "flaky"]);
-  assert.equal(tg.endText(flaky.graph, "t1", { crew: "agent" }), '[Filament: task t1 "Fix the parser" passed its check, flaky: `npm test` failed (exit 1, 3 s), then passed (exit 0, 4 s) on a second run. It is done.\nNow: 1 of 3 done · ready: t2, t3.]');
-  assert.match(tg.showText(flaky.graph, "agent"), /— done, checked \(flaky\): /);
+  assert.equal(tg.endText(flaky.graph, "t1"), '[Filament: task t1 "Fix the parser" passed its check, flaky: `npm test` failed (exit 1, 3 s), then passed (exit 0, 4 s) on a second run. It is done.\nNow: 1 of 3 done · ready: t2, t3.]');
+  assert.match(tg.showText(flaky.graph), /— done, checked \(flaky\): /);
   // (fails before: yes — the owner's of 11-06: a flaky verdict kept nothing of its first run, so what failed could not
   // be looked into) The end of what its first run printed rides the verdict.
   const told = /** @type {any} */ (tg.checked(checkingGraph(), "t1", RAN([RUN("npm test", 0, { first: { exit: 1, ms: 3000, output: "ok 1\nnot ok 2 - the lock was held\nℹ fail 1\n" } })]), T1 + 5));
   assert.equal(task(told.graph, "t1").verdict.output, "ok 1\nnot ok 2 - the lock was held\nℹ fail 1");
-  assert.equal(tg.endText(told.graph, "t1", { crew: "agent" }), '[Filament: task t1 "Fix the parser" passed its check, flaky: `npm test` failed (exit 1, 3 s), then passed (exit 0, 4 s) on a second run. It is done.\nThe end of its first run\'s output:\nok 1\nnot ok 2 - the lock was held\nℹ fail 1\nNow: 1 of 3 done · ready: t2, t3.]');
+  assert.equal(tg.endText(told.graph, "t1"), '[Filament: task t1 "Fix the parser" passed its check, flaky: `npm test` failed (exit 1, 3 s), then passed (exit 0, 4 s) on a second run. It is done.\nThe end of its first run\'s output:\nok 1\nnot ok 2 - the lock was held\nℹ fail 1\nNow: 1 of 3 done · ready: t2, t3.]');
   // (fails before: yes — the hunt of check-wake: tasks show and the Plan's task said "flaky", nothing of what failed)
-  const shown = /** @type {any} */ (tg.applyTasks(told.graph, { action: "show", id: "t1" }, { at: T1, ...AGENT })).text;
+  const shown = /** @type {any} */ (tg.applyTasks(told.graph, { action: "show", id: "t1" }, { at: T1 })).text;
   assert.match(shown, /\nChecked, flaky: `npm test` failed \(exit 1, 3 s\), then passed \(exit 0, 4 s\) on a second run\nThe end of its first run's output:\nok 1\nnot ok 2 - the lock was held\nℹ fail 1/);
-  assert.doesNotMatch(String(/** @type {any} */ (tg.applyTasks(flaky.graph, { action: "show", id: "t1" }, { at: T1, ...AGENT })).text), /first run's output/, "none kept, none said");
+  assert.doesNotMatch(String(/** @type {any} */ (tg.applyTasks(flaky.graph, { action: "show", id: "t1" }, { at: T1 })).text), /first run's output/, "none kept, none said");
   assert.ok(textOf(drawGraph(tg.graphView(told.graph), { h: fakeH, now: T1 + 60_000, chosen: "t1" }).el).includes("passed, flaky — npm test: exit 1, then exit 0 on a second run|ok 1\nnot ok 2 - the lock was held\nℹ fail 1"), "the Plan's task quotes it");
 
   const not = /** @type {any} */ (tg.checked(checkingGraph(), "t1", { ran: false, words: "this folder is not in git, so Filament has no copy of it to run the check in" }, T1 + 5));
   assert.deepEqual([not.state, task(not.graph, "t1").verdict.kind], ["done", "not"]);
-  assert.equal(tg.endText(not.graph, "t1", { crew: "agent" }), '[Filament: Filament did not check task t1 "Fix the parser": this folder is not in git, so Filament has no copy of it to run the check in. It is done, unchecked.\nNow: 1 of 3 done · ready: t2, t3.]');
+  assert.equal(tg.endText(not.graph, "t1"), '[Filament: Filament did not check task t1 "Fix the parser": this folder is not in git, so Filament has no copy of it to run the check in. It is done, unchecked.\nNow: 1 of 3 done · ready: t2, t3.]');
   // Several commands: the one that failed, those before it, and those not run.
   const many = /** @type {any} */ (tg.checked(checkingGraph(), "t1", { ...RAN([RUN("npm run build", 0), RUN("npm test", 1, { first: { exit: 1, ms: 3000 } })]), commands: ["npm run build", "npm test", "npx tsc"] }, T1 + 5));
-  assert.match(tg.endText(many.graph, "t1", { crew: "agent" }), /open again: `npm run build` passed \(exit 0, 4 s\); `npm test` failed \(exit 1, 3 s\), and again on a second run \(exit 1, 4 s\); `npx tsc` not run\. /);
+  assert.match(tg.endText(many.graph, "t1"), /open again: `npm run build` passed \(exit 0, 4 s\); `npm test` failed \(exit 1, 3 s\), and again on a second run \(exit 1, 4 s\); `npx tsc` not run\. /);
   // A check whose task is no longer checking is not this task's verdict.
   assert.equal(tg.checked(green.graph, "t1", RAN([RUN("npm test", 0)]), T1 + 9), null);
 });
@@ -197,7 +191,7 @@ test("green: done, checked; red twice: open again with the end of its output; re
 
 /** The graph with t3 — a sub-agent's, with a check — running on sa-1. */
 const workerGraph = () => {
-  const g = ok(tg.applyTasks(null, { action: "add", goal: "Ship", tasks: [OWN.tasks[2], { id: "t4", name: "Ship it", needs: ["t3"] }].map((t) => ({ ...t, needs: (t.needs || []).filter((n) => n !== "t1") })) }, { at: T1, ...AGENT })).graph;
+  const g = ok(tg.applyTasks(null, { action: "add", goal: "Ship", tasks: [OWN.tasks[2], { id: "t4", name: "Ship it", needs: ["t3"] }].map((t) => ({ ...t, needs: (t.needs || []).filter((n) => n !== "t1") })) }, { at: T1 })).graph;
   return /** @type {any} */ (tg.launched(g, "t3", "sa-1", T1 + 1, "sub-agent"));
 };
 const FILES = [{ path: "test/more.test.js", added: 20, removed: 0 }];
@@ -211,7 +205,7 @@ test("a worker's check red after two returns fails its task in the check's words
   const t = task(r.graph, "t3");
   assert.equal(t.why, "Filament ran its check after it reported, and it failed after going back to its sub-agent twice, though its report said it passed");
   assert.deepEqual([t.verdict.kind, t.verdict.back, t.failures.cause], ["failed", 2, "check"]);
-  const told = tg.endText(r.graph, "t3", { crew: "agent" });
+  const told = tg.endText(r.graph, "t3");
   assert.match(told, /^\[Filament: task t3 "Write more tests" failed: Filament ran its check after it reported, and it failed after going back to its sub-agent twice, though its report said it passed\.\n/);
   assert.match(told, /\nCheck: `node --test test\/more\.test\.js` failed \(exit 1, 3 s\), and again on a second run \(exit 1, 4 s\)\nThe end of its output:\nFAIL parse\.test\.js\n {2}expected \[\] to equal \[''\]\n/);
   assert.match(told, /Its change is not in your folder: it waits in sub-agent sa-1's own worktree/);
@@ -225,13 +219,13 @@ test("a worker's check green decides, whatever its met said: the task goes on �
   const r = /** @type {any} */ (tg.taskEnded(workerGraph(), "t3", END({ report: { ...END().report, met: false }, check: RAN([RUN("node --test test/more.test.js", 0)]) }), T1 + 9));
   assert.equal(r.state, "yours");
   const merged = /** @type {any} */ (tg.taskMerged(r.graph, "t3", FILES, T1 + 10));
-  const told = tg.endText(merged, "t3", { crew: "agent" });
+  const told = tg.endText(merged, "t3");
   assert.match(told, /^\[Filament: task t3 "Write more tests" is done: sub-agent sa-1 reported it done, and Filament's check passed \(`node --test test\/more\.test\.js`, 4 s\), and its change is merged into your folder\.\n/);
   assert.match(told, /\nIts report said the check had not passed; Filament's run of it passed\.\n/);
-  assert.match(tg.showText(merged, "agent"), /— done, checked: Wrote the tests\./);
+  assert.match(tg.showText(merged), /— done, checked: Wrote the tests\./);
   // Flaky, in the worker's end too.
   const fl = /** @type {any} */ (tg.taskEnded(workerGraph(), "t3", END({ check: RAN([RUN("node --test test/more.test.js", 0, { first: { exit: 1, ms: 3000 } })]) }), T1 + 9));
-  assert.match(tg.endText(/** @type {any} */ (tg.taskMerged(fl.graph, "t3", FILES, T1 + 10)), "t3", { crew: "agent" }), /reported it done, and Filament's check passed, flaky: `node --test test\/more\.test\.js` failed \(exit 1, 3 s\), then passed \(exit 0, 4 s\) on a second run, and its change is merged/);
+  assert.match(tg.endText(/** @type {any} */ (tg.taskMerged(fl.graph, "t3", FILES, T1 + 10)), "t3"), /reported it done, and Filament's check passed, flaky: `node --test test\/more\.test\.js` failed \(exit 1, 3 s\), then passed \(exit 0, 4 s\) on a second run, and its change is merged/);
 });
 
 // (fails before: yes — a task with no check was done in its worker's words, with nothing said)
@@ -239,31 +233,31 @@ test("no check, or none Filament could run: done, unchecked — in the end's mes
   const plain = /** @type {any} */ (tg.taskEnded(workerGraph(), "t3", END({ check: { ran: false, words: "its worker worked in the folder itself, so there was no worktree to run it in" } }), T1 + 9));
   assert.equal(plain.state, "yours", "the check could not run: its met decides, and its change is ready");
   const m = /** @type {any} */ (tg.taskMerged(plain.graph, "t3", FILES, T1 + 10));
-  assert.match(tg.endText(m, "t3", { crew: "agent" }), /reported it done with its acceptance check passed — unchecked: its worker worked in the folder itself, so there was no worktree to run it in — and its change is merged into your folder\./);
+  assert.match(tg.endText(m, "t3"), /reported it done with its acceptance check passed — unchecked: its worker worked in the folder itself, so there was no worktree to run it in — and its change is merged into your folder\./);
   assert.equal(task(m, "t3").verdict.kind, "not");
   // A writer's task with no check.
-  const g = ok(tg.applyTasks(null, { action: "add", goal: "Ship", tasks: [{ ...OWN.tasks[2], needs: [], check: undefined }] }, { at: T1, ...AGENT })).graph;
+  const g = ok(tg.applyTasks(null, { action: "add", goal: "Ship", tasks: [{ ...OWN.tasks[2], needs: [], check: undefined }] }, { at: T1 })).graph;
   const run = /** @type {any} */ (tg.launched(g, "t3", "sa-1", T1, "sub-agent"));
   const e = /** @type {any} */ (tg.taskEnded(run, "t3", END(), T1 + 9));
   const done = /** @type {any} */ (tg.taskMerged(e.graph, "t3", FILES, T1 + 10));
-  assert.match(tg.endText(done, "t3", { crew: "agent" }), /reported it done with its acceptance check passed — unchecked: the task has no check, and its report named none — and its change is merged into your folder\./);
-  const shown = /** @type {any} */ (tg.applyTasks(done, { action: "show", id: "t3" }, { at: T1, ...AGENT })).text;
+  assert.match(tg.endText(done, "t3"), /reported it done with its acceptance check passed — unchecked: the task has no check, and its report named none — and its change is merged into your folder\./);
+  const shown = /** @type {any} */ (tg.applyTasks(done, { action: "show", id: "t3" }, { at: T1 })).text;
   assert.match(shown, /\nUnchecked: the task has no check\./);
   assert.equal(tg.graphView(done)?.tasks[0].verdict, null);
   // An explorer's task, which takes none, says nothing of one.
-  const ex = ok(tg.applyTasks(null, { action: "add", goal: "Map", tasks: [{ id: "x1", name: "Map it", by: "explorer", goal: "Know", steps: ["Look"], acceptance: "listed" }] }, { at: T1, ...AGENT })).graph;
+  const ex = ok(tg.applyTasks(null, { action: "add", goal: "Map", tasks: [{ id: "x1", name: "Map it", by: "explorer", goal: "Know", steps: ["Look"], acceptance: "listed" }] }, { at: T1 })).graph;
   const xr = /** @type {any} */ (tg.taskEnded(/** @type {any} */ (tg.launched(ex, "x1", "sa-2", T1, "explorer")), "x1", { ...END(), agent: "sa-2", files: [] }, T1 + 1));
-  assert.doesNotMatch(tg.endText(xr.graph, "x1", { crew: "agent" }), /unchecked/);
+  assert.doesNotMatch(tg.endText(xr.graph, "x1"), /unchecked/);
   // The agent's own task with no check: no word of one, as before.
-  const own = ok(tg.applyTasks(null, { action: "add", goal: "g", tasks: [{ id: "o", name: "O" }] }, { at: T1, ...AGENT })).graph;
-  const od = ok(tg.applyTasks(own, { action: "done", id: "o", summary: "Did it" }, { at: T1, ...AGENT })).graph;
-  assert.match(/** @type {any} */ (tg.applyTasks(od, { action: "show", id: "o" }, { at: T1, ...AGENT })).text, /\nUnchecked: the task has no check\./);
+  const own = ok(tg.applyTasks(null, { action: "add", goal: "g", tasks: [{ id: "o", name: "O" }] }, { at: T1 })).graph;
+  const od = ok(tg.applyTasks(own, { action: "done", id: "o", summary: "Did it" }, { at: T1 })).graph;
+  assert.match(/** @type {any} */ (tg.applyTasks(od, { action: "show", id: "o" }, { at: T1 })).text, /\nUnchecked: the task has no check\./);
 });
 
 // (fails before: yes — the brief named no check)
 test("a worker's brief names its task's check", () => {
   const g = workerGraph();
-  assert.match(tg.briefText(g, "t3", "agent"), /\n\nAcceptance check: they pass\n\nIts check — the commands that prove it done: `node --test test\/more\.test\.js`\n\n/);
+  assert.match(tg.briefText(g, "t3"), /\n\nAcceptance check: they pass\n\nIts check — the commands that prove it done: `node --test test\/more\.test\.js`\n\n/);
 });
 
 // ---- case 7: a restart cuts a check; case 8: close -----------------------------------------------------------------
@@ -273,17 +267,17 @@ test("a restart cuts a running check: the task is done, unchecked, and told in t
   const cut = /** @type {any} */ (tg.restartCut(checkingGraph(), T1 + 9));
   assert.deepEqual(cut.ids, ["t1"]);
   assert.deepEqual([task(cut.graph, "t1").state, task(cut.graph, "t1").verdict.words], ["done", "a Filament restart cut its check"]);
-  assert.equal(tg.endText(cut.graph, "t1", { crew: "agent" }), '[Filament: Filament did not check task t1 "Fix the parser": a Filament restart cut its check. It is done, unchecked.\nNow: 1 of 3 done · ready: t2, t3.]');
+  assert.equal(tg.endText(cut.graph, "t1"), '[Filament: Filament did not check task t1 "Fix the parser": a Filament restart cut its check. It is done, unchecked.\nNow: 1 of 3 done · ready: t2, t3.]');
 });
 
 // (fails before: yes — close ran nothing)
 test("close takes a checking task as done, says it runs each distinct check once more, and its verdict names the tasks and the red ones' output", () => {
-  const g = ok(tg.applyTasks(null, { action: "add", goal: "Ship", tasks: [{ id: "a", name: "A", check: ["npm test"] }, { id: "b", name: "B", check: ["npm test", "npx tsc"] }, { id: "c", name: "C" }, { id: "d", name: "D", check: ["npm run lint"] }] }, { at: T1, ...AGENT })).graph;
-  let x = ok(tg.applyTasks(g, { action: "done", id: "a", summary: "A" }, { at: T1, ...AGENT })).graph;
+  const g = ok(tg.applyTasks(null, { action: "add", goal: "Ship", tasks: [{ id: "a", name: "A", check: ["npm test"] }, { id: "b", name: "B", check: ["npm test", "npx tsc"] }, { id: "c", name: "C" }, { id: "d", name: "D", check: ["npm run lint"] }] }, { at: T1 })).graph;
+  let x = ok(tg.applyTasks(g, { action: "done", id: "a", summary: "A" }, { at: T1 })).graph;
   x = /** @type {any} */ (tg.checked(x, "a", RAN([RUN("npm test", 0)]), T1)).graph;
-  x = ok(tg.applyTasks(x, { action: "done", id: "b", summary: "B" }, { at: T1, ...AGENT })).graph;
-  x = ok(tg.applyTasks(x, { action: "done", id: "c", summary: "C" }, { at: T1, ...AGENT })).graph;
-  const closed = ok(tg.applyTasks(x, { action: "close", reason: "shipped" }, { at: T1 + 1, ...AGENT }));
+  x = ok(tg.applyTasks(x, { action: "done", id: "b", summary: "B" }, { at: T1 })).graph;
+  x = ok(tg.applyTasks(x, { action: "done", id: "c", summary: "C" }, { at: T1 })).graph;
+  const closed = ok(tg.applyTasks(x, { action: "close", reason: "shipped" }, { at: T1 + 1 }));
   assert.equal(closed.text, "Closed the graph: 3 done, 1 still open dropped with it. Filament runs their checks once more on your folder as it stands — `npm test`, `npx tsc` — and you hear what comes.");
   assert.deepEqual([task(closed.graph, "b").state, task(closed.graph, "b").verdict, task(closed.graph, "d").state], ["done", null, "dropped"]);
   assert.deepEqual(tg.closeRuns(closed.graph), [{ command: "npm test", tasks: ["a", "b"] }, { command: "npx tsc", tasks: ["b"] }]);
@@ -291,14 +285,14 @@ test("close takes a checking task as done, says it runs each distinct check once
   assert.equal(task(after, "b").verdict.kind, "failed", "the close's run is a checking task's check");
   assert.deepEqual([task(after, "a").verdict.kind, task(after, "a").verdict.at], ["passed", T1], "a task's own verdict stands: the close's run is not its");
   assert.equal(
-    tg.closeChecksText(after, "agent"),
+    tg.closeChecksText(after),
     "[Filament: after the graph's close, Filament ran its checks on your folder as it stands: `npm test` (a, b) passed (exit 0, 4 s); `npx tsc` (b) failed (exit 2, 9 s), and again on a second run (exit 2, 4 s). A check that passed when its task was done and fails now was broken by later work.\nThe end of `npx tsc`'s output:\nsrc/a.ts(3,1): error TS2304]",
   );
   const green = tg.closeChecked(closed.graph, RAN([RUN("npm test", 0), RUN("npx tsc", 0)]), T1 + 2);
-  assert.equal(tg.closeChecksText(green, "agent"), "[Filament: after the graph's close, its checks passed on your folder as it stands: `npm test` (a, b) passed (exit 0, 4 s); `npx tsc` (b) passed (exit 0, 4 s).]");
-  assert.equal(tg.closeChecksText(tg.closeChecked(closed.graph, { ran: false, words: "this folder is not in git, so Filament has no copy of it to run the check in" }, T1 + 2), "agent"), "[Filament: Filament did not run the graph's checks after its close: this folder is not in git, so Filament has no copy of it to run the check in.]");
+  assert.equal(tg.closeChecksText(green), "[Filament: after the graph's close, its checks passed on your folder as it stands: `npm test` (a, b) passed (exit 0, 4 s); `npx tsc` (b) passed (exit 0, 4 s).]");
+  assert.equal(tg.closeChecksText(tg.closeChecked(closed.graph, { ran: false, words: "this folder is not in git, so Filament has no copy of it to run the check in" }, T1 + 2)), "[Filament: Filament did not run the graph's checks after its close: this folder is not in git, so Filament has no copy of it to run the check in.]");
   // A graph with no check closes as before.
-  const bare = ok(tg.applyTasks(ok(tg.applyTasks(null, { action: "add", goal: "g", tasks: [{ id: "o", name: "O" }] }, { at: T1, ...AGENT })).graph, { action: "close", reason: "done" }, { at: T1, ...AGENT }));
+  const bare = ok(tg.applyTasks(ok(tg.applyTasks(null, { action: "add", goal: "g", tasks: [{ id: "o", name: "O" }] }, { at: T1 })).graph, { action: "close", reason: "done" }, { at: T1 }));
   assert.equal(bare.text, "Closed the graph: 0 done, 1 still open dropped with it.");
 });
 
@@ -310,17 +304,13 @@ test("a worker that stopped on its provider: one line, the provider's words, and
   const r = /** @type {any} */ (tg.taskEnded(workerGraph(), "t3", END({ status: "failed", error: "round 1's model call failed", report: null, provider: out }), T1 + 9));
   assert.equal(r.state, "failed");
   assert.equal(task(r.graph, "t3").failures.cause, "provider");
-  const told = tg.endText(r.graph, "t3", { crew: "agent" });
+  const told = tg.endText(r.graph, "t3");
   assert.match(told, /^\[Filament: task t3 "Write more tests" failed: it stopped on its provider, not on its task: zai says this account's allowance is used up — "Insufficient balance" \(HTTP 429\)\. It was not tried again, and the pool skips zai for 15 min\.\n/);
   assert.match(told, /\nYour choices: send it back to a new sub-agent — tasks start with its id and fresh: true — which the pool puts on zai-b\/glm-5\.3-flash now; send it back to its sub-agent once zai serves again — tasks start with its id — keeping its conversation and its worktree; re-plan around it; or drop it\.\n/);
   const busy = /** @type {any} */ (tg.taskEnded(workerGraph(), "t3", END({ status: "failed", report: null, files: [], provider: { ...out, said: "zai was busy or failing for everyone — \"Overloaded\" (HTTP 529) — through 10 tries over 2 min.", wall: false, later: "in a few minutes" } }), T1 + 9));
-  assert.match(tg.endText(busy.graph, "t3", { crew: "agent" }), /\nYour choices: send it back to its sub-agent in a few minutes — tasks start with its id — keeping its conversation; send it back to a new sub-agent — tasks start with its id and fresh: true — which the pool puts on zai-b\/glm-5\.3-flash now; re-plan around it; or drop it\.\n/);
+  assert.match(tg.endText(busy.graph, "t3"), /\nYour choices: send it back to its sub-agent in a few minutes — tasks start with its id — keeping its conversation; send it back to a new sub-agent — tasks start with its id and fresh: true — which the pool puts on zai-b\/glm-5\.3-flash now; re-plan around it; or drop it\.\n/);
   const model = /** @type {any} */ (tg.taskEnded(workerGraph(), "t3", END({ status: "failed", report: null, files: [], provider: { ...out, said: "zai refuses glm-9 for this account — \"no such model\" (HTTP 403). It was not tried again: every try of glm-9 meets the same refusal.", tell: "Tell the developer: the session's pool needs a model zai serves this account in place of glm-9." } }), T1 + 9));
-  assert.match(tg.endText(model.graph, "t3", { crew: "agent" }), /\nTell the developer: the session's pool needs a model zai serves this account in place of glm-9\. Then send it back to a new sub-agent — tasks start with its id and fresh: true — or re-plan around it, or drop it\.\n/);
-  // Under a lead, in its words.
-  const lg = ok(tg.applyTasks(null, { action: "add", goal: "Ship", tasks: [{ id: "b1", name: "Build", by: "builder", writes: ["a.js"], goal: "g", steps: ["s"], acceptance: "a" }] }, { at: T1, crew: LED })).graph;
-  const lr = /** @type {any} */ (tg.taskEnded(/** @type {any} */ (tg.launched(lg, "b1", "sa-9", T1, "builder")), "b1", { ...END({ status: "failed", report: null, provider: out }), agent: "sa-9" }, T1 + 1));
-  assert.match(tg.endText(lr.graph, "b1", { crew: LED }), /Your choices: send it back to a new builder — tasks start with its id and fresh: true — which the pool puts on zai-b\/glm-5\.3-flash now; send it back to its builder once zai serves again/);
+  assert.match(tg.endText(model.graph, "t3"), /\nTell the developer: the session's pool needs a model zai serves this account in place of glm-9\. Then send it back to a new sub-agent — tasks start with its id and fresh: true — or re-plan around it, or drop it\.\n/);
 });
 
 // ---- the runner ------------------------------------------------------------------------------------------------------
@@ -374,26 +364,26 @@ function rig() {
     },
     openGraphs: () => [...chains.values()].filter((c) => c.meta.graph && !c.meta.graph.closed).map((c) => ({ id: c.id, graph: structuredClone(c.meta.graph) })),
   };
-  const make = (/** @type {Record<string, any>} */ extra = {}) => createGraphRunner({ archive, registry: /** @type {any} */ (registry), events: { publish: () => {} }, crew: () => "agent", log: () => {}, now: () => state.t++, ...extra });
+  const make = (/** @type {Record<string, any>} */ extra = {}) => createGraphRunner({ archive, registry: /** @type {any} */ (registry), events: { publish: () => {} }, log: () => {}, now: () => state.t++, ...extra });
   return { runner: make(), make, chains, told, launches, folderChecks, vetted, state, graph: () => chains.get("c1").meta.graph };
 }
-const TURN = { runId: "turn-1", cwd: "/p", mode: null, model: "m", thinking: null, team: null };
+const TURN = { runId: "turn-1", cwd: "/p", mode: null, model: "m", thinking: null };
 
 // (fails before: yes — the runner vetted nothing, and refused nothing)
 test("the runner vets a check through the registry as the call is read — a refusal keeps the graph as it was", () => {
   const r = rig();
   r.state.problem = "check's `npm test` is refused by this session's rule bash(npm test:*) deny: leave it out";
-  assert.equal(no(r.runner.apply("c1", OWN, AGENT)), "2 problems, so nothing of this call changed — one call can fix them all:\n- t1: check's `npm test` is refused by this session's rule bash(npm test:*) deny: leave it out\n- t3: check's `npm test` is refused by this session's rule bash(npm test:*) deny: leave it out");
+  assert.equal(no(r.runner.apply("c1", OWN)), "2 problems, so nothing of this call changed — one call can fix them all:\n- t1: check's `npm test` is refused by this session's rule bash(npm test:*) deny: leave it out\n- t3: check's `npm test` is refused by this session's rule bash(npm test:*) deny: leave it out");
   assert.equal(r.graph(), undefined);
   r.state.problem = null;
-  ok(r.runner.apply("c1", OWN, AGENT));
+  ok(r.runner.apply("c1", OWN));
   assert.deepEqual(r.vetted.slice(-2), [["npm test"], ["node --test test/more.test.js"]]);
 });
 
 // (fails before: yes — a worker's brief carried no grant of its check)
 test("a worker's task with a check is launched with it granted, so the worker runs it without asking in its worktree", () => {
   const r = rig();
-  ok(r.runner.apply("c1", { action: "add", goal: "g", tasks: [{ ...OWN.tasks[2], needs: [] }] }, AGENT));
+  ok(r.runner.apply("c1", { action: "add", goal: "g", tasks: [{ ...OWN.tasks[2], needs: [] }] }));
   r.runner.attach("c1", TURN);
   assert.deepEqual(r.launches[0].grants, { check: ["node --test test/more.test.js"], mayRun: [] });
 });
@@ -401,9 +391,9 @@ test("a worker's task with a check is launched with it granted, so the worker ru
 // (fails before: yes — done ended the task: nothing ran, and the turn owed nothing)
 test("the agent's done runs the check in the background: the turn owes it, green is told, red reopens and is told", async () => {
   const r = rig();
-  ok(r.runner.apply("c1", OWN, AGENT));
+  ok(r.runner.apply("c1", OWN));
   r.runner.attach("c1", TURN);
-  const d = ok(r.runner.apply("c1", { action: "done", id: "t1", summary: "Fixed" }, AGENT));
+  const d = ok(r.runner.apply("c1", { action: "done", id: "t1", summary: "Fixed" }));
   assert.match(d.text, /^Checking t1: /);
   assert.equal(r.folderChecks.length, 1);
   assert.deepEqual([r.folderChecks[0].commands, r.folderChecks[0].o.all, r.folderChecks[0].o.id], [["npm test"], false, "check-t1"]);
@@ -412,10 +402,10 @@ test("the agent's done runs the check in the background: the turn owes it, green
   r.folderChecks[0].done(RAN([RUN("npm test", 1, { first: { exit: 1, ms: 3000 } })]));
   await tick();
   assert.equal(task(r.graph(), "t1").state, "running");
-  assert.equal(r.told.at(-1).text, tg.endText(r.graph(), "t1", { crew: "agent" }));
+  assert.equal(r.told.at(-1).text, tg.endText(r.graph(), "t1"));
   assert.deepEqual([r.told.at(-1).task, r.told.at(-1).description], ["t1", "t1: Fix the parser"]);
   assert.equal(r.runner.owes("c1"), null, "nothing owed once told");
-  ok(r.runner.apply("c1", { action: "done", id: "t1", summary: "Fixed again" }, AGENT));
+  ok(r.runner.apply("c1", { action: "done", id: "t1", summary: "Fixed again" }));
   r.folderChecks[1].done(RAN([RUN("npm test", 0)]));
   await tick();
   assert.equal(task(r.graph(), "t1").state, "done");
@@ -426,9 +416,9 @@ test("the agent's done runs the check in the background: the turn owes it, green
 // (fails before: yes — nothing ran to stop)
 test("the developer's stop cuts a running check: done, unchecked, told in the stop's words", async () => {
   const r = rig();
-  ok(r.runner.apply("c1", OWN, AGENT));
+  ok(r.runner.apply("c1", OWN));
   r.runner.attach("c1", TURN);
-  ok(r.runner.apply("c1", { action: "done", id: "t1", summary: "Fixed" }, AGENT));
+  ok(r.runner.apply("c1", { action: "done", id: "t1", summary: "Fixed" }));
   r.runner.stop("c1");
   await tick();
   assert.equal(r.folderChecks[0].o.signal.aborted, true);
@@ -438,27 +428,27 @@ test("the developer's stop cuts a running check: done, unchecked, told in the st
 
 // (fails before: yes — the hunt of check-wake: a close's run that failed and then passed kept nothing of its first run)
 test("a close's run that is flaky keeps the end of its first run's output, on the close and on the task's verdict, and says it", () => {
-  const g = ok(tg.applyTasks(checkingGraph(), { action: "close", reason: "shipped" }, { at: T1 + 2, ...AGENT })).graph;
+  const g = ok(tg.applyTasks(checkingGraph(), { action: "close", reason: "shipped" }, { at: T1 + 2 })).graph;
   const first = { exit: 1, ms: 3000, output: "ok 1\nnot ok 2 - the lock was held\n" };
   const closed = tg.closeChecked(g, RAN([RUN("npm test", 0, { first })]), T1 + 5);
   assert.equal(/** @type {any} */ (closed.closed?.checks).runs[0].output, "ok 1\nnot ok 2 - the lock was held");
   assert.deepEqual([task(closed, "t1").verdict.kind, task(closed, "t1").verdict.output], ["flaky", "ok 1\nnot ok 2 - the lock was held"]);
-  assert.equal(tg.closeChecksText(closed, "agent"), "[Filament: after the graph's close, its checks passed on your folder as it stands: `npm test` (t1) failed (exit 1, 3 s), then passed (exit 0, 4 s) on a second run.\nThe end of `npm test`'s first run's output:\nok 1\nnot ok 2 - the lock was held]");
+  assert.equal(tg.closeChecksText(closed), "[Filament: after the graph's close, its checks passed on your folder as it stands: `npm test` (t1) failed (exit 1, 3 s), then passed (exit 0, 4 s) on a second run.\nThe end of `npm test`'s first run's output:\nok 1\nnot ok 2 - the lock was held]");
   const green = tg.closeChecked(g, RAN([RUN("npm test", 0)]), T1 + 5);
-  assert.equal(tg.closeChecksText(green, "agent"), "[Filament: after the graph's close, its checks passed on your folder as it stands: `npm test` (t1) passed (exit 0, 4 s).]");
+  assert.equal(tg.closeChecksText(green), "[Filament: after the graph's close, its checks passed on your folder as it stands: `npm test` (t1) passed (exit 0, 4 s).]");
   const red = tg.closeChecked(g, RAN([RUN("npm test", 1, { first })]), T1 + 5);
   assert.deepEqual([task(red, "t1").verdict.kind, task(red, "t1").verdict.output], ["failed", "FAIL parse.test.js\n  expected [] to equal ['']"], "a red one keeps its own run's");
   const both = tg.closeChecked(g, RAN([RUN("npm run lint", 1), RUN("npm test", 0, { first })]), T1 + 5);
-  assert.match(tg.closeChecksText(both, "agent"), /\nThe end of `npm run lint`'s output:\nFAIL parse\.test\.js\n {2}expected \[\] to equal \[''\]\nThe end of `npm test`'s first run's output:\nok 1\nnot ok 2 - the lock was held\]$/, "beside a red one, the flaky one's first run too");
+  assert.match(tg.closeChecksText(both), /\nThe end of `npm run lint`'s output:\nFAIL parse\.test\.js\n {2}expected \[\] to equal \[''\]\nThe end of `npm test`'s first run's output:\nok 1\nnot ok 2 - the lock was held\]$/, "beside a red one, the flaky one's first run too");
 });
 
 // (fails before: yes — close ran nothing)
 test("close runs each distinct check once more on the folder, owed by the turn, and its verdict is told and kept", async () => {
   const r = rig();
-  ok(r.runner.apply("c1", OWN, AGENT));
+  ok(r.runner.apply("c1", OWN));
   r.runner.attach("c1", TURN);
-  ok(r.runner.apply("c1", { action: "done", id: "t1", summary: "Fixed" }, AGENT));
-  const closed = ok(r.runner.apply("c1", { action: "close", reason: "shipped" }, AGENT));
+  ok(r.runner.apply("c1", { action: "done", id: "t1", summary: "Fixed" }));
+  const closed = ok(r.runner.apply("c1", { action: "close", reason: "shipped" }));
   assert.match(closed.text, /Filament runs their checks once more on your folder as it stands — `npm test` — and you hear what comes\.$/);
   assert.equal(r.folderChecks[0].o.signal.aborted, true, "the close's run is t1's check");
   await tick();
@@ -469,7 +459,7 @@ test("close runs each distinct check once more on the folder, owed by the turn, 
   close?.done(RAN([RUN("npm test", 0)]));
   await tick();
   assert.equal(r.told.length, before + 1, "the cut check of t1 is not told: the close's run is");
-  assert.equal(r.told.at(-1).text, tg.closeChecksText(r.graph(), "agent"));
+  assert.equal(r.told.at(-1).text, tg.closeChecksText(r.graph()));
   assert.deepEqual([r.graph().closed.checks.ran, task(r.graph(), "t1").verdict.kind], [true, "passed"]);
   assert.equal(r.runner.owes("c1"), null);
 });
@@ -480,28 +470,28 @@ test("close runs each distinct check once more on the folder, owed by the turn, 
 test("a check's verdict wakes the chat once its turn has ended — passed, flaky or failed — as a background command's end does; a close's run wakes it where a check fails", async () => {
   for (const [first, exit, kind] of /** @type {const} */ ([[null, 0, "passed"], [{ exit: 1, ms: 3000 }, 0, "flaky"], [{ exit: 1, ms: 3000 }, 1, "failed"]])) {
     const r = rig();
-    ok(r.runner.apply("c1", OWN, AGENT));
+    ok(r.runner.apply("c1", OWN));
     r.runner.attach("c1", TURN);
-    ok(r.runner.apply("c1", { action: "done", id: "t1", summary: "Fixed" }, AGENT));
+    ok(r.runner.apply("c1", { action: "done", id: "t1", summary: "Fixed" }));
     r.runner.detach("c1", TURN.runId);
     r.folderChecks[0].done(RAN([RUN("npm test", exit, first ? { first } : {})]));
     await tick();
     assert.equal(task(r.graph(), "t1").verdict.kind, kind);
     const told = r.told.find((d) => d.task === "t1");
-    assert.equal(told?.text, tg.endText(r.graph(), "t1", { crew: "agent" }), kind);
+    assert.equal(told?.text, tg.endText(r.graph(), "t1"), kind);
     assert.equal(told?.wakes, true, `${kind}: it wakes the chat`);
   }
   for (const [exit, wakes] of /** @type {const} */ ([[0, undefined], [1, true]])) {
     const r = rig();
-    ok(r.runner.apply("c1", OWN, AGENT));
+    ok(r.runner.apply("c1", OWN));
     r.runner.attach("c1", TURN);
-    ok(r.runner.apply("c1", { action: "done", id: "t1", summary: "Fixed" }, AGENT));
-    ok(r.runner.apply("c1", { action: "close", reason: "shipped" }, AGENT));
+    ok(r.runner.apply("c1", { action: "done", id: "t1", summary: "Fixed" }));
+    ok(r.runner.apply("c1", { action: "close", reason: "shipped" }));
     r.runner.detach("c1", TURN.runId);
     await tick();
     r.folderChecks.at(-1)?.done(RAN([RUN("npm test", exit)]));
     await tick();
-    assert.equal(r.told.at(-1).text, tg.closeChecksText(r.graph(), "agent"));
+    assert.equal(r.told.at(-1).text, tg.closeChecksText(r.graph()));
     assert.equal(r.told.at(-1).wakes, wakes, exit ? "a check broken since wakes the chat" : "all passed: told with the next message");
   }
 });
@@ -512,10 +502,10 @@ test("the runner counts the checks it runs for a session, and says each one's en
   /** @type {string[]} */
   const ended = [];
   const runner = r.make({ onCheckEnd: (/** @type {string} */ c) => ended.push(c) });
-  ok(runner.apply("c1", OWN, AGENT));
+  ok(runner.apply("c1", OWN));
   runner.attach("c1", TURN);
   assert.equal(runner.checking("c1"), 0);
-  ok(runner.apply("c1", { action: "done", id: "t1", summary: "Fixed" }, AGENT));
+  ok(runner.apply("c1", { action: "done", id: "t1", summary: "Fixed" }));
   assert.equal(runner.checking("c1"), 1, "one check running");
   runner.detach("c1", TURN.runId);
   r.folderChecks[0].done(RAN([RUN("npm test", 0)]));
@@ -526,8 +516,8 @@ test("the runner counts the checks it runs for a session, and says each one's en
 // (fails before: yes — a restart cut no check)
 test("Filament starting tells a check a restart cut", () => {
   const r = rig();
-  ok(r.runner.apply("c1", OWN, AGENT));
-  ok(r.runner.apply("c1", { action: "done", id: "t1", summary: "Fixed" }, AGENT));
+  ok(r.runner.apply("c1", OWN));
+  ok(r.runner.apply("c1", { action: "done", id: "t1", summary: "Fixed" }));
   const fresh = r.make();
   assert.equal(fresh.reconcile(), 1);
   assert.match(r.told.at(-1).text, /a Filament restart cut its check\. It is done, unchecked\./);
@@ -725,19 +715,15 @@ test("a graph task's worker whose check passes ends with it, once; one that repo
 
 // (fails before: yes — the tasks tool had no check)
 test("every tasks tool has check, its words say it, and the prompt is version 33 or later (34: TG2-D63, 35: V2-3)", () => {
-  for (const tool of [TASKS_TOOL, TASKS_READS_TOOL, LEAD_TASKS_TOOL, CODER_TASKS_TOOL]) {
+  for (const tool of [TASKS_TOOL, CODER_TASKS_TOOL]) {
     const props = /** @type {any} */ (tool.input_schema.properties.tasks).items.properties;
     assert.deepEqual(props.check.type, "array", tool.name);
     assert.equal(props.check.maxItems, 5);
   }
-  for (const words of [TOOL_TEXT.tasks, TOOL_TEXT.tasksReads]) assert.match(words, /check \(one to five commands that prove it done, which Filament runs itself in a copy of the folder/);
-  // A lead's tool text names check in short, and its field says one to five (version 140, x96: its text whole was past
-  // what Grok Build keeps).
-  assert.match(TOOL_TEXT.leadTasks, /check \(commands Filament runs itself in its worker's worktree once it reports, before its change goes in, so done means they passed\)/);
-  assert.match(/** @type {any} */ (LEAD_TASKS_TOOL.input_schema.properties.tasks).items.properties.check.description, /^One to five commands that prove it done, which Filament runs itself in its worker's worktree once it reports/);
+  assert.match(TOOL_TEXT.tasks, /check \(one to five commands that prove it done, which Filament runs itself in a copy of the folder/);
   // A coding agent's tool text names check in short (the owner's tool plan of 11-08); its field says one to five.
   assert.match(TOOL_TEXT.coderTasks, /check \(commands Filament runs itself in a copy of the folder once you mark the task done, so done means they passed\)/);
   assert.match(/** @type {any} */ (CODER_TASKS_TOOL.input_schema.properties.tasks).items.properties.check.description, /^One to five commands that prove it done; Filament runs them in a copy of the folder/);
-  assert.equal(PROMPT_VERSION, 140);
+  assert.equal(PROMPT_VERSION, 141);
   assert.ok(readFileSync(new URL("../src/core/task-graph.js", import.meta.url), "utf8").includes('"checking"'));
 });

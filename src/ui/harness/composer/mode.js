@@ -13,13 +13,12 @@
 // chat (d-allow), what Always allow remembered for the project and the
 // rules written for the session or its project, one line each in words, each with its own Forget. Nobody writes a
 // rule by hand here; a rule is shown where it was born, where you choose what the agent may do.
-// While a team that changes no file is in charge of the chat (lib/team.js `readingTeam`), each turn only reads
-// whatever the chat's mode says: the chip is read-only's, its tip and a line at its menu's head say why, and the menu
-// still sets the chat's own mode — the one its agent has again after Back to your agent.
+// While a read-only orchestrator runs the chat, or the chat was started read-only in a folder it shares, each turn only
+// reads whatever the chat's mode says: the chip is read-only's, its tip and a line at its menu's head say why, and the
+// menu still sets the chat's own mode — the one in force again once neither holds.
 import { h, morphChildren } from "../../lib/dom.js";
 import { ICONS } from "../lib/icons.js";
 import { menu } from "../lib/ui.js";
-import { readsOnlyWords } from "../lib/team.js";
 import { listOf } from "../../lib/lists.js";
 
 /** The switch's options — the ids of `loop.permissions` in the settings schema; a test pins this list against it. */
@@ -29,8 +28,23 @@ export const MODES = [
   { id: "ask", label: "Ask before changes", icon: "hand", tone: "var(--color-sys-indigo)", warn: false, desc: "Asks before every edit and every command, except commands that only read." },
   { id: "auto", label: "Full access", icon: "shieldAlert", tone: "var(--color-sys-red)", warn: true, desc: "Edits and runs commands without asking." },
 ];
-/** Read-only's row: the chip's face while a team that changes no file is in charge. */
+/** Read-only's row: the chip's face while the chat only reads (`setReading`). */
 const READ_ONLY = MODES.find((x) => x.id === "read-only") || MODES[0];
+/**
+ * Why a chat only reads: a read-only orchestrator runs it (`orchestrator`), or it started read-only in a folder it shares
+ * (`pinned`), by the name its words say.
+ * @typedef {{ name: string, kind: "orchestrator" | "pinned" }} Reading
+ */
+
+/**
+ * Why the chat only reads now, naming the chat's own mode by its label: the chip's tip and the menu's first line, the
+ * Start board's note under its mode and Ctrl+K's rows for one. @param {Reading} by @param {string} label
+ */
+export function readingWords(by, label) {
+  // Started read-only in a folder it shares (a read-only orchestrator's thread or flow box): no switch lifts it.
+  if (by.kind === "pinned") return `${by.name} started read-only in a folder it shares: it changes no files, keeping ${label}'s read scope, whatever its orchestrator or mode.`;
+  return `${by.name} is read-only: it changes no files, keeping ${label}'s read scope. Your chat's own mode (${label}) applies again once you switch to Standard agent or an editing orchestrator.`;
+}
 
 /** Where a rule in force comes from, as its row says it. */
 const RULE_FROM = { chat: "From Always allow in this chat", learned: "From Always allow in this project", session: "Set for this session", project: "Set for this project" };
@@ -96,7 +110,7 @@ export function switchAnswer(turn, mode) {
  * @param {{ h?: typeof h, menu?: typeof menu, drawIn?: (parent: any, nodes: any[]) => void }} [o]  the page's own unless a
  *   test hands in its stand-ins — `drawIn`, how the chip's face goes into it: in place (dom.js `morphChildren`)
  * @returns {{ el: HTMLElement, mode: () => string, set: (id: string) => void, cycle: () => void, setNote: (note: string | null) => void, setRules: (rules: readonly RuleRow[]) => void,
- *   setLive: (on: boolean) => void, setReading: (by: { name: string, own?: boolean } | null) => void }}
+ *   setLive: (on: boolean) => void, setReading: (by: Reading | null) => void }}
  */
 export function createModeSwitch(cb = {}, { h: mk = h, menu: openMenu = menu, drawIn = morphChildren } = {}) {
   // Filament's own default, until the page hands the switch what the chat stands on.
@@ -106,22 +120,21 @@ export function createModeSwitch(cb = {}, { h: mk = h, menu: openMenu = menu, dr
   let rules = [];
   /** A turn runs on the chat: Full access is red only then, when the agent may run any command without asking. */
   let live = false;
-  /** The team in charge that changes no file, by its name — `own`: the chat is that team's own —, or null: while it
-   *  leads, the chat only reads whatever `mode` says. @type {{ name: string, own: boolean } | null} */
+  /** Why the chat only reads, or null: while it does, the chat only reads whatever `mode` says. @type {Reading | null} */
   let reading = null;
-  /** Why the chat only reads now, naming the chat's own mode: the chip's tip and the menu's first line. @param {{ name: string, own: boolean }} by */
-  const readingWords = (by) => readsOnlyWords(by.name, MODES.find((x) => x.id === mode)?.label || mode, by.own);
+  /** Why the chat only reads now, naming the chat's own mode. @param {Reading} by */
+  const readingOf = (by) => readingWords(by, MODES.find((x) => x.id === mode)?.label || mode);
 
   const chip = mk("button", { class: "mode-chip", type: "button", title: "Permission mode", "aria-haspopup": "menu", onclick: (/** @type {Event} */ e) => open(e) });
   const paint = () => {
-    // The mode in force: read-only under a team that changes no file, else the chat's own.
+    // The mode in force: read-only while the chat only reads, else the chat's own.
     const m = reading ? READ_ONLY : MODES.find((x) => x.id === mode) || MODES[1];
     // Red that is always on is looked past (the design pass of 10-24, UX8): at rest the chip is like the others, its
     // shield in the mode's red.
     chip.classList.toggle("warn", !!m.warn && live);
     chip.setAttribute("data-mode", m.id);
     chip.style.setProperty("--tone", m.tone);
-    chip.title = reading ? readingWords(reading) : [`${m.label}: ${m.desc}`, note ? `(${note})` : ""].filter(Boolean).join(" ");
+    chip.title = reading ? readingOf(reading) : [`${m.label}: ${m.desc}`, note ? `(${note})` : ""].filter(Boolean).join(" ");
     // Painted at every view of the chat: its face drawn in place, under a resting pointer the elements that stood (the
     // owner's of 11-01: buttons blinking under a resting pointer, clicks lost).
     drawIn(chip, [
@@ -156,9 +169,9 @@ export function createModeSwitch(cb = {}, { h: mk = h, menu: openMenu = menu, dr
     // The menu says where the value comes from (D6), and offers "Use the default" — the session's own value
     // unset, the project's or the global setting applies again.
     const inForce = note ? mk("div", { class: "model-inforce" }, mk("span", { class: "muted" }, `${MODES.find((x) => x.id === mode)?.label || mode} · ${note}`)) : null;
-    // Under a team that changes no file a pick is still the chat's own mode: the menu's first line says what holds
-    // meanwhile, and nothing is greyed.
-    const held = reading ? mk("div", { class: "model-inforce" }, mk("span", { class: "muted" }, readingWords(reading))) : null;
+    // While the chat only reads a pick is still the chat's own mode: the menu's first line says what holds meanwhile,
+    // and nothing is greyed.
+    const held = reading ? mk("div", { class: "model-inforce" }, mk("span", { class: "muted" }, readingOf(reading))) : null;
     shown = openMenu([
       { type: "label", label: "What the agent may do" },
       ...(held ? [{ type: "node", node: held }] : []),
@@ -189,10 +202,10 @@ export function createModeSwitch(cb = {}, { h: mk = h, menu: openMenu = menu, dr
   /** Whether a turn runs on the chat now. @param {boolean} on */
   const setLive = (on) => { if (live !== !!on) { live = !!on; paint(); } };
 
-  /** The team in charge that changes no file, as the page says it with the band, or null. @param {{ name: string, own?: boolean } | null} by */
+  /** Why the chat only reads, or null. @param {Reading | null} by */
   const setReading = (by) => {
-    const next = by?.name ? { name: String(by.name), own: !!by.own } : null;
-    if (next?.name === reading?.name && next?.own === reading?.own) return;
+    const next = by?.name ? { name: String(by.name), kind: by.kind } : null;
+    if (next?.name === reading?.name && next?.kind === reading?.kind) return;
     reading = next;
     paint();
   };

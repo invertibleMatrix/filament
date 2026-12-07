@@ -20,7 +20,7 @@ import { codingAgentRoutes } from "./coding-agents.js";
 import { memoryRoutes } from "./memory.js";
 import { runRoutes } from "./runs.js";
 import { sessionRoutes } from "./sessions.js";
-import { teamRoutes } from "./teams.js";
+import { slotRoutes } from "./slots.js";
 import { agentCardRoutes } from "./agents.js";
 import { fileRoutes } from "./files.js";
 import { gitRoutes } from "./git.js";
@@ -30,7 +30,6 @@ import { providerRoutes } from "./providers.js";
 import { modelRouteRoutes } from "./model-routes.js";
 import { artifactRoutes } from "./artifacts.js";
 import { spaceRoutes } from "./spaces.js";
-import { besideRoutes } from "./beside.js";
 import { flowRoutes } from "./flows.js";
 import { browserRoutes } from "./browser.js";
 import { pluginRoutes } from "./plugins.js";
@@ -55,7 +54,7 @@ export const REVOKED_GRACE_MS = 1000;
  *   codingAgents, mcp, mcpServers, mcpSignIns, providers, assistant,
  *   alerts, events, sseClients, liveAborts, qoderLogins, overrides, VERSION, startedAt, dataDir, cfgForModels,
  *   discover, catalogue, persistModelCache, discoveryOf, ownNames, keyedFor, labelsFor, dryRun, sessions,
- *   teams, agentCards, artifacts, spaces, spaceSync, dashboards, spaceDrafts, routines, besides, letters, flows, savedFlows, spaceNames, projectSymbols, destinationFor, stopApi, drain, isDraining, onShutdown, runs, browsers, browserHost,
+ *   teams, agentCards, artifacts, spaces, spaceSync, dashboards, spaceDrafts, routines, results, letters, flows, savedFlows, spaceNames, projectSymbols, destinationFor, stopApi, drain, isDraining, onShutdown, runs, browsers, browserHost,
  *   ownSpaces, everything, pluginSources, plugins, pluginPlaces, skillStore, skillPlaces, skillLibrary, crafterChats,
  *   onStop }  `onStop(fn)`: `fn` runs as Filament's stop ends what it runs, and is waited for with its shells
  */
@@ -70,7 +69,7 @@ export function createAdminHandler(a) {
     ...memoryRoutes(a),
     ...runRoutes(a),
     ...sessionRoutes(a),
-    ...teamRoutes(a),
+    ...slotRoutes(a),
     ...agentCardRoutes(a),
     ...fileRoutes(a),
     ...gitRoutes(a),
@@ -80,7 +79,6 @@ export function createAdminHandler(a) {
     ...modelRouteRoutes(a),
     ...artifactRoutes(a),
     ...spaceRoutes(a),
-    ...besideRoutes(a),
     ...flowRoutes(a),
     ...browserRoutes(a),
     ...pluginRoutes(a),

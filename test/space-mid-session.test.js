@@ -106,7 +106,7 @@ describe("Claude Code over ACP, through the app", () => {
     assert.notEqual(second.mcpUrl, first.mcpUrl, `opened again, at a new address for its tools\n${made}`);
     assert.equal(opens(first.sessionId).at(-1).method, "session/resume");
     assert.deepEqual(await spaceAt(second.mcpUrl), [true, true], "the space tool, and the server's words name it");
-    assert.match(made, /resumed again: the task graph, memory's tools, the team it leads, what Filament's agent tool offers it, or the project's Space, changed the tools it takes$/m);
+    assert.match(made, /resumed again: the task graph, memory's tools, what Filament's agent tool offers it, or the project's Space, changed the tools it takes$/m);
 
     const kept = await said(id, "the Space as it was");
     assert.equal(/** @type {any} */ (promptWith("the Space as it was")).mcpUrl, second.mcpUrl, `nothing moved: the session, and its cache, stay as they were\n${kept}`);
@@ -146,7 +146,6 @@ describe("Codex and Cursor's SDK", () => {
     graphs: () => null,
     turns: createAgentTurns(),
     subagents: () => null,
-    membersOf: () => null,
     space: { store, projectOf: () => P, nameOf: () => "an untitled chat", on: () => now.on },
   });
   /**
@@ -155,7 +154,7 @@ describe("Codex and Cursor's SDK", () => {
    */
   const handed = (text) => {
     const body = { model: "m", max_tokens: 100, messages: [{ role: "user", content: text }] };
-    return { body, context: agentContext({ format: "anthropic", body, graph: true }), toolsAt: { chain: "c1", turn: "t1", graph: true, team: false, spaceOn: store.has(P) && now.on } };
+    return { body, context: agentContext({ format: "anthropic", body, graph: true }), toolsAt: { chain: "c1", turn: "t1", graph: true, spaceOn: store.has(P) && now.on } };
   };
   before(() => {
     dir = mkdtempSync(join(tmpdir(), "filament-space-mid-bridges-"));
@@ -181,7 +180,7 @@ describe("Codex and Cursor's SDK", () => {
       const h = handed(text);
       return bridge.run({ upstream: up, modelId: "gpt-6-astra", format: "anthropic", body: h.body, conversationId: "chat", onEvent: () => {}, mcpBase: MCP_BASE, context: h.context, toolsAt: h.toolsAt });
     };
-    const reopened = "opened again: the task graph, memory's tools, the team it leads, what Filament's agent tool offers it, the project's Space, or the visuals', the artifacts' or the team tool's switch, changed the tools it takes";
+    const reopened = "opened again: the task graph, memory's tools, what Filament's agent tool offers it, the project's Space, or the visuals' or the artifacts' switch, changed the tools it takes";
     try {
       now.on = true;
       const first = await run("hello");

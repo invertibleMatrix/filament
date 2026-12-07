@@ -20,29 +20,23 @@
 // through a fork of its newest request while the provider still caches it — during a turn or after — and nothing of
 // the fork goes back into the conversation.
 //
-// A team's workers (HarnessV3-AtHome P2) are sub-agents in a role, launched by the team's lead through the team's
-// tools (team-tools.js), which hand plain JSON: the registry finds the lead's turn by its run (AH-O10). A worker always
-// runs in the background, never as a fork, and its report reaches the lead like any other. The registry keeps each
-// running exchange's progress from its run's events — the lead's watch — and puts it on the events feed as it
-// changes, for the Team view's cards (HarnessV3-Views V3); it carries the lead's messages and stops to a worker's run
-// (AH-O5). A worker in a harness session asks the developer: its call waits in place while the registry holds the
-// question, which the session's route answers. So does a sub-agent the developer launched themselves, from the page or
-// by a command: the question stands in its thread in the Sub Agents tab (HarnessV4_Tasks E15 step 5, AG-165).
+// An orchestrator's workers (the owner's of 12-06) are sub-agents its agent launches through the agent tool, each on
+// the model the workers' order names (core/worker-model.js); a worker's `check` runs once it reports, and one that
+// fails goes back to it before its launcher hears (check.js). The registry keeps each running exchange's progress from
+// its run's events and puts it on the events feed as it changes, for the page's cards (HarnessV3-Views V3). A
+// sub-agent the developer launched themselves, from the page or by a command, asks the developer: its call waits in
+// place while the registry holds the question, which the session's route answers, and the question stands in its
+// thread in the Sub Agents tab (HarnessV4_Tasks E15 step 5, AG-165). A team's worker, kept from before Teams became
+// orchestrators, is read in its records (`TeamOf`) and launched no more.
 //
-// A lead's apply of a worker's change is checked (HarnessV3-TaskGraph-v2 TG2-D55): one at a time into a repository,
-// Filament runs the folder's checks in a worktree of a snapshot of the folder after it, and undoes an apply that broke
-// one, the change going back to its worker rebased onto the folder. The verdict is the apply's answer, or — past the
-// time a call may be held — a message at the lead's door. The developer's applies are never checked or held.
+// A graph task's merge is checked (HarnessV3-TaskGraph-v2 V2-2, TG2-D55): one at a time into a repository, Filament
+// runs the folder's checks in a worktree of a snapshot of the folder after it, and undoes a merge that broke one, the
+// change going back to its worker rebased onto the folder. The developer's applies are never checked or held.
 //
 // A task of the session's task graph (HarnessV3-TaskGraph G2) is done by a sub-agent its runner launches
 // (graph-runner.js): its brief is its task, it never forks and takes no follow-up, and its `report` ends it. Its end goes
 // to the runner with what Filament saw — its worktree's change and the commands it ran with their exits — never to the
 // main agent as a report: the runner moves the task on and tells the agent in the graph's words.
-//
-// A lead that reads along with its workers (HarnessV3-TaskGraph-v2 §12, `engine.supervise`): its turn opens with its
-// looks (looks.js), and each worker that starts under it keeps a mark — what its lead has seen of its run — fed from
-// its run log's events (`attach`). A look rides the turn's inbox behind the reports, made when it is read and never
-// kept; a due one rings the turn as a report does.
 import { randomBytes } from "node:crypto";
 import { readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -50,7 +44,7 @@ import { createInternalCall } from "../internal-call.js";
 import { CHAIN_HEADER } from "../../core/conversation.js";
 import { redactSecrets } from "../../core/redact.js";
 import { clip, cut, durationWords, keptWords, listed } from "../../core/text.js";
-import { findingsOf, mergeFindings, mergedWords } from "../../core/beside.js";
+import { findingsOf, mergeFindings, mergedWords } from "../../core/findings.js";
 import { callLog } from "../../core/messages.js";
 import { callLines, kindOfName, pathsWritten, toolsOfTurn } from "../../core/tool-vocab.js";
 import { wireFormatOf } from "../../core/turn-adapter.js";
@@ -61,15 +55,13 @@ import { callRoom, findUpstream, outputCeiling } from "../../core/routing.js";
 import { imageBlock } from "../../core/media.js";
 import { attachments, fileBlocks } from "./attach.js";
 import { estimateBodyTokens, estimateTokens, fittedMaxTokens } from "../../core/tokens.js";
-import { agentsPage, teamsOn } from "../../core/teams-on.js";
-import { SUBAGENT_VIEWS, WINDOW_VIEW, globalLayer, mainEffortOf, mcpServerProblem, resolveSettings, sessionEngineOf, teamEffortOf, teamWorkersOf } from "../../services/session-settings.js";
-import { teamKey } from "../../services/teams.js";
-import { CARD_MAY, CARD_TOOLS, askablesOf, cardsNamedIn, mayLower, placesOf, shippedCard } from "../../services/agent-cards.js";
-import { foldedCard, foldedWords, isShippedRoster, memberCard, retiredWords } from "../../core/roster.js";
+import { SUBAGENT_VIEWS, WINDOW_VIEW, globalLayer, mainEffortOf, mcpServerProblem, resolveSettings, sessionMetaOf } from "../../services/session-settings.js";
+import { CARD_MAY, CARD_TOOLS, OWN_WORKERS, askablesOf, cardsNamedIn, mayLower, placesOf, shippedCard } from "../../services/agent-cards.js";
+import { AGENTS_PAGE, foldedCard, foldedWords, retiredWords } from "../../core/folded-cards.js";
 import { workerModel } from "../../core/worker-model.js";
-import { newWatchState, uncheckedAt, watchStep } from "../../core/watch.js";
+import { failingAt, newWatchState, uncheckedAt, watchStep } from "../../core/watch.js";
 import { MERGE_RETURNS, commandPassed } from "../../core/task-graph.js";
-import { byCardProblem, byTeamProblem, poolName, poolNote, poolOf, poolProblem, poolRoom, poolTotal, seatFree, seatsOf, slotsBusy, takeSeat, waitSeat } from "../../core/pool.js";
+import { byCardProblem, poolName, poolNote, poolOf, poolProblem, poolRoom, poolTotal, seatFree, seatsOf, slotsBusy, takeSeat, waitSeat } from "../../core/pool.js";
 import { slotFree, slotOf, slotWords, slotsOf } from "../../core/slots.js";
 import { SUBAGENT_EFFORTS, isAgentUpstream } from "../../core/schema.js";
 import { agentKey } from "../../core/catalogues.js";
@@ -77,22 +69,23 @@ import { changeSource, heldInChange } from "../sessions/changes-view.js";
 import { sideLineMostNow, sideLineMostOf, sideLineOf } from "../sessions/compaction.js";
 import { ASSUMED_WINDOW } from "../sessions/compactor.js";
 import { sessionWindowFor } from "../../core/model-families.js";
-import { CHOICES, DEPENDENCY_DIRS, MARK_KEPT_MS, applyTaskWork, compareApply, copyFacts, copyHeldBy, copyHoldsPath, fetchLfsFile, foundWhole, previewApply, captureTaskWork, changedFiles, diffTaskWork, dropMarkHold, dropTaskRefs, endBatch, folderSnapshot, holdMarkedWork, holdCopyCommit, dropCopyCommit, joinBatch, keepTaskWork, letGoHelpers, markApplied, markHolds, markUnsaved, notApplied, openBatch, openCheckTree, openTaskWorktree, patchRecorded, pruneTaskWorktrees, rebaseMarks, rebaseTaskWork, releaseTaskWorktree, reposOf, resetLane, reviveTaskWorktree, taskRefs, taskWorkSoFar, taskWorktreePath, unholdMarkedWork, untilCopyFree, widenFor } from "../../adapters/git/worktree.js";
+import { CHOICES, DEPENDENCY_DIRS, MARK_KEPT_MS, applyTaskWork, compareApply, copyFacts, copyHeldBy, copyHoldsPath, fetchLfsFile, foundWhole, previewApply, captureTaskWork, changedFiles, diffTaskWork, dropMarkHold, dropTaskRefs, endBatch, folderSnapshot, holdMarkedWork, holdCopyCommit, dropCopyCommit, joinBatch, keepTaskWork, letGoHelpers, markApplied, markHolds, markUnsaved, notApplied, openBatch, openCheckTree, openTaskWorktree, patchRecorded, pruneTaskWorktrees, rebaseMarks, rebaseTaskWork, releaseTaskWorktree, reposOf, resetLane, reviveTaskWorktree, taskRefs, taskWorktreePath, unholdMarkedWork, untilCopyFree, widenFor } from "../../adapters/git/worktree.js";
 import { sparseWords, widenedWords } from "../../adapters/git/sparse.js";
 import { patchHolds } from "../../adapters/tools/patch-hands.js";
 import { cliCommand } from "./environment.js";
-import { capturePatch, dropPatch, holdWork, markPatchUnsaved, movesOf, noteMove, openPatch, parkPatch, patchHeldBy, patchSoFar, promotePatch, revivePatch } from "../../adapters/git/patch.js";
+import { runningWatch } from "./watch-lines.js";
+import { capturePatch, dropPatch, holdWork, markPatchUnsaved, movesOf, noteMove, openPatch, parkPatch, patchHeldBy, promotePatch, revivePatch } from "../../adapters/git/patch.js";
 import { copyKind, launchPaths, workspaceKind, workspaceSetting, WORKSPACES } from "./workspace-kind.js";
 import { hooksFor } from "./hooks.js";
 import { repoOf, repoPlaceOf, snapshotExists } from "../../adapters/git/snapshot.js";
-import { FILAMENT, createLooks, newMark, noted, ownMessage, patchWords, whoseStop, wroteWords } from "./looks.js";
+import { FILAMENT, whoseStop } from "../../core/relay-words.js";
 import { SIDE_BY_SIDE, WRITING_HANDS } from "./loop.js";
 import { FOREGROUND_SHELLS, handsIn, launchKinds, madeChange, permissionMode, workerFor } from "./tools.js";
 import { PERMISSION_MODES } from "./prompt.js";
 import { RETRY_TRIES, withRetries } from "../../core/retry.js";
 import { OUT_HOLD_MS, causeWords, holdWords, saysBalanceGone } from "../../core/provider-cause.js";
-import { checkCommandsProblem, checkedRefusal, grantsHit, grantsNote, grantsOf, grantsRefusal, refusalWords, runRefusal, teamCheckWhy, withCardRuns, withTeamCheck } from "./grants.js";
-import { CHECK_NOT_RUN, CHECK_RETURNS, FOLDER_NOT_CHECKED, MERGE_NOT_CHECKED, TASK_NOT_CHECKED, TASK_NOT_RUN, bounceText, checkRuled, checkWords, failedAlike, failedRun, folderBackText, folderCheckNote, folderRuled, folderTail, stuckText, taskRuled, undoneNote, undoneText, waitingText } from "./check.js";
+import { CHECK_MAX, checkCommandsProblem, checkedRefusal, grantsHit, grantsNote, grantsOf, grantsRefusal, launchWords, refusalWords, runRefusal, withCardRuns } from "./grants.js";
+import { CHECK_NOT_RUN, CHECK_RETURNS, MERGE_NOT_CHECKED, TASK_NOT_CHECKED, TASK_NOT_RUN, bounceText, checkRuled, checkWords, failedAlike, failedRun, folderCheckNote, folderRuled, folderTail, stuckText, taskRuled, undoneNote, undoneText, waitingText } from "./check.js";
 import { RUN_CHECK_OFF, runCheckAnswer } from "./run-check.js";
 import { rulesFrom } from "./rules.js";
 import { namesOutside } from "../agent-permits.js";
@@ -216,18 +209,14 @@ const MAX_APPLIED_NAMED = 30;
 export const noSuchSubagent = (id) => `no sub-agent ${id} in this session (the person may have deleted it; a session keeps its newest ${MAX_THREADS}, and every one whose work waits for the person's Apply)`;
 /** How an exchange cut by a restart ended, as it says. */
 const CUT_BY_RESTART = "Filament restarted before it finished";
-/** What an attempt was dropped for whose launch was refused (TG2-D53), in its `dropped`'s place of a winner's id. */
-const ATTEMPT_REFUSED = "refused";
 /** A graph task's id as the graph takes one (core/task-graph.js): what a Hunter's launch names as the task it hunts in. */
 const TASK_ID = /^[a-z][a-z0-9_-]{0,23}$/i;
-/** An attempt as it is kept and shown: its place and its fate, never the stop of the moment (TG2-D53). @param {Attempt} a */
-const attemptOf = (a) => ({ group: a.group, n: a.n, of: a.of, won: a.won, dropped: a.dropped });
 /** Answers one message may overrule. */
 const MAX_OVERRULED = 8;
 /** A card whose own words say it changes nothing: Filament's read-only line would only repeat them. */
 const SAYS_READS = /\b(change|fix(ing)?)\s+nothing\b/i;
-/** Why a team's own Lead is not launched by itself (OA-D4). @param {{ name: string, partOf?: string | null }} card */
-const partOfWords = (card) => `${card.name} is part of the \`${card.partOf}\` team, as its Lead: it runs only when that team does — start the team, or ask another agent`;
+/** Why an orchestrator card cannot be launched as a sub-agent worker. @param {{ name: string, tag: string }} card */
+const metaWords = (card) => `${card.name} (\`@${card.tag}\`) is an orchestrator: select it in the model picker instead of launching it as a sub-agent`;
 /**
  * What a saved agent's answer is worth to the agent that asked (HarnessV4_Tasks E15 step 3, V4-D289). What it changed
  * is said with its answer, as its level made it (`workText`): kept in its own copy to apply, thrown away with its copy,
@@ -246,16 +235,6 @@ const WORDS_CHARS = 200;
 const RUN_PAGE = 50_000;
 /** A running sub-agent's progress reaches the events feed at most once in this many ms (HarnessV3-Views V3). */
 export const PROGRESS_MS = 500;
-/**
- * How long a team's worker's plan waits for its lead's go (HarnessV3-TaskGraph-v2 TG2-D50), from when it sent it, across
- * a coding agent's calls: then it goes on with its plan. A question has no such clock (TG2-D58): it waits for its answer.
- */
-export const ASK_LEAD_SECONDS = 180;
-/**
- * What Filament tells a team's worker whose same command failed a third time (HarnessV3-TaskGraph-v2 TG2-D59): its lead
- * knows the project and the plan, and finds the way. @param {string} command
- */
-export const stuckWords = (command) => `\`${clip(command, 200)}\` has failed 3 times. If you do not see why, ask your lead with ask_lead: say what you tried and what it showed.`;
 /** How a run that did not finish ended, in the words a model and the record read; a stop's are `endedWord`'s. */
 const ENDED = {
   "budget-stopped": "stopped at a budget",
@@ -386,6 +365,8 @@ const sinceBlock = (v, r, w) =>
  * @property {(chainId: string, path: string) => string | null} [settingFrom]  where a setting of the session's comes
  *   from — "session", "project", "global" or "default" (services/session-settings.js `resolveSettings`' sources); left
  *   out, or null, not known
+ * @property {(chainId: string) => boolean} [readOnlyMeta]  whether the chat was pinned read-only at start (a read-only
+ *   orchestrator thread or flow box sharing its starter's folder)
  * @property {(chainId: string) => { cwd: string, model: string, projectId: string | null, client?: string | null, kind?: string | null } | null} session
  * @property {(chainId: string, form: string | null, o?: { running?: boolean | { run: string | null, event: number } | null, after?: number }) => Promise<SessionView | null>} view
  *   the session's completed turns composed in a form (a fold, or whole) and rendered as text, locally (no model call); beside
@@ -413,9 +394,6 @@ const sinceBlock = (v, r, w) =>
  *   (memory's `subagentLeftOut`)
  * @property {(o: { chainId: string, launchedBy: string | null, agentId: string, agentType: string, model: string, sentModel: string, task: string, report: string, calls: { tool: string, input: string, ok: boolean }[] }) => void} [reported]
  *   what an exchange that ended done found, for memory to read off the request path (HarnessV3-Memory M7-D17)
- * @property {(o: { chainId: string, request: string }) => number} [corrected]  a team's lead said a worker's reported
- *   work fell short (HarnessV3-Memory M7-D50): memory counts the task of that exchange — its run's request — as
- *   corrected by the lead → how many outcomes it marked
  * @property {(model: string) => string | null} modelProblem  why a name cannot run a sub-agent, null when it can
  * @property {(model: string) => import("../../core/pool.js").ModelFacts & { at?: { upstream: string, model: string, name?: string } | null, seen?: { cap: number, from: "headers" | "429", liftsAt?: number } | null }} [modelFacts]
  *   that, and how many agents the model's provider takes at once (what a 429 of its taught — never its rate-limit
@@ -437,11 +415,11 @@ const sinceBlock = (v, r, w) =>
  *   names (HarnessV4_Tasks E15), null for none
  * @property {() => import("../../services/agent-cards.js").AgentCard[]} [cards]  every saved agent: whom a developer's
  *   message names in plain words is read against them
- * @property {() => string[]} [teamNames]  the saved teams' names: a card's name inside one that a message names there is
- *   not named (`heard`)
  * @property {(chainId: string, mark: Mark) => (Mark & { afterTurn: number }) | null} mark  a mark recorded on the
  *   session with the turn it follows — between its turns when no turn runs to carry it, a sent report always; null
  *   for no such session
+ * @property {(chainId: string) => string | null} [keptToRead]  why a chat takes no work, nor a report into it, or null: a
+ *   team's own chat of an older Filament, kept to read and running no turn (core/legacy-teams.js `PAST_TEAM_WORDS`)
  * @property {(chainId: string) => boolean} [holdsWriters]  whether a sub-agent the chat's agent launches that may change
  *   files waits on a card for the person's yes — Parallelize tasks off for the chat, its own switch or else Settings ›
  *   Experimental's (held-launch.js, the owner's of 11-14 and 11-16)
@@ -481,9 +459,9 @@ const sinceBlock = (v, r, w) =>
  * @property {(chainId: string, drew: Drew) => string | null} [visualCode]  a picture one of the session's agents drew,
  *   its code whole, from where it is kept (HarnessV4_DesignPass_Plan UX1); null where it is not
  * @property {(chainId: string) => { chain: string, d: Drew, by: string, task: string, at: number }[]} [besidePictures]  the
- *   pictures drawn in the chats of the teams beside a session — their leads' and their crews', each with its team chat
- *   (`chain`, where `visualCode` reads it) — that its agent opens as it opens its helpers' (HarnessV4_DesignPass_Plan,
- *   case 13)
+ *   pictures drawn in the chats beside a session — its flows' boxes' and those of the teams an older Filament ran beside
+ *   it — each with its chat (`chain`, where `visualCode` reads it), that its agent opens as it opens its helpers'
+ *   (HarnessV4_DesignPass_Plan, case 13)
  * @property {(path: string) => string | null} [folderProblem]  why the loop may not work in a folder (the roots rule),
  *   null when it may — a sub-agent's worktree must pass it
  * @property {(o: { chainId: string, agentId: string, task: import("./graph-runner.js").GraphTaskEnd | null, ended: ExchangeEnd }) => void} [exchangeEnded]
@@ -565,25 +543,19 @@ const sinceBlock = (v, r, w) =>
 export const OVERLAPS = Object.freeze(["markers", "mine", "send_back"]);
 /** The ways on an overlap of a sub-agent's whose copy is on another machine, which a rebase here does not reach. @type {readonly Overlap[]} */
 const THERE_OVERLAPS = Object.freeze(["markers", "mine"]);
-/** The one a lead's apply takes: Filament checks the folder with each, so nothing goes in half-merged. @type {readonly Overlap[]} */
-export const LEAD_OVERLAPS = Object.freeze(["send_back"]);
 /**
- * @typedef {object} Cycle  a team lead's apply of a worker's change, checked (HarnessV3-TaskGraph-v2 TG2-D55): what came
- *   of it once it has, and how it stands meanwhile, for a call that answers first
+ * @typedef {object} Cycle  a graph task's merge, checked (HarnessV3-TaskGraph-v2 TG2-D55, V2-2): what came of it once it
+ *   has, and how it stands meanwhile, for a call that answers first
  * @property {Promise<ApplyResult>} verdict
- * @property {{ key: string, repo: string, started: boolean, files: import("../../adapters/git/worktree.js").ChangedFile[] | null, came: import("../../adapters/git/worktree.js").Came[] | null, aside: { base: string, head: string } | null, command: string | null, began: number, done: ApplyResult | null, answered: "late" | "waiting" | null, landed: Promise<void>, land: () => void, callers: number, told: boolean, carried: boolean, back: boolean }} state
+ * @property {{ key: string, repo: string, started: boolean, files: import("../../adapters/git/worktree.js").ChangedFile[] | null, came: import("../../adapters/git/worktree.js").Came[] | null, aside: { base: string, head: string } | null, command: string | null, began: number, done: ApplyResult | null, landed: Promise<void>, land: () => void, callers: number, told: boolean, carried: boolean }} state
  *   `key`: whose change it is; `started`: its turn in the repository's line came; `files`: what went in, once it did —
  *   `landed` settles then (`land`) — how each came, and its change to the files kept as the folder had them set aside
  *   (`came`, `aside`: a graph task's apply with the agent's overlap, 11-09); `command`: the check's command running now, the check running since `began`;
- *   `done`: the verdict, once there; `answered`: a call answered before the verdict — that its check ran, or that it
- *   waited in line — so the verdict reaches the lead's door. A planner's apply of a graph task's change (`landedOf`):
+ *   `done`: the verdict, once there. A planner's apply of a graph task's change (`landedOf`):
  *   `callers`, its calls that wait for it to go in; `told`, one of them waited as it went in, so what it wrote goes
- *   with that call's answer — `carried` once it did — and with nothing after; `back`, the lead's send_back (11-09),
- *   asked by a call of it, which runs on the verdict
- * @property {AbortController} abort  the lead's turn ended, or Filament stops: the check ends, and the apply stands unchecked
+ *   with that call's answer — `carried` once it did — and with nothing after
+ * @property {AbortController} abort  its runner's stop, or Filament stopping: the check ends, and the merge stands unchecked
  */
-/** A promise that settles once the signal aborts — at once where it has. @param {AbortSignal} signal @returns {Promise<void>} */
-const abortOf = (signal) => new Promise((resolve) => (signal.aborted ? resolve() : signal.addEventListener("abort", () => resolve(), { once: true })));
 /**
  * @typedef {object} WorkState  a writing sub-agent's own git worktree (HarnessV3 §15 item 88)
  * @property {string} repo  the developer's repository
@@ -868,10 +840,10 @@ const actedBy = (sa, e) => {
 /**
  * @typedef {{ list: string[], passed: { model: string, why: string }[], failed: { model: string, why: string, exchange: number }[], effort: string, asked: boolean, named?: string | null, efforts?: Record<string, string>, main?: string }} CardModels
  *   the rows a sub-agent runs on one of (the owner's priority list of 10-19; every list since the owner's plan of 11-05:
- *   its card's — this chat's rows for it, else its card's —, a team's rows, the chat's list): the list, first choice
+ *   its card's — this chat's rows for it, else its card's —, the chat's list): the list, first choice
  *   first; those its launch passed, each with why; those its provider failed it on, by exchange, each with why — its
  *   run went on to the next. `effort`, `asked`: the effort it runs at now, and whether its launch named it. `named`: the
- *   effort picked over every row's — its launch's, its team's for the member, its Brief's for the crew — else null;
+ *   effort its launch picked over every row's, else null;
  *   `efforts`: each row's own, by model. A move reads them for the row it goes on to (the review of 11-05); a run kept
  *   from before them moves at `effort`. `main`: the model the list's nameless row stood for at its launch.
  */
@@ -905,7 +877,6 @@ const actedBy = (sa, e) => {
  * @property {SubagentEffort | null} [effort]
  * @property {string | null} [wire]
  * @property {"side" | "workers"} [list]
- * @property {import("../../core/pool.js").PoolRow[]} [crew]  a team's worker's rows (the review of 3664a7358)
  * @property {string} description
  * @property {string} cwd
  * @property {import("./prompt.js").PermissionMode | null} mode
@@ -942,8 +913,6 @@ const actedBy = (sa, e) => {
  *   (TG2-D55): given back, an apply of it again still needs a reason
  * @property {Subagent["folderUndone"]} [folderUndone]  the folder's check that undid its lead's last apply (TG2-D55):
  *   given back, a reason may still carry the change
- * @property {Omit<Attempt, "stopped">} [attempt]  which attempt at its brief it was (TG2-D53): given back, a dropped one
- *   still takes no follow-up, and a report that waited for its group still reaches its lead
  * @property {any[] | null} [convo]  its conversation as its last exchange left it — its calls and what they returned
  *   with its messages — the session keeping each message once, by its hash; null where it is not there whole
  * @property {string} [task]  a graph task's worker, kept while its change waits for the developer's Apply (10-28): the
@@ -965,16 +934,6 @@ const actedBy = (sa, e) => {
  * @typedef {object} Looks  the graph task a sub-agent that only reads looks at, whose check it runs (x20, run_check)
  * @property {string} task  its id
  * @property {number} graph  the start of the graph that held it at the launch: once that graph is gone, no check runs
- */
-/**
- * @typedef {object} Attempt  one of two or three workers its lead launched at once on one brief (HarnessV3-TaskGraph-v2
- *   TG2-D53): the first whose check passes is the lead's worker
- * @property {string} group  the launch's first attempt's id, which every attempt of it carries
- * @property {number} n  which attempt, from 1
- * @property {number} of  how many the launch made
- * @property {boolean} won  its check passed first: it is its lead's worker
- * @property {string | null} dropped  its work was dropped: the winner's id, or `refused` where its launch was
- * @property {boolean} [stopped]  Filament stopped it as another won, for the winner's line; never kept
  */
 /**
  * @typedef {object} Mark  the developer's sub-agent in the session's transcript: sent off, or its report back — and,
@@ -1040,14 +999,6 @@ const actedBy = (sa, e) => {
  * @property {AbortSignal | null} signal  the turn's hang-up (a foreground sub-agent dies with it)
  * @property {AbortSignal | null} [stopSignal]  the turn's stop from the harness: a foreground sub-agent is stopped
  *   through its own run — it ends "stopped" in its words, its report kept — never cut off (BUG-08)
- * @property {number} [round]  the round its call was made in, where that is not the turn's round now (`LeadCall`)
- */
-/**
- * @typedef {object} LeadCall  a team's launch as its lead's call names it, plain JSON (HarnessV3-AtHome AH-O10)
- * @property {string} runId  the lead's turn
- * @property {string} callId  the call
- * @property {number} [round]  the round the call was made in, where the turn has moved on since: a coding agent's order
- *   the developer approved after its call had answered (HarnessV3-ACP AC6-7)
  */
 /**
  * @typedef {object} LaunchSpec
@@ -1107,9 +1058,6 @@ const actedBy = (sa, e) => {
  * @property {any} [thinking]  the launching loop's thinking parameter
  * @property {LaunchParent | null} [parent]
  * @property {string | null} [requestId]  the record that launched it (a command's), for the lineage
- * @property {WorkerOf | null} [team]  a team's worker: its team, its role, its card, the team's own line for it, and the
- *   model and effort the team runs it on — each taken where the launch names none
- * @property {readonly { tag: string }[] | null} [roster]  a lead's ask: its team's members, whom a refusal's words name
  * @property {boolean} [said]  the session's agent names a saved agent the developer's newest message names in plain
  *   words (`saved_agent`): it may launch it though its session does not name it
  * @property {string} [as]  a saved agent asked by its tag (HarnessV4_Tasks E15, AG-79): the launch runs as that card —
@@ -1130,28 +1078,19 @@ const actedBy = (sa, e) => {
  *   attach.js), each a block after the task's words and ahead of its pictures, by the name it gave
  * @property {{ of: string, files: number, diff: string, inFolder?: boolean } | null} [review]  a reviewer's: the change, not applied yet, it
  *   reads ahead of its brief
- * @property {LeadCall | null} [lead]  a team's launch: the lead's turn and its call — the registry finds the turn, in
- *   place of `parent`
  * @property {{ id: string, review: boolean } | null} [task]  a task of the session's task graph, launched by its runner
  *   (HarnessV3-TaskGraph G2) — its work, or, `review`, the reading of its change (G3-3): the prompt is its brief, it is
  *   never a fork, and its end goes to the runner, never to the main agent
  * @property {import("../../core/signs.js").WorkerFiles | null} [files]  what its task says of its files — a brief's
  *   files and what not to touch, a graph task's writes: a write outside them is a sign its lead's look names
  *   (HarnessV3-TaskGraph-v2 TG2-D15)
- * @property {import("./grants.js").Grants | null} [grants]  a team's worker: what its brief lets it run without anyone's
- *   answer, in a worktree of its own (HarnessV3-TaskGraph-v2 TG2-D44) — refused at the launch where one names the
+ * @property {import("./grants.js").Grants | null} [grants]  what its launch lets it run without anyone's answer, in a
+ *   worktree of its own: its check, or its graph task's (HarnessV3-TaskGraph-v2 TG2-D44) — refused at the launch where one names the
  *   developer's folder or a rule of the session's speaks for it
- * @property {boolean} [planReview]  a team's worker whose lead reviews its plan before it changes anything
- *   (HarnessV3-TaskGraph-v2 TG2-D50): its launch's run starts held, where its lead reads along
- * @property {{ n: number, of: number, group: string | null }} [attempt]  a team's worker that is one attempt of several
- *   at its brief (TG2-D53, `attempts`): which, of how many, and the group's id — none for the first, which names it
  * @property {string | null} [batch]  the launches asked with it across passes — one round's agent calls —, an open batch
  *   (worktree.js `openBatch`) whose launches share one snapshot of the folder, each as it comes (Phase 0 of the owner's
  *   11-09 plan for big repos); else, or once it has ended, those of its pass (`passBatch`)
- * @property {import("../../core/pool.js").PoolRow[] | null} [rows]  a team's worker: the models its team runs its
- *   workers on, in order (team_v2_plan TV2-D8, `teamRows`) — its list's rows, before its card's models and the
- *   chat's own list (U13-D8)
- * @property {boolean} [waits]  a lead's worker — or a flow's box (`origin: "flow"`, FL-D20), or a graph task's worker or
+ * @property {boolean} [waits]  a flow's box (`origin: "flow"`, FL-D20), or a graph task's worker or
  *   reader (`task`): where the seats or the slots are all taken it waits for room, its card saying for
  *   what, in the place of a refusal (team_v2_plan §5.7)
  * @property {string | null} [hunts]  the graph task a Hunter hunts bugs in, by its id (HarnessV4_DesignPass_Plan UX9): the
@@ -1171,7 +1110,8 @@ const actedBy = (sa, e) => {
  *   without any
  */
 /**
- * @typedef {object} TeamOf  the team a worker works for (HarnessV3-AtHome P2)
+ * @typedef {object} TeamOf  the team a worker kept from before Teams became orchestrators worked for (HarnessV3-AtHome
+ *   P2): read for its thread's row alone, no launch makes one
  * @property {string} key
  * @property {string} name
  * @property {string} role  the member it is, by its id: its card's tag, or the name the team gives that seat
@@ -1180,12 +1120,7 @@ const actedBy = (sa, e) => {
  * @property {string} [seat]  the name the team gives that member's seat, where it gives one: what the worker is called
  * @property {string} [model]  the model the team runs that member on, where it names one: a new launch of it runs there
  * @property {string} [effort]  the effort the team runs that member at, where it names one
- * @property {string} [check]  its team's check (the plan's p6), where the team names one and the member changes files:
- *   given as its brief's check is (grants.js `withTeamCheck`)
- */
-/**
- * @typedef {TeamOf & { card?: string }} WorkerOf  a team's worker as its launch names it (core/roster.js `workerOf`): its
- *   card's tag, which it runs as, where the team names the seat — else its role is its card's tag
+ * @property {string} [check]  its team's check (the plan's p6), where the team named one and the member changed files
  */
 /**
  * A worker's team as a worker keeps it, its seat's name, the team's model and effort for it and its team's check only
@@ -1193,17 +1128,6 @@ const actedBy = (sa, e) => {
  * @param {TeamOf} t @returns {TeamOf}
  */
 const teamKept = (t) => ({ key: t.key, name: t.name, role: t.role, place: t.place ?? null, words: String(t.words || ""), ...(t.seat ? { seat: String(t.seat) } : {}), ...(t.model ? { model: String(t.model) } : {}), ...(t.effort ? { effort: String(t.effort) } : {}), ...(t.check ? { check: String(t.check) } : {}) });
-/**
- * @typedef {{ tag: string, card?: string, own?: { model?: string } }} TeamModelsOf  a team's member as the models its lead's
- *   line names read it: its id, its card (core/roster.js `memberCard`), and the model the team names for it
- */
-/**
- * @typedef {"brief" | "chat" | "team"} CrewFrom  whose a team's crew's list is: the Brief's pick, this chat's own rows
- *   for the team's workers, the team's own models
- * @typedef {"seat" | CrewFrom | "chat-card" | "card" | "list" | "lead"} SeatFrom  whose model a team's worker runs on
- *   where its lead names none (core/worker-model.js): its seat's, its crew's list's, this chat's rows for its card, its
- *   card's, this chat's list's named row, or the list's row that names none — its lead's model
- */
 /**
  * @typedef {object} Outcome  how one exchange with a sub-agent ended
  * @property {string} status  the loop's word ("done", "budget-stopped", "stopped", "aborted", "failed")
@@ -1225,9 +1149,6 @@ const teamKept = (t) => ({ key: t.key, name: t.name, role: t.role, place: t.plac
  * @property {import("../../core/task-graph.js").TaskReport | null} taskReport  what a graph task's sub-agent reported
  * @property {import("../../core/failure.js").Failure | null} [failure]  why it failed, in one shape (HarnessV3-FailurePoints
  *   §5.2); `error` says it in one line
- * @property {string[]} [unread]  a worker whose lead reads along: the lead's messages it ended without reading, in
- *   their words (HarnessV3-TaskGraph-v2 TG2-D16) — its report says them
- * @property {boolean} [readAlong]  its lead read along with this exchange: the report names the read of its change
  * @property {import("./check.js").CheckOutcome} [check]  a worker whose brief gave a check: how Filament's run of it went
  *   once the worker reported, or why it did not run (TG2-D45) — the report says it
  * @property {string} [unchecked]  a worker whose report says its work was checked where no command ran after its last
@@ -1293,56 +1214,14 @@ const heldKept = (v) => (Number(v?.tokens) > 0 ? { held: { tokens: Number(v.toke
  * @property {RunningCall | null} call  the model call its round is making, while it runs (HarnessV3-FailurePoints §5.1)
  * @property {string | null} wait  a model call's wait, in its loop's words: for a slot at its provider, to try again
  * @property {number | null} spent  what its own model calls have cost so far, in USD — null while none is priced
- * @property {(import("./loop.js").AskedCall & { n: number }) | LeadAsking | null} asking  the call that waits for the
- *   developer's answer (a team's worker): the question, the always-allow waiting for its shape, a command whole and as
- *   it runs (HarnessV3-Views V6-9), and its number among the worker's questions — ask 1, ask 2, over its whole life —
- *   which an answer names (HarnessV3-TaskGraph-v2 TG2-D42); or its question to its lead (TG2-D49), which is its lead's
- * @property {{ kind: string, round: number, words: string }[]} [signs]  a worker whose lead reads along: its signs
- *   since its lead's last look (HarnessV3-TaskGraph-v2 TG2-D22)
- * @property {{ read: number, unread: number }} [lead]  the same worker: how many of its lead's messages it has read,
- *   and not yet
+ * @property {(import("./loop.js").AskedCall & { n: number }) | null} asking  the call that waits for the developer's
+ *   answer: the question, the always-allow waiting for its shape, a command whole and as it runs (HarnessV3-Views
+ *   V6-9), and its number among the sub-agent's questions — ask 1, ask 2, over its whole life — which an answer names
+ *   (HarnessV3-TaskGraph-v2 TG2-D42)
  * @property {{ command: string, began: number } | null} check  Filament's check of its report, while it runs: the command
  *   it runs, and since when (TG2-D45)
- * @property {{ command: string, n: number, folder?: boolean } | null} bounce  this exchange is Filament's return of the
- *   worker, its check having failed: on which command, and the first time or the second — or, `folder`, the folder's
- *   check after its lead applied its change (TG2-D55)
- * @property {boolean} [held]  its changes and commands wait for its lead's review of its plan (HarnessV3-TaskGraph-v2
- *   TG2-D50): from its launch's start until its lead's go, or 3 minutes after its plan with no answer
- */
-/**
- * @typedef {object} LeadAsking  a worker's question to its lead, as its progress carries it (HarnessV3-TaskGraph-v2
- *   TG2-D49): its lead's to answer, never the developer's to allow — no call waits on it, and a switch answers none
- * @property {"lead"} to
- * @property {"ask_lead"} tool
- * @property {""} args  no call's arguments: what reads a waiting call's reads none
- * @property {string} question
- * @property {string[]} options  the ways it sees, its pick first (none where it gave none)
- * @property {number} n  its number among the worker's questions (TG2-D42)
- * @property {number} at  when it asked, on the registry's clock: how long it has waited runs from there — a plan's 3
- *   minutes too
- * @property {boolean} plan  it is its plan, sent while its lead reviews it (TG2-D50): a go lets its changes run
- */
-/**
- * @typedef {object} LeadAsk  a worker's question to its lead, open, or ended with its end not yet read (TG2-D49)
- * @property {number} n
- * @property {string} question
- * @property {string[]} options
- * @property {boolean} plan  it is the worker's plan, sent for its lead's review
- * @property {number} at
- * @property {"answered" | "none" | "stopped" | null} done  how it ended — answered; no answer, its lead's turn having
- *   ended or, for a plan, its 3 minutes passed (TG2-D58); its stop — or null while it waits
- * @property {{ text: string, by: "lead" | "developer", go: boolean } | null} answer  `go`: its plan's go, said by a field (never read from the words)
- * @property {Set<() => void>} wake  the call that waits for its end, told when it comes
- */
-/**
- * @typedef {{ ok: true, n: number, how: "answered", text: string, by: "lead" | "developer", options: string[], plan: boolean, go?: boolean, held?: true }
- *   | { ok: true, n: number, how: "none" | "stopped", options: string[], plan: boolean, held?: true }
- *   | { ok: true, n: number, how: "later", waited: number, options: string[], plan: boolean, held?: true }
- *   | { ok: false, error: string }} LeadAnswer  how a worker's question to its lead came back (TG2-D49): answered — by its
- *   lead, or the developer, whoever was first — no answer, its lead's turn having ended (TG2-D58) or, for its plan, its 3
- *   minutes passed; its stop; or, for a coding agent's call that may hold only so long, not yet, after `waited` ms; or
- *   refused, in words. Its plan's answer (TG2-D50) says whether it was a go, which lets its changes run; `held`: a
- *   question of a worker whose plan is still to come
+ * @property {{ command: string, n: number } | null} bounce  this exchange is Filament's return of the worker, its check
+ *   having failed: on which command, and the first time or the second
  */
 /**
  * @typedef {object} RunningCall  a running model call, as a worker's progress keeps it: whose round, when it began, the
@@ -1366,16 +1245,17 @@ const heldKept = (v) => (Number(v?.tokens) > 0 ? { held: { tokens: Number(v.toke
  * @property {number} startedAt
  * @property {number | null} endedAt
  * @property {Outcome | null} outcome
- * @property {"tool" | "auto" | "held" | "sent" | "task" | "back" | "attempt" | "dropped" | "flow" | "weighed" | null} delivery  where the report
+ * @property {"tool" | "auto" | "held" | "sent" | "task" | "back" | "flow" | "weighed" | null} delivery  where the report
  *   went once it ended: the agent call's result, the main agent by itself, nowhere yet (the developer's to send), sent on
  *   by the developer, to the task graph's runner (a graph task's), back to the worker, by Filament, its check having
- *   failed (TG2-D45) — or, an attempt at a brief (TG2-D53), waiting for the others' ends, or nowhere: another won — or
+ *   failed (TG2-D45) — or
  *   to the flow it is a box of, whose runner hands it on (HarnessV4_Flow_Plan F2) — or to the turn whose person's
  *   message it weighed, whose steer-fork.js reads its verdict (`weighs`): never to the main agent
  * @property {number} [bounce]  Filament sent the worker back with this exchange, its check having failed: the first time
  *   or the second (TG2-D45). Its report answers the task that many exchanges back
- * @property {number} [folder]  Filament sent the worker back with this exchange, the folder's check having failed with its
- *   change once its lead applied it: the first time or the second (TG2-D55). Its report answers the task before it
+ * @property {number} [folder]  a team's lead's worker sent back with this exchange, the folder's check having failed with
+ *   its change once its lead applied it (TG2-D55), kept on threads from before Teams became orchestrators: its report
+ *   answers the task before it
  * @property {string[]} [pictures]  the pictures its message carried, by name
  * @property {string[]} [files]  the text files the main agent attached to its message (`attach`), by the names it gave
  * @property {{ source: string, files: number | null, note?: string }} [handed]  the change its message carried as a
@@ -1459,11 +1339,8 @@ const heldKept = (v) => (Number(v?.tokens) > 0 ? { held: { tokens: Number(v.toke
  *   task's the workers', every other one's the side's — one and the same where the session sets no workers
  * @property {string | null} [slot]  its model's slot across Filament (core/slots.js `slotKey`), null where its model
  *   lands nowhere or it started by itself
- * @property {{ since: number, why: string, rows: import("../../core/pool.js").PoolRow[] | null } | null} [waiting]
- * @property {import("../../core/pool.js").PoolRow[] | null} [crew]  the rows a team's worker took its model from where its
- *   team names models or a Brief picked one (U13-D8): a new launch of it runs there too
- *   a lead's worker launched while there was no room (team_v2_plan §5.7): since when it waits, why at its launch, and
- *   what its room is read against — it takes no seat until it starts
+ * @property {{ since: number, why: string } | null} [waiting]  one launched while there was no room (team_v2_plan §5.7):
+ *   since when it waits, and why at its launch — it takes no seat until it starts
  * @property {string | null} [chose]  its launch's words on its choice of model, said in the launch's answer; null where
  *   the launch named none. Never kept
  * @property {string} description
@@ -1474,7 +1351,6 @@ const heldKept = (v) => (Number(v?.tokens) > 0 ? { held: { tokens: Number(v.toke
  * @property {import("./grants.js").Grants | null} grants  what its brief and its card let it run without anyone's answer
  *   — only where it works in a worktree of its own (`hostOf`), and kept with its thread (HarnessV3-TaskGraph-v2 TG2-D44,
  *   AG-267)
- * @property {boolean} planReview  its lead reviews its plan before its launch's run changes anything (TG2-D50)
  * @property {import("./prompt.js").PermissionMode | null} mode  the mode its launch fixed, null when its calls follow the
  *   session's
  * @property {import("./prompt.js").PermissionMode | null} readsAs  the mode it reads under where it may only read
@@ -1539,8 +1415,7 @@ const heldKept = (v) => (Number(v?.tokens) > 0 ? { held: { tokens: Number(v.toke
  *   one for that. An apply that stands ends it
  * @property {number} folderBacks  how often the folder's check sent its change back to it since its last apply stood:
  *   twice at most
- * @property {Attempt | null} [attempt]  one of several workers launched at once on its brief (TG2-D53), or none
- * @property {{ parent: LaunchParent | null, finished: HostFinish | null, wrote: boolean, acted?: boolean, toolCalls: number, abort: AbortController, messages: any[] | null, detached: "report" | "aside" | null, unhook: (() => void) | null, onDetach: ((how: "report" | "aside" | "away") => void) | null, progress: Progress, window: { window: number | null, usable: number | null } | null, held: { text: string, from: string }[], asking: { settle: (answer: import("./loop.js").AskAnswer | null) => void, n: number, lead?: true, remote?: string, kind?: "permission" | "question", options?: string[], words?: false } | null, leadAsk: LeadAsk | null, planHeld: boolean, stoppedBy: string | null, stopAsked?: string | null, overtaken?: boolean, shells: Map<string, string>, ran: { command: string, exit: number | null }[], progressAt: number, progressDue: boolean, look: import("./looks.js").Mark | null, unwatch: (() => void) | null, watch: import("../../core/watch.js").WatchState | null, convo?: any[] | null } | null} run
+ * @property {{ parent: LaunchParent | null, finished: HostFinish | null, wrote: boolean, acted?: boolean, toolCalls: number, abort: AbortController, messages: any[] | null, detached: "report" | "aside" | null, unhook: (() => void) | null, onDetach: ((how: "report" | "aside" | "away") => void) | null, progress: Progress, window: { window: number | null, usable: number | null } | null, held: { text: string, from: string }[], asking: { settle: (answer: import("./loop.js").AskAnswer | null) => void, n: number, remote?: string, kind?: "permission" | "question", options?: string[], words?: false } | null, stoppedBy: string | null, stopAsked?: string | null, overtaken?: boolean, shells: Map<string, string>, ran: { command: string, exit: number | null }[], progressAt: number, progressDue: boolean, watch: import("../../core/watch.js").WatchState | null, convo?: any[] | null } | null} run
  *   `detached`: the developer freed the launching call from it (BUG-12 Detach); `unhook` lets go of the launching turn's
  *   stop and hang-up; `onDetach` answers a foreground launch's waiting call — sent to the background by the developer,
  *   or `away`: its machine does not answer, and nobody knows when it will (`remoteTurn`)
@@ -1548,17 +1423,13 @@ const heldKept = (v) => (Number(v?.tokens) > 0 ? { held: { tokens: Number(v.toke
  *   `messages`: what the exchange composed — a fork's host runs on exactly these
  *   `progress`: how its run goes, from its events; `window`: its run's context window, as its loop measured it;
  *   `held`: messages sent before its run existed, steered into the run once it does; `asking`: the developer's answer
- *   its call waits for, or (`lead`) its lead's to its question — the person's press alone, for what its chat on another
- *   machine asks there (`remote`, that machine's name; s-asks); `leadAsk`: its question to its lead (TG2-D49), from
- *   when it asked until its end is read; `planHeld`: its changes and commands wait for its lead's review of its plan
- *   (TG2-D50); `stoppedBy`: whose stop cut its request, when no run of it could take the stop; `stopAsked`: whose stop was asked, whatever ended the run, and `overtaken` once Filament's own stop ended it first (x55);
+ *   its call waits for — the person's press alone, for what its chat on another machine asks there (`remote`, that
+ *   machine's name; s-asks); `stoppedBy`: whose stop cut its request, when no run of it could take the stop; `stopAsked`: whose stop was asked, whatever ended the run, and `overtaken` once Filament's own stop ended it first (x55);
  *   `shells`: its commands still running, by call; `ran`: the commands it ran to their end, with their exits — a graph
  *   task's record, read from its run's events, never from its words; `progressAt`: when its progress last reached the
- *   events feed, and `progressDue`: a later send of it is set; `look`: what its lead has seen of this run, when its
- *   lead reads along (looks.js), and `unwatch` lets go of the run log's events that feed it; `watch`: a team's worker's
- *   — what its run wrote and ran, as a turn's watch reads them (core/watch.js): for a report that says it checked its
- *   work (TG2-D45) — a graph task's has its graph's check — and a command it failed a third time, which sends it to its
- *   lead (TG2-D59)
+ *   events feed, and `progressDue`: a later send of it is set; `watch`: what its run wrote and ran, as a turn's
+ *   watch reads them (core/watch.js): for a report that says it checked its work (TG2-D45) — a graph task's has its
+ *   graph's check
  */
 /**
  * @typedef {object} ForkBase  what a fork keeps of the main agent's request, so each of its rounds sends the same
@@ -1650,7 +1521,7 @@ const heldKept = (v) => (Number(v?.tokens) > 0 ? { held: { tokens: Number(v.toke
  * @property {string[]} roundIds
  */
 /**
- * @typedef {Omit<Delivery, "spends" | "kind"> & { kind: Delivery["kind"] | "look" | "envelope", look?: import("./looks.js").LookMeta, spentUsd: number, toolCalls: number, roundIds: string[], opened?: boolean }} Taken  a message as
+ * @typedef {Omit<Delivery, "spends" | "kind"> & { kind: Delivery["kind"] | "envelope", spentUsd: number, toolCalls: number, roundIds: string[], opened?: boolean }} Taken  a message as
  *   the turn that takes it reads it: the spend, calls and model calls of the exchanges that turn launched. `look`: a
  *   look at the turn's running workers (HarnessV3-TaskGraph-v2 §12) — made as it is taken, the last of a take, with
  *   what it showed (`look`); it is no delivery, and never waits in an inbox or a queue. `envelope`: a result taken
@@ -1675,24 +1546,19 @@ const heldKept = (v) => (Number(v?.tokens) > 0 ? { held: { tokens: Number(v.toke
  *   (`tokens`, null where the loop weighs none; `forkWeight`), and the MCP tools it declares by name (`names`)
  * @property {(() => CacheSnapshot | null) | null} cache  its newest completed request, and when it went out
  * @property {((evt: any) => void) | null} emit  an event on the turn's timeline, at the round it is in
- * @property {boolean} lead  a team's lead runs it: it follows up on its sub-agents with worker
- * @property {number} launched  how many the turn launched, whatever launched them — its team's tools, its questions to
- *   saved agents, its task graph — kept by the turn, so a worker the registry lets go is still counted
  * @property {(() => number) | null} round  the round the loop is in
  * @property {boolean} closed
  * @property {Set<(what?: string) => void>} wake  a waiting loop's arrival hooks: called when a delivery lands in
  *   `inbox` — with what it is where that is no report: "told", "notice", "letter", or what a graph's word is about
- *   (`cameOf`) — and, with "look", when a look at its workers is due
+ *   (`cameOf`)
  * @property {Set<(id: string) => void>} shown  who took of `inbox` for its agent and may give it back unheard
  *   (`Inbox.onShown`): told the id of a background command whose end the agent was shown another way (`commandShown`)
- * @property {ReturnType<typeof createLooks> | null} looks  its looks at its running workers, when its lead reads along
- * @property {((sa: Subagent) => import("./looks.js").Watched) | null} watched  a running worker as its looks read it
  * @property {() => boolean | null} opens  whether its agent opens envelopes now — it has the envelope tool: another
  *   agent's result and another chat's letter reach it sealed only then; null while the turn does not know yet (a coding
  *   agent's, before its bridge says)
  */
 /**
- * @typedef {{ queue: Delivery[], sealed: Delivery[], envelopes: number, turn: LiveTurn | null, paused: boolean, warm: CacheSnapshot | null, warmTimer: ReturnType<typeof setTimeout> | null, folder: string[], checks: Set<{ done: Promise<void>, abort: AbortController }>, said: Set<string>, backs: Map<string, () => void>, after: (() => void)[], opens?: boolean }} ChainState
+ * @typedef {{ queue: Delivery[], sealed: Delivery[], envelopes: number, turn: LiveTurn | null, paused: boolean, warm: CacheSnapshot | null, warmTimer: ReturnType<typeof setTimeout> | null, folder: string[], said: Set<string>, backs: Map<string, () => void>, after: (() => void)[], opens?: boolean }} ChainState
  *   one session as the registry keeps it (`chains`)
  */
 /**
@@ -1725,33 +1591,21 @@ const heldKept = (v) => (Number(v?.tokens) > 0 ? { held: { tokens: Number(v.toke
  *   (`subagents.envelopes`, EN-D8)
  * @property {() => Promise<void> | null} hold  the developer's paused launches still running: the next round waits
  * @property {() => Promise<void> | null} owed  what the turn may not end before: its own background launches, the
- *   developer's paused ones, what its session's task graph owes it (HarnessV3-TaskGraph G2-7), the folder's checks
- *   after its lead's applies (HarnessV3-TaskGraph-v2 TG2-D55), and a flow its main agent drives In place (OA4)
+ *   developer's paused ones, what its session's task graph owes it (HarnessV3-TaskGraph G2-7), and a flow its main
+ *   agent drives In place (OA4)
  * @property {() => string | null} [owedWhy]  what its wait waits for, as the page says it: its own sub-agents by name,
- *   the folder's checks, the flow it drives; null for a lead, or where only the graph is owed — the wait says
- *   sub-agents
+ *   the flow it drives; null where only the graph is owed — the wait says sub-agents
  * @property {() => Promise<string | void>} arrival  resolves when a delivery is waiting (at once when one already is)
- *   and takes nothing — a wait on sub-agents ends on the first report instead of the last (BUG-12). With "look" when
- *   what woke it is a look that is due, "told" or "letter" where all that waits is the developer's words to one of
+ *   and takes nothing — a wait on sub-agents ends on the first report instead of the last (BUG-12). With "told" or
+ *   "letter" where all that waits is the developer's words to one of
  *   its sub-agents or letters, "notice" for Filament's own word, what a graph's word is about (`about`), "mixed" for
  *   several kinds
  * @property {() => string | undefined} [came]  what waits now, in `arrival`'s words: what a wait its owed work let go of
  *   says came (the nudge map of 11-10)
- * @property {boolean} reads  the turn's lead reads along with its workers: a take may end with a look
- * @property {import("./looks.js").Crewed} [who]  whom its looks show, in its own word: a lead's workers, or the sub-agents
- *   of the agent's task graph
- * @property {() => boolean} due  whether a look is due now
- * @property {() => void} look  asks for a look with the next take, whatever is new: the lead's wait is over
- * @property {() => number | null} pace  the seconds between looks as the session says them now (0: whenever something
- *   is new); null where the lead reads nothing along (TG2-D48)
  * @property {(taken: Taken[]) => void} back  messages a take handed out that the turn never gave its model — a coding
  *   agent's turn that ended first (HarnessV4_Tasks B12): in the inbox again, ahead of what came since, so the
  *   turn's close hands them to whoever reads the session next; what they spent stays counted on the turn that took
- *   them. A look among them puts its marks back, so the next look shows that part again
- * @property {() => string[]} [own]  the sub-agents the turn launched or followed up on in the background, oldest
- *   first: a lead's workers of the turn, whom Filament names after its agent compacted (HarnessV3-TaskGraph-v2 TG2-D56)
- * @property {() => string[]} [coming]  the sub-agents whose report waits here, not taken yet: what Filament tells a lead
- *   of its team after a compaction leaves those reports to the take that follows it, so none is said twice (TG2-D56)
+ *   them
  * @property {() => number} [held]  how many of the graph's ends wait here held for its other workers (the owner's of
  *   11-02): no arrival, yet the next take carries them
  */
@@ -1785,16 +1639,16 @@ const heldKept = (v) => (Number(v?.tokens) > 0 ? { held: { tokens: Number(v.toke
  * @property {string} note  the record's sentence
  */
 /**
- * The loop's door behind `agent` — and, for a team's lead, behind `worker` too: turn.js wraps the team's tools in both.
- * `watch`: a team's lead's list of its workers still running, which its `wait` answers with (HarnessV3-AtHome AH-O5).
+ * The loop's door behind `agent`. `watch`: live one-line status of running sub-agents, for any chat when `wait` times
+ *   out (`{ timedOut: true }`).
  * `batchOver`: the loop has made every call of its batch (`ToolLaunch.batch`), which takes no more — or a coding agent's
  *   launch turn says so of its agent's.
- * @typedef {{ run: (o: ToolLaunch) => Promise<ToolResult>, worker?: (o: ToolLaunch) => Promise<ToolResult>, watch?: () => string, batchOver?: (batch: number) => void }} Subagents
+ * @typedef {{ run: (o: ToolLaunch) => Promise<ToolResult>, watch?: (o?: { timedOut?: boolean }) => string, batchOver?: (batch: number) => void }} Subagents
  */
 
 /**
- * @typedef {{ own: string[], runs: string[], launched?: number }} TurnSoFar  what a pause hands its resume: the background
- *   launches the turn made, its runs, and — a lead's — how many it launched in all (`LiveTurn.launched`)
+ * @typedef {{ own: string[], runs: string[] }} TurnSoFar  what a pause hands its resume: the background launches the turn
+ *   made, and its runs
  */
 
 /**
@@ -1854,11 +1708,11 @@ const madeOf = (list) => (Array.isArray(list) ? list.map(madeOne).filter((m) => 
 /** The reply that sent an exchange, as a launch or a kept thread says it, or null. @param {any} v @returns {SentIn | null} */
 const sentInOf = (v) => (v && typeof v.run === "string" && v.run ? { run: v.run, round: Number.isInteger(v.round) && v.round >= 0 ? v.round : null } : null);
 /**
- * The reply of the turn that launches an exchange (HarnessV4_OneAgent_Plan L47): its run, and its round — a lead's call
- * names its own, else the turn's now. None where no turn's call launched it.
+ * The reply of the turn that launches an exchange (HarnessV4_OneAgent_Plan L47): its run, and the turn's round now. None
+ * where no turn's call launched it.
  * @param {LaunchParent | null} parent @returns {SentIn | null}
  */
-const sentInBy = (parent) => (parent ? sentInOf({ run: parent.live.runId, round: Number.isInteger(parent.round) ? parent.round : parent.live.round?.() ?? null }) : null);
+const sentInBy = (parent) => (parent ? sentInOf({ run: parent.live.runId, round: parent.live.round?.() ?? null }) : null);
 /** The fields of the agent tool that name a sub-agent's model and its effort (HarnessV4_Tasks E23): a launch's alone. */
 const MODEL_FIELDS = Object.freeze(["model", "provider", "effort"]);
 /** A kept effort as a sub-agent holds it, or null where the record holds none that reads. @param {any} e @returns {SubagentEffort | null} */
@@ -1901,7 +1755,7 @@ const askedStop = (o) => o?.stoppedBy === "lead" || o?.stoppedBy === "agent";
  * What a stop of the agent tool's cannot carry (ag-stop): every field of a launch, a follow-up, an apply or a list, in
  * the order the tool gives them. Its call's own line (`description`) and `run_in_background` say nothing to refuse.
  */
-const STOP_ALONE = Object.freeze(["prompt", "subagent_type", "saved_agent", ...MODEL_FIELDS, "apply_changes", "overlap", "mark_applied", "sync", "task", "context", "changes", "list_models", "machine", "cwd", "list_machines"]);
+const STOP_ALONE = Object.freeze(["prompt", "subagent_type", "saved_agent", ...MODEL_FIELDS, "apply_changes", "overlap", "reason", "mark_applied", "sync", "task", "context", "changes", "check", "list_models", "machine", "cwd", "list_machines"]);
 /**
  * How a run's compaction was made, in the words of the lead's watch: the loop's recovery from a provider's refusal, the
  * developer's Compact, or the compaction line — with the model that wrote the summary when the event names one.
@@ -2021,9 +1875,8 @@ const copyHolds = (wt = null) => {
 const workNote = (who, holds = copyHolds()) =>
   `[Filament: you work in your own git worktree — a copy of the project as it stood when you were launched, uncommitted changes included — not in the developer's folder. Nothing you change reaches their folder until ${who} or the developer applies your work, so name every file you changed in your report. ${holds}]`;
 const WORK_NOTE = workNote("the main agent");
-const WORKER_WORK_NOTE = workNote("the team's lead");
 /**
- * What a graph task's sub-agent in its own worktree reads ahead of its brief — a team's worker's too: Filament merges
+ * What a graph task's sub-agent in its own worktree reads ahead of its brief: Filament merges
  * its work as it reports, after its review when the task has one (G3-3). @param {string} [holds]
  */
 const taskWorkNote = (holds = copyHolds()) =>
@@ -2035,12 +1888,12 @@ const copyNote = (holds = copyHolds()) =>
 const COPY_NOTE = copyNote();
 /**
  * The worktree note a sub-agent reads, its copy's dependency folders named (`copyHolds`): a copy's that keeps nothing
- * (`copy`), a graph task's (`task`), a team's worker's (`team`), else one whose work the main agent applies.
- * @param {{ work: { wt: Parameters<typeof copyHolds>[0] } | null }} sa @param {{ copy: boolean, task: boolean, team: boolean }} o
+ * (`copy`), a graph task's (`task`), else one whose work the main agent applies.
+ * @param {{ work: { wt: Parameters<typeof copyHolds>[0] } | null }} sa @param {{ copy: boolean, task: boolean }} o
  */
-const workNoteOf = (sa, { copy, task, team }) => {
+const workNoteOf = (sa, { copy, task }) => {
   const holds = copyHolds(sa.work?.wt || null);
-  return copy ? copyNote(holds) : task ? taskWorkNote(holds) : workNote(team ? "the team's lead" : "the main agent", holds);
+  return copy ? copyNote(holds) : task ? taskWorkNote(holds) : workNote("the main agent", holds);
 };
 /**
  * Whether a builder's copy holds the files Git LFS keeps as their pointers (Phase 0 of the owner's 11-09 plan for big
@@ -2093,26 +1946,10 @@ const twinNoted = (sa) => (sa.work?.wt?.workdir ? [twinNote(sa.work.wt.workdir, 
 /**
  * Filament's note of what a worker's brief, or its card (AG-267), lets it run without anyone's answer
  * (HarnessV3-TaskGraph-v2 TG2-D44): only in a worktree of its own, where its grants hold — none, or [the note].
- * A graph task's worker under the session's agent hears of its task, and of the agent (V2-1); a team's worker given its
- * team's check, of its team (the plan's p6).
- * @param {{ grants: import("./grants.js").Grants | null, work: { wt: unknown } | null, task: { id: string } | null, team: { check?: string } | null }} sa
+ * A graph task's worker under the session's agent hears of its task, and of the agent (V2-1).
+ * @param {{ grants: import("./grants.js").Grants | null, work: { wt: unknown } | null, task: { id: string } | null }} sa
  */
-const grantsNoted = (sa) => (sa.grants && sa.work?.wt ? [grantsNote(sa.grants, { task: !!sa.task, agent: !!sa.task && !sa.team, team: sa.team?.check ?? null })] : []);
-/**
- * Filament's note to a worker whose lead reviews its plan (HarnessV3-TaskGraph-v2 TG2-D50), right ahead of its brief:
- * what to send, and what waits for its lead's go.
- */
-const PLAN_REVIEW_NOTE =
-  "[Filament: your lead reviews your plan before you change anything. Read what you need, then send your plan with ask_lead's plan: the files you will change, the steps in order, and how you will prove it done. A question you have goes in question, as always: your plan still waits after its answer. Until your lead answers go to your plan, your changes and commands are refused, and your reads run. Your lead's other words to your plan are its corrections: follow them, and send the plan again. With no answer 3 minutes after you sent it, go on with your plan.]";
-/**
- * What a report says of the messages its sub-agent never read, to the one that sent them — its lead, or the agent that
- * planned its task (HarnessV3-TaskGraph-v2 TG2-D16, TG2-D32). "" for none.
- * @param {readonly string[] | undefined} unread
- */
-export const unreadWords = (unread) =>
-  unread?.length
-    ? `\n\nIt ended without reading ${unread.length === 1 ? "your message" : `${unread.length} messages of yours`}, so neither its work nor this report takes ${unread.length === 1 ? "it" : "them"} into account:\n${unread.map((t) => `- ${t}`).join("\n")}`
-    : "";
+const grantsNoted = (sa) => (sa.grants && sa.work?.wt ? [grantsNote(sa.grants, { task: !!sa.task })] : []);
 /**
  * What a fork reads ahead of its task: the conversation above is its own, and from here on it is a sub-agent — the main
  * agent's rule to plan, in the system prompt it shares, not its own (the bug hunt of 11-08).
@@ -2183,7 +2020,7 @@ const SUBAGENT_ID = /^sa_[0-9a-f]{8}$/;
 /** What a follow-up of one that never ran is told: its copy failed, so it has no context to go on in. */
 const NEVER_RAN = "It never ran: launch it again, without agent_id, once its copy can be made.";
 
-export const SUBAGENT_NOTES = Object.freeze({ worktree: WORK_NOTE, workerWorktree: WORKER_WORK_NOTE, taskWorktree: TASK_WORK_NOTE, copy: COPY_NOTE, copyAgain: COPY_AGAIN_NOTE, fork: FORK_NOTE, steerFork: STEER_FORK_NOTE, forkWorktree: forkWorkNote("<its worktree folder>"), agentWorktree: agentWorkNote, loopWorktree: (/** @type {string} */ workdir, /** @type {string} */ folder) => twinNote(workdir, folder, "loop"), forkOwnCall: FORK_OWN_CALL, forkOtherCall: FORK_OTHER_CALL, planReview: PLAN_REVIEW_NOTE });
+export const SUBAGENT_NOTES = Object.freeze({ worktree: WORK_NOTE, taskWorktree: TASK_WORK_NOTE, copy: COPY_NOTE, copyAgain: COPY_AGAIN_NOTE, fork: FORK_NOTE, steerFork: STEER_FORK_NOTE, forkWorktree: forkWorkNote("<its worktree folder>"), agentWorktree: agentWorkNote, loopWorktree: (/** @type {string} */ workdir, /** @type {string} */ folder) => twinNote(workdir, folder, "loop"), forkOwnCall: FORK_OWN_CALL, forkOtherCall: FORK_OTHER_CALL });
 
 /**
  * A sub-agent's change as a reviewer reads it (HarnessV3-AtHome P2, HarnessV3-TaskGraph G3-3): the diff of its work,
@@ -2388,6 +2225,7 @@ const remoteRefusal = (input, followed) => {
   if (String(input?.saved_agent ?? "").trim()) return "a saved agent runs on this machine — leave saved_agent out, or machine";
   if (String(input?.task ?? "").trim()) return "a graph task's helper works on this machine — leave task out, or machine";
   if (String(input?.provider ?? "").trim()) return "provider names one of this machine's providers — name the model as that machine lists it (list_models with machine), and leave provider out";
+  if (input?.check != null) return "check runs in a local worktree on this machine — leave check out, or machine";
   if (view && view !== "none") return `a sub-agent on another machine starts from its brief alone: ${view === "fork" ? "a fork copies this chat's request" : "a view of this chat"} stays on this machine — leave context out`;
   return "";
 };
@@ -2626,8 +2464,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * over — kept while the provider may still cache it (dropped when its lifetime runs out), for Enhance. `paused`: its
    * last turn let go of its door on a pause (a lead's question or permission), so its resume comes, and a worker's
    * question waits for it (HarnessV3-TaskGraph-v2 TG2-D58). `folder`: the commands that passed in the folder's check
-   * after its lead's applies, which guard the next (TG2-D55) — in memory: a restart forgets them; `checks`: its lead's
-   * applies still in line or checked, each with its end and the hand that cuts it. `said`: the saved agents the
+   * after its graph's merges, which guard the next (TG2-D55) — in memory: a restart forgets them. `said`: the saved agents the
    * developer's newest message names in plain words — the session's agent may ask or send them though its session does
    * not name them (`heard`). `sealed`: the results its loop took sealed and has not opened, oldest first, each with its
    * number — kept with the queue through a restart (HarnessV4_Envelopes_Plan EN1); `envelopes`: the newest number given.
@@ -2678,7 +2515,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       // What its loop took sealed before the restart stays sealed, in its order (HarnessV4_Envelopes_Plan EN1).
       const sealed = kept.filter((d) => d.envelope);
       const envelopes = sealed.reduce((n, d) => Math.max(n, Number(d.envelope) || 0), 0);
-      chains.set(id, (c = { queue: kept.filter((d) => !d.envelope), sealed, envelopes, turn: null, paused: false, warm: null, warmTimer: null, folder: [], checks: new Set(), said: new Set(heardKept(id)), backs: new Map(), after: [] }));
+      chains.set(id, (c = { queue: kept.filter((d) => !d.envelope), sealed, envelopes, turn: null, paused: false, warm: null, warmTimer: null, folder: [], said: new Set(heardKept(id)), backs: new Map(), after: [] }));
     }
     return c;
   };
@@ -2794,7 +2631,6 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     ...(sa.effort ? { effort: sa.effort } : {}),
     ...(sa.wire ? { wire: sa.wire } : {}),
     list: sa.list,
-    ...(sa.crew?.length ? { crew: sa.crew } : {}),
     description: sa.description,
     cwd: sa.cwd,
     mode: sa.mode,
@@ -2851,7 +2687,6 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     ...(sa.checked ? { checked: sa.checked } : {}),
     ...(sa.folderRed ? { folderRed: sa.folderRed } : {}),
     ...(sa.folderUndone ? { folderUndone: sa.folderUndone } : {}),
-    ...(sa.attempt ? { attempt: attemptOf(sa.attempt) } : {}),
     ...(sa.task || sa.taskWas ? { task: sa.task?.id || String(sa.taskWas) } : {}),
     ...(sa.hunts ? { hunts: sa.hunts } : {}),
     ...(sa.hunted ? { hunted: sa.hunted } : {}),
@@ -2952,16 +2787,12 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       effort: effortKept(t.effort),
       wire: typeof t.wire === "string" && t.wire ? t.wire : null,
       list: t.list === "workers" ? "workers" : "side",
-      // A team's worker goes on down its team's rows after a restart too (the review of 3664a7358).
-      crew: Array.isArray(t.crew) && t.crew.length ? t.crew.filter((r) => r && typeof r.model === "string").map((r) => ({ model: r.model, ...(typeof r.effort === "string" && r.effort ? { effort: r.effort } : {}) })) : null,
       seat: t.seat ? { pooled: true, named: t.seat.named === true, skipped: (Array.isArray(t.seat.skipped) ? t.seat.skipped : []).map((k) => ({ model: String(k.model), why: String(k.why) })) } : null,
       models: modelsKept(t.models),
       description: t.description,
       cwd: t.cwd,
       files: null,
       grants: t.grants ? withCardRuns(t.grants.card, grantsOf({ check: t.grants.check, may_run: t.grants.mayRun })) : null,
-      // Its launch's run is gone: its next message is a follow-up, which no plan's review holds.
-      planReview: false,
       mode: t.mode || null,
       // A thread kept before its reads were kept apart reads as its mode says, as it did.
       readsAs: t.readsAs === undefined ? t.mode || null : t.readsAs || null,
@@ -2999,7 +2830,6 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       folderRed: t.folderRed?.head ? { command: String(t.folderRed.command || ""), exit: typeof t.folderRed.exit === "number" ? t.folderRed.exit : null, head: String(t.folderRed.head) } : null,
       folderUndone: t.folderUndone?.command ? { command: String(t.folderUndone.command), exit: typeof t.folderUndone.exit === "number" ? t.folderUndone.exit : null } : null,
       folderBacks: 0,
-      attempt: t.attempt?.group ? { group: String(t.attempt.group), n: Number(t.attempt.n) || 1, of: Number(t.attempt.of) || 1, won: t.attempt.won === true, dropped: t.attempt.dropped ? String(t.attempt.dropped) : null } : null,
       run: null,
       // One on another machine goes on in its chat there — from what of its conversation here that chat read, where
       // that is kept (`held`), and from its next message alone where it is not.
@@ -3666,11 +3496,10 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     return h?.note ? `\n\n[Filament: no change was handed to it as a patch — ${h.note}.${hint && h.source === "turn" ? ' What this turn has changed so far is changes: "running".' : ""}]` : "";
   };
   /**
-   * What the main agent reads about the work, after the report. `reads`: a lead that reads along is told it can read
-   * the change before it applies it (TG2-D17).
-   * @param {Subagent} sa @param {{ reads?: boolean }} [o]
+   * What the main agent reads about the work, after the report.
+   * @param {Subagent} sa
    */
-  const workText = (sa, { reads = false } = {}) => {
+  const workText = (sa) => {
     // One on another machine changed that machine's folder alone (the remote-agents plan's s-launch): a folder that
     // machine may have named, said in its words (`wordsThere`); in a copy made for it, what it changed comes back here
     // as its work (cp-back), applied as a local one's is but for a rebase, which does not reach that copy.
@@ -3686,8 +3515,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       // What the bring back left there, by why, count and name: never "changed nothing" over a file it made there.
       const stays = tw.left?.length ? `What it made or changed there that stays in that copy, not brought here: ${leftLine(tw.left)}.` : "";
       if (!tw.files.length) return tw.applied.length ? (stays ? `\n\n${stays}` : "") : stays ? `\n\n${at}, and nothing it changed came back here. ${stays}` : `\n\n${at}, and changed nothing.`;
-      const tool = followTool(sa);
-      return `\n\n${at}, and what it changed came back here, not into your folder yet: ${filesLine(tw.files)}. To apply it, call ${tool} with agent_id "${sa.id}" and apply_changes: true — a file you changed meanwhile is merged with yours; where changes overlap, overlap says what happens ("markers" or "mine"), and left out nothing is applied.${reads ? ` To read it first, call ${tool} with agent_id "${sa.id}" and show_changes: true.` : ""} The developer can apply it too.${stays ? ` ${stays}` : ""}`;
+      return `\n\n${at}, and what it changed came back here, not into your folder yet: ${filesLine(tw.files)}. To apply it, call agent with agent_id "${sa.id}" and apply_changes: true — a file you changed meanwhile is merged with yours; where changes overlap, overlap says what happens ("markers" or "mine"), and left out nothing is applied. The developer can apply it too.${stays ? ` ${stays}` : ""}`;
     }
     if (sa.remote?.copy) return `\n\nIt worked on ${sa.remote.machine.name}, in its own copy of ${wordsThere(sa.remote.copy.project, 120)} there (${wordsThere(sa.remote.cwd, 200)}): what it changed stays in that copy, not in your folder.`;
     if (sa.remote) return `\n\nIt worked on ${sa.remote.machine.name}, in ${wordsThere(sa.remote.cwd, 200)}: what it changed is there, not in your folder — have it commit its own change alone, on a branch of its own, and push that branch, then fetch it here.`;
@@ -3695,10 +3523,9 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     if (!w) return sa.may === "copy" && !sa.shares ? "\n\nIt ran in its own copy of the project, given back now: nothing it changed there is in your folder, or kept." : "";
     if (w.error) return `\n\nIt worked in its own git worktree, and its work could not be captured (${w.error}); the folder is kept at ${w.wt?.workdir || "(gone)"}.`;
     if (!w.files.length) return w.applied.length ? "" : "\n\nIt worked in its own git worktree and changed nothing.";
-    const tool = followTool(sa);
-    // What overlaps edits in the folder: the agent's way on, by overlap (11-09) — a lead's, checked, sends it back alone.
-    const overlap = tool === "worker" ? `nothing is applied unless overlap: "send_back" sends it back to redo it,` : `overlap says what happens ("markers", "mine" or "send_back"), and left out nothing is applied`;
-    return `\n\nIt worked in its own git worktree, so its changes are not in your folder yet: ${filesLine(w.files)}. To apply them, call ${tool} with agent_id "${sa.id}" and apply_changes: true — a file you changed meanwhile is merged with yours; where changes overlap, ${overlap} and you hear which files.${reads ? ` To read them first, call ${tool} with agent_id "${sa.id}" and show_changes: true.` : ""} The developer can apply them too.`;
+    // What overlaps edits in the folder: the agent's way on, by overlap (11-09).
+    const overlap = `overlap says what happens ("markers", "mine" or "send_back"), and left out nothing is applied`;
+    return `\n\nIt worked in its own git worktree, so its changes are not in your folder yet: ${filesLine(w.files)}. To apply them, call agent with agent_id "${sa.id}" and apply_changes: true — a file you changed meanwhile is merged with yours; where changes overlap, ${overlap} and you hear which files. The developer can apply them too.`;
   };
   /**
    * Where a sub-agent's pending work is: its worktree state while the registry knows it, else the repository's refs
@@ -3822,39 +3649,6 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     return t && !t.closed ? t : null;
   };
   /**
-   * The lead's turn, as a team's call names it (HarnessV3-AtHome AH-O10): the team's tools hand plain JSON — the turn's
-   * run and the call — and the registry finds the turn itself. The worker's events land on the lead's timeline at the
-   * round the call was made in, as the loop stamps an agent call's: the call's own where it names one, else the
-   * turn's now. Null when that turn is not the session's running one.
-   * @param {string} chainId @param {LeadCall} lead @returns {LaunchParent | null}
-   */
-  const leadParent = (chainId, lead) => {
-    const live = liveTurnOf(chainId);
-    if (!live || live.runId !== lead.runId) return null;
-    const at = lead.round ?? live.round?.() ?? 0;
-    return { live, toolUseId: lead.callId, emit: (e) => live.emit?.({ ...e, round: at }), signal: null, stopSignal: null, round: at };
-  };
-  /**
-   * The lead's turn a launch is counted by (the plan's p6), or null: the lead's turn the launch runs under — a worker, attempts, a saved agent it asks — or, for a task of the session's graph, the lead's turn that
-   * runs as it launches. The developer's own launches and one that starts by itself count against none.
-   * @param {string} chainId @param {LaunchSpec} spec @param {LaunchParent | null} parent @returns {LiveTurn | null}
-   */
-  const countedBy = (chainId, spec, parent) => {
-    if (spec.origin !== "agent") return null;
-    const live = parent ? parent.live : spec.task ? liveTurnOf(chainId) : null;
-    return live?.lead ? live : null;
-  };
-  /**
-   * The tool the session's loop follows up on a sub-agent with, as its report and its work's words name it: a team's
-   * lead has worker, a coding agent agent. The turn running now says which; with none, the sub-agent's own kind does —
-   * a worker's report waits for a lead.
-   * @param {Subagent} sa
-   */
-  const followTool = (sa) => {
-    const t = liveTurnOf(sa.chainId);
-    return (t ? t.lead : !!sa.team) ? "worker" : "agent";
-  };
-  /**
    * What a fork starts from: the request of the turn launching it, as it stands (the agent's own launch), else the
    * session's running turn's, else its last turn's newest request while Filament keeps it — the provider's cache
    * lifetime. Refused in words when there is none. `tokens`: what the fork carries, weighed as a graph task's fork is
@@ -3920,27 +3714,14 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   /**
    * The ids of a session's sub-agents at work whose end comes to its main agent, the oldest first: those whose report
    * comes to it — not the person's own kept aside, nor one that started by itself — and a graph's tasks, whose ends its
-   * runner tells it. `workers` false: not a team's worker, whose lead hears its team in words of its own (`openWork`).
-   * @param {string} chainId @param {{ workers?: boolean }} [o] @returns {string[]}
+   * runner tells it. @param {string} chainId @returns {string[]}
    */
-  const workingFor = (chainId, { workers = true } = {}) => {
+  const workingFor = (chainId) => {
     const id = String(chainId || "");
     return [...subs.values()]
-      .filter((s) => s.chainId === id && s.status === "running" && (workers || !s.team) && (!!s.task || (s.deliver && !s.aside && s.origin !== "self" && s.run?.detached !== "aside")))
+      .filter((s) => s.chainId === id && s.status === "running" && (!!s.task || (s.deliver && !s.aside && s.origin !== "self" && s.run?.detached !== "aside")))
       .sort((a, b) => a.startedAt - b.startedAt)
       .map((s) => s.id);
-  };
-
-  /**
-   * The team that leads a session now, by its key, as its settings say it (`engine.mode`, with `engine.team` its key or
-   * its name as written); null where its agent answers — every chat's but a team's own while Settings › Experimental's
-   * Teams switch is off (core/teams-on.js `leadingTeams`).
-   * @param {string} chainId
-   */
-  const leadsNow = (chainId) => {
-    const e = sessionEngineOf(settingsOf(chainId).doc);
-    if (e.mode !== "team") return null;
-    return teamsOn(config()) || ctx?.session(chainId)?.kind === "team" ? teamKey(e.team) : null;
   };
 
   /**
@@ -3969,11 +3750,10 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * A sub-agent for the surfaces. The list's form clips each prompt and report for the cards; the whole form (one
    * sub-agent's viewer) carries them entire, with the context its first message opened with. `head`: the page's list,
    * each clipped to HEAD_CHARS, and an exchange whose words were clipped says so (`promptHead`, `reportHead`: a head, not the whole — never `subagent-end`'s `reportCut`, a cut at CARD_CHARS).
-   * @param {Subagent} sa @param {{ whole?: boolean, leads?: string | null, head?: boolean, unread?: Set<string> | null }} [o]  `leads`: the team that
-   *   leads its session now (`leadsNow`), read once for a list; `unread`: the reports its main agent has not read
+   * @param {Subagent} sa @param {{ whole?: boolean, head?: boolean, unread?: Set<string> | null }} [o]  `unread`: the reports its main agent has not read
    *   (`reportsUnread`), read once for a list
    */
-  const publicOf = (sa, { whole = false, leads = leadsNow(sa.chainId), head = false, unread = null } = {}) => {
+  const publicOf = (sa, { whole = false, head = false, unread = null } = {}) => {
     const last = sa.exchanges.at(-1) || null;
     const chars = whole ? Infinity : head ? HEAD_CHARS : CARD_CHARS;
     // Where its calls go: the provider its newest call was sent to (`callsOn`), by its id and its name, and the model it
@@ -4001,7 +3781,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       // `charge`: its team leads its session now — a change of its that waits is its lead's to apply, which Now files
       // under the lead; a team's worker left behind when the chat went back to its agent has none. `model`: the model
       // its seat names, as it was launched, which its page sets beside the one it runs on.
-      team: sa.team ? { key: sa.team.key, name: sa.team.name, role: sa.team.role, place: sa.team.place ?? null, ...(sa.team.seat ? { seat: sa.team.seat } : {}), ...(sa.team.model ? { model: sa.team.model } : {}), ...(leads && (leads === sa.team.key || leads === teamKey(sa.team.name)) ? { charge: /** @type {const} */ (true) } : {}) } : null,
+      team: sa.team ? { key: sa.team.key, name: sa.team.name, role: sa.team.role, place: sa.team.place ?? null, ...(sa.team.seat ? { seat: sa.team.seat } : {}), ...(sa.team.model ? { model: sa.team.model } : {}) } : null,
       card: { tag: sa.card.tag, name: sa.card.name },
       // The graph task it does — or did, given back after a restart with its change waiting (10-28).
       task: sa.task ? sa.task.id : sa.taskWas || null,
@@ -4089,8 +3869,6 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       // The folder's check that undid its lead's last apply of the change that waits, sent back since or not: a reason
       // may carry it (TG2-D55).
       folderUndone: sa.work?.files.length ? sa.folderUndone : null,
-      // Which attempt at its brief it is (TG2-D53): the Team view folds the others under the winner's card.
-      attempt: sa.attempt ? attemptOf(sa.attempt) : null,
       startedAt: sa.startedAt,
       endedAt: last?.endedAt ?? null,
       runId: last?.runId ?? null,
@@ -4235,107 +4013,6 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     run.progressDue = true;
     later(send, wait);
   };
-  /**
-   * A team's worker whose same command failed a third time is sent to its lead (HarnessV3-TaskGraph-v2 TG2-D59): Filament's
-   * note on its run, read at its next step — once per command, as its watch says that sign once — where its lead's turn
-   * runs, or is paused for its resume, so a question would reach it.
-   * @param {Subagent} sa @param {string} command
-   */
-  const stuck = (sa, command) => {
-    const c = chainState(sa.chainId);
-    const runId = sa.exchanges.at(-1)?.runId;
-    if ((!c.turn && !c.paused) || !runId || !runs) return;
-    const steered = runs.steer(runId, { kind: "note", text: stuckWords(command), from: FILAMENT });
-    if (!steered.ok) log("warn", `sub-agent ${sa.id}: Filament's word that it is stuck on \`${clip(command, 80)}\` did not reach its run (${steered.error})`);
-  };
-
-  /**
-   * A worker's question at its session's door that its lead has not taken yet leaves it (HarnessV3-TaskGraph-v2
-   * TG2-D58): it was answered — the developer was first — or it ended, and its lead is not asked a settled question.
-   * @param {Subagent} sa @param {number} n  its number
-   */
-  const unasked = (sa, n) => {
-    const c = chains.get(sa.chainId);
-    if (!c) return;
-    const other = (/** @type {Delivery} */ d) => !(d.kind === "ask" && d.from === sa.id && d.ask === n);
-    const before = c.queue.length + (c.turn?.inbox.length ?? 0);
-    c.queue = c.queue.filter(other);
-    if (c.turn) c.turn.inbox = c.turn.inbox.filter(other);
-    if (c.queue.length + (c.turn?.inbox.length ?? 0) < before) persist(sa.chainId);
-  };
-  /**
-   * A worker's question to its lead ends (HarnessV3-TaskGraph-v2 TG2-D49): answered — by its lead or the developer,
-   * whichever was first — no answer, its lead's turn having ended or, for its plan, its 3 minutes passed (TG2-D58), or
-   * its stop. Once: what comes after finds it settled. Its lead's timeline hears it, and the call that waits for it
-   * reads it at once; else the worker's next call, which names it.
-   * @param {Subagent} sa @param {NonNullable<Subagent["run"]>} run @param {LeadAsk} q
-   * @param {"answered" | "none" | "stopped"} how @param {import("./loop.js").AskAnswer | null} [a]
-   */
-  const endLead = (sa, run, q, how, a = null) => {
-    if (q.done) return;
-    q.done = how;
-    if (a) q.answer = { text: a.text, by: a.by === "lead" ? "lead" : "developer", go: a.go === true };
-    run.asking = null;
-    run.progress.asking = null;
-    askSaid(sa, q.n, false);
-    unasked(sa, q.n);
-    // Its plan's go — its lead's or the developer's, `go: true`, never read from their words — or no answer in its 3
-    // minutes lets its changes run (TG2-D50). Other words are corrections: the hold stays, for its plan again.
-    if (q.plan && (how === "none" || q.answer?.go === true)) {
-      run.planHeld = false;
-      run.progress.held = false;
-    }
-    toParent(sa, { type: "subagent-ask-end", agentId: sa.id, to: "lead", answered: how === "answered", ...(q.answer ? { by: q.answer.by, words: q.answer.text } : {}), ...(q.plan ? { plan: true } : {}) });
-    changed(sa);
-    progressed(sa);
-    for (const fn of [...q.wake]) fn();
-  };
-  /**
-   * A worker's question as its lead's door says it (HarnessV3-TaskGraph-v2 TG2-D58): who asks, by the number its answer
-   * names, its words and its options, its pick first — and how to answer it. @param {Subagent} sa @param {LeadAsk} q
-   */
-  const askedText = (sa, q) =>
-    `[Filament: your ${sa.team?.role || "worker"} ${sa.id} ("${sa.description}"${sa.attempt ? `, attempt ${sa.attempt.n} of ${sa.attempt.of}` : ""}) asks you (ask ${q.n}), and waits for your answer:\n${q.question}${q.options.length ? `\nIts options, its pick first: ${q.options.join(" · ")}` : ""}\n\nAnswer it with worker: agent_id "${sa.id}", ask ${q.n} and answer.]`;
-  /**
-   * A question's end, as the worker reads it. `held`: a question of a worker whose plan is still to come (TG2-D50) — its
-   * changes wait on, which its words say. @param {LeadAsk} q @param {NonNullable<Subagent["run"]>} run @returns {LeadAnswer}
-   */
-  const leadEnd = (q, run) => {
-    const of = { n: q.n, options: q.options, plan: q.plan, ...(!q.plan && run.planHeld ? { held: /** @type {const} */ (true) } : {}) };
-    if (q.done === "answered" && q.answer) return { ok: true, ...of, how: "answered", text: q.answer.text, by: q.answer.by, ...(q.plan ? { go: q.answer.go === true } : {}) };
-    return { ok: true, ...of, how: q.done === "none" ? "none" : "stopped" };
-  };
-  /**
-   * The worker's call waits for its question's end, and reads it — then the question is the worker's no more. A call that
-   * may hold only so long (`withinMs`, a coding agent's) answers "later" then, the question still open; the signal —
-   * the loop's stop, the call's hang-up — is its stop.
-   * @param {Subagent} sa @param {NonNullable<Subagent["run"]>} run @param {LeadAsk} q
-   * @param {{ withinMs: number, signal: AbortSignal | null }} o
-   * @returns {Promise<LeadAnswer>}
-   */
-  const waitLead = (sa, run, q, { withinMs, signal }) =>
-    new Promise((resolve) => {
-      let over = false;
-      /** @param {LeadAnswer} r */
-      const end = (r) => {
-        if (over) return;
-        over = true;
-        q.wake.delete(read);
-        signal?.removeEventListener("abort", onAbort);
-        resolve(r);
-      };
-      const read = () => {
-        if (run.leadAsk === q) run.leadAsk = null;
-        end(leadEnd(q, run));
-      };
-      const onAbort = () => endLead(sa, run, q, "stopped");
-      if (q.done) return read();
-      q.wake.add(read);
-      if (signal?.aborted) return onAbort();
-      signal?.addEventListener("abort", onAbort, { once: true });
-      if (withinMs > 0) later(() => end({ ok: true, n: q.n, how: "later", waited: now() - q.at, options: q.options, plan: q.plan }), withinMs);
-    });
-
   /** The edit and write calls of a sub-agent's conversation by id, read once for its length (`callChange`): its live
    *  one grows as it works. @type {WeakMap<any[], { n: number, calls: Map<string, { name: string, input: any }> }>} */
   const convoEdits = new WeakMap();
@@ -4354,7 +4031,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   };
   /**
    * A run's events after its event `from`, from the oldest its log holds where that is 0: page by page, so a long run's
-   * newest are never cut. A lead's looks read only what a worker's log gained since the last (looks.js).
+   * newest are never cut.
    * @param {string | null} runId @param {number} [from]
    */
   const runEvents = (runId, from = 0) => {
@@ -4368,38 +4045,6 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       since = Number(page[page.length - 1].n) || since + page.length;
     }
   };
-  /**
-   * The messages of its lead's a worker's run ended without reading (TG2-D16), in their words: those steered into its
-   * run that its loop never read, and those held for a run that never came. Known only where the lead reads along: the
-   * worker's mark counts what its run read.
-   * @param {NonNullable<Subagent["run"]>} run @param {string | null | undefined} runId
-   */
-  const unreadOf = (run, runId) => {
-    const m = run.look;
-    if (!m) return [];
-    const held = run.held.filter((h) => ownMessage(h.from)).map((h) => h.text);
-    if (!m.lead.unread || !runId) return held;
-    const queued = runEvents(runId)
-      .filter((e) => e.type === "steer" && e.kind === "note" && ownMessage(e.from) && m.sent.has(String(e.id)))
-      .map((e) => String(e.text || ""));
-    return [...queued, ...held];
-  };
-  /**
-   * What a worker's progress says of its lead's reading (TG2-D22): its signs since the lead's last look, and the
-   * lead's messages it has read and not yet. → whether either moved.
-   * @param {NonNullable<Subagent["run"]>} run
-   */
-  const readInto = (run) => {
-    const m = run.look;
-    if (!m) return false;
-    const p = run.progress;
-    const signs = m.fresh.map((s) => ({ kind: s.kind, round: s.round, words: s.words }));
-    const same = p.lead?.read === m.lead.read && p.lead?.unread === m.lead.unread && JSON.stringify(p.signs || []) === JSON.stringify(signs);
-    p.signs = signs;
-    p.lead = { read: m.lead.read, unread: m.lead.unread };
-    return !same;
-  };
-
   /**
    * Into the session's running turn, else its queue for the next turn. `wait`: the queue even while a turn runs — it is
    * for the developer's next message (BW-8), whose turn opens with the queue, or whose note hands it to the running
@@ -4466,8 +4111,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   };
 
   /**
-   * The workers whose batch is over (the plan's p6): its merged findings went to their lead with its last report, or it
-   * had none to merge. A later report of one is said as itself, and a later wave of their role is a batch of its own.
+   * The workers whose batch is over (the plan's p6): its merged findings went to the agent with its last report, or it
+   * had none to merge. A later report of one is said as itself, and a later wave of their card is a batch of its own.
    * @type {WeakSet<Subagent>}
    */
   const settled = new WeakSet();
@@ -4480,9 +4125,9 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     return reports.find((t) => findingsOf(t)) ?? reports[0] ?? "";
   };
   /**
-   * The findings of a lead's workers of one role, merged for it once (the plan's p6: core/beside.js `mergeFindings`):
-   * a batch is the workers of `sa`'s role its lead's run launched that no batch before took — a worker's run is the one
-   * its first exchange was sent in. When `sa`, whose outcome is `o`, is the last of its batch to report, the batch is
+   * The findings of the agent's workers of one card, merged for it once (the plan's p6: core/findings.js
+   * `mergeFindings`): a batch is the workers of `sa`'s card the agent's run launched that no batch before took — a
+   * worker's run is the one its first exchange was sent in. A Bug Hunter's hunters, launched side by side, are one. When `sa`, whose outcome is `o`, is the last of its batch to report, the batch is
    * over; where two or more of them ended a hunt's list, Filament's words with the merged list, each finding "found by
    * N" where N of them reported it — a check's verdicts are never merged — else "". A report after its batch is over
    * carries none. An absolute path is read from the folders they worked in.
@@ -4490,16 +4135,16 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    */
   const mergedFor = (sa, o) => {
     const run = sa.exchanges[0]?.sentIn?.run;
-    if (!sa.team || sa.origin !== "agent" || !run || settled.has(sa)) return "";
-    const role = sa.team.role;
-    const batch = [...subs.values()].filter((s) => s.chainId === sa.chainId && s.team?.role === role && s.exchanges[0]?.sentIn?.run === run && !settled.has(s));
+    if (sa.origin !== "agent" || sa.task || !run || settled.has(sa)) return "";
+    const tag = sa.card.tag;
+    const batch = [...subs.values()].filter((s) => s.chainId === sa.chainId && s.origin === "agent" && !s.task && s.card.tag === tag && s.exchanges[0]?.sentIn?.run === run && !settled.has(s));
     if (batch.some((s) => s !== sa && s.status === "running")) return "";
     for (const s of batch) settled.add(s);
     // Their findings are their words inside Filament's: with no notice of Filament's in them (core/notices.js).
     const reports = batch.map((s) => ({ by: s.id, text: unnoticed(listedReport(s, s === sa ? o : null)) }));
     const roots = [...new Set(batch.flatMap((s) => [s.cwd, s.work?.wt?.workdir || ""]).filter(Boolean))];
     const m = mergeFindings(reports, { roots });
-    return m.workers >= 2 ? mergedWords({ role, workers: m.workers, items: m.items }) : "";
+    return m.workers >= 2 ? mergedWords({ role: sa.card.name, workers: m.workers, items: m.items }) : "";
   };
 
   /**
@@ -4507,17 +4152,16 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * developer's own launch, nor with a report they send on later (`late`, which says so) — and count on the turn that
    * takes it only when that turn launched it. It supersedes its own launch notice still waiting to be read: the report
    * carries the task too. `wait`: it goes with the developer's next message, never into the turn running now.
-   * `told`: the session's switch passes it on, not the developer's own Send (`deliveryText`). `line`: Filament's word on
-   * the attempts at its brief, after the report, and `also`: those other attempts, whose spend goes with it (TG2-D53).
+   * `told`: the session's switch passes it on, not the developer's own Send (`deliveryText`).
    * @param {Subagent} sa @param {Outcome} o @param {string} prompt
-   * @param {{ exchange: number, late?: boolean, wait?: boolean, told?: boolean, line?: string, also?: Subagent[] }} opts
+   * @param {{ exchange: number, late?: boolean, wait?: boolean, told?: boolean }} opts
    */
-  const deliver = (sa, o, prompt, { exchange, late = false, wait = false, told = false, line = "", also = [] }) => {
+  const deliver = (sa, o, prompt, { exchange, late = false, wait = false, told = false }) => {
     const turn = liveTurnOf(sa.chainId);
     const launchedBy = late ? null : lastParentRun.get(sa.id) || null;
     const self = selfOf(sa.exchanges[exchange], told);
     const merged = late || self ? "" : mergedFor(sa, o);
-    const text = `${deliveryText(sa, o, prompt, { late, self })}${line ? `\n\n${line}` : ""}${merged ? `\n\n${merged}` : ""}`;
+    const text = `${deliveryText(sa, o, prompt, { late, self })}${merged ? `\n\n${merged}` : ""}`;
     // Another agent's result may reach a loop at work sealed (HarnessV4_Envelopes_Plan EN-D4): never what the developer
     // sends on themselves (EN-D9), one that started by itself — a drift warning, or passed on by the developer — nor a
     // paused launch's report, which its turn waits for.
@@ -4531,8 +4175,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     if (turn) turn.inbox = turn.inbox.filter(unread);
     // The exchanges Filament sent the worker back with are this report's too (TG2-D45): the spend of each goes with it.
     const back = sa.exchanges[exchange]?.bounce || 0;
-    const others = also.flatMap((s) => /** @type {Outcome[]} */ (s.exchanges.map((x) => x.outcome).filter(Boolean)));
-    const ends = [.../** @type {Outcome[]} */ (sa.exchanges.slice(Math.max(0, exchange - back), exchange).map((x) => x.outcome).filter(Boolean)), o, ...others];
+    const ends = [.../** @type {Outcome[]} */ (sa.exchanges.slice(Math.max(0, exchange - back), exchange).map((x) => x.outcome).filter(Boolean)), o];
     const wrote = ends.some((x) => x.wrote);
     const writes = wrote ? writesOf(sa, ends) : undefined;
     enqueue(sa.chainId, { text, from: sa.id, description: sa.description, kind: "report", exchange, ...(late ? { sent: true } : {}), ...sealing, spends: launchedBy ? ends.map((x) => ({ launchedBy, spentUsd: x.spentUsd, toolCalls: x.toolCalls, roundIds: x.roundIds })) : [], wrote, ...withWrites(writes) }, { wait });
@@ -4637,9 +4280,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   const senderOf = (sa) =>
     sa.asked
       ? `${sa.card.name} (${sa.id}), one of the developer's saved agents, whom ${sa.origin === "agent" ? "you" : "the developer"} asked`
-      : sa.team
-        ? `your ${sa.team.role} ${sa.id} ("${sa.description}")`
-        : sa.origin === "agent"
+      : sa.origin === "agent"
           ? `your background sub-agent ${sa.id} ("${sa.description}")`
           : `the developer's sub-agent ${sa.id} ("${sa.description}"), which ran alongside you`;
   /**
@@ -4662,7 +4303,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * @param {HostFinish | null} fin @param {any[]} messages @param {Outcome} o
    */
   const convoOf = (fin, messages, o) => fin?.convo || (o.fromLog && messages.at(-1)?.role === "user" ? [...messages, { role: "assistant", content: [{ type: "text", text: o.report }] }] : messages);
-  const freshHint = (sa) => (sa && !sa.task && ctx?.saveThread ? ` To go on with it, call ${followTool(sa)} with agent_id "${sa.id}": it starts fresh there, and reads what was said in its thread.` : "");
+  const freshHint = (sa) => (sa && !sa.task && ctx?.saveThread ? ` To go on with it, call agent with agent_id "${sa.id}": it starts fresh there, and reads what was said in its thread.` : "");
   /**
    * A sub-agent cut by a restart, in the words its session's loop reads (BUG-26): said as such, with the task. A
    * graceful stop cut it (its report so far may come too), or the next start found its run never ended (a crash).
@@ -4679,14 +4320,12 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * @param {Exchange | undefined} ex @param {boolean} [told]
    */
   const selfOf = (ex, told = false) => (ex?.by === "self" ? { why: ex.why ?? null, told } : null);
-  /** What a report says of the lead's messages its worker never read. @param {string[] | undefined} unread */
-  const unreadText = unreadWords;
   /**
    * What a worker's report says after its words of Filament's check — how its run went, or why there was none — and, where
    * it says it checked its work and Filament saw no command run after its last change, what Filament saw (TG2-D45).
-   * @param {Outcome} o
+   * @param {Subagent} sa @param {Outcome} o
    */
-  const checkedText = (o) => [o.check ? checkWords(o.check) : "", o.unchecked ? `Filament saw: it ${o.unchecked}.` : ""].filter(Boolean).map((s) => `\n\n${s}`).join("");
+  const checkedText = (sa, o) => [o.check ? checkWords(o.check, { tool: "agent" }) : "", o.unchecked ? `Filament saw: it ${o.unchecked}.` : ""].filter(Boolean).map((s) => `\n\n${s}`).join("");
   /** Whether a session's agent can open a picture by its name: Filament reads them back, and its envelope tool is on. @param {string} chainId */
   const picturesOpen = (chainId) => !!ctx?.visualCode && (settingsOf(chainId).doc?.loop?.tools || {}).envelope !== false;
   /**
@@ -4704,7 +4343,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   const pictureView = (sa, x, d) => ({ id: d.id, title: d.title, bytes: d.bytes, by: `${sa.card?.name || "a sub-agent"} (${sa.id})`, task: String(x.description || ""), at: Number(x.startedAt) || 0 });
   /**
    * A picture one of the session's agents drew, by its name or its id (HarnessV4_DesignPass_Plan UX1, UX-D6): the newest
-   * of that name, its code read from where it is kept — its turn, or the session; a team's beside it, its team's chat —
+   * of that name, its code read from where it is kept — its turn, or the session; one beside it, that chat —
    * and the older ones of that name; with none, the session's pictures, newest first. A thread deleted takes its
    * pictures with it, and a team's chat deleted takes its own.
    * @param {string} chainId @param {string} key @returns {Picture}
@@ -4727,35 +4366,38 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     return typeof code === "string" ? { found: { ...top.view, code }, gone: null, older, names: [] } : { found: null, gone: top.view, older, names: [] };
   };
   /**
-   * A launch of the same member again — a worker's role, or the session's agent's own kind — in words for its lead
-   * (TG2-D54): on its card's model, where the card names one, else on the pool's next row that can run, a provider that
+   * A launch of the same kind again, in words for the agent (TG2-D54): on its card's model, where the card names one, else on the pool's next row that can run, a provider that
    * cannot serve skipped; or once one can, where none can now. Why each row cannot is the pool's to say: here the
    * provider's cause is said already.
    * @param {Subagent} sa
    */
-  const againWords = (sa) => `launch its ${sa.team ? "brief" : "task"} again ${freshWords(sa)}`;
+  const againWords = (sa) => `launch its task again ${freshWords(sa)}`;
   /**
-   * Where a new launch of the same member would run (TG2-D54), after "as a new …" — or when one can: on the model its
-   * team names for that member, where it names one; else on its team's models, where its team names them or a Brief
-   * picked one (U13-D8); else on its card's model, where the card names one; else on the pool's next row that can run.
+   * Where a new launch of the same kind would run (TG2-D54), after "as a new …" — or when one can: on its card's model,
+   * where the card names one; else on the pool's next row that can run.
    * A graph task's choices say it after "send it back to a new …" (V2-1, `ProviderEnd.fresh`).
    * @param {Subagent} sa
    */
   const freshWords = (sa) => {
-    const who = sa.team ? sa.team.role : "sub-agent";
-    const seat = poolName(sa.team?.model);
-    if (seat) return ctx?.modelProblem(seat) ? `once the model its team names for it, ${seat}, can run` : `as a new ${who}, which runs on the model its team names for it, ${seat}`;
-    if (sa.crew?.length) {
-      const t = takeSeat(seatsOfList(sa.chainId, null, listIn(sa.chainId, "workers", null, sa.crew)), { key: seatKey });
-      return t.ok ? `as a new ${who}, which its team's models put on ${t.model} now` : `once one of its team's models (${listed(sa.crew.map((r) => r.model))}) can run`;
-    }
-    const models = modelsOfCard(cardOf(sa.card.tag));
+    const resolved = workerListFor(sa.chainId, cardOf(sa.card.tag), null);
+    const models = resolved.list?.models || [];
     const own = models.find((m) => !ctx?.modelProblem(m)) || "";
-    if (models.length > 1) return own ? `as a new ${who}, which runs on its card's first model that can, ${own}` : `once one of its card's models (${listed(models)}) can run`;
-    if (models.length) return own ? `as a new ${who}, which runs on its card's model, ${own}` : `once its card's model, ${models[0]}, can run`;
+    if (models.length) {
+      if (resolved.from === "card") {
+        if (models.length > 1) return own ? `as a new sub-agent, which runs on its card's first model that can, ${own}` : `once one of its card's models (${listed(models)}) can run`;
+        return own ? `as a new sub-agent, which runs on its card's model, ${own}` : `once its card's model, ${models[0]}, can run`;
+      }
+      const sourceLabel =
+        resolved.from === "chat-card" ? "this chat's models for it"
+          : resolved.from === "chat-pool" ? "this chat's worker list"
+            : resolved.from === "meta-card" ? `${resolved.meta?.name || "the orchestrator"}'s models for it`
+              : `${resolved.meta?.name || "the orchestrator"}'s worker models`;
+      if (models.length > 1) return own ? `as a new sub-agent, which runs on the first of ${sourceLabel} that can, ${own}` : `once one of ${sourceLabel} (${listed(models)}) can run`;
+      return own ? `as a new sub-agent, which runs on ${sourceLabel}, ${own}` : `once ${sourceLabel} (${models[0]}) can run`;
+    }
     const l = listIn(sa.chainId, sa.list);
     const t = takeSeat(seatsOfList(sa.chainId, null, l), { key: seatKey });
-    return t.ok ? `as a new ${who}, which ${listName(l.which)} puts on ${t.model} now` : `once a model of ${listName(l.which)} can run (none can now)`;
+    return t.ok ? `as a new sub-agent, which ${listName(l.which)} puts on ${t.model} now` : `once a model of ${listName(l.which)} can run (none can now)`;
   };
   /**
    * How a run that ended on its provider is said (HarnessV3-TaskGraph-v2 TG2-D54): the provider; the cause in its own
@@ -4777,9 +4419,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     // A model its provider refuses this account meets the same refusal on every try, a follow-up's and a launch's on
     // it too, and the pool does not know it: only the developer can put another model in its place.
     if (c.kind === "model") {
-      // Whose choice the model was: the team's for this member, where it ran on that; its card's; else the pool's.
-      const seat = poolName(sa.team?.model);
-      const names = seat && seatKey(seat) === seatKey(sa.model) ? `the ${sa.team?.name} team's ${sa.team?.role}` : poolName(cardOf(sa.card.tag)?.model) ? `its card (${sa.card.tag})` : "the session's pool";
+      // Whose choice the model was: its card's, else the pool's.
+      const names = poolName(cardOf(sa.card.tag)?.model) ? `its card (${sa.card.tag})` : "the session's pool";
       return { p, cause, wall, tried: `. It was not tried again: every try of ${sa.model} meets the same refusal.`, tell: `Tell the developer: ${names} needs a model ${p} serves this account in place of ${sa.model}.` };
     }
     const hold = c.kind === "out" ? `for ${holdWords(Math.max(60_000, (c.resets != null && c.resets > f.at ? c.resets : f.at + OUT_HOLD_MS) - f.at))}` : "until the developer fixes it in Settings";
@@ -4802,11 +4443,10 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     if (!x) return null;
     const w = sa.work;
     const work = w?.files.length ? ` Its work so far is in its worktree: ${filesLine(w.files)}.` : w && !w.error ? " It had changed nothing yet." : !w && o.wrote ? " What it changed so far is in your folder." : "";
-    const role = sa.team ? sa.team.role : "background sub-agent";
-    const head = `[Filament: your ${role} ${sa.id} ("${sa.description}") stopped on its provider, not on its task: ${x.cause}`;
+    const head = `[Filament: your background sub-agent ${sa.id} ("${sa.description}") stopped on its provider, not on its task: ${x.cause}`;
     if (x.tell) return `${head}${x.tried}${work} ${x.tell}]`;
     const again = againWords(sa);
-    const follow = `follow it up with ${followTool(sa)} ${x.wall ? `once ${x.p} serves again` : "in a few minutes"}, keeping its conversation${w ? " and its worktree" : ""}`;
+    const follow = `follow it up with agent ${x.wall ? `once ${x.p} serves again` : "in a few minutes"}, keeping its conversation${w ? " and its worktree" : ""}`;
     const choices = x.wall ? `${again}; ${follow}` : `${follow}; ${again}`;
     return `${head}${x.tried}${work} You can ${choices}; or leave it, and tell the developer.]`;
   };
@@ -4846,8 +4486,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     // A worker its lead stopped — its loop ended on the stop, or its request was cut before a run took it: the report
     // reaches that lead, who asked for the stop. So does one the agent stopped itself, with its agent tool (`askedStop`).
     const how = askedStop(o) ? "was stopped as you asked" : `${endedWord(o.status, o.stoppedBy)}${o.error ? ` (${o.error})` : ""}`;
-    const report = `${reportIn(sa, o, "(no report)")}${shownText(sa, o)}${checkedText(o)}${workText(sa, { reads: !!o.readAlong })}${handedNone(sa)}${unreadText(o.unread)}`;
-    const again = forgotten ? "" : sa.restored ? freshHint(sa) : ` To ask it more in the same context, call ${followTool(sa)} with agent_id "${sa.id}".`;
+    const report = `${reportIn(sa, o, "(no report)")}${shownText(sa, o)}${checkedText(sa, o)}${workText(sa)}${handedNone(sa)}`;
+    const again = forgotten ? "" : sa.restored ? freshHint(sa) : ` To ask it more in the same context, call agent with agent_id "${sa.id}".`;
     const restart = sa.cutByRestart && o.status !== "done" ? restartText(sa, o, prompt, report, freshHint(sa)) : null;
     const hunt = huntText(sa);
     if (self && !restart) {
@@ -4859,10 +4499,10 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       restart ??
       (sa.origin === "agent" && !late && sa.asked
         ? // An answer the session's agent asked for in the background: whose it is, and what it is worth.
-          `[Filament: ${sa.card.name} (${sa.id}), one of the developer's saved agents, whom you asked, ${how}. You asked:\n${cut(prompt, 600)}\n\n${sa.card.name}'s answer:\n${report}\n\n${ADVICE_WORTH}${turn?.lead ? "" : again}]`
+          `[Filament: ${sa.card.name} (${sa.id}), one of the developer's saved agents, whom you asked, ${how}. You asked:\n${cut(prompt, 600)}\n\n${sa.card.name}'s answer:\n${report}\n\n${ADVICE_WORTH}${again}]`
         : sa.origin === "agent" && !late
-        ? // One that stopped on its provider says so in one line, with its lead's choices (TG2-D54).
-          providerText(sa, o) ?? `[Filament: your ${sa.team ? sa.team.role : "background sub-agent"} ${sa.id} ("${sa.description}") ${how}. You asked it:\n${cut(prompt, 600)}\n\nIts report:\n${report}\n\n${again.trim()}]`
+        ? // One that stopped on its provider says so in one line, with the agent's choices (TG2-D54).
+          providerText(sa, o) ?? `[Filament: your background sub-agent ${sa.id} ("${sa.description}") ${how}. You asked it:\n${cut(prompt, 600)}\n\nIts report:\n${report}\n\n${again.trim()}]`
           : late && sa.asked
           ? // An agent the developer asked by its tag (AG-79, OA1): whose answer it is, with what waits to be applied.
             `[Filament: the developer asked ${sa.card.name}, one of their saved agents, and is passing you its answer (${sa.id}; it ${how}). They asked it:\n${prompt}\n\n${sa.card.name}'s answer:\n${report}\n\nWeigh it against your own work and don't redo what it covered.${again}${hunt}]`
@@ -4992,7 +4632,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   const standingNotes = (sa) => {
     const brief = sa.opening?.find((b) => b.kind === "brief" && b.text);
     const briefed = !!brief && ((brief.model ?? sentModel(sa)) === sentModel(sa) || !ctx?.leftOut?.(sa.chainId, sentModel(sa)));
-    const note = sa.work ? workNoteOf(sa, { copy: sa.may === "copy", task: !!sa.task, team: !!sa.team }) : null;
+    const note = sa.work ? workNoteOf(sa, { copy: sa.may === "copy", task: !!sa.task }) : null;
     return [...(briefed ? [brief.text] : []), ...(note ? [note] : []), ...twinNoted(sa), ...grantsNoted(sa)];
   };
 
@@ -5008,7 +4648,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   const checkPlan = (sa, fin) => {
     const commands = sa.grants?.check || [];
     const task = !!sa.task && !sa.task.review;
-    if (!commands.length || !(sa.team || task) || (sa.task && !task) || sa.may !== "edit" || fin?.status !== "done" || stopping) return null;
+    if (!commands.length || (sa.task && !task) || sa.taskWas || sa.may !== "edit" || fin?.status !== "done" || stopping) return null;
     if (task && fin.taskReport?.status !== "done") return null;
     const words = task ? TASK_NOT_CHECKED : CHECK_NOT_RUN;
     if (!sa.work?.wt) return { not: words.shared };
@@ -5292,8 +4932,6 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     return back && sa.exchanges[i - back] ? taskOf(sa, i - back) : x.prompt;
   };
 
-  // ---- several attempts at one brief (HarnessV3-TaskGraph-v2 TG2-D53) ------------------------------------------------
-
   /** A running sub-agent stopped, as `from`: a stop steered into its run, else — no run of it takes one — its abort. @param {Subagent} sa @param {string} from */
   const stopRun = (sa, from) => {
     if (!sa.run) return;
@@ -5306,139 +4944,6 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       sa.run.stoppedBy = from;
       sa.run.abort.abort();
     }
-  };
-  /** The attempts at one brief, in their order: its launch's group in its session. @param {Subagent} sa @returns {Subagent[]} */
-  const groupOf = (sa) => {
-    const g = sa.attempt?.group;
-    return g ? [...subs.values()].filter((s) => s.chainId === sa.chainId && s.attempt?.group === g).sort((a, b) => Number(a.attempt?.n) - Number(b.attempt?.n)) : [sa];
-  };
-  /** The attempt of its group whose check passed first, or null. @param {Subagent} sa */
-  const winnerOf = (sa) => groupOf(sa).find((s) => s.attempt?.won) || null;
-  /** An attempt, as its lead's words name it: attempt 2 of 3 at "…". @param {Subagent} sa */
-  const attemptAt = (sa) => `attempt ${sa.attempt?.n} of ${sa.attempt?.of} at "${sa.description}"`;
-  /**
-   * Why a dropped attempt takes no follow-up, and no apply (`apply`), in words that name the winner — or null for one
-   * not dropped. @param {Subagent} sa @param {boolean} [apply]
-   */
-  const droppedWords = (sa, apply = false) => {
-    const by = sa.attempt?.dropped;
-    if (!by) return null;
-    if (by === ATTEMPT_REFUSED) return `${sa.id} was ${attemptAt(sa)}, whose launch was refused: launch the brief again`;
-    return `${sa.id} was ${attemptAt(sa)}, which ${by} won: its work was dropped — ${apply ? `apply ${by}'s change` : `follow up on ${by}`}`;
-  };
-  /**
-   * A dropped attempt's work goes: its refs, and what waited of it — its worktree went with its exchange's end. Its
-   * thread says so.
-   * @param {Subagent} sa
-   */
-  const dropWork = async (sa) => {
-    const w = sa.work;
-    if (w) {
-      await dropTaskRefs(w.repo, sa.id).catch(() => false);
-      w.files = [];
-      w.head = null;
-      unsettle(sa);
-    }
-    sa.checked = null;
-    sa.folderRed = null;
-    changed(sa);
-  };
-  /**
-   * How an attempt that ended before another won had ended, in the winner's line: its check's failure, its lead's stop,
-   * its own failure. @param {Subagent} s
-   */
-  const endedWords = (s) => {
-    const o = s.exchanges.at(-1)?.outcome;
-    if (askedStop(o)) return `${s.id} was stopped as you asked`;
-    if (o?.ok && s.checked && s.checked.exit !== 0) return `${s.id}'s check had failed (\`${s.checked.command}\`, ${s.checked.exit === null ? "no exit code" : `exit ${s.checked.exit}`})`;
-    if (o?.status === "failed") return `${s.id} had failed${o.error ? ` (${clip(String(o.error), 160)})` : ""}`;
-    if (o?.status === "aborted") return `${s.id} had been cut off`;
-    return `${s.id} had ended`;
-  };
-  /**
-   * An attempt's check passed first: it is its lead's worker. Filament stops the others at once — a running one, one in
-   * its check, one waiting for its lead's answer — waits for each to end, and drops their work. → the line its report
-   * ends with: how long the win took, and what came of each other attempt.
-   * @param {Subagent} sa @returns {Promise<string>}
-   */
-  const winWith = async (sa) => {
-    const a = /** @type {Attempt} */ (sa.attempt);
-    a.won = true;
-    const group = groupOf(sa);
-    const others = group.filter((s) => s !== sa);
-    for (const s of others) {
-      const b = /** @type {Attempt} */ (s.attempt);
-      b.dropped = sa.id;
-      if (s.status === "running" && s.run) {
-        b.stopped = true;
-        stopRun(s, FILAMENT);
-      }
-    }
-    changed(sa);
-    await Promise.all(others.map((s) => s.settled).filter((p) => p != null));
-    const ms = now() - Math.min(...group.map((s) => s.startedAt));
-    const stopped = others.filter((s) => s.attempt?.stopped).map((s) => s.id);
-    const said = [...others.filter((s) => !s.attempt?.stopped).map(endedWords), ...(stopped.length ? [`${listed(stopped)} ${stopped.length === 1 ? "was" : "were"} stopped`] : [])];
-    for (const s of others) await dropWork(s);
-    return `[Filament: ${a.of} attempts at "${sa.description}": ${sa.id}'s check passed first, after ${durationWords(ms)}. ${listed(said)}; ${others.length === 1 ? "its" : "their"} work is dropped.]`;
-  };
-  /** What a report that waited for its group says once none passed. @param {Subagent} sa */
-  const noneLine = (sa) => `[Filament: ${attemptAt(sa)} — none of the ${sa.attempt?.of} passed its check, so each report reaches you: apply a change with reason, follow one up, or brief the task again.]`;
-  /**
-   * Each report of a group that waited goes to its lead now, the attempts in their order, each with the line that none
-   * passed. @param {Subagent[]} group
-   */
-  const heldGo = (group) => {
-    for (const s of group)
-      s.exchanges.forEach((x, i) => {
-        if (x.delivery !== "attempt" || !x.outcome) return;
-        x.delivery = "auto";
-        deliver(s, x.outcome, taskOf(s, i), { exchange: i, line: noneLine(s) });
-        changed(s);
-      });
-  };
-  /**
-   * An attempt's exchange ended where any other's report would reach its lead. The winner's goes with its line and every
-   * attempt's spend; a dropped one's never comes, and its work goes. One that did not pass waits while another runs —
-   * with the last, every one that waited goes. Filament stopping holds nothing back.
-   * @param {Subagent} sa @param {Exchange} ex @param {Outcome} o @param {string} quoted
-   * @param {{ line: string | null, lost: boolean }} how
-   */
-  const attemptEnded = async (sa, ex, o, quoted, { line, lost }) => {
-    const i = sa.exchanges.indexOf(ex);
-    const group = groupOf(sa);
-    if (line) return deliver(sa, o, quoted, { exchange: i, line, also: group.filter((s) => s !== sa) });
-    if (lost) {
-      ex.delivery = "dropped";
-      return dropWork(sa);
-    }
-    ex.delivery = "attempt";
-    if (!stopping && group.some((s) => s !== sa && s.status === "running")) return changed(sa);
-    heldGo(group);
-  };
-  /**
-   * Why `n` attempts cannot each take a seat now (TG2-D53), in the pool's words — or null: the session's limit, then the
-   * member's model, a seat taken for each in turn. A pool that lends none is the first launch's to say.
-   * @param {string} chainId @param {LaunchSpec} spec @param {number} n
-   */
-  const roomFor = (chainId, spec, n) => {
-    const main = spec.parentModel || null;
-    const card = spec.team ? cardOf(spec.team.card ?? spec.team.role) : null;
-    const want = poolName(spec.model) || poolName(spec.team?.model) || poolName(card?.model);
-    const { max, running, seats: rows, which } = ceilingOf(chainId, main, "workers", spec.team && spec.rows?.length ? spec.rows : null, want);
-    if (max && max - running < n) return `attempts ${n} need ${n} seats at once, and ${listName(which)} has ${Math.max(0, max - running)} free now: launch fewer, or wait for a worker to report`;
-    const seats = rows.map((s) => ({ ...s }));
-    for (let k = 0; k < n; k++) {
-      const t = takeSeat(seats, { want, who: want ? card?.name || "" : "", key: seatKey, of: seatsOfWords(which) });
-      if (!t.ok) return `attempts ${n} need ${n} seats at once: ${t.error}`;
-      const s = seats.find((x) => x.key === seatKey(t.model));
-      if (s) {
-        s.running += 1;
-        // Its model's slots across Filament count it too (team_v2_plan TV2-D8).
-        if (s.shared) s.shared = { ...s.shared, running: s.shared.running + 1 };
-      }
-    }
-    return null;
   };
 
   /**
@@ -5669,15 +5174,14 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * `handed`: the change it carries as a patch, as named.
    * `fresh`: a fresh agent takes the thread up with it, and why (BW-10). `why`: why it started by itself, and `look`:
    * it watches — no mark in the chat, and its answer is read for a verdict (`LaunchSpec`). `bounce`: Filament sends the
-   * worker back with it, its check having failed on that command, the first time or the second (TG2-D45); `folder`: the
-   * same for the folder's check after its lead applied its change (TG2-D55).
+   * worker back with it, its check having failed on that command, the first time or the second (TG2-D45).
    * @param {Subagent} sa @param {(signal: AbortSignal) => Promise<any[]>} compose  given the exchange's stop
-   * @param {{ prompt: string, description: string, by: SubagentOrigin, parent: LaunchParent | null, pictures?: string[], files?: string[], handed?: string | null, fresh?: "restart" | "let-go" | null, why?: string | null, bounce?: { command: string, n: number } | null, folder?: { command: string, n: number } | null }} o
+   * @param {{ prompt: string, description: string, by: SubagentOrigin, parent: LaunchParent | null, pictures?: string[], files?: string[], handed?: string | null, fresh?: "restart" | "let-go" | null, why?: string | null, bounce?: { command: string, n: number } | null, onDetach?: ((how: "report" | "aside" | "away") => void) | null, detached?: "report" | "aside" | null }} o
    */
-  const exchange = (sa, compose, { prompt, description, by, parent, pictures = [], files = [], handed = null, fresh = null, why = null, bounce = null, folder = null }) => {
+  const exchange = (sa, compose, { prompt, description, by, parent, pictures = [], files = [], handed = null, fresh = null, why = null, bounce = null, onDetach = null, detached = null }) => {
     const sentIn = sentInBy(parent);
     /** @type {Exchange} */
-    const ex = { prompt, description, by, runId: null, status: "running", startedAt: now(), endedAt: null, outcome: null, delivery: null, ...(sentIn ? { sentIn } : {}), ...(pictures.length ? { pictures } : {}), ...(files.length ? { files } : {}), ...(handed ? { handed: { source: handed, files: null } } : {}), ...(fresh ? { fresh } : {}), ...(why ? { why } : {}), ...(bounce ? { bounce: bounce.n } : {}), ...(folder ? { folder: folder.n } : {}) };
+    const ex = { prompt, description, by, runId: null, status: "running", startedAt: now(), endedAt: null, outcome: null, delivery: null, ...(sentIn ? { sentIn } : {}), ...(pictures.length ? { pictures } : {}), ...(files.length ? { files } : {}), ...(handed ? { handed: { source: handed, files: null } } : {}), ...(fresh ? { fresh } : {}), ...(why ? { why } : {}), ...(bounce ? { bounce: bounce.n } : {}) };
     sa.exchanges.push(ex);
     sa.status = "running";
     // A mark before it can be undone no more (`markUndoable`): what it held goes now, whatever this exchange comes to.
@@ -5694,23 +5198,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     // The launching turn does not end before a background launch of its own reports.
     if (parent && sa.background) parent.live.own.add(sa.id);
     const abort = new AbortController();
-    sa.run = { parent, finished: null, wrote: false, acted: false, toolCalls: 0, abort, messages: null, detached: null, unhook: null, onDetach: null, progress: { round: 0, tool: null, context: null, compactions: [], words: "", call: null, wait: null, spent: null, asking: null, check: null, bounce: bounce ?? (folder ? { ...folder, folder: true } : null) }, window: null, held: [], asking: null, leadAsk: null, planHeld: false, stoppedBy: null, shells: new Map(), ran: [], progressAt: -Infinity, progressDue: false, look: null, unwatch: null, watch: sa.team ? newWatchState() : null };
+    sa.run = { parent, finished: null, wrote: false, acted: false, toolCalls: 0, abort, messages: null, detached, unhook: null, onDetach, progress: { round: 0, tool: null, context: null, compactions: [], words: "", call: null, wait: null, spent: null, asking: null, check: null, bounce: bounce ?? null }, window: null, held: [], asking: null, stoppedBy: null, shells: new Map(), ran: [], progressAt: -Infinity, progressDue: false, watch: !sa.second && !sa.weighs ? newWatchState() : null };
     const run = sa.run;
-    // A worker that starts under a lead reading along is read from its first event (HarnessV3-TaskGraph-v2 §12): said
-    // once, as its exchange begins, so its prompt and its lead's looks agree for the whole of it. So is a graph task's
-    // sub-agent under the session's agent (TG2-D20) — never a helper the agent launched itself, nor the developer's.
-    // An attempt at a brief tried several times at once never is (TG2-D53): three trails of one task would fill its lead's
-    // window; its questions reach its lead as messages.
-    if ((sa.team || sa.task) && !sa.attempt && liveTurnOf(sa.chainId)?.looks) {
-      run.look = newMark();
-      readInto(run);
-    }
-    // Its lead reviews its plan first (TG2-D50): its launch's run starts held, where its lead reads along — the plan it
-    // sends reaches its lead's looks. A follow-up is never held.
-    if (sa.planReview && run.look && sa.exchanges.length === 1) {
-      run.planHeld = true;
-      run.progress.held = true;
-    }
     const onHangUp = () => abort.abort();
     parent?.signal?.addEventListener("abort", onHangUp, { once: true });
     // The turn's stop (not its hang-up) reaches a foreground sub-agent as a stop of its own (BUG-08): its loop cuts
@@ -5730,7 +5219,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       parent?.stopSignal?.removeEventListener("abort", onParentStop);
     };
     changed(sa);
-    toParent(sa, { type: "subagent-start", agentId: sa.id, description: sa.description, agent: sa.card.tag, model: sa.model, ...(sa.team ? { team: sa.team.key, role: sa.team.role, ...(sa.team.seat ? { seat: sa.team.seat } : {}) } : {}), card: { tag: sa.card.tag, name: sa.card.name }, ...(sa.asked ? { asked: true } : {}), ...(ex.handed ? { handed: ex.handed.source } : {}), ...(by === "agent" && (pictures.length || files.length) ? { attached: { files: files.map((n) => cut(n, ATTACHED_NAME_CHARS)), pictures: pictures.map((n) => cut(n, ATTACHED_NAME_CHARS)) } } : {}), prompt: cut(redactSecrets(prompt), CARD_CHARS), ...(sa.background ? { background: true } : {}), ...(sa.exchanges.length > 1 ? { followUp: true } : {}), exchange: sa.exchanges.length - 1 });
+    toParent(sa, { type: "subagent-start", agentId: sa.id, description: sa.description, agent: sa.card.tag, model: sa.model, card: { tag: sa.card.tag, name: sa.card.name }, ...(sa.asked ? { asked: true } : {}), ...(ex.handed ? { handed: ex.handed.source } : {}), ...(by === "agent" && (pictures.length || files.length) ? { attached: { files: files.map((n) => cut(n, ATTACHED_NAME_CHARS)), pictures: pictures.map((n) => cut(n, ATTACHED_NAME_CHARS)) } } : {}), prompt: cut(redactSecrets(prompt), CARD_CHARS), ...(sa.background ? { background: true } : {}), ...(sa.exchanges.length > 1 ? { followUp: true } : {}), exchange: sa.exchanges.length - 1 });
     sa.settled = (async () => {
       /** @type {any[]} */
       let messages = [];
@@ -5778,10 +5267,6 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       } catch (e) {
         thrown = e;
       }
-      // A question to its lead still open as its run ended — a coding agent's it did not call again — ends with it
-      // (TG2-D49), and one whose end it never read goes.
-      if (run.leadAsk) endLead(sa, run, run.leadAsk, "stopped");
-      run.leadAsk = null;
       const fin = run.finished;
       // Filament runs the check a worker's brief gave once it reported done (HarnessV3-TaskGraph-v2 TG2-D45), in its
       // worktree: the turn's stop and its hang-up reach it as they reach the run. A writing graph task with no check takes
@@ -5797,8 +5282,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       parent?.signal?.removeEventListener("abort", onHangUp);
       parent?.stopSignal?.removeEventListener("abort", onParentStop);
       const ms = now() - ex.startedAt;
-      // Its report is its agent's words, kept with the exchange and said again — whole to its lead (`show_report`), as a
-      // graph task's last words, to memory —: it opens no notice of Filament's (core/notices.js `unnoticed`).
+      // Its report is its agent's words, kept with the exchange and said again — as a graph task's last
+      // words, to memory —: it opens no notice of Filament's (core/notices.js `unnoticed`).
       /** @type {Outcome} */
       const o = fin
         ? { status: fin.status, ok: fin.status === "done", report: unnoticed(fin.report), error: fin.error, ms, rounds: fin.rounds, toolCalls: fin.toolCalls, tokensIn: fin.tokensIn, tokensOut: fin.tokensOut, spentUsd: fin.spentUsd, roundIds: fin.roundIds, wrote: run.wrote, commands: run.ran.length > 0, stoppedBy: fin.stoppedBy ?? run.stoppedBy, taskReport: fin.taskReport ?? null, ...(fin.failure ? { failure: fin.failure } : {}), ...(fin.held ? { held: fin.held } : {}), ...answeredKept(fin) }
@@ -5832,39 +5317,41 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
           o.error = `${sa.model}'s provider refused the request with ${them}: "${said}" — ${sa.asked ? `put a model that reads pictures on ${sa.card.name}'s card` : "launch it on a model that reads pictures"}, or ask without ${pictures.length === 1 ? "it" : "them"}`;
         }
       }
-      // A message of its lead's it ended without reading: the report says so, or the lead takes the work for one that
-      // heard it.
-      const missed = unreadOf(run, ex.runId);
-      if (missed.length) o.unread = missed;
-      if (run.look) o.readAlong = true;
       if (checked) o.check = checked;
-      // A worker's "tested" where no command ran after its last change, and Filament ran no check: what Filament saw.
-      const sign = o.ok && run.watch && !checked?.ran ? uncheckedAt({ ...run.watch, lastWrite: inFolder(where, run.watch.lastWrite) }, o.report) : null;
-      if (sign) o.unchecked = sign.words;
+      // Factual watch flags on a finished report when Filament ran no check (skip read-only/asked cards where
+      // "verified" prose and reproducing failing commands without edits are normal):
+      // 1) claimed tested/verified with no command run to its end after its last edit
+      // 2) same command failed 3+ times in a row with no edit in between and never passed afterward
+      const watch = o.ok && !checked?.ran && sa.may !== "read" && !sa.asked ? run.watch : null;
+      const uncheckedSign = watch ? uncheckedAt({ ...watch, lastWrite: inFolder(where, watch.lastWrite) }, o.report) : null;
+      const failingSign = watch ? failingAt(watch) : null;
+      const watchFlags = [uncheckedSign?.words, failingSign?.words].filter(Boolean);
+      if (watchFlags.length) o.unchecked = watchFlags.join("; ");
       ex.outcome = o;
       ex.status = o.status;
       ex.endedAt = now();
-      // A red check goes back to the worker by itself, twice at most, while its lead hears nothing (TG2-D45): it goes on
+      // A red check goes back to the worker by itself, twice at most, while the agent hears nothing (TG2-D45): it goes on
       // in the context it has, in its worktree checked out again, as the next exchange. Nothing of this one's end is
       // told — its report is not delivered, and the launching turn still waits on the same promise.
       const failed = checked ? failedRun(checked) : null;
       const n = (bounce?.n ?? 0) + 1;
-      if (failed && checked?.ran && n <= CHECK_RETURNS && !stopping && !abort.signal.aborted && !parent?.live.closed && !sa.attempt?.dropped) {
+      if (failed && checked?.ran && n <= CHECK_RETURNS && !stopping && !abort.signal.aborted && !parent?.live.closed) {
         const back = await reopenWork(sa).then(
           () => true,
           (/** @type {any} */ e) => void log("warn", `sub-agent ${sa.id}: Filament's check failed, and it could not go back to work (${e?.message || e})`),
         );
-        // Another attempt at its brief won meanwhile (TG2-D53): it goes back no more, and its worktree goes again.
-        if (back && sa.attempt?.dropped) await closeWork(sa).catch(() => null);
-        else if (back) {
+        if (back) {
           ex.delivery = "back";
           sa.convo = convoOf(fin, messages, o);
-          run.unwatch?.();
-          run.unwatch = null;
           // Commands its report named are its check now, and the words say so (TG2-D63).
           const named = !!sa.taken && checked.commands.every((c) => /** @type {string[]} */ (sa.taken).includes(c));
-          const text = bounceText(checked, n, { task: !!sa.task, agent: !!sa.task && !sa.team, named });
-          return await exchange(sa, async () => withUserText(sa.convo, text), { prompt: text, description: ex.description, by, parent, bounce: { command: failed.command, n } });
+          const text = bounceText(checked, n, { task: !!sa.task, named });
+          const bounceDetach = run.onDetach;
+          const bounceDetached = run.detached;
+          run.onDetach = null;
+          // Once moved to the background (via Detach or withinMs), never re-hook the parent turn's signals (BUG-12).
+          const bounceParent = parent && sa.background ? { ...parent, signal: null, stopSignal: null } : parent;
+          return await exchange(sa, async () => withUserText(sa.convo, text), { prompt: text, description: ex.description, by, parent: bounceParent, bounce: { command: failed.command, n }, onDetach: bounceDetach, detached: bounceDetached });
         }
       }
       const quoted = taskOf(sa, sa.exchanges.indexOf(ex));
@@ -5872,7 +5359,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       // the main agent as a message ("auto") or stays theirs to send on ("held"). A graph task's end is its runner's,
       // and a flow's box's its flow's: neither waits aside for a Send.
       // A fork that weighed the person's message ends to its turn alone, which reads its verdict.
-      ex.delivery = sa.weighs ? "weighed" : sa.task ? "task" : sa.origin === "flow" && !sa.deliver ? "flow" : sa.deliver ? "auto" : parent && !run.detached ? "tool" : "held";
+      ex.delivery = sa.weighs ? "weighed" : sa.task ? "task" : sa.origin === "flow" && !sa.deliver ? "flow" : sa.deliver ? "auto" : parent && !run.detached && !sa.aside ? "tool" : "held";
       // A report kept aside outlives a restart: the session keeps the words a later Send passes on.
       if (ex.delivery === "held") keepHeld(sa.chainId, { agentId: sa.id, exchange: sa.exchanges.indexOf(ex), description: sa.description, text: deliveryText(sa, o, quoted, { late: true, forgotten: true, self: selfOf(ex) }) });
       // What Filament's check saw stays with the work it ran on: an apply of a red one needs a reason. A stop leaves the
@@ -5890,31 +5377,20 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       // its line (turn.js `exchangesGiveWay`): its report may rest on what they read.
       // An answer of an agent asked by its tag never does: it is one agent's view, held by whoever asked. Learned, its guesses would stand
       // as the project's facts, and reach the main agent and the next lead though nobody sent them (V4-D296). Nor
-      // does a report whose check Filament saw fail (TG2-D45): what it says it did is what the check refutes. Nor one of an
-      // attempt another won, whose work is dropped (TG2-D53) — `lost`; the first attempt whose check passed is `won`.
-      const lost = !!sa.attempt && (!!sa.attempt.dropped || !!winnerOf(sa));
-      const won = !!sa.attempt && !lost && sa.deliver && o.ok && !!checked?.ran && !checked.stopped && !failed;
+      // does a report whose check Filament saw fail (TG2-D45): what it says it did is what the check refutes.
       const found = o.taskReport ? o.taskReport.did : o.report;
       // Nor a fork's verdict on the person's message, which is Filament's to read and nobody's finding.
-      if (o.ok && !failed && !lost && !sa.asked && !sa.weighs && String(found || "").trim() && ctx?.reported)
+      if (o.ok && !failed && !sa.asked && !sa.weighs && String(found || "").trim() && ctx?.reported)
         try {
           ctx.reported({ chainId: sa.chainId, launchedBy: parent?.live.runId || (sa.task ? sa.requestId : null), agentId: sa.id, agentType: sa.card.tag, model: sa.model, sentModel: sentModel(sa), task: quoted, report: found, calls: callLog(fin?.convo) });
         } catch (/** @type {any} */ e) {
           log("warn", `sub-agent ${sa.id}: its report did not reach memory (${e?.message || e})`);
         }
       toParent(sa, { type: "subagent-end", agentId: sa.id, ...(ex.moved?.length ? { model: sa.model } : {}), status: o.status, ok: o.ok, ms: o.ms, rounds: o.rounds, toolCalls: o.toolCalls, tokensIn: o.tokensIn, tokensOut: o.tokensOut, spentUsd: Math.round(o.spentUsd * 1e6) / 1e6, ...(o.report ? { report: cut(o.report, CARD_CHARS) } : {}), ...(String(o.report || "").length > CARD_CHARS ? { reportCut: true } : {}), ...(o.error ? { error: cut(String(o.error), 300) } : {}), ...(o.failure?.head ? { failure: { head: o.failure.head, more: o.failure.more || "" } } : {}) });
-      // The winner stops the other attempts and waits for their ends while it still counts as running for its lead's
-      // turn, which owes its report (TG2-D53).
-      const line = won ? await winWith(sa) : null;
-      run.unwatch?.();
-      run.unwatch = null;
       sa.run = null;
       sa.settled = null;
       changed(sa);
-      if (sa.deliver) {
-        if (sa.attempt) await attemptEnded(sa, ex, o, quoted, { line, lost });
-        else deliver(sa, o, quoted, { exchange: sa.exchanges.indexOf(ex) });
-      }
+      if (sa.deliver) deliver(sa, o, quoted, { exchange: sa.exchanges.indexOf(ex) });
       // The developer's report back, in the transcript. A command that waited answered with the report itself.
       // A launch of the agent's the developer detached and took over reports to them too: without the mark, its report
       // waited unseen behind the sub-agent's window (the UI/UX review, 2026-09-30).
@@ -5933,7 +5409,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
         const at = sa.exchanges.indexOf(ex);
         const ends = [.../** @type {Outcome[]} */ (sa.exchanges.slice(Math.max(0, at - (ex.bounce || 0)), at).map((x) => x.outcome).filter(Boolean)), o];
         const ended = { exchange: at, description: String(ex.description || sa.description || ""), ok: !!o.ok, status: String(o.status || ""), report: String(o.report || o.error || "").slice(0, 400), helper: !!(sa.second || sa.weighs) };
-        ctx?.exchangeEnded?.({ chainId: sa.chainId, agentId: sa.id, task: sa.task ? { id: sa.task.id, review: sa.task.review, exchange: at, launchedBy: sa.requestId, unread: o.unread || [], ...taskEndOf(sa, o, run, ends) } : null, ended });
+        ctx?.exchangeEnded?.({ chainId: sa.chainId, agentId: sa.id, task: sa.task ? { id: sa.task.id, review: sa.task.review, exchange: at, launchedBy: sa.requestId, ...taskEndOf(sa, o, run, ends) } : null, ended });
       } catch (/** @type {any} */ e) {
         log("warn", `sub-agent ${sa.id}: the task graph did not hear its end (${e?.message || e})`);
       }
@@ -6081,10 +5557,57 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const v = doc?.subagents?.byCard;
     return v && !byCardProblem(v) ? v[tag] : null;
   };
-  /** A chat's own rows for a team's lead or its workers. @param {any} doc @param {string} key @param {"lead" | "workers"} part @returns {unknown} */
-  const byTeamIn = (doc, key, part) => {
-    const v = doc?.subagents?.byTeam;
-    return v && !byTeamProblem(v) ? v[key]?.[part] : null;
+  /** The chat's active orchestrator card (`model.meta`), or null for a plain chat / unknown tag. @param {string} chainId */
+  const metaOf = (chainId) => {
+    const tag = sessionMetaOf(settingsOf(chainId).doc);
+    if (!tag) return null;
+    const c = ctx?.card?.(tag);
+    return c?.meta ? c : null;
+  };
+  /** Whether the chat is held read-only by an orchestrator (read-only card, deleted/unresolved `model.meta` fail-closed, or pinned `readOnlyMeta`). @param {string} chainId */
+  const readOnlyMetaOf = (chainId) => {
+    if (ctx?.readOnlyMeta?.(chainId)) return true;
+    const tag = sessionMetaOf(settingsOf(chainId).doc);
+    if (!tag) return false;
+    const c = ctx?.card?.(tag);
+    return !c?.meta || c.may === "read";
+  };
+  /** Whether a pool row list is Filament's bare default (the chat's model alone, no effort). @param {unknown} rows */
+  const isBarePool = (rows) => Array.isArray(rows) && rows.length === 1 && !poolName(rows[0]?.model) && !rows[0]?.effort;
+  /**
+   * The worker model list in force for `card` on `chainId` when a launch names no model, following the 7-step
+   * precedence (core/worker-model.js):
+   * chat per-card override (`subagents.byCard`) -> chat-own worker list (`subagents.pool` set at session layer) ->
+   * active orchestrator per-card override (`meta.workers.byCard`) -> active orchestrator default workers
+   * (`meta.workers.models`) -> card's own models (`card.models`). Project/global `subagents.pool` -> live backing model
+   * follows when this returns `from: "list"`.
+   * @param {string} chainId @param {any} card @param {string | null | undefined} main
+   */
+  const workerListFor = (chainId, card, main) => {
+    const { doc, sub } = settingsOf(chainId);
+    const meta = metaOf(chainId);
+    const chatCard = card ? chatRowsOf(byCardIn(doc, card.tag), main) : null;
+    const poolFrom = ctx?.settingFrom?.(chainId, "subagents.pool") ?? null;
+    const metaCard = meta && card && Array.isArray(meta.workers?.byCard?.[card.tag]) ? chatRowsOf(meta.workers.byCard[card.tag], main) : null;
+    const metaModels = Array.isArray(meta?.workers?.models) ? meta.workers.models.map(poolName).filter(Boolean) : [];
+    const metaWorkers = metaModels.length ? { models: metaModels, efforts: /** @type {Record<string, string>} */ ({ ...(meta?.workers?.efforts || {}) }) } : null;
+    const cardModels = card ? modelsOfCard(card) : [];
+    const cardOwn = cardModels.length ? { models: cardModels, efforts: /** @type {Record<string, string>} */ ({ ...(card?.efforts || {}) }) } : null;
+    const hasLower = !!(metaCard || metaWorkers || cardOwn);
+    const chatPool = poolFrom === "session" && (!isBarePool(sub.pool) || hasLower) ? chatRowsOf(sub.pool, main) : null;
+    const picked = workerModel({
+      chatCard: chatCard?.models,
+      chatPool: chatPool?.models,
+      metaCard: metaCard?.models,
+      metaWorkers: metaWorkers?.models,
+      card: cardOwn?.models,
+    });
+    if (picked.from === "chat-card") return { from: picked.from, list: chatCard, meta };
+    if (picked.from === "chat-pool") return { from: picked.from, list: chatPool, meta };
+    if (picked.from === "meta-card") return { from: picked.from, list: metaCard, meta };
+    if (picked.from === "meta-workers") return { from: picked.from, list: metaWorkers, meta };
+    if (picked.from === "card") return { from: picked.from, list: cardOwn, meta };
+    return { from: /** @type {const} */ ("list"), list: null, meta };
   };
   /**
    * A chat as one reading of its seats takes it: its settings (`settingsOf`), and its main agent's model, read the first
@@ -6101,19 +5624,19 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   };
   /**
    * One of a session's lists as a launch reads it (HarnessV4_Tasks E23-D6): its rows, and the agents that take a seat
-   * of it now. A team's own models (`team`, team_v2_plan TV2-D8), read for its workers before the chat's list (U13-D8),
-   * or `rows`, an edit not saved yet; else the chat's list, every agent of the chat counting in it — the crews have no
-   * list of their own (U13-D14, 10-20 after the build). `chat`: the chat as the reading took it, which its seats read on.
+   * of it now. Rows of its own (`own`: a graph task's under the session's agent, on the planner's model alone), or
+   * `rows`, an edit not saved yet; else the chat's list, every agent of the chat counting in it (U13-D14, 10-20 after
+   * the build). `chat`: the chat as the reading took it, which its seats read on.
    * @param {string} chainId @param {"side" | "workers"} list @param {unknown} [rows]
-   * @param {import("../../core/pool.js").PoolRow[] | null} [team] @param {ChatReading} [chat]
+   * @param {import("../../core/pool.js").PoolRow[] | null} [own] @param {ChatReading} [chat]
    * @returns {{ which: "side" | "workers", rows: import("../../core/pool.js").PoolRow[], counted: Subagent[], chat: ChatReading }}
    */
-  const listIn = (chainId, list, rows = null, team = null, chat = chatOf(chainId)) => {
-    const teamOwn = list === "workers" && rows == null && team?.length ? team : null;
-    const split = !!teamOwn || (list === "workers" && rows != null);
+  const listIn = (chainId, list, rows = null, own = null, chat = chatOf(chainId)) => {
+    const ownRows = list === "workers" && rows == null && own?.length ? own : null;
+    const split = !!ownRows || (list === "workers" && rows != null);
     const which = list === "workers" && split ? "workers" : "side";
     // The list is an order (U13-D15): what holds a row back is its model's slots across Filament, nothing of the chat's.
-    const got = poolOf(rows ?? teamOwn ?? chat.sub.pool);
+    const got = poolOf(rows ?? ownRows ?? chat.sub.pool);
     return {
       which,
       rows: got,
@@ -6126,7 +5649,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * agents that take a seat of that list run on its model. `main`: the main agent's model — the launcher's where a
    * launch names it, else the session's — which a row that names no model stands for.
    * `rows`: a list read in the stored one's place — an edit not saved yet, for its editor. `list`: "workers" for a
-   * team's worker, whose team's own models come first (`listIn`).
+   * graph task's worker (`listIn`).
    * @param {string} chainId @param {string | null} [main] @param {unknown} [rows] @param {"side" | "workers"} [list]
    */
   const seatsIn = (chainId, main = null, rows = null, list = "side") => seatsOfList(chainId, main, listIn(chainId, list, rows));
@@ -6209,7 +5732,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   /**
    * The row of its list a sub-agent goes on to where its provider fails it now (the owner's priority list of 10-19, every
    * list since their plan of 11-05), or null: the first it was not failed on in this exchange that can run and has room
-   * — a team's worker's room its team's rows' (`sa.crew`), else the list it took its seat from. None for a fork, one of
+   * — in the list it took its seat from. None for a fork, one of
    * several launched at once (TG2-D53), one cut by a restart, nor while Filament stops or the turn that launched it has
    * closed. A coding agent's turn takes Filament's loop's place, and the other way round, only where it works in no
    * worktree: the note that tells a coding agent where its copy is was written, or left out, with its message.
@@ -6219,9 +5742,9 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    */
   const nextRow = (sa) => {
     const m = sa.models;
-    if (!m || sa.fork || sa.attempt || sa.cutByRestart || stopping || sa.run?.parent?.live.closed) return null;
+    if (!m || sa.fork || sa.cutByRestart || stopping || sa.run?.parent?.live.closed) return null;
     const at = sa.exchanges.length - 1;
-    const seats = seatsOfList(sa.chainId, m.main || null, sa.crew?.length ? listIn(sa.chainId, "workers", null, sa.crew) : listIn(sa.chainId, sa.list));
+    const seats = seatsOfList(sa.chainId, m.main || null, listIn(sa.chainId, sa.list));
     const acp = sa.engine === "acp";
     const next = m.list.find((x) => {
       if (seatKey(x) === seatKey(sa.model) || m.failed.some((f) => f.exchange === at && seatKey(f.model) === seatKey(x))) return false;
@@ -6292,7 +5815,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const w = sa.waiting;
     if (!w) return true;
     if (!slotFree(slotNow(sa.model))) return false;
-    const c = ceilingOf(sa.chainId, null, sa.list, w.rows, sa.model);
+    const c = ceilingOf(sa.chainId, null, sa.list, null, sa.model);
     return c.running < c.max && takeSeat(c.seats, { want: sa.model, key: seatKey }).ok;
   };
   /** What a waiting worker waits for now, in words: its model's slots where they are what is busy, else why it waited. @param {Subagent} sa */
@@ -6356,12 +5879,12 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * How many exchanges a session may run at once on one of its lists — what its rows lend now, Infinity where a row's
    * model has no limit (the owner's word of 11-05: no number per chat) — how many run, and the rows.
    * @param {string} chainId @param {string | null} [main] @param {"side" | "workers"} [list]
-   * @param {import("../../core/pool.js").PoolRow[] | null} [team]  a team's own models (`listIn`)
+   * @param {import("../../core/pool.js").PoolRow[] | null} [own]  rows of its own (`listIn`)
    * @param {string | readonly string[]} [also]  the model a launch would run on, or the models several would (`outsideTotal`)
    * @param {ChatReading} [reading]  the chat as the asker read it already
    */
-  const ceilingOf = (chainId, main = null, list = "side", team = null, also = /** @type {string | readonly string[]} */ (""), reading = chatOf(chainId)) => {
-    const l = listIn(chainId, list, null, team, reading);
+  const ceilingOf = (chainId, main = null, list = "side", own = null, also = /** @type {string | readonly string[]} */ (""), reading = chatOf(chainId)) => {
+    const l = listIn(chainId, list, null, own, reading);
     const seats = seatsOfList(chainId, main, l);
     const max = poolTotal(seats) + outsideTotal(chainId, main, l, seats, also);
     return { max, running: l.counted.length, seats, which: l.which, counted: l.counted };
@@ -6386,10 +5909,13 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     }
     return rows.length ? poolTotal(seatsOfList(chainId, main, { ...l, rows })) : 0;
   };
-  /** A list's name in a refusal's words: a team's own models, else the pool. @param {"side" | "workers"} which */
-  const listName = (which) => (which === "workers" ? "your team's models" : "the pool");
+  /**
+   * A list's name in a refusal's words: a graph task's under the session's agent, the planner's own model alone
+   * (`PLANNER_ROWS`), else the pool. @param {"side" | "workers"} which
+   */
+  const listName = (which) => (which === "workers" ? "your task graph's list" : "the pool");
   /** The same as a seat's refusal says it (core/pool.js `takeSeat`). @param {"side" | "workers"} which */
-  const seatsOfWords = (which) => (which === "workers" ? "your team's models" : "this session's pool");
+  const seatsOfWords = (which) => (which === "workers" ? "your task graph's list" : "this session's pool");
   /**
    * The model an agent that takes no seat runs on where neither its launch nor its card names one (one that started
    * by itself, AG-239; Enhance): the pool's first row that can run — with the effort it says (the review of 11-05) —,
@@ -6411,8 +5937,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * `also`: the model the launch runs on, where it is known (`outsideTotal`).
    * @param {string} chainId @param {boolean} [agent] @param {string | null} [main]
    */
-  const ceilingProblem = (chainId, agent = false, main = null, list = /** @type {"side" | "workers"} */ ("side"), team = /** @type {import("../../core/pool.js").PoolRow[] | null} */ (null), also = "") => {
-    const { max, running, seats, counted } = ceilingOf(chainId, main, list, team, also);
+  const ceilingProblem = (chainId, agent = false, main = null, list = /** @type {"side" | "workers"} */ ("side"), own = /** @type {import("../../core/pool.js").PoolRow[] | null} */ (null), also = "") => {
+    const { max, running, seats, counted } = ceilingOf(chainId, main, list, own, also);
     if (running < max) return null;
     if (!max) {
       const none = takeSeat(seats, { key: seatKey });
@@ -6446,14 +5972,20 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   };
   /**
    * The saved agents a session's main agent may ask (its `subagents.ask`, HarnessV4_Tasks E15 step 3): those of the
-   * list whose card exists, in the list's order, each once.
-   * @param {string} chainId @returns {import("./tools.js").Askable[]}
+   * list whose card exists, in the list's order, each once. When `meta` is false (used when building tool schemas so
+   * mid-chat orchestrator switches never bust prompt cache or reopen coding-agent sessions), reads only `subagents.ask`.
+   * @param {string} chainId @param {{ meta?: boolean }} [o] @returns {import("./tools.js").Askable[]}
    */
-  const asksOf = (chainId) =>
-    askablesOf(settingsOf(chainId).sub.ask, (tag) => {
+  const asksOf = (chainId, { meta: includeMeta = true } = {}) => {
+    const { sub } = settingsOf(chainId);
+    const meta = includeMeta ? metaOf(chainId) : null;
+    const askFrom = includeMeta ? ctx?.settingFrom?.(chainId, "subagents.ask") ?? null : null;
+    const list = includeMeta && askFrom !== "session" && Array.isArray(meta?.workers?.ask) ? meta.workers.ask : sub.ask;
+    return askablesOf(list, (tag) => {
       const c = ctx?.card?.(tag);
-      return reachable(chainId, c) ? c : null;
+      return c && !c.meta && reachable(chainId, c) ? c : null;
     });
+  };
   /**
    * Whether a card may be asked in a session: a plugin's agent (HarnessV4_SpacesPlugins_Plan B3) only where its plugin
    * is on; every other card anywhere.
@@ -6472,16 +6004,21 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     if (!t) return null;
     const all = ctx?.cards?.() || [];
     const card = all.find((c) => c.tag === t.toLowerCase()) || all.find((c) => c.name.toLowerCase() === t.toLowerCase()) || null;
-    if (!card) throw new Error(`there is no saved agent “${t}” — the developer's agents are on ${agentsPage(config())}; give its name or tag as their message says it`);
-    if (card.partOf) throw new Error(partOfWords(card));
+    if (!card) throw new Error(`there is no saved agent “${t}” — the developer's agents are on ${AGENTS_PAGE}; give its name or tag as their message says it`);
+    if (card.meta) throw new Error(metaWords(card));
     if (!reachable(chainId, card)) throw new Error(`${card.name} comes with the plugin ${card.plugin}, which is not on in this chat — the developer turns it on on its sheet in Library › Plugins & Connectors, or in the Space`);
     if (asksOf(chainId).some((a) => a.tag === card.tag) || chainState(chainId).said.has(card.tag)) return card;
-    throw new Error(`the developer's newest message does not name ${card.name}: use it where their message asks for it by its name — or they let you use it on your own, on ${agentsPage(config())}`);
+    throw new Error(`the developer's newest message does not name ${card.name}: use it where their message asks for it by its name — or they let you use it on your own, on ${AGENTS_PAGE}`);
   };
   /** What a coding agent reads when it asks for a fork: there is no request of Filament's to copy. */
   const NO_FORK = `a fork copies Filament's own request to its model, and your session has none — leave context out, or choose ${Object.keys(SUBAGENT_VIEWS)
     .filter((v) => v !== "fork")
     .join(", ")}`;
+  /**
+   * Why no work starts in a chat, nor a report goes into it, or null: a team's own chat of an older Filament is kept to
+   * read and runs no turn, so nothing would ever read what came back (ctx `keptToRead`). @param {unknown} chainId
+   */
+  const keptWhy = (chainId) => ctx?.keptToRead?.(String(chainId || "")) || null;
   /** A card by its tag: the store's — yours and the shipped ones — or, where no store is wired, a shipped one. @param {string} tag */
   const cardOf = (tag) => ctx?.card?.(tag) || shippedCard(tag);
   /** What a card that may not do everything is said to do, where a call asks it for more. */
@@ -6489,13 +6026,11 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   /**
    * What an agent reads when the kind it names is neither a worker it may launch nor an agent it may ask (AG-50).
    * @param {string} kind @param {readonly import("./tools.js").Askable[]} named
-   * @param {readonly { tag: string }[] | null} [roster]  a team's lead asks: its team's members
    */
-  const notAskable = (kind, named, roster = null) => {
+  const notAskable = (kind, named) => {
     const kinds = launchKinds(named);
     const asks = kinds.named;
-    const tags = (roster || []).map((m) => m.tag).join(", ");
-    const own = !roster ? `launch a ${kinds.own.map((o) => o.tag).join(" or a ")} sub-agent` : isShippedRoster(roster) ? `launch a worker in a role (${tags})` : `launch one of your team's workers (${tags})`;
+    const own = `launch a ${kinds.own.map((o) => o.tag).join(" or a ")} sub-agent`;
     // A card Filament does not ship, where no card of the person's holds its tag, says first which card does its work.
     const folded = cardOf(String(kind).toLowerCase()) ? null : foldedCard(kind);
     const was = folded ? `${folded.name} is now part of ${folded.into}. ` : "";
@@ -6517,40 +6052,6 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     if (!within) return { ok: true, model: poolName(name), upstream: "", note: "" };
     const row = within.find((m) => m.toLowerCase() === poolName(name).toLowerCase());
     return row ? { ok: true, model: row, upstream: "", note: "", rows: [row] } : { ok: false, error: `"${name}" is none of the list's models`, off: true };
-  };
-  /**
-   * A team's crew's list, as `teamRows` says it, with whose it is: the Brief's pick, this chat's own rows for the team's
-   * workers, or the team's own models. Null where none holds a row that can run. `doc`: the chat's settings, a draft's
-   * where no chat holds them yet.
-   * @param {{ key?: string, models?: readonly string[] | null, efforts?: Readonly<Record<string, string>> | null } | null} team
-   * @param {any} doc @param {string | null} chainId
-   * @returns {Promise<{ from: CrewFrom, rows: import("../../core/pool.js").PoolRow[] } | null>}
-   */
-  const crewOf = async (team, doc, chainId) => {
-    const pick = doc ? teamWorkersOf(doc) : null;
-    const picked = pick ? await chooseModel(pick, null) : null;
-    if (picked?.ok) return { from: "brief", rows: [{ model: picked.model, seats: Infinity }] };
-    /** @type {import("../../core/pool.js").PoolRow[]} */
-    const rows = [];
-    // Each model once, at the first effort its rows say (`seatsOf`).
-    /** @param {string} model @param {unknown} effort */
-    const add = (model, effort) => {
-      const had = rows.find((x) => seatKey(x.model) === seatKey(model));
-      if (!had) rows.push({ model, ...(effort ? { effort: String(effort) } : {}), seats: Infinity });
-      else if (!had.effort && effort) had.effort = String(effort);
-    };
-    const own = doc && team?.key ? byTeamIn(doc, String(team.key), "workers") : null;
-    for (const r of Array.isArray(own) && !poolProblem(own) ? own : []) {
-      const name = poolName(r.model);
-      const c = name ? await chooseModel(name, null) : { ok: true, model: String(doc?.model?.name || (chainId ? ctx?.session(String(chainId))?.model : "") || "") };
-      if (c.ok && c.model) add(c.model, r.effort);
-    }
-    if (rows.length) return { from: "chat", rows };
-    for (const name of listOf(team?.models)) {
-      const c = await chooseModel(String(name), null);
-      if (c.ok) add(c.model, team?.efforts?.[String(name)]);
-    }
-    return rows.length ? { from: "team", rows } : null;
   };
   /**
    * The account a model named alone runs on first (the owner's of 11-06): the coding agent's the chat's agent runs on —
@@ -6591,19 +6092,28 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * @returns {{ rows: { model: string, effort: string | null }[], words: string } | null}
    */
   const boundListOf = (chainId, card, main) => {
-    const { doc, sub } = settingsOf(chainId);
+    const { sub } = settingsOf(chainId);
     /** @param {{ models: string[], efforts: Record<string, string> } | null} l @param {string} words */
     const of = (l, words) => (l?.models.length ? { rows: l.models.map((m) => ({ model: m, effort: l.efforts[m] || null })), words } : null);
-    const own = card ? of(chatRowsOf(byCardIn(doc, card.tag), main), `this chat's models for ${card.name}`) : null;
-    if (own) return own;
-    const models = card ? modelsOfCard(card) : [];
-    if (models.length) return of({ models, efforts: card.efforts || {} }, `${card.name}'s card`);
+    const resolved = workerListFor(chainId, card, main);
+    if (resolved.list) {
+      const words =
+        resolved.from === "chat-card"
+          ? `this chat's models for ${card.name}`
+          : resolved.from === "chat-pool"
+            ? "this chat's list for agents"
+            : resolved.from === "meta-card"
+              ? `${resolved.meta?.name || "the orchestrator"}'s models for ${card.name}`
+              : resolved.from === "meta-workers"
+                ? `${resolved.meta?.name || "the orchestrator"}'s default worker models`
+                : `${card.name}'s card`;
+      return of(resolved.list, words);
+    }
     const from = ctx?.settingFrom?.(chainId, "subagents.pool") ?? null;
     if (from !== "session" && from !== "project" && from !== "global") return null;
     // A list kept as Filament's own default is — the main agent's model alone, at no effort of its own — says nothing
     // the person chose (the review of 11-19: the list's editor can write it so).
-    const rows = Array.isArray(sub.pool) ? sub.pool : [];
-    if (rows.length === 1 && !poolName(rows[0]?.model) && !rows[0]?.effort) return null;
+    if (isBarePool(sub.pool)) return null;
     return of(chatRowsOf(sub.pool, main), "this chat's list for agents");
   };
   /**
@@ -6664,8 +6174,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   /** The batch of the launches asked in this synchronous pass, while it lasts (`passBatch`). */
   let pass = "";
   /**
-   * The batch of the launches asked in this synchronous pass (Phase 0 of the owner's 11-09 plan for big repos): attempts
-   * and a task graph's side run launch several at once, which share one snapshot of the folder, each as it comes
+   * The batch of the launches asked in this synchronous pass (Phase 0 of the owner's 11-09 plan for big repos): a task
+   * graph's side run launches several at once, which share one snapshot of the folder, each as it comes
    * (worktree.js `openBatch`). A pass ends with the code that asked, before anything else runs: its batch counts no more.
    */
   const passBatch = () => {
@@ -6698,18 +6208,16 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * marks its task running before anything else can start it again. `tree`: whether it works in a worktree of its own,
    * known a moment later, once its first message is made — a folder with no repository to copy has it share the folder
    * after all (`shares`). `waiting` and `room`: one that waits for its room (`waits`) — what it waits for, and when it
-   * has it (`roomOf`). `unchecked`: a team's member that changes files went without its team's check, which this session
-   * does not let Filament run — the check, and why, in its lead's words (the plan's p6, grants.js `teamCheckWhy`).
+   * has it (`roomOf`).
    * `workspace`: where its launch chose it works (workspace-kind.js, 11-09) — "none" for one that changes nothing.
    * @param {LaunchSpec} spec
-   * @returns {{ ok: true, id: string, done: Promise<Outcome>, tree: Promise<boolean>, workspace?: "none" | "folder" | "patch" | "worktree", waiting?: string, room?: Promise<boolean>, unchecked?: { check: string, why: string }, dry?: { model: string, ownTree: boolean } } | { ok: false, error: string }}
+   * @returns {{ ok: true, id: string, done: Promise<Outcome>, tree: Promise<boolean>, workspace?: "none" | "folder" | "patch" | "worktree", waiting?: string, room?: Promise<boolean>, dry?: { model: string, ownTree: boolean } } | { ok: false, error: string }}
    */
   function launch(spec) {
     const chainId = String(spec.chainId || "");
-    const parent = spec.lead ? leadParent(chainId, spec.lead) : spec.parent || null;
-    if (spec.lead && !parent) return { ok: false, error: `the lead's turn ${spec.lead.runId} is not running in this session` };
-    // The lead's turn this launch is counted by (the plan's p6): a team has no total of launches since 11-05.
-    const counts = countedBy(chainId, spec, parent);
+    const kept = keptWhy(chainId);
+    if (kept) return { ok: false, error: kept };
+    const parent = spec.parent || null;
     const prompt = String(spec.prompt || "").trim();
     if (!prompt) return { ok: false, error: "a sub-agent needs a task — the whole of it, since it sees nothing of your conversation unless a view is given" };
     const hunts = spec.hunts == null || spec.hunts === "" ? null : String(spec.hunts).trim();
@@ -6720,33 +6228,31 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     if (hunted && "error" in hunted) return { ok: false, error: hunted.error };
     const { sub, doc } = settingsOf(chainId);
     const session = ctx?.session(chainId) || null;
-    const team = spec.team || null;
     const task = spec.task || null;
     const developer = spec.origin !== "agent";
     // Everything launched runs as a card (HarnessV4_Tasks E15): the card says what it sees, the model it runs on, what
     // it may do and how it thinks, each field the launch names itself winning. Asked by its tag (`as`), it answers
-    // whoever asked (AG-79); else it is a worker — a team's member by its role, the one the launch names, or Builder —
+    // whoever asked (AG-79); else it is a worker — the one the launch names, or Builder —
     // and `builder` and `reviewer` are whoever holds those places in the session (AG-80).
     const named = asksOf(chainId);
     const tag = String(spec.as ?? "").trim().replace(/^@/, "").toLowerCase();
     // A saved agent the developer's newest message names in plain words (`heard`, the owner's 10-19 list), where the
     // agent's call names it so (`saved_agent`): asked or sent as its card says, its session naming it or not.
-    const heardOf = spec.said === true && spec.origin === "agent" && !spec.lead ? chainState(chainId).said : null;
-    // The session's agent calls only the agents its session names (V4-D288), and so does a team's lead, as its tool
-    // lists them beside its own crew.
-    if (tag && !developer && !heardOf?.has(tag) && !named.some((a) => a.tag === tag)) return { ok: false, error: notAskable(tag, named, spec.roster) };
+    const heardOf = spec.said === true && spec.origin === "agent" ? chainState(chainId).said : null;
+    // The session's agent calls only the agents its session names (V4-D288).
+    if (tag && !developer && !heardOf?.has(tag) && !named.some((a) => a.tag === tag)) return { ok: false, error: notAskable(tag, named) };
     const word = String(spec.worker ?? "").trim().replace(/^@/, "").toLowerCase();
-    // A team's member runs as its card, whatever the id its lead names it by.
-    const workerTag = tag ? null : team ? (team.card ?? team.role) : (workerFor(named, word) ?? (developer || heardOf?.has(word) ? word : null));
-    if (!tag && workerTag == null) return { ok: false, error: named.some((a) => a.tag === word) ? `\`${word}\` is asked by its tag (\`as\`), not launched in Builder's or Reviewer's place` : notAskable(word, named, spec.roster) };
+    const workerTag = tag ? null : (workerFor(named, word) ?? (developer || heardOf?.has(word) ? word : null));
+    if (!tag && workerTag == null) return { ok: false, error: named.some((a) => a.tag === word) ? `\`${word}\` is asked by its tag (\`as\`), not launched in Builder's or Reviewer's place` : notAskable(word, named) };
     const card = cardOf(tag || String(workerTag));
     if (!card) {
       const gone = tag || String(workerTag);
       const folded = foldedWords(gone, (into) => `launch ${into} in its place`);
-      return { ok: false, error: folded ? `there is no agent \`@${gone}\` — ${folded}` : tag ? `there is no agent \`@${tag}\` — ${agentsPage(config())} lists them` : `there is no worker \`${word}\` — Library › Agents and teams lists them` };
+      return { ok: false, error: folded ? `there is no agent \`@${gone}\` — ${folded}` : tag ? `there is no agent \`@${tag}\` — ${AGENTS_PAGE} lists them` : `there is no worker \`${word}\` — ${AGENTS_PAGE} lists them` };
     }
-    // A team's own Lead is its team's (OA-D4): its team starts it, never a launch by its tag or in a worker's place.
-    if (card.partOf && !team) return { ok: false, error: partOfWords(card) };
+    // An orchestrator leads a chat or thread from the model picker: it is never launched as a sub-agent by its tag or
+    // in a worker's place.
+    if (card.meta) return { ok: false, error: metaWords(card) };
     const asked = !!tag;
     if (asked && spec.start) return { ok: false, error: `a launch names a start or an agent, not both: ${card.name}'s card says what it sees and may do` };
     // One kind of agent (HarnessV4_OneAgent_Plan OA1): what it may do is its card's level, the only limit. A call may
@@ -6755,15 +6261,13 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const may = /** @type {Subagent["may"]} */ (mayAsked ?? card.may);
     if (!mayLower(card.may, may))
       return { ok: false, error: CARD_MAY.includes(may) ? `${card.name} ${/** @type {Record<string, string>} */ (MAY_ONLY)[card.may]}, as its card says` : `may must be one of ${CARD_MAY.join(", ")}` };
-    // What it sees is its launch's choice, else its card's: nothing of the session unless one asks. A team's worker
-    // starts from its brief: never a fork. A graph task under the session's agent starts as one where its runner asks
+    // What it sees is its launch's choice, else its card's: nothing of the session unless one asks. A graph task
+    // under the session's agent starts as one where its runner asks
     // (the owner's words of 10-26: the planner's conversation, read from the provider's cache). Any other agent may start
     // as one where its launch says so (one kind of agent, OA1): its card's words ride ahead of its task.
-    const views = Object.keys(SUBAGENT_VIEWS).filter((v) => !team || v !== "fork");
-    if (team && spec.view === "fork")
-      return { ok: false, error: `a worker cannot be a fork: it starts from its brief — leave context out, or choose ${views.slice(0, -1).join(", ")} or ${views.at(-1)}` };
+    const views = Object.keys(SUBAGENT_VIEWS);
     // One that starts as a live copy while the cache is warm (Catch me up) is a fork only where one pays now.
-    const warm = spec.warm === true && !team && !spec.model && !spec.effort ? warmFork(chainId, parent, doc) : null;
+    const warm = spec.warm === true && !spec.model && !spec.effort ? warmFork(chainId, parent, doc) : null;
     const view = warm ? "fork" : String(spec.view ?? card.sees.view);
     if (!views.includes(view)) return { ok: false, error: `view must be one of ${views.join(", ")}` };
     // A fork copies the main agent's request as it stands, and its model with it: the cache it reads is that model's.
@@ -6783,12 +6287,12 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       return sent?.spelled && sent.level ? sent.level : mainEffortIn(doc, doc?.model?.name || session?.model || forkBody?.model).level;
     };
     if (effortAsked && forkBody && effortAsked !== forkLevel()) return { ok: false, error: "a fork runs as the main agent's request does, its effort with it — leave effort out, or choose another view" };
-    // Its list (E23-D6): a team's worker and a graph task take their seats from the workers', every other one from the pool
-    // — a graph task under the session's agent on the planner's own model alone (`ownRows` below).
-    const list = team || task ? "workers" : "side";
+    // Its list (E23-D6): a graph task takes its seat from the workers', every other one from the pool — a graph task
+    // under the session's agent on the planner's own model alone (`ownRows` below).
+    const list = task ? "workers" : "side";
     // A model the agent named of the list the person set (the owner's of 11-19): the rows that serve it, run as a card's
     // models are below — the first with room, at its row's effort, a failure moving down them.
-    const among = !team && !task && Array.isArray(spec.among) ? spec.among.map((r) => ({ model: poolName(r?.model), effort: r?.effort ? String(r.effort) : null })).filter((r) => r.model) : [];
+    const among = !task && Array.isArray(spec.among) ? spec.among.map((r) => ({ model: poolName(r?.model), effort: r?.effort ? String(r.effort) : null })).filter((r) => r.model) : [];
     const wanted = among.length ? "" : poolName(spec.model);
     // Its model: the launch's, else its card's, else the first free seat of the session's pool (AG-233). A fork's is
     // the main agent's, whose seat it takes (AG-237). One that started by itself takes no seat (AG-203, AG-239).
@@ -6810,31 +6314,23 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     // that weighs the person's message aside (the owner's forked steer of 11-04).
     const second = unseated && spec.second === true;
     const weighs = unseated && forkBody && typeof spec.weighs === "string" && spec.weighs ? spec.weighs : null;
-    // A team that names its workers' models runs them there, in order (team_v2_plan TV2-D8).
-    const teamRows = team && Array.isArray(spec.rows) && spec.rows.length ? spec.rows : null;
-    // The model the team runs this member on, where its launch names none: before the team's models and its card's.
-    const memberModel = team && !wanted && !forkModel ? poolName(team.model) : "";
-    // A graph task under the session's agent, and its review, run on the planner's own model (the owner's word of 10-26:
-    // the agent that planned the work does it side by side, never a model of the chat's list or of a card): its one row
-    // stands for the main agent's model, its room that model's slots. A team's crew keeps its team's models.
-    const ownRows = teamRows || (task && !team ? PLANNER_ROWS : null);
-    // A lead's worker waits for room where another launch is refused (§5.7): why, where it waits. So does a flow's box,
-    // which never fails for want of a seat (HarnessV4_Flow_Plan FL-D20), and a graph task's worker or its reader, whose
-    // task waits with it rather than failing (the bug hunt of 10-30, SUB-3).
-    const waits = spec.waits === true && (!!team || !!task || spec.origin === "flow") && !unseated && !forkBody;
+    const liveMain = spec.parentModel || doc?.model?.name || session?.model;
+    const resolvedWorker = forkModel || among.length ? null : workerListFor(chainId, card, liveMain);
+    // A graph task under a plain chat's agent runs on the planner's own model (the owner's word of 10-26). Under an
+    // active orchestrator, graph tasks follow the full 7-step worker precedence (falling back to the live backing model).
+    const ownRows = task && !resolvedWorker?.meta ? PLANNER_ROWS : null;
+    // A flow's box waits for room where another launch is refused (§5.7), as it never fails for want of a seat
+    // (HarnessV4_Flow_Plan FL-D20), and so does a graph task's worker or its reader, whose task waits with it rather
+    // than failing (the bug hunt of 10-30, SUB-3).
+    const waits = spec.waits === true && (!!task || spec.origin === "flow") && !unseated && !forkBody;
     const inList = unseated ? null : listIn(chainId, list, null, ownRows);
     const seats = inList ? seatsOfList(chainId, main, inList) : [];
-    // A card's models, first choice first (the owner's list of 10-19): the first that can run and has room now, the ones
-    // before it passed with why. One model is the card's as ever: its refusals below say why it cannot. A team's own
-    // models, or a Brief's pick, come before a member's card (U13-D8); the model the team names for the member before
-    // either, as one model.
-    // This chat's own rows for its card (the owner's plan of 11-05), in its place: where its launch, its team and a Brief
-    // name none. A model its launch names that the list holds runs at that row's effort (the review of 11-05). A row that
-    // names none is the main agent's model — a coding agent's too (the owner's of 11-06).
-    const chatCard = forkModel || memberModel || ownRows || among.length ? null : chatRowsOf(byCardIn(doc, card.tag), spec.parentModel || doc?.model?.name || session?.model);
+    // Worker model precedence (core/worker-model.js): explicit launch model/among -> chat per-card (`subagents.byCard`) ->
+    // chat-own worker list (`subagents.pool` at session layer) -> active orchestrator per-card (`meta.workers.byCard`) ->
+    // active orchestrator default workers (`meta.workers.models`) -> card's own models -> project/global pool -> backing model.
     const amongList = among.length ? { models: among.map((r) => r.model), efforts: Object.fromEntries(among.flatMap((r) => (r.effort ? [[r.model, r.effort]] : []))) } : null;
-    const cardList = forkModel || memberModel || ownRows ? null : amongList || chatCard || { models: modelsOfCard(card), efforts: /** @type {Record<string, string>} */ (card?.efforts || {}) };
-    const cardModels = forkModel || wanted ? [] : memberModel ? [memberModel] : cardList?.models || [];
+    const cardList = forkModel || ownRows ? null : amongList || resolvedWorker?.list || { models: [], efforts: {} };
+    const cardModels = forkModel || wanted ? [] : cardList?.models || [];
     const picked = cardModels.length > 1 ? pickCardModel(among.length ? "The model named" : card.name, cardModels, seats, { unseated, waits }) : null;
     if (picked && !picked.ok) return { ok: false, error: picked.error };
     const own = forkModel || wanted || (picked?.ok ? picked.model : "") || cardModels[0] || "";
@@ -6858,7 +6354,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       : forkBody
         ? { ok: /** @type {const} */ (true), model: forkModel, pooled: false, skipped: [] }
         : takeSeat(seats, { want: own, who: wanted || among.length ? "" : card.name, key: seatKey, of: seatsOfWords(inList?.which ?? "side") });
-    // Every seat taken: a lead's worker waits on the model it named, else the first row that can run.
+    // Every seat taken: one that waits waits on the model it named, else the first row that can run.
     if (!taken.ok && waits) {
       const on = waitSeat(seats, { want: own, key: seatKey });
       if (on) {
@@ -6873,29 +6369,30 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     if (problem)
       return {
         ok: false,
-        error: memberModel
-          ? `${team?.role} cannot run on "${model}": ${problem} — its team names that model for it (Library › Agents and teams)`
-          : among.length
-            ? `the sub-agent cannot run on "${model}": ${problem} — the model named, on the list the person set`
-          : cardModels.length && chatCard
-            ? `${card.name} cannot run on "${model}": ${problem} — this chat names that model for it (its Agents tab)`
-            : cardModels.length
-            ? `${card.name} cannot run on "${model}": ${problem} — its card names that model (${agentsPage(config())})`
+        error: among.length
+            ? `the sub-agent cannot run on "${model}": ${problem}; the model named, on the list the person set`
+          : cardModels.length && resolvedWorker?.from === "chat-card"
+            ? `${card.name} cannot run on "${model}": ${problem}; this chat names that model for it (its Agents tab)`
+          : cardModels.length && resolvedWorker?.from === "chat-pool"
+            ? `${card.name} cannot run on "${model}": ${problem}; this chat's list for agents names that model (its Agents tab)`
+          : cardModels.length && resolvedWorker?.from === "meta-card"
+            ? `${card.name} cannot run on "${model}": ${problem}; ${resolvedWorker.meta?.name || "the orchestrator"} names that model for it (${AGENTS_PAGE})`
+          : cardModels.length && resolvedWorker?.from === "meta-workers"
+            ? `${card.name} cannot run on "${model}": ${problem}; ${resolvedWorker.meta?.name || "the orchestrator"} names that model for its workers (${AGENTS_PAGE})`
+          : cardModels.length
+            ? `${card.name} cannot run on "${model}": ${problem}; its card names that model (${AGENTS_PAGE})`
             : `the sub-agent cannot run on "${model}": ${problem}`,
       };
     // Each model at the highest level it takes at or below the one wanted, on its name as a session's own effort goes;
-    // a name that spells its level keeps it where nobody asked for one. A team's worker whose launch names none runs at
-    // the effort its team names for the member, else what its Brief picked for the crew (`engine.teamEffort`): the
-    // person asked for either. Then the effort of the row of its list it took, where the row says one — the person's
+    // a name that spells its level keeps it where nobody asked for one. Then the effort of the row of its list it took, where the row says one — the person's
     // too (the owner's word of 11-05: "model · account · effort"). Nothing named: the main agent's effort.
     const listed = forkBody || !cardList ? null : cardList.models.find((m) => m.toLowerCase() === model.toLowerCase()) || (cardModels.length ? cardList.models.find((m) => seatKey(m) === seatKey(model)) : null) || null;
     const rowEffort = forkBody ? null : listed ? cardList?.efforts[listed] || null : cardModels.length ? null : freeRow ? freeRow.effort : seats.find((s) => s.key === seatKey(model))?.effort || null;
-    const effortNamed = effortAsked || (team ? team.effort || teamEffortOf(doc) : null) || null;
-    const effortPicked = effortNamed || rowEffort;
+    const effortPicked = effortAsked || rowEffort;
     // The rows it goes on down where its provider fails it (the owner's plan of 11-05: fallback down the rows): its
-    // card's list, else the rows of the list it took its seat from — a team's, the chat's —, each with its effort; never
-    // where its launch named the model, a member's own, a fork or one that took no seat.
-    const moveList = forkBody || wanted || memberModel || unseated ? [] : cardModels.length ? cardModels : seats.filter((s) => s.model).map((s) => s.model);
+    // card's list, else the rows of the list it took its seat from, each with its effort; never where its launch named
+    // the model, a fork or one that took no seat.
+    const moveList = forkBody || wanted || unseated ? [] : cardModels.length ? cardModels : seats.filter((s) => s.model).map((s) => s.model);
     // The model its list's nameless row stood for as it took its seat, kept for a move (the review of 7cd60efc5): the
     // chat's model may change before a follow-up's.
     const nameless = poolName(main || inList?.chat.main());
@@ -6910,15 +6407,18 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     // the developer's folder would reach past it, and a rule of the session's is never lifted by a brief (TG2-D44). Its
     // card's own commands go beside its brief's, whoever called it (AG-267); a call never checks them against the
     // session's rules, which still win at each command. A graph task's check is granted so too (V2-1): read as its
-    // tasks call was (`checkProblem`), and a rule that came since keeps Filament from running it (`checkPlan`). A team's
-    // check (the plan's p6) joins the check of a member that changes files — a lead's launch and a graph task's alike —
-    // where the session lets Filament run it, read as a graph task's check is (`checkBar`); where not, the member goes
-    // without it, and the launch's answer says why in its lead's words (`unchecked`).
-    const teamAsked = team?.check && may === "edit" ? team.check : null;
-    const teamBar = teamAsked ? checkBar(chainId, [teamAsked], { mode: spec.mode || null }) : null;
-    const teamCheck = teamAsked && !teamBar ? teamAsked : null;
-    const brief = (team || task) && (spec.grants || teamCheck) ? withTeamCheck(spec.grants || null, teamCheck) : null;
-    const ungranted = brief && !task ? grantsRefusal(brief, { folder: cwd, names: (c) => namesOutside(c, cwd, null), rules: rulesFrom(doc) }) : null;
+    // tasks call was (`checkProblem`), and a rule that came since keeps Filament from running it (`checkPlan`).
+    // A read-only orchestrator (`meta.may === "read"`, missing/deleted `model.meta`, or pinned `readOnlyMeta`) always
+    // clamps agent/graph launches to reading, even if a previously opened turn or held-launch card accepted after the
+    // switch requested an edit launch, while preserving non-read-only read scope (`readsAs`).
+    const metaReadOnly = (spec.origin === "agent" || !!task) && readOnlyMetaOf(chainId);
+    const effectiveMode = metaReadOnly ? "read-only" : spec.mode;
+    const brief = spec.grants || null;
+    if (!task && brief?.check?.length) {
+      if ((effectiveMode || permissionMode(doc?.loop?.permissions)) === "read-only") return { ok: false, error: "this session is read-only, so Filament runs no check in it: leave check out" };
+      if (ctx?.agentsAsk?.(chainId)) return { ok: false, error: `${AGENTS_ASK}, and a check cannot ask: leave check out` };
+    }
+    const ungranted = brief && !task ? grantsRefusal(brief, { folder: cwd, names: (c) => namesOutside(c, cwd, null), rules: rulesFrom(doc), lift: "a check" }) : null;
     if (ungranted) return { ok: false, error: ungranted };
     const grants = withCardRuns(card.mayRun, brief);
     const handed = changeSource(spec.changes === undefined ? card.sees.changes : spec.changes);
@@ -6947,7 +6447,9 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     // session says otherwise. One that runs in a copy always has one: only the developer can give it their folder
     // instead (AG-85), and there it edits — more than its card says, on their word.
     const inFolder = may === "copy" && developer && spec.worktree === false;
-    const level = inFolder ? "edit" : may;
+    // A read-only turn (e.g. a read-only orchestrator like Bug Hunter or a /plan turn) holds every sub-agent it
+    // launches to reading — no worktree/patch copy, no edit prompt, while preserving `readsAs` read scope.
+    const level = (!developer && effectiveMode === "read-only") || metaReadOnly ? "read" : inFolder ? "edit" : may;
     // One that only reads may run the check of the graph task it looks at (x20): the task a hunt is fired from, the one
     // it explores, the one a coding agent's helper is launched for — its commands as the task names them, in a copy of
     // the folder, each run reading them and asking again whether Filament would run them in this session now
@@ -6966,7 +6468,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const fileHooks = ["read", "write", "edit"].some((t) => hooksFor(doc, "pre-tool", { tool: t }).length || hooksFor(doc, "post-tool", { tool: t }).length);
     // The session's MCP servers its turn starts in its folder (agent/turn.js): one with a command runs on this computer.
     const localMcp = !card.toolsOff?.includes("mcp") && (Array.isArray(doc?.plugins?.mcp) ? doc.plugins.mcp : []).some((m) => m && !mcpServerProblem(m) && !m.url);
-    const chosen = workspaceKind({ may: level, inFolder, setting, engine, checked: runsCommands, attempt: !!(team && spec.attempt), hooks: fileHooks, localMcp });
+    const chosen = workspaceKind({ may: level, inFolder, setting, engine, checked: runsCommands, hooks: fileHooks, localMcp });
     const ownTree = chosen.kind === "patch" || chosen.kind === "worktree";
     // Only asked whether it would go: every refusal above said, nothing made or taken.
     if (spec.dry === true) return { ok: true, id: "", done: new Promise(() => {}), tree: Promise.resolve(ownTree), dry: { model, ownTree } };
@@ -6984,31 +6486,30 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       engine,
       // What the kind of its worktree is chosen by, once it gets one (`copyFor`): the setting, and the paths its launch names.
       workspace: ownTree ? { kind: /** @type {"patch" | "worktree"} */ (chosen.kind), rule: chosen.rule, moving: null, noted: false, setting, paths: launchPaths({ writes: spec.files?.writes, files: spec.files?.files, brief: prompt }) } : null,
-      team: team ? teamKept({ ...team, check: teamCheck || undefined }) : null,
+      team: null,
       card: { tag: card.tag, name: card.name, thinks: card.thinks, may: card.may, ...(card.toolsOff?.length ? { toolsOff: [...card.toolsOff] } : {}) },
       task: task ? { id: task.id, review: task.review } : null,
       ...(hunts ? { hunts, ...(hunted ? { hunted: { name: hunted.name, graph: hunted.graph } } : {}) } : {}),
       ...(looks ? { looks } : {}),
-      // A graph task's worker is launched with its task's check granted (V2-1), or none (TG2-D63) — its task's own, kept
-      // apart from its team's, which stays on its team.
+      // A graph task's worker is launched with its task's check granted (V2-1), or none (TG2-D63).
       ...(task ? { taskCheck: [...(spec.grants?.check || [])], taken: null } : {}),
       model,
       seat: !own && taken.pooled ? { pooled: true, named: seats.some((s) => s.named && s.key === seatKey(model)), skipped: taken.skipped } : null,
-      models: moveList.length > 1 ? { list: moveList, passed: picked?.ok ? picked.passed : cardModels.length ? [] : taken.skipped || [], failed: [], effort: effortWanted, asked: !!effortAsked, named: effortNamed, efforts: moveEfforts, ...(nameless ? { main: nameless } : {}) } : null,
+      models: moveList.length > 1 ? { list: moveList, passed: picked?.ok ? picked.passed : cardModels.length ? [] : taken.skipped || [], failed: [], effort: effortWanted, asked: !!effortAsked, named: effortAsked, efforts: moveEfforts, ...(nameless ? { main: nameless } : {}) } : null,
       effort: ran ? { level: ran.level, wanted: effortWanted, levels: ran.levels, spelled: ran.spelled } : null,
       wire: ran && ran.wire !== model ? ran.wire : null,
       list,
       slot: slot?.key ?? null,
-      waiting: busy ? { since: now(), why: busy, rows: teamRows } : null,
-      crew: teamRows,
+      waiting: busy ? { since: now(), why: busy } : null,
       chose: spec.chose == null ? null : String(spec.chose),
       description: lineOf(spec.description, prompt),
       cwd,
       files: spec.files || null,
       grants,
-      planReview: !!team && spec.planReview === true,
-      mode: spec.mode || null,
-      readsAs: spec.readsAs === undefined ? spec.mode || null : spec.readsAs,
+      mode: effectiveMode || null,
+      readsAs: metaReadOnly
+        ? (spec.readsAs !== undefined ? spec.readsAs : (spec.mode && spec.mode !== "read-only" ? spec.mode : null))
+        : (spec.readsAs === undefined ? spec.mode || null : spec.readsAs),
       view,
       running: (spec.running ?? card.sees.running) === true,
       changes,
@@ -7044,13 +6545,9 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       folderRed: null,
       folderUndone: null,
       folderBacks: 0,
-      // One of several workers on its brief at once (TG2-D53): the first of them names the group.
-      attempt: team && spec.attempt ? { group: spec.attempt.group || "", n: spec.attempt.n, of: spec.attempt.of, won: false, dropped: null } : null,
       run: null,
     };
-    if (sa.attempt && !sa.attempt.group) sa.attempt.group = sa.id;
     subs.set(sa.id, sa);
-    if (counts) counts.launched += 1;
     // A launch is its sub-agent's first exchange.
     if (developer && spec.inform) enqueue(chainId, { text: informText(sa, prompt), from: sa.id, description: sa.description, kind: "notice", exchange: 0, spends: [], wrote: false });
     // Whether it works in a worktree of its own, once its first message knows: a launch's answer says what its brief's
@@ -7072,12 +6569,6 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       wait?.had();
       const missed = ownTree ? await openWork(sa, sa.run?.abort.signal || null, joined?.batch ?? null) : null;
       treeKnown(!!sa.work?.wt);
-      // An attempt never works in the developer's folder beside the others (TG2-D53): its launch checked there is a
-      // repository to copy; where its copy could not be made all the same, it is dropped, and says nothing.
-      if (sa.attempt && !sa.work) {
-        sa.attempt.dropped = ATTEMPT_REFUSED;
-        throw new Error(`attempts need a worktree each, and this one could not be made (${sa.shares || sa.noCopy || "no repository"})`);
-      }
       if (level === "copy" && !sa.work) throw new Error(noCopy(sa, developer));
       if (missed === "failed") throw new Error(copyFailedWords(sa, developer));
       sa.opening = await openingOf(sa, prompt);
@@ -7096,9 +6587,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       }
       // A saved agent the session's agent asked is told who asks: the question is not the developer's.
       const said = asked && !developer ? `${ASKED_BY_AGENT}\n\n${prompt}` : prompt;
-      // Its lead reviews its plan (TG2-D50): Filament's note goes right ahead of its brief, where its run starts held.
-      const plan = sa.run?.planHeld ? [{ type: "text", text: PLAN_REVIEW_NOTE }] : [];
-      return [{ role: "user", content: [...sa.opening.map((b) => ({ type: "text", text: b.text })), ...(sa.work ? [{ type: "text", text: workNoteOf(sa, { copy: level === "copy", task: !!task, team: !!team }) }] : []), ...(saysPointers(sa.work?.wt) ? [{ type: "text", text: lfsNote(sa.engine !== "acp") }] : []), ...sparseNoted(sa).map((text) => ({ type: "text", text })), ...twinNoted(sa).map((text) => ({ type: "text", text })), ...grantsNoted(sa).map((text) => ({ type: "text", text })), ...plan, { type: "text", text: said }] }];
+      return [{ role: "user", content: [...sa.opening.map((b) => ({ type: "text", text: b.text })), ...(sa.work ? [{ type: "text", text: workNoteOf(sa, { copy: level === "copy", task: !!task }) }] : []), ...(saysPointers(sa.work?.wt) ? [{ type: "text", text: lfsNote(sa.engine !== "acp") }] : []), ...sparseNoted(sa).map((text) => ({ type: "text", text })), ...twinNoted(sa).map((text) => ({ type: "text", text })), ...grantsNoted(sa).map((text) => ({ type: "text", text })), { type: "text", text: said }] }];
     };
     const pictures = Array.isArray(spec.images) ? spec.images : [];
     const files = Array.isArray(spec.attachedFiles) ? spec.attachedFiles : [];
@@ -7110,7 +6599,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     if (spec.origin === "owner" || (spec.origin === "self" && !second && !weighs))
       mark(sa, "dispatch", { model, ...(sa.effort?.level ? { effort: sa.effort.level } : {}), view, may: level, memory: sa.memory, pause: sa.pausing != null, inform: !!spec.inform, deliver: deliverIt, ...(changes ? { handed: changes } : {}), ...askedOf(sa, prompt, why) });
     // Where it works, as its launch chose (11-09): a graph task keeps it, its forecast read from it.
-    return { ok: true, id: sa.id, done, tree, workspace: chosen.kind, ...(wait ? { waiting: wait.words, room: wait.room } : {}), ...(teamAsked && teamBar ? { unchecked: { check: teamAsked, why: teamCheckWhy(teamBar) } } : {}) };
+    return { ok: true, id: sa.id, done, tree, workspace: chosen.kind, ...(wait ? { waiting: wait.words, room: wait.room } : {}) };
   }
 
   /**
@@ -7134,15 +6623,13 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const prompt = String(spec.prompt || "").trim();
     if (!prompt) return { ok: false, error: "a sub-agent needs a task — the whole of it, since it sees nothing of your conversation" };
     const card = cardOf(spec.worker);
-    if (!card) return { ok: false, error: `there is no worker \`${spec.worker}\` — ${agentsPage(config())} lists them` };
+    if (!card) return { ok: false, error: `there is no worker \`${spec.worker}\` — ${AGENTS_PAGE} lists them` };
     const handed = changeSource(spec.changes);
     if (!handed.ok) return { ok: false, error: handed.error };
     const effort = spec.effort ? String(spec.effort).trim().toLowerCase() : null;
     if (effort && !SUBAGENT_EFFORTS.includes(effort)) return { ok: false, error: `effort must be one of ${SUBAGENT_EFFORTS.join(", ")}` };
     const model = spec.model ? String(spec.model).trim() : null;
     const p = spec.place;
-    // A team's lead's turn counts its launches (`countedBy`).
-    const counts = parent?.live.lead ? parent.live : null;
     /** @type {Subagent} */
     const sa = {
       id: newId(),
@@ -7164,13 +6651,11 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       list: "side",
       slot: null,
       waiting: null,
-      crew: null,
       chose: null,
       description: lineOf(spec.description, prompt),
       cwd: p.cwd,
       files: null,
       grants: null,
-      planReview: false,
       mode: null,
       readsAs: null,
       view: "none",
@@ -7202,13 +6687,11 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       folderRed: null,
       folderUndone: null,
       folderBacks: 0,
-      attempt: null,
       run: null,
       // A kind that reads runs read-only there as here; else the launching turn's own mode, where it fixed one.
       remote: { machine: { ...p.machine }, cwd: p.cwd, ...(spec.folder ? { from: spec.folder } : {}), chat: null, model, effort, fixed: card.may === "read" ? "read-only" : spec.mode || null, prefer: spec.prefer ?? null },
     };
     subs.set(sa.id, sa);
-    if (counts) counts.launched += 1;
     /** Where it runs: its copy's place once made, kept for a first message composed again (the swarm's review of 11-10). */
     let at = p;
     /** @param {AbortSignal} signal */
@@ -7343,7 +6826,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       ...opening.filter((b) => b.kind === "brief").map((b) => ({ ...b, exchange: at })),
     ];
     const patch = handed ? await handedOf(sa, handed) : null;
-    const note = sa.work ? workNoteOf(sa, { copy: sa.may === "copy", task: false, team: !!sa.team }) : null;
+    const note = sa.work ? workNoteOf(sa, { copy: sa.may === "copy", task: false }) : null;
     const said = sa.asked && asker === "agent" ? `${ASKED_BY_AGENT}\n\n${text}` : text;
     const blocks = [...opening.map((b) => b.text), threadBlock(sa, why), ...(note ? [note] : []), ...twinNoted(sa), ...grantsNoted(sa), ...(patch ? [patch] : []), said];
     return [{ role: "user", content: blocks.map((t) => ({ type: "text", text: t })) }];
@@ -7353,25 +6836,18 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * Continue a sub-agent's conversation with another message — "check again" in the context it already has. `by`
    * says who asks: the agent (`parent` is its call), the developer from the harness (`owner`) or a command. A
    * follow-up never holds the main agent; the developer's report goes where their launch sent it unless they say.
-   * `description`: the task in a line, as the agent's call names it (the sub-agent keeps its own name). `lead`: a team's
-   * lead asks, as plain JSON — its turn and its call — in place of `parent` (HarnessV3-AtHome AH-O10). `correction`: the
-   * lead says the work it follows up on fell short (HarnessV3-Memory M7-D50); `marked` is how many outcomes memory
-   * marked for it — none when that task never ran, or memory kept no outcome of it. `changes`: a change handed to it
+   * `description`: the task in a line, as the agent's call names it (the sub-agent keeps its own name). `changes`: a change handed to it
    * as a patch ahead of the message (`LaunchSpec.changes`) — "check again", with what was changed since. `why`: its
-   * next start by itself (`by: "self"`), as a launch's. `folder`: Filament sends a worker back
-   * with it, the folder's check having failed on that command with its change once its lead applied it (TG2-D55).
-   * `again`: the developer's Retry on a thread that failed (the owner's word of 10-24) — its question asked again in
+   * next start by itself (`by: "self"`), as a launch's. `again`: the developer's Retry on a thread that failed (the owner's word of 10-24) — its question asked again in
    * that thread where `prompt` is empty, from where its conversation stands. `synced`: Filament's note of the folder
    * brought into its worktree first (`syncWork`), ahead of the message. `moved`: the follow-up of the move of its work
    * onto the folder, which holds it meanwhile. `dry`: only whether it would go — its refusal, or ok with no exchange.
    * `attached`: what the main agent attached (`attach`, attach.js), after the message's words.
    * @param {string} id
-   * @param {{ prompt: string, chainId: string, by?: SubagentOrigin, parent?: LaunchParent | null, lead?: LeadCall | null, background?: boolean, deliver?: boolean, description?: string, correction?: boolean, changes?: string | null, why?: string | null, folder?: { command: string, n: number } | null, again?: boolean, synced?: string | null, moved?: boolean, dry?: boolean, attached?: import("./attach.js").Attached | null }} o
-   * @returns {{ ok: true, id: string, done: Promise<Outcome>, marked: number } | { ok: false, error: string }}
+   * @param {{ prompt: string, chainId: string, by?: SubagentOrigin, parent?: LaunchParent | null, background?: boolean, deliver?: boolean, description?: string, changes?: string | null, why?: string | null, again?: boolean, synced?: string | null, moved?: boolean, dry?: boolean, attached?: import("./attach.js").Attached | null }} o
+   * @returns {{ ok: true, id: string, done: Promise<Outcome> } | { ok: false, error: string }}
    */
-  function followUp(id, { prompt, chainId, by = "owner", parent: given = null, lead = null, background, deliver: deliverIt, description, correction = false, changes = null, why: started = null, folder = null, again: retry = false, synced = null, moved = false, dry = false, attached = null }) {
-    const parent = lead ? leadParent(String(chainId || ""), lead) : given;
-    if (lead && !parent) return { ok: false, error: `the lead's turn ${lead.runId} is not running in this session` };
+  function followUp(id, { prompt, chainId, by = "owner", parent = null, background, deliver: deliverIt, description, changes = null, why: started = null, again: retry = false, synced = null, moved = false, dry = false, attached = null }) {
     recall(String(chainId || ""));
     const sa = subs.get(String(id || ""));
     // A retry (`again`, the owner's word of 10-24: Retry goes on with the thread that failed, never a new one): the
@@ -7379,6 +6855,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const failedLast = !!sa && (sa.status === "failed" || sa.status === "aborted");
     const text = String(prompt || (retry && failedLast ? sa?.exchanges.at(-1)?.prompt : "") || "").trim();
     if (!sa || sa.chainId !== String(chainId || "")) return { ok: false, error: noSuchSubagent(id) };
+    const kept = keptWhy(sa.chainId);
+    if (kept) return { ok: false, error: kept };
     if (sa.task) return { ok: false, error: `sub-agent ${sa.id} does task ${sa.task.id} of the task graph, and its report ends it — to have it change its work, failed or ready, send it back: tasks start with its id and a note, and it goes on where it stopped` };
     // Its change is its planner's to apply, or the developer's: each is told their own way to it.
     const theirs = by === "owner" ? "yours in Changes, or its planner's" : `yours, with agent_id "${sa.id}" and apply_changes: true, or the developer's in Changes`;
@@ -7395,9 +6873,6 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     // Its work being moved onto the folder (`rebase`, `syncWork`) holds its worktree: only the move's own follow-up
     // (`moved`) goes on from it, else it would reopen the work from where it stood before.
     if (rebasing.has(slot) && !moved) return { ok: false, error: `sub-agent ${sa.id}'s work is being moved onto your folder now: ask it again once that is done` };
-    // An attempt another won has no work to go on with (TG2-D53).
-    const dropped = droppedWords(sa);
-    if (dropped) return { ok: false, error: dropped };
     if (sa.status === "running") return { ok: false, error: `sub-agent ${sa.id} is still working; its report comes first` };
     if (retry && !failedLast) return { ok: false, error: `sub-agent ${sa.id} did not fail, so there is nothing to retry: follow it up instead` };
     if (!text) return { ok: false, error: "a follow-up needs a message" };
@@ -7411,22 +6886,12 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const cannot = by === "self" || sa.remote ? null : ctx?.modelProblem(sa.model) || null;
     if (cannot) {
       const again = againWords(sa);
-      return { ok: false, error: `${sa.team ? `${sa.team.role} ${sa.id}` : `sub-agent ${sa.id}`} runs on ${sa.model}, and ${cannot}. ${again.charAt(0).toUpperCase()}${again.slice(1)}, or follow it up once it can run.` };
+      return { ok: false, error: `sub-agent ${sa.id} runs on ${sa.model}, and ${cannot}. ${again.charAt(0).toUpperCase()}${again.slice(1)}, or follow it up once it can run.` };
     }
     const full = by === "self" || sa.remote ? null : ceilingProblem(sa.chainId, !!parent, null, sa.list, null, sa.model) || seatProblem(sa);
     if (full) return { ok: false, error: full };
     // Only asked whether it would go (`dry`): a sync asks before it moves anything (`syncWork`).
-    if (dry) return { ok: true, id: sa.id, done: /** @type {any} */ (null), marked: 0 };
-    // The lead's correction: memory counts the task of the exchange it follows up on — by its run's request — as
-    // corrected by the lead. An exchange whose run never started made no request to count.
-    const fellShort = correction ? sa.exchanges.at(-1)?.runId : null;
-    let marked = 0;
-    if (fellShort && ctx?.corrected)
-      try {
-        marked = Number(ctx.corrected({ chainId: sa.chainId, request: fellShort })) || 0;
-      } catch (/** @type {any} */ e) {
-        log("warn", `sub-agent ${sa.id}: the lead's correction did not reach memory (${e?.message || e})`);
-      }
+    if (dry) return { ok: true, id: sa.id, done: /** @type {any} */ (null) };
     const asker = parent ? "agent" : by;
     const bg = parent ? background === true : true;
     sa.background = bg;
@@ -7468,11 +6933,11 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
         const before = [...(copy ? [copy] : []), ...(synced ? [synced] : []), ...(since ? [since] : []), ...(patch ? [patch] : [])];
         return withUserText(before.reduce(withUserText, convo), text);
       }, attached),
-      { prompt: text, description: lineOf(description, text), by: asker, parent, pictures: attached?.images.map((i) => i.name) || [], files: attached?.files.map((f) => f.name) || [], handed: handed.source, fresh: why, why: asker === "self" ? started : null, folder },
+      { prompt: text, description: lineOf(description, text), by: asker, parent, pictures: attached?.images.map((i) => i.name) || [], files: attached?.files.map((f) => f.name) || [], handed: handed.source, fresh: why, why: asker === "self" ? started : null },
     );
     if (asker === "owner" || asker === "self")
       mark(sa, "dispatch", { model: sa.model, view: sa.view, may: sa.may, memory: sa.memory, deliver: sa.deliver, followUp: true, ...(handed.source ? { handed: handed.source } : {}), ...askedOf(sa, text, asker === "self" ? started : null) });
-    return { ok: true, id: sa.id, done, marked };
+    return { ok: true, id: sa.id, done };
   }
 
   /**
@@ -7544,12 +7009,11 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     if (gone) return { ok: false, error: `sub-agent ${sa.id} can't go on with its task: ${gone}` };
     const full = ceilingProblem(sa.chainId, true, null, sa.list, null, sa.model) || seatProblem(sa);
     if (full && !waits) return { ok: false, error: full };
-    sa.waiting = full ? { since: now(), why: full, rows: sa.crew ?? null } : null;
+    sa.waiting = full ? { since: now(), why: full } : null;
     if (check) {
-      // Its task's own check and the commands its report named go as the task stands now; its team's check (the plan's
-      // p6), kept on its team where its launch gave it, stays beside them.
+      // Its task's own check and the commands its report named go as the task stands now.
       const was = new Set([...(sa.taskCheck || []), ...(sa.taken || [])]);
-      const list = [...new Set([...check, ...(sa.grants?.check || []).filter((c) => !was.has(c)), ...(sa.team?.check ? [sa.team.check] : [])])];
+      const list = [...new Set([...check, ...(sa.grants?.check || []).filter((c) => !was.has(c))])];
       const g = sa.grants;
       sa.grants = list.length || g?.mayRun.length || g?.card ? { check: list, mayRun: g?.mayRun || [], ...(g?.card ? { card: g.card } : {}) } : null;
       sa.taskCheck = [...check];
@@ -7584,6 +7048,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * @returns {{ ok: true, into: "turn" | "queue" } | { ok: false, error: string }}
    */
   function send(id, chainId, n = -1, { when = "now", told = false } = {}) {
+    const kept = keptWhy(chainId);
+    if (kept) return { ok: false, error: kept };
     recall(String(chainId || ""));
     const wait = when === "next";
     const sa = subs.get(String(id || ""));
@@ -7699,7 +7165,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     for (const t of Array.isArray(tags) ? tags : []) {
       const tag = String(t ?? "").trim().replace(/^@/, "").toLowerCase();
       const card = tag ? cardOf(tag) : null;
-      if (card && !card.partOf && !out.some((a) => a.tag === card.tag)) out.push({ tag: card.tag, name: card.name });
+      if (card && !card.meta && !out.some((a) => a.tag === card.tag)) out.push({ tag: card.tag, name: card.name });
     }
     return out;
   }
@@ -7713,7 +7179,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     /** @type {Set<string>} */
     const out = new Set();
     for (const sa of subs.values())
-      if (sa.chainId === chainId && !sa.team && sa.exchanges.some((x) => x.by === "agent" && Number(x.startedAt) >= since)) out.add(sa.card.tag);
+      if (sa.chainId === chainId && sa.exchanges.some((x) => x.by === "agent" && Number(x.startedAt) >= since)) out.add(sa.card.tag);
     return out;
   }
 
@@ -7756,10 +7222,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * @returns {Promise<{ ok: true, w: { sa: Subagent | null, repo: string, base: string, head: string } } | { ok: false, error: string }>}
    */
   const waitingWork = async (key, chain) => {
-    // An attempt another won: its work was dropped (TG2-D53).
     const known = subs.get(key);
-    const dropped = known && known.chainId === chain ? droppedWords(known, true) : null;
-    if (dropped) return { ok: false, error: dropped };
     if (subs.get(key)?.status === "running") return { ok: false, error: `sub-agent ${key} is still working; apply its changes once it reports` };
     if (known && known.chainId === chain && rebaseDue(known)) return { ok: false, error: `sub-agent ${key} was sent back to rebase: its work waits again once it has redone it` };
     const w = await workOf(key, chain);
@@ -7820,26 +7283,24 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * Accept a sub-agent's work: its pending changes, from its worktree into the session's folder — merged three ways
    * where the folder changed meanwhile, and all or nothing. `by` says who accepted (owner, command, agent). It works
    * after a restart too, from the repository's refs, once the registry has forgotten the sub-agent. `reason`: why a
-   * change Filament's check saw fail goes in anyway, kept with the apply (HarnessV3-TaskGraph-v2 TG2-D45) — or the
-   * folder's check after the lead's apply before (TG2-D55). `lead`: a team's lead applies, and Filament checks the folder
-   * with the change (`leadApply`); the call hears the verdict within `holdMs`, else how the apply stands then.
+   * change Filament's check saw fail goes in anyway, kept with the apply (HarnessV3-TaskGraph-v2 TG2-D45).
    * `choices`: the developer's, by path, for files that overlapped theirs — kept as theirs, taken as its, or both with
    * git's markers (the Designer's of 10-27, built 10-28) —, each answering their file as the dry run they chose on read
    * it (`yours`, as `preview` gave it): one they changed since stops it again, to be chosen on as it stands, and a
    * refusal names their files as it read them (`yours`). `overlap`: the agent's for every file that overlapped the
    * folder's edits (the owner's of 11-09) — "markers" or "mine" as those choices are made, its change to the files kept
    * as the folder had them held for reading (`aside`); "send_back", the change sent back to rebase once the apply is
-   * refused (`backOver`), its follow-up the agent's — `parent`, its call — or the lead's. A task graph's merge takes
-   * the agent's three — a lead's, checked, send_back alone — and with none sends it back by itself (`mergeBack`).
+   * refused (`backOver`), its follow-up the agent's — `parent`, its call. A task graph's merge takes the agent's three, and
+   * with none sends it back by itself (`mergeBack`).
    * @param {string} id @param {string} chainId @param {string} [by]
-   * @param {{ reason?: string | null, lead?: LeadCall | null, holdMs?: number, choices?: Readonly<Record<string, import("../../adapters/git/worktree.js").ApplyChoice>>, yours?: Readonly<import("../../adapters/git/worktree.js").SeenYours> | null, overlap?: Overlap | null, parent?: LaunchParent | null }} [o]
+   * @param {{ reason?: string | null, choices?: Readonly<Record<string, import("../../adapters/git/worktree.js").ApplyChoice>>, yours?: Readonly<import("../../adapters/git/worktree.js").SeenYours> | null, overlap?: Overlap | null, parent?: LaunchParent | null }} [o]
    * @returns {Promise<ApplyResult>}
    */
-  function apply(id, chainId, by = "owner", { reason = null, lead = null, holdMs = 0, choices = {}, yours = null, overlap = null, parent = null } = {}) {
+  function apply(id, chainId, by = "owner", { reason = null, choices = {}, yours = null, overlap = null, parent = null } = {}) {
     const key = String(id || "").trim().toLowerCase();
     const chain = String(chainId || "");
     const slot = `${chain}\n${key}`;
-    // The agent's apply — a lead's too — of a graph task's change that waits for it (the owner's of 11-02): the graph's
+    // The agent's apply of a graph task's change that waits for it (the owner's of 11-02): the graph's
     // checked merge, the call answered once the change is in the folder (`taskApplied`). Asked before the graph hears of
     // it (`askOpen`), so nothing else writes the same work meanwhile; asked already, this call hears that apply. Not while
     // the developer's own apply, mark or rebase of it runs: those answer as they do below. One the graph could not take
@@ -7859,10 +7320,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
         return Promise.resolve(failed);
       }
       if (!graph?.ok) a.open({ error: { ok: false, error: graph && !graph.ok ? graph.error : "no task of the graph's waits on it" } });
-      if (graph) return graph.ok ? taskApplied(key, chain, slot, { reason, stands: graph.stands, overlap, team: !!lead }, a) : Promise.resolve({ ok: false, error: graph.error });
+      if (graph) return graph.ok ? taskApplied(key, chain, slot, { reason, stands: graph.stands, overlap }, a) : Promise.resolve({ ok: false, error: graph.error });
     }
-    // Its send_back goes with its cycle, on the verdict, which may come after the call has answered (`openCycle`).
-    if (lead) return leadApply(key, chain, slot, { reason, lead, holdMs, back: overlap === "send_back" }).catch((/** @type {any} */ e) => /** @type {ApplyResult} */ ({ ok: false, error: `the apply failed (${String(e?.message || e)})` }));
     // A checked apply of it is asked or runs — the planner's, the graph's merge: this one is refused, and that one's end
     // says what came of it.
     if (cycles.has(slot) || asked.has(slot)) return Promise.resolve({ ok: false, error: `sub-agent ${key}'s work is being applied now, and the folder checked with it — its end comes as a message` });
@@ -7871,7 +7330,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const settle = settling.has(slot) ? marking.get(slot) : null;
     if (settle) {
       aheadOfMark(slot);
-      return settle.then(() => apply(id, chainId, by, { reason, lead, holdMs, choices, yours, overlap, parent }));
+      return settle.then(() => apply(id, chainId, by, { reason, choices, yours, overlap, parent }));
     }
     if (marking.has(slot)) return Promise.resolve({ ok: false, error: `sub-agent ${key}'s work is being marked as applied now` });
     if (rebasing.has(slot)) return Promise.resolve({ ok: false, error: rebasingWords(key) });
@@ -7917,34 +7376,34 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   /**
    * The agent's send_back (the owner's of 11-09): an apply refused where its change overlapped edits in the folder goes
    * back to its sub-agent to redo on the folder as it stands (`rebase`), as the developer's Send back does — its follow-up
-   * the agent's, `parent` its call, or `lead`'s, so its report comes back as any report does. Only where the apply takes
+   * the agent's, `parent` its call, so its report comes back as any report does. Only where the apply takes
    * it (`takes`); any other answer stands as it is. Asked once the apply has let its sub-agent's work go.
-   * @param {ApplyResult} r @param {string} key @param {string} chain @param {{ parent?: LaunchParent | null, lead?: LeadCall | null }} o
+   * @param {ApplyResult} r @param {string} key @param {string} chain @param {{ parent?: LaunchParent | null }} o
    * @returns {Promise<ApplyResult>}
    */
-  const backOver = async (r, key, chain, { parent = null, lead = null }) => {
+  const backOver = async (r, key, chain, { parent = null }) => {
     if (r.ok || r.partial || !r.takes?.includes("send_back") || !r.conflicts?.some((c) => c.kind)) return r;
-    const back = await rebase(key, chain, { by: "agent", parent, lead });
+    const back = await rebase(key, chain, { by: "agent", parent });
     return { ...r, sentBack: back.ok ? { ok: true, marked: back.marked, left: back.left } : { ok: false, error: back.error } };
   };
   /**
    * A task graph's merge refused where its change overlapped the folder's edits (the owner's of 11-09: tasks may overlap
-   * on files, their conflicts resolved at merge as a team does): with no way of its planner's, or its send_back, its
+   * on files, their conflicts resolved at merge): with no way of its planner's, or its send_back, its
    * change goes back to its worker to redo on the folder as it stands — the graph's to allow, by Filament itself twice
    * at most (`rebaseTask`) — from inside the merge's apply, so the planner's call hears it. Its refusal names the ways on
-   * its planner's apply takes (`takes`: a lead's, send_back alone). Nothing of it is written into the folder. Any other
+   * its planner's apply takes (`takes`). Nothing of it is written into the folder. Any other
    * answer, or work no graph task's, stands as it is.
-   * @param {ApplyResult} r @param {string} key @param {string} chain @param {{ overlap: Overlap | null, team: boolean }} o
+   * @param {ApplyResult} r @param {string} key @param {string} chain @param {{ overlap: Overlap | null }} o
    * @returns {Promise<ApplyResult>}
    */
-  const mergeBack = async (r, key, chain, { overlap, team }) => {
+  const mergeBack = async (r, key, chain, { overlap }) => {
     if (r.ok || r.partial || !r.conflicts?.some((c) => c.kind)) return r;
     const sa = subs.get(key);
     if (sa && !sa.task && !sa.taskWas) return r;
     const why = r.conflicts.map((c) => `${c.path}: ${c.why}`).join("; ");
-    const back = await redo(key, chain, { by: "agent", merge: { asked: overlap === "send_back", why, team } });
+    const back = await redo(key, chain, { by: "agent", merge: { asked: overlap === "send_back", why } });
     const sentBack = back.ok ? { ok: /** @type {const} */ (true), marked: back.marked, left: back.left, ...(back.n ? { n: back.n } : {}) } : { ok: /** @type {const} */ (false), error: back.error };
-    return { ...r, takes: team ? LEAD_OVERLAPS : OVERLAPS, graph: true, sentBack };
+    return { ...r, takes: OVERLAPS, graph: true, sentBack };
   };
 
   /** @typedef {{ ok: true, files: import("../../adapters/git/worktree.js").ChangedFile[], repo: string } | { ok: false, error: string }} MarkResult */
@@ -8192,16 +7651,6 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   };
 
   /**
-   * What a session's turn ending ends: a worker's question to its lead, which waited through a pause for its resume to
-   * read — no answer comes now, and the worker goes on with its pick (TG2-D58) — and the folder's checks still running,
-   * whose applies stand unchecked, which the session's next turn hears (TG2-D55). A plan keeps its own 3 minutes.
-   * @param {string} chainId @param {NonNullable<ReturnType<typeof chains.get>>} c
-   */
-  const endAsks = (chainId, c) => {
-    for (const s of subs.values()) if (s.chainId === chainId && s.status === "running" && s.run?.leadAsk && !s.run.leadAsk.done && !s.run.leadAsk.plan) endLead(s, s.run, s.run.leadAsk, "none");
-    for (const k of c.checks) k.abort.abort();
-  };
-  /**
    * What waited for a session's turn to end goes, once no turn of it is open: a side run's launches (10-28), each copy
    * from its finished edits; and work its agent may have brought into the folder itself, with git or by hand, is read —
    * what is there whole no longer waits (`settleFound`, one read at a time: turns that end while one runs cost one more).
@@ -8337,7 +7786,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     place: "a folder, a file or a link of the developer's stands in its way",
     unread: "git could not bring it in",
   };
-  /** The same, sent back by the agent that launched it or its lead (11-09): the folder's, never the developer's. @type {Record<string, string>} */
+  /** The same, sent back by the agent that launched it (11-09): the folder's, never the developer's. @type {Record<string, string>} */
   const LEFT_WORDS_FOLDER = {
     deleted: "you deleted it; it was changed in the folder since",
     gone: "you changed it; it was deleted from the folder since",
@@ -8349,18 +7798,18 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   /**
    * What a sub-agent sent back to rebase reads (the Designer's of 10-27): its copy holds the developer's folder now,
    * with its change brought in again — the overlaps marked for it to resolve, and what could not come named. Sent back
-   * by the agent that launched it, or its lead (`lead`, the owner's of 11-09), it reads who, and the folder as theirs;
+   * by the agent that launched it (the owner's of 11-09), it reads so, and the folder as its;
    * by Filament itself (`own`), its task's merge having overlapped the folder's edits, it reads that.
-   * @param {{ marked: string[], left: import("../../adapters/git/worktree.js").ApplyConflict[] }} r @param {SubagentOrigin} [by] @param {boolean} [lead] @param {boolean} [own]
+   * @param {{ marked: string[], left: import("../../adapters/git/worktree.js").ApplyConflict[] }} r @param {SubagentOrigin} [by] @param {boolean} [own]
    */
-  const rebaseText = ({ marked, left }, by = "owner", lead = false, own = false) => {
+  const rebaseText = ({ marked, left }, by = "owner", own = false) => {
     const dev = by === "owner";
     const parts = [
       dev
         ? "[Filament: the developer sent your work back to rebase: their folder changed since you started, and your change overlapped their edits. Your copy holds their folder as it stands now, with your change brought onto it again."
         : own
           ? "[Filament: your change did not merge: the folder changed since you started, and your change overlapped edits made there, so Filament sent your work back to redo on the folder as it stands. Your copy holds the folder as it stands now, with your change brought onto it again."
-          : `[Filament: ${lead ? "your lead" : "the agent that launched you"} sent your work back to rebase: the folder changed since you started, and your change overlapped edits made there. Your copy holds the folder as it stands now, with your change brought onto it again.`,
+          : `[Filament: the agent that launched you sent your work back to rebase: the folder changed since you started, and your change overlapped edits made there. Your copy holds the folder as it stands now, with your change brought onto it again.`,
     ];
     if (marked.length) parts.push(`Where your lines and theirs overlap, git's conflict markers stand in ${marked.join(", ")}: "<<<<<<< yours" over ${dev ? "the developer's" : "the folder's"} lines, "=======", then yours down to ">>>>>>> its change". Resolve each so it keeps what both meant, leave no marker, and check that it works.`);
     if (left.length) parts.push(`Not brought in, and as ${dev ? "the developer has" : "the folder has"} ${left.length === 1 ? "it" : "them"}: ${left.map((c) => `${c.path} (${(dev ? LEFT_WORDS : LEFT_WORDS_FOLDER)[c.kind || "unread"]})`).join("; ")} — redo what still matters there.`);
@@ -8384,11 +7833,11 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * marked — and it goes on in a follow-up, one more run on its model, to resolve them; its work then waits again. A
    * graph task's goes back the way the graph sends tasks back (`ctx.rebaseTask`). Where it cannot go on now, its work
    * waits as it did. `by`: who sends it — the developer, or the agent's send_back (11-09), whose follow-up is the
-   * agent's call (`parent`) or its lead's (`lead`), in the background, so its report comes back as any report does.
-   * @param {string} id @param {string} chainId @param {{ by?: SubagentOrigin, parent?: LaunchParent | null, lead?: LeadCall | null }} [o]
+   * agent's call (`parent`), in the background, so its report comes back as any report does.
+   * @param {string} id @param {string} chainId @param {{ by?: SubagentOrigin, parent?: LaunchParent | null }} [o]
    * @returns {Promise<{ ok: true, id: string, marked: string[], left: import("../../adapters/git/worktree.js").ApplyConflict[], files: number, task: string | null } | { ok: false, error: string }>}
    */
-  async function rebase(id, chainId, { by = "owner", parent = null, lead = null } = {}) {
+  async function rebase(id, chainId, { by = "owner", parent = null } = {}) {
     const key = String(id || "").trim().toLowerCase();
     const chain = String(chainId || "");
     const slot = `${chain}\n${key}`;
@@ -8397,21 +7846,23 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const settle = settling.has(slot) ? marking.get(slot) : null;
     if (settle) {
       aheadOfMark(slot);
-      return settle.then(() => rebase(id, chainId, { by, parent, lead }));
+      return settle.then(() => rebase(id, chainId, { by, parent }));
     }
     if (marking.has(slot)) return { ok: false, error: `sub-agent ${key}'s work is being marked as applied now` };
-    return redo(key, chain, { by, parent, lead });
+    return redo(key, chain, { by, parent });
   }
   /**
    * The move of `rebase`, once nothing else holds the work: its change redone on the folder as it stands, and its
    * sub-agent sent on with it — a graph task's by its graph. `merge`: the graph's merge of it overlapped the folder's
    * edits (the owner's of 11-09) and sends it back from inside its apply — the graph's to allow, by Filament itself
-   * twice at most, its words Filament's own where it chose (`asked` false); `team`, a lead plans it.
+   * twice at most, its words Filament's own where it chose (`asked` false).
    * @param {string} key @param {string} chain
-   * @param {{ by?: SubagentOrigin, parent?: LaunchParent | null, lead?: LeadCall | null, merge?: (import("../../core/task-graph.js").MergeBack & { team: boolean }) | null }} o
+   * @param {{ by?: SubagentOrigin, parent?: LaunchParent | null, merge?: import("../../core/task-graph.js").MergeBack | null }} o
    * @returns {Promise<{ ok: true, id: string, marked: string[], left: import("../../adapters/git/worktree.js").ApplyConflict[], files: number, task: string | null, n?: number } | { ok: false, error: string }>}
    */
-  const redo = async (key, chain, { by = "owner", parent = null, lead = null, merge = null }) => {
+  const redo = async (key, chain, { by = "owner", parent = null, merge = null }) => {
+    const kept = keptWhy(chain);
+    if (kept) return { ok: false, error: kept };
     const slot = `${chain}\n${key}`;
     if (rebasing.has(slot)) return { ok: false, error: rebasingWords(key) };
     rebasing.add(slot);
@@ -8446,11 +7897,11 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       // Its patch's folder holds its rebased change at once, markers and all.
       await layPatch(sa);
       unsettle(sa);
-      const brief = rebaseText(r, by, !!lead || !!merge?.team, !!merge && !merge.asked);
+      const brief = rebaseText(r, by, !!merge && !merge.asked);
       // A graph task's goes on when the graph starts it — now where its planner's turn runs, else at the next: until
       // then its marked work is no Apply's. Set first: the graph may start it at once.
       if (sa.task) sa.rebaseDue = true;
-      const asks = by === "owner" ? { description: "Rebase its change on your folder" } : { description: "Rebase its change on the folder", parent, lead, background: true };
+      const asks = by === "owner" ? { description: "Rebase its change on your folder" } : { description: "Rebase its change on the folder", parent, background: true };
       const sent = merge ? { merge: { asked: merge.asked, why: merge.why } } : {};
       const back = sa.task && rebaseTask ? rebaseTask({ chainId: chain, agentId: key, taskId: sa.task.id, note: brief, ...sent }) : followUp(key, { prompt: brief, chainId: chain, by, ...asks, moved: true });
       if (!back.ok) {
@@ -8556,171 +8007,100 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   const syncedNote = (came) =>
     `[Filament: the developer's folder as it stands now came into your worktree before this message, your change kept on top of it${came.length ? `: ${came.length} file${came.length === 1 ? "" : "s"} came in (${came.slice(0, 20).join(", ")}${came.length > 20 ? `, and ${came.length - 20} more` : ""})` : "; nothing in it had changed"}.]`;
 
-  // ---- the folder's check after a lead's apply (HarnessV3-TaskGraph-v2 TG2-D55) ---------------------------------------
+  // ---- the folder's check after a graph task's merge (HarnessV3-TaskGraph-v2 TG2-D55, V2-2) -----------------------------
 
-  /** The end of the newest lead's apply in line, by repository: the next waits for it. @type {Map<string, Promise<void>>} */
-  const leadLines = new Map();
-  /** Whose apply's turn in line it is now, by repository, and how it stands: what an apply behind it says it waits for. @type {Map<string, Cycle["state"]>} */
-  const leadAhead = new Map();
+  /** The end of the newest merge in line, by repository: the next waits for it. @type {Map<string, Promise<void>>} */
+  const mergeLines = new Map();
+  /** Whose merge's turn in line it is now, by repository, and how it stands: what a merge behind it says it waits for. @type {Map<string, Cycle["state"]>} */
+  const mergeAhead = new Map();
   /**
-   * What an apply that waits in line behind another's says of it (`waiting`): whose it is, and whether it is still going
+   * What a merge that waits in line behind another's says of it (`waiting`): whose it is, and whether it is still going
    * into the folder, or in and being checked. Nobody's where the folder is free, its own turn come. @param {string} repo
    * @returns {Extract<import("./check.js").FolderCheck, { kind: "waiting" }>}
    */
   const waitingBehind = (repo) => {
-    const a = leadAhead.get(repo) ?? null;
+    const a = mergeAhead.get(repo) ?? null;
     return { kind: "waiting", behind: a ? a.key : null, ...(a ? { writing: !a.files } : {}) };
   };
-  /** A lead's apply in flight, by its session and sub-agent: an apply of the same change again joins it. @type {Map<string, Cycle>} */
+  /** A merge in flight, by its session and sub-agent: a merge or apply of the same change again joins it. @type {Map<string, Cycle>} */
   const cycles = new Map();
 
   /**
-   * A team lead's apply of a worker's change: applied and the folder checked, in line behind the lead's apply before it
-   * into the repository (`checkedApply`). The call hears the verdict where it comes within `holdMs`; else how the apply
-   * stands then — its check runs, or it waits in line — and the verdict reaches the lead's door once, as a message. An
-   * apply of the same change while one is in flight joins it. `back`: the lead's send_back, on the verdict (`openCycle`)
-   * — a call that joins adds its own.
-   * @param {string} key @param {string} chain @param {string} slot @param {{ reason: string | null, lead: LeadCall, holdMs: number, back: boolean }} o
-   * @returns {Promise<ApplyResult>}
-   */
-  const leadApply = async (key, chain, slot, { reason, lead, holdMs, back }) => {
-    let cycle = cycles.get(slot);
-    if (!cycle) {
-      const got = await waitingWork(key, chain);
-      if (!got.ok) return got;
-      // A call of the same apply may have opened it meanwhile.
-      cycle = cycles.get(slot) || openCycle(key, chain, slot, got.w.repo, { reason, lead });
-    }
-    if (back) cycle.state.back = true;
-    return heard(cycle, holdMs);
-  };
-  /**
-   * A lead's apply joins its repository's line and runs once the one ahead of it has its verdict: what comes of it is
-   * `verdict`, which reaches the lead's door where a call answered before it. Its session's turn owes it, and a turn
-   * that ends — or Filament stopping — cuts it (`abort`). The task graph's merge (`lead` null, V2-2) joins the same line,
-   * but is its runner's: no turn owes it here, nor cuts it, and it waits out the one ahead of it whatever comes — its
-   * runner's stop cuts its own check. `stands`: its planner asked it in as it stood, so it stands whatever the folder's
-   * check finds — red said, never undone. `overlap`, `team`: the graph's merge, its planner's way on the files where
-   * its change overlaps the folder's edits, and whether a lead plans it (11-09) — with none, or send_back, it goes back
-   * to its worker to redo on the folder (`mergeBack`).
-   * @param {string} key @param {string} chain @param {string} slot @param {string} repo @param {{ reason: string | null, lead: LeadCall | null, stands?: boolean, overlap?: Overlap | null, team?: boolean }} o
+   * A graph task's merge (V2-2) joins its repository's line and runs once the one ahead of it has its verdict: what
+   * comes of it is `verdict`. It is its runner's: no turn owes it here, nor cuts it, and it waits out the one ahead of
+   * it whatever comes — its runner's stop cuts its own check. `stands`: its planner asked it in as it stood, so it
+   * stands whatever the folder's check finds — red said, never undone. `overlap`: its planner's way on the files where
+   * its change overlaps the folder's edits (11-09) — with none, or send_back, it goes back to its worker to redo on the
+   * folder (`mergeBack`).
+   * @param {string} key @param {string} chain @param {string} slot @param {string} repo @param {{ reason: string | null, stands?: boolean, overlap?: Overlap | null }} o
    * @returns {Cycle}
    */
-  const openCycle = (key, chain, slot, repo, { reason, lead, stands = false, overlap = null, team = false }) => {
-    const c = chainState(chain);
+  const openCycle = (key, chain, slot, repo, { reason, stands = false, overlap = null }) => {
     const abort = new AbortController();
     /** @type {() => void} */
     let land = () => {};
     /** @type {Promise<void>} */
     const landed = new Promise((resolve) => (land = () => resolve()));
     /** @type {Cycle["state"]} */
-    const state = { key, repo, started: false, files: null, came: null, aside: null, command: null, began: now(), done: null, answered: null, landed, land, callers: 0, told: false, carried: false, back: false };
-    const ahead = leadLines.get(repo) || null;
+    const state = { key, repo, started: false, files: null, came: null, aside: null, command: null, began: now(), done: null, landed, land, callers: 0, told: false, carried: false };
+    const ahead = mergeLines.get(repo) || null;
     /** @type {() => void} */
     let free = () => {};
     /** @type {Promise<void>} */
     const ours = new Promise((resolve) => (free = () => resolve()));
     // The next in line waits for this one and every one ahead of it, whatever cut this one short.
     const line = Promise.all([ahead, ours]).then(() => {});
-    leadLines.set(repo, line);
+    mergeLines.set(repo, line);
     line.then(() => {
-      if (leadLines.get(repo) === line) leadLines.delete(repo);
+      if (mergeLines.get(repo) === line) mergeLines.delete(repo);
     });
-    /** @type {{ done: Promise<void>, abort: AbortController }} */
-    const entry = { done: Promise.resolve(), abort };
     /** @type {Promise<ApplyResult>} */
     const verdict = (async () => {
       try {
-        if (ahead) await (lead ? Promise.race([ahead, abortOf(abort.signal)]) : ahead);
-        if (lead && abort.signal.aborted) return /** @type {ApplyResult} */ ({ ok: false, error: "the turn that applied it ended while it waited behind the folder's check of the apply before it" });
+        if (ahead) await ahead;
         state.started = true;
-        leadAhead.set(repo, state);
-        const r = await checkedApply(key, chain, state, abort.signal, { reason, lead, stands, overlap });
-        return lead ? r : await mergeBack(r, key, chain, { overlap, team });
+        mergeAhead.set(repo, state);
+        const r = await checkedApply(key, chain, state, abort.signal, { reason, stands, overlap });
+        return await mergeBack(r, key, chain, { overlap });
       } catch (/** @type {any} */ e) {
         return /** @type {ApplyResult} */ ({ ok: false, error: `the apply failed (${String(e?.message || e)})` });
       } finally {
-        if (leadAhead.get(repo) === state) leadAhead.delete(repo);
+        if (mergeAhead.get(repo) === state) mergeAhead.delete(repo);
         free();
       }
-    })().then(async (was) => {
+    })().then((r) => {
       cycles.delete(slot);
-      // The lead's send_back, once the cycle has let its worker's work go — so the send-back may move it — and before
-      // anyone hears the verdict, which says what came of it.
-      const r = lead && state.back ? await backOver(was, key, chain, { lead }) : was;
       state.done = r;
-      c.checks.delete(entry);
-      if (state.answered) tellLate(key, chain, r, state.answered);
       return r;
     });
-    entry.done = verdict.then(() => {});
-    if (lead) c.checks.add(entry);
     /** @type {Cycle} */
     const cycle = { verdict, state, abort };
     cycles.set(slot, cycle);
     return cycle;
   };
   /**
-   * What a call of a lead's apply answers: the verdict where it comes within `holdMs` — a call after one that was told
-   * it comes as a message hears that at once — else how the apply stands: its check runs, or it waits in line.
-   * @param {Cycle} cycle @param {number} holdMs @returns {Promise<ApplyResult>}
-   */
-  const heard = async (cycle, holdMs) => {
-    const s = cycle.state;
-    if (!s.answered) {
-      /** @type {Promise<null>} */
-      const held = new Promise((resolve) => later(() => resolve(null), holdMs));
-      const v = await Promise.race([cycle.verdict, held]);
-      if (v) return v;
-      // The verdict came as the hold ran out: it is this call's answer, and no message.
-      if (s.done) return s.done;
-    }
-    if (s.files) {
-      s.answered ??= "late";
-      return { ok: true, files: s.files, repo: s.repo, check: { kind: "late", command: s.command || "", ms: now() - s.began } };
-    }
-    s.answered ??= "waiting";
-    return { ok: true, files: [], repo: s.repo, check: s.started ? { kind: "waiting", behind: null } : waitingBehind(s.repo) };
-  };
-  /**
-   * What came of a lead's apply whose call answered before it, at the lead's door once: into its running turn, else for
-   * the session's next — kept across a restart as a report is. It wrote where the folder changed after the call
-   * answered: an undo, or an apply that waited in line.
-   * @param {string} key @param {string} chain @param {ApplyResult} r @param {"late" | "waiting"} answered
-   */
-  const tellLate = (key, chain, r, answered) => {
-    const sa = subs.get(key) || null;
-    const who = sa ? `${sa.team ? sa.team.role : "sub-agent"} ${key} ("${sa.description}")` : `sub-agent ${key}`;
-    const wrote = r.check?.kind === "undone" || (answered === "waiting" && (r.ok || !!r.partial));
-    const writes = answered === "waiting" ? appliedWrites(key, r) : undefined;
-    enqueue(chain, { text: `[Filament: what came of your apply of ${who}: ${appliedResult(key, r, { tool: "worker" }).text}]`, from: key, description: sa?.description || key, kind: "check", spends: [], wrote, ...withWrites(writes) });
-  };
-
-  /**
-   * A lead's apply, checked, once its turn in line came. Its commands, each once: the change's own check where it passed
-   * on this very work, the commands that passed in the folder's check after the lead's earlier applies — the session's
-   * list, forgotten on a restart — and the session's `loop.verify.afterEdits`; one a rule of the session's refuses or
+   * A graph task's merge (V2-2), checked, once its turn in line came. Its commands, each once: the change's own check
+   * where it passed on this very work, the commands that passed in the folder's check after the earlier merges — the
+   * session's list, forgotten on a restart — and the session's `loop.verify.afterEdits`; one a rule of the session's refuses or
    * asks for first is not run, and said. With none to run, it goes in as any apply does. Else the folder is captured
    * just before the apply and just after it, as commits under no ref, and the commands run on the one after
-   * (`folderRuns`). Then: it passed, or the folder was red on it already, or it stands red for the lead's reason — what
-   * passed joins the list, what failed leaves it; or the apply broke one and is undone, the change waiting again
-   * rebased onto the folder — from the folder before the apply to the folder after it — and going back to its worker
-   * (`sendBack`); or the undo would not come through cleanly, and it stands red. The task graph's merge (`lead` null,
-   * V2-2) is checked the same way, in a merge's words: a change it undid goes back by its runner (`taskBack`). One its
-   * planner asked in as it stood (`stands`) stands red as a reason over the folder's red does, its reds said.
+   * (`folderRuns`). Then: it passed, or the folder was red on it already, or it stands red for its reason — what passed
+   * joins the list, what failed leaves it; or the merge broke one and is undone, the change waiting again rebased onto
+   * the folder — from the folder before the merge to the folder after it — and going back by its runner (`taskBack`);
+   * or the undo would not come through cleanly, and it stands red. One its planner asked in as it stood (`stands`) stands red as a reason over the folder's red does, its reds said.
    * @param {string} key @param {string} chain @param {Cycle["state"]} state @param {AbortSignal} signal
-   * `overlap`: the graph's merge takes its planner's markers or mine (11-09) — git's markers in the files that overlap
+   * `overlap`: the merge takes its planner's markers or mine (11-09) — git's markers in the files that overlap
    * the folder's edits, which no check is run on, or the folder's version of them kept, its change to them held aside.
-   * @param {{ reason: string | null, lead: LeadCall | null, stands?: boolean, overlap?: Overlap | null }} o @returns {Promise<ApplyResult>}
+   * @param {{ reason: string | null, stands?: boolean, overlap?: Overlap | null }} o @returns {Promise<ApplyResult>}
    */
-  const checkedApply = async (key, chain, state, signal, { reason, lead, stands: asItStood = false, overlap = null }) => {
+  const checkedApply = async (key, chain, state, signal, { reason, stands: asItStood = false, overlap = null }) => {
     const c = chainState(chain);
     const { doc } = settingsOf(chain);
     const afterEdits = String(doc?.loop?.verify?.afterEdits ?? "").trim();
     const repo = state.repo;
-    const not = lead ? FOLDER_NOT_CHECKED : MERGE_NOT_CHECKED;
+    const not = MERGE_NOT_CHECKED;
     // Its send_back, or none, sends it back once refused (`mergeBack`).
-    const way = !lead && (overlap === "markers" || overlap === "mine") ? overlap : null;
+    const way = overlap === "markers" || overlap === "mine" ? overlap : null;
     const step = await inRepoAhead(repo, async () => {
       const got = await waitingWork(key, chain);
       if (!got.ok) return { r: /** @type {ApplyResult} */ (got) };
@@ -8732,23 +8112,22 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       const red = sa ? folderRedOf(sa) || (mine && mine.exit !== 0 ? null : sa.folderUndone) : null;
       const over = asItStood || (!!reason && !!red);
       const guards = new Set([...c.folder, ...(afterEdits ? [afterEdits] : [])]);
-      const ruled = folderRuled([...new Set([...own, ...(over && red ? [red.command] : []), ...guards])], rulesFrom(doc), { merge: !lead });
+      const ruled = folderRuled([...new Set([...own, ...(over && red ? [red.command] : []), ...guards])], rulesFrom(doc), { merge: true });
       const plan = { ...ruled, own: new Set(own), guards, over };
-      // A rebase's markers its worker left in (the Hunter's of 10-28): a merge or a lead's apply took them in as clean
+      // A rebase's markers its worker left in (the Hunter's of 10-28): a merge took them in as clean
       // lines, the task done. They are the developer's to bring in, from Changes, or its worker's to resolve.
       const marks = await rebaseMarks(repo, head, base);
-      if (marks.length) return { r: /** @type {ApplyResult} */ ({ ok: false, error: `its change still holds the conflict markers its rebase left in ${listed(marks.slice(0, 5))}${marks.length > 5 ? ` and ${marks.length - 5} more` : ""} — they are resolved first, by its ${lead ? "worker" : "sub-agent"} or by the developer in Changes` }) };
+      if (marks.length) return { r: /** @type {ApplyResult} */ ({ ok: false, error: `its change still holds the conflict markers its rebase left in ${listed(marks.slice(0, 5))}${marks.length > 5 ? ` and ${marks.length - 5} more` : ""} — they are resolved first, by its sub-agent or by the developer in Changes` }) };
       const before = ruled.run.length ? await folderSnapshot(repo, { name: `check-${key}-before` }) : null;
       const out = await applyTaskWork(repo, { base, head }, { overlap: way });
-      // A lead's apply that overlaps the folder's edits goes back to its worker (`backOver`): checked, nothing of it goes
-      // in half-merged. The graph's merge, with no way of its planner's, goes back the graph's way (`mergeBack`).
-      if (!out.ok) return { r: lead ? { ...notApplied(out), takes: LEAD_OVERLAPS } : notApplied(out) };
+      // With no way of its planner's, it goes back the graph's way (`mergeBack`).
+      if (!out.ok) return { r: notApplied(out) };
       // Its change to the files kept as the folder had them stays readable: its commits held as a mark's are, as a plain
       // apply's with mine are.
       const aside = way && out.came.some((x) => x.how === "kept") ? { base, head } : null;
       if (!(await (aside ? holdMarkedWork(repo, key, aside) : dropTaskRefs(repo, key)))) await markApplied(repo, key, head);
       await wroteBy(chain, key, repo, out.files, out.came);
-      const entry = appliedTo(sa, head, out.files.length, lead ? "agent" : "graph", { reason, came: out.came });
+      const entry = appliedTo(sa, head, out.files.length, "graph", { reason, came: out.came });
       const after = before?.ok ? await folderSnapshot(repo, { name: `check-${key}-after` }) : before;
       // Where the folder's version of some files was kept, its own check passed on a change that is not all in: it counts
       // as broken only where it passed before the apply, as a guard does.
@@ -8806,18 +8185,18 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     // What its own check saw was the work before the undo: the change that waits is checked by none until its worker
     // reports again, whatever id its snapshot came to — two snapshots of one folder in one second are one commit.
     if (sa?.checked) sa.checked = { ...sa.checked, head: null };
-    const back = lead ? sendBack(sa, broke, lead, chain) : taskBack(sa, broke);
+    const back = taskBack(sa, broke);
     if (sa) {
       sa.folderUndone = { command: broke.command, exit: broke.after.exit };
       if (!("n" in back)) sa.folderRed = { command: broke.command, exit: broke.after.exit, head: after.commit };
       changed(sa);
     }
-    return { ok: false, error: `the folder's check failed with it, and the ${lead ? "apply" : "merge"} was undone`, check: { kind: "undone", runs, ruled: plan.ruled, broke, back } };
+    return { ok: false, error: "the folder's check failed with it, and the merge was undone", check: { kind: "undone", runs, ruled: plan.ruled, broke, back } };
   };
   /**
-   * The folder's check of a lead's apply: each command in a worktree of the folder after it, in order. A red one runs in
-   * a worktree of the folder before the apply too — opened at the first that needs it — save where the lead's reason
-   * lets the reds stand. One the apply broke stops the check: one that guarded the folder and passes before the apply,
+   * The folder's check of a merge: each command in a worktree of the folder after it, in order. A red one runs in a
+   * worktree of the folder before the merge too — opened at the first that needs it — save where its reason lets the
+   * reds stand. One the apply broke stops the check: one that guarded the folder and passes before the apply,
    * or the change's own, which passed in its worktree, unless it fails the same way before the apply (`failedAlike`:
    * the folder's or its environment's failure, the owner's of 11-10). One red already does not. Both copies are given
    * back before the verdict.
@@ -8887,31 +8266,6 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     }
   };
   /**
-   * A change the folder's check undid goes back to its worker, in the context it has: its worktree is the folder with its
-   * change in it, the command joins its check — which it may run without asking, as its brief's own — and the note
-   * gives the command and its output. Twice at most for one change; never where it cannot: Filament forgot it, or
-   * restarted since it ran, Filament is stopping, or the turn that applied it is over.
-   * @param {Subagent | null} sa @param {import("./check.js").FolderRun} broke @param {LeadCall} lead @param {string} chain
-   * @returns {{ n: number } | { twice: true } | { why: string }}
-   */
-  const sendBack = (sa, broke, lead, chain) => {
-    if (!sa) return { why: "Filament restarted since it ran, and its conversation went with it" };
-    const n = sa.folderBacks + 1;
-    if (n > CHECK_RETURNS) return { twice: true };
-    if (sa.restored) return { why: sa.restored === "let-go" ? "Filament let its conversation go to keep its memory bounded" : "its conversation went with a restart of Filament" };
-    if (stopping) return { why: "Filament is stopping" };
-    if (!leadParent(chain, lead)) return { why: "the turn that applied it has ended" };
-    const grants = sa.grants;
-    sa.grants = { check: [...new Set([...(grants?.check || []), broke.command])], mayRun: grants?.mayRun || [], ...(grants?.card ? { card: grants.card } : {}) };
-    const f = followUp(sa.id, { prompt: folderBackText(broke, n), chainId: chain, lead, background: true, description: sa.description, folder: { command: broke.command, n } });
-    if (!f.ok) {
-      sa.grants = grants;
-      return { why: f.error };
-    }
-    sa.folderBacks = n;
-    return { n };
-  };
-  /**
    * A graph task's change the folder's check undid (HarnessV3-TaskGraph-v2 V2-2): whether it may go back to its worker
    * — its runner sends it, as a review's asked changes go, with the note in the task's words — and which time this is;
    * the command joins its check, which it runs when it reports. Twice at most; never where it cannot: Filament forgot it,
@@ -8961,16 +8315,16 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     return a;
   };
   /**
-   * The planner's apply of a graph task's change that waits for it (the owner's of 11-02): the graph's merge, checked as
-   * a lead's apply is (`checkedApply`) in the repository's line — opened here, its graph's merge joining it (`asked`), or
-   * joined where a lead's merge of it runs already. `stands`: its planner asked it in as it stood. The call answers once
+   * The planner's apply of a graph task's change that waits for it (the owner's of 11-02): the graph's merge, checked
+   * (`checkedApply`) in the repository's line — opened here, its graph's merge joining it (`asked`), or joined where its
+   * merge runs already. `stands`: its planner asked it in as it stood. The call answers once
    * the change is in the folder, or would not go in — at once where it waits in line behind another's apply
-   * (`landedOf`); what comes of the folder's check is the task's end, which its graph tells. `overlap`, `team`: the
-   * planner's way on the files where its change overlaps the folder's edits, and whether a lead plans it (11-09).
-   * @param {string} key @param {string} chain @param {string} slot @param {{ reason: string | null, stands: boolean, overlap?: Overlap | null, team?: boolean }} o
+   * (`landedOf`); what comes of the folder's check is the task's end, which its graph tells. `overlap`: the
+   * planner's way on the files where its change overlaps the folder's edits (11-09).
+   * @param {string} key @param {string} chain @param {string} slot @param {{ reason: string | null, stands: boolean, overlap?: Overlap | null }} o
    * @param {Asked} a @returns {Promise<ApplyResult>}
    */
-  const taskApplied = async (key, chain, slot, { reason, stands, overlap = null, team = false }, a) => {
+  const taskApplied = async (key, chain, slot, { reason, stands, overlap = null }, a) => {
     try {
       let cycle = cycles.get(slot);
       let own = false;
@@ -8982,12 +8336,12 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
             a.open({ error: got });
             return got;
           }
-          cycle = openCycle(key, chain, slot, got.w.repo, { reason, lead: null, stands, overlap, team });
+          cycle = openCycle(key, chain, slot, got.w.repo, { reason, stands, overlap });
           own = true;
         }
       }
       a.open({ cycle });
-      // A merge of it runs already — a lead's — which its graph has in hand: this call hears that one, and keeps nothing.
+      // A merge of it runs already, which its graph has in hand: this call hears that one, and keeps nothing.
       if (!own && asked.get(slot) === a) asked.delete(slot);
       return await landedOf(cycle);
     } catch (/** @type {any} */ e) {
@@ -9022,10 +8376,10 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   /** The graph's merges whose check runs, by their session and sub-agent: Filament stopping cuts each (V2-2). @type {Map<string, AbortController>} */
   const merges = new Map();
   /**
-   * The task graph's merge of a worker's change (HarnessV3-TaskGraph-v2 V2-2, TG2-D2): applied and the folder checked as
-   * a lead's apply is (`checkedApply`), in the same line for its repository — but its runner's own: no call is held, no
+   * The task graph's merge of a worker's change (HarnessV3-TaskGraph-v2 V2-2, TG2-D2): applied and the folder checked
+   * (`checkedApply`), in its repository's line — its runner's own: no call is held, no
    * turn's end cuts it, and a change undone does not go back by itself: the verdict says whether it may (`back`), and
-   * the runner sends it. `reason`: a lead's merge of it as it stands; `stands`: its planner asked it in as it stood;
+   * the runner sends it. `reason`: why it goes in as it stands; `stands`: its planner asked it in as it stood;
    * `signal`: the developer's stop, or Filament stopping — the merge stands, unchecked. One its planner's apply asked is
    * that apply, joined as its call opened it — or answered with what that call answered, where nothing went to open — and
    * a merge of the same change while one runs joins it. What it wrote is `recorded` where that call answered with it.
@@ -9035,6 +8389,9 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   async function mergeTask(id, chainId, { reason = null, stands = false, signal } = {}) {
     const key = String(id || "").trim().toLowerCase();
     const chain = String(chainId || "");
+    if (readOnlyMetaOf(chain)) {
+      return { ok: false, error: "this chat runs a read-only orchestrator, so task changes cannot be merged into the folder" };
+    }
     const slot = `${chain}\n${key}`;
     try {
       const a = asked.get(slot);
@@ -9051,7 +8408,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
         const meanwhile = cycles.get(slot);
         if (meanwhile) cycle = meanwhile;
         else if (!got.ok) return got;
-        else cycle = openCycle(key, chain, slot, got.w.repo, { reason, lead: null, stands });
+        else cycle = openCycle(key, chain, slot, got.w.repo, { reason, stands });
       }
       // Its planner's apply that joined this one keeps nothing now: this merge has it in hand.
       if (asked.get(slot)?.cycle === cycle) asked.delete(slot);
@@ -9251,9 +8608,9 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const was = at ? countedAs(at.upstream, at.model) : null;
     return at && was && answeredAs(at.model, was) === "different" ? ` Its last turns there were answered by ${was}, not ${at.model}: expect ${was}'s work.` : "";
   };
-  /** Every launch's result ends with the session's count (`standingOf`). @param {Subagent} sa @param {string} followed @param {LiveTurn} live */
-  const launchedText = (sa, followed, live) =>
-    `${followed ? `${sa.asked ? `${sa.card.name} (${sa.id})` : `Sub-agent ${sa.id}`} took your follow-up` : sa.asked ? `Asked ${sa.card.name} (${sa.id})${modelWords(sa)}` : `Launched sub-agent ${sa.id} ("${sa.description}")${modelWords(sa)}`} in the background.${followed ? "" : `${choseWords(sa)}${answeredBefore(sa)}`}${freshNote(sa)} Keep working: its ${sa.asked ? "answer" : "report"} arrives as a message when it finishes, and this turn does not end before it does. To wait for it, call wait — never sleep or poll. To talk to it again later, call agent with agent_id "${sa.id}". ${standingOf(sa.chainId, live)}`;
+  /** Every launch's result ends with the session's count (`standingOf`). @param {Subagent} sa @param {string} followed @param {LiveTurn} live @param {string} [granted] */
+  const launchedText = (sa, followed, live, granted = "") =>
+    `${followed ? `${sa.asked ? `${sa.card.name} (${sa.id})` : `Sub-agent ${sa.id}`} took your follow-up` : sa.asked ? `Asked ${sa.card.name} (${sa.id})${modelWords(sa)}` : `Launched sub-agent ${sa.id} ("${sa.description}")${modelWords(sa)}`} in the background.${followed ? "" : `${choseWords(sa)}${answeredBefore(sa)}`}${freshNote(sa)}${granted} Keep working: its ${sa.asked ? "answer" : "report"} arrives as a message when it finishes, and this turn does not end before it does. To wait for it, call wait — never sleep or poll. To talk to it again later, call agent with agent_id "${sa.id}". ${standingOf(sa.chainId, live)}`;
   /**
    * What a follow-up to a sub-agent at work answers (the owner's of 11-09): sent as a message, read at its next step —
    * after the developer's answer where a call of its waits for one (TG2-D36). @param {Subagent} sa
@@ -9326,13 +8683,13 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       // A saved agent's answer (HarnessV4_Tasks E15 step 3): whose view it is, and what it is worth.
       const tail = `\n\n[Filament: ${sa.card.name} (${sa.id})${modelWords(sa)} answered.${choseWords(sa)}${freshNote(sa)} ${ADVICE_WORTH} ${never ? NEVER_RAN : `To ask it more in the same thread, call agent with agent_id "${sa.id}".`} ${count}]`;
       return o.ok
-        ? `${reportOf(o, `(${sa.card.name} finished without an answer)`)}${shownText(sa, o)}${workText(sa)}${handedNone(sa, true)}${tail}`
-        : `[Filament: ${sa.card.name} ${how}; what it wrote is below]\n${reportOf(o, "(no answer)")}${shownText(sa, o)}${workText(sa)}${handedNone(sa, true)}${tail}`;
+        ? `${reportOf(o, `(${sa.card.name} finished without an answer)`)}${shownText(sa, o)}${checkedText(sa, o)}${workText(sa)}${handedNone(sa, true)}${tail}`
+        : `[Filament: ${sa.card.name} ${how}; what it wrote is below]\n${reportOf(o, "(no answer)")}${shownText(sa, o)}${checkedText(sa, o)}${workText(sa)}${handedNone(sa, true)}${tail}`;
     }
     const tail = `\n\n[Filament: sub-agent ${sa.id}${modelWords(sa)} — ${never ? NEVER_RAN : `to ask it more in the same context, call agent with agent_id "${sa.id}".`}${choseWords(sa)}${freshNote(sa)} ${count}]`;
     return o.ok
-      ? `${reportIn(sa, o, "(the sub-agent finished without a report)")}${shownText(sa, o)}${workText(sa)}${handedNone(sa, true)}${tail}`
-      : `[Filament: the sub-agent ${how}; what it reported is below]\n${reportIn(sa, o, "(no report)")}${shownText(sa, o)}${workText(sa)}${handedNone(sa, true)}${tail}`;
+      ? `${reportIn(sa, o, "(the sub-agent finished without a report)")}${shownText(sa, o)}${checkedText(sa, o)}${workText(sa)}${handedNone(sa, true)}${tail}`
+      : `[Filament: the sub-agent ${how}; what it reported is below]\n${reportIn(sa, o, "(no report)")}${shownText(sa, o)}${checkedText(sa, o)}${workText(sa)}${handedNone(sa, true)}${tail}`;
   };
 
   /**
@@ -9377,13 +8734,13 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   };
 
   /**
-   * A message to a running sub-agent, as `from` (a worker's lead): a note in its run's mailbox, which its loop reads
+   * A message to a running sub-agent, as `from` (the agent that launched it): a note in its run's mailbox, which its loop reads
    * at its next step. One sent before its run exists is held, and steered into the run once it does. Refused in words
    * when it runs no more or says nothing. Its words go whole, whatever their length. `asking`: the tool whose call
    * waits for the developer's answer now — its next step comes only after that answer, which the sender is told —
-   * and `ask`, that question's number (TG2-D42); `lead`: what waits is its question to its lead (TG2-D49).
+   * and `ask`, that question's number (TG2-D42).
    * @param {string} id @param {{ chainId: string, text: string, from: string }} m
-   * @returns {{ ok: true, asking?: string | null, ask?: number | null, lead?: boolean } | { ok: false, error: string }}
+   * @returns {{ ok: true, asking?: string | null, ask?: number | null } | { ok: false, error: string }}
    */
   function message(id, { chainId, text, from }) {
     const sa = subs.get(String(id || ""));
@@ -9394,7 +8751,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     if (sa.remote) return { ok: false, error: `sub-agent ${sa.id} runs on ${sa.remote.machine.name}; it takes words when its turn ends: send them as a follow-up, with agent_id "${sa.id}"` };
     // Its run reported, and Filament runs its check (TG2-D45): no run of it reads a message now.
     if (run.progress.check) {
-      const who = `${sa.team ? sa.team.role : "sub-agent"} ${sa.id}`;
+      const who = `sub-agent ${sa.id}`;
       return { ok: false, error: `${who} has reported, and Filament runs its check now: if the check fails, ${who} goes back to work, where a message reaches it — your watch says so — and else its report arrives once the check ends` };
     }
     if (!runs) return { ok: false, error: "Filament keeps no run log here, so a running sub-agent cannot be reached" };
@@ -9407,7 +8764,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     }
     const steered = runs.steer(runId, { kind: "note", text: body, from });
     const asking = run.progress.asking;
-    return steered.ok ? { ok: true, asking: asking?.tool || null, ask: asking?.n ?? null, lead: !!asking && "to" in asking } : { ok: false, error: steered.error };
+    return steered.ok ? { ok: true, asking: asking?.tool || null, ask: asking?.n ?? null } : { ok: false, error: steered.error };
   }
   /**
    * The session's agent's line on the developer's words to one of its sub-agents (HarnessV4_Tasks decision 10): whom
@@ -9415,7 +8772,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * @param {Subagent} sa @param {string} words
    */
   const toldText = (sa, words) =>
-    `[Filament: the developer wrote to your ${sa.team ? sa.team.role : "sub-agent"} ${sa.id}${sa.description ? ` ("${sa.description}")` : ""} directly, past you:\n${words}\n\nIt reads that at its next step as their own message, so you need not pass it on: weigh it in what you tell ${sa.id} from now on.]`;
+    `[Filament: the developer wrote to your sub-agent ${sa.id}${sa.description ? ` ("${sa.description}")` : ""} directly, past you:\n${words}\n\nIt reads that at its next step as their own message, so you need not pass it on: weigh it in what you tell ${sa.id} from now on.]`;
 
   return (registryApi = {
     /** @param {SubagentContext} c */
@@ -9492,9 +8849,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
      * round, and `close` when the turn ends (reports still waiting move to the session's queue; its newest request is
      * kept for Enhance while the provider may still cache it). `fork` and `cache` are the loop's request as it stands
      * and its newest completed one — `fork` null where the turn sends no request of Filament's (a coding agent's own
-     * chat): its launches are never a fork; `emit` puts an event on the turn's timeline. `lead`: a team's lead runs the turn
-     * (HarnessV3-AtHome P2) — its workers launch through the team's tools, and its reports name worker; `round`: the
-     * round its loop is in, which a team's launch is stamped with. `owes`: what else the turn may not end before — the
+     * chat): its launches are never a fork; `emit` puts an event on the turn's timeline. `round`: the round its loop is
+     * in. `owes`: what else the turn may not end before — the
      * task graph's sub-agents while they run or merge (HarnessV3-TaskGraph G2-7). `before`: what a pause handed its
      * resume (`close`'s) — the background launches the turn made before it, the resumed turn's own as they were
      * (HarnessV3-Views V6-17), and its runs so far, whose launches this turn's inbox counts as its own (the bug
@@ -9503,29 +8859,25 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
      * moves.
      * @param {{ chainId: string, runId: string, cwd: string, mode: import("./prompt.js").PermissionMode | null,
      *   readsAs?: import("./prompt.js").PermissionMode | null, model: string, thinking: any,
-     *   runsNow?: (() => { model: string, thinking: any }) | null, fork: LiveTurn["fork"], cache?: LiveTurn["cache"], emit?: LiveTurn["emit"], lead?: boolean,
+     *   runsNow?: (() => { model: string, thinking: any }) | null, fork: LiveTurn["fork"], cache?: LiveTurn["cache"], emit?: LiveTurn["emit"],
      *   round?: LiveTurn["round"], owes?: (() => Promise<void> | null) | null, before?: TurnSoFar | null,
-     *   looks?: { seconds: () => number, lean?: boolean, who?: import("./looks.js").Crewed, head: (sa: { progress: Progress }, at: number) => string[] } | null,
      *   opens?: (() => boolean | null) | null, attach?: (() => import("./attach.js").AttachFrom) | null }} t
      *   `readsAs`: what each launch of the turn that may only read reads under (`LaunchSpec.readsAs`) — a team's that
      *   changes no file; missing: `mode`.
      *   `attach`: where its agent's `attach` reads from, asked at each call — where its main agent may read and how
      *   its text is redacted, the person's pictures of this turn, its folders (attach.js); none where the turn takes none.
-     *   `looks`: the turn's lead reads along with its workers (HarnessV3-TaskGraph-v2 §12) — the pace as the session
-     *   says it now, whether each look is the new part only (a lead that keeps its own conversation), whom it shows in
-     *   its reader's word (`who`: a lead's workers, or the sub-agents of the agent's task graph), and how a
-     *   worker stands now in a look's head line. `opens`: whether its agent opens envelopes now (`LiveTurn.opens`), so
+     *   `opens`: whether its agent opens envelopes now (`LiveTurn.opens`), so
      *   by default; what it says last is the chat's word on letters while no turn runs
      * @returns {{ subagents: Subagents, inbox: Inbox, close: (o?: { paused?: boolean }) => TurnSoFar }}  `close` gives the
      *   turn's own background launches and its runs, which a pause hands to its resume; `paused`: it lets go on a pause,
      *   whose resume reads what its workers ask meanwhile (HarnessV3-TaskGraph-v2 TG2-D58)
      */
-    openTurn({ chainId, runId, cwd, mode, readsAs = undefined, model, thinking, runsNow = null, fork, cache = null, emit = null, lead = false, round = null, owes = null, before = null, looks: reading = null, opens = null, attach: attachFrom = null }) {
+    openTurn({ chainId, runId, cwd, mode, readsAs = undefined, model, thinking, runsNow = null, fork, cache = null, emit = null, round = null, owes = null, before = null, opens = null, attach: attachFrom = null }) {
       /** The model and thinking the turn runs on now: what a launch now runs on. */
       const onNow = () => runsNow?.() || { model, thinking };
       const c = chainState(chainId);
       /** @type {LiveTurn} */
-      const live = { runId, runs: new Set([...(before?.runs || []), runId]), inbox: c.queue.splice(0), own: new Set(before?.own || []), fork, cache, emit, lead, launched: Number(before?.launched) || 0, round, closed: false, wake: new Set(), shown: new Set(), looks: null, watched: null, opens: opens || (() => true) };
+      const live = { runId, runs: new Set([...(before?.runs || []), runId]), inbox: c.queue.splice(0), own: new Set(before?.own || []), fork, cache, emit, round, closed: false, wake: new Set(), shown: new Set(), opens: opens || (() => true) };
       c.turn = live;
       // A turn going on after its pause: its card's clock starts over (held-launch.js `pause`).
       if (before) holds.pause(chainId, turnKey(live), false);
@@ -9540,37 +8892,6 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       const cameHere = () => {
         const kinds = new Set(live.inbox.filter((d) => !d.held).map(cameOf));
         return kinds.size > 1 ? "mixed" : [...kinds][0];
-      };
-      if (reading && runs?.events && runs.subscribe) {
-        live.watched = (sa) => ({
-          id: sa.id,
-          role: sa.team?.role || "sub-agent",
-          description: sa.description,
-          task: sa.task ? sa.task.id : null,
-          run: sa.exchanges.at(-1)?.runId ?? null,
-          head: sa.run ? reading.head({ progress: sa.run.progress }, now()) : [],
-          mark: sa.run?.look || newMark(),
-        });
-        live.looks = createLooks({
-          now,
-          later,
-          seconds: reading.seconds,
-          lean: reading.lean === true,
-          who: reading.who || "workers",
-          // The team's workers that run now and are read from their start, oldest first.
-          workers: () => (live.closed || !live.watched ? [] : ofChain().filter((s) => (s.team || s.task) && s.run?.look).map(live.watched)),
-          eventsOf: runEvents,
-          wake: () => {
-            for (const w of [...live.wake]) w("look");
-          },
-        });
-      }
-      /** The workers whose progress a look just changed: their signs are shown, or back. @param {import("./looks.js").LookMeta} meta */
-      const lookMoved = (meta) => {
-        for (const w of meta.workers) {
-          const sa = subs.get(w.id);
-          if (sa?.run && readInto(sa.run)) progressed(sa);
-        }
       };
       /** The batch of the loop's agent calls open now, by the loop's number for it (`ToolLaunch.batch`). @type {{ n: number, name: string } | null} */
       let batchNow = null;
@@ -9627,23 +8948,59 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
             const overlap = input?.overlap == null || input.overlap === "" ? null : String(input.overlap);
             if (overlap && input?.apply_changes !== true) throw new Error("overlap goes with apply_changes: what to do with the files where its change overlaps yours");
             if (overlap && !OVERLAPS.includes(/** @type {Overlap} */ (overlap))) throw new Error(`overlap is "markers", "mine" or "send_back", not ${JSON.stringify(overlap)}`);
+            const reason = String(input?.reason ?? "").trim() || null;
+            if (reason && input?.apply_changes !== true) throw new Error("reason goes with apply_changes: why a change whose check Filament saw fail goes in anyway");
+            const readOnlyNow = mode === "read-only" || readOnlyMetaOf(chainId);
             if (input?.apply_changes === true || input?.mark_applied === true) {
+              if (readOnlyNow) {
+                throw new Error(input?.apply_changes === true
+                  ? "this session is read-only, so sub-agent changes cannot be applied into your folder"
+                  : "this session is read-only, so sub-agent changes cannot be marked as applied");
+              }
+              if (input?.check != null) throw new Error("check goes with a launch, not apply_changes or mark_applied");
               const target = String(input?.agent_id || "").trim();
               const applies = input?.apply_changes === true;
               if (applies && input?.mark_applied === true) throw new Error("apply_changes or mark_applied, not both: an apply writes its changes into your folder, a mark says they are in it already");
               if (!target) throw new Error(applies ? "apply_changes needs agent_id: the sub-agent whose changes to apply" : "mark_applied needs agent_id: the sub-agent whose changes are in your folder already");
               // One on another machine changed that machine's folder: nothing of it is here to apply or mark — but what one
               // changed in its own copy there, which came back here (cp-back).
+              recall(chainId);
               const there = subs.get(target);
               if (there?.remote && there.chainId === chainId && !there.work?.there)
                 throw new Error(there.remote.copy ? `sub-agent ${target}'s changes are in its own copy on ${there.remote.machine.name}, and nothing of them came here` : `sub-agent ${target}'s changes are on ${there.remote.machine.name}: have it commit its own change alone, on a branch of its own, and push that branch, then fetch it here`);
               if (there?.work?.there && there.chainId === chainId && overlap === "send_back") throw new Error(`sub-agent ${target} works on ${there.remote?.machine.name || "another machine"}, in its own copy there, which send_back does not reach: overlap is "markers" or "mine" for it`);
-              const reason = String(input?.reason ?? "").trim() || null;
               if (!applies) return markedResult(target, await markTaken(target, chainId, "agent"));
+              const ownSa = there && there.chainId === chainId ? there : null;
+              const graphTask = !!(ownSa?.task || ownSa?.taskWas);
+              const red = ownSa ? checkOfWork(ownSa) : null;
+              const failed = red && red.exit !== 0 ? `\`${red.command}\`, ${red.exit === null ? "no exit code" : `exit ${red.exit}`}` : "";
+              if (failed && !reason && !graphTask) {
+                return {
+                  ok: false,
+                  text: `Nothing applied: Filament's check of sub-agent ${target}'s change failed (${failed}). Apply it anyway with reason (why it goes in failing), or follow up on it.`,
+                  spentUsd: 0,
+                  toolCalls: 0,
+                  roundIds: [],
+                  wrote: false,
+                  note: `agent: an apply of ${target}'s changes did nothing — its check failed (${failed}), and no reason came with it`,
+                };
+              }
+              if (ownSa && reason && !failed && !graphTask) {
+                return {
+                  ok: false,
+                  text: `Nothing applied: reason goes with a change whose check Filament saw fail, and no check of sub-agent ${target}'s change failed — apply it without reason.`,
+                  spentUsd: 0,
+                  toolCalls: 0,
+                  roundIds: [],
+                  wrote: false,
+                  note: `agent: an apply of ${target}'s changes with a reason did nothing — no check of it failed`,
+                };
+              }
+              const over = reason && failed ? `over its failed check (${failed}), for this reason: ${reason}` : null;
               const way = /** @type {Overlap | null} */ (overlap);
               // Sent back, it goes on in the background under this call, as any follow-up of the agent's does.
               const parent = way === "send_back" ? { live, toolUseId: id, emit, signal: null, stopSignal: null } : null;
-              return appliedResult(target, await apply(target, chainId, "agent", { reason, overlap: way, parent }), { overlap: way });
+              return appliedResult(target, await apply(target, chainId, "agent", { reason, overlap: way, parent }), { over, overlap: way });
             }
             // The loop's launch runs in the background unless it asks to wait for the report (the owner's word of 10-27:
             // "priority should be to run the agent in background"); a coding agent's waits unless it says otherwise.
@@ -9677,6 +9034,24 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
             // follow-up runs on its own, and a fork as the main agent's request does: naming either is refused in words.
             const naming = MODEL_FIELDS.filter((k) => input?.[k] != null && String(input[k]).trim() !== "");
             if (followed && naming.length) throw new Error(`a follow-up runs on the model and the effort its launch gave it — leave ${listed(naming)} out, or launch a new sub-agent`);
+            if (followed && input?.check != null) throw new Error("a follow-up keeps the check its launch gave it — leave check out, or launch a new sub-agent");
+            /** @type {import("./grants.js").Grants | null} */
+            let launchGrants = null;
+            if (!followed && input?.check != null) {
+              const list =
+                Array.isArray(input.check) && input.check.length >= 1 && input.check.length <= CHECK_MAX && input.check.every((/** @type {unknown} */ s) => typeof s === "string" && s.trim() !== "")
+                  ? input.check.map((/** @type {string} */ s) => s.trim())
+                  : null;
+              if (!list) throw new Error("check must be one to five commands, the ones that prove the task done");
+              const targetCard = own ? cardOf(String(workerFor(named, kind))) : cardOf(kind);
+              const targetMay = readOnlyNow ? "read" : (targetCard?.may ?? "edit");
+              const targetTag = targetCard?.tag || kind || "sub-agent";
+              if (targetMay === "read") throw new Error(`check is for a sub-agent that edits files in its own worktree, and ${targetTag} changes nothing`);
+              if (targetMay === "copy") throw new Error(`check is for a sub-agent whose change is kept, and ${targetTag} works in its own copy, where nothing it changes is kept`);
+              const checkWhy = checkCommandsProblem(list);
+              if (checkWhy) throw new Error(checkWhy);
+              launchGrants = { check: list, mayRun: [] };
+            }
             if (!followed && view === "fork" && naming.length) throw new Error(`a fork runs as the main agent's request does, its model and effort with it — leave ${listed(naming)} out, or choose another context`);
             // A model several accounts serve runs on the one the chat's agent runs on, where it is one of them; where the
             // person set the list its card runs from, on that list alone, at its efforts (the owner's of 11-19).
@@ -9717,6 +9092,9 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
             // owner's of 11-09): its run goes on, and its report comes as it would have.
             const busy = followed ? subs.get(followed) : null;
             if (busy && busy.chainId === chainId && busy.status === "running") {
+              if (readOnlyNow && (busy.may !== "read" || busy.mode !== "read-only")) {
+                throw new Error(`sub-agent ${busy.id} edits files and this session is read-only: launch a read-only sub-agent instead`);
+              }
               // One helper on one task at a time: a message read while it works stays with the task it holds, still open.
               const holds = taskId ? [...helping].find(([k, v]) => v === busy.id && k !== helpKey && k.startsWith(`${chainId}\n`) && !ctx?.taskHelper?.refusal(chainId, k.slice(chainId.length + 1))) : null;
               if (holds) {
@@ -9735,6 +9113,13 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
             // The folder as it stands now into its worktree first (the owner's list of 11-08): its follow-up is asked
             // whether it would go before anything moves, and starts inside the move; refused, nothing moves.
             if (input?.sync === true && !followed) throw new Error("sync needs agent_id: the sub-agent whose worktree takes your folder in");
+            if (followed && readOnlyNow) {
+              recall(chainId);
+              const prev = subs.get(followed);
+              if (prev && prev.chainId === chainId && (prev.may !== "read" || prev.mode !== "read-only")) {
+                throw new Error(`sub-agent ${prev.id} edits files and this session is read-only: launch a read-only sub-agent instead`);
+              }
+            }
             // Read once, here, and refused whole before anything starts — a held launch carries them as read now.
             if (attaching && !attachFrom) throw new Error("attach is not taken in this turn: name the files' paths in your prompt for it to read with its own tools");
             const attached = attaching && attachFrom ? await attachments(input.attach, { ...attachFrom(), dataDir }) : null;
@@ -9755,10 +9140,11 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
              * @param {boolean} bg @param {LaunchParent} par
              */
             /** What `launch` is asked, here or at the card's Accept. @param {boolean} bg @param {LaunchParent | null} par */
-            const asked = (bg, par) => ({ origin: /** @type {const} */ ("agent"), chainId, prompt: input?.prompt, description: input?.description, ...(own ? { worker: kind, view } : { as: kind }), ...(savedCard ? { said: true } : {}), ...(handed ? { changes: handed } : {}), ...(chosen?.ok ? chosen.fields : {}), ...(attached ? { images: attached.images, attachedFiles: attached.files } : {}), background: bg, cwd, mode, ...(readsAs !== undefined ? { readsAs } : {}), parentModel: parentOn.model, thinking: parentOn.thinking, parent: par, ...(inBatch ? { batch: inBatch } : {}), ...(taskId ? { looksAt: taskId } : {}) });
+            const asked = (bg, par) => ({ origin: /** @type {const} */ ("agent"), chainId, prompt: input?.prompt, description: input?.description, ...(own ? { worker: kind, view } : { as: kind }), ...(savedCard ? { said: true } : {}), ...(handed ? { changes: handed } : {}), ...(launchGrants ? { grants: launchGrants } : {}), ...(chosen?.ok ? chosen.fields : {}), ...(attached ? { images: attached.images, attachedFiles: attached.files } : {}), background: bg, cwd, mode, ...(readsAs !== undefined ? { readsAs } : {}), parentModel: parentOn.model, thinking: parentOn.thinking, parent: par, ...(inBatch ? { batch: inBatch } : {}), ...(taskId ? { looksAt: taskId } : {}) });
             const startNow = async (bg, par) => {
               if (helpKey) helping.set(helpKey, null);
-              const r = await (async () => {
+              // Declared, so a follow-up's answer, which carries no `tree`, is not folded into a launch's.
+              const r = await (/** @returns {Promise<ReturnType<typeof followUp> | Awaited<ReturnType<typeof launch>> | Awaited<ReturnType<typeof launchRemote>>>} */ async () => {
                 try {
                   return followed
                     ? input?.sync === true
@@ -9786,13 +9172,18 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
             // Parallelize tasks off (the owner's of 11-14): a sub-agent the chat's agent launches that may change files
             // waits for the person's yes on a card (held-launch.js), and the call answers at once that it is held — the
             // agent goes on with a piece of its own, or waits. Never held: a follow-up, a saved agent the person's newest
-            // message names (their word is the yes), a lead's worker, one that only reads and one that works in a copy it
-            // keeps nothing of. The card, unanswered, starts it by itself wherever it would work, as an Accept does (the
+            // message names (their word is the yes; one the agent may use on its own, by the chat's list or its
+            // orchestrator's, is held as any other), one that only reads (a read-only turn's all do) and one that works in
+            // a copy it keeps nothing of. The card, unanswered, starts it by itself wherever it would work, as an Accept does (the
             // owner's choice of 11-14), where a model is known; else it stays the agent's (`declines`). A launch that
             // would be refused is refused now, never held: asked first whether it would go, which also says the model it
             // runs on and whether it has a copy of its own, which the card shows.
-            const writer = (own ? cardOf(String(workerFor(named, kind)))?.may : named.find((a) => a.tag === kind)?.may) ?? "edit";
-            if (!followed && !savedCard && !lead && writer !== "read" && writer !== "copy" && ctx?.holdsWriters?.(chainId) === true) {
+            const writer = readOnlyNow ? "read" : ((own ? cardOf(String(workerFor(named, kind)))?.may : (savedCard?.may ?? named.find((a) => a.tag === kind)?.may)) ?? "edit");
+            // The person's word is the yes for the card that runs, whichever field the agent named it in: `saved_agent`, its
+            // tag as the kind, or Builder's place a copy of Builder's holds (Builder and Reviewer, words of any message, never).
+            const runs = own ? String(workerFor(named, kind)) : kind;
+            const personSaid = !/** @type {readonly string[]} */ (OWN_WORKERS).includes(runs) && chainState(chainId).said.has(runs);
+            if (!followed && !personSaid && writer !== "read" && writer !== "copy" && ctx?.holdsWriters?.(chainId) === true) {
               if (holds.refusing(chainId, turnKey(live))) throw new Error(ONE_AT_A_TIME_WORDS);
               const would = on ? null : launch({ ...asked(true, null), dry: true });
               if (would && !would.ok) throw new Error(would.error);
@@ -9832,7 +9223,15 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
             }
             const { r, sa } = await startNow(background, parent);
             const noted = `agent: ${followed ? "a follow-up to" : sa.asked ? "asked" : "launched"} ${sa.asked ? `${sa.card.name}, a saved agent (${sa.id}, ${sa.model}` : `sub-agent ${sa.id} (${sa.card.name}, ${sa.model}`}${sa.view !== "none" ? `, ${sa.view} view` : ""})${sa.remote ? ` on ${sa.remote.machine.name}` : ""}${background ? " in the background" : ""}`;
-            if (background) return { ok: true, text: saidWith(launchedText(sa, followed, live)), spentUsd: 0, toolCalls: 0, roundIds: [], wrote: false, note: noted };
+            if (background) {
+              const granted =
+                !followed && launchGrants && "tree" in r
+                  ? sa.waiting
+                    ? ` Once it starts, it may run without asking (in its own copy): ${launchGrants.check.map((c) => `\`${c}\``).join(", ")}; Filament runs its check once it reports.`
+                    : launchWords(launchGrants, await r.tree)
+                  : "";
+              return { ok: true, text: saidWith(launchedText(sa, followed, live, granted)), spentUsd: 0, toolCalls: 0, roundIds: [], wrote: false, note: noted };
+            }
             // The developer may free the main agent from this run (Detach, BUG-12): the call answers now and the
             // sub-agent runs on — its report as a message later, or kept for the developer.
             /** @type {Promise<"report" | "aside" | "away">} */
@@ -9869,8 +9268,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
             if (first.how === "report" || first.how === "aside") return { ok: true, text: saidWith(detachedText(sa, first.how, live)), spentUsd: 0, toolCalls: 0, roundIds: [], wrote: false, note: `${noted} — detached by the developer (${first.how === "report" ? "its report comes as a message" : "its report stays the developer's"})` };
             const o = /** @type {Outcome} */ (first.o);
             const writes = o.wrote ? writesOf(sa, [o]) : undefined;
-            // The record's line says whose stop it was (`endedWord`), a lead's as its team's.
-            return { ok: o.ok, text: saidWith(resultText(sa, o, live)), spentUsd: o.spentUsd, toolCalls: o.toolCalls, roundIds: o.roundIds, wrote: o.wrote, ...withWrites(writes), note: `${noted} — ${o.stoppedBy === "lead" ? "was stopped by its team's lead" : endedWord(o.status, o.stoppedBy)} after ${o.rounds} round${o.rounds === 1 ? "" : "s"}, ${o.toolCalls} tool call${o.toolCalls === 1 ? "" : "s"}` };
+            // The record's line says whose stop it was (`endedWord`).
+            return { ok: o.ok, text: saidWith(resultText(sa, o, live)), spentUsd: o.spentUsd, toolCalls: o.toolCalls, roundIds: o.roundIds, wrote: o.wrote, ...withWrites(writes), note: `${noted} — ${endedWord(o.status, o.stoppedBy)} after ${o.rounds} round${o.rounds === 1 ? "" : "s"}, ${o.toolCalls} tool call${o.toolCalls === 1 ? "" : "s"}` };
           },
           /**
            * The loop has made every call of its batch `n`: it takes no more, and goes once each launch counted in it has its
@@ -9880,6 +9279,18 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
             if (batchNow?.n !== n) return;
             endBatch(batchNow.name);
             batchNow = null;
+          },
+          /**
+           * One-line live progress per running sub-agent on a timed-out wait (no unsolicited wake-ups).
+           * @param {{ timedOut?: boolean }} [o]
+           */
+          watch({ timedOut = false } = {}) {
+            if (!timedOut) return "";
+            const running = ofChain().filter((s) => s.run && !s.second && !s.weighs && !s.aside && s.origin !== "self");
+            return runningWatch(
+              running.map((s) => ({ id: s.id, description: s.description, card: s.card, progress: /** @type {NonNullable<Subagent["run"]>} */ (s.run).progress })),
+              now(),
+            );
           },
         },
         inbox: {
@@ -9930,26 +9341,14 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
             if (due.length || opened.length || sealedNow.length) persist(chainId);
             if (sealedNow.length || opened.length) envelopesMoved(chainId);
             if (due.some((d) => !seals(d) && d.from)) reportsRead(chainId);
-            // A look at the workers still running rides behind the reports: one that reported is not in it (TG2-D14).
-            const look = live.looks?.due() ? live.looks.take() : null;
-            if (look) {
-              lookMoved(look.meta);
-              out.push({ kind: "look", text: look.text, look: look.meta, from: "", description: "", spentUsd: 0, toolCalls: 0, roundIds: [], wrote: false });
-            }
             return out;
           },
           back: (taken) => {
-            // A look is no delivery: its marks go back, and nothing of it waits.
-            for (const t of taken)
-              if (t.kind === "look" && t.look && live.looks) {
-                live.looks.back(t.look);
-                lookMoved(t.look);
-              }
             // An envelope's line that never reached the model leaves it sealed, where it is: the next turn lists it
             // (EN-D6). One opened and never read is sealed again, in its place at the front.
-            const strip = (/** @type {Taken} */ { spentUsd, toolCalls, roundIds, look, opened, ...d }) => /** @type {Delivery} */ ({ ...d, spends: [] });
+            const strip = (/** @type {Taken} */ { spentUsd, toolCalls, roundIds, opened, ...d }) => /** @type {Delivery} */ ({ ...d, spends: [] });
             const reopened = taken.filter((t) => t.opened).map(strip);
-            const kept = taken.filter((t) => t.kind !== "look" && t.kind !== "envelope" && !t.opened).map(strip);
+            const kept = taken.filter((t) => t.kind !== "envelope" && !t.opened).map(strip);
             if (!kept.length && !reopened.length) return;
             if (reopened.length) c.sealed.unshift(...reopened);
             live.inbox.unshift(...kept);
@@ -9982,37 +9381,26 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
           },
           letter: (input) => ctx?.sendLetter?.(chainId, input) ?? null,
           seals: () => sealsOn(chainId),
-          reads: !!live.looks,
-          own: () => [...live.own],
-          coming: () => [...new Set(live.inbox.filter((d) => d.kind === "report").map((d) => d.from))],
           held: () => live.inbox.filter((d) => d.held).length,
-          who: reading?.who || "workers",
-          due: () => !stopping && !!live.looks?.due(),
-          look: () => live.looks?.ask(),
-          pace: () => (live.looks && reading ? reading.seconds() : null),
           hold: () => waitAll(ofChain().filter((s) => s.pausing === runId)),
           owed: () => {
             const own = waitAll(ofChain().filter((s) => s.pausing === runId || (live.own.has(s.id) && s.background)));
             const graph = owes?.() || null;
-            // The folder's checks after its lead's applies: their verdicts come to this door (TG2-D55).
-            const checks = c.checks.size ? Promise.all([...c.checks].map((k) => k.done)).then(() => {}) : null;
             // A flow the main agent drives In place (OA4): the turn stays open until it ends; each of its words wakes it.
-            const flow = lead ? null : ctx?.flowOwes?.(chainId) || null;
+            const flow = ctx?.flowOwes?.(chainId) || null;
             // A card holding its launches for the person's yes: the turn stays open for its answer, and what it starts.
-            const held = lead ? null : holds.owed(chainId);
-            const all = [own, graph, checks, flow, held].filter((p) => p != null);
+            const held = holds.owed(chainId);
+            const all = [own, graph, flow, held].filter((p) => p != null);
             return all.length > 1 ? Promise.all(all).then(() => {}) : all[0] || null;
           },
           // What the turn waits for, as the page says it (the owner's of 11-04: "it should be mentioned … why the turn is
-          // currently blocked"): its own sub-agents by name, the folder's checks, the flow it drives. Null for a lead —
-          // its turn names its workers — and where only the graph's work is owed.
+          // currently blocked"): its own sub-agents by name, the flow it drives. Null where only the graph's work is
+          // owed.
           owedWhy: () => {
-            if (lead) return null;
             const own = ofChain().filter((s) => s.pausing === runId || (live.own.has(s.id) && s.background));
             const names = own.map((s) => `“${clip(String(s.description || s.id), 60)}”`);
             const parts = [
               own.length === 1 ? `its sub-agent ${names[0]} to report` : own.length ? `its ${own.length} sub-agents ${listed(names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} more`] : names)} to report` : null,
-              c.checks.size ? "the folder's checks" : null,
               ctx?.flowDriven?.(chainId) ? "the flow it drives" : null,
               holds.waiting(chainId) ? "your answer on the card for sub-agents that change files" : null,
             ].filter((p) => p != null);
@@ -10022,11 +9410,9 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
           // What waits held for the graph's other workers is no arrival (the owner's of 11-02): their last end, or the
           // graph going quiet, brings it.
           arrival: () =>
-            live.inbox.some((d) => !d.held)
+            !stopping && live.inbox.some((d) => !d.held)
               ? Promise.resolve(cameHere())
-              : !stopping && live.looks?.due()
-                ? Promise.resolve("look")
-                : new Promise((resolve) => {
+              : new Promise((resolve) => {
                     const w = (/** @type {string | undefined} */ what) => {
                       live.wake.delete(w);
                       resolve(what);
@@ -10037,11 +9423,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
         close({ paused = false } = {}) {
           // The newest request, read before the turn lets go: Enhance forks it while the provider may still cache it.
           const warm = live.cache?.() || null;
-          // A worker's question to its lead (TG2-D58) waits through a pause, for its resume to read; once its lead's turn
-          // ends, no answer comes, and the worker goes on with its pick — before what this turn never read goes on, so no
-          // question reaches a turn after it. A turn that ends all the same — a stop, a hang-up — ends the folder's checks
-          // still running (TG2-D55); a pause's resume waits for them.
-          if (!paused && c.turn === live) endAsks(chainId, c);
+          // A turn that ends all the same — a stop, a hang-up — ends the folder's checks still running (TG2-D55); a pause's
+          // resume waits for them.
           // A card still waiting as its turn ends starts nothing (its agent hears so at its next turn), and the turn's
           // One at a time is let go with it. A pause's resume keeps it.
           if (!paused) holds.stop(chainId, turnKey(live));
@@ -10090,7 +9473,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
           events.publish("subagents", { type: "subagent-cache", chainId });
           // Its chat was deleted while it ran: what the registry kept for it goes with the turn.
           if (!paused && !c.turn && goneChats.has(chainId)) dropChat(chainId);
-          return { own: [...live.own], runs: [...live.runs], ...(live.lead ? { launched: live.launched } : {}) };
+          return { own: [...live.own], runs: [...live.runs] };
         },
       };
     },
@@ -10229,8 +9612,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
      * The turn that carried these messages failed before its model did any work, so the model's history keeps nothing
      * of it (sessions/shapes.js `modelTurnsOf`; the owner's of 11-11: "delivery is at least once"): they wait again,
      * untold, ahead of what came since — each as it waited, the wake it owed with it, and once however often it is
-     * given back —, kept on the session for a restart. A worker's question is not asked again: it ended with the turn
-     * (`endAsks`), and no answer comes. The letters its start took as told (`lettersOwed`) and that still wait sealed
+     * given back —, kept on the session for a restart. The letters its start took as told (`lettersOwed`) and that still wait sealed
      * wake the chat and are told again. It wakes nothing: the waker tries again at its time (sessions/wake.js `ended`).
      * @param {string} chainId @param {readonly Delivery[]} sent @param {readonly { n: number, wakes: boolean, fresh: boolean }[]} [letters]
      */
@@ -10331,7 +9713,6 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       const c = chains.get(chainId);
       if (!c || c.turn) return;
       c.paused = false;
-      endAsks(chainId, c);
       // Its card, waiting or starting what it held, starts nothing more: the turn that held it is over.
       holds.stop(chainId, null);
       turnOver(chainId, c);
@@ -10416,16 +9797,17 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     /**
      * Builder and Reviewer where what they may do is set on them and the session names no other in their place
      * (HarnessV4_ShippedAgents_Plan SA1): the agent tool says each one's level as it stands. @param {string} chainId
+     * @param {{ meta?: boolean }} [o]
      */
-    places: (chainId) => placesOf(asksOf(chainId), (tag) => ctx?.card?.(tag)),
+    places: (chainId, o) => placesOf(asksOf(chainId, o), (tag) => ctx?.card?.(tag)),
     /**
      * What a session gives its coding agent of Filament's sub-agents (HarnessV4_Tasks E12 step 2): the saved agents it may
      * ask, and where Builder and Reviewer are set. A launch's model is read at the launch, the agent's own last (the
      * owner's of 11-06). The loop's tool switches (`loop.tools`) are the loop's: a coding agent never reads them.
-     * @param {string} chainId @returns {import("./tools.js").LaunchOffer}
+     * @param {string} chainId @param {{ meta?: boolean }} [o] @returns {import("./tools.js").LaunchOffer}
      */
-    offer: (chainId) => {
-      const asks = asksOf(chainId);
+    offer: (chainId, o) => {
+      const asks = asksOf(chainId, o);
       const places = placesOf(asks, (tag) => ctx?.card?.(tag));
       return { asks, ...(places.length ? { places } : {}) };
     },
@@ -10442,9 +9824,9 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     heard(chainId, text, { add = false } = {}) {
       const c = chainState(String(chainId || ""));
       const all = ctx?.cards?.() || [];
-      // Every card's name and every team's may hold another's: a card of yours called Hunter in a team called "Bug Hunter".
+      // Every card's name may hold another's: a card of yours called Hunter beside one called "Bug Hunter".
       // A plugin's agent is heard only in a chat where its plugin is on (B3).
-      const tags = cardsNamedIn(text, all.filter((x) => !x.partOf && reachable(String(chainId || ""), x)), [...all.map((x) => x.name), ...(ctx?.teamNames?.() || [])]);
+      const tags = cardsNamedIn(text, all.filter((x) => !x.meta && reachable(String(chainId || ""), x)), all.map((x) => x.name));
       c.said = add ? new Set([...c.said, ...tags]) : new Set(tags);
       // Kept on the chat: a turn a restart cut goes on by itself, and its agent may still use whom they named.
       try {
@@ -10455,68 +9837,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       return tags;
     },
     /**
-     * The models a team's members run on when its lead launches them, as `launch` resolves them (HarnessV3-TaskGraph-v2
-     * TG2-D47, §13.12) — what the lead's lines name: each member's card's model, which every launch of it runs on, else
-     * none, and the session's pool, whose first free seat from the top such a member takes at its launch — the row
-     * that names no model being the lead's. `sub`: a draft's `subagents`, where no session holds them yet.
-     * `team`: the team's own models (`teamRows`), its workers' list before their cards and the chat's own (U13-D8).
-     * A member the team names a model for runs on that one, before the team's models and its card's; the chat's own rows
-     * for a member's card (`subagents.byCard`) before its card's model — "" the lead's (the review of 11-05).
-     * @param {string | null} chainId @param {readonly TeamModelsOf[]} members @param {string | null | undefined} leadModel @param {any} [sub]
-     * @param {import("../../core/pool.js").PoolRow[] | null} [team]
-     * @returns {import("./prompt.js").TeamModels}
-     */
-    modelsOf: (chainId, members, leadModel, sub = undefined, team = null) => {
-      const doc = sub ? { subagents: sub } : chainId ? settingsOf(String(chainId)).doc : null;
-      return {
-        // Each by core/worker-model.js's order: none where it takes a seat of the list below.
-        members: members.map((m) => ({ tag: m.tag, model: workerModel({ seat: poolName(m.own?.model), crew: !!team?.length, chatCard: chatRowsOf(byCardIn(doc, memberCard(m)), leadModel)?.models, card: modelsOfCard(cardOf(memberCard(m))) }).models[0] || null })),
-      // The list its workers run on: its team's own models, else a draft's list where it sets one, else the chat's.
-        pool: seatsOfList(String(chainId || ""), leadModel || null, listIn(String(chainId || ""), "workers", sub ? sub.pool ?? null : null, team)).map((s) => ({ model: s.model, seats: s.seats })),
-      };
-    },
-    /**
-     * A team's own models for its workers, in order (team_v2_plan TV2-D8): each as a person says it, read as a launch
-     * reads a name, as rows of its workers' list — one that cannot run now left out; null where it names none, or none
-     * of them runs; each with how hard its worker thinks on it where the team says (`efforts`). In a chat whose Brief
-     * picked its workers' model (`engine.teamWorkers`, U13-D8), that one alone, where it can run; else the chat's own rows
-     * for the team's workers (`subagents.byTeam`, the owner's plan of 11-05) where one of them runs — "" the chat's model.
-     * @param {{ key?: string, models?: readonly string[] | null, efforts?: Readonly<Record<string, string>> | null } | null} team @param {string | null} [chainId]
-     * @returns {Promise<import("../../core/pool.js").PoolRow[] | null>}
-     */
-    async teamRows(team, chainId = null) {
-      return (await crewOf(team, chainId ? settingsOf(String(chainId)).doc : null, chainId))?.rows ?? null;
-    },
-    /**
-     * Each of a team's workers with the model it runs on where its lead names none at its launch, and whose that is
-     * (core/worker-model.js): what the Start's rows say before the first send (GitHub issue #4). One on its crew's list
-     * or this chat's takes that list's first row that can run: its crew's by whose the list is, else "list" where the
-     * row names its model, "lead" where it is the row that names none — its lead's. `doc`: a draft's settings, where no
-     * chat holds them yet; `leadModel`: its lead's.
-     * @param {{ key?: string, members: readonly TeamModelsOf[], models?: readonly string[] | null, efforts?: Readonly<Record<string, string>> | null }} team
-     * @param {{ chainId?: string | null, doc?: any, leadModel?: string | null }} [at]
-     * @returns {Promise<{ crew: CrewFrom | null, members: { tag: string, model: string, from: SeatFrom }[] }>}
-     */
-    async seatsOf(team, { chainId = null, doc = null, leadModel = null } = {}) {
-      const id = String(chainId || "");
-      const d = doc ?? (chainId ? settingsOf(id).doc : null);
-      const crew = await crewOf(team, d, chainId);
-      const lead = poolName(leadModel) || null;
-      // Its crew's list, else this chat's — a draft's where it holds one, as `modelsOf` reads it.
-      const seats = seatsOfList(id, lead, listIn(id, "workers", crew ? null : doc ? doc.subagents?.pool ?? null : null, crew?.rows ?? null));
-      const first = seats.find((s) => !s.problem) || seats[0] || null;
-      return {
-        crew: crew?.from ?? null,
-        members: team.members.map((m) => {
-          const w = workerModel({ seat: poolName(m.own?.model), crew: !!crew, chatCard: chatRowsOf(byCardIn(d, memberCard(m)), lead)?.models, card: modelsOfCard(cardOf(memberCard(m))) });
-          if (w.models.length) return { tag: m.tag, model: w.models[0], from: /** @type {SeatFrom} */ (w.from) };
-          return { tag: m.tag, model: first?.model || lead || "", from: crew ? crew.from : first && !first.named ? "lead" : "list" };
-        }),
-      };
-    },
-    /**
-     * A card's models, first choice first, as a person names them (a team's lead beside a chat runs on them after its
-     * team's, U13-D11); none for a card that names none, or no card.
+     * A card's models, first choice first, as a person names them; none for a card that names none, or no card.
      * @param {unknown} tag @returns {string[]}
      */
     cardModels: (tag) => modelsOfCard(cardOf(String(tag ?? ""))),
@@ -10553,17 +9874,17 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       return problem ? { model: null, why: problem } : { model: c.model, why: "" };
     },
     /**
-     * Who holds each model's slots now, across every chat (team_v2_plan TV2-D8): by slot, each agent's chat and team —
-     * and those that wait for one. For each model's row under its provider in Settings, and the Teams tab's room.
-     * @returns {Map<string, { chainId: string, model: string, team: string | null, waiting: boolean }[]>}
+     * Who holds each model's slots now, across every chat (team_v2_plan TV2-D8): by slot, each agent's chat — and those
+     * that wait for one. For each model's row under its provider in Settings.
+     * @returns {Map<string, { chainId: string, model: string, waiting: boolean }[]>}
      */
     slotUse() {
-      /** @type {Map<string, { chainId: string, model: string, team: string | null, waiting: boolean }[]>} */
+      /** @type {Map<string, { chainId: string, model: string, waiting: boolean }[]>} */
       const out = new Map();
       for (const s of subs.values()) {
         if (!s.slot || s.status !== "running" || s.origin === "self") continue;
         const list = out.get(s.slot) || [];
-        list.push({ chainId: s.chainId, model: s.model, team: s.team?.name ?? null, waiting: !!s.waiting });
+        list.push({ chainId: s.chainId, model: s.model, waiting: !!s.waiting });
         out.set(s.slot, list);
       }
       return out;
@@ -10577,6 +9898,11 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     overrule,
     usesOf,
     usedSince,
+    /** Running writing sub-agents (`may !== "read"`) on `chainId`: guards switching a chat into a read-only orchestrator. @param {string} chainId */
+    runningWriters: (chainId) =>
+      [...subs.values()]
+        .filter((s) => s.chainId === String(chainId || "") && s.status === "running" && s.may !== "read")
+        .map((s) => ({ id: s.id, name: s.card?.name || s.card?.tag || s.id, tag: s.card?.tag || "" })),
     /** The models whose provider refused a request that carried pictures, each with what it said (AG-20). */
     refusedPictures: () => [...pictureRefusals].map(([model, said]) => ({ model, said })),
     /**
@@ -10641,33 +9967,31 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
      */
     list: (chainId, { head = false } = {}) => {
       recall(chainId);
-      const leads = leadsNow(chainId);
       const unread = reportsUnread(chainId);
       /** @type {ReturnType<typeof publicOf>[]} */
       const rows = [];
-      for (const s of subs.values()) if (s.chainId === chainId) rows.push(publicOf(s, { leads, head, unread }));
+      for (const s of subs.values()) if (s.chainId === chainId) rows.push(publicOf(s, { head, unread }));
       return rows.reverse();
     },
     /**
      * A session's sub-agents still open for its main agent, the oldest first, as a summary's "still open" says them
      * (still-open.js): those working whose report comes to it — one whose question waits for the person's answer says
      * so —, those whose work waits for it to apply, and those whose newest exchange failed or was cut off since `since`,
-     * the chat's newest summary (one before it is in it) — never by a stop, nor a team's worker, whose lead hears it in
-     * its team's words (as the page's Now says a failure, lib/now.js `agentFailure`). Not the developer's own — kept
+     * the chat's newest summary (one before it is in it) — never by a stop (as the page's Now says a failure,
+     * lib/now.js `agentFailure`). Not the developer's own — kept
      * aside, its report and its work theirs —, nor a graph task's, which the graph's own words carry, ready ones with
-     * them, nor one that starts by itself; an attempt another won has no work. `workers` false: nor a team's worker, where
-     * its lead hears its team in words of its own. Its kept threads join the registry first.
-     * @param {string} chainId @param {{ since?: number, workers?: boolean }} [o] @returns {import("./still-open.js").OpenAgent[]}
+     * them, nor one that starts by itself. Its kept threads join the registry first.
+     * @param {string} chainId @param {{ since?: number }} [o] @returns {import("./still-open.js").OpenAgent[]}
      */
-    openWork: (chainId, { since = 0, workers = true } = {}) => {
+    openWork: (chainId, { since = 0 } = {}) => {
       const id = String(chainId || "");
       recall(id);
-      const mine = (/** @type {Subagent} */ s) => s.chainId === id && s.origin !== "self" && !s.aside && !s.task && !s.taskWas && (workers || !s.team);
+      const mine = (/** @type {Subagent} */ s) => s.chainId === id && s.origin !== "self" && !s.aside && !s.task && !s.taskWas;
       const working = (/** @type {Subagent} */ s) => s.status === "running" && s.deliver && s.run?.detached !== "aside";
-      const waiting = (/** @type {Subagent} */ s) => s.status !== "running" && !!s.work?.files.length && !droppedWords(s, true);
+      const waiting = (/** @type {Subagent} */ s) => s.status !== "running" && !!s.work?.files.length;
       const failed = (/** @type {Subagent} */ s) => {
         const last = s.exchanges.at(-1);
-        return (s.status === "failed" || s.status === "aborted") && !s.team && !last?.outcome?.stoppedBy && (Number(last?.endedAt) || 0) >= since;
+        return (s.status === "failed" || s.status === "aborted") && !last?.outcome?.stoppedBy && (Number(last?.endedAt) || 0) >= since;
       };
       return [...subs.values()]
         .filter((s) => mine(s) && (working(s) || waiting(s) || failed(s)))
@@ -10680,7 +10004,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
             description: s.description,
             running,
             files,
-            ...(running && s.run?.asking && !s.run.asking.lead ? { asks: true } : {}),
+            ...(running && s.run?.asking ? { asks: true } : {}),
             ...(!running && !files && failed(s) ? { failed: String(s.exchanges.at(-1)?.outcome?.failure?.said || s.exchanges.at(-1)?.outcome?.error || "") } : {}),
           };
         });
@@ -10695,10 +10019,10 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     wakingWork: (chainId) => workingFor(chainId).length,
     /**
      * The same sub-agents by their ids, the oldest first: those a failed turn of the main agent's leaves at work
-     * (still-open.js `failed`), a team's workers unless `workers` is false.
-     * @param {string} chainId @param {{ workers?: boolean }} [o] @returns {string[]}
+     * (still-open.js `failed`).
+     * @param {string} chainId @returns {string[]}
      */
-    workingFor: (chainId, o) => workingFor(chainId, o),
+    workingFor: (chainId) => workingFor(chainId),
     /** The session's kept threads join the registry: before a sub-agent is asked for by its id alone. @param {string} chainId */
     recall,
     /** @param {string} id */
@@ -10720,13 +10044,23 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
      * @param {string} chainId @param {string} tag @returns {{ model: string, why: string } | null}
      */
     selfModel: (chainId, tag) => {
+      const id = String(chainId || "");
       const card = cardOf(String(tag || ""));
       if (!card) return null;
-      const models = modelsOfCard(card);
-      if (models.length) return { model: models.find((m) => !ctx?.modelProblem(m)) || models[0], why: `the ${card.name}'s card names it` };
-      const seat = seatsIn(String(chainId || "")).find((s) => s.model && !s.problem);
+      const resolved = workerListFor(id, card, null);
+      const models = resolved.list?.models || [];
+      if (models.length) {
+        const why =
+          resolved.from === "chat-card" ? "this chat names it for it"
+            : resolved.from === "chat-pool" ? "this chat's worker list names it"
+              : resolved.from === "meta-card" ? `${resolved.meta?.name || "the orchestrator"} names it for it`
+                : resolved.from === "meta-workers" ? `${resolved.meta?.name || "the orchestrator"} names it for its workers`
+                  : `the ${card.name}'s card names it`;
+        return { model: models.find((m) => !ctx?.modelProblem(m)) || models[0], why };
+      }
+      const seat = seatsIn(id).find((s) => s.model && !s.problem);
       if (seat) return { model: seat.model, why: seat.own ? "that chat's own model" : "the first of that chat's models for its agents that can run" };
-      const own = poolName(ctx?.session(String(chainId || ""))?.model);
+      const own = poolName(ctx?.session(id)?.model);
       return own ? { model: own, why: "that chat's own model" } : null;
     },
     /** The whole report of an exchange for a surface, secrets redacted (the views clip it; the model reads it as written). @param {string} id @param {number} [n] */
@@ -10787,9 +10121,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       stopHearingShown();
       // The cards' clocks stop: a card unanswered as Filament stops starts nothing.
       holds.close();
-      // The folder's checks after a lead's applies end too: each apply stands unchecked, said with its session's next turn.
-      for (const c of chains.values()) for (const k of c.checks) k.abort.abort();
-      // And the graph's merges' checks: each merge stands unchecked, said by its runner (V2-2) — those its planner's
+      // The graph's merges' checks end too: each merge stands unchecked, said by its runner (V2-2) — those its planner's
       // apply opened and its runner has not taken up yet too.
       for (const abort of merges.values()) abort.abort();
       for (const a of asked.values()) a.cycle?.abort.abort();
@@ -10868,9 +10200,6 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
         const subject = stop ? `it was stopped by ${whoseStop(stop.from).who} as Filament stopped` : `it was cut by a Filament restart before it finished${words ? "; inside is what its run's log shows of its work" : ""}`;
         enqueue(chain, { text, from: id, description, kind: "report", exchange, seal: true, subject, sender: `sub-agent ${id} ("${description}")`, spends: [], wrote: false });
       }
-      // An attempt cut with its process (TG2-D53): the reports of its group that waited for it go now, none having won.
-      const thawedSa = subs.get(id);
-      if (thawedSa?.attempt && !winnerOf(thawedSa)) heldGo(groupOf(thawedSa));
       if (kept || b.by === "owner" || b.by === "command") {
         const stored = ctx.mark(chain, { event: "arrival", at: now(), agentId: id, exchange, description, status: stop ? "stopped" : "aborted", ms: 0, rounds, toolCalls: 0, delivery: kept ? "held" : "auto", ...(stop ? {} : { error: "Filament stopped before it finished" }) });
         if (stored) events.publish("subagents", { type: "subagent-mark", chainId: chain, mark: stored });
@@ -10988,44 +10317,6 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       log("info", `sub-agent ${sa.id} of ${chainId} deleted${files ? `, with ${files} changed files not applied` : ""}`);
       return { ok: true, files };
     },
-    /**
-     * A team's brief launched as `n` workers at once (HarnessV3-TaskGraph-v2 TG2-D53), each in a worktree and a seat of
-     * its own, the first whose check passes its lead's worker — or why not, nothing launched: a check Filament can run in
-     * a session that is not read-only, a repository to copy for each, and a seat for each now. A brief the launch itself
-     * refuses (a rule over its check, TG2-D44) is refused at the first.
-     * @param {LaunchSpec} spec @param {number} n
-     * @returns {Promise<{ ok: true, ids: string[] } | { ok: false, error: string }>}
-     */
-    async attempts(spec, n) {
-      const chainId = String(spec.chainId || "");
-      const { sub, doc } = settingsOf(chainId);
-      if ((spec.mode || permissionMode(doc?.loop?.permissions)) === "read-only") return { ok: false, error: "attempts need a check Filament can run, and the session is read-only" };
-      if ((spec.worktree ?? sub.worktree) === false) return { ok: false, error: "attempts need a worktree each, and this session's sub-agents share its folder (subagents.worktree is off): launch one worker" };
-      const cwd = String(spec.cwd || ctx?.session(chainId)?.cwd || "").trim();
-      /** @type {{ repo: string | null, head?: string | null, error?: string }} */
-      const found = cwd ? await repoOf(cwd).catch((/** @type {any} */ e) => ({ repo: null, error: String(e?.message || e) })) : { repo: null, error: "the session names no folder" };
-      if (!found.repo || !found.head) return { ok: false, error: `attempts need a worktree each, and this folder has none to give (${found.repo ? "the repository has no commit yet" : found.error}): launch one worker` };
-      const room = roomFor(chainId, spec, n);
-      if (room) return { ok: false, error: room };
-      /** @type {string[]} */
-      const ids = [];
-      for (let k = 1; k <= n; k++) {
-        const r = launch({ ...spec, attempt: { n: k, of: n, group: ids[0] || null } });
-        if (r.ok) {
-          ids.push(r.id);
-          continue;
-        }
-        // A seat taken between the count and the launch: those launched go, and say nothing.
-        for (const id of ids) {
-          const s = subs.get(id);
-          if (!s?.attempt) continue;
-          s.attempt.dropped = ATTEMPT_REFUSED;
-          stopRun(s, FILAMENT);
-        }
-        return { ok: false, error: k === 1 ? r.error : `attempts ${n} need ${n} seats at once: ${r.error}` };
-      }
-      return { ok: true, ids };
-    },
     message,
     /**
      * The developer's own words to one running sub-agent, past whoever launched it (HarnessV4_Tasks decision 10): a
@@ -11037,78 +10328,20 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
      * @param {string} id @param {{ chainId: string, text: string }} m
      * One the developer launched or asked themselves is theirs alone (`told` null): nobody launched it for them to tell
      * (the transcript audit, 2026-10-23: any agent at work takes their words now, as the main agent does).
-     * @returns {{ ok: true, asking?: string | null, ask?: number | null, lead?: boolean, told: "turn" | "queue" | null } | { ok: false, error: string }}
+     * @returns {{ ok: true, asking?: string | null, ask?: number | null, told: "turn" | "queue" | null } | { ok: false, error: string }}
      */
     developerMessage(id, { chainId, text }) {
       const out = message(id, { chainId, text, from: "harness" });
       if (!out.ok) return out;
       const sa = /** @type {Subagent} */ (subs.get(String(id || "")));
-      if (!sa.team && !sa.task && sa.origin !== "agent") return { ...out, told: null };
+      if (!sa.task && sa.origin !== "agent") return { ...out, told: null };
       enqueue(sa.chainId, { text: toldText(sa, String(text || "").trim()), from: sa.id, description: sa.description, kind: "told", spends: [], wrote: false });
       return { ...out, told: liveTurnOf(sa.chainId) ? "turn" : "queue" };
     },
     /**
-     * One running worker's rounds whole, for its lead that asked (`show_trail`, HarnessV3-TaskGraph-v2 TG2-D14): from
-     * the round named, or from its start. It moves no mark, so the lead's next look still shows what is new.
-     * @param {string} id @param {string} chainId @param {{ fromRound?: number }} [o]
-     * @returns {{ ok: true, text: string, note: string } | { ok: false, error: string }}
-     */
-    trail(id, chainId, { fromRound = 0 } = {}) {
-      const sa = subs.get(String(id || ""));
-      if (!sa || sa.chainId !== String(chainId || "")) return { ok: false, error: noSuchSubagent(id) };
-      const live = liveTurnOf(sa.chainId);
-      if (!sa.run?.look || !live?.looks || !live.watched) return { ok: false, error: `${sa.id} is not read along with: its trail is on its own page` };
-      const w = live.watched(sa);
-      if (!w.run) return { ok: false, error: `${sa.id} is starting: its run has no round yet` };
-      const from = Math.max(0, Math.floor(Number(fromRound) || 0));
-      return { ok: true, text: live.looks.trail(w, from), note: from > 1 ? `from round ${from}` : "from its start" };
-    },
-    /**
-     * What a worker has changed, for its lead that asked (`show_changes`, TG2-D17). While it runs: its worktree as it
-     * stands against where it started — the files and the patch. Once it reported: the change that waits to be
-     * applied, as its end captured it, so a lead reads it before it applies (the live drive of 2026-10-12: a lead
-     * asked, was refused, and applied on the report alone); applied, it is in the lead's folder. One that works in
-     * the session's folder has no git to measure it: the files its calls wrote, as its run log names them. One that
-     * only reads changes nothing.
-     * @param {string} id @param {string} chainId
-     * @returns {Promise<{ ok: true, text: string, note: string } | { ok: false, error: string }>}
-     */
-    async changesSoFar(id, chainId) {
-      const sa = subs.get(String(id || ""));
-      if (!sa || sa.chainId !== String(chainId || "")) return { ok: false, error: noSuchSubagent(id) };
-      const who = { id: sa.id, role: sa.team?.role || "sub-agent" };
-      // Where Filament keeps the reader's conversation the newest change alone stays whole in it, and its head says so;
-      // a coding agent in the lead's seat keeps its own (TG2-D28).
-      const replaced = !liveTurnOf(sa.chainId)?.looks?.lean;
-      if (sa.may === "read") return { ok: true, text: `${who.role} ${sa.id} changes nothing: it only reads.`, note: "it only reads" };
-      // What holds a secret is held back from the lead as from every patch Filament hands an agent (changes-view.js
-      // `heldInChange`), its first lines read at the change's head and at its base.
-      const held = heldInChange;
-      if (!sa.run && sa.work) {
-        if (!sa.work.files.length && sa.work.applied.length) return { ok: true, text: `The change of ${who.role} ${sa.id} is applied: it is in your folder, where your own tools read it.`, note: "applied already" };
-        const kept = await changes(sa.id, chainId, { held });
-        if (!kept.ok) return { ok: false, error: kept.error };
-        return { ok: true, text: patchWords(who, kept, { reported: true, replaced }), note: `${kept.files.length} file${kept.files.length === 1 ? "" : "s"}, as it reported` };
-      }
-      const w = sa.work;
-      if (!w?.wt) {
-        const wrote = [...new Set(runEvents(sa.exchanges.at(-1)?.runId ?? null).filter((e) => e?.type === "tool-start" && (e.card?.kind === "write" || e.card?.kind === "edit")).map((e) => String(e.card?.subject || e.args || "")).filter(Boolean))];
-        return { ok: true, text: wroteWords(who, { paths: wrote, why: sa.shares || "" }, { replaced }), note: `it works in the session's folder: ${wrote.length} file${wrote.length === 1 ? "" : "s"} written` };
-      }
-      try {
-        const pw = patchOf(w.wt);
-        const c = pw ? await patchSoFar(pw, { id: sa.id, previous: w.head, held }) : await taskWorkSoFar(/** @type {import("../../adapters/git/worktree.js").TaskWorktree} */ (w.wt), { id: sa.id, previous: w.head, held });
-        if (!c.ok) return { ok: false, error: `its change could not be read just now (${c.error}) — ask again` };
-        return { ok: true, text: patchWords(who, c, { replaced }), note: `${c.files.length} file${c.files.length === 1 ? "" : "s"}` };
-      } catch (/** @type {any} */ e) {
-        return { ok: false, error: `its change could not be read just now (${String(e?.message || e)}) — ask again` };
-      }
-    },
-    /**
-     * A team's worker asks the developer (HarnessV3-AtHome P2 step 4), and so does a sub-agent they launched themselves
-     * (HarnessV4_Tasks E15 step 5, AG-165): its call waits in place for the answer, which settles with it. The question
+     * A sub-agent the developer launched themselves asks them (HarnessV4_Tasks E15 step 5, AG-165): its call waits in place for the answer, which settles with it. The question
      * rides its progress — with the always-allow waiting for the call's shape, and its number among the sub-agent's
-     * questions (TG2-D42) — and, for a worker, its lead's timeline; `answer` settles it, and the signal — its stop, its
+     * questions (TG2-D42) — and the timeline of the turn that launched it; `answer` settles it, and the signal — its stop, its
      * run's hang-up — lets it go: null, no answer.
      * What a sub-agent on another machine's chat there asks the person is asked here the same way (the remote-agents
      * plan's s-asks, `remoteTurn`): `machine` names that machine, `kind` and `options` a question's choices; the person's
@@ -11123,10 +10356,6 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       const sa = subs.get(String(id || ""));
       const run = sa?.run;
       if (!sa || !run || signal?.aborted) return Promise.resolve(null);
-      // Its question to its lead waits (TG2-D49): one question at a time, so Filament answers this one not now, and it takes
-      // no number.
-      const open = run.leadAsk && !run.leadAsk.done ? run.leadAsk : null;
-      if (open) return Promise.resolve({ text: `Not now: your question to your lead (ask ${open.n}) waits for its answer — run this once it is answered.`, by: /** @type {const} */ ("filament") });
       return new Promise((resolve) => {
         const onAbort = () => settle(null);
         /** @type {ReturnType<typeof setTimeout> | null} */
@@ -11168,30 +10397,24 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
      * The developer's answer to a worker's waiting call, from its session: their press (`allow`) runs the call — never
      * their words —, and without it the words answer it.
      * Their permission switch answers it too (`modeSwitch`, HarnessV3-AtHome AH-F1): the call is judged again under the
-     * mode now in force, as the session's own waiting call is. Its lead answers it too (`by: "lead"`,
-     * HarnessV3-TaskGraph-v2 TG2-D41): whichever answer comes first settles it, and the one after hears it waits no more.
+     * mode now in force, as the session's own waiting call is.
      * `n`: the number of the question it answers (TG2-D42) — settled, or never asked, the answer settles nothing and
-     * says which waits now, so a yes meant for one call never runs the next. Without it, it answers what waits. A
-     * worker's question to its lead (TG2-D49) takes its lead's words or the developer's alike, and no switch: it asks
-     * for no permission.
-     * `go`: its plan's go (TG2-D50), where the question is its plan. A question its chat on another machine asks there
+     * says which waits now, so a yes meant for one call never runs the next. Without it, it answers what waits. A question its chat on another machine asks there
      * (s-asks) is answered by one of its choices (`choice`, its number from 1, the choice's own words its answer) or the
      * person's words, never a press of Allow (the s-asks hunt's).
-     * @param {string} id @param {string} chainId @param {string} text @param {{ allow?: boolean, go?: boolean, modeSwitch?: boolean, by?: "lead" | null, n?: number | null, choice?: string | null }} [o]
+     * @param {string} id @param {string} chainId @param {string} text @param {{ allow?: boolean, modeSwitch?: boolean, n?: number | null, choice?: string | null }} [o]
      * @returns {{ ok: true, tool: string } | { ok: false, error: string }}
      */
-    answer(id, chainId, text, { allow = false, go = false, modeSwitch = false, by = null, n = null, choice = null } = {}) {
+    answer(id, chainId, text, { allow = false, modeSwitch = false, n = null, choice = null } = {}) {
       const sa = subs.get(String(id || ""));
       if (!sa || sa.chainId !== String(chainId || "")) return { ok: false, error: `no sub-agent ${id} in this session` };
       const asking = sa.run?.asking;
-      const who = `${sa.team ? sa.team.role : "sub-agent"} ${sa.id}`;
+      const who = `sub-agent ${sa.id}`;
       if (!asking) return { ok: false, error: `${who} is not waiting for an answer${n != null && n >= 1 && n <= sa.questions ? `: ask ${n} is settled` : ""}` };
       if (n != null && n !== asking.n) return { ok: false, error: n < asking.n ? `${who}'s ask ${n} is settled: it waits on ask ${asking.n} now` : `${who} has asked no ask ${n}: it waits on ask ${asking.n}` };
-      if (asking.lead && modeSwitch) return { ok: false, error: `${who} asks its lead a question (ask ${asking.n}), not for a permission: a switch answers none` };
       // What its chat on another machine asks there goes there on the person's press alone (s-asks): this machine is the
-      // boundary, as its agents' device may press Allow there. No lead answers it, nor a switch of this chat's mode — that
-      // machine's own mode asked it.
-      if (asking.remote && by) return { ok: false, error: `${who} asks on ${asking.remote} (ask ${asking.n}): that is the person's to answer, by their press — not its lead's` };
+      // boundary, as its agents' device may press Allow there. No switch of this chat's mode answers it — that machine's
+      // own mode asked it.
       // The press names the ask its card showed: one there lapses and the next shows in a moment, and a press with no
       // number would settle whichever waits now.
       if (asking.remote && n == null && !modeSwitch) return { ok: false, error: `${who} asks on ${asking.remote} (ask ${asking.n}): a press answers the ask its card showed, by its number, and this one named none — answer ask ${asking.n} on its card` };
@@ -11206,78 +10429,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       const words = picked ?? String(text ?? "").trim();
       if (!words) return { ok: false, error: question ? "an answer needs one of its choices or the person's words" : "an answer needs words: what to do instead, or the press of Allow with any words" };
       const tool = String(sa.run?.progress.asking?.tool || "");
-      asking.settle({ text: words, modeSwitch, ...(allow && !asking.lead ? { allow: true } : {}), ...(go && asking.lead ? { go: true } : {}), ...(by ? { by } : {}), ...(picked != null ? { choice: String(choice) } : {}) });
+      asking.settle({ text: words, modeSwitch, ...(allow ? { allow: true } : {}), ...(picked != null ? { choice: String(choice) } : {}) });
       return { ok: true, tool };
-    },
-    /**
-     * A team's worker asks its lead (HarnessV3-TaskGraph-v2 TG2-D49, TG2-D58): a choice its brief does not settle, or a
-     * problem it is stuck on — whether its lead reads along or not. The question takes its next number (TG2-D42), rides
-     * its progress as its lead's to answer, and reaches its lead's timeline and its own run (`emit`) — a sign there, so a
-     * look of its lead's at it is due at once; where no look shows it, its lead's door says it, once: now, or at the
-     * resume of a turn that paused. It waits for its answer — its lead's or the developer's — with no clock:
-     * until it comes, its stop, or its lead's turn's end, which leaves it unanswered, and the worker goes on with its
-     * pick. With no turn of its lead's running, nor one to resume, it is refused in words: nobody would read it.
-     * `withinMs`: a coding agent's call, which may hold only so long — then "later", the question still open, and its
-     * next call names it by its number (`q` null, `n`); an answer that came between two calls waits for the next. The
-     * signal — the loop's stop, the call's hang-up — stops the question. One question at a time, a call's that waits for
-     * an answer included: a second is refused in words. `q.plan`: it is the worker's plan, sent while its lead reviews it
-     * (TG2-D50) — the one ask a go lets its changes run on, and the one with a clock: no answer in ASK_LEAD_SECONDS from
-     * when it was sent, across a coding agent's calls, and it goes on with its plan; with no review going on it is
-     * refused. Whatever else it asks while held is a question, and the hold stays.
-     * @param {string} id @param {{ question: string, options?: string[], plan?: boolean } | null} q
-     * @param {{ n?: number | null, withinMs?: number, signal?: AbortSignal | null, emit?: ((e: any) => void) | null }} [o]
-     * @returns {Promise<LeadAnswer>}
-     */
-    async askLead(id, q, { n = null, withinMs = 0, signal = null, emit = null } = {}) {
-      const sa = subs.get(String(id || ""));
-      const run = sa?.run;
-      if (!sa || !run) return { ok: false, error: "your run has ended: no question reaches your lead now" };
-      if (!sa.team) return { ok: false, error: "you have no lead to ask: say what you are unsure of in your report, and go on" };
-      const open = run.leadAsk;
-      if (!q) {
-        const asked = n != null && n >= 1 && n <= sa.questions;
-        if (!open) return { ok: false, error: `${asked ? `ask ${n} is settled` : `you asked no ask ${n}`}: you have no question waiting now` };
-        if (n !== open.n) return { ok: false, error: `${asked ? `ask ${n} is settled` : `you asked no ask ${n}`}: your question waiting is ask ${open.n}` };
-        return waitLead(sa, run, open, { withinMs, signal });
-      }
-      // A plan goes to its lead's review alone (TG2-D50): with none going on — never asked for, or its go come already —
-      // no go is there for it to wait on.
-      if (q.plan && !run.planHeld) return { ok: false, error: "your lead does not review your plan now — it never asked to, or its go came already: ask a question in question, or say your plan in your report" };
-      if (open?.done === "answered") return { ok: false, error: `your lead answered ask ${open.n}: call ask_lead with ask ${open.n} alone to read its answer` };
-      if (open && !open.done) return { ok: false, error: `your question waiting is ask ${open.n}: call ask_lead with ask ${open.n} alone to go on waiting for its answer` };
-      if (run.asking) return { ok: false, error: `a call of yours waits for an answer now (ask ${run.asking.n}): ask your lead once it is settled` };
-      // A question goes to its lead's turn, running or to resume (TG2-D58); a plan goes to a lead that reads along with
-      // it, and keeps its 3 minutes.
-      const c = chainState(sa.chainId);
-      if (!q.plan && !c.turn && !c.paused) return { ok: false, error: "your lead's turn has ended, so no question reaches it now: go on with what you judge best, and say in your report what you would have asked" };
-      sa.questions += 1;
-      // While its changes wait for its lead's review (TG2-D50), its plan is what it sends as one: a go to that lets them
-      // run. A question then is a question, its answer no go nor no go, and the hold stays. Its words and its options' are
-      // its own inside Filament's notice at its lead's door: with no notice of Filament's in them (core/notices.js).
-      /** @type {LeadAsk} */
-      const asked = { n: sa.questions, question: unnoticed(q.question), options: (q.options || []).map((o) => unnoticed(o)), plan: q.plan === true, at: now(), done: null, answer: null, wake: new Set() };
-      run.leadAsk = asked;
-      run.asking = { n: asked.n, lead: true, settle: (a) => endLead(sa, run, asked, "answered", a) };
-      run.progress.asking = { to: "lead", tool: "ask_lead", args: "", question: asked.question, options: asked.options, n: asked.n, at: asked.at, plan: asked.plan };
-      askSaid(sa, asked.n, true);
-      // Its number rides the events as `ask`, the field an answer names it by: the run log numbers every event `n`.
-      const options = asked.options.length ? { options: asked.options } : {};
-      const plan = asked.plan ? { plan: true } : {};
-      emit?.({ type: "ask", kind: "lead", tool: "ask_lead", question: asked.question, ...options, waits: true, ask: asked.n, ...plan });
-      toParent(sa, { type: "subagent-ask", agentId: sa.id, tool: "ask_lead", to: "lead", question: asked.question, ...options, ask: asked.n, ...plan });
-      // Where no look of its lead's shows it, its lead's door says it, once (TG2-D58).
-      if (!run.look && !asked.plan) enqueue(sa.chainId, { text: askedText(sa, asked), from: sa.id, description: sa.description, kind: "ask", ask: asked.n, spends: [], wrote: false });
-      if (asked.plan) later(() => endLead(sa, run, asked, "none"), ASK_LEAD_SECONDS * 1000);
-      changed(sa);
-      progressed(sa);
-      return waitLead(sa, run, asked, { withinMs, signal });
-    },
-    /**
-     * Its changes and commands wait for its lead's review of its plan now (HarnessV3-TaskGraph-v2 TG2-D50): what its
-     * loop's gate and its coding agent's switch ask before each call. False once its run has ended. @param {string} id
-     */
-    planHeld(id) {
-      return !!subs.get(String(id || ""))?.run?.planHeld;
     },
     /**
      * Rewrite a task for a sub-agent with the main agent's context. While the provider still caches the main agent's
@@ -11332,7 +10485,6 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
      * is where the run works when it has its own worktree (the request itself names the session's folder). `card`:
      * the saved agent it runs as, which its prompt is written from, and `readOnly`: it only reads and its card's words
      * do not say so — a lead's, a card with none, a launch that lowered the card — so Filament's read-only line does.
-     * `team`: a worker's team, role and the team's own line for it.
      * @param {string} id
      */
     hostOf(id) {
@@ -11344,21 +10496,16 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       // What a restart notice needs once this process is gone (BUG-26's crash case): the host writes it on its run's
       // start, and the next start reads it there for a run that never ended.
       const brief = { agentId: sa.id, exchange: sa.exchanges.length - 1, description: sa.description, task: cut(ex?.prompt || "", 600), by: ex?.by || "owner", deliver: !!sa.deliver, ...(sa.task ? { graphTask: sa.task.id } : {}) };
-      // Who answers a call the session's switch asks about. A team's worker and a sub-agent the developer launched
-      // themselves ask them, where the session's page can answer: a harness session's. One the session's agent
+      // Who answers a call the session's switch asks about. A sub-agent the developer launched themselves asks them,
+      // where the session's page can answer: a harness session's. One the session's agent
       // launched has that agent to run the call itself, and in another client's session nobody can answer. Nor is
       // anyone asked for a message that started by itself (`self`, HarnessV4_Tasks E15 AG-262): nobody called it and
       // nobody watches its thread, so a wait there holds its finished work back for as long as nobody looks. What
       // the developer writes into that thread afterwards is their message, and theirs to answer.
       const self = ex?.by === "self";
-      const asks = !self && (!!sa.team || sa.origin !== "agent") && ctx?.session(sa.chainId)?.client === "harness";
+      const asks = !self && sa.origin !== "agent" && ctx?.session(sa.chainId)?.client === "harness";
       const readOnly = sa.may === "read" && (!sa.card.thinks || sa.card.may !== "read" || !SAYS_READS.test(sa.card.thinks));
-      // Its lead reads along with it: its prompt says so (`supervise`, HarnessV3-TaskGraph-v2 TG2-D18). A team's worker
-      // may ask its lead, whether it reads along or not (`askLead`, TG2-D49, TG2-D58) — a graph task's sub-agent under the
-      // session's agent has its planner's notes, which answer no question. What its brief lets it run without anyone's
-      // answer holds in a worktree of its own alone (`grants`, TG2-D44). `planHeld`: its run starts with its changes
-      // waiting for its lead's review of its plan (TG2-D50) — what holds them asks `planHeld(id)` before each call, as the
-      // hold ends mid-run.
+      // What its brief lets it run without anyone's answer holds in a worktree of its own alone (`grants`, TG2-D44).
       const workdir = sa.work?.wt?.workdir || null;
       // `second`: a second look or a check (S3b, S5d) — its run says so, for the left bar. `held`: what a coding agent's
       // context held as the newest exchange before this one that says it ended (`AgentHeld`) — one stopped or refused
@@ -11404,7 +10551,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       // (`LaunchSpec.readsAs`); null: the session's as it stands, as for a launch of the person's. `lineMost`: its
       // compaction line's ceiling, as its launch read it — every exchange's run weighs its line under it, never the
       // setting as it stands now.
-      return { id: sa.id, ...(fetchLfs ? { fetchLfs } : {}), ...(workspace ? { workspace } : {}), ...(widen ? { widen } : {}), ...(holds ? { holds } : {}), card: { tag: sa.card.tag, name: sa.card.name, thinks: sa.card.thinks, asked: sa.asked, ...(sa.card.toolsOff?.length ? { toolsOff: [...sa.card.toolsOff] } : {}) }, may: sa.may, readsAs: sa.readsAs, readOnly, team: sa.team, task: sa.task, fork, workdir, folder: sa.cwd, brief, asks, self, supervise: !!sa.run.look, askLead: !!sa.team, grants: workdir ? sa.grants : null, planHeld: !!sa.run.planHeld, held, notes: standingNotes(sa), lineMost: sa.lineMost, ...(rateMovesOn ? { rateMovesOn: true } : {}), ...(sa.second ? { second: true } : {}), ...(sa.weighs ? { weighs: sa.weighs } : {}) };
+      return { id: sa.id, ...(fetchLfs ? { fetchLfs } : {}), ...(workspace ? { workspace } : {}), ...(widen ? { widen } : {}), ...(holds ? { holds } : {}), card: { tag: sa.card.tag, name: sa.card.name, thinks: sa.card.thinks, asked: sa.asked, ...(sa.card.toolsOff?.length ? { toolsOff: [...sa.card.toolsOff] } : {}) }, may: sa.may, readsAs: sa.readsAs, readOnly, task: sa.task, fork, workdir, folder: sa.cwd, brief, asks, self, grants: workdir ? sa.grants : null, held, notes: standingNotes(sa), lineMost: sa.lineMost, ...(rateMovesOn ? { rateMovesOn: true } : {}), ...(sa.second ? { second: true } : {}), ...(sa.weighs ? { weighs: sa.weighs } : {}) };
     },
     /**
      * The check a sub-agent that only reads may run (x20): the commands the graph task it looks at names now, for which
@@ -11464,18 +10611,6 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       if (!sa || !run || !ex) return;
       ex.runId = runId;
       toParent(sa, { type: "subagent-run", agentId: sa.id, exchange: sa.exchanges.length - 1, run: runId });
-      // Its lead reads along (HarnessV3-TaskGraph-v2 §12): each event of its run, as the log numbers it, is noted on
-      // its mark — its signs, the messages it was sent and has read, whether its trail gained something — and its
-      // lead's turn is rung when that makes a look due. Ahead of the held messages, which are its first events.
-      const mark = run.look;
-      if (mark && runs?.subscribe) {
-        run.unwatch?.();
-        run.unwatch = runs.subscribe(runId, (e) => {
-          if (sa.run !== run || !noted(mark, e, sa.files)) return;
-          if (readInto(run)) progressed(sa);
-          liveTurnOf(sa.chainId)?.looks?.ring();
-        });
-      }
       for (const m of run.held.splice(0)) {
         const steered = runs?.steer(runId, { kind: "note", text: m.text, from: m.from });
         if (!steered?.ok) log("warn", `sub-agent ${sa.id}: a message held for its run did not reach it (${steered?.error || "no run log"})`);
@@ -11488,8 +10623,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
      * clipped — a call's input never leaves the loop); and the run's progress — its round, newest tool, window,
      * compactions and newest words — is kept for the lead's watch, and reaches the events feed as it changes
      * (`progressed`): the Team view's cards, and a graph task's live line (HarnessV3-TaskGraph G2-10), never kept in
-     * the graph. A team's worker whose same command fails a third time is sent to its lead (`stuck`,
-     * HarnessV3-TaskGraph-v2 TG2-D59), in either seat.
+     * the graph.
      * @param {string} id @param {any} e
      */
     relay(id, e) {
@@ -11498,7 +10632,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       if (!sa || !run) return;
       const p = run.progress;
       let moved = false;
-      if (run.watch) for (const s of watchStep(run.watch, e)) if (s.kind === "failing" && s.command !== undefined) stuck(sa, s.command);
+      // Its watch moves with each event: what its report is weighed against when it ends.
+      if (run.watch) watchStep(run.watch, e);
       if (e?.type === "tool-start") {
         run.toolCalls++;
         // Its target, which its lead's watch says, opens no notice of Filament's, as its words do (below).
@@ -11611,8 +10746,6 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     },
     /** The registry's clock: what a running call's age is read against, as its start was stamped. */
     now: () => now(),
-    /** Whether a lead can read along with its workers here: Filament keeps the run log their trails are read from. */
-    readsRuns: () => !!(runs?.events && runs.subscribe),
     /**
      * The host's model call streamed `chars` of `kind` (HarnessV3-FailurePoints §5.1 item 1): its progress counts them
      * and when the newest came, for the lead's watch and the Team view. Words after the call (Filament's closing lines)

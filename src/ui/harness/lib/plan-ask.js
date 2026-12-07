@@ -7,8 +7,6 @@
 
 /** The command that asks your main agent to plan the work whole before any of it starts. */
 export const PLAN_WORD = "/plan";
-/** What `/plan` in a team's own chat says: its lead plans there, the team's way. */
-export const PLAN_TEAM_CHAT = "A team's own chat runs its lead's plan: type /plan in its main chat";
 
 /**
  * A message's `/plan` words — "" for the word alone — or null for a message that is no `/plan`.

@@ -76,24 +76,6 @@ function box(more = {}) {
   return { c, host, ta, sent, asked, side, press, hint: () => host.querySelector(".composer-hint").textContent, sendBtn: host.querySelector(".send"), pill: host.querySelector(".queue-pill") };
 }
 
-// (fails before: yes — U13-D13 of 10-20: "@methodical …" asked the Methodical lead card, or was held as no agent's)
-describe("a draft that opens with a team's name (U13-D13)", () => {
-  test("Enter opens the team's Brief with the rest as its ask: nothing is sent or asked, and the draft stays in the box", () => {
-    /** @type {any[]} */
-    const briefs = [];
-    const b = box({ teams: () => [{ key: "methodical", name: "Methodical" }], onBrief: (/** @type {any[]} */ ...a) => { briefs.push(a); } });
-    assert.equal(b.press("@methodical fix the parser"), true);
-    assert.deepEqual(briefs, [["methodical", "fix the parser", "@methodical fix the parser"]]);
-    assert.deepEqual([b.sent, b.asked], [[], []]);
-    assert.equal(b.ta.value, "@methodical fix the parser", "the draft stays until the team starts");
-    b.press("@pm is it sound?");
-    assert.equal(b.asked.length, 1, "an agent's tag is still the agent's");
-    const shut = box({ teams: () => [{ key: "methodical", name: "Methodical" }], onBrief: () => briefs.push(["no"]), canBrief: () => false });
-    shut.press("@methodical fix the parser");
-    assert.equal(briefs.length, 1, "where no Brief can open, no team is the draft's");
-  });
-});
-
 describe("Send with (HS-D70, HS-D71)", () => {
   // (fails before: yes — the box knew one key: Enter sent and Ctrl+Enter vetoed, whatever General said)
   test("Enter sends and Ctrl+Enter vetoes; with Ctrl+Enter, it (or ⌘+Enter) sends, Enter is a new line, and nothing vetoes", () => {
@@ -176,7 +158,7 @@ describe("A message while the agent works (HS-D72)", () => {
     assert.equal(b.press("/steer-fork not that file"), true);
     assert.deepEqual(b.sent.map(([t, m]) => [t, m]), [["/steer-fork not that file", "normal"]], "to the page's send, which weighs it");
     assert.equal(b.pill.textContent, "", "nothing queued");
-    b.c.attach({ kind: "text", name: "notes.txt", size: 5, text: "hello" });
+    await b.c.attachFiles([new File(["hello"], "notes.txt", { type: "text/plain" })]);
     b.press("/steer-fork with my notes");
     await settle();
     assert.equal(b.sent.length, 1);
@@ -209,7 +191,7 @@ describe("A message while the agent works (HS-D72)", () => {
     b.ta.value = "";
     b.press("third");
     b.ta.value = "typed since";
-    b.c.attach({ kind: "text", name: "notes.txt", size: 5, text: "hello" });
+    await b.c.attachFiles([new File(["hello"], "notes.txt", { type: "text/plain" })]);
     answer[0](false);
     await settle();
     assert.equal(b.ta.value, "third\n\ntyped since");
@@ -490,13 +472,15 @@ describe("the files attached in a chat's box are that chat's", () => {
     return { b, sent, show: (/** @type {string} */ id) => selectChat(id) };
   };
   const NOTES = { kind: "text", name: "notes.txt", size: 5, text: "hello" };
+  /** That file as a person attaches it. */
+  const notes = () => new File(["hello"], "notes.txt", { type: "text/plain" });
 
   // (fails before: yes — the bug hunt of 10-30, UIS-1 / UIC-1: switching chats brought back the words alone, so a file
   // attached in one chat stayed in the box, its chip showing, and went with the next Send in another)
-  test("another chat's box opens without the files attached in this one, and they come back with their chat", () => {
+  test("another chat's box opens without the files attached in this one, and they come back with their chat", async () => {
     const p = page([{ id: "a", chainId: "s-files-a", cwd: "C:/work", turns: [] }, { id: "b", chainId: "s-files-b", cwd: "C:/work", turns: [] }]);
     p.show("a");
-    p.b.c.attach(NOTES);
+    await p.b.c.attachFiles([notes()]);
     p.show("b");
     p.b.press("in b");
     p.show("a");
@@ -563,7 +547,7 @@ describe("the files attached in a chat's box are that chat's", () => {
   });
 
   // (fails before: yes — the bug hunt of 10-30, UIS-1: the Start's files stayed in the box in any folder's Start)
-  test("the Start's files come back in the folder they were attached in, as its words do, and never in another's", () => {
+  test("the Start's files come back in the folder they were attached in, as its words do, and never in another's", async () => {
     const p = page([
       { id: "n1", chainId: null, cwd: "C:/work", turns: [] },
       { id: "s", chainId: "s-files-s", cwd: "C:/work", turns: [] },
@@ -571,7 +555,7 @@ describe("the files attached in a chat's box are that chat's", () => {
       { id: "n3", chainId: null, cwd: "D:/elsewhere", turns: [] },
     ]);
     p.show("n1");
-    p.b.c.attach(NOTES);
+    await p.b.c.attachFiles([notes()]);
     p.show("s");
     p.show("n3");
     p.b.press("in another folder");

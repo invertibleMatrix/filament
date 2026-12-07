@@ -2,7 +2,7 @@
 // A chat command typed as the newest message is answered by Filament on a record of its own, and the request stops
 // here: `@mem …` in any chat memory situated, memory on or off, and in a chat Filament composes that Memory settings
 // leave out, in their words; `/goal …` in any chat; and in a chat Filament runs,
-// `/subagent …`, `/set …`, `/team …`, `/graph`, `/autofit …`, `/compact`, and for API models `/status`,
+// `/subagent …`, `/set …`, `/graph`, `/autofit …`, `/compact`, and for API models `/status`,
 // `/cost`, `/help` — on the session situate found, memory situating the turn or leaving it out (commands/answer.js
 // `commandChain`). An outside client's chat is a plain proxy with memory: its other commands go on as typed, to its
 // model or its coding agent. In a harness chat with a coding agent, the agent's turn answers `/status`, `/sessions`,
@@ -18,7 +18,6 @@ import { answerAutofitCommand } from "../../commands/autofit.js";
 import { answerGoalCommand } from "../../commands/goal.js";
 import { answerSubagentCommand } from "../../commands/subagent.js";
 import { answerSettingsCommand } from "../../commands/settings.js";
-import { answerTeamCommand } from "../../commands/team.js";
 import { answerGraphCommand } from "../../commands/graph.js";
 import { answerStatusCommand, parseStatusCommand } from "../../commands/status.js";
 import { filamentRuns } from "../../engine.js";
@@ -94,11 +93,6 @@ export async function chatCommand(ctx, deps) {
     case "settings":
       if (!runs) break;
       answerSettingsCommand(ctx, deps, own.cmd);
-      return "replied";
-    // `/team …`: which team answers this session (HarnessV3-AtHome P2).
-    case "team":
-      if (!runs) break;
-      answerTeamCommand(ctx, deps, own.cmd);
       return "replied";
     // `/graph`: this session's task graph, shown (HarnessV3-TaskGraph).
     case "graph":

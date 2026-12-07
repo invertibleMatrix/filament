@@ -83,6 +83,8 @@ import { api } from "./lib/api.js";
  * @property {string | null} [pickedPerm]  that mode, which the composer's one switch shows again when the chat is selected
  * @property {boolean} [effortTouched]  the person picked an effort for this chat: it is sent at creation; untouched, the chat follows your defaults' `model.effort`
  * @property {string | null} [pickedEffort]  that effort (null: Auto), which the composer shows again when the chat is selected
+ * @property {string | null} [meta]  orchestrator tag held for a new chat before its session is created (`model.meta`)
+ * @property {boolean} [backingTouched]  whether the person explicitly picked a backing model for this new chat over the orchestrator's list
  * @property {{ folder: string, path?: string, cwd?: string, name?: string, branch?: string, make?: boolean, typed?: boolean, fromMessage?: string, off?: string[], copy?: string[] }} [worksIn]
  *   where in its folder's repository the chat will work, held until the first send (HarnessV4_Git_Plan step 5): a
  *   place (`path`, the chat's folder in it `cwd`), or a new worktree (`make`, its `name`, `typed` when you typed it,
@@ -92,7 +94,7 @@ import { api } from "./lib/api.js";
  *   on this…, proposal_ux §4.14): the chat takes it at its first send
  * @property {{ space: string }} [from]  the Space of your own it was handed from to run elsewhere
  *   (HarnessV4_SpacesPlugins_Plan A4): its session remembers it, and that Space's What happened says when it finishes
- * @property {{ settings: { effective: any, flat: any, sources: any, window: { tokens: number | null, source: string | null, model: string | null } | null, engine: any, hash: string | null, usage: { usd: number, requests: number, input: number, output: number, cacheRead: number, cacheWrite: number, savedUsd: number, unpriced: number, turns: number, last: any } | null, derived: any[], knobs?: any }, facts: any, windows: any, holder: any, memory: any }} [view]  the session view (Facade D7), created by the first applySessionView — `usage` and `derived` since Step 6 §2.2, read by the Spend and Cache widgets; `memory` what memory did for the newest turn (HarnessV3-Memory M6-1)
+ * @property {{ settings: { effective: any, flat: any, sources: any, window: { tokens: number | null, source: string | null, model: string | null } | null, engine: any, hash: string | null, usage: { usd: number, requests: number, input: number, output: number, cacheRead: number, cacheWrite: number, savedUsd: number, unpriced: number, turns: number, last: any } | null, derived: any[], readOnlyPinned?: boolean, knobs?: any }, facts: any, windows: any, holder: any, memory: any }} [view]  the session view (Facade D7), created by the first applySessionView — `usage` and `derived` since Step 6 §2.2, read by the Spend and Cache widgets; `memory` what memory did for the newest turn (HarnessV3-Memory M6-1)
  * @property {{ at: string, turn: number, what: string, line: string, from: number, to: number, files: number } | null} [rewind]  the rewind that stands until the next message (rewind.js): its line's Undo, or the files-only line
  * @property {{ put: string, was: string } | null} [rewindDraft]  the rewound message put back in the box, and the draft it went above, which the rewind's Undo restores
  * @property {Set<string>} [rewoundShown]  the rewound lines whose turns are open, greyed

@@ -32,7 +32,7 @@ export const PING_SAYS = "Ping sends a tiny real request through your routes and
 /** Where a coding agent's card asks for its models again: the icon on its models line (settings/agents.js). */
 export const ASK_AGAIN = "press ↻ on its models line above";
 
-/** The most agents at once a model's limit goes to (http/admin/teams.js SLOTS_MOST). */
+/** The most agents at once a model's limit goes to (core/slots.js SLOTS_MOST). */
 export const LIMIT_MOST = 64;
 
 /**

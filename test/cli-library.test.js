@@ -1,7 +1,7 @@
 // @ts-check
-// `filament library agents` and `filament library teams` (x81b): Library › Agents and teams from the command line —
-// list, show, add, edit, remove, and whether your agent may use one by itself — through the routes the Library's pages
-// write with.
+// `filament library agents` (x81b): Library › Agents from the command line — list, show, add, edit, remove, and whether
+// your agent may use one by itself — through the routes the Library's pages write with. Its teams went with Teams (the
+// plan's p8).
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
@@ -102,51 +102,55 @@ describe("filament library, against a running Filament", () => {
     assert.equal((await run(["library", "nothing"])).code, EXIT.usage);
   });
 
-  test("teams: listed, one made with its lead and workers, changed, started by your agent, and removed", async () => {
-    await run(["library", "agents", "add", "night", "--name", "Night lead", "--good-for", "leads at night"]);
-    await run(["library", "agents", "add", "helper", "--name", "Helper", "--good-for", "helps at night"]);
-    const list = await run(["library", "teams"]);
+  // (fails before: yes — the plan's p9: no command listed, made or changed an orchestrator, and `library teams` named
+  // what had gone)
+  test("orchestrators: listed apart from the worker agents, one made with its workers' models and whom they may ask, shown, changed, never used as a worker, and removed", async () => {
+    const list = await run(["library", "agents"]);
     assert.equal(list.code, EXIT.ok, list.text);
-    assert.match(list.out.join("\n"), /\nbuilders +Builders +@buildlead +@scout, @builder, @tester, @reviewer +no +Filament/);
-    const add = await run(["library", "teams", "add", "Night", "crew", "--lead", "night", "--members", "builder,reviewer", "--models", "brain-a"]);
+    const text = list.out.join("\n");
+    assert.doesNotMatch(text.split("\nOrchestrators:")[0], /@orchestrator|@bughunter/, "the worker table holds no orchestrator");
+    assert.match(text, /\nOrchestrators: pick it in the model picker's Orchestrators tab, or: filament set model\.meta <tag> --chat <id>\nTAG +NAME +MAY +RUNS ON +WORKERS RUN ON +SIDE BY SIDE +WHOSE\n/);
+    assert.match(text, /\n@orchestrator +Orchestrator +edit +the chat's own +the chat's list, else each worker's card +yes +Filament/);
+    assert.match(text, /\n@bughunter +Bug Hunter +read +/);
+    const json = JSON.parse((await run(["library", "agents", "--json"])).out.join("\n"));
+    assert.ok(json.orchestrators.some((/** @type {any} */ c) => c.tag === "orchestrator") && !json.agents.some((/** @type {any} */ c) => c.meta), "JSON splits them too");
+    const add = await run(["library", "agents", "add", "@lead", "--orchestrator", "--name", "Lead", "--good-for", "plans and checks a build", "--thinks", "You lead.", "--may", "edit", "--models", "brain-a", "--workers-models", "brain-b,brain-c", "--ask", "none", "--parallel", "off"]);
     assert.equal(add.code, EXIT.ok, add.text);
-    assert.match(add.out[0], /^Saved the team Night crew \(`night-crew`\)\./);
-    let team = (await read("/teams")).saved.find((/** @type {any} */ t) => t.key === "night-crew");
-    assert.deepEqual([team.lead.tag, team.members.map((/** @type {any} */ m) => m.tag), team.models], ["night", ["builder", "reviewer"], ["brain-a"]]);
-    const edit = await run(["library", "teams", "edit", "night-crew", "--read-only", "on", "--lead-models", "brain-b"]);
+    assert.equal(add.out.join("\n"), "Saved @lead — Lead.\nAn orchestrator: pick it in the model picker's Orchestrators tab, or: filament set model.meta lead --chat <id>.");
+    let card = (await read("/agents")).saved.find((/** @type {any} */ c) => c.tag === "lead");
+    assert.deepEqual([card.meta, card.models, card.workers.models, card.workers.ask, card.workers.parallelize], [true, ["brain-a"], ["brain-b", "brain-c"], [], false]);
+    const show = await run(["library", "agents", "show", "lead"]);
+    assert.match(show.out.join("\n"), /^@lead — Lead \(yours\), an orchestrator\n {2}pick it in the model picker's Orchestrators tab, or: filament set model\.meta lead --chat <id>\n {2}good for: plans and checks a build\n {2}may: edit\n {2}runs on: brain-a\n {2}workers run on: brain-b, brain-c\n {2}workers it may ask: none\n {2}workers that change files run side by side: each on the chat's card first\n/);
+    const edit = await run(["library", "agents", "edit", "lead", "--parallel", "on", "--ask", "reviewer,builder"]);
     assert.equal(edit.code, EXIT.ok, edit.text);
-    team = (await read("/teams")).saved.find((/** @type {any} */ t) => t.key === "night-crew");
-    assert.deepEqual([team.readOnly, team.leadModels], [true, ["brain-b"]]);
-    assert.match((await run(["library", "teams", "show", "Night crew"])).out.join("\n"), /^Night crew \(`night-crew`, yours\)[\s\S]*\n {2}read-only: yes\n/);
-    const use = await run(["library", "teams", "use", "night-crew", "on"]);
-    assert.equal(use.code, EXIT.ok, use.text);
-    assert.ok((await read("/teams")).agentTeams.includes("night-crew"));
-    await run(["library", "teams", "use", "night-crew", "off"]);
-    assert.ok(!(await read("/teams")).agentTeams.includes("night-crew"));
-    // (fails before: yes — --members made every seat its card alone, its line, model and name lost; the second read of
-    // x81b)
-    const seats = [{ tag: "builder", line: "builds the parser", model: "brain-a" }, { tag: "reviewer", name: "Scout", line: "maps the code first" }];
-    assert.equal((await run(["library", "teams", "edit", "night-crew", "--json-stdin"], JSON.stringify({ members: seats }))).code, EXIT.ok);
-    const moved = await run(["library", "teams", "edit", "night-crew", "--members", "reviewer,builder,helper"]);
-    assert.equal(moved.code, EXIT.ok, moved.text);
-    team = (await read("/teams")).saved.find((/** @type {any} */ t) => t.key === "night-crew");
-    assert.deepEqual(
-      team.members.map((/** @type {any} */ m) => [m.card || m.tag, m.name, m.line, m.own?.model ?? null]),
-      [["reviewer", "Scout", "maps the code first", null], ["builder", "Builder", "builds the parser", "brain-a"], ["helper", "Helper", "", null]],
-      "each seat named again keeps its own; one new is its card alone",
-    );
-    assert.match((await run(["library", "teams", "show", "night-crew"])).out.join("\n"), /\n {2}workers: @reviewer as Scout, @builder on brain-a, @helper\n/);
-    // (fails before: yes — a team your defaults' own list names showed as one your agent may not start; the second
-    // read of x81b)
-    assert.equal((await run(["set", "subagents.teams", '["night-crew"]', "--defaults"])).code, EXIT.ok);
-    assert.match((await run(["library", "teams", "show", "night-crew"])).out.join("\n"), /\n {2}your agent may use it: yes$/);
-    assert.match((await run(["library", "teams", "use", "night-crew", "on"])).out.join("\n"), /Your defaults keep a list of their own \(subagents\.teams: night-crew\)/);
-    await run(["set", "subagents.teams", "--unset", "--defaults"]);
-    await run(["library", "teams", "use", "night-crew", "off"]);
-    const gone = await run(["library", "teams", "remove", "night-crew", "--yes"]);
+    card = (await read("/agents")).saved.find((/** @type {any} */ c) => c.tag === "lead");
+    assert.deepEqual([card.workers.parallelize, card.workers.ask, card.workers.models], [true, ["reviewer", "builder"], ["brain-b", "brain-c"]], "the workers' models kept");
+    assert.equal((await run(["library", "agents", "edit", "lead", "--ask", "default"])).code, EXIT.ok);
+    assert.equal((await read("/agents")).saved.find((/** @type {any} */ c) => c.tag === "lead").workers.ask, null, "default: the chat's list");
+    const used = await run(["library", "agents", "use", "lead", "on"]);
+    assert.equal(used.code, EXIT.usage, used.text);
+    assert.match(used.text, /@lead is an orchestrator: it leads a chat and is never asked as a worker/);
+    assert.ok(!(await read("/agents")).ask.includes("lead"));
+    assert.equal((await run(["library", "teams"])).code, EXIT.usage, "Teams went");
+    // (fails before: yes — the review of p9: a flag typed with no value was dropped and the command said it saved, a new
+    // orchestrator from here only read where Library's editor starts one that edits, and its workers' models that cannot
+    // run were said nowhere)
+    const bare = await run(["library", "agents", "add", "lead2", "--orchestrator", "--name", "Lead 2", "--good-for", "leads", "--parallel"]);
+    assert.deepEqual([bare.code, bare.text], [EXIT.usage, "filament library: --parallel takes on or off"]);
+    assert.ok(!(await read("/agents")).saved.some((/** @type {any} */ c) => c.tag === "lead2"), "nothing saved");
+    assert.equal((await run(["library", "agents", "edit", "lead", "--ask", "--json"])).code, EXIT.usage, "--ask before another flag");
+    // (fails before: yes — the review of the p8/p9 fixes: a bare --from made a card of nothing copied)
+    const bareFrom = await run(["library", "agents", "add", "lead3", "--name", "Lead 3", "--good-for", "leads", "--from"]);
+    assert.deepEqual([bareFrom.code, bareFrom.text], [EXIT.usage, "filament library: --from takes the tag of the agent to copy"]);
+    assert.ok(!(await read("/agents")).saved.some((/** @type {any} */ c) => c.tag === "lead3"), "nothing saved");
+    const plain = await run(["library", "agents", "add", "lead2", "--orchestrator", "--name", "Lead 2", "--good-for", "leads", "--workers-models", "nowhere-model"]);
+    assert.equal(plain.code, EXIT.ok, plain.text);
+    assert.match(plain.text, /\nIts workers' models cannot run now: /);
+    assert.equal((await read("/agents")).saved.find((/** @type {any} */ c) => c.tag === "lead2").may, "edit", "as Library's New orchestrator… starts it");
+    assert.equal((await run(["library", "agents", "remove", "lead2", "--yes"])).code, EXIT.ok);
+    const gone = await run(["library", "agents", "remove", "lead", "--yes"]);
     assert.equal(gone.code, EXIT.ok, gone.text);
-    assert.ok(!(await read("/teams")).saved.some((/** @type {any} */ t) => t.key === "night-crew"));
-    assert.equal((await run(["library", "teams", "remove", "builders", "--yes"])).code, EXIT.usage, "a shipped team stays");
+    assert.ok(!(await read("/agents")).saved.some((/** @type {any} */ c) => c.tag === "lead"));
   });
 
   test("a list is typed as names with commas or as JSON", () => {

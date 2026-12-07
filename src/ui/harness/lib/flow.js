@@ -16,8 +16,8 @@ export const MOMENT_MS = 1500;
 
 /**
  * A box as the list route answers it (core/flow.js `FlowBox`, with the runner's view of it).
- * @typedef {{ id: string, kind: "agent" | "team" | "review", agent: string, name: string, words: string, needs: string[], gate: boolean, readOnly: boolean,
- *   model: string | null, effort?: string, sees: string | null, state: BoxState, run: { sub?: string, team?: string } | null,
+ * @typedef {{ id: string, kind: "agent" | "team" | "review", agent: string, meta?: boolean, team?: string, name: string, words: string, needs: string[], gate: boolean, readOnly: boolean,
+ *   model: string | null, effort?: string, sees: string | null, state: BoxState, run: { sub?: string, thread?: string, team?: string } | null,
  *   result: { text: string, n?: number, at: number, cut?: boolean, made?: { title: string, address: string }[], drew?: { title: string, bytes: number }[], wrote?: boolean, more?: boolean, chars?: number } | null,
  *   verdict: { go: boolean, why: string } | null, goneOn: boolean, sentBack: number, sends?: number, error: string | null, usd: number,
  *   startedAt: number | null, endedAt: number | null, past: { verdict: { go: boolean, why: string } | null, at: number, text: string }[],
@@ -84,12 +84,26 @@ export function boxBadge(b) {
   return BOX_BADGE[b.state] || BOX_BADGE.waits;
 }
 
+/** Whether a box runs as an orchestrator (or legacy team) in a linked chat rather than a single worker sub-agent. @param {Pick<FlowBox, "kind" | "meta" | "run">} b */
+export const isChatBox = (b) => b.meta === true || b.kind === "team" || !!b.run?.thread || !!b.run?.team;
+/** The linked chat id for an orchestrator (or legacy team) box, or null. @param {Pick<FlowBox, "run"> | null | undefined} b */
+export const chatRunOf = (b) => b?.run?.thread || b?.run?.team || null;
+/**
+ * Whether Retry goes on in a box's chat (core/flow.js `goesOnIn`): its linked thread chat. A box whose chat never
+ * started, or that ran in an older flow's team chat, kept to read, starts again in a chat of its own.
+ * @param {Pick<FlowBox, "run"> | null | undefined} b
+ */
+export const goesOnInChat = (b) => !!b?.run?.thread;
+/** The display kind key of a box: "review", "orchestrator", or "agent". @param {Pick<FlowBox, "kind" | "meta" | "run">} b */
+export const boxKindKey = (b) => (b.kind === "review" ? "review" : isChatBox(b) ? "orchestrator" : "agent");
+
 /** Each kind of box in a word, as its tag says it; a gate is an agent box that says go or not yet (OA-D10). */
-export const KIND_WORDS = Object.freeze({ agent: "agent", team: "team", review: "you" });
+export const KIND_WORDS = Object.freeze({ agent: "agent", orchestrator: "orchestrator", team: "orchestrator", review: "you" });
 /** What each kind does, for its tag's tip and the box's sheet. */
 export const KIND_TIPS = Object.freeze({
-  agent: "One of your agents, at its own level: what it changes, it changes in its own copy, for you to keep",
-  team: "A team beside your chat: its lead and its workers. One that writes works in a git worktree of the flow's own, never in your folder — in your folder where it is not a git repository",
+  agent: "One of your worker agents, at its own level: what it changes, it changes in its own copy, for you to keep",
+  orchestrator: "An orchestrator in a linked thread chat: plans and delegates to workers. One that writes works in a git worktree of the flow's own, never in your folder — in your folder where it is not a git repository",
+  team: "An orchestrator in a linked thread chat: plans and delegates to workers. One that writes works in a git worktree of the flow's own, never in your folder — in your folder where it is not a git repository",
   review: "Your own review: the flow holds here until you go on, or send a box back with a line",
 });
 
@@ -104,8 +118,6 @@ export const DRAWN_WORDS = Object.freeze({
 export const FLOW_WORD = "/flow";
 /** What `/flow` alone says: what to type after it. */
 export const FLOW_USAGE = "/flow needs your words after it: what the flow is for. Your agent designs it from them";
-/** What `/flow` in a team's own chat says. */
-export const FLOW_TEAM_CHAT = "A team's own chat draws no flow: ask for one in its main chat";
 /**
  * A message's `/flow` words, "" for the word alone, or null for a message that is no `/flow`.
  * @param {string} text
@@ -184,7 +196,7 @@ export function boxLine(b, step, f, now) {
     case "seat":
       return `waits for ${b.waiting || "a free seat"}`;
     case "working":
-      return [b.sentBack ? `sent back${b.sentBack > 1 ? ` ${b.sentBack} times` : ""}` : "", b.kind === "team" ? "its lead and its workers at work" : "at work", tookOf(b, now)].filter(Boolean).join(" · ");
+      return [b.sentBack ? `sent back${b.sentBack > 1 ? ` ${b.sentBack} times` : ""}` : "", isChatBox(b) ? "its orchestrator and workers at work" : "at work", tookOf(b, now)].filter(Boolean).join(" · ");
     case "asking":
       return b.kind === "review" ? "waits for you: go on, or send a box back" : b.error || "asks you";
     case "done":
@@ -313,29 +325,29 @@ export function worksWords(f) {
     const stays = b?.stays.length ? ` ${b.stays.slice(0, 3).join(", ")}${b.stays.length > 3 ? ` and ${b.stays.length - 3} more` : ""} stayed: not ${b.stays.length === 1 ? "a plain file" : "plain files"}.` : "";
     const brought = !b ? "" : b.files ? `\n${yourFiles(b.files)[0].toUpperCase()}${yourFiles(b.files).slice(1)} ${b.files === 1 ? "was" : "were"} copied in as uncommitted edits; your folder keeps ${b.files === 1 ? "it" : "them"}.${stays}` : `\nNothing was uncommitted in your folder to copy in.${stays}`;
     const said = !b ? "" : b.files ? ` · ${yourFiles(b.files)} brought` : " · nothing uncommitted to bring";
-    return { words: `Works in its own worktree · branch ${p.branch}${said}`, title: `${p.folder}\nMade from your folder's last commit when its first team that writes started; every box after it works there, never in your folder. Nothing is merged: the branch is yours to merge, or to let go${brought}`, worktree: true };
+    return { words: `Works in its own worktree · branch ${p.branch}${said}`, title: `${p.folder}\nMade from your folder's last commit when its first writing box started; every box after it works there, never in your folder. Nothing is merged: the branch is yours to merge, or to let go${brought}`, worktree: true };
   }
-  if (p?.kind === "folder") return { words: "Works in your folder", title: `${p.why[0].toUpperCase()}${p.why.slice(1)}: its teams that write change your folder's files`, worktree: false };
+  if (p?.kind === "folder") return { words: "Works in your folder", title: `${p.why[0].toUpperCase()}${p.why.slice(1)}: its boxes that write change your folder's files`, worktree: false };
   return null;
 }
 
 /** Bring my uncommitted edits, a draft's switch (OA5): off unless the person switches it on. */
 export const BRING_WORDS = Object.freeze({
   label: "Bring my uncommitted edits",
-  title: "As its first team that writes starts, your folder's changed, new and deleted files are copied into the flow's worktree as uncommitted edits. Nothing is committed, and your folder keeps its own",
+  title: "As its first writing box starts, your folder's changed, new and deleted files are copied into the flow's worktree as uncommitted edits. Nothing is committed, and your folder keeps its own",
 });
 
 /**
- * What a draft says of your uncommitted files (OA5), beside its Bring my uncommitted edits: its first team that writes
+ * What a draft says of your uncommitted files (OA5), beside its Bring my uncommitted edits: its first writing box
  * starts a new branch from your folder's last commit, so they stay here — or, switched on, are copied in. `uncommitted`:
  * how many your folder has (the list's read), null where no worktree would be made or the count is not known
- * (`countNote` speaks then). Null where it has nothing to say: no team box that writes, a folder with nothing
- * uncommitted and the switch off.
+ * (`countNote` speaks then). Null where it has nothing to say: no writing box, a folder with nothing uncommitted and
+ * the switch off.
  * @param {Pick<Flow, "state" | "steps" | "bring" | "place">} f @param {number | null} uncommitted @returns {string | null}
  */
 export function bringNote(f, uncommitted) {
   if (f.state !== "draft" || f.place || uncommitted == null || !boxesOf(f).some((x) => x.box.writes)) return null;
-  const from = "Its first team that writes starts a new branch from your folder's last commit";
+  const from = "Its first writing box starts a new branch from your folder's last commit";
   if (!f.bring) return uncommitted ? `${from}, so ${yourFiles(uncommitted)} ${uncommitted === 1 ? "stays" : "stay"} here.` : null;
   return uncommitted
     ? `${from}, and ${yourFiles(uncommitted)} ${uncommitted === 1 ? "is" : "are"} copied into it as uncommitted edits: nothing is committed, and your folder keeps ${uncommitted === 1 ? "it" : "them"}.`
@@ -350,15 +362,14 @@ export const COUNT_HELD_WORDS = "Checking your folder for uncommitted files…";
  * same, which does not hold Start — they may start knowing it is not known, or ask again, and a count asked again
  * meanwhile changes nothing of it — or that its folder is being checked, which holds Start while no answer of any kind
  * has come for the folder yet: the person learns what stays behind before they can start. Null where the count is
- * known, where there is nothing to count — no team that writes, no worktree to make — or where the count was never
- * asked.
+ * known, where there is nothing to count — no writing box, no worktree to make — or where the count was never asked.
  * @param {Pick<Flow, "state" | "steps" | "bring" | "place">} f @param {Uncommitted | null | undefined} c
  * @returns {{ held: boolean, words: string } | null}
  */
 export function countNote(f, c) {
   if (f.state !== "draft" || f.place || !c || c.files != null || !boxesOf(f).some((x) => x.box.writes)) return null;
   if (c.failed) {
-    const from = "Its first team that writes starts a new branch from your folder's last commit";
+    const from = "Its first writing box starts a new branch from your folder's last commit";
     return {
       held: false,
       words: `Your folder's uncommitted files could not be counted: ${c.failed}. ${from}, ${f.bring ? "and whatever is uncommitted in your folder as it starts is copied into it as uncommitted edits" : "so whatever is uncommitted in your folder stays here"}.`,
@@ -411,7 +422,7 @@ export function backOffers(f, boxId) {
     return {
       id: x.id,
       label: `Send back to ${x.name}`,
-      title: x.kind === "team"
+      title: isChatBox(x)
         ? `A new turn in its chat with ${what}${x.writes ? `: ${x.name}'s changes stay, and it goes on from them` : ""}; ${then}`
         : `It runs again with ${what}; ${then}`,
     };
@@ -510,7 +521,7 @@ export function flowRow(f, now) {
       name: box.name,
       fact: boxBadge(box).words.toLowerCase(),
       tone: crewTone(box),
-      icon: box.kind === "team" ? "users" : box.kind === "review" ? "user" : "bot",
+      icon: isChatBox(box) ? "crown" : box.kind === "review" ? "user" : "bot",
       thread: !!box.run?.sub,
     })),
     // Its boxes' sub-agents, now and before — a gate asked again, a box retried: each thread stays under the flow.
@@ -520,14 +531,11 @@ export function flowRow(f, now) {
   };
 }
 
-/** Whether a team beside is a flow's box: its row is the flow's, not the list's own. @param {{ flow?: { id: string, box: string } | null }} r */
-export const isFlowTeam = (r) => !!r?.flow;
-
 /**
  * A flow's steps as an edit sends them: each step's why, each box's own fields — its id and its needs with them — none of
  * its run. @param {Pick<Flow, "steps">} f
  */
-export const stepsBody = (f) => f.steps.map((s) => ({ why: s.why || "", boxes: s.boxes.map((b) => ({ id: b.id, kind: b.kind, agent: b.agent, words: b.words, needs: [...(b.needs || [])], gate: !!b.gate, readOnly: !!b.readOnly, model: b.model || null, ...(b.effort ? { effort: b.effort } : {}), sees: b.sees || null })) }));
+export const stepsBody = (f) => f.steps.map((s) => ({ why: s.why || "", boxes: s.boxes.map((b) => ({ id: b.id, kind: b.kind === "team" ? "agent" : b.kind, agent: b.agent, ...(b.meta ? { meta: true } : {}), ...(b.team ? { team: b.team } : {}), words: b.words, needs: [...(b.needs || [])], gate: !!b.gate, readOnly: !!b.readOnly, model: b.model || null, ...(b.effort ? { effort: b.effort } : {}), sees: b.sees || null })) }));
 
 /**
  * A draft's steps with one box moved a step up (`dir` -1) or down (+1), as Move up and Move down send them (OA3, L38):

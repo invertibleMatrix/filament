@@ -154,12 +154,12 @@ describe("a turn held to reading, and a mode set by a route, on one Filament", (
     assert.ok(!notesOf(rec).some((n) => n.includes("not taken")), notesOf(rec).join("\n"));
   });
 
-  // (fails before: yes — BugHunters' lead, held to reading by its team, was set to bypassPermissions by its chat's name)
-  test("a team that changes no file leads its turn with no mode in which its agent asks nobody, whatever its chat's name sets", async () => {
-    const id = await chat("claudeish/default@bypassPermissions", { engine: { mode: "team", team: "bughunters" }, subagents: { pool: [{ model: "m-1", seats: 4 }] } });
+  // (fails before: yes — BugHunters' lead, held to reading by its team, was set to bypassPermissions by its chat's name;
+  // the orchestrator that took its place is held to the same)
+  test("an orchestrator that changes no file runs its turn with no mode in which its agent asks nobody, whatever its chat's name sets", async () => {
+    const id = await chat("claudeish/default@bypassPermissions", { model: { meta: "bughunter" }, subagents: { pool: [{ model: "m-1", seats: 4 }] } });
     const from = modesSet().length;
     const rec = await turned(id, { content: "hello" });
-    assert.ok(notesOf(rec).some((n) => n.startsWith("acp: claudeish leads team BugHunters")), notesOf(rec).join("\n"));
     assert.ok(!modesSet().slice(from).includes("bypassPermissions"), modesSet().slice(from).join(", "));
     assert.ok(notesOf(rec).includes(HELD("claudeish/default@bypassPermissions")), notesOf(rec).join("\n"));
   });
@@ -191,29 +191,5 @@ describe("a turn held to reading, and a mode set by a route, on one Filament", (
     const same = await launched(routed, "quiet/default");
     assert.ok(modesSet().slice(from).includes("bypassPermissions"), modesSet().slice(from).join(", "));
     assert.ok(!notesOf(same).some((n) => n.includes("not taken")), notesOf(same).join("\n"));
-  });
-
-  // (fails before: yes — the team started (200): its lead's name shows no mode, and its route sets bypassPermissions)
-  test("a team beside a chat on a lead's model whose route sets its coding agent's mode is refused in words; on its main chat's own model it starts", async () => {
-    const S = (/** @type {string} */ id) => `/api/sessions/${encodeURIComponent(id)}`;
-    const fire = (/** @type {string} */ id, /** @type {any} */ body) => shim.api(`${S(id)}/beside`, { method: "POST", body: { team: "bughunters", ask: "hunt in the login code", ...body } });
-    const teamsOf = async (/** @type {string} */ id) => (await (await shim.api(`${S(id)}/beside`)).json()).teams;
-    const stopAll = async (/** @type {string} */ id) => {
-      for (const t of await teamsOf(id)) await shim.api(`${S(id)}/beside/${encodeURIComponent(t.id)}/stop`, { method: "POST", body: {} });
-    };
-    const main = await chat("claudeish/default");
-    const r = await fire(main, { model: "quiet/default" });
-    const said = await r.json();
-    await stopAll(main);
-    assert.equal(r.status, 400, JSON.stringify(said));
-    assert.equal(said.error, "quiet/default sets its coding agent's mode (bypassPermissions) by its route, and a team beside a chat asks as that chat does: pick another model for its lead");
-    assert.deepEqual(await teamsOf(main), [], "no team's chat was made");
-    // The main chat's own model, its route's mode and all, is the person's: its team's lead runs on the same.
-    const own = await chat("quiet/default");
-    const ok = await fire(own, {});
-    const started = await ok.json();
-    assert.equal(ok.status, 200, JSON.stringify(started));
-    assert.equal(started.team.on.lead, "quiet/default");
-    await stopAll(own);
   });
 });

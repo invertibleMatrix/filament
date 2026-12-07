@@ -3,7 +3,7 @@
 // time, a worker's file, who an agent is, git's refusal, a binary file's and a cut diff's words, a whole diff split per
 // file; the places in the repository (step 4), their lines and Remove's sheet. No DOM, no fetch.
 import { aheadWords, sizeWords } from "../lib/labels.js";
-import { workerCalled } from "../lib/team.js";
+import { workerCalled } from "../lib/agent-words.js";
 
 /** The lines a diff is cut at, as the server cuts it. */
 export const DIFF_LINES = 2000;

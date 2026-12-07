@@ -24,7 +24,7 @@ export const WATCH_MS = 10_000;
  * ticks, never on one (the review of p3-watch): two looks missed are none, what came in them told at the next — three are.
  */
 export const OUTAGE_MS = 35_000;
-/** A turn this long or longer that finishes is told; a shorter one is not. A team's lead's is told whatever it took. */
+/** A turn this long or longer that finishes is told; a shorter one is not. */
 export const LONG_MS = 2 * 60_000;
 /** The chats' names are read again this often, and at once for a chat the list does not hold yet. */
 export const CHATS_MS = 60_000;
@@ -41,7 +41,7 @@ const SPACE_PATH = "/your-space?glance=0";
 
 /**
  * A turn that ended since the last look: its chat, its words, whether it failed, how long it ran, and whether a
- * notification tells it (`told`: failed, long, or a team lead's).
+ * notification tells it (`told`: failed, or long).
  * @typedef {{ chain: string, title: string, project: string, failed: boolean, ms: number, told: boolean }} Ended
  * @typedef {import("../../src/ui/harness/lib/now.js").NowRow} NowRow
  * @typedef {{ project: string, count: number }} SpaceNew  how many rows came to Your Space since the last read, of one
@@ -127,7 +127,7 @@ export function createWatch({ call, now = () => Date.now(), outageMs = OUTAGE_MS
   let chatsAt = -Infinity;
   /** The chats as the desk lists them, made anew as the list is read again (`deskChats`). @type {DeskChat[]} */
   let recent = [];
-  /** chain → its newest turn as the last look saw it. @type {Map<string, { id: string, status: string, lead: boolean }>} */
+  /** chain → its newest turn as the last look saw it. @type {Map<string, { id: string, status: string }>} */
   const turns = new Map();
   /** What needs you, as the last look saw it: a row and what it waits on. @type {Set<string>} */
   let needing = new Set();
@@ -242,8 +242,7 @@ export function createWatch({ call, now = () => Date.now(), outageMs = OUTAGE_MS
       if (!isTurn(r) || !chain || seen.has(chain)) continue;
       seen.add(chain);
       const before = turns.get(chain);
-      const lead = g.works.some((w) => w.chain === chain && !w.thread && !!w.team) || (before?.id === r.id && !!before?.lead);
-      turns.set(chain, { id: r.id, status: String(r.status), lead });
+      turns.set(chain, { id: r.id, status: String(r.status) });
       if (!primed || !before || before.id !== r.id || before.status !== "running") continue;
       if (r.status === "running" || r.status === "paused") continue;
       // Its end marks it unread there in a moment — its page, or this app's `markUnread` —: the chats are read again at
@@ -253,7 +252,7 @@ export function createWatch({ call, now = () => Date.now(), outageMs = OUTAGE_MS
       const failed = r.status === "error" || r.status === "failed";
       const ms = Math.max(0, (Number(r.endedAt) || t) - (Number(r.startedAt) || t));
       const f = facts(chain);
-      ended.push({ chain, title: f?.title || "a chat", project: f?.project || "", failed, ms, told: !quiet && (failed || ms >= LONG_MS || lead) });
+      ended.push({ chain, title: f?.title || "a chat", project: f?.project || "", failed, ms, told: !quiet && (failed || ms >= LONG_MS) });
     }
     if (marked) chatsAt = -Infinity;
     primed = true;

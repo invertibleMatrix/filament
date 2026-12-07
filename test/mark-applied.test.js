@@ -222,7 +222,7 @@ test("work found in the folder whole — brought in with git or by hand — stop
   // never stuck) Undone, it waits on the developer's word: no dry run and no turn's end finds it again, after a restart too.
   assert.ok((await registry.preview(id, "c1")).ok);
   await letRead(registry, id);
-  registry.openTurn({ chainId: "c1", runId: "lead-1", cwd: dir, mode: "edit", model: "m", thinking: null, fork: null, emit: () => {}, lead: true, round: () => 1 }).close();
+  registry.openTurn({ chainId: "c1", runId: "turn-1", cwd: dir, mode: "edit", model: "m", thinking: null, fork: null, emit: () => {}, round: () => 1 }).close();
   await letRead(registry, id);
   assert.deepEqual([work().pending, work().lastApplied], [2, null], "its undo stands");
   const fresh = working(dir, () => {}, threads);
@@ -313,11 +313,11 @@ test("an Apply or a mark asked while Filament settles work it found waits for it
 });
 
 // (fails before: yes — the same: nothing read the folder for it unless its card was on screen, and nothing at all did)
-test("the lead's turn over, its sub-agents' work found in the folder whole stops waiting", async () => {
+test("the chat's turn over, its sub-agents' work found in the folder whole stops waiting", async () => {
   const dir = repo();
   const registry = working(dir, shout);
   const id = await launched(registry, "shout three, and add c.txt");
-  const door = registry.openTurn({ chainId: "c1", runId: "lead-1", cwd: dir, mode: "edit", model: "m", thinking: null, fork: null, emit: () => {}, lead: true, round: () => 1 });
+  const door = registry.openTurn({ chainId: "c1", runId: "turn-1", cwd: dir, mode: "edit", model: "m", thinking: null, fork: null, emit: () => {}, round: () => 1 });
   whole(dir);
   await new Promise((r) => setTimeout(r, 200));
   assert.equal(/** @type {any} */ (registry.get(id))?.work?.pending, 2, "nothing read while the turn runs");
@@ -328,11 +328,11 @@ test("the lead's turn over, its sub-agents' work found in the folder whole stops
 
 // (fails before: yes — against a read that held the work as a mark does from its start: a mark asked as the turn
 // ended was refused, "being marked as applied now")
-test("the lead's turn over, work that still waits is read holding nothing: a mark asked as it is read goes ahead", async () => {
+test("the chat's turn over, work that still waits is read holding nothing: a mark asked as it is read goes ahead", async () => {
   const dir = repo();
   const registry = working(dir, shout);
   const id = await launched(registry, "shout three, and add c.txt");
-  registry.openTurn({ chainId: "c1", runId: "lead-1", cwd: dir, mode: "edit", model: "m", thinking: null, fork: null, emit: () => {}, lead: true, round: () => 1 }).close();
+  registry.openTurn({ chainId: "c1", runId: "turn-1", cwd: dir, mode: "edit", model: "m", thinking: null, fork: null, emit: () => {}, round: () => 1 }).close();
   const m = await registry.markTaken(id, "c1", "owner");
   assert.ok(m.ok, !m.ok ? m.error : "");
   assert.equal(/** @type {any} */ (registry.get(id))?.work?.lastApplied?.by, "owner");

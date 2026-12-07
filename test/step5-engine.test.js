@@ -1,6 +1,6 @@
 // @ts-check
-// HarnessV3 Step 5 (the engine, end to end): which engine answers a harness session's turns (engine.mode) — an outside
-// client's go to the model it names — digests for every session, and the widgets that show them. The pure half runs the owners; the live
+// HarnessV3 Step 5 (the engine, end to end): who answers a session's turns — an outside client's go to the model it
+// names, whatever orchestrator its session names — digests for every session, and the widgets that show them. The pure half runs the owners; the live
 // half runs the app against a scripted provider, the way an outside client's chat reaches it; the widget half runs without a
 // DOM.
 import { describe, test, before, after } from "node:test";
@@ -9,9 +9,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { engineFor, engineProblem, filamentRuns } from "../src/app/engine.js";
+import { filamentRuns } from "../src/app/engine.js";
 import { MemoryService } from "../src/services/memory/index.js";
-import { ENGINE_MODES, KNOBS, flatten } from "../src/services/session-settings.js";
+import { KNOBS, flatten } from "../src/services/session-settings.js";
 import { replyTextOf } from "../src/ui/harness/lib/labels.js";
 import { fakeUpstream, startApp } from "./helpers/app.js";
 import { chainKeyForConversationId } from "../src/services/memory/brain.js";
@@ -26,27 +26,12 @@ const textOfContent = (content) => (typeof content === "string" ? content : (con
 describe("Step 5: the owners", () => {
   // (fails before: yes — the owner's rule of 10-31: engine.mode had an `agent` mode, which sent an outside client's turns
   // to the loop, and the engine's knobs reached every client)
-  test("engineFor: the model mode says nothing; filamentRuns: the harness composes, or the name is the loop's — never an outside client's engine (D1)", () => {
-    assert.deepEqual(engineFor({ mode: "model" }, { agentLoop: { enabled: true } }, { model: "m-1", agent: null }), { note: null });
-    assert.deepEqual(ENGINE_MODES, ["model", "team"]);
+  test("filamentRuns: the harness composes, or the name is the loop's — never an outside client's session, whatever it names (D1)", () => {
     // The chat commands ask the same question: a setting of reach Filament is read when Filament runs the turn.
-    assert.equal(filamentRuns({ composed: false, settings: { engine: { mode: "team", team: "architect" } } }, { agent: null }), false, "an outside client's session: its engine is never read");
+    assert.equal(filamentRuns({ composed: false, settings: { model: { meta: "orchestrator" } } }, { agent: null }), false, "an outside client's session: its orchestrator is never read");
     assert.equal(filamentRuns({ composed: false, settings: {} }, { agent: { model: "m-1" } }), true, "a call of Filament's own that names the loop");
     assert.equal(filamentRuns({ composed: true, settings: {} }, { agent: null }), true, "the harness composes: Filament runs it");
-    for (const k of ["engine.mode", "engine.team", "subagents.pool"]) assert.equal(KNOBS[k].reach, "filament", k);
-  });
-
-  // (fails before: yes — the reasons an engine cannot run lived inside engineFor's record notes; /set engine.* could not say them)
-  test("engineProblem: why the engine a session names cannot run — no team by that name — and nothing when it can (D1)", () => {
-    const teams = { find: (/** @type {unknown} */ t) => (t === "architect" ? { key: "architect", name: "Architect" } : null) };
-    const team = { mode: "team", team: "architect" };
-    assert.equal(engineProblem({ mode: "model" }, {}), null);
-    const on = { experimental: { teams: true } };
-    assert.equal(engineProblem(team, on, teams), null);
-    // (fails before: yes — a stored `agentLoop.enabled: false` said the loop was off; it has no switch now, the owner's
-    // of 11-09, so an old config that holds one leads all the same)
-    assert.equal(engineProblem(team, { ...on, agentLoop: { enabled: false } }, teams), null);
-    assert.match(String(engineProblem({ mode: "team", team: "nobody" }, on, teams)), /^engine\.team names `nobody`, which is no team/);
+    for (const k of ["model.meta", "subagents.pool"]) assert.equal(KNOBS[k].reach, "filament", k);
   });
 
   test("sessionChainOf: a loop's tick and what hangs under it book on the session that started the work; a broken or looping ancestry books nowhere (D6)", () => {
@@ -142,12 +127,12 @@ describe("Step 5 on the live app: an outside client's session", () => {
   });
 
   // (fails before: yes — the owner's rule of 10-31, an outside client gets a plain proxy plus memory: a team its session
-  // named answered its turns, its lead on the agent loop)
-  test("an outside client's session goes to the model it names: a team its session names leads nothing", async () => {
+  // named answered its turns, its lead on the agent loop; an orchestrator is held to the same rule)
+  test("an outside client's session goes to the model it names: an orchestrator its session names leads nothing", async () => {
     const sid = "s5-engine";
     const history = [person("warm up"), said("MODEL ANSWER")];
     assert.equal((await zc(sid, [person("warm up")])).text, "MODEL ANSWER", "the default: the model the client names");
-    await setFor(sid, { patch: { engine: { mode: "team", team: "builders" } } });
+    await setFor(sid, { patch: { model: { meta: "orchestrator" } } });
     const mark = up.received.length;
     const turn = await zc(sid, [...history, person("read the notes")]);
     assert.equal(turn.status, 200, turn.raw);
@@ -183,25 +168,6 @@ describe("Step 5 on the live app: an outside client's session", () => {
     assert.deepEqual(ids.filter((id) => id.startsWith("agent/")), []);
   });
 
-  // (fails before: yes — the settings answer had no engine; the widget would have read the config. The owner's rule of
-  // 10-31: an outside client's session runs no engine, whatever it names)
-  test("the settings answer's engine: the mode, whether it runs — never for an outside client's session — and why not (D9)", async () => {
-    const sid = "s5-answer";
-    await zc(sid, [person("warm up")]);
-    const chainId = chainOf(sid);
-    const engine = async () => {
-      const e = (await settingsOf(chainId)).engine;
-      return { mode: e.mode, active: e.active, problem: e.problem };
-    };
-    assert.deepEqual(await engine(), { mode: "model", active: false, problem: null });
-    await setFor(sid, { patch: { engine: { mode: "team", team: "builders" } } });
-    assert.deepEqual(await engine(), { mode: "team", active: false, problem: null }, "a team that could lead, in a session whose turns go to the model its client names");
-    await setFor(sid, { patch: { engine: { team: "nobody" } } });
-    assert.match(String((await engine()).problem), /^engine\.team names `nobody`, which is no team/, "one that cannot, and why");
-    // (fails before: yes — the answer said whether the loop was on, and a stored off ran nothing; the owner's of 11-09)
-    assert.ok(!("agentLoop" in (await settingsOf(chainId)).engine), "the loop is always on: no word of it");
-  });
-
   // (fails before: yes — the write's answer left the price card out, and the page's view read null after every write)
   test("the price card rides the full read and every write's answer, so Spend's split and Cache's price line survive a settings change", async () => {
     const sid = "s5-price";
@@ -212,27 +178,27 @@ describe("Step 5 on the live app: an outside client's session", () => {
     assert.deepEqual(written.price, full.price, "the write answers with the same card a read does");
   });
 
-  // (fails before: n/a — pins a premise: the session's layer is the only one that holds the engine, so unsetting it there
-  // hands the turns back to the model the client names)
-  test("the engine is the session's alone: a project's layer refuses the engine knob (D2)", async () => {
+  // (fails before: n/a — pins a premise: the session's layer is the only one that holds the orchestrator, so unsetting it
+  // there hands the turns back to the plain model)
+  test("the orchestrator is the session's alone: a project's layer refuses it (D2)", async () => {
     const sid = "s5-off-layers";
     await zc(sid, [person("warm up")]);
     const projectId = /** @type {any} */ (shim.app.memory.archive).getChain(chainOf(sid)).project_id;
-    const refused = await shim.api(`/api/projects/${encodeURIComponent(projectId)}/settings`, { method: "POST", body: { patch: { engine: { mode: "team" } } } });
+    const refused = await shim.api(`/api/projects/${encodeURIComponent(projectId)}/settings`, { method: "POST", body: { patch: { model: { meta: "orchestrator" } } } });
     assert.equal(refused.status, 400);
-    assert.match(await refused.text(), /\\"engine\.mode\\" is a mode setting: the project layer holds repo facts only/);
+    assert.match(await refused.text(), /\\"model\.meta\\" belongs to one session: the project layer holds repo facts only/);
   });
 
   // (fails before: yes — the owner's rules of 10-31: an outside client's chat is a plain proxy with memory, but its
   // `/set` was answered by Filament, writing the session's setting)
-  test("/set in an outside client's chat, whatever engine its session names, goes to its model as typed (D1)", async () => {
+  test("/set in an outside client's chat, whatever orchestrator its session names, goes to its model as typed (D1)", async () => {
     const sid = "s5-set";
     await zc(sid, [person("warm up")]);
     const set = (/** @type {string} */ text) => zc(sid, [person("warm up"), said("MODEL ANSWER"), person(text)]);
     const mark = up.received.length;
     assert.equal((await set("/set context.compaction.keepWhole 3")).text, "MODEL ANSWER");
-    await setFor(sid, { patch: { engine: { mode: "team", team: "builders" } } });
-    assert.equal((await set("/set context.compaction.keepWhole 2")).text, "MODEL ANSWER", "a team its session names leads nothing here");
+    await setFor(sid, { patch: { model: { meta: "orchestrator" } } });
+    assert.equal((await set("/set context.compaction.keepWhole 2")).text, "MODEL ANSWER", "an orchestrator its session names leads nothing here");
     assert.deepEqual(since(mark).map((c) => JSON.stringify(c.body.messages.at(-1)).includes("/set context.compaction.keepWhole")), [true, true], "each went to the model as typed");
     assert.equal(flatten(/** @type {any} */ (shim.app.memory.archive).chainSettings(chainOf(sid)))["context.compaction.keepWhole"], undefined, "and wrote nothing");
   });

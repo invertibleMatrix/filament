@@ -282,16 +282,13 @@ export function renderBrowser(body, ctx) {
   /** @param {HTMLElement} anchor */
   function moreMenu(anchor) {
     const sites = /** @type {string[]} */ (st?.sites || []);
-    // A team's lead's yes holds for that team's workers alone: said with the team, and forgotten as yours is.
-    const teamSites = /** @type {{ site: string, team: string }[]} */ (st?.teamSites || []);
     const url = shownUrl();
     menu(
       [
         { type: "label", label: "It may act on" },
-        ...(sites.length || teamSites.length
+        ...(sites.length
           ? [
               ...sites.map((site) => ({ icon: "globe", label: site, desc: "Forget: it asks again before it acts there", onClick: () => void act({ act: "forbid", site }) })),
-              ...teamSites.map((t) => ({ icon: "globe", label: t.site, desc: `Its lead's yes, for the ${t.team} team's workers. Forget: they ask again before they act there`, onClick: () => void act({ act: "forbid", site: t.site }) })),
             ]
           : [{ label: "No site yet — it asks before it first acts on one", disabled: true }]),
         { type: "separator" },

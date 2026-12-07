@@ -1,33 +1,32 @@
 // @ts-check
-// Where a team's worker takes its model, in one order for the lead's lines and the Start's rows (GitHub issue #4: the
-// Start said a team's workers ran on the chat's model, where their seats named models of their own). A model its lead
-// names at its launch comes before all of it; where the lead names none, the first of these that names one:
-// - its seat's: the model the team names for that member (services/teams.js, a member's `model`);
-// - its crew's list, one for every worker of the team: the Brief's pick for it (`engine.teamWorkers`), else this
-//   chat's own rows for the team's workers (`subagents.byTeam`), else the team's own models, its default
-//   (app/agent/subagents.js `teamRows`) — a worker with no seat of its own takes the first of it with room, never its
-//   card's;
-// - this chat's own rows for its card (`subagents.byCard`);
-// - its card's models;
-// - this chat's list (`subagents.pool`), whose row that names no model is its lead's.
-// app/agent/subagents.js reads it for the lead's lines (`modelsOf`) and the Start's rows (`seatsOf`); its launch keeps
-// the same order, which test/worker-model.test.js holds it to. Pure.
+// Where a worker takes its model, in one order for launches, previews, and seats (GitHub issue #4). A model named
+// explicitly at launch comes before all of it; where the launch names none, the first of these that names one:
+// - this chat's per-card override (`chatCard`: `subagents.byCard[tag]`);
+// - this chat's own worker list (`chatPool`: `subagents.pool` explicitly set at the session layer);
+// - active orchestrator's per-card override (`metaCard`: `meta.workers.byCard[tag]`);
+// - active orchestrator's default worker list (`metaWorkers`: `meta.workers.models`);
+// - the worker card's own models (`card`);
+// - project/global `subagents.pool`, falling back to the chat's live backing model (`list`).
+// app/agent/subagents.js reads it for launches (`workerListFor`), failure retries (`freshWords`) and `selfModel`, which test/orchestrator-runtime.test.js holds it to. Pure.
 
-/** @typedef {"seat" | "crew" | "chat-card" | "card" | "list"} WorkerFrom */
+/** @typedef {"chat-card" | "chat-pool" | "meta-card" | "meta-workers" | "card" | "list"} WorkerFrom */
 
 /**
- * Where one worker takes its model where its lead names none at its launch, and the models it takes the first of that
- * can run: its seat's one, this chat's rows for its card, its card's — none for its crew's list and this chat's, whose
- * seats its caller reads.
- * @param {{ seat?: string | null, crew?: boolean, chatCard?: readonly string[] | null, card?: readonly string[] | null }} o
- *   `seat`: the model the team names for it; `crew`: its crew's list holds a row; `chatCard`: this chat's rows for its
- *   card, by model; `card`: its card's models
+ * Where one worker takes its model when its launch names none, in priority order:
+ * 1. This chat's per-card override (`chatCard`: `subagents.byCard[tag]`)
+ * 2. This chat's own worker list (`chatPool`: `subagents.pool` explicitly set at session layer)
+ * 3. Active Orchestrator's per-card override (`metaCard`: `meta.workers.byCard[tag]`)
+ * 4. Active Orchestrator's default worker list (`metaWorkers`: `meta.workers.models`)
+ * 5. Worker card's own models (`card`)
+ * 6. Project/global `subagents.pool` / chat's live backing model (`list`)
+ * @param {{ chatCard?: readonly string[] | null, chatPool?: readonly string[] | null, metaCard?: readonly string[] | null, metaWorkers?: readonly string[] | null, card?: readonly string[] | null }} o
  * @returns {{ from: WorkerFrom, models: string[] }}
  */
-export function workerModel({ seat = null, crew = false, chatCard = null, card = null }) {
-  if (seat) return { from: "seat", models: [seat] };
-  if (crew) return { from: "crew", models: [] };
+export function workerModel({ chatCard = null, chatPool = null, metaCard = null, metaWorkers = null, card = null }) {
   if (chatCard?.length) return { from: "chat-card", models: [...chatCard] };
+  if (chatPool?.length) return { from: "chat-pool", models: [...chatPool] };
+  if (metaCard?.length) return { from: "meta-card", models: [...metaCard] };
+  if (metaWorkers?.length) return { from: "meta-workers", models: [...metaWorkers] };
   if (card?.length) return { from: "card", models: [...card] };
   return { from: "list", models: [] };
 }

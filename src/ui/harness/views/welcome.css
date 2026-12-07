@@ -142,7 +142,7 @@ label.wel-pick-agent { cursor: pointer; }
 /* What is chosen, and the press. */
 .wel-bring-head { font-size: 13px; font-weight: 600; color: var(--aq-label); }
 
-/* Agents and teams: the four, two by two, then the ticks. */
+/* Agents: the cards, two by two, then the ticks. */
 .wel-cards { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
 .wel-cards > .wel-card { flex: 0 1 calc((100% - 20px) / 3); min-width: 240px; }
 .wel-cards-2 > .wel-card { flex-basis: calc((100% - 10px) / 2); }

@@ -16,7 +16,7 @@ const g = /** @type {any} */ (globalThis);
 const css = (/** @type {string} */ f) => readFileSync(new URL(`../src/ui/${f}`, import.meta.url), "utf8");
 
 /** What each fold gives back, in pixels, and the row's whole width with nothing folded. */
-const SAVES = { mode: 110, usage: 60, team: 50, context: 70, model: 120, effort: 40 };
+const SAVES = { mode: 110, usage: 60, context: 70, model: 120, effort: 40 };
 const WHOLE = 700;
 
 /** A ResizeObserver the test drives: what it watches, and a call of its callback. */
@@ -63,8 +63,8 @@ function row(children = [{ part: "send" }]) {
 }
 const folded = (/** @type {any} */ bar) => FOLDS.filter((f) => bar.classList.contains(`fold-${f}`));
 
-test("the folds go in the owner's order: the permission, the plan's usage, the team, the Context, the model, the effort", () => {
-  assert.deepEqual([...FOLDS], ["mode", "usage", "team", "context", "model", "effort"]);
+test("the folds go in the owner's order: the permission, the plan's usage, the Context, the model, the effort", () => {
+  assert.deepEqual([...FOLDS], ["mode", "usage", "context", "model", "effort"]);
   assert.equal(foldsNeeded(() => true), 0, "all of it fits: nothing folds");
   assert.equal(foldsNeeded((n) => n >= 2), 2, "the fewest that make it fit");
   assert.equal(foldsNeeded(() => false), FOLDS.length, "none fits: every fold");
@@ -86,11 +86,11 @@ test("the row folds one pill more each time it is short of room, and unfolds the
 
   room.resize(500);
   resized();
-  assert.deepEqual(folded(bar), ["mode", "usage", "team"], "200 short: the usage, then the team");
+  assert.deepEqual(folded(bar), ["mode", "usage", "context"], "200 short: the usage, then the Context");
 
   room.resize(560);
   resized();
-  assert.deepEqual(folded(bar), ["mode", "usage"], "room back: the team unfolds first");
+  assert.deepEqual(folded(bar), ["mode", "usage"], "room back: the Context unfolds first");
   assert.equal(bar.classList.contains("is-squeezed"), false);
 
   room.resize(200);
@@ -135,7 +135,7 @@ test("a part that moved alone is fitted at the next frame, the row's own resize 
   assert.deepEqual(folded(bar), ["mode"]);
   room.resize(500);
   made[0].cb([{ target: bar }, { target: parts[1] }]);
-  assert.deepEqual(folded(bar), ["mode", "usage", "team"], "the row resized: at once, before the page is painted");
+  assert.deepEqual(folded(bar), ["mode", "usage", "context"], "the row resized: at once, before the page is painted");
   assert.equal(frames.length, 1);
 });
 
@@ -161,14 +161,14 @@ test("a folded row whose words change fits again, once in AGAIN_MS however often
   assert.equal(timers.length, 0, "nothing folded: a change that grows a pill moves its size, which the ResizeObserver hears");
   room.resize(500);
   fit.fit();
-  assert.deepEqual(folded(bar), ["mode", "usage", "team"]);
+  assert.deepEqual(folded(bar), ["mode", "usage", "context"]);
   room.resize(900); // the words a fold hides went down: room again, and no size moved
   said.cb();
   said.cb();
   said.cb();
   assert.equal(timers.length, 1, "one fit asked for");
   assert.equal(timers[0][1], AGAIN_MS);
-  assert.deepEqual(folded(bar), ["mode", "usage", "team"], "not at once");
+  assert.deepEqual(folded(bar), ["mode", "usage", "context"], "not at once");
   timers[0][0]();
   assert.deepEqual(folded(bar), [], "and they unfold");
   said.cb();
@@ -219,7 +219,7 @@ test("each fold hides what aqua.css says, a chip's name kept for a screen reader
   // The two chips with no aria-label are named by their words: folded, the words leave the eye, not the reader.
   assert.match(aqua, /\.composer-bar\.fold-mode \.mode-chip \.mode-label, \.composer-bar\.fold-model \.model-chip \.model-name \{\n {2}position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset\(50%\);/);
   const hidden = aqua.match(/\.composer-bar\.fold-mode \.mode-chip \.mode-caret,[^{]*\{ display: none; \}/)?.[0] || "";
-  for (const part of [".composer-bar.fold-model .model-chip .mode-caret", ".composer-bar.fold-usage .widget-account :is(.inst-face-tag, .inst-face-text)", ".composer-bar.fold-team .widget-team .widget-value", ".composer-bar.fold-context .widget-context :is(.widget-label, .widget-more, .inst-face-text)", ".composer-bar.fold-effort .tune-chip :is(.tune-label, .tune-badge.is-window)"])
+  for (const part of [".composer-bar.fold-model .model-chip .mode-caret", ".composer-bar.fold-usage .widget-account :is(.inst-face-tag, .inst-face-text)", ".composer-bar.fold-context .widget-context :is(.widget-label, .widget-more, .inst-face-text)", ".composer-bar.fold-effort .tune-chip :is(.tune-label, .tune-badge.is-window)"])
     assert.ok(hidden.includes(part), part);
   // Past the last fold the widgets give way, cut across alone: a focused pill's ring above and below stays whole.
   assert.match(aqua, /\n\.composer-bar\.is-squeezed \.widget-slot \{ flex-shrink: 1; overflow-x: clip; \}/);

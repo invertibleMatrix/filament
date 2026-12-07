@@ -281,7 +281,7 @@ describe("the loop draws", () => {
 
 describe("a coding agent's visual tools (agent-tools.js)", () => {
   /** @param {any} memory */
-  const toolsOver = (memory) => createAgentTools({ memory, memoryToolsOn: () => false, graphs: () => null, turns: { get: () => null }, subagents: () => null, membersOf: () => null });
+  const toolsOver = (memory) => createAgentTools({ memory, memoryToolsOn: () => false, graphs: () => null, turns: { get: () => null }, subagents: () => null });
   const ctx = { cwd: "/p", upstream: "cli", chain: "c1", turn: null, graph: false };
 
   // (fails before: yes — a coding agent had no visual tools)

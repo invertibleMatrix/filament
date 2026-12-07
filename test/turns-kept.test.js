@@ -275,7 +275,6 @@ test("what a store that follows one chat says of the chat on screen is not known
     /chipActions\.subagentsKnown = \(\) => holdsShown\(subagentStore\) && subagentStore\.known\(\);/,
     /const w = holdsShown\(subagentStore\) \? subagentStore\.row\(id\)\?\.work : null;/,
     /sealed: holdsShown\(subagentStore\) \? subagentStore\.sealed\(n\) : null/,
-    /besideActions\.row = \(id\) => \(holdsShown\(besideStore\) \? besideStore\.row\(id\) : null\);/,
   ])
     assert.match(app, said);
 });
@@ -444,8 +443,7 @@ const quiet = () => {
 
 // (fails before: yes — a turn kept what it read, its run's whole alignment and its answer's markdown, for as long as the
 // page kept its chat, drawn or not: the owner's window, 56 MB to 287 MB in eight hours)
-test("a turn past the chat's page lets go of what it read, and reads it again when drawn again; what the Team view counts of it stays", async () => {
-  const { compactionCount } = await import("../src/ui/harness/lib/team.js");
+test("a turn past the chat's page lets go of what it read, and reads it again when drawn again", async () => {
   const r = reads();
   near = true;
   try {
@@ -455,18 +453,15 @@ test("a turn past the chat's page lets go of what it read, and reads it again wh
     await landed();
     const [t1, t2, t3, t4] = chat.turns;
     assert.deepEqual([readOf(t1).aligned, readOf(t2).aligned, readOf(t3), readOf(t4)], [false, false, HOLDS, HOLDS], "the newest 60 drawn and read");
-    assert.equal(compactionCount(chat.turns), 60);
     chat.turns = history.transcriptTurns({ turns: [...raw, ran("pg", 63)] }, chat.turns);
     tl.render(chat);
     await landed();
     assert.equal(chat.turns[2], t3, "the same turn, kept by the reading");
     assert.deepEqual([readOf(t3), readOf(t4)], [LET_GO, HOLDS], "past the page: let go of");
-    assert.equal(compactionCount(chat.turns), 61, "its fold still counted");
     r.asked.length = 0;
     host.querySelector(".load-earlier").onclick();
     await landed();
     assert.deepEqual([r.asked.sort(), readOf(t3)], [["pg-run-1", "pg-run-2", "pg-run-3"], HOLDS], "drawn again: read again");
-    assert.equal(compactionCount(chat.turns), 63);
   } finally {
     quiet();
   }
@@ -541,7 +536,6 @@ test("a turn followed to its end in a chat out of sight lets go of the reads of 
   tl.applyEvents(t3, events, false);
   assert.equal(tl.letGoOfRun(chat, t3, events), true);
   assert.deepEqual([!!t1.aligned, !!t2.aligned, !!t3.aligned, t3.alignCache.whole], [false, false, true, true]);
-  assert.deepEqual([t1.foldsRead, t2.foldsRead], [1, 1]);
 });
 
 /** A turn the page sent and followed (app.js `sendMessage`), ended, its run named. @param {number} n @param {string} runId */

@@ -1,6 +1,6 @@
 // @ts-check
 // A graph task's change that overlaps edits made in the folder as it merges (the owner's of 11-09: tasks may overlap on
-// files, their conflicts resolved at merge as a team does). With no way chosen — the planner's apply, a lead's merge —
+// files, their conflicts resolved at merge as a team does). With no way chosen in the planner's apply
 // it goes back to its builder by itself to redo its change on the folder as it stands, twice at most, a counter kept on
 // the task; past that the task fails for the planner to decide, its words naming the ways on. The planner's apply takes
 // `overlap` on a graph task as on any: "markers" writes it with git's markers for the planner to resolve, "mine" keeps
@@ -143,12 +143,12 @@ const wired = (dir, chains = new Map([["c1", { id: "c1", meta: {} }]])) => {
     },
     openGraphs: () => [...chains.values()].filter((c) => c.meta.graph && !c.meta.graph.closed).map((c) => ({ id: c.id, graph: structuredClone(c.meta.graph) })),
   };
-  graphs = createGraphRunner({ archive, registry: /** @type {any} */ ({ ...registry, tell: (/** @type {string} */ c, /** @type {any} */ d) => (told.push(d), registry.tell(c, d)) }), events: { publish: () => {} }, crew: () => "agent", log: () => {} });
+  graphs = createGraphRunner({ archive, registry: /** @type {any} */ ({ ...registry, tell: (/** @type {string} */ c, /** @type {any} */ d) => (told.push(d), registry.tell(c, d)) }), events: { publish: () => {} }, log: () => {} });
   /** @param {string} id @returns {any} */
   const task = (id) => chains.get("c1").meta.graph?.tasks.find((/** @type {any} */ t) => t.id === id);
   /** What the planner was told last of `id`. @param {string} id */
   const end = (id) => String(told.filter((d) => d.task === id).at(-1)?.text);
-  const turn = (/** @type {string} */ runId) => graphs.attach("c1", { runId, cwd: dir, mode: null, model: "m", thinking: null, team: null });
+  const turn = (/** @type {string} */ runId) => graphs.attach("c1", { runId, cwd: dir, mode: null, model: "m", thinking: null });
   return { registry, graphs, told, posts, ran, chains, task, end, turn };
 };
 
@@ -164,7 +164,7 @@ const readyAll = async (w, ids) => {
     { id: "t2", name: "Name three", by: "sub-agent", writes: ["notes/t2.txt"], goal: "line 3 names t2", steps: ["Write it"], acceptance: "check a passes", check: ["check a"] },
     { id: "t3", name: "Use three", needs: ["t2"], by: "sub-agent", writes: ["b.txt"], goal: "b.txt holds B", steps: ["Write it"], acceptance: "b.txt is there" },
   ];
-  const add = w.graphs.apply("c1", { action: "add", goal: "Ship", tasks: all.filter((t) => ids.includes(t.id)) }, { crew: "agent" });
+  const add = w.graphs.apply("c1", { action: "add", goal: "Ship", tasks: all.filter((t) => ids.includes(t.id)) });
   assert.ok(add.ok, add.ok ? "" : add.error);
   const t2 = w.task("t2");
   if (t2) t2.writes = ["a.txt"];
@@ -292,7 +292,7 @@ const shared = () => {
     { id: "w2", name: "Two", by: "sub-agent", writes: ["notes/w2.txt"], goal: "g", steps: ["s"], acceptance: "a" },
     { id: "w3", name: "Three", by: "sub-agent", writes: ["notes/w3.txt"], goal: "g", steps: ["s"], acceptance: "a" },
     { id: "d1", name: "Docs", by: "sub-agent", writes: ["docs/x.md"], goal: "g", steps: ["s"], acceptance: "a" },
-  ] }, { at: 1, crew: "agent" }));
+  ] }, { at: 1 }));
   assert.ok(added.ok, added.error);
   /** @type {any} */
   let g = added.graph;

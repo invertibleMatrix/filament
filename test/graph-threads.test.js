@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as tg from "../src/core/task-graph.js";
 import { createGraphRunner, memoryThreads } from "../src/app/agent/graph-runner.js";
-import { CODER_TASKS_TOOL, LEAD_TASKS_TOOL, TASKS_TOOL } from "../src/app/agent/tools.js";
+import { CODER_TASKS_TOOL, TASKS_TOOL } from "../src/app/agent/tools.js";
 import { drawGraph, threadLine } from "../src/ui/harness/views/task-graph.js";
 import { fakeH, textOf } from "./helpers/fake-dom.js";
 import { world } from "./fixtures/memory-world.mjs";
@@ -24,7 +24,7 @@ const THREADS = {
 /** Memory's word, as the runner hands it: the two threads above; i12 a fact. @type {tg.ThreadOf} */
 const threadOf = (id) => THREADS[id] || (id === "i12" ? { error: "i12 is a fact, not an open thread" } : { error: `no memory ${id}` });
 /** A tasks call with memory's word. @param {any} graph @param {any} input @param {any} [o] @returns {any} */
-const apply = (graph, input, o = {}) => tg.applyTasks(graph, input, { at: T, crew: "agent", threadOf, ...o });
+const apply = (graph, input, o = {}) => tg.applyTasks(graph, input, { at: T, threadOf, ...o });
 /** @param {any} graph @param {string} id @returns {any} */
 const task = (graph, id) => graph.tasks.find((/** @type {any} */ t) => t.id === id);
 
@@ -40,7 +40,7 @@ test("a task names the open thread it finishes: kept with its words and whose it
   no(apply(g, { action: "add", tasks: [{ id: "t4", name: "Again", thread: "i5" }] }), /t4: memory's thread i5 is t1's already — one task finishes a thread/);
   no(apply(g, { action: "add", tasks: [{ id: "t4", name: "A fact", thread: "i12" }] }), /t4: i12 is a fact, not an open thread/);
   no(apply(g, { action: "add", tasks: [{ id: "t4", name: "A number", thread: 5 }] }), /t4: thread is the id of an open thread of memory, as its line shows it — like i98/);
-  no(tg.applyTasks(g, { action: "add", tasks: [{ id: "t4", name: "No memory", thread: "i5" }] }, { at: T, crew: "agent" }), /memory is off for this session, so no thread of it can go on the graph/);
+  no(tg.applyTasks(g, { action: "add", tasks: [{ id: "t4", name: "No memory", thread: "i5" }] }, { at: T }), /memory is off for this session, so no thread of it can go on the graph/);
   // A coding agent's tasks take it too.
   ok(apply(null, { action: "add", goal: "Solo", tasks: [{ id: "s1", name: "Its own", thread: "i5" }] }, { solo: true }));
   // change: given to another task once the first lets go of it; "" takes it away.
@@ -54,7 +54,7 @@ test("a task names the open thread it finishes: kept with its words and whose it
   assert.equal(task(renamed.graph, "t3").thread.id, "i5");
   assert.doesNotMatch(renamed.text, /finishes memory's thread/);
   // Show: the task's line, and the task whole.
-  assert.match(tg.showText(g, "agent"), /- t1 "Read the logs" — .* · finishes memory's thread i5/);
+  assert.match(tg.showText(g), /- t1 "Read the logs" — .* · finishes memory's thread i5/);
   assert.match(ok(apply(g, { action: "show", id: "t2" })).text, /Memory's thread: i7 "Pick the release date for v2" — the user's own: once the task is done, memory asks them to close it/);
 });
 
@@ -107,7 +107,7 @@ function rig(threads) {
     openGraphs: () => [],
   };
   let t = 2000;
-  const runner = createGraphRunner({ archive, registry: /** @type {any} */ (registry), events: { publish: (topic, e) => published.push({ topic, e }) }, crew: () => "agent", log: (_l, m) => logged.push(m), now: () => t++, threads });
+  const runner = createGraphRunner({ archive, registry: /** @type {any} */ (registry), events: { publish: (topic, e) => published.push({ topic, e }) }, log: (_l, m) => logged.push(m), now: () => t++, threads });
   return { runner, published, logged, graph: () => chains.get("c1").meta.graph };
 }
 const tick = () => new Promise((r) => setImmediate(r));
@@ -118,12 +118,12 @@ test("the runner: a task's done closes its thread with its summary, kept on the 
   const closes = [];
   const r = rig({ of: (/** @type {string} */ _c, /** @type {string} */ id) => threadOf(id), close: async (/** @type {string} */ c, /** @type {string} */ id, /** @type {string} */ because) => (closes.push([c, id, because]), id === "i7" ? { how: "asked", words: "q3" } : { how: "closed", words: "" }) });
   // i9 is no thread: the add is refused whole, in memory's words.
-  no(r.runner.apply("c1", { action: "add", goal: "Crash", tasks: [{ id: "t1", name: "Read the logs", thread: "i5" }, { id: "t3", name: "Drop me", thread: "i9" }] }, { crew: "agent" }), /t3: no memory i9/);
+  no(r.runner.apply("c1", { action: "add", goal: "Crash", tasks: [{ id: "t1", name: "Read the logs", thread: "i5" }, { id: "t3", name: "Drop me", thread: "i9" }] }), /t3: no memory i9/);
   assert.equal(r.graph(), undefined);
-  ok(r.runner.apply("c1", { action: "add", goal: "Crash", tasks: [{ id: "t1", name: "Read the logs", thread: "i5" }, { id: "t2", name: "Settle", thread: "i7" }] }, { crew: "agent" }));
-  ok(r.runner.apply("c1", { action: "start", ids: ["t1", "t2"] }, { crew: "agent" }));
-  ok(r.runner.apply("c1", { action: "done", id: "t1", summary: "19 agents on one provider." }, { crew: "agent" }));
-  ok(r.runner.apply("c1", { action: "done", id: "t2", summary: "The 1st." }, { crew: "agent" }));
+  ok(r.runner.apply("c1", { action: "add", goal: "Crash", tasks: [{ id: "t1", name: "Read the logs", thread: "i5" }, { id: "t2", name: "Settle", thread: "i7" }] }));
+  ok(r.runner.apply("c1", { action: "start", ids: ["t1", "t2"] }));
+  ok(r.runner.apply("c1", { action: "done", id: "t1", summary: "19 agents on one provider." }));
+  ok(r.runner.apply("c1", { action: "done", id: "t2", summary: "The 1st." }));
   await tick();
   await tick();
   assert.deepEqual(closes, [["c1", "i5", "19 agents on one provider."], ["c1", "i7", "The 1st."]]);
@@ -133,10 +133,10 @@ test("the runner: a task's done closes its thread with its summary, kept on the 
 
   // A close that fails: kept on the task, with why; the thread stays open.
   const f = rig({ of: (/** @type {string} */ _c, /** @type {string} */ id) => threadOf(id), close: async () => { throw new Error("no archive: memory is closed"); } });
-  ok(f.runner.apply("c1", { action: "add", goal: "Crash", tasks: [{ id: "t1", name: "Read the logs", thread: "i5" }, { id: "t2", name: "Drop me", thread: "i7" }] }, { crew: "agent" }));
-  ok(f.runner.apply("c1", { action: "drop", ids: ["t2"], reason: "not now" }, { crew: "agent" }));
-  ok(f.runner.apply("c1", { action: "start", ids: ["t1"] }, { crew: "agent" }));
-  ok(f.runner.apply("c1", { action: "done", id: "t1", summary: "Found." }, { crew: "agent" }));
+  ok(f.runner.apply("c1", { action: "add", goal: "Crash", tasks: [{ id: "t1", name: "Read the logs", thread: "i5" }, { id: "t2", name: "Drop me", thread: "i7" }] }));
+  ok(f.runner.apply("c1", { action: "drop", ids: ["t2"], reason: "not now" }));
+  ok(f.runner.apply("c1", { action: "start", ids: ["t1"] }));
+  ok(f.runner.apply("c1", { action: "done", id: "t1", summary: "Found." }));
   await tick();
   await tick();
   assert.deepEqual(task(f.graph(), "t1").thread.end && { how: task(f.graph(), "t1").thread.end.how, words: task(f.graph(), "t1").thread.end.words }, { how: "not", words: "no archive: memory is closed" });
@@ -145,7 +145,7 @@ test("the runner: a task's done closes its thread with its summary, kept on the 
 
   // No memory: a thread is refused in words.
   const none = rig(null);
-  no(none.runner.apply("c1", { action: "add", goal: "Crash", tasks: [{ id: "t1", name: "Read", thread: "i5" }] }, { crew: "agent" }), /memory is off for this session/);
+  no(none.runner.apply("c1", { action: "add", goal: "Crash", tasks: [{ id: "t1", name: "Read", thread: "i5" }] }), /memory is off for this session/);
 });
 
 // (fails before: yes — memory had no word on a thread a task names)
@@ -186,7 +186,7 @@ test("memory off: a thread is refused in words, and a close says why", async () 
 
 // (fails before: yes — the tools had no thread field)
 test("every planner's tasks tool has the thread field", () => {
-  for (const tool of [TASKS_TOOL, LEAD_TASKS_TOOL, CODER_TASKS_TOOL]) {
+  for (const tool of [TASKS_TOOL, CODER_TASKS_TOOL]) {
     const p = /** @type {any} */ (tool.input_schema.properties.tasks).items.properties.thread;
     assert.equal(p.type, "string");
     assert.match(p.description, /^The open memory thread this task finishes, by its id \(i98\): once the task is done, Filament closes the thread with the task's summary\./);
@@ -199,13 +199,11 @@ test("the Plan tab: the task's tag, and its card's line as the thread stands", (
   const drawn = textOf(drawGraph(tg.graphView(g), { h: fakeH, now: T + 10, chosen: "t1" }).el);
   assert.match(drawn, /i5/);
   assert.match(drawn, /\|Memory\|i5 · “Check Filament's logs for the cause of the 10-08 crash” — Filament closes it with the task's summary once it is done(\||$)/);
-  const w = { planner: "the agent" };
   const t = (/** @type {any} */ end, own = false) => ({ thread: { id: "i5", text: "x", own, end } });
-  assert.equal(threadLine(t({ how: "closed", words: "", at: 1 }), /** @type {any} */ (w)), "i5 · “x” — closed when it was done");
-  assert.equal(threadLine(t(null, true), /** @type {any} */ (w)), "i5 · “x” — yours: once it is done, memory asks you to close it");
-  assert.equal(threadLine(t({ how: "asked", words: "q3", at: 1 }, true), /** @type {any} */ (w)), "i5 · “x” — yours: memory asks you to close it, on the Memory page");
-  assert.equal(threadLine(t({ how: "already", words: "", at: 1 }), /** @type {any} */ (w)), "i5 · “x” — it was closed already when the task was done");
-  assert.equal(threadLine(t({ how: "not", words: "memory is off", at: 1 }), /** @type {any} */ (w)), "i5 · “x” — not closed: memory is off");
-  assert.equal(threadLine(t(null, true), /** @type {any} */ ({ planner: "the lead" })), "i5 · “x” — the developer's own: once it is done, memory asks you to close it");
-  assert.equal(threadLine({}, /** @type {any} */ (w)), null);
+  assert.equal(threadLine(t({ how: "closed", words: "", at: 1 })), "i5 · “x” — closed when it was done");
+  assert.equal(threadLine(t(null, true)), "i5 · “x” — yours: once it is done, memory asks you to close it");
+  assert.equal(threadLine(t({ how: "asked", words: "q3", at: 1 }, true)), "i5 · “x” — yours: memory asks you to close it, on the Memory page");
+  assert.equal(threadLine(t({ how: "already", words: "", at: 1 })), "i5 · “x” — it was closed already when the task was done");
+  assert.equal(threadLine(t({ how: "not", words: "memory is off", at: 1 })), "i5 · “x” — not closed: memory is off");
+  assert.equal(threadLine({}), null);
 });

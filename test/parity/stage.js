@@ -575,13 +575,13 @@ export async function openStage() {
      * What an agent was handed since `from`, as the harness's observations of `step`. A coding agent's sessions are the
      * person's chat's where `main` names them, else a sub-agent's (`others`, "subagent" by default); a prompt logged
      * once `wakeFrom` was passed began a turn Filament started by itself. The native loop's requests are read the same
-     * way: a sub-agent's by its system prompt (`kindOf` names another kind where a step knows it), and of each
-     * conversation the messages each request added — the first of a turn its prompt, a tool's results with the round's
-     * blocks beside them, and words that keep a turn going. A coding agent's prompt in a session a turn already
-     * prompted is words that kept the turn going as it would end (Filament's follow-on prompt), and one that carries a
-     * cancelled turn on is the person's words taken at its next step.
+     * way: a sub-agent's by its system prompt, and of each conversation the messages each request added — the first of
+     * a turn its prompt, a tool's results with the round's blocks beside them, and words that keep a turn going. A
+     * coding agent's prompt in a session a turn already prompted is words that kept the turn going as it would end
+     * (Filament's follow-on prompt), and one that carries a cancelled turn on is the person's words taken at its next
+     * step.
      * @param {keyof typeof AGENTS} agent @param {string} step @param {Mark} from
-     * @param {{ main?: (string | null)[], others?: SessionKind, wakeFrom?: Mark, kindOf?: (system: string) => SessionKind | null }} [how]
+     * @param {{ main?: (string | null)[], others?: SessionKind, wakeFrom?: Mark }} [how]
      * @returns {Observation[]}
      */
     observe(agent, step, from, how = {}) {
@@ -623,7 +623,7 @@ export async function openStage() {
             continue;
           }
           /** @type {SessionKind} */
-          const session = how.kindOf?.(sys) ?? (sys.includes(SUB_LOOP) ? how.others || "subagent" : "main");
+          const session = sys.includes(SUB_LOOP) ? how.others || "subagent" : "main";
           add({ step, boundary: "system", text: sys, session });
           add({ step, boundary: "model-tools", session, facts: { model: nativeModel(c.body.tools || []), door: (c.body.tools || []).some((/** @type {any} */ t) => t.name === MCP_DOOR) } });
           add({ step, boundary: "options", session, facts: { offered: (c.body.tools || []).map((/** @type {any} */ t) => t.name), upfront: (c.body.tools || []).map((/** @type {any} */ t) => t.name), descriptions: Object.fromEntries((c.body.tools || []).map((/** @type {any} */ t) => [t.name, String(t.description || "")])), params: Object.fromEntries((c.body.tools || []).map((/** @type {any} */ t) => [t.name, paramsOf(t.input_schema)])) } });

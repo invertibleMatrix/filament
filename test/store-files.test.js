@@ -3,8 +3,9 @@
 // build on the data folder a newer one wrote: a file whose version a build does not read is set aside before anything
 // is saved over it — beside itself, under a name that says its version and that no other file has, never removed —,
 // the build that saved it takes it back when it runs again, nothing is merged, and the log says each once. Here: the
-// rule itself, then each store that reads a versioned file through it — the teams, the agents, a Space, the usage
-// files, telemetry — started on a newer build's file and saved, then the newer build again.
+// rule itself, then each store that reads a versioned file through it — the agents, a Space, the usage files,
+// telemetry — started on a newer build's file and saved, then the newer build again. teams.json is read by no store since
+// Teams went (the plan's p8): a build from before still reads it, and the rule's own cases name it.
 // (fails before: yes — teams.json, agents.json and telemetry.json of another version were started empty over and
 // written over at the next save; a Space's file and the usage files went to one `.broken` name, over the file moved
 // there before; and no build took its own file back)
@@ -19,7 +20,6 @@ import { DailyUsage } from "../src/services/daily-usage.js";
 import { createEventBus } from "../src/services/events.js";
 import { createSpaceStore } from "../src/services/spaces.js";
 import { createTelemetry } from "../src/services/telemetry.js";
-import { teamStore } from "./helpers/team.js";
 import { removeDirs } from "./helpers/wait.js";
 
 /** 2026-11-12 09:30:05 UTC, and its name in a file's. */
@@ -153,8 +153,8 @@ describe("a file of another build's version: the rule", () => {
     writeFileSync(join(dir, "spaces", "p1.json"), JSON.stringify({ version: 2 }));
     writeFileSync(join(dir, "spaces", "p2.json"), JSON.stringify({ version: 1 }));
     writeFileSync(join(dir, "spaces", "_set-aside.json"), JSON.stringify({ at: 1 }));
-    assert.deepEqual(unreadBy(dir, STORE_FILES).map((u) => [u.key, u.name, u.found, u.reads]), [["teams", "teams.json", "3", 2], ["spaces", "spaces/p1.json", "2", 1]]);
-    assert.deepEqual(unreadBy(dir, STORE_FILES_BEFORE).map((u) => u.name), ["teams.json", "spaces/p1.json"], "a build from before read the same versions");
+    assert.deepEqual(unreadBy(dir, STORE_FILES).map((u) => [u.key, u.name, u.found, u.reads]), [["spaces", "spaces/p1.json", "2", 1]], "no store of this build reads teams.json");
+    assert.deepEqual(unreadBy(dir, STORE_FILES_BEFORE).map((u) => u.name), ["teams.json", "spaces/p1.json"], "a build from before read the same versions, teams.json among them");
     assert.deepEqual(setAsideIn(join(dir, "spaces"), 1), []);
     writeFileSync(join(dir, "spaces", `p3.json.v1.${WHEN}`), "{}");
     writeFileSync(join(dir, "spaces", `p3.json.v2.${WHEN}`), "{}");
@@ -194,25 +194,20 @@ describe("each store that reads a versioned file: started on a newer build's fil
     assert.equal(files(at).filter((f) => f.startsWith(`${base}.v${row.version}.`)).length, 1, `${name}: this build's file kept beside it in its turn`);
   }
 
-  test("the teams and the agents", async () => {
+  test("the agents", async () => {
     const dir = folder();
-    await wayBack({ dir, name: "teams.json", row: STORE_FILES.teams, says: /^warn teams: teams\.json is version 3, which this Filament does not read \(it reads version 2\)/, use: (log) => void teamStore({ dataDir: dir, log }).create({ name: "Mine", lead: "product", members: [{ tag: "builder" }] }) });
     await wayBack({ dir, name: "agents.json", row: STORE_FILES.agents, says: /^warn agents: agents\.json is version 2, which this Filament does not read \(it reads version 1\)/, use: (log) => void createAgentCardStore({ dataDir: dir, log }).create({ tag: "careful", name: "Careful One", goodFor: "Read twice, write once", thinks: "You lead carefully." }) });
   });
 
-  test("the teams and the agents this build saved come back after an older build ran, each with what it held", () => {
+  test("the agents this build saved come back after an older build ran, with what they held", () => {
     const dir = folder();
-    const first = teamStore({ dataDir: dir });
-    first.cards.create({ tag: "careful", name: "Careful One", goodFor: "Read twice, write once", thinks: "You lead carefully." });
-    first.create({ name: "Mine", lead: "careful", members: [{ tag: "builder" }] });
-    // An older build: it reads another version of each, and saves its own teams file.
-    for (const name of ["teams.json", "agents.json"]) none(() => readStoreFile(join(dir, name), { version: 0, starts: "none" }, () => {}, { now: () => AT }));
-    writeFileSync(join(dir, "teams.json"), JSON.stringify({ version: 0, teams: {} }));
+    createAgentCardStore({ dataDir: dir }).create({ tag: "careful", name: "Careful One", goodFor: "Read twice, write once", thinks: "You lead carefully." });
+    // An older build: it reads another version, and sets this build's file aside.
+    none(() => readStoreFile(join(dir, "agents.json"), { version: 0, starts: "none" }, () => {}, { now: () => AT }));
     const { said, log } = logOf();
-    const again = teamStore({ dataDir: dir, log });
-    assert.deepEqual([again.find("mine")?.lead.tag, again.cards.list().some((c) => c.tag === "careful")], ["careful", true]);
-    assert.deepEqual(said.map((s) => s.split(" ").slice(0, 3).join(" ")), [`info agents: agents.json.v1.${WHEN},`, "warn teams: teams.json"], said.join("\n"));
-    assert.match(said[1], /Nothing was merged: what was saved since is in teams\.json\.v0\.\d{8}T\d{6}Z\.$/);
+    const again = createAgentCardStore({ dataDir: dir, log });
+    assert.equal(again.list().some((c) => c.tag === "careful"), true);
+    assert.deepEqual(said.map((s) => s.split(" ").slice(0, 3).join(" ")), [`info agents: agents.json.v1.${WHEN},`], said.join("\n"));
   });
 
   test("a Space: set aside under its version's name, never one .broken name; this build's own Space is back as the store starts, before anything reads it", async () => {

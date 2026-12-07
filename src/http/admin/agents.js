@@ -1,12 +1,12 @@
 // @ts-check
 // The admin API's saved agents (HarnessV4_Tasks E15 step 2): the cards a tag, an agent's tool or `/subagent as=` can
 // name — the ones that ship, read-only, and yours (services/agent-cards.js). A save, a copy, an edit and a delete
-// are `config` operations, like a team's. A card deleted or changed here leaves what already ran under it as it
+// are `config` operations. A card deleted or changed here leaves what already ran under it as it
 // was: a launch carries its card's name and words from its start. Step 3 adds whom a session's main agent may ask by
 // itself: one list of tags in the config (`agentLoop.subagents.ask`), the default of every session that has not chosen
 // its own, read with the cards and written whole. A deleted card leaves that list with it: a new agent under the same
 // tag is then nobody's to ask until it is ticked. Step 4 adds the workers, and with the cards what the page says of
-// each: who uses it (`usedBy`: the teams it leads or is a member of, the starts that launch it) and why its model cannot run an
+// each: who uses it (`usedBy`: the starts that launch it) and why its model cannot run an
 // agent now (`problems`); a model is checked the same way as the editor picks it. Step 7's agents that started by
 // themselves went on the owner's word of 11-05. A card names its models as a list, first choice first (the owner's 10-19 list): `problems` says why one cannot run
 // an agent now where none of its models can, and `fallbacks` the model it runs on meanwhile where its first cannot. A
@@ -14,19 +14,19 @@
 // null is put back as it ships, `reset: true` puts back all; it is never deleted.
 import { sendJson } from "../../app/pipeline/respond.js";
 import { guard as guardWith } from "./guard.js";
-import { CARD_CHANGES, CARD_LIMITS, CARD_MAY, CARD_TOOLS, CARD_VIEWS, OWN_WORKERS } from "../../services/agent-cards.js";
+import { CARD_CHANGES, CARD_LIMITS, CARD_MAY, CARD_TOOLS, CARD_VIEWS, OWN_WORKERS, shippedCard } from "../../services/agent-cards.js";
 import { SUBAGENT_STARTS } from "../../services/subagent-starts.js";
 import { namesMore } from "../../services/session-settings.js";
 import { pressRefused } from "../guards.js";
 import { lendsWords, poolProblem } from "../../core/pool.js";
-import { agentsPage } from "../../core/teams-on.js";
+import { AGENTS_PAGE } from "../../core/folded-cards.js";
 
 /** What a new agent's body is, or a copy's. */
-const NEW_BODY = "a JSON object is required: { tag, name, goodFor, thinks?, may? (read | copy | edit), models? [first choice first], sees?, mayRun? [commands], toolsOff? [tools it goes without] }, or { from, tag, … } to copy an agent";
+const NEW_BODY = "a JSON object is required: { tag, name, goodFor, thinks?, may? (read | copy | edit), models? [first choice first], sees?, mayRun? [commands], toolsOff? [tools it goes without], meta?, workers? }, or { from, tag, … } to copy an agent";
 /** What an edit's body is. */
-const EDIT_BODY = "a JSON object is required: { name?, goodFor?, thinks?, may?, models?, sees?, mayRun?, toolsOff? }, the fields to change — of a shipped agent, each given null is put back as it ships, and { reset: true } puts back all";
+const EDIT_BODY = "a JSON object is required: { name?, goodFor?, thinks?, may?, models?, sees?, mayRun?, toolsOff?, meta?, workers? }, the fields to change — of a shipped agent, each given null is put back as it ships, and { reset: true } puts back all";
 /** A shipped card's fields, as the op log says what was set on one. */
-const FIELD_WORDS = Object.freeze({ name: "name", goodFor: "good for", thinks: "how it thinks", may: "what it may do", model: "models", models: "models", sees: "what it sees", mayRun: "commands it runs without asking", toolsOff: "its tools" });
+const FIELD_WORDS = Object.freeze({ name: "name", goodFor: "good for", thinks: "how it thinks", may: "what it may do", model: "models", models: "models", sees: "what it sees", mayRun: "commands it runs without asking", toolsOff: "its tools", workers: "worker settings" });
 /** The words of a list: "a", "a and b", "a, b and c". @param {string[]} list */
 const listed = (list) => (list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list.at(-1)}` : list.join(""));
 /**
@@ -36,7 +36,7 @@ const listed = (list) => (list.length > 1 ? `${list.slice(0, -1).join(", ")} and
 const shippedWords = (b) => {
   if (b.reset === true && Object.keys(b).length === 1) return "every field put back as it ships";
   const words = (/** @type {string} */ k) => /** @type {Record<string, string>} */ (FIELD_WORDS)[k] || k;
-  const given = Object.keys(b).filter((k) => k !== "reset" && k !== "tag");
+  const given = Object.keys(b).filter((k) => k !== "reset" && k !== "tag" && k !== "meta");
   const set = given.filter((k) => b[k] !== null).map(words);
   const back = given.filter((k) => b[k] === null).map(words);
   return [b.reset === true ? "every field put back as it ships" : "", set.length ? `${listed(set)} set in place` : "", back.length ? `${listed(back)} put back as it ships` : ""].filter(Boolean).join("; ") || "nothing changed";
@@ -76,35 +76,56 @@ export function agentCardRoutes(a) {
   /** Why a model cannot run a sub-agent now, or null (the launch's own rule). @type {(name: string) => string | null} */
   const modelProblem = a.subagentModelProblem;
   /**
-   * Who uses each card, by tag (cards nobody uses are left out): the teams it leads or is a member of — `words` says
-   * the team adds a line of its own for that member — and the starts that launch it.
+   * Who uses each card, by tag (cards nobody uses are left out): the starts that launch it.
    */
   const usedBy = () => {
-    /** @type {Record<string, { teams: { key: string, name: string, as: "lead" | "member", words: boolean }[], starts: { id: string, name: string }[] }>} */
+    /** @type {Record<string, { starts: { id: string, name: string }[] }>} */
     const out = {};
     /** @param {string} tag */
-    const of = (tag) => (out[tag] ??= { teams: [], starts: [] });
-    for (const c of cards.list()) for (const u of a.teams.usedBy(c.tag)) of(c.tag).teams.push({ key: u.key, name: u.name, as: u.as, words: !!u.line.trim() });
+    const of = (tag) => (out[tag] ??= { starts: [] });
     for (const s of Object.values(SUBAGENT_STARTS)) of(s.worker).starts.push({ id: s.id, name: s.name });
     return out;
   };
   /**
    * Each card none of whose models can run an agent now, by tag, with why — of a list, each one's — and, apart, each
    * card whose first model cannot while another of its list can: the one a launch takes meanwhile, and those it passes.
+   * For orchestrators (`meta: true`), also reports the same health check for `workers.models` (`default`) and each
+   * `workers.byCard[tag]` list under `workerProblems` and `workerFallbacks`.
    */
   const modelsNow = () => {
     /** @type {Record<string, string>} */
     const problems = {};
     /** @type {Record<string, { model: string, passed: { model: string, why: string }[] }>} */
     const fallbacks = {};
-    for (const c of cards.list()) {
-      const list = c.models || [];
-      const whys = list.map((m) => ({ model: m, why: modelProblem(m) }));
+    /** @type {Record<string, { default?: string, byCard?: Record<string, string> }>} */
+    const workerProblems = {};
+    /** @type {Record<string, { default?: { model: string, passed: { model: string, why: string }[] }, byCard?: Record<string, { model: string, passed: { model: string, why: string }[] }> }>} */
+    const workerFallbacks = {};
+    /** @param {readonly string[]} list */
+    const healthOf = (list) => {
+      // Empty model string ("") in a byCard row stands for the active backing model, which is always runnable here.
+      const whys = list.map((m) => ({ model: m, why: m ? modelProblem(m) : null }));
       const at = whys.findIndex((w) => !w.why);
-      if (list.length && at < 0) problems[c.tag] = list.length === 1 ? String(whys[0].why) : whys.map((w) => `${w.model}: ${w.why}`).join("; ");
-      else if (at > 0) fallbacks[c.tag] = { model: list[at], passed: whys.slice(0, at).map((w) => ({ model: w.model, why: String(w.why) })) };
+      if (list.length && at < 0) return { problem: list.length === 1 ? String(whys[0].why) : whys.map((w) => `${w.model}: ${w.why}`).join("; "), fallback: null };
+      if (at > 0) return { problem: null, fallback: { model: list[at], passed: whys.slice(0, at).map((w) => ({ model: w.model, why: String(w.why) })) } };
+      return { problem: null, fallback: null };
+    };
+    for (const c of cards.list()) {
+      const own = healthOf(c.models || []);
+      if (own.problem) problems[c.tag] = own.problem;
+      else if (own.fallback) fallbacks[c.tag] = own.fallback;
+      if (c.meta && c.workers) {
+        const def = healthOf(c.workers.models || []);
+        if (def.problem) (workerProblems[c.tag] ??= {}).default = def.problem;
+        else if (def.fallback) (workerFallbacks[c.tag] ??= {}).default = def.fallback;
+        for (const [wTag, rows] of Object.entries(c.workers.byCard || {})) {
+          const h = healthOf(rows.map((r) => r.model));
+          if (h.problem) ((workerProblems[c.tag] ??= {}).byCard ??= {})[wTag] = h.problem;
+          else if (h.fallback) ((workerFallbacks[c.tag] ??= {}).byCard ??= {})[wTag] = h.fallback;
+        }
+      }
     }
-    return { problems, fallbacks };
+    return { problems, fallbacks, workerProblems, workerFallbacks };
   };
   /** A route's tag, as the page encodes it: a plugin's agent's holds a `:` (B3). @param {any} r */
   const tagOf = (r) => {
@@ -180,18 +201,22 @@ export function agentCardRoutes(a) {
         if (!b || !Array.isArray(b.tags) || b.tags.some((/** @type {unknown} */ t) => typeof t !== "string")) return sendJson(r.res, 400, { error: ASK_BODY });
         const tags = [...new Set(b.tags.map((/** @type {string} */ t) => t.trim().replace(/^@/, "").toLowerCase()).filter(Boolean))];
         const unknown = tags.filter((t) => !cards.find(t));
-        if (unknown.length) return sendJson(r.res, 400, { error: `there is no agent ${unknown.map((t) => `\`@${t}\``).join(", ")} — ${agentsPage(config.get())} lists them` });
-        // A team's own Lead runs only when its team does (OA-D4): never asked by itself (the bug round of 10-23).
-        const head = tags.map((t) => cards.find(t)).find((c) => c?.partOf);
-        if (head) return sendJson(r.res, 400, { error: `${head.name} is the \`${head.partOf}\` team's own Lead: it runs only when that team does — let your agent start the team instead` });
+        if (unknown.length) return sendJson(r.res, 400, { error: `there is no agent ${unknown.map((t) => `\`@${t}\``).join(", ")} — ${AGENTS_PAGE} lists them` });
+        // An orchestrator leads a chat or thread from the model picker: never asked as a worker sub-agent.
+        // Refuse newly added orchestrators, and silently drop any stale pre-existing orchestrator tags so prior lists
+        // (e.g. a saved tag shadowed after upgrade) never block later edits.
+        const before = ask();
+        const addedMeta = tags.filter((t) => !before.includes(t)).map((t) => cards.find(t)).find((c) => c?.meta);
+        if (addedMeta) return sendJson(r.res, 400, { error: `${addedMeta.name} (\`@${addedMeta.tag}\`) is an orchestrator: pick it in the model picker instead of adding it to a chat's worker list` });
+        const clean = tags.filter((t) => !cards.find(t)?.meta);
         // One more named is a press (press.js; r-doors, 11-12): a saved agent runs the commands its card names unasked, and
         // until now the person alone started it. The same list again, a tag taken out and nobody need no key.
         const unpressed = pressRefused(r.req);
-        if (unpressed && namesMore(tags, ask())) return sendJson(r.res, 403, { error: unpressed, press: true });
-        writeAsk(tags);
-        ops.record("config", tags.length ? `a session's main agent may ask ${tags.map((t) => `\`@${t}\``).join(", ")}` : "a session's main agent may ask nobody by itself", { sub: "subagents-ask", detail: { tags } });
+        if (unpressed && namesMore(clean, before)) return sendJson(r.res, 403, { error: unpressed, press: true });
+        writeAsk(clean);
+        ops.record("config", clean.length ? `a session's main agent may ask ${clean.map((t) => `\`@${t}\``).join(", ")}` : "a session's main agent may ask nobody by itself", { sub: "subagents-ask", detail: { tags: clean } });
         told("");
-        return sendJson(r.res, 200, { ok: true, ask: tags });
+        return sendJson(r.res, 200, { ok: true, ask: clean });
       }),
     ],
     [
@@ -201,10 +226,23 @@ export function agentCardRoutes(a) {
       guard(async (r) => {
         const b = await objectBody(r);
         if (!b) return sendJson(r.res, 400, { error: NEW_BODY });
-        // A copy that names no commands of its own takes its source's (agent-cards.js `create`): one that runs commands
-        // unasked is a press as a body naming them is (press.js `runsUnasked`; the second read of x81b).
-        const source = b.from !== undefined && b.mayRun === undefined ? cards.find(b.from) : null;
-        const unpressed = source && (source.mayRun || []).some((/** @type {unknown} */ c) => String(c ?? "").trim()) ? pressRefused(r.req) : null;
+        // Creating or copying an agent that grants unasked commands (`mayRun`), names worker agents to ask
+        // (`workers.ask`), or enables parallel file-editing workers (`workers.parallelize: true`) is a press.
+        const hasRuns = (/** @type {unknown} */ v) => Array.isArray(v) && v.some((c) => String(c ?? "").trim());
+        const source = b.from !== undefined ? cards.find(b.from) : null;
+        const nextMeta = typeof b.meta === "boolean" ? b.meta : source?.meta === true;
+        const w = b.workers && typeof b.workers === "object" && !Array.isArray(b.workers) ? b.workers : null;
+        // A copy's workers start from its source's, what the input leaves out kept (agent-cards.js `create`); `null`
+        // starts them at the defaults.
+        const inherited = b.workers !== null && nextMeta ? source?.workers : null;
+        const nextAsk = w?.ask !== undefined ? w.ask : (inherited?.ask ?? null);
+        const nextPar = w?.parallelize !== undefined ? w.parallelize : inherited?.parallelize === true;
+        const needsPress =
+          hasRuns(b.mayRun) ||
+          (b.mayRun === undefined && hasRuns(source?.mayRun)) ||
+          (nextAsk != null && namesMore(nextAsk, [])) ||
+          (nextPar !== undefined && nextPar !== false);
+        const unpressed = needsPress ? pressRefused(r.req) : null;
         if (unpressed) return sendJson(r.res, 403, { error: unpressed, press: true });
         const card = cards.create(b);
         ops.record("config", `agent \`@${card.tag}\` created${card.from ? ` (a copy of \`@${card.from}\`)` : ""}`, { sub: "agent-save", detail: { tag: card.tag, from: card.from || null } });
@@ -218,10 +256,32 @@ export function agentCardRoutes(a) {
       guard(async (r) => {
         const b = await objectBody(r);
         if (!b) return sendJson(r.res, 400, { error: EDIT_BODY });
-        const card = cards.update(tagOf(r), b);
-        ops.record("config", card.shipped ? `shipped agent \`@${card.tag}\`: ${shippedWords(b)}` : `agent \`@${card.tag}\` edited`, { sub: "agent-save", detail: { tag: card.tag, fields: Object.keys(b), ...(card.shipped ? { shipped: true } : {}) } });
+        const tag = tagOf(r);
+        const cur = cards.find(tag);
+        const base = shippedCard(tag);
+        const hasRuns = (/** @type {unknown} */ v) => Array.isArray(v) && v.some((c) => String(c ?? "").trim());
+        const w = b.workers && typeof b.workers === "object" && !Array.isArray(b.workers) ? b.workers : null;
+        const resetWorkers = b.reset === true || b.workers === null;
+        // An orchestrator of the person's whose workers are put back starts them at the defaults (agent-cards.js `update`).
+        const nextMeta = typeof b.meta === "boolean" ? b.meta : cur?.meta === true;
+        const baseW = resetWorkers ? (base ? base.workers : nextMeta ? { ask: null, parallelize: false } : null) : cur?.workers;
+        const nextAsk = w?.ask !== undefined ? w.ask : baseW?.ask;
+        const nextPar = w?.parallelize !== undefined ? w.parallelize : baseW?.parallelize;
+        const needsPress =
+          hasRuns(b.mayRun) ||
+          ((b.reset === true || b.mayRun === null) && hasRuns(base?.mayRun) && !hasRuns(cur?.mayRun)) ||
+          (nextAsk != null && namesMore(nextAsk, cur?.workers?.ask ?? [])) ||
+          // Back to the chat's own list from a list of its own: what it may use by itself may grow with it.
+          (nextMeta && nextAsk === null && cur?.meta === true && Array.isArray(cur?.workers?.ask)) ||
+          (nextPar !== undefined && nextPar !== false && cur?.workers?.parallelize !== true);
+        const unpressed = needsPress ? pressRefused(r.req) : null;
+        if (unpressed) return sendJson(r.res, 403, { error: unpressed, press: true });
+        const card = cards.update(tag, b);
+        const prunedAsk = card.meta && ask().includes(card.tag);
+        if (prunedAsk) writeAsk(ask().filter((t) => t !== card.tag));
+        ops.record("config", card.shipped ? `shipped agent \`@${card.tag}\`: ${shippedWords(b)}` : `agent \`@${card.tag}\` edited${prunedAsk ? "; removed from askable workers" : ""}`, { sub: "agent-save", detail: { tag: card.tag, fields: Object.keys(b), ...(card.shipped ? { shipped: true } : {}) } });
         told(card.tag);
-        return sendJson(r.res, 200, { ok: true, agent: card, ...(card.shipped ? { shipped: cards.list().filter((c) => c.shipped) } : {}), saved: saved(), ...modelsNow() });
+        return sendJson(r.res, 200, { ok: true, agent: card, ...(card.shipped ? { shipped: cards.list().filter((c) => c.shipped) } : {}), saved: saved(), ...(prunedAsk ? { ask: ask() } : {}), ...modelsNow() });
       }),
     ],
     [
@@ -235,7 +295,7 @@ export function agentCardRoutes(a) {
         if (asked) writeAsk(ask().filter((t) => t !== card.tag));
         ops.record("config", `agent \`@${card.tag}\` deleted${kept ? " (kept as saved, not usable)" : ""}${asked ? "; a session's main agent no longer asks it" : ""}`, { sub: "agent-delete", detail: { tag: card.tag } });
         told(card.tag);
-        return sendJson(r.res, 200, { ok: true, removed: card.tag, saved: saved(), held: cards.held(), ask: ask(), ...modelsNow() });
+        return sendJson(r.res, 200, { ok: true, removed: card.tag, shipped: cards.list().filter((c) => c.shipped), saved: saved(), held: cards.held(), ask: ask(), ...modelsNow() });
       }),
     ],
   ];

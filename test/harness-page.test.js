@@ -1614,9 +1614,9 @@ test("inspector knobs: sections cover every knob once in §5's order; editors by
   const seen = new Map();
   for (const s of SECTIONS) for (const p of knobsOf(s, knobs)) seen.set(p, (seen.get(p) || 0) + 1);
   assert.deepEqual([...seen.keys()].sort(), Object.keys(KNOBS).filter((p) => !HIDDEN_KNOBS.includes(p)).sort(), "every knob belongs to a section, but those no editor offers");
-  // (fails before: yes — the owner's plan of 11-05: three places at most; a chat's agents' and teams' models were set in
-  // its settings' editors too, Who runs this chat among them)
-  assert.deepEqual([...HIDDEN_KNOBS], ["subagents.pool", "subagents.byCard", "subagents.byTeam", "engine.teamWorkers", "engine.teamEffort"]);
+  // (fails before: yes — the owner's plan of 11-05: three places at most; a chat's agents' models were set in its
+  // settings' editors too, Who runs this chat among them)
+  assert.deepEqual([...HIDDEN_KNOBS], ["model.meta", "subagents.pool", "subagents.byCard"]);
   assert.ok(HIDDEN_KNOBS.every((p) => p in KNOBS), "each a knob the session has");
   assert.ok([...seen.values()].every((n) => n === 1), "no knob in two sections");
   assert.deepEqual(SECTIONS.map((s) => s.id), ["model", "loop", "agents", "context", "memory", "instructions", "fork", "privacy", "display"]);

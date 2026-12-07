@@ -13,12 +13,9 @@ import { ICONS } from "../lib/icons.js";
 import { isGuest, rowIcon, stateBadge, tileWords, watchAll } from "../lib/side.js";
 import { guestOn, makerMark, makerNamed, makerOf, onKey, subagentOn } from "../lib/makers.js";
 import { state } from "../state.js";
-import { teamsOn } from "../../lib/teams-on.js";
 
 /** What the grid says while no agent works. */
-export const WATCH_EMPTY = "No agent is at work in this chat now. Each one shows here while it works: yours, the main agent's, a team's and its coding agent's own.";
-/** The same while Settings › Experimental's Teams switch is off (src/ui/lib/teams-on.js). */
-export const WATCH_EMPTY_ALONE = "No agent is at work in this chat now. Each one shows here while it works: yours, the main agent's and its coding agent's own.";
+export const WATCH_EMPTY = "No agent is at work in this chat now. Each one shows here while it works: yours, the main agent's and its coding agent's own.";
 /** Under a coding agent's own: what its agent shares of it. */
 const OWN_NOTE = "Its coding agent shares its calls and answers, not its thinking.";
 
@@ -64,7 +61,7 @@ export function createWatchAll(io, o = {}) {
         mk("div", { class: "sw-l1" }, mk("button", { class: "sw-name", type: "button", title: "Open its thread", onclick: alone(() => io.open(id)) }, w.title), took),
         mk("div", { class: "sw-l2" },
           makerNamed(maker) ? makerMark(mk, maker, { small: true }) : null,
-          w.model ? mk("span", { class: "sw-model", ...(w.modelTip ? { title: w.modelTip } : {}) }, w.model) : null,
+          w.model ? mk("span", { class: "sw-model" }, w.model) : null,
           w.tag ? mk("span", { class: `sw-tag${w.tagTone ? ` is-${w.tagTone}` : ""}` }, w.tag) : null)));
     const ask = w.ask
       ? mk("div", { class: "sw-ask", role: "group", "aria-label": `${w.name} asks you` },
@@ -105,13 +102,12 @@ export function createWatchAll(io, o = {}) {
      * lost) —, the others keep their place, their clocks moved; says how many work.
      */
     paint(rows, own, now) {
-      empty.replaceChildren(teamsOn(state.config) ? WATCH_EMPTY : WATCH_EMPTY_ALONE);
       const live = watchAll(rows, own);
       const ids = new Set(live.map((r) => r.id));
       for (const id of [...tiles.keys()]) if (!ids.has(id)) tiles.delete(id);
       drawIn(grid, live.map((r) => {
         const w = tileWords(r, now);
-        const key = JSON.stringify([w.name, w.title, w.model, w.modelTip, w.tag, w.tagTone, w.ask, w.now, w.words, w.changes, w.round, w.context, w.figures, w.tip, rowIcon(r), onKey(isGuest(r) ? guestOn(r) : subagentOn(r))]);
+        const key = JSON.stringify([w.name, w.title, w.model, w.tag, w.tagTone, w.ask, w.now, w.words, w.changes, w.round, w.context, w.figures, w.tip, rowIcon(r), onKey(isGuest(r) ? guestOn(r) : subagentOn(r))]);
         let tile = tiles.get(r.id);
         if (!tile || tile.key !== key) {
           tile = { ...make(r, w), key };

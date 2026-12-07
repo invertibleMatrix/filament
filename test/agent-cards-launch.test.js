@@ -137,19 +137,19 @@ describe("a launch as a saved agent", () => {
     assert.match(refusal(registry.launch({ ...ASK, as: "security" })), /^there is no agent `@security` — Library › Agents lists them$/);
   });
 
-  test("refused in words: a tag nobody has, a start beside it, a level above its card's, a team's own Lead, a live copy with nothing to copy, and the session's limit", async () => {
+  test("refused in words: a tag nobody has, a start beside it, a level above its card's, an orchestrator, a team's Lead that went, a live copy with nothing to copy, and the session's limit", async () => {
     const { registry } = scripted({ max: 1 });
     assert.match(refusal(registry.launch({ ...ASK, as: "pn" })), /^there is no agent `@pn` — Library › Agents lists them$/);
     assert.match(refusal(registry.launch({ ...ASK, as: "product", start: "job" })), /^a launch names a start or an agent, not both: Product's card says what it sees and may do$/);
     assert.equal(refusal(registry.launch({ ...ASK, as: "reviewer", may: "edit" })), "Reviewer only reads, as its card says");
     assert.equal(refusal(registry.launch({ ...ASK, as: "product", may: "all" })), "may must be one of read, copy, edit");
-    // (fails before: yes — OA-D4: a team's head was asked by its tag, alone)
-    assert.equal(refusal(registry.launch({ ...ASK, as: "buildlead" })), "Builders is part of the `builders` team, as its Lead: it runs only when that team does — start the team, or ask another agent");
-    assert.equal(refusal(registry.launch({ ...ASK, as: "huntlead" })), "BugHunters is part of the `bughunters` team, as its Lead: it runs only when that team does — start the team, or ask another agent");
-    // (the plan's p6: the Verifier's Lead is gone with its team, into BugHunters)
-    assert.equal(refusal(registry.launch({ ...ASK, as: "verifylead" })), "there is no agent `@verifylead` — Library › Agents lists them");
+    // (fails before: yes — OA-D4: a team's head was asked by its tag, alone; an orchestrator, as a team's Lead was, leads a
+    // chat and is never launched as a sub-agent)
+    assert.equal(refusal(registry.launch({ ...ASK, as: "orchestrator" })), "Orchestrator (`@orchestrator`) is an orchestrator: select it in the model picker instead of launching it as a sub-agent");
     // (fails before: yes — the Verifier's finding of 10-22: the API launched a team's own Lead in a worker's place)
-    assert.equal(refusal(registry.launch({ ...ASK, worker: "buildlead" })), "Builders is part of the `builders` team, as its Lead: it runs only when that team does — start the team, or ask another agent");
+    assert.equal(refusal(registry.launch({ ...ASK, worker: "bughunter" })), "Bug Hunter (`@bughunter`) is an orchestrator: select it in the model picker instead of launching it as a sub-agent");
+    // (the plan's p6 and p8: the teams' Leads are gone with their teams)
+    for (const tag of ["verifylead", "buildlead", "huntlead"]) assert.equal(refusal(registry.launch({ ...ASK, as: tag })), `there is no agent \`@${tag}\` — Library › Agents lists them`);
     // (fails before: yes — an agent asked for its view could never be a live copy: one kind of agent, OA1, may)
     assert.match(refusal(registry.launch({ ...ASK, as: "product", view: "fork" })), /^the main agent's turn has sent no request yet, so there is nothing to fork|^a fork copies the main agent's newest request/);
     assert.match(refusal(registry.launch({ ...ASK, as: "product", model: "bad" })), /cannot run on "bad": no route/);
@@ -231,7 +231,7 @@ describe("a saved agent's instructions", () => {
   const base = { root: "R", delegateRead: false, toolsOff: SUBAGENT_OFF, subagent: true, readOnly: true };
 
   test("Filament's loop: who it answers as, the frame of an agent asked by its name, the card's paragraph, and the answer line in place of the report line", () => {
-    assert.equal(PROMPT_VERSION, 140);
+    assert.equal(PROMPT_VERSION, 141);
     const s = systemPromptFor({ ...base, card });
     const head = s.split("\n\n")[0].split("\n");
     assert.deepEqual(head, [PROMPT.subagentRole, PROMPT.subagentReadOnly, `You answer as Product. ${PROMPT.cardAsked}`, SHIPPED_CARDS.product.thinks, "Working folder: R"]);
@@ -249,18 +249,18 @@ describe("a saved agent's instructions", () => {
   });
 
   test("the loop's system prompt takes the card from the host", () => {
-    const withCard = loopSystem({ cfg: { agentLoop: {} }, doc: null, root: "R", off: SUBAGENT_OFF, host: { readOnly: true, team: null, task: null, card } });
+    const withCard = loopSystem({ cfg: { agentLoop: {} }, doc: null, root: "R", off: SUBAGENT_OFF, host: { readOnly: true, task: null, card } });
     assert.ok(withCard.prompt.includes(`You answer as Product. ${PROMPT.cardAsked}\n${SHIPPED_CARDS.product.thinks}`));
-    const without = loopSystem({ cfg: { agentLoop: {} }, doc: null, root: "R", off: SUBAGENT_OFF, host: { readOnly: false, team: null, task: null, card: reviewer } });
+    const without = loopSystem({ cfg: { agentLoop: {} }, doc: null, root: "R", off: SUBAGENT_OFF, host: { readOnly: false, task: null, card: reviewer } });
     assert.ok(!without.prompt.includes("You answer as"));
   });
 
   test("a coding agent's: the same words in Filament's instructions for its session, and its answer line", () => {
-    const w = workerWords({ id: "sa_1", readOnly: true, asks: false, team: null, task: null, card });
+    const w = workerWords({ id: "sa_1", readOnly: true, asks: false, task: null, card });
     const lines = w.split("\n");
     assert.deepEqual(lines.slice(1, 6), ["These are Filament's instructions for this session, not background.", PROMPT.subagentRole, PROMPT.subagentReadOnly, `You answer as Product. ${PROMPT.cardAsked}`, SHIPPED_CARDS.product.thinks]);
     assert.ok(w.includes(PROMPT.cardAnswer) && !w.includes(PROMPT.subagentReport));
-    const plain = workerWords({ id: "sa_1", readOnly: false, asks: false, team: null, task: null, card: reviewer });
+    const plain = workerWords({ id: "sa_1", readOnly: false, asks: false, task: null, card: reviewer });
     assert.ok(!plain.includes("You answer as") && plain.includes(PROMPT.subagentReport), "a worker's are a sub-agent's: it reports");
     assert.deepEqual(plain.split("\n").slice(2, 4), [PROMPT.subagentRole, SHIPPED_CARDS.reviewer.thinks], "after its role, its card's own words");
   });

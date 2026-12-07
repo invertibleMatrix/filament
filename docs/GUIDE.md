@@ -82,7 +82,7 @@ do not start it by hand at all: the desktop app starts it, keeps it running and 
 
 **The welcome tour.** The first time the harness opens on a data folder with no chat yet, and every time it opens while
 nothing can answer — no coding agent connected and no model listed —, the welcome tour opens over it and sets Filament up step by step: ten steps on a rail at its left, in three groups — *Set up*: **Welcome**,
-**Connect a model**, **Default model**, **How it asks**, **Memory**, **Your chats**, **Your work**; *Discover*: **Agents and teams**,
+**Connect a model**, **Default model**, **How it asks**, **Memory**, **Your chats**, **Your work**; *Discover*: **Agents**,
 **Everything else**; *Start*: **Ready** — any one a click away, with Previous, Next (a quiet Finish on the last, where
 there is nothing left to skip), Skip for now, and ← → between them; it opens on Next, so Enter goes on. Each step says why it matters and writes the real setting, the one Settings shows; under each
 step's name the rail says what is set (*3 models*, *Opus 5.5 · High*, *Edit automatically*, *On*, *42 chats found*…).
@@ -124,10 +124,9 @@ step's name the rail says what is set (*3 models*, *Opus 5.5 · High*, *Edit aut
   on for **Sync now**: that switch is Settings › Import's.
 - **Your work:** a project folder — a chat starts in it as Open folder… starts one, the folders you worked in last a
   click away.
-- **Agents and teams:** the main agent, sub-agents, side agents and teams, with examples that work before any change or
+- **Agents:** the main agent, sub-agents, side agents and orchestrators, with examples that work before any change or
   plan (side agents want a plan first, so theirs has none); then whom your agent
-  may bring in by itself — Builder and Reviewer always, your other agents and the teams ticked here as in Library ›
-  Agents and teams.
+  may bring in by itself — Builder and Reviewer always, your other agents ticked here as in Library › Agents.
 - **Everything else:** the rest of Filament by area — Plan and run, Agents, Your code, Memory and Spaces, Everywhere —
   each card saying where it is, an example to try where one fits; an example picked goes into the message box.
 - **Ready:** what you set — what answers, where new chats start, how they ask, memory, your chats, the first chat's folder — each
@@ -164,10 +163,10 @@ did not type.
 | `filament space [settings]` · `space set model\|effort\|asks <value>` · `space routines` · `space routine <id> [model <name>]`, with `--project <folder, name or id>` | Settings › Space from the command line: the model every Space's agents run on where a Space sets none, its effort and what an app's ask does (`ask`, `run` or `chat`); with `--project`, one Space's own, as its ⋯ › **Space settings…** sets them (`--unset` takes one away). `routines` lists a Space's routines and watchers with the model each runs on; `routine <id> model <name> [--effort <level>]` picks a routine's model as its sheet does (`--unset`: its Space's). A model that names a coding agent's mode, and `asks run`, are the person's press while the desktop app runs; a routine is proposed and switched on on its card. |
 | `filament memory` · `memory on` · `memory off` · `memory model <name, auto or off>` | Memory, and the model it learns with (`off`: it learns nothing from finished sessions, and still records them). |
 | `filament chats` · `chats archived` · `chats stop\|archive\|unarchive\|detach\|pin\|unpin <id>` · `chats archive <id> --threads` · `chats rename <id> <title>` · `filament chat [--chat <id>] [--model <name>] [--folder <path>] <message>` | Your newest chats (pinned ones marked, a thread as `(thread of <its lead's id>)` and a lead with how many threads it started; `--json` gives `threadOf` and `threads`; `archived` lists the archived); one's turn stopped (`--force`: Force stop), archived or back, pinned or let go, or renamed, as the sidebar and Stop do (deleting one stays the harness's). `archive` is the page's Archive: a thread's own folder put away and its branch kept, unless it holds uncommitted work; a chat with threads goes alone (Only this chat), the command saying how many stay, and `--threads` takes every thread under it too (Archive all), which `unarchive` brings back with it and names. `detach` makes a thread a chat of its own, its folder and branch kept; a chat that is no thread is refused (exit 2). Send one its message (a new chat where `--chat` names none, on `--model` or else the model new chats start on while the picker offers it), the reply printed as it comes. The message may come on stdin, and goes as typed, past the questions a send can ask in the harness. Where the agent asks you something — a permission, a question, a sub-agent's call — at a terminal it is asked there, its answers numbered, and the turn goes on; with no terminal (or a form of several questions) the command says so and ends (exit 4), naming the ask's id: answer it in the harness, where the turn waits, or by `POST /api/sessions/<chat>/asks/<ask>/answer`. Ctrl+C stops watching; the turn goes on. A thread that runs on another machine takes no message here: `filament chat` says where it runs and ends (exit 1, not 5), and you write in it on that machine. |
-| `filament threads <chat>` · `threads letters <chat>` · `threads start <chat> --brief <words> [--title <t>] [--model <m>] [--provider <p>] [--effort <level>] [--folder <path>] [--on-machine <name>] [--notify] [--yes] [--copy]` · `threads back <thread>` | A chat's lead, and each thread its agent started: its id and title, whether it waits on you, is at work or rests, the machine it runs on where that is another (its state there, and why where that machine does not answer or it is out of reach), its own branch (for one on another machine, the branch its work comes back onto here), whether it is archived (`--json` gives them whole). `letters` lists the chat's letters with its threads and its lead: when, from or to whom, the subject and the first words. `start` starts a thread of that chat as its agent's thread tool does, with every field the tool takes (`--on-machine` is the tool's `machine`, since `--machine` names the Filament a command talks to), held to the tool's checks: the chat's switch for the thread tool, the starts each message of yours allows, how deep threads go. No turn runs to ask you, so your yes comes on the command line: `--yes` for a folder the chat's mode and rules would ask about, as they would its agent's write there (without it the command says which folder and ends, exit 2; one they refuse, in Read only or by a deny rule, stays refused), `--copy` for a project's first copy to another machine (without it the command says how many files and how big, and ends, exit 2). While the desktop app runs on this computer, a copy goes on your press alone, as Run on's send does: ask for the thread in the chat, whose card asks you, or start it from a device paired with full control. A refused start ends with exit 1, never 5: none reads as a busy chat. Once started, it says how to write in the thread: `filament chat --chat <id>`, or on its machine for one there; the chat's agent is told of it once, with its next turn. `back` brings what a thread on another machine changed there onto its branch here now, as Bring back does, waiting for that machine an hour at most: it says what came (git's conflict markers, files kept off the branch) or that nothing new came; exit 2 for a chat that is no thread on another machine, 1 where it keeps no branch here or that machine refuses until its next turn ends, 5 where it was cut short (asked again later). An agent's shell reads a chat's threads unasked; its letters, `back` and a start are judged as any command it runs. A letter is written by a chat's agent, with its envelope tool. |
+| `filament threads <chat>` · `threads letters <chat>` · `threads start <chat> --brief <words> [--title <t>] [--as <orchestrator>] [--model <m>] [--provider <p>] [--effort <level>] [--folder <path>] [--on-machine <name>] [--notify] [--yes] [--copy]` · `threads back <thread>` | A chat's lead, and each thread its agent started: its id and title, whether it waits on you, is at work or rests, the machine it runs on where that is another (its state there, and why where that machine does not answer or it is out of reach), its own branch (for one on another machine, the branch its work comes back onto here), whether it is archived (`--json` gives them whole). `letters` lists the chat's letters with its threads and its lead: when, from or to whom, the subject and the first words. `start` starts a thread of that chat as its agent's thread tool does, with every field the tool takes (`--on-machine` is the tool's `machine`, since `--machine` names the Filament a command talks to), held to the tool's checks: the chat's switch for the thread tool, the starts each message of yours allows, how deep threads go. No turn runs to ask you, so your yes comes on the command line: `--yes` for a folder the chat's mode and rules would ask about, as they would its agent's write there (without it the command says which folder and ends, exit 2; one they refuse, in Read only or by a deny rule, stays refused), `--copy` for a project's first copy to another machine (without it the command says how many files and how big, and ends, exit 2). While the desktop app runs on this computer, a copy goes on your press alone, as Run on's send does: ask for the thread in the chat, whose card asks you, or start it from a device paired with full control. A refused start ends with exit 1, never 5: none reads as a busy chat. Once started, it says how to write in the thread: `filament chat --chat <id>`, or on its machine for one there; the chat's agent is told of it once, with its next turn. `back` brings what a thread on another machine changed there onto its branch here now, as Bring back does, waiting for that machine an hour at most: it says what came (git's conflict markers, files kept off the branch) or that nothing new came; exit 2 for a chat that is no thread on another machine, 1 where it keeps no branch here or that machine refuses until its next turn ends, 5 where it was cut short (asked again later). An agent's shell reads a chat's threads unasked; its letters, `back` and a start are judged as any command it runs. A letter is written by a chat's agent, with its envelope tool. |
 | `filament desk` · `desk hide <machine>` · `desk show <machine>` | The other machines this computer's desktop app drives (read from its own machines file), each with whether its chats and threads are listed in the app's left bar — every machine's are by default —, `--json` too. `hide` leaves a machine's chats out of the bar, Now, Needs you and Ctrl+K, as the left bar's Machines, its **⋯** in the machines menu and its **Left bar** pill in Settings › Remote access do; `show` lists them again. A machine is named by its name or its id; a name two machines share is refused with their ids, and one left out that the app no longer drives is said and shown again by its id. It moves the data folder's `ui.desk.hidden` against the setting as it stands, so a move made meanwhile elsewhere holds. It is this computer's left bar: `--machine` is refused. An agent's shell lists them unasked; `hide` and `show` are judged as any command it runs. |
 | `filament settings get <path>` · `settings set <path> <value>` | One setting by its path, as Settings' rows name it (`memory.enabled`, `telemetry.enabled`…), and the request rules the console's Rules page sets (`rules.resilience.failover`, `rules.cache.ttl`; a pattern is checked before it is kept). A credential is never set here, nor the headers every request is sent with (`rules.headers.set`). |
-| `filament library agents` · `library agents show\|add\|edit\|remove\|use <tag>` · `library teams` · `library teams show\|add\|edit\|remove\|use <key>` | Library › Agents and teams from the command line. `add` makes a saved agent (`--name`, `--good-for`, `--thinks`, `--may read\|copy\|edit`, `--models a,b` first choice first, `--sees none\|folded\|window`, `--tools-off`, `--may-run`, `--from <tag>` to copy one) or a team (`<name> --lead <tag> --members <tag,tag…>`, `--models` its workers run on, `--lead-models`, `--read-only on\|off`, `--from <key>` to Duplicate one); `edit` takes the same flags (a seat `--members` names again keeps its own name, line, model and effort), and a shipped one `--put-back <fields>` or `--reset`; `--json-stdin` hands in the whole card or team as JSON (each model's effort, a seat's line, a team's check). `use <tag or key> on\|off` is the page's *Your agent may use it*. `remove` asks first (`--yes` does not). What the Library's page weighs is weighed here: a card that runs commands unasked, a team's check, a team your agent may start made to change files, and one more agent or team your agent may use by itself are your press while the desktop app runs. |
+| `filament library agents` · `library agents show\|add\|edit\|remove\|use <tag>` | Library › Agents from the command line: the worker agents, then the orchestrators. `add` makes a saved agent (`--name`, `--good-for`, `--thinks`, `--may read\|copy\|edit`, `--models a,b` first choice first, `--sees none\|folded\|window`, `--tools-off`, `--may-run`, `--from <tag>` to copy one), or with `--orchestrator` an orchestrator (`--models` its backing models, `--workers-models a,b`, `--ask <tags>\|none\|default`, `--parallel on\|off`); `edit` takes the same flags, and a shipped one `--put-back <fields>` or `--reset`; `--json-stdin` hands in the whole card as JSON (each model's effort, an orchestrator's per-worker overrides). `use <tag> on\|off` is the page's *Your agent may use it*, for worker agents. `remove` asks first (`--yes` does not). What the Library's page weighs is weighed here: a card that runs commands unasked, one more agent your agent may use by itself, and an orchestrator given more workers to ask or its file-editing workers side by side are your press while the desktop app runs. |
 | `filament library connectors` · `library skills` · `library plugins` · `library flows`, each `list`, `show` and the rest, with `--chat <id>` or `--project <folder, name or id>` (else every chat) | Connectors (MCP servers), skills and plugins at a place, and the saved flows, from the command line. `connectors add <name> --command <program> --args a,b` (the program alone; its arguments in `--args`, a JSON list where one holds a comma or starts with `--`) or `--url <address>` (`--type sse`, `--note`) adds one; its env and headers, which may hold keys, go on stdin alone (`--json-stdin`), and `show` never says their values; `edit` keeps what it does not name (env and headers by name, `null` taking one out; `--note ""` clears the note); `on`, `off`, `test` (connects and lists its tools), `remove` (on one that comes from beneath, the place's own switch). `skills add --path <folder>`, `--git <repository>` or `--make <name>` (added off, as on the page; `--on` turns it on where it is added), `skills write <name> < SKILL.md`, `on`, `off`, `inherit`, `update`, `remove`. `plugins` says where each is on (at `--chat` or `--project`, there), `plugins on\|off <id>`. `flows draft <key> --chat <id> <goal>` puts a saved flow in a chat as a draft, whose Start stays yours. Removals ask first (`--yes`). A connector added, changed (but for its note), switched on or tested, and a plugin switched on, are your press while the desktop app runs, as on their pages; sign-ins and installs stay the pages'. |
 | `filament set <setting> <value>` · `set <setting> --unset` · `settings show`, each with `--chat <id>`, `--project <folder, name or id>` or `--defaults` | A chat's settings as its own `/set` and `/settings` say them: one chat's, a project's chats', or your defaults for every chat that has not chosen its own, from its next request (`filament set model.effort high --defaults`). The setting is named as `/set` names it, its dotted name or an ending of it alone (an ending of several, or a group's name as `model` is, is said back with each it could mean), and its value typed as `/set` takes it. A project holds only its repository's own settings (`privacy.learn`, `privacy.index`…) and refuses the rest in words. `set model.name <model> --defaults` is the model new chats start on, Settings › General's *New chats start on*. On a chat whose turn runs, a change of `model.name`, `model.effort`, `model.fast`, `model.flex` or `model.window` says the switch that turn may follow; `--now` switches it at its next step (`--carry <form>`: what a move to another engine or account carries), as the card over the box does. `settings show` lists what is not Filament's default there, each with where it comes from; a setting or a prefix after `show` narrows it, `--all` lists every one. A change that lets agents do more unasked is refused here while the desktop app runs: it is your press there, as on the page. |
 | `filament open [console] [--no-open]` · `filament stop [--force]` · `filament restart [--force]` | Open the harness (or the console) in your browser, paired by a one-time link as this computer's own browser: Settings › Remote access lists its pairing, which a later one takes the place of, and Filament answers it as this computer, from here or an SSH tunnel's other end alone. The link opens at 127.0.0.1, and the page moves on to this Filament's own name under localhost (`http://filament-….localhost:<port>`) to pair there, so the browser's cookie goes to no other port of this computer; a browser that cannot open that name (Safari) is told so and pairs nothing. `--no-open` says the link instead, for a browser at a tunnel's other end (open it at the tunnel's own address and port). While the Filament app runs here, its tray's **Open in browser** does it, and `filament open` opens the pairing page, which asks for a code from the app's Settings › Remote access; with `--machine`, that machine's page asks for a code. `filament status` says the harness by `filament open`, and `filament setup` opens it so. Stop Filament once no turn runs (`--force`: now). The Filament app's is quit with the app — which asks where a turn runs —, as the app starts its Filament again whenever it stops by itself. `restart` stops it where something starts it again — the app, systemd, or a Windows host's scheduled task — and refuses one started by hand. Under systemd both go through `systemctl --user`, and under the task through its runner's stop file, so neither starts again what was stopped. |
@@ -219,10 +218,10 @@ did not type.
 | `changes-kept/` | The first files of a turn's changes card (`turns/`) and of a run's files card (`runs/`), where reading them from git took a second or more, so a restart shows them without reading git again: each kept while what it was read from stays as it was, up to 256 of each. A chat's go when it is deleted; a run's once unread for `observability.runEvents.retentionDays`, at the next start or the next one kept. An update of Filament reads each from git once more. Safe to delete: the next open reads git again. |
 | `desktop\` | Only where the desktop app ran: Electron's own profile, `windows.json` (where its windows were), `settings.json` (its own choices: notifications on or off) `server.log` (what its server printed, with the app's own `[desktop]` lines — a window whose page process ended among them; the older part kept once as `server.log.1`) and `memory.log` (every ten minutes a line of the app's processes' memory and the server's own census, and a line as the server ends; the older part kept once as `memory.log.1`). |
 | `config.json.broken-<time>` | Appears only if `config.json` was found unreadable: a copy is set aside and Filament refuses to start until you fix or delete the original. |
-| `<file>.v<version>.<when>` (`teams.json.v3.20261112T093005Z`) | Appears only where Filament found a file that another build of Filament saved at a version it does not read — your teams (`teams.json`), your agents (`agents.json`), a Space (in `spaces/`), the usage files, telemetry's: the file is set aside whole under this name before anything is saved over it, and that store starts with none. The build that saved it takes it back when it runs again, what the other build saved meanwhile is kept the same way, and nothing is merged; the log says each once. One whose name ends in `.kept` was set aside before the file in place was saved again: Filament reads the one in place, and the other is yours to keep or delete. |
+| `<file>.v<version>.<when>` (`agents.json.v2.20261112T093005Z`) | Appears only where Filament found a file that another build of Filament saved at a version it does not read — your agents (`agents.json`), a Space (in `spaces/`), the usage files, telemetry's: the file is set aside whole under this name before anything is saved over it, and that store starts with none. The build that saved it takes it back when it runs again, what the other build saved meanwhile is kept the same way, and nothing is merged; the log says each once. One whose name ends in `.kept` was set aside before the file in place was saved again: Filament reads the one in place, and the other is yours to keep or delete. |
 
 **A crash or a power cut leaves each file whole.** Every file Filament keeps here — `config.json`, `secret.key`,
-`devices.json`, `remotes.json`, `remote-sends.json`, `remote-threads-owed.json`, the usage files, your teams, agents, Spaces, skills, books and artifacts, the desktop
+`devices.json`, `remotes.json`, `remote-sends.json`, `remote-threads-owed.json`, the usage files, your agents, Spaces, skills, books and artifacts, the desktop
 app's machines and settings, a memory backup and a restore's databases, the service that starts Filament at login — is
 written beside itself, flushed to the disk, and only then put in its place. So a crash, a power cut or a forced
 shutdown leaves either the file as it was or the new one, never a file cut short or full of zeros: at worst the last
@@ -521,7 +520,7 @@ it, until they are back; Run on's Auto weighs the work on it as on any machine. 
 the left bar**, its **Left bar** pill in Settings › Remote access › Machines and `filament desk hide|show <machine>`
 (`filament desk` lists each); a move in one shows in the others at once. **Group by** gains
 **Machine**: This computer's projects first, then each other machine's under its name. Grouped by time, and in the
-Archived view, the other machines' chats show in Now alone; a thread, or a team on a chat's side, shows under its chat
+Archived view, the other machines' chats show in Now alone; a thread shows under its chat
 on its own machine. A chat of theirs under a project wears its mark there too — waiting for you, working — while Now
 is folded. Ctrl+Shift+[ and ] move through the chats the bar lists, another machine's shown in place as they come —
 not one whose machine does not answer. Another machine's page in the window lists
@@ -570,7 +569,7 @@ their chats:
   are off;
 - take words, pictures and documents, a model by its name alone (no `@` mode, `#` session or `$`), effort and a
   permission mode by its name — no other setting, no Allow, no mode switch or permissions sent with a turn, no memory loaded and no chat command (`/set`, `@mem`…):
-  each is refused, named; a chat made from theirs — a fork, a team's chat beside it — is theirs too;
+  each is refused, named; a chat made from theirs — a fork, a thread it starts — is theirs too;
 - run in the mode of the chat that sent them, a sub-agent's chat and a single command alike (else in that machine's
   own, Settings › Permissions › New chats start in), with memory off, their
   sub-agents' too: nothing of your other chats reaches them. What a chat asks waits there, and their device answers it by the asks route ([Admin
@@ -613,7 +612,7 @@ their chats:
   unasked, reads what you can;
 - act as you once **Full control** is on with Agents: the last pill on their device's line, which asks first in
   words that say what it crosses, and goes off with Agents. Their chats then run as yours do there: offered
-  Filament's tools that reach past a folder (artifacts, the Space, teams, flows, the browser, skills, the web), that
+  Filament's tools that reach past a folder (artifacts, the Space, threads, flows, the browser, skills, the web), that
   machine's MCP servers, skills and your instruction files, with memory as your chats have it, their sub-agents' too;
   in any folder but Filament's data folder, a home folder and a credentials folder among them; in the mode they start
   in, with *auto* as yours, command tasks and checks run and a brief's grants lift asks, as if **Without asking** and
@@ -666,7 +665,7 @@ here — the one that made that agents' device. That chat is the copy's: it work
 its turns hold the copy, and what it changed is read back to the machine that sent it, as a launch's change is. Their
 agents start no chat there, their own machine's included. Without Full control they run no command there and read
 nothing of it; with Full control on for that machine, its agents may run commands in your copy as anywhere here. A chat
-made from that chat — a fork, a rewound line opened as its own chat, a thread it starts, a replay, a team beside it —
+made from that chat — a fork, a rewound line opened as its own chat, a thread it starts, a replay —
 works in the copy too where its folder lies in it (a fork with a worktree of its own does not): its turns hold the
 copy, two turns at once keep it held until the last one ends, and it goes with the copy. A chat of the copy's moved to
 a folder out of it leaves the copy, and stays when the copy goes; moved back, it is the copy's again. Any other chat
@@ -907,8 +906,8 @@ sends nothing: its changes stay in that copy, its report saying what it changed,
 **What it asks.** Its chat on Studio starts in your chat's permission mode, which decides what asks there; in *auto*,
 with **Without asking** or **Full control** on there, nothing does, and without either *auto* asks as *edit* does. An ask shows in your chat
 as that sub-agent's ask, its words naming the machine (*On Studio, it asks to run …*), with **Allow** and **Deny**,
-or a question's choices. Only your press goes to Studio: never your agent, its tools or its sub-agents, a team's
-lead, a switch of this chat's mode (*auto* included), or words alone, which deny. Unanswered, it waits there until
+or a question's choices. Only your press goes to Studio: never your agent, its tools or its sub-agents, a
+switch of this chat's mode (*auto* included), or words alone, which deny. Unanswered, it waits there until
 you answer, someone at Studio answers it there (it then leaves your chat), or the stop. After a stop, a follow-up
 does not answer a pause still waiting there: that pause is shown to you first.
 
@@ -1346,7 +1345,7 @@ another folder or a worktree of its own, and a timer it sets or takes away, are 
 Where the plugin can't be written, or its hook goes unanswered, Grok Build goes on as its own rules say; a plugin
 Filament could not write is said on the chat's record.
 Its own sub-agents — `spawn_subagent`, and `workflow`, which runs many of them as one background job — take no switch
-over ACP that leaves them out of its tools, so where Filament's `agent` tool or a team stands in for them, and in a
+over ACP that leaves them out of its tools, so where Filament's `agent` tool stands in for them, and in a
 sub-agent's own session, each call of them is refused at its ask, its model told to launch with Filament's `agent`
 tool (a sub-agent: to do the work itself). In another machine's agents' chat what reaches past its folder into what is
 yours is refused the same way: its web search, the timers it sets or takes away, its feedback to xAI, the pictures and
@@ -1695,7 +1694,7 @@ commands, under this upstream's permission policy.
 
 ### Their own sub-agents and commit lines
 
-Where a chat gives its agent Filament's agent tool, or the agent leads a team, the agent's own sub-agent tool is off:
+Where a chat gives its agent Filament's agent tool, the agent's own sub-agent tool is off:
 its helpers are Filament's sub-agents, which the chat shows, waits for and applies. So it is in each of Filament's
 sub-agents, which launch none of their own. Claude Code's Agent and Task, Codex's sub-agents (all six of its
 multi-agent tools, `agents.enabled` off in the thread's config) and the `task` tool of Cursor's SDK go off for that
@@ -1829,12 +1828,11 @@ long it has run and npm's newest lines, with **Stop**, and a page opened meanwhi
 - Modes: `@agent`, `@plan`, `@ask` are mapped onto each agent's own mode ids (`acp.modeAliases`); an agent's own id
   works too (`@bypassPermissions`). The current mode is shown by a Filament chat's `/status` and on the request record.
   A mode in which the agent asks nobody is a chat's own model's to name: a sub-agent's model that names one — a
-  launch's, a pool's, a saved agent's, a team's — runs as its chat does unless that chat's own turns run in the same,
-  and its record says so; `@plan` and `@ask` are taken as named. A team beside a chat is refused a lead's model that
-  names a mode its main chat's own does not, and a thread one that names any. A route's own model counts as the name
+  launch's, a pool's, a saved agent's, an orchestrator's — runs as its chat does unless that chat's own turns run in the same,
+  and its record says so; `@plan` and `@ask` are taken as named. A thread is refused a model that names any. A route's own model counts as the name
   does: a plain name whose route sends it on as `…@bypassPermissions` sets that mode, and is weighed, held and
   refused as one named so. A turn held to reading — a `/plan`'s, a watcher's wake that reads, a turn of Filament's own
-  while a plan waits, a team's that changes no file — takes no mode from its model's name in which its agent asks
+  while a plan waits, a read-only orchestrator's — takes no mode from its model's name in which its agent asks
   nobody: its agent asks, so the hold hears every call, and its record says so.
 - Effort and the other model options: for Cursor, the words in the name (`-xhigh`, `-fast`, `-thinking`, a context
   size) are applied as Cursor's own model parameters through its session options, one call per parameter, because
@@ -2228,8 +2226,7 @@ that would be sent, without sending anything.
   names, the body size limit, log level, encryption of secrets, effort suffixes to advertise.
 - **Agent loop**: the agent loop's settings, from the schema, but those another page sets — the mode new chats start
   in and when Memory offers a rule (the harness's Settings › Permissions), how many agents run on a model at once
-  (Settings › Providers), the agents and teams your agent may use and how soon a sub-agent compacts (Library › Agents
-  and teams); a chat can override them on its Overview, under What it may do.
+  (Settings › Providers), the agents your agent may use and how soon a sub-agent compacts (Library › Agents); a chat can override them on its Overview, under What it may do.
 - **Observability**: how many requests to keep in memory, the log file, how much of each body to store (`none`,
   `summary`, `shaped`, `full`), the per-request body cap, live events.
 - **Alerts**: what Filament comes to find you about, as a banner on every console page and a line on the tray card.
@@ -2279,8 +2276,7 @@ In a chat Filament runs with an **API model** (Anthropic, OpenAI-compatible, Qod
 | `/cost` | Cost, durations, usage by model and cache statistics for this chat. |
 | `/help` | The list plus the model-name tricks. |
 
-In a chat Filament runs, the harness's, Filament answers more: `/set`, `/unset`, `/settings`, `/team` (with
-Settings › Experimental › Teams on; off, it says so, and `/team off` still works), `/graph`, `/autofit`, `/subagent` and `/btw` on any route, `/compact` on an API model, and `/autocompact` on a coding
+In a chat Filament runs, the harness's, Filament answers more: `/set`, `/unset`, `/settings`, `/graph`, `/autofit`, `/subagent` and `/btw` on any route, `/compact` on an API model, and `/autocompact` on a coding
 agent; the harness's own box reads `/compaction`, `/flow`, `/plan`, `/craft` and `/rewind` (§23). [COMMANDS.md](COMMANDS.md)
 lists them all. Anything else that starts with `/` is sent to the model or agent as text.
 
@@ -2292,7 +2288,7 @@ drawn as *Filament went on by itself — the goal's round 3 of 20*. It halts whe
 you: answer in the chat, then `/goal go`), when you press Stop, when you type `/goal hold`, when you write to the
 agent, or after 20 rounds or 2 hours, whichever comes first. A reply
 that ends `[goal: waiting]` — a background command it started will wake it, say — starts no round; neither does one
-while a sub-agent, a team or a coding agent's own task it started still works, or a wake is on its way: the turn that
+while a sub-agent or a coding agent's own task it started still works, or a wake is on its way: the turn that
 wakes it decides again. Threads it started at work hold the round too: a thread's letter wakes the agent, and that
 turn decides again (a thread still at work holds it still); where the last one ends with no letter, the round goes
 then. The 2 hours are read as every turn ends while it drives, one that waits for a wake too; the 20
@@ -2603,8 +2599,8 @@ computer too, where `server.loopbackTrust` is `token`: memory's tools, briefing,
   sign-ins), and the loop's per-tool switches (`loop.tools`, whose value written replaces one that may hold them off) —,
   for a chat (`/set` among them), a new chat or your defaults; switched off, it is not behind the key. So do
   **Parallelize tasks** switched on (your consent to your agent starting tasks on sub-agents by itself), and the
-  commands a saved agent runs without asking; one more saved agent your agent may ask by itself, or team it may send
-  (**Your agent may use it**, `subagents.ask`, `subagents.teams` — the same list again, a name taken out and a list
+  commands a saved agent runs without asking; one more saved agent your agent may ask by itself
+  (**Your agent may use it**, `subagents.ask` — the same list again, a name taken out and a list
   emptied are not behind it;
   your defaults' list is weighed against whom a new chat's agent may start now, the configuration's list under it); a
   folder added to those agents may work under (`agentLoop.roots`), or their list emptied; a
@@ -2628,7 +2624,7 @@ computer too, where `server.loopbackTrust` is `token`: memory's tools, briefing,
   key no longer asked (`server.requireAuth` off), a host name added to those a browser may reach Filament under
   (`server.allowedHosts`), and the web hands let reach this computer's own and the network's private addresses
   (`agentLoop.web.allowPrivate`); the Cursor SDK
-  installed; and a team's check named. One of these taken out, switched off or closed is not behind it, nor is a
+  installed. One of these taken out, switched off or closed is not behind it, nor is a
   coding agent installed from Filament's own list (`filament agents install`). So does what takes more than you gave:
   a chat filed under another project, whose rules, folders, hooks and servers become its own, and a Codex account's
   reset credit spent. So does an upstream tested that is not one Filament keeps, or that would start another program
@@ -2637,9 +2633,8 @@ computer too, where `server.loopbackTrust` is `token`: memory's tools, briefing,
   or a header's credential stays — the key would go there with its next request —, by the provider's own row, the
   configuration saved whole or a new provider that takes the kept key (a provider added with a key of its own, a path
   on the same host, a switch-off and a removal are not behind it); a Space of your own made reading more than its own
-  folder, or its reach widened (narrowed is not); a team your agent may send by itself made to change files, or — one
-  that changes files — given a lead or a worker it had not, or made or renamed under a name that list holds (one made
-  read-only, and a team not on that list, are not);
+  folder, or its reach widened (narrowed is not); an orchestrator given more worker agents to ask by itself, or its
+  file-editing workers side by side; a chat's orchestrator picked or left from a shell (`model.meta`);
   an archived project brought back, since what runs by itself in it goes again (archiving one is not, nor is a chat's
   own **Unarchive**); and `@mem confirm` or `@mem correct` typed into a chat for an always-allow offer, as its row in
   Memory is. In a
@@ -2837,11 +2832,10 @@ computer too, where `server.loopbackTrust` is `token`: memory's tools, briefing,
   files were undone, or the chat moved to another model — Retry sends the message again after it. A message you type
   yourself goes after the failed turn, with Filament's line on the failure between them; a coding agent's failed turn
   is sent again as its message, the agent holding its own session.
-- **A team's lead hears it in one line.** When a worker's run ends on its provider, its lead reads why in the
-  provider's words, where the worker's work so far is, and its choices: launch the brief again (on the next row of
-  the worker's list, at that row's effort), follow the worker up once the provider serves again (first, for a busy provider or a rate), or leave it and
-  tell you. The session's own agent hears the same of a background sub-agent. Nothing resumes on a timer: the lead
-  decides.
+- **The agent that launched it hears it in one line.** When a sub-agent's run ends on its provider, the agent that
+  launched it reads why in the provider's words, where its work so far is, and its choices: launch the brief again (on
+  the next row of the sub-agent's list, at that row's effort), follow it up once the provider serves again (first, for
+  a busy provider or a rate), or leave it and tell you. Nothing resumes on a timer: that agent decides.
 - **Slots at a provider.** A model whose **Agents at once** is set on its row under its provider (Settings ›
   Providers), or under its coding agent (Settings › Coding agents), runs at most that many agents at a time there —
   1 to 64; empty, no limit, and Filament caps nothing else (a price card's `maxConcurrency`, where an older configuration
@@ -2935,7 +2929,7 @@ longer kept is "Filament (its own calls)".
 | Requests say "cooling down" and go to a backup | The primary failed recently; the cooldown doubles with each failure. | Nothing, or press Reset on the health panel once the provider recovers. |
 | The health panel says "can't serve" | The provider said your account's allowance is used up, or refused your account or its key; sub-agents skip it, and its title gives the provider's words (§16). | Top up, or wait for the reset the pill counts down; fix the key in Settings; or press reset to try it again now. |
 | A turn says "waiting for a slot" | The model's ceiling at that provider is full: one its provider showed — learned from a 429 about your account's rate, or the requests limit in its rate-limit headers. A model's **Agents at once** counts agents, never these calls. The words name the ceiling, where it came from and what holds the slots. | Wait, or press Stop. A learned cap lifts by itself ten minutes after the last 429 — one the provider refused at the same number twice holds longer, then one more at a time — or press reset on the health panel. A second model on the chat's list, or on the agent's rows in Who runs on what, takes the agents that would wait. |
-| A team's worker card says "Waiting for a slot" | Every slot of its model is busy across Filament. It starts by itself once one frees. | Wait, or Stop it; raise the model's Agents at once on its row under its provider (Settings › Providers). |
+| A sub-agent's card says "Waiting for a slot" | Every slot of its model is busy across Filament. It starts by itself once one frees. | Wait, or Stop it; raise the model's Agents at once on its row under its provider (Settings › Providers). |
 | Filament will not start: "secret.key exists but is not a valid key" | The key file is damaged. | Restore it from a backup; without it the encrypted values cannot be read. |
 | The Memory page, the harness or a command says the archive "was written by another build of Filament" | This build opens an archive of its own version, and an older one its upgrade steps lead from — upgraded as it opens, a copy of it as it was kept beside it (`archive.db.v<version>.bak`), the log saying so; a step that fails leaves the file as it was, and says why. One older than the steps (written before version 17) or newer than this build is refused. Memory runs without it until then, and what needs it (the harness's tasks, the Memory page's lists, `/set`) says this instead. | From a checkout, run `npm run reset`: it keeps how Filament is reached, your upstreams and your routes, and starts everything else over. The installed app has no `npm run reset`: set memory's folder to a new, empty one (the console's Memory → Settings → Engine and folder) — a new archive opens there, without the old one's sessions and memories, and the old one stays as it is. |
 | Filament will not start: "config.json is not valid JSON" | A hand edit broke the file; a copy was saved as `config.json.broken-<time>`. | Fix the copy and put it back, or delete `config.json` to start from defaults (`secret.key` stays valid). |
@@ -3053,15 +3047,15 @@ kept.
 A chat that memory leaves out still runs under its own settings: its rules, its redaction, its permission mode and its
 other knobs hold as in any chat, and in a harness chat the commands you type (`/set`, `/compact` and the
 rest) act on its session. Memory's work stays away from every request the setting leaves out and from every call
-Filament makes for such a chat — the agent loop's, its sub-agents' and its team's, on any model — and a call on an
+Filament makes for such a chat — the agent loop's and its sub-agents', on any model — and a call on an
 excluded model is left out in any chat. Memory's own tools go with it: none on the loop's calls, none over Filament's
 MCP server to a coding agent. A harness chat keeps its own turns all the same — the history its model reads and what
 its page shows after a reload — but nothing of it is captured or learned, and memory finds none of its turns for
 another chat; an outside client's chat is recorded not at all. Filament's own tools stay the chat's, kept on its
-session: the task graph, pictures, artifacts, flows, teams beside it, the browser, coming back later, its MCP servers
+session: the task graph, pictures, artifacts, flows, threads, the browser, coming back later, its MCP servers
 and the folders it adds are offered as in any chat, to Filament's agent and a coding agent alike; the New Task board
-and Overview say memory leaves the chat out, and why. A team leads there as in any chat, on Filament's loop or on a
-coding agent, and memory stays out of its work: its workers' calls carry none of memory's tools, they are handed no
+and Overview say memory leaves the chat out, and why. An orchestrator leads there as in any chat, on Filament's loop or
+on a coding agent, and memory stays out of its work: its workers' calls carry none of memory's tools, they are handed no
 brief, and nothing is learned from their reports.
 Turning *enabled* off stops it for everyone: the archive still records every conversation, and nothing is recalled,
 learned or offered as a tool.
@@ -3446,7 +3440,7 @@ their tooltips. A folded project's head shows the marks of its chats there that 
 at work (turning ring), three at most, then how many more ("+2"). In **Now**, a row wears its
 maker's mark on a tile in the maker's colour, and each agent at work for the chat its own smaller mark, turning, on a
 line under it. Every other tile of a model wears the same mark, white on the maker's colour: the message box's model
-chip, the model picker's rows, the tune popover's head, the Team view's seats and the Changes pane's agents — a model a
+chip, the model picker's rows, the tune popover's head and the Changes pane's agents — a model a
 coding agent chooses itself ("default", "auto") its agent's maker's, a maker with no mark its first letter. The
 picker's search finds a model by that maker too: "anthropic" finds Claude Code's own model, "cursor" only Cursor's.
 **Ctrl+K** searches chats and actions —
@@ -3456,7 +3450,7 @@ or `may product`, and a row under **This chat** says where it stands now and wha
 makes it, for this chat only, the way its own control would (the line's chip, the tune popover, the model chip, Your
 agent may use); a value it has already, or one it cannot take, is a line saying why. Its **Settings** scope (Tab) shows
 what else to type, each example a press that types it. `/` in the box lists every command Filament answers, in groups:
-**Everyday** first (/btw, /steer-fork, /subagent, /status, /cost, /help, /flow, /plan, /craft, /team, /settings), then **Make room** —
+**Everyday** first (/btw, /steer-fork, /subagent, /status, /cost, /help, /flow, /plan, /craft, /settings), then **Make room** —
 /compaction, /compact, /autofit and /autocompact, each saying how it differs — then the rest
 under their own groups' names. **Ctrl+F** finds inside the open chat. With no folder open yet, the bar says **Open a folder to start** (Ctrl+O).
 A chat opened from the left bar opens on its **Chat** tab, whichever tab you left it on — Agents, Plan, a pane on top;
@@ -3476,18 +3470,13 @@ side that asks you, and an agent your agent started — or one you asked yoursel
 failed or was cut off (*Reviewer · for Fix the login bug*, in red: *failed: the connection was reset*) — pressing it
 opens its thread in the Agents tab, where **Retry** is, and the row goes once that thread is opened there (or once it
 runs again); a second failure brings it back. One stopped by you, by your agent or at a budget needs nothing of you,
-nor does one that started by itself; a team's worker is its lead's, and a graph task its graph's. **Working**: each chat whose agent runs, with its round and
-what it does now ("round 75 · running npm test"); a team in charge of a chat shows as its lead's row, its workers under
-it — one whose change waits for its lead to apply stays a line there (*Builder · build the cart · 2 files for its lead
-to apply*), and is a row under Needs you only once its lead is gone or the chat is back with your agent —, and what
-works for a chat shows the same way, a line each under its row in the order they started: the agents your
-agent started (*Explorer · Find every caller of login()*), those you started yourself — marked **yours** — and its
-teams on the side, whoever started them (*BugHunters team*, which opens the team's own chat). A chat whose turn is over
-while they work on stays here, *finished · 2 agents, 1 team at work* — or, where its agent waits for its own agents or
+nor does one that started by itself; a graph task is its graph's. **Working**: each chat whose agent runs, with its round and
+what it does now ("round 75 · running npm test"), and what works for a chat shows under it, a line each under its row in the order they started: the agents your
+agent started (*Explorer · Find every caller of login()*), and those you started yourself — marked **yours**. A chat whose turn is over
+while they work on stays here, *finished · 2 agents at work* — or, where its agent waits for its own agents or
 commands to wake it, *waiting for 2 agents*, its age counted from the turn that began its work (see *A chat's time in
-Now* under background commands); each line goes as its agent or team finishes. One
-of yours that asks you leaves the lines for a row of its own under Needs you until you answer it, and so does a team
-on the side whose lead asks you (*BugHunters team · for Fix the login bug*). A chat and the threads its agent started
+Now* under background commands); each line goes as its agent finishes. One
+of yours that asks you leaves the lines for a row of its own under Needs you until you answer it. A chat and the threads its agent started
 are one group: the chat's row first (*3 threads working*, counting every thread of it), each thread a line one step in
 under it, a thread's own threads right after it a second step in and never deeper — one further down says *Thread of …*
 on its line, as under Projects —, and each thread's agents at work one step further than it. While the chat rests on
@@ -3527,7 +3516,7 @@ them under it, and again to fold them; it stays as you leave it across reloads. 
 failed or finished since you looked stands as its own line — under its lead, saying *Thread of …*, where the thread
 that started it went into that line.
 
-**The Library** sits at the foot of the bar: **Agents and teams**, **Skills**, **Memory**, **Plugins & Connectors**
+**The Library** sits at the foot of the bar: **Agents**, **Skills**, **Memory**, **Plugins & Connectors**
 (one row, counting both) and **Artifacts**, each with its count, then **Accounts & limits**, which in place of a count
 shows a small bar for each coding agent account you have on, filled to its plan's fullest window (amber from 80% or
 while extra usage covers it, red once spent, an outline where nobody is signed in or the agent's program isn't on this
@@ -3537,48 +3526,32 @@ Past eight accounts it draws the eight nearest their limit; the figure still cou
 many can run, whose plan is spent and until when, who is signed out, and whose program isn't here. Its head folds it
 as Now's does: press **Library** and only the word stays, lit while one of its pages is open; it stays folded, across reloads, until you press it again. It holds
 what Filament keeps for you across chats, a page each, over the chat as Settings is; **Back to workspace** returns to
-the chat. **Agents and teams** is one page: every agent there is one card, and every chat
-can use it; nothing on the page starts anything — that is done in a chat. **New agent…** and **New team…** stand by
-its title. An agent's or a team's editor — New…, Edit, Make a copy, Duplicate — opens in a sheet over the page, which
-stays where it stood behind it: its name and a line at the head, its parts as groups of rows (a short label with a
-quiet line under it, the control at the row's end), and a foot that stays put with why Save waits, Cancel and Save.
-Esc or × with something changed asks *Discard the changes?* first; Cancel does not ask. On the left, three parts. **Teams** draws every team as a pod — an office table: its lead at the head with
-the crown, its workers seated around it, each with what this team asks of it, or one kind of worker stacked "× as many
-as needed" — in two groups, **They look and check** (they change no file) and **They build** (each worker works
-in its own copy; the lead puts the work together in your project folder), yours first in each. **Builders**, the
-team that ships to build, is one pod among them. A pod says *Reads
-only* or *Changes files*; its tick **Your agent may use it** is whether your agent may send the team by itself
-(BugHunters to start with); a grey line says what it runs on — a model where the team or its lead's card names one
-("Kimi K2 on the side — its card's"), else the rule at its shortest, "Lead: the chat's model · Workers: each one's own,
-else the lead's", the whole chain in its tip —, and its foot holds what a chat's message box takes to start it, pressed
-to copy it — `/team builders` for a team that builds, which puts it in charge, and `@bughunters` for one that looks
-and checks, which opens its Brief on the side —, the way through a chat's Agents tab in its tip. A
-worker is one card, seated in every team that uses it: the number on its seat says how many teams seat it, and
-pointing at it lights it in every pod. A seat may carry a name of its own, where a team seats one card for other work
-— Builders' Scout is a Reviewer, its Tester a Builder. Pressing a seat opens its card under the table: what this team asks of it,
-what it does and runs on there, the card's own words, **Edit its card**, **Make a copy**, and on a team of yours
-**Make a copy for this team**, which saves the copy and seats it in the card's place (the other teams keep the card).
-A pod shows in chips only what was set apart from the defaults — its check, and what happens when your agent sends
-it. The leads of the teams that ship live in their pod alone: their words and
-model are set there. **Agents** holds every other agent: each does what its level lets it — reads only, runs in its
-own copy, or edits in its own copy, its changes waiting for you — any of them can lead a team you make, and the same
-cards work in the teams: one list, every card the same — yours first, then the ones that ship, then **New
-agent…**. A team only points at the cards it seats, and a card a team seats says so on it (*in 4 teams*). A copy of
-Product is yours, a card among yours. An agent or a team of yours that the file keeps but cannot use now — one under a tag a shipped
-card took, or a team that seats a card Filament no longer ships — is listed under its part with why, which names the
-card that does that work now: nothing of it is converted. **Make a copy** gives such an agent a tag of its own, a
-team's **Edit** seats another card in the gone one's place, and **Delete** takes either away. A card's face says what it may do (*Reads only*, *Runs in its own copy*, *Changes files*), the
-teams it leads or sits in, what it sees and its models; pressed, it opens to its whole, with
-**Make a copy** and, on yours, **Delete**. Its foot holds **Your agent may use it** (Builder and Reviewer read *Your agent
-can always use it*) and **Edit**. Under the Agents, **Every sub-agent** holds what holds for each in every chat, those
-you start and those your agent starts: **Sub-agents compact by**, the most a sub-agent's context holds before it
-compacts, in thousands of tokens — 400K by default, 20K or more, or **No ceiling**, 85% of its model's window alone —,
-kept as you leave the field or press Enter. A sub-agent takes it as it starts and keeps it, so a change holds for the
-ones started after it. Its row says whether the value is yours, with **Reset**, as Settings' rows do. The right column: **How you use them — in a chat** — Ask (@ and its name: at a
-message's start for you alone, later in a message to your agent for its answer to go there too), Start one beside you
-(a chat's Agents tab › New agent, or your agent in your words), Put a team in charge, Send a team on the side, Pick its model (in
-your words, or `/subagent model=… effort=…`), and Your agent by itself: ticks here count in every chat, and a chat can
-change its own on its Agents tab; and **Coding agents' own**, the sub-agents Claude Code starts, which Filament shows but does not keep. **Skills** are
+the chat. **Agents** is one page, top to bottom: **Orchestrators**, **Worker agents**, then **Every sub-agent**;
+nothing on the page starts anything — that is done in a chat. **How to use them**, **New orchestrator…** and **New
+agent…** stand by its title. An editor — New…, Edit, Make a copy — opens in a sheet over the page, which stays where it
+stood behind it: its name and a line at the head, its parts as groups of rows (a short label with a quiet line under
+it, the control at the row's end), and a foot that stays put with why Save waits, Cancel and Save. Esc or × with
+something changed asks *Discard the changes?* first; Cancel does not ask. **Orchestrators** holds the ones you pick in
+a chat's model picker to lead it, Orchestrator and Bug Hunter and yours (*Orchestrators*, below): a card says
+its **Permissions**, its **Backing model** and what its workers run on. **Worker agents** holds every agent that can
+be asked or delegated to: each does what its level lets it — reads only, runs in its own copy, or edits in its own
+copy, its changes waiting for you —, one list, yours first, then a plugin's, then the ones that ship, then **New
+agent…** where none is yours yet. A copy of Product is yours, a card among yours. An agent of yours that the file
+keeps but cannot use now — one under a tag a shipped card took — is listed with why, which names the card that does
+that work now: nothing of it is converted. **Make a copy** gives it a tag of its own, and **Delete** takes it away. A
+card's face says what it may do (*Reads only*, *Runs in its own copy*, *Changes files*), what it sees and its models;
+pressed, it opens to its whole, with **Make a copy** and, on yours, **Delete**. Its foot holds **Your agent may use
+it** (Builder and Reviewer read *Your agent can always use it*) and **Edit**. Under them, **Every sub-agent** holds what
+holds for each in every chat, those you start and those your agent starts: **Sub-agents compact by**, the most a
+sub-agent's context holds before it compacts, in thousands of tokens — 400K by default, 20K or more, or **No
+ceiling**, 85% of its model's window alone —, kept as you leave the field or press Enter. A sub-agent takes it as it
+starts and keeps it, so a change holds for the ones started after it. Its row says whether the value is yours, with
+**Reset**, as Settings' rows do. **How to use them** opens, over the lists, how each is used in a chat: Pick an
+orchestrator (the model picker's Orchestrators tab), Ask (@ and its name: at a message's start for you alone, later in
+a message to your agent for its answer to go there too), Start one beside you (a chat's Agents tab › New agent, or
+your agent in your words), Pick its model (in your words, or `/subagent model=… effort=…`), and Your agent by itself:
+ticks here count in every chat, and a chat can change its own on its Agents tab; and **Coding agents' own**, the
+sub-agents Claude Code starts, which Filament shows but does not keep. **Skills** are
 how-tos every agent can use — Filament's own loop, Claude Code, Codex and Cursor: each is a folder with a SKILL.md and
 the files it points to. **Always on in** picks the place — All chats, or a project or a Space of yours — as *Applies
 to* does on Connectors, and your skills are listed in two sections: **Always on in** the place (how many, and about how
@@ -3638,8 +3611,8 @@ Settings page row by row, the setting behind each row and where a change reaches
 rewind, context and compaction), **filament-memory** (what it keeps, its tools, Settings › Memory row by row, backups
 and restoring one, importing chats from other agents), **filament-agents** (sub-agents, saved agents, envelopes and
 letters, the task graph), **filament-threads** (the thread tool's fields and limits, where a thread works, one on
-another machine, letters with its lead, the Threads pane, `filament threads`), **filament-teams** (a lead and its workers, a team in charge or on the side, its
-Brief, what it runs on, its result, making and editing one), **filament-flows** (asking for one with `/flow`, drawing
+another machine, letters with its lead, the Threads pane, `filament threads`), **filament-orchestrators** (a chat or thread an orchestrator leads,
+Orchestrator and Bug Hunter, its backing model switched mid-turn, what its workers run on, making and editing one), **filament-flows** (asking for one with `/flow`, drawing
 and changing a draft, boxes, gates and your reviews, Start beside your chat or In place, the flow's worktree, saved
 flows), **filament-tools** (the shell and its environment, background commands,
 come_back, connectors, plugins, skills, pictures, artifacts, the browser), **filament-spaces** (the board, apps,
@@ -3771,8 +3744,8 @@ the chats the bar lists. The lanes' cards are open on
 the page; beside their head one line says how many, and how many need you, work and stopped ("4 · 1 needs you · 1 at
 work"), else "all quiet". **Hide** folds the cards to that line and **Show** opens them; folded, the page opens them
 folded again while Filament is open. A lane shows its branch;
-the chat that leads it (the one that needs you, else the one at work, else the newest) with its model, or its team
-("Builders team · 3 workers"), and what it does now ("asks: which branch?", "working · read …/side.js", "idle ·
+the chat that leads it (the one that needs you, else the one at work, else the newest) with its model, and what it
+does now ("asks: which branch?", "working · read …/side.js", "idle ·
 3h"); the task it has ("Has: The left bar — rows say why"); what its folder holds against its base ("3 files changed,
 not committed · 1 commit not on main"); and the newest line its chats wrote in the logbook, else the newest line memory
 keeps of the chat. The other chats there are named under it. Its edge is orange while it needs you, blue while it
@@ -3955,7 +3928,7 @@ names it", "that chat's own model") —, which you may change; a model that cann
 nothing. **Get a second look** starts it: it reads what the command would change and answers in five lines (What it
 does, Production, What can go wrong, Way back, Verdict), saying what it reads and for how long while it reads; under
 its head, the model and provider it runs on, **What it was asked** (its task whole, folded) and **The Reviewer's card**
-(Library › Agents and teams, where the model a look runs on where you choose none is set) — a page of its own, so while
+(Library › Agents, where the model a look runs on where you choose none is set) — a page of its own, so while
 the look still reads it asks first: the sheet closes on the way, and the look stops before it ends. Refused, its line
 says why and you may choose another model. **Run** never waits for it, and Run or closing the sheet stops it; done with a
 check, the sheet offers no second look at what ran. The model the Reviewer runs on where you choose none: that chat's rows
@@ -4261,8 +4234,8 @@ when the routine would run. Each run is a new chat of the project, titled
 "Morning brief · Mon 27 Oct", its first message the routine's words: read-only, or in a new worktree where it writes.
 That message is Filament's, never yours: memory quotes none of it as your words, and it counts as no message of yours
 in the chat (when you last wrote, a goal's halt, the chats a message of yours opens to letters). So is an app's ask
-run in its Space. Neither is sent again from its chat, nor is a team's opening: there is no **Retry** under it or on
-its failure — **Run now**, the app's next ask or the team sent again starts another.
+run in its Space. Neither is sent again from its chat: there is no **Retry** under it or on
+its failure — **Run now** or the app's next ask starts another.
 In its lane it comes after your own chats once it ended (Also here), leading only while it works or asks you.
 Its row says *now: running since today 09:00* with **Open**, then *last: today 09:00 · done in 41 s*, the answer's first
 line and the next time; What happened says "“Morning brief” ran (09:00, 41 s): …". A run that fails turns its row's
@@ -4730,10 +4703,7 @@ agents wrote in. Under **Other chats in filament**, the worktrees the project's
 other chats write in, each with its branch and its writers. An agent that only read, or changed nothing, is not
 listed: the Agents tab has every agent. A click on a file opens its diff under it, one at a time: against its folder's
 last commit, or, in a copy whose work waits, the sub-agent's change. The line on top counts the agents writing, the
-files uncommitted in your folder and those waiting for your Apply; the tab's badge counts the last two. A worker's
-change that waits while its team leads the chat and its lead is at work is its lead's to apply: its copy says *2 files
-for its lead to apply*, and neither the line, the badge nor the tab's mark counts it until its lead is gone or the chat
-is back with your agent. The tab reads
+files uncommitted in your folder and those waiting for your Apply; the tab's badge counts the last two. The tab reads
 once as it opens, again on **Read again** (⟳; its tooltip says when it last read), at a turn's end, as a sub-agent's
 work moves, and every 30 seconds while it shows — never on each step of a running turn. A turn's files card, the branch
 chip's card's **Open Changes**, the `+N −N` under the box and the Files pane's **Show in Changes** open the tab, the file open where
@@ -4939,40 +4909,24 @@ again with your words — a Space's **New app** words come back in the Space's f
 and a new chat in another folder starts with its box empty, your words waiting for the Start of theirs. Pick another
 folder with words in the box and they go with you.
 
-The three questions sit in one card, each a row with its words on the left:
+The two questions sit in one card, each a row with its words on the left:
 
-- **Who runs it** — one agent, or a lead and its team (below).
 - **Works in** — where it changes files: this folder, another worktree, or a new one (above).
 - **Starts from** — your settings, then what you change below: its line says where the start comes from ("Your
   defaults for app."), and at its end how many changes you hold for this chat ("2 changed for this chat") with one
   **↺** that undoes them all. There are no presets: a new chat starts from your defaults, and what you change here is
   its own.
 
-**Who runs it.** *The agent itself* is the model you picked, with its hands; its line names that model. *A lead and
-its team* opens the list of teams, as the Library groups them: Builders; the teams that look and check; then yours,
-each with who leads whom. With a team
-chosen, the row bears its name — *Builders team* — and says who runs the session ("Run by
-Builders, with Scout, Builder, Tester, Reviewer"); its lead launches, steers and applies at
-once, and nothing is committed (see Teams, below). A team you chose
-here has the row's dot, and its **↺** gives the chat back to who the start says. Its workers run on a worker's own
-model where the team names one, else the Brief's pick, this chat's rows for its workers or the team's models for them,
-else this chat's rows for each worker's card, else its card's, else the chat's list on the Sub-agents card, below — as
-hard as its lead where a row says nothing. The Sub-agents card says it row by row, as Filament will run it: the lead,
-on the chat's model (*Chat's model*); each worker by its seat's name, its model under its maker's mark and whose it is
-(*Team seat*, *The Brief's pick*, *This chat's rows*, *Team default*, *This chat, for its card*, *Its card*, *Chat's
-list*, *Chat's model*), the whole in its hover; and the team's own models for its workers (**Team default**), where it
-names some, with whether a pick or this chat's rows come first. Under them: its lead may choose another model for a
-worker as it runs. Where
-no team can lead the task — no model chosen yet, a model Filament's loop does not run (its provider switched off), or
-the agent tool off on the Tools card — the second choice is off, and a line under the row says why. A start that asks for a team which cannot answer,
-a team you deleted meanwhile for instance, says so in orange, and the agent itself answers.
+**An orchestrator to lead it.** The model chip in the box has the picker's **Orchestrators** tab here too: one picked
+leads the chat from its first message, on the model behind it (see *Orchestrators*), and the Sub-agents card's **Who
+runs on what** says what its workers run on, row by row, and whose each row is (*Orchestrator* for its own).
 
 **The first request.** Under the questions, what the model will get with your message, measured against its window,
 as you type, and where it compacts: Filament's agent prompt, your instruction files, skills, tools,
 memory and your message, each a part of the bar, the compaction line notched on it. Memory's part is striped because
 it is a ceiling: the briefing and recall are built from your first message. Past the line it turns orange (there is
 nothing to compact yet), past the window red, and it says so. Under the bar: who builds the request (Filament's agent
-loop, a team's lead, a coding agent), what the agent's prompt tells it about where it runs (the system, the shell its
+loop or a coding agent), what the agent's prompt tells it about where it runs (the system, the shell its
 `bash` tool uses, the timezone and the git branch), and the MCP servers whose tools join once they connect on the first
 turn. With no model to answer, **Connect a model** opens the console's catalogue.
 
@@ -4994,12 +4948,10 @@ The cards, each with its value at its head's end ("9 tools", "On · 3 memories",
   answered, red where it failed, none where it was never tested. The link under them opens that list. A family of tools you
   changed has its dot and ↺ on its name: ↺ puts that family back as the start has it, and keeps your other changes.
 - **Sub-agents**: whom the main agent may ask, which saved agents run by themselves in this task, the
-  models they and a team's workers run on (**They run on**: this chat's list, in your order, each row a model, its
+  models they run on (**They run on**: this chat's list, in your order, each row a model, its
   account and how hard it thinks — the first with room under its model's limit taking the next agent; to start with,
-  one row, *Your chat's model*, at the main agent's effort; with a team chosen to run it, the team's rows above, see
-  *Who runs it*, and this row reads **Everyone else runs on**: the agents it asks, and a worker its team and its card
-  name no model for), **Who runs on what** (each agent's and each team's lead's
-  and workers' rows for this chat, before Library's; **Use the default** drops them), what they see,
+  one row, *Your chat's model*, at the main agent's effort), **Who runs on what** (each agent's rows for this chat,
+  before an orchestrator's and Library's; **Use the default** drops them), what they see,
   and whether they get their own worktree and their own memories.
 - **Skills**: the skills on where the chat starts, a switch each: off holds it off for this chat alone; which are on
   for all chats or a project is Library › Skills'. A skill your message tags as `$name` or `/name` is the agent's to
@@ -5019,8 +4971,8 @@ why: the loop's switches for what its own tools do — files, commands, the web'
 (with its client bridge native, Filament's Read, Write, Edit, Bash, Glob and Grep stand in for its own). What reaches it
 works as for the loop: the permission mode, memory, the instruction files and **Also tell it…** — each file its own
 program does not read is given in its context, so it ends up with the loop's set, none of it twice —, the
-chat's skills, memory's and its team's tools, the switches of what Filament hands it under **From Filament** — the
-browser, pictures, artifacts, the Space, teams and flows —, the MCP servers, the agents Filament launches for it, and its
+chat's skills, memory's tools, the switches of what Filament hands it under **From Filament** — the
+browser, pictures, artifacts, the Space, threads and flows —, the MCP servers, the agents Filament launches for it, and its
 compaction, whose row is its own way to make room. The
 first request's figure counts only what Filament adds. A model answering as plain chat (one whose provider is switched
 off, which the loop does not run) has the tools, the sub-agents, the skills and the instructions greyed the same way.
@@ -5097,7 +5049,7 @@ command waiting on a prompt nobody answers ends — and the agent hears that it 
 no button.
 
 **A coding agent's long commands.** Claude Code, Codex and Cursor get Filament's `background_command` in a harness
-chat (and as a team's lead). Its words tell the agent to use it for every command that can take more than a minute —
+chat. Its words tell the agent to use it for every command that can take more than a minute —
 a test suite, a build, an install — instead of the foreground or its own background option. Claude Code's own
 background tasks are off in such a chat; Codex's own (`exec_command` with `write_stdin`) and Antigravity's
 (`run_command`) stay, as no setting of theirs parts their background from their shell, so the words alone ask for
@@ -5135,7 +5087,7 @@ out, and a note on what to check or do then (a deploy to settle, a CI run, a usa
 has passed, Filament starts a turn of the agent's in that chat with its note. Where a turn of the agent's still runs
 then, Filament's own agent gets the note at its next step, Claude Code with Filament's hook after its next call (where
 your Claude settings let its hooks in), and another coding agent in a turn of its own as that turn ends — or at once,
-in that turn, where it waits on its sub-agents or its team's workers, as a command's end and a watch's lines reach it
+in that turn, where it waits on its sub-agents, as a command's end and a watch's lines reach it
 there too. One per chat: a new one replaces the one set before. While it waits, the status capsule says **Comes back** at its
 time, with "tomorrow" after a time on the next day, and its popover has **Cancel** — a view-only device's page says
 the time without it. The time is Filament's clock's: a
@@ -5143,11 +5095,10 @@ computer that sleeps through it comes back to the chat within a minute of waking
 Filament keeps it: one whose time came meanwhile comes as Filament starts, by the rules of *What a chat was owed comes
 after a restart*. The chat's own agent has it, Claude Code, Codex and Cursor in a harness chat too, while the chat's
 **Come back later** switch is on (the Tools card, `come_back` in `loop.tools`); a coding agent whose chat switched it off
-after its session opened is told so when it calls. A sub-agent, a team's lead and a chat of another machine's agents
+after its session opened is told so when it calls. A sub-agent and a chat of another machine's agents
 go without it. Where Filament's tools reach Claude Code as a chat's own agent or a sub-agent, it is opened without its
 own timers: `CronCreate`, `CronDelete`, `CronList` and `ScheduleWakeup` lived only in its process, which Filament
-stops once it has gone 90 minutes unasked, and on a restart, so a wake it set further out never came. A team's lead
-keeps them: no come-back stands in for them there.
+stops once it has gone 90 minutes unasked, and on a restart, so a wake it set further out never came.
 
 **A secret the agent needs.** An agent that needs an API key, a token or an app's secret asks for it with `secret`, on
 a card in its chat, never in words: what you type there goes to Filament alone, and no model, chat, run or log sees it.
@@ -5159,7 +5110,7 @@ is tested at its provider first, and one it refuses is not kept, the card stayin
 signs in with its key as its account's sign-in does. **Not now** keeps nothing, and the agent may not ask for that one
 again in the same turn. The agent reads only whether it was kept and whether it works. One card a chat at a time. The
 chat's own agent has it, Claude Code, Codex and Cursor in a harness chat too, while the chat's **Ask for secrets**
-switch is on (the Tools card, `secret` in `loop.tools`); a sub-agent, a team's lead and a chat of another machine's
+switch is on (the Tools card, `secret` in `loop.tools`); a sub-agent and a chat of another machine's
 agents go without it, and a coding agent may not ask for its own sign-in, which only you change. The card is answered
 in its chat: the desk's inbox and `filament` on the command line send you there. What it cannot keep from an agent: a
 coding agent's commands read the keys it runs with, as they always do, and an app's commands get its secrets in their
@@ -5212,12 +5163,7 @@ are, and one never read says why. Nothing is switched off or paused, and what a 
 message you send in one of its chats is taken as in any chat, and brings no project back; your own **Run now** runs a
 routine or a watcher still, and your own **Refresh**, **Read again** and a button you press read and run a dashboard's
 still, while an agent's Run now, its read of a dashboard, its press of a button and its run of an app's tool are
-refused. A team you sent beside one of its chats works to its end, and its switches then act on nothing by themselves:
-**Hand its result to your agent** starts no turn of your agent's and **Check it with BugHunters first** sends no
-BugHunters — its card says *Filament tried to hand it to your agent when the team ended and could not (the chat's
-project is archived, and Filament starts no turn in it by itself): your agent has not seen it*, and **Send to your
-agent…** and **Verify, then send…** still do it on your press; a result that comes while a turn of that chat runs is
-still handed into it, and the same holds beside a chat you archived. **Unarchive** (Settings › Archived chats) brings
+refused. **Unarchive** (Settings › Archived chats) brings
 the project back: its routines run at their next times — the ones that passed are not made up —, its watchers listen
 again and wake once with what had waited, its dashboards' watches look again a little after, and its chats are woken
 as any chat by what comes from then on; what waited for a chat's agent rides that chat's next turn.
@@ -5246,7 +5192,7 @@ restart ended the commands it watched, it tells the agent so and asks where its 
 **A chat's time in Now, across the turns it is woken for.** A chat's work counts from the turn that began it, through
 every turn its agent ended while something whose end wakes it still ran — one of its background commands, a sub-agent
 working for it (a task of its graph too), a background task of its coding agent's own (Claude's `run_in_background`
-shells and agents), a team beside it whose **Then notify** is on, a thread its agent started that works or waits for
+shells and agents), a thread its agent started that works or waits for
 your answer, whose letter wakes it — and the turn that end woke: the waits between them count. A thread's turn that
 begins while the chat rests with nothing else open begins its count then. So a chat whose agent started a build thirty
 hours ago and was woken an hour ago says the time since the first turn in Now's age slot — *1d*, not the *1h* of the
@@ -5289,8 +5235,8 @@ of its own:
   back after it (`<open>`), and after Filament's loop folds its own turn;
 - after Claude Code, Codex or Cursor compacts its own context in the middle of a turn: in one block with the rest of
   what the compaction may have lost — its task graph as it stands (where it stands on it, or the ask to weigh and close
-  one left open with all done), the skills it had loaded with Filament's skill tool, by name, a lead's team, and the
-  envelopes still sealed — at the agent's next tool step in that turn, where it takes words while it works, or with
+  one left open with all done), the skills it had loaded with Filament's skill tool, by name, the orchestrator's words where one
+  leads the chat, and the envelopes still sealed — at the agent's next tool step in that turn, where it takes words while it works, or with
   the next words Filament sends it in that turn anyway (a report, a note of yours, the reminder of an envelope still
   sealed), whichever comes first; where neither comes, or it takes no words mid-turn, and after the agent compacts its
   session outside a turn (Compact now, the way own), with its next turn's first prompt, in place of where it stands
@@ -5306,15 +5252,11 @@ of its own:
   (a turn's start, a compaction's block) or since a done named it — again each 20 minutes while one stays sealed, a
   thread's letter and a sub-agent's report alike. The request record says which it was;
 - at the start of the turn after one that failed — a limit reached, a provider that refused it, a loop that threw, in
-  Filament's loop or a coding agent's, with no backup on its route to serve it — while sub-agents of its, or its team's
-  workers, were at work:
+  Filament's loop or a coding agent's, with no backup on its route to serve it — while sub-agents of its were at work:
   the list as each of them stands now, once, its first line what the turn failed on and how many were at work. One
   still at work where the turn failed says so — *it works on m, where your last turn failed — m says this account's
   allowance is used up — and may stop on the same* —, and so does its row on the Plan's Still open card; a graph task's
-  sub-agent there has a line of its own, and so has a worker of the team that leads the chat, whose team's own words
-  say nothing of the failure — *worker sa_… ("Map the parser") of your team: still working on m, where your last turn
-  failed — … — and may stop on the same; its report comes to you* —, while one of its workers on another provider is
-  not named. Where it failed is the provider whose word ended the turn, and each coding
+  sub-agent there has a line of its own. Where it failed is the provider whose word ended the turn, and each coding
   agent or provider's model of its route that failed before a backup took it, by its account — or, where its plan's spent window meters the
   model apart, as Antigravity's groups are, by the models that stop with it; a model the provider refused is matched by
   the name the provider receives it by. One that failed since is listed as failed, with its error; one that finished
@@ -5329,8 +5271,7 @@ anything on its prompt — refused as sent, or at its plan's wall —, or an age
 carries nothing of Filament's, leaves the list for the next turn to say. The start of a turn on its task graph is kept
 the same way — the turn counted on a running task, a task left idle said once —, for a coding agent and for
 Filament's loop, once the provider answered its first request; and so are the files a coding agent read that changed
-since. A team's lead hears its team in its own words, so its list leaves the team's workers out — all but one at work
-where its last turn failed, said as above. A sub-agent keeps its
+since. A sub-agent keeps its
 own commands after Filament folds its context; a sub-agent on a coding agent runs none of Filament's, so it has
 nothing to hear.
 
@@ -5338,7 +5279,7 @@ A task's change that waits is listed as long as it waits — a ready one, a drop
 to an earlier task graph the chat has since closed or replaced — each with its ways out: apply it, mark it applied where
 it came into your folder another way, or leave it. The agent can dismiss a line that no longer holds (its envelope
 tool's `dismiss`), which is then left out of what it is told until what the line names changes — and only an agent
-with that tool is asked to: a coding agent that neither leads a team nor launches Filament's sub-agents reads the list,
+with that tool is asked to: a coding agent that launches none of Filament's sub-agents reads the list,
 the block after Filament's summary and a switch's handover without the ask; a change it dismisses
 still waits in **Changes**, and its answer says so, with how a mark ends that. The **Still open** card on the Plan page
 counts what the agent dismissed in its head (*1 dismissed*) and folds those rows above what was left behind, each with
@@ -5362,8 +5303,7 @@ open beside its graph (*Also still open, beside your graph: …*), up to three t
 agent first, what runs by itself last — without the graph's own sub-agents (but a dropped, failed or done task's change
 that still waits, which the graph says no more), what it dismissed, or what the folder holds
 for you; the rest are counted, and the agent's next turn starts with Still open whole, once (a later done of the same
-turn names them as new instead), and a done of the turn that started so names none of that list again. A team's lead's
-done says none of it, as it says no Next: the list is the main agent's; nor does an item ticked done as it was added, which ended no work. A list in an
+turn names them as new instead), and a done of the turn that started so names none of that list again; nor does an item ticked done as it was added, which ended no work. A list in an
 answer's tail stays that short: the groups of tasks that meet over files, too, three at most and the rest counted. A
 checklist's tick says its parts in one order, for Filament's own agent and a coding agent alike: what moved, then a word
 on its own tasks at work at once, what comes next, how the work stands — and, below, what Filament started and what else
@@ -5439,7 +5379,7 @@ launch says so — the Reviewer, one launched with *May* lowered to reading — 
 was held to a mode, that turn's): in a chat in Full access its read, grep and glob reach anywhere, and its commands
 that only read run wherever they read; in *edit* and *ask* such a command outside the folder asks you, on its card when
 you launched it, and one your agent launched says in its report what it would have run; in a chat in *read-only* it
-reads inside the folder. A team that changes no file (BugHunters) in charge of a chat reads the same way: its lead and
+reads inside the folder. An orchestrator that changes no file (Bug Hunter) leading a chat reads the same way: it and
 every worker it launches change nothing, and read where the chat's mode lets your agent read. `bash` is different by
 nature: it runs a real shell with *your* user rights, starting in the folder, so a command can `cd ..` and reach anything you could reach. It does not inherit your environment whole (next
 paragraph). A long output keeps its tail, where errors live, and the whole of it goes to a temp file that is deleted
@@ -5621,8 +5561,7 @@ with several servers fills the sheet with each in turn, saved one by one. *Test*
 lists its tools and stops it, and says in words what went wrong: a command not on the PATH, a program that ended (with
 its last lines of output), a 401 from the server, no answer in 15 seconds. An environment value or a header whose name
 looks like a key or a token (`GITHUB_TOKEN`, `Authorization`) is kept sealed on disk and is never shown again, logged
-or put in a record: the sheet shows it as set, with Replace. Apps you connect to Filament bring their own servers, and a
-team's lead gets none; its workers do.
+or put in a record: the sheet shows it as set, with Replace. Apps you connect to Filament bring their own servers.
 
 *Import from other apps*, beside Add connector, reads the servers Claude Desktop, Cursor and Codex already have (their
 `claude_desktop_config.json`, `~/.cursor/mcp.json` and Codex's `config.toml`), on this computer, only when pressed.
@@ -5961,7 +5900,7 @@ while a SessionStart hook of that plugin is still on there. A coding agent's cha
 language server* under the coding agents): every agent's SessionStart and UserPromptSubmit hooks, and Claude Code's
 other hooks where its session runs Filament's.
 
-*Its agents* are on Library › Agents and teams after yours, each marked *from <plugin>*, read from its files: no Edit
+*Its agents* are on Library › Agents after yours, each marked *from <plugin>*, read from its files: no Edit
 or Delete — **Make a copy** makes one yours to change. Its tool list sets what it may do: only reading tools, reads
 only; a tool that writes files, edits in its own copy; others such as Bash, runs in its own copy; no list, edits in
 its own copy. What its list leaves out is switched off (the shell without Bash, the web without WebFetch, MCP servers
@@ -6009,10 +5948,12 @@ but its screenshots are files in the temp folder, outside the project, which the
   pick one the chip says which ("from Settings › Permissions until you change it"). A pick is that chat's alone: the
   next new chat starts where your settings say again. Under *auto* (Full access) the chip's shield is red, and the whole
   chip — and Overview's Permission row — turns red only while a turn runs, when the agent acts without asking. While a
-  team that changes no file is in charge of the chat (BugHunters), the chip reads *Read-only* whatever the chat's mode,
-  as every turn its lead answers only reads: its tip names the team and the chat's own mode, its menu says the same in
-  a line at its head and still sets the chat's own mode — the one your agent has again after **Back to your agent** —,
-  and Overview's *What it may do* says *only reads while BugHunters is in charge* under its title. In every
+  read-only orchestrator leads the chat (Bug Hunter), the chip reads *Read-only* whatever the chat's mode, as every
+  turn it answers only reads: its tip names the orchestrator and the chat's own mode, its menu says the same in a line
+  at its head and still sets the chat's own mode — the one the chat has again after **Standard agent** or an
+  orchestrator that edits —, and Overview's *What it may do* says *only reads while Bug Hunter is its orchestrator*
+  under its title. A chat started read-only in a folder it shares (a read-only orchestrator's thread or flow box) reads
+  so whatever its orchestrator or mode. In every
   mode a command that only reads runs without asking, such as `ls`, `grep` or `wc` on the project's files, after a `cd` into
   one of its folders too, piped through `cut`, `sort`, `uniq` or `tr` as well (never `sort -o`, nor `uniq` with a second
   file or an option after its file, either of which it writes), and with a glob in an option's value
@@ -6054,7 +5995,7 @@ but its screenshots are files in the temp folder, outside the project, which the
   substitutes, moves to another folder, runs over more than one line, holds a `;`, `|`, `&`, `<` or `>` in its quotes,
   or is not shown whole on its card (a secret blanked); nor on a sub-agent's or a worker's question, or in a chat
   another machine's agents started. It lifts the question and nothing more: a deny rule, an ask or a review rule,
-  *read-only* and a team that changes no file still hold. A chat keeps up to 100 such commands, across a restart; a new
+  *read-only* and an orchestrator that changes no file still hold. A chat keeps up to 100 such commands, across a restart; a new
   chat and a fork start with none. The question and your answer stay between you and Filament: the model reads its call answered by its
   result, in later turns too, so the provider's cache holds across the pause. Under the modes, the chip's menu lists the
   session's **Remembered rules**: the commands always allowed in this chat first, then what *Always allow* remembered
@@ -6135,7 +6076,7 @@ but its screenshots are files in the temp folder, outside the project, which the
   fork's copy. In a chat on Codex the fork is a fork of its thread, opened as the thread was, so it reads Codex's cache
   too: in Codex's read-only sandbox, whatever it asks to run or change refused, with Filament's own tools that only
   read. With no turn running, while a turn waits for your answer, in a chat on another coding agent, on Claude Code
-  where its own settings keep Filament's hooks out or it leads a team, or on Codex where its thread runs none of
+  where its own settings keep Filament's hooks out, or on Codex where its thread runs none of
   Filament's hooks, `/steer-fork` is refused and stays
   in the box, and *Weigh aside first* is not in the menu. The message's bubble reads
   *Weighing this aside*. A correction of the work at hand (stop that, the file is elsewhere) reaches the agent at the
@@ -6195,8 +6136,8 @@ but its screenshots are files in the temp folder, outside the project, which the
   into one row (Explore, Changes, Terminal), and so do calls of mixed kinds, in words: "Read 3 files and ran 2
   commands". Each turn's footer has Copy, Fork, Retry and Details (the turn's numbers, what Filament did, Explain this
   request), and at its far end a **Reviewed** chip where a watcher read the turn (Watchers). A turn Filament began
-  for something else — a watcher's wake, a thread's brief, the first message of a routine's run, an app's ask or a
-  team — has no Retry there. A coding agent's turn
+  for something else — a watcher's wake, a thread's brief, the first message of a routine's run or an app's ask —
+  has no Retry there. A coding agent's turn
   that was counted under more than one model says so: its model reads "+1",
   and the Details' **Ran on** row names each.
 - **A long turn**: an earlier turn's work (its thoughts, its words between calls, its cards) is read when you scroll
@@ -6206,7 +6147,7 @@ but its screenshots are files in the temp folder, outside the project, which the
 - **A page open all day**: it keeps the chat you are in and the four you looked at last; an older one it lets go of,
   once nothing of it lives only in the page (no turn of its own running, nothing queued or waiting for your answer), and
   reads it again from its session when you open it — on the view you left it on, its opened cards open.
-- **When something fails**, one card says it, the same in the conversation, on an agent's card, in the Team and Plan
+- **When something fails**, one card says it, the same in the conversation, on an agent's card, in the Agents and Plan
   views and in an agent's thread: what failed in a line, what to do about it, and **Show details** where the provider or
   the agent said more underneath. A wait before the model is asked (a summary being written, memory recalling or noting)
   offers **Send without it**, and its tooltip says what that wait gives up.
@@ -6245,13 +6186,11 @@ but its screenshots are files in the temp folder, outside the project, which the
   have without the restart.
   Three rules are the start's alone, and weigh only what it gave back. A chat you last wrote in over a day ago is
   given it all back but not woken — unless a come-back its agent set came due within the day. Only your own messages
-  count, not Filament's turns (a routine's run, an app's ask, a team's opening, a thread's brief, a watcher's turn or
+  count, not Filament's turns (a routine's run, an app's ask, a thread's brief, a watcher's turn or
   its guidance among them) nor another
   machine's agents'; a chat that kept no moment of yours counts from its newest turn that Filament did not start by
   itself, and one with no turn of yours at all — a routine's run, an app's ask, a thread — from when it began. With
-  **Go on after a restart** off, the start goes on with no chat. And a
-  team's chat or a flow's team box is not woken for what it kept: it waits for your **Resume…**, or the flow's **Go
-  on**. In a chat the start does not go on with, a come-back or an idle check-in it armed again wakes nothing as its
+  **Go on after a restart** off, the start goes on with no chat. In a chat the start does not go on with, a come-back or an idle check-in it armed again wakes nothing as its
   time comes either: it waits for the chat's next turn, which carries it. What comes after the start — a letter,
   another agent's report, a command's end, your Apply or Accept — wakes such a chat as it would any chat, and what was
   held rides that turn; bringing the chat back from the archive lets go of the hold too. Your Stop of a command, and
@@ -6259,26 +6198,24 @@ but its screenshots are files in the temp folder, outside the project, which the
   halts for its time instead of sending its round, and the agent hears why at its next turn.
 - **Chat, Overview, Agents and Plan**: once the session exists, tabs in the header — at its centre, or at its left
   while the sidebar shows — switch between the
-  conversation, **Overview**, the **Agents** view and the **Plan** view (Alt+1, Alt+2, Alt+3 and Alt+5; Alt+4 opens
-  Agents on the team). A pane you pop out of the right bar adds a tab after these, in any chat, a new one too, until
+  conversation, **Overview**, the **Agents** view and the **Plan** view (Alt+1, Alt+2, Alt+3 and Alt+5). A pane you pop out of the right bar adds a tab after these, in any chat, a new one too, until
   you put it back (see *The panes* below). The Overview tab shows only while Overview is on screen — the dashboard
   icon under the box or Alt+2 brings it — and for half a minute after you leave it, for Chat or any other view. The Plan tab
   shows while the session has a task graph; a checklist alone has its card in the conversation and the status capsule,
-  which opens the Plan view all the same. Plan shows the plan full size, the agent's or a team's lead's, on one page: its task graph
+  which opens the Plan view all the same. Plan shows the plan full size, on one page: its task graph
   while the agent last planned on it, or while its checklist is the steps of a task there (see *Your agent's
   checklist is on the graph*), else the checklist it keeps now — a graph from before is a press away (**Show the
   graph**, **Back to the checklist**). **Beside the chat** puts the page in the right bar, next to the conversation,
   and the Plan tab then shows Chat: the page is in one place at a time, and the pane's **Back to its tab** brings it
-  back; Agents holds everyone who works for the chat — the agents you or your agent asked, a
-  team in charge or on the side with its workers under it — each as a row (see *Agents
-  beside the main one* and *Teams* below). The composer stays under Chat and Plan, and under the team in charge on
-  the Agents tab, so you steer and answer from any of them; elsewhere Agents has its own box, for the agent whose
+  back; Agents holds everyone who works for the chat — the agents you or your agent asked, an
+  orchestrator's workers among them — each as a row (see *Agents beside the main one* below). The composer stays under
+  Chat and Plan, so you steer and answer from any of them; elsewhere Agents has its own box, for the agent whose
   thread is open; what your own agent does, and its Stop, stay with the chat. The Plan tab counts what is open ("3/7"); the Agents
-  tab what works for the chat or needs you — your agents at work, a team's workers or its lead, the teams on the side —
+  tab what works for the chat or needs you — your agents at work —
   its dot blue while they work and orange while one asks you, else the answers you have not opened. While
   another view shows, the Chat tab's dot says the agent works (blue) or waits for your answer (orange). The address
   carries the view (`#/task/<id>/overview`, `#/task/<id>/side`, `#/task/<id>/plan`; an old `#/task/<id>/team` opens
-  Agents on the team), so a reload or a link lands on it.
+  Agents), so a reload or a link lands on it.
 - **The status capsule**, first in the row under the message box, says what the chat is doing in a few words, and is
   gone while nothing runs or waits: *Needs you · 2* in orange while the turn or an agent asks you something (with how many others work), *Making
   room · 42%* while a compaction runs, *Working | step 12* while a turn runs (how long on hover: the live line keeps
@@ -6287,9 +6224,8 @@ but its screenshots are files in the temp folder, outside the project, which the
   in grey *Still open | 2* when nothing else shows: a sub-agent's change that waits for the agent to apply it, or a
   sub-agent that failed and whose thread you have not opened yet (its title says which).
   Press it for the goal, the plan, the agents at work, the coding agent's own tasks, the commands, what is **Still
-  open** — a row each that opens its thread; a team's workers are the Agents tab's —, the changes and the terminals,
-  with **Open Agents** at its foot. A team's workers are the Agents tab's, not the capsule's, and a team in charge has the
-  band over the chat (see *Teams*). **Appearance › Chat
+  open** — a row each that opens its thread —, the changes and the terminals,
+  with **Open Agents** at its foot. **Appearance › Chat
   status** can float the status over the chat instead; the capsule then stays away.
 - **The live line** stands under the running turn and says what it does now: *Working · acting · step 75 · 17m 23s*,
   the one place the turn's clock ticks,
@@ -6410,7 +6346,7 @@ is signed in to it and its program is on this computer, as its agent, its CLI or
 since comes back at the page's next look at the accounts, or at once with **Check now** in Settings → Coding agents.
 
 Filament's own tools reach it whole: each is marked to load up front, so Claude Code, which otherwise holds a server's
-tools by name until its model looks one up, has the visuals, the artifact, the Space, the team, thread and flow tools and
+tools by name until its model looks one up, has the visuals, the artifact, the Space, thread and flow tools and
 the browser in front of it as Filament's own agent has them. Codex, which loads no tool up front for that mark, is asked
 it in its thread's entry for Filament's server (`omit_tools_from = ["deferred"]`), so its model has them in front of
 it too, and reads the server's own words on them (who Filament is, what its tools are for) beside them; the servers of
@@ -6676,9 +6612,8 @@ needs with Filament's `envelope` tool, `{"picture": "<its name>"}`, and reads it
 what and when — so an answer with four large mocks costs a line until the agent wants one, and then that one alone.
 A name that matches none lists this chat's pictures, newest first; one whose code is no longer kept says so. Its
 work reads *Opened a picture* and the name. Claude Code, Codex and Cursor open them the same way, over Filament's
-tools; an agent without the envelope tool reads the names alone. A team beside the chat's result names the
-pictures its lead and its workers drew in that turn the same way (*The team drew …*), and a flow's end names its boxes'
-(*Its boxes drew …*), each box's line counting them; your agent opens them by name as it opens a helper's. A flow's box
+tools; an agent without the envelope tool reads the names alone. A flow's end names the pictures its boxes
+drew the same way (*Its boxes drew …*), each box's line counting them; your agent opens them by name as it opens a helper's. A flow's box
 card counts its pictures beside its artifacts.
 
 **Pictures from Claude desktop.** A Claude Code chat made in Claude desktop's Code tab can hold pictures drawn with
@@ -6957,7 +6892,7 @@ Reviewer, a copy of the main agent — each work in tabs of their own in the cha
 its tab, named for it in the pane ("Product"), and its calls work there and nowhere else; it lists, opens, shows and
 closes its own tabs, and the main agent's stay the main agent's. The tab the pane shows is yours: clicking Product's
 tab shows you its page and moves no agent, and the address, Back, Forward and Reload work on the tab you see. **Take
-over** holds every agent of the chat; **Give back** tells each. Your yes to a site in Edit mode holds for the chat, whoever asked; a team's lead's yes to one of its workers holds for that team's workers alone — the worker's question says which yes holds for whom — and ⋯ lists it with the team's name. At 8 tabs, a new one closes the tab used longest ago of another agent beside the main one that is at rest and
+over** holds every agent of the chat; **Give back** tells each. Your yes to a site in Edit mode holds for the chat, whoever asked. At 8 tabs, a new one closes the tab used longest ago of another agent beside the main one that is at rest and
 not shown, and tells it so; the main agent's tabs are never closed. Claude Code, Codex and Cursor drive it too, through
 Filament's MCP server (its `browser` tool, listed while the chat's switch is on) — the main agent and the agents it
 sends: looking runs; acting is refused in read-only, runs in Full access and, in Edit mode, asks once a site on the
@@ -6974,21 +6909,19 @@ A session has one **main agent**: the one that answers your messages. Beside it 
 a **card**: a tag, a name, one line on what it is good for, a paragraph on how it thinks, what it may do, its models, and
 what it sees of the session. There is one kind of agent: you ask any of them, and it does what its card's level
 lets it, whoever asks — it answers, and where its level allows it works in its own copy of the project. Any of them
-can also lead a team you make or work in one. Six ship with Filament. Four are yours to ask: **Product**
+can also work for an orchestrator (see *Orchestrators*). Four ship with Filament, yours to ask: **Product**
 (is it worth building, its smallest version, and where it lives on the page), **End user** (would I find it, and what
 would annoy me), **Builder** (it builds and fixes, and writes and runs the tests that prove it) and **Reviewer** (it
 reads and judges, changing nothing: it maps code, reviews a change, hunts bugs and checks claims). Builder and
 Reviewer are also your agent's own two kinds of sub-agent, `builder` — the one it launches when it names none — and
-`reviewer`, so it may use them in every chat. Two are part of their team: the leads of Builders and BugHunters,
-named for their team; their words and model are set on that team's page, and they are not asked alone, offered in
-the **@** list or put in a flow — the team is. A shipped card's paragraph is a working brief for its job: what that job looks for, what it reports and what
+`reviewer`, so it may use them in every chat. Beside them ship two orchestrators, Orchestrator and Bug Hunter, which
+lead a chat rather than being asked. A shipped card's paragraph is a working brief for its job: what that job looks for, what it reports and what
 it never does. Every agent that ships sees nothing of the session, so a second opinion, or a worker's answer,
 is its own and not the main agent's again: each starts from its question or task, what the asker puts with it and the
 project it reads itself, and says what it was not shown instead of guessing it. Its **Edit** sets it to see the
-session folded, or your agent's context window; one launch may hand it more too. **Library › Agents and teams** lists them on one page, beside the **Teams** built from them
-(see Teams, below): the **Agents** (one list: yours first, then the ones that ship, then **New agent…**); a shipped team's own lead lives in its pod. An agent's name is its own: no other
-agent or team may have it, and a save that would clash is refused in words. A card says which teams it leads or sits
-in, and its tick **Your agent may use it** is whether your agent may use it by itself. A shipped card is yours to
+session folded, or your agent's context window; one launch may hand it more too. **Library › Agents** lists them on one page, under the **Orchestrators**: the
+**Worker agents** (one list: yours first, then the ones that ship, then **New agent…**). An agent's name is its own: no other
+agent may have it, and a save that would clash is refused in words. A card's tick **Your agent may use it** is whether your agent may use it by itself. A shipped card is yours to
 change in place, every part of it but its tag: its name, what it is good for, how it thinks, what it may do, its
 tools, its models, what it sees and the commands it runs without asking. In its **Edit** a
 part you changed carries a *changed* mark and **Put back**, which gives it back as it ships; **Put back all**, at the
@@ -7027,34 +6960,31 @@ They are the same agents whether the main agent is Filament's own or a coding ag
   loses nothing. As they ship, Product and Builder edit in their own copy — Product asked for a PRD writes it there,
   and the file waits on its thread —, End user runs in its own copy and keeps nothing, and Reviewer reads only: asked
   to fix a bug, the Reviewer says it reads only and reports. An
-  agent asked a question may answer and change nothing; its level is the only limit, not the way it was asked. One
-  that leads a team has your agent's tools under the session's permission mode (see Teams). A call can lower a card's
+  agent asked a question may answer and change nothing; its level is the only limit, not the way it was asked. A call can lower a card's
   level, never raise it, and every level stays under the session's permission mode.
 - **Commands it runs without asking.** A card that works in its own copy can carry a short list under **May do ›
   Runs without asking**, one command a line (`npm test`, `node --test test/money.test.js`). Where it works in its
   own copy, a command a line covers, as written or followed by more words, runs without asking you, whoever called
   it: you, the main agent, or itself. Its thread says "ran on its card's grant `npm test`". Never an install, a step
   that cannot be undone or a bare program name: the editor refuses those. A command that reaches your folder, a
-  deny or ask rule of yours, and a read-only session still win. A team's brief can add commands of its own beside the
-  card's. A card that only reads has none, and the list is empty unless you write one.
+  deny or ask rule of yours, and a read-only session still win. A card that only reads has none, and the list is empty unless you write one.
 - **Its models, first choice first, each at an effort.** A card names its models in order: its editor's **Model** has
   a *first* and each *then*, each with how hard it thinks beside it (*The main agent's* until you pick one), and the
   card reads "Claude Opus 5.5, then Claude Fable 5.1". A launch runs on the first that can run now and has room; where
   one cannot run (signed out, its plan used up, not served there), has no room, or its provider fails the call, the
   next takes over at its own effort, unless one was picked for the launch — never once the run has acted (ran a
   call that may change something). Which
-  models an agent runs on is the first of these that is set: what you pick when you start it (the Brief, New agent, a
-  model named) → this chat's own rows for it (**Who runs on what**, below) → its team's or its own card's in Library →
-  this chat's list → the main agent's model, at the main agent's effort. A team's lead in charge runs on your chat's
-  model, like your agent; beside your chat, on this chat's rows for its lead, else its team's lead models, else its
-  card's, else your chat's model. **This chat's list** (the setting `subagents.pool`, the chat's own alone — no list
+  models an agent runs on is the first of these that is set: what you pick when you start it (New agent, a model
+  named) → this chat's own rows for it (**Who runs on what**, below) → this chat's list → where an orchestrator leads
+  the chat, its row for that agent, then its **Default worker models** → its own card's in Library → the main agent's
+  model (an orchestrator's backing model), at the main agent's effort. **This chat's list** (the setting `subagents.pool`, the chat's own alone — no list
   is every chat's) is models in your order, each at an effort: a launch takes the first with room, and the next one
   takes an agent where the one before is full; to start with, it is your chat's model alone, at the main agent's
   effort. A model's room is its **Agents at once** on its row under its provider (Settings › Providers) or its coding
-  agent — empty, no limit; Filament caps nothing else, neither a chat nor a team. A list written with a count on each
+  agent — empty, no limit; Filament caps nothing else. A list written with a count on each
   row ("GLM-5.3 × 4 · GLM-5.3 Flash × 3") is read as an order; the counts say nothing. The list is for your agent's
-  helpers, your threads and a team's workers, where nothing comes before; the task
-  graph's tasks under your agent run on your agent's own model. Its chip stands in the Agents tab's gear
+  helpers and your threads, where nothing comes before; the task graph's tasks under your agent run on your agent's
+  own model, and under an orchestrator on its workers' models. Its chip stands in the Agents tab's gear
   (**Agents run on**, with a meter of this chat's agents at work) and on the Start board's Sub-agents card (**They run
   on**), and nowhere else. A chip shows its list in a line, with where it comes from, and opens it: add a model, move
   it earlier or later, take it out, set how hard each thinks. Each row shows the model's price, and under it why it is
@@ -7065,15 +6995,10 @@ They are the same agents whether the main agent is Filament's own or a coding ag
   this chat's own, and its head says so once a row differs. **Use the default** clears it.
   Where you ask an agent that names no model, on the line over the box or in the Agents tab's New agent, the model named
   is the one a launch would take now: the first row from the top that can run and has room.
-- **Who runs on what.** In the Agents tab's gear, and folded on the Start board's Sub-agents card: each agent, and
-  each team's lead and workers, with what it runs on in this chat and whose that is — *This chat*, *Library*, *Its
-  card* (a lead's), *Everyone else* (this chat's list), *Its lead's*, *Main agent*, *The Brief's*; its head says how
-  many are set here. A chip opens the same editor as the list; a change is this chat's own (`subagents.byCard`,
-  `subagents.byTeam`) and comes before Library's, and **Use the default** drops it. The team in charge has no lead
-  line: its lead is your agent. A team's workers with no models of their own run on each worker's card first, then this
-  chat's list — beside a chat with no list of its own, on its lead's model; a worker the team names a model for keeps
-  it; and the Brief's pick for the workers of the team in charge comes first, until another team or your agent takes
-  the chat (`/team` with the same team keeps it). A row of its workers that says no effort thinks as its lead.
+- **Who runs on what.** In the Agents tab's gear, and folded on the Start board's Sub-agents card: each agent, with
+  what it runs on in this chat and whose that is — *This chat*, *All workers (this chat)*, *Orchestrator*, *Library*,
+  *Everyone else* (this chat's list), *Main agent*; its head says how many are set here. A chip opens the same editor as the list; a change is this
+  chat's own (`subagents.byCard`) and comes before an orchestrator's and Library's, and **Use the default** drops it.
 - **Name the model in words.** Tell the main agent what to run a sub-agent on as you'd say it: "spawn Kimi K3 on
   OpenRouter at high", "a reviewer on GPT Sol from Codex". Its agent tool takes a **model**, as Filament lists it
   (`moonshot/kimi-k3`) or as you'd say it ("Kimi K3": spaces, dots, dashes and case don't matter); a **provider**
@@ -7107,15 +7032,15 @@ They are the same agents whether the main agent is Filament's own or a coding ag
   click on the question, opens both whole. The main agent hears
   nothing of the question or the answer until you send it; memory learns nothing from it either.
 - **Name one in a message to your agent**: its tag later in the message (`fix the login, then @reviewer check it`);
-  the **@** list offers your agents and teams there too, its head *For your agent to use*. Nothing starts at Send:
+  the **@** list offers your agents there too, its head *For your agent to use*. Nothing starts at Send:
   the message goes to the main agent with a line of Filament's ahead of your words — you want it to use the Reviewer
   here, with its agent tool, when the work is ready for it, and to say in its answer if it does not — and the line
   over the box says so before you send (*For your agent to use: Reviewer · nothing starts at Send*). Your message
   says *for your agent: Reviewer*, and its `@reviewer` is the Reviewer's chip, not a file's. If the turn ends without
   your agent launching it, the turn says so: *You named @reviewer; it was not used*. A note sent while a turn runs
-  works the same, and whom it names is counted at that turn's end. A tag no agent or team holds (`@qa`) is held
+  works the same, and whom it names is counted at that turn's end. A tag no agent holds (`@qa`) is held
   once: *No agent is called @qa*, the nearest names offered — pick one, or press Enter again to send it as written.
-  A team's tag works the same way (see *Teams on the side of a chat*). An @ in code, in an address or in a path
+  An orchestrator has no tag to name: it leads a chat or a thread (see *Orchestrators*). An @ in code, in an address or in a path
   (`@src/app.js`) names nobody. To start an agent at once with your words, use **New agent** on the chat's Agents tab.
   A coding agent as your main agent (Claude Code, Codex, Cursor) reads the same line.
 - **The main agent asks one by itself**: tick **Your agent may use it** on its card in Library (Builder and Reviewer
@@ -7128,59 +7053,50 @@ They are the same agents whether the main agent is Filament's own or a coding ag
   though it is not in **Your agent may use**: it does what the main agent asks of it, at its card's level, seeing of
   the session only what its card says (Product and End user, as they ship, nothing), so the
   main agent gives it what it needs and leaves its own leaning out. One your message does not name
-  stays out of its reach, unless that row lets it ask that one on its own. A name inside a longer one does not count: *the Lint Patrol team* names that team, not
-  a card called Lint. A name that matches none of your agents is refused, and the main agent is told where they
+  stays out of its reach, unless that row lets it ask that one on its own. A name inside a longer one does not count: *the Lint Patrol card* names that card, not
+  one called Lint. A name that matches none of your agents is refused, and the main agent is told where they
   are, so it can ask you.
 - **Hand over a change**: an agent can be handed a change as a patch, so nobody pastes a diff: what the running turn
   changed so far, the last turn's change, everything uncommitted, or everything since a commit, tag or branch
   (`@reviewer since:v1.2 anything risky?`).
 - **How many at once**: each model's own **Agents at once**, across your chats, on its row under its provider or its
-  coding agent — empty, no limit; no chat and no team has a number of its own. A launch with no room on any of its
+  coding agent — empty, no limit; no chat has a number of its own. A launch with no room on any of its
   rows is refused in words — every model of its list at its limit: wait for one to finish — and your draft stays. Each
   launch tells the main agent how many run and how many wait for a slot.
 
 **The Agents tab** (Alt+3; Alt+A opens it on New agent, and in a task with no message yet says that a side question
-reads the session) is the place for everyone who works for the chat: yours, your agent's, a team in charge or on the
-side with its workers, the task graph's, and a coding agent's own. Each agent
-is a **thread**; a team is a row with its workers under it.
+reads the session) is the place for everyone who works for the chat: yours, your agent's (an orchestrator's workers among them), the
+task graph's, and a coding agent's own. Each agent is a **thread**.
 
 - **The list** on the left, headed **Agents** (its tooltip: *Everyone working for this chat*) and a count beside it
   (*2 need you · 1 at work*; with neither, how many are done), with **New agent** under its head, groups them by what
-  each needs of you: *In charge of
-  this chat* (the team that leads it, its workers under it), *Needs you* (it asks you something, or its changes wait for
-  **Apply**), *Working* and *Done*. In each part the newest comes first, agents, teams and flows together, by when
+  each needs of you: *Needs you* (it asks you something, or its changes wait for
+  **Apply**), *Working* and *Done*. In each part the newest comes first, agents and flows together, by when
   each began its newest work; past the newest six done, the rest fold under **Earlier**. A row wears its role's
-  glyph on a tile (a team its crowned portrait, in its colour), its state in the tile's corner: a turning ring while it
+  glyph on a tile, its state in the tile's corner: a turning ring while it
   works, an orange *!* when it asks you, a green arrow with changes to apply, a red cross when it failed. Beside it
   stand what it was asked and how long it has run or took. Under them: the mark of the maker whose model it runs on;
   a small tag of who started it where your agent did not: *yours*, *your agent — you named it* where your message named
-  the card, *in charge*, *on the side*, its team (*Builders team*), *task t3* for the task graph's, *by itself*, or
+  the card, *task t3* for the task graph's, *by itself*, or
   *Claude Code's own*; the one fact that matters now, in its state's colour: while it works, the call it is in (*read
   src/core/pool.js*); *wants to run npm test* while it asks you; *answered*, *sent*, *2 files to apply*, *stopped*,
   *failed* or *cut off*; and its cost. A done row stands quiet, in gray. A flow's row stands in its part as an agent's,
   a bar under it for each of its steps: green done, blue at work, orange where it waits for you, red failed, gray
-  stopped, faint not begun. A team's row says what it does now (its lead asks you, its workers at
-  work, stopped before it finished, what it found and whether your agent has it); a worker's line opens its
-  thread, or a team on the side's board. Pressed, a team's row shows its pane: the team in charge's (see *Teams*),
-  with the composer under it, or a team on the side's board or card alone. At the list's foot, under a head of their
-  own (*Teams and flows*, or *Teams* or *Flows* alone), stand **Your agent's work** while your agent has sent agents of
-  its own (see *Flows*), **Teams** — *Put one in charge of this chat, or send one on the side* — which opens what a team
-  is and every team, and **Flows**. Where your agent started
+  stopped, faint not begun. At the list's foot, under the head *Flows*, stand **Your agent's work** while your agent
+  has sent agents of its own (see *Flows*), and **Flows**. Where your agent started
   threads, a quiet line under the list, *This chat also has 3 threads · 1 needs you* (its threads' own among them),
   opens the Threads pane: a thread is a chat of its own, not a row here (see *Threads*). In a narrow window the list
   folds into a menu in the bar over the thread. With nobody yet, the list says *Nobody works for this chat yet*, and
   what New agent does.
 - **Delete, for cleanup.** Right-click a row, or press **Delete** on it, and its menu holds one red item. **Delete
   thread…** takes an agent's thread off the chat: what it was asked and what it answered, a report kept aside for you,
-  and its changes not yet applied (the confirm counts them). **Delete team chat…** takes a team on the side off, with
-  its own chat and its lead's and workers' threads; one whose lead asks you is stopped first. **Delete flow…** takes a
-  flow off with its boxes' threads and its teams' chats; its worktree and branch stay. Each asks once, and cannot be
-  undone. What already reached your agent stays in the chat, and the chat's own marks of a team say only that one was
-  sent. Something at work is not deleted: the item is there but off, saying *It is at work: stop it first* (a flow:
-  *It has not ended*). A thread the task graph still asks for, a box's team chat alone, the team in charge, a worker's
-  line and a coding agent's own agent have nothing to delete here.
+  and its changes not yet applied (the confirm counts them). **Delete flow…** takes a flow off with its boxes'
+  threads and chats; its worktree and branch stay. Each asks once, and cannot be
+  undone. What already reached your agent stays in the chat. Something at work is not deleted: the item is there but off, saying *It is at work: stop it first* (a flow:
+  *It has not ended*). A thread the task graph still asks for, a box's chat alone and a coding agent's own agent have
+  nothing to delete here.
 - **The gear** beside the list's title (narrow, in the bar over the thread) opens **Agents in this chat**: *Overrides
-  for this chat only. Every agent and team starts as Library › Agents and teams sets it; a change here holds in this
+  for this chat only. Every agent starts as Library › Agents sets it; a change here holds in this
   chat alone, and Use the default on its row takes it back.* A dot on the gear says some of them are this chat's own.
   It holds **Your agent may use**, opening its menu for this chat and saying *as in Library* or *this chat's own*;
   **Who runs on what**, unfolded (see *Who runs on what*, above); then **Agents run on**: this chat's list on a chip
@@ -7192,11 +7108,11 @@ is a **thread**; a team is a row with its workers under it.
   model*), the meter and *2 of 8* (with no limit, *1 at work*), whose press opens this sheet; it sets nothing itself.
   The sheet's foot has
   **Reset all for this chat** where any is the chat's own — every one of them dropped at once, Library's holding
-  again —, **Edit defaults in Library** and **Done**. A team's workers run on the list where nothing comes before; the
+  again —, **Edit defaults in Library** and **Done**. The
   tasks of your agent's own graph run on your agent's model instead (see *Side by side* under the task graph).
 - **List or Tiles**, two glyphs beside the list's title (narrow, in the bar over the thread). *List* is one agent's
   thread. *Tiles* shows every agent at
-  work for the chat at once, a tile each — yours, your agent's, a team's and its coding agent's own — those that
+  work for the chat at once, a tile each — yours, your agent's and its coding agent's own — those that
   ask you first, orange-edged. A tile's head is its row's: its role's glyph with its state in the corner (a turning
   ring at work, an orange *!* where it asks you), what it works on and how long it has run, and under it its maker,
   its model at its effort and who started it where your agent did not. Then what it asks you with **Open the ask**,
@@ -7207,25 +7123,19 @@ is a **thread**; a team is a row with its workers under it.
   **Open beside** (a glyph) and **Stop**. A press on the tile, or on its title, opens its thread. Nothing on a tile
   starts an agent; you answer an ask in its thread. **Open beside** puts a thread in a tile beside the chat, where the
   chat stays in view.
-- **New agent** opens a new thread: *Ask an agent, give one a job, or send a team. Your agent keeps working, and hears
-  nothing unless you send it.* **Quick starts** stand on top: **Catch me up** (Reviewer, with its own question in the
+- **New agent** opens a new thread: *Ask an agent. Your agent keeps working, and hears nothing unless you send it.* **Quick starts** stand on top: **Catch me up** (Reviewer, with its own question in the
   box: what happened since your last message), **Review my last change** (Reviewer, handed the last turn's change
   and nothing of the conversation, so it judges the change apart from the reasoning behind it) and **Try it in a
   copy** (Builder, in its own copy). Catch me up, Try it in a copy and Ask show the agent the session folded — Catch
   me up is a live copy of your agent instead while its cache is warm. A quick start is a choice, never a send: nothing goes until you
   press Send, the question is yours to change first, and words you already wrote stay; pressed again, it gives way to
-  Ask. Without one, New agent begins on Ask: Reviewer, reading only. **Who** stands under them: every saved agent, then
-  every team (each with its crown, Builders among them), a card each with its glyph, its name and what it is for (two
+  Ask. Without one, New agent begins on Ask: Reviewer, reading only. **Who** stands under them: every saved agent, a card each with its glyph, its name and what it is for (two
   lines; the whole on hover), four across (two where the column is narrow), the one chosen ringed in blue and ticked;
-  *Agents in Library* (*Agents and teams in Library* with Teams on) at its head opens where they are saved. A card
-  picked is the same pick as the chip at the head of the box, whose menu holds *Agents* (one list), *Teams: a lead and
-  its workers*. Every agent and team gets a card, so a long list pushes the box down and the page scrolls. An agent
+  *Agents in Library* at its head opens where they are saved. A card
+  picked is the same pick as the chip at the head of the box, whose menu holds *Agents* (one list). Every agent gets a card, so a long list pushes the box down and the page scrolls. An agent
   you pick starts at its card's level — Product edits in its own copy, the Reviewer reads only — and the *May* chip lowers it for this one
-  thread; any agent may be a live copy of your agent. **How**, for a team: **On the side…** or **In charge…**, its usual
-  way marked, each opening the team's Brief with your words, where Send starts it; Send or Enter here opens it on
-  the usual way. Over the box a line says what the team runs on as its Brief opens on it — *Its lead on Claude Opus
-  5.5, max · its workers on GLM 5.3 Flash (then 1 more), as hard as its lead · reads only* — and *as last time* where the Brief keeps
-  your last run's picks; its models and how hard each thinks are picked in the Brief.
+  thread; any agent may be a live copy of your agent. An orchestrator is no card here: it leads a chat or a thread
+  (see *Orchestrators*).
 - **The chips under the box** each open a menu: the model (the picker your chat's box has: by provider, each model
   with its window, its price and the levels it takes, a coding agent's plan on its tab), the effort ("Max"), "Sees this session and the running
   turn · 38k", "Read only", "Answer stays with you" and More. *Sees* picks how much of the session the agent reads —
@@ -7264,7 +7174,7 @@ is a **thread**; a team is a row with its workers under it.
   its row does, beside the agent's glyph on a tile that wears the row's state (a turning ring at work, an orange *!*
   while it asks you, a green arrow with changes to apply, a red cross failed). Under the task, chips name the agent it
   runs as, its model with the level it thinks at ("GLM-5.3 at max") behind its maker's mark, where it edits and who
-  started it ("Asked by you", "Builders team's worker"); the rest follows in quiet words. At the head's right stand
+  started it ("Asked by you"); the rest follows in quiet words. At the head's right stand
   **Stop** while it works and, in the Agents tab, **Open beside**, which puts the thread in a tile beside the chat. Changes that wait for
   **Apply** stand out in green. Under the chips one line says how it stands: its state with its time on a tinted pill
   (*Running 7m 20s* in blue, *Waits for you* in orange while a call of its waits for your answer, *Finished 6m 12s* in
@@ -7276,14 +7186,14 @@ is a **thread**; a team is a row with its workers under it.
   where it compacts marked on the ring, then *14% · 136k of 1M · compacts at 40%* — the share, its count (a coding
   agent's own, as each of its model calls says it; *≈* where Filament estimates it), and where room is made in the
   middle of its work, as a share of that window. It moves as the agent works. An agent on the side compacts at 85% of
-  its model's window, and never past 400,000 tokens unless you set otherwise (Library › **Agents and teams** › **Sub-agents
+  its model's window, and never past 400,000 tokens unless you set otherwise (Library › **Agents** › **Sub-agents
   compact by**), so 40% of a 1M window; Filament's own agent makes room there by itself, and Claude Code and Codex are
   handed that line and do. The gauge turns orange nearing the line and red past
   it (*past its line at 40%*), adds *compacted twice* once it has, and says the figures whole on hover. An agent that
   takes no line — Cursor, another ACP agent — shows its share and count alone: it makes room at a point of its own.
-  The Team tab's cards say the same on their ring. Its box asks the same agent again: it is told what happened in the session since.
+  The Tiles' cards say the same on their ring. Its box asks the same agent again: it is told what happened in the session since.
   Words you send while it still works reach it at its next step, as in the chat; whoever launched it is told too —
-  the main agent for one of its own, a team's lead for its worker — and nobody else for one you launched yourself.
+  the main agent for one of its own — and nobody else for one you launched yourself.
   Words its run cannot take then are held over the box, go by themselves when it answers, and **Take back** returns
   them to the box. A question the agent has for you (a command it needs your yes for) stands over the thread's box
   with **Allow**, **Always allow** and **Deny**. An agent that ended before it reported — its loop failed, its
@@ -7397,481 +7307,123 @@ meanwhile; once the agent ends, the card is hidden again. A card also leaves the
 has reached the main agent, and when you open the finished agent's thread (in the Agents tab, or in front beside the
 chat), where its answer stands whole. The chat menu brings it back as any hidden card, and one brought back stays.
 
-### Teams
+### Orchestrators
 
-Teams are an experimental feature, off until you turn on **Settings › Experimental › Teams**. Off: no team starts and
-nothing offers one. The Library's page is **Library › Agents**, with no New team… and no Teams part; a chat's Agents tab,
-its New agent, the message box's @ list and + menu, Overview, the New Task board, the welcome tour and New flow offer no
-team; your agent has no `team` tool; `/team` answers that teams are off, and `/team off` still gives a chat back; a
-team's card offers neither Verify nor Resume…; a saved flow with a team box is not offered, and a flow already running
-fails at a team box it reaches. A chat set to be led by a team is answered by your agent, with a note that says so, its
-setting kept for when teams are on again; a team's own chat keeps its lead. A team already at work finishes, its
-automatic check by BugHunters included where it asked for one, and its card, its Stop and its result stay, as does the
-team work in your chats. Your teams and their settings stay as they
-are. Switching it writes each chat's tools anew once, at its next message. On, everything below is offered.
+An **orchestrator** is a card with words of its own, how it leads, that runs on a real model or coding agent: its
+**backing model**. It plans the work, hands it to **workers** (ordinary sub-agents it launches with the `agent` tool),
+and checks what they bring before it applies it. Two ship:
 
-A **team** can answer the session instead of your agent: a **lead** on the session's model, which plans the work, briefs
-it and checks it, and the **workers** it hands the work to. Both are saved agents (Library › Agents and
-teams), any card in either seat, and the lead launches as many of one worker as
-the work needs.
-The lead has your agent's tools too, under the session's permission mode: it briefs a worker by default, and does a
-piece itself only where that is the better call — one smaller than its brief would be, such as a one-line fix, the
-glue between its workers' changes once it applied them, or work its workers failed twice — never in a file a worker
-of its is changing. Its orders to its workers go out at once; its own calls ask, or run, as your agent's do. A
-worker does what its card allows. One that edits works in its own git worktree, and its change reaches your folder
-when the lead applies it; one that runs in its own copy keeps nothing; one that reads changes nothing. One in its own
-worktree stays there whatever the permission mode, Full access included, whether it runs on Filament's own loop or is a
-coding agent: a change to your folder, a read or a search of it, and a command that reaches it are refused, and the
-worker is told where the same file is in its worktree. Its note names both folders, as do the variables
-`FILAMENT_WORKTREE` and `FILAMENT_PROJECT` in the commands Filament starts for it. On Filament's own loop a read,
-search, write or edit of a path in your folder runs on the same path in its worktree instead, saying so in its result,
-where its copy holds that path (for a write, its folder); one its copy lacks, a file git ignores among them, is refused,
-saying why. A worker that
-is Reviewer, or a copy of it, reviews: it can be handed another worker's change to read before that change is
-applied — where a team also seats it under a name for other work, as Builders' Scout, only the seat under the card's
-own name reviews. Workers run on the first that is set: the model the lead's launch names, the seat's own (below), what you
-pick in its Brief, this chat's rows for its workers (Who runs on what), the team's own models, their card's (this
-chat's rows for the card first), the list of the chat it runs in — beside a chat with no list of its own, its lead's
-model —, each at its row's effort, else as hard as its lead; the lead is told which — each
-card's models, and the list's order for the others — so it can give the subtle work to the strongest of them. Two
-teams ship with Filament. **Builders** takes the work over: its lead (how it leads, below), with Scout,
-Builder, Tester and Reviewer as its workers. **BugHunters** runs beside a chat and fixes nothing (see *Teams on the
-side of a chat*, below): its lead with a Hunter and a Checker, both Reviewers. The teams that ship
-name no model — a model you have, another person may not: their leads run on the chat's model and their workers on
-their cards' models, else the chat's list, until you set theirs with **Edit** (a cheap model for the Hunter and a
-strong one for the Checker, say), or for one chat in its Who runs on what. `/team` lists them with yours, each with who leads whom.
-`/team <name>` puts one in charge, and its answer leads with what changed for you — *Builders is in charge of this
-chat: its lead takes your agent's place and answers from your next message. Back to your agent, on the band at the
-chat's top, hands the chat back.* — with the settings it wrote folded under it (*2 settings changed* opens them); a team that changes no file adds that its lead and its
-workers only read here. `/team off` leads with *Your agent has this chat again: it answers from your next message, and
-the whole conversation stays.*, and a name no team has is answered with the teams there are, each by the key the
-command takes.
+- **Orchestrator** plans on the task graph, gives each worker a whole brief, runs independent work in parallel, and
+  reads each worker's diff and real command output before it takes the change. It may change files, through its
+  workers, and its file-editing workers run side by side.
+- **Bug Hunter** reads only: it splits a range into slices, sends read-only workers through them, and checks each claim
+  against the code as it stands. It fixes nothing.
 
-- **Seats.** A worker is a card in a seat. A team may seat one card twice, each seat under a name of its own: Builders
-  seats Reviewer as its Scout, which explores, and as its Reviewer, which reads a change before it is applied, and
-  Builder as its Builder and as its Tester. The lead, its tools and the task graph name a seat by that name, and the
-  Agents tab, the Brief and the boards show it with its card's look. A seat may also run on a model and at an effort
-  of its own (under each one in the editor's **Workers**): a launch that names none takes them, before the Brief's
-  pick, the team's models and the card's.
-- **How Builders' lead leads.** The shortest path that works, planned and checked. Before any order goes out it
-  writes the plan: the few changes that make the goal true, in order, each with the check that proves it done, and
-  where two parts meet, the interface between them. It measures before a design choice (a Scout's numbers), sends
-  tasks that touch different files at once, each with its own files, holds a task that builds on another until that
-  one passes its check, and once every task is in orders one review of the whole. Its card, named Builders as its team is, says so,
-  the same on every turn.
-- **A team's check.** A team may name one command line, its editor's **How it runs › Check** (`npm test`), refused
-  as a task graph's check is where it installs, cannot be undone or hides a failure. Every worker that changes files
-  is given it beside its task's own check: it runs it in its own worktree without asking, and Filament runs it when
-  that worker reports, before the lead hears. Its lead is told to ask for it. A check this chat's rules bar is left out
-  of the launch, and the lead is told why in a sentence. The teams that ship name none: that is your project's to say.
+**Pick one.** The model picker (the chip under the message box) has an **Orchestrators** tab beside the providers' own;
+a search finds one by its name, or by the models it or its workers run on. Picked, the chip reads
+*Orchestrator · Backing*, the orchestrator's name and the model it runs on now. The model pickers of Settings and the
+Library never list orchestrators: one leads a chat or a thread, and is never a default model, a worker or a `@` tag.
+From the box, `/set model.meta bughunter` does the same, and `/unset model.meta` leaves it; from a shell,
+`filament set model.meta orchestrator --chat <id>`, with `--unset` to leave (while the desktop app runs, either is your
+press).
 
-Where the session's model is a coding agent (Claude Code, Codex, Cursor), that agent is the lead, and its team's
-tools reach it from Filament, beside the chat's own MCP servers. Its own tools work as the session's permission mode
-allows, for the pieces better done itself, as a loop lead's do. A worker's own question, such as a command it may
-run, comes to you as any agent's does.
+**Switch it, mid-chat or mid-turn.** While one leads, the picker's banner shows its name (a **Read-only** pill on one
+that only reads) and says *Picking a model below switches only the backing model*: a model whose limits ran out is
+swapped for another and the orchestrator stays. **Workers…** opens this chat's worker models, and **Standard agent**
+leaves the orchestrator, the chat going on as its own agent on the same backing model. A model or effort picked while
+a turn runs switches as any switch does: on the same engine at the turn's next step, else the turn ends there and its
+next turn starts on the new one. The orchestrator's own words reach the agent in a standing block of Filament's
+context, never in its system prompt, so picking or leaving one keeps the provider's cache and takes effect from the
+chat's next turn.
 
-- **The team on the Agents tab** (Alt+4 opens it) shows who works on the session, live. The team in charge is the
-  list's first row, *In charge of this chat*, its workers under it; its pane's head says who answers: the team and who
-  runs it ("Run by Builders, with Scout, Builder, Tester, Reviewer"), or your agent alone. Its workers, and the graph's
-  tasks it does, run on the team's rows (Who runs on what, Library), else the chat's list at the foot of the tab's list.
-  Then comes the leader's card: what
-  it does now ("Working on your message", "Waiting on its workers"), its newest words, this turn's orders, and its
-  window, rounds, compactions, spend and how long it has led. Every worker of the team, and each task's worker on
-  the graph, has a card — the agents you or your agent run on the side are rows of their own, never here: those
-  asking you first, then those running, then the newest that ended; older ones fold under **Earlier**. A card shows the
-  tool it runs and what it says, or its report once it ended, with its window, rounds, spend and time, **Open** for its
-  conversation (its thread on the Agents tab, where a team's workers stand too, tagged with their team), and
-  **Stop**. The tab counts the workers at work; its dot is blue while they or the lead work, and orange while one
-  waits for you. A coding agent's own agents are rows of their own, with the other agents: they are not counted
-  here. The composer stays under this pane.
-- **With no team leading**, the **Teams** row at the foot of the Agents tab's list opens **Teams**: what a team is in one line — a **lead** (the crown) who
-  plans and checks, and **workers** who do the pieces. Then come the task
-  graph's workers while they work (the teams on the side of this chat are rows of their own), and **Your teams**, a card each — the lead with its
-  crown, a line to its workers — in two groups: **They look and check** (they change no file; usually on the side) and
-  **They build** (they change files, each worker in its own copy; usually in charge) — Builders among them. A team
-  that changes no file changes none wherever it runs: on the side its chat only reads, and in charge its lead and its
-  workers only read, whatever this chat's permission mode says, until **Back to your agent**: the chip beside the
-  model reads *Read-only* meanwhile, and its tip says why. Each says
-  the model its lead and the model its workers would run on in this chat, and whose each is (*this chat's*, *the
-  team's*, *this chat's list*, *its lead's*) — a worker with a model of its own, its seat's or its card's, named with
-  it (*Checker on Claude Opus 5.5*) —, the rule behind each in its tip, with **Brief…**; then **Make your own
-  team**. Under the teams, **How teams work** is one fold, shut until you open it and kept as you left it, for every
-  chat. Its line says the two ways: **On the side** (the team works in a chat of its own next to yours; its result
-  comes to you, not to your agent) and **In charge** (its lead takes your agent's place in this chat). Open, it shows
-  them side by side, each with a picture of who talks to whom and where the result goes. Three rules close the page:
-  nothing starts until you press Send, a result comes to you first, and teams share slots.
-- **A team's Brief** is the one sheet a team is sent from: **Brief…** on a team's card, a team picked in the Agents tab's
-  **New agent** (**On the side…** or **In charge…**), **Send a team…** in the message box's **+** menu, a team's name at
-  a message's start (Enter opens it with the rest of your words; nothing is sent), **Verify, then send…** on a result
-  and **Put in charge…** on Overview's **Who runs this chat** open it. It asks first **How
-  should it work with this chat?** — On the side or In charge, the team's usual way picked. A team that changes no
-  file is never sent in charge unless you pick it, and its In charge card says what that means before you send: *…and
-  the chat only reads while it is in charge, whatever its mode: BugHunters changes no file.* Then comes
-  **What it is to do**, your words, addressed to its lead (On the side, three chips narrow it — since my last
-  message, the newest turn's changes, files with changes; Ctrl+Enter sends). Under the box, one line says what Send
-  does with nothing changed, as outcomes — *Its lead reads this whole chat · its result comes to you · lead on Claude
-  Opus 5.5 · workers on GLM 5.3 Flash* (*, or their own* where some run on a model of their own); In charge, *Its
-  lead answers this chat*, then the models — and follows each switch you turn and each model you pick. Everything else is under **Options**, one fold, shut until you open it and
-  kept as you left it, for every team; its head says what it holds. It opens by itself where a choice made for you
-  cannot stand — a model that cannot run now, or a chat that does not fit its lead's window whole — and says which
-  beside its head, where the words stay with the fold shut. Options holds, in order: for BugHunters' hunt, **What to
-  hunt in**, its range — see *What a hunt hunts in*, below; **What its lead reads**: On the side,
-  this whole chat — its turns, its size, the turn running now, its compactions — then your words, with a bar of how it
-  fits the lead's window and **Preview…** for the record itself — or, with **Only what you write here**, your words alone: a
-  fresh start that reads nothing of this chat (the chips that narrow against it go); In charge, this chat as your
-  agent reads it; and
-  **When it's done** (On the side: its result comes to you, always; **Check it with BugHunters first** and **Hand
-  its result to your agent**, off unless you turn them on — BugHunters' own result, checked already, has no check
-  switch, and where BugHunters checks a result, its check goes to your agent unless you turn it off) or **Its orders
-  to its workers** (In charge: they go out at once — its launches, its messages to its workers and its applies; it
-  commits nothing — a team that changes no file applies nothing, and the note under them reads *It changes no file:
-  its lead and its workers only read here.*). Beside them, **The team**: its lead, the model it runs on — picked in the model picker your
-  chat's box has: by provider, searchable, each model with its window, its price and the levels it takes, a coding
-  agent's plan on its tab — **how hard it thinks** (its row's, else the main agent's effort, or a level; a model that takes
-  fewer thinks at its highest below it) and where that comes from (the team's, this chat's, or picked for this run; In charge, this
-  chat's model and effort, changed in the box); its workers as portraits, the model they run on — your pick for this run,
-  else this chat's rows for them, the team's models for its workers, each worker's card's, else this chat's list; the
-  picker shows the model, the words beside it say whose it is, its tip the rule whole, and a worker whose card names a
-  model is named with it under the portraits — and how hard they think (as hard as its lead unless you pick a level or *The model's own*; a seat's own model and effort stand over your pick, and its
-  lead may still name another for one worker); and each model the team
-  names that cannot run now, with why — and a model you picked for this run that cannot, which Send refuses until you
-  pick another. The lead sends as many workers as the work needs, each model's
-  limit holding the rest until a slot frees. At the foot of Options, In charge says what
-  changes in this chat and what the switch costs once (your provider caches the chat again for the lead), and a team
-  that changes files, that your folder stays yours. The Brief opens on the team's last run in this browser — its
-  models and how hard each thought — and says **As you ran it last time**, with **Use the team's** to put the
-  team's own back; a run on the team's own forgets them. Opening the Brief starts nothing; **Send** does: On the side, its
-  lead starts; In charge, its lead takes the chat and reads your words as its first message — or, where they cannot go
-  at once (another chat is on screen, or that chat is busy), they wait in its message box, the toast says so, and Send
-  gives them to the lead. While your agent is
-  working, Send says **Send — hand over after this turn**: your words wait, and the lead takes over when the turn ends
-  (the Agents tab says so, with **Cancel**) — or **Stop the turn** first. It waits in this window, with this chat
-  open: left for another chat, it goes once you come back to it, and a reload keeps it. **Cancel** puts your words
-  back in the chat's message box, and so does a hand-over that is refused as it goes; a window closed while it waits
-  takes it and your words with it, as it takes any draft. A question waiting for your answer is
-  answered first.
-- **Hand it to a team** is on Overview's **Who runs this chat** (Overview's **Hand it to a team…** opens the Agents
-  tab on Teams): a card for each team, with who leads whom and **Put in charge…**, which opens its Brief, In charge; and **New
-  team**. While a team leads, the sheet's cards switch to another. The card of a team that changes no file says the
-  same before the press — *The chat only reads while it is in charge, whatever its mode: BugHunters changes no
-  file.* — and so do the tip of **In charge…** in the Agents tab's New agent and, on a new chat with such a team chosen
-  under **Who runs it**, the line under that row.
-- **Your own teams** are made in **Library › Agents and teams**, under **Teams** — each team a pod, in its two
-  groups, yours first in each; **New team…** by the page's title opens a new team. Saving one starts
-  nothing: a team is sent from a chat's Brief. A
-  team is its name, its **lead** — any of your agents: Lead is a place in a team, not a kind of agent, and a shipped
-  team's own lead stays with its team and its Duplicates —, and its
-  **workers**: up to twelve seats of agents from that list, each with a line of what this team asks of it,
-  added after the words on its card, and, where you give them, a seat's name, model and effort (see *Seats*). To change
-  how a team's lead thinks, edit its card, or copy the card and pick the copy; a team's name is its own, so a copy
-  can't take it. **Duplicate** starts from any team: the
-  editor opens filled from it, named "… copy", and nothing is saved until **Save**. Save waits until there is
-  something to save, and the editor's foot says why, or, when Filament refuses a save, why it did: a team needs a name,
-  a lead and at least one worker. Your teams can be edited (a team keeps its command, `/team` and its key, when its
-  name changes) and deleted, after a sheet asks; a session a deleted team leads keeps its name and is told on its next
-  turn that no team answers to it, and the cards of its lead and its workers stay. Those that ship cannot be deleted, and
-  keep their key; everything else of one is yours in place. Their **Edit** sets their name, lead and workers with each
-  worker's line — each you changed marked *changed* with **Put back**, and Filament's later words for it shown, with
-  **Take Filament's** — and how one runs: read-only on the side, its lead's and its workers' models, each at an
-  effort, and its check. **Put back all**, at the editor's end, gives the whole team back as it ships after a sheet asks. The pod
-  says **changed by you** while anything of it is set; the editor holds **Your agent may use it** too. Duplicate one
-  for a team of your own beside it.
-  Each card says who leads whom, and **The whole team** opens it to its workers and what the team asks of each. An
-  agent's own card says which teams it leads or works in, and an agent a team uses cannot be deleted before the
-  team lets go of it. No list here is every chat's: a chat's list is its own (the foot of its Agents tab, or the
-  Start board's Sub-agents card), and a team's workers run on it where neither the chat's rows, the team nor a worker's
-  card names a model.
-- **A team's own models.** A team may name the models its workers run on, in order, each at an effort (the editor's
-  **Workers run on**, with **Add a backup** once one is picked; the pod's grey line says *Workers: GLM 5.3 Flash, then 1
-  more*). A lead's launch takes the first with room, else the next; they come before a worker's own card's models and
-  the chat's list, and only a seat's own model, a pick in the Brief and this chat's rows for its workers come before
-  them. With none named — *Each worker's card's, else this chat's list, else its lead's model — unless this chat sets
-  its own* — its workers take each card's models, else the list of the chat it runs in, else its lead's model; a workers'
-  row that names no effort thinks as its lead (*Its lead's*). A model it names that cannot run is said with why, and the rest of its list runs (see *A team's Brief*, above).
-- **How it runs**, a part of the editor, also sets what a team does when it runs next to a chat rather than over
-  it: **Read-only on the side** (neither its lead nor its workers change a file) and **Lead runs on** (its models,
-  first choice first, with backups, each at an effort: the first that can run then leads; none — *Its card's models,
-  else the main agent's — unless this chat sets its own*; the Brief can pick another each time; in charge, a lead runs
-  on your chat's model). The part **Your agent** holds **May use it**, the
-  pod's tick, saved with the team, and what happens when your agent sends it by itself: **Gets the result when it finishes**
-  and **BugHunters checks it first** (not on BugHunters itself, whose result comes checked). The lead's seat says the first two under **Runs on**
-  (*Claude Opus 5.5, then GLM 5.3 · read-only: it changes no file*), and a chip the rest (*Sent by your agent: your
-  agent gets its result*).
-- **Each model's limit**, **Agents at once** on its row under its provider (Settings › Providers) or on its coding
-  agent's card (Settings › Coding agents), says how many agents run on a model at a time across Filament — every
-  chat's agents and every team's workers share it; empty, no limit, and nothing else caps them. A team's worker that finds
-  every slot busy waits for one, its card saying "Waiting for a slot: GLM-5.3 Flash, 20 of 20 busy", and starts by
-  itself once one frees; another launch goes on to its next row, or is refused in words. A limit counts agents
-  only: Filament's own requests to that model wait only past a ceiling its provider showed (a 429's, or its rate-limit
-  headers'), never past this number. When a provider says too many requests, Filament lowers the model's limit for a
-  while, and its row says so under it, and for how long.
-- **Giving the chat back** is confirmed on a sheet. **Back to your agent** — on the band over the chat, on the team in
-  charge's pane (with what it costs, once: *≈91k tokens cached again, once (≈$0.51)*) and in the Team widget — opens
-  it: your agent reads the whole conversation and answers from your next message, and the provider's cache is written
-  again once; the sheet says how many tokens, and what that costs when the price is known. A team takes the chat from
-  its Brief's **Send**, with no sheet between. A switch waits
-  while a turn runs, while a question waits for you, and while workers are at work: Back to your agent stays where it
-  is, greyed, and says why on hover.
-- **Its orders go out at once**: the lead launches, steers and applies as it decides, and an apply writes the
-  worker's change into your folder and commits nothing (`git status` shows it). Nothing waits for your approval; a
-  message of yours reaches the lead at its next step, and Stop ends its turn.
-- **A worker that asks**, to run a command when the permission mode asks first, for instance, waits on its card on
-  the Agents tab and on a line over the composer elsewhere. The card shows the command whole, then why it asks; the
-  line shows it as it runs, a `cd` into the worker's own folder left out, and the whole command on hover. **Allow**
-  runs it once. **Always allow** stops asking for
-  that kind of call in this project ("don't ask again to run npm test"). **Deny** takes a line of why, which the
-  worker reads. Changing the permission mode answers every waiting worker under the new mode.
-- **A worker's brief** is the lead's plan for one task: the goal and why, what to read first, the files, the steps,
-  the acceptance check, and two lists of commands. **Check** holds the commands that prove the task done (`npm test`),
-  **May run** the others it needs (`npx tsc --noEmit`). In the worker's own git worktree these run without asking —
-  each as written, or followed by more words: the lead's launch is the yes to them. A team's check (above) joins the
-  task's own on every launch and send-back. Your rules come first: a brief cannot name a command a deny or an ask rule speaks for, an
-  install, or a step that cannot be undone, such as a push; and a worker that shares your folder asks as it would
-  without them. Once the worker reports, Filament runs the check itself, in the worktree, before the lead hears; the
-  card says so while it runs ("Filament runs its check `npm test` · 40 s so far"). A failing check goes back to the
-  worker with its output ("sent back by Filament: its check `npm test` failed (first time)"), twice at most; then the
-  lead reads the report with how the check went. A change whose check failed goes into your folder only with the
-  lead's reason, which the record shows. Stop ends a check like any run: it has no clock of its own.
-- **A lead's apply keeps your folder green.** Once a team's lead applies a worker's change, Filament checks your folder
-  with it, in a worktree of its own made from a snapshot of your folder, so nothing runs or changes in your folder
-  itself. It runs, each once: the change's own check where it passed in the worker's worktree, every check that passed
-  after the lead's earlier applies in this session, and `loop.verify.afterEdits` where you set it; never one your rules
-  refuse or ask for first. A check the change broke — one that passes without it, or the change's own — undoes the
-  apply: your folder is as it was, and the change waits again, rebased onto your folder, and goes back to its worker
-  with the output ("sent back by Filament: the folder's check `npm test` failed with its change (first time)"), twice at
-  most; then its lead decides, and applies it only with a reason, which the record shows. A lead that finds the check
-  itself at fault, a flaky one, may apply the change with a reason as soon as its worker reports again. A check your folder failed
-  before the apply too keeps the apply, and the lead hears both. An undo that would overlap your own edits since
-  leaves the apply standing, red, and says the files. The lead's call waits for the verdict 45 s at most; past that,
-  the verdict reaches it as a message, its turn waits for it, and its next apply waits behind it. Your own applies are
-  never checked or held. A restart forgets which checks passed.
-- **Attempts.** For a task worth trying more than once, a lead may launch its brief as two or three workers at once
-  (`attempts`), each in a git worktree of its own. The brief needs a check and a worker that changes files, and goes
-  without plan review; its workers' models must have room for that many at once. Filament runs each one's check when it reports,
-  and a red one goes back to its worker as any worker's does. The first whose check passes is the lead's worker: the
-  lead hears its report alone, with a line that names the winner and when it passed, and the spend of every attempt
-  goes with it. The others are stopped and their work dropped; a follow-up or an apply of one is refused with which
-  attempt won. If none passes, the lead hears each report once the last ends, and picks. The lead does not read along
-  with attempts; a question from one reaches it as a message that names the attempt. Each attempt has its own card,
-  marked "attempt 2 of 3"; once one wins, its card reads "won, of 3 attempts" and the others fold under it as tries.
-- **A worker's card** shows the call it is making now. Once its task failed, the card shows the failure, the task's
-  earlier tries under the one task, and two buttons: **Send back** has its worker go on where it stopped, in its
-  own conversation; **Start fresh** gives the task to a new worker, from the folder as it stands, with the earlier
-  try in its brief. The lead is told; with no turn running, your click starts one. A task whose worker you
-  stopped is set aside, not failed: its card reads "Stopped by you" and offers **Start again** (its worker goes
-  on where it was stopped) and **Start fresh**. A task its lead stopped reads "Stopped by its lead", and one the
-  main agent stopped with its agent tool "Stopped by your agent": each waits the same way, while the rest of the
-  graph runs on.
-- **Telling a worker something yourself.** While a worker works, its card has **Message** beside Stop. It opens a box
-  on the card; Enter or Send gives your words to the worker, which reads them at its next step as your own message.
-  A worker waiting on your answer to one of its calls reads them after that answer. Its lead is told who you wrote to
-  and what you said, so it does not pass the words on again or work against them. Its running turn hears this at its
-  next step, and a wait on its workers ends for it. With no turn running, its next turn starts with it. The toast says
-  when each one reads it, and the lead's timeline shows where it read it ("The lead read here what you told …"). The
-  worker's own thread works the same way while it works: its box sends at once, where an agent on the side holds what
-  you type for its next question. A refused send keeps your words in the box and says why (the worker reported,
-  Filament is running its check, or its agent takes no words while its turn runs). A restart drops words its lead had
-  not read yet, along with the worker they were for.
-- **A team in charge is gold, everywhere.** While a team leads, a gold band over the chat says so — *Builders
-  is running this chat · its workers are on the Agents tab* (press it for the team's pane) — with **Back to
-  your agent**; the band steps aside on the team's own pane, which has it too. The message box reads *Tell Builders'
-  lead*. In the conversation, a gold divider marks where it took over — *Builders' lead took over this
-  chat · after 142 turns · 14:40* — and *Your agent has this chat again* where it gave the chat back. Handed back to
-  the same team, even with no message between, the chat marks the take-over again, and its time leading counts from
-  there. A row of
-  settings beside it says only what else changed, if anything did. The lead's launches stand under its reply as rows
-  with each worker's state; a click brings its card. The lead signs each reply it gives — its team's crowned
-  portrait, the team's name and *· lead* at its head — and the footer says whose lead answered (*Builders' lead*).
-  The team's pane on the Agents tab shows it in a gold frame: its lead's portrait with the crown, *In charge of this
-  chat*, its lead's card, then **How the lead follows its workers** — **Reads along**, whether it sees each worker's
-  steps as it works or only its report, and **Looks**, how often it looks; each choice's tip says what it does — and
-  **Back to your agent** with what
-  it costs; then **Its workers** and what works **On the side**. A worker's card, its chip on the lead's card and its
-  row under a reply name it by its seat and its task; its id (`sa_…`) is in the tip. A worker's card and its tile in
-  Tiles name the model it runs on; where its seat names another — its lead chose one as it launched it, or a failure
-  moved it down its list —, that model's hover says *configured* and the seat's. The **Team** widget beside the context ring shows the
-  crown and the team's name. Its popover holds who runs it, who is at work, Back to your
-  agent and **Open Team**. A message you send
-  while the lead waits on its workers ends its wait: it reads it at its next step, or, where it can read it only as its
-  next message, it ends its reply for it while its workers run on.
-- **A lead plans, and its workers ask it**, as engineers ask a senior lead. The lead plans the whole work before its
-  first launch — the parts, who does each and in what order, how the parts meet, each part's check — and gives each
-  worker its part. Any worker of a team may ask its lead where its brief does not settle a choice that changes the
-  result, or where it is stuck; its card says so ("Asks its lead (ask 2): …"), with no Allow or Deny, since the lead
-  answers. It waits for the answer with no clock, and the lead answers it before anything else. Only if the lead's
-  turn ends first does the worker go on with its own pick, and its report
-  says so. A worker whose same command fails a third time hears from Filament that it may ask its lead — once for each
-  command, while its lead's turn is under way.
-- **A lead that reads along** (`engine.supervise`, on unless you turn it off) looks at each worker's newest words and
-  calls every five minutes — the pace the team in charge's pane sets (`engine.lookSeconds`) — and at once on a sign: its plan, its
-  first change, a write outside its files, a command that fails a third time, a question, a step that cannot be undone,
-  or a compaction that may have cut its brief. It never reads a worker's thinking, which only you see: it reads what
-  each worker says and does, and asks one for its reasons where it needs them. It can message one that heads wrong, or
-  all of them at once. With **plan review**, which the lead asks for
-  at launch, a worker reads and plans first and sends its plan to its lead: its changes and commands wait for the lead's
-  go, or run 3 minutes after its plan with no answer, and its card says its plan waits. A question it asks before its
-  plan is answered like any other, and its changes wait on until the plan itself is approved.
-- **A coding agent that leads and compacts its own context** (Claude Code does so by itself at the session's
-  compaction line) hears how its team stands after it, in the block that comes back (see *What is still open, after a
-  compaction*): a line for each worker of the turn, oldest first — a running one's round and goal, a change that waits
-  with its files, Filament's check and its report whole, how the others ended (the newest eight a line each, the rest
-  counted) — once for each compaction, and only where the turn has a worker. A lead on Filament's own loop whose context
-  is folded hears its ended workers the same way. While the agent compacts, what its workers send waits for it and then
-  goes in right behind those words, so a report is never said twice. The words go in with its next step or with what
-  Filament sends it next, never as a model call of their own, and cost the cache nothing beyond their own length. A lead that
-  reads along can also read a worker's brief and its reports whole (`show_report`), to get back what a compaction left
-  out.
+**Its backing model** is the chat's own model where the chat picked one; else the first of the orchestrator's
+**Backing model** list that can run now; with none listed, the chat's model. Its effort is the card's for that model,
+unless the chat set its own. Picked in the model picker, one whose **Backing model** list names models takes the chat
+onto that list (the chat's own model and, where the card names efforts, its effort let go); a plain model picked after
+it is the chat's own again.
 
-### Teams on the side of a chat
+**Reads only.** Bug Hunter, or any orchestrator whose **Permissions** say it reads only: Filament holds its own tools
+and every worker it launches to reading (they need no worktree), and it neither applies nor follows up a writer
+launched before it led. Picking a read-only orchestrator while a worker that changes files still runs in the chat is
+refused until that worker ends or is stopped. A card changed or deleted while a turn runs keeps that turn reading; a
+chat whose orchestrator was deleted reads *<tag> (not in Library)* and only reads, until it picks another or
+**Standard agent**.
 
-A team can also work **next to** a chat without taking it over: BugHunters looking for bugs in what the chat built,
-while you and your agent keep going. It runs in a chat of its own, tied to yours, with its lead and workers there; your
-chat is untouched — nothing is added to it and its cache stays warm — until you send a result on.
+**Parallel workers.** With **Run parallel file-editing workers** on (Orchestrator ships with it on), its editing
+workers start without the card that asks before a builder starts (Parallelize tasks). A chat's own choice, its
+**Always accept in this chat** or its Agents tab, is over the orchestrator's.
 
-- **New agent** on the Agents tab (a team, then **On the side…**), **Send a team…** in the message box's **+** menu, a
-  team picked from the **@** list, and **Brief…** on each team's card open the team's Brief, On the side (above). The model is the first that is
-  set: its lead runs on what you pick, else this chat's rows for its lead (Who runs on what), else the first of the
-  team's own models for its lead that can run, else its own card's, else this chat's; its workers on a seat's own
-  model, else what you pick, else this chat's rows for them, else the team's own models, else each worker's own card's
-  (this chat's rows for the card first), else this chat's list where it is its own — else its lead's model —, as hard
-  as its lead where a row says nothing. A model the team or the lead's card names that cannot run
-  now is said there before you send, with why and what runs in its place. Opening the Brief starts nothing; **Send** starts
-  the lead. Several teams can work on the side of one chat at once. Each is a row on the chat's Agents tab, *on the
-  side*, and a row in the left bar under its chat — *↳ BugHunters*, a small *side* tag and its state (*working*,
-  *asks you*, *stopped*, *done*) — while it works or asks, and once it ended, for the rest of that day; three at most
-  under one chat.
-- **Start a message with its name** (`@builders fix the parser`): the message is the team's. The line over the box
-  says so (*To the Builders team · Enter opens its Brief with your words*), Enter opens its Brief filled with the
-  rest of your message — on the side or in charge — and its **Send** starts it; nothing goes to your agent, and the
-  words stay in the box until the team starts. A team's name after @ is always the team, where its lead's tag is the
-  same word too.
-- **Name one in a message to your agent**: its tag later in the message (`fix the parser, and @bughunters look over
-  it`); the **@** list offers your teams there, under *Teams*. Nothing starts at Send: your agent is told, ahead of
-  your words, that you want it to send the team with its team tool when the work is ready for it, and the line over
-  the box says so (*For your agent to use: the BugHunters team · nothing starts at Send*). It sends the team as one
-  it sends by itself — the chat's mark says *Your agent sent the BugHunters team on the side* — and if its turn ends
-  without it, the turn says *You named @bughunters; it was not used*. A team your newest message names, with an @ or
-  in plain words ("ask the Builders team"), is one your agent may send though the chat does not let it send that
-  team by itself. A message sent while a turn runs works the same. A new chat's first message names none (the box
-  knows a chat's teams once it has begun), and a team's own chat sends no other team this way.
-- **What the lead reads.** Its first message is the whole record of this chat — every turn, its compactions, the turn
-  running now and any question it waits on — then your words. Filament sends it, so in the team's chat it counts as no
-  message of yours: memory quotes none of it, and nothing there reads it as you writing. The record takes at most half the lead's window: where
-  the whole would not fit, the older turns are folded the way the composer folds them, and the oldest are left out
-  only where nothing else fits. With **Only what you write here** in the Brief, its first message is your words alone, and its
-  card says *fresh: it read only the words*.
-- **BugHunters hunts and checks in one run**, and changes no file. Asked to find bugs, its lead splits the job into
-  slices — by the files of its range, else by area — and gives each Hunter one. Each Hunter ends its report with its
-  findings as a list, and once they have all reported the lead reads them merged by file and nearby line (three lines
-  apart at most), each with how many Hunters found it. It sends every finding to its Checkers, a few each, side by
-  side, to check against the code as it is now — a team of yours with no Checker has its lead check them — and ranks
-  what holds by harm: *Found*, with its evidence; *Plausible*, with what is missing to show it; *Dismissed*, with why;
-  and what was not covered. Given claims to check instead, a result's by **Verify, then send…** say, it gives each
-  one verdict: *Confirmed*, *Plausible* or *Dismissed*.
-- **What a hunt hunts in.** BugHunters' Brief, on the side, asks **What to hunt in**: left empty, what is uncommitted
-  and the files this chat's turns changed; else a diff since a ref (`since main`), commits (`main..HEAD`), or files
-  and folders by commas. Your agent's team tool takes the same as its `range`, and a hunt from a task on the Plan
-  takes that task's files. Filament reads it from git without writing anything, and puts it at the head of the lead's
-  first message: up to 40 files, each with the lines it changes and the command that shows its diff, never the diff
-  itself, the rest counted. A range that names nothing, or that git cannot read, is refused in words when it is sent.
-- **Its board, while it works.** A team at work (or asking you something) shows as a live board, its row's pane on
-  the Agents tab:
-  its lead's frame on the left — the model it runs on, what it is doing (*Waits on its hunters* while its workers run,
-  *Asks you*), its newest words, the calls of its newest round (*Sent hunter: P3 cards*, *Waits for word from its
-  workers*), its rounds and what it has spent — and a frame per worker beside it: *Hunter 1*, *Hunter 2* by when each
-  started, what it does in a word (*Reading*, *Searching*, *Running a command*, *Editing*), the tool and file it is on,
-  its newest words, its slice of the job, its rounds and a bar for how full its window is. A worker waiting for a slot
-  has a dashed frame that says which model is full; it starts by itself once a slot frees. A worker that asks you —
-  a command to run, a file to change — gets a bar over the frames with **Deny**, **Always allow** and **Allow**,
-  answered right there. Press a frame to open that worker's thread in the team's chat, on its Agents tab. The foot
-  counts them (*4 at
-  work · 2 wait for a slot · 12 rounds · $0.13 so far*), and **Room now** under the boards says how busy each model
-  is, with **Each model's limit…**, which opens Settings › Providers, to change it. The board is read again every few seconds while it shows.
-- **Its card** is its row's pane once it has ended (the row under *Done*): the team, what it was asked and who sent
-  it, what its lead and its workers run on, its state (*Done*, *Stopped before it finished*, with **Resume…** whenever
-  it stopped), and its two switches while it works — **Check it with BugHunters first** (not on BugHunters' own, which
-  comes checked) and **Hand its result to your agent** (on its board too); flip either and it acts on the first result. **Stop** ends the lead and every worker of its. **Open its chat** (**Ask its lead** once it is done)
-  goes to its own chat, on its Chat tab whatever tab it was left on, where you can ask its lead about what it found,
-  answer its questions and see its workers in its Agents tab. Resume… opens it on its Chat tab too. That chat says
-  which chat it works on the side of, with **Open the main chat**, which opens that one on its Chat tab, and its Agents tab
-  shows the team as the main chat's does: its live board while it works, its card once it ended (Send to your agent
-  and Verify, then send… stay on the main chat's card). It keeps its team: it has no **Back to your agent**, and a team is briefed or
-  put in charge from the main chat, not from it.
-- **Its result, ranked.** BugHunters' lead ends its result with a fixed list — each finding's kind, title, file and
-  line, and how it shows — so the card counts them (*7 found*, *3 more unsure*, *1 area not covered*; a check's
-  *confirmed* and *dismissed*), shows the top three with where each is — one several Hunters found marked *×2* — and
-  says what is left (*+ 4 more found · 3 unsure — open beside*). Its duplicates merge as the page reads it. A team
-  whose lead wrote no list shows its result in short. The card's foot: **Send to your agent…**, **Verify, then
-  send…** (on a result that does not come checked), **Ask its lead**, **Open beside**, and *your agent has not seen
-  it* until it has. A result **Hand its result to your agent** was to send on and could not says so there, in a line
-  of its own: *Filament tried to hand it to your agent when the team ended and could not (Filament stopped before it
-  could go): your agent has not seen it — Send to your agent… still sends it*; the pane beside the chat and the
-  result's card in the conversation say the same. **Open beside** opens the whole result in a pane beside the chat: the found ones as cards (press a
-  file:line to open that file beside), the unsure ones, what was not covered and the dismissed ones
-  folded under lines of their own, and
-  the result as its lead wrote it under them.
-- **Ended teams fold to a row** once their result went to your agent or to BugHunters' check (one that stopped keeps
-  its card, with Resume…): *BugHunters · Done · 7 found · Sent to your agent · 2 h ago*, with Open beside and Ask its
-  lead; the arrow opens its card again.
-- **Nothing goes back by itself** unless a switch says so. **Send to your agent…** puts the whole result in this
-  chat's message box as an attachment — *BugHunters' result · 7 found, 3 unsure · ≈3k tokens* — and you add your
-  words ("Fix the 7 found, one commit each"); your **Send** sends both, as any message: into the turn running now at
-  its next step, or as a new turn. The card then says *Sent to your agent*. With **Hand its result to your agent** on,
-  the result goes by itself when the team ends (while a question holds the chat it waits until the chat is free);
-  into a turn at work it goes as an envelope (below).
-  **Verify, then send…** opens BugHunters' Brief, filled with the whole result as claims to check, with **Hand its
-  result to your agent** on (yours to turn off), and **Send** starts it. With both
-  switches on, BugHunters' check is the one sent on.
-- **In the conversation**, two cards mark each team, drawn by the page and never sent to the agent — each says so:
-  *only on your page — your agent can't see this*. The first, *You sent the BugHunters team on the side* (or *Your
-  agent sent…*), with what it was asked and its switches while it works; the second, *BugHunters' result*, with its
-  chips, its top three and the same buttons as its card. Each follows the team's card as it changes; once the team is
-  gone, deleted with its chat, its marks say only that a team was sent here and finished. A long ask shows three lines
-  and **Show all**; the chevron at a card's right folds it to its head line — who sent which team and its state, or
-  whose result and its counts — and this browser keeps it folded until you open it again.
-- **The main agent can send one too.** A harness chat's own agent has a `team` tool from its first message: it sends
-  a team with what it is to do, or asks how the teams beside the chat stand. Ask it for the models too — "BugHunters
-  with its lead on Opus and its workers on Haiku, low effort" — and it names them as the Brief does: the lead's
-  model, provider and effort, and one model, provider and effort for every worker; a model that cannot run now is
-  refused in words, nothing started, and its status says what each team runs on. It names a hunt's range too
-  (`range`, as *What to hunt in* takes it). Its status also says, of a team at
-  work, how many of its workers are at work, done, failed and stopped before finishing, and where its lead is now — the
-  call it makes, or its newest words. And it can put a note before a lead at work — "skip the team runner: hunt the
-  Space board" — which the lead reads at its next step, told who sent its team; a note never starts a turn, so a team
-  whose lead's turn has ended takes none — one whose lead waits for your answer, or whose workers finish after it, too.
-  It sends only the teams the chat lets
-  it send by itself: BugHunters to start with, which changes no file (`subagents.teams`, for
-  every chat `agentLoop.subagents.teams`; an empty list is none, and a list none of whose names is a team any more —
-  the Bug Hunter's and the Verifier's, say — is the default again), and those your newest message names, with an @ or in
-  plain words. Any other is refused in words, and its status names the rest as yours to send, so it can say in its
-  answer which one would fit. A team you send yourself — a Brief, or a message that opens with its name — is always
-  yours. It never reads a result and has no say in
-  where one goes; the switches decide, set ahead by the chat's `engine.agentTeams.notifyWhenDone` and
-  `engine.agentTeams.verifyFirst`, else by the team's own switches under **Your agent may use it** (its editor's How it runs), else off. A team's lead, a
-  worker, a sub-agent and a team's own chat have no such tool. The **Teams beside** switch on the Start board's Tools card
-  leaves it out of a chat (`team` in `loop.tools`). A coding agent reaches it over Filament's MCP server, and Cursor as one of
-  its custom tools, the way they reach Filament's other tools. The **Threads** switch beside it does the same for the
-  `thread` tool, which starts a chat linked to yours (`thread` in `loop.tools`).
-- **Restarts and endings.** After a restart, a team that was working says *Stopped*; **Resume…** opens its chat with
-  "Go on from where you stopped." in the box, and Send goes on. A team never goes on by itself after a restart, even
-  with **Go on after a restart** on: only Resume… starts it again. Deleting or archiving the main chat takes its teams
-  beside with it; deleting stops the ones still at work.
-- **Slots.** A team's workers share each model's limit (**Agents at once** on its row under its provider) with every other
-  agent: one that finds its model busy waits for a slot, and its board's **Room now** shows it.
+**What its workers run on**, the first that is set:
+1. the launch's own model and effort;
+2. this chat's row for that agent (**Who runs on what** in the Agents tab's gear);
+3. this chat's list (**Agents run on**);
+4. the orchestrator's **Per-worker model overrides** for that agent;
+5. its **Default worker models**;
+6. the worker card's own models;
+7. the backing model the orchestrator runs on now.
+
+The Agents tab's gear says each worker's model and where it comes from, and a chat changes its own rows at any time:
+a running turn takes them at its next launch. So "plan on a strong model, build on cheap ones" is an orchestrator
+whose backing model is the strong one and whose default worker models are the cheap ones, or, in one chat, its
+**Workers…**.
+
+**Worker checks.** A worker launched to change files may be given `check`: one to five commands Filament runs in the
+worker's copy as it reports. A red check goes back to the worker, twice at most, before the orchestrator hears of it;
+a change whose check failed goes in only with a reason.
+
+**Make one, step by step.** Library › **Agents** › **New orchestrator…** (beside **New agent…**; saving starts
+nothing):
+1. **Tag**: what chats, threads and flows name it (24 characters; it stays once saved). **Name** and **Good for**.
+2. **How it thinks**: how it leads, up to 4,000 characters.
+3. **Permissions**: it may change files, or it reads only.
+4. **Backing model**: the models it runs on, first choice first, each at an effort. None: the chat's current model.
+5. **Default worker models**: first choice first, each at an effort, for a worker with no override.
+6. **Per-worker model overrides**: a worker agent pinned to its own model and effort, or *Same as backing model*.
+7. **Worker agents it may use**: the saved worker agents it may launch by itself, the chat's default list or the ones
+   named.
+8. **Run parallel file-editing workers**: a chat can override it.
+9. **Its tools**: as a worker card's, each on until switched off.
+10. **Save**.
+
+**Edit** changes one later. A shipped one is changed in place, all but its tag; each part changed shows **Put back**,
+and **Put back all** (its **As it ships** row) puts all back. **Make a copy** opens the editor on one of your own; **Delete** takes one of yours
+away after a sheet asks. Widening what it may ask by itself, or turning its parallel workers on, is your press while
+the desktop app runs.
+
+From a shell, `filament library agents` lists the worker agents, then the orchestrators: what each may do, what it and
+its workers run on, whether its workers run side by side. `library agents show orchestrator` gives one whole;
+`filament library agents add lead --orchestrator --name Lead --good-for "<one line>" --thinks "<how it leads>" --may
+edit --models <first>,<then> --workers-models <a>,<b> --ask none --parallel on` makes one (`--ask default` is the
+chat's list, or name tags); `library agents edit <tag>` takes the same flags, and a shipped one `--put-back workers`
+or `--reset`. `--json-stdin` takes what the flags leave out: each model's effort, and the workers' efforts and
+per-worker overrides.
+
+**Threads and flows.** A thread your agent starts with the `thread` tool can be led by one: its `as` names the
+orchestrator, and its `model` and `effort` then pick the backing; `filament threads start <chat> --brief <words> --as
+bughunter` does the same. A bug hunt on the side is a Bug Hunter thread whose brief names the range: it works in a
+chat of its own under yours, and reports back by letter. A flow's orchestrator box runs as a thread chat of the flow,
+on its worktree; an orchestrator a flow's box runs starts no flow of its own.
+
+**What became of Teams.** Teams, their Experimental switch, `/team`, the `team` tool, a team's Brief and a lead's
+read-along are gone: an orchestrator does a lead's work, and its workers are sub-agents. At the update, a chat a team
+led runs as the orchestrator that took its place (Builders and the teams like it: Orchestrator; BugHunters and
+Verifier: Bug Hunter). A team you made became an orchestrator of yours under its key, its lead's words and its
+workers' models with it; a shipped team you changed gave its models to Orchestrator or Bug Hunter, and its changed
+words, members or check to an orchestrator of yours. The left bar's card **Teams became orchestrators** says what
+moved, with **Open** (Library › Agents). A team's own chat stays as a read-only "↳ name" link under the chat it worked
+for, readable with no new turns, and a saved flow's team box reads as the orchestrator that took its place.
 
 ### Envelopes: other agents' results while your agent works
 
 When another agent finishes while your main agent is in the middle of its work — a sub-agent it sent in the
-background, a saved agent it asked, a team beside the chat whose result goes to it, a flow's end, a worker's report to
-its team's lead — the result does not land in front of it whole. It comes **sealed**: one line with its number, who
+background, a saved agent it asked, a thread's letter, a flow's end — the result does not land in front of it whole. It comes **sealed**: one line with its number, who
 sent it and what it is about, in the sender's own words, and the agent finishes the step it is on:
 
-> [Filament: envelope 1, sealed — from the BugHunters team beside this chat: Two found in the parser. Finish what you
+> [Filament: envelope 1, sealed — from sub-agent sa_4ff20533 ("Hunt the parser"): Two found in the parser. Finish what you
 > are doing first, then open it with Filament's envelope tool …]
 
-- **The subject is the sender's.** An agent's report and a team lead's result are asked to start with a `Subject:`
-  line. Where one wrote none, Filament's line stands in: a finding team's counts (*4 findings: 2 found, 1 plausible,
-  1 not covered*), a flow's how its boxes ended.
+- **The subject is the sender's.** An agent's report is asked to start with a `Subject:` line. Where one wrote
+  none, Filament's line stands in: how it ended, or a flow's how its boxes ended.
 - **Your agent opens them when it chooses**, with its `envelope` tool: the oldest first — one, a number of them, or
   all — never one picked out of order. It reads each whole, as it would have without the envelope.
 - **Opened by itself where nothing would be pulled away.** What lands while your agent *waits* for its agents comes
@@ -7885,13 +7437,13 @@ sent it and what it is about, in the sender's own words, and the agent finishes 
 - **Coding agents too.** Claude Code, Codex and Cursor seal and open by the same rule, through Filament's tools (its
   `envelope` over Filament's MCP server). An agent Filament's tools do not reach gets results whole: a sealed one it
   could not open would be lost.
-- **In the chat**, each envelope is a card where it landed: *Envelope 2 from the BugHunters team*, its subject under
+- **In the chat**, each envelope is a card where it landed: *Envelope 2 from Reviewer*, its subject under
   it, and at its right *Sealed* — then *Opened at step 5* (*, as it waited*), or *Opened in turn 4, at step 2* where a
-  later turn opened it. **Open** goes to whoever sent it: the team's chat, the flow, or the agent's thread. Filament's
+  later turn opened it. **Open** goes to whoever sent it: the thread's chat, the flow, or the agent's thread. Filament's
   reminder and its list are rows of their own, and the agent's own call is one too: *Opened envelopes · the oldest*,
   with what it read behind it. In an agent's thread, a card says what that run knows: *Opened at step N*, else *Not
-  opened in this run*. A team's card on the side says *Sent to your agent as an envelope: it opens it when it reaches
-  a stopping point*; a flow's says the same of its end.
+  opened in this run*. A flow's card says *Sent to your agent as an envelope: it opens it when it reaches a stopping
+  point* of its end.
 - **Over the box**, a line says when envelopes wait unopened for your agent — *An envelope waits unopened for your
   agent, from “Map the slowness fixes”*, or how many and whose the oldest is; hover it for each one's sender and
   subject. It goes as soon as the agent opens them, so a line that stays tells you the agent may have missed one.
@@ -7899,7 +7451,7 @@ sent it and what it is about, in the sender's own words, and the agent finishes 
   agent works:* **Sealed** | **Whole**. *Whole* puts every result in front of the agent the moment it lands, at its
   next step. Settings › Context sets it for new chats (`subagents.envelopes`, `sealed` by default). A change reaches a running turn at its next step. A client's chat has
   no such row: no loop of Filament's runs in it.
-- **Why.** A line weighs about fifty tokens in the agent's context where a team's whole result may weigh thousands,
+- **Why.** A line weighs about fifty tokens in the agent's context where a whole result may weigh thousands,
   and it does not pull the agent off the step it is on.
 
 ### Letters: one chat's agent writes another
@@ -7999,7 +7551,7 @@ another machine of yours to run it on.
   letter. A thread you have not written in starts threads on its lead's five, so one message of yours allows five
   starts across the chat and its threads together; once you write in a thread, it counts its own five from your
   message there. A routine's run starts none: it is told to say which thread it would start instead. A brief of 20,000
-  characters, a title of 120. Never started from a team's chat, by a sub-agent or by another machine's agents; a model
+  characters, a title of 120. Never started by a sub-agent or by another machine's agents; a model
   that cannot run now, or one named with its coding agent's mode or whose route sets one, is refused in words, and a
   thread whose model fails at once is taken back — its worktree and branch with it —, as is one a restart caught
   before the tool answered. One your agent was told started gets its brief again after a restart that came before its
@@ -8172,10 +7724,10 @@ another machine of yours to run it on.
 - **Every engine.** Filament's own agent, Claude Code and the other ACP agents, Codex and Cursor start threads the same
   way, through Filament's tool, on another machine too. Deleting a thread takes its link with it.
 
-### Flows: your agents and teams in steps
+### Flows: your agents and orchestrators in steps
 
-A **flow** runs your saved agents and teams in steps beside a chat: *Product plans it; a Builder draws the
-architecture and Product the screens from the plan; the Reviewer reads all three; the Builders team builds*. Steps run top to bottom, and a step starts
+A **flow** runs your saved agents and orchestrators in steps beside a chat: *Product plans it; a Builder draws the
+architecture and Product the screens from the plan; the Reviewer reads all three; Orchestrator builds*. Steps run top to bottom, and a step starts
 once every box of the step before it is done; a step's boxes run side by side. Each box names the boxes it **needs**,
 from the steps before its own, and is handed your words and their results — nothing else — each whole up to 60,000
 characters, 120,000 in all, and a box is told where one was cut to fit. Started beside your chat, your chat stays
@@ -8185,21 +7737,20 @@ Started **In place**, your agent drives it in a turn of its own (below).
 - **Ask your agent for one.** Type `/flow` and your words — *`/flow build a small game engine: plan it, mock the
   editor, check both, then build it`* — and Send. Your agent designs the flow with its **flow** tool: who does what, in
   which order, which results each box needs, and a line on why each step is where it is; it says the why in its reply
-  too. The row says */flow · for your agent to design*. It can only use the agents and teams you have; one you named
+  too. The row says */flow · for your agent to design*. It can only use the agents and orchestrators you have; one you named
   that is not there, it swaps for the nearest or asks you. While a turn runs, `/flow` waits in the queue and goes as a
-  message of its own when the turn ends; a turn that waits for your answer is answered first; `/flow` alone, or in a
-  team's own chat, is refused in words. Your agent never starts a flow: the draft only stands.
+  message of its own when the turn ends; a turn that waits for your answer is answered first; `/flow` alone is refused in words. Your agent never starts a flow: the draft only stands.
 - **Run as a flow.** You need not know to type `/flow`. When a message of yours without it lays out three or more
   steps in order, or a point where you would review, your agent may answer it as it would and put a **Run as a
   flow** button under its reply. Pressing it sends `/flow` with that message's words, as if you had typed it (while
   a turn runs it waits in the queue). The offer draws nothing and starts nothing: only `/flow` or your press lets
   your agent draft, and only your Start runs a flow. A reply offers it once at most. It does not offer on a `/flow`,
-  a command, an answer to its question, a turn you stopped, or in a team's own chat. The button stays under that
+  a command, an answer to its question, or a turn you stopped. The button stays under that
   reply after a reload. Claude Code, Codex and Cursor offer it the same way, through Filament's tools.
 - **Three kinds of box.** *Agent*: one of your saved agents, at its own level — one that edits may edit — or **Reads
-  only**; its report is what it hands on, and pages it publishes are artifacts. *Team*: one of your teams, sent beside
-  the chat as a team on the side is, in a chat of its own; it writes unless the team or the box reads only — where,
-  below. *You*: **your review** — when its step comes, the flow holds and asks you, over the message box and with an
+  only**; its report is what it hands on, and pages it publishes are artifacts. *Orchestrator*: Orchestrator, Bug Hunter or
+  one of yours, run as a thread of the chat is, in a linked chat of its own, where it leads its own workers; it writes
+  unless the orchestrator reads only (Bug Hunter) or the box does — where, below. *You*: **your review** — when its step comes, the flow holds and asks you, over the message box and with an
   alert: **Go on** (with a line of yours, handed to the boxes that need it), **Send back to** a box it needs (with
   your line; you review again), or **Stop the flow**. Two boxes that write are never in one step.
 - **A gate** is an agent box, never in the first step, that checks the boxes it needs: its answer begins `Verdict: go`
@@ -8211,26 +7762,25 @@ Started **In place**, your agent drives it in a turn of its own (below).
   where it cannot. Change it by telling your agent — *make the review come before the build* — or by hand: a box's ↑
   and ↓ (*Move … up*, *Move … down*) take it into the step beside it, or a step of its own past either end; its bin
   (*Remove …*) gives what it needed to the boxes that needed it; a box opens its sheet — who it is, what it is asked, **It needs** (a tick for each
-  box before it), what it sees of the chat, the model it runs on and how hard it thinks (an agent box's agent; a team
-  box's lead, and its workers where their team and cards name none; *As its card says*, a team box's *As its team says*,
-  else), a gate or reads only, **Remove the box**. **Edit…**
+  box before it), what it sees of the chat, the model it runs on and how hard it thinks (an agent box's agent, an
+  orchestrator box's backing model; *As its card says*, an orchestrator box's *As its orchestrator says*, else), a gate or reads only, **Remove the box**. **Edit…**
   gives its name and your words as fields, **Add a box** at each step's end and **Add a step** under them. Or draw one
   yourself on the Agents tab's **Flows** row: what it is for, then **Start from** nothing or a saved flow, then **New
   flow**. **Tell my agent when done** is on unless you turn it off; **Discard** puts your words back in the box.
   **Start** runs it beside your chat; **Start ▾** offers **Beside your chat** and **In place**. Nothing runs before.
 - **While it runs**, the header says where it is (*Flow · step 2 of 3*; orange while it waits for you, gray after a
-  restart) and opens it; the Agents tab has a **Flow** row with its boxes at work under it, its sub-agents and team
-  chats no rows of their own. Its pane shows the steps: each box with its badge and a line (*at work · 3 min*,
+  restart) and opens it; the Agents tab has a **Flow** row with its boxes at work under it, its sub-agents and
+  orchestrators' chats no rows of their own. Its pane shows the steps: each box with its badge and a line (*at work · 3 min*,
   *waits for a seat on GLM 5.3*, *Verdict: not yet — two files it names do not exist · $0.48*). Pick a box for what it
   was asked, what it was handed and its answer (**Read it whole** for a long one), and **Open its thread** or **Open
   its chat**, **Stop**, **Skip** or **Retry**. **Edit the steps to come…** changes a box of a step that has not
   started. A box that fails or is stopped holds the flow: **Retry**, **Skip** (the boxes after it are told it was
-  skipped) or **Stop the flow**. A team box whose lead asks you, or whose reply ends on a question, asks you: **Open its
+  skipped) or **Stop the flow**. An orchestrator box whose agent asks you, or whose reply ends on a question, asks you: **Open its
   chat to answer**, and where its reply ends on a question, **Hand on anyway** too.
-- **Where it writes.** In a git project, the flow's first team box that writes makes a **worktree of the flow's own**
+- **Where it writes.** In a git project, the flow's first orchestrator box that writes makes a **worktree of the flow's own**
   when it starts — `<the repository's folder>-flow-<its title>`, beside it, on branch `flow-<its title>` (the title in
-  lower case with dashes, at most 24 characters; the first free name where it is taken), from your folder's last commit, its project's worktree template copied in — and its team works there. Every box after
-  it works there too — a gate reads what was built, a team after it goes on from it — never in your chat's folder, so
+  lower case with dashes, at most 24 characters; the first free name where it is taken), from your folder's last commit, its project's worktree template copied in — and its orchestrator works there. Every box after
+  it works there too — a gate reads what was built, an orchestrator after it goes on from it — never in your chat's folder, so
   your agent may edit its own files meanwhile without a clash; a box sent back or retried goes on in it. The card says
   *Works in its own worktree · branch flow-the-lexer* under its head (its folder on the tip), a writing box's tag names
   the branch, a picked box says *Its changes are on branch …, in the worktree …*, and the header's tip says the writer
@@ -8240,19 +7790,19 @@ Started **In place**, your agent drives it in a turn of its own (below).
   yet, the box writes in the folder and the card says so (*Works in your folder*, in orange, with why); a worktree git
   will not make otherwise fails the box in words, and nothing writes in your folder instead.
 - **Your uncommitted edits.** A sub-agent's copy starts from your folder as it stands; a flow's worktree starts from its
-  last commit. Where your folder holds uncommitted files, a draft with a team box that writes says so plainly — *Its
-  first team that writes starts a new branch from your folder's last commit, so your 3 uncommitted files stay here* —
+  last commit. Where your folder holds uncommitted files, a draft with an orchestrator box that writes says so plainly — *Its
+  first orchestrator that writes starts a new branch from your folder's last commit, so your 3 uncommitted files stay here* —
   with **Bring my uncommitted edits** under it, off unless you switch it on. On, the worktree is given a copy of them as
-  it is made, before its team's lead reads a file: each changed, added or deleted file, and each untracked one git does
+  it is made, before its orchestrator reads a file: each changed, added or deleted file, and each untracked one git does
   not ignore, written as it stands in your folder and left uncommitted there — what you staged comes in unstaged.
   Nothing is committed, no branch but the flow's own is touched, and your folder keeps its files, its index and its
   edits as they were: it is a copy, not a move. A link or a submodule is no plain file and stays, named. The card's
   *Works in its own worktree* line then says *your 3 uncommitted files brought* (or *nothing uncommitted to bring*), its
   tip which stayed, and your agent hears it with where the flow works. A copy git cannot make takes the worktree back
-  and fails the box in words, with **Retry**: its team never builds on less than you asked for. The count follows your
+  and fails the box in words, with **Retry**: its orchestrator never builds on less than you asked for. The count follows your
   folder as the list reads it again — as a flow moves, and as your chat's turn ends.
 - **Seats.** Agent boxes are your own sub-agents: they take room under their models' limits and wait for a slot where none
-  is free, never failing for want of one. A team box runs in its own chat, as a team on the side does; your review takes
+  is free, never failing for want of one. An orchestrator box runs in its own chat, as a thread does; your review takes
   none.
 - **Your agent hears of it twice.** At **Start**, the flow as it stands — your changes in it — goes to your agent with
   your next message (it does not wake it); that message says *with the flow you started*. With **Tell my agent when done** on, one message reaches it at the end — a
@@ -8276,25 +7826,24 @@ Started **In place**, your agent drives it in a turn of its own (below).
   the flow**. After a restart your agent's turn goes on by itself and is told what the restart cut: each cut box is its
   to retry or skip; your **Go on** with no turn of the chat running runs it beside your chat.
 - **After a restart** nothing goes on by itself: a flow that ran says **Stopped by a restart**, each box that was at work
-  too, and a team box's chat says it waits for its flow's **Go on**. **Go on** is the one press: its team boxes go on
+  too, and an orchestrator box's chat says it waits for its flow's **Go on**. **Go on** is the one press: its orchestrator boxes go on
   where they were cut (their chats say *Your flow asked it to go on*), its cut agent boxes start again, and the steps
   after them run. A flow that waited at a gate or your review still waits. A `/flow` your agent had not answered yet is
   still its to draw.
 - **The flow tool** is a harness chat's own agent's, from its first message: read, draft and edit — never start; on a
   flow you started in place, **box** and **stop** too. A
-  team's lead, a worker, a sub-agent and a team's own chat have none. The **Flows** switch on the Start board's Tools card
+  sub-agent has none, nor an orchestrator a flow's box runs. The **Flows** switch on the Start board's Tools card
   leaves it out of a chat (`flow` in `loop.tools`); a `/flow` then tells your agent so, and it says what it would draw. A
   coding agent reaches it over Filament's MCP server, and Cursor as one of its custom tools.
 - **Saved flows.** **Save as a flow…** keeps a flow's steps, their whys and its boxes with what each needs under a
   name, without your words; the Flows row lists them with the one Filament ships, *Plan, check, build, hunt* (Product →
-  a Builder's architecture and Product's mocks → the Reviewer's gate → the Builders team → the BugHunters team), and
-  **Forget** takes one of yours away. A box of a flow that names a card or a team Filament does not ship is
-  never converted: it says which card, or which team, does that work. A team's own chat draws no flow
-  of its own.
+  a Builder's architecture and Product's mocks → the Reviewer's gate → Orchestrator → Bug Hunter), and **Forget**
+  takes one of yours away. A box of a flow that names a card Filament does not ship is never converted: it says which
+  card does that work. A flow saved with a team box reads it as the orchestrator that took the team's place.
 - **Where they are kept.** A chat's flows live in Filament's data folder, `flows/<chat>.json`; saved flows in
-  `flows-saved.json`. **Remove** takes an ended flow off its chat's list; its boxes' threads and team chats stay.
+  `flows-saved.json`. **Remove** takes an ended flow off its chat's list; its boxes' threads and chats stay.
   Deleting the chat deletes its flows, each box at work stopped first.
-- **Your agent's own work, as a flow.** Once your agent has sent an agent of its own in a chat — no flow, no team — the
+- **Your agent's own work, as a flow.** Once your agent has sent an agent of its own in a chat — no flow — the
   Agents tab's list ends, under its *Flows* head, with a **Your agent's work** row (*4 agents, 5 asks in 4 steps · 1 at
   work · $0.05*), its state in its glyph's corner and a bar under it for each step, as a flow's row has. Its pane draws those agents in a flow's steps: a step is what one of your agent's replies sent off, side by
   side, and a step below came later. Each step's line says what had happened by then, true by the clock: *After your
@@ -8304,13 +7853,13 @@ Started **In place**, your agent drives it in a turn of its own (below).
   coding agent launched of its own *Claude Code's own*. Press a box for who sent it, its step, what it was asked and
   its answer (their first 4,000 characters), and **Open its thread**; press it again to fold it. Past twelve steps the
   oldest fold under **Earlier steps**. It is a picture of what happened: nothing in it runs, and Stop, Retry and Apply
-  stay on each thread. A follow-up you sent an agent, an agent you started, a flow's or a team's are not in it. A
+  stay on each thread. A follow-up you sent an agent, an agent you started or a flow's are not in it. A
   thread that does not say which reply sent it — a coding agent's own agent never does — goes in one step with those
   that started within three seconds of the step's first, while none of the step had ended.
 
 ### The task graph
 
-How your agent plans — or a team's lead, while a team answers the session — always on, with nothing to set: the
+How your agent plans — or an orchestrator, while one leads the chat — always on, with nothing to set: the
 planner has a `tasks` tool beside its checklist. Work whose pieces depend on each other or could run in parallel goes
 on a graph of tasks, each with the tasks it needs and the files it writes: Filament keeps the order and refuses in words
 a start before a task's needs are done, needs that go round in a loop, and two tasks that could run at once writing the
@@ -8320,8 +7869,7 @@ same file. The Plan view draws the graph live, and `/graph` in the chat shows it
 to date as the work moves; a question answered straight needs none. A short job goes on a checklist; a complex one on
 the graph, which also keeps what the work must have to go on behind each task — a note, a file, a whole document — that
 a compaction never loses. A coding agent keeps the short job on Filament's checklist, whose items are tasks of its own on
-its graph — p1, p2, … — as Filament's own agent's are, each moved by its status, and its ticks answer as that agent's do;
-a team's lead's checklist stays off its graph, and its answer is the list's count alone. An agent whose turn changed a second file with neither a checklist nor a graph with open tasks is asked once,
+its graph — p1, p2, … — as Filament's own agent's are, each moved by its status, and its ticks answer as that agent's do. An agent whose turn changed a second file with neither a checklist nor a graph with open tasks is asked once,
 at its next step, to put the work's steps on one — Filament's own agent at the end of that edit's result, Claude Code
 from Filament's hook after its next call, another coding agent in its running turn as it takes its next step, judged
 again then: a todo list it wrote in between lets the ask go.
@@ -8346,7 +7894,7 @@ sub-task, never the step. The graph's
 words fold a step's done sub-tasks into one line, so a plan of hundreds of tasks still reads in a page. A graph holds up
 to 400 tasks. **find** looks through a plan for words: in the tasks' own words, and in the notes and text files kept
 behind them. It gives every line that holds all the words, 40 at most, each with where it is, and a read goes on from
-there. A team's lead plans without steps.
+there.
 
 On the Plan page a step and its sub-tasks are one box: the step's line, then a strip such as **Sub-tasks · 2 of 5
 done**, then each sub-task's line in the order they run, one that waits on another saying **after c1**. A step folds to
@@ -8370,8 +7918,7 @@ the answer says so. So a check, the tasks it needs,
 or an agent to do it is one `tasks` call away, by the item's id, and the Plan view draws the checklist as the graph. Once
 every task of a graph the checklist made is done, the next checklist that names none of them closes it and starts a new
 one, numbered on. A graph with a goal, or with a task the agent added with its `tasks` tool, is never closed by a
-checklist: the new items join it as tasks, and the agent closes it with its outcome. A
-team's lead keeps its checklist apart: it plans the work on the graph with its `tasks` tool.
+checklist: the new items join it as tasks, and the agent closes it with its outcome.
 
 **While a task of the graph runs, the checklist is its steps.** Work that branches goes on the graph, and a task of it
 is often a few steps the agent takes one after another. While a task the agent added itself is at work, a checklist
@@ -8412,21 +7959,8 @@ in a row. An agent that worked in your folder itself, with no git, has its chang
 wrote; when none of its calls named a file, the task says it went unreviewed. The turn does not end while the graph's
 agents run or merge.
 
-**A team's lead** plans in its team's workers: each task names the worker that does it, by its seat's name where it
-has one. In Builders, the **Scout** or the **Reviewer** reads and reports, and the **Builder** or the **Tester**
-changes the files its task names, in its own worktree; in a team of yours, a worker that edits names the files it writes, and one that reads or runs in its
-own copy names none. Filament starts that worker, briefed from the task and the team's words for it.
-The lead does no task itself. The task of a worker that edits can ask for a **review** where the team has a worker
-that reviews: when its worker reports done, that Reviewer reads the change before it merges. A change that does what
-the task asks merges; the changes the Reviewer asks go back to the same
-worker, which makes them in its worktree, and the same Reviewer reads it again — two rounds at most. A change still
-short after the second round fails its task, and the lead chooses: send it back — to the same worker, or a new one —
-**merge** the change as it stands with its reason, re-plan around it, or drop it. A graph outlives a change of who
-answers: each task keeps the words it was planned in and runs as whoever leads says — an agent's task as a Builder
-under a team, a Scout's as an explorer under your agent. Under a team of yours, a task that changes files goes to its
-Builder, else its first worker that edits; one that reads goes to its first other seat in Reviewer's place (Builders'
-Scout), else its Reviewer, else its first worker that changes nothing; where the team has no such worker, the task says so, and waits
-for the lead to give it to a worker or drop it.
+**Under an orchestrator** the graph is planned the same way, and a task it gives a sub-agent runs on its workers'
+models (see *Orchestrators*); a task a check fails goes back to its worker before the orchestrator hears of it.
 
 **A coding agent** — Claude Code, Codex, Cursor — gets the `tasks` tool over Filament's MCP server (Cursor's SDK with
 each message) and the graph's words with its session's context. Every task is its own: it adds them, starts them, marks
@@ -8435,7 +7969,7 @@ The Plan view draws its graph as it draws your agent's.
 
 **Memory's open threads on the graph.** An open thread is unfinished work a past session left, which memory shows your
 agent at each session's start with its id (*i98 · Check the logs for the cause of the crash*). A task may name the
-thread it finishes — `thread: "i98"` — in any seat: your agent's, a team's lead's, a coding agent's. Filament checks it
+thread it finishes — `thread: "i98"` — in any seat: your agent's, an orchestrator's, a coding agent's. Filament checks it
 as the call is read: a memory of kind thread, of this session's project, still open, and one open task for each; a
 fact, a closed thread or another project's is refused in words, and so is any while memory is off. When the task is
 done — your agent's own once it marks it done (once its check passes, where it has one), a worker's once its change
@@ -8457,8 +7991,8 @@ one: a note or a text file in parts of about 20 KB, each saying where the next s
 They live on disk with the chat (`<data folder>/task-notes`), never in its record and never in the conversation until
 they are read, so a compaction or a restart loses none of them: the graph's words mark each task that keeps something
 (*keeps 2 notes, 1 file*), the graph that comes back after a summary too. Notes belong to their graph — a new graph
-starts with nothing — and deleting a chat, or its project, deletes them. Every seat has the two actions: your agent, a
-team's lead, a coding agent over Filament's server. In the Plan view a task that keeps something says so in its
+starts with nothing — and deleting a chat, or its project, deletes them. Every seat has the two actions: your agent, an
+orchestrator, a coding agent over Filament's server. In the Plan view a task that keeps something says so in its
 tooltip; pick it and its card lists them — a note or a text file opens whole in a wide reader over the page, a
 picture shows, any other file downloads; *Kept behind the graph*, under the goal, opens the graph's own. The reader
 draws a note or a Markdown file as a document, its headings an outline down its side that goes to each, and stays open
@@ -8471,7 +8005,7 @@ since when, each paused one with its newest checkpoint, up to five tasks ready n
 that comes back after a compaction ends with it too, each checkpoint whole; a request whose summary already says it
 hears it once, and so does a coding agent's fresh session whose seed starts from that summary. Every seat hears it:
 your agent in its turn's newest message (never the system prompt, so the provider's cache stands); a coding agent with
-its first prompt of the turn, and again right after it compacts its own context; a team's lead in its own words. When something lands that the agent will take up first, it **pauses** its
+its first prompt of the turn, and again right after it compacts its own context. When something lands that the agent will take up first, it **pauses** its
 running task with a **checkpoint** — what is done, what is next, what to re-read (`tasks pause`, up to 200,000
 characters) — kept behind the task as the note *Checkpoint 1 · 14:02*. While it is paused its needs and writes may
 change, so the new work goes in as tasks before it; started again once they are done, the answer hands the checkpoint
@@ -8508,7 +8042,7 @@ it is answered; where it judges they should not, it does them itself, in order. 
 graph's life, and *where you are* says *Side by side now: t2, t3* while it holds. Each sub-agent works in a worktree of its own, so two may share
 a file; where the chat's sub-agents share its folder, a task that writes a file one before it writes is left out. A task
 that names no writes is never offered — what it may write is not known — nor a sub-agent's, a paused or a running one,
-nor one a helper is at work on, and a team's lead hears none of it: Filament starts its workers' tasks. Ready tasks may
+nor one a helper is at work on. Ready tasks may
 sit in different steps of the graph. Filament suggests nothing by itself: the agent decides. Off, no sub-agent that
 changes files starts without your yes on a card: a builder your agent launches — for one of these tasks or other work,
 and a task it gives *by: sub-agent* — is held on a card that asks you, and starts on your Accept, or by itself after 60
@@ -8529,8 +8063,7 @@ cache gone cold, the conversation past half the line, or the fork refused — th
 the same model. Either way it ends with its report, which the graph
 reads: one whose turn would end without it is asked for it once (a coding agent's on Claude Code with Filament's
 hook as its turn would end, another's in a message after it). Your agent's own tools carry that report tool too, so a fork's tools are its own byte
-for byte; your agent calling it is answered in words. That costs about 500 tokens a request, read from the cache. A
-team's lead's workers run on the team's models, from their briefs.
+for byte; your agent calling it is answered in words. That costs about 500 tokens a request, read from the cache.
 
 **Checks.** A task whose change is kept may carry a **check**: one to five commands that prove it done (`npm test`,
 `node --test test/money.test.js`), each one command with its parts joined by `&&` alone. Filament runs them itself, and
@@ -8562,7 +8095,7 @@ for your agent's own tasks), or the same one once the provider serves again.
 
 **The folder's check at each merge.** When a worker's change is applied (the main agent's apply, or your Apply) and
 Filament merges it into your folder, it checks the folder with
-it, as it does a team lead's own apply: the change's own check (where it passed on that very work), every command that
+it: the change's own check (where it passed on that very work), every command that
 passed in your folder at an earlier merge or apply — a check of the planner's own task joins them once it passes — and
 the session's `loop.verify.afterEdits`, each once, in a git worktree of a snapshot of the folder after the merge; a red
 one runs on the folder from before the merge too. A merge that broke a command — it passes without the change and fails
@@ -8578,8 +8111,8 @@ said. Merges into one repository, and a lead's applies, go one at a time. Your S
 that runs: the merge stands, unchecked, said. The task keeps the newest verdict, and its card shows it in a **Folder**
 row; a task sent back reads "sent back by Filament: the folder's check".
 
-**Command tasks.** Mechanical work needs no model. A task given to **command** — beside the agent's and its agents', or
-a team's workers — names the commands to **run**, one to five in order, and may name **items**: up to 500 plain words
+**Command tasks.** Mechanical work needs no model. A task given to **command** — beside the agent's and its agents' —
+names the commands to **run**, one to five in order, and may name **items**: up to 500 plain words
 (letters, digits and `. _ - / : @ + = ,`), each filling `{item}` in the commands, one run each — mutant ids, test files,
 build targets. Filament runs them itself. It captures your folder once, as the task starts, uncommitted work in it, and
 runs the items several at a time, each in a copy of its own: a git worktree of that snapshot with your dependency
@@ -8641,7 +8174,7 @@ such as a test run. Once three or more
 steps at the top are finished, all but the newest fold into one row (**Show them**, **Fold them**). A plan that is one
 straight line says so: each task waits for the one before it, so none can run in parallel. Where your agent suggested
 ready tasks to run in parallel (see *Work in parallel: the card*), the head says so — *Your agent suggests a and b run in
-parallel* — and offers **Run them in parallel…** while its card stands (a team's lead is not offered it). It opens a sheet
+parallel* — and offers **Run them in parallel…** while its card stands. It opens a sheet
 that fits the window: what every task runs on, how hard it thinks (*Your agent's* else) and where it works, set once
 on top, then a row a task — ticked, its name, what it writes and only what differs; **Change** on a row gives it its
 own model, effort, folder and brief. **Run N
@@ -8651,7 +8184,7 @@ tells your agent to leave them; **Ask your agent to run them instead** sends it
 the sentence: a steer while it works, else your next message. The task you
 click opens its card: who does it and, for an agent's, its report — what it did, the evidence, what it changed or
 merged ("Changed so far" while it runs), the commands it ran with their exits and what it spent — with **Open** for its
-conversation, and who does it by its glyph too — a team's seat wears its card's. Its head says who does it and when,
+conversation, and who does it by its glyph too. Its head says who does it and when,
 and what it needs and what needs it. Where the page is wide enough the card stands beside the canvas as its inspector,
 as tall as the canvas: its title row stays at its top while the rest scrolls — six of what it needs and of what needs
 it, *and 4 more* a press away — and a done task's **Hunt for bugs** stays at its foot where the card is tall enough;
@@ -8659,10 +8192,9 @@ else the card stands under the graph. Beside the chat, and in the card that show
 down as a rail: a box a step — *Step 2 · at work · 3 in parallel* — a line a task in it, a waiting one saying what it
 comes *after*; the task you click opens its card under its line, the ids of what it needs and what needs it lit. The
 head says the goal, how much is done, what runs, asks you or failed, the time and what the graph's agents spent;
-**Copy plan** copies the page as text. Under
-a team, a task's line names its worker's role. The task's card lists each review round: what the Reviewer found,
-then the Reviewer with **Open**. A failed task's card lists its tries and offers **Start fresh** and **Send back**,
-as the Team view does. A done task's card ends with **Hunt for bugs**: pick a model on its chip (else this chat's
+**Copy plan** copies the page as text. The task's card lists each review round: what the Reviewer found,
+then the Reviewer with **Open**. A failed task's card lists its tries and offers **Start fresh** and **Send back**.
+A done task's card ends with **Hunt for bugs**: pick a model on its chip (else this chat's
 rows for the Reviewer, the Reviewer's own, this chat's list, or the main agent's model) and press **Hunt bugs**, and a Reviewer — the saved agent that reads and
 changes nothing — reads what that task did, briefed on its goal, what was done, its acceptance, its files and its
 check, with the files it changed (else those it named) read from git at the head of its brief, as a hunt's range is.
@@ -8681,7 +8213,7 @@ Its report goes to your agent as any agent's result does: sealed, as an envelope
 its next turn's message while it is stopped. Each Reviewer started there is listed under the button with **Open**; a
 command task has none, having written nothing. The hunt's report names the task it was sent from — *Sent from task
 t1 "Lexer" of your task graph* — and tells your agent how to keep a finding that holds: a task added with `found_by`
-and the hunt's id (*tasks add with found_by "sa_4ff20533"*), in any seat — your agent's, a team's lead's, a coding
+and the hunt's id (*tasks add with found_by "sa_4ff20533"*), in any seat — your agent's, an orchestrator's, a coding
 agent's. That task hangs off the one the hunt was sent from: it needs it, so behind that done task it is ready at
 once. A task a hunt was sent from becomes a box: its own line, then a strip for each Reviewer sent from it, with
 **Open** — hunting, on which model, since when; else the fixes its finding became and how many are done; else that its
@@ -8703,8 +8235,7 @@ work moves, unless you scrolled it yourself — until the work gets past a task 
 pressed a key in it. Each time the Plan is shown — its tab opened, put beside the chat, the card that shows it a
 moment — no task is pressed and no card is open, and it goes to the running task that started last; while it stays
 shown no card opens by itself either: a task that asks you or failed is brought into sight, and a task's card opens
-when you press it and closes when you press it again. A task opened from a card of the Team view is the one pressed and
-in sight. When the agent marks a task done, a green ring goes round its box — or round the row of finished
+when you press it and closes when you press it again. When the agent marks a task done, a green ring goes round its box — or round the row of finished
 steps it folded into — its tick is drawn in, and it is brought into sight however you scrolled (not while you are at
 it); a moment later the view moves on to the next task. With the Plan in sight nowhere — the right bar closed, another view on screen — a task done slides a
 card in at the chat's right edge, where the right bar opens: the Plan, the task just done marked, and *Done: Parser*
@@ -8714,10 +8245,6 @@ moves nothing in the chat and never takes the keyboard. With Animations set to R
 drawn and the card fades in and out; with Off the ring stands still for its moment and the card shows and goes. The
 checklist gets none of this: its items are ticked in the conversation as the agent goes, so a graph of its tasks
 alone opens nothing and a tick shows nowhere else — though one of its tasks a worker finishes shows as any task does.
-
-The Team view shows the graph's tasks still to come as dashed cards, waiting or ready, between the work going on and
-the work done; a click shows the task on the graph. A worker whose change a Reviewer reads says **in review** on its
-card, and one whose task failed says why.
 
 The graph is kept with the session, so a turn can end with tasks open and the next one carries on.
 
@@ -8730,8 +8257,8 @@ mapped widely first, the ways to do it weighed and each task's risks and tests k
 weighs them against the work. **Parallelize tasks**, on in Settings › Experimental, has the tasks that wait on no other put on sub-agents, to start at once when you approve. The turn is
 read-only whatever your mode: your agent reads and searches all it needs, but a write, an edit or a command that changes
 something is refused, and it starts no task — so do the answers to anything it asks you along the way. A thread it
-starts or a team it sends from that turn reads only too, in a chat of its own; a team in charge of the chat is held
-so too, and its lead is told that in this turn its own tools and its workers only read. Your next
+starts from that turn reads only too, in a chat of its own; an orchestrator leading the chat is held so too, and so
+are the workers it launches in that turn. Your next
 message has your own mode again. Its reply ends with the summary. The row says */plan · for your agent to plan*, and a
 card after the reply says *Your plan is ready: 6 tasks on the task graph* with its goal — **View the plan** opens the
 Plan tab, **Approve** sends *Go — the plan is approved.* to your agent, which starts the plan, and **Amend** puts `/plan` in
@@ -8763,8 +8290,10 @@ needing another's work — your agent starts them on sub-agents itself, and no c
 own worktree, so they may share a file, the second to land merging at its apply; tasks that need each other stay in
 order. Your agent's system prompt says so once (a coding agent's, in Filament's context for its session), so no
 message of yours carries a line: switching it writes each chat's prompt anew once, at its next message, and no card
-asks about that either. A `/plan`, typed or sent by the offer card's Plan, is planned so. A chat a team leads has none
-of it: its lead runs its workers in parallel already; nor does an agent with no task graph. Off, it asks you on a card
+asks about that either. A `/plan`, typed or sent by the offer card's Plan, is planned so. Under an orchestrator whose
+**Run parallel file-editing workers** is on, its workers start so with this switch off too, a chat's own switch over
+both; an agent with no task graph
+has none of it. Off, it asks you on a card
 first: your agent suggests the tasks it judges can run at once on one, and a sub-agent that changes files it launches
 is held on one; they start on your Accept, or after 60 seconds if you say nothing; Ignore, or One at a time, keeps the work with your agent (see *Side by side: the chance, said*).
 
@@ -8830,8 +8359,8 @@ itself, in order, starting no sub-agent that changes files for the rest of that 
 waits join it, its clock starting over. Your agent is never blocked: its launch answers at once that it is held, it
 goes on with other work or waits, and your answer reaches it as a message. A turn that ends before you answer — a
 question it paused on let go included — starts nothing, nor anything more an Accept was still starting. Answered, the
-card says in a line what happened. A reviewer, a card that works in a copy it keeps nothing of, a saved agent you named,
-a team's workers and a task the side card's Accept starts are not held: those change none of your files, or have your
+card says in a line what happened. A reviewer, a card that works in a copy it keeps nothing of, a saved agent you named
+and a task the side card's Accept starts are not held: those change none of your files, or have your
 yes already. A side-by-side card kept through a restart of Filament waits for your answer alone, its clock gone.
 
 **Calls read as they were meant.** A model that writes its calls less well is not turned away for a slip that can mean
@@ -8844,8 +8373,7 @@ title) is refused in words. *End* with a task named is that task's done; alone, 
 that names a task is refused with the done of that task, since a close ends the whole graph. A refused call's answer
 ends with the call to copy, naming the task the call
 named: *The call: {"action":"done","id":"t1","summary":"…"}*. A task given a status is told a task's state moves by
-its own actions — done ends it, start starts it, drop drops it. Every reader takes the call as it runs: a team
-lead's *create* or *Update* is the add or the change it is. In the chat each `tasks` call is a row of its own that
+its own actions — done ends it, start starts it, drop drops it. Every reader takes the call as it runs. In the chat each `tasks` call is a row of its own that
 says what it did and to which tasks — *Add tasks* t1 Find the cause · t2 Fix it, *Mark a task done* t1: its summary —
 opening to Filament's answer (in a chat opened again, each task it named too, with its needs and the files it writes);
 a coding agent's never folds in with an MCP server's calls.
@@ -8859,13 +8387,13 @@ What the graph gives is order and a view of the work; in Filament's own measure 
 GLM 5.3, one run each, a library of five modules was built from a spec and graded by tests the runs never saw:
 - **Your agent** passed every hidden test without the graph and with it. With it, it kept the work on its checklist
   and never opened a graph — that was before its checklist went on the graph.
-- **A team** (Architect, a team that shipped at the time, whose work Builders does; its orders going out at once)
+- **A team** (Architect, from when Filament had teams, whose work an orchestrator does now; its orders going out at once)
   passed every hidden test without the graph and with it. With it, the
   lead planned six tasks, each done and merged on its first try, in 42.5 minutes for about a fifth more spend; without
   it, the lead ordered its workers itself and finished in 41.8.
 
-So the graph was off by default, for a team too, until you asked for every tool in a new chat; since 10-29 it is always
-on. One run is one run: other work, another model or another team can come out otherwise.
+So the graph was off by default until you asked for every tool in a new chat; since 10-29 it is always on. One run is
+one run: other work, another model or another way of leading can come out otherwise.
 
 A second measure (10-25, GLM 5.3 again, a library of five modules graded by 9 hidden tests) asked two things:
 - **Does the graph keep the work whole through a compaction?** Filament compacted the chat once three modules were
@@ -8919,7 +8447,7 @@ The composer holds small **instruments**, each a live figure that opens a popove
 The gauges say what they are: *Context 6% 11K* in the typing row, *Cache 80% warm 4 min* (or
 *gone cold*) under the box — the name quiet before the figure, what the figure is after it. Where the box is narrow
 Cache keeps its figure alone, its name in its tooltip. The typing row holds on one line, its chips never run into one
-another: short of room, they fold to their glyphs one by one — the permission first, then the plan's usage, the team,
+another: short of room, they fold to their glyphs one by one — the permission first, then the plan's usage,
 Context (its ring), the model, the effort — and unfold the last folded first as room comes back; a folded chip's
 tooltip says it whole. Cache counts down where something says how long the
 provider keeps the cache: a coding agent's own calls, or the lifetime chosen on its card. A coding agent's request
@@ -9034,9 +8562,9 @@ the turn's older rounds into one summary at its next step, the newest whole. A c
 as it works: bring the card up once its turn ends. `/compact` is different: in a coding agent's chat the agent
 compacts at once, with no card.
 
-**Agents beside the chat compact by themselves.** A sub-agent, a team's worker, or a saved agent the chat asks
-never takes the chat's line or its way of making room. It makes room at 85% of its own model's window, 400,000 tokens
-at most. Library › **Agents and teams** › **Every sub-agent** › **Sub-agents compact by** sets that most, in thousands
+**Agents beside the chat compact by themselves.** A sub-agent, an orchestrator's worker, or a saved agent the chat
+asks never takes the chat's line or its way of making room. It makes room at 85% of its own model's window, 400,000 tokens
+at most. Library › **Agents** › **Every sub-agent** › **Sub-agents compact by** sets that most, in thousands
 of tokens, for every chat (`agentLoop.subagents.lineMost`, 20,000 tokens or more): lower to keep a sub-agent's rounds
 small, higher on a model whose window holds more, or **No ceiling**, where 85% of its window alone holds. Each sub-agent
 takes it as it starts and keeps it until it ends, a restart between too: a change holds for those started after it, so
@@ -9228,8 +8756,8 @@ it:
   with no tools while the turn runs with them, one with tools while the turn runs in words, or a wire that takes fewer
   tools than the turn holds) says why on the card: the turn goes on as it was, **Try at its next step
   again** weighs it once more, and your next message runs on it. The agent reads one line with its newest results
-  ("while this turn ran, the person switched the effort from high to low for the steps from here on"). Sub-agents,
-  a team's workers and graph tasks it launches after the switch run on the new model; those running keep theirs. A
+  ("while this turn ran, the person switched the effort from high to low for the steps from here on"). Sub-agents
+  and graph tasks it launches after the switch run on the new model; those running keep theirs. A
   turn paused on a question goes on without the old model's thinking where the model or its provider changed while
   it waited.
 - **Codex** takes another of its models or levels: at its next step (a call of its own ended, nothing running)
@@ -9330,14 +8858,14 @@ settings from the composer (see [docs/COMMANDS.md](COMMANDS.md)). Defaults for e
 lies over them. The gear at the bottom of the sidebar opens the harness's own settings: the basics (general,
 appearance, keyboard shortcuts, archived chats); models and agents (providers, coding agents); how new chats behave
 (permissions, instructions, language servers, context, memory); and Filament itself (connect other apps, remote
-access, the agent loop, Space, data and privacy, usage stats, import, the feature board, experimental, about). Your saved agents and teams, your skills and your
+access, the agent loop, Space, data and privacy, usage stats, import, the feature board, experimental, about). Your saved agents and orchestrators, your skills and your
 connectors are not listed there: they are in the **Library**, at the left bar's foot, and the search still finds them
 ("mcp" or "connectors" finds Connectors, on Library › Plugins & Connectors), opening the Library at them. **Memory** stays, as how memory behaves; what it holds is Library › Memory.
 
 **Search.** The field at the top of the settings sidebar finds a setting by its words: a section by its name or what
 it is for, a row by its name, a schema-drawn row also by its console name (`storeBodies`) or its value, a shortcut,
 and your things — each provider (and its Key), each model with its provider, each connector (and the names its
-environment and headers hold), each coding agent, your agents and teams. A section's name narrows a
+environment and headers hold), each coding agent, your agents and orchestrators. A section's name narrows a
 search ("privacy store") but finds nothing in it alone: "key" is not every shortcut. While it has words its results
 take the sections' place, each over its section; ↓ ↑ mark one, Enter opens the one marked, Esc empties the field.
 Opening a result opens its section — a provider's row, that provider's page — scrolls to the row and lights it for
@@ -9479,8 +9007,8 @@ meanwhile elsewhere to the same setting is said and shown, never undone.
   names with ×: what a command is given of your environment beside what Filament passes by itself), **Where they
   edit** — Auto, Patch, Worktree or Session folder, as the New chat board says them — and the web hands; then **Go on
   after a restart** and **Check in on an idle agent after (minutes)**. What another page sets is not repeated here: the mode new chats start in and
-  when Memory offers a rule (Permissions), agents at once (Providers), the agents and teams it may use and how soon a
-  sub-agent compacts (Library › Agents and teams; its Sub-agents part says where, with the way there). Its system
+  when Memory offers a rule (Permissions), agents at once (Providers), the agents it may use and how soon a
+  sub-agent compacts (Library › Agents; its Sub-agents part says where, with the way there). Its system
   prompt is edited on the console's Prompts page, with its preview.
 - **Data and privacy**: how much of your conversations the request log keeps (`observability.storeBodies`), and of
   Filament's own calls (`storeInternalBodies`), and how far back it reaches; with whole bodies kept it warns how fast
@@ -9523,8 +9051,7 @@ meanwhile elsewhere to the same setting is said and shown, never undone.
   work with your agent (see *Work in parallel: the card*). **Weigh your messages aside**, under *While your agent works*: your default for new
   chats, off unless turned on (see *A message weighed aside*). **Cursor through its SDK**: off by default; on,
   Settings › Coding agents offers Cursor's SDK beside its CLI, an account per API key Cursor makes, and off, an SDK
-  account you have stays in your settings, its models out of the pickers (see [Cursor, and its SDK behind Experimental](#cursor-and-its-sdk-behind-experimental)). **Teams**, under *Teams*: off by default; on, teams are
-  offered everywhere, and off, nothing offers one (see *Teams*). **Use memory**, under *Memory*: on by default, and the
+  account you have stays in your settings, its models out of the pickers (see [Cursor, and its SDK behind Experimental](#cursor-and-its-sdk-behind-experimental)). **Use memory**, under *Memory*: on by default, and the
   switch that turns memory off, as `filament memory off` does — for every chat and every app that uses Filament nothing is recalled, learned or
   offered as a tool, and memory's engine stops; every turn is still kept, and what memory holds is there again once
   it is on.

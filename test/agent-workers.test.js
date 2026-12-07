@@ -1,6 +1,6 @@
 // @ts-check
 // HarnessV4_Tasks E15 step 4, workers in the list: everything launched runs as a card. Two workers ship beside the
-// leads — Builder and Reviewer ("Teams, improved and kept" of 11-03) — each with what it may do: read only, run in its
+// orchestrators — Builder and Reviewer ("Teams, improved and kept" of 11-03) — each with what it may do: read only, run in its
 // own copy with nothing kept, or edit. A card is asked by its tag (it answers whoever asked) or launched as a worker (it
 // reports as a sub-agent does); a call may lower what its card may do, never raise it; and a copy of Builder or Reviewer
 // a session names takes that card's place for the session's agent (AG-79, AG-80). The level in the middle runs in a git
@@ -12,9 +12,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSubagentRegistry, SUBAGENT_NOTES } from "../src/app/agent/subagents.js";
-import { createTeamTools } from "../src/app/agent/team-tools.js";
 import { TOOL_TEXT } from "../src/app/agent/prompt.js";
-import { AGENT_TOOL, agentToolFor, coderAgentToolFor, launchKinds, teamAgentToolFor, workerFor } from "../src/app/agent/tools.js";
+import { AGENT_TOOL, agentToolFor, coderAgentToolFor, launchKinds, workerFor } from "../src/app/agent/tools.js";
 import * as agentCards from "../src/services/agent-cards.js";
 import { CARD_MAY, OWN_WORKERS, SHIPPED_CARDS, askablesOf, createAgentCardStore, mayLower } from "../src/services/agent-cards.js";
 import { TASK_REF_PREFIX } from "../src/adapters/git/worktree.js";
@@ -59,7 +58,7 @@ describe("the workers that ship, and the cards a developer makes", () => {
     assert.deepEqual([SHIPPED_CARDS.builder.thinks !== "", SHIPPED_CARDS.reviewer.thinks !== ""], [true, true]);
     const cards = createAgentCardStore({ dataDir: null });
     for (const c of cards.list()) assert.ok(CARD_MAY.includes(c.may), c.tag);
-    assert.deepEqual(cards.list().filter((c) => c.may === "edit").map((c) => c.tag), ["product", "builder"]);
+    assert.deepEqual(cards.list().filter((c) => c.may === "edit").map((c) => c.tag), ["product", "builder", "orchestrator"]);
     assert.deepEqual(cards.list().filter((c) => c.sees.view !== "none").map((c) => [c.tag, c.sees.view]), [], "a shipped agent sees its task alone unless its launch hands it more");
   });
 
@@ -140,12 +139,6 @@ describe("what a session's agent launches by a word of its tool", () => {
     // for every sub-agent, since a copy keeps the project's files apart, not the machine)
     const inCopy = agentToolFor([{ tag: "builder-dry", name: "Builder, dry", goodFor: "Tries a thing and keeps nothing", may: "copy", from: "builder" }]);
     assert.match(inCopy.input_schema.properties.subagent_type.description, /^builder-dry \(the default\): your tools in its own copy of the project, under this session's permission mode; nothing it changes there is kept\. reviewer: read-only/);
-    // A team's lead sends its crew by role, and asks any other agent the session names (OA1); a tag of its crew is that
-    // member, listed once.
-    assert.deepEqual(teamAgentToolFor(asks).input_schema.properties.role.enum, ["scout", "builder", "tester", "reviewer", "translator", "product"]);
-    const builder = askablesOf(["builder", "product"], (tag) => cards.find(tag));
-    assert.deepEqual(teamAgentToolFor(builder).input_schema.properties.role.enum, ["scout", "builder", "tester", "reviewer", "product"]);
-    assert.equal(teamAgentToolFor(askablesOf(["builder"], (tag) => cards.find(tag))).input_schema.properties.role.enum.length, 4, "nobody but its crew: the tool itself");
   });
 
   // (fails before: yes — HarnessV4_ShippedAgents_Plan SA1: with a shipped agent's level set in place, the tool said
@@ -272,7 +265,7 @@ describe("a launch runs as a card", () => {
     // The developer's own launch names any worker card, whatever the session names for its agent.
     const theirs = registry.launch({ ...TASK, worker: "enduser" });
     assert.equal(registry.get(/** @type {any} */ (theirs).id)?.card.tag, "enduser", refusal(theirs));
-    assert.equal(refusal(registry.launch({ ...TASK, worker: "ghost" })), "there is no worker `ghost` — Library › Agents and teams lists them");
+    assert.equal(refusal(registry.launch({ ...TASK, worker: "ghost" })), "there is no worker `ghost` — Library › Agents lists them");
     await Promise.all([viaScout, named, theirs].map((r) => /** @type {any} */ (r).done));
   });
 
@@ -436,34 +429,6 @@ describe("a card that runs in its own copy and keeps nothing", () => {
       assert.match(String(told?.text), new RegExp(`^\\[Filament: background command ${started[0]} \\(\`node -e .+\`\\), started by sub-agent ${id}, was stopped after \\d+ s: its run was over, and its copy of the project went back for the next one to use\\.\\]$`), String(told?.text));
     } finally {
       tellShellExits(main, started);
-      door.close();
-    }
-  });
-
-  // (fails before: yes — HarnessV4_Tasks E15 step 6: a team's workers were four roles, none of which runs in a copy)
-  test("as a member of a team it is launched by its tag, works in its own copy, and its lead has nothing of its to apply", async () => {
-    const dir = repo();
-    const { registry, posts } = working(dir);
-    const runner = { tag: "runner", name: "Runner", goodFor: "Runs a flaky test many times", may: /** @type {"copy"} */ ("copy"), place: null, line: "Twenty runs, never fewer.", model: null };
-    const team = { key: "ops", name: "Ops", members: [runner] };
-    const door = registry.openTurn({ chainId: "c1", runId: "lead-1", cwd: dir, mode: "edit", model: "m", thinking: null, fork: null, emit: () => {}, lead: true, round: () => 1 });
-    const tools = createTeamTools({ registry });
-    const of = (/** @type {any} */ input, callId = "toolu_1") => ({ chainId: "c1", lead: { runId: "lead-1", callId }, cwd: dir, mode: /** @type {"edit"} */ ("edit"), model: "m", thinking: null, team, input });
-    try {
-      const res = await tools.agent(of({ role: "runner", description: "Run it", goal: "The flaky test ran twenty times", steps: ["Run it twenty times"], acceptance: "twenty results are counted" }));
-      assert.equal(res.ok, true, res.text);
-      const id = String(res.agentId);
-      assert.ok(res.text.startsWith(`Launched runner ${id} ("Run it") in the background. `) && res.text.includes(` or to ask it more once it reports, call worker with agent_id "${id}". `), `nothing of its is applied: it is asked more\n${res.text}`);
-      const sa = registry.get(id);
-      assert.deepEqual([sa?.card.tag, sa?.may, sa?.team], ["runner", "copy", { key: "ops", name: "Ops", role: "runner", place: null }], "its row: its team, its tag, and no shipped worker's place");
-      await until(() => registry.get(id)?.status === "done");
-      assert.notEqual(posts[0].cwd, dir, "it ran somewhere else");
-      assert.equal(posts[0].texts[0], SUBAGENT_NOTES.copy, "told what a copy is, ahead of its brief");
-      assert.deepEqual([copyState(posts[0].cwd), existsSync(join(dir, "ran1.txt")), git(dir, "status", "--porcelain")], ["free", false, ""], "the copy is given back with its report, and the folder is as it was");
-      const apply = await tools.worker(of({ agent_id: id, apply_changes: true }, "toolu_2"));
-      assert.equal(apply.ok, false);
-      assert.match(apply.text, new RegExp(`${id} ran in its own copy of the project, and nothing it changed there was kept`));
-    } finally {
       door.close();
     }
   });

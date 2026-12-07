@@ -2,7 +2,7 @@
 import { ui } from "../runtime.js";
 import { reachWords } from "../lib/log-reach.js";
 import { AGENT_LOOP_ELSEWHERE } from "../lib/agent-loop-rows.js";
-import { agentsPage, teamsOn } from "../lib/teams-on.js";
+import { AGENTS_PAGE } from "../lib/agents-page.js";
 
 export function rules() {
   const {
@@ -204,7 +204,7 @@ export function settings() {
     if (!TABS.some((t) => t.id === S.tab)) S.tab = "server";
     const panelOf = (id) => {
       if (id === "agent-loop")
-        return h("section", { class: "panel" }, h("h2", {}, "Agent loop"), h("p", { class: "muted" }, `The agent loop's settings, straight from the schema — a new one lands here automatically. Those another page sets are left to it: the mode new chats start in and when Memory offers a rule (the harness's Settings › Permissions), how many agents run on a model at once (Settings › Providers), ${teamsOn(c) ? "the agents and teams" : "the agents"} your agent may use (${agentsPage(c)}), how soon a sub-agent compacts (there too), and the loop's system prompt overlay (the Prompts tab, with its live preview). A chat can override these on its Overview in the harness; that setting wins for that chat. Hover a field for its effect.`), schemaForm(state.schema.config.agentLoop, c.agentLoop, () => markDirty(), { compact: true, teach: true, skip: AGENT_LOOP_ELSEWHERE }));
+        return h("section", { class: "panel" }, h("h2", {}, "Agent loop"), h("p", { class: "muted" }, `The agent loop's settings, straight from the schema — a new one lands here automatically. Those another page sets are left to it: the mode new chats start in and when Memory offers a rule (the harness's Settings › Permissions), how many agents run on a model at once (Settings › Providers), the agents your agent may use (${AGENTS_PAGE}), how soon a sub-agent compacts (there too), and the loop's system prompt overlay (the Prompts tab, with its live preview). A chat can override these on its Overview in the harness; that setting wins for that chat. Hover a field for its effect.`), schemaForm(state.schema.config.agentLoop, c.agentLoop, () => markDirty(), { compact: true, teach: true, skip: AGENT_LOOP_ELSEWHERE }));
       if (id === "observability")
         return h("section", { class: "panel" }, h("h2", {}, "Observability"), schemaForm(state.schema.config.observability, c.observability, () => markDirty(), { compact: true, teach: false }), reachLine(), calibPanel());
       if (id === "alerts")
@@ -353,7 +353,7 @@ export function prompts() {
             h("ul", { class: "small muted" },
               h("li", {}, h("code", {}, "delegate_read"), " is in the list above only when the global reader model is configured; per session the session's own ", h("code", {}, "loop.readerModel"), " decides, and a reader that does not resolve leaves the tool out."),
               h("li", {}, h("code", {}, "web_fetch"), " and ", h("code", {}, "web_search"), " ride after the loop's own tools when a session switches ", h("code", {}, "plugins.web"), " on."),
-              h("li", {}, h("code", {}, "tasks"), " rides right after ", h("code", {}, "plan"), " for the session's own agent — a team's lead too — and a sub-agent that runs one of the task graph's tasks is offered ", h("code", {}, "report"), " to end with."),
+              h("li", {}, h("code", {}, "tasks"), " rides right after ", h("code", {}, "plan"), " for the session's own agent, and a sub-agent that runs one of the task graph's tasks is offered ", h("code", {}, "report"), " to end with."),
               h("li", {}, h("code", {}, "mcp__<server>__<tool>"), " — whatever MCP servers the session rides; per session, not listable here."),
               h("li", {}, "any hand above can be switched off per session by ", h("code", {}, "loop.tools"), ".")),
             h("p", { class: "small" },
@@ -362,7 +362,7 @@ export function prompts() {
               " and ", h("code", {}, memRecall || "filament_recall"),
               ", which rides every request of a chat Filament runs, so a fold, a tool-result policy or a result cap never changes the tools. On agent turns they ride the loop's internal ticks, not the client's request."))),
         r?.subagents ? subagentBlock(r.subagents) : null,
-        r?.teams ? teamBlock(r.teams) : null,
+        r?.orchestrators ? orchestratorBlock(r.orchestrators) : null,
         r?.coder ? coderBlock(r.coder, { names: memNames, on: !!an.memory?.tools }) : null,
       ];
       if (loop.prompt || (an.tools?.loop || []).length) host.replaceChildren(...blocks.filter(Boolean));
@@ -393,27 +393,26 @@ export function prompts() {
     }
 
     /**
-     * A team's prompts (HarnessV3-AtHome P2): its lead's, with the tools it is offered, and each worker's by role — the
-     * team's persona and its words for each role in their places.
+     * The orchestrators (the plan's p4): none has a prompt of its own, so the block shows the instructions each rides
+     * Filament's context with, as a chat on it is given them, and what a chat that leaves one hears.
+     * @param {{ cards?: { tag: string, name: string, may: string, text: string }[], gone?: string }} o
      */
-    function teamBlock(t) {
+    function orchestratorBlock(o) {
       const pre = (/** @type {unknown} */ text) => h("pre", { class: "prompt-pre" }, String(text || ""));
       const sub = (/** @type {string} */ title, /** @type {any[]} */ ...kids) => h("details", { class: "prompt-block" }, h("summary", {}, title), ...kids);
-      return sub("a team — its lead's prompt and its workers'",
+      return sub("an orchestrator: its instructions, as a chat on it is given them",
         h("div", { class: "prompt-body" },
           h("p", { class: "small" },
-            "When a team answers a session (engine.mode team, or /team), its lead is the agent loop on the session's model with a prompt of its own in ②: it plans, briefs and checks, its team's persona follows its role, and it has the solo loop's hands, for a piece better done itself, under the session's permission mode — ",
-            h("code", {}, (t.leadTools || []).join(", ")),
-            ". The session's MCP servers are its lead's as well as its workers'. Each worker is a sub-agent on the model its lead's launch names, else its seat's own, else the Brief's pick, else the session's rows for its team's workers, else its team's, else its card's (the session's rows for the card first), else the first with room on the session's own list (subagents.pool) — with none, its lead's model —, each at its row's effort, else as hard as its lead, in its role's base type, its team's words for the role after its role's line. In a session a coding agent answers, that agent leads, and a worker whose model is a coding agent's works as one: each on its own system prompt, with its part from the last block below."),
-          h("p", { class: "small" }, "The teams themselves, those that ship and yours, are made and changed in the harness: ", h("a", { href: "/ui/harness.html#/library/agents" }, "Library › Agents and teams"), "."),
-          sub("the lead", pre(t.lead)),
-          ...Object.entries(t.workers || {}).map(([role, text]) => sub(`${role} — ${t.roleMay?.[role] === "read" ? "read-only" : "it may edit"}`, pre(text)))));
+            "An orchestrator (the model picker's Orchestrators tab) runs on the model or coding agent behind it, on that one's own system prompt: none of ①, ② or ③ changes. Its instructions ride Filament's context as a block of their own, at the turn's start on Filament's own loop and in the standing context of a coding agent's session, so picking one, leaving one or switching the model behind it never rewrites the cached prompt; a change is heard from the next turn. Its workers are sub-agents, with the sub-agents' prompts above, each on the model its launch names, else this chat's rows for that agent, else this chat's list, else the orchestrator's row for that agent, else the orchestrator's list, else the agent's own models, else the model behind the orchestrator. Orchestrators are made and changed in the harness: ",
+            h("a", { href: "/ui/harness.html#/library/agents" }, "Library › Agents"), "."),
+          ...(o.cards || []).map((c) => sub(`${c.name} (@${c.tag}), ${c.may === "read" ? "read-only" : "it may edit"}`, pre(c.text))),
+          sub("what a chat that leaves its orchestrator hears", pre(o.gone))));
     }
 
     /**
      * What Filament gives a coding agent's session (HarnessV4_Tasks C18): none of its system prompt, which is its
      * maker's — the words around the context it hands over, its MCP server's, the task graph's, the agent's part as a
-     * sub-agent, a worker or a lead, and the tools it offers.
+     * sub-agent, and the tools it offers.
      * @param {any} c @param {{ names: string, on: boolean }} mem  memory's tools, as the loop's
      */
     function coderBlock(c, mem) {
@@ -423,20 +422,17 @@ export function prompts() {
       return sub("a coding agent — what Filament gives its session",
         h("div", { class: "prompt-body" },
           h("p", { class: "small" },
-            "Claude Code, Codex, Antigravity and Cursor answer a session over Filament's bridge on their own system prompt and their own tools. None of ①, ② or ③ is sent to one, and no edit on this page reaches one. Filament hands it a context instead: memory's briefing, the session's goal, the chat's skills, the task graph's words, and its part when it works as a sub-agent, a team's worker or a team's lead. Those stand for the whole session: they go through the agent's own system channel as the session opens — Claude's appended system prompt, Codex's developer instructions — and ahead of its first prompt where the agent has no such channel. A block that changes or leaves later is said once, ahead of the next prompt. Memory's recall for one message goes after the person's words, as it does for every model. A turn's record names the blocks it gave."),
+            "Claude Code, Codex, Antigravity and Cursor answer a session over Filament's bridge on their own system prompt and their own tools. None of ①, ② or ③ is sent to one, and no edit on this page reaches one. Filament hands it a context instead: memory's briefing, the session's goal, the chat's skills, the task graph's words, its part when it works as a sub-agent, and an orchestrator's instructions while the chat runs on one. Those stand for the whole session: they go through the agent's own system channel as the session opens — Claude's appended system prompt, Codex's developer instructions — and ahead of its first prompt where the agent has no such channel. A block that changes or leaves later is said once, ahead of the next prompt. Memory's recall for one message goes after the person's words, as it does for every model. A turn's record names the blocks it gave."),
           h("p", { class: "small" },
             "Its tools from Filament come over Filament's MCP server: memory's — ",
             h("code", {}, mem.names || "filament_memory_*"),
             mem.on ? "" : ", off now",
-            " — ", h("code", {}, String(t.graph || "tasks")), " for the task graph, ", h("code", {}, String(t.report || "report")), " on a run of one of the graph's tasks, and ",
-            h("code", {}, (t.lead || []).join(", ")), " for a team's lead. Where the bridge runs the agent's hands through Filament, the server offers those too: ",
+            " — ", h("code", {}, String(t.graph || "tasks")), " for the task graph, ", h("code", {}, String(t.report || "report")), " on a run of one of the graph's tasks. Where the bridge runs the agent's hands through Filament, the server offers those too: ",
             h("code", {}, (t.hands || []).join(", ")), "."),
           sub("ahead of the context, where it is said in full", pre(c.head)),
           sub("ahead of a change to it", pre(c.update)),
           sub("the MCP server's own words, as the agent connects", pre(c.server)),
           sub("the task graph's words", pre(c.graph)),
-          sub("its part as a sub-agent", pre(c.subagent)),
-          sub("its part as a team's worker — a builder's; another role's has that role's line, as the team's block shows", pre(c.worker)),
-          sub("its part as a team's lead", pre(c.lead))));
+          sub("its part as a sub-agent", pre(c.subagent))));
     }
 }

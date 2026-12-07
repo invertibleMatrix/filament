@@ -12,8 +12,8 @@ import { LOOP_TOOL_NAMES } from "../src/services/session-settings.js";
 import { flowOf } from "../src/core/flow.js";
 import { cardOf } from "../src/core/tool-vocab.js";
 
-const ROSTER = { cards: [{ tag: "pm", name: "PM" }, { tag: "designer", name: "Designer" }], teams: [{ key: "10x-engineer", name: "10x Engineer" }] };
-const STEPS = [{ why: "First.", boxes: [{ id: "plan", agent: "pm", words: "Plan it" }] }, { boxes: [{ id: "build", team: "10x-engineer", words: "Build it", needs: ["plan"] }] }];
+const ROSTER = { cards: [{ tag: "pm", name: "PM" }, { tag: "designer", name: "Designer" }, { tag: "10x-engineer", name: "10x Engineer", meta: true, may: "edit" }] };
+const STEPS = [{ why: "First.", boxes: [{ id: "plan", agent: "pm", words: "Plan it" }] }, { boxes: [{ id: "build", agent: "10x-engineer", words: "Build it", needs: ["plan"] }] }];
 /** A refusal as the runner throws it. @param {number} status @param {string} message */
 const refused = (status, message) => Object.assign(new Error(message), { status });
 
@@ -34,6 +34,7 @@ function deps({ on = true, fires = true, refuse = null } = {}) {
       return flowOf({ goal: "the words", title: input.title, steps: input.steps || STEPS }, ROSTER, { id: "fl-1", chainId: chain, at: 0, drawn: "agent" });
     },
     read: (/** @type {string} */ chain) => `the flows of ${chain}`,
+    roster: () => ROSTER,
     fires: () => fires,
     on: () => on,
   };
@@ -48,7 +49,7 @@ describe("the flow tool's calls", () => {
     assert.equal(r.ok, true);
     const text = /** @type {any} */ (r).text;
     assert.match(text, /^Drawn: the draft stands over the person's message box, where they change it and press Start — nothing runs before\. In your reply, say why each step is where it is/);
-    assert.match(text, /- build: 10x Engineer \(team, writes\) · needs plan \(PM\) · "Build it"/);
+    assert.match(text, /- build: 10x Engineer \(orchestrator, writes\) · needs plan \(PM\) · "Build it"/);
     assert.deepEqual(d.calls.map((c) => [c[0], c[1]]), [["draft", "c1"]]);
   });
   test("its refusals in the runner's words; anything else thrown stays thrown", async () => {
@@ -135,7 +136,7 @@ describe("the flow tool's calls", () => {
 
 describe("the flow tool over Filament's MCP server", () => {
   /** @param {ReturnType<typeof deps>} flow */
-  const tools = (flow) => createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: createAgentTurns(), subagents: () => null, membersOf: () => null, flow });
+  const tools = (flow) => createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: createAgentTurns(), subagents: () => null, flow });
   /** @param {any} [o] @returns {any} */
   const ctx = (o = {}) => ({ chain: "c1", cwd: ".", ...o });
   test("listed to a harness chat's own agent with its switch on; never to anyone else", () => {

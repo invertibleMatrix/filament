@@ -1,12 +1,12 @@
 // @ts-check
 // HarnessV3-TaskGraph G2: the runner behind each session's task graph. The graph lives on the session's chain
-// (`meta.graph`, TG-D7), and every change to it goes through here: the planner's tasks calls — the agent's, or a team's
-// lead's (G3) — and what Filament does by itself. It starts the tasks' work as their needs are done and slots free, only
-// while a turn of the session runs (G2-3): under the agent a sub-agent or an explorer, under a lead the team's
-// worker of the task's role (G3-2). Before new work it runs the reviews that wait — a reviewer reads a change, and the
-// changes it asks go back to the task's sub-agent (G3-3). A writer's change it never writes into the folder by itself
-// (the owner's of 11-02): ready, it waits in its copy for its apply — the planner's call (`applyAsked`), which merges it
-// here, one at a time in graph order (G2-5), or the developer's Apply (`applied`) — and the tasks that need it wait. It
+// (`meta.graph`, TG-D7), and every change to it goes through here: the planner's tasks calls — the agent's, a coding
+// agent's too — and what Filament does by itself. It starts the tasks' work as their needs are done and slots free, only
+// while a turn of the session runs (G2-3): a sub-agent or an explorer, as the task's words name it (G3-2). Before new
+// work it runs the reviews that wait — a reviewer reads a change, and the changes it asks go back to the task's
+// sub-agent (G3-3). A writer's change it never writes into the folder by itself (the owner's of 11-02): ready, it
+// waits in its copy for its apply — the planner's call (`applyAsked`), which merges it here, one at a time in graph
+// order (G2-5), or the developer's Apply (`applied`) — and the tasks that need it wait. It
 // tells the planner each end in the graph's words, into its running turn or with its next, once the work that may start
 // next has started (G2-7); a worker's end while others of the graph still work waits for theirs, so the planner wakes
 // once for them all, and the verdict of an apply it asked wakes it at once. Each change goes out on the bus (topic "graph", with the
@@ -19,7 +19,7 @@
 // — the session's turn owes it meanwhile. A close runs every distinct check of its done tasks once more, told too.
 //
 // The gate (HarnessV3-TaskGraph-v2 V2-2, TG2-D2): a worker's change, once applied, merges through the registry's checked
-// merge — the folder checked with it as a lead's apply is (TG2-D55) — and a merge that broke the folder's check is undone: its
+// merge — the folder checked with it, as TG2-D55 first checked a lead's apply — and a merge that broke the folder's check is undone: its
 // change goes back to its worker as a job (`gate`), as a review's asked changes do, twice at most. The planner's own
 // task whose check passed adds its commands to the folder's check. The developer's Stop cuts a gate that runs.
 //
@@ -54,19 +54,15 @@
 // read.
 import { availableParallelism } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
-import { COMMAND, MERGED_TWICE, cardGone, carriedAway, carriedGraph, carryRefusal, findText, endHeard, idleAtEnd, idleAtEndHeard, idleHeard, endSaid, fromHeard, planGo, rollUp, waitedOn, ignoredNote, offerIgnored, sideOfferOf, sideTimeoutWhy, sideTimedNote, helperRefusal, helperTook, rebaseRefusal, sentToRebase, sideApplied, waitsForYou, sideBack, sideBackNote, sideNote, sidePending, sideRun as claimSide, agentsAtWork, agentsToStop, applyAsked, applyPlan, proposeTasks, applyTasks, asMeant, meantWords, WHERE_ROOM, whereText, whereNudges, briefText, busy, changedText, changeOf, checked, checkingIds, checkpointKept, closeChecked, closeChecksText, closeRuns, commandEnded, commandProgress, commandRuns, commandStarted, endText, fixLaunched, fixText, gateBackText, gateLaunched, gateOf, gateStepRefused, gateUndone, graphView, hold, holdsAgent, jobs, launched, launchRefused, markRefusal, mergeNext, onTaskText, outsideHeard, outsideOwnWrites, ownWorkText, openGraphText, hasOpenTasks, checklistOpen, release, restartCut, resumed, resumeRefused, resumeText, reviewAgainText, reviewBrief, reviewEnded, reviewLaunched, reviewStepRefused, runsAs, slotEnded, slotWaited, spanClosed, spanOpened, startedText, stepsRefused, stepsTask, taskEnded, taskMergeFailed, taskMerged, threadEnded, threadsToClose, turnBegun, leftIdle, uncommittedRead } from "../../core/task-graph.js";
-import { reviewerOf, workerOf } from "../../core/roster.js";
-import { isList } from "../../core/lists.js";
+import { COMMAND, MERGED_TWICE, cardGone, carriedAway, carriedGraph, carryRefusal, findText, endHeard, idleAtEnd, idleAtEndHeard, idleHeard, endSaid, fromHeard, planGo, rollUp, waitedOn, ignoredNote, offerIgnored, sideOfferOf, sideTimeoutWhy, sideTimedNote, helperRefusal, helperTook, rebaseRefusal, sentToRebase, sideApplied, waitsForYou, sideBack, sideBackNote, sideNote, sidePending, sideRun as claimSide, agentsAtWork, agentsToStop, applyAsked, applyPlan, proposeTasks, applyTasks, asMeant, meantWords, WHERE_ROOM, whereText, whereNudges, briefText, busy, changedText, checked, checkingIds, checkpointKept, closeChecked, closeChecksText, closeRuns, commandEnded, commandProgress, commandRuns, commandStarted, endText, fixLaunched, fixText, gateBackText, gateLaunched, gateOf, gateStepRefused, gateUndone, graphView, hold, holdsAgent, jobs, launched, launchRefused, markRefusal, mergeNext, onTaskText, outsideHeard, outsideOwnWrites, ownWorkText, openGraphText, hasOpenTasks, checklistOpen, release, restartCut, resumed, resumeRefused, resumeText, reviewAgainText, reviewBrief, reviewEnded, reviewLaunched, reviewStepRefused, runsAs, slotEnded, slotWaited, spanClosed, spanOpened, startedText, stepsRefused, stepsTask, taskEnded, taskMergeFailed, taskMerged, threadEnded, threadsToClose, turnBegun, leftIdle, uncommittedRead } from "../../core/task-graph.js";
 import { READERS, compose, tickText } from "./checkpoint.js";
-import { uncheckedWords } from "./grants.js";
 import { leftOutWords } from "../../services/memory/goal.js";
-import { appliedWrites, changeBlock, changeNote, folderList, folderNote, unreadWords } from "./subagents.js";
+import { appliedWrites, changeBlock, changeNote, folderList, folderNote } from "./subagents.js";
 import { repoOf } from "../../adapters/git/snapshot.js";
 
 /**
  * @typedef {import("../../core/task-graph.js").Graph} Graph
  * @typedef {import("../../core/task-graph.js").Task} Task
- * @typedef {import("../../core/task-graph.js").Crew} Crew
  * @typedef {object} GraphTurn  the session's turn that runs now: the graph's work starts in its
  *   folder, under its mode, on its model — and only while one runs
  * @property {string} runId
@@ -74,19 +70,16 @@ import { repoOf } from "../../adapters/git/snapshot.js";
  * @property {import("./prompt.js").PermissionMode | null} mode  a mode its request fixed, else none: each call follows
  *   the session's
  * @property {import("./prompt.js").PermissionMode | null} [readsAs]  what its tasks' sub-agents that may only read read
- *   under, a team's that changes no file (subagents.js `LaunchSpec.readsAs`); missing: `mode`
+ *   under (subagents.js `LaunchSpec.readsAs`); missing: `mode`
  * @property {string} model  the model it began on
  * @property {any} thinking  the thinking it began with
  * @property {(() => { model: string, thinking: any }) | null} [runsNow]  what it runs on now, read at each start (a switch
  *   the turn took, the owner's of 12-05: what starts after it runs on it); missing: `model` and `thinking`
- * @property {{ key: string, name: string, members: readonly import("../../core/roster.js").Member[], check?: string | null } | null} team  the
- *   team whose lead runs the turn: the graph's work starts as its workers, each a member of the team with the team's
- *   own line for it (G3-2) — one that changes files given the team's check, where it names one (the plan's p6)
  * @property {(() => boolean) | null} [forkable]  whether a task may start as a fork of the turn now (the owner's words of
- *   10-26): the provider still holds its newest request, at most half its line. None under a lead
- * @typedef {import("../../core/task-graph.js").TaskEnd & { id: string, review: boolean, exchange: number, toolCalls: number, roundIds: string[], launchedBy: string | null, unread?: string[] }} GraphTaskEnd
- *   a graph task's end as the registry tells it: what Filament saw, whether it read the task's change, what its turn
- *   counts, and — where its planner reads along — the planner's messages it ended without reading
+ *   10-26): the provider still holds its newest request, at most half its line
+ * @typedef {import("../../core/task-graph.js").TaskEnd & { id: string, review: boolean, exchange: number, toolCalls: number, roundIds: string[], launchedBy: string | null }} GraphTaskEnd
+ *   a graph task's end as the registry tells it: what Filament saw, whether it read the task's change, and what its turn
+ *   counts
  * @typedef {{ agent: string, exchange: number, spentUsd: number, toolCalls: number, roundIds: string[], launchedBy: string | null }} Spend
  *   what one exchange of a task's work counts on the turn that launched it, while that turn runs
  * @typedef {object} Folders  git on the folder a task of the planner's own runs in (HarnessV4_TaskGraphPlus_Plan E41 P2
@@ -174,10 +167,9 @@ export function memoryThreads(memory) {
  * @param {{
  *   archive: { metaOf: (chainId: string, keys: readonly string[]) => Record<string, any> | null, mergeMeta: (chainId: string, patch: Record<string, any>) => any, openGraphs: () => { id: string, graph: Graph }[], newestTurnN?: (chainId: string) => number },
  *   registry: Pick<import("./subagents.js").SubagentRegistry,
- *     "launch" | "resumable" | "resumeTask" | "changes" | "slots" | "tell" | "stop" | "mergeTask" | "guard" | "message" | "changesSoFar" | "checkFolder" | "checkProblem" | "runCommands" | "runProblem" | "huntOf"> &
+ *     "launch" | "resumable" | "resumeTask" | "changes" | "slots" | "tell" | "stop" | "mergeTask" | "guard" | "message" | "checkFolder" | "checkProblem" | "runCommands" | "runProblem" | "huntOf"> &
  *     Partial<Pick<import("./subagents.js").SubagentRegistry, "room" | "turnOpen" | "afterTurn" | "notice" | "keepWork" | "wake" | "cutMerges" | "forkPays" | "get" | "atWork" | "holdTask" | "heldTurn" | "heldRefusing">>,
  *   events: { publish: (topic: string, e: any) => void, subscribe?: (topic: string, fn: (e: any) => void) => () => void },
- *   crew: (chainId: string) => Crew,
  *   log: (level: string, msg: string) => void,
  *   now?: () => number,
  *   lanes?: number,
@@ -208,13 +200,12 @@ export function memoryThreads(memory) {
  *   `threads`: memory's word on a thread a task names, and its close (E28) — none where memory is not there.
  *   `notes`: what is kept behind the graph and its tasks (E33) — none where Filament keeps no notes.
  *   `folders`: git on the folder a task of the planner's own runs in (E41 P2 case 11) — none where Filament reads none.
- *   `crew`: who plans the session's graph while no turn runs — a team's lead while a team answers it, else the agent.
  *   `lanes`: how many command runs Filament runs at once, every session's together (V2-3) — half the machine's cores, at
  *   least one. `mergeRetryMs`: how long a merge pass the session could not keep waits to be tried again, the first time
  *   (`MERGE_RETRY_MS`). `offerPlan`: the session's mark of a plan offered under the person's turn that runs (the owner's
  *   plan mode of 11-06) — it throws its refusal in words; none where no card can be drawn
  */
-export function createGraphRunner({ archive, registry, events, crew, log, now = Date.now, lanes = Math.max(1, Math.floor(availableParallelism() / 2)), threads = null, notes = null, folders = null, mergeRetryMs = MERGE_RETRY_MS, offerPlan = null, onCheckEnd = null, onGraphKept = null, parallel = () => false, holdsWriters = null, alsoOpen = null, personAt = null, chatModel = null }) {
+export function createGraphRunner({ archive, registry, events, log, now = Date.now, lanes = Math.max(1, Math.floor(availableParallelism() / 2)), threads = null, notes = null, folders = null, mergeRetryMs = MERGE_RETRY_MS, offerPlan = null, onCheckEnd = null, onGraphKept = null, parallel = () => false, holdsWriters = null, alsoOpen = null, personAt = null, chatModel = null }) {
   /** The chat's own model, or null; a throw read as none. @param {string} chainId */
   const modelOfChat = (chainId) => {
     try {
@@ -231,8 +222,6 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
   const spends = new Map();
   /** The reviews being started, by session: each reads its task's change first, holding a slot and the turn meanwhile. @type {Map<string, Set<string>>} */
   const starting = new Map();
-  /** The planner's messages a task's sub-agents ended without reading, until its end is told (TG2-D32). @type {Map<string, string[]>} */
-  const unread = new Map();
   /** The running turns' waits on their sessions' graphs. @type {Map<string, Set<() => void>>} */
   const waiting = new Map();
   /**
@@ -409,21 +398,16 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
    * Where the planner stands (E41 P1), each running and paused task's checkpoint in it, or null; `again` after a
    * compaction, which says a graph left open with all done whoever heard it at a turn's start. `g`: the graph it reads,
    * the session's as kept unless a turn's start reads it as it would stand (`turnOpening`).
-   * @param {string} chainId @param {Crew} planner @param {number} room @param {boolean} [again] @param {Graph | null} [g]
+   * @param {string} chainId @param {number} room @param {boolean} [again] @param {Graph | null} [g]
    */
-  const whereOf = (chainId, planner, room, again = false, g = get(chainId)) =>
-    g ? whereText(g, { crew: planner, checkpoints: checkpointsOf(chainId, g), room, parallel: parallel(chainId), shared: registry.room?.(chainId).worktree === false, helping, personAt: personOf(chainId), again }) : null;
-  /** Who keeps a note, as its list says. @param {Crew} planner @param {boolean} solo */
-  const keeper = (planner, solo) => (planner !== "agent" ? "the team's lead" : solo ? "the coding agent" : "the agent");
+  const whereOf = (chainId, room, again = false, g = get(chainId)) =>
+    g ? whereText(g, { checkpoints: checkpointsOf(chainId, g), room, parallel: parallel(chainId), shared: registry.room?.(chainId).worktree === false, helping, personAt: personOf(chainId), again }) : null;
+  /** Who keeps a note, as its list says. @param {boolean} solo */
+  const keeper = (solo) => (solo ? "the coding agent" : "the agent");
   /** @param {Graph} graph @param {string} id */
   const taskOf = (graph, id) => /** @type {Task} */ (graph.tasks.find((t) => t.id === id));
   /** @param {string} chainId @param {string} id */
   const key = (chainId, id) => `${chainId}\n${id}`;
-  /** Who plans the session's graph now: the running turn's planner, else whoever the session's engine names. @param {string} chainId @returns {Crew} */
-  const crewOf = (chainId) => {
-    const turn = turns.get(chainId);
-    return turn ? (turn.team ? turn.team.members : "agent") : crew(chainId);
-  };
   /**
    * The registry's word on whether a failed task's last worker can go on with it, sent back (HarnessV3-FailurePoints §6
    * item 4): a new worker's model falls back to the running turn's.
@@ -431,11 +415,10 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
    */
   const resumableIn = (chainId) => (agent) => registry.resumable(agent, chainId);
   /** How many more exchanges the session may start now: its slots, less the reviews being started. @param {string} chainId */
-  // Under the session's agent, a graph task runs on the planner's own model (the registry's launch), so its room is that
-  // model's; under a lead, its crew's.
+  // A graph task runs on the planner's own model (the registry's launch), so its room is that model's.
   const free = (chainId) => {
     const turn = turns.get(chainId);
-    return Math.max(0, registry.slots(chainId, "workers", turn && !turn.team ? onNow(turn).model : null) - (starting.get(chainId)?.size || 0));
+    return Math.max(0, registry.slots(chainId, "workers", turn ? onNow(turn).model : null) - (starting.get(chainId)?.size || 0));
   };
   /** How many lanes a command task may take now (V2-3): those no session's command task holds. */
   const freeLanes = () => Math.max(0, lanes - lanesHeld);
@@ -685,8 +668,6 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
     const spent = spends.get(key(chainId, id)) || [];
     spends.delete(key(chainId, id));
     const own = spent.filter((s) => s.agent === t.agent).at(-1);
-    const missed = unread.get(key(chainId, id));
-    unread.delete(key(chainId, id));
     const needed = waitedOn(graph, id);
     const held = wake === "batch" && !needed && !quiet(chainId, graph);
     if (held) heldTells.add(chainId);
@@ -694,7 +675,7 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
     registry.tell(chainId, {
       ...(held ? { held: true } : wake ? { wakes: true } : {}),
       ...(about ? { about } : {}),
-      text: `${endText(graph, id, { crew: crewOf(chainId), now: !held && !tries, unrecorded: tries, solo: soloChains.has(chainId), personAt: personOf(chainId) })}${unreadWords(missed)}`,
+      text: `${endText(graph, id, { now: !held && !tries, unrecorded: tries, solo: soloChains.has(chainId), personAt: personOf(chainId) })}`,
       from: own?.agent ?? t.agent ?? "",
       description: `${id}: ${t.name}`,
       task: id,
@@ -721,7 +702,6 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
     for (const t of after?.tasks || [])
       if (t.state === "dropped" && was.get(t.id) !== "dropped") {
         spends.delete(key(chainId, t.id));
-        unread.delete(key(chainId, t.id));
         unkept.delete(key(chainId, t.id));
         unrecorded.delete(key(chainId, t.id));
       }
@@ -739,12 +719,11 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
   /**
    * Whether a side run's tasks start as forks of their planner now (Phase 5), as the planner's own tasks do: the running
    * turn's word where one runs (`forkable`), else the registry's on the last turn's request it keeps. A coding agent's
-   * chat sends no request of Filament's to fork, and a lead's tasks are its workers': their tasks start from their
-   * briefs. @param {string} chainId
+   * chat sends no request of Filament's to fork: its tasks start from their briefs. @param {string} chainId
    */
   const sideForks = (chainId) => {
     const turn = turns.get(chainId);
-    if (turn) return !turn.team && !!turn.forkable?.();
+    if (turn) return !!turn.forkable?.();
     return !!registry.forkPays?.(chainId);
   };
   /**
@@ -767,9 +746,9 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
    * Start what the graph may start now (G2-3, G3-3), as many as the session's slots allow and in the order `jobs`
    * gives: the changes reviews asked of their tasks' sub-agents, the reviews, then tasks — a task sent back with its
    * last worker, which goes on in its own conversation (HarnessV3-FailurePoints §6 item 2), else a new one with its
-   * brief, in the running turn's folder, under its mode, on its model; under a lead, as the team's worker of the task's
-   * role. A start Filament could not make fails its task, told, and leaves its slot to the next. Nothing starts while no
-   * turn runs (G2-3) but what goes back to the worker that has it (`alone`), nor once Filament is stopping.
+   * brief, in the running turn's folder, under its mode, on its model, as the sub-agent or explorer the task names
+   * (`runsAs`). A start Filament could not make fails its task, told, and leaves its slot to the next. Nothing starts
+   * while no turn runs (G2-3) but what goes back to the worker that has it (`alone`), nor once Filament is stopping.
    * @param {string} chainId @returns {string[]} the tasks started
    */
   /**
@@ -858,15 +837,11 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
     const all = !stopping && turn && before ? jobs(before).filter((j) => !starting.get(chainId)?.has(j.id)) : [];
     if (!turn || !before || !all.length) return [];
     let room = free(chainId);
-    /** @type {Crew} */
-    const crewNow = turn.team ? turn.team.members : "agent";
     let graph = before;
     /** @type {string[]} */
     const started = [];
     /** @type {string[]} */
     const refused = [];
-    /** What its lead hears of the members that went without its team's check. @type {string[]} */
-    const unchecked = [];
     // A command task takes lanes, not a slot (V2-3): as many as it has runs, of those free; one with none waits.
     /** @type {{ id: string, lanes: number }[]} */
     const runs = [];
@@ -892,7 +867,7 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
       const t = taskOf(graph, job.id);
       // The folder's check undid its merge (V2-2): its worker takes the output (`gateStep`).
       if (job.kind === "gate") {
-        const r = gateStep(chainId, graph, job.id, crewNow, turn.runId);
+        const r = gateStep(chainId, graph, job.id, turn.runId);
         graph = r.graph;
         if (r.ok) room -= 1;
         else refused.push(job.id);
@@ -905,17 +880,11 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
         else refused.push(job.id);
         continue;
       }
-      const as = runsAs(t, crewNow);
-      // A task another planner's words name, which no member of the team that leads now can take: it fails, told.
-      if (as === null) {
-        graph = /** @type {Graph} */ (launchRefused(graph, job.id, noMemberWords(turn, t), now(), t.by));
-        refused.push(job.id);
-        continue;
-      }
-      // Sent back, its last worker goes on with it — unless another planner leads now, under whom that worker is no
-      // worker of the task's role: a new one starts, below. It runs the task's check as it stands now (TG2-D63).
+      const as = runsAs(t);
+      // Sent back, its last worker goes on with it — unless it ran as a team's worker, on a graph kept from before Teams
+      // became orchestrators: a new one starts, below. It runs the task's check as it stands now (TG2-D63).
       if (job.kind === "resume" && as === t.ranAs) {
-        const r = registry.resumeTask(/** @type {string} */ (t.resume), { chainId, prompt: resumeText(graph, job.id, crewNow), requestId: turn.runId, check: Array.isArray(t.check) ? [...t.check] : [], waits: true });
+        const r = registry.resumeTask(/** @type {string} */ (t.resume), { chainId, prompt: resumeText(graph, job.id), requestId: turn.runId, check: Array.isArray(t.check) ? [...t.check] : [], waits: true });
         graph = r.ok ? waitsFor(chainId, /** @type {Graph} */ (resumed(graph, job.id, now())), job.id, r) : /** @type {Graph} */ (resumeRefused(graph, job.id, r.error, now()));
         if (r.ok) {
           started.push(job.id);
@@ -925,33 +894,30 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
       }
       // Parallelize tasks off (the owner's of 11-14): a new task for a sub-agent that changes files waits on the chat's card
       // for the person's yes, as the agent's own launch does (held-launch.js) — Accept starts it here, One at a time
-      // leaves it the agent's, told to take it as its own. A team's, an explorer's and the person's side run go as ever.
+      // leaves it the agent's, told to take it as its own. An explorer's and the person's side run go as ever.
       const ck = cardKey(chainId, graph, job.id);
-      // A task sent back whose worker another planner's crew has no place for starts a new one here too: held alike.
-      if ((job.kind === "start" || job.kind === "resume") && !turn.team && !t.side && as !== "explorer" && holdsWriters?.(chainId) && !consented.has(ck)) {
+      // A task sent back whose last worker ran as a team's (above) starts a new one here too: held alike.
+      if ((job.kind === "start" || job.kind === "resume") && !t.side && as !== "explorer" && holdsWriters?.(chainId) && !consented.has(ck)) {
         holdOnCard(chainId, turn, graph, job.id, t);
         continue;
       }
       consented.delete(ck);
-      const who = turn.team ? { team: workerOf(turn.team, as) } : { worker: as === "explorer" ? "reviewer" : "builder" };
+      const who = { worker: as === "explorer" ? "reviewer" : "builder" };
       // A task with a check is launched with it granted (V2-1, TG2-D44): its worker runs it without asking in its
       // worktree, and Filament runs it once the worker reports.
       const check = Array.isArray(t.check) ? t.check : [];
-      // Under the session's agent it runs on the planner's own model (the registry's launch), and starts as its fork where
-      // that pays (the owner's words of 10-26), else from its brief (`launchTask`).
+      // It runs on the planner's own model (the registry's launch), and starts as its fork where that pays (the owner's
+      // words of 10-26), else from its brief (`launchTask`).
       // One of the developer's side run, sent back, runs as they chose it: on their model at their effort, in its own copy
       // or their folder — its model named, as `launchSide` names it, so a fork on the planner's is refused it (the review
       // of 5b35e53aa).
       const on = onNow(turn);
-      const spec = { origin: "agent", chainId, prompt: briefText(graph, job.id, crewNow), description: `${job.id}: ${t.name}`, ...who, background: true, cwd: turn.cwd, mode: modeIn(chainId), ...readsIn(chainId), parentModel: t.side?.model || on.model, ...(t.side ? { model: t.side.model } : {}), ...(t.side?.effort ? { effort: /** @type {any} */ (t.side.effort) } : {}), thinking: on.thinking, task: { id: job.id, review: false }, requestId: turn.runId, waits: true, ...(t.side ? sideWhere(t.side) : {}), ...(Array.isArray(t.writes) && t.writes.length ? { files: { writes: [...t.writes] } } : {}), ...(check.length ? { grants: { check: [...check], mayRun: [] } } : {}) };
-      const r = launchTask(spec, !turn.team && !!turn.forkable?.());
+      const spec = { origin: "agent", chainId, prompt: briefText(graph, job.id), description: `${job.id}: ${t.name}`, ...who, background: true, cwd: turn.cwd, mode: modeIn(chainId), ...readsIn(chainId), parentModel: t.side?.model || on.model, ...(t.side ? { model: t.side.model } : {}), ...(t.side?.effort ? { effort: /** @type {any} */ (t.side.effort) } : {}), thinking: on.thinking, task: { id: job.id, review: false }, requestId: turn.runId, waits: true, ...(t.side ? sideWhere(t.side) : {}), ...(Array.isArray(t.writes) && t.writes.length ? { files: { writes: [...t.writes] } } : {}), ...(check.length ? { grants: { check: [...check], mayRun: [] } } : {}) };
+      const r = launchTask(spec, !!turn.forkable?.());
       if (r.ok) {
         graph = waitsFor(chainId, /** @type {Graph} */ (launched(graph, job.id, r.id, now(), as, r.workspace)), job.id, r);
         started.push(job.id);
         room -= 1;
-        // A member that went without its team's check, which the session does not let Filament run (the plan's p6): its
-        // lead hears why, as a launch of its own says it.
-        if (r.unchecked) unchecked.push(uncheckedWords(r.unchecked, `${job.id}'s ${as} ${r.id}`));
       } else {
         log("warn", `task graph of ${chainId}: ${job.id}'s ${as} could not start (${r.error})`);
         graph = /** @type {Graph} */ (launchRefused(graph, job.id, r.error, now(), as));
@@ -964,19 +930,18 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
       else lanesHeld -= r.lanes;
     }
     if (kept) for (const id of refused) tell(chainId, kept, id);
-    if (kept && unchecked.length) registry.tell(chainId, { text: `[Filament: ${unchecked.join(" ")}]`, from: "", description: "the task graph", spends: [], wrote: false });
     return kept ? started : started.filter((id) => !runs.some((r) => r.id === id));
   };
   /**
    * The folder's check undid a task's merge (V2-2): its worker takes the output, in its own conversation — waiting for a
    * slot where none is free, as each start does (SUB-3) — or, unable to, its task fails, its change waiting in its copy
    * for an apply. `requestId`: the turn it runs for, none where no turn runs (`alone`).
-   * @param {string} chainId @param {Graph} graph @param {string} id @param {Crew} crewNow @param {string | null} requestId
+   * @param {string} chainId @param {Graph} graph @param {string} id @param {string | null} requestId
    * @returns {{ graph: Graph, ok: boolean }}
    */
-  const gateStep = (chainId, graph, id, crewNow, requestId) => {
+  const gateStep = (chainId, graph, id, requestId) => {
     const t = taskOf(graph, id);
-    const r = registry.resumeTask(/** @type {string} */ (t.agent), { chainId, prompt: gateBackText(graph, id, crewNow), requestId, waits: true });
+    const r = registry.resumeTask(/** @type {string} */ (t.agent), { chainId, prompt: gateBackText(graph, id), requestId, waits: true });
     return { graph: r.ok ? waitsFor(chainId, /** @type {Graph} */ (gateLaunched(graph, id)), id, r) : /** @type {Graph} */ (gateStepRefused(graph, id, r.error, now())), ok: r.ok };
   };
   /**
@@ -993,7 +958,6 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
     const kinds = soloChains.has(chainId) ? ["gate", "fix", "resume"] : ["gate"];
     const due = !stopping && before ? jobs(before).filter((j) => kinds.includes(j.kind) && !starting.get(chainId)?.has(j.id)) : [];
     if (!before || !due.length) return [];
-    const crewNow = crewOf(chainId);
     let room = free(chainId);
     let graph = before;
     /** @type {string[]} */
@@ -1004,7 +968,7 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
       if (!room) break;
       const t = taskOf(graph, job.id);
       if (job.kind === "gate") {
-        const r = gateStep(chainId, graph, job.id, crewNow, null);
+        const r = gateStep(chainId, graph, job.id, null);
         graph = r.graph;
         if (r.ok) room -= 1;
         else refused.push(job.id);
@@ -1017,8 +981,8 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
         else refused.push(job.id);
         continue;
       }
-      if (runsAs(t, crewNow) !== t.ranAs) continue;
-      const r = registry.resumeTask(/** @type {string} */ (t.resume), { chainId, prompt: resumeText(graph, job.id, crewNow), requestId: null, check: Array.isArray(t.check) ? [...t.check] : [], waits: true });
+      if (runsAs(t) !== t.ranAs) continue;
+      const r = registry.resumeTask(/** @type {string} */ (t.resume), { chainId, prompt: resumeText(graph, job.id), requestId: null, check: Array.isArray(t.check) ? [...t.check] : [], waits: true });
       graph = r.ok ? waitsFor(chainId, /** @type {Graph} */ (resumed(graph, job.id, now())), job.id, r) : /** @type {Graph} */ (resumeRefused(graph, job.id, r.error, now()));
       if (r.ok) {
         started.push(job.id);
@@ -1029,11 +993,6 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
     if (kept) for (const id of refused) tell(chainId, kept, id, false, undefined, { wake: "now" });
     return kept ? started : [];
   };
-  /**
-   * Why no worker of the team that leads now can take a task another planner's words name (G3-2): dispatch fails it in
-   * these words. @param {Pick<GraphTurn, "team">} turn @param {Task} t
-   */
-  const noMemberWords = (turn, t) => `no worker of team ${turn.team?.name} ${t.writes.length ? "changes files" : "does a task that changes none"} — give it to a worker (tasks change with by), or drop it`;
   /**
    * Launch the developer's side run's tasks whose launches wait (10-28): each as the sub-agent or explorer it is, on the
    * model they chose and in its own copy or their folder, under the session's mode — no turn of the planner's needed. On
@@ -1049,7 +1008,6 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
     const before = get(chainId);
     const ids = sidePending(before);
     if (!before || !ids.length) return { started: [], refused: [] };
-    const crewNow = crewOf(chainId);
     const forks = sideForks(chainId);
     let graph = before;
     /** @type {string[]} */
@@ -1059,10 +1017,10 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
     for (const id of ids) {
       const t = taskOf(graph, id);
       const side = /** @type {import("../../core/task-graph.js").SideClaim} */ (t.side);
-      const as = runsAs(t, crewNow) === "explorer" ? "explorer" : "sub-agent";
+      const as = runsAs(t) === "explorer" ? "explorer" : "sub-agent";
       const check = Array.isArray(t.check) ? t.check : [];
       // A fork runs on the planner's model alone: on another, the registry refuses it, and the task starts from its brief.
-      const r = launchTask({ origin: "agent", chainId, prompt: briefText(graph, id, crewNow), description: `${id}: ${t.name}`, worker: as === "explorer" ? "reviewer" : "builder", background: true, parentModel: side.model, model: side.model, ...(side.effort ? { effort: /** @type {any} */ (side.effort) } : {}), task: { id, review: false }, ...sideWhere(side), ...(t.writes.length ? { files: { writes: [...t.writes] } } : {}), ...(check.length ? { grants: { check: [...check], mayRun: [] } } : {}) }, forks);
+      const r = launchTask({ origin: "agent", chainId, prompt: briefText(graph, id), description: `${id}: ${t.name}`, worker: as === "explorer" ? "reviewer" : "builder", background: true, parentModel: side.model, model: side.model, ...(side.effort ? { effort: /** @type {any} */ (side.effort) } : {}), task: { id, review: false }, ...sideWhere(side), ...(t.writes.length ? { files: { writes: [...t.writes] } } : {}), ...(check.length ? { grants: { check: [...check], mayRun: [] } } : {}) }, forks);
       if (r.ok) {
         graph = /** @type {Graph} */ (launched(graph, id, r.id, now(), as, r.workspace));
         started.push(id);
@@ -1139,8 +1097,7 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
   };
   /**
    * Start a task's review (G3-3): its reviewer reads the change its sub-agent made, whole as it stands — in the first
-   * round a new reviewer, the team's under a lead and an explorer under the agent; in each round after, the same one
-   * again. The change is read first, so the review holds a slot, and the turn, from the start. A review Filament could
+   * round a new reviewer, an explorer; in each round after, the same one again. The change is read first, so the review holds a slot, and the turn, from the start. A review Filament could
    * not start fails its task, told once what may start next has started; one with nothing to start it now — the graph
    * held, no turn — waits.
    * @param {string} chainId @param {string} id
@@ -1162,20 +1119,15 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
       const graph = get(chainId);
       const t = graph && taskOf(graph, id);
       if (!turn || !graph || !t || stopping || graph.held || t.state !== "review" || t.step !== "queued" || t.agent !== agent) return null;
-      /** @type {Crew} */
-      const crewNow = turn.team ? turn.team.members : "agent";
-      // Under a lead the team's reviewer reads it; a team that has none has no review step.
-      const reader = turn.team ? reviewerOf(turn.team.members) : null;
       /** @type {{ ok: true, id: string, waiting?: string, room?: Promise<boolean> } | { ok: false, error: string }} */
       let r;
       if (!c.ok) r = c;
-      else if (turn.team && !reader) r = { ok: false, error: `team ${turn.team.name} has no worker that reviews — merge its change as it stands (tasks merge), or send it back` };
       else if (!c.files.length) r = { ok: false, error: `${agent} has no change waiting to be read` };
       else if (!t.reviews.length)
-        // Under the session's agent its reader is the planner's model too, as a fork of it where that pays (10-26), else
-        // from its brief — waiting for a slot where none is free (SUB-3), as its later rounds do.
-        r = launchTask({ origin: "agent", chainId, prompt: reviewBrief(graph, id, crewNow), description: `${id}: review of ${t.name}`, ...(turn.team && reader ? { team: workerOf(turn.team, reader.tag) } : { worker: "reviewer" }), background: true, cwd: turn.cwd, mode: modeIn(chainId), ...readsIn(chainId), parentModel: onNow(turn).model, thinking: onNow(turn).thinking, task: { id, review: true }, review: { of: agent, files: c.files.length, diff: c.diff, inFolder }, requestId: turn.runId, waits: true }, !turn.team && !!turn.forkable?.());
-      else r = registry.resumeTask(/** @type {string} */ (t.reviewer), { chainId, prompt: reviewAgainText(graph, id, changeBlock({ of: agent, files: c.files.length, diff: c.diff }, inFolder ? folderNote(agent) : changeNote(agent)), crewNow), requestId: turn.runId, waits: true });
+        // Its reader is the planner's model too, as a fork of it where that pays (10-26), else from its brief — waiting
+        // for a slot where none is free (SUB-3), as its later rounds do.
+        r = launchTask({ origin: "agent", chainId, prompt: reviewBrief(graph, id), description: `${id}: review of ${t.name}`, worker: "reviewer", background: true, cwd: turn.cwd, mode: modeIn(chainId), ...readsIn(chainId), parentModel: onNow(turn).model, thinking: onNow(turn).thinking, task: { id, review: true }, review: { of: agent, files: c.files.length, diff: c.diff, inFolder }, requestId: turn.runId, waits: true }, !!turn.forkable?.());
+      else r = registry.resumeTask(/** @type {string} */ (t.reviewer), { chainId, prompt: reviewAgainText(graph, id, changeBlock({ of: agent, files: c.files.length, diff: c.diff }, inFolder ? folderNote(agent) : changeNote(agent))), requestId: turn.runId, waits: true });
       const reading = r.ok ? reviewLaunched(graph, id, r.id) : null;
       const next = r.ok ? reading && waitsFor(chainId, reading, id, r) : reviewStepRefused(graph, id, r.error, now());
       const kept = next && keep(chainId, next);
@@ -1196,7 +1148,8 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
   };
   /**
    * Merge the changes whose apply was asked, one at a time in graph order (G2-5): the planner's apply of a ready one
-   * (`applyAsked`), or a lead's merge of one as it stands with its reason. Each writer's change goes into the session's
+   * (`applyAsked`), or, on a graph kept from before Teams became orchestrators, a lead's merge of one as it stood with
+   * its reason. Each writer's change goes into the session's
    * folder by the apply's three-way merge, all or nothing, and the folder is checked with it (V2-2, the registry's
    * `mergeTask`). Its task is done, with the check's verdict, or fails in the apply's words, and its end is told once the
    * work that may start next has started, waking the planner: the verdict of what it asked. A merge the check undid is
@@ -1222,7 +1175,8 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
           const abort = new AbortController();
           gates.set(chainId, abort);
           try {
-            // One its planner asked in as it stood stands whatever the folder's check finds; a lead's goes by its reason.
+            // One its planner asked in as it stood stands whatever the folder's check finds; a lead's, on a graph kept from
+            // before Teams became orchestrators, goes by its reason.
             r = await registry.mergeTask(/** @type {string} */ (t.agent), chainId, { reason: t.overruled || null, stands: t.overruledBy === "planner", signal: abort.signal });
           } finally {
             if (gates.get(chainId) === abort) gates.delete(chainId);
@@ -1413,7 +1367,7 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
       // A check that fails after the close wakes the planner, a chat with no turn running too: later work broke it. All
       // passed, it waits for the next message — the graph is closed, nothing waits on it.
       const red = !!kept?.closed?.checks?.ran && kept.closed.checks.runs.some((/** @type {any} */ r) => r.exit !== 0);
-      if (kept) registry.tell(chainId, { text: closeChecksText(kept, crewOf(chainId)), from: "", description: "the task graph", spends: [], wrote: false, about: "check", ...(red ? { wakes: true } : {}) });
+      if (kept) registry.tell(chainId, { text: closeChecksText(kept), from: "", description: "the task graph", spends: [], wrote: false, about: "check", ...(red ? { wakes: true } : {}) });
     });
   };
   /**
@@ -1445,12 +1399,11 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
    * What else is open beside the graph (`alsoOpen`), after a call that ended a task of the planner's own — done, or gone
    * to its check — (the owner's of 11-10: with no compaction to bring Still open back, a drifting agent hears only its
    * tools' answers): "" where none ended, or nothing else is open, or nothing came since an answer of the turn said it.
-   * The graph's own sub-agents are its words' to say. A task made done as it was added ended nothing; a lead's call
-   * hears none of it, as it hears no Next: the list is the main agent's (the hunt of a-next, sa_16f6bbd4).
-   * @param {string} chainId @param {Graph | null} before @param {Graph | null} after @param {Crew} planner
+   * The graph's own sub-agents are its words' to say. A task made done as it was added ended nothing.
+   * @param {string} chainId @param {Graph | null} before @param {Graph | null} after
    */
-  const alsoAfter = (chainId, before, after, planner) => {
-    if (!alsoOpen || !after || isList(planner)) return "";
+  const alsoAfter = (chainId, before, after) => {
+    if (!alsoOpen || !after) return "";
     const was = new Map((before?.tasks || []).map((t) => [t.id, t.state]));
     if (!after.tasks.some((t) => t.by === "you" && (t.state === "done" || t.state === "checking") && was.has(t.id) && was.get(t.id) !== t.state)) return "";
     /** @type {Set<string>} */
@@ -1481,8 +1434,7 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
     cutGone(chainId, kept);
     forget(chainId, before, kept);
     if (edited) checksAfter(chainId, before, kept, closed);
-    // A change the call leaves to merge, the lead's word over a task that fell short (G3-4), goes in now, as one a
-    // task's end leaves does (the bug report's H5).
+    // A change the graph has merging goes in now, as one a task's end leaves does (the bug report's H5).
     if (kept && mergeNext(kept)) mergeWaiting(chainId);
     const started = dispatch(chainId);
     settle(chainId);
@@ -1624,17 +1576,17 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
 
   /**
    * One tasks call as it came, once its slips are read (`apply`, E40): a keep or a read of what is kept behind a task,
-   * a note to the one at work on a task, or any other action against the graph.
-   * @param {string} chainId @param {unknown} input @param {{ crew: Crew, solo: boolean, reads: boolean, cwd: string | null }} o
+   * or any other action against the graph.
+   * @param {string} chainId @param {unknown} input @param {{ solo: boolean, cwd: string | null }} o
    * @returns {Answer}
    */
-  const applyAsIs = (chainId, input, { crew: planner, solo, reads, cwd }) => {
+  const applyAsIs = (chainId, input, { solo, cwd }) => {
     const before = get(chainId);
     const act = /** @type {any} */ (input)?.action;
     const planning = planTurns.has(chainId);
     // A plan offered on a card under the reply (the owner's plan mode of 11-06): the session marks the person's turn.
     if (act === "offer") {
-      const r = applyTasks(before, input, { at: now(), crew: planner, solo, reads, planning, helping, personAt: personOf(chainId) });
+      const r = applyTasks(before, input, { at: now(), solo, planning, helping, personAt: personOf(chainId) });
       if (!r.ok) return r;
       if (!r.offer) return { ok: false, error: "the call could not be read" };
       if (!offerPlan) return { ok: false, error: "This Filament draws no card to offer a plan on: plan in your reply, or go on with the work" };
@@ -1646,12 +1598,12 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
       return { ok: true, text: offeredWords(r.offer), view: null, changed: false };
     }
     if (act === "keep" || act === "read" || act === "find") {
-      const r = applyTasks(before, input, { at: now(), crew: planner, solo, reads, helping, personAt: personOf(chainId) });
+      const r = applyTasks(before, input, { at: now(), solo, helping, personAt: personOf(chainId) });
       if (!r.ok) return r;
       if (!r.notes) return { ok: false, error: "the call could not be read" };
       // A find (11-06): the tasks' own words, then what is kept behind them, the graph as it was.
       if (r.notes.kind === "find" && before) return { ok: true, text: findText(before, r.notes, notes?.on ? notes.hits(chainId, r.notes, before.tasks.map((t) => t.id)) : null), view: null, changed: false };
-      const out = notes ? notes.call(chainId, r.notes, keeper(planner, solo)) : { ok: /** @type {const} */ (false), error: "This Filament keeps no notes behind its tasks." };
+      const out = notes ? notes.call(chainId, r.notes, keeper(solo)) : { ok: /** @type {const} */ (false), error: "This Filament keeps no notes behind its tasks." };
       if (!out.ok) return out;
       // A keep changed what the graph's page draws: the graph goes out again, its rev one on, so the page takes it. What
       // it kept behind a task is a checkpoint: its turns are counted afresh (E41 P2 case 13).
@@ -1661,19 +1613,9 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
       const drawn = g ? keep(chainId, counted || g) : null;
       return { ok: true, text: out.text, view: drawn ? viewOf(chainId, drawn) : null, changed: !!drawn, ...(out.media?.length ? { media: out.media } : {}) };
     }
-    const noting = /** @type {any} */ (input)?.action === "note" ? applyTasks(before, input, { at: now(), crew: planner, solo, reads }) : null;
-    if (noting) {
-      if (!noting.ok || !noting.note) return noting.ok ? { ok: false, error: "the note could not be read" } : noting;
-      const n = noting.note;
-      const sent = registry.message(n.agent, { chainId, text: n.text, from: "agent" });
-      if (!sent.ok) return { ok: false, error: `the note did not reach ${n.agent}: ${sent.error}` };
-      // One that waits for the developer's answer takes no step until it comes: the planner is told, so it does not wait on its note.
-      const reads = sent.asking ? `it waits for the developer's answer on a ${sent.asking} call now, and reads your note at its next step after that answer` : "it reads your note at its next step";
-      return { ok: true, text: n.review ? `Sent to ${n.agent}, the reviewer reading ${n.id}'s change now: ${reads}.` : `Sent to sub-agent ${n.agent}, at work on ${n.id}: ${reads}. Your next look shows whether it has.`, view: null, changed: false };
-    }
     // A planning turn's call lets go of no stop (the review of 11-06): the work the developer stopped stays stopped
     // until the plan is approved, as no start of it may come before.
-    const base = planning ? before : release(before, { crew: planner, resumable: resumableIn(chainId) });
+    const base = planning ? before : release(before, { resumable: resumableIn(chainId) });
     // Parallelize tasks on (11-09): no card asks the person — the answer says to run the set now; off, it says to suggest
     // it on one (11-10). Where the session's sub-agents share its folder, two that write one file meet there, not at a
     // merge (g1).
@@ -1682,11 +1624,11 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
     // tasks is asked once to keep its design (11-09); the turn it runs in goes on each task it adds or changes.
     const behind = act === "show" ? keptOf(chainId, base) : act === "add" && notes?.on ? keptOf(chainId, base) || {} : null;
     const card = act === "parallel" ? cardFacts(chainId) : {};
-    const r = applyTasks(base, input, { at: now(), crew: planner, solo, resumable: resumableIn(chainId), reads, vet: vetIn(chainId), threadOf: threadOfIn(chainId), foundOf: foundOfIn(chainId), kept: behind, parallel: on, planning, shared: sharedIn(chainId), turn: turnOf(chainId), helping, personAt: personOf(chainId), ...card });
+    const r = applyTasks(base, input, { at: now(), solo, resumable: resumableIn(chainId), vet: vetIn(chainId), threadOf: threadOfIn(chainId), foundOf: foundOfIn(chainId), kept: behind, parallel: on, planning, shared: sharedIn(chainId), turn: turnOf(chainId), helping, personAt: personOf(chainId), ...card });
     if (!r.ok) return r;
     // A pause's checkpoint is kept behind its task first (E36 case 1): a pause whose words found no place is no pause.
     if (act === "pause" && r.notes) {
-      const out = notes ? notes.call(chainId, r.notes, keeper(planner, solo)) : { ok: /** @type {const} */ (false), error: "This Filament keeps no notes behind its tasks, so a checkpoint has nowhere to go: keep the task running" };
+      const out = notes ? notes.call(chainId, r.notes, keeper(solo)) : { ok: /** @type {const} */ (false), error: "This Filament keeps no notes behind its tasks, so a checkpoint has nowhere to go: keep the task running" };
       if (!out.ok) return { ok: false, error: `${out.error} — the task is as it was` };
     }
     const edited = r.changed || base !== before;
@@ -1734,15 +1676,15 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
    * read at once. Null words while the graph has nothing open. `nudges`: what of those words asks something of the turn
    * (task-graph.js `whereNudges`), counted as they are — said alone where the summary at the head of the loop's request
    * holds where the planner stands (loop.js `whereHeld`).
-   * @param {string} chainId @param {Crew} planner @param {string | null} [request]
+   * @param {string} chainId @param {string | null} [request]
    */
-  const turnOpening = (chainId, planner, request = null) => {
+  const turnOpening = (chainId, request = null) => {
     alsoSaid.delete(chainId);
     const was = get(chainId);
     const counted = request != null && countedBy.get(chainId) === request;
     if (!counted) countedBy.delete(chainId);
     const starting = (counted ? null : turnBegun(was, helping)) || was;
-    const words = whereOf(chainId, planner, WHERE_ROOM.turn, false, starting);
+    const words = whereOf(chainId, WHERE_ROOM.turn, false, starting);
     const nudges = words ? whereNudges(starting, { helping, personAt: personOf(chainId) }) : null;
     // A merged change marked uncommitted is read again: committed since, its mark goes (11-09).
     const marked = (was?.tasks || []).filter((t) => t.uncommitted?.length).map((t) => t.id);
@@ -1794,28 +1736,25 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
       return (agent) => holdsAgent(g, agent);
     },
     /**
-     * One tasks call against the session's graph — the agent's, or a team's lead's (`crew`, G3). A call Filament takes
+     * One tasks call against the session's graph, its agent's. A call Filament takes
      * lets go of the developer's stop, stops the sub-agents of the tasks it dropped, and starts the work that may start
      * now, which its words say. The words the model reads and the view the page draws — or the refusal's words, the
-     * graph as it was. `solo`: a coding agent's call, whose tasks are all its own (HarnessV3-ACP AC4-5). `reads`: the
-     * agent reads along with its graph's sub-agents (HarnessV3-TaskGraph-v2 TG2-D20) — its note goes to whoever works
-     * on the task now, as the agent's, read at that sub-agent's next step; it changes nothing in the graph, and lets go
-     * of no stop. A keep or a read of what is kept behind a task (E33) neither: what a keep changed is drawn again, the
+     * graph as it was. `solo`: a coding agent's call, whose tasks are all its own (HarnessV3-ACP AC4-5). A keep or a read of what is kept behind a task (E33) neither: what a keep changed is drawn again, the
      * graph's rev one on, and a read of an image hands it beside the words (`media`).
      * `cwd`: the folder the call came from — what a task it starts runs in where no turn of the session's runs here (a
      * coding agent's chat), so what it changes can be read (E41 P2 case 11). The answer's `more`, where it has one: what
      * git read of what its done tasks changed, its words to follow the answer's.
-     * @param {string} chainId @param {unknown} raw @param {{ crew: Crew, solo?: boolean, reads?: boolean, cwd?: string | null }} o
+     * @param {string} chainId @param {unknown} raw @param {{ solo?: boolean, cwd?: string | null }} [o]
      * @returns {Answer}
      */
-    apply(chainId, raw, { crew: planner, solo = false, reads = false, cwd = null }) {
+    apply(chainId, raw, { solo = false, cwd = null } = {}) {
       if (solo) soloChains.add(chainId);
       else soloChains.delete(chainId);
       // The call as it was meant (HarnessV4_TaskGraphEasy_Plan E40): its slips read, and said after its answer.
-      const { input, said } = asMeant(raw, { crew: planner, solo, reads });
+      const { input, said } = asMeant(raw, { solo });
       const before = get(chainId);
-      const r = applyAsIs(chainId, input, { crew: planner, solo, reads, cwd });
-      const line = [meantWords(said), r.ok ? alsoAfter(chainId, before, get(chainId), planner) : ""].filter(Boolean).join("\n");
+      const r = applyAsIs(chainId, input, { solo, cwd });
+      const line = [meantWords(said), r.ok ? alsoAfter(chainId, before, get(chainId)) : ""].filter(Boolean).join("\n");
       return !line ? r : r.ok ? { ...r, text: r.text ? `${r.text}\n${line}` : line } : { ...r, error: `${r.error}\n${line}` };
     },
     /**
@@ -1836,7 +1775,7 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
      */
     plan(chainId, items, { cwd = null, solo = false, task = null } = {}) {
       const before = get(chainId);
-      const r = applyPlan(before, items, { at: now(), crew: "agent", solo, planning: planTurns.has(chainId), turn: turnOf(chainId), helping, personAt: personOf(chainId), task });
+      const r = applyPlan(before, items, { at: now(), solo, planning: planTurns.has(chainId), turn: turnOf(chainId), helping, personAt: personOf(chainId), task });
       // What its items said, kept though no task moved: the next list is read against it (11-10). Nothing a page draws
       // changed, so none is sent it.
       if (!r.changed && r.remembered && r.graph) keepUnsaid(chainId, r.graph);
@@ -1845,8 +1784,8 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
       if (!kept) return { text: "Your task graph took none of it: the graph could not be kept with the session — it is as it was.", view: null, changed: false };
       const settled = settleCall(chainId, before, kept, r.text, true, r.closed);
       const parts = r.parts || { answer: r.text, atOnce: "", next: "", now: "" };
-      // A checklist on the graph is never a lead's (turn.js, agent-tools.js): its tick hears every block.
-      const tick = compose("tick", READERS.loop, { ...parts, started: settled.started, alsoOpen: alsoAfter(chainId, before, kept, "agent") });
+      // Its tick hears every block, what else is open beside the graph too (`alsoAfter`).
+      const tick = compose("tick", READERS.loop, { ...parts, started: settled.started, alsoOpen: alsoAfter(chainId, before, kept) });
       const { view, changed } = settled;
       const text = tickText(tick.blocks);
       const more = spansAfter(chainId, before, kept, folderFor(chainId, cwd));
@@ -1871,28 +1810,14 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
     propose(chainId, input) {
       const before = get(chainId);
       // Its tasks as they were meant, as a tasks call's are (the review of g3): a name past its limit cut, not refused.
-      const meant = /** @type {{ goal?: string, tasks: unknown[] }} */ (asMeant({ action: "add", ...input }, { crew: "agent" }).input);
-      const r = proposeTasks(before, { goal: meant.goal, tasks: meant.tasks }, { at: now(), crew: "agent", turn: turnOf(chainId) });
+      const meant = /** @type {{ goal?: string, tasks: unknown[] }} */ (asMeant({ action: "add", ...input }).input);
+      const r = proposeTasks(before, { goal: meant.goal, tasks: meant.tasks }, { at: now(), turn: turnOf(chainId) });
       if (!r.ok) return { ok: false, error: r.error };
       const kept = keep(chainId, /** @type {Graph} */ (r.graph), before);
       if (!kept) return { ok: false, error: "the graph could not be kept with the session" };
       settleCall(chainId, before, kept, "", true);
       const had = new Set((before && !before.closed ? before.tasks : []).map((t) => t.id));
       return { ok: true, ids: kept.tasks.filter((t) => !had.has(t.id)).map((t) => t.id) };
-    },
-    /**
-     * What a show of one task adds for an agent that reads along (TG2-D33): what the task's sub-agent has changed so
-     * far while it runs, or the change under review as it left it. Null for any other call, and for a task nobody's
-     * change waits on.
-     * @param {string} chainId @param {unknown} raw @returns {Promise<string | null>}
-     */
-    async soFar(chainId, raw) {
-      const i = /** @type {any} */ (asMeant(raw, { crew: "agent", reads: true }).input);
-      if (i?.action !== "show" || i.id === undefined || i.id === null || i.id === "") return null;
-      const agent = changeOf(get(chainId), i.id);
-      if (!agent) return null;
-      const r = await registry.changesSoFar(agent, chainId);
-      return r.ok ? r.text : `What ${agent} has changed could not be read: ${r.error}.`;
     },
     /**
      * The developer's own send-back of a failed task, from the page (HarnessV4_Tasks U1; HarnessV3-FailurePoints §6
@@ -1915,7 +1840,7 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
       // A command task the developer's stop set aside stays theirs to run again once a tasks call let go of the stop (V2-3).
       const cut = t.by === COMMAND && t.state === "waiting" && !!t.result?.cut;
       if (t.state !== "failed" && !(t.state === "waiting" && t.stopped) && !cut) return { ok: false, error: `${id} is ${t.state === "review" ? "in review" : t.state}: only a failed task is sent back, and only a stopped one is started again` };
-      const r = applyTasks(before, { action: "start", ids: [id], ...(fresh ? { fresh: true } : {}) }, { at: now(), crew: crewOf(chainId), resumable: resumableIn(chainId), parallel: parallel(chainId), helping, personAt: personOf(chainId) });
+      const r = applyTasks(before, { action: "start", ids: [id], ...(fresh ? { fresh: true } : {}) }, { at: now(), resumable: resumableIn(chainId), parallel: parallel(chainId), helping, personAt: personOf(chainId) });
       if (!r.ok) return r;
       const kept = keep(chainId, /** @type {Graph} */ (r.graph));
       if (!kept) return { ok: false, error: "the graph could not be kept with the session — it is as it was" };
@@ -1925,7 +1850,8 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
       registry.tell(chainId, { text: `[Filament: the developer did this themselves, from the page — ${r.text}${started.length ? ` ${startedText(graph, started)}` : ""}]`, from: "", description: "the task graph", spends: [], wrote: false });
       settle(chainId);
       const waits = started.includes(id) ? null : graph.held ? "held" : !turns.has(chainId) ? "turn" : "slot";
-      // Started under another planner than the one it ran for, its last worker is none of the task's role: a new one took it.
+      // Its last worker, one that ran as a team's on a graph kept from before Teams became orchestrators, is none of the
+      // task's role now: a new one took it.
       const resumes = started.includes(id) && taskOf(graph, id).agent !== goes ? null : goes;
       return { ok: true, text: r.text, view: viewOf(chainId, graph), waits, resumes, again: t.state === "waiting" };
     },
@@ -1945,7 +1871,7 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
     sideRun(chainId, picks, { starts, card, timeout = false }) {
       if (stopping) return { ok: false, error: "Filament is stopping: nothing starts now" };
       const later = starts === "turn" && !!registry.turnOpen?.(chainId);
-      const r = claimSide(get(chainId), picks, { at: now(), crew: crewOf(chainId), starts: later ? "turn" : "now", shared: sharedIn(chainId), helping, ...(card !== undefined ? { card } : {}) });
+      const r = claimSide(get(chainId), picks, { at: now(), starts: later ? "turn" : "now", shared: sharedIn(chainId), helping, ...(card !== undefined ? { card } : {}) });
       if (!r.ok) return r;
       const kept = keep(chainId, r.graph);
       if (!kept) return { ok: false, error: "the graph could not be kept with the session — it is as it was" };
@@ -2079,19 +2005,19 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
     turnMode: (chainId) => modeIn(chainId),
     /**
      * The planner applies a worker's change that waits for it (the owner's of 11-02) — the agent's `apply_changes`, a
-     * coding agent's through its agent tool, a lead's through its worker tool, each by the registry's apply: its task
+     * coding agent's through its agent tool, each by the registry's apply: its task
      * merges now, in graph order behind a merge under way (`merge`), the folder checked with it, and its end told with the
      * verdict, waking the planner. One whose change did not merge is tried again. Null where no task of the session's open
      * graph waits on that worker's change: the apply is no graph's. A refusal in words where its task holds that worker
-     * for another step, or the graph could not be kept — nothing then is applied. `stands`: the planner — no lead — asked
-     * it in as it stood, a failed task's or with a reason, so it stands whatever the folder's check finds.
+     * for another step, or the graph could not be kept — nothing then is applied. `stands`: the planner asked it in as it
+     * stood, a failed task's or with a reason, so it stands whatever the folder's check finds.
      * @param {{ chainId: string, agentId: string, reason?: string | null }} o
      * @returns {{ ok: true, id: string, stands: boolean } | { ok: false, error: string } | null}
      */
     applyAsked({ chainId, agentId, reason = null }) {
       const g = get(chainId);
       if (!g || g.closed) return null;
-      const r = applyAsked(g, agentId, { reason, by: isList(crewOf(chainId)) ? "lead" : "planner" });
+      const r = applyAsked(g, agentId, { reason });
       if (!r || !r.ok) return r;
       if (r.graph !== g && !keep(chainId, r.graph, g)) return { ok: false, error: "the task graph could not be kept — nothing was applied" };
       mergeWaiting(chainId);
@@ -2139,7 +2065,7 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
     rebaseTask({ chainId, agentId, taskId, note, merge = null }) {
       const g = get(chainId);
       if (!g) return { ok: false, error: `task ${taskId} is in no task graph of this chat now` };
-      const refused = rebaseRefusal(g, agentId, taskId, crewOf(chainId), merge);
+      const refused = rebaseRefusal(g, agentId, taskId, merge);
       if (refused === MERGED_TWICE) return { ok: false, error: refused };
       const cannot = refused || registry.resumable(agentId, chainId);
       if (cannot) return { ok: false, error: `${agentId} can't go on with task ${taskId}: ${cannot}` };
@@ -2168,11 +2094,11 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
      * the ask to weigh and close it alone (FabeleHelper's of 11-10); null otherwise. `starting`: where the planner stands
      * as the turn starting now says it (`where`), for a block that goes with that turn's first prompt in place of it — a
      * coding agent's compaction that nothing said after —, whose going keeps the turn's start (`turnOpening`).
-     * @param {string} chainId @param {Crew} planner @param {{ starting?: boolean }} [o]
+     * @param {string} chainId @param {{ starting?: boolean }} [o]
      */
-    open: (chainId, planner, { starting = false } = {}) => {
+    open: (chainId, { starting = false } = {}) => {
       const g = get(chainId);
-      return openGraphText(g, planner, keptOf(chainId, g), whereOf(chainId, planner, WHERE_ROOM.back, true, starting ? turnBegun(g, helping) || g : g), { done: true });
+      return openGraphText(g, keptOf(chainId, g), whereOf(chainId, WHERE_ROOM.back, true, starting ? turnBegun(g, helping) || g : g), { done: true });
     },
     /** Whether the graph has a task still open (FabeleHelper's of 11-10: `open` says an all-done graph too). @param {string} chainId */
     hasOpen: (chainId) => hasOpenTasks(get(chainId)),
@@ -2183,20 +2109,20 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
      * (`back`), whose checkpoints it gives more of, and a graph left open with all done said again — null while the
      * graph has nothing open. `starting`: as the turn starting now says it (`turnOpening`), each running task of the
      * planner's own a turn more — kept by the turn's start alone, as it goes (sw-quiet: a switch's handover says it).
-     * @param {string} chainId @param {Crew} planner @param {{ back?: boolean, starting?: boolean }} [o]
+     * @param {string} chainId @param {{ back?: boolean, starting?: boolean }} [o]
      */
-    where: (chainId, planner, { back = false, starting = false } = {}) => {
+    where: (chainId, { back = false, starting = false } = {}) => {
       const g = get(chainId);
-      return whereOf(chainId, planner, back ? WHERE_ROOM.back : WHERE_ROOM.turn, back, starting ? turnBegun(g, helping) || g : g);
+      return whereOf(chainId, back ? WHERE_ROOM.back : WHERE_ROOM.turn, back, starting ? turnBegun(g, helping) || g : g);
     },
     /**
      * A turn of the session's begins (E41 P2 case 13): each running task of the planner's own has run a turn more since
      * its last checkpoint — kept — and where the planner stands, for the turn's start, says it where it has gone a few.
      * Called once a turn, where the loop's first request is made, which carries it; null while the graph has nothing open.
-     * @param {string} chainId @param {Crew} planner
+     * @param {string} chainId
      */
-    begin(chainId, planner) {
-      const o = turnOpening(chainId, planner);
+    begin(chainId) {
+      const o = turnOpening(chainId);
       o.begun();
       return o.words;
     },
@@ -2329,7 +2255,6 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
       const kept = r ? keep(chainId, r.graph, g) : null;
       if (kept && task) {
         const k = key(chainId, task.id);
-        if (task.unread?.length) unread.set(k, [...(unread.get(k) || []), ...task.unread]);
         spends.set(k, [...(spends.get(k) || []), { agent: task.agent, exchange: task.exchange, spentUsd: task.spentUsd, toolCalls: task.toolCalls, roundIds: task.roundIds, launchedBy: task.launchedBy }]);
       }
       // A change that waits in its copy for its apply: its worker's thread is kept for a restart (10-28).

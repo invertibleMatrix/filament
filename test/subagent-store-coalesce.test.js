@@ -87,7 +87,7 @@ test("the listeners hear the list moved once a frame, reading it as it stands th
 
 // (fails before: yes — the listeners heard nothing of what moved: each progress of each agent repainted the status, the
 // dock, the agents' band, the order rows, the widgets and the lines over the box, none of which draws a live line)
-test("the listeners hear what moved: agents' live lines alone, or where an agent stands — its ask, its changes held", async () => {
+test("the listeners hear what moved: agents' live lines alone, or where an agent stands — its ask", async () => {
   const store = mod.createSubagentStore();
   reads.length = 0;
   frames.length = 0;
@@ -111,9 +111,9 @@ test("the listeners hear what moved: agents' live lines alone, or where an agent
   step("a1", { round: 2, tool: null, asking: ask, spent: 0.01 });
   runFrames();
   step("a1", { round: 3, tool: null, asking: null });
-  step("a2", { round: 2, tool: null, asking: null, held: true });
+  step("a2", { round: 2, tool: null, asking: null });
   runFrames();
-  step("a2", { round: 3, tool: null, asking: null, held: true });
+  step("a2", { round: 3, tool: null, asking: null });
   runFrames();
   store.touch();
   runFrames();
@@ -121,10 +121,10 @@ test("the listeners hear what moved: agents' live lines alone, or where an agent
     { list: false, progress: ["a1", "a2"] },
     { list: true, progress: [] },
     { list: false, progress: ["a1"] },
-    { list: true, progress: [] },
+    { list: true, progress: ["a2"] },
     { list: false, progress: ["a2"] },
     { list: true, progress: [] },
-  ], "two live lines; an ask; its live line under it; the ask answered (and a2's changes held); a2's live line; a mark touched");
+  ], "two live lines; an ask; its live line under it; the ask answered, a2's live line beside it; a2's live line; a mark touched");
   frames.length = 0;
   store.setChain(null);
   runFrames();

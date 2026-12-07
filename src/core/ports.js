@@ -51,7 +51,7 @@
  * whose stored value this secret.key cannot open, which the file keeps; `save({ forget })` lets those it names go.
  * @typedef {{
  *   dataDir: string,
- *   loaded: { created: boolean, file: string, secretProblems: string[] },
+ *   loaded: { created: boolean, file: string, secretProblems: string[], retired: { teams: boolean } },
  *   get: () => any,
  *   set: (next: any) => any,
  *   reload: () => any,
@@ -194,10 +194,8 @@
 /**
  * Where a coding agent's call to Filament's own tools stands (HarnessV3-ACP AC4-2, AC4-5): the agent's folder and
  * upstream, the session it runs in and the session's turn the call is filed on (none outside a session), whether the
- * session has the task graph's tool, whether it has a graph task's `report` (a sub-agent's on a task, AC6-1), the id
- * of a team's worker whose lead reads along, which asks it (`asksLead`, HarnessV3-TaskGraph-v2 TG2-D49: ask_lead),
- * whether its agent leads the session's team (`team`, AC6-3: the team's tools) and reads along with its workers
- * (`reads`, V2-0b: the worker and the wait that say so), whether a plain chat was given Filament's agent tool (`launch`,
+ * session has the task graph's tool, whether it has a graph task's `report` (a sub-agent's on a task, AC6-1),
+ * whether a plain chat was given Filament's agent tool (`launch`,
  * HarnessV4_Tasks E12 step 2), whether its chat shows the agent's visuals (`visuals`, HarnessV4_Visuals_Plan E16: kept
  * on the call's turn, `by` the sub-agent whose run it is and which of its exchanges — one no turn launched keeps them
  * on its session, VS-D48 — under the id and round of the agent's own call the call came in where its bridge can say
@@ -205,13 +203,12 @@
  * model the agent runs on names who made a version, `model`, and a folder is published from its folder or the ones
  * its chat adds, `dirs`), how long the agent lets one of Filament's calls run (`patienceMs`: a wait answers within
  * it, and a launch that takes longer runs on), and the running turn's events, where a graph that changed is drawn,
- * a visual drawn or an artifact published is announced and a report given reaches its run. `beside`: its agent is
- * a harness chat's own, which fires teams beside its chat (team_v2_plan §5.5) and starts threads (`thread`, app/threads.js); `flow`, which designs flows beside it
+ * a visual drawn or an artifact published is announced and a report given reaches its run. `thread`: its agent is a
+ * harness chat's own, which starts threads (app/threads.js); `flow`, which designs flows beside it
  * (HarnessV4_OneAgent_Plan OA3). `browser`: its agents drive the chat's browser (HarnessV4_AgentTools_Plan AT-D7), a
- * call judged by the chat's switch (`permit`, which may ask the person — or a worker's lead, `by: "lead"` —, its card
+ * call judged by the chat's switch (`permit`, which may ask the person, its card
  * withdrawn by the call's `signal`, so no yes runs a call the agent no longer waits on; `judgeNow`,
- * what it would answer now, asking nobody) — a sub-agent's in tabs of its own, by `by`'s id and name, a team's worker's
- * yes from its lead kept for its team (`by`'s `team`). `space: false`: its agent goes without the project's Space, its
+ * what it would answer now, asking nobody) — a sub-agent's in tabs of its own, by `by`'s id and name. `space: false`: its agent goes without the project's Space, its
  * card switched it off (HarnessV4_ShippedAgents_Plan SA2). `checklist: false`: its agent goes without Filament's
  * checklist, the person switched the loop's plan off (k13). `skills`: its chat offers skills, which the skill tool reads
  * at each call (HarnessV4_Skills_Plan S1-1). `confined`: the turn is for a caller that reaches its own project's
@@ -220,9 +217,9 @@
  * out for a reason of its own, or its situate or prepare failed — so the chat's own agent's pictures are kept on its
  * session while it runs.
  * @typedef {{ cwd: string, upstream: string, chain: string | null, turn: string | null, run?: string | null, graph: boolean,
- *   report?: boolean, asksLead?: string | null, team?: boolean, reads?: boolean, confined?: boolean, leftOut?: boolean, rowless?: boolean, launch?: boolean, held?: boolean, visuals?: boolean, space?: boolean, checklist?: boolean, by?: { id: string, exchange: number, name?: string, team?: { key: string, name: string } } | null,
- *   artifacts?: boolean, beside?: boolean, thread?: boolean, flow?: boolean, browser?: boolean, skills?: boolean, ask?: boolean, model?: string, dirs?: readonly string[],
- *   permit?: ((calls: { name: string, input: any }[], what: string, o?: { signal?: AbortSignal | null }) => Promise<{ asked: boolean, by?: "lead" }>) | null,
+ *   report?: boolean, confined?: boolean, leftOut?: boolean, rowless?: boolean, launch?: boolean, held?: boolean, visuals?: boolean, space?: boolean, checklist?: boolean, by?: { id: string, exchange: number, name?: string } | null,
+ *   artifacts?: boolean, thread?: boolean, flow?: boolean, browser?: boolean, skills?: boolean, ask?: boolean, model?: string, dirs?: readonly string[],
+ *   permit?: ((calls: { name: string, input: any }[], what: string, o?: { signal?: AbortSignal | null }) => Promise<{ asked: boolean }>) | null,
  *   judgeNow?: ((calls: { name: string, input: any }[]) => "run" | "ask" | "refuse") | null,
  *   modeNow?: (() => string | null) | null,
  *   askPerson?: ((form: any, o: { signal?: AbortSignal | null, again?: (() => any) | null }) => Promise<any>) | null,
@@ -303,10 +300,10 @@
  * Where Filament's MCP server stands for the conversation behind a token (src/http/mcp.js; each bridge's
  * `contextForMcpToken`): the conversation and its newest turn, the agent's folder and upstream, whether the session was
  * given Filament's hands (`native`), memory's chain, the running turn's id and events, the task graph's tool, a graph
- * task's `report` (AC6-1), a worker's ask_lead by its id (`asksLead`, TG2-D49), a team's tools (`team`, AC6-3), a plain
+ * task's `report` (AC6-1), a plain
  * chat's agent tool (`launch`) and how long its agent lets one of Filament's calls run (`patienceMs`), the visual tools
- * of a chat that shows them (`visuals`, E16), the artifact tool of one that makes them (`artifacts`, E18), the team
- * tool of a harness chat's own agent (`beside`, team_v2_plan §5.5) and its flow tool (`flow`, OA3), the chat's browser
+ * of a chat that shows them (`visuals`, E16), the artifact tool of one that makes them (`artifacts`, E18), the flow
+ * tool of a harness chat's own agent (`flow`, OA3), the chat's browser
  * (`browser`, with `permit` and `judgeNow`, AT-D7), a command's ask on another machine put to the person (`askPerson`,
  * the remote-agents plan's c-tools) and the rule that asks first for one (`rulesAsk`), the skill tool of a chat that offers skills (`skills`,
  * HarnessV4_Skills_Plan S1-1), a session that writes Filament's summary (`writing`, AC5-4), a
@@ -351,7 +348,7 @@
  * prompt is the session's, which the provider's cache holds; none where nothing was kept.
  * @typedef {{ conv: any, turn: any, cwd: string, upstream: any, native: boolean, chain: string | null, privacyChain?: string | null, redact?: ((text: string) => string) | null, weighs?: boolean, ownHooks?: boolean, handsOff?: string[], results?: string | null, doorAlone?: boolean,
  *   opened?: ((part: "initialize" | "tools", answer: any) => void) | null, asOpened?: McpOpened | null,
- *   turnId: string | null, graph: boolean, report?: boolean, asksLead?: string | null, team?: boolean, reads?: boolean, launch?: boolean, held?: boolean, visuals?: boolean, artifacts?: boolean, beside?: boolean, thread?: boolean, flow?: boolean, browser?: boolean, skills?: boolean, ask?: boolean, leftOut?: boolean, confined?: boolean, patienceMs?: number, writing?: boolean, by?: any, space?: boolean, checklist?: boolean, split?: ToolSplit | null, reserve?: number, shape?: string | null, door?: McpDoor | null,
+ *   turnId: string | null, graph: boolean, report?: boolean, launch?: boolean, held?: boolean, visuals?: boolean, artifacts?: boolean, thread?: boolean, flow?: boolean, browser?: boolean, skills?: boolean, ask?: boolean, leftOut?: boolean, confined?: boolean, patienceMs?: number, writing?: boolean, by?: any, space?: boolean, checklist?: boolean, split?: ToolSplit | null, reserve?: number, shape?: string | null, door?: McpDoor | null,
  *   permit?: ((calls: { name: string, input: any }[], what: string, o?: { signal?: AbortSignal | null }) => Promise<{ asked: boolean }>) | null,
  *   judgeNow?: ((calls: { name: string, input: any }[]) => "run" | "ask" | "refuse") | null, modeNow?: AgentToolCtx["modeNow"],
  *   askPerson?: AgentToolCtx["askPerson"], rulesAsk?: AgentToolCtx["rulesAsk"],
@@ -367,13 +364,12 @@
 /**
  * Filament's own tools for a coding agent's session, one list and one way to call them for every bridge — over
  * Filament's MCP server, or as Cursor SDK's custom tools: memory's while its tools are on (`memoryOn`), the task graph's
- * `tasks` while the session has it; `teamsOn`: Settings › Experimental's Teams switch (core/teams-on.js). `has` says whether a tool is one of them; `call` runs one, its refusals in words — a picture beside its words in `media` (the browser's screenshot).
+ * `tasks` while the session has it. `has` says whether a tool is one of them; `call` runs one, its refusals in words — a picture beside its words in `media` (the browser's screenshot).
  * `tail`: what the turn of the agent that made a call owes the end of its answer (agent/tool-tail.js), taken as the
  * answer goes — any of Filament's server's answers, its own tools', its hands', its door's: "" where none is; each owed
  * word said once `sent` says the answer reached the agent, within `room` bytes, the rest owed to its next.
  * @typedef {{
  *   memoryOn: () => boolean,
- *   teamsOn?: () => boolean,
  *   list: (ctx: AgentToolCtx) => { name: string, description: string, inputSchema: any }[],
  *   has: (name: string) => boolean,
  *   call: (name: string, args: any, ctx: AgentToolCtx) => Promise<{ text: string, isError?: boolean, media?: any[] }>,

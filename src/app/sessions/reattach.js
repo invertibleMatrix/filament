@@ -18,7 +18,6 @@ import { asksFirst, ruleFor, rulesFrom } from "../agent/rules.js";
 import { redactorOf } from "../../core/redact.js";
 import { openGraphText } from "../../core/task-graph.js";
 import { withoutNote } from "./shapes.js";
-import { graphCrew } from "../../services/session-settings.js";
 import { goThrough } from "../agent/still-open.js";
 import { openedLetters } from "../agent/envelopes.js";
 
@@ -297,8 +296,8 @@ function bringBack(path, { root, rules, redact }) {
 }
 
 /**
- * A block without the parts that follow its files, plan, graph and what was open — the letters opened, the workers
- * that had ended, the skills, the reply — whose words are anyone's: a line of a reply that opens as a file's element
+ * A block without the parts that follow its files, plan, graph and what was open — the letters opened, an older block's
+ * workers that had ended, the skills, the reply — whose words are anyone's: a line of a reply that opens as a file's element
  * names no file the work used, and what follows a plan is no end of it. In the order the block writes them, so the
  * first one found is where they start. @param {string} s
  */
@@ -421,8 +420,7 @@ export function foldedLetters(folded, since) {
  * the window's tenth): the loop's fold gives half of what it freed, so what comes back cannot undo the fold. `read`:
  * what this look has read back already (`BroughtBack`), and keeps what it reads now; absent, every file is read.
  * `open`: what was still open as the summary was written, a line each (agent/still-open.js), last — outside the room,
- * under the same redaction. `ended`: a team's lead's — its workers of the turn that ended, with how to reach them, a line
- * each (agent/team-tools.js `endedWorkers`), after it the same way.
+ * under the same redaction.
  * `skills`: the skills the agent loaded in the summarized turns, by name, to load again — each with the turn it was
  * loaded in where the caller knows one (a fold of the loop's in a turn that has no number yet names it alone), and
  * never in a coding agent's block (`own`), which counts no turns of Filament's; `reply`: the newest summarized
@@ -438,13 +436,12 @@ export function foldedLetters(folded, since) {
  * of 11-10: one block, as the loop's fold has), in words of that compaction — `now`, at its next step in the turn, or
  * `since`, at its next turn's start where none came, a compaction in a turn or outside one — what stands as it is read,
  * no summary's; `seed`, where that start opens a new session from Filament's copy of the chat instead, which never
- * compacted: what the copy may not say, in words true of that session. `team`: a lead's team as it stands then
- * (agent/team-tools.js `teamNow`), after what is open.
+ * compacted: what the copy may not say, in words true of that session.
  * @param {{ files: readonly string[], plan: { text: string, status: string }[] | null, graph?: string | null, root: string, rules: readonly import("../agent/rules.js").Rule[], redact: ((text: string) => string) | null, window: number | null | undefined, room?: number | null, read?: BroughtBack | null, open?: readonly string[] | null, ended?: readonly string[] | null, reply?: { text: string, turn: number } | null, skills?: readonly { name: string, turn?: number }[] | null, handover?: { from: string } | null, own?: "now" | "since" | "seed" | null, team?: string | null,
  *   letters?: readonly { id: string, from: string, subject: string, turn: number }[] | null, dismiss?: boolean, recall?: boolean }} o
  * @returns {{ text: string, files: { path: string, shown: boolean, why?: string }[], plan: boolean, graph: boolean, open: number, tokens: number }}
  */
-export function reattachBlock({ files, plan, graph = null, root, rules, redact, window, room = null, read = null, open = null, ended = null, reply = null, skills = null, handover = null, own = null, team = null, letters = null, dismiss = true, recall = true }) {
+export function reattachBlock({ files, plan, graph = null, root, rules, redact, window, room = null, read = null, open = null, reply = null, skills = null, handover = null, own = null, letters = null, dismiss = true, recall = true }) {
   let left = room == null ? reattachBudget(window) : Math.min(reattachBudget(window), Math.max(0, Math.floor(Number(room) || 0)));
   /** @type {{ path: string, shown: boolean, why?: string }[]} */
   const listed = [];
@@ -480,12 +477,8 @@ export function reattachBlock({ files, plan, graph = null, root, rules, redact, 
   if (graph) parts.push(`<tasks>\n${graph}\n</tasks>`);
   const opened = open?.length ? (redact ? open.map(redact) : open) : null;
   if (opened) parts.push(`<open>\n${opened.join("\n")}\n</open>`);
-  const crew = team ? (redact ? redact(team) : team) : "";
-  if (crew) parts.push(`<team>\n${crew}\n</team>`);
   const lettered = letters?.length ? letters.map((l) => letterLine(l, recall)) : null;
   if (lettered) parts.push(`<letters>\n${(redact ? lettered.map(redact) : lettered).join("\n")}\n</letters>`);
-  const done = ended?.length ? (redact ? ended.map(redact) : ended) : null;
-  if (done) parts.push(`<ended>\n${done.join("\n")}\n</ended>`);
   if (skills?.length) parts.push(`<skills>\n${skills.map((k) => (!own && Number(k.turn) > 0 ? `- ${k.name} (turn ${k.turn})` : `- ${k.name}`)).join("\n")}\n</skills>`);
   // Named by its turn: the block stands at the history's head for as long as its summary does, turns after it.
   const replied = reply?.text ? (redact ? redact(reply.text) : reply.text) : "";
@@ -500,9 +493,7 @@ export function reattachBlock({ files, plan, graph = null, root, rules, redact, 
     ...(plan ? [`the plan as it ${now}`] : []),
     ...(graph ? [`the task graph as it ${now}`] : []),
     ...(opened ? [handover || own ? "what is still open" : "what was still open as the summary was written"] : []),
-    ...(crew ? ["your team as it stands now"] : []),
     ...(lettered ? [handover ? "the letters opened before the move, which asked no reply" : "the letters you opened in those turns, which asked no reply"] : []),
-    ...(done ? ["your workers of this turn that had ended"] : []),
     ...(skills?.length ? [handover ? "the skills loaded before the move" : "the skills you had loaded"] : []),
     ...(replied ? [`your reply that ended turn ${reply?.turn}, which the person's message after the summary answers`] : []),
   ];
@@ -522,8 +513,7 @@ export function reattachBlock({ files, plan, graph = null, root, rules, redact, 
 /**
  * What comes back after a summary of a session's turns up to `toTurn`: their files read from `root` under the session
  * document's rules and redaction, their live plan, and the session's task graph (`graph`, its chain's) while it has
- * open tasks, in its planner's words (`teams` finds a team's members, whom a lead's tasks name) — the
- * one rule the compactor and /autofit share. `window` is the
+ * open tasks, in its planner's words — the one rule the compactor and /autofit share. `window` is the
  * model's, or the one assumed for it when nobody states one. `head` is the summary the history starts from now, where
  * it has one (`afterSummaryCandidates`). `kept`: what is kept behind each of the graph's tasks (E33), marked on it.
  * `where`: where its planner stands, each running and paused task's newest checkpoint in it (E41 P1 case 3), in the
@@ -531,17 +521,15 @@ export function reattachBlock({ files, plan, graph = null, root, rules, redact, 
  * caller that weighs several cuts at once. `open`: what is still open in the chat now (agent/still-open.js), a line each.
  * @param {{ doc: any, turns: readonly { n: number, work?: any[] }[], toTurn: number, head?: { to_turn?: any, attached?: string | null } | null,
  *   root: string | null | undefined, window: number, graph?: import("../../core/task-graph.js").Graph | null,
- *   teams?: import("../../services/teams.js").TeamStore | null, kept?: import("../../core/task-graph.js").Kept | null,
- *   where?: ((crew: import("../../core/task-graph.js").Crew) => string | null) | null, read?: BroughtBack | null, open?: readonly string[] | null,
+ *   kept?: import("../../core/task-graph.js").Kept | null, where?: (() => string | null) | null, read?: BroughtBack | null, open?: readonly string[] | null,
  *   owed?: readonly string[], dismiss?: boolean }} o
  *   `owed`: the letters still waiting for the agent's reply, which `open` names; `dismiss`: whether the agent that reads
  *   the block has Filament's envelope tool.
  * The block is kept with its compaction and read by whoever reads the history after it, filament_recall theirs or not:
  * it names no tool, and the composer says what recall brings back to a reader that has it (`withRecall`).
  */
-export const backAfterSummary = ({ doc, turns, toTurn, head = null, root, window, graph = null, teams = null, kept = null, where = null, read = null, open = null, owed = [], dismiss = true }) => {
-  const crew = graphCrew(doc, teams);
-  return reattachBlock({ ...afterSummaryCandidates(turns, toTurn, head, { owed }), graph: openGraphText(graph, crew, kept, where ? where(crew) : null, { done: true }), root: String(root || ""), rules: rulesFrom(doc), redact: redactorOf(doc?.privacy?.redact), window, read, open, dismiss, recall: false });
+export const backAfterSummary = ({ doc, turns, toTurn, head = null, root, window, graph = null, kept = null, where = null, read = null, open = null, owed = [], dismiss = true }) => {
+  return reattachBlock({ ...afterSummaryCandidates(turns, toTurn, head, { owed }), graph: openGraphText(graph, kept, where ? where() : null, { done: true }), root: String(root || ""), rules: rulesFrom(doc), redact: redactorOf(doc?.privacy?.redact), window, read, open, dismiss, recall: false });
 };
 
 /** What a summary's head says filament_recall brings back: the turns it stands for. @param {{ from: number, to: number }} turns */
@@ -614,15 +602,13 @@ export function withRecall(text, turns) {
  * it (`recall`; the owner's of 11-09, D6).
  * @param {{ doc: any, turns: readonly { n: number, work?: any[] }[], head?: { to_turn?: any, attached?: string | null } | null,
  *   root: string | null | undefined, window: number, graph?: import("../../core/task-graph.js").Graph | null,
- *   teams?: import("../../services/teams.js").TeamStore | null, kept?: import("../../core/task-graph.js").Kept | null,
- *   where?: ((crew: import("../../core/task-graph.js").Crew) => string | null) | null, open?: readonly string[] | null, from: string,
+ *   kept?: import("../../core/task-graph.js").Kept | null, where?: (() => string | null) | null, open?: readonly string[] | null, from: string,
  *   whole?: number, owed?: readonly string[], after?: number, recall?: boolean }} o
  */
-export const handoverFor = ({ doc, turns, head = null, root, window, graph = null, teams = null, kept = null, where = null, open = null, from, whole = 0, owed = [], after = 0, recall = true }) => {
-  const crew = graphCrew(doc, teams);
+export const handoverFor = ({ doc, turns, head = null, root, window, graph = null, kept = null, where = null, open = null, from, whole = 0, owed = [], after = 0, recall = true }) => {
   const since = Math.max(head ? Number(head.to_turn) || 0 : 0, Number(after) || 0);
   const ns = turns.map((t) => Number(t.n) || 0).filter((n) => n > since).sort((a, b) => a - b);
   const toTurn = whole >= ns.length ? since : ns[ns.length - 1 - whole];
   const { files, plan, skills, letters } = afterSummaryCandidates(turns, toTurn, since ? { to_turn: since } : null, { owed });
-  return { ...reattachBlock({ files, plan, skills, letters, graph: openGraphText(graph, crew, kept, where ? where(crew) : null, { done: true }), root: String(root || ""), rules: rulesFrom(doc), redact: redactorOf(doc?.privacy?.redact), window, open, handover: { from }, recall }), skills: skills.length, letters: letters.length };
+  return { ...reattachBlock({ files, plan, skills, letters, graph: openGraphText(graph, kept, where ? where() : null, { done: true }), root: String(root || ""), rules: rulesFrom(doc), redact: redactorOf(doc?.privacy?.redact), window, open, handover: { from }, recall }), skills: skills.length, letters: letters.length };
 };

@@ -70,7 +70,7 @@ describe("a coding agent's own tools from Filament in a chat Memory settings lea
       addChainVisual: (/** @type {string} */ chain, /** @type {any} */ v) => (kept.push([chain, v.id, v.by ?? null]), { ok: true, bytes: Buffer.byteLength(v.code) }),
     },
   };
-  const tools = createAgentTools({ memory, memoryToolsOn: () => true, graphs: () => null, turns: { get: () => null }, subagents: () => null, membersOf: () => null });
+  const tools = createAgentTools({ memory, memoryToolsOn: () => true, graphs: () => null, turns: { get: () => null }, subagents: () => null });
   const ctx = { cwd: "/p", upstream: "cli", chain: "c1", turn: null, graph: false };
 
   // (fails before: yes — memory's tools were listed and run wherever memory's switch was on: a coding agent in a chat
@@ -100,7 +100,7 @@ describe("a coding agent's own tools from Filament in a chat Memory settings lea
       final: { role: "assistant", content: [{ type: "text", text: "Mapped." }] },
     };
     const archive = { turnBodies: (/** @type {string} */ chain, /** @type {any} */ at) => (reads.push([chain, at.from]), chain === "c1" && at.from === 2 ? [turn] : []) };
-    const own = createAgentTools({ memory: { ...memory, archive }, memoryToolsOn: () => true, graphs: () => null, turns: { get: () => null }, subagents: () => null, membersOf: () => null });
+    const own = createAgentTools({ memory: { ...memory, archive }, memoryToolsOn: () => true, graphs: () => null, turns: { get: () => null }, subagents: () => null });
     const recalls = (/** @type {any} */ c) => own.list(c).some((t) => t.name === "filament_recall");
     assert.deepEqual([recalls(ctx), recalls({ ...ctx, leftOut: true }), recalls({ ...ctx, chain: null })], [true, true, false]);
     const r = await own.call("filament_recall", { turn: 2 }, { ...ctx, leftOut: true });

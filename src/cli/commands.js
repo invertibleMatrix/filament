@@ -12,7 +12,7 @@ import { runService, startUnit, underSystemd } from "./service.js";
 import { runUpdate } from "./update.js";
 import { pageLabelOf } from "../services/machine.js";
 import { SET_USAGE, SHOW_USAGE, newChatModelNow, runSet, runShow } from "./set.js";
-import { AGENTS_USAGE, TEAMS_USAGE, runAgents, runTeams } from "./library.js";
+import { AGENTS_USAGE, runAgents } from "./library.js";
 import { CONNECTORS_USAGE, FLOWS_USAGE, PLUGINS_USAGE, SKILLS_USAGE, runConnectors, runFlows, runPlugins, runSkills } from "./library-tools.js";
 import { ROUTES_USAGE, runKeySet, runKeyShow, runRoutes } from "./provider-tools.js";
 import { SPACE_USAGE, runSpace } from "./space-tools.js";
@@ -749,8 +749,9 @@ export const COMMANDS = [
       "filament threads <chat>                     its lead, and each thread its agent started: id, title, waits on you, at work or rests,",
       "                                            its machine where it runs on another (its state there, or that it does not answer),",
       "                                            its branch (one on another machine: the branch its work comes back onto), archived",
-      "filament threads start <chat> --brief <w>   a thread of that chat, as its agent's thread tool starts one: --title, --model,",
-      "                                            --provider, --effort, --folder, --on-machine <name> (another machine kept for its agents),",
+      "filament threads start <chat> --brief <w>   a thread of that chat, as its agent's thread tool starts one: --title, --as",
+      "                                            <orchestrator> (it leads the thread), --model, --provider, --effort, --folder,",
+      "                                            --on-machine <name> (another machine kept for its agents),",
       "                                            --notify (its first finished reply comes to the chat as a letter)",
       "  --yes                                     the person's yes for a folder that is not the chat's own: their press while the",
       "                                            desktop app runs, as the card's Allow is",
@@ -947,8 +948,8 @@ export const COMMANDS = [
   },
   {
     name: "library",
-    usage: "library agents | teams | connectors | skills | plugins | flows …",
-    summary: "The Library and its kin: saved agents and teams, connectors (MCP servers), skills, plugins and saved flows — list, show, add, change, remove",
+    usage: "library agents | connectors | skills | plugins | flows …",
+    summary: "The Library and its kin: saved agents and orchestrators, connectors (MCP servers), skills, plugins and saved flows — list, show, add, change, remove",
     more: [
       `filament ${AGENTS_USAGE}`,
       "  add <tag> --name <name> --good-for <words> [--thinks <words>] [--may read|copy|edit] [--models a,b]",
@@ -956,11 +957,11 @@ export const COMMANDS = [
       "      [--from <tag>: a copy of that agent]",
       "  edit <tag> takes the same fields; a shipped agent also --put-back <fields> or --reset (as it ships)",
       "  use <tag> on|off: whether your agent may use it by itself, in every chat that has not chosen its own",
-      `filament ${TEAMS_USAGE}`,
-      "  add <name> --lead <tag> --members <tag,tag…> [--models a,b: the workers run on] [--lead-models a,b] [--read-only on|off]",
-      "      [--from <key>: a Duplicate of that team]",
-      "  edit <key> takes the same fields; a shipped team also --put-back name,lead,members or --reset",
-      "  use <key> on|off: whether your agent may start it by itself",
+      "  an orchestrator leads a chat on the model it runs on (--models), its workers sub-agents; a chat picks it in the",
+      "  model picker's Orchestrators tab, or: filament set model.meta <tag> --chat <id>. add <tag> --orchestrator --name <name>",
+      "      --good-for <words> [--thinks <how it leads>] [--may read|edit] [--models a,b] [--workers-models a,b]",
+      "      [--ask <tags>, none, or default: the workers it may ask] [--parallel on|off: its workers that change files",
+      "      run side by side with no card]; edit takes the same, a shipped one also --put-back workers",
       `filament ${CONNECTORS_USAGE}`,
       "  add <name> --command <program> [--args a,b, or a JSON list] [--cwd <dir>] | --url <address> [--type sse] [--note <words>]",
       "      the program alone: its arguments in --args (--args=--stdio, or a JSON list, for one that starts with --)",
@@ -976,16 +977,16 @@ export const COMMANDS = [
       "  installing and uninstalling stay Settings › Plugins'",
       `filament ${FLOWS_USAGE}`,
       "  draft puts a saved flow in a chat with its goal: it starts on the person's Start, on its card",
-      "--json-stdin hands in the route's JSON body from stdin, under the flags typed (efforts, sees.running, a team's check…).",
-      "remove asks first: --yes where no one is at a terminal. A card that runs commands unasked, a team's check, a team your",
-      "agent may start made to change files, one more agent or team your agent may use by itself, a connector added, changed,",
+      "--json-stdin hands in the route's JSON body from stdin, under the flags typed (efforts, sees.running, workers.byCard…).",
+      "remove asks first: --yes where no one is at a terminal. A card that runs commands unasked, an orchestrator given more",
+      "workers to ask or its file-changing workers side by side, one more agent your agent may use by itself, a connector added, changed,",
       "switched on or tested, and a plugin switched on are refused here while the desktop app runs: they are the person's press on the",
       "page. filament models lists the models' names.",
     ].join("\n"),
     async run(r) {
       const [area, ...words] = r.words;
-      const runs = { agents: runAgents, teams: runTeams, connectors: runConnectors, skills: runSkills, plugins: runPlugins, flows: runFlows };
-      if (!Object.hasOwn(runs, area || "")) throw new CliError("usage: filament library agents | teams | connectors | skills | plugins | flows … — filament help library", EXIT.usage);
+      const runs = { agents: runAgents, connectors: runConnectors, skills: runSkills, plugins: runPlugins, flows: runFlows };
+      if (!Object.hasOwn(runs, area || "")) throw new CliError("usage: filament library agents | connectors | skills | plugins | flows … — filament help library", EXIT.usage);
       const { client } = await ready(r);
       const done = await runs[/** @type {keyof typeof runs} */ (area)](client, { ...r, words });
       if (!json(r, done.json)) r.out(done.lines.join("\n"));
@@ -1003,6 +1004,11 @@ export const COMMANDS = [
       "                                                    settings (privacy.learn, privacy.index…), and says so",
       "filament set model.name <model> --defaults         the model new chats start on, on every device (ui.newChatModel)",
       "filament set model.effort --unset --chat <id>      back to what the layers below say",
+      "filament set model.meta orchestrator --chat <id>   the chat runs as that orchestrator (filament library agents lists",
+      "                                                    them), on the first of its models that can run now; a",
+      "                                                    model.name set on the chat is what it runs on then. --unset:",
+      "                                                    its own agent again, from its next turn. Either is the",
+      "                                                    person's press while the desktop app runs",
       "filament set model.name <model> --chat <id> --now  a turn running in that chat switches at its next step: on the",
       "                                                    same engine it goes on there (a level alone keeps the cache on",
       "                                                    Opus 5.5, Sonnet 5.5 and Fable 5.2, rules.effort.inPlaceModels);",

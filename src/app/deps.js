@@ -70,17 +70,13 @@
  * @property {import("./agent/graph-runner.js").GraphRunner} [graphs]
  *   the sessions' task graphs (HarnessV3-TaskGraph G2): every change to one goes through it, and it starts, merges and
  *   tells the sub-agents' tasks while a turn with the switch on runs
- * @property {import("../services/teams.js").TeamStore} [teams]
- *   the teams (HarnessV3-AtHome P2): the shipped ones and yours — the engine finds a session's team here, and `/team`
- *   lists them
+ * @property {import("../services/agent-cards.js").AgentCardStore} [agentCards]
+ *   the saved agents and orchestrators (services/agent-cards.js): turns look up a chat's active orchestrator (`model.meta`) here
  * @property {import("../services/artifacts.js").ArtifactStore} [artifacts]
  *   the artifacts (HarnessV4_Artifacts_Plan E18): the pages agents publish with their `artifact` tool
  * @property {import("./agent/space.js").SpaceDeps} [space]
  *   the projects' Spaces (proposal_ux §4.14): the store, and each chat's project, name and switch, which the agents'
  *   `space` tool reads and writes through
- * @property {import("./agent/beside-tool.js").BesideDeps} [beside]
- *   the teams beside the chats (team_v2_plan §5.5): a fire as the main agent's, a chat's list, the teams there are and
- *   each chat's switch, which the main agent's `team` tool goes through
  * @property {import("./agent/flow-tool.js").FlowDeps} [flow]
  *   the flows beside the chats (HarnessV4_OneAgent_Plan OA3): a draft, an edit and a read as the main agent's, and each
  *   chat's switch, which the main agent's `flow` tool goes through
@@ -156,6 +152,9 @@
  *   silence on an agent stream after which a ping goes out (tests shorten it)
  * @property {number} [unwatchedCallMs]  how long an MCP call in a turn nobody watches may go silent, where its server has
  *   no clock of its own (core/call-clock.js `UNWATCHED_SILENT_MS`; tests shorten it)
+ * @property {number} [bgTaskIdleMs]  how long an ACP agent with an earlier-round call still open may sit silent after a
+ *   later model call before Filament marks it waiting and lets queued steers/reports wake it directly (acp-turn.js
+ *   `BG_TASK_IDLE_MS`; tests shorten it)
  * @property {ReturnType<typeof import("./browser/registry.js").createBrowsers>} [browsers]
  *   each chat's browser in the desktop app (HarnessV4_Browser_Plan BR1): the `browser` tool's calls run through it
  * @property {((root: string) => Promise<import("./agent/environment.js").EnvironmentFacts>) | null} [environment]

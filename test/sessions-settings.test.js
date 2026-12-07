@@ -3,9 +3,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   KNOBS, BUILT_PHASE, RESULTS_BY_FORM, LOOP_TOOL_NAMES, flatten, unflatten, validateLayer, resolveSettings, settingsHash,
-  applyPatch, globalLayer, resolveChainSettings, ruleProblem, hookProblem, mcpServerProblem,
+  applyPatch, asksLess, globalLayer, resolveChainSettings, ruleProblem, hookProblem, mcpServerProblem, sessionMetaOf,
 } from "../src/services/session-settings.js";
 import { shortHash } from "../src/core/hash.js";
+import { RETIRED_KNOBS } from "../src/core/legacy-teams.js";
 
 test("every knob has a phase, a doc and a default that passes its own check", () => {
   for (const [path, k] of Object.entries(KNOBS)) {
@@ -111,8 +112,15 @@ test("the hash changes with a live knob, not with display; identical documents h
   assert.equal(settingsHash(base.flat), base.hash);
   // (fails before: yes — the review of fe6b8d579: a knob added at its default of null moved every chat's hash, and each
   // chat drew a "Settings changed" row with no change after the update)
-  const { "subagents.parallelize": _added, ...before } = base.flat;
-  assert.equal(settingsHash(before), base.hash, "a knob added at null moves no hash");
+  const { "subagents.parallelize": _added, "model.meta": _addedMeta, ...before } = base.flat;
+  assert.equal(settingsHash(before), base.hash, "knobs added at null move no hash");
+  assert.notEqual(resolveSettings({ session: { context: { results: "status" }, model: { meta: "orchestrator" } } }).hash, base.hash, "model.meta set moves the hash");
+  assert.equal(sessionMetaOf({ model: { meta: "@Orchestrator" } }), "orchestrator");
+  assert.equal(sessionMetaOf({ model: { meta: null } }), null);
+  assert.deepEqual(validateLayer({ model: { meta: "orchestrator" } }).errors, []);
+  assert.deepEqual(validateLayer({ model: { meta: null } }).errors, []);
+  assert.equal(validateLayer({ model: { meta: "Not Valid!" } }).errors.length, 1);
+  assert.equal(KNOBS["model.meta"].scope, "session");
   assert.notEqual(resolveSettings({ session: { context: { results: "status" }, subagents: { parallelize: true } } }).hash, base.hash, "set, it moves it");
   assert.notEqual(resolveSettings({ session: { context: { results: "status" }, subagents: { parallelize: false } } }).hash, base.hash, "set off too");
 });
@@ -121,9 +129,13 @@ test("the hash changes with a live knob, not with display; identical documents h
 // a "Settings changed" row with no change after the update that brought it)
 test("the skills Filament turns on move no chat's hash while on; one turned off moves it", () => {
   // The hash with `skills.on` taken as its list stands, no skill of Filament's own left out: each chat's hash until
-  // filament-skill shipped on.
-  const before = (/** @type {Record<string, any>} */ flat) =>
-    shortHash(Object.keys(KNOBS).sort().filter((p) => !p.startsWith("display.") && KNOBS[p].turns !== false && KNOBS[p].phase <= BUILT_PHASE && !(flat[p] == null && KNOBS[p].default === null)).map((p) => `${p}=${JSON.stringify(flat[p] ?? null)}`).join("\n"), 16);
+  // filament-skill shipped on. The settings Teams left count at their last default, as they did while they were knobs
+  // (core/legacy-teams.js).
+  const before = (/** @type {Record<string, any>} */ flat) => {
+    const live = Object.keys(KNOBS).filter((p) => !p.startsWith("display.") && KNOBS[p].turns !== false && KNOBS[p].phase <= BUILT_PHASE && !(flat[p] == null && KNOBS[p].default === null)).map((p) => [p, `${p}=${JSON.stringify(flat[p] ?? null)}`]);
+    const retired = Object.entries(RETIRED_KNOBS).filter(([, v]) => v !== null).map(([p, v]) => [p, `${p}=${JSON.stringify(v)}`]);
+    return shortHash([...live, ...retired].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, line]) => line).join("\n"), 16);
+  };
   const base = resolveSettings({ session: { context: { results: "status" } } });
   assert.deepEqual(base.flat["skills.on"], [{ name: "filament-skill" }]);
   assert.equal(base.hash, before({ ...base.flat, "skills.on": [] }), "nothing set hashes as its list of none did");
@@ -236,4 +248,9 @@ test("P5 list knobs are checked item by item: rules, hooks, MCP servers, the poo
   ];
   for (const [i, [path, words]] of expected.entries()) assert.ok(bad.errors[i].startsWith(path) && bad.errors[i].includes(words), bad.errors[i]);
   assert.deepEqual(validateLayer({ loop: { rules: [{ tool: "bash", pattern: "rm *", verdict: "deny" }] }, hooks: [{ on: "post-tool", tool: "edit", command: "node check.mjs" }] }).errors, []);
+  // model.meta press gating: activating an orchestrator requires a press, and so does leaving one, which may lift a
+  // read-only orchestrator's hold on the chat's files.
+  assert.equal(asksLess({ patch: { model: { meta: "orchestrator" } } }), true);
+  assert.equal(asksLess({ patch: { model: { meta: null } } }), true);
+  assert.equal(asksLess({ unset: ["model.meta"] }), true);
 });

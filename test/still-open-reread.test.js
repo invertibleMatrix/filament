@@ -156,7 +156,7 @@ test("a coding agent's own background task is dismissed by the id its line ends 
     now: () => NOW,
   });
   /** The lines the session that runs it is told (acp-turn.js), and those any other reader is (the loop: turn.js). */
-  const own = () => so.of("c1", null, { workers: false, agentSession: "s1", others: true }).lines;
+  const own = () => so.of("c1", null, { agentSession: "s1", others: true }).lines;
   const other = () => so.of("c1", null, { others: true }).lines;
   assert.match(own()[0], /^- your own background shell bt-1 \("npm run dev"\): running for 1 min — .* \[task:bt-1\]$/);
   assert.match(other()[0], /^- background shell bt-1 \("npm run dev"\) in Claude Code's session of this chat, not yours: .* \[theirs:bt-1\]$/);

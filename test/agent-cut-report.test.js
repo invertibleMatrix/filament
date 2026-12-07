@@ -194,7 +194,7 @@ test("your words to an agent at work that you launched yourself reach its run an
   const r = await registry.launch({ origin: "owner", chainId: "c1", prompt: "work on it" });
   const id = r.ok ? r.id : "";
   await until(() => registry.get(id)?.exchanges[0]?.runId, "its run");
-  assert.deepEqual(registry.developerMessage(id, { chainId: "c1", text: "Use v2." }), { ok: true, asking: null, ask: null, lead: false, told: null });
+  assert.deepEqual(registry.developerMessage(id, { chainId: "c1", text: "Use v2." }), { ok: true, asking: null, ask: null, told: null });
   assert.deepEqual(steers.map((s) => [s.kind, s.text, s.from]), [["note", "Use v2.", "harness"]], "into its run, as yours");
   assert.equal(registry.peekQueued("c1").length, 0, "nobody else is told");
   gate.resolve();

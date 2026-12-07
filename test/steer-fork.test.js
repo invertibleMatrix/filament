@@ -335,24 +335,24 @@ test("each note is gated as its turn in line comes: one that waited while the ca
 });
 
 // (fails before: yes — the review of 11-04: right after a fold the gate read the request before it as warm, though the
-// fork copies the folded conversation, which no request had cached yet — the fork paid full price for it)
-test("whether a fork may weigh a note: the switch, a lead's turn, the first request, a fold since it, the cache — each said in words", () => {
+// fork copies the folded conversation, which no request had cached yet — the fork paid full price for it; a team's
+// lead's turn, which weighed none, went with Teams, the plan's p8)
+test("whether a fork may weigh a note: the switch, the first request, a fold since it, the cache — each said in words", () => {
   const steerGate = /** @type {any} */ (steerFork).steerGate;
   assert.equal(typeof steerGate, "function");
   const a = { role: "user", content: "fix the cache" };
   const b = { role: "assistant", content: "On it." };
   const c = { role: "user", content: "a result" };
-  const ok = { off: false, lead: false, sent: [a, b], live: [a, b, c], pays: () => true };
+  const ok = { off: false, sent: [a, b], live: [a, b, c], pays: () => true };
   assert.equal(steerGate(ok), true, "the conversation starts with what the newest request sent: its fork reads the cache");
   assert.equal(steerGate({ ...ok, off: true }), false, "the switch off: nothing said note by note");
-  assert.equal(steerGate({ ...ok, lead: true }), "a team's lead weighs no message aside");
   assert.equal(steerGate({ ...ok, sent: null }), "the turn's first request has not come back yet");
   const folded = "the conversation was compacted since its newest request, and the provider's cache holds none of it as it is now";
   assert.equal(steerGate({ ...ok, live: [{ role: "user", content: "The summary." }, c] }), folded);
   assert.equal(steerGate({ ...ok, live: [a, { ...b }, c] }), folded, "a message replaced, though its words are the same");
   assert.equal(steerGate({ ...ok, pays: () => false }), "the provider's cache has gone cold, or a fork would carry more than half its line");
   const turn = readFileSync(new URL("../src/app/agent/turn.js", import.meta.url), "utf8");
-  assert.match(turn, /can: \(\{ asked \}\) => steerGate\(\{ off: !asked && docNow\(\)\?\.loop\?\.steerFork !== true, lead: !!leadTeam, sent: lastCall\?\.messages \|\| null, live: liveConvo, pays: forkable \}\),/, "the turn asks it of its newest request and its conversation as it stands — the switch, unless the person asked for a fork");
+  assert.match(turn, /can: \(\{ asked \}\) => steerGate\(\{ off: !asked && docNow\(\)\?\.loop\?\.steerFork !== true, sent: lastCall\?\.messages \|\| null, live: liveConvo, pays: forkable \}\),/, "the turn asks it of its newest request and its conversation as it stands — the switch, unless the person asked for a fork");
 });
 
 // (fails before: yes — the review of 11-04: the fork's note said envelope was not its to call, and nothing refused it;
@@ -611,30 +611,30 @@ test("the fork's letter is a letter: sealed for the agent to open when it choose
 
 test("a proposed task is never ready — nothing starts it, nothing offers it side by side — until the agent starts or changes it", () => {
   const at = 1;
-  const g0 = /** @type {any} */ (applyTasks(null, { action: "add", goal: "Fix the cache", tasks: [{ id: "t1", name: "Fix", writes: ["src/cache.js"] }] }, { at, crew: "agent" })).graph;
-  const p = proposeTasks(g0, { tasks: [{ id: "d1", name: "Docs", writes: ["docs/cache.md"] }, { id: "b1", name: "Bench", writes: ["bench/cache.js"] }] }, { at: 2, crew: "agent" });
+  const g0 = /** @type {any} */ (applyTasks(null, { action: "add", goal: "Fix the cache", tasks: [{ id: "t1", name: "Fix", writes: ["src/cache.js"] }] }, { at })).graph;
+  const p = proposeTasks(g0, { tasks: [{ id: "d1", name: "Docs", writes: ["docs/cache.md"] }, { id: "b1", name: "Bench", writes: ["bench/cache.js"] }] }, { at: 2 });
   assert.equal(p.ok, true, JSON.stringify(p));
   const g = /** @type {any} */ (p).graph;
   assert.deepEqual(g.tasks.map((/** @type {any} */ t) => [t.id, t.proposed ?? null]), [["t1", null], ["d1", { from: "steer", at: 2 }], ["b1", { from: "steer", at: 2 }]]);
   assert.deepEqual(graphView(g)?.tasks.map((t) => [t.id, t.ready]), [["t1", true], ["d1", false], ["b1", false]]);
   assert.deepEqual(sideBySide(g), [], "t1 alone is ready: no two to offer");
-  const shown = /** @type {any} */ (applyTasks(g, { action: "show" }, { at: 3, crew: "agent" })).text;
+  const shown = /** @type {any} */ (applyTasks(g, { action: "show" }, { at: 3 })).text;
   assert.match(shown, /d1 "Docs" — proposed from the person's message — start it, or change it, to take it on; drop it if it is not to be done/);
   assert.match(shown, /proposed: d1, b1/);
-  const started = /** @type {any} */ (applyTasks(g, { action: "start", ids: ["d1"] }, { at: 4, crew: "agent" })).graph;
+  const started = /** @type {any} */ (applyTasks(g, { action: "start", ids: ["d1"] }, { at: 4 })).graph;
   assert.deepEqual(started.tasks.map((/** @type {any} */ t) => [t.id, t.state, !!t.proposed]), [["t1", "waiting", false], ["d1", "running", false], ["b1", "waiting", true]]);
-  const changed = /** @type {any} */ (applyTasks(g, { action: "change", tasks: [{ id: "b1", name: "Benchmark" }] }, { at: 4, crew: "agent" })).graph;
+  const changed = /** @type {any} */ (applyTasks(g, { action: "change", tasks: [{ id: "b1", name: "Benchmark" }] }, { at: 4 })).graph;
   assert.deepEqual(sideBySide(changed), ["t1", "b1"], "taken on, it is offered as any other");
-  assert.equal(proposeTasks(g, { tasks: [{ id: "d1", name: "Again" }] }, { at: 5, crew: "agent" }).ok, false, "an id the graph holds is refused, the graph as it was");
-  const goaled = /** @type {any} */ (proposeTasks(g, { goal: "Document everything", tasks: [{ id: "x1", name: "More" }] }, { at: 5, crew: "agent" })).graph;
+  assert.equal(proposeTasks(g, { tasks: [{ id: "d1", name: "Again" }] }, { at: 5 }).ok, false, "an id the graph holds is refused, the graph as it was");
+  const goaled = /** @type {any} */ (proposeTasks(g, { goal: "Document everything", tasks: [{ id: "x1", name: "More" }] }, { at: 5 })).graph;
   assert.deepEqual([goaled.goal, goaled.tasks.at(-1).id], ["Fix the cache", "x1"], "a fork's plan never restates the agent's goal");
   // (fails before: yes — the review of 11-04: its checklist's item or a coding agent's helper took a proposed task on,
   // and it still read proposed)
-  const ticked = /** @type {any} */ (applyPlan(g, [{ text: "Fix", status: "pending" }, { text: "Docs", status: "doing" }, { text: "Bench", status: "done" }], { at: 6, crew: "agent" })).graph;
+  const ticked = /** @type {any} */ (applyPlan(g, [{ text: "Fix", status: "pending" }, { text: "Docs", status: "doing" }, { text: "Bench", status: "done" }], { at: 6 })).graph;
   assert.deepEqual(ticked.tasks.filter((/** @type {any} */ t) => t.id !== "t1").map((/** @type {any} */ t) => [t.id, t.state, !!t.proposed]), [["d1", "running", false], ["b1", "done", false]]);
   const helped = /** @type {any} */ (helperTook(g, "d1", { agent: "sa_9", model: "m", copy: false, at: 6 }));
   assert.deepEqual([helped.tasks[1].state, !!helped.tasks[1].proposed], ["running", false]);
-  const fresh = proposeTasks(null, { goal: "Docs for the cache", tasks: [{ id: "d1", name: "Docs" }] }, { at: 6, crew: "agent" });
+  const fresh = proposeTasks(null, { goal: "Docs for the cache", tasks: [{ id: "d1", name: "Docs" }] }, { at: 6 });
   assert.deepEqual([fresh.ok, /** @type {any} */ (fresh).graph?.goal], [true, "Docs for the cache"]);
 });
 
@@ -760,7 +760,7 @@ test("the ⌄ menu's Weigh aside first and /steer-fork send the note with weigh;
   assert.match(app, /const forkAsk = flowAsk == null && planAsk == null && !goalAsk \? steerForkOf\(text\) : null;/);
   assert.match(app, /if \(weigh && \(\(agentTurn && chat\.live\.runKind && !chat\.live\.weighs\) \|\| !chat\.live \|\| chat\.live\.turn\.paused\)\) return refuse\(steerForkRefusal\(agentTurn \? "agent" : chat\.live \? "paused" : "idle"\), !away, false\);/);
   assert.match(app, /\.\.\.\(weigh \? \{ weigh: true \} : \{\}\), \.\.\.\(via \? \{ via \} : \{\}\) \}\);/, "posted with the note");
-  assert.match(app, /useTeams: useKeys \} : \{\}\), weigh \}\);/, "held with it, for a run not known yet");
+  assert.match(app, /chat\.live\.held\.hold\(kind, text, overrules, \{ \.\.\.\(kind === "note" \? \{ use: useTags \} : \{\}\), weigh \}\);/, "held with it, for a run not known yet");
   assert.match(app, /\.\.\.\(m\.weigh \? \{ weigh: true \} : \{\}\), \.\.\.\(m\.via \? \{ via: m\.via \} : \{\}\) \} \}\);/, "steerPost sends it");
   const route = readFileSync(new URL("../src/http/admin/runs.js", import.meta.url), "utf8");
   assert.match(route, /overrules: whose, weigh: b\?\.weigh === true, straight, via: b\?\.via \}\);/);

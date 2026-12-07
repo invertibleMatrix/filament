@@ -253,13 +253,12 @@ test("a chat deleted here leaves the page: the one on screen makes way for a new
   // The left bar's onDeleted, as the page wires it.
   const at = APP_SRC.indexOf("  onDeleted: (id) =>");
   const wired = APP_SRC.slice(at, APP_SRC.indexOf("\n", at));
-  const disarmed = /** @type {string[]} */ ([]);
   // The Changes pane hears each deletion after the page's chat on it went (panes/changes.js `chatDeleted`).
   const panesHeard = /** @type {[string, boolean][]} */ ([]);
   const chatDeleted = (/** @type {string} */ id) => void panesHeard.push([id, [...state.chats.values()].some((c) => c.chainId === id)]);
-  const onDeleted = new Function("handOvers", "disarmHandOver", "leaveDeleted", "chatDeleted", `return ({\n${wired}\n}).onDeleted;`)(new Set(["s-c1"]), (/** @type {string} */ id) => disarmed.push(id), fns.leaveDeleted, chatDeleted);
+  const onDeleted = new Function("leaveDeleted", "chatDeleted", `return ({\n${wired}\n}).onDeleted;`)(fns.leaveDeleted, chatDeleted);
   onDeleted("s-c1");
-  assert.deepEqual([state.chats.has("c1"), made, state.currentId, disarmed], [false, ["new chat"], "n1", ["s-c1"]]);
+  assert.deepEqual([state.chats.has("c1"), made, state.currentId], [false, ["new chat"], "n1"]);
   assert.deepEqual(panesHeard, [["s-c1", false]], "the Changes pane hears of it once the page's chat on it is gone");
   assert.deepEqual([cancelled, shown.waiting, cleared, filesKept], [1, null, ["s-c1"], [["c1", []]]], "nothing waits to be sent into it, and its box's files go");
   onDeleted("s-c2");

@@ -5,7 +5,7 @@
 // (the fence on a listener open beyond this machine, said over it); the reader's model on Settings' model picker; the
 // result cap; tree snapshots; the variables its commands are given beside what a build needs, a list of names as the
 // folders are (`agentLoop.envPass`, r-hands of 11-12); where sub-agents that change files work, in the New chat board's
-// words, and the way to how soon they compact, which Library › Agents and teams sets; the web hands.
+// words, and the way to how soon they compact, which Library › Agents sets; the web hands.
 // What another place sets is left to it (ui/lib/agent-loop-rows.js), and so is the loop's system prompt, the console's
 // Prompts page's. Each row is kept at once (lib/config-rows.js). Under them, whether a turn a restart cut off goes on
 // by itself (`sessions.resumeAfterRestart`, HarnessV3-TaskGraph-v2 TG2-D83): a chat's, a coding agent's too. And after
@@ -22,7 +22,7 @@ import { mountConfigPage, valueWords } from "../lib/config-rows.js";
 import { createModelSelect } from "../composer/model.js";
 import { WORKSPACE_SEG } from "../conversation/start-board.js";
 import { routeFor } from "../lib/router.js";
-import { agentsPage } from "../../lib/teams-on.js";
+import { AGENTS_PAGE } from "../../lib/agents-page.js";
 
 /** The idle wake's row, as the page and its search name it. */
 const IDLE_LABEL = "Check in on an idle agent after (minutes)";
@@ -98,7 +98,7 @@ export function renderAgentLoop(body, cb = {}, io = {}) {
       kit.field("agentLoop.envPass", { label: PASS_LABEL, desc: PASS_DESC, wide: true, control: () => namesList(kit) }),
       kit.head("Sub-agents"),
       kit.field("agentLoop.subagents.workspace", { label: "Where they edit", desc: `${WHERE_DESC} ${whereNow(kit)[2]}.`, wide: true, control: (label) => whereSeg(kit, label) }),
-      kit.row(SOON_LABEL, SOON_DESC, m("a", { class: "inst-link", href: routeFor("library", { page: "agents" }) }, agentsPage(state.config))),
+      kit.row(SOON_LABEL, SOON_DESC, m("a", { class: "inst-link", href: routeFor("library", { page: "agents" }) }, AGENTS_PAGE)),
       kit.head("Web"),
       kit.field("agentLoop.web.searchEndpoint"),
       kit.field("agentLoop.web.searchProvider"),

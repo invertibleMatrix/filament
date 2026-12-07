@@ -3,7 +3,7 @@
 // should not reset the time but accumulate that time"): it begins with a turn begun while nothing of the chat's was
 // open, and goes on through every turn that ended while something whose end wakes its agent was — a background command
 // running, a sub-agent working for its main agent (a graph's tasks among them), its coding agent's own background
-// task, a team beside it whose result goes to it by itself, a thread its agent started at work, whose letter wakes it
+// task, a flow beside it whose end goes to it by itself, a thread its agent started at work, whose letter wakes it
 // (the owner's design of 11-30, screens 6 and 7) — or while a turn that wakes it was on its way. Now counts the chat's
 // time from the stretch's start, the waits between its turns in it, and keeps the chat under Working between them,
 // saying what it waits for (ui/harness/lib/now.js).
@@ -13,7 +13,7 @@
 // turn: a turn a restart cuts there leaves it to the turn that goes on with it, and one that begins and ends with
 // nothing open writes nothing.
 // A turn begins a new stretch where nothing is open — unless what it waited on woke it: a command's end, a report, a
-// team's result, a thread's letter, its coding agent's own task, a cut turn going on. Between turns, a thread's turn
+// flow's end, a thread's letter, its coding agent's own task, a cut turn going on. Between turns, a thread's turn
 // begins and ends with none of the chat's own: what the chat waits on is weighed again then (`weigh`), and a chat that
 // rests with nothing going on begins one where a thread at work keeps it now. A thread whose own stretch goes on
 // between its turns — its command running, its sub-agent at work, its own threads — is at work for its lead too, and
@@ -21,11 +21,11 @@
 
 /**
  * What keeps a chat's stretch going between its turns: how many of its commands run, of its sub-agents work for its
- * main agent, of its coding agent's own background tasks run, of its teams beside it will send their result by
- * themselves, of its task graph's checks Filament runs, whose verdict wakes its agent (the owner's of 11-06), and of
+ * main agent, of its coding agent's own background tasks run, of the results handed on to it that reach its agent by
+ * themselves (app/result-delivery.js: a flow's end), of its task graph's checks Filament runs, whose verdict wakes its agent (the owner's of 11-06), and of
  * the threads its agent started it waits on, whose letter wakes it (sessions/service.js `threadsWaited`) — and whether
  * a turn that wakes its agent is on its way (`coming`).
- * @typedef {{ commands: number, agents: number, tasks: number, teams: number, checks: number, threads: number, coming: boolean }} Waits
+ * @typedef {{ commands: number, agents: number, tasks: number, results: number, checks: number, threads: number, coming: boolean }} Waits
  */
 /**
  * A stretch going, as the page is told it: its chat, its start, and, between its turns, what it waits for.
@@ -41,9 +41,9 @@
  * Whether what a chat waits on keeps its stretch going between its turns — what keeps a thread at work for its lead
  * there too (sessions/service.js `threadsWaited`). @param {Waits} w
  */
-export const goesOn = (w) => w.coming || w.commands + w.agents + w.tasks + w.teams + (w.checks || 0) + (w.threads || 0) > 0;
+export const goesOn = (w) => w.coming || w.commands + w.agents + w.tasks + w.results + (w.checks || 0) + (w.threads || 0) > 0;
 /** @param {Waits} w @returns {StretchWaits} */
-const said = (w) => ({ commands: w.commands, agents: w.agents, tasks: w.tasks, teams: w.teams, checks: w.checks || 0, threads: w.threads || 0 });
+const said = (w) => ({ commands: w.commands, agents: w.agents, tasks: w.tasks, results: w.results, checks: w.checks || 0, threads: w.threads || 0 });
 
 /**
  * The chats' work stretches. `waits`: what keeps a chat's going now; `moved`: a stretch began, went on with a turn, past

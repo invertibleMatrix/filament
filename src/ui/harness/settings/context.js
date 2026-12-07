@@ -23,7 +23,7 @@ export const SEARCH_ROWS = Object.freeze([
   { label: "The way", words: "how it makes room method one summary folded drop old tool results" },
   { label: "A coding agent's way", words: "claude code codex its own compaction" },
   { label: "Summaries written by", words: "writer summary compaction model" },
-  { label: "While your agent works", words: "other agents' results envelopes sealed whole a sub-agent's report a team's result a flow's end" },
+  { label: "While your agent works", words: "other agents' results envelopes sealed whole a sub-agent's report a flow's end" },
   // What waits under Advanced (U11) is found by its words there: the search lights Advanced.
   { label: "Advanced", words: "what every request carries every turn tool results one line pointers a fresh start carry Filament's copy keep the copy in step" },
   { label: "How earlier turns reach the model" },

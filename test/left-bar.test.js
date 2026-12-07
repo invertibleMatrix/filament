@@ -6,9 +6,9 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { DONE_SHOWN, FOLD_TAIL, QUIET_MS, agentFailure, askLine, blankFold, chainsThatNeed, chainsWithThreads, readInTurns, foldEvents, foldLine, nowKey, nowRows, placeChats, quietWords, runsToFold, stayRow, teamLine } from "../src/ui/harness/lib/now.js";
+import { DONE_SHOWN, FOLD_TAIL, QUIET_MS, agentFailure, askLine, blankFold, chainsThatNeed, chainsWithThreads, readInTurns, foldEvents, foldLine, nowKey, nowRows, placeChats, quietWords, runsToFold, stayRow } from "../src/ui/harness/lib/now.js";
 import { barHold, notePlaces, playMoves } from "../src/ui/harness/bar-flight.js";
-import { besideNamed, projectCountWords } from "../src/ui/harness/lib/labels.js";
+import { projectCountWords } from "../src/ui/harness/lib/labels.js";
 import { h } from "../src/ui/lib/dom.js";
 import { agentRow, NOW } from "./helpers/side-view.js";
 import { stubDocument } from "./helpers/dom-stub.js";
@@ -43,8 +43,8 @@ describe("Now: a turn's events, folded in pieces", () => {
     assert.equal(f.n, 5);
   });
 
-  test("a question waits until its end; a worker's question to its lead is never yours", () => {
-    const f = foldEvents(blankFold(), [{ n: 1, type: "ask", kind: "lead", id: "q0", question: "which file?" }]);
+  test("a question waits until its end", () => {
+    const f = blankFold();
     const asked = () => f.ask?.question ?? null;
     assert.equal(asked(), null);
     foldEvents(f, [{ n: 2, type: "ask", kind: "permission", id: "q1", question: "run npm test", ts: NOW }]);
@@ -172,80 +172,16 @@ describe("Now: its three groups", () => {
     assert.equal(groups({ runs: [coder] }).works[0].model, "claude-code-northwind/opus-xhigh", "a coding agent's model as the catalogue spells it");
   });
 
-  // (fails before: yes — the Designer's of 10-27: the row took its team's name for a title, so the chat read one way in
-  // Now and another under its project, where it goes back)
-  test("a team: its lead's row keeps the chat's title, the team leading on its line, its workers folded under it", () => {
-    // Each worker runs as its member's card, and is called by its card's name (the review of 11-03: never its id).
-    const worker = (/** @type {string} */ id, /** @type {string} */ role) => agentRow(id, { origin: "agent", status: "running", team: { name: "Architect", role: role.toLowerCase() }, card: { tag: role.toLowerCase(), name: role }, task: "t2", exchanges: [{ description: "map the routes", startedAt: NOW - 10_000 }] });
-    const threads = new Map([["a", [worker("w1", "Engineer"), worker("w2", "Reviewer")]]]);
-    const g = groups({ runs: [turn("r1", "a")], threads });
-    const lead = g.works[0];
-    assert.deepEqual([lead.title, lead.tile, lead.icon, lead.team], ["Fix the rail", "lead", "users", "Architect"]);
-    assert.equal(lead.fact, "Architect leads · working · 2 workers");
-    assert.deepEqual(lead.under.map((u) => u.name), ["Engineer · t2 map the routes", "Reviewer · t2 map the routes"]);
-    // (fails before: yes — the review of 11-03: a seat the team names was listed by its member's id)
-    const named = agentRow("w3", { origin: "agent", status: "running", team: { name: "Architect", role: "fact-checker", seat: "Fact Checker" }, card: { tag: "reviewer", name: "Reviewer" }, task: "t2", exchanges: [{ description: "map the routes", startedAt: NOW - 10_000 }] });
-    assert.deepEqual(groups({ runs: [turn("r1", "a")], threads: new Map([["a", [named]]]) }).works[0].under.map((u) => u.name), ["Fact Checker · t2 map the routes"]);
-  });
-
-  // (fails before: yes — the Hunter's find of 10-27: the lead's turn over, a chat whose workers worked on was in no
-  // group, and they in no line)
-  test("a team whose lead's turn is over while its workers work on: still the lead's row under Working, its workers under it", () => {
-    const worker = (/** @type {string} */ id, /** @type {string} */ role, /** @type {number} */ ago) => agentRow(id, { origin: "agent", status: "running", startedAt: NOW - ago, team: { name: "Architect", role: role.toLowerCase() }, card: { tag: role.toLowerCase(), name: role }, task: "t2", exchanges: [{ description: "map the routes", startedAt: NOW - ago }] });
-    const threads = new Map([["a", [worker("w1", "Engineer", 40_000), worker("w2", "Reviewer", 10_000)]]]);
-    const runs = [turn("r1", "a", { status: "done", endedAt: NOW - 5_000 })];
-    const g = groups({ runs, threads });
-    assert.deepEqual(g.done, []);
-    assert.equal(g.works.length, 1);
-    const lead = g.works[0];
-    assert.deepEqual([lead.title, lead.fact, lead.icon, lead.tile, lead.team, lead.at], ["Fix the rail", "Architect leads · 2 workers at work", "users", "lead", "Architect", NOW - 40_000]);
-    assert.deepEqual(lead.under.map((u) => [u.name, u.thread]), [["Engineer · t2 map the routes", "w1"], ["Reviewer · t2 map the routes", "w2"]]);
-    // Unread, its end comes first; one of the main agent's at work with them is counted beside them, a line after theirs.
-    const helper = agentRow("h1", { origin: "agent", status: "running", startedAt: NOW - 60_000, exchanges: [{ description: "Check the tests", startedAt: NOW - 60_000 }] });
-    const both = groups({ runs, threads: new Map([["a", [...(threads.get("a") || []), helper]]]), unread: new Set(["a"]) }).works[0];
-    assert.equal(both.fact, "finished · Architect leads · 2 workers, 1 agent at work");
-    assert.deepEqual(both.under.map((u) => u.thread), ["w1", "w2", "h1"]);
-    // A team on the side the same: a line under the chat it works for while its workers work on, never a row of its own.
-    const beside = (/** @type {string} */ c) => (c === "t1" ? { main: "a", name: "Bug Hunter" } : null);
-    const side = groups({ runs: [turn("rt", "t1", { status: "done", endedAt: NOW - 5_000 })], threads: new Map([["t1", [worker("w3", "Hunter", 20_000)]]]), beside });
-    assert.deepEqual(side.works.map((r) => [r.chain, r.fact, r.under.map((u) => u.name)]), [["a", "1 team at work", ["Bug Hunter team"]]]);
-    // Its lead asking you, a row of its own as ever.
-    const asks = groups({ runs: [turn("rt", "t1", { status: "paused", endedAt: NOW - 5_000 })], threads: new Map([["t1", [worker("w3", "Hunter", 20_000)]]]), beside });
-    assert.deepEqual([asks.needs.map((r) => r.chain), asks.works.map((r) => r.chain)], [["t1"], []]);
-  });
-
-  // (fails before: yes — a worker's change in its copy, waiting for its lead's apply while the lead worked, stood under
-  // Needs you: "Builder · for Fix the rail · 2 files to apply")
-  test("a worker's change that waits while its team leads the chat and its lead is at work is the lead's to apply: a line under the lead's row, no row under Needs you; the lead gone, or the chat handed back, it is yours", () => {
-    const team = { key: "builders", name: "Builders", role: "builder", charge: true };
-    const waits = agentRow("w1", { origin: "agent", team, task: "t2", work: { pending: 2 }, exchanges: [{ description: "build the cart", startedAt: NOW - 50_000, endedAt: NOW - 20_000 }] });
-    const tester = agentRow("w2", { origin: "agent", status: "running", team: { ...team, role: "tester", seat: "Tester" }, task: "t3", exchanges: [{ description: "run the suite", startedAt: NOW - 10_000 }] });
-    const over = turn("r1", "a", { status: "done", endedAt: NOW - 5_000 });
-    const yours = ["Builder · for Fix the rail", "2 files to apply", "w1", "needs"];
+  // A change waiting in a copy is its starter's to apply: one you started is yours whoever is at work in the chat; one
+  // your agent started is its own (the plan's p8: no team's lead applies for you any more).
+  test("a change that waits in the copy of an agent you started is yours to apply, whoever is at work; your agent's is its own", () => {
     /** @param {import("../src/ui/harness/lib/now.js").NowRow[]} rows */
     const said = (rows) => rows.map((r) => [r.title, r.fact, r.thread, r.tile]);
-    // The lead at its turn: the change is a line under its row, after its workers at work.
-    let g = groups({ runs: [turn("r1", "a")], threads: new Map([["a", [waits]]]) });
-    assert.deepEqual(said(g.needs), []);
-    assert.deepEqual(said(g.works), [["Fix the rail", "Builders leads · working", null, "lead"]]);
-    assert.deepEqual(g.works[0].under.map((u) => [u.name, u.thread]), [["Builder · t2 build the cart · 2 files for its lead to apply", "w1"]]);
-    g = groups({ runs: [turn("r1", "a")], threads: new Map([["a", [waits, tester]]]) });
-    assert.deepEqual([said(g.needs), g.works[0].fact], [[], "Builders leads · working · 1 worker"]);
-    assert.deepEqual(g.works[0].under.map((u) => u.thread), ["w2", "w1"]);
-    // Its turn over while another of its workers works on: the lead comes back for both.
-    g = groups({ runs: [over], threads: new Map([["a", [waits, tester]]]) });
-    assert.deepEqual([said(g.needs), g.works[0].fact, g.works[0].under.map((u) => u.thread)], [[], "Builders leads · 1 worker at work", ["w2", "w1"]]);
-    // The lead gone — its turn over, none of its workers at work: yours to apply.
-    g = groups({ runs: [over], threads: new Map([["a", [waits]]]) });
-    assert.deepEqual(said(g.needs), [yours]);
-    // The chat handed back: its team leads it no more, and the turn at work is your agent's.
-    const orphan = { ...waits, team: { key: "builders", name: "Builders", role: "builder" } };
-    g = groups({ runs: [turn("r1", "a")], threads: new Map([["a", [orphan]]]) });
-    assert.deepEqual([said(g.needs), said(g.works), g.works[0].under], [[yours], [["Fix the rail", "working", null, "model"]], []]);
-    // One you started is yours whoever is at work.
     const own = agentRow("y1", { work: { pending: 1 } });
-    g = groups({ runs: [turn("r1", "a")], threads: new Map([["a", [own, waits]]]) });
-    assert.deepEqual(said(g.needs), [["Builder · for Fix the rail", "1 file to apply", "y1", "needs"]]);
+    for (const runs of [[turn("r1", "a")], [turn("r1", "a", { status: "done", endedAt: NOW - 5_000 })]])
+      assert.deepEqual(said(groups({ runs, threads: new Map([["a", [own]]]) }).needs), [["Builder · for Fix the rail", "1 file to apply", "y1", "needs"]]);
+    const agents = agentRow("w1", { origin: "agent", task: "t2", work: { pending: 2 }, exchanges: [{ description: "build the cart", startedAt: NOW - 50_000, endedAt: NOW - 20_000 }] });
+    assert.deepEqual(said(groups({ runs: [turn("r1", "a")], threads: new Map([["a", [agents]]]) }).needs), [], "your agent's own applies it");
   });
 
   // (fails before: yes — the owner's of 10-28: "flow was running but the thread was moved back into project. the
@@ -272,10 +208,9 @@ describe("Now: its three groups", () => {
     assert.deepEqual(two.works.map((r) => r.fact), ["2 flows at work"]);
   });
 
-  test("a thread you started that asks you needs you, named for its chat; a worker's question to its lead does not", () => {
+  test("a thread you started that asks you needs you, named for its chat", () => {
     const yours = agentRow("y1", { status: "running", progress: { asking: { kind: "question", question: "Keep the old route?", at: NOW - 2_000 } } });
-    const toLead = agentRow("w1", { origin: "agent", status: "running", team: { name: "Architect", role: "Engineer" }, progress: { asking: { to: "lead", question: "which file?" } } });
-    const g = groups({ threads: new Map([["a", [yours, toLead]]]) });
+    const g = groups({ threads: new Map([["a", [yours]]]) });
     assert.equal(g.needs.length, 1);
     assert.equal(g.needs[0].title, "Builder · for Fix the rail");
     assert.equal(g.needs[0].thread, "y1");
@@ -332,12 +267,13 @@ describe("the left bar's parts", () => {
   const sidebar = src("sidebar.js");
   const now = src("now-list.js");
 
-  test("the Library at the foot: Agents and teams, Skills, Memory, Plugins & Connectors, Artifacts, Accounts & limits, each opened through the page", () => {
+  test("the Library at the foot: Agents, Skills, Memory, Plugins & Connectors, Artifacts, Accounts & limits, each opened through the page", () => {
     // Plugins and Connectors are one row since the owner's of 11-09 (test/library-plugins-connectors.test.js); Accounts &
-    // limits is the last since the owner's design of 12-01 (test/accounts-page.test.js).
-    const labels = ["Agents and teams", "Skills", "Memory", "Plugins & Connectors", "Artifacts", "Accounts & limits"];
-    for (const label of labels) assert.ok(sidebar.includes(`label: "${label}"`), label);
-    const at = labels.map((label) => sidebar.indexOf(`label: "${label}"`));
+    // limits is the last since the owner's design of 12-01 (test/accounts-page.test.js). Agents is named as every page
+    // names it (ui/lib/agents-page.js).
+    const labels = ["AGENTS_LABEL", "\"Skills\"", "\"Memory\"", "\"Plugins & Connectors\"", "\"Artifacts\"", "\"Accounts & limits\""];
+    for (const label of labels) assert.ok(sidebar.includes(`label: ${label}`), label);
+    const at = labels.map((label) => sidebar.indexOf(`label: ${label}`));
     assert.deepEqual([...at].sort((a, b) => a - b), at, "in that order (the Designer's of 10-26)");
     assert.match(sidebar, /cb\.onLibrary\?\.\(it\.id\)/);
     const app = src("app.js");
@@ -488,11 +424,9 @@ describe("Now: the main agent's own agents", () => {
 
 // The owner's words of 10-27: "when i fire a side agent myself, that should also show as a child of the session on the
 // left bar … if i fire a full team myself vs main agent fires a full team" — as the Designer answered them.
-describe("Now: your own agents and the teams on the side, under the chat they work for", () => {
+describe("Now: your own agents under the chat they work for", () => {
   /** An agent at work, started `ago` ms before now. @param {string} id @param {string} origin @param {number} ago @param {Record<string, any>} [over] */
   const at = (id, origin, ago, over = {}) => agentRow(id, { origin, status: "running", startedAt: NOW - ago, exchanges: [{ description: `Job ${id}`, startedAt: NOW - ago, endedAt: null }], ...over });
-  /** A team on the side's chat "t1", working for "a". @param {string} chain */
-  const beside = (chain) => (chain === "t1" ? { main: "a", name: "Bug Hunter" } : null);
 
   // (fails before: yes — yours was a row of its own, "Builder · for Fix the rail")
   test("yours at work is a line under its chat, marked, among the main agent's in the order they started; the row counts it", () => {
@@ -514,44 +448,6 @@ describe("Now: your own agents and the teams on the side, under the chat they wo
     assert.deepEqual([g.works[0].fact.endsWith(" · 1 agent"), g.works[0].under.map((u) => u.thread)], [true, ["m1"]]);
   });
 
-  // (fails before: yes — the lines were only drawn under a row with none: under a lead, yours vanished)
-  test("under a team in charge, yours comes after its workers, and the lead's line counts it", () => {
-    const worker = agentRow("w1", { origin: "agent", status: "running", team: { name: "Architect", role: "Engineer" }, task: "t2", exchanges: [{ description: "map the routes", startedAt: NOW - 10_000 }] });
-    const g = groups({ runs: [turn("r1", "a")], threads: new Map([["a", [worker, at("y1", "owner", 30_000)]]]) });
-    assert.equal(g.works[0].fact, "Architect leads · working · 1 worker, 1 agent");
-    assert.deepEqual(g.works[0].under.map((u) => [u.thread, !!u.yours]), [["w1", false], ["y1", true]]);
-  });
-
-  // (fails before: yes — a team on the side was a row of its own, "Bug Hunter · lead" while its workers ran)
-  test("a team on the side at work, whoever started it, is a line under its chat that opens the team's own chat; asking you, a row of its own", () => {
-    const team = turn("rt", "t1", { startedAt: NOW - 40_000 });
-    const worker = agentRow("w1", { origin: "agent", status: "running", team: { name: "Bug Hunter", role: "Hunter" }, exchanges: [{ description: "hunt", startedAt: NOW - 30_000 }] });
-    const threads = new Map([["t1", [worker]], ["a", [at("y1", "owner", 20_000)]]]);
-    const g = groups({ runs: [team, turn("r1", "a")], threads, beside });
-    assert.deepEqual(g.works.map((r) => r.chain), ["a"], "the team's turn is no row of its own");
-    assert.match(g.works[0].fact, / · 1 agent, 1 team$/);
-    assert.deepEqual(g.works[0].under.map((u) => [u.key, u.thread, u.chain ?? null, u.name]), [["chat:t1", null, "t1", "Bug Hunter team"], ["thread:y1", "y1", null, "Builder · Job y1"]]);
-    // The chat it works for idle: under Working for it.
-    const idle = groups({ runs: [team, turn("r1", "a", { status: "done", endedAt: NOW - 5_000 })], threads: new Map([["t1", [worker]]]), beside });
-    assert.deepEqual(idle.works.map((r) => [r.chain, r.fact, r.under.map((u) => u.name)]), [["a", "1 team at work", ["Bug Hunter team"]]]);
-    // Its lead asks you: a row of its own, and no line.
-    const asks = groups({ runs: [turn("rt", "t1", { status: "paused" }), turn("r1", "a")], threads: new Map(), beside });
-    assert.deepEqual([asks.needs.map((r) => r.chain), asks.works[0].under], [["t1"], []]);
-    // Where nothing says which chats are teams on the side (the tray's card), a row of its own.
-    assert.deepEqual(groups({ runs: [team], threads: new Map([["t1", [worker]]]) }).works.map((r) => [r.chain, r.title]), [["t1", "Bug Hunter · lead"]]);
-  });
-
-  test("a team's name as a line says it, never twice; the line marks yours between the name and the age, and a team's opens its chat", () => {
-    assert.deepEqual([teamLine("Bug Hunter"), teamLine("Bug Squad team"), teamLine("  ")], ["Bug Hunter team", "Bug Squad team", "A team"]);
-    const list = src("now-list.js");
-    // Its age's slot says what an agent of a lead's thread asks, where one does (`withThreads`).
-    assert.match(list, /mk\("span", \{ class: "now-under-name" \}, u\.name\),\n\s*\/\/[^\n]*\n\s*u\.yours \? mk\("span", \{ class: "now-under-tag" \}, "yours"\) : null,\n\s*u\.fact \? mk\("span", \{ class: `now-fact[^\n]*\) : mk\("span", \{ class: "now-age" \}/);
-    assert.match(list, /o\.onOpen\(\{ \.\.\.r, key: u\.key, chain: u\.chain \|\| r\.chain, thread: u\.thread, title: u\.name, under: \[\] \}\)/);
-    assert.match(list, /u\.yours \? " — you started it" : ""/);
-    const bar = src("sidebar.js");
-    assert.match(bar, /beside: \(chain\) => besideOf\(chain\),/);
-    assert.match(bar, /title: `\$\{teamLine\(beside\.name\)\} · for \$\{main\?\.title \|\| "a chat"\}`/, "a team's own row names the chat it works for as a thread's does");
-  });
 });
 
 // The owner's words of 10-27: "two same things showing at the same time is not a good design … even the selection is
@@ -601,7 +497,7 @@ describe("Now: one chat, one place in the left bar", () => {
     // The desktop app's update notice, the ask to open the welcome tour, then the ask for a star stand between the
     // scroll region and the Library (test/update-notice.test.js, test/tour-notice.test.js, test/star.test.js); no notice
     // about usage stats (the owner's of 11-26).
-    assert.match(bar, /yourRow\),\n\s+scrollRegion,\n(?:\s+\/\/[^\n]*\n)?\s+updateNotice\(\)\.el,\n(?:\s+\/\/[^\n]*\n)?\s+\.\.\.\(tourCard \? \[tourCard\.el\] : \[\]\),\n(?:\s+\/\/[^\n]*\n)?\s+starNotice\(\{[^\n]*\}\)\.el,\n\s+library,\n\s+fly,\n\s+\);/, "no slot of Now's beside it");
+    assert.match(bar, /yourRow\),\n\s+scrollRegion,\n(?:\s+\/\/[^\n]*\n)?\s+updateNotice\(\)\.el,\n(?:\s+\/\/[^\n]*\n)?\s+\.\.\.\(movedCard \? \[movedCard\.el\] : \[\]\),\n(?:\s+\/\/[^\n]*\n)?\s+\.\.\.\(tourCard \? \[tourCard\.el\] : \[\]\),\n(?:\s+\/\/[^\n]*\n)?\s+starNotice\(\{[^\n]*\}\)\.el,\n\s+library,\n\s+fly,\n\s+\);/, "no slot of Now's beside it");
     assert.match(src("../harness.css"), /\.now-slot \{ flex: none; \}/);
     assert.doesNotMatch(src("../harness.css"), /\.now-slot \{[^}]*(max-height|overflow)/, "no scroll of its own");
     assert.match(src("../harness.css"), /\.now-slot\.is-foot \{ padding: 4px 0 12px;/, "under the projects, the room the list leaves at the region's foot, under its fade");
@@ -866,16 +762,6 @@ describe("the left bar under the person's hand, and what its rows say (the Hunte
     assert.match(bar, /now\.refresh\(\);\n\s+if \(nowHeld\) paintNow\(nowHeld\);/, "and the bar's draw draws one it held");
   });
 
-  // (fails before: yes — Now named a team on the side only where this page had opened it: one started in another window,
-  // or before the page opened, was a chat row of its own, named by its first words)
-  test("a team on the side's chat this page never opened is named from the list of team chats", () => {
-    const rows = [{ id: "t1", title: "Bug hunt", beside: { main: "a", name: "Bug Hunter" } }, { id: "t2", title: "Review", beside: { main: "b" } }, { id: "c", title: "A chat" }];
-    assert.deepEqual(besideNamed(rows, "t1"), { name: "Bug Hunter", main: "a" });
-    assert.deepEqual(besideNamed(rows, "t2"), { name: "Review", main: "b" }, "no team's name: its chat's title");
-    assert.equal(besideNamed(rows, "c"), null, "a chat with no chat it works for is none");
-    assert.match(src("sidebar.js"), /cb\.besideChat\?\.\(chain\) \|\| besideNamed\(sideChats, chain\)/);
-  });
-
   // (fails before: yes — the Designer's of 10-27: a project counted every chat of its, so one that said 7 opened to 4)
   test("a project counts the chats it opens to, its tooltip where the rest stand; a pinned chat opens none and marks none", () => {
     assert.equal(projectCountWords(7, 0, 0), "7 chats");
@@ -914,8 +800,5 @@ describe("the left bar under the person's hand, and what its rows say (the Hunte
     const facts = (/** @type {string} */ c) => CHATS[c] || null;
     const row = stayRow("a", NOW - 1_000, { runs: [turn("r1", "a")], chats: facts });
     assert.deepEqual([row.group, row.fact, row.tone, row.icon, row.tile, row.stay, row.at], ["works", "working", "", "messageSquare", "model", true, NOW - 1_000]);
-    // A team's workers at work on after its lead's turn: the view says so (`working`), its turn over or not.
-    const kept = stayRow("a", NOW - 1_000, { runs: [turn("r2", "a", { status: "done", endedAt: NOW - 2_000 })], chats: facts, working: true });
-    assert.deepEqual([kept.group, kept.fact, kept.icon, kept.tile], ["works", "working", "messageSquare", "model"]);
   });
 });

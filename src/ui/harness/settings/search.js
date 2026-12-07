@@ -4,7 +4,7 @@
 // the list beside its code (`SEARCH_ROWS`, which test/settings-search.test.js checks against that code), a
 // schema-drawn page's run over the schema as the page runs them, so a setting a later version adds is found by itself
 // — the keyboard shortcuts; and Filament's own reads of your things: providers and each one's key, models with their
-// provider, MCP servers with the names their environment and headers hold, coding agents, your agents and teams. The
+// provider, MCP servers with the names their environment and headers hold, coding agents, your agents and orchestrators. The
 // reads are made when the field is first used on a drawn page; a value is never sent anywhere.
 // While the field has words the results take the sections' place: ↓ ↑ mark one, Enter opens the one marked, Esc
 // empties the field. Opening a result opens its section (a provider's row, its page), scrolls to the row and lights
@@ -14,7 +14,7 @@ import { keyWords } from "../../lib/format.js";
 import { api } from "../lib/api.js";
 import { getDotted, isLeaf, leafControlKind, valueWords } from "../lib/config-rows.js";
 import { SHORTCUTS, comboOf } from "../shortcuts.js";
-import { agentsPage, teamsOn } from "../../lib/teams-on.js";
+import { AGENTS_PAGE } from "../../lib/agents-page.js";
 import { state } from "../state.js";
 
 /**
@@ -84,7 +84,7 @@ export function staticHits(sections, descriptions, rows) {
   /** @type {Set<string>} */
   const seen = new Set();
   for (const s of SHORTCUTS) {
-    if (seen.has(s.label) || (s.id === "view-team" && !teamsOn(state.config))) continue;
+    if (seen.has(s.label)) continue;
     seen.add(s.label);
     out.push({ label: s.label, where: labelOf("shortcuts"), desc: "", words: [comboOf(s.id), "shortcut"].join(" "), go: { section: "shortcuts", label: s.label } });
   }
@@ -126,9 +126,8 @@ export function schemaHits(sections, rows, schema, state) {
 }
 
 /**
- * Your things as Filament's reads answer them; a read that failed is left out. Your teams while Settings › Experimental's
- * Teams switch is on (`state`, /api/state's answer), your agents on the Library's page as the switch names it.
- * @param {{ upstreams?: any, models?: any, mcp?: any, agents?: any, saved?: any, teams?: any, state?: any }} r
+ * Your things as Filament's reads answer them; a read that failed is left out.
+ * @param {{ upstreams?: any, models?: any, mcp?: any, agents?: any, saved?: any }} r
  * @returns {Hit[]}
  */
 export function thingHits(r) {
@@ -163,12 +162,8 @@ export function thingHits(r) {
     });
   }
   for (const e of r.agents?.entries || []) out.push({ label: String(e.name || e.id), where: "Coding agents", desc: "", words: String(e.id), go: { section: "agents", selector: `[data-agent=${quoted(e.id)}]` } });
-  // A team's own card (`partOf`) is drawn in its team, so found only while Settings › Experimental's Teams switch is on.
-  for (const c of [...(r.saved?.saved || []), ...(r.saved?.shipped || [])].filter((c) => teamsOn(r.state?.config) || !c.partOf)) {
-    out.push({ label: String(c.name || c.tag), where: agentsPage(r.state?.config), desc: `@${c.tag}`, words: String(c.goodFor || ""), go: { section: "saved-agents", start: "agents", selector: `[data-tag=${quoted(c.tag)}]` } });
-  }
-  for (const t of teamsOn(r.state?.config) ? [...(r.teams?.saved || []), ...(r.teams?.shipped || [])] : []) {
-    out.push({ label: String(t.name || t.key), where: "Library › Agents and teams", desc: "", words: `${t.key} team`, go: { section: "saved-agents", start: "groups", selector: `[data-key=${quoted(t.key)}]` } });
+  for (const c of [...(r.saved?.saved || []), ...(r.saved?.shipped || [])]) {
+    out.push({ label: String(c.name || c.tag), where: AGENTS_PAGE, desc: `@${c.tag}`, words: String(c.goodFor || ""), go: { section: "saved-agents", start: "agents", selector: `[data-tag=${quoted(c.tag)}]` } });
   }
   return out;
 }
@@ -180,7 +175,6 @@ const READS = Object.freeze([
   { key: "mcp", path: "/mcp-servers?scope=all", what: "your connectors" },
   { key: "agents", path: "/coding-agents", what: "the coding agents" },
   { key: "saved", path: "/agents", what: "your agents" },
-  { key: "teams", path: "/teams", what: "your teams" },
 ]);
 
 /**

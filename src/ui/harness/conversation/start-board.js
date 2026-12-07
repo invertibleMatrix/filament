@@ -1,7 +1,7 @@
 // @ts-check
 // The Start (proposal_ux §4.13, mock-newtask; HarnessV3-NewTask before it): how a new chat will start, before the first
-// send, on one screen (the design pass of 10-24, UX5). Three questions in one card — who runs it, where it works
-// (works-in.js draws that row's control), what it starts from, with how many changes are held and one Undo all — then
+// send, on one screen (the design pass of 10-24, UX5). Two questions in one card — where it works (works-in.js
+// draws that row's control) and what it starts from, with how many changes are held and one Undo all — then
 // the first request: what the model will get with your message, live as you type (NT-D5), and who builds it; then
 // every card, open, in two columns. Every engine has every card: what one does not read is greyed, with why, never
 // hidden (D8). The figures are the server's (`POST /sessions/draft-start`, weighed by the functions the turn itself
@@ -12,7 +12,7 @@ import { h } from "../../lib/dom.js";
 import { WORDS } from "../lib/words.js";
 import { menu } from "../lib/ui.js";
 import { head, hero, group, row, section, note, link, segmented, slider, switchRow, stackBar, tok, kids, icon } from "../widgets/kit.js";
-import { MODES } from "../composer/mode.js";
+import { MODES, readingWords } from "../composer/mode.js";
 import { createModelSelect } from "../composer/model.js";
 import { MEMORY_SWITCHES } from "../widgets/memory.js";
 import { MAY_ASK_SUB, mayAskRow } from "../widgets/may-ask.js";
@@ -23,11 +23,8 @@ import { WAYS, methodOf, methodName, roomWords, wayName } from "../../lib/contex
 import { METHODS, LINE_MIN, LINE_MAX } from "../widgets/compaction.js";
 import { cap } from "../../lib/accounts.js";
 import { CONNECT_URL, CONSOLE_WINDOW } from "../lib/catalogue.js";
-import { LEAD_MAY_PICK, leadsWords, readsOnly, readsOnlyAhead, runByWords, seatRows, teamOf, teamWords } from "../lib/team.js";
 import { prettyModel } from "../lib/families.js";
-import { makerMark, makerOf } from "../lib/makers.js";
 import { placeName } from "../lib/labels.js";
-import { isBuildTeam } from "../lib/agent-cards.js";
 
 /** @typedef {typeof h} Mk */
 
@@ -45,7 +42,7 @@ export const PARTS = Object.freeze({
 export const TOOL_GROUPS = Object.freeze([
   { label: "Files", names: ["read", "glob", "grep", "lsp", "write", "edit"] },
   { label: "Shell", names: ["bash", "bash_background", "bash_output", "bash_kill", "powershell"] },
-  { label: "Team", names: ["agent", "ask", "plan", "delegate_read"] },
+  { label: "Agents", names: ["agent", "ask", "plan", "delegate_read"] },
   // The agent's browser rides with the web (HarnessV4_Browser_Plan BR2), on its own switch.
   { label: "Web", names: ["web_fetch", "web_search", "browser"] },
   // The agent's pictures in the chat; the switch takes their guide (visual_guide) with it.
@@ -54,9 +51,6 @@ export const TOOL_GROUPS = Object.freeze([
   { label: "Artifacts", names: ["artifact"] },
   // The project's board and logbook (proposal_ux §4.14): offered wherever the chat belongs to a project (TV2-D7).
   { label: "Space", names: ["space"] },
-  // The main agent's tool that fires a team beside the chat (team_v2_plan §5.5): apart from Team's sub-agents, whose
-  // word it would share.
-  { label: "Teams beside", names: ["team"] },
   // The main agent's tool that designs a flow beside the chat when you ask with /flow (HarnessV4_OneAgent_Plan OA3).
   { label: "Flows", names: ["flow"] },
   // The main agent's tool that starts a chat of its own linked to this one, briefed by it (app/threads.js).
@@ -77,7 +71,7 @@ export const TOOL_WORDS = Object.freeze(/** @type {Record<string, string>} */ ({
   bash: "Commands", bash_background: "Background commands", bash_output: "Their output", bash_kill: "Stop them", powershell: "PowerShell",
   agent: "Agents", ask: "Ask you", plan: "Plan", delegate_read: "Reader",
   web_fetch: "Fetch a page", web_search: "Web search", browser: "Browser",
-  show_visual: "Pictures", artifact: "Artifacts", space: "Space", team: "Teams", flow: "Flows", thread: "Threads",
+  show_visual: "Pictures", artifact: "Artifacts", space: "Space", flow: "Flows", thread: "Threads",
   come_back: "Come back later", secret: "Ask for secrets",
 }));
 /** The loop's tools a coding agent never has of its own, so its Tools card lists none of them as its own: Filament's agent tool comes with every chat. */
@@ -93,10 +87,10 @@ export const WORKSPACE_SEG = Object.freeze([
 ]);
 /**
  * The loop's switches that reach a coding agent (draft-start.js `AGENT_REACHES`; the owner's look of 10-24): Filament's
- * browser, pictures, artifacts, Space, teams, flows, threads, its come-back and its ask for a secret, over its MCP server.
+ * browser, pictures, artifacts, Space, flows, threads, its come-back and its ask for a secret, over its MCP server.
  * Its agent tool comes with every chat.
  */
-const AGENT_REACHES = Object.freeze(["browser", "show_visual", "artifact", "space", "team", "flow", "thread", "come_back", "secret"]);
+const AGENT_REACHES = Object.freeze(["browser", "show_visual", "artifact", "space", "flow", "thread", "come_back", "secret"]);
 /** The web tools and the browser ride on the session's say-so (`plugins.web.*`, `plugins.browser`), not only on `loop.tools`. */
 const WEB_KNOB = Object.freeze({ web_fetch: "plugins.web.fetch", web_search: "plugins.web.search", browser: "plugins.browser" });
 
@@ -150,8 +144,8 @@ export function standing(d) {
   return { total, window, line, percent: Number(d?.line?.percent) || 85, tone: /** @type {"" | "warn" | "error"} */ (tone) };
 }
 
-/** Whether Filament's loop builds the first request: alone, or as a team's lead (HarnessV3-AtHome P2). @param {any} e */
-const loopBuilds = (e) => e?.kind === "loop" || e?.kind === "team";
+/** Whether Filament's loop builds the first request (HarnessV3-AtHome P2). @param {any} e */
+const loopBuilds = (e) => e?.kind === "loop";
 /**
  * Whether the task has agents of Filament's to launch or ask: Filament's loop with its agent tool, a coding agent with
  * Filament's (HarnessV4_Tasks E12 step 2). A model answering as plain chat has no tools to launch with. @param {any} e
@@ -172,52 +166,10 @@ export const poolSub = (rows) => (isDefaultPool(rows) ? "Your chat's model" : "A
 export function engineWords(e) {
   switch (e?.kind) {
     case "loop": return "Filament's agent loop runs this chat — this is its first request";
-    case "team": return `Team ${e.team.name} leads this chat on Filament's agent loop — this is its lead's first request`;
-    case "agent": return e.team
-      ? `Team ${e.team.name} leads this chat, its lead the coding agent ${e.model}: it builds its own context, and Filament adds its lead's part and its team's tools`
-      : `${e.model} is a coding agent: it builds its own context, and Filament sees its requests once it starts`;
+    case "agent": return `${e.model} is a coding agent: it builds its own context, and Filament sees its requests once it starts`;
     case "model": return `Filament's agent loop does not run ${e.model}: the turns go to it as plain chat`;
     default: return e?.why ? `Nothing would answer yet — ${e.why}` : "Choose a model to see how the chat starts";
   }
-}
-
-/**
- * Who runs the session, as the first question says it (HarnessV4_Tasks E15 step 6, AG-173): the team that leads —
- * null when the agent itself answers — whether a team may be picked, and the one line under the row: a start that asks
- * for a team no team can answer says so, in orange; a task no team can lead says why its second choice is off; a team
- * that changes no file, chosen, says what the server holds the chat to while it leads, before the first send (d-side,
- * 11-12).
- * @param {any} d  the draft-start answer
- * @returns {{ team: import("../lib/team.js").Leading | null, off: boolean, why: string, warn: boolean }}
- */
-export function whoRuns(d) {
-  const w = d?.who || {};
-  const row = w.team ? (w.teams || []).find((/** @type {any} */ t) => t.key === w.team) : null;
-  const team = row ? teamOf(row, String(row.key)) : null;
-  const warn = !!w.asked && !team;
-  const why = warn
-    ? `This start asks for a team, and the agent itself answers: ${w.off || w.problem}.`
-    : w.off
-      ? `No team can lead this chat: ${w.off}.`
-      : team && readsOnly(row)
-        ? readsOnlyAhead(team.name)
-        : "";
-  return { team, off: !team && !!w.off, why, warn };
-}
-
-/**
- * What the team that would lead the chat runs on, row by row (GitHub issue #4; lib/team.js `seatRows`): its lead, each
- * worker with its model and whose that is, the team's own models for its workers. Null where no team leads, or the
- * answer holds no seats.
- * @param {any} d  the draft-start answer
- * @returns {{ name: string, rows: import("../lib/team.js").SeatRow[] } | null}
- */
-export function teamSeats(d) {
-  const w = whoRuns(d);
-  if (!w.team) return null;
-  const row = (d?.who?.teams || []).find((/** @type {any} */ t) => t.key === w.team?.key);
-  const rows = seatRows(w.team, d?.who?.seats, Array.isArray(row?.models) ? row.models.map(String) : []);
-  return rows ? { name: w.team.name, rows } : null;
 }
 
 /**
@@ -335,16 +287,11 @@ export function headWords(d, o) {
   const carries = "each sees its task alone";
   const pool = (/** @type {import("../lib/pool.js").PoolRow[]} */ list) =>
     list.length === 1 ? prettyModel(list[0].model || o.main) : `${list.length} models, first with room`;
-  // A team that would lead the chat: what its workers run on, seat by seat (GitHub issue #4), not the chat's list.
-  const seats = teamSeats(d);
-  const workers = [...new Set((seats?.rows || []).filter((r) => r.kind === "worker" && r.model).map((r) => r.model))];
   const subagents = !launches(e)
     ? { value: "None", sub: "plain chat launches none", dim: true, why: plainWhy }
     : loop && (t.off || []).includes("agent")
       ? { value: "Off", sub: "the agent tool is off", tone: /** @type {"warn"} */ ("warn") }
-      : seats && workers.length
-        ? { value: workers.length === 1 ? prettyModel(workers[0]) : `${workers.length} models`, sub: `the ${teamWords(seats.name)}'s workers, seat by seat · ${carries}` }
-        : { value: pool(rows), sub: carries };
+      : { value: pool(rows), sub: carries };
 
   const s = d?.skills || {};
   // A coding agent is offered them too, through Filament's skill tool (HarnessV4_Skills_Plan S1-1); plain chat none.
@@ -395,20 +342,15 @@ export function toolsAfter(current, name, on) {
  * @property {(id: string) => void} setPermission  move the composer's permission chip
  * @property {() => any[]} models  the model rows a picker offers
  * @property {() => any[]} [families]  the catalogue's families: the levels a row's model takes, for its effort
- * @property {() => any[]} [teams]  every team as Library holds it, with its lead's and its workers' models: Who runs on what's
- * @property {() => boolean} [teamsOn]  Settings › Experimental's Teams switch (src/ui/lib/teams-on.js): off, Who runs it
- *   is not asked, and the agent itself runs the task
  * @property {import("../widgets/pool.js").PoolChipIO["facts"]} [poolFacts]  what the rows of the chat's list take
  *   now, for its editor
  * @property {() => { cards: readonly import("../lib/agent-cards.js").AgentCard[], asks: readonly string[],
  *   find?: (tag: string) => import("../lib/agent-cards.js").AgentCard | null }} agents
- *   your saved agents, any card by its tag (a team's lead's too), and the tags ticked
+ *   your saved agents, any card by its tag, and the tags ticked
  *   "The main agent may ask it"
  * @property {() => void} manageAgents  Settings › Agents, where a card's start is set
  * @property {() => void} manageMcp  Library › Plugins & Connectors, where the connectors a task starts with are set
  * @property {() => void} [manageSkills]  Library › Skills, where a skill is turned on for all chats or a project
- * @property {(keys: unknown) => string[]} [teamNames]  the teams a list names by key (the draft answer's `agentTeams`,
- *   `subagents.teams` as the server reads it), by their names: "Your agent may use" says them after the agents
  * @property {() => string} mainModel  the task's own model
  * @property {() => string} [modelWords]  that model as the composer's chip names it ("Opus 5.5"); else its id made
  *   readable
@@ -425,7 +367,7 @@ export function toolsAfter(current, name, on) {
  * @param {BoardIO} io @param {{ h?: Mk, modelSelect?: typeof createModelSelect, poolChip?: typeof createPoolChip, menu?: typeof menu }} [o]
  *   `modelSelect` is the composer's picker, `poolChip` the pool's chip and `menu` the popover menus (the compaction
  *   widget's seam: a test draws the board without a browser)
- * @returns {{ el: HTMLElement, paint: (d: any) => void, pending: (on: boolean) => void, failed: (why: string) => void }}
+ * @returns {{ el: HTMLElement, paint: (d: any) => void, pending: (on: boolean) => void, failed: (why: string) => void, showWorkers: () => void }}
  */
 export function createStartBoard(io, o = {}) {
   const mk = o.h || h;
@@ -435,30 +377,25 @@ export function createStartBoard(io, o = {}) {
   /** @type {any} */
   let d = null;
   const flat = (/** @type {string} */ p) => d?.flat?.[p];
+  /** Active orchestrator card for this new chat, if any. */
+  const metaCard = () => {
+    const tag = String(flat("model.meta") || io.held()["model.meta"] || "").trim();
+    const c = tag ? io.agents().find?.(tag) : null;
+    return c?.meta ? c : null;
+  };
   /**
-   * Who runs on what (widgets/runs-on.js; the owner's plan of 11-05): this chat's rows for its agents and its teams,
+   * Who runs on what (widgets/runs-on.js; the owner's plan of 11-05): this chat's rows for its agents,
    * held like every change until the first send. Made once, so a paint keeps it open or folded.
    */
   const runsOnPanel = createRunsOn({
     cards: () => io.agents().cards,
-    teams: () => io.teams?.() || [],
+    meta: () => metaCard(),
     // A chat's own alone, as its list (session-only): what is held, at once — a second edit before the server's answer
     // builds on the first (the review of 11-05).
     byCard: () => io.held()["subagents.byCard"] ?? null,
-    byTeam: () => io.held()["subagents.byTeam"] ?? null,
     setByCard: (next) => (next ? choose("subagents.byCard", next) : io.unset("subagents.byCard")),
-    setByTeam: (next) => (next ? choose("subagents.byTeam", next) : io.unset("subagents.byTeam")),
     everyone: () => flat("subagents.pool"),
-    // The team the draft's engine says leads it, by its key whatever the draft calls it — none where it cannot, and its
-    // turns go to the model (the review of 8a278df79) —, as the Agents tab reads them.
-    leading: () => engine().team?.key ?? null,
     ownList: () => own("subagents.pool"),
-    card: (tag) => io.agents().find?.(tag) ?? null,
-    pick: () => {
-      const model = String(flat("engine.teamWorkers") || "");
-      const effort = String(flat("engine.teamEffort") || "");
-      return model || effort ? { model, effort } : null;
-    },
     main: () => io.mainModel(),
     models: () => io.models() || [],
     families: () => io.families?.() || [],
@@ -518,24 +455,8 @@ export function createStartBoard(io, o = {}) {
       mk("div", { class: "nt-q-ctl" }, ...ctl),
       ...under);
 
-  // ---- who runs it (AG-173) -------------------------------------------------------------------------------------
-  // The second choice opens the teams; with one chosen it reads the team's name, and the line under it says who that
-  // is.
-  const whoSelf = mk("button", { class: "inst-seg-btn", type: "button", onclick: () => alone() }, icon(mk, "bot", "nt-seg-ic"), "The agent itself");
-  const whoTeamText = mk("span", {});
-  const whoTeam = /** @type {HTMLButtonElement} */ (mk("button", { class: "inst-seg-btn", type: "button", "aria-haspopup": "menu", onclick: (/** @type {Event} */ e) => { e.stopPropagation(); teamMenu(); } },
-    icon(mk, "users", "nt-seg-ic"), whoTeamText, icon(mk, "chevronDown", "nt-who-chev")));
-  const whoMark = mk("span", { class: "nt-who-mark" });
-  const whoNote = mk("span", { class: "nt-q-note nt-who-note" });
-  const whoBy = mk("span", { class: "nt-who-by" });
-  // A team's crew runs on the chat's list (U13-D14), set on the agents' card below: nothing of its own here.
   /** The chat's list held as an order, like every change until the first send. @param {any[]} next */
   const choosePool = (next) => choose("subagents.pool", poolPatch({}, next).subagents.pool);
-  const whoRun = mk("div", { class: "nt-q-under nt-who-run hidden" }, whoBy);
-  const whoWhy = mk("p", { class: "nt-q-under nt-who-why", role: "status" });
-  const whoEl = question("who", "Who runs it", "one agent, or a lead and its team",
-    [mk("div", { class: "inst-seg nt-who-seg", role: "group", "aria-label": "Who runs it" }, whoSelf, whoTeam), whoMark, whoNote],
-    [whoRun, whoWhy]);
 
   // ---- works in (HarnessV4_Git_Plan step 5): works-in.js draws the control and the line under it ------------------
   const whereEl = io.worksIn
@@ -550,7 +471,7 @@ export function createStartBoard(io, o = {}) {
   const status = mk("span", { class: "nt-status", role: "status" });
   const fromEl = question("from", "Starts from", "your settings, then what you change below", [fromNote, undoAll, status]);
 
-  const askEl = mk("section", { class: "nt-ask nt-card", "aria-label": "The start's questions" }, ...kids([whoEl, whereEl, fromEl]));
+  const askEl = mk("section", { class: "nt-ask nt-card", "aria-label": "The start's questions" }, ...kids([whereEl, fromEl]));
 
   // ---- the cards: every one open, in two columns (UX5) ------------------------------------------------------------
   /** @param {string} id */
@@ -623,60 +544,6 @@ export function createStartBoard(io, o = {}) {
           mk("button", { class: "nt-undo", type: "button", title: "Undo all: drop every change you made for this chat", "aria-label": "Undo all", onclick: () => io.reset() }, icon(mk, "rotateCcw", "nt-undo-ic"))]
       : ["Nothing starts until you send · a row you change shows a dot and ↺"]));
     undoAll.classList.toggle("is-on", !!changes);
-  };
-
-  /** A team runs it: the two settings a hand-over writes, held for this task. @param {string} key */
-  const lead = (key) => {
-    choose("engine.mode", "team");
-    choose("engine.team", key);
-  };
-  /** The agent itself runs it: no team held, and the model's own engine over a team the start asks for. */
-  const alone = () => {
-    if (!d?.who?.asked) return;
-    io.unset("engine.team");
-    choose("engine.mode", "model");
-  };
-  const teamMenu = () => {
-    /** @type {any[]} */
-    const rows = d?.who?.teams || [];
-    const item = (/** @type {any} */ t) => {
-      const team = teamOf(t, String(t.key));
-      return { type: "check", label: team.name, desc: leadsWords(team), checked: d?.who?.team === team.key, onClick: () => lead(team.key) };
-    };
-    // In the Library's groups (UX6): Builders, the teams that look and check, then yours.
-    const build = rows.filter(isBuildTeam);
-    const looks = rows.filter((t) => t.shipped && !isBuildTeam(t));
-    const yours = rows.filter((t) => !t.shipped);
-    /** @param {string} label @param {any[]} list @param {boolean} first */
-    const menuPart = (label, list, first) => (list.length ? [...(first ? [] : [{ type: "separator" }]), { type: "label", label }, ...list.map(item)] : []);
-    openMenu([
-      ...menuPart("They build", build, true),
-      ...menuPart("They look and check", looks, !build.length),
-      ...menuPart("Yours", yours, !build.length && !looks.length),
-    ], { anchor: whoTeam, side: "bottom", align: "start", width: 340 });
-  };
-  const paintWho = () => {
-    const w = whoRuns(d);
-    whoEl.classList.toggle("hidden", io.teamsOn?.() === false);
-    whoSelf.classList.toggle("is-on", !w.team);
-    whoSelf.setAttribute("aria-pressed", w.team ? "false" : "true");
-    whoTeam.classList.toggle("is-on", !!w.team);
-    whoTeam.setAttribute("aria-pressed", w.team ? "true" : "false");
-    whoTeam.toggleAttribute("disabled", w.off);
-    whoTeam.setAttribute("title", w.off ? w.why : w.team ? leadsWords(w.team) : "Pick the team whose lead answers you");
-    whoTeamText.replaceChildren(w.team ? `${w.team.name} team` : "A lead and its team");
-    // A team chosen here: its dot, and ↺ back to who the start says (UX5).
-    const back = dropper(["engine.mode", "engine.team"]);
-    whoEl.classList.toggle("is-changed", !!back);
-    whoMark.replaceChildren(...kids([back ? undoBtn("who runs it", back) : mark("engine.team") || mark("engine.mode") || null]));
-    // Alone, the line names the model below and what the other choice is (the mock's words).
-    const named = modelWords();
-    const model = named ? [who(), named].filter(Boolean).join(" · ") : "";
-    whoNote.replaceChildren(...kids([!w.team && !w.off ? `${model ? `${model} — the model below. ` : ""}A lead plans and its workers do the work.` : null]));
-    whoRun.classList.toggle("hidden", !w.team);
-    if (w.team) whoBy.replaceChildren(runByWords(w.team));
-    whoWhy.replaceChildren(...kids([w.why || null]));
-    whoWhy.classList.toggle("is-warn", w.warn);
   };
 
   // ---- the first request -------------------------------------------------------------------------------------------
@@ -771,10 +638,8 @@ export function createStartBoard(io, o = {}) {
     const t = d?.tools || { offered: [], off: [], mcp: [] };
     const offered = new Set(t.offered || []);
     const off = new Set(t.off || []);
-    // While Settings › Experimental's Teams switch is off no chip says teams: the team tool is offered to nobody.
-    const teamsHere = io.teamsOn?.() !== false;
-    const groups = teamsHere ? TOOL_GROUPS : TOOL_GROUPS.filter((g) => !g.names.includes("team"));
-    const reaches = teamsHere ? AGENT_REACHES : AGENT_REACHES.filter((n) => n !== "team");
+    const groups = TOOL_GROUPS;
+    const reaches = AGENT_REACHES;
     const perm = io.permission() || String(flat("loop.permissions") || "edit");
     const seg = segmented(mk, {
       options: PERMISSION_SEG.map(([id, label]) => ({ id, label, title: MODES.find((x) => x.id === id)?.desc })),
@@ -783,7 +648,9 @@ export function createStartBoard(io, o = {}) {
       ariaLabel: "Permission mode",
     });
     const mode = MODES.find((x) => x.id === perm);
-    const permission = section(mk, "Permission mode", mk("div", { class: "nt-perm" }, seg.el), mode ? note(mk, mode.desc) : null);
+    // A read-only orchestrator holds the chat to reading whatever its mode, as the composer's chip says (app.js `readingOf`).
+    const reads = metaCard()?.may === "read" ? metaCard() : null;
+    const permission = section(mk, "Permission mode", mk("div", { class: "nt-perm" }, seg.el), reads ? note(mk, readingWords({ name: String(reads.name), kind: "orchestrator" }, mode?.label || perm)) : mode ? note(mk, mode.desc) : null);
     const toolTokens = (d?.parts || []).find((/** @type {any} */ p) => p.id === "tools")?.tokens || 0;
     // `loop.tools` now, and as the start gives it before this chat's change (the answer's `base`).
     const nowTools = flat("loop.tools");
@@ -849,7 +716,7 @@ export function createStartBoard(io, o = {}) {
       return;
     }
     // Another engine (D8): the loop's tools are named, greyed, with why. A coding agent keeps its permission mode, and
-    // what Filament adds reaches it — memory's tools, its team's, the MCP servers, and Filament's own tools on the chat's
+    // what Filament adds reaches it — memory's tools, the MCP servers, and Filament's own tools on the chat's
     // switches (the owner's look of 10-24), which stay live here.
     const named = (/** @type {readonly string[]} */ names) => names.map((n) => mk("span", { class: "nt-chip is-named", title: n }, TOOL_WORDS[n] || n));
     const loopTools = groups.map((g) => section(mk, g.label, mk("div", { class: "nt-chips" }, ...named(g.names))));
@@ -863,7 +730,6 @@ export function createStartBoard(io, o = {}) {
       toolsCard.replaceChildren(...kids([
         head(mk, { icon: "wrench", title: "Tools", sub: `${cap(whoIn())}'s own, and what Filament adds`, trailing: tag("tools") }),
         permission,
-        offered.size ? section(mk, "Its team's, from Filament", mk("div", { class: "nt-chips" }, ...[...offered].map((n) => mk("span", { class: "nt-chip is-on is-named" }, n)))) : null,
         reach.length ? section(mk, ownTitle("From Filament", putBack({ names: reaches })), mk("div", { class: "nt-chips" }, ...reach), note(mk, "Filament's agent tool comes with every chat.")) : null,
         memoryNote,
         (t.mcp || []).length ? mcpSection(t) : null,
@@ -918,7 +784,7 @@ export function createStartBoard(io, o = {}) {
 
   /**
    * The pool the task's agents on the side run on (HarnessV4_Tasks E15 step 8): its chip, whose editor's list is held
-   * like every other change until the first send. `label`: its row's — "Everyone else runs on" beside a team's rows.
+   * like every other change until the first send.
    */
   const poolRow = (label = "They run on") => {
     const rows = poolRows(flat("subagents.pool"));
@@ -938,28 +804,6 @@ export function createStartBoard(io, o = {}) {
     return row(mk, { label, sub: [poolSub(rows), mark("subagents.pool")].filter(Boolean).join(" · "), trailing: chip.el });
   };
 
-  /**
-   * What the team that would lead the chat runs on (GitHub issue #4; `teamSeats`): a row each — its lead, each worker by
-   * its seat's name, the team's own models — with the model under its maker's mark and whose it is, the whole in its
-   * hover; then that its lead may choose another as it runs.
-   * @param {NonNullable<ReturnType<typeof teamSeats>>} seats
-   */
-  const seatsPart = (seats) => {
-    /** A model under its maker's mark, which its name beside it says to a screen reader. @param {string} model */
-    const modelOf = (model) => mk("span", { class: "nt-seat-model" },
-      mk("span", { class: "nt-seat-mk", "aria-hidden": "true" }, makerMark(mk, makerOf(model), { small: true, tip: false })),
-      prettyModel(model) || modelWords() || "the chat's model");
-    return mk("div", { class: "nt-seats", role: "group", "aria-label": `What the ${teamWords(seats.name)} runs on` },
-      group(mk, ...seats.rows.map((r) => row(mk, {
-        label: r.name,
-        sub: [r.part, r.tag].filter(Boolean).join(" · "),
-        value: modelOf(r.model),
-        cls: `nt-seat is-${r.kind}`,
-        title: `${r.name}${r.part ? ` (${r.part.toLowerCase()})` : ""}: ${prettyModel(r.model) || "the chat's model"} — ${r.says}`,
-      }))),
-      note(mk, LEAD_MAY_PICK));
-  };
-
   /** Who runs on what, painted with this answer. */
   const paintedRuns = () => {
     runsOnPanel.paint();
@@ -970,22 +814,26 @@ export function createStartBoard(io, o = {}) {
     // The loop's tool switch: a coding agent never reads it (AG-72).
     const agentOff = loopBuilds(engine()) && (d?.tools?.off || []).includes("agent");
     // Whom the task's main agent may ask by itself (HarnessV4_Tasks E15 step 3, AG-44): the list this task would
-    // start with, and a change held like every other until the first send.
+    // start with, and a change held like every other until the first send. The orchestrator it starts under names its
+    // own list where its card does, over the project's and the Library's (subagents.js `asksOf`).
     const people = io.agents();
     const from = mark("subagents.ask");
+    const meta = metaCard();
+    const metaAsk = Array.isArray(meta?.workers?.ask) ? meta.workers.ask : null;
+    const listed = Array.isArray(flat("subagents.ask")) ? flat("subagents.ask") : [];
     const askRow = mayAskRow(mk, {
-      tags: Array.isArray(flat("subagents.ask")) ? flat("subagents.ask") : [],
+      tags: own("subagents.ask") ? listed : metaAsk || listed,
       // A list the chat changed is its own (its dot says so), not "as in Library".
-      sub: own("subagents.ask") ? "" : from || MAY_ASK_SUB,
+      sub: own("subagents.ask") ? "" : metaAsk ? `as ${meta?.name} sets it` : from || MAY_ASK_SUB,
       own: Object.hasOwn(io.held(), "subagents.ask"),
       cards: people.cards,
-      defaults: people.asks,
+      defaults: metaAsk || people.asks,
+      ...(metaAsk ? { defaultBy: `As ${meta?.name} sets it` } : {}),
       off: agentOff ? "Nobody is asked while the agent tool is off in Tools" : "",
-      onChange: (tags) => choose("subagents.ask", tags),
+      // Under an orchestrator that names its list, that list is the one a change is weighed against: the same again
+      // holds nothing, and any other, the project's or the Library's too, is the chat's own.
+      onChange: (tags) => (!metaAsk ? choose("subagents.ask", tags) : sameValue("subagents.ask", tags, metaAsk) ? io.unset("subagents.ask") : io.set("subagents.ask", tags)),
       onDefault: () => io.unset("subagents.ask"),
-      // As the team tool will read them (the draft answer's `agentTeams`): a team that is gone stands in no list.
-      teams: io.teamNames ? io.teamNames(d?.agentTeams) : [],
-      onTeams: () => io.manageAgents(),
     }, openMenu);
     // Where they edit (the owner's plan of 11-09 for big repos): `subagents.workspace`, else as the older switch says —
     // on Auto, off the session's folder.
@@ -1000,15 +848,11 @@ export function createStartBoard(io, o = {}) {
       ariaLabel: "Where they edit",
     });
     const whereWords = WORKSPACE_SEG.find(([id]) => id === whereNow())?.[2] || "";
-    // A team that would lead the chat: its rows, seat by seat, in the list's place — which the agents it asks, and a
-    // worker its team and card name no model for, run on (GitHub issue #4).
-    const seats = teamSeats(d);
-    const listLabel = seats ? "Everyone else runs on" : "They run on";
+    const listLabel = "They run on";
     const body = [
       group(mk, owned(askRow, "Your agent may use", ["subagents.ask"])),
-      seats ? seatsPart(seats) : null,
       group(mk, owned(poolRow(listLabel), listLabel, ["subagents.pool"])),
-      owned(paintedRuns(), "Who runs on what", ["subagents.byCard", "subagents.byTeam"]),
+      owned(paintedRuns(), "Who runs on what", ["subagents.byCard"]),
       owned(section(mk, "Where they edit", mk("div", { class: "nt-perm" }, whereSeg.el), note(mk, mark("subagents.workspace") || mark("subagents.worktree") || whereWords)), "Where they edit", ["subagents.workspace", "subagents.worktree"]),
     ];
     subsCard.replaceChildren(...kids([
@@ -1150,7 +994,6 @@ export function createStartBoard(io, o = {}) {
       el.classList.remove("is-pending");
       el.classList.remove("is-blank");
       words = headWords(d, { who: who(), permission: io.permission() || String(flat("loop.permissions") || "edit"), main: io.mainModel(), held: io.held() });
-      paintWho();
       paintFrom();
       paintFirst();
       for (const paintCard of [paintTools, paintMemory, paintSkills, paintCompaction, paintSubagents, paintInstructions]) paintCard();
@@ -1161,6 +1004,11 @@ export function createStartBoard(io, o = {}) {
     failed(why) {
       el.classList.remove("is-pending");
       status.replaceChildren(why);
+    },
+    /** The Sub-agents card in view and its Who runs on what open: the model picker's Workers… on a new chat. */
+    showWorkers() {
+      runsOnPanel.unfold();
+      el.querySelector("#nt-card-subagents")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
     },
   };
 }

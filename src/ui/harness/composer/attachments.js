@@ -7,7 +7,6 @@
 // being dropped.
 import { h } from "../../lib/dom.js";
 import { ICONS } from "../lib/icons.js";
-import { tokenWords } from "../lib/beside.js";
 
 const MAX_FILES = 10;
 const MAX_BYTES = 20 * 1024 * 1024;
@@ -91,14 +90,13 @@ const base64Of = (f) =>
 
 /**
  * An attachment as a block of the message: a picture; a PDF as a document (the server gives it to the model as it is,
- * or its text); a team's result as the words your agent gets (§10 O3); any other file fenced under its name.
+ * or its text); any other file fenced under its name.
  * @param {any} a
  */
 export const attachmentBlock = (a) =>
   a.kind === "image" ? { type: "image", source: { type: "base64", media_type: a.type, data: a.data } }
     : a.kind === "pdf" ? { type: "document", title: String(a.name || "document.pdf"), source: { type: "base64", media_type: "application/pdf", data: a.data } }
-      : a.kind === "team" ? { type: "text", text: String(a.text || "") }
-        : { type: "text", text: `\n\nFile: ${a.name}\n\`\`\`\n${a.text}\n\`\`\`` };
+      : { type: "text", text: `\n\nFile: ${a.name}\n\`\`\`\n${a.text}\n\`\`\`` };
 
 /** A file's size in words: 812 bytes, 14 KB, 2.4 MB. @param {number} n */
 const sizeWords = (n) => (n < 1024 ? `${n} bytes` : n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${(n / (1024 * 1024)).toFixed(1).replace(/\.0$/, "")} MB`);
@@ -113,7 +111,7 @@ const doorWords = (most) => `the ${sizeWords(most)} Filament takes in one reques
  *   `pdfs`: the box takes PDFs (the chat's own box); off, it refuses them in words. `most`: what Filament takes in one
  *   request (`server.maxBodyBytes`, as the page has it; 0 while it does not). `shrink`: draws a picture smaller
  *   (`drawnSmaller`, on the page's canvas)
- * @returns {{ el: HTMLElement, overlay: HTMLElement, input: HTMLInputElement, list: () => any[], add: (files: FileList | File[]) => Promise<void>, put: (item: any) => void, clear: () => void, restore: (files: any[]) => void, handOver: (files: any[]) => void, over: () => string | null }}
+ * @returns {{ el: HTMLElement, overlay: HTMLElement, input: HTMLInputElement, list: () => any[], add: (files: FileList | File[]) => Promise<void>, clear: () => void, restore: (files: any[]) => void, handOver: (files: any[]) => void, over: () => string | null }}
  */
 export function createAttachments(cb = {}, { pdfs = true, most = () => 0, shrink = drawnSmaller } = {}) {
   /** @type {any[]} */
@@ -139,13 +137,6 @@ export function createAttachments(cb = {}, { pdfs = true, most = () => 0, shrink
   const draw = () => {
     el.classList.toggle("hidden", !items.length);
     el.replaceChildren(...items.map((a, i) => {
-      // A team's result (team_v2_plan §10 O3, Send to your agent…): its team and its findings in a word, its size; the
-      // words your agent gets go ahead of yours when Send sends the box.
-      if (a.kind === "team")
-        return h("span", { class: "att is-team", title: `${a.name}: whole, as its lead wrote it — it goes ahead of your words` },
-          h("span", { class: "att-file is-team", html: ICONS.users }),
-          h("span", { class: "att-text" }, h("span", { class: "att-name" }, a.line ? `${a.name} · ${a.line}` : a.name), h("span", { class: "att-size" }, `${tokenWords(a.text)} · whole, as its lead wrote it`)),
-          h("button", { class: "x", type: "button", title: `Remove ${a.name}`, "aria-label": `Remove ${a.name}`, html: ICONS.x, onclick: () => { items.splice(i, 1); draw(); cb.onChange?.(); } }));
       // A picture drawn smaller says so, and from what; drawn as another type, it names the type it is now.
       const smaller = a.kind === "image" && a.smaller ? a.smaller : null;
       const ext = a.kind === "pdf" ? "PDF" : smaller && smaller.type !== a.type ? String(a.type).split("/").pop()?.toUpperCase() || "" : String(a.name).includes(".") ? (String(a.name).split(".").pop() || "").slice(0, 4).toUpperCase() : "";
@@ -209,15 +200,6 @@ export function createAttachments(cb = {}, { pdfs = true, most = () => 0, shrink
     el, overlay, input,
     list: () => items.slice(),
     add,
-    /** An attachment made by the page (a team's result): one per team, the newest in its place. @param {any} item */
-    put(item) {
-      const at = items.findIndex((a) => a.kind === item.kind && a.team?.id && a.team.id === item.team?.id);
-      if (at >= 0) items[at] = item;
-      else if (items.length >= MAX_FILES) return void cb.onReject?.("You can attach up to 10 attachments");
-      else items.push(item);
-      draw();
-      cb.onChange?.();
-    },
     clear: () => { items = []; draw(); },
     /** Put a rejected send's files back. @param {any[]} files */
     restore: (files) => { items = files.slice(); draw(); },

@@ -18,7 +18,7 @@ import { changeInput } from "../src/core/codex-items.js";
 import { permissionBlock } from "../src/ui/harness/conversation/interaction.js";
 import { diffView } from "../src/ui/harness/lib/ui.js";
 import { pauseOf } from "../src/ui/harness/lib/labels.js";
-import { askWords } from "../src/ui/harness/lib/team.js";
+import { askWords } from "../src/ui/harness/lib/agent-words.js";
 
 const NL = "\n";
 const THIRTY = Array.from({ length: 30 }, (_, i) => `line ${i + 1}`);

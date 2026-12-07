@@ -19,7 +19,6 @@ import { CORE_TOOLS, createAgentTools, loadsWhole } from "../src/app/agent-tools
 import { createAgentTurns } from "../src/app/agent-inbox.js";
 import { MCP_TOOLS } from "../src/http/mcp.js";
 import { SHIPPED_CARDS } from "../src/services/agent-cards.js";
-import { SHIPPED_CREW } from "../src/core/roster.js";
 import { DOTTED, LONG_WORDS, LONG_WORDS_TEXT, PLANTED_TOOLS } from "./fixtures/mcp-bulk-server.mjs";
 
 /** @typedef {import("../src/core/tool-limits.js").ToolLimits} ToolLimits */
@@ -34,21 +33,19 @@ const PROBED = Object.entries(PROBED_TOOL_LIMITS).map(([agent, kept]) => ({ agen
 const DOOR = loadsWhole(DOOR_SERVED);
 
 /**
- * The saved agents a session's agent tool names, which its words grow by: those that ship that a launch takes (a lead's
- * card is part of its team) and eight of a person's own: a dozen.
+ * The saved agents a session's agent tool names, which its words grow by: those that ship that a launch takes (an
+ * orchestrator is no worker) and eight of a person's own: a dozen.
  * @type {import("../src/services/agent-cards.js").Askable[]}
  */
 const SAVED = [
-  ...Object.entries(SHIPPED_CARDS).flatMap(([tag, c]) => ("may" in c ? [{ tag, name: c.name, goodFor: c.goodFor, may: /** @type {any} */ (c.may), from: null }] : [])),
+  ...Object.entries(SHIPPED_CARDS).flatMap(([tag, c]) => ("may" in c && !("meta" in c && c.meta) ? [{ tag, name: c.name, goodFor: c.goodFor, may: /** @type {any} */ (c.may), from: null }] : [])),
   ...[...Array(8).keys()].map((i) => ({ tag: `own-${i}`, name: `Own agent ${i}`, goodFor: `Does one kind of work of the person's own, said in a line as long as a card's usually is (${i})`, may: /** @type {const} */ ("edit"), from: null })),
 ];
-/** A team of six, the four that ship and two more, each with the team's own line for it: a lead's tools name them all. @type {import("../src/core/roster.js").Member[]} */
-const TEAM = [...SHIPPED_CREW, { tag: "writer" }, { tag: "checker" }].map((m) => ({ tag: m.tag, ...(m.card ? { card: m.card } : {}), name: m.name ?? m.tag, goodFor: `Works as the team's ${m.tag}, said in a line as long as a card's usually is`, may: /** @type {const} */ ("edit"), place: null, line: `The team's own words for its ${m.tag}: what it hands on, and to whom.` }));
 
 /**
  * Filament's own tools as each kind of session lists them (agent-tools.js `list`), every switch on: a chat's own agent,
- * a team's lead, a sub-agent on a graph task that holds its check, and a crafter's chat — with a dozen saved agents and a
- * team of six, which the agent tools' words grow by.
+ * a sub-agent on a graph task that holds its check, and a crafter's chat — with a dozen saved agents, which the agent
+ * tools' words grow by.
  */
 function sessionsListed() {
   const registry = (/** @type {boolean} */ crafts) =>
@@ -58,7 +55,6 @@ function sessionsListed() {
       graphs: () => ({ apply: () => ({ ok: true, text: "" }) }),
       turns: createAgentTurns(),
       subagents: () => /** @type {any} */ ({ offer: () => ({ asks: SAVED }), asks: () => SAVED, checksOf: () => ["npm test"] }),
-      membersOf: () => TEAM,
       machines: /** @type {any} */ ({ list: () => [{ device: { scope: "agent" } }] }),
       artifacts: /** @type {any} */ ({}),
       commands: /** @type {any} */ ({}),
@@ -68,11 +64,10 @@ function sessionsListed() {
       browsers: () => /** @type {any} */ ({}),
       craft: crafts ? /** @type {any} */ ({ of: () => true }) : null,
     });
-  const all = { cwd: "/w", chain: "c1", upstream: "u", graph: true, visuals: true, artifacts: true, browser: true, skills: true, beside: true, thread: true, flow: true };
+  const all = { cwd: "/w", chain: "c1", upstream: "u", graph: true, visuals: true, artifacts: true, browser: true, skills: true, thread: true, flow: true };
   return {
     chat: registry(false).list(/** @type {any} */ ({ ...all, launch: true })),
-    lead: registry(false).list(/** @type {any} */ ({ ...all, team: true })),
-    sub: registry(false).list(/** @type {any} */ ({ cwd: "/w", chain: "c1", upstream: "u", graph: true, skills: true, by: { id: "s1", name: "helper" }, report: true, asksLead: "lead" })),
+    sub: registry(false).list(/** @type {any} */ ({ cwd: "/w", chain: "c1", upstream: "u", graph: true, skills: true, by: { id: "s1", name: "helper" }, report: true })),
     crafter: registry(true).list(/** @type {any} */ ({ ...all, launch: true })),
     // A chat whose agent's program has no question tool of its own, served Filament's ask (SS-08).
     asks: registry(false).list(/** @type {any} */ ({ ...all, launch: true, ask: true })),

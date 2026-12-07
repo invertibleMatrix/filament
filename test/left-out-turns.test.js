@@ -418,20 +418,6 @@ describe("the agent loop in a chat Memory settings leave out", () => {
     assert.match(wordsOf(asked), /\[Filament: the MCP servers changed since your last turn\./);
   });
 
-  // (fails before: yes — the lead's turns were archived nowhere: its second turn went without its first)
-  test("its team's lead keeps its turns, stamped as the team's", async () => {
-    const id = await h.chat("brain-out");
-    const set = await h.say(id, "/team Builders");
-    assert.match(set.text, /Team \*\*Builders\*\* answers this chat's turns from the next message on/);
-    await h.say(id, "plan the parser");
-    await h.say(id, "now the lexer");
-    const last = (h.bodies.get("brain-out") || []).at(-1);
-    assert.deepEqual(last.messages.map((/** @type {any} */ m) => wordsOf(m)).filter((/** @type {string} */ w) => /^(plan the parser|now the lexer)$/.test(w)), ["plan the parser", "now the lexer"]);
-    const turns = archiveOf(h.shim).getTurns(id);
-    assert.equal(turns.length, 3, "the command's turn and the lead's two");
-    assert.deepEqual(turns.slice(1).map((/** @type {any} */ t) => t.meta?.engine?.kind), ["team", "team"]);
-  });
-
   // (fails before: yes — the chats another chat's agent may tell, which its refusal lists to its model, were every chat
   // of the project by its title or first message: "the cormorant ledger stays private" among them)
   test("the chats another chat's agent is told it may tell name no chat Memory settings leave out, nor one by words a turn kept apart gave it", async () => {

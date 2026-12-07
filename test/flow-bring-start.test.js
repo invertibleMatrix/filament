@@ -13,8 +13,6 @@ import { createFlowRunner } from "../src/app/flow-runner.js";
 import { createFlowStore } from "../src/services/flow-store.js";
 import { SHIPPED_CARDS } from "../src/services/agent-cards.js";
 import { OWN_CARDS } from "./helpers/flow-cards.js";
-import { SHIPPED_TEAMS } from "../src/services/teams.js";
-import { createTeamsBeside } from "../src/app/teams-beside.js";
 import { flowRoutes } from "../src/http/admin/flows.js";
 import { createRouter } from "../src/http/router.js";
 import { BRING_FAILED_WORDS, COUNT_HELD_WORDS, bringFailed, bringNote, countNote, createFlowList } from "../src/ui/harness/lib/flow.js";
@@ -30,41 +28,75 @@ const btn = (n, words) => buttonsOf(n).find((b) => textOf(b) === words);
 const place = (p, k) => p.replaceChildren(...k);
 
 const ROSTER = {
-  cards: [...Object.entries(SHIPPED_CARDS).map(([tag, c]) => ({ tag, name: c.name, goodFor: c.goodFor })), ...OWN_CARDS.map(({ tag, name, goodFor }) => ({ tag, name, goodFor }))],
-  teams: Object.entries(SHIPPED_TEAMS).map(([key, t]) => ({ key, name: t.name, readOnly: /** @type {any} */ (t).readOnly === true })),
+  cards: [
+    ...Object.entries(SHIPPED_CARDS).map(([tag, c]) => ({ tag, name: c.name, goodFor: c.goodFor, may: /** @type {any} */ (c).may, meta: /** @type {any} */ (c).meta === true })),
+    ...OWN_CARDS.map(({ tag, name, goodFor, may }) => ({ tag, name, goodFor, may, meta: false })),
+  ],
+  teams: [],
 };
 const TREE = { kind: "worktree", name: "flow-a-lexer", branch: "flow-a-lexer", folder: "H:/repo-flow-a-lexer", cwd: "H:/repo-flow-a-lexer" };
-// (the plan's p6) Builders builds it: it does the four build teams' work.
-const LEXER = { goal: "build a lexer", title: "A lexer", steps: [{ boxes: [{ kind: "team", agent: "builders", words: "Build it.", id: "build" }] }, { boxes: [{ agent: "skeptic", words: "Gate.", id: "check", gate: true, needs: ["build"] }] }] };
+const LEXER = { goal: "build a lexer", title: "A lexer", steps: [{ boxes: [{ kind: "agent", agent: "orchestrator", meta: true, words: "Build it.", id: "build" }] }, { boxes: [{ agent: "skeptic", words: "Gate.", id: "check", gate: true, needs: ["build"] }] }] };
 
 /**
- * The flow's runner over fakes: `fire` answers as `fireWith` says — a place, or a refusal thrown.
- * @param {{ uncommitted?: (() => Promise<any>) | null, fireWith?: (input: any) => Promise<any> }} [o]
+ * The flow's runner over fakes: `places.own` / `places.bring` / `postTurn` mirror real orchestrator flow box starts.
+ * @param {{ uncommitted?: (() => Promise<any>) | null, bringWith?: () => Promise<any>, ownWith?: (name: string) => Promise<any>, postWith?: () => Promise<any> }} [o]
  */
-const world = ({ uncommitted = null, fireWith = async (input) => ({ id: "t1", state: "working", place: input.own?.use || { ...TREE } }) } = {}) => {
+const world = ({
+  uncommitted = null,
+  bringWith = async () => ({ ok: true, files: ["a.txt"], stays: [] }),
+  ownWith = async (name) => ({ ok: true, ...TREE, name, branch: name, main: "H:/repo", place: "H:/repo", commit: "c0" }),
+  postWith = async () => ({ status: 200, body: null }),
+} = {}) => {
   /** @type {any[]} */
   const fired = [];
+  /** @type {string[]} */
+  const takenBack = [];
+  /** @type {Map<string, any>} */
   const chains = new Map([["c1", { id: "c1", kind: "harness", meta: {} }]]);
+  /** @type {Record<string, any>} */
+  const facts = {};
   const runner = createFlowRunner({
     store: createFlowStore({ dir: null }),
-    archive: () => ({ getChain: (/** @type {string} */ id) => chains.get(id) || null, mergeMeta: () => ({}), besideOf: () => [] }),
-    registry: () => ({ notice: () => ({ ok: true }), get: () => null }),
-    besides: () => ({
-      fire: async (/** @type {string} */ _main, /** @type {any} */ input) => {
-        fired.push(input);
-        return fireWith(input);
-      },
-      row: () => null,
-      list: () => [],
+    archive: () => ({
+      getChain: (/** @type {string} */ id) => chains.get(id) || null,
+      mergeMeta: (/** @type {string} */ id, /** @type {any} */ p) => (chains.has(id) ? Object.assign(chains.get(id).meta, p) : null),
+      besideOf: () => [],
+      threadsOf: () => ({ started: [], lead: null }),
     }),
-    sessions: { besideFacts: () => ({ last: null }) },
+    registry: () => ({ notice: () => ({ ok: true }), get: () => null, list: () => [] }),
+    sessions: {
+      create: (args) => {
+        const id = `t${fired.length + 1}`;
+        chains.set(id, { id, kind: "interactive", thread: args.thread, meta: {} });
+        facts[id] = { busy: true, asking: false, turns: 1, last: null };
+        return { id };
+      },
+      launchInfo: () => ({ cwd: "H:/repo", model: "m-1", full: "m-1" }),
+      settingsOf: () => ({ effective: {} }),
+      besideFacts: (id) => facts[id] || { last: null },
+    },
+    places: {
+      own: async (_cwd, name) => {
+        const got = await ownWith(name);
+        fired.push({ own: { name }, brought: false });
+        return got;
+      },
+      bring: async () => {
+        if (fired.length) fired.at(-1).own.bring = true;
+        return bringWith();
+      },
+      takeBack: async (m) => {
+        takenBack.push(m.folder);
+        return null;
+      },
+    },
     roster: () => ROSTER,
-    postTurn: async () => ({ status: 200, body: null }),
+    postTurn: async () => postWith(),
     events: { publish: () => {}, subscribe: () => () => {} },
     now: () => 0,
     uncommittedOf: uncommitted,
   });
-  return { runner, fired };
+  return { runner, fired, takenBack };
 };
 
 /** The count's route through the router, as the page calls it. @param {any} runner */
@@ -219,19 +251,19 @@ describe("the draft's card: Start held while the folder is checked, free on a fa
     let recounted = 0;
     const routes = new Proxy({}, { get: (_, name) => (/** @type {any[]} */ ...args) => { calls.push([name, ...args]); return Promise.resolve({ ok: true, flow: f }); } });
     const cards = createFlowCards({
-      rows: () => [f], cards: () => [], teams: () => [{ key: "tenx", name: "10x Engineer" }], seats: () => 4, uncommitted: () => uncommitted, recount: () => { recounted += 1; },
-      press: (/** @type {any} */ fn) => fn(routes), openThread: () => {}, openTeam: () => {}, openFlow: () => {}, now: () => 0,
+      rows: () => [f], cards: () => [], seats: () => 4, uncommitted: () => uncommitted, recount: () => { recounted += 1; },
+      press: (/** @type {any} */ fn) => fn(routes), openThread: () => {}, openFlow: () => {}, now: () => 0,
     }, { h: fakeH, place });
     return { el: cards.card(f, "dock"), calls, recounted: () => recounted };
   };
 
   // (fails before: yes — every ask held, a failed count's re-ask too, for the length of a git status, its failure note gone meanwhile)
   test("the words: the first ask holds, a failure does not and says how the flow starts all the same, and stands while asked again; nothing where the count is known or not asked", () => {
-    const failure = "Your folder's uncommitted files could not be counted: git status timed out. Its first team that writes starts a new branch from your folder's last commit, so whatever is uncommitted in your folder stays here.";
+    const failure = "Your folder's uncommitted files could not be counted: git status timed out. Its first writing box starts a new branch from your folder's last commit, so whatever is uncommitted in your folder stays here.";
     assert.deepEqual(countNote(draft(), { files: null, asking: true, failed: null, answered: false }), { held: true, words: COUNT_HELD_WORDS });
     assert.deepEqual(countNote(draft(), { files: null, asking: false, failed: "git status timed out", answered: true }), { held: false, words: failure });
     assert.deepEqual(countNote(draft(), { files: null, asking: true, failed: "git status timed out", answered: true }), { held: false, words: failure }, "asked again after a failure: the failure stands, Start free");
-    assert.deepEqual(countNote(draft({ bring: true }), { files: null, asking: false, failed: "git status timed out", answered: true }), { held: false, words: "Your folder's uncommitted files could not be counted: git status timed out. Its first team that writes starts a new branch from your folder's last commit, and whatever is uncommitted in your folder as it starts is copied into it as uncommitted edits." });
+    assert.deepEqual(countNote(draft({ bring: true }), { files: null, asking: false, failed: "git status timed out", answered: true }), { held: false, words: "Your folder's uncommitted files could not be counted: git status timed out. Its first writing box starts a new branch from your folder's last commit, and whatever is uncommitted in your folder as it starts is copied into it as uncommitted edits." });
     assert.equal(countNote(draft(), { files: null, asking: true, failed: null, answered: true }), null, "asked again after nothing to say: nothing held");
     assert.equal(countNote(draft(), { files: 3, asking: true, failed: null, answered: true }), null, "known: a count asked again holds nothing");
     assert.equal(countNote(draft(), { files: null, asking: false, failed: null, answered: true }), null, "nothing to say");
@@ -290,12 +322,10 @@ describe("the draft's card: Start held while the folder is checked, free on a fa
 });
 
 describe("a box whose Bring failed: Retry without my edits (bug 2)", () => {
-  const BRING_REFUSAL = Object.assign(new Error("your uncommitted edits could not be brought into its worktree: git restore exited 128"), { status: 409, bring: true });
-
   // (fails before: yes — the box failed in words alone; nothing marked it as the copy's failure, so no card could offer a way past it)
-  test("the runner marks the box; Bring switched off while the flow has no place; Retry then fires without it", async () => {
+  test("the runner marks the box; Bring switched off while the flow has no place; Retry then starts without it", async () => {
     let refuse = true;
-    const w = world({ fireWith: async (input) => { if (refuse) throw BRING_REFUSAL; return { id: "t2", state: "working", place: { ...TREE } }; } });
+    const w = world({ bringWith: async () => (refuse ? { ok: false, error: "git restore exited 128" } : { ok: true, files: ["a.txt"], stays: [] }) });
     const d = w.runner.create("c1", LEXER);
     w.runner.edit("c1", d.id, { bring: true });
     w.runner.start("c1", d.id);
@@ -306,12 +336,13 @@ describe("a box whose Bring failed: Retry without my edits (bug 2)", () => {
     assert.equal(f.steps[0].boxes[0].failedOn, "bring");
     assert.match(String(f.steps[0].boxes[0].error), /your uncommitted edits could not be brought/);
     assert.equal(f.place ?? null, null, "the worktree went back: the flow has no place");
+    assert.deepEqual(w.takenBack, [TREE.folder], "the worktree was taken back on copy failure");
     assert.deepEqual(w.fired[0].own, { name: "flow-a-lexer", bring: true });
     // The page's words for it.
     assert.equal(bringFailed(f, f.steps[0].boxes[0]), true);
     assert.equal(bringFailed({ ...f, bring: false }, f.steps[0].boxes[0]), false, "switched off: the offer is spent");
     assert.equal(bringFailed(f, { ...f.steps[0].boxes[0], failedOn: undefined }), false, "another failure: no such offer");
-    // Retry without my edits: the switch off, then the retry, which fires with no bring.
+    // Retry without my edits: the switch off, then the retry, which starts with no bring.
     refuse = false;
     assert.equal(w.runner.edit("c1", d.id, { bring: false }).bring, undefined);
     w.runner.box("c1", d.id, "build", "retry");
@@ -330,10 +361,14 @@ describe("a box whose Bring failed: Retry without my edits (bug 2)", () => {
     const runner = createFlowRunner({
       store: createFlowStore({ dir: null }),
       archive: () => ({ getChain: (/** @type {string} */ id) => chains.get(id) || null, mergeMeta: () => ({}), besideOf: () => [] }),
-      registry: () => ({ notice: () => ({ ok: true }), get: () => null }),
-      // The fire is refused, and the bus is down as the box's end is said: the end itself throws.
-      besides: () => ({ fire: async () => { boom = true; throw BRING_REFUSAL; }, row: () => null, list: () => [] }),
-      sessions: { besideFacts: () => ({ last: null }) },
+      registry: () => ({ notice: () => ({ ok: true }), get: () => null, list: () => [] }),
+      sessions: { create: () => ({ id: "t1" }), launchInfo: () => ({ cwd: "H:/repo", model: "m-1", full: "m-1" }), settingsOf: () => ({ effective: {} }), besideFacts: () => ({ last: null }) },
+      // Bring fails, and the bus is down as the box's end is said: the end itself throws.
+      places: {
+        own: async (_cwd, name) => ({ ok: true, ...TREE, name, branch: name, main: "H:/repo", place: "H:/repo", commit: "c0" }),
+        bring: async () => { boom = true; return { ok: false, error: "git restore exited 128" }; },
+        takeBack: async () => null,
+      },
       roster: () => ROSTER,
       postTurn: async () => ({ status: 200, body: null }),
       events: { publish: () => { if (boom) { boom = false; throw new Error("the bus is down"); } }, subscribe: () => () => {} },
@@ -350,46 +385,19 @@ describe("a box whose Bring failed: Retry without my edits (bug 2)", () => {
 
   test("a failure of another kind is not marked; Bring cannot change while the worktree is being made", async () => {
     /** @type {((v: any) => void)[]} */
-    const fires = [];
-    const w = world({ fireWith: () => new Promise((resolve) => fires.push(resolve)) });
+    const owns = [];
+    const w = world({ ownWith: () => new Promise((resolve) => owns.push(resolve)), postWith: async () => ({ status: 502, body: { error: "HTTP 502" } }) });
     const d = w.runner.create("c1", LEXER);
     w.runner.edit("c1", d.id, { bring: true });
     w.runner.start("c1", d.id);
     await settled();
     assert.throws(() => w.runner.edit("c1", d.id, { bring: false }), /its worktree is being made now/);
-    fires.shift()?.(Promise.reject(Object.assign(new Error("the 10x Engineer team's lead could not start: HTTP 502"), { status: 502 })));
+    owns.shift()?.({ ok: true, ...TREE, main: "H:/repo", place: "H:/repo", commit: "c0" });
     await settled();
     const f = w.runner.get("c1", d.id);
     assert.equal(f.steps[0].boxes[0].state, "failed");
-    assert.equal(f.steps[0].boxes[0].failedOn, undefined, "the lead's failure is not the copy's");
+    assert.equal(f.steps[0].boxes[0].failedOn, undefined, "a turn failure is not the copy's");
     assert.equal(bringFailed(f, f.steps[0].boxes[0]), false);
-  });
-
-  // (fails before: yes — the fire's refusal carried its words alone)
-  test("teams beside: the copy's refusal says it was the copy's", async () => {
-    const chains = new Map([["c1", { id: "c1", kind: "harness", meta: {} }]]);
-    const teamsList = Object.entries(SHIPPED_TEAMS).map(([key, t]) => ({ key, name: t.name, readOnly: /** @type {any} */ (t).readOnly === true, models: [], leadModels: [], leadModel: null, lead: { tag: t.lead, name: t.name }, most: null, fired: { notify: false, verify: false } }));
-    /** @type {string[]} */
-    const back = [];
-    const beside = createTeamsBeside({
-      archive: () => ({ getChain: (/** @type {string} */ id) => chains.get(id) || null, mergeMeta: () => {}, mainOf: () => null, besideOf: () => [] }),
-      sessions: /** @type {any} */ ({ launchInfo: () => ({ cwd: "H:/repo", model: "m-1", full: "m-1" }), settingsOf: () => ({ effective: { subagents: {} }, sources: {} }), recordFor: async () => "", create: () => { throw new Error("no chat is made"); }, besideFacts: () => ({}), teamMark: () => ({}), cancelTurn: () => false }),
-      teams: /** @type {any} */ ({ find: (/** @type {unknown} */ k) => teamsList.find((t) => t.key === String(k ?? "")) || null, list: () => teamsList }),
-      registry: () => ({ list: () => [], modelChoice: async (/** @type {string} */ name) => ({ model: name, why: "" }), cardModels: () => [] }),
-      postTurn: async () => ({ status: 200, body: null }),
-      reach: { busy: () => false, post: async () => ({ status: 200, body: null }), steer: () => ({ ok: false }) },
-      remove: async () => {},
-      events: { publish: () => {} },
-      now: () => 0,
-      settleMs: 0,
-      places: /** @type {any} */ ({
-        own: async () => ({ ok: true, name: "flow-x", branch: "flow-x", folder: "H:/repo-flow-x", cwd: "H:/repo-flow-x", main: "H:/repo", place: "H:/repo", commit: "abc123" }),
-        bring: async () => ({ ok: false, error: "git restore exited 128" }),
-        takeBack: async (/** @type {any} */ m) => { back.push(m.folder); return null; },
-      }),
-    });
-    await assert.rejects(beside.fire("c1", { team: "builders", ask: "Your part: Build it.", by: "flow", flow: { id: "f1", box: "build" }, own: { name: "flow-x", bring: true } }), (/** @type {any} */ e) => e.status === 409 && e.bring === true && /could not be brought into its worktree: git restore exited 128/.test(e.message));
-    assert.deepEqual(back, ["H:/repo-flow-x"]);
   });
 
   // (fails before: yes — the held box's card and its sheet offered Retry, Skip and Stop alone, and the draft's switch was gone)
@@ -402,7 +410,7 @@ describe("a box whose Bring failed: Retry without my edits (bug 2)", () => {
       /** @type {any[]} */
       const calls = [];
       const routes = new Proxy({}, { get: (_, name) => (/** @type {any[]} */ ...args) => { calls.push([name, ...args]); return Promise.resolve({ ok: true, flow: f }); } });
-      const cards = createFlowCards({ rows: () => [f], cards: () => [], teams: () => [{ key: "tenx", name: "10x Engineer" }], press: (/** @type {any} */ fn) => fn(routes), openThread: () => {}, openTeam: () => {}, openFlow: () => {}, now: () => 0 }, { h: fakeH, place });
+      const cards = createFlowCards({ rows: () => [f], cards: () => [], press: (/** @type {any} */ fn) => fn(routes), openThread: () => {}, openFlow: () => {}, now: () => 0 }, { h: fakeH, place });
       return { cards, calls };
     };
     const f = flow();

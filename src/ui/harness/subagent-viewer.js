@@ -36,7 +36,7 @@ import { guestRow, headFigures, rowBadge, rowIcon, sideRow, stateBadge, taskOf }
 import { guestOn, makerMark, makerNamed, makerOf, subagentOn } from "./lib/makers.js";
 import { cap } from "../lib/accounts.js";
 import { guestOf, guestOwner, guestThread, guestWhy } from "./lib/guest-thread.js";
-import { toldWords, yourAsk } from "./lib/team.js";
+import { toldWords, yourAsk } from "./lib/agent-words.js";
 import { applyWords } from "./lib/stream.js";
 import { failureCard, failureWords } from "./lib/failure.js";
 import { cardsEl, keepOutputs, noticesEl } from "./conversation/timeline.js";

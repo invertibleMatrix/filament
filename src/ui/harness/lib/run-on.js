@@ -124,9 +124,11 @@ export const worksInFolder = (worksIn, folder) => (!worksIn?.make && worksIn?.pa
  * names (`worksInFolder`), and the mode the person picked for this chat — the switch's touch, else the board's held
  * change. None picked, none goes, and that machine's "New chats start in" holds, as a send here does
  * (session-start.js `sessionStartBody`). The board's effort and tuning go with the chat (`runOnTune`). What Run on
- * cannot carry there is refused in words, never dropped: a new worktree, which is made on this computer alone, and the
- * board's other held changes. A chat handed from a Space is refused too: its Space, here, hears how it went.
- * @param {{ worksIn?: any, held?: Record<string, any> | null, permTouched?: boolean, pickedPerm?: string | null, from?: { space?: string } | null }} chat
+ * cannot carry there is refused in words, never dropped: a new worktree, which is made on this computer alone, an
+ * orchestrator held for the chat, which that machine's Library may not hold (and a read-only one dropped would let the
+ * chat change files), and the board's other held changes. A chat handed from a Space is refused too: its Space, here,
+ * hears how it went.
+ * @param {{ worksIn?: any, held?: Record<string, any> | null, permTouched?: boolean, pickedPerm?: string | null, from?: { space?: string } | null, meta?: string | null }} chat
  * @param {string} folder  the Start's
  * @returns {{ folder: string, mode: string } | { words: string }}
  */
@@ -134,6 +136,8 @@ export function runOnStart(chat, folder) {
   if (chat.worksIn?.make)
     return { words: "Run on sends a folder that stands, and a new worktree is made on this computer alone: in Works in, pick This folder or a worktree that stands, or run the chat on This computer" };
   if (chat.from?.space) return { words: "A chat handed from a Space runs on this computer, where its Space hears how it went: run it on This computer" };
+  if (chat.meta || chat.held?.["model.meta"])
+    return { words: "Run on starts the chat there as a standard agent, and an orchestrator is picked for it: pick Standard agent in the model picker, or run the chat on This computer" };
   const held = Object.keys(chat.held || {}).filter((k) => k !== "loop.permissions" && !TUNED.has(k)).length;
   if (held)
     return { words: `Run on starts the chat there on your model and mode alone, and this Start holds ${held === 1 ? "another change" : `${held} other changes`} to its settings: reset ${held === 1 ? "it" : "them"}, or run the chat on This computer` };

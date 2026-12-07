@@ -1168,7 +1168,7 @@ describe("the loop publishes", () => {
 describe("a coding agent's artifact tool (agent-tools.js)", () => {
   const ctx = { cwd: "/p", upstream: "cli", chain: "c1", turn: null, graph: false };
   /** @param {any} store */
-  const toolsOver = (store) => createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: { get: () => null }, subagents: () => null, membersOf: () => null, artifacts: store, port: () => 4321, maxBytes: () => 1_000_000 });
+  const toolsOver = (store) => createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: { get: () => null }, subagents: () => null, artifacts: store, port: () => 4321, maxBytes: () => 1_000_000 });
 
   // (fails before: yes — a coding agent had no artifact tool)
   test("listed where its chat makes artifacts; a publish is the session's — or its helper's — at Filament's port, said on the run under the agent's own call (AFC-2, AFC-61)", async () => {

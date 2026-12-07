@@ -23,11 +23,10 @@ test("the rules, the first that matches winning", () => {
   assert.equal(kindOf({ setting: "folder", may: "copy" }), "worktree (6)", "never for one that runs in a copy: only the developer's launch gives it the folder");
   assert.equal(kindOf({ noRepo: true, engine: "acp" }), "folder (3)", "no repository, or none with a commit");
   assert.equal(kindOf({ engine: "acp", setting: "patch" }), "worktree (5)", "a coding agent, whatever the setting");
-  assert.equal(kindOf({ setting: "patch", may: "copy", checked: true, attempt: true, hooks: true }), "patch (4)", "the chat's Patch over the rest");
+  assert.equal(kindOf({ setting: "patch", may: "copy", checked: true, hooks: true }), "patch (4)", "the chat's Patch over the rest");
   assert.equal(kindOf({ setting: "worktree" }), "worktree (4)");
   assert.equal(kindOf({ may: "copy" }), "worktree (6)");
   assert.equal(kindOf({ checked: true }), "worktree (7)");
-  assert.equal(kindOf({ attempt: true }), "worktree (8)");
   assert.equal(kindOf({ hooks: true }), "worktree (9)");
 });
 

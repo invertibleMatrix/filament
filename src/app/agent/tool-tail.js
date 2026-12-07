@@ -126,6 +126,22 @@ export function createToolTails() {
     /** Whether words wait for the chat's agent's next answer. @param {string} chain */
     owes: (chain) => !!owed.get(chain)?.length,
     /**
+     * Takes back one waiting entry from `chain` before any answer took it (`owe`), without calling `said` or `dropped`:
+     * true where it was still waiting, false where an answer already took it (or `drop` let it go) — so a fallback wake
+     * path never sends the same words twice.
+     * @param {string} chain @param {Owed} o
+     */
+    cancel(chain, o) {
+      const list = owed.get(chain);
+      if (!list) return false;
+      const i = list.indexOf(o);
+      if (i < 0) return false;
+      const rest = list.filter((_, j) => j !== i);
+      if (rest.length) owed.set(chain, rest);
+      else owed.delete(chain);
+      return true;
+    },
+    /**
      * The words owed, taken for an answer that goes now: each `said`, or `dropped` where it came to nothing. "" where
      * none is. `sent`: whether the answer reached the agent, where the caller hears it — each is said or dropped then;
      * a way's name where it reached it another way (`Owed`'s `said`). `room`: the bytes of them the answer carries

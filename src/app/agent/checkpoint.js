@@ -15,12 +15,12 @@
  * a chat's turn; `steer` — how words reach its running turn: queued at it (Claude Code's queue), into it live (Codex's
  * turn/steer, Cursor's SDK, an ACP agent's steering), only once a step ended (`next`, Cursor's CLI), or not at all
  * while it runs (`none`, an ACP agent with no way in); null before its session is up. `envelopes`: it has Filament's
- * envelope tool. `lead`: it leads a team; `worker`: it is a sub-agent.
+ * envelope tool. `worker`: it is a sub-agent.
  * `hooks`: its session runs Filament's hook after each of its calls and as its turn would end, whose answers its model
  * reads as a hook's words (Claude Code's PostToolUse and Stop, k3) — known as its session is up. `prompts`: what goes
  * into its running turn goes as a prompt of its own that takes the turn over (Antigravity's), which its model reads as
  * the person's next message, whoever's words they are — known as its session is up.
- * @typedef {{ kind: "loop" | "coding", steer: "queued" | "live" | "next" | "none" | null, envelopes: boolean, lead: boolean, worker: boolean, hooks?: boolean, prompts?: boolean }} Reader
+ * @typedef {{ kind: "loop" | "coding", steer: "queued" | "live" | "next" | "none" | null, envelopes: boolean, worker: boolean, hooks?: boolean, prompts?: boolean }} Reader
  */
 /**
  * How the blocks reach the agent: `message` — on the model's copy of the message the moment rides (the loop's turn
@@ -40,8 +40,7 @@
  * it stands already (its compaction's own message, never another that holds the same words); `nudges`: what of where it
  * stands asks something of the turn (task-graph.js `whereNudges`), said alone where `whereHeld` leaves the rest out —
  * the summary said them as they stood at its compaction. `back`: what comes back after a compaction — at a turn's
- * start, the one a coding agent's compaction owed and its turn never heard (`owed`). `team`: a lead's team as it stands
- * (team-tools.js `teamNow`).
+ * start, the one a coding agent's compaction owed and its turn never heard (`owed`).
  * A tick's (task-graph.js `TickParts`): `answer`, what moved; `atOnce`; `next`; `now`, how the work stands or, all done,
  * the words that weigh it; then `started`, what Filament started of it, and `alsoOpen`, what else is open beside it.
  * `drift`: at a call, a sign that the agent drifts from its work (core/drift.js). `mode`: the chat's mode, where the
@@ -49,8 +48,8 @@
  * one the loop's request last told (core/date-words.js `dateToSay`). `quiet`: a stretch of steps with no words to the
  * person (core/quiet.js) — the loop's at a step's end, on its results; a coding agent's with Filament's words at its
  * next call once it fell due.
- * @typedef {{ exits?: string, mode?: string, date?: string, fileNews?: { text: string, names: string } | null, open?: string, sealed?: string,
- *   where?: string, whereHeld?: boolean, nudges?: string, back?: BackParts | null, owed?: boolean, handover?: string, team?: string,
+ * @typedef {{ exits?: string, mode?: string, meta?: string, date?: string, fileNews?: { text: string, names: string } | null, open?: string, sealed?: string,
+ *   where?: string, whereHeld?: boolean, nudges?: string, back?: BackParts | null, owed?: boolean, handover?: string,
  *   unplanned?: string, drift?: string, quiet?: string, memory?: string, answer?: string, next?: string, atOnce?: string, now?: string,
  *   alsoOpen?: string, started?: string, onTask?: string }} Facts
  */
@@ -59,19 +58,17 @@
 /** Every moment, in the order a turn meets them. */
 export const MOMENTS = /** @type {readonly Moment[]} */ (Object.freeze(["turn-start", "switch", "after-compact", "action", "tick", "note"]));
 
-/** The readers a chat has, by what they can take: the matrix's rows. @type {Readonly<Record<"loop" | "loopLead" | "loopWorker" | "claude" | "codex" | "cursorSdk" | "cursorCli" | "antigravity" | "acp" | "codingLead" | "codingWorker", Reader>>} */
+/** The readers a chat has, by what they can take: the matrix's rows. @type {Readonly<Record<"loop" | "loopWorker" | "claude" | "codex" | "cursorSdk" | "cursorCli" | "antigravity" | "acp" | "codingWorker", Reader>>} */
 export const READERS = Object.freeze({
-  loop: { kind: "loop", steer: "live", envelopes: true, lead: false, worker: false },
-  loopLead: { kind: "loop", steer: "live", envelopes: true, lead: true, worker: false },
-  loopWorker: { kind: "loop", steer: "live", envelopes: false, lead: false, worker: true },
-  claude: { kind: "coding", steer: "queued", envelopes: true, lead: false, worker: false },
-  codex: { kind: "coding", steer: "live", envelopes: true, lead: false, worker: false },
-  cursorSdk: { kind: "coding", steer: "live", envelopes: true, lead: false, worker: false },
-  cursorCli: { kind: "coding", steer: "next", envelopes: true, lead: false, worker: false },
-  antigravity: { kind: "coding", steer: "live", envelopes: true, lead: false, worker: false, prompts: true },
-  acp: { kind: "coding", steer: "none", envelopes: true, lead: false, worker: false },
-  codingLead: { kind: "coding", steer: "queued", envelopes: true, lead: true, worker: false },
-  codingWorker: { kind: "coding", steer: "queued", envelopes: false, lead: false, worker: true },
+  loop: { kind: "loop", steer: "live", envelopes: true, worker: false },
+  loopWorker: { kind: "loop", steer: "live", envelopes: false, worker: true },
+  claude: { kind: "coding", steer: "queued", envelopes: true, worker: false },
+  codex: { kind: "coding", steer: "live", envelopes: true, worker: false },
+  cursorSdk: { kind: "coding", steer: "live", envelopes: true, worker: false },
+  cursorCli: { kind: "coding", steer: "next", envelopes: true, worker: false },
+  antigravity: { kind: "coding", steer: "live", envelopes: true, worker: false, prompts: true },
+  acp: { kind: "coding", steer: "none", envelopes: true, worker: false },
+  codingWorker: { kind: "coding", steer: "queued", envelopes: false, worker: true },
 });
 
 /**
@@ -84,10 +81,9 @@ export const DIVERGENCE = Object.freeze([
   { id: "recent-files", moments: ["after-compact"], block: "back", part: "files", only: "loop", via: null, why: "the files the folded rounds used come back whole to the loop; a coding agent's own compaction keeps what it needs, and its tools read the rest again" },
   { id: "live-plan", moments: ["after-compact"], block: "back", part: "plan", only: "loop", via: null, why: "the loop's checklist comes back while it is live, unless a kept round shows it; a coding agent's own to-do list is its client's to keep, and Filament's checklist for it is on its task graph, which comes back" },
   { id: "folded-letters", moments: ["after-compact"], block: "back", part: "letters", only: "loop", via: null, why: "the loop knows which letters the rounds it folded opened, and names them; a coding agent's own compaction says nothing of what it folded — the envelopes still sealed are listed after it all the same" },
-  { id: "lead-ended", moments: ["after-compact"], block: "back", part: "ended", only: "loop", via: null, why: "the loop's lead hears which of its workers ended in what comes back (turn.js `reattach`, team-tools.js `endedWorkers`); a coding lead hears its team as it stands instead, after it (DIVERGENCE lead-team)" },
-  { id: "lead-team", moments: ["after-compact"], block: "team", part: null, only: "coding", via: null, why: "a coding lead hears its team as it stands after what comes back (team-tools.js `teamNow`): its compaction may have taken what its workers said; the loop's lead hears which of them ended inside what comes back (DIVERGENCE lead-ended)" },
   { id: "shell-exits-start", moments: ["turn-start", "switch"], block: "shell-exits", part: null, only: "loop", via: null, why: "a harness chat's background commands that ended while no turn ran are told with the message that begins the next, before either kind of agent runs (sessions/service.js), and a coding agent's that end while its turn runs go into it (agent/commands.js) — a sub-agent's into its own run; the loop's start takes what is left unseen: an outside client's shells, a sub-agent's own" },
   { id: "mode-start", moments: ["turn-start", "switch"], block: "mode", part: null, only: "loop", via: null, why: "the loop hears the chat's mode at its turn's start wherever its request last said otherwise — Read-only, or its end — and again once a compaction took the words, never in its system prompt, which the provider's cache keeps as it was; a coding agent hears the same words in the context that stands for its session (acp/prompt.js `modeBlocks`), said again after its own compaction (context.js `agentCompacted`)" },
+  { id: "meta-start", moments: ["turn-start", "switch"], block: "meta", part: null, only: "loop", via: null, why: "the loop hears an orchestrator preset's instructions at its turn's start wherever its request last said otherwise — on entry, persona switch, exit, and again once a compaction took the block — never in its system prompt, which the provider's cache keeps as it was; a coding agent hears the same words in the context that stands for its session (acp-turn.js `role` / `roleGone`), updated on switch or exit and said again after its own compaction (context.js `agentCompacted`)" },
   { id: "date-change", moments: ["turn-start", "switch", "action"], block: "date", part: null, only: "loop", via: null, why: "the loop's Environment section states the day its session began and never moves, so the loop is told a later day at its turn's start, or on a step's results where its start could not keep the note, once each day and again after a compaction took it; Claude Code, Codex and Antigravity tell their own models the new day themselves, and any other coding agent hears it in the context that stands for its session (agent-context.js `dateBlock`, after the environment its capture states), said once each day and again after its own compaction" },
   { id: "file-news-names", moments: ["turn-start", "switch"], block: "file-news", part: null, only: null, via: null, why: "the loop hears what changed in each file; a coding agent hears the files' names and how many lines changed, and reads them again with its own tools (Claude Code also notes a file it read that changed)" },
   { id: "owed-back", moments: ["turn-start"], block: "back", part: null, only: "coding", via: null, why: "a coding agent that compacted its own context with nothing said after — it took no step Filament could send words in at, or it compacted outside a turn — is owed what comes back with its next turn's first prompt, in place of what is open and, where the block carries its task graph, of where it stands; the loop's fold says what comes back in the request it folds in, so its turn's start owes none" },
@@ -99,13 +95,13 @@ export const DIVERGENCE = Object.freeze([
 /** The blocks of each moment, in the order the agent hears them. */
 const ORDER = Object.freeze({
   // What of where it stands asks something of the turn goes in its place where a summary's head holds it (`whereHeld`).
-  // The chat's mode first after the message, as it stands over all the turn does, then the day.
-  "turn-start": ["shell-exits", "mode", "date", "file-news", "back", "still-open", "sealed", "where", "nudges"],
+  // The chat's mode first after the message, as it stands over all the turn does, then any active orchestrator persona, then the day.
+  "turn-start": ["shell-exits", "mode", "meta", "date", "file-news", "back", "still-open", "sealed", "where", "nudges"],
   // A move to the loop tells its own commands that ended, as any start of its turn does (sw-loop).
-  switch: ["shell-exits", "mode", "date", "file-news", "handover", "sealed"],
+  switch: ["shell-exits", "mode", "meta", "date", "file-news", "handover", "sealed"],
   // The loop's fold tells its commands that exited after the summary, as any round's boundary does (loop.js
   // `tellShells`); a coding agent's come into its turn as they end (agent/commands.js): no block of the compaction's.
-  "after-compact": ["back", "team", "sealed"],
+  "after-compact": ["back", "sealed"],
   // What is still open, where a change waited long in the turn with nothing said of it, and the envelopes still sealed,
   // where one waited sealed so, to an agent that opens them (still-open.js `waited`): what
   // stands first, then what the call met, then what the steps up to it left the person without. The loop says the day and
@@ -120,10 +116,10 @@ const ORDER = Object.freeze({
 const FACT = Object.freeze({
   "shell-exits": "exits",
   mode: "mode",
+  meta: "meta",
   date: "date",
   "file-news": "fileNews",
   back: "back",
-  team: "team",
   "still-open": "open",
   sealed: "sealed",
   where: "where",
@@ -144,14 +140,12 @@ const FACT = Object.freeze({
 
 /**
  * Whether `reader` hears block `id` at `moment` at all: a block one kind alone hears (DIVERGENCE) is that kind's, the
- * envelopes' words are for an agent with the envelope tool, and a team's words for its lead. A checklist on the graph is
- * never a lead's (graph-runner.js `plan`), so its tick is composed for every reader alike.
+ * envelopes' words are for an agent with the envelope tool. A checklist's tick is composed for every reader alike.
  * @param {Moment} moment @param {Reader} reader @param {string} id @param {Facts} facts
  */
 const hears = (moment, reader, id, facts) => {
   if (DIVERGENCE.some((d) => d.only && !d.part && d.only !== reader.kind && d.block === id && d.moments.includes(moment))) return false;
   if (id === "sealed" && !reader.envelopes) return false;
-  if (id === "team" && !reader.lead) return false;
   // What comes back after a compaction a coding agent never heard rides its next turn's start in place of what it says
   // anew there (FabeleHelper's of 11-10: nothing twice): what is open, and where it stands where the block carries its
   // graph. The envelopes still sealed are no part of it, and are said after it.

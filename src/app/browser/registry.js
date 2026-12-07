@@ -6,9 +6,7 @@
 // its first call and named for it in the pane. An agent's calls work on its own shown tab, and its `tabs` lists, shows
 // and closes its own; the tab the pane shows is the developer's (AT-D3), so showing another agent's tab there moves no
 // agent's work. Take over holds every agent of the chat, and the developer's yes to a site holds for all of them
-// (AT-D4); a team's lead's yes to one of its workers holds for that team's workers alone — an AI's yes is no yes for
-// the chat's other agents, the lead itself among them (the bug hunt of 10-30, LOOP-2). At eight tabs a
-// new one closes the tab used longest ago of another sub-agent that is not working and is not shown, said to it (AT-D5).
+// (AT-D4). At eight tabs a new one closes the tab used longest ago of another sub-agent that is not working and is not shown, said to it (AT-D5).
 // A tab nobody used for half an hour closes while its chat's agents rest, said to its agent (`TAB_IDLE_MS`). A call is
 // the driver's commands (driver.js) and comes back as the words the model reads: what the page did meanwhile first (a
 // dialog, a tab it opened, the developer's take-over ended), then what the call did, then — after a navigation or an
@@ -157,11 +155,11 @@ export function inputCommand(ev) {
  *   an agent's place in the chat's browser: its shown tab, its pages that went with their host and the opening of them
  *   again under way, what is to be said to it at its next call, what it does now, and — while a call of its runs —
  *   the tab it works on (`on`, once it reached one) and whether the session's rules let the browser read a page
- * @typedef {{ chain: string, tabs: Tab[], seats: Map<string, Seat>, view: string | null, taken: { at: number, hand: boolean } | null, takes: number, sites: Set<string>, teams: Map<string, { name: string, sites: Set<string> }>, droveAt: number, last: Said | null, watchers: Set<Watcher>, cast: Cast, pressed: Pressed | null }} ChatBrowser
+ * @typedef {{ chain: string, tabs: Tab[], seats: Map<string, Seat>, view: string | null, taken: { at: number, hand: boolean } | null, takes: number, sites: Set<string>, droveAt: number, last: Said | null, watchers: Set<Watcher>, cast: Cast, pressed: Pressed | null }} ChatBrowser
  *   `view`: the tab the pane shows, where the developer or an agent's `tabs select` chose one; `taken`: the developer
  *   holds it — by hand, from the page's own Take over (BS3), or from the pane's bar; `takes`: how many times the
  *   developer took it over, so a batch knows of a take-over given back within one of its steps; `sites`: those the
- *   developer said yes to; `teams`: those a team's lead said yes to, by the team's key, for its workers; `droveAt`:
+ *   developer said yes to; `droveAt`:
  *   when an agent's call last ran, on any tab (each tab's own `drove` is the pane's veil's); `last`: what the newest
  *   call did, and whose it was;
  *   `watchers`: the pages that watch it live, and `cast` what the app casts them; `pressed`: a button the person
@@ -181,8 +179,6 @@ export function inputCommand(ev) {
  * @typedef {(site: string, page: string) => boolean} MayAct  whether a step may act on a site — on the page it acts
  *   on, which the rules read — as the gate and the rules would judge it now
  * @typedef {{ id: string, name: string }} SeatOf  a sub-agent's seat: its id, and the name the pane gives its tabs
- * @typedef {{ key: string, name: string }} TeamOf  a team's workers, whose lead's yes holds for them: its key, and the
- *   name the pane says it by
  * @typedef {{ words: string, by?: string }} Said  a call's words, and the sub-agent's name where it was one's
  * @typedef {{ busy: { words: string, at: number, by?: string } | null, droveAt: number | null, taken: boolean, available: boolean, last: Said | null }} Use
  *   what a chat's agents do with its browser now, as `stateOf` says it: the call at work, when one last ran, whether
@@ -221,7 +217,7 @@ export function createBrowsers({ host, now = Date.now, log = () => {}, looks = (
   const chatOf = (chain) => {
     let b = chats.get(chain);
     if (!b) {
-      b = { chain, tabs: [], seats: new Map(), view: null, taken: null, takes: 0, sites: new Set(), teams: new Map(), droveAt: 0, last: null, watchers: new Set(), cast: { tab: null, host: null, on: false, why: "", frame: null }, pressed: null };
+      b = { chain, tabs: [], seats: new Map(), view: null, taken: null, takes: 0, sites: new Set(), droveAt: 0, last: null, watchers: new Set(), cast: { tab: null, host: null, on: false, why: "", frame: null }, pressed: null };
       chats.set(chain, b);
     }
     return b;
@@ -264,12 +260,11 @@ export function createBrowsers({ host, now = Date.now, log = () => {}, looks = (
    */
   const lookOf = (b, s) => s.look || ((page) => looks(b.chain, page));
   /**
-   * A site's yes taken back from the chat: the developer's, and every team's lead's — a team left with none goes.
+   * A site's yes taken back from the chat.
    * @param {ChatBrowser} b @param {string} site
    */
   const forget = (b, site) => {
     b.sites.delete(site);
-    for (const [key, t] of b.teams) if (t.sites.delete(site) && !t.sites.size) b.teams.delete(key);
   };
   /** Words kept for a seat's agent's next call, the newest of them. @param {Seat} s @param {string} words */
   const note = (s, words) => {
@@ -987,27 +982,20 @@ export function createBrowsers({ host, now = Date.now, log = () => {}, looks = (
     return (b && s && (s.away.find((p) => p.shown)?.url || activeTab(b, s)?.driver.url || s.away.at(-1)?.url)) || "";
   };
   /**
-   * Whether an agent may act on a site without asking: the developer said yes to it for the chat, or — for a team's
-   * worker (`team`) — its lead said yes to it for that team.
-   * @param {string} chain @param {string} site @param {TeamOf | null} [team]
+   * Whether an agent may act on a site without asking: the developer said yes to it for the chat.
+   * @param {string} chain @param {string} site
    */
-  const allowed = (chain, site, team = null) => {
+  const allowed = (chain, site) => {
     const b = chats.get(String(chain));
-    return !!site && !!b && (b.sites.has(site) || (!!team && !!b.teams.get(String(team.key))?.sites.has(site)));
+    return !!site && !!b && b.sites.has(site);
   };
   /**
-   * A yes for a site, kept for the chat: the developer's for every agent of it, a team's lead's (`team`) for that team's
-   * workers alone.
-   * @param {string} chain @param {string} site @param {TeamOf | null} [team]
+   * A yes for a site, kept for the chat: the developer's, for every agent of it.
+   * @param {string} chain @param {string} site
    */
-  const allow = (chain, site, team = null) => {
+  const allow = (chain, site) => {
     if (!site) return;
-    const b = chatOf(String(chain));
-    if (!team) return void b.sites.add(site);
-    const key = String(team.key);
-    const t = b.teams.get(key) || { name: String(team.name || key), sites: new Set() };
-    t.sites.add(site);
-    b.teams.set(key, t);
+    chatOf(String(chain)).sites.add(site);
   };
 
   /**
@@ -1087,20 +1075,14 @@ export function createBrowsers({ host, now = Date.now, log = () => {}, looks = (
     allow,
     /**
      * The chat's browser as one of its agents drives it (the loop's `browser`, a coding agent's call over Filament's
-     * MCP server): the page its tab shows, whether it may act on a site without asking, and a yes kept — the
-     * developer's for the chat; its lead's (`lead`) for its team's workers alone, and for nobody where it is in no team.
-     * `team`: its team, which its question names.
+     * MCP server): the page its tab shows, whether it may act on a site without asking, and the developer's yes
+     * kept for the chat.
      * @param {string} chain @param {SeatOf | null} seat  a sub-agent's, or the chat's own agent's
-     * @param {TeamOf | null} team  a team's worker's team
      */
-    forAgent: (chain, seat, team) => ({
+    forAgent: (chain, seat) => ({
       page: () => pageOf(chain, seat),
-      allowed: (/** @type {string} */ site) => allowed(chain, site, team),
-      allow: (/** @type {string} */ site, lead = false) => {
-        if (!lead) allow(chain, site);
-        else if (team) allow(chain, site, team);
-      },
-      team,
+      allowed: (/** @type {string} */ site) => allowed(chain, site),
+      allow: (/** @type {string} */ site) => allow(chain, site),
     }),
     /** @param {string} chain @param {string} site */
     forbid: (chain, site) => {
@@ -1142,8 +1124,6 @@ export function createBrowsers({ host, now = Date.now, log = () => {}, looks = (
         hand: !!b?.taken?.hand,
         droveAt: b?.droveAt || null,
         sites: b ? [...b.sites].sort() : [],
-        // A team's lead's yes, each with the team its workers are: one the developer said yes to for the chat is there.
-        teamSites: b ? [...b.teams.values()].flatMap((t) => [...t.sites].filter((site) => !b.sites.has(site)).map((site) => ({ site, team: t.name }))).sort((x, y) => x.site.localeCompare(y.site) || x.team.localeCompare(y.team)) : [],
         busy,
         last: b?.last || null,
         lastUrl: (b && (b.seats.get(MAIN)?.away.find((p) => p.shown) || b.seats.get(MAIN)?.away.at(-1))?.url) || "",
@@ -1283,7 +1263,7 @@ export function createBrowsers({ host, now = Date.now, log = () => {}, looks = (
         if (b.pressed && b.pressed.by === w) letGo(b);
         recast(b);
         // A chat watched and never used keeps nothing here: a page may name any chat.
-        if (chats.get(b.chain) === b && !b.watchers.size && !b.tabs.length && !b.seats.size && !b.sites.size && !b.teams.size && !b.taken && !b.droveAt) chats.delete(b.chain);
+        if (chats.get(b.chain) === b && !b.watchers.size && !b.tabs.length && !b.seats.size && !b.sites.size && !b.taken && !b.droveAt) chats.delete(b.chain);
       };
     },
     /**

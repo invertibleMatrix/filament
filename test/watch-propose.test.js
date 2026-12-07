@@ -126,7 +126,7 @@ function worldOf() {
   /** Where a call of Filament's loop stands. @param {string} [chain] @param {Record<string, any>} [o] @returns {import("../src/app/agent/space.js").SpaceAt} */
   const atOf = (chain = "c1", o = {}) => ({ store: spaces, project: "p1", chain, name: null, ...readerNames({ nameOf, apart }, chain), on: () => true, modelOf: deps.modelOf, routines: deps.routines, runOf: deps.runOf, chatsOf, placeIn: deps.placeIn, toolReads: deps.toolReads, ...o });
   /** A coding agent's door: Filament's MCP server's own call. */
-  const mcp = createAgentTools(/** @type {any} */ ({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: { get: () => null }, subagents: () => null, membersOf: () => null, space: deps }));
+  const mcp = createAgentTools(/** @type {any} */ ({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: { get: () => null }, subagents: () => null, space: deps }));
   /** @param {any} c @param {string} [chain] */
   const viaMcp = (c, chain = "c1") => mcp.call("space", c, /** @type {any} */ ({ cwd: root, chain, permit: null }));
   const routine = (/** @type {string} */ id) => /** @type {import("../src/core/routines.js").Routine} */ (spaces.get("p1").routines.find((r) => r.id === id));
@@ -650,7 +650,7 @@ function guideWorld() {
   const deps = { store: spaces, projectOf: () => "p1", nameOf, on: () => true, routines: /** @type {any} */ ({ runNow: async () => "", arm: () => {} }), runOf: () => null, guidance };
   /** @param {string} chain @param {Record<string, any>} [o] @returns {import("../src/app/agent/space.js").SpaceAt} */
   const atOf = (chain, o = {}) => ({ store: spaces, project: "p1", chain, name: null, ...readerNames({ nameOf }, chain), on: () => true, runOf: () => null, guidance, ...o });
-  const mcp = createAgentTools(/** @type {any} */ ({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: { get: () => null }, subagents: () => null, membersOf: () => null, space: deps }));
+  const mcp = createAgentTools(/** @type {any} */ ({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: { get: () => null }, subagents: () => null, space: deps }));
   /** @param {any} c @param {string} chain */
   const viaMcp = (c, chain) => mcp.call("space", c, /** @type {any} */ ({ cwd: "/r", chain, permit: null }));
   const kept = () => spaces.guidance("p1").map((g) => [g.from, g.to, g.text, g.state, g.how ?? null]);

@@ -591,7 +591,7 @@ describe("the pictures you send (V4-D301)", () => {
     const refused = /** @type {any} */ (steerEl({ ...s, refused: "images are not supported" }));
     assert.ok(refused.querySelector(".u-shots.refused img.tool-shot"), "dimmed, with the provider's words on its tip");
     const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
-    assert.match(app, /const files = images\.length \|\| team\.named\.length \? \{ files: \[\.\.\.team\.named, \.\.\.images\.map\(\(p\) => p\.name\)\], shots: \[\.\.\.team\.named\.map\(\(\) => null\), \.\.\.images\.map\(\(p\) => \(SENT_TYPES\.has\(p\.mediaType\) \? \{ src: `data:\$\{p\.mediaType\};base64,\$\{p\.data\}` \} : null\)\)\] \} : \{\};/, "the echo carries the page's bytes, the four raster types only");
+    assert.match(app, /const files = images\.length \? \{ files: images\.map\(\(p\) => p\.name\), shots: images\.map\(\(p\) => \(SENT_TYPES\.has\(p\.mediaType\) \? \{ src: `data:\$\{p\.mediaType\};base64,\$\{p\.data\}` \} : null\)\) \} : \{\};/, "the echo carries the page's bytes, the four raster types only");
   });
 
   test("the live turn keeps each attachment's kind; the viewer opens a picture held in the page in a new tab as a file", () => {

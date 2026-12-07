@@ -177,9 +177,7 @@ const ASK_IDS = new WeakMap();
  * Where Filament's own tools stand for a turn (HarnessV3-ACP AC4-2, AC4-5): the session it runs in (memory's chain, else
  * the session the request belongs to, where memory left it out or its prepare failed before it opened the turn) and
  * that session's turn as memory keeps it, whether it has the task graph, whether the turn is a graph task's sub-agent's,
- * which ends with its `report` (AC6-1), the id of a team's worker whose lead reads along, which asks it with ask_lead
- * (`asksLead`, HarnessV3-TaskGraph-v2 TG2-D49), and whether its agent leads the session's team, with the team's tools
- * (AC6-3), and whether its chat shows the agent's visuals (`visuals`, HarnessV4_Visuals_Plan E16) — `by` the
+ * which ends with its `report` (AC6-1), and whether its chat shows the agent's visuals (`visuals`, HarnessV4_Visuals_Plan E16) — `by` the
  * sub-agent whose run it is and which of its exchanges, which they are kept under — and makes its artifacts
  * (`artifacts`, HarnessV4_Artifacts_Plan E18), a version of which names the model the turn asked for (`model`).
  * `callOf`: the agent's own call a
@@ -200,7 +198,7 @@ const ASK_IDS = new WeakMap();
  * agent's pictures are kept on the session `chain` names while it runs. `spaceOn`: the chat's project has a Space, made
  * and switched on, now (the owner's of 11-08, h3), whose coming or going opens the session again with its tool. `space`:
  * false where a sub-agent's card goes without the Space (SA2).
- * @typedef {{ chain: string | null, turn: string | null, graph: boolean, report?: boolean, asksLead?: string, team?: boolean, reads?: boolean, confined?: boolean, leftOut?: boolean, memoryWorks?: boolean, rowless?: boolean, visuals?: boolean, artifacts?: boolean, spaceOn?: boolean, space?: false, model?: string, by?: { id: string, exchange: number, name?: string, team?: { key: string, name: string } },
+ * @typedef {{ chain: string | null, turn: string | null, graph: boolean, report?: boolean, confined?: boolean, leftOut?: boolean, memoryWorks?: boolean, rowless?: boolean, visuals?: boolean, artifacts?: boolean, spaceOn?: boolean, space?: false, model?: string, by?: { id: string, exchange: number, name?: string },
  *   callOf?: (name: string) => Promise<{ id: string, round: number } | null>, callIsOwn?: (name: string) => Promise<boolean | null>,
  *   served?: (name: string, input: unknown) => void,
  *   hookAnswer?:(event: string, payload: any, o?: HookHold) => Promise<object>, askAnswer?: (payload: any, o?: HookHold) => Promise<{ text: string, why: string, how?: "vetoed" | "refused" } | null>,
@@ -359,7 +357,7 @@ const ASK_IDS = new WeakMap();
  * always-allow (HarnessV4_Space_Plan SG-D13), as `describeRule` says it; `always`: the agent offers only to always
  * allow it, so what would run asks, and its card says the grant stays with the agent. `text`: a refusal in the words
  * Filament's own loop gives its model for it ("Not run: …"), where the loop says one. `told`: the turn tells its agent
- * a refusal's words itself, by a note of Filament's (a worker's fence, `onStray`; its plan held, `onHeld`), so nothing
+ * a refusal's words itself, by a note of Filament's (a worker's fence, `onStray`), so nothing
  * else need carry them. `outside`: a yes to writes the gate asked about as outside the chat's folder, which lets each
  * past the fence (A2b).
  * @typedef {{ verdict: "run" | "refuse" | "ask", mode: string, how: string, notes: string[], why?: string, text?: string, told?: true, tool?: string, outside?: true,
@@ -371,8 +369,7 @@ const ASK_IDS = new WeakMap();
 /**
  * How the harness's own turn judges what its agent asks to do (AC3-2, AC-D13): `judge` the calls under the session's
  * rules and its switch as they stand, `allowed` the person's yes to them — judged again, and counted towards the
- * project's always-allow — or a worker's lead's yes (`by: "lead"`, HarnessV3-TaskGraph-v2 TG2-D41), judged again
- * the same and counted towards nothing; `mode` the switch's mode now, for an agent whose sandbox follows it as a turn
+ * project's always-allow; `mode` the switch's mode now, for an agent whose sandbox follows it as a turn
  * starts (Codex). `root`: the agent's folder, where a command is read for whether it only reads. `look`: a review
  * rule's second look starts on the request that asks (HarnessV4_Space_Plan S3b); `unlook` stops it once answered.
  * `rulesAsk`: the ask or review rule that speaks for the calls, whatever the mode (a command on another machine).
@@ -381,7 +378,7 @@ const ASK_IDS = new WeakMap();
  * of the switch for the next verdict's notes. `onlyReads`: whether each of the calls is one the gate runs
  * in every mode as only reading — a command read so, an MCP tool its agent says reads —, whatever the rules say of it.
  * @typedef {{ judge: (calls: LoopCall[], root: string, o?: { always?: boolean, peek?: boolean }) => Judgement,
- *   allowed: (calls: LoopCall[], root: string, o?: { by?: "lead", always?: boolean }) => Judgement, mode: () => string,
+ *   allowed: (calls: LoopCall[], root: string, o?: { always?: boolean }) => Judgement, mode: () => string,
  *   rulesAsk?: (calls: LoopCall[], root: string) => string | null, onlyReads?: (calls: LoopCall[], root: string) => boolean,
  *   look?: (about: import("../../core/second-look.js").LookAbout) => import("../../core/second-look.js").LookRef,
  *   unlook?: (look: import("../../core/second-look.js").LookRef | null) => void }} Permits
@@ -1513,7 +1510,7 @@ export class TurnBridge {
    * runs it as it would have; with no turn at work, nothing stands for the person, and it is refused.
    * @param {string} door @param {{ id: string, name: string }} agent @param {LoopCall[]} calls @param {string} what
    * @param {{ signal?: AbortSignal | null }} [o]
-   * @returns {Promise<{ asked: boolean, by?: "lead" }>}
+   * @returns {Promise<{ asked: boolean }>}
    */
   async permitOn(door, agent, calls, what, o = {}) {
     const live = [...this.live].find((t) => !t.done && !!door && t.toolsAt?.door === door) || null;
@@ -1546,11 +1543,10 @@ export class TurnBridge {
    *   `onAsk`: told as the card goes up, with it; `hears`: the agent hears the answer's words itself (a pre-tool hook
    *   holds the ask, k2), so nobody need tell it them after (agent-worker.js `workerAsker`) — till the hook hands the
    *   card on (asks.js `cardHandedOver`)
-   * @returns {Promise<{ outcome: "run" | "refused" | "declined" | "cancelled", mode: string, why?: string, text?: string, words?: string, asked?: boolean, outside?: true, by?: "lead", told?: true }>}
-   *   `asked`: it ran on the person's yes — or, `by: "lead"`, on a worker's lead's, as `declined` is its lead's no with
-   *   `by: "lead"`; `outside`: that yes was to writes outside the chat's folder (`Judgement`'s); `text`: a refusal
+   * @returns {Promise<{ outcome: "run" | "refused" | "declined" | "cancelled", mode: string, why?: string, text?: string, words?: string, asked?: boolean, outside?: true, told?: true }>}
+   *   `asked`: it ran on the person's yes; `outside`: that yes was to writes outside the chat's folder (`Judgement`'s); `text`: a refusal
    *   in the words Filament's own loop gives its model for it, where there are any — the switch's (`Judgement`'s), or
-   *   what a no of nobody's said instead (a sub-agent's: `unattendedAsk`); `words`: what the person, or the lead, said
+   *   what a no of nobody's said instead (a sub-agent's: `unattendedAsk`); `words`: what the person said
    *   with their no; `told`: the turn tells its agent why itself, by a note of its own (the switch's `Judgement`, or
    *   its asker's answer)
    */
@@ -1596,9 +1592,7 @@ export class TurnBridge {
       say({ type: "note", text: `permission: ${agent}'s request to ${what} — not answered` });
       return { outcome: "cancelled", mode: first.mode };
     }
-    // A worker's lead answers as the person does, in its own name (HarnessV3-TaskGraph-v2 TG2-D41).
-    const byLead = /** @type {any} */ (answer).by === "lead";
-    // What was said with a no: the person's or its lead's words, or what a no of nobody's says instead — and whether
+    // What was said with a no: the person's words, or what a no of nobody's says instead — and whether
     // its asker told the agent them itself (`told`).
     const words = String(answer.answers?.permission?.words ?? "").trim();
     const told = answer.told ? { told: /** @type {const} */ (true) } : {};
@@ -1610,39 +1604,39 @@ export class TurnBridge {
         const why = answer.lapsed ? `Filament, as ${answer.reason},` : first.always ? `Filament, as the agent offered only an always-allow and ${answer.reason},` : `${first.mode} mode, where ${answer.reason},`;
         return { outcome: "refused", mode: first.mode, why, ...(words ? { text: words } : {}), ...told };
       }
-      say({ type: "note", text: `permission: ${agent}'s request to ${what} — ${byLead ? "its lead declined" : "the person declined"}` });
-      return { outcome: "declined", mode: first.mode, ...(words ? { words } : {}), ...(byLead ? { by: /** @type {const} */ ("lead") } : {}), ...told };
+      say({ type: "note", text: `permission: ${agent}'s request to ${what} — the person declined` });
+      return { outcome: "declined", mode: first.mode, ...(words ? { words } : {}), ...told };
     }
-    const yes = permits.allowed(calls, root, { ...(byLead ? { by: /** @type {const} */ ("lead") } : {}), ...(first.always ? { always: true } : {}) });
+    const yes = permits.allowed(calls, root, first.always ? { always: true } : {});
     record(yes, `${agent}'s request to ${what}`);
     for (const o of yes.offers || []) {
       say({ type: "permission-offer", tool: o.tool, shape: o.shape, count: o.count, itemId: o.itemId });
       say({ type: "note", text: `permission: an always-allow for "${o.text}" was offered (memory item ${o.itemId}, inferred)` });
     }
-    return yes.verdict === "run" ? { outcome: "run", mode: yes.mode, asked: true, ...(yes.outside ? { outside: /** @type {const} */ (true) } : {}), ...(byLead ? { by: /** @type {const} */ ("lead") } : {}) } : refused(yes);
+    return yes.verdict === "run" ? { outcome: "run", mode: yes.mode, asked: true, ...(yes.outside ? { outside: /** @type {const} */ (true) } : {}) } : refused(yes);
   }
   /**
    * Permission for one of Filament's own tools that acts for the agent in a harness chat — the browser
    * (HarnessV4_AgentTools_Plan AT-D7): its calls judged by the session's switch as the loop's are (`judged`), the
    * permission card where it asks. With no turn of the chat running nothing stands for the person, and it is refused.
    * A refusal throws its reason as its message, and as `words` what the agent's model reads of it.
-   * `asked`: it runs on the person's yes — `by: "lead"`, on a worker's lead's, which holds for its team alone.
+   * `asked`: it runs on the person's yes.
    * `signal`: the call's own, which withdraws its card: the agent no longer waits on the call, so no answer of the
    * person's runs it unseen.
    * @param {LiveTurn | null | undefined} turn @param {any} upstream @param {LoopCall[]} calls @param {string} what
    * @param {{ signal?: AbortSignal | null }} [o]
-   * @returns {Promise<{ asked: boolean, by?: "lead" }>}
+   * @returns {Promise<{ asked: boolean }>}
    */
   async permitCalls(turn, upstream, calls, what, { signal = null } = {}) {
     if (!turn || turn.done || !turn.permits)
       throw Object.assign(new Error("no turn of the harness chat runs to judge it, so Filament did not run it"), { code: -32000 });
     const agent = String(upstream?.name || upstream?.id || "the agent").replace(" (agent via ACP)", "");
     const j = await this.judged(turn, calls, { agent, what, call: null, signal });
-    if (j.outcome === "run") return { asked: j.asked === true, ...(j.by ? { by: j.by } : {}) };
+    if (j.outcome === "run") return { asked: j.asked === true };
     const why = j.outcome === "refused" ? `${j.why} refused it` : j.outcome === "declined" ? "the person declined it" : "the question was not answered";
     // Its message the reason; `words`, what the agent's model reads of it, as the loop's reads it: a refusal in its own
     // words where it has them (Read-only's, TL-17), a no with the person's words in theirs.
-    const words = j.outcome === "refused" && j.text ? j.text : j.outcome === "declined" && j.words ? declinedWords(j.words, j.by) : `Not run: ${why}.`;
+    const words = j.outcome === "refused" && j.text ? j.text : j.outcome === "declined" && j.words ? declinedWords(j.words) : `Not run: ${why}.`;
     throw Object.assign(new Error(why), { code: -32000, words });
   }
   /**

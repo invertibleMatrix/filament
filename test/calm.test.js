@@ -132,19 +132,19 @@ describe("settings are labelled in words (LD-D10, F16)", () => {
 
   // (fails before: yes — L3: the rows were labelled maxRounds, compaction.thresholdPercent, in mono)
   test("the settings rows: the words, then the short key in mono; a compact row shows its words alone", () => {
-    const full = knobLabel("engine.lookSeconds", "Look seconds", false, fakeH);
+    const full = knobLabel("memory.turnTokens", "Turn tokens", false, fakeH);
     assert.equal(full.attrs.class, "knob-label");
-    assert.equal(full.attrs.title, "engine.lookSeconds", "the dotted path stays on the tooltip");
-    assert.equal(textOf(full), "Look seconds|lookSeconds");
+    assert.equal(full.attrs.title, "memory.turnTokens", "the dotted path stays on the tooltip");
+    assert.equal(textOf(full), "Turn tokens|turnTokens");
     assert.equal(full.kids[1].attrs.class, "knob-key");
     assert.deepEqual(knobLabel("memory.enabled", "Enabled", false, fakeH).kids, ["Enabled"]);
-    assert.deepEqual(knobLabel("engine.lookSeconds", "Look seconds", true, fakeH).kids, ["Look seconds"]);
+    assert.deepEqual(knobLabel("memory.turnTokens", "Turn tokens", true, fakeH).kids, ["Turn tokens"]);
     // The row as the page draws it (it takes a stand-in `h` since HarnessV3-AtHome AH-D7): its label leads the line.
-    const k = /** @type {any} */ ({ ...KNOBS["engine.lookSeconds"], live: true });
-    const labelIn = (/** @type {any} */ view) => knobRow("engine.lookSeconds", k, {}, { change() {} }, { mode: "session", flat: {}, sources: {}, own: "session", ...view }, /** @type {any} */ (fakeH)).kids[0].kids[0];
-    assert.equal(textOf(labelIn({})), "Look seconds|lookSeconds", "the setting's own words, then its key");
-    assert.equal(textOf(labelIn({ label: "Workers at once" })), "Workers at once|lookSeconds", "a widget's own words, else the setting's");
-    assert.equal(textOf(labelIn({ density: "compact" })), "Look seconds", "a compact row: the words alone");
+    const k = /** @type {any} */ ({ ...KNOBS["memory.turnTokens"], live: true });
+    const labelIn = (/** @type {any} */ view) => knobRow("memory.turnTokens", k, {}, { change() {} }, { mode: "session", flat: {}, sources: {}, own: "session", ...view }, /** @type {any} */ (fakeH)).kids[0].kids[0];
+    assert.equal(textOf(labelIn({})), "Turn tokens|turnTokens", "the setting's own words, then its key");
+    assert.equal(textOf(labelIn({ label: "Recall per turn" })), "Recall per turn|turnTokens", "a widget's own words, else the setting's");
+    assert.equal(textOf(labelIn({ density: "compact" })), "Turn tokens", "a compact row: the words alone");
     assert.match(src("ui/lib/settings/settings.css"), /\.knob-key \{[^}]*font-family: var\(--mono\)/, "the key in mono");
     for (const f of ["ui/lib/settings/settings.css", "ui/harness/aqua.css", "ui/harness.css"]) {
       assert.equal(/\.knob-label \{[^}]*font-family/.test(src(f)), false, `${f}: the words in the page's own face`);
@@ -180,24 +180,25 @@ describe("settings are labelled in words (LD-D10, F16)", () => {
       if (parts.some((p) => p.code)) coded++;
       if (/\bnull\b/.test(/** @type {any} */ (k).doc) && /not set/i.test(docWords(/** @type {any} */ (k).doc))) unset++;
     }
-    // Enough of each to say the loop read real ones (four say null since the owner's rules of 10-31 took /trim's knobs).
-    assert.ok(coded >= 5 && unset >= 4, `${coded} with code, ${unset} that said null`);
+    // Enough of each to say the loop read real ones (four say null since the owner's rules of 10-31 took /trim's knobs;
+    // two hold code since the engine's knobs went with Teams).
+    assert.ok(coded >= 2 && unset >= 4, `${coded} with code, ${unset} that said null`);
     // The row draws them: code in <code>, the rest as text.
-    const k = /** @type {any} */ ({ ...KNOBS["engine.mode"], live: true });
-    const row = knobRow("engine.mode", k, {}, { change() {} }, { mode: "session", flat: {}, sources: {}, own: "session" }, /** @type {any} */ (fakeH));
+    const k = /** @type {any} */ ({ ...KNOBS["subagents.pool"], live: true });
+    const row = knobRow("subagents.pool", k, {}, { change() {} }, { mode: "session", flat: {}, sources: {}, own: "session" }, /** @type {any} */ (fakeH));
     const doc = row.kids.find((/** @type {any} */ x) => x?.attrs?.class === "knob-doc");
     assert.ok(doc, "the description's paragraph");
-    assert.deepEqual(doc.kids.filter((/** @type {any} */ x) => x?.tag === "code").slice(0, 2).map(textOf), ["model", "team"]);
+    assert.deepEqual(doc.kids.filter((/** @type {any} */ x) => x?.tag === "code").slice(0, 1).map(textOf), ["seats"]);
     assert.ok(!textOf(doc).includes("`"), textOf(doc).slice(0, 120));
-    const inert = knobRow("engine.mode", { ...k, live: false }, {}, { change() {} }, { mode: "session", flat: {}, sources: {}, own: "session" }, /** @type {any} */ (fakeH));
+    const inert = knobRow("subagents.pool", { ...k, live: false }, {}, { change() {} }, { mode: "session", flat: {}, sources: {}, own: "session" }, /** @type {any} */ (fakeH));
     assert.ok(!String(inert.kids[0].kids[1].attrs.title).includes("`"), "the tooltip of a setting not built yet");
     assert.match(src("ui/lib/settings/settings.css"), /\.knob-doc code \{[^}]*font-family: var\(--mono\)/);
   });
 
   // (fails before: yes — L3: a refusal named the raw key: "maxRounds must be a whole number")
   test("a refusal names the setting the way its row does", () => {
-    assert.deepEqual(parseInput("engine.lookSeconds", /** @type {any} */ (KNOBS["engine.lookSeconds"]), "1.5", "number"), { error: "Look seconds must be a whole number" });
-    assert.deepEqual(parseInput("engine.lookSeconds", /** @type {any} */ (KNOBS["engine.lookSeconds"]), "many", "number", "Sub-agents at once"), { error: "Sub-agents at once must be a number" });
+    assert.deepEqual(parseInput("memory.turnTokens", /** @type {any} */ (KNOBS["memory.turnTokens"]), "1.5", "number"), { error: "Turn tokens must be a whole number" });
+    assert.deepEqual(parseInput("memory.turnTokens", /** @type {any} */ (KNOBS["memory.turnTokens"]), "many", "number", "Recall per turn"), { error: "Recall per turn must be a number" });
     const editor = src("ui/lib/settings/editor.js");
     assert.equal(editor.split("parseInput(path, k, area.value, editor, name)").length - 1, 2, "the hooks and JSON fields");
     assert.ok(editor.includes("parseInput(path, k, input.value, editor, name)"), "the one-line fields");

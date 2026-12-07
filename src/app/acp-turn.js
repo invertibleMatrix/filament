@@ -52,7 +52,8 @@ import { eventJson, followRunEvents, typedByDeveloper } from "../services/runs.j
 import { createTurnTree } from "./turn-tree.js";
 import { answerAgentCommand, noteForeignCommand, parseAgentCommand } from "./commands/acp.js";
 import { ENVELOPES_BLOCK, HOOKS_SAID_BLOCK, PROMPT_HOOKS_BLOCK, WHERE_BLOCK, agentContext, envelopesBlock, hooksSaidBlock, instructionsBlocks, nudgesBlock, startBlocks, wakesNamed, whereBlock } from "./agent-context.js";
-import { lookSecondsOf, mcpServerProblem, readsAlong } from "../services/session-settings.js";
+import { mcpServerProblem, sessionMetaOf } from "../services/session-settings.js";
+import { META_GONE_WORDS, metaContextText } from "../core/meta-words.js";
 import { browserOffered } from "./agent/browser-tool.js";
 import { spaceProjectOf } from "./agent/space.js";
 import { agentSkillFolders, loadSkills, skillsForAgent } from "./agent/skills.js";
@@ -63,8 +64,6 @@ import { dateToSay } from "../core/date-words.js";
 import { agentEnv, serverEnvOf } from "../adapters/agents/agent-process.js";
 import { sessionIdleMs } from "../adapters/agents/idle.js";
 import { agentOwnPlugins, leftWords, ownPluginsOf, readsOwnPlugins, samePlugins, withoutPlugins } from "./agent-plugins.js";
-import { watchParts } from "./agent/team-tools.js";
-import { FILAMENT, lookOf, whoseStop } from "./agent/looks.js";
 import { ownArtifactsMadeLine } from "./agent/prompt.js";
 import { SHIM, workerAsker, workerNote, workerStatus, workerWords } from "./agent-worker.js";
 import { callsOf, countCalls, endedOf } from "../services/memory/outcomes.js";
@@ -81,15 +80,15 @@ import { agentTurnModel } from "./engine.js";
 import { sessionWindowFor } from "../core/model-families.js";
 import { REPORT_ASK, idleAtEndLine } from "../core/task-graph.js";
 import { routineActs } from "../core/routines.js";
-import { WATCHER, guideBlock } from "../core/watchers.js";
+import { WATCHER, guideBlock, heardBlock } from "../core/watchers.js";
 import { openingPictures, readJudge } from "./agent/attach.js";
-import { createLeadTurn, heardBlock, leadGone, leadWords } from "./agent-lead.js";
 import { createLaunchTurn } from "./agent-launch.js";
 import { BACKGROUND_COMMAND, COMMANDS_HELD_MS, attendCommands, commandsStillRun } from "./agent/commands.js";
 import { createLoopHooks, describeHook, hookContext, hookEvent, hookLabel, hookRefusal, hooksFor, postToolNote, preToolRefusal, preToolRepatch, preToolRewrite, preToolUncarried, preToolUnpatched, recordHookRuns, startSaidOf, startedMeta, turnEndSaid, withheldWords } from "./agent/hooks.js";
 import { CODEX_PATCH, callRewritten, claudeCall, filamentCalls, filamentResult, hooksSeeCall, patchRewritten } from "../core/plugin-hooks.js";
-import { CODER_CHECKLIST_TOOL, CODER_TASKS_TOOL, CODER_UNPLANNED_LINE, changesWhatFailed, keepsAgentsMachine, launchKey, leadLaunchKey, plainSleepSeconds, PLAN_HELD, SLEEP_REFUSAL, SLEEP_REFUSAL_REASON, SLEEP_REFUSE_SECONDS } from "./agent/tools.js";
+import { CODER_CHECKLIST_TOOL, CODER_TASKS_TOOL, CODER_UNPLANNED_LINE, changesWhatFailed, keepsAgentsMachine, launchKey, plainSleepSeconds, SLEEP_REFUSAL, SLEEP_REFUSAL_REASON, SLEEP_REFUSE_SECONDS } from "./agent/tools.js";
 import { LATE_OBJECTION, objectedWords, objectionPictures } from "../core/refusal-words.js";
+import { FILAMENT, FILAMENT_HEAD, relayedWords, whoseStop } from "../core/relay-words.js";
 import { OPEN_BLOCK, RECALL_AFTER, WAITS_AGAIN, bodyWithDismiss, withDismiss } from "./agent/still-open.js";
 import { READERS, compose, textOf, viaOf } from "./agent/checkpoint.js";
 import { createToolTails, cutWords, tailOf } from "./agent/tool-tail.js";
@@ -160,7 +159,6 @@ import { UNREAD_DEVICE, fullControl, heldGrant } from "../services/devices.js";
  * @property {{ upstream: string, sessionId: string, agent: string, tasks: any[], place?: number | null } | null} [ownCycle]  the agent's own
  *   turn (HarnessV3-ACP AC3-9): a cycle it began by itself on the session, which the turn listens to — no prompt
  *   goes out; `place`, its user turn in the chat's history as the session's next prompt counts them
- * @property {{ team: string } | null} [lead]  the session's team, which the agent leads (HarnessV3-ACP AC6-3)
  * @property {((phase: import("../services/session-turns.js").TurnPhase | null) => void) | null} [phase]  the session
  *   turn's phase, on its lock: the agent's steps before its session is up are said on it (HarnessV3-FailurePoints §5.1
  *   item 2)
@@ -255,6 +253,14 @@ const askNobody = async (form) => {
  * says the compaction's end (HarnessV3-TaskGraph-v2 TG2-D56): Claude Code's took 20 to 40 s in the drives.
  */
 export const COMPACTING_HOLD_MS = 300_000;
+
+/**
+ * How long an ACP agent that left an earlier-round shell command running in the background may sit silent after a later
+ * model call finishes before Filament treats it as idle waiting on that command, marks the turn waiting, and lets queued
+ * developer steers and sub-agent reports wake it directly (`armBgIdle`). Long enough that a slow Stop hook spawning its
+ * relay on a normal turn end does not trigger falsely.
+ */
+export const BG_TASK_IDLE_MS = 10_000;
 
 /**
  * The longest a wait of the agent's that the developer's message ended holds its answer for the message to go to the
@@ -465,7 +471,6 @@ export function createAcpTurn(deps) {
     handover = null,
     session = false,
     ownCycle = null,
-    lead = null,
     phase = null,
     named = null,
     reseed = null,
@@ -638,44 +643,47 @@ export function createAcpTurn(deps) {
     const memChain = mem?.chain || null;
     const keptOut = !!leftOut || mem?.sit?.settings?.memory?.tools === false;
     const graphOn = !host && !ownCall && !!mem?.sit?.composed && !!memChain && !!graphs;
-    // The session's team, which this agent leads (AC6-3): a session's own turn, in a session the registry knows. Its
-    // words stand in its context, its team's tools are Filament's, and its tasks are the lead's.
-    const leadTeam = !host && lead && memChain && registry ? deps.teams?.find(lead.team) || null : null;
-    // A team that changes no file (`readOnly`: BugHunters) holds each turn it leads to reading, as its chat on the side
-    // is held and the loop's lead is: its lead's own requests, and the workers and the graph its turn opens, whatever
-    // the chat's own mode says. Any other turn's mode is the one its request names, else the session's at each call.
-    const modeAsked = leadTeam?.readOnly ? "read-only" : inboundHeaders["x-filament-permissions"];
+    // An orchestrator preset (meta model, `model.meta`): active on a plain harness chat turn (never a sub-agent or an own call).
+    // Fail closed to read-only if the referenced orchestrator card is missing (deleted/demoted) or the chat was
+    // started as a shared-folder read-only orchestrator (`meta.readOnlyMeta`).
+    const metaTag = !host && !ownCall ? sessionMetaOf(mem?.sit?.settings) : null;
+    const metaCard = metaTag ? deps.agentCards?.find(metaTag) || null : null;
+    const activeMeta = metaCard?.meta ? metaCard : null;
+    const pinnedReadOnly = !!(memChain && memory.archive?.metaOf?.(memChain, ["readOnlyMeta"])?.readOnlyMeta);
+    if (metaTag && !activeMeta) (rec.priorChanges ||= []).push(`acp: orchestrator "${metaTag}" was not found: holding this turn to reading`);
+    const metaReadOnly = activeMeta?.may === "read" || (!!metaTag && !activeMeta) || pinnedReadOnly;
+    if (activeMeta) (rec.priorChanges ||= []).push(`acp: orchestrator ${activeMeta.name} (model.meta): ${metaReadOnly ? "read-only, holding its own tools and sub-agents to reading" : "follows the chat's permission mode"}`);
+    // An orchestrator that changes no file (`may: "read"`) holds each turn it leads to reading: its own requests, and the
+    // workers and the graph its turn opens, whatever the chat's own mode says. Any other turn's mode is the one its
+    // request names, else the session's at each call.
+    const modeAsked = metaReadOnly ? "read-only" : inboundHeaders["x-filament-permissions"];
     // A sub-agent that may only read reads where the mode it reads under lets a read land: its launching turn's, else
-    // the chat's (turn.js `sessionMode`'s `readsAs`). So does a team that changes no file (`teamReads`): its lead's own
-    // commands that only read, and each launch of its turn that may only read, under the mode the turn's request names,
-    // else the chat's — changing nothing more. Fenced, it reads inside its folder alone.
-    const teamReads = !fenced && leadTeam?.readOnly ? sessionMode({ config, archive: null, chain: null, sit: null, header: inboundHeaders["x-filament-permissions"] }).fixed : undefined;
-    const readsAs = fenced ? undefined : host?.may === "read" ? (host.readsAs ?? null) : teamReads;
+    // the chat's (turn.js `sessionMode`'s `readsAs`). So does a read-only orchestrator (`metaReads`): its own commands
+    // that only read, and each launch of its turn that may only read, under the mode the turn's request names, else the
+    // chat's — changing nothing more. Fenced, it reads inside its folder alone.
+    const metaReads = !fenced && metaReadOnly ? sessionMode({ config, archive: null, chain: null, sit: null, header: inboundHeaders["x-filament-permissions"] }).fixed : undefined;
+    const readsAs = fenced ? undefined : host?.may === "read" ? (host.readsAs ?? null) : metaReads;
     // What the session offers its agent of Filament's sub-agents (HarnessV4_Tasks E12 step 2, E15 step 3): the saved
     // agents its agent may ask. A harness chat's own turn (one the session composed) is given Filament's agent and wait
     // whatever its session names — a launch's model falls back to the agent's own (the owner's of 11-06) — while an outside
     // client's session has no page to show a launch on, a sub-agent launches none, and a call of Filament's own takes no
-    // tools. A team's lead asks on its team's agent tool, which lists whom. Every such turn holds the loop's door into
+    // tools. Every such turn holds the loop's door into
     // the registry, tools or none (`openLaunch`): what the developer's own sub-agents send the session's agent reaches
     // the turn that runs.
-    const offer = mem?.sit?.composed && !host && !ownCall && memChain && registry ? registry.offer(memChain) : null;
+    // Keep the coding agent's MCP agent tool schema invariant across mid-chat orchestrator switches (`meta: false`):
+    // orchestrator-specific askable cards ride `metaContextText` and `askLine` and are accepted via `saved_agent`.
+    const offer = mem?.sit?.composed && !host && !ownCall && memChain && registry ? registry.offer(memChain, { meta: false }) : null;
     // Whether its own sub-agent tool is held back beside Filament's (toolset.js `CLAUDE_OWN_AGENTS`) is the bridge's to
     // say as it opens the session: the agent declares the adapter that holds it as it starts, which may be after now.
     // Where this Filament keeps a machine for its agents, its agent tool takes machine (the remote-agents plan's
     // s-tools): read once for the turn, it is part of the offer's word, so the session takes the tool as it opens. Another
     // machine's agents' chat takes none: what this Filament keeps there is for the person's agents.
-    const launchOffer = offer && !leadTeam ? (!theirs && keepsAgentsMachine(deps.machines) ? { ...offer, machines: true } : offer) : null;
-    // It reads along with its workers (HarnessV3-TaskGraph-v2 §12, V2-0b; `engine.supervise`), where Filament keeps the
-    // run log their trails are read from. Read as the turn starts: its part and its tools say so for the whole of it.
-    const leadReads = !!leadTeam && !!registry?.readsRuns() && readsAlong(mem?.sit?.settings);
+    const launchOffer = offer ? (!theirs && keepsAgentsMachine(deps.machines) ? { ...offer, machines: true } : offer) : null;
     // A turn the session holds to reading: a /plan's and an answer it waits on, a watcher's wake that reads, a turn of
-    // Filament's own while a plan waits, a team's that changes no file.
+    // Filament's own while a plan waits, an orchestrator's that changes no file.
     const heldToReading = sessionMode({ config, archive: null, chain: null, sit: null, header: modeAsked }).fixed === "read-only";
-    // Such a turn holds a lead whose team changes files as its door does (`openLead`): its part says so for this turn,
-    // held by the turn and not by its team.
-    const leadHeld = !!leadTeam && !leadTeam.readOnly && heldToReading;
     // Nor does a turn held to reading — a /plan's and an answer it waits on, a watcher's wake that reads, a turn of
-    // Filament's own while a plan waits, a team's that changes no file — take a mode from its model's name in which its
+    // Filament's own while a plan waits, an orchestrator's that changes no file — take a mode from its model's name in which its
     // agent asks nobody (the second read of 11-12: a /plan's turn in a chat on `…@bypassPermissions` set its agent to that
     // mode, and the switch that holds the turn heard of no call): its agent asks, as the chat's own turns ask
     // (acp/configure.js), and the record says so. A mode in which it asks or plans is taken as named.
@@ -688,8 +696,6 @@ export function createAcpTurn(deps) {
     // the new folder, hears where it works now with this prompt, until a turn runs to its end. Its moves alone are read
     // of the chat's meta, at every turn.
     const moved = !host && !ownCall && !!mem?.sit?.composed && memChain ? moveNote(memory.archive?.metaOf(memChain, ["moves"])) : null;
-    // A team that names its workers' models runs them there (team_v2_plan TV2-D8): read once for the turn.
-    const leadRows = leadTeam && registry ? await registry.teamRows(leadTeam, memChain || null) : null;
     // The chat's skills for its agent (HarnessV4_Skills_Plan S1-1 to S1-3): a harness chat's folders and plugins on,
     // less those the agent loads from its own folders — the chat's and the one it works in. Read as the turn opens for
     // the words that name them; the skill tool reads them again at each call. Another machine's agents' chat has none: the
@@ -780,7 +786,7 @@ export function createAcpTurn(deps) {
     // (TS-13, n3's words): a standing block after the environment's (agent-context.js `dateBlock`).
     const dateNote = envFacts && !ownSays.dateChange && deps.today ? dateToSay([], envFacts.clock?.date || "", deps.today()) : "";
     // The loop's working rules, in its words for the seat it holds (k6): Filament's own call and an outside client's go without.
-    const seat = mem?.sit?.composed && !ownCall ? (host ? "part" : leadTeam ? "lead" : "main") : null;
+    const seat = mem?.sit?.composed && !ownCall ? (host ? "part" : "main") : null;
     // Filament's ask, served the chat's own agent where its program has no question tool of its own (SS-08), as the
     // loop's main agent asks: named in its rules as the agent's own would be.
     const askServed = seat === "main" && !!memChain && agentServedAsk(upstream);
@@ -807,15 +813,15 @@ export function createAcpTurn(deps) {
       date: dateNote || null,
       instructions: agentInstructions,
       own: ownReading,
-      // Its lines name the models its members run on, each as its launch resolves it (HarnessV3-TaskGraph-v2 TG2-D47).
-      role: host ? workerWords(host) : leadTeam ? leadWords(leadTeam, { asks: !!offer?.asks.length, supervise: leadReads, held: leadHeld, models: registry?.modelsOf(memChain, leadTeam.members, String(body.model || ""), undefined, leadRows) ?? null }) : null,
-      roleGone: leadTeam ? leadGone(leadTeam) : null,
-      lead: !!leadTeam,
+      role: host ? workerWords(host) : activeMeta ? metaContextText(activeMeta) : null,
+      roleGone: activeMeta ? META_GONE_WORDS : null,
       launch: launchOffer,
       // Parallelize tasks on for the chat (the owner's of 11-09 and 11-16): the person's consent, its block beside the graph's.
       parallel: deps.parallelFor ? deps.parallelFor(memChain) : config().experimental?.parallelizeTasks === true,
       moved: moved?.text ?? null,
       // What of its services the chat's place uses, said beside the servers it is given (the owner's word of 10-26).
+      // An active orchestrator's `toolsOff` does not drop MCP servers here so switching orchestrators keeps the session
+      // warm without reopening; `metaContextText` instructs the agent and Filament tool calls enforce `toolsOff`.
       servers: mem?.sit?.composed && !ownCall && !fenced && !(host?.card?.toolsOff || []).includes("mcp") && Array.isArray(mem?.sit?.settings?.plugins?.mcp) ? mem.sit.settings.plugins.mcp : null,
       skills: agentSkills,
       briefing: mem?.prep?.briefingInForce ?? null,
@@ -826,14 +832,14 @@ export function createAcpTurn(deps) {
     // The envelopes still sealed (HarnessV4_Envelopes_Plan case 12, EN-D6): the turn's first prompt carries a line each
     // after the developer's words — none opened for it — where its session was given the envelope tool; its later
     // prompts go without, as what they carry opens them or says them.
-    const sealedAtStart = (leadTeam || launchOffer) && memChain && registry && !ownCycle ? registry.envelopes(memChain) : [];
+    const sealedAtStart = launchOffer && memChain && registry && !ownCycle ? registry.envelopes(memChain) : [];
     // Where it stands on its task graph (HarnessV4_TaskGraphPlus_Plan E41 P1 case 1): the turn's first prompt carries
     // it while the graph has open tasks — its later prompts go without, the words as they stood when the turn opened.
     // Asked for once a turn, here: the turn begun counts on each running task of its own (E41 P2 case 13), kept once the
     // first prompt carrying it reached the agent (`whereGiven`, `reachedNow`; c-begin) — one that never did, or went as
     // the agent's own command, marks nothing. With nothing open there is nothing to hear: what the start keeps is kept at once.
     // The request's own, counted once: a backup on the route that takes the turn counts it no more (`count`).
-    const whereOpening = graphOn && memChain && !ownCycle && graphs?.opening ? graphs.opening(memChain, leadTeam ? leadTeam.members : "agent", rec.id) : null;
+    const whereOpening = graphOn && memChain && !ownCycle && graphs?.opening ? graphs.opening(memChain, rec.id) : null;
     const whereAtStart = whereOpening?.words ?? null;
     if (whereOpening && whereAtStart == null) whereOpening.begun();
     // What is still open for a harness chat's main agent (agent/still-open.js; the owner's plan of 11-02, Phase 4): told
@@ -855,8 +861,8 @@ export function createAcpTurn(deps) {
     // nothing is said twice — and the chat keeps that the agent heard the list once that prompt reached it, as for the
     // list alone.
     // Its dismiss words, as those of the block kept with Filament's summary its seed may carry, go only to an agent with
-    // Filament's envelope tool: a lead's, or one Filament's sub-agents launch through (still-open.js `withDismiss`).
-    const dismissOk = !!(leadTeam || launchOffer) && declaredOwn();
+    // Filament's envelope tool: one Filament's sub-agents launch through (still-open.js `withDismiss`).
+    const dismissOk = !!launchOffer && declaredOwn();
     const handedOver = handover?.text && !ownCycle ? { ...handover, text: withDismiss(handover.text, dismissOk) } : null;
     // A switch right after the agent's own compaction, which nothing said since (the hunt of 11-08): the model the chat
     // moved to starts from that summary too, so recall's list of the turns — what the compaction was owed (`openWords`),
@@ -913,18 +919,17 @@ export function createAcpTurn(deps) {
     let endMayGoUnhooked = false;
     /**
      * The turn's agent as the composer reads it (checkpoint.js `READERS`): the coding agents' row for what it is — a
-     * team's lead, a sub-agent, a chat's own agent —, with what the moment alone knows: how words reach its running turn
+     * sub-agent, a chat's own agent —, with what the moment alone knows: how words reach its running turn
      * now (`steer`: none before its session is up), whether its session has Filament's envelope tool, and whether it
      * runs Filament's hooks after its calls (`hooks`, the running prompt's session's: k3) — or takes words into its turn
      * only as a prompt of their own, read as the person's (`prompts`, the running prompt's way in's).
      * @param {Steer["at"] | null} steer @param {boolean} envelopes
      */
-    const readerOf = (steer, envelopes) => ({ ...(leadTeam ? READERS.codingLead : host ? READERS.codingWorker : READERS.claude), steer, envelopes, hooks: !!steerNow?.hooks, prompts: !!steerNow?.prompts });
+    const readerOf = (steer, envelopes) => ({ ...(host ? READERS.codingWorker : READERS.claude), steer, envelopes, hooks: !!steerNow?.hooks, prompts: !!steerNow?.prompts });
     /**
      * What comes back after the agent's own compaction (checkpoint.js `compose`, "after-compact"), as it stands as it is
      * said: its task graph as a compaction hands it back — where it stands, a graph left open with all done too —, what is
-     * still open (`lines` where the caller read them; without its team's workers, whom a lead hears in its team's words),
-     * the skills it had loaded (`skillsBack`), a lead's team (`team`), and the envelopes still sealed (`sealed`: not where the turn's first prompt lists them
+     * still open (`lines` where the caller read them), the skills it had loaded (`skillsBack`), and the envelopes still sealed (`sealed`: not where the turn's first prompt lists them
      * itself) — one block, in words of that compaction (`when`: "now" in the turn, "since" at its next turn's start, where
      * its graph comes back as that start says where it stands), and
      * recall's list of the turns where its session has Filament's tools (`recall`). A coding agent's own compaction keeps
@@ -933,28 +938,26 @@ export function createAcpTurn(deps) {
      * `keys`: what is open as it says it; `envelopes`: the ones it lists; `graph`: the graph's words where it carries the
      * graph, else null; "" where nothing comes back.
      * @param {"now" | "since"} when
-     * @param {{ lines?: readonly string[] | null, team?: string | null, sealed?: boolean, steer?: Steer["at"] | null, session?: string | null, opens?: boolean, recall?: boolean }} [o]
+     * @param {{ lines?: readonly string[] | null, sealed?: boolean, steer?: Steer["at"] | null, session?: string | null, opens?: boolean, recall?: boolean }} [o]
      */
-    const backText = (when, { lines = null, team = null, sealed = true, steer = null, session = null, opens = declaredOwn(), recall = declaredOwn() } = {}) => {
-      const graph = graphOn && memChain && !ownCycle && graphs ? graphs.open(memChain, leadTeam ? leadTeam.members : "agent", { starting: when === "since" }) : null;
-      const open = lines ?? (openFor && memChain ? openFor.of(memChain, null, { workers: false, agentSession: session, others: true }).lines : null);
+    const backText = (when, { lines = null, sealed = true, steer = null, session = null, opens = declaredOwn(), recall = declaredOwn() } = {}) => {
+      const graph = graphOn && memChain && !ownCycle && graphs ? graphs.open(memChain, { starting: when === "since" }) : null;
+      const open = lines ?? (openFor && memChain ? openFor.of(memChain, null, { agentSession: session, others: true }).lines : null);
       const list = sealed && opens && memChain && registry ? registry.envelopes(memChain) : [];
       // The skills it had loaded as it compacted, but one a call of its loads now: that call's answer carries its text.
       const loading = new Set([...skillCalls.values()].map((n) => n.toLowerCase()));
       const skills = skillsOf ? skillsBack.of(skillsOf.chain, skillsOf.who).filter((k) => !loading.has(k.name.toLowerCase())) : [];
-      const c = compose("after-compact", readerOf(steer, opens), { back: graph || open?.length || skills.length ? { files: [], plan: null, graph, open: open?.length ? open : null, letters: null, ended: null, skills: skills.length ? skills : null } : null, team: team || "", sealed: list.length ? sealedListText(list) : "" });
-      // One lead line: the team is a part of the block, said after what is open.
+      const c = compose("after-compact", readerOf(steer, opens), { back: graph || open?.length || skills.length ? { files: [], plan: null, graph, open: open?.length ? open : null, letters: null, ended: null, skills: skills.length ? skills : null } : null, sealed: list.length ? sealedListText(list) : "" });
       const parts = c.blocks.find((b) => b.id === "back")?.back;
-      const crew = c.blocks.find((b) => b.id === "team")?.text || null;
-      const back = parts || crew ? reattachBlock({ files: [], plan: null, graph: parts?.graph ?? null, root: "", rules: [], redact: redactorOf(mem?.sit?.settings?.privacy?.redact), window: null, open: parts?.open ?? null, skills: parts?.skills ?? null, team: crew, own: when, dismiss: recall && !!(leadTeam || launchOffer), recall }).text : "";
-      const text = [back, textOf(c.blocks.filter((b) => b.id !== "back" && b.id !== "team"))].filter(Boolean).join("\n\n");
+      const back = parts ? reattachBlock({ files: [], plan: null, graph: parts?.graph ?? null, root: "", rules: [], redact: redactorOf(mem?.sit?.settings?.privacy?.redact), window: null, open: parts?.open ?? null, skills: parts?.skills ?? null, own: when, dismiss: recall && !!launchOffer, recall }).text : "";
+      const text = [back, textOf(c.blocks.filter((b) => b.id !== "back"))].filter(Boolean).join("\n\n");
       return { text: text && recall ? `${text}\n${RECALL_AFTER}` : text, keys: openFor && memChain ? openFor.keys(memChain) : [], envelopes: list.map((e) => e.n), graph: parts?.graph || null };
     };
     // A compaction of its own that nothing said after (`lost`) comes back at this start as the block its turn never heard
     // (checkpoint.js: owed) — what is open in it, and its graph where it has one, in place of the list and where it
     // stands said alone (FabeleHelper's of 11-10: nothing twice); the envelopes still sealed are listed after it, as at
     // any start. With nothing to bring back, the compaction and recall's list alone.
-    const owedBack = openAtStart?.why === "lost" ? backText("since", { lines: openFor?.of(String(memChain), null, { workers: false }).lines ?? null, sealed: false }) : null;
+    const owedBack = openAtStart?.why === "lost" ? backText("since", { lines: openFor?.of(String(memChain), null).lines ?? null, sealed: false }) : null;
     const opening = owedBack?.text || openAtStart?.text || handedOver?.text || "";
     // In the order the loop's turn start has them (checkpoint.js `compose`, FabeleHelper's of 11-10): what comes back,
     // what is open, the envelopes still sealed, where it stands.
@@ -964,7 +967,7 @@ export function createAcpTurn(deps) {
     // What the chat's own agent was owed of its skills and no start will say any more goes — its compaction undone, a
     // summary of Filament's landed since, the chat moved to another model: its next compaction owes what it loads from here.
     if (skillsOf && !host && !ownCycle && openAtStart?.why !== "lost") skillsBack.heard(skillsOf.chain, skillsOf.who);
-    const startReader = readerOf(null, !!(leadTeam || launchOffer));
+    const startReader = readerOf(null, !!launchOffer);
     const sealedFact = sealedAtStart.length ? envelopesBlock(sealedAtStart).text : "";
     // A move to this agent (`handedOver`) is the switch's moment: what stands goes as the handover, its task graph with
     // where it stands in it, so no word of where it stands goes beside it (FabeleHelper's of 11-10: the parity map's
@@ -994,7 +997,7 @@ export function createAcpTurn(deps) {
         });
     // Where it stands, as a summary's block brings it back: a fresh session's seed that holds it, or this, says it
     // already, and the bridge leaves the block out (context.js `notHeldIn`), as the loop's turn start does (`whereHeld`).
-    const whereBack = whereAtStart && memChain && graphs?.where ? graphs.where(memChain, leadTeam ? leadTeam.members : "agent", { back: true }) : null;
+    const whereBack = whereAtStart && memChain && graphs?.where ? graphs.where(memChain, { back: true }) : null;
     // Each composed block as the agent's context carries it, by its id: its words, and the tool it is said for.
     /** @param {readonly import("./agent/checkpoint.js").Block[]} blocks @param {string} open  the block that says what is open */
     const blocksOf = (blocks, open) =>
@@ -1014,7 +1017,7 @@ export function createAcpTurn(deps) {
     const unsaid = openAtStart?.why === "lost";
     /** @param {Partial<Parameters<typeof reattachBlock>[0]>} parts */
     const seedBlock = (parts) => reattachBlock({ files: [], plan: null, root: "", rules: [], redact: redactorOf(mem?.sit?.settings?.privacy?.redact), window: null, own: "seed", dismiss: dismissOk, recall: false, ...parts }).text;
-    const seedLines = unsaid ? (openFor?.of(String(memChain), null, { workers: false }).lines ?? []) : [];
+    const seedLines = unsaid ? (openFor?.of(String(memChain), null).lines ?? []) : [];
     const seedOpen = seedLines.length ? seedBlock({ open: seedLines }) : "";
     const seedSkills = unsaid && skillsOf ? skillsBack.of(skillsOf.chain, skillsOf.who) : [];
     const seedStart = unsaid ? blocksOf(compose("turn-start", startReader, { fileNews: newsFact, open: seedOpen, sealed: sealedFact, where: whereAtStart || "" }).blocks, seedOpen) : null;
@@ -1030,15 +1033,15 @@ export function createAcpTurn(deps) {
     // among it (the main agent's chat of 11-09). What stands for the session goes on as it does.
     let laterContext = { ...context, prompt: [] };
     // `launch`: the offer as one word — a changed word is a changed tool, which a session takes as it opens.
-    const launch = leadTeam ? leadLaunchKey(offer?.asks || [], leadTeam.members) : launchOffer ? launchKey(launchOffer) : "";
-    // A team's worker whose lead reads along asks it with ask_lead, by its id (HarnessV3-TaskGraph-v2 TG2-D49).
+    const launch = launchOffer ? launchKey(launchOffer) : "";
     const toolsTurn = (host ? mem?.prep?.launchTurn : mem?.prep?.turn) || null;
     // A harness chat shows the agent's visuals (HarnessV4_Visuals_Plan E16), kept on the turn as the loop's are — a
     // sub-agent's on the turn that launched it, one no turn launched on its session (VS-D48), and the chat's own agent's
     // there too in a turn memory keeps no row of (`rowless`: one it leaves out for a reason of its own, or whose situate
     // or prepare failed) — while the session's switch (loop.tools.show_visual) is on.
     // A sub-agent goes without what its card switched off (HarnessV4_ShippedAgents_Plan SA2): Filament's tools it is
-    // handed, and the chat's MCP servers. Its own built-in tools are its agent's, and follow its level.
+    // handed, and the chat's MCP servers. Its own built-in tools are its agent's, and follow its level. An active
+    // orchestrator's `toolsOff` is enforced at call time in agent-tools.js so mid-chat switches never reopen the session.
     const cardOff = new Set(host?.card?.toolsOff || []);
     const visuals = !!mem?.sit?.composed && !ownCall && (!!toolsTurn || (!!memChain && (!!host || !!mem?.rowless))) && mem?.sit?.settings?.loop?.tools?.show_visual !== false && !cardOff.has("visuals");
     // It makes artifacts (HarnessV4_Artifacts_Plan AF-D3) in a harness chat, as the loop's agent does — its own agent
@@ -1048,19 +1051,15 @@ export function createAcpTurn(deps) {
     // into what is the person's here.
     const artifacts = !!deps.artifacts && !ownCall && !fenced && !!memChain && artifactsMakeHere({ composed: !!mem?.sit?.composed, host }) && mem?.sit?.settings?.loop?.tools?.artifact !== false && !cardOff.has("visuals");
     // A harness chat's own MCP servers and the folders it adds for reading (HarnessV4_Overnight_Plan OV-D15, OV-D17,
-    // OV-D23), as Filament's own agent takes them: for the chat's agent, its sub-agents, a team's workers and its lead —
-    // which has hands of its own (HarnessV4_Tasks decision 9) — and never for Filament's own call or an outside client's
-    // request.
+    // OV-D23), as Filament's own agent takes them: for the chat's agent and its sub-agents, and never for Filament's own
+    // call or an outside client's request.
     const harnessChat = !!mem?.sit?.composed && !ownCall;
-    // Teams beside the chat (team_v2_plan §5.5): fired by a harness chat's own agent — never a team's lead, a worker or
-    // a helper — in a chat that fires them (a team's own does not), while the chat's switch (loop.tools.team) is on.
-    const beside = harnessChat && !fenced && !host && !leadTeam && !!memChain && !!deps.beside?.fires(memChain) && mem?.sit?.settings?.loop?.tools?.team !== false;
-    // A flow beside the chat (HarnessV4_OneAgent_Plan OA3, L41): designed by the same agent, in the same chats, while the
-    // chat's switch (loop.tools.flow) is on.
-    const flow = harnessChat && !fenced && !host && !leadTeam && !!memChain && !!deps.flow?.fires(memChain) && mem?.sit?.settings?.loop?.tools?.flow !== false;
+    // A flow beside the chat (HarnessV4_OneAgent_Plan OA3, L41): designed by a harness chat's own agent — never a
+    // sub-agent — in a chat that draws them, while the chat's switch (loop.tools.flow) is on.
+    const flow = harnessChat && !fenced && !host && !!memChain && !!deps.flow?.fires(memChain) && mem?.sit?.settings?.loop?.tools?.flow !== false;
     // A thread of the chat (app/threads.js): started by the same agent, in the same chats, while the chat's switch
     // (loop.tools.thread) is on — never in a chat of another machine's agents, Full control or not.
-    const thread = harnessChat && !theirs && !host && !leadTeam && !!memChain && !!deps.thread?.starts(memChain) && mem?.sit?.settings?.loop?.tools?.thread !== false;
+    const thread = harnessChat && !theirs && !host && !!memChain && !!deps.thread?.starts(memChain) && mem?.sit?.settings?.loop?.tools?.thread !== false;
     // The chat's browser (HarnessV4_AgentTools_Plan AT-D7): a harness chat's agent drives it through Filament's MCP
     // server, as the loop's does — its sub-agents too, each in tabs of its own (AT-D2) — while the chat's switch
     // (`plugins.browser`, `loop.tools.browser`) is on.
@@ -1094,6 +1093,18 @@ export function createAcpTurn(deps) {
     // them (s6 g-agy); another machine's agents' chat is given none of this machine's.
     const ownServers = door && !fenced ? upstreamServersOf(acp).filter((s) => !listed.some((/** @type {any} */ l) => l?.name === s.name)) : [];
     const ownNames = new Set(ownServers.map((s) => s.name));
+    /**
+     * The words that refuse a call of the chat's MCP servers while the chat's orchestrator goes without MCP (its card's
+     * `toolsOff`), else null: Filament's own server and the agent's own stay.
+     */
+    const mcpOffWords = !host && activeMeta?.toolsOff?.includes("mcp") ? `Not run: ${activeMeta.name} goes without this tool; the developer switched it off on its card. Carry on without it.` : null;
+    /**
+     * The heads of the tool names of the chat's servers (`mcp__<name>__`) a hook before a call refuses while its
+     * orchestrator goes without MCP: those the chat lists alone, never the agent's own (its config's, its program's
+     * built-in ones) nor Filament's. The agent's own tools Filament names by its upstream (turn-bridge.js `loopCalls`): a
+     * chat server of that name is left to the door, which refuses its calls itself (`off` below).
+     */
+    const mcpOffHeads = mcpOffWords ? signed.list.map((/** @type {any} */ s) => String(s?.name || "")).filter((n) => n && n !== "filament" && !(door && n === upstream.id)).map((n) => `mcp__${n}__`) : [];
     /**
      * The agent's own calls of its chat's servers' tools the door handed back as they ran past its clock (s6 g-time), not
      * yet paired with the agent's call each came in (`handedBackOf`). @type {import("../core/ports.js").HandedBack[]}
@@ -1132,6 +1143,9 @@ export function createAcpTurn(deps) {
           // Where its program calls its servers' tools asking nobody (Cursor's SDK), each call is judged by the chat's
           // switch at the door, on the chat's turn at work then.
           judge: doorJudge ? (calls, what, o) => doorJudge(doorChat, { id: upstream.id, name: agentName }, calls, what, o) : null,
+          // The chat's orchestrator that goes without MCP: each call of the chat's servers refused in words, its tools
+          // still listed so its session and cache stay (turn.js refuses the loop's the same way); the agent's own stay.
+          off: mcpOffWords ? (server) => (ownNames.has(server) ? null : mcpOffWords) : null,
           reach: reachNoted
             ? (r) => {
                 if (!reachNoted.note(String(memChain), agentName, r).down) return;
@@ -1221,6 +1235,11 @@ export function createAcpTurn(deps) {
       const tool = String(payload?.tool_name || "");
       /** @type {any} */
       const input = payload?.tool_input && typeof payload.tool_input === "object" ? payload.tool_input : {};
+      // A call of a chat's server its orchestrator goes without is refused before the person's hooks and cards see it, as
+      // the loop refuses it (turn.js `cardRefusals`), the door's direct calls and its `mcp` tool's alike; the door refuses
+      // one that comes another way.
+      if (mcpOffWords && mcpOffHeads.some((h) => tool.startsWith(h)))
+        return { text: mcpOffWords, why: `${activeMeta?.name}'s card, which switches MCP off`, how: /** @type {const} */ ("refused") };
       if (call && (objection || run.mailbox?.list((m) => m.kind === "veto").length)) {
         // The vetoes that wait as this hook comes are its own, before the wait below: the turn may reach its end meanwhile.
         const waiting = (run.mailbox?.list((m) => m.kind === "veto") || []).map((m) => m.id).filter((id) => !vetoesHooked.has(id));
@@ -1662,6 +1681,17 @@ export function createAcpTurn(deps) {
      */
     const hookOwed = async (event, payload, o) => {
       const call = event === "PostToolUse" ? String(payload?.tool_use_id || "") : "";
+      // A turn-level hook (Stop, or Antigravity's PreInvocation which carries no call id) means the main agent is
+      // stepping again, not sitting idle on a background command. A per-call PostToolUse clears the wait only once we
+      // know it is not a nested sub-agent's call (`nested` check below).
+      if (event === "Stop" || !call) {
+        clearBgWait();
+        modelDoneRound = -1;
+        saidInRound = -1;
+        roundHadCall = -1;
+      } else if ((bgWait || bgIdleTimer) && !(run.agent && (await run.agent.messageOf(call))?.nested)) {
+        clearBgWait();
+      }
       /**
        * The hook's answer with `words`, kept in Filament's copy where its model read them once they reached it: its
        * stream never says what a hook gave it. @param {string} words
@@ -1778,9 +1808,6 @@ export function createAcpTurn(deps) {
       run: rec.id,
       graph: graphOn,
       report: !!host?.task,
-      ...(host?.askLead ? { asksLead: host.id } : {}),
-      team: !!leadTeam,
-      reads: leadReads,
       // A turn for a caller that reaches its own project's sessions alone: memory's tools keep to them (port.js), memory
       // situating the request or not.
       ...(confined ? { confined: true } : {}),
@@ -1794,7 +1821,6 @@ export function createAcpTurn(deps) {
       launch,
       visuals,
       artifacts,
-      beside,
       thread,
       flow,
       browser,
@@ -1817,7 +1843,7 @@ export function createAcpTurn(deps) {
       // What of the chat's plugins its agent's own program runs itself, as this turn left them to it: a session it opens
       // keeps it (the bridge's `pluginsHeld`, plug-twice).
       ...(ownPlugins ? { ownPlugins } : {}),
-      ...(host ? { by: { id: host.id, exchange: host.brief.exchange, name: host.card.name, ...(host.team ? { team: { key: String(host.team.key), name: String(host.team.name) } } : {}) } } : {}),
+      ...(host ? { by: { id: host.id, exchange: host.brief.exchange, name: host.card.name } } : {}),
       // A worker in its own worktree: the commands Filament starts for it are given that worktree and the developer's
       // folder (agent-permits.js `worktreeEnv`) — a terminal served it, Filament's Bash, its background_command.
       ...(worktreeEnv(host) ? { commandEnv: worktreeEnv(host) } : {}),
@@ -2593,17 +2619,15 @@ export function createAcpTurn(deps) {
      * start — null until then.
      */
     const opensNow = () => (run.facts ? run.facts.opensEnvelopes === true : null);
-    /** The session whose task graph the turn's lead runs (G3), which the developer's Stop holds. @type {string | null} */
-    let ledGraph = null;
     /**
      * While the agent compacts its own context (HarnessV3-TaskGraph-v2 TG2-D56): nothing goes into its turn, which reads
-     * nothing until it is done — what lands meanwhile waits at the door, where the word on a lead's team that follows the
-     * compaction knows of it — and the hold's end: the compaction's end, the prompt's, or `COMPACTING_HOLD_MS`.
+     * nothing until it is done — what lands meanwhile waits at the door — and the hold's end: the compaction's end, the prompt's, or `COMPACTING_HOLD_MS`.
      * @type {{ ends: Promise<void>, release: () => void } | null}
      */
     let compacting = null;
     const holdWhileCompacting = () => {
       if (compacting) return;
+      clearBgIdle();
       /** @type {() => void} */
       let done = () => {};
       const ends = /** @type {Promise<void>} */ (new Promise((resolve) => (done = () => resolve(undefined))));
@@ -2615,6 +2639,7 @@ export function createAcpTurn(deps) {
           clearTimeout(timer);
           if (compacting === hold) compacting = null;
           done();
+          armBgIdle();
         },
       };
       compacting = hold;
@@ -2697,6 +2722,8 @@ export function createAcpTurn(deps) {
             },
           });
         },
+        /** @param {import("./agent/tool-tail.js").Owed} o */
+        cancel: (o) => words.cancel(HOOKED, o),
         drop: () => words.drop(HOOKED),
         /**
          * What waits goes at the agent's next step instead (`send`: its turn cancelled there, said as Filament's), each
@@ -2720,10 +2747,101 @@ export function createAcpTurn(deps) {
     })() : null;
     /**
      * The agent's own calls of the running prompt that run now, by id — a call of Filament's server apart (`routed`),
-     * whose answer carries what waits —: where one runs, Filament's next answer to it is no nearer than its end.
-     * @type {Set<string>}
+     * whose answer carries what waits — with the round each started in, its display label, and its kind: where one
+     * runs, Filament's next answer to it is no nearer than its end (`stepIfOwn`); and where only earlier-round calls
+     * remain open after a later model call ends silently, the agent is waiting on its own background work (`armBgIdle`).
+     * @type {Map<string, { round: number, label: string, kind: string }>}
      */
-    const ownRunning = new Set();
+    const ownCalls = new Map();
+    const bgTaskIdleMs = Number(deps.bgTaskIdleMs) > 0 ? Number(deps.bgTaskIdleMs) : BG_TASK_IDLE_MS;
+    /** Whether the running prompt has emitted any `usage` event (end-of-model-call marker, guarding against firing mid-generation). */
+    let sawUsage = false;
+    /** Round whose model call finished (`usage`) with no tool call started in it since; -1 for none. */
+    let modelDoneRound = -1;
+    /** Round in which main-model text was emitted with no tool call started in it since; -1 for none (fallback when `!sawUsage`). */
+    let saidInRound = -1;
+    /** Newest round in which any main-agent tool call started; -1 for none. */
+    let roundHadCall = -1;
+    /** Count of open `askPage` cards awaiting a developer answer: never treat a turn waiting on a card as background-idle. */
+    let openAsks = 0;
+    /** Whether `tasksWait` was entered by `bgIdleTimer` (an ACP agent sitting silent on earlier-round background calls). */
+    let bgWait = false;
+    /** @type {ReturnType<typeof setTimeout> | null} */
+    let bgIdleTimer = null;
+    /**
+     * Callbacks parked in `waitingOf` (`deliver` / `pumpReports`) that should cancel their hook/tail entry and fall
+     * back to direct steer delivery if the agent goes idle waiting on background tasks (`signalTasksWait`).
+     * @type {Set<() => void>}
+     */
+    const onTasksWait = new Set();
+    const signalTasksWait = () => {
+      for (const wake of [...onTasksWait]) {
+        onTasksWait.delete(wake);
+        wake();
+      }
+    };
+    const clearBgIdle = () => {
+      if (!bgIdleTimer) return;
+      clearTimeout(bgIdleTimer);
+      bgIdleTimer = null;
+    };
+    const clearBgWait = () => {
+      clearBgIdle();
+      if (bgWait) {
+        bgWait = false;
+        tasksWait = false;
+      }
+    };
+    /** Display label for one of the agent's own calls (`ownCalls`), clipped to 60 chars with an ellipsis. @param {any} ev */
+    const bgCallLabel = (ev) => {
+      const raw = String(ev.title || ev.rawInput?.CommandLine || ev.rawInput?.command || ev.toolName || ev.kind || "").replace(/\s+/g, " ").trim();
+      return raw.length > 60 ? `${raw.slice(0, 59)}…` : raw;
+    };
+    /** Earlier-round own calls that can legitimately run in the background (shell commands). */
+    const bgCalls = () => [...ownCalls.values()].filter((c) => c.kind === "execute");
+    /** Why the turn is waiting on the agent's earlier-round background command(s). */
+    const bgWaitWhy = () => {
+      const bg = bgCalls();
+      if (bg.length === 1) {
+        const only = bg[0];
+        return `waiting for ${agentName}'s background command${only.label ? ` “${only.label}”` : ""} to end`;
+      }
+      return `waiting for ${agentName}'s ${bg.length} background commands to end`;
+    };
+    /** Whether a direct steer channel (`live` or `queued`) exists to wake an idle agent without waiting on hooks/tails. @param {Steer} s */
+    const directSteer = (s) => s.at === "live" || s.at === "queued";
+    /** Wraps Filament's own words when sent as a direct prompt so the model never reads them as the person's. @param {string} text */
+    const filamentPrompt = (text) => (/^\[Filament\b/.test(text) || text.startsWith(FILAMENT_HEAD) ? text : relayedWords(FILAMENT_HEAD, [text]));
+    /**
+     * Whether only calls from earlier rounds remain open (including at least one backgroundable command) after the
+     * current round's model call finished without starting any new tool calls.
+     */
+    const hasBgOnly = () => {
+      const bg = bgCalls();
+      if (!bg.length) return false;
+      const cur = run.agent?.round() ?? 0;
+      if (!(cur > 0) || roundHadCall === cur) return false;
+      if (!(sawUsage ? modelDoneRound === cur : saidInRound === cur)) return false;
+      for (const c of ownCalls.values()) if (!(c.round < cur)) return false;
+      return true;
+    };
+    const armBgIdle = () => {
+      clearBgIdle();
+      if (runStatus || forced || stopCtl.signal.aborted || clientAbort.signal.aborted || openAsks > 0 || compacting || tasksWait || !steerNow || !hasBgOnly()) return;
+      bgIdleTimer = setTimeout(() => {
+        bgIdleTimer = null;
+        if (runStatus || forced || stopCtl.signal.aborted || clientAbort.signal.aborted || openAsks > 0 || compacting || tasksWait || !steerNow || !hasBgOnly()) return;
+        const why = bgWaitWhy();
+        bgWait = true;
+        tasksWait = true;
+        run.agent?.waiting(why);
+        (rec.priorChanges ||= []).push(`acp: ${why} — Filament let queued messages and sub-agent reports wake it directly`);
+        for (const m of run.mailbox?.list((x) => x.kind === "note") || []) due.add(m.id);
+        letHeldGo();
+        signalTasksWait();
+      }, bgTaskIdleMs);
+      bgIdleTimer.unref?.();
+    };
     /**
      * Where Filament cancels the agent's turn at its next step (`next`, Cursor's CLI) and one of its own calls runs, what
      * waits for Filament's next tool answer to it goes at that call's end instead, said as Filament's (`byStep`) — the
@@ -2731,8 +2849,8 @@ export function createAcpTurn(deps) {
      * own begins. Else that answer takes it. @param {Steer | null} steer @param {boolean} [news]
      */
     const stepIfOwn = (steer, news = false) => {
-      if (!steer || steer.at !== "next" || steer !== steerNow || !tailWords || !tailOnly(steer) || !ownRunning.size) return;
-      const step = () => void (steer === steerNow && ownRunning.size && tailWords.byStep((text) => steer.send(text, text, [], "filament")));
+      if (!steer || steer.at !== "next" || steer !== steerNow || !tailWords || !tailOnly(steer) || !ownCalls.size) return;
+      const step = () => void (steer === steerNow && ownCalls.size && tailWords.byStep((text) => steer.send(text, text, [], "filament")));
       step();
       // A pass that failed says nothing, as at Filament's next answer (tool-tail.js `ready`).
       if (news) void tailReady().then(step, () => {});
@@ -2752,11 +2870,11 @@ export function createAcpTurn(deps) {
      * turn's door, taken as they go (a hook's answer takes it once, `doorOnce`). What rides the tail is said with the
      * way it went where that is the agent's next step instead (`stepIfOwn`).
      * @param {Steer} steer
-     * @returns {{ owe: (o: import("./agent/tool-tail.js").Owed) => void, took: "hook" | "tail", how: string, door: (lt: import("./agent-inbox.js").AgentTurn) => string[] } | null}
+     * @returns {{ owe: (o: import("./agent/tool-tail.js").Owed) => void, cancel: (o: import("./agent/tool-tail.js").Owed) => boolean, took: "hook" | "tail", how: string, door: (lt: import("./agent-inbox.js").AgentTurn) => string[] } | null}
      */
     const waitingOf = (steer) =>
-      steer.hooks ? { owe: (o) => hookWords.owe(HOOKED, o), took: "hook", how: "with its next hook", door: doorOnce }
-      : tailWords && tailOnly(steer) ? { owe: (o) => (tailWords.owe(o), stepIfOwn(steer)), took: "tail", how: "with Filament's next tool answer to it", door: (lt) => lt.take({ seal: true }) }
+      steer.hooks ? { owe: (o) => hookWords.owe(HOOKED, o), cancel: (o) => hookWords.cancel(HOOKED, o), took: "hook", how: "with its next hook", door: doorOnce }
+      : tailWords && tailOnly(steer) ? { owe: (o) => (tailWords.owe(o), stepIfOwn(steer)), cancel: (o) => tailWords.cancel(o), took: "tail", how: "with Filament's next tool answer to it", door: (lt) => lt.take({ seal: true }) }
       : null;
     /** How the record says words that rode the tail went: `way`, where they went at the agent's next step instead. @param {{ how: string }} waits @param {"next"} [way] */
     const wentHow = (waits, way) => (way === "next" ? "at its next step, as Filament's" : waits.how);
@@ -2846,9 +2964,15 @@ export function createAcpTurn(deps) {
       // Its hooks were the prompt's that ended: Filament's notes they never took go as the next message, and a step's
       // words are judged again at the next call (`hookWords`) — and so do those its tool answers never took (`tailWords`).
       if (steer !== steerNow) {
+        clearBgWait();
+        onTasksWait.clear();
         hookWords.drop(HOOKED);
         tailWords?.drop();
-        ownRunning.clear();
+        ownCalls.clear();
+        sawUsage = false;
+        modelDoneRound = -1;
+        saidInRound = -1;
+        roundHadCall = -1;
       }
       if (steer) {
         endHooked = !!steer.hooks;
@@ -2872,10 +2996,10 @@ export function createAcpTurn(deps) {
      */
     let weigher = null;
     /**
-     * The fork a session offers, where the turn may weigh the person's notes aside: a harness chat's own turn, never a
-     * team's lead's (no task of its graph starts as its fork, as the loop's gate says). @param {Steer | null | undefined} s
+     * The fork a session offers, where the turn may weigh the person's notes aside: a harness chat's own turn.
+     * @param {Steer | null | undefined} s
      */
-    const forkOf = (s) => (chatTurn && !host && !leadTeam && !!memChain && !!registry && s?.fork ? s.fork : null);
+    const forkOf = (s) => (chatTurn && !host && !!memChain && !!registry && s?.fork ? s.fork : null);
     /** What each fork that weighed a note spent, priced with the turn's at its end (`weighedSpend`). @type {{ input: number, cacheRead: number, cacheWrite: number, output: number }[]} */
     const weighUsage = [];
     /** The forks at work, by id, each with what stops it; and how many started, which numbers them. @type {Map<string, AbortController>} */
@@ -2939,9 +3063,11 @@ export function createAcpTurn(deps) {
       woke();
     };
     /**
-     * Whether the sub-agent's turn waits for the background tasks its agent left running (the bridge's `waiting`, the
-     * owner's D3 of 11-09): its agent is idle, no call of its comes before their end, and what the developer types goes
-     * at once — until the agent's next call, or the prompt's end.
+     * Whether the turn is waiting idle for background tasks or commands its agent left running — either Claude's
+     * sub-agent wait (`ev.type === "waiting"`, the owner's D3 of 11-09) or an ACP agent sitting silent on an
+     * earlier-round backgrounded command (`bgIdleTimer`): no call or hook is coming before they end, so developer steers
+     * bypass the C34 call-wait hold and Filament notes/reports wake the agent directly until it steps again or the prompt
+     * ends.
      */
     let tasksWait = false;
     /** When the run's wait for those tasks ends, from its first (COMMANDS_HELD_MS): null before any. @type {number | null} */
@@ -2954,7 +3080,11 @@ export function createAcpTurn(deps) {
      */
     const callCame = (ev) => {
       steps++;
+      clearBgWait();
       tasksWait = false;
+      roundHadCall = run.agent?.round() ?? 0;
+      modelDoneRound = -1;
+      saidInRound = -1;
       for (const m of run.mailbox?.list((x) => x.kind === "note") || []) due.add(m.id);
       letHeldGo();
       if (!ev?.refusedAhead) void stepWords(ev);
@@ -3068,8 +3198,6 @@ export function createAcpTurn(deps) {
      * @type {{ files: string[], open: number } | null}
      */
     let staleOwed = null;
-    /** The items of the newest list the turn drew with Filament's checklist: a team's lead's, on no graph, is counted by them. @type {{ status: string }[] | null} */
-    let listDrawn = null;
     /**
      * The agent's checklist moved — a list sent, the same list again too, or a tasks call that changed the graph it stands
      * on (core/drift.js, d-stale): the files count from it again, and a line owed for the list as it stood goes unsaid.
@@ -3145,19 +3273,13 @@ export function createAcpTurn(deps) {
      * while STALE_FILES files changed since it last moved (core/drift.js, d-stale; the parity contract's MT-24), as the
      * loop's `staleAt` judges it: the files and how many items are open, or null. Only where the session offers the
      * checklist — the chat's own agent, its graph on, Filament's tools declared (agent-tools.js `keepsChecklist`) —, whose
-     * list is on the graph, which counts its items as they stand, a tasks call's moves among them; a team's lead's is on
-     * none, and the newest list its turn drew is counted, else the one the chat the request carries holds still open, as
-     * the loop's lead's is. Claude Code's own reminder of a todo list gone stale says none of it: its TodoWrite is held
+     * list is on the graph, which counts its items as they stand, a tasks call's moves among them. Claude Code's own reminder of a todo list gone stale says none of it: its TodoWrite is held
      * back for Filament's checklist. @param {string} path  as the call named it
      */
     const staleAt = (path) => {
       if (!path || host || ownCycle || !graphOn || !graphs || !memChain || !declaredOwn()) return null;
       let open = 0;
-      const stale = listStale(drift, fileKey(String(workCwd || cwdHint || ""), path), path, () => {
-        if (!leadTeam) return (open = graphs.checklistOpen(memChain));
-        const list = listDrawn || livePlan(planIn(Array.isArray(body.messages) ? body.messages : []));
-        return (open = (list || []).filter((it) => it.status === "doing" || it.status === "pending").length);
-      });
+      const stale = listStale(drift, fileKey(String(workCwd || cwdHint || ""), path), path, () => (open = graphs.checklistOpen(memChain)));
       return stale ? { files: [...drift.sinceList.values()], open } : null;
     };
     /**
@@ -3576,7 +3698,6 @@ export function createAcpTurn(deps) {
       // as it changed): the files count from it again, as the loop's (core/drift.js, d-stale), and a line owed for the
       // list as it stood goes unsaid.
       if ((ev?.type === "plan" && Array.isArray(ev.items)) || ev?.type === "graph") {
-        if (ev.type === "plan") listDrawn = ev.items;
         listMovedNow();
       }
       if (ev?.type !== "tool") return;
@@ -3591,10 +3712,23 @@ export function createAcpTurn(deps) {
       // waits for Filament's next answer to it may go at that end instead, with what its calls left to say (`stepIfOwn`).
       // One a later word of it says is Filament's (its reader marks it `routed` from there on) runs as none of its own.
       if (id) {
-        if (ended || ev.routed) ownRunning.delete(id);
-        else if (!ownRunning.has(id)) {
-          ownRunning.add(id);
-          stepIfOwn(steerNow, true);
+        if (ended || ev.notRun || ev.routed) {
+          if (ownCalls.delete(id) && !bgCalls().length) clearBgWait();
+        } else {
+          const cur = run.agent?.round() ?? 0;
+          const label = bgCallLabel(ev);
+          const prev = ownCalls.get(id);
+          if (!prev) {
+            ownCalls.set(id, { round: cur, label, kind });
+            roundHadCall = cur;
+            modelDoneRound = -1;
+            saidInRound = -1;
+            clearBgWait();
+            stepIfOwn(steerNow, true);
+          } else {
+            if (kind && !prev.kind) prev.kind = kind;
+            if (label && (!prev.label || prev.label === prev.kind)) prev.label = label;
+          }
         }
       }
       // Its tool and its input, as the newest of its events to say each has them: Claude's adapter announces a call bare
@@ -3705,11 +3839,10 @@ export function createAcpTurn(deps) {
     /**
      * Whether the running prompt's way in takes note `m` while it runs: any way but none (`none`), which takes words at
      * the tail of Filament's next tool answer to it alone (`waitingOf`) — Filament's own, a watcher's, and the person's,
-     * a lead's or the main agent's relayed as theirs (`deliver`), but a team's lead's, whose next prompt takes those
-     * (`wakeWith`) —; words with pictures, or that ask to interrupt it, go as the next message.
+     * a lead's or the main agent's relayed as theirs (`deliver`) —; words with pictures, or that ask to interrupt it, go as the next message.
      * @param {Steer | null} steer @param {import("../services/runs.js").SteerMessage} m
      */
-    const takesNote = (steer, m) => !!steer && (steer.at !== "none" || (!m.interrupt && !m.images?.length && !!waitingOf(steer) && (m.from === FILAMENT || m.from === WATCHER || !leadTeam)));
+    const takesNote = (steer, m) => !!steer && (steer.at !== "none" || (!m.interrupt && !m.images?.length && !!waitingOf(steer)));
     /**
      * A note that ended a wait of the agent's goes to it now (HarnessV3-TaskGraph-v2 TG2-D43): the wait's answer says
      * Filament hands it over next, so it waits for the note to go — `HAND_OVER_MS` at most.
@@ -3789,7 +3922,7 @@ export function createAcpTurn(deps) {
       runs.startRun({
         id: rec.id,
         kind: host ? "subagent" : "coding-agent",
-        title: host ? `${host.team ? host.team.role : "sub-agent"} ${host.id}` : body.model,
+        title: host ? `sub-agent ${host.id}` : body.model,
         // A sub-agent's run hangs off the turn that launched it, as the loop host's does (AC6-1).
         parentId: host && rec.subagentOf && rec.subagentOf !== "owner" ? rec.subagentOf : null,
         // `chain`: the session the run belongs to, which the harness's sidebar reads off the runs list. `steer`: what
@@ -3809,7 +3942,7 @@ export function createAcpTurn(deps) {
         // `weighs`: a fork of the agent's session weighs the person's note aside first, where they ask or the chat's
         // switch says so (k16), as the loop's turn's does. `agentKey`: which agent it is (core/catalogues.js), whose maker
         // a model it names none of is, for the mark its chat's row wears while it works (ui-marks).
-        meta: { engine: upstream.type, upstream: upstream.id, agent: agentName, model: modelId, ...(agentKey(upstream) ? { agentKey: agentKey(upstream) } : {}), root: cwd, session: sessionId, chain: (host ? chainRef : memChain) || null, steer: steer && steer.at !== "none" ? steer.at : leadTeam ? "next" : steer && waitingOf(steer) ? "tail" : "queue", ...(steer?.at === "none" && waitingOf(steer) ? { tail: true } : {}), ...(steer?.interrupt ? { interrupts: true } : {}), ...(holds(steer) ? { holds: true } : {}), ...(steer?.images ? { steerImages: true } : {}), ...(steer?.vetoes ? { vetoes: true } : {}), ...(forkOf(steer) ? { weighs: true } : {}), ...(ownCycle ? { own: { agent: agentName } } : {}), ...(host ? { subagent: host.id, card: host.card.tag } : {}) },
+        meta: { engine: upstream.type, upstream: upstream.id, agent: agentName, model: modelId, ...(agentKey(upstream) ? { agentKey: agentKey(upstream) } : {}), root: cwd, session: sessionId, chain: (host ? chainRef : memChain) || null, steer: steer && steer.at !== "none" ? steer.at : steer && waitingOf(steer) ? "tail" : "queue", ...(steer?.at === "none" && waitingOf(steer) ? { tail: true } : {}), ...(steer?.interrupt ? { interrupts: true } : {}), ...(holds(steer) ? { holds: true } : {}), ...(steer?.images ? { steerImages: true } : {}), ...(steer?.vetoes ? { vetoes: true } : {}), ...(forkOf(steer) ? { weighs: true } : {}), ...(ownCycle ? { own: { agent: agentName } } : {}), ...(host ? { subagent: host.id, card: host.card.tag } : {}) },
         ...(host?.brief ? { brief: host.brief } : {}),
       });
       liveWords?.start(rec.id);
@@ -3894,7 +4027,7 @@ export function createAcpTurn(deps) {
         // A call's `command`, for the commit watch (app/watchers/commits.js): a call the session's gate reads as only
         // reading says none, where the session has that gate. The run asks it of a call its agent's own message names
         // (Claude's) and of no other: every other agent's command says one.
-        reads: chatTurn || host || leadTeam ? onlyReads : null,
+        reads: chatTurn || host ? onlyReads : null,
         redact: chatRedact,
       });
       // A server the agent could not reach (`unreached`): said on the chat's page from here, as it is met, while the run
@@ -4020,10 +4153,16 @@ export function createAcpTurn(deps) {
       }
       // The turn's words changed with it: a backup would answer without them (`mayHandOn`).
       acted = true;
-      // A watcher's guidance is kept as its agent read it, under the watcher's heading: never as bare words of the person's.
-      // What went with a hook the hook keeps, with all it carried (`hookSaid`); what went with a tool's answer is that
-      // answer's, as a step's words that ride it are (`stepWords`).
-      if (how !== "hook" && how !== "tail") run.agent?.steered(note.from === WATCHER ? guideBlock(note.title, [note.text]) : note.text, pictures, took === "after");
+      // A watcher's guidance and Filament's own words sent as a prompt are kept as its agent read them, under their
+      // heading: never as bare words of the person's. What went with a hook the hook keeps, with all it carried
+      // (`hookSaid`); what went with a tool's answer is that answer's, as a step's words that ride it are (`stepWords`).
+      if (how !== "hook" && how !== "tail") {
+        clearBgWait();
+        modelDoneRound = -1;
+        saidInRound = -1;
+        roundHadCall = -1;
+        run.agent?.steered(note.from === WATCHER ? guideBlock(note.title, [note.text]) : note.from === FILAMENT && !host && steerNow?.prompts ? filamentPrompt(note.text) : note.text, pictures, took === "after");
+      }
       (rec.priorChanges ||= []).push(
         how === "next"
           ? `acp: a message sent while ${agentName} worked went in at its next step: its turn was cancelled after a call and went on with it`
@@ -4035,11 +4174,11 @@ export function createAcpTurn(deps) {
               : `acp: a message sent while ${agentName} worked went to it with Filament's next tool answer, relayed under whose it is`
             : how === "queued"
             ? took === "after"
-              ? `acp: a message sent while ${agentName} worked was queued and ran as its next prompt: its turn had ended first`
-              : `acp: a message sent while ${agentName} worked was queued and went in at its next step`
+              ? `acp: ${ownWords ? "a note of Filament's" : `a message sent while ${agentName} worked`} was queued and ran as its next prompt: its turn had ended first`
+              : `acp: ${ownWords ? "a note of Filament's" : `a message sent while ${agentName} worked`} was queued and went in at its next step`
             : how === "interrupt"
               ? `acp: a message sent while ${agentName} worked interrupted it and went into its running turn`
-              : `acp: a message sent while ${agentName} worked went into its running turn`,
+              : `acp: ${ownWords ? "a note of Filament's" : `a message sent while ${agentName} worked`} went into its running turn`,
       );
       // The person's words begin a new stretch of steps with none to them (`quiet`).
       if (theirs) quiet.heard();
@@ -4090,7 +4229,8 @@ export function createAcpTurn(deps) {
           // again then: its words as they are, or the next note where they took it back. One that interrupts goes now,
           // and so does one for an agent whose turn Filament cancels at its next step (`next`): those words wait in
           // Filament for that step already, and a wait for a call first would let it run one more. One typed while a
-          // sub-agent's turn waits for its agent's own background tasks goes now too: no call comes before their end.
+          // turn sits idle waiting on its agent's own background tasks or commands (`tasksWait`) goes now too: no call
+          // comes before they end.
           if (!interrupting && !tasksWait && holds(steer) && typedByDeveloper(note) && !due.has(note.id)) {
             await Promise.race([holdEnds, steerMoved, stopped]);
             continue;
@@ -4130,54 +4270,71 @@ export function createAcpTurn(deps) {
           const toldNow = (took) => void (!took ? told?.unsaid() : framed ? frameOwed() : told?.said());
           // The pictures go with them where the agent takes pictures (HarnessV4_Tasks C22).
           const pictures = steer.images ? note.images || [] : [];
-          // Filament's own words — its notes, a watcher's guidance —, where the agent's session takes its hooks (k3): with
-          // its next hook after a call, or the one as its turn would end — queued as a prompt, its model would read them as
-          // the person's —; where its way in takes words only as a prompt of their own, with Filament's next tool answer
-          // to it (`waitingOf`). A principal's words go as theirs: the person's, and a worker's lead's or planning agent's,
-          // which Filament relays under whose they are — with Filament's next tool answer too where its way in takes no
-          // words while it works (`none`). Pictures only a prompt carries, and a note that interrupts goes the way it asks.
-          const waits = (note.from === FILAMENT || guided || steer.at === "none") && !interrupting && !pictures.length ? waitingOf(steer) : null;
-          if (waits) {
-            /** @type {(v: void) => void} */
-            let done = () => {};
-            atAgent.set(note.id, new Promise((r) => (done = r)));
-            waits.owe({
-              text: words,
-              said: (way) => (told?.said(), settled(mb, note, true, way ?? waits.took, []), done()),
-              dropped: () => (told?.unsaid(), settled(mb, note, false, waits.took, []), done()),
-            });
-            continue;
-          }
-          if (steer.at === "queued" && !interrupting) {
-            // Read where the agent took it, at its echo; one it never took is handed back once its prompt is answered.
-            const unplaced = place(words, (after) => {
-              if (framed) frameOwed();
-              settled(mb, note, after ? "after" : true, "queued", pictures);
-            });
-            atAgent.set(
-              note.id,
-              send(words, note.text, pictures, by)
+          /** Sends `note` directly through `steer` (queued, live, or next), wrapping bare Filament notes under FILAMENT_HEAD when `steer.prompts` sends them as a prompt. */
+          const sendDirect = () => {
+            const directWords = note.from === FILAMENT && !host && steer.prompts ? filamentPrompt(words) : words;
+            if (steer.at === "queued" && !interrupting) {
+              // Read where the agent took it, at its echo; one it never took is handed back once its prompt is answered.
+              const unplaced = place(directWords, (after) => {
+                if (framed) frameOwed();
+                settled(mb, note, after ? "after" : true, "queued", pictures);
+              });
+              return send(directWords, note.text, pictures, by)
                 .catch(() => /** @type {const} */ (false))
                 .then((took) => {
                   const left = unplaced();
                   if (left || !framed) toldNow(took);
                   if (left) settled(mb, note, took, "queued", pictures);
-                }),
-            );
+                  return true;
+                });
+            }
+            // Where Filament cancels the agent's turn at its next step for them (`next`), what waits for Filament's next tool
+            // answer to it goes in at that same step, after them, as Filament's — their frame with it (`byStep`): the step
+            // comes first, and they are never ahead of the words.
+            const along = steer.at === "next" && !interrupting && tailOnly(steer) ? tailWords : null;
+            const going = send(directWords, note.text, pictures, by).catch(() => /** @type {const} */ (false));
+            if (along) {
+              if (framed) frameOwed();
+              along.byStep((text) => steer.send(text, text, [], "filament"));
+            }
+            return going.then((took) => {
+              if (!along || !framed) toldNow(took);
+              return settled(mb, note, took, interrupting ? "interrupt" : steer.at, pictures);
+            });
+          };
+          // Filament's own words — its notes, a watcher's guidance —, where the agent's session takes its hooks (k3): with
+          // its next hook after a call, or the one as its turn would end — queued as a prompt, its model would read them as
+          // the person's —; where its way in takes words only as a prompt of their own, with Filament's next tool answer
+          // to it (`waitingOf`). While the agent is idle waiting on background tasks (`tasksWait`), no hook or tool answer
+          // is coming, so wake it directly through a `live`/`queued` channel (wrapping Filament notes under FILAMENT_HEAD).
+          // A principal's words go as theirs: the person's, and a worker's lead's or planning agent's, which Filament relays
+          // under whose they are — with Filament's next tool answer too where its way in takes no words while it works
+          // (`none`). Pictures only a prompt carries, and a note that interrupts goes the way it asks.
+          const waits = (note.from === FILAMENT || guided || steer.at === "none") && !interrupting && !pictures.length && !(tasksWait && directSteer(steer)) ? waitingOf(steer) : null;
+          if (waits) {
+            /** @type {(v: void) => void} */
+            let done = () => {};
+            atAgent.set(note.id, new Promise((r) => (done = r)));
+            const wake = () => {
+              if (steer !== steerNow || runStatus || stopCtl.signal.aborted || forced) return;
+              if (!waits.cancel(entry)) return;
+              void sendDirect().then(() => done());
+            };
+            /** @type {import("./agent/tool-tail.js").Owed} */
+            const entry = {
+              text: words,
+              said: (way) => (onTasksWait.delete(wake), told?.said(), settled(mb, note, true, way ?? waits.took, []), done()),
+              dropped: () => (onTasksWait.delete(wake), told?.unsaid(), settled(mb, note, false, waits.took, []), done()),
+            };
+            waits.owe(entry);
+            if (directSteer(steer)) onTasksWait.add(wake);
             continue;
           }
-          // Where Filament cancels the agent's turn at its next step for them (`next`), what waits for Filament's next tool
-          // answer to it goes in at that same step, after them, as Filament's — their frame with it (`byStep`): the step
-          // comes first, and they are never ahead of the words.
-          const along = steer.at === "next" && !interrupting && tailOnly(steer) ? tailWords : null;
-          const going = send(words, note.text, pictures, by).catch(() => /** @type {const} */ (false));
-          if (along) {
-            if (framed) frameOwed();
-            along.byStep((text) => steer.send(text, text, [], "filament"));
+          if (steer.at === "queued" && !interrupting) {
+            atAgent.set(note.id, sendDirect().then(() => undefined));
+            continue;
           }
-          const took = await going;
-          if (!along || !framed) toldNow(took);
-          if (!settled(mb, note, took, interrupting ? "interrupt" : steer.at, pictures)) return;
+          if (!(await sendDirect())) return;
         }
       } finally {
         delivering = false;
@@ -4193,36 +4350,42 @@ export function createAcpTurn(deps) {
      * what the person types goes to (services/runs.js `keep`).
      * @type {import("../adapters/agents/turn-bridge.js").Asker}
      */
-    const askPage = (form, id, signal) =>
-      runs && run.agent
-        ? runs
-            .awaitAnswer(rec.id, id, {
-              check: (a) => checkAnswer(form, a),
-              signal: AbortSignal.any([stopCtl.signal, clientAbort.signal, ...(signal ? [signal] : [])]),
-              within: form.judged ? cardWaitMs(sessionMode({ config, archive: /** @type {any} */ (memory).archive || null, chain: memChain || chainRef || null, sit: mem?.sit, header: modeAsked }).docNow()) : null,
-              keep: keeperOf(form),
-            })
-            .then((a) => {
-              if (a?.lapsed) {
-                const lapsed = lapsedAnswer(form, a.lapsed);
-                // A card its agent's own ask holds (asks.js `cardHandedOver`) hears a no alone: Filament's words go to it
-                // as Filament's note.
-                if (lapsed && cardHandedOver(form)) runs.steer(rec.id, { kind: "note", text: unansweredText(a.lapsed), from: SHIM });
-                return lapsed;
-              }
-              // The person's own answer — a question's, a plan's, a Deny — begins a new stretch of steps with no words to
-              // them, as the loop's; an Allow says nothing of their own (`quiet`).
-              if (answeredByPerson(form, a)) quiet.heard();
-              // A card its agent's hook before the call handed to the agent's own ask (asks.js `cardHandedOver`), whose
-              // answer carries no words: a Deny's go to it as the person's next words, as the page sends them where the
-              // agent hears no more than a no (app.js `permitAgent`) — which no page does here, the card it reads still
-              // saying the agent hears them.
-              const p = a?.outcome === "answered" && cardHandedOver(form) ? a.answers?.permission : null;
-              const words = p && p.chosen?.[0] !== "allow" ? String(p.words ?? "").trim() : "";
-              if (words) runs.steer(rec.id, { kind: "note", text: words });
-              return a;
-            })
-        : Promise.resolve(null);
+    const askPage = (form, id, signal) => {
+      if (!runs || !run.agent) return Promise.resolve(null);
+      openAsks++;
+      clearBgIdle();
+      return runs
+        .awaitAnswer(rec.id, id, {
+          check: (a) => checkAnswer(form, a),
+          signal: AbortSignal.any([stopCtl.signal, clientAbort.signal, ...(signal ? [signal] : [])]),
+          within: form.judged ? cardWaitMs(sessionMode({ config, archive: /** @type {any} */ (memory).archive || null, chain: memChain || chainRef || null, sit: mem?.sit, header: modeAsked }).docNow()) : null,
+          keep: keeperOf(form),
+        })
+        .then((a) => {
+          if (a?.lapsed) {
+            const lapsed = lapsedAnswer(form, a.lapsed);
+            // A card its agent's own ask holds (asks.js `cardHandedOver`) hears a no alone: Filament's words go to it
+            // as Filament's note.
+            if (lapsed && cardHandedOver(form)) runs.steer(rec.id, { kind: "note", text: unansweredText(a.lapsed), from: SHIM });
+            return lapsed;
+          }
+          // The person's own answer — a question's, a plan's, a Deny — begins a new stretch of steps with no words to
+          // them, as the loop's; an Allow says nothing of their own (`quiet`).
+          if (answeredByPerson(form, a)) quiet.heard();
+          // A card its agent's hook before the call handed to the agent's own ask (asks.js `cardHandedOver`), whose
+          // answer carries no words: a Deny's go to it as the person's next words, as the page sends them where the
+          // agent hears no more than a no (app.js `permitAgent`) — which no page does here, the card it reads still
+          // saying the agent hears them.
+          const p = a?.outcome === "answered" && cardHandedOver(form) ? a.answers?.permission : null;
+          const words = p && p.chosen?.[0] !== "allow" ? String(p.words ?? "").trim() : "";
+          if (words) runs.steer(rec.id, { kind: "note", text: words });
+          return a;
+        })
+        .finally(() => {
+          openAsks = Math.max(0, openAsks - 1);
+          armBgIdle();
+        });
+    };
     /**
      * The run's count of its agent's questions, which numbers them (`ask` ids): every prompt of the run carries it on, so
      * a question of a later prompt never takes the id of one an earlier prompt asked and ended (the owner's of 11-10).
@@ -4241,33 +4404,18 @@ export function createAcpTurn(deps) {
       strays.add(text);
       runs.steer(rec.id, { kind: "note", text, from: SHIM });
     };
-    /** Whether the hold's words reached this worker in this turn: they are said once. */
-    let heldSaid = false;
-    /**
-     * The switch refused a worker's change or command while its lead reviews its plan (HarnessV3-TaskGraph-v2 TG2-D50):
-     * Filament's word goes into its run as a note it reads at its next step — send its plan with ask_lead. Its agent
-     * heard only a no.
-     */
-    const heldTold = () => {
-      if (!runs || heldSaid) return;
-      heldSaid = true;
-      runs.steer(rec.id, { kind: "note", text: PLAN_HELD, from: SHIM });
-    };
     /**
      * How a harness chat's turn judges what its agent asks to do (HarnessV3-ACP AC3-2): by the session's rules and its
      * switch, as the loop judges its own calls, with the project's learned permissions; the mode read at each request,
      * so a switch made while the agent works reaches its next one — a team's lead's too, which has hands of its own
      * (HarnessV4_Tasks decision 9; AC6-D3 held it at read-only). A worker in its own worktree is held to it (`confine`): a change
      * it asks to make anywhere else is refused, and so is a command that reaches the developer's folder and may write
-     * there, since its work is read from its worktree; Filament says so to it (`strayTold`). A worker whose lead reviews
-     * its plan has its changes and commands refused until its lead's go (`held`, TG2-D50), which Filament says to it too
-     * (`heldTold`).
+     * there, since its work is read from its worktree; Filament says so to it (`strayTold`).
      */
     const sessionPermits = () => {
       const archive = /** @type {any} */ (memory).archive || null;
       const chain = memChain;
       const browsers = deps.browsers || null;
-      const team = host?.team ? { key: String(host.team.key), name: String(host.team.name) } : null;
       const moded = sessionMode({ config, archive, chain: chain || chainRef || null, sit: mem?.sit, header: modeAsked, devices: deps.devices ?? null, device: agentDevice, readsAs });
       return createAgentPermits({
         rules: rulesFrom(mem?.sit?.settings || null),
@@ -4284,19 +4432,14 @@ export function createAcpTurn(deps) {
         // Full control), as the loop's worker's are (turn.js).
         grants: host?.workdir ? host.grants || null : null,
         grantsHold: agentDevice !== null ? () => heldGrant(deps.devices?.get?.(agentDevice), "unasked") : null,
-        // Its run starts held for its lead's review of its plan (TG2-D50), asked of the registry at each request.
-        held: host?.planHeld && registry ? () => registry.planHeld(host.id) : null,
-        onHeld: host?.planHeld ? heldTold : null,
         // Another machine's agents' chat, or a sub-agent's run in one: a command that reads this machine's Filament is no
         // read-only command there (read-only-commands.js `agentsDevice`) — unless under Full control, as the person's.
         agentsDevice: fenced,
         // There, the parts of its servers' answers Filament kept as files for its conversation, under the door's name for
         // it (served-answer.js), are read as their words said: the one place in Filament's data folder they read.
         ownFiled: fenced && memory?.results ? (/** @type {string} */ p) => memory.results.filed(doorChat, p) : null,
-        // The sites the chat's agents may act on in its browser (AT-D7): a team's worker's, those its lead said yes to too,
-        // and its question says whose yes holds for whom.
-        browserAllowed: chain && browsers ? (site) => browsers.allowed(chain, site, team) : null,
-        browserTeam: team,
+        // The sites the chat's agents may act on in its browser (AT-D7).
+        browserAllowed: chain && browsers ? (site) => browsers.allowed(chain, site) : null,
         // A review rule's second look (HarnessV4_Space_Plan S3b): the Reviewer, in this chat.
         look: deps.secondLook && (chain || chainRef) ? lookIn(deps.secondLook, String(chain || chainRef)) : null,
         // A routine's run acts through the connections' tools the person switched it on with (HarnessV4_SpacesPlugins_Plan
@@ -4345,7 +4488,8 @@ export function createAcpTurn(deps) {
       keptIfSure();
       if (ev?.type === "usage" && !firstCount && Number(ev.usage?.used) > 0) firstCount = Number(ev.usage.used);
       if (ev?.type === "step") {
-        // The prompt was written to the agent: what it carried is kept once it reached it (`reachedNow`).
+        // The prompt was written to the agent: what it carried is kept once it reached it (`reachedNow`). Do not clear
+        // `bgWait` here — a takeover emits `step: "sent"` before knowing whether the agent accepted or refused it.
         if (ev.step === "sent") {
           promptSent = true;
           reaching = true;
@@ -4412,12 +4556,15 @@ export function createAcpTurn(deps) {
       // while words still go into the turn: once those queued at the agent were answered (`closed`) they wait for the
       // agent's next call (C34), else go as the next message.
       if (ev?.type === "waiting") {
+        clearBgIdle();
+        bgWait = false;
         run.agent?.waiting(String(ev.why || ""));
         tasksUntil ??= Date.now() + COMMANDS_HELD_MS;
         if (ev.closed) return;
         tasksWait = true;
         for (const m of run.mailbox?.list((x) => x.kind === "note") || []) due.add(m.id);
         letHeldGo();
+        signalTasksWait();
         return;
       }
       // The agent at work on the prompt written to it: the prompt reached it, before anything is made of what it does.
@@ -4457,6 +4604,28 @@ export function createAcpTurn(deps) {
       // The agent's own call starts — a sub-agent's is not its step: what the developer typed meanwhile goes now
       // (HarnessV4_Tasks C34).
       if (callStarts) callCame(ev);
+      // Track when the current round's model call finishes without starting a new tool call, so an ACP agent sitting
+      // silent on an earlier-round backgrounded command is marked waiting and woken directly (`armBgIdle`). Re-arm on
+      // trailing text/thought too: `hasBgOnly()` still requires `modelDoneRound === cur` when `sawUsage` is true, so
+      // mid-generation chunks never arm falsely while post-usage chunks cannot permanently cancel the idle watch.
+      if (!ev?.own && !ev?.subagent && !ev?.parentToolCallId) {
+        if (ev?.type === "text" && String(ev.text || "").length > 0) {
+          clearBgWait();
+          const cur = run.agent?.round() ?? 0;
+          if (cur > 0 && roundHadCall !== cur) saidInRound = cur;
+          armBgIdle();
+        } else if (ev?.type === "thought") {
+          clearBgWait();
+          armBgIdle();
+        } else if (ev?.type === "usage") {
+          sawUsage = true;
+          const cur = run.agent?.round() ?? 0;
+          if (cur > 0 && roundHadCall !== cur) {
+            modelDoneRound = cur;
+            armBgIdle();
+          }
+        }
+      }
       // The agent compacting its own context (HarnessV3-TaskGraph-v2 TG2-D56): while it does, what its sub-agents send
       // waits at the door. Once it compacted, what the summary may have lost comes back in one block at its next step
       // (`compactedAfter`, `stepWords`). A compaction of a sub-agent the agent runs itself (`ev.subagent`: Claude's Task,
@@ -4761,8 +4930,7 @@ export function createAcpTurn(deps) {
      * What comes back after the agent's compaction, taken to go in now (no longer pending) — by `steer` into its running
      * turn, or with the run's own next prompt (`prompt`, `wakeWith`), which goes anyway: null where none waits, while it
      * compacts again, or where the agent takes words only by Filament cancelling its turn at its next step (`next`),
-     * which is not cut for them — its next prompt says them. Read before what waits at the door is taken: a lead's team
-     * words say a report there comes right behind them. `heard`: it went in — what is open is kept as heard, the
+     * which is not cut for them — its next prompt says them. `heard`: it went in — what is open is kept as heard, the
      * envelopes as listed, and the record says it; `keep`: nothing went with it, or the turn handed it back (Cursor's
      * `revert_to_followup`, a steer refused), so it waits on for what goes next — the agent's next step, or the follow-up
      * that carries what waits at the door — and is marked heard as that goes out. With none, the chat keeps the
@@ -4777,8 +4945,7 @@ export function createAcpTurn(deps) {
       backPending = false;
       const chain = memChain;
       const of = compactedTimes;
-      const team = leadTeam ? (doorTurn?.teamNow?.() ?? null) : null;
-      const b = backText("now", { team: team?.text ?? null, sealed, steer: steer?.at ?? null, session: runSession.sessionId, opens: opensNow() ?? declaredOwn(), recall: typeof run.facts?.ownTools === "boolean" ? run.facts.ownTools : declaredOwn() });
+      const b = backText("now", { sealed, steer: steer?.at ?? null, session: runSession.sessionId, opens: opensNow() ?? declaredOwn(), recall: typeof run.facts?.ownTools === "boolean" ? run.facts.ownTools : declaredOwn() });
       if (!b.text) return null;
       return {
         text: b.text,
@@ -4793,7 +4960,6 @@ export function createAcpTurn(deps) {
             compactedUnsaid = false;
           }
           if (b.envelopes.length) events.publish(topic, { round: run.agent?.round() ?? 0, type: "envelope-list", envelopes: b.envelopes, at: "compaction" });
-          if (leadTeam) (rec.priorChanges ||= []).push(team ? `agent: the lead compacted its context — Filament tells it how its ${team.workers === 1 ? "worker of this turn stands" : `${team.workers} workers of this turn stand`}` : "agent: the lead compacted its context with no worker of this turn: Filament said nothing of its team");
           const graphToo = b.graph ? ", its task graph with it" : "";
           (rec.priorChanges ||= []).push(
             took === "after"
@@ -4877,6 +5043,8 @@ export function createAcpTurn(deps) {
         /** @param {Promise<unknown>} p */
         const unlessForced = (p) => (forced ? null : Promise.race([p, forcedStop]));
         await unlessForced(Promise.all([...endRuns]));
+        clearBgWait();
+        onTasksWait.clear();
         hookWords.drop(HOOKED);
         tailWords?.drop();
         errorsOver.abort();
@@ -4953,8 +5121,6 @@ export function createAcpTurn(deps) {
       run: run.agent
         ? { status: runStatus, ...run.agent.counts(), ...(stoppedBy ? { stoppedBy: stoppedBy.by } : {}), ...(forced ? { forced: true } : {}) }
         : undefined,
-      // The team the agent led (AC6-3), and what the reports it heard spent.
-      team: leadTeam && doorTurn ? { key: leadTeam.key, name: leadTeam.name, spentUsd: Math.round(doorTurn.spentUsd() * 1e6) / 1e6 } : undefined,
       // The agent's hooks that reached the turn, by their event (the hook door).
       hooks: hooksHeard.size ? Object.fromEntries(hooksHeard) : undefined,
     });
@@ -5101,8 +5267,8 @@ export function createAcpTurn(deps) {
     /** Resolves "stopped" once the signal aborts. @param {AbortSignal} s @returns {Promise<string>} */
     const abortOf = (s) => (s.aborted ? Promise.resolve("stopped") : new Promise((resolve) => s.addEventListener("abort", () => resolve("stopped"), { once: true })));
     /**
-     * What wakes an agent whose turn ended while Filament's sub-agents still owe it (AC6-4): what it has not heard — a
-     * lead's workers' reports, a plain chat's sub-agents' reports, and what the developer typed meanwhile — at once
+     * What wakes an agent whose turn ended while Filament's sub-agents still owe it (AC6-4): what it has not heard — its
+     * sub-agents' reports, and what the developer typed meanwhile — at once
      * where any waits, else once something lands while they run. Their words never wait for the sub-agents: no tool
      * call of the agent's comes between its prompts to take them in (the owner's of 11-04). Null when nothing more is
      * owed, or the stop, the hang-up, a Force stop or the run's end ends the wait. The agent's own command is no word to it (`weigh`): it waits queued for the turn's end, as typed, as one
@@ -5111,12 +5277,8 @@ export function createAcpTurn(deps) {
      * @param {import("./agent-inbox.js").AgentTurn} lt
      * @returns {Promise<string | null>}
      */
-    /** What Filament hands a lead, counted in the record's words: its messages, and a look at its workers where one rides last. @param {readonly string[]} texts */
-    const fromFilament = (texts) => {
-      const looked = texts.length > 0 && lookOf(texts[texts.length - 1]) !== null;
-      const said = texts.length - (looked ? 1 : 0);
-      return [said && `${said} message${said === 1 ? "" : "s"} from Filament`, looked && "a look at its workers"].filter(Boolean).join(" and ");
-    };
+    /** What Filament hands the agent, counted in the record's words: its messages. @param {readonly string[]} texts */
+    const fromFilament = (texts) => (texts.length ? `${texts.length} message${texts.length === 1 ? "" : "s"} from Filament` : "");
     const wakeWith = async (lt) => {
       /**
        * A note the agent hears: words, not its own command. One with pictures goes as the next message whole: the prompt
@@ -5132,14 +5294,13 @@ export function createAcpTurn(deps) {
         // Its turn ended, so it works no more (HarnessV4_Envelopes_Plan EN-D13): a result that came as it wrote its last
         // reply is opened, the sealed ones ahead of it; with none they stay sealed for the reminder. Once it waited for
         // its own, what is sealed opens first, then what arrived (case 7).
-        // What comes back after its compaction, where nothing took it yet, goes first where a prompt goes anyway. Nothing
-        // may await between it and the take: a lead's team words say what is at the door comes right after them.
+        // What comes back after its compaction, where nothing took it yet, goes first where a prompt goes anyway.
         const back = backNow(steerNow, { prompt: true });
         const texts = lt.take(said ? {} : { end: true });
         const owes = lt.owes();
         // A plain chat's words wake its agent while it waits on its sub-agents, and go with the last report that wakes
         // it; with neither, its turn ends and they go as the next message.
-        const notes = run.mailbox && (leadTeam || owes || texts.length) ? run.mailbox.read(heard) : [];
+        const notes = run.mailbox && (owes || texts.length) ? run.mailbox.read(heard) : [];
         const items = shellOwner && owes && wakeDue(shellOwner.session) ? takeShellExits(shellOwner) : [];
         if (texts.length || notes.length || items.length) {
           const guided = notes.filter((m) => m.from === WATCHER).length;
@@ -5152,7 +5313,7 @@ export function createAcpTurn(deps) {
         }
         back?.keep();
         if (!owes) return null;
-        if (!said) run.agent?.waiting(leadTeam ? "waiting for the team's workers to report" : lt.why?.() || "waiting for Filament's sub-agents to report");
+        if (!said) run.agent?.waiting(lt.why?.() || "waiting for Filament's sub-agents to report");
         const mb = run.mailbox;
         // An item for the chat's agent that wakes: heard as what waits untold for the chat changes.
         let unhear = () => {};
@@ -5271,9 +5432,10 @@ export function createAcpTurn(deps) {
         // Where its session takes its hooks (k3), what landed goes with its next hook — after a call of its own, or as its
         // turn would end — taken from the door as that hook goes, so a wait of its own in between answers with it
         // instead; queued as a prompt, its model would read it as the person's. Where its way in takes words only as a
-        // prompt of their own, it goes with Filament's next tool answer to it the same way (`waitingOf`). Handed back
-        // where no answer reached it.
-        const waits = waitingOf(steer);
+        // prompt of their own, it goes with Filament's next tool answer to it the same way (`waitingOf`). While the
+        // agent sits idle waiting on background tasks (`tasksWait`), no hook or tool answer is coming, so wake it directly
+        // through its steer channel where one exists. Handed back where no answer reached it.
+        const waits = tasksWait && directSteer(steer) ? null : waitingOf(steer);
         if (waits) {
           await new Promise((gone) => {
             /** @type {ReturnType<typeof backNow>} */
@@ -5281,7 +5443,19 @@ export function createAcpTurn(deps) {
             /** @type {string[]} */
             let texts = [];
             let text = "";
-            waits.owe({
+            let settledHere = false;
+            const finish = () => {
+              if (settledHere) return;
+              settledHere = true;
+              onTasksWait.delete(wake);
+              gone(undefined);
+            };
+            const wake = () => {
+              if (steer !== steerNow || over || runStatus || stopCtl.signal.aborted || forced) return;
+              if (waits.cancel(entry)) finish();
+            };
+            /** @type {import("./agent/tool-tail.js").Owed} */
+            const entry = {
               text: () => {
                 back = backNow(steer, { tail: true });
                 texts = waits.door(lt);
@@ -5295,17 +5469,19 @@ export function createAcpTurn(deps) {
                 if (way) run.agent?.steered(text, [], false);
                 back?.heard(way ? true : waits.took, texts);
                 (rec.priorChanges ||= []).push(`acp: ${fromFilament(texts)} went to ${agentName} ${wentHow(waits, way)}`);
-                gone(undefined);
+                finish();
               },
               dropped: () => {
                 if (texts.length) {
                   lt.unheard();
                   back?.keep();
                 }
-                gone(undefined);
+                finish();
               },
-            });
-            void ended.then(() => gone(undefined));
+            };
+            waits.owe(entry);
+            if (directSteer(steer)) onTasksWait.add(wake);
+            void ended.then(finish);
           });
           continue;
         }
@@ -5330,6 +5506,10 @@ export function createAcpTurn(deps) {
           return;
         }
         if (unplaced()) run.agent?.steered(text, [], took === "after");
+        clearBgWait();
+        modelDoneRound = -1;
+        saidInRound = -1;
+        roundHadCall = -1;
         back?.heard(took, texts);
         const what = fromFilament(texts);
         (rec.priorChanges ||= []).push(took === "after" ? `acp: ${what} ran as ${agentName}'s next prompt: its turn had ended first` : `acp: ${what} went into ${agentName}'s running turn`);
@@ -5351,87 +5531,6 @@ export function createAcpTurn(deps) {
       };
     };
     /**
-     * The agent's turn as its team's lead (AC6-3): its door into the registry, which its team's tools go through over
-     * Filament's MCP server, and the graph's work under it (HarnessV3-TaskGraph G3). Its orders
-     * read the team's mode at each one, so a switch reaches the running turn.
-     * @param {NonNullable<typeof leadTeam>} t @param {string} chainId
-     */
-    const openLead = (t, chainId) => {
-      const sa = /** @type {NonNullable<typeof registry>} */ (registry);
-      const cwd = String(cwdHint || "");
-      const model = String(body.model);
-      // What its team's orders, its graph's tasks and its door launch from a switch the turn took on run on it (`nameNow`).
-      const runsNow = () => ({ model: nameNow, thinking: null });
-      // Its check goes to each of its members that changes files (the plan's p6).
-      const team = { key: t.key, name: t.name, members: t.members, models: t.models, check: t.check };
-      const at = () => run.agent?.round() ?? 0;
-      // A graph its tasks call changed moves its checklist (core/drift.js, d-stale), as the loop's lead's does: its tasks
-      // go on this door, never on the turn's events.
-      const emit = (/** @type {any} */ evt) => {
-        if (evt?.type === "graph") listMovedNow();
-        events.publish(topic, { round: at(), ...evt });
-      };
-      const graph = graphOn && graphs ? graphs : null;
-      const { docNow, fixed } = sessionMode({ config, archive: /** @type {any} */ (memory).archive || null, chain: chainId, sit: mem?.sit, header: modeAsked });
-      // Its looks at its workers (TG2-D14): the new part only, since its conversation is its own, at the pace the
-      // session says at each look.
-      const looks = leadReads ? { seconds: () => lookSecondsOf(docNow()), lean: true, head: (/** @type {any} */ w, /** @type {number} */ now) => watchParts(w, now, { look: true }) } : null;
-      // Its workers and its graph's follow the session's mode at each launch; a turn held to reading has them
-      // read-only, as its lead is: at its door, on its orders and on its graph. Held by its team, which changes no
-      // file, or by the session — a /plan's turn, a watcher's wake that only reads —, as a plain chat's door reads it
-      // (`openLaunch`; r-doors, 11-12: a turn the session held read its team alone here, and a worker its lead briefed
-      // wrote as the chat's mode let — on what a watcher heard from outside, with nobody there).
-      const mode = fixed === "read-only" ? /** @type {const} */ ("read-only") : null;
-      // Those of them that may only read read as its own commands do (`teamReads`), a team's that changes no file.
-      const door = sa.openTurn({ chainId, runId: rec.id, cwd, mode, readsAs: teamReads, model, thinking: null, runsNow, fork: () => null, cache: null, emit, lead: true, round: at, owes: graph ? () => graph.owes(chainId) : null, before: null, looks, opens: opensNow, attach: attachOf(cwd) });
-      turnInbox = door.inbox;
-      graph?.attach(chainId, { runId: rec.id, cwd, mode, readsAs: teamReads, model, thinking: null, runsNow, team });
-      if (graph) ledGraph = chainId;
-      const lt = createLeadTurn({
-        registry: sa,
-        door,
-        chainId,
-        runId: rec.id,
-        cwd,
-        model,
-        modelNow: () => nameNow,
-        mode,
-        readsAs: teamReads,
-        team,
-        emit,
-        note: (text) => (rec.priorChanges ||= []).push(text),
-        mailbox: () => run.mailbox,
-        reach,
-        handOver,
-        wrote: (writes) => run.agent?.wrote(writes),
-        signal: AbortSignal.any([stopCtl.signal, clientAbort.signal]),
-        callOf: async (name) => (run.agent ? run.agent.callFor(name) : null),
-        graph: graph ? { apply: (input) => graph.apply(chainId, input, { crew: t.members }) } : null,
-        // Its workers' reports reach it sealed while it works where it can open them: its bridge said the envelope tool
-        // reached its session, at the prompt's start (EN-D10).
-        opens: () => run.facts?.opensEnvelopes === true,
-        // What lands while a task of its own runs is followed by which task, and how to take it up first (E41 P1 case 7).
-        onTask: graph ? onTaskOnce : null,
-      });
-      const off = deps.agentTurns?.open(chainId, lt) || null;
-      const leaveShells = attendShells({ session: chainId, agent: null });
-      doorTurn = lt;
-      shellsHere = { session: chainId, agent: null };
-      doorShut = () => {
-        off?.();
-        lt.close();
-        graph?.detach(chainId, rec.id);
-        shellsHere = null;
-        leaveShells();
-      };
-      (rec.priorChanges ||= []).push(`acp: ${agentName} leads team ${t.name} (engine.team): its workers do the work — Filament's agent, worker and wait reach it over MCP — and its own tools ${t.readOnly ? "only read, as its workers do: its team changes no file" : mode ? "only read in this turn, as its workers do: the turn is held to reading" : "work as the chat's permission mode allows, for a piece better done itself"}`);
-      rec.priorChanges.push(
-        leadReads
-          ? `acp: ${agentName} reads along with its workers (engine.supervise): Filament shows it a look at them at once on a sign, else ${lookSecondsOf(docNow()) ? `every ${lookSecondsOf(docNow())} s while` : "whenever"} something is new (engine.lookSeconds) — the new part only, since its conversation is its own`
-          : `acp: ${agentName} does not read along with its workers (engine.supervise is off, or Filament keeps no run log here): its wait answers with a line for each of them`,
-      );
-    };
-    /**
      * A plain chat's turn: the loop's own door into the registry (HarnessV4_Tasks E12 step 2, E15 steps 3 and 5). What
      * Filament's sub-agents send the session's agent goes through it into the turn that runs, as it does into the
      * loop's — a report the developer sends on now (BW-8), one of a side agent they had tell it, one they had it wait
@@ -5447,7 +5546,7 @@ export function createAcpTurn(deps) {
       // A turn the session made read-only — a /plan's (the owner's plan mode of 11-06) — launches its helpers read-only
       // too, as the loop's door does; any other follows the session's mode at each launch.
       const fixed = sessionMode({ config, archive: /** @type {any} */ (memory).archive || null, chain: chainId, sit: mem?.sit, header: modeAsked }).fixed;
-      const door = sa.openTurn({ chainId, runId: rec.id, cwd: String(cwdHint || ""), mode: fixed === "read-only" ? "read-only" : null, model: String(body.model), thinking: null, runsNow: () => ({ model: nameNow, thinking: null }), fork: null, cache: null, emit, lead: false, round: at, owes: null, before: null, opens: opensNow, attach: attachOf(String(cwdHint || "")) });
+      const door = sa.openTurn({ chainId, runId: rec.id, cwd: String(cwdHint || ""), mode: fixed === "read-only" ? "read-only" : null, readsAs: metaReads, model: String(body.model), thinking: null, runsNow: () => ({ model: nameNow, thinking: null }), fork: null, cache: null, emit, round: at, owes: null, before: null, opens: opensNow, attach: attachOf(String(cwdHint || "")) });
       turnInbox = door.inbox;
       const lt = createLaunchTurn({
         registry: sa,
@@ -6002,7 +6101,7 @@ export function createAcpTurn(deps) {
             // unattended has nobody to ask (HarnessV4_Overnight_Plan OV-D32 to OV-D34).
             asks,
             asker: harness ? askPage : host && registry ? workerAsker(registry, host, runs ? (text, from) => runs.steer(rec.id, { kind: "note", text, from }) : null) : chatTurn ? (unattended ? askNobody : askPage) : null,
-            permits: chatTurn || host || leadTeam ? sessionPermits() : ownCall ? READS_ONLY() : null,
+            permits: chatTurn || host ? sessionPermits() : ownCall ? READS_ONLY() : null,
             // A call of Filament's own answers in its words: no prompt carries it on past a call it was kept from.
             carriesOn: !ownCall,
             // The harness chat the turn runs in: the agent's own turns show there (AC3-9).
@@ -6051,6 +6150,7 @@ export function createAcpTurn(deps) {
             if (doorTurn) void pumpReports(doorTurn, p);
             return p.finally(() => {
               if (stepCtl === step) stepCtl = null;
+              clearBgWait();
               tasksWait = false;
               steerTo(null);
               // A compaction the agent never said the end of ends with its prompt: the next one is not held for it.
@@ -6064,10 +6164,8 @@ export function createAcpTurn(deps) {
           if (host && !ownCycle) body = (await exchangesGiveWay(signal)) || body;
           // A turn the agent began by itself holds the door too (the owner's list of 11-08: an agent woken by its own
           // background work was refused Filament's agent and wait, for want of a turn of the person's): it is a whole
-          // turn of the chat — the lock, the Stop, the session's switch — and what its sub-agents send goes into it. A
-          // lead's holds its team's (the owner's of 11-09: its worker was refused there, its wait the wrong one).
-          if (leadTeam && memChain) openLead(leadTeam, memChain);
-          else if (offer && !leadTeam && memChain) openLaunch(launchOffer, memChain);
+          // turn of the chat — the lock, the Stop, the session's switch — and what its sub-agents send goes into it.
+          if (offer && memChain) openLaunch(launchOffer, memChain);
           // A sub-agent's run hears its own background commands and stays open for them (h1).
           else if (host && memChain) openCommands(memChain, host.id);
           if (ownCycle && bridge.listen) {
@@ -6366,10 +6464,7 @@ export function createAcpTurn(deps) {
       collector.breakBlock();
       const apart = harness || !col.text || col.text.endsWith("\n\n") ? "" : col.text.endsWith("\n") ? "\n" : "\n\n";
       onEvent({ type: "text", own: true, text: apart + note });
-      // A lead's open task graph is held below, and the workers at its tasks stopped.
-      const led = ledGraph ? graphs?.get(ledGraph) : null;
-      const holds = !!led && !led.closed;
-      if (!forced) (rec.priorChanges ||= []).push(waitStopped ? `acp: the developer stopped the turn while ${agentName} waited for ${leadTeam ? "its workers" : "Filament's sub-agents"}, ${holds ? "its task graph held and the workers at its tasks stopped; the others run on" : "who run on"}` : `acp: the developer stopped the turn; ${agentName} cancelled it`);
+      if (!forced) (rec.priorChanges ||= []).push(waitStopped ? `acp: the developer stopped the turn while ${agentName} waited for Filament's sub-agents, who run on` : `acp: the developer stopped the turn; ${agentName} cancelled it`);
     }
     // A move to another engine, provider or account the person said step to (`moveIfAsked`): the agent cancelled its turn
     // at its next step, and the turn ends on where the chat went, as a stop ends in its words — the notice first, then the
@@ -6420,9 +6515,6 @@ export function createAcpTurn(deps) {
         notes: result.notes.slice(liveTurn.notesSeen || 0),
         structured: (result.structured || []).filter((s) => s.at >= (liveTurn.notesSeen || 0)),
       };
-    // The developer's Stop of a lead holds the task graph its team runs and stops the workers at its tasks, as the loop's
-    // does (G2-8); a hang-up is no stop, and the work goes on.
-    if (ledGraph && stoppedBy && !action) graphs?.stop(ledGraph);
     // How what the turn's end settles went is the record's.
     await settleEnd();
     sayWaited();
@@ -6578,8 +6670,7 @@ export function createAcpTurn(deps) {
     // neither a delivered reply nor the agent's fault — the same `aborted` the provider path records.
     const hungUp = clientAbort.signal.aborted;
     const status = action ? "paused" : stoppedBy ? "stopped" : hungUp ? "aborted" : "done";
-    // What the turn cost, its team's workers counted, as the loop's run says its own (`childCostUsd`; HarnessV4_Tasks
-    // B12): the reports a lead heard spent what `acp.team` says, and no figure of the turn's held it.
+    // What the turn cost, its sub-agents counted, as the loop's run says its own (`childCostUsd`; HarnessV4_Tasks B12).
     // And the forks that weighed the person's notes aside (k16), as the loop's run counts its forks'.
     const forks = weighedSpend(result.account);
     if (forks.said) rec.changes.push(forks.said);
@@ -6635,7 +6726,7 @@ export function createAcpTurn(deps) {
         chain: prep.chain,
         turn: prep.turn || prep.launchTurn || null,
         request: rec.id,
-        kind: host ? (host.team ? "worker" : "subagent") : "turn",
+        kind: host ? "subagent" : "turn",
         agent: host ? host.card.tag : null,
         model: nameNow || modelId,
         counts: countCalls(callsOf(run.agent?.archive().work || [])),

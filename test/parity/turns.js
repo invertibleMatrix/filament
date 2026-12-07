@@ -477,13 +477,14 @@ export const STEPS = {
   },
   // A task of the graph goes to a sub-agent, which ends without its report. The native loop plans the graph: under a
   // chat's own agent a task's sub-agent runs on the planner's model, and a coding agent's own graph gives a task no worker
-  // (its tasks call takes no `by`), so a task's agent on a coding agent is a team's — a lead's crew on the agent's model.
+  // (its tasks call takes no `by`), so a task's agent on a coding agent is an orchestrator's worker, on the agent's model
+  // the chat's pool names (core/worker-model.js).
   async "te-05"(stage, agent) {
     const native = agent === "native";
-    const map = { action: "add", goal: "Map the folder", tasks: [{ id: "t1", name: "Map the folder", by: native ? "explorer" : "scout", goal: "Name every file in the folder", steps: ["List the files"], acceptance: "Every file is named" }] };
+    const map = { action: "add", goal: "Map the folder", tasks: [{ id: "t1", name: "Map the folder", by: "explorer", goal: "Name every file in the folder", steps: ["List the files"], acceptance: "Every file is named" }] };
     stage.brain(plays({ on: { "PARITY map:": brainSays.call("g1", "tasks", map) }, then: { g1: brainSays.words("Its report comes.") }, sub: () => brainSays.words("I looked around.") }));
     const from = stage.mark(agent);
-    const id = await stage.open("native", { settings: native ? { engine: { supervise: false }, subagents: { pool: [{ model: "" }] } } : { engine: { mode: "team", team: "builders", supervise: false }, subagents: { pool: [{ model: stage.AGENTS[agent].model, seats: 1 }] } } });
+    const id = await stage.open("native", { settings: native ? { subagents: { pool: [{ model: "" }] } } : { model: { meta: "orchestrator" }, subagents: { pool: [{ model: stage.AGENTS[agent].model, seats: 1 }] } } });
     await turn(stage, id, "PARITY map:");
     const asked = () => stage.observe(agent, "te-05", from, { others: "task" }).some((o) => o.session === "task" && (o.text || "").includes(REPORT_ASK)) || null;
     await until(asked, "the task's sub-agent to be asked for its report", { timeoutMs: 15_000 }).catch(() => null);

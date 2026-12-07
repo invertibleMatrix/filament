@@ -572,7 +572,9 @@ describe("the page names its tab and follows read-only (source contract: the pag
     // A chat being opened asks once its transcript has landed: the transcript is the first request out (chat-open-path).
     assert.match(app, /refreshStatus\(chat\);\n  \/\/ This tab now shows this chat's session \(or none\)[^\n]*\n(  \/\/[^\n]*\n)*  if \(!opening\.has\(chat\)\) claimWriting\(\);\n  paintWriting\(\);/);
     assert.match(app, /opening\.delete\(chat\);\n[^\n]*\n  if \(chatOf\(state\.currentId\) === chat\) \{\n    refreshStatus\(chat\);\n    claimWriting\(\);\n/);
-    assert.match(app, /chat\.chainId = row\.id;\n  chat\.model = model;\n  if \(chat\.id === state\.currentId\) claimWriting\(\);/);
+    // The model the session was made on (an orchestrator's own list's, where the body named none), and the held
+    // choice's marks let go with the chat born.
+    assert.match(app, /chat\.chainId = row\.id;\n  chat\.model = row\.model \|\| model;\n  delete chat\.backingTouched;\n  if \(chat\.id === state\.currentId\) claimWriting\(\);/);
     assert.match(app, /const wrote = !feedHeard \|\| \(writing\.you && writing\.chainId === \(chatOf\(state\.currentId\)\?\.chainId \|\| null\)\);\n    if \(feedHeard\) afterFeedGap\(\);\n    feedHeard = true;\n    return claimWriting\(wrote \? "open" : "peek"\);/, "the start asks; a reconnect asks again only for a chat this window wrote");
     assert.doesNotMatch(app, /if \(!msg\.tab\) return claimWriting/, "a let-go session is taken by no tab that only shows it");
     assert.match(app, /writing = \{ chainId, you: !!msg\.tab && msg\.tab === TAB_ID, writer: msg\.tab \|\| null, where: msg\.tab \? msg\.where \?\? null : null \};\n  paintWriting\(\);/);

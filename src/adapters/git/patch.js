@@ -537,21 +537,6 @@ const withoutUnsaved = (rec) => {
 };
 
 /**
- * A running builder's change so far (HarnessV3-TaskGraph-v2 TG2-D17), as a worktree's (worktree.js `taskWorkSoFar`):
- * its overlay over its base, as a commit under no ref — its refs and record untouched —, never read under its move.
- * `held`: what of it is held back from its reader (worktree.js `HeldOf`), given back with it.
- * @param {PatchWorkspace} ws @param {{ id: string, previous?: string | null, held?: import("./worktree.js").HeldOf | null }} o
- * @returns {Promise<{ ok: true, files: import("./worktree.js").ChangedFile[], diff: string, held: { path: string, why: string }[] } | { ok: false, error: string }>}
- */
-export async function patchSoFar(ws, { id, previous = null, held = null }) {
-  const c = await inOverlay(ws, () => commitOf(ws, { id, parent: previous || ws.base, message: `Filament: sub-agent ${id}'s work so far` }));
-  if (!c.ok) return { ok: false, error: c.error || "its work could not be read" };
-  const files = await changedFiles(ws.repo, ws.base, c.head);
-  const back = held ? await held(ws.repo, ws.base, c.head, files) : [];
-  return { ok: true, files, diff: await diffTaskWork(ws.repo, ws.base, c.head, { leave: back.map((b) => b.path) }), held: back };
-}
-
-/**
  * A patch workspace's folder as the Changes tab reads a place (inspect.js `placeChanges`), where `dest` is one: it is no
  * work tree to ask git's status of (the review of d65a984a9: its place said "not in a git repository"), so its files are
  * what its overlay changes over the commit it is laid over — as a worktree's uncommitted files are what it changed over

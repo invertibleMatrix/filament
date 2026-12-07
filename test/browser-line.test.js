@@ -113,7 +113,7 @@ test("the page wires it: over the box, opening the Browser pane, fed by the even
   assert.match(app, /onAtWork: \(\) => \{ views\.pulse\(\); paintCrafterLine\(\); paintBrowserLine\(\);/, "as a run begins or ends");
   // (fails before: yes — the drive of 11-02: the runs list moved while the page's own follow still held the turn, and
   // the line stood after the turn had ended)
-  assert.match(app, /chargeBand\.paint\(chat\);\n[^\n]*\n  paintBrowserLine\(\);\n\}/, "as the page's own turn ends (nowIn)");
+  assert.match(app, /headerModule\.setNow\(chat\.live\?\.turn\?\.aligned\?\.place \|\| null\);\n[^\n]*\n  paintBrowserLine\(\);\n\}/, "as the page's own turn ends (nowIn)");
   const feed = readFileSync("src/http/events.js", "utf8");
   assert.match(feed, /hear\("browser", send\)/, "the feed carries the topic");
   const server = readFileSync("src/server.js", "utf8");

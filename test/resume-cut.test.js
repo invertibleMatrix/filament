@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { disposeBackgroundShells, peekShellExits, tellLater, untellShellExits } from "../src/adapters/tools/hands.js";
 import { keepCutTurns } from "../src/app/sessions/cut-turns.js";
-import { CUT_AGAIN, FLOW_WAITS, RESUME_LINE, RUNNING_AT_STOP, TEAM_WAITS, isResumeMessage, noteRunningAtStop, resumePlan, resumeCutTurns, stoppedTurns, takeRunningAtStop } from "../src/app/sessions/resume-cut.js";
+import { CUT_AGAIN, FLOW_WAITS, RESUME_LINE, RUNNING_AT_STOP, TEAM_WAITS, isResumeMessage, noteRunningAtStop, resumePlan, resumeCutTurns, stoppedTurns, takeRunningAtStop, heldAtRestart } from "../src/app/sessions/resume-cut.js";
 import { Archive } from "../src/services/memory/archive.js";
 import { createEventBus } from "../src/services/events.js";
 import { createRunLog } from "../src/services/runs.js";
@@ -163,8 +163,8 @@ describe("which cut turns go on (resume-cut.js resumePlan)", () => {
   });
 
   // (fails before: yes — found by the Bug Hunter, 10-19: a team beside a chat went on by itself after a restart,
-  // spending without the person's Send, where its card was to say it stopped, with Resume… — team_v2_plan §9 Q8)
-  test("a team beside a chat never goes on by itself: a restart's cut and a clean stop's failure are both held, marked so its card offers Resume…", async () => {
+  // spending without the person's Send — team_v2_plan §9 Q8; Teams became orchestrators, and its chat is kept to read)
+  test("a team's own chat never goes on by itself: a restart's cut and a clean stop's failure are both held, marked kept to read", async () => {
     /** @type {Record<string, number>} */
     const ids = {};
     /** @type {string[]} */
@@ -189,8 +189,9 @@ describe("which cut turns go on (resume-cut.js resumePlan)", () => {
     await runs.close();
   });
 
-  // (fails before: yes — a flow's team box was told to Resume… on a card it does not have: its flow's Go on is its way)
-  test("a flow's team box a restart cut is held too, its mark naming its flow's Go on", async () => {
+  // (fails before: yes — a flow's team box was held with FLOW_WAITS, naming a Go on that went on in its chat, which is
+  // kept to read and refuses the turn: its card's Go on starts the box afresh, and its mark says the chat is kept)
+  test("a flow's team box a restart cut is held too, its chat marked kept to read", async () => {
     /** @type {Record<string, number>} */
     const ids = {};
     const { a, runs } = await crashed((arch, c, log, bus) => {
@@ -199,8 +200,49 @@ describe("which cut turns go on (resume-cut.js resumePlan)", () => {
       ids.cut = cutTurn(arch, team, log, bus, "r-flow", user("Your part: hunt for bugs"), LOGGED);
     });
     assert.deepEqual(resumePlan({ archive: a, kept: await keptOf(runs, a), on: true }), [], "held: it goes on on the person's word");
+    assert.deepEqual(a.getTurn(ids.cut).meta.cut.resume, { held: TEAM_WAITS });
+    // (fails before: yes — the review of 12-07: the note matched its mark's words, and an older Filament's marks hold
+    // others, so a kept chat's cut turn still asked for the message its chat refuses)
+    const KEPT = "Filament did not go on by itself: this chat is kept to read: Teams became orchestrators, which lead in the chat they work for";
+    assert.equal(openTurnWords({ cutOff: true, cut: a.getTurn(ids.cut).meta.cut }, { kept: true }), `cut off before its reply — Filament stopped while it ran. What it had done is kept from its run's log (2 rounds, 2 tool calls). ${KEPT}`, "no message asked for: the chat runs no turn");
+    // Marks an older Filament wrote, in its words (0.9.89's TEAM_WAITS, a flow box's FLOW_WAITS), or none: the chat decides.
+    for (const resume of [{ held: "a team beside a chat goes on only when you send it on: Resume… on its card" }, { held: FLOW_WAITS }, undefined])
+      assert.equal(openTurnWords({ cutOff: true, cut: { rounds: 1, tools: 0, logged: 1, resume } }, { kept: true }), `cut off before its reply — Filament stopped while it ran. What it had done is kept from its run's log (1 round). ${KEPT}`, JSON.stringify(resume));
+    assert.match(openTurnWords({ cutOff: true, cut: { rounds: 1, tools: 0, logged: 1, resume: { held: FLOW_WAITS } } }), /Send a message to go on$/, "a chat that runs: as before");
+    await runs.close();
+  });
+
+  test("an orchestrator flow box's linked thread chat cut by a restart is held with FLOW_WAITS too", async () => {
+    /** @type {Record<string, number>} */
+    const ids = {};
+    const { a, runs } = await crashed((arch, c, log, bus) => {
+      const boxChat = arch.chainForKey("h:flow-orch-box", { cwd: dir, client: "harness", model: "m-1", kind: "interactive" }).id;
+      arch.mergeMeta(boxChat, { flowBox: { id: "fl-2", box: "build" } });
+      ids.cut = cutTurn(arch, boxChat, log, bus, "r-flow-orch", user("Your part: build it"), LOGGED);
+    });
+    /** @type {string[]} */
+    const asked = [];
+    const goesOn = (/** @type {string} */ chainId, /** @type {{ id: string }} */ mark) => (asked.push(`${chainId}:${mark.id}`), true);
+    assert.deepEqual(resumePlan({ archive: a, kept: await keptOf(runs, a), on: true, flowGoesOn: goesOn }), [], "held: orchestrator flow boxes go on only on Go on");
     assert.deepEqual(a.getTurn(ids.cut).meta.cut.resume, { held: FLOW_WAITS });
-    assert.match(FLOW_WAITS, /Go on, on its flow's card/);
+    assert.deepEqual(asked, [`${a.getTurn(ids.cut).chain_id ?? asked[0].split(":")[0]}:fl-2`], "its flow asked by its mark");
+    await runs.close();
+  });
+
+  // (fails before: yes — the review of p8c's fixes: a box's chat was held for good, its flow ended or gone, and its cut
+  // turn's card pointed at a Go on no card offered)
+  test("a flow box's chat whose flow ended goes on after a restart as any chat does", async () => {
+    /** @type {Record<string, number>} */
+    const ids = {};
+    let box = "";
+    const { a, runs } = await crashed((arch, c, log, bus) => {
+      box = arch.chainForKey("h:flow-done-box", { cwd: dir, client: "harness", model: "m-1", kind: "interactive" }).id;
+      arch.mergeMeta(box, { flowBox: { id: "fl-3", box: "build" } });
+      ids.cut = cutTurn(arch, box, log, bus, "r-flow-done", user("one more thing"), LOGGED);
+    });
+    assert.deepEqual(resumePlan({ archive: a, kept: await keptOf(runs, a), on: true, flowGoesOn: () => false }), [{ chainId: box, turnId: ids.cut }]);
+    assert.equal(heldAtRestart({ meta: { flowBox: { id: "fl-3", box: "build" } } }, () => false, box), null);
+    assert.equal(heldAtRestart({ meta: { flowBox: { id: "fl-3", box: "build" } } }, () => true, box), FLOW_WAITS);
     await runs.close();
   });
 

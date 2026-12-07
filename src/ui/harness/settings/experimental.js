@@ -8,8 +8,7 @@
 // here from Settings › Instructions with its words (11-09), written as that page wrote it (lib/place-settings.js). And
 // memory's one off switch (the owner's of 11-08 and 11-09: memory is core, on by default, its off switch here alone,
 // hard to find on purpose): `memory.enabled` for every chat and app, through `POST /api/memory/enabled`. And Cursor
-// through its SDK (the owner's of 11-10: Cursor is one agent, its CLI; its SDK a second way here, off by default). And
-// Teams (the owner's of 11-17: still untested and not fully done, so off by default; src/ui/lib/teams-on.js reads it).
+// through its SDK (the owner's of 11-10: Cursor is one agent, its CLI; its SDK a second way here, off by default).
 import { h } from "../../lib/dom.js";
 import { api } from "../lib/api.js";
 import { routeFor } from "../lib/router.js";
@@ -27,7 +26,6 @@ export const SEARCH_ROWS = Object.freeze([
   { label: "Weigh your messages aside", words: "steer fork message while it works correction question tasks letter" },
   { label: "Use memory", words: "memory off on turn off disable recall learn engine everywhere" },
   { path: "experimental.cursorSdk", label: "Cursor through its SDK", words: "cursor sdk api key coding agent second way official" },
-  { path: "experimental.teams", label: "Teams", words: "team teams lead workers builders bughunters bug hunters in charge on the side brief" },
 ]);
 
 /** What the switch for the forked steer says (the owner's of 11-04). */
@@ -49,8 +47,6 @@ export const PARALLEL_DESC = "Turning this on is your consent: in every chat, wh
 /** What Cursor through its SDK does, under its switch; its schema's words say it whole on hover. */
 export const CURSOR_SDK_DESC = "Cursor is its CLI: its permission questions come to your chat's switch, and it signs in with your Cursor login. On, Settings › Coding agents offers Cursor's SDK beside it, signed in with an API key Cursor makes, each key an account. Its agent approves its own tools, so its shell and file tools are off and Filament's checked ones do that work; a chat stricter than Auto also runs without its sub-agents and your MCP servers. Off, an SDK account you have stays in your settings, its models out of the pickers.";
 
-/** What Teams does, under its switch; its schema's words say it whole on hover. */
-export const TEAMS_DESC = "A team is a lead that plans, briefs and checks, and workers that do the work: Builders and BugHunters ship with Filament. On: Library › Agents and teams holds them, a chat's Agents tab sends one on the side or puts one in charge, your agent may send one, and a flow's box may be one. Off: none starts and nothing offers one, and a chat you put a team in charge of is answered by your agent until this is on again. A team already at work finishes, and the team work in your chats stays. Switching it writes each chat's tools anew once, at its next message.";
 
 /**
  * Memory's model as the page says it: the one set, else what names a chat where none is set, or why none does. `md`:
@@ -107,8 +103,6 @@ export function renderExperimental(body, cb = {}, io = {}) {
         steerEl,
         kit.head("Coding agents"),
         kit.field("experimental.cursorSdk", { label: "Cursor through its SDK", desc: CURSOR_SDK_DESC }),
-        kit.head("Teams"),
-        kit.field("experimental.teams", { label: "Teams", desc: TEAMS_DESC }),
         kit.head("Memory"),
         kit.row("Use memory", MEMORY_OFF_WORDS, toggle(m, on, "Use memory", () => void flip())),
       ];

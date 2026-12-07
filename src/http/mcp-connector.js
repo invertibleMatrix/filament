@@ -99,8 +99,10 @@ const LIST_CHANGED = /^notifications\/\w+\/list_changed$/;
  * its agent was given each server (`McpReach`, s6 g-ui) — as a session lists its tools, and as one stops answering, or
  * answers again. `judge`: where its newest turn's agent's program calls its servers' tools asking nobody (Cursor's
  * SDK), what judges each call at an address given that agent (`DoorSession.judged`) before the server is called
- * (`DoorJudge`); none where it asks for its own, and such an address's calls are then refused.
- * @typedef {{ servers: Map<string, Held>, cwd: string, env: Record<string, string | undefined> | null, ask: DoorAsk | null, said: (line: string) => void, usedAt: number, idleMs: number, busy: (() => boolean) | null, idle?: { ms: number, words: string } | null, calls: number, redact: (() => ((text: string) => string) | null) | null, handedBack: ((h: HandedBack) => void) | null, reach: ((r: McpReach) => void) | null, judge?: DoorJudge | null, splits?: Map<string, Map<string, Set<string>>> }} DoorChat
+ * (`DoorJudge`); none where it asks for its own, and such an address's calls are then refused. `off`: the words that
+ * refuse each call of a server's tools its newest turn goes without (the chat's orchestrator switched MCP off on its
+ * card), null for one it may call: its tools stay listed as they were, so its agent's session and cache stay.
+ * @typedef {{ servers: Map<string, Held>, cwd: string, env: Record<string, string | undefined> | null, ask: DoorAsk | null, said: (line: string) => void, usedAt: number, idleMs: number, busy: (() => boolean) | null, idle?: { ms: number, words: string } | null, calls: number, redact: (() => ((text: string) => string) | null) | null, handedBack: ((h: HandedBack) => void) | null, reach: ((r: McpReach) => void) | null, judge?: DoorJudge | null, off?: ((server: string) => string | null) | null, splits?: Map<string, Map<string, Set<string>>> }} DoorChat
  */
 /**
  * A call judged by the chat's switch, as Filament's door judges one through its mcp tool (turn-bridge.js `permitOn`):
@@ -584,6 +586,9 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
       case "tools/call": {
         // The agent's clock runs from its request: the server's start counts against it.
         const arrived = now();
+        // A server its turn goes without is not reached at all.
+        const off = chats.get(h.chat)?.off?.(h.name) ?? null;
+        if (off) return { content: [{ type: "text", text: off }], isError: true };
         const conn = await reached(h);
         const args = m.params?.arguments && typeof m.params.arguments === "object" ? m.params.arguments : {};
         // A name Filament gave a tool for the agent's program is called by the tool's own — found from the server's tools
@@ -662,6 +667,10 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
       }
       default: {
         // Resources, prompts, completions, the server's logging level, and whatever else it serves: asked as the agent asked.
+        // A server its turn goes without answers only its lists and its logging level, which its session was opened with:
+        // nothing of it is read or run.
+        const off = /\/list$|^logging\/setLevel$/.test(String(m.method)) ? null : (chats.get(h.chat)?.off?.(h.name) ?? null);
+        if (off) throw rpcError(-32000, off);
         const conn = await reached(h);
         if (!conn.request) throw rpcError(-32601, `MCP server ${h.name} does not answer ${String(m.method).slice(0, 60)} now: it does not answer at all`);
         return await conn.request(String(m.method), m.params, { signal, onProgress, serve: servesOf(h), idle: chats.get(h.chat)?.idle ?? null });
@@ -680,22 +689,22 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
      * `idle`: the turn's clock on a call of a server with none of its own, where nobody watches it (`DoorChat`); `redact`: the chat's redaction as its settings stand, which each call's answer goes through; `handedBack`: told of
      * each call of its agent's own handed back as it ran past its clock (`HandedBack`); `reach`: told how its agent was
      * given each server (`McpReach`); `judge`: where its agent's program asks nobody for its calls, what judges each
-     * (`DoorJudge`). A spec the person edited is connected again before the turn goes on: where its tools are what an agent was served,
+     * (`DoorJudge`); `off`: the words refusing each call of a server its turn goes without (`DoorChat`). A spec the person edited is connected again before the turn goes on: where its tools are what an agent was served,
      * nothing the agent holds changes; where they changed, its `edits` says so — as for one given again after its chat
      * went, from what the door remembers of it.
      * @param {string} base  Filament's own address @param {string} chat
      * @param {readonly (McpSpec & { note?: string, load?: string })[]} list
-     * @param {{ cwd?: string, env?: Record<string, string | undefined> | null, ask?: DoorAsk | null, said?: (line: string) => void, idleMs?: number, busy?: (() => boolean) | null, idle?: { ms: number, words: string } | null, redact?: (() => ((text: string) => string) | null) | null, handedBack?: ((h: HandedBack) => void) | null, reach?: ((r: McpReach) => void) | null, judge?: DoorJudge | null }} [o]
+     * @param {{ cwd?: string, env?: Record<string, string | undefined> | null, ask?: DoorAsk | null, said?: (line: string) => void, idleMs?: number, busy?: (() => boolean) | null, idle?: { ms: number, words: string } | null, redact?: (() => ((text: string) => string) | null) | null, handedBack?: ((h: HandedBack) => void) | null, reach?: ((r: McpReach) => void) | null, judge?: DoorJudge | null, off?: ((server: string) => string | null) | null }} [o]
      * @returns {Promise<DoorGiven[]>}
      */
-    async set(base, chat, list, { cwd = "", env = null, ask = null, said = () => {}, idleMs = CHAT_IDLE_MS, busy = null, idle = null, redact = null, handedBack = null, reach = null, judge = null } = {}) {
+    async set(base, chat, list, { cwd = "", env = null, ask = null, said = () => {}, idleMs = CHAT_IDLE_MS, busy = null, idle = null, redact = null, handedBack = null, reach = null, judge = null, off = null } = {}) {
       if (!list.length) {
         void drop(chat, "the chat no longer lists its MCP servers");
         return [];
       }
-      const c = chats.get(chat) || { servers: new Map(), cwd, env, ask, said, usedAt: now(), idleMs, busy, idle, calls: 0, redact, handedBack, reach, judge };
+      const c = chats.get(chat) || { servers: new Map(), cwd, env, ask, said, usedAt: now(), idleMs, busy, idle, calls: 0, redact, handedBack, reach, judge, off };
       chats.delete(chat);
-      chats.set(chat, Object.assign(c, { cwd, env, ask, said, usedAt: now(), idleMs, busy, idle, redact, handedBack, reach, judge }));
+      chats.set(chat, Object.assign(c, { cwd, env, ask, said, usedAt: now(), idleMs, busy, idle, redact, handedBack, reach, judge, off }));
       // Past the most chats, the one given longest ago goes — one at work stays, and the door holds one more meanwhile.
       for (const [k, held] of [...chats]) {
         if (chats.size <= CHATS_MAX) break;
@@ -805,6 +814,15 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
     },
 
     /**
+     * The words refusing a call of one of a chat's servers its turn goes without (`set`'s `off`), or null: asked before
+     * the person's hooks and cards see a call through Filament's `mcp` tool, as `callHanded` refuses it at the server.
+     * @param {string} chat @param {string} server @returns {string | null}
+     */
+    offOf(chat, server) {
+      return chats.get(chat)?.off?.(server) ?? null;
+    },
+
+    /**
      * One of a chat's servers' tools called through Filament's own door (http/mcp.js, s6 g-door), by its own name, on
      * the connection the agent's calls of it take, its questions asked on the chat's turn: the server's answer as it
      * gave it. It keeps the chat's servers while it runs, as an agent's own call does. Throws in words where the chat
@@ -834,6 +852,8 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
       const h = c?.servers.get(server);
       const gone = () => rpcError(-32602, `no MCP server named ${server} is at Filament's door for this chat now: its next turn gives the chat's servers again`);
       if (!c || !h) throw gone();
+      const off = c.off?.(server) ?? null;
+      if (off) throw refusedError({ words: off });
       used(h);
       c.calls++;
       try {

@@ -2,7 +2,7 @@
 // A coding agent's turn that took another of its models while it ran (the owner's of 12-05: "i should be able to switch
 // models and efforts in a running turn") names the one it ended on wherever its model is read after it, as a turn of
 // Filament's loop does (test/switch-records.test.js): its row, its facts, its outcome; what it launches from the switch
-// on runs on it (acp-turn.js `nameNow`, read by its sub-agent door, its team's orders and its graph, as the loop's
+// on runs on it (acp-turn.js `nameNow`, read by its sub-agent door, an orchestrator's workers among them, as the loop's
 // `runsNow`); and the footer's line on a coding agent's turn counted on two models names the switch among the causes.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -105,16 +105,17 @@ describe("a coding agent's turn that took another model while it ran", () => {
     assert.equal(outcome.model, "cm/fake-b");
   });
 
-  // (fails before: yes — the team's calls launched each worker on the model the lead's turn began on)
-  test("leading a team: a worker it launches after the switch runs on the model the turn runs on now", async () => {
+  // (fails before: yes — the team's calls launched each worker on the model the lead's turn began on; an orchestrator,
+  // which took a lead's place, names no worker model here, so its worker takes its backing model as it is now)
+  test("run as an orchestrator: a worker it launches after the switch runs on the model the turn runs on now", async () => {
     const made = await shim.api("/api/sessions", { method: "POST", body: { cwd: projDir, model: "cm/fake-a", preset: "plain" } });
     assert.equal(made.status, 200, await made.clone().text());
     const id = String((await made.json()).id);
     const at = `/api/sessions/${encodeURIComponent(id)}`;
-    const led = await shim.api(`${at}/settings`, { method: "PATCH", body: { patch: { engine: { mode: "team", team: "builders" } } } });
+    const led = await shim.api(`${at}/settings`, { method: "PATCH", body: { patch: { model: { meta: "orchestrator" } } } });
     assert.equal(led.status, 200, await led.clone().text());
     rmSync(gate(), { force: true });
-    const order = JSON.stringify({ role: "builder", description: "Read a", goal: "know what the folder holds", steps: ["List the folder"], acceptance: "its files are named", run_in_background: false });
+    const order = JSON.stringify({ subagent_type: "builder", description: "Read a", prompt: "list the folder", run_in_background: false });
     const res = await shim.api(`${at}/turns`, { method: "POST", body: { content: `~steps ~keptcall agent ${order}`, stream: true, runEvents: true } });
     assert.equal(res.status, 200);
     const runId = String(res.headers.get("x-filament-request-id"));
@@ -129,35 +130,6 @@ describe("a coding agent's turn that took another model while it ran", () => {
     assert.match(await reply, /kept:step 1 heard:.* mcp:/s);
     const evs = (await (await shim.api(`/api/runs/${encodeURIComponent(runId)}/events?since=0&limit=5000`)).json()).events;
     const workers = evs.filter((/** @type {any} */ e) => e.type === "subagent-start");
-    assert.deepEqual(workers.map((/** @type {any} */ e) => [e.role, e.model]), [["builder", "cm/fake-b"]]);
-  });
-
-  // (fails before: yes — its graph started each task on the model the lead's turn began on)
-  test("leading a team: a task its graph starts after the switch runs on the model the turn runs on now", async () => {
-    const made = await shim.api("/api/sessions", { method: "POST", body: { cwd: projDir, model: "cm/fake-a", preset: "plain" } });
-    assert.equal(made.status, 200, await made.clone().text());
-    const id = String((await made.json()).id);
-    const at = `/api/sessions/${encodeURIComponent(id)}`;
-    const led = await shim.api(`${at}/settings`, { method: "PATCH", body: { patch: { engine: { mode: "team", team: "builders" } } } });
-    assert.equal(led.status, 200, await led.clone().text());
-    rmSync(gate(), { force: true });
-    const plan = JSON.stringify({ action: "add", goal: "Know the folder", tasks: [{ id: "t1", name: "Map it", by: "scout", goal: "Know what the folder holds", steps: ["List the folder"], acceptance: "its files are named" }] });
-    const res = await shim.api(`${at}/turns`, { method: "POST", body: { content: `~steps ~keptcall tasks ${plan}`, stream: true, runEvents: true } });
-    assert.equal(res.status, 200);
-    const reply = res.text();
-    await until(async () => (await (await shim.api(`${at}/switch`)).json()).switch?.on || null, "the turn under way");
-    const patched = await shim.api(`${at}/settings`, { method: "PATCH", body: { patch: { model: { name: "cm/fake-b" } } } });
-    assert.equal(patched.status, 200, await patched.clone().text());
-    const pending = (await (await shim.api(`${at}/switch`)).json()).switch?.pending;
-    const stepped = await shim.api(`${at}/switch`, { method: "POST", body: { when: "step", id: pending?.id } });
-    assert.equal(stepped.status, 200, await stepped.clone().text());
-    writeFileSync(gate(), "");
-    await reply;
-    // A graph's task is said on the graph, not as a sub-agent's start on the run: its agent is the chat's sub-agent.
-    const started = await until(() => {
-      const rows = /** @type {any} */ (shim.app).subagents.list(id);
-      return rows.length ? rows : null;
-    }, "the task's agent");
-    assert.deepEqual(started.map((/** @type {any} */ r) => r.model), ["cm/fake-b"]);
+    assert.deepEqual(workers.map((/** @type {any} */ e) => e.model), ["cm/fake-b"]);
   });
 });

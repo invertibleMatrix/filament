@@ -70,7 +70,7 @@ function noteWhere(row, at, here = LAYER_WORDS[at]) {
 /** Words joined: "a", "a and b", "a, b and c". @param {readonly string[]} xs */
 const joined = (xs) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
 /** The foot of every list: who gets these servers, and who does not (HC-22, HC-23). */
-export const FOOT_WORDS = "For chats in the harness. Apps you connect to Filament (Claude Code, an SDK) bring their own servers. A team's lead gets none; its workers do.";
+export const FOOT_WORDS = "For chats in the harness. Apps you connect to Filament (Claude Code, an SDK) bring their own servers.";
 /** Library › Plugins & Connectors' connectors with none yet (the Designer's of 10-26). */
 export const EMPTY_WORDS = "No connectors yet. Add connector finds services like GitHub and Linear, or sets one up by hand.";
 /** The sheet's word on Test, by the way the server is reached (HS-D9). */

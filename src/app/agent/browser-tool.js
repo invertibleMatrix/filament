@@ -70,15 +70,12 @@ export function actingSite(input, page) {
 }
 
 /**
- * The question an act on a site asks the developer. A team's worker's (`team`) its lead may answer too, and the words
- * say what each allow holds for: the developer's for every agent of the chat, its lead's for that team's workers alone.
- * @param {string} site @param {any} input @param {import("../browser/registry.js").TeamOf | null} [team]
+ * The question an act on a site asks the developer.
+ * @param {string} site @param {any} input
  */
-export function browserQuestion(site, input, team = null) {
+export function browserQuestion(site, input) {
   const first = actingSteps(input)[0] || input;
-  const holds = team
-    ? `An allow holds for the rest of this chat — yours for every agent of it, my lead's for the ${team.name} team's workers alone (the Browser pane's ⋯ takes either back)`
-    : `An allow lets me act on ${site} for the rest of this chat (the Browser pane's ⋯ takes it back)`;
+  const holds = `An allow lets me act on ${site} for the rest of this chat (the Browser pane's ⋯ takes it back)`;
   return `May I act on ${site} in the browser? First: ${browserArgWords(first)}. ${holds}; looking needs none. Answer /allow, or say what to do instead.`;
 }
 
@@ -88,17 +85,16 @@ export const BROWSER_READ_ONLY =
 
 /**
  * The gate for one call of the tool (BR-D6): looking runs; acting is refused in read-only, runs in Full access, and in
- * Edit mode runs on a site the developer said yes to for this chat, else asks — a team's worker (`team`) in words that
- * say its lead's yes holds for its team alone.
+ * Edit mode runs on a site the developer said yes to for this chat, else asks.
  * @param {import("./prompt.js").PermissionMode} mode @param {any} input
- * @param {{ page?: string, allowed?: (site: string) => boolean, team?: import("../browser/registry.js").TeamOf | null }} [o]
+ * @param {{ page?: string, allowed?: (site: string) => boolean }} [o]
  * @returns {{ verdict: "run" } | { verdict: "ask", question: string } | { verdict: "refuse", text: string }}
  */
-export function browserGate(mode, input, { page = "", allowed = () => false, team = null } = {}) {
+export function browserGate(mode, input, { page = "", allowed = () => false } = {}) {
   if (!actingSteps(input).length) return { verdict: "run" };
   if (mode === "read-only") return { verdict: "refuse", text: BROWSER_READ_ONLY };
   if (mode === "auto") return { verdict: "run" };
   const site = actingSite(input, page);
   if (!site || allowed(site)) return { verdict: "run" };
-  return { verdict: "ask", question: browserQuestion(site, input, team) };
+  return { verdict: "ask", question: browserQuestion(site, input) };
 }

@@ -220,7 +220,7 @@ describe("how long a publish waits for the web", () => {
   // (fails before: yes — found reviewing the Space work: a coding agent's Stop left the publish waiting on the web, and it was published after the stop)
   test("a coding agent's publish stopped while it fetches is not published", async () => {
     const store = createArtifactStore({ dataDir: fresh(), log: () => {}, four: () => "k3f9" });
-    const tools = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: /** @type {any} */ ({ get: () => null }), subagents: /** @type {any} */ (() => null), membersOf: /** @type {any} */ (() => null), artifacts: store, port: () => 4321, maxBytes: () => 1_000_000 });
+    const tools = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: /** @type {any} */ ({ get: () => null }), subagents: /** @type {any} */ (() => null), artifacts: store, port: () => 4321, maxBytes: () => 1_000_000 });
     const stop = new AbortController();
     setTimeout(() => stop.abort(), 50);
     const real = globalThis.fetch;

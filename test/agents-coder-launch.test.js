@@ -21,11 +21,11 @@ import { agentContext, careBlock, CODER_GRAPH_TEXT, CODER_PARALLEL_OFF_TEXT, COD
 import { coderEnvironmentText } from "../src/app/agent/environment.js";
 import { MCP_PATIENCE_MS, createAgentTurns, heldFor } from "../src/app/agent-inbox.js";
 import { LAUNCH_BLOCK, LAUNCH_GONE, createLaunchTurn, launchWords } from "../src/app/agent-launch.js";
-import { heardBlock, leadWords } from "../src/app/agent-lead.js";
+import { heardBlock } from "../src/core/watchers.js";
 import { createAgentTools } from "../src/app/agent-tools.js";
 import { PROMPT, TOOL_TEXT } from "../src/app/agent/prompt.js";
 import { createSubagentRegistry } from "../src/app/agent/subagents.js";
-import { AGENT_TOOL, CODER_WAIT_TOOL, TEAM_AGENT_TOOL, WAIT_TOOL, agentToolFor, coderAgentToolFor, launchKey } from "../src/app/agent/tools.js";
+import { AGENT_TOOL, CODER_WAIT_TOOL, WAIT_TOOL, agentToolFor, coderAgentToolFor, launchKey } from "../src/app/agent/tools.js";
 import { serverInstructions } from "../src/http/mcp.js";
 import { tellLater, untoldOf } from "../src/adapters/tools/hands.js";
 import { createAgentCardStore } from "../src/services/agent-cards.js";
@@ -80,7 +80,7 @@ describe("Filament's agent tool for a coding agent's own chat", () => {
     // (fails before: yes — the owner's words of 10-19: there was no context window) Its window is rebuilt, never copied.
     assert.deepEqual(tool.input_schema.properties.context.enum, ["none", "folded", "window"], "its request is not Filament's to copy");
     // (fails before: yes — HarnessV4_Tasks E23: no launch could name its model, its provider or its effort, nor list them)
-    assert.deepEqual(Object.keys(tool.input_schema.properties), ["description", "prompt", "subagent_type", "saved_agent", "model", "provider", "effort", "run_in_background", "agent_id", "stop", "apply_changes", "overlap", "mark_applied", "sync", "task", "context", "changes", "attach", "list_models"]);
+    assert.deepEqual(Object.keys(tool.input_schema.properties), ["description", "prompt", "subagent_type", "saved_agent", "model", "provider", "effort", "run_in_background", "agent_id", "stop", "apply_changes", "overlap", "reason", "mark_applied", "sync", "task", "context", "changes", "attach", "check", "list_models"]);
     // (fails before: yes — the owner's of 11-09: an apply that overlapped the folder's edits was refused with no way on)
     assert.deepEqual(tool.input_schema.properties.overlap, AGENT_TOOL.input_schema.properties.overlap, "the loop's field, in the same words");
     assert.deepEqual(tool.input_schema.properties.overlap.enum, ["markers", "mine", "send_back"]);
@@ -168,16 +168,12 @@ describe("the words that stand in the agent's session", () => {
     assert.deepEqual([givenTools({ graph: true, launch: false })(GRAPH_TOOL), givenTools({ graph: true, launch: false })(LAUNCH_TOOL)], [true, false]);
   });
 
-  test("Filament's server says the tool as the agent connects, in a plain chat given it; a lead's part says when to ask where agents are named", () => {
+  test("Filament's server says the tool as the agent connects, in a plain chat given it", () => {
     // The envelope tool beside its wait is named after it (HarnessV4_Envelopes_Plan EN3), and the background command after
     // that (HarnessV4_Background_Plan BG-D7).
     assert.match(serverInstructions({ cwd: "/w", launch: true }), / Its `agent` tool launches Filament's own sub-agents, or the saved agents the person named, each as its card says\. Where your client has a sub-agent tool of its own, Filament's stands beside it: call it directly, by its own name, which is never an agent type of yours, and use it in place of your own, whose helpers Filament's page and wait know nothing of\. Its `envelope` opens, oldest first, the results other agents sent you that wait sealed: Filament's line names each as it lands\. Its `background_command` runs any command that can take more than a minute, a test suite or a build, while you keep working; its result comes back to you whole, beside your next tool call or as a message from Filament\. The project folder is \/w\.$/);
     assert.match(serverInstructions({ cwd: "/w", launch: true, held: true }), / Its `agent` tool launches Filament's own sub-agents, or the saved agents the person named, each as its card says; your client's own sub-agent tool is off in this session\. Its `envelope`/);
     assert.ok(!serverInstructions({ cwd: "/w" }).includes("`agent` tool"));
-    assert.ok(!serverInstructions({ cwd: "/w", launch: true, team: true }).includes("`agent` tool"), "a lead's agent tool is its team's");
-    const team = { name: "Architect", persona: "Careful." };
-    assert.ok(leadWords(team, { asks: true }).includes(`${PROMPT.ambiguity}\n- ${PROMPT.askFirst}\n${PROMPT.agentAsk}\n`));
-    assert.ok(!leadWords(team).includes(PROMPT.agentAsk) && !leadWords(team).includes(PROMPT.askFirst));
   });
 });
 
@@ -185,18 +181,18 @@ describe("the words that stand in the agent's session", () => {
 // Filament's tools, as an agent's session lists and calls them
 // ---------------------------------------------------------------------------------------------------
 
-// (fails before: yes — the list knew a lead's three tools alone, the lead's with no agent to ask)
+// (fails before: yes — the list knew a team's lead's three tools alone, the lead's with no agent to ask)
 describe("the tools a session is given", () => {
   /** @param {{ asks?: any[] }} [offer] */
   const toolsFor = (offer = {}) => {
     const turns = createAgentTurns();
     const now = { asks: offer.asks ?? [] };
-    const tools = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => ({ apply: () => ({ ok: true, text: "solo" }) }), turns, subagents: () => ({ offer: () => now, asks: () => now.asks }), membersOf: () => null });
+    const tools = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => ({ apply: () => ({ ok: true, text: "solo" }) }), turns, subagents: () => ({ offer: () => now, asks: () => now.asks }) });
     return { tools, turns, now };
   };
   const at = { chain: "c1", turn: null, graph: false, report: false, cwd: "/w", upstream: "cli" };
 
-  test("a plain chat given the tool lists agent and wait as its session offers them now; a lead's agent lists whom it may ask", () => {
+  test("a plain chat given the tool lists agent and wait as its session offers them now", () => {
     const { tools, now } = toolsFor({ asks: ASKS });
     const list = tools.list({ ...at, launch: true });
     // The envelope tool beside the wait (HarnessV4_Envelopes_Plan EN3).
@@ -211,23 +207,17 @@ describe("the tools a session is given", () => {
     // (fails before: yes — HarnessV4_Tasks E23-D8: with nothing named the session lost the tool)
     assert.deepEqual(tools.list({ ...at, launch: true }).map((t) => t.name), ["agent", "wait", "envelope"], "with nobody named it stands: a launch runs on the agent's own model where nothing else names one");
     assert.equal(tools.list({ ...at, launch: true })[0].description, /** @type {any} */ (coderAgentToolFor({ asks: [] })).description);
-    now.asks = ASKS;
-    const led = tools.list({ ...at, team: true, launch: true });
-    assert.deepEqual(led.map((t) => t.name), ["agent", "worker", "wait", "envelope"]);
-    assert.deepEqual(led[0].inputSchema.properties.role.enum, ["scout", "builder", "tester", "reviewer", "pm", "designer"]);
-    assert.equal(led[2].description, TOOL_TEXT.teamWait, "a lead's wait stays its own");
-    now.asks = [];
-    assert.deepEqual(tools.list({ ...at, team: true })[0].inputSchema, TEAM_AGENT_TOOL.input_schema);
   });
 
-  test("its calls go to the turn that holds the door, with the agent's patience; with none, in words; a plain chat has no worker", async () => {
+  test("its calls go to the turn that holds the door, with the agent's patience; with none, in words; there is no worker tool", async () => {
     const { tools, turns } = toolsFor();
     assert.deepEqual(await tools.call("agent", {}, { ...at, launch: true }), {
       text: "Not run: Filament holds no turn of the developer's for this session now, so there is nothing to launch from or wait in. A report still owed reaches you with the developer's next message.",
       isError: true,
     });
-    assert.deepEqual(await tools.call("worker", {}, { ...at, launch: true }), { text: "Not run: this session's agent leads no team.", isError: true });
-    assert.deepEqual(await tools.call("wait", {}, at), { text: "Not run: this session's agent leads no team.", isError: true });
+    // (the plan's p8: a team's lead's worker tool went with Teams)
+    await assert.rejects(tools.call("worker", {}, { ...at, launch: true }), { message: "unknown tool: worker" });
+    assert.deepEqual(await tools.call("wait", {}, at), { text: "Not run: this session was given no Filament agent tool.", isError: true });
     /** @type {any[]} */
     const calls = [];
     const off = turns.open("c1", /** @type {any} */ ({ call: async (/** @type {string} */ name, /** @type {any} */ input, /** @type {any} */ o) => (calls.push([name, input, o]), { text: `ran ${name}` }) }));
@@ -399,17 +389,17 @@ describe("a coding agent's launch goes through the loop's own door", () => {
     assert.deepEqual([seen, s.registry.get(idIn(r.text))?.model], [["u-coder"], "m-x"]);
   });
 
-  // (fails before: yes — the review of f39fac749: a lead's launch and /subagent chose a model named alone with no word
-  // of the account the chat's agent runs on)
-  test("every launcher's model named alone prefers the account its agent runs on: a lead's own, else its chat's", async () => {
+  // (fails before: yes — the review of f39fac749: a team's lead's launch and /subagent chose a model named alone with no
+  // word of the account the chat's agent runs on)
+  test("every launcher's model named alone prefers the account its agent runs on: the launcher's own, else its chat's", async () => {
     /** @type {(string | null)[]} */
     const seen = [];
-    const s = scripted({ extra: { agentOf: (/** @type {string} */ m) => (m === "coder-1" ? "u-coder" : m === "lead-1" ? "u-lead" : null), chooseModel: async (/** @type {string} */ _name, /** @type {string | null} */ _provider, /** @type {string | null} */ prefer) => (seen.push(prefer), { ok: true, model: "m-x", upstream: "u", note: "" }) } });
-    await s.registry.choice({ model: "Opus" }, { model: "lead-1", chainId: "c1" });
+    const s = scripted({ extra: { agentOf: (/** @type {string} */ m) => (m === "coder-1" ? "u-coder" : m === "main-1" ? "u-main" : null), chooseModel: async (/** @type {string} */ _name, /** @type {string | null} */ _provider, /** @type {string | null} */ prefer) => (seen.push(prefer), { ok: true, model: "m-x", upstream: "u", note: "" }) } });
+    await s.registry.choice({ model: "Opus" }, { model: "main-1", chainId: "c1" });
     await s.registry.choice({ model: "Opus" }, { chainId: "c1" });
     await s.registry.choice({ model: "Opus" }, { model: "m-api" });
     await s.registry.choice({ model: "Opus" });
-    assert.deepEqual(seen, ["u-lead", "u-coder", null, null], "a lead's, else its chat's agent's; an API model's none; no word, none");
+    assert.deepEqual(seen, ["u-main", "u-coder", null, null], "the launcher's, else its chat's agent's; an API model's none; no word, none");
   });
 
   // (fails before: no — a guard for AG-72: the loop's tool switches are the loop's, a coding agent never reads them)
@@ -476,7 +466,11 @@ describe("the agent's wait", () => {
     assert.equal(s.turn.waiting(), null);
     const short = s.turn.call("wait", { seconds: 30 }, { patienceMs: 0 });
     assert.ok(s.turn.waiting(), "while it waits, what lands goes to the wait");
-    assert.equal((await short).text, "Waited 1 s and nothing arrived; Filament's sub-agents are still running. A wait answers within 1 s here: end your turn when only waiting is left — Filament wakes you with the reports.");
+    // Timed-out wait appends one live status line per running sub-agent (`watchParts`).
+    assert.equal(
+      (await short).text,
+      `Waited 1 s and nothing arrived; Filament's sub-agents are still running. A wait answers within 1 s here: end your turn when only waiting is left — Filament wakes you with the reports.\n\nSub-agents still running (1):\n- product ${id} ("Queue or refuse"): starting`,
+    );
     assert.equal(s.turn.waiting(), null);
     const long = s.turn.call("wait", { seconds: 30 }, { patienceMs: 600_000 });
     gate.resolve();
@@ -829,7 +823,7 @@ describe("through the app", () => {
     const said = (await notesOf(three.id)).notes.join("\n");
     assert.equal(third.sessionId, first.sessionId, `the same session\n${said}`);
     assert.notEqual(third.mcpUrl, second.mcpUrl, "opened again, at a new address for its tools");
-    assert.match(said, /resumed again: the task graph, memory's tools, the team it leads, what Filament's agent tool offers it, or the project's Space, changed the tools it takes$/m);
+    assert.match(said, /resumed again: the task graph, memory's tools, what Filament's agent tool offers it, or the project's Space, changed the tools it takes$/m);
     // (fails before: yes — E23-D8: the tool went with the model)
     assert.deepEqual((await toolsAt(third.mcpUrl)).find((/** @type {any} */ x) => x.name === "agent").inputSchema.properties.subagent_type.enum, ["builder", "reviewer"], "the tool stands, whom it may ask gone");
     assert.ok(String(second.text).includes(askLine(["product"])) && !String(third.text).includes("[Filament: the developer named saved agents"), "the line went with whom it may ask");
@@ -979,7 +973,7 @@ describe("through the app", () => {
 describe("the tool through Codex and through Cursor's SDK", () => {
   const MCP_BASE = "http://127.0.0.1:9";
   const now = { asks: /** @type {any[]} */ ([]), gone: false };
-  const tools = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: createAgentTurns(), subagents: () => ({ offer: () => now, asks: () => now.asks }), membersOf: () => null });
+  const tools = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: createAgentTurns(), subagents: () => ({ offer: () => now, asks: () => now.asks }) });
   /** @type {string} */ let dir;
   /** JSON lines of a file, oldest first. @param {string} file */
   const lines = (file) => (existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
@@ -1022,7 +1016,7 @@ describe("the tool through Codex and through Cursor's SDK", () => {
       assert.ok(start.params.developerInstructions.includes(launchWords({ asks: [], held: true })));
       const url = start.params.config["mcp_servers.filament"].url;
       const ctx = /** @type {any} */ (bridge.contextForMcpToken(url.split("/").pop()));
-      assert.deepEqual([ctx.launch, ctx.team, ctx.chain, ctx.patienceMs], [true, false, "c1", 600_000], "Codex lets one of Filament's calls run 600 s");
+      assert.deepEqual([ctx.launch, ctx.chain, ctx.patienceMs], [true, "c1", 600_000], "Codex lets one of Filament's calls run 600 s");
       // (fails before: yes — the owner's of 11-10: Codex's own sub-agents (spawn_agent and the rest) stood beside
       // Filament's agent tool, and its words offered them where they fit)
       assert.deepEqual([start.params.config["features.multi_agent"], start.params.config["features.multi_agent_v2"]], [false, false], "Codex's own sub-agents off beside Filament's");
@@ -1045,7 +1039,7 @@ describe("the tool through Codex and through Cursor's SDK", () => {
       const [resume] = heard("thread/resume");
       const url2 = resume.params.config["mcp_servers.filament"].url;
       assert.notEqual(url2, url);
-      assert.ok(second.out.notes.some((/** @type {string} */ n) => n.endsWith("opened again: the task graph, memory's tools, the team it leads, what Filament's agent tool offers it, the project's Space, or the visuals', the artifacts' or the team tool's switch, changed the tools it takes")), second.out.notes.join("\n"));
+      assert.ok(second.out.notes.some((/** @type {string} */ n) => n.endsWith("opened again: the task graph, memory's tools, what Filament's agent tool offers it, the project's Space, or the visuals' or the artifacts' switch, changed the tools it takes")), second.out.notes.join("\n"));
       assert.equal(said(), `${UPDATE_HEAD}\n\n${launchWords({ asks: ASKS, held: true })}\n\n---\nask them too`, "a resumed thread may keep the instructions it started with: the change goes ahead too");
       assert.deepEqual(tools.list(/** @type {any} */ (bridge.contextForMcpToken(url2.split("/").pop()))).find((t) => t.name === "agent")?.inputSchema.properties.subagent_type.enum, ["builder", "reviewer", "pm", "designer"]);
       assert.equal(bridge.contextForMcpToken(url.split("/").pop()), null, "the old address stands for nothing");
@@ -1074,7 +1068,7 @@ describe("the tool through Codex and through Cursor's SDK", () => {
   test("Codex: a sub-agent's thread holds back Codex's own sub-agents, sleep and question, and is served Filament's background_command and envelope", async () => {
     const bridge = new CodexBridge({ log: () => {}, stateFile: join(dir, "codex-sub-sessions.json") });
     // Filament's commands, which a sub-agent's background_command runs (agent-tools.js `runsCommands`).
-    const subTools = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: createAgentTurns(), subagents: () => ({ offer: () => now, asks: () => now.asks }), membersOf: () => null, commands: /** @type {any} */ ({}) });
+    const subTools = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: createAgentTurns(), subagents: () => ({ offer: () => now, asks: () => now.asks }), commands: /** @type {any} */ ({}) });
     bridge.agentTools = subTools;
     const up = { id: "cx", name: "cx", type: "codex", acp: { command: process.execPath, args: [join(FIXTURES, "fake-codex-app-server.mjs")], env: { FAKE_CODEX_CALLS: join(dir, "cx-sub.jsonl") }, cwdDefault: dir, permissions: "allow-all" } };
     const body = { model: "m", max_tokens: 100, messages: [{ role: "user", content: "map the folder" }] };

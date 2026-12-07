@@ -562,7 +562,7 @@ describe("in a coding agent's call (case 23)", () => {
     w.runner.keep("p1", NAME, 1);
     await w.runner.read(NAME, 1, "deploys");
     const tools = createAgentTools({
-      memory: null, memoryToolsOn: () => false, graphs: () => null, turns: { get: () => null }, subagents: () => null, membersOf: () => null,
+      memory: null, memoryToolsOn: () => false, graphs: () => null, turns: { get: () => null }, subagents: () => null,
       space: { store: w.spaces, projectOf: (c) => (c.startsWith("c") ? "p1" : null), nameOf: (c) => NAMES[c] || c, on: () => true, dashboards: w.runner },
     });
     /** @type {any[]} */

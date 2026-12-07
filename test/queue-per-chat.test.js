@@ -457,8 +457,8 @@ describe("the page's wiring", () => {
     assert.match(composer, /sendBtn\.title = asking \? "Ask — the main agent hears nothing"\n\s+: on\n/, "and so does the send button");
     assert.match(composer, /asking = on;\n\s+\/\/[^\n]+\n\s+if \(on && overruling\(\)\.length\) setOverruling\(\[\]\);\n\s+\/\/[^\n]+\n\s+if \(!stopBtn\.disabled\) paintSendWords\(\);/, "both follow the draft as it becomes the agents', and a stop on its way keeps its words");
     // (fails before: yes — HarnessV4_Tasks E15 step 2, L-94: a message to saved agents had no path of its own)
-    assert.ok(send.indexOf("cb.onAsk(") > 0 && send.indexOf("cb.onAsk(") < send.indexOf("const unsteered = live && plain.length"), "a message to saved agents leaves before the queue and the running turn are looked at");
-    assert.match(send, /const plain = files\.filter\(\(f\) => f\.kind !== "team"\);\s+const unsteered = live && plain\.length && !\(liveReadsPictures && plain\.every\(\(f\) => f\.kind === "image"\)\);/);
+    assert.ok(send.indexOf("cb.onAsk(") > 0 && send.indexOf("cb.onAsk(") < send.indexOf("const unsteered = live && files.length"), "a message to saved agents leaves before the queue and the running turn are looked at");
+    assert.match(send, /const unsteered = live && files\.length && !\(liveReadsPictures && files\.every\(\(f\) => f\.kind === "image"\)\);/);
     assert.match(send, /if \(unsteered\) \{\s+queue\.push\(asQueued\(text, files, overrules, via\)\);\s+paintQueue\(\);/);
     assert.ok(send.indexOf("atts.clear();") < send.indexOf("if (unsteered) {"), "the box is emptied first: the message is the queue's now");
     assert.ok(!/attachments wait for the next turn/.test(composer), "no message is held back in the box");
@@ -479,10 +479,10 @@ describe("the page's wiring", () => {
     assert.match(app, /live\.pictures = run\.meta\?\.steerImages === true;/, "the run says it, at its start");
     assert.match(composer, /liveReadsPictures = on && runKnown && run\?\.pictures === true;/, "none before the run is known, none for a run that does not say so");
     const send = app.slice(app.indexOf("async function sendMessage("), app.indexOf("async function stopCurrent("));
-    assert.match(send, /if \(team\.others\.length && !\(chat\.live\.pictures && team\.others\.every\(\(a\) => a\.kind === "image"\)\)\)\s+return refuse\("This turn takes words only while it runs — your message is back in the box with its files"\);/, "what the composer's rule lets through by mistake goes back to the box, whole");
-    assert.match(send, /const images = team\.others\.map\(\(a\) => \(\{ name: String\(a\.name \|\| "picture"\), mediaType: String\(a\.type \|\| "image\/png"\), data: a\.data \}\)\);/);
-    assert.match(send, /await steerPost\(chat\.live\.runId, \{ kind, text: team\.words, \.\.\.\(interrupt \? \{ interrupt: true \} : \{\}\), \.\.\.\(images\.length \? \{ images \} : \{\}\), \.\.\.\(overrules\.length \? \{ overrules \} : \{\}\), \.\.\.\(kind === "note" && useTags\.length \? \{ use: useTags \} : \{\}\), \.\.\.\(kind === "note" && useKeys\.length \? \{ useTeams: useKeys \} : \{\}\), \.\.\.\(weigh \? \{ weigh: true \} : \{\}\), \.\.\.\(via \? \{ via \} : \{\}\) \}\);/);
-    assert.match(app, /const steerPost = \(runId, m\) =>\s+api\([^\n]*\.\.\.\(m\.images\?\.length \? \{ images: m\.images \} : \{\}\), \.\.\.\(m\.overrules\?\.length \? \{ overrules: overrulesSent\(m\.overrules\) \} : \{\}\), \.\.\.\(m\.use\?\.length \? \{ use: m\.use \} : \{\}\), \.\.\.\(m\.useTeams\?\.length \? \{ useTeams: m\.useTeams \} : \{\}\), \.\.\.\(m\.weigh \? \{ weigh: true \} : \{\}\), \.\.\.\(m\.via \? \{ via: m\.via \} : \{\}\) \} \}\);/, "the pictures ride the same POST as the words");
+    assert.match(send, /if \(attachments\.length && !\(chat\.live\.pictures && attachments\.every\(\(a\) => a\.kind === "image"\)\)\)\s+return refuse\("This turn takes words only while it runs — your message is back in the box with its files"\);/, "what the composer's rule lets through by mistake goes back to the box, whole");
+    assert.match(send, /const images = attachments\.map\(\(a\) => \(\{ name: String\(a\.name \|\| "picture"\), mediaType: String\(a\.type \|\| "image\/png"\), data: a\.data \}\)\);/);
+    assert.match(send, /await steerPost\(chat\.live\.runId, \{ kind, text, \.\.\.\(interrupt \? \{ interrupt: true \} : \{\}\), \.\.\.\(images\.length \? \{ images \} : \{\}\), \.\.\.\(overrules\.length \? \{ overrules \} : \{\}\), \.\.\.\(kind === "note" && useTags\.length \? \{ use: useTags \} : \{\}\), \.\.\.\(weigh \? \{ weigh: true \} : \{\}\), \.\.\.\(via \? \{ via \} : \{\}\) \}\);/);
+    assert.match(app, /const steerPost = \(runId, m\) =>\s+api\([^\n]*\.\.\.\(m\.images\?\.length \? \{ images: m\.images \} : \{\}\), \.\.\.\(m\.overrules\?\.length \? \{ overrules: overrulesSent\(m\.overrules\) \} : \{\}\), \.\.\.\(m\.use\?\.length \? \{ use: m\.use \} : \{\}\), \.\.\.\(m\.weigh \? \{ weigh: true \} : \{\}\), \.\.\.\(m\.via \? \{ via: m\.via \} : \{\}\) \} \}\);/, "the pictures ride the same POST as the words");
     assert.equal((send.match(/transcript\.addSteer\(chat\.live\.turn, \{[^\n]*\.\.\.files(, \.\.\.over)? \}\);/g) || []).length, 2, "the bubble names them, delivered or not");
     const timeline = readFileSync("src/ui/harness/conversation/timeline.js", "utf8");
     // Since V4-D303 a picture the page can draw shows above the words (transcript-pictures.test.js); one it cannot is
@@ -558,15 +558,15 @@ describe("the page's wiring", () => {
       assert.ok(!/toast\([^\n]*\);\s+return false;/.test(part), "no refusal says its reason to a toast alone");
       assert.ok(!/if \(!picked\) return (false|null);/.test(part), "a folder not chosen is a reason too");
     }
-    // (three of the send's are /flow's, HarnessV4_OneAgent_Plan OA3: no words after it, a team's own chat, a turn
-    // that waits for an answer; two are /steer-fork's, the owner's of 11-05: no words after it, no turn of Filament's own agent running to weigh it
-    // beside; two are /plan's, the owner's of 11-05: a team's own chat, a turn that waits for an answer; one is a card's
+    // (two of the send's are /flow's, HarnessV4_OneAgent_Plan OA3: no words after it, a turn that waits for an answer;
+    // two are /steer-fork's, the owner's of 11-05: no words after it, no turn of Filament's own agent running to weigh it
+    // beside; one is /plan's, the owner's of 11-05: a turn that waits for an answer; one is a card's
     // answer, or a way on's, while a message waits for the chat; one is a view-only device's page, p4-view-ui; two are
     // a thread's brief sent again, which is no note into a turn and waits in no queue: while a turn runs, a message
     // waits or room is made, and where a turn began as the chat was made ready; one is Run on's, the remote desk's s2c: a
     // first message on another machine goes as plain words; one is the chat's own turn, found running, which the
     // transcript's words say)
-    assert.deepEqual([(send.match(/return refuse\(/g) || []).length, (ready.match(/return no\(/g) || []).length], [16, 5]);
+    assert.deepEqual([(send.match(/return refuse\(/g) || []).length, (ready.match(/return no\(/g) || []).length], [14, 5]);
     assert.match(send, /followElsewhere\(chat\);\s+return refuse\("A turn was already running in this chat", false\);/, "the chat's own turn, found running");
     assert.match(ready, /if \(!picked\) return no\("No project folder was chosen", false\);/, "the person closed the folder's modal: no toast, the queue still says why");
     // (fails before: yes — the owner's of 10-30: "Work outside a project", then a send, opened the folder's modal) A chat
@@ -699,10 +699,10 @@ describe("the page's wiring", () => {
   });
 
   // (fails before: yes — the bug hunt of 10-30 on fbd82220f: a /flow a chat not shown queued was judged by the chat shown —
-  // refused where the chat shown is a team's own, and its toast and title were the chat shown's)
-  test("a chat not shown sends as itself: a team's own chat by its own name, refusals said in its queue alone, the title and the toasts the chat shown's", () => {
+  // its toast and title were the chat shown's)
+  test("a chat not shown sends as itself: refusals said in its queue alone, the title and the toasts the chat shown's", () => {
     const send = app.slice(app.indexOf("async function sendMessage("), app.indexOf("async function stopCurrent("));
-    assert.match(send, /if \(!flowAsk\) return refuse\(FLOW_USAGE, !away, false\);\s+if \(away \? besideStore\.knownChat\(String\(away\.chainId \|\| ""\)\)\?\.main : besideStore\.main\(\)\) return refuse\(FLOW_TEAM_CHAT, !away, false\);/);
+    assert.match(send, /if \(!flowAsk\) return refuse\(FLOW_USAGE, !away, false\);\s+const at = away \|\| chatOf\(state\.currentId\);/);
     assert.match(send, /if \(at\?\.live\?\.turn\?\.paused\) return refuse\("Your agent's turn waits for your answer: answer it first, then type \/flow", !away\);/);
     const own = send.slice(send.indexOf("if (ownTurn) {"), send.indexOf("followElsewhere(chat);", send.indexOf("if (ownTurn) {")));
     assert.match(own, /if \(chatOf\(state\.currentId\) === chat\) setTitle\(chat\);/);

@@ -18,13 +18,12 @@ import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { removeDirs } from "./helpers/wait.js";
 
 const T0 = Date.UTC(2026, 10, 6, 12, 0);
-const AGENT = /** @type {const} */ ("agent");
 /** @param {any} r @returns {any} */
 const ok = (r) => (assert.ok(r.ok, JSON.stringify(r)), r);
 /** @param {any} g @param {string} id @returns {any} */
 const task = (g, id) => g.tasks.find((/** @type {any} */ t) => t.id === id);
 /** A graph after these calls, a minute apart. @param {any[]} calls */
-const after_ = (calls) => calls.reduce((g, c, i) => ok(tg.applyTasks(g, c, { at: T0 + i * 60_000, crew: AGENT })).graph, /** @type {any} */ (null));
+const after_ = (calls) => calls.reduce((g, c, i) => ok(tg.applyTasks(g, c, { at: T0 + i * 60_000 })).graph, /** @type {any} */ (null));
 const PLAN = { action: "add", goal: "Ship the parser", tasks: [{ id: "lexer", name: "Write the lexer" }, { id: "parser", name: "Write the parser", needs: ["lexer"] }, { id: "docs", name: "The docs", by: "sub-agent", goal: "docs", steps: ["write"], acceptance: "written", writes: ["README.md"] }] };
 
 describe("the core", () => {
@@ -76,12 +75,12 @@ describe("the core", () => {
       openGraphs: () => [],
     };
     const registry = { launch: () => ({ ok: false, error: "none" }), slots: () => 4, tell: () => {}, stop: () => ({ ok: true }), resumable: () => null, checkProblem: () => null, guard: () => {} };
-    const runner = createGraphRunner({ archive: /** @type {any} */ (archive), registry: /** @type {any} */ (registry), events: { publish: () => {} }, crew: () => AGENT, log: () => {}, now: () => T0 });
+    const runner = createGraphRunner({ archive: /** @type {any} */ (archive), registry: /** @type {any} */ (registry), events: { publish: () => {} }, log: () => {}, now: () => T0 });
     const next = tg.carriedGraph(after_([PLAN]), { at: T0, from: { chain: "c1", title: "The parser" } });
     meta.get("c2").graph = { ...next, rev: 5 };
     const line = /\n- Carried over from the chat "The parser": the notes and files kept behind its tasks came with it, and what ran of yours there is paused here — start it to go on\./;
-    assert.match(String(runner.begin("c2", AGENT)), line, "kept five times before its first turn, and said there");
-    assert.doesNotMatch(String(runner.begin("c2", AGENT)), line, "said once");
+    assert.match(String(runner.begin("c2")), line, "kept five times before its first turn, and said there");
+    assert.doesNotMatch(String(runner.begin("c2")), line, "said once");
     assert.equal(tg.fromHeard(meta.get("c2").graph), null);
   });
 });

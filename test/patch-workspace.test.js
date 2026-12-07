@@ -10,7 +10,7 @@ import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { captureTaskWork, openTaskWorktree, releaseTaskWorktree, taskRefs } from "../src/adapters/git/worktree.js";
-import { capturePatch, openPatch, parkPatch, patchRecordOf, patchSoFar, revivePatch } from "../src/adapters/git/patch.js";
+import { capturePatch, openPatch, parkPatch, patchRecordOf, revivePatch } from "../src/adapters/git/patch.js";
 import { patchHand } from "../src/adapters/tools/patch-hands.js";
 import { runHand } from "../src/adapters/tools/hands.js";
 
@@ -137,9 +137,6 @@ test("its capture is the tree a worktree's capture makes of the same edits — n
   assert.deepEqual(pc.files.map((f) => [f.path, f.status, f.added, f.removed]), wc.files.map((f) => [f.path, f.status, f.added, f.removed]));
   assert.equal(git(dir, "show", `${pc.head}:win.crlf`), "first\nSECOND", "stored clean, as the repository's rules say");
   assert.equal((await taskRefs(dir, "sa_0000dddd"))?.head, pc.head, "on its refs");
-  // What it changed so far reads the same as a worktree's.
-  const so = await patchSoFar(p.wt, { id: "sa_0000dddd", previous: pc.head });
-  assert.deepEqual(so.ok && so.files.map((f) => f.path), ["a.txt", "src/deep/more.js", "win.crlf"]);
   // Parked, then revived at its capture: the overlay as it stood, its build output with it.
   parkPatch(p.wt);
   assert.equal(patchRecordOf(join(dir, ".git", "filament-worktrees"), "sa_0000dddd")?.state, "parked");

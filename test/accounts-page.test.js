@@ -82,7 +82,6 @@ const groups = () => {
         key: "chat:c1", chain: "c1", thread: null, group: "works", title: "Ship remote access", ranOn: on("claude-code", "claude-opus-5-5"),
         under: [
           { key: "thread:a1", thread: "a1", name: "Reviewer · checks exec.js", at: 0, ranOn: on("claude-code", "claude-sonnet-5-5") },
-          { key: "thread:a2", thread: "a2", name: "Builder · writes tests", at: 0, ranOn: on("claude-code", "claude-sonnet-5-5"), waits: true },
         ],
       },
       { key: "chat:c3", chain: "c3", thread: null, group: "works", title: "Fix SSE reconnect", ranOn: on("codex", "gpt-5.5"), under: [] },
@@ -170,7 +169,7 @@ test("the pure readings: the even pace's place, a reset's words, the line under 
     ["Migrate billing", "", false, true],
     ["Ship remote access", "lead", true, false],
     ["Reviewer · checks exec.js", "agent", true, false],
-  ], "a worker that finished and waits for its lead spends nothing");
+  ], "each chat at work or waiting for you, and each agent at work for one");
   assert.deepEqual(spend.get("codex")?.map((s) => s.title), ["Fix SSE reconnect"]);
   assert.equal(spend.has("lab"), false, "a provider's key is no account");
   assert.equal(spendWords(spend.get("claude-code") || []), "2 chats and 1 agent on it now");

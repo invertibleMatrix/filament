@@ -853,7 +853,9 @@ describe("the harness never strands a newcomer (LD-D4)", () => {
       "    const foot = pickerFoot({",
       "      note: current ? `${here ? familyName(here.family) : prettyModel(shownName(current))}${note ? ` · ${note}` : \"\"}` : \"\",",
       "      none: !sources().length,",
-      "      title: cb.defaultDesc || \"Unset this session's own model: your project or global setting applies\",",
+      "      title: cb.defaultDesc || (meta?.models?.length",
+      "        ? `Unset this session's own model: ${meta.name}'s backing models apply`",
+      "        : \"Unset this session's own model: your project or global setting applies\"),",
       "      onUseDefault: cb.onUseDefault ? () => { d.close(); cb.onUseDefault?.(); } : null,",
       "    });",
     ].join("\n");
@@ -908,7 +910,7 @@ describe("the harness never strands a newcomer (LD-D4)", () => {
     // because nothing told the page's list of agents, the header or the sidebar that the chat now had a session)
     assert.match(ask, /chat = ready\.chat;\n {4}if \(chat\.id === state\.currentId\) setTitle\(chat\);\n {4}refreshStatus\(chat\);\n {4}sidebar\.load\(\);\n {2}\}/, "and the header, the page's list of the session's agents and the sidebar follow the session made for it");
     assert.match(app, /async function ensureSession\(chat, model, permissions = "", effort = "", title = ""\) \{\s+if \(chat\.chainId\) return chat\.chainId;\s+chat\.making \|\|= makeSession\(chat, model, permissions, effort, title\)/, "the one session a chat's sends wait for is made with the name");
-    assert.match(app, /async function makeSession\(chat, model, permissions, effort, title\) \{\s+const row = await api\("\/sessions", \{ method: "POST", body: sessionStartBody\(effortSaid\(chat\), chat\.cwd, model, title, permissions, effort, composer\.heldSettings\(\)\) \}\);\n {2}if \(title\) chat\.title = row\.title \|\| title;/, "the session made for a question is named by it: no message of it reaches the main agent to name it");
+    assert.match(app, /async function makeSession\(chat, model, permissions, effort, title\) \{\s+const row = await api\("\/sessions", \{ method: "POST", body: sessionStartBody\(startChoiceOf\(chat\), chat\.cwd, model, title, permissions, effort, composer\.heldSettings\(\)\) \}\);\n {2}if \(title\) chat\.title = row\.title \|\| title;/, "the session made for a question is named by it: no message of it reaches the main agent to name it");
     assert.equal((ready.match(/await ensureSession\(chat, model, perm, effort, title\);/g) || []).length, 2, "the name goes with the session wherever it is made");
   });
 });

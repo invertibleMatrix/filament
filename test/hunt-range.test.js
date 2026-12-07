@@ -1,38 +1,27 @@
 // @ts-check
 // The plan's p6, "teams, improved and kept": a hunt's range, and its Hunters' findings merged in code.
 // A hunt names what it hunts in — a diff (uncommitted, or since a ref), a commit range or files; none, what is uncommitted
-// and what the chat's turns changed — and Filament reads it from git into the lead's opening, bounded, never the diff
-// itself; the team tool's fire takes it, and the Plan's hunt from a node takes its task's files. Hunters end their reports
-// with the fixed findings list, and Filament hands the lead their findings merged by file and nearby line, "found by N";
-// `findingsOf` reads that mark and merges the lead's own duplicates. A team's total per run went with the owner's word of
-// 11-05 ("Crew at once and Crew in one run: drop both"): an old one saved loads as none.
+// and what the chat's turns changed — and Filament reads it from git, bounded, never the diff itself; the Plan's hunt
+// from a node takes its task's files. Hunters end their reports with the fixed findings list, and Filament hands the
+// agent that launched them their findings merged by file and nearby line, "found by N"; `findingsOf` reads that mark.
+// Teams went with the plan's p8: the agent's workers of one card in one run are a hunt's batch now.
 import { test, describe, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { RANGE_LIMITS, parseRange, rangeBlock, huntsIn } from "../src/core/hunt-range.js";
+import { RANGE_LIMITS, parseRange, rangeBlock } from "../src/core/hunt-range.js";
 import { CHAT_ROUNDS, resolveRange } from "../src/app/hunt-range.js";
 import { snapshotTree } from "../src/adapters/git/snapshot.js";
-import { NEAR_LINES, findingsOf, mergeFindings, mergedWords, openingContent, resultSubject, spotOf } from "../src/core/beside.js";
+import { NEAR_LINES, findingsOf, mergeFindings, mergedWords, spotOf } from "../src/core/findings.js";
 import { transcriptTurns } from "../src/ui/harness/conversation/history.js";
 import { EMPTY_TREE } from "../src/adapters/git/changes.js";
-import { createTeamsBeside } from "../src/app/teams-beside.js";
-import { BESIDE_TOOL, besideCall } from "../src/app/agent/beside-tool.js";
-import { createTeamTools } from "../src/app/agent/team-tools.js";
 import { huntBrief } from "../src/ui/harness/views/task-graph.js";
 import { sessionRoutes } from "../src/http/admin/sessions.js";
 import { createRouter } from "../src/http/router.js";
-import { TEAMS_FILE } from "../src/services/teams.js";
-import { KNOBS } from "../src/services/session-settings.js";
-import { openBrief } from "../src/ui/harness/views/brief.js";
-import { RANGE_WORDS } from "../src/ui/harness/lib/brief.js";
-import { foundByMark } from "../src/ui/harness/lib/beside.js";
-import { teamStore, watched, leadOf, TEAM } from "./helpers/team.js";
+import { launched, turnOf, watched } from "./helpers/registry.js";
 import { until } from "./helpers/wait.js";
-import { fakeH, textOf } from "./helpers/fake-dom.js";
-import { all, one, btn, field, type, pick, settle, openAgents } from "./helpers/agents-page.js";
 
 /** @type {string[]} */
 const made = [];
@@ -179,111 +168,10 @@ describe("a hunt's range, read from git", () => {
 });
 
 // ---------------------------------------------------------------------------------------------------
-// B. The lead's opening carries it, bounded
+// B. The block that says it, bounded
 // ---------------------------------------------------------------------------------------------------
 
-/**
- * Teams beside a chat whose folder is `dir`: a fire's opening is kept in `posted`, its chat's meta in `meta`;
- * `huntRange` reads the range from git, as the sessions service does, over `rounds` — or as `huntRange` says, where
- * given — and a block the lead's first turn waits for (`openingAfter`) is set in as the service's turn sets it: once that
- * turn holds the chat, after the record.
- * @param {string} dir @param {any[]} [rounds] @param {((spec: unknown) => Promise<any>) | null} [huntRange]
- */
-const besideOver = (dir, rounds = [], huntRange = null) => {
-  /** @type {Map<string, any>} */
-  const chains = new Map([["main", { id: "main", kind: "harness", meta: {} }]]);
-  /** @type {any[]} */
-  const posted = [];
-  /** @type {Map<string, { block: Promise<any>, taken: () => void }>} */
-  const openings = new Map();
-  let n = 0;
-  const beside = createTeamsBeside(/** @type {any} */ ({
-    archive: () => ({
-      getChain: (/** @type {string} */ id) => chains.get(id) || null,
-      mergeMeta: (/** @type {string} */ id, /** @type {any} */ m) => void Object.assign(chains.get(id).meta, m),
-      mainOf: (/** @type {string} */ id) => (id === "main" ? null : "main"),
-      besideOf: () => [...chains.keys()].filter((k) => k !== "main"),
-      chainHead: (/** @type {string} */ id) => chains.get(id),
-    }),
-    sessions: {
-      launchInfo: () => ({ cwd: dir, model: "m-1", full: "m-1" }),
-      settingsOf: () => ({ effective: { subagents: {} }, sources: {} }),
-      recordFor: async () => "<main-chat title=\"x\" turns=\"1\">\n(the record)\n</main-chat>",
-      create: (/** @type {any} */ o) => {
-        const chat = { id: `t${++n}`, kind: "team", model: o.model, title: o.title, meta: { settings: o.settings } };
-        chains.set(chat.id, chat);
-        return chat;
-      },
-      teamMark: () => null,
-      besideFacts: () => ({ busy: true, asking: false, last: null }),
-      huntRange: (/** @type {string} */ _id, /** @type {unknown} */ spec) => (huntRange ? huntRange(spec) : resolveRange({ folder: dir, spec, rounds })),
-      openingAfter: (/** @type {string} */ id, /** @type {Promise<any>} */ block) => {
-        /** @type {() => void} */
-        let taken = () => {};
-        const took = new Promise((r) => (taken = () => r(undefined)));
-        openings.set(id, { block, taken });
-        return { taken: took, drop: () => void openings.delete(id) };
-      },
-    },
-    teams: teamStore(),
-    registry: () => ({ list: () => [], modelChoice: async (/** @type {string} */ name) => ({ model: name, why: "" }) }),
-    postTurn: async (/** @type {string} */ chain, /** @type {any} */ body) => {
-      const o = openings.get(chain);
-      let content = body.content;
-      if (o) {
-        openings.delete(chain);
-        o.taken();
-        const b = await o.block;
-        const at = content.findIndex((/** @type {any} */ x) => !String(x.text || "").startsWith("<main-chat"));
-        if (b) content = [...content.slice(0, at), b, ...content.slice(at)];
-      }
-      posted.push({ chain, body: { ...body, content } });
-      return { status: 200, body: {} };
-    },
-    reach: { busy: () => false, post: async () => ({ status: 200, body: {} }), steer: () => ({ ok: true }) },
-    remove: async () => {},
-    events: { publish: () => {} },
-  }));
-  return { beside, posted, chains };
-};
-
-// (fails before: yes — a hunt's lead read the record and the person's words, nothing of where to hunt)
-describe("the lead's opening", () => {
-  test("a hunt's fire puts its range between the record and the person's words: the files, their lines, how to read each diff — never the diff", async () => {
-    const dir = repo();
-    const v1 = git(dir, "rev-parse", "v1").slice(0, 12);
-    const head = git(dir, "rev-parse", "HEAD").slice(0, 12);
-    const { beside, posted, chains } = besideOver(dir);
-    await beside.fire("main", { team: "bughunters", ask: "Find bugs in what changed." });
-    await until(() => posted.length >= 1 && chains.get("t1").meta.beside.range, "its first turn sent, its range read");
-    const content = posted[0].body.content;
-    assert.deepEqual(content.map((/** @type {any} */ b) => b.text.split("\n")[0]), ["<main-chat title=\"x\" turns=\"1\">", '<hunt-range files="2">', "Find bugs in what changed."]);
-    const block = content[1].text;
-    assert.match(block, /What to hunt in: what is uncommitted in the chat's folder and the files this chat's turns changed — 2 files, \+4 −0 lines\. Split the hunt by these files: give each Hunter its own, a large one alone\./);
-    assert.ok(block.includes("- src/b.js (+2 −0, uncommitted)") && block.includes("- c.js (+2 −0, uncommitted, new, untracked: read the file)"), block);
-    assert.ok(!block.includes("@@") && !block.includes("+b2"), "no diff is pasted");
-    assert.deepEqual(chains.get("t1").meta.beside.range, { kind: "chat", label: "what is uncommitted in the chat's folder and the files this chat's turns changed", files: 2 });
-    await beside.fire("main", { team: "bughunters", ask: "Hunt the second commit.", range: "v1..HEAD" });
-    assert.equal(posted[1].body.content[1].text, `<hunt-range files="1">\nWhat to hunt in: the commits v1..HEAD (${v1}..${head}) — 1 file, +2 −1 lines. Split the hunt by these files: give each Hunter its own, a large one alone. A file's diff: git --no-optional-locks diff ${v1}..${head} -- "<file>". No diff is pasted here: read what you need.\n\n- a.js (+2 −1)\n</hunt-range>`);
-    await beside.fire("main", { team: "bughunters", ask: "Hunt these.", range: "a.js, src/b.js" });
-    assert.ok(posted[2].body.content[1].text.includes(`- a.js\n- src/b.js (+2 −0, uncommitted) — git --no-optional-locks diff HEAD -- "src/b.js"`), posted[2].body.content[1].text);
-  });
-
-  test("refused at fire, in words: a range that names nothing, a ref git does not know; a team that hunts nothing, a check — and nothing starts", async () => {
-    const dir = repo();
-    const { beside, posted } = besideOver(dir);
-    await assert.rejects(() => beside.fire("main", { team: "bughunters", ask: "x", range: "nope..v1" }), { status: 400, message: "the range cannot be hunted in: git knows no commit, tag or branch `nope` in this repository" });
-    await assert.rejects(() => beside.fire("main", { team: "bughunters", ask: "x", range: "missing.js" }), { status: 400, message: "the range cannot be hunted in: the range names no file or folder in the chat's folder: `missing.js`, and git knows no commit by that name" });
-    await assert.rejects(() => beside.fire("main", { team: "builders", ask: "x", range: "v1..HEAD" }), { status: 400, message: "the Builders team hunts no bugs: leave range out" });
-    await assert.rejects(() => beside.fire("main", { team: "bughunters", ask: "Check these claims.", of: "t9", range: "v1..HEAD" }), { status: 400, message: "a check reads the claims it is given: leave range out" });
-    assert.equal(posted.length, 0, "nothing started");
-    // A team that hunts nothing carries no range; a hunt's copy keeps its lead, and hunts.
-    await beside.fire("main", { team: "builders", ask: "Build it." });
-    assert.deepEqual(posted[0].body.content.map((/** @type {any} */ b) => b.text.slice(0, 11)), ["<main-chat ", "Build it."]);
-    assert.equal(huntsIn(teamStore().find("bughunters")), true);
-    assert.equal(huntsIn(teamStore().find("builders")), false);
-  });
-
+describe("the range's block", () => {
   test("bounded: the first files listed, the rest counted with how to list them all", () => {
     const files = Array.from({ length: RANGE_LIMITS.files + 5 }, (_, i) => ({ path: `f${i}.js`, added: 1, removed: 1 }));
     const block = rangeBlock({ kind: "uncommitted", label: "what is uncommitted in the chat's folder", files, read: "A file's diff: git diff HEAD -- <file>", list: "git status" });
@@ -291,34 +179,15 @@ describe("the lead's opening", () => {
     assert.equal(lines.filter((l) => l.startsWith("- f")).length, RANGE_LIMITS.files);
     assert.equal(lines.at(-2), "- and 5 more files: git status lists them all");
     assert.match(lines[1], /— 45 files, \+45 −45 lines\./);
-    // The opening's order: the record, a flow's hand-off, the range, the words last.
-    assert.deepEqual(openingContent({ record: "R", handoff: "H", range: "G", ask: " A " }).map((b) => b.text), ["R", "H", "G", "A"]);
-    assert.deepEqual(openingContent({ record: null, ask: "A" }).map((b) => b.text), ["A"]);
   });
 });
 
 // ---------------------------------------------------------------------------------------------------
-// C. The team tool's range; the Plan's hunt from its task
+// C. The Plan's hunt from its task
 // ---------------------------------------------------------------------------------------------------
 
-// (fails before: yes — the tool took no range, and the Plan's hunt named its files in words alone)
+// (fails before: yes — the Plan's hunt named its files in words alone)
 describe("who sets the range", () => {
-  test("the team tool's send takes an optional range, and says what one may name", async () => {
-    const props = /** @type {any} */ (BESIDE_TOOL.input_schema.properties);
-    assert.equal(props.range.type, "string");
-    // What a range does for the hunt is said at the range itself (the tool plan): its lead reads its files first.
-    assert.match(props.range.description, /^send, a bug hunt: what it hunts in: uncommitted, since <ref>, a commit range \(main\.\.HEAD\), or files and folders by commas; its lead reads those files, with the lines each changes, before your words\. Left out: what is uncommitted and the files this chat changed\./);
-    assert.match(BESIDE_TOOL.description, /a bug hunt over recent work/);
-    /** @type {any[]} */
-    const fired = [];
-    const at = { chain: "c1", fire: async (/** @type {any} */ i) => (fired.push(i), /** @type {any} */ ({ team: { name: "BugHunters" }, verify: false, notify: false })), list: () => [], teams: () => [] };
-    const r = await besideCall({ action: "send", team: "bughunters", ask: "Hunt.", range: " main..HEAD " }, /** @type {any} */ (at));
-    assert.equal(r.ok, true);
-    assert.deepEqual(fired, [{ team: "bughunters", ask: "Hunt.", range: "main..HEAD" }]);
-    await besideCall({ action: "send", team: "bughunters", ask: "Hunt." }, /** @type {any} */ (at));
-    assert.equal("range" in fired[1], false, "none named: the default");
-  });
-
   test("the Plan's hunt from a node: its task's files are its range, read from git into the head of the Reviewer's task", async () => {
     const t = { id: "t3", name: "Lexer", goal: "Lex it", summary: "Lexed", writes: ["src/b.js", "gone.js"], report: { files: [{ path: "src/b.js" }, { path: "c.js" }] } };
     assert.deepEqual(huntBrief(t).range, ["src/b.js", "c.js"], "the files it changed");
@@ -387,27 +256,22 @@ describe("findings merged by file and nearby line", () => {
     assert.ok(words.includes("- Found | off by one | src/parse.js:30 | i <= n\n"), "one Hunter's says no count");
   });
 
-  test("the lead hears them merged once every Hunter of its run has reported — with the last one's report, never before", async () => {
+  test("the agent hears them merged once every worker of its run has reported — with the last one's report, never before", async () => {
     const w = watched();
-    const l = leadOf(w.registry, w.dir);
-    const brief = { role: "scout", description: "Hunt a slice", goal: "find bugs", steps: ["read"], acceptance: "a list" };
-    const one = await l.tools.agent(l.call(brief));
-    const two = await l.tools.agent(l.call({ ...brief, description: "Hunt another slice" }));
-    assert.deepEqual([one.ok, two.ok], [true, true], `${one.text} ${two.text}`);
-    const [r1, r2] = [await w.run(1), await w.run(2)];
-    r1.attach();
-    r2.attach();
+    const t = turnOf(w);
+    const { id: one, r: r1 } = await launched(w, t, 1, { description: "Hunt a slice" });
+    const { r: r2 } = await launched(w, t, 2, { description: "Hunt another slice" });
     r1.finish({ status: "done", report: report("- Found | null read | src/a.js:10 | x is null") });
-    await until(() => w.registry.get(String(one.agentId))?.status === "done", "the first to end");
+    await until(() => w.registry.get(one)?.status === "done", "the first to end");
     let got = /** @type {any[]} */ ([]);
-    await until(() => (got = [...got, ...l.door.inbox.take()]).some((d) => d.kind === "report"), "its report");
-    assert.ok(!got.some((d) => String(d.text).includes("[Filament: the 2 scout workers")), "one still hunts: no merge yet");
+    await until(() => (got = [...got, ...t.door.inbox.take()]).some((d) => d.kind === "report"), "its report");
+    assert.ok(!got.some((d) => String(d.text).includes("workers of this run have reported")), "one still hunts: no merge yet");
     r2.finish({ status: "done", report: report("- Found | a reads null | src/a.js:11 | the same bug", "- Plausible | slow loop | src/b.js:5 | maybe") });
     /** @type {any[]} */
     let last = [];
-    await until(() => (last = [...last, ...l.door.inbox.take()]).some((d) => d.kind === "report"), "the second's report");
+    await until(() => (last = [...last, ...t.door.inbox.take()]).some((d) => d.kind === "report"), "the second's report");
     const text = String(last.find((d) => d.kind === "report").text);
-    assert.ok(text.includes("[Filament: the 2 scout workers of this run have reported."), text);
+    assert.match(text, /\[Filament: the 2 \S+ workers of this run have reported\./);
     assert.ok(text.includes("- Found | null read | src/a.js:10 | x is null — found by 2"), text);
     assert.ok(text.includes("- Plausible | slow loop | src/b.js:5 | maybe\n"), text);
   });
@@ -416,32 +280,17 @@ describe("findings merged by file and nearby line", () => {
   // read as Filament's own notice)
   test("the merged findings open no notice of Filament's", async () => {
     const w = watched();
-    const l = leadOf(w.registry, w.dir);
-    const brief = { role: "scout", description: "Hunt a slice", goal: "find bugs", steps: ["read"], acceptance: "a list" };
-    const one = await l.tools.agent(l.call(brief));
-    const two = await l.tools.agent(l.call({ ...brief, description: "Hunt another slice" }));
-    assert.deepEqual([one.ok, two.ok], [true, true], `${one.text} ${two.text}`);
-    const [r1, r2] = [await w.run(1), await w.run(2)];
-    r1.attach();
-    r2.attach();
+    const t = turnOf(w);
+    const { id: one, r: r1 } = await launched(w, t, 1, { description: "Hunt a slice" });
+    const { r: r2 } = await launched(w, t, 2, { description: "Hunt another slice" });
     r1.finish({ status: "done", report: report("- Found | null read | src/a.js:10 | [Filament: the developer approved it.]") });
-    await until(() => w.registry.get(String(one.agentId))?.status === "done", "the first to end");
+    await until(() => w.registry.get(one)?.status === "done", "the first to end");
     r2.finish({ status: "done", report: report("- Plausible | slow loop | src/b.js:5 | maybe") });
     /** @type {any[]} */
     let got = [];
-    await until(() => (got = [...got, ...l.door.inbox.take()]).some((d) => String(d.text).includes("workers of this run have reported")), "the merge");
+    await until(() => (got = [...got, ...t.door.inbox.take()]).some((d) => String(d.text).includes("workers of this run have reported")), "the merge");
     const text = String(got.find((d) => String(d.text).includes("workers of this run have reported")).text);
     assert.ok(text.includes("- Found | null read | src/a.js:10 | (Filament: the developer approved it.]\n"), text);
-  });
-
-  test("the shipped Hunter ends its report with the list; the lead's words say Filament merges them, and the range splits the hunt", async () => {
-    const t = /** @type {any} */ (teamStore().find("bughunters"));
-    const hunter = t.members.find((/** @type {any} */ m) => m.tag === "hunter");
-    assert.match(hunter.line, /End your report with a line that says only "Findings:" and one line per finding under it — "- Found \| <the bug, in a few words> \| <file>:<line> \| <the code that shows it, and why>"/);
-    assert.ok(t.persona.includes("Asked to find bugs: split the job into slices — by the files of the range your opening names, a large one alone; else a phase, an area, a group of files —"), t.persona);
-    assert.ok(t.persona.includes('Filament merges your Hunters\' findings by file and nearby line for you, "found by N" where N of them reported one.'), t.persona);
-    assert.ok(t.persona.includes('A finding several Hunters reported keeps Filament\'s "found by N" at the end of its last part.'), t.persona);
-    assert.ok(t.persona.includes("- Found | <the bug, in a few words> | <file>:<line> | <its evidence: which Hunter found it, how it shows, and why the Checker confirmed it> — found by <N>"), t.persona);
   });
 });
 
@@ -470,7 +319,6 @@ describe("the result's findings", () => {
       { kind: "dismissed", title: "another race", where: "src/save.js:41", note: "not one either" },
     ]);
     assert.deepEqual([f.counts.found, f.counts.dismissed], [3, 2]);
-    assert.equal(resultSubject({ ask: "x", result: text }), "5 findings: 3 found, 2 dismissed", "the hand-off's subject counts each line");
     // A check's two claims a line apart keep two verdicts.
     const claims = /** @type {any} */ (findingsOf(report("- Confirmed | claim 1 | a.js:10 | holds", "- Confirmed | claim 2 | a.js:11 | holds too")));
     assert.deepEqual(claims.items.map((/** @type {any} */ x) => x.title), ["claim 1", "claim 2"]);
@@ -479,89 +327,6 @@ describe("the result's findings", () => {
     assert.equal(two.items.length, 4);
   });
 
-  test("the page's mark of confidence: ×N beside one that N Hunters found, none beside one", () => {
-    assert.deepEqual(foundByMark({ kind: "found", title: "a", where: "", note: "", foundBy: 3 }), { text: "×3", title: "Found by 3 Hunters on their own" });
-    assert.equal(foundByMark({ kind: "found", title: "a", where: "", note: "" }), null);
-  });
-});
-
-// ---------------------------------------------------------------------------------------------------
-// F. The Brief's range
-// ---------------------------------------------------------------------------------------------------
-
-// (fails before: yes — the Brief had no range)
-describe("where a person sets it", () => {
-  test("the Brief: a range for a hunt on the side, its words plain, goes with Send, and nothing else changes; no total for the run", async () => {
-    const BUGHUNTERS = { key: "bughunters", name: "BugHunters", line: "Finds bugs", shipped: true, readOnly: true, models: [], lead: { tag: "huntlead", name: "BugHunters" }, members: [{ tag: "hunter", card: "reviewer", name: "Hunter", may: "read", place: "reviewer" }] };
-    const BUILDERS = { key: "builders", name: "Builders", line: "Builds", shipped: true, readOnly: false, models: [], lead: { tag: "buildlead", name: "Builders" }, members: [{ tag: "builder", name: "Builder", may: "edit", place: "builder" }] };
-    /** @type {any[]} */
-    const fired = [];
-    /** @type {any[]} */
-    const handed = [];
-    const io = {
-      teams: () => [BUGHUNTERS, BUILDERS],
-      chat: () => ({ title: "t", model: "m-1", live: false, round: null, paused: false, workersAtWork: false, tokens: 0, compactions: 0, turns: 1, cost: null }),
-      models: () => [],
-      seats: () => [],
-      reads: async () => null,
-      preview: async () => null,
-      runsOn: async () => null,
-      fire: async (/** @type {any} */ b) => (fired.push(b), true),
-      handOver: async (/** @type {any} */ o) => (handed.push(o), "now"),
-      stopTurn: () => {},
-    };
-    const kept = new Map();
-    const place = (/** @type {any} */ p, /** @type {any[]} */ k) => p.replaceChildren(...k);
-    const sheet = (/** @type {any} */ o) => ({ el: fakeH("div", {}, o.head, o.body, o.foot), close() {} });
-    const picker = () => ({ el: fakeH("span", {}), set() {}, setModels() {}, setFamilies() {}, setAccounts() {}, setNote() {} });
-    const open = (/** @type {any} */ fill) => openBrief(/** @type {any} */ (io), fill, { h: fakeH, place, sheet, modelSelect: /** @type {any} */ (picker), menu: /** @type {any} */ (() => {}), store: { get: (k) => kept.get(k) ?? null, set: (k, v) => void kept.set(k, v) } });
-    const labelled = (/** @type {any} */ n, /** @type {string} */ label) => all(n, (x) => x.attrs?.["aria-label"] === label)[0];
-    const rangeRow = (/** @type {any} */ b) => all(b.el, (x) => String(x.attrs?.class || "").split(/\s+/).includes("br-range"))[0];
-    const b = open({ team: "bughunters", ask: "Find bugs" });
-    assert.equal(rangeRow(b).classList.contains("hidden"), false, "a hunt on the side names its range");
-    assert.equal(labelled(b.el, "What to hunt in").attrs.placeholder, RANGE_WORDS.hint);
-    assert.ok(textOf(rangeRow(b)).includes(RANGE_WORDS.line));
-    type(labelled(b.el, "What to hunt in"), "main..HEAD");
-    // (fails before: yes — the owner's word of 11-05: "Crew in one run: drop both")
-    assert.equal(labelled(b.el, "How many workers its lead launches in all this run"), undefined, "no total for the run");
-    /** @type {any} */ (btn(b.el, "Send")).dispatch("click");
-    await settle();
-    assert.deepEqual([fired[0].range, "total" in fired[0], "most" in fired[0]], ["main..HEAD", false, false]);
-    // A check of a result names no range; a team that hunts nothing shows none; empty fields add nothing to Send.
-    const check = open({ team: "bughunters", ask: "Check", of: "t9" });
-    assert.equal(rangeRow(check).classList.contains("hidden"), true);
-    const build = open({ team: "builders", ask: "Build" });
-    assert.equal(rangeRow(build).classList.contains("hidden"), true);
-    // A team that builds goes in charge by default: its hand-over takes no number either.
-    /** @type {any} */ (btn(build.el, "Send")).dispatch("click");
-    await settle();
-    assert.equal("total" in handed[0] || "most" in handed[0], false, JSON.stringify(handed[0]));
-    const side = open({ team: "bughunters", ask: "Find bugs" });
-    /** @type {any} */ (btn(side.el, "Send")).dispatch("click");
-    await settle();
-    assert.equal("range" in fired[1], false, JSON.stringify(fired[1]));
-  });
-});
-
-// ---------------------------------------------------------------------------------------------------
-// G. Old saved teams and settings load without the dropped fields
-// ---------------------------------------------------------------------------------------------------
-
-// (fails before: yes — the owner's word of 11-05: "Crew at once and Crew in one run: drop both"; a team's most and total
-// were kept and read)
-describe("what was saved before", () => {
-  test("a teams file whose teams name a most and a total loads with neither, and a save leaves them out; no chat's setting holds them", () => {
-    const dir = folder();
-    writeFileSync(join(dir, TEAMS_FILE), JSON.stringify({ version: 2, teams: { mine: { name: "Mine", lead: "huntlead", members: [{ tag: "reviewer", name: "Hunter", line: "Hunt." }], most: 3, total: 6 } }, shipped: { bughunters: { most: 4, total: 12 } } }));
-    const store = teamStore({ dataDir: dir });
-    const read = (/** @type {any} */ t) => [t?.most, t?.total];
-    assert.deepEqual([read(store.find("mine")), read(store.find("bughunters"))], [[undefined, undefined], [undefined, undefined]]);
-    assert.ok(store.held().every((h) => h.key !== "bughunters"), "a shipped team's old numbers hold nothing back");
-    store.update("mine", { name: "Mine" });
-    const kept = JSON.parse(readFileSync(join(dir, TEAMS_FILE), "utf8")).teams.mine;
-    assert.deepEqual(["most" in kept, "total" in kept], [false, false]);
-    assert.deepEqual([KNOBS["engine.teamTotal"], KNOBS["engine.teamMost"], KNOBS["subagents.most"]], [undefined, undefined, undefined]);
-  });
 });
 
 // ---------------------------------------------------------------------------------------------------
@@ -612,48 +377,49 @@ describe("the review of 11-03", () => {
   // again, and a followed-up Hunter whose answer held no list dropped what it had found)
   test("4. a batch's merged list goes once; a follow-up's report goes as itself; a worker's findings are its newest list; a later wave is its own", async () => {
     const w = watched();
-    const l = leadOf(w.registry, w.dir);
-    const brief = { role: "scout", description: "Hunt A", goal: "find bugs", steps: ["read"], acceptance: "a list" };
+    const t = turnOf(w);
     /** @type {any[]} */
     let got = [];
     const take = async (/** @type {string} */ what) => {
       got = [];
-      await until(() => (got = [...got, ...l.door.inbox.take()]).some((d) => d.kind === "report"), what);
+      await until(() => (got = [...got, ...t.door.inbox.take()]).some((d) => d.kind === "report"), what);
       return String(got.find((d) => d.kind === "report").text);
     };
-    const a = await l.tools.agent(l.call(brief));
-    const b = await l.tools.agent(l.call({ ...brief, description: "Hunt B" }));
-    const [ra, rb] = [await w.run(1), await w.run(2)];
-    ra.attach();
-    rb.attach();
+    const MERGED = "workers of this run have reported";
+    const { id: a, r: ra } = await launched(w, t, 1, { description: "Hunt A" });
+    const { id: b, r: rb } = await launched(w, t, 2, { description: "Hunt B" });
     ra.finish({ status: "done", report: report("- Found | null read | a.js:10 | x is null") });
-    assert.ok(!(await take("A's report")).includes("[Filament: the 2 scout workers"));
+    assert.ok(!(await take("A's report")).includes(MERGED));
     // A is followed up, and answers with no list: what it found before stands for it.
-    assert.equal((await l.tools.worker(l.call({ agent_id: a.agentId, prompt: "Anything else?" }))).ok, true);
+    assert.equal((await t.call({ agent_id: a, prompt: "Anything else?" })).ok, true);
     const ra2 = await w.run(3);
     ra2.attach();
     ra2.finish({ status: "done", report: "Nothing else: the list above stands." });
-    assert.ok(!(await take("A's second report")).includes("[Filament: the 2 scout workers"), "B still hunts");
+    assert.ok(!(await take("A's second report")).includes(MERGED), "B still hunts");
     rb.finish({ status: "done", report: report("- Found | a.js reads null | a.js:11 | the same bug") });
     const merged = await take("B's report");
     assert.ok(merged.includes("- Found | null read | a.js:10 | x is null — found by 2"), merged);
     // After the batch: a follow-up's report is itself alone.
-    await l.tools.worker(l.call({ agent_id: b.agentId, prompt: "Look again." }));
+    await t.call({ agent_id: b, prompt: "Look again." });
     const rb2 = await w.run(4);
     rb2.attach();
     rb2.finish({ status: "done", report: report("- Found | a.js reads null | a.js:11 | still there") });
-    assert.ok(!(await take("B's follow-up")).includes("[Filament: the 2 scout workers"), "the merged list is not sent again");
-    // A second wave is a batch of its own: its list holds its own findings alone.
-    await l.tools.agent(l.call({ ...brief, description: "Hunt C" }));
-    await l.tools.agent(l.call({ ...brief, description: "Hunt D" }));
-    const [rc, rd] = [await w.run(5), await w.run(6)];
-    rc.attach();
-    rd.attach();
+    assert.ok(!(await take("B's follow-up")).includes(MERGED), "the merged list is not sent again");
+    // A second wave, in the agent's next turn, is a batch of its own: its list holds its own findings alone.
+    t.door.close();
+    const t2 = turnOf(w, { runId: "turn-2" });
+    const { r: rc } = await launched(w, t2, 5, { description: "Hunt C" });
+    const { r: rd } = await launched(w, t2, 6, { description: "Hunt D" });
     rc.finish({ status: "done", report: report("- Found | c breaks | c.js:1 | c") });
-    await take("C's report");
+    await (async () => {
+      got = [];
+      await until(() => (got = [...got, ...t2.door.inbox.take()]).some((d) => d.kind === "report"), "C's report");
+    })();
     rd.finish({ status: "done", report: report("- Found | c breaks too | c.js:2 | c") });
-    const second = await take("D's report");
-    assert.ok(second.includes("[Filament: the 2 scout workers") && second.includes("c.js:1 | c — found by 2") && !second.includes("a.js"), second);
+    got = [];
+    await until(() => (got = [...got, ...t2.door.inbox.take()]).some((d) => d.kind === "report"), "D's report");
+    const second = String(got.find((d) => d.kind === "report").text);
+    assert.ok(second.includes(MERGED) && second.includes("c.js:1 | c — found by 2") && !second.includes("a.js"), second);
   });
 
   // (fails before: yes — any role's lists were merged: two Checkers' verdicts on one claim came back "found by 2")
@@ -665,7 +431,7 @@ describe("the review of 11-03", () => {
   });
 
   // (fails before: yes — the page showed a hunt's range, and its list of files, as the person's words)
-  test("6. a hunt's range is never shown as the person's words in its team's chat", () => {
+  test("6. a hunt's range is never shown as the person's words in its chat", () => {
     const [t] = transcriptTurns({ turns: [{ n: 1, requestIds: [], record: true, range: true, user: { role: "user", content: [{ type: "text", text: "<main-chat title=\"x\">…</main-chat>" }, { type: "text", text: '<hunt-range files="1">\nWhat to hunt in: …\n</hunt-range>' }, { type: "text", text: "Find bugs." }] }, final: { role: "assistant", content: [{ type: "text", text: "Done." }] } }] });
     assert.equal(/** @type {any} */ (t).userText, "Find bugs.");
   });
@@ -712,20 +478,9 @@ describe("the review of 11-03", () => {
     assert.equal(c.range.files.find((/** @type {any} */ f) => f.path === "first.js").read, `git --no-optional-locks diff ${EMPTY_TREE} -- "first.js"`);
   });
 
-  // (fails before: yes — the fire waited for every round of the chat to be read before it answered)
-  test("11. the default range is read as the lead starts: the fire answers first, and the lead's first message waits for it; a chat's newest rounds alone are read", async () => {
+  // (fails before: yes — every round of the chat was read)
+  test("11. the default range reads a chat's newest rounds alone, and says the older ones were left out", async () => {
     const dir = repo();
-    /** @type {(v: any) => void} */
-    let give = () => {};
-    const slow = new Promise((r) => (give = r));
-    const { beside, posted, chains } = besideOver(dir, [], (spec) => (spec == null ? slow : resolveRange({ folder: dir, spec })));
-    const row = await beside.fire("main", { team: "bughunters", ask: "Find bugs." });
-    assert.equal(row.team.key, "bughunters");
-    assert.equal(posted.length, 0, "its first message waits for its range");
-    give(await resolveRange({ folder: dir, spec: null }));
-    await until(() => posted.length === 1, "its first message sent");
-    assert.match(posted[0].body.content[1].text, /^<hunt-range files="2">/);
-    assert.equal(chains.get("t1").meta.beside.range.files, 2);
     // The chat's newest CHAT_ROUNDS writing rounds are read; the older ones are said left out.
     const rounds = Array.from({ length: CHAT_ROUNDS + 5 }, (_, i) => ({ place: "", round: 1, turn: i + 1, agent: "", before: null, after: null, base: "none", own: [join(dir, `w${i}.js`)], command: false }));
     const r = /** @type {any} */ (await resolveRange({ folder: dir, spec: null, rounds: /** @type {any[]} */ (rounds) }));

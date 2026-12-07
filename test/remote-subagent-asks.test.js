@@ -19,7 +19,7 @@ import { removeDirs, until } from "./helpers/wait.js";
 import { createMachines } from "../src/services/machines/index.js";
 import { createRemoteAgents } from "../src/app/agent/remote-agents.js";
 import { remoteAsked } from "../src/app/agent/subagents.js";
-import { leadOf, running, watched } from "./helpers/team.js";
+import { launched, turnOf, watched } from "./helpers/registry.js";
 
 const JSON_TYPE = { "content-type": "application/json" };
 const ORIGIN = "https://github.com/acme/widgets.git";
@@ -194,18 +194,15 @@ describe("what a sub-agent on another machine asks", () => {
 
   // (fails before: yes — the follow-up's words went to its chat there as a turn, which answered the pause: "/allow" ran
   // the command with nobody's press)
-  test("no lead, no switch of this chat's mode and no message answers it; a follow-up waits on it, and the person's press alone answers it", async () => {
+  test("no switch of this chat's mode and no message answers it; a follow-up waits on it, and the person's press alone answers it", async () => {
     const id = await launch("RUN guarded.txt");
-    const q = await asked(id);
-    // A lead's answer (team-tools' `worker` answer reaches the registry so), a switch of this chat's mode.
-    const lead = registry.answer(id, chainId, "yes", { by: "lead", allow: true, n: q.n });
-    assert.equal(lead.ok, false);
-    assert.match(lead.error, /asks on Workstation \(ask 1\): that is the person's to answer, by their press — not its lead's$/);
+    await asked(id);
+    // A switch of this chat's mode. (A team's lead's answer was refused here too, until Teams went: the plan's p8.)
     const switched = await press(id, { answer: "auto", modeSwitch: true });
     assert.equal(switched.status, 409);
     assert.match((await switched.json()).error, /whose own mode asked it: a switch of this chat's mode answers none/);
-    // Words to it while it runs, from its lead or the person, are refused (it takes words as a follow-up).
-    assert.equal(registry.message(id, { chainId, text: "/allow", from: "lead" }).ok, false);
+    // Words to it while it runs, from the agent or the person, are refused (it takes words as a follow-up).
+    assert.equal(registry.message(id, { chainId, text: "/allow", from: "agent" }).ok, false);
     assert.equal(registry.developerMessage(id, { chainId, text: "/allow" }).ok, false);
     assert.ok(registry.get(id).progress?.asking, "it still waits");
     assert.equal((await asksThere(id)).length, 1, "it waits there too");
@@ -461,8 +458,8 @@ describe("a question there that takes its choices alone", () => {
     assert.deepEqual([asked.kind, asked.options, asked.words], ["question", ["Yes", "No"], false]);
     assert.equal("words" in remoteAsked("Box", /** @type {any} */ ({ ...plan, words: true })), false, "one words answer says nothing more");
     const w = watched();
-    const l = leadOf(w.registry, w.dir);
-    const { id } = await running(w, l);
+    const t = turnOf(w);
+    const { id } = await launched(w, t);
     const answer = w.registry.ask(id, asked, { signal: new AbortController().signal });
     const n = w.registry.get(id)?.progress?.asking?.n;
     const words = w.registry.answer(id, "c1", "yes, but keep the old names", { n });
@@ -471,6 +468,6 @@ describe("a question there that takes its choices alone", () => {
     assert.ok(w.registry.get(id)?.progress?.asking, "it still waits");
     assert.deepEqual(w.registry.answer(id, "c1", "Yes", { n, choice: "1" }).ok, true);
     assert.deepEqual(await answer, { text: "Yes", modeSwitch: false, choice: "1" });
-    l.door.close();
+    t.door.close();
   });
 });

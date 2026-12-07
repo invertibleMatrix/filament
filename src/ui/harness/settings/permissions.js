@@ -9,7 +9,7 @@ import { ICONS } from "../lib/icons.js";
 import { keptField, segment } from "../lib/fields.js";
 import { browseFolder, pathExample } from "../lib/folder-browse.js";
 import { state } from "../state.js";
-import { agentsPage } from "../../lib/teams-on.js";
+import { AGENTS_PAGE } from "../../lib/agents-page.js";
 import { MODES, ruleWords } from "../composer/mode.js";
 import { mountPlacePage } from "./place-page.js";
 
@@ -37,7 +37,7 @@ export const SEARCH_ROWS = Object.freeze([
 /**
  * What the switch covers, as its row says it (core/second-look.js RISKY in words): every mode asks, Full access too.
  */
-export const secondLookWords = (/** @type {any} */ cfg) => `Deploys and rollbacks, migrations, terraform apply and destroy, kubectl apply and delete, git push --force, tags and deletes, DROP, TRUNCATE and DELETE FROM, and deleting cloud resources ask first in every mode, Full access too — and the Reviewer, Filament's agent that only reads, starts as the card asks, on the model its card in ${agentsPage(cfg)} names, else the chat's, and puts its five lines on the card before you answer. Always allow is never offered for them; a command Filament can tell only reads is not asked about.`;
+export const secondLookWords = () => `Deploys and rollbacks, migrations, terraform apply and destroy, kubectl apply and delete, git push --force, tags and deletes, DROP, TRUNCATE and DELETE FROM, and deleting cloud resources ask first in every mode, Full access too — and the Reviewer, Filament's agent that only reads, starts as the card asks, on the model its card in ${AGENTS_PAGE} names, else the chat's, and puts its five lines on the card before you answer. Always allow is never offered for them; a command Filament can tell only reads is not asked about.`;
 
 /** A list as the page reads one. @param {unknown} v @returns {any[]} */
 const listOf = (v) => (Array.isArray(v) ? v : []);
@@ -85,7 +85,7 @@ export function permissionRows(kit, project) {
     head("Rules"),
     rulesRow(),
     // Off by default (SG-D13): on, it changes how Full access behaves, so it is yours to switch on.
-    kit.switchRow("loop.secondLook", "Second look before risky commands", secondLookWords(state.config)),
+    kit.switchRow("loop.secondLook", "Second look before risky commands", secondLookWords()),
     linesRow("privacy.bashDeny", "Commands it never runs", "One pattern a line, * for any run of characters. Refused in every mode, ahead of the rules.", "git push --force*"),
     head("What the model sees"),
     linesRow("privacy.redact", "Text hidden from the model", "One regular expression a line. What matches is replaced with [redacted] in what its tools hand back, before any model reads it.", "sk-[A-Za-z0-9]{20,}"),

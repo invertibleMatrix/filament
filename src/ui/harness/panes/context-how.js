@@ -593,7 +593,7 @@ export function howSection(ctx, io = {}) {
 
   /**
    * Other agents' results (HarnessV4_Envelopes_Plan EN5): what reaches the agent while it works — a sub-agent's report,
-   * a team's result beside the chat, a flow's end — sealed, one line with who sent it and its subject, opened with its
+   * a flow's end — sealed, one line with who sent it and its subject, opened with its
    * envelope tool when it reaches a stopping point; or whole, the report itself in its next request
    * (`subagents.envelopes`). A client runs no loop of Filament's that one could reach. @returns {any[]}
    */
@@ -613,7 +613,7 @@ export function howSection(ctx, io = {}) {
         ariaLabel: "How another agent's result reaches your agent while it works",
         onChange: (v) => { if (v !== now) ctx.write({ patch: { subagents: { envelopes: v } } }); },
       }).el,
-      title: "How a sub-agent's report, a team's result or a flow's end reaches your agent while it works",
+      title: "How a sub-agent's report or a flow's end reaches your agent while it works",
       under: fromLines(["subagents.envelopes"]),
     })];
   };

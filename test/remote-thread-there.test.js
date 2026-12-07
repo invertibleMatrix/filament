@@ -307,7 +307,10 @@ describe("a thread from another machine, on the machine it runs on", () => {
   test("it says it takes threads, and how a chat of theirs runs here in each mode, as their grants stand", async () => {
     const state = await (await agents("/api/state")).json();
     assert.ok(state.takes.includes("threads"), JSON.stringify(state.takes));
-    assert.equal((await (await agents("/api/remote/me")).json()).modes.auto, "edit", "Full access runs as Edit without Without asking");
+    assert.ok(state.takes.includes("meta"), JSON.stringify(state.takes));
+    const me = await (await agents("/api/remote/me")).json();
+    assert.equal(me.modes.auto, "edit", "Full access runs as Edit without Without asking");
+    assert.ok(Array.isArray(me.orchestrators) && me.orchestrators.includes("orchestrator") && me.orchestrators.includes("bughunter"), JSON.stringify(me.orchestrators));
     await grants({ unasked: true });
     try {
       assert.deepEqual((await (await agents("/api/remote/me")).json()).modes, { "read-only": "read-only", edit: "edit", ask: "ask", auto: "auto" });
@@ -316,6 +319,10 @@ describe("a thread from another machine, on the machine it runs on", () => {
     }
     // The person's own devices are told no such thing: their chats run in their own mode.
     assert.equal((await (await two.ask("/api/remote/me")).json()).modes, undefined);
+    // Remote agent-device accepts settings.model.meta for valid tags and refuses bad ones.
+    const okMeta = await agents("/api/sessions", { method: "POST", body: { cwd: project, model: MODEL, title: "Orch", settings: { model: { meta: "bughunter" } }, lead: { ...LEAD, notify: false } } });
+    assert.equal(okMeta.status, 200, await okMeta.clone().text());
+    await refused(await agents("/api/sessions", { method: "POST", body: { cwd: project, model: MODEL, title: "Bad", settings: { model: { meta: "BAD TAG!" } }, lead: { ...LEAD, notify: false } } }), 400, /model\.meta/);
   });
 
   // (fails before: yes — `lead` was refused them as more than a chat's start takes, and `by` as more than a turn's)

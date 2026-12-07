@@ -1,7 +1,7 @@
 // @ts-check
 // The welcome tour (the owner's FTUE, rebuilt 11-05: "top-notch, covering every feature, configuring Filament step by
 // step"): a sheet in the window's middle, its ten steps on a rail at its left — Set up: Welcome, Connect a model,
-// Default model, How it asks, Memory, Your chats, Your work; Discover: Agents and teams, Everything else; Start: Ready.
+// Default model, How it asks, Memory, Your chats, Your work; Discover: Agents, Everything else; Start: Ready.
 // Each step says why it matters and writes the real setting through the routes Settings uses (and the command line's),
 // so what it sets is what Settings shows — Your chats (the owner's of 11-12) lists the other coding agents' single
 // chats and brings the chosen ones in from the step itself, through Settings › Import's own hold on the server
@@ -22,7 +22,7 @@ import { markTile } from "../lib/coding-agents.js";
 import { MODES } from "../composer/mode.js";
 import { lastTuning, rememberEffort } from "../composer/effort.js";
 import { lastModel, newChatModelPref, setNewChatModelPref, state } from "../state.js";
-import { agentsLabel, agentsPage, teamsOn } from "../../lib/teams-on.js";
+import { AGENTS_PAGE } from "../../lib/agents-page.js";
 import { modelRow } from "../space/model-row.js";
 import { createModelSelect } from "../composer/model.js";
 import { chatFilter, countWords, importKeeper, inFilament, nothingNew, sizeWords, syncSays, tightSays, whenWords } from "../settings/import.js";
@@ -88,7 +88,7 @@ export const WELCOME_STEPS = Object.freeze([
   {
     id: "team",
     group: "Discover",
-    label: "Agents and teams",
+    label: "Agents",
     title: "Agents that work together",
     why: "A chat has one main agent. It brings in others when the work is better split — and you choose whom it may bring in by itself.",
   },
@@ -271,20 +271,13 @@ export function noneSays(data) {
  *   setEffort: (level: string, thinkingOn?: boolean) => unknown }} StartPref
  */
 
-/** The main agent, its helpers and the teams, each with an example. */
+/** The main agent, its helpers and the orchestrators, each with an example. */
 export const TEAM_CARDS = Object.freeze([
   { id: "main", title: "The main agent", line: "The agent you chat with. It plans the work, builds it, and runs the others.", example: "Plan adding a dark mode to this app, then build it." },
   { id: "sub", title: "Sub-agents", line: "The main agent launches them for searches and reviews; each works in a context of its own and reports back (the Agents tab).", example: "Have a sub-agent find where this project handles errors, while you go on." },
   { id: "side", title: "Side agents", line: "When tasks of a plan can run at once, the main agent suggests them on a card you accept or ignore — or starts them itself with Parallelize tasks on; each works in its own worktree, and the main agent merges what they did." },
-  { id: "teams", title: "Teams", line: "Builders and BugHunters: a lead and its workers on the models you choose. The roster lives in Library › Agents and teams.", example: "Ask the BugHunters to hunt for bugs in the last commit." },
+  { id: "orchestrators", title: "Orchestrators", line: "Pick one under the model picker's Orchestrators tab: it leads the chat on the model behind it and hands the work to worker agents on the models you choose. Orchestrator builds; Bug Hunter finds bugs and checks them." },
 ]);
-
-/**
- * What the tour shows while Settings › Experimental's Teams switch is off (src/ui/lib/teams-on.js): no team's card, the
- * agents' step named Agents.
- * @template {{ id: string }} T @param {readonly T[]} list @returns {readonly T[]}
- */
-const withTeams = (list) => (teamsOn(state.config) ? list : list.filter((x) => x.id !== "teams"));
 
 /** What Filament does, by area: each where it is found, and an example to try where one fits. */
 export const FEATURES = Object.freeze([
@@ -296,7 +289,7 @@ export const FEATURES = Object.freeze([
   { id: "steer", area: "Plan and run", icon: "messageSquare", title: "Send while it works", line: "Send while a turn runs: your message joins it at its next step. /steer-fork weighs it aside first.", where: "The message box, while a turn runs" },
   { id: "rewind", area: "Plan and run", icon: "history", title: "Rewind and fork", line: "Go back to an earlier message, its files too (/rewind, or Esc twice in an empty box); a fork tries another way from any turn.", where: "/rewind · Fork at this turn, Ctrl+Shift+F" },
   { id: "btw", area: "Agents", icon: "plus", title: "Ask on the side", line: "A question or a job for another agent while the main one works; its answer waits in the Agents tab.", where: "Agents tab · Alt+A · /btw", example: "/btw what does the retry logic do?" },
-  { id: "teams", area: "Agents", icon: "users", title: "Teams", line: "A lead and its workers on the models you choose: Builders build, BugHunters find bugs and check them.", where: "Library › Agents and teams", example: "Ask the BugHunters to hunt for bugs in the last commit." },
+  { id: "orchestrators", area: "Agents", icon: "crown", title: "Orchestrators", line: "Pick one under the model picker's Orchestrators tab: it leads the chat on the model behind it and hands the work to worker agents on the models you choose. Orchestrator builds; Bug Hunter finds bugs and checks them.", where: "The model picker · Orchestrators" },
   { id: "letters", area: "Agents", icon: "mail", title: "Letters", line: "The main agent and its sub-agents write each other while they work; a reply wakes the one that waits.", where: "The Agents tab" },
   { id: "threads", area: "Agents", icon: "messagesSquare", title: "Threads", line: "A chat's agent starts threads, chats of their own for big parts of the work: each one's state, its request and its last letter on a card, answered in place.", where: "The panes · Threads, while a chat has threads" },
   { id: "catch-up", area: "Agents", icon: "history", title: "Catch me up", line: "Back from a break: a copy of the main agent tells you what the chat did, and the chat goes on undisturbed.", where: "Command center · Catch me up…" },
@@ -522,7 +515,7 @@ export function openWelcome(o, io = {}) {
                 onclick: () => go(i),
               },
               m("span", { class: "wel-n" }, seen.has(i) && i !== at ? "✓" : String(i + 1)),
-              m("span", { class: "wel-step-text" }, m("span", { class: "wel-label" }, st.id === "team" ? agentsLabel(state.config) : st.label), facts[st.id] ? m("span", { class: "wel-fact" }, facts[st.id]) : null),
+              m("span", { class: "wel-step-text" }, m("span", { class: "wel-label" }, st.label), facts[st.id] ? m("span", { class: "wel-fact" }, facts[st.id]) : null),
             ),
           ),
         ),
@@ -691,7 +684,7 @@ export function openWelcome(o, io = {}) {
     welcome(box) {
       const pillars = [
         { icon: "cable", title: "Every model you have", line: "Your coding agents on their own sign-in, any provider on its key: one picker, and a chat moves between them." },
-        { icon: "users", title: "Agents that split the work", line: teamsOn(state.config) ? "The main agent plans, then hands searches, reviews and whole tasks to sub-agents, side agents and teams." : "The main agent plans, then hands searches, reviews and whole tasks to sub-agents and side agents." },
+        { icon: "users", title: "Agents that split the work", line: "The main agent plans, then hands searches, reviews and whole tasks to sub-agents and side agents." },
         { icon: "brain", title: "A memory of your projects", line: "What each chat learns briefs the next one, on every model and in every app connected to Filament." },
       ];
       // Three pillars and Next: the rail beside it is the steps ahead (Product's review of 11-06).
@@ -1414,29 +1407,24 @@ export function openWelcome(o, io = {}) {
       paintFolder();
     },
 
-    // ⑧ Who works in a chat, and whom your agent may bring in by itself: Library › Agents and teams' ticks.
+    // ⑧ Who works in a chat, and whom your agent may bring in by itself: Library › Agents' ticks.
     team(box) {
       const agents = m("div", { class: "wel-rows" }, m("p", { class: "wel-muted" }, "Reading your agents…"));
-      const teams = m("div", { class: "wel-rows" });
       box.append(
-        m("div", { class: "wel-cards wel-cards-2" }, ...withTeams(TEAM_CARDS).map((c) => m("div", { class: `wel-card wel-card-${c.id}` }, m("div", { class: "wel-card-title" }, c.title), m("p", {}, c.line), c.example ? example(c.example) : null))),
-        part("Whom your agent may bring in by itself", `Your default for every chat. A chat's Agents tab has a gear for its own; ${agentsPage(state.config)} holds the cards, and the model each runs on.`, agents, teams),
+        m("div", { class: "wel-cards wel-cards-2" }, ...TEAM_CARDS.map((c) => m("div", { class: `wel-card wel-card-${c.id}` }, m("div", { class: "wel-card-title" }, c.title), m("p", {}, c.line), c.example ? example(c.example) : null))),
+        part("Whom your agent may bring in by itself", `Your default for every chat. A chat's Agents tab has a gear for its own; ${AGENTS_PAGE} holds the cards, and the model each runs on.`, agents),
       );
       /** @type {any} */
       let ag = null;
-      /** @type {any} */
-      let tm = null;
-      // The plugins' agents too, as Library lists them: a tick written here keeps theirs.
-      const cardsOf = () => [...(ag?.shipped || []), ...(ag?.saved || []), ...(ag?.plugins || [])].filter((c) => !c.partOf);
+      // The plugins' agents too, as Library lists them: a tick written here keeps theirs. Orchestrators are picked in
+      // the model picker, never ticked as askable worker sub-agents.
+      const cardsOf = () => [...(ag?.shipped || []), ...(ag?.saved || []), ...(ag?.plugins || [])].filter((c) => !c.meta);
       const always = () => (Array.isArray(ag?.always) ? ag.always.map(String) : []);
       const ticked = () => (Array.isArray(ag?.ask) ? ag.ask.map(String) : []).filter((t) => cardsOf().some((c) => c.tag === t));
-      const teamList = () => [...(tm?.saved || []), ...(tm?.shipped || [])];
-      const teamTicks = () => (Array.isArray(tm?.agentTeams) ? tm.agentTeams.map(String) : []).filter((k) => teamList().some((t) => t.key === k));
       const factNow = () => {
         if (!ag) return;
         const n = always().filter((t) => cardsOf().some((c) => c.tag === t)).length + ticked().filter((t) => !always().includes(t)).length;
-        const k = tm ? teamTicks().length : 0;
-        note("team", `${count(n, "agent")}${k ? `, ${count(k, "team")}` : ""}`);
+        note("team", count(n, "agent"));
       };
       /** @param {string} cls @param {string} name @param {string} line @param {any} control */
       const tickRow = (cls, name, line, control) => m("label", { class: `wel-row ${cls}` }, m("span", { class: "wel-row-name" }, name), m("span", { class: "wel-row-state" }, line), control);
@@ -1447,14 +1435,6 @@ export function openWelcome(o, io = {}) {
           const box2 = /** @type {HTMLInputElement} */ (m("input", { type: "checkbox", class: "wel-tick", "aria-label": `Your agent may bring in ${c.name}`, "data-tag": c.tag, ...(ticked().includes(c.tag) ? { checked: "" } : {}) }));
           box2.addEventListener("change", () => void setAsk(c, box2.checked));
           return tickRow("", c.name, c.goodFor || "", box2);
-        }));
-        factNow();
-      };
-      const paintTeams = () => {
-        teams.replaceChildren(...teamList().map((t) => {
-          const box2 = /** @type {HTMLInputElement} */ (m("input", { type: "checkbox", class: "wel-tick", "aria-label": `Your agent may send the ${t.name} team`, "data-team": t.key, ...(teamTicks().includes(t.key) ? { checked: "" } : {}) }));
-          box2.addEventListener("change", () => void setTeam(t, box2.checked));
-          return tickRow("wel-team", `${t.name} team`, String(t.line || ""), box2);
         }));
         factNow();
       };
@@ -1469,28 +1449,10 @@ export function openWelcome(o, io = {}) {
         }
         if (box.isConnected) paintAgents();
       }
-      /** @param {any} t @param {boolean} on */
-      async function setTeam(t, on) {
-        const rest = teamTicks().filter((k) => k !== t.key);
-        try {
-          const r = await call("/subagents/teams", { method: "PUT", body: { teams: on ? [...rest, t.key] : rest } });
-          tm = { ...tm, agentTeams: r?.agentTeams || [] };
-          o.onToast?.(on ? `Your agent may send the ${t.name} team by itself` : `Your agent no longer sends the ${t.name} team by itself`);
-        } catch (/** @type {any} */ e) {
-          o.onToast?.(e?.message || String(e), "err");
-        }
-        if (box.isConnected) paintTeams();
-      }
       void call("/agents").then((r) => {
         ag = r || {};
         if (box.isConnected) paintAgents();
       }, (e) => box.isConnected && agents.replaceChildren(m("p", { class: "wel-said bad" }, `Your agents did not read: ${e?.message || e}`)));
-      // The teams it may send by itself, while teams are on.
-      if (teamsOn(state.config))
-        void call("/teams").then((r) => {
-          tm = r || {};
-          if (box.isConnected) paintTeams();
-        }, () => {});
     },
 
     // ⑨ The rest of Filament, by area, each with where it is and an example where one fits.
@@ -1502,7 +1464,7 @@ export function openWelcome(o, io = {}) {
       box.append(chips, grid);
       const paint = () => {
         chips.replaceChildren(...areas.map((a) => m("button", { type: "button", class: `wel-chip${a === area ? " on" : ""}`, "aria-pressed": String(a === area), onclick: () => { area = a; paint(); } }, a)));
-        grid.replaceChildren(...withTeams(FEATURES).filter((f) => area === "All" || f.area === area).map((f) =>
+        grid.replaceChildren(...FEATURES.filter((f) => area === "All" || f.area === area).map((f) =>
           m("div", { class: `wel-feat wel-card-${f.id}` },
             m("div", { class: "wel-feat-head" }, m("span", { class: "wel-tile", html: glyph(f.icon) }), m("div", { class: "wel-card-title" }, f.title)),
             m("p", {}, keysIn(f.line)),

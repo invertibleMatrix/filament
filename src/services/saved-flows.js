@@ -6,11 +6,13 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BOX_KINDS, FLOW_LIMITS, boxSeesOf, lineOf } from "../core/flow.js";
+import { boxFromTeam } from "../core/legacy-teams.js";
 import { SUBAGENT_EFFORTS } from "../core/schema.js";
 
 /**
- * @typedef {{ id?: string, kind: string, agent: string, words: string, needs?: string[], gate?: boolean, readOnly?: boolean, model?: string | null,
- *   effort?: string, sees?: string | null }} SavedBox  `needs`: the ids of the boxes whose results it is handed; none kept, the step before's
+ * @typedef {{ id?: string, kind: string, agent: string, meta?: boolean, words: string, needs?: string[], gate?: boolean, readOnly?: boolean, model?: string | null,
+ *   effort?: string, sees?: string | null, team?: string }} SavedBox  `needs`: the ids of the boxes whose results it is handed; none kept, the step before's;
+ *   `team`: the key of the team an older Filament kept it as, until the move of the cards maps it (core/legacy-teams.js `boxFromTeam`)
  */
 /** @typedef {{ key: string, name: string, steps: { why?: string, boxes: SavedBox[] }[], shipped: boolean, at?: number }} SavedFlow */
 
@@ -41,11 +43,11 @@ export const SHIPPED_FLOWS = Object.freeze({
       },
       {
         why: "The build reads everything before it, the check included.",
-        boxes: [{ id: "build", kind: "team", agent: "builders", needs: ["plan", "arch", "mocks", "check"], words: "Build it, following the plan, the architecture and the mocks handed to you." }],
+        boxes: [{ id: "build", kind: "agent", agent: "orchestrator", needs: ["plan", "arch", "mocks", "check"], words: "Build it, following the plan, the architecture and the mocks handed to you." }],
       },
       {
         why: "The hunt reads what was built.",
-        boxes: [{ id: "hunt", kind: "team", agent: "bughunters", needs: ["build"], words: "Hunt for bugs in what the step before built." }],
+        boxes: [{ id: "hunt", kind: "agent", agent: "bughunter", needs: ["build"], words: "Hunt for bugs in what the step before built." }],
       },
     ],
   },
@@ -68,31 +70,45 @@ const idOf = (v) => String(v ?? "").trim().toLowerCase().slice(0, 24);
 
 /**
  * Its steps as they are kept: each step's why; each box's id, kind, agent, words, needs and switches, nothing of a run.
- * @param {any} steps @returns {{ why: string, boxes: SavedBox[] }[]}
+ * A box an older Filament kept as a team's runs the orchestrator that team moved onto (`moved`, app/teams-moved.js).
+ * @param {any} steps @param {Readonly<Record<string, string>> | null} [moved] @returns {{ why: string, boxes: SavedBox[] }[]}
  */
-function stepsOf(steps) {
+function stepsOf(steps, moved = null) {
   if (!Array.isArray(steps) || !steps.length) throw refused(400, "a saved flow keeps its steps: draw at least one");
   if (steps.length > FLOW_LIMITS.steps) throw refused(400, `a flow has ${FLOW_LIMITS.steps} steps at most`);
   return steps.map((/** @type {any} */ s) => ({
     why: lineOf(s?.why, FLOW_LIMITS.why),
-    boxes: (Array.isArray(s?.boxes) ? s.boxes : []).slice(0, FLOW_LIMITS.boxes).map((/** @type {any} */ b) => ({
-      ...(idOf(b?.id) ? { id: idOf(b.id) } : {}),
-      kind: BOX_KINDS.includes(b?.kind) ? String(b.kind) : "agent",
-      agent: String(b?.agent ?? "").trim().toLowerCase(),
-      words: String(b?.words ?? "").trim().slice(0, FLOW_LIMITS.words),
-      ...(Array.isArray(b?.needs) ? { needs: [...new Set(b.needs.map(idOf).filter(Boolean))].slice(0, FLOW_LIMITS.needs) } : {}),
-      gate: b?.gate === true,
-      readOnly: b?.readOnly === true,
-      model: typeof b?.model === "string" && b.model.trim() ? b.model.trim() : null,
-      // How hard it thinks, where one is picked (the review of a8e034ded: a saved flow dropped it); a review has none.
-      ...(b?.kind !== "review" && SUBAGENT_EFFORTS.includes(b?.effort) ? { effort: String(b.effort) } : {}),
-      sees: boxSeesOf(BOX_KINDS.includes(b?.kind) ? String(b.kind) : "agent", b?.sees),
-    })),
+    boxes: (Array.isArray(s?.boxes) ? s.boxes : []).slice(0, FLOW_LIMITS.boxes).map((/** @type {any} */ given) => {
+      // A box an older Filament kept as a team's: an orchestrator's box (core/legacy-teams.js `boxFromTeam`).
+      const b = given && typeof given === "object" ? { ...given } : given;
+      boxFromTeam(b, moved);
+      const kind = b?.kind === "review" ? "review" : "agent";
+      const agent = kind === "review" ? "" : String(b?.agent ?? "").trim().toLowerCase();
+      const isMeta = b?.meta === true || agent === "orchestrator" || agent === "bughunter";
+      return {
+        ...(idOf(b?.id) ? { id: idOf(b.id) } : {}),
+        kind,
+        agent,
+        ...(isMeta ? { meta: true } : {}),
+        words: String(b?.words ?? "").trim().slice(0, FLOW_LIMITS.words),
+        ...(Array.isArray(b?.needs) ? { needs: [...new Set(b.needs.map(idOf).filter(Boolean))].slice(0, FLOW_LIMITS.needs) } : {}),
+        gate: kind === "agent" && !isMeta && b?.gate === true,
+        readOnly: kind !== "review" && b?.readOnly === true,
+        model: kind !== "review" && typeof b?.model === "string" && b.model.trim() ? b.model.trim() : null,
+        // How hard it thinks, where one is picked (the review of a8e034ded: a saved flow dropped it); a review has none.
+        ...(kind !== "review" && SUBAGENT_EFFORTS.includes(b?.effort) ? { effort: String(b.effort) } : {}),
+        sees: kind === "review" ? null : boxSeesOf(kind, b?.sees, isMeta),
+        ...(kind === "agent" && typeof b?.team === "string" ? { team: b.team } : {}),
+      };
+    }),
   }));
 }
 
-/** @param {{ dataDir: string | null, log?: (level: string, msg: string) => void, now?: () => number }} o */
-export function createSavedFlows({ dataDir, log = () => {}, now = Date.now }) {
+/**
+ * @param {{ dataDir: string | null, log?: (level: string, msg: string) => void, now?: () => number, movedTeams?: () => Readonly<Record<string, string>> | null }} o
+ *   `movedTeams`: each team key by the orchestrator it moved onto (app/teams-moved.js), for a box an older Filament kept as a team's
+ */
+export function createSavedFlows({ dataDir, log = () => {}, now = Date.now, movedTeams = () => null }) {
   const file = dataDir ? join(dataDir, "flows-saved.json") : null;
   /** @type {Map<string, SavedFlow>} */
   const own = new Map();
@@ -101,7 +117,7 @@ export function createSavedFlows({ dataDir, log = () => {}, now = Date.now }) {
       const j = JSON.parse(readFileSync(file, "utf8"));
       for (const [key, f] of Object.entries(j?.flows || {})) {
         try {
-          own.set(key, { key, name: lineOf(/** @type {any} */ (f).name, 80) || key, steps: stepsOf(/** @type {any} */ (f).steps), shipped: false, at: Number(/** @type {any} */ (f).at) || 0 });
+          own.set(key, { key, name: lineOf(/** @type {any} */ (f).name, 80) || key, steps: stepsOf(/** @type {any} */ (f).steps, movedTeams()), shipped: false, at: Number(/** @type {any} */ (f).at) || 0 });
         } catch {
           log("warn", `flows: the saved flow ${key} does not read as one; it is left out`);
         }

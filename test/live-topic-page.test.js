@@ -21,7 +21,7 @@ import * as waiting from "../src/ui/harness/waiting.js";
 import { stopReached, forceOutcome } from "../src/ui/harness/lib/stops.js";
 import { withoutAsked } from "../src/ui/harness/conversation/interaction.js";
 import { mergedTurns, placeBoundary, runningOn, endedOn } from "../src/ui/harness/conversation/history.js";
-import { ownLast, engineDividers, leadingSince } from "../src/ui/harness/lib/team.js";
+import { ownLast } from "../src/ui/harness/lib/agent-words.js";
 import * as history from "../src/ui/harness/conversation/history.js";
 import { attachmentBlock } from "../src/ui/harness/composer/attachments.js";
 import { awayBack, awayNext, queueAdd, queueState, queuedAnswer, queuedFiles, queuedOverrules, queuedText, queuedVia } from "../src/ui/harness/composer/queue.js";
@@ -1857,20 +1857,6 @@ describe("a message that waits for a running turn", () => {
     assert.equal(chat.turns.find((/** @type {any} */ t) => t.userText === "typed")?.n, 2, "the server's turn 2");
   });
 
-  // (fails before: yes — the review of a3a89f309: a switch of who answers was marked after the chat's last row, a
-  // withdrawn one, and the engine dividers and "Leading since" read that row as a turn your agent answered)
-  test("a row on no record is no one's turn: a switch is marked after the turn before it, and the team still leads", () => {
-    const led = { n: 1, status: "done", startedAt: 7, engine: { kind: "team", team: "crew", name: "Crew" }, boundaries: [], boundariesAfter: /** @type {any[]} */ ([]) };
-    const withdrawn = { n: 2, status: "stopped", withdrawn: true, boundaries: [], boundariesAfter: /** @type {any[]} */ ([]) };
-    const turns = [led, withdrawn];
-    assert.deepEqual([...engineDividers(turns).values()].map((d) => d.to), ["team"], "no divider at the row");
-    assert.equal(leadingSince(turns, "crew"), 7);
-    const chat = { id: "c1", turns };
-    const { markEngine } = lift(["markEngine"], { state: { currentId: "c1" }, chatOf: () => chat, newestOnRecord: history.newestOnRecord, widgets: standIn({}) });
-    markEngine(chat, "crew", null);
-    assert.deepEqual([led.boundariesAfter.map((b) => b.type), withdrawn.boundariesAfter.length], [["engine"], 0]);
-  });
-
   // (fails before: yes — the review of 38aa701ff: the header's Fork and its shortcut opened at the chat's last row this
   // page sent, a withdrawn one among them; the command center's recent changes read it, and listed nothing)
   test("Fork from the header and the recent changes take the newest turn on record", () => {
@@ -2161,31 +2147,28 @@ describe("a message that waits for a running turn", () => {
 
   // (fails before: yes — the page round of 11-02: every refusal was one Continue could send past, a /flow with no words
   // among them: the queue offered Continue as a try again)
-  test("a send's refusal of the message itself — a /flow with no words or in a team's chat — is one Continue can't send past; one of the chat's state is, each send's afresh", async () => {
+  test("a send's refusal of the message itself — a /flow with no words — is one Continue can't send past; one of the chat's state is, each send's afresh", async () => {
     /** @param {Record<string, any>} more */
     const sendWith = (more) => {
       const chat = /** @type {any} */ ({ id: "c1", chainId: "s-c1", cwd: "H:/w/proj", model: "m-1", turns: [{ n: 1, status: "done", requestId: "r1" }], live: null });
       /** @type {Record<string, any>} */
-      const scope = { state: { currentId: "c1" }, chatOf: (/** @type {string} */ id) => (id === "c1" ? chat : null), toast() {}, newestOnRecord: history.newestOnRecord, FLOW_USAGE: "usage", FLOW_TEAM_CHAT: "team chat", readOnlyWords: () => "another tab", ...more };
+      const scope = { state: { currentId: "c1" }, chatOf: (/** @type {string} */ id) => (id === "c1" ? chat : null), toast() {}, newestOnRecord: history.newestOnRecord, FLOW_USAGE: "usage", readOnlyWords: () => "another tab", ...more };
       /** Why the send refused, its own. */
       const why = { said: "", again: /** @type {boolean | null} */ (null) };
       const send = sendLift(scope, () => new Promise(() => {}));
       return { why, send: (/** @type {string} */ t, /** @type {any[]} */ f, /** @type {string} */ m, /** @type {any} */ o = {}) => send(t, f, m, { ...o, why }) };
     };
     const noWords = sendWith({ flowWordsOf: () => "" });
-    const team = sendWith({ flowWordsOf: () => "a flow", besideStore: { main: () => ({}) } });
     const readOnly = sendWith({ readOnlyNow: () => true, followsStill: () => true });
     assert.deepEqual(
       [
         await noWords.send("/flow", [], "normal", { queued: true }),
-        await team.send("/flow a flow", [], "normal", { queued: true }),
         await readOnly.send("then commit", [], "normal", { queued: true }),
       ],
-      [false, false, false],
+      [false, false],
     );
-    assert.deepEqual([noWords, team, readOnly].map((x) => [x.why.said, x.why.again]), [
+    assert.deepEqual([noWords, readOnly].map((x) => [x.why.said, x.why.again]), [
       ["usage", false],
-      ["team chat", false],
       ["another tab", true],
     ]);
   });
@@ -2325,7 +2308,6 @@ describe("a message that waits for a running turn", () => {
     assert.deepEqual(toasts, ["This chat's turn is still running — following it now. Nothing was sent.", "This session is OpenCode's. Nothing was sent."]);
     // The carry-on and "continue" go through `sendOrQueue` (the review of c2ee8d232), which hands their `ours` on.
     for (const call of [/sendOrQueue\(carryOnWords\([^\n]+, \{ ours: true \}\);/, /sendOrQueue\("continue", \{ ours: true \}\)\.then\(/, /sendMessage\(answer, \[\], "normal", \{ modeSwitch: true, ours: true \}\);/, /async function sendOrQueue\(text, o = \{\}\) \{\s+const sent = await sendMessage\(text, \[\], "normal", o\);/]) assert.match(APP_SRC, call);
-    assert.match(APP_SRC, /await sendMessage\(o\.words, \[\], "normal", \{ boxed: true \}\)/, "the team hand-over puts its words back in the box itself");
   });
 
   // (fails before: yes — the review of a2e843221: a summoned card's message the send refused was nowhere: the card was

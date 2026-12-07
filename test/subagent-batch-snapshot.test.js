@@ -1,7 +1,7 @@
 // @ts-check
 // Phase 0 of the owner's 11-09 plan for big repos: builders launched together share one snapshot of the folder, where
 // each took its own — n scans of a folder of 100,000 files for one state of it. A batch is the launches asked in one
-// pass (attempts, a task graph's side run), or the agent calls the loop runs side by side in a round (its run and
+// pass (a task graph's side run), or the agent calls the loop runs side by side in a round (its run and
 // round). Its asker opens it and ends it: each launch counted in it shares its snapshot, whenever it comes, and it goes
 // once each has its copy — or at once, as its turn ends. A launch of a batch not open — one its turn let go before it
 // came — takes a snapshot of its own. Each keeps its own base ref. No test here waits on how fast git runs.
@@ -122,7 +122,7 @@ test("a launch of the batch stopped while the shared snapshot is taken leaves no
   if (c.ok) await releaseTaskWorktree(c.wt, "parked");
 });
 
-// ---- the registry: attempts, a pass of launches, one round's agent calls ----------------------------------------------
+// ---- the registry: a pass of launches, one round's agent calls --------------------------------------------------------
 
 /**
  * A registry over a real repository whose front door is a scripted host: each exchange ends with a report once the
@@ -167,17 +167,6 @@ const basesOf = async (registry, dir, count) => {
 };
 /** @type {any} */
 const BUILDER = { origin: "agent", chainId: "c1", prompt: "change a.txt", description: "builder", worker: "builder", background: true, mode: "edit" };
-
-// (fails before: yes — attempts' n launches took n snapshots: subagents.js attempts → launch, each its own)
-test("attempts(3) make one snapshot and three base refs", async () => {
-  const dir = repo();
-  const { registry, release } = registryOver(dir);
-  const r = await registry.attempts({ ...BUILDER, cwd: dir }, 3);
-  assert.ok(r.ok, !r.ok ? r.error : "");
-  const bases = await basesOf(registry, dir, 3);
-  assert.equal(new Set(bases).size, 1, `one snapshot: ${bases.join(", ")}`);
-  release();
-});
 
 // (fails before: yes — a task graph's side run launches its tasks in one pass, a snapshot each)
 test("launches asked in one pass share a snapshot; launches a pass apart take their own", async () => {

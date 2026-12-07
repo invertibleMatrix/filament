@@ -6,7 +6,6 @@
 // branch and what sits uncommitted, the agents that wrote there, each with its files, and the files no agent's edit
 // wrote. An agent that only read, a throwaway copy, one that changed nothing: none is listed.
 import { appliedWhen, markedWords, nowWords, writingFile } from "../lib/apply-words.js";
-import { LEADS_APPLY, leadApplies } from "../lib/side.js";
 
 /** @typedef {import("../lib/subagents.js").SubagentRow} SubagentRow */
 /**
@@ -55,12 +54,11 @@ const subName = (s) => {
 };
 
 /**
- * How a sub-agent stands: asks you, its work waits for you, at work, or done. `lead`: its change waits for its lead's
- * apply, which is its team at work, not you. @param {SubagentRow} s @param {boolean} [lead] @returns {Tone}
+ * How a sub-agent stands: asks you, its work waits for you, at work, or done. @param {SubagentRow} s @returns {Tone}
  */
-export function subTone(s, lead = false) {
+export function subTone(s) {
   if (s.status === "running" && s.progress?.asking) return "asks";
-  if (s.status === "running" || s.rebaseDue || (lead && s.work?.pending)) return "works";
+  if (s.status === "running" || s.rebaseDue) return "works";
   if (s.work?.pending || s.work?.lastApplied?.marked?.length) return "waits";
   return "done";
 }
@@ -70,9 +68,9 @@ const RANK = { asks: 0, waits: 1, works: 2, done: 3 };
 /**
  * A sub-agent's line in a place: how it stands, its files counted by the line itself (the drive of 10-29: "applied
  * 06:45 by you · 4 files · 4 files"). `n`: the files the line holds.
- * @param {SubagentRow} s @param {number} n @param {(at: number) => string} clock @param {boolean} [lead]  its lead applies it
+ * @param {SubagentRow} s @param {number} n @param {(at: number) => string} clock
  */
-export function subState(s, n, clock, lead = false) {
+export function subState(s, n, clock) {
   const w = s.work || null;
   if (s.status === "running") {
     const file = writingFile(s.progress?.tool);
@@ -81,7 +79,7 @@ export function subState(s, n, clock, lead = false) {
     return s.progress?.round ? `at work · round ${s.progress.round}` : "at work";
   }
   if (s.rebaseDue) return nowWords(s, clock);
-  if (w?.pending) return lead ? LEADS_APPLY : "waits for your Apply";
+  if (w?.pending) return "waits for your Apply";
   if (w?.lastApplied) {
     const a = w.lastApplied;
     const when = appliedWhen(a, clock);
@@ -105,9 +103,6 @@ export function changesModel(answer, o) {
   const chats = answer.chats || {};
   const atWork = new Set(Array.isArray(answer.atWork) ? answer.atWork : []);
   const subs = new Map(o.subs.map((s) => [String(s.id), s]));
-  // The workers whose waiting change is their lead's to apply while it works: none of it waits for you.
-  const leads = leadApplies(o.subs, o.live);
-  const led = (/** @type {SubagentRow | null} */ s) => !!s && leads.has(String(s.id));
   /** One agent's name, what it is, and its model. @param {string} chain @param {string} agent */
   const who = (chain, agent) => {
     const title = String(chats[chain]?.title || "").trim();
@@ -121,7 +116,7 @@ export function changesModel(answer, o) {
   };
   /** What an agent does now, and how it stands. @param {string} chain @param {string} agent @param {SubagentRow | null} s @param {number} at @param {number} n */
   const stateOf = (chain, agent, s, at, n) => {
-    if (s) return { tone: subTone(s, led(s)), state: subState(s, n, o.clock, led(s)) };
+    if (s) return { tone: subTone(s), state: subState(s, n, o.clock) };
     if (chain === o.chain && !agent) {
       if (!o.live) return { tone: /** @type {Tone} */ ("done"), state: at ? `last wrote ${o.clock(at)}` : "idle" };
       const file = writingFile(o.tool);
@@ -186,7 +181,7 @@ export function changesModel(answer, o) {
     const removed = files.reduce((n, f) => n + (f.removed || 0), 0);
     const ahead = Number(p.ahead) || 0;
     const behind = Number(p.behind) || 0;
-    const waits = sub?.work?.pending && sub.status !== "running" && !sub.rebaseDue && !led(sub) ? Number(sub.work.pending) : 0;
+    const waits = sub?.work?.pending && sub.status !== "running" && !sub.rebaseDue ? Number(sub.work.pending) : 0;
     const chains = new Set(agents.map((a) => a.chain));
     const tag = kind === "folder" ? (p.worktree ? "your folder · worktree" : "your folder") : kind === "copy" ? String(p.sub || "its copy") : p.worktree ? "worktree" : "folder";
     const saved = kind === "copy" && p.saved === true;
@@ -200,7 +195,7 @@ export function changesModel(answer, o) {
       ahead,
       behind,
       base: p.base ? String(p.base) : null,
-      facts: !p.ok ? "" : kind === "copy" ? [copyFacts(sub, uncommitted, added, removed, o.clock, led(sub)), saved ? "kept in git, so Apply still brings it in" : ""].filter(Boolean).join(" · ") : placeFacts({ ahead, behind, base: p.base || null, uncommitted, added, removed, chats: chains.size }),
+      facts: !p.ok ? "" : kind === "copy" ? [copyFacts(sub, uncommitted, added, removed, o.clock), saved ? "kept in git, so Apply still brings it in" : ""].filter(Boolean).join(" · ") : placeFacts({ ahead, behind, base: p.base || null, uncommitted, added, removed, chats: chains.size }),
       agents,
       others,
       sub,
@@ -244,13 +239,12 @@ export function placeFacts(p) {
 }
 
 /**
- * A copy's second line: what waits for your Apply (or its lead's, `lead`), what it wrote so far, nothing yet, or its Apply.
+ * A copy's second line: what waits for your Apply, what it wrote so far, nothing yet, or its Apply.
  * @param {SubagentRow | null} s @param {number} n @param {number} added @param {number} removed @param {(at: number) => string} clock
- * @param {boolean} [lead]
  */
-export function copyFacts(s, n, added, removed, clock, lead = false) {
+export function copyFacts(s, n, added, removed, clock) {
   const w = s?.work || null;
-  if (w?.pending && s?.status !== "running") return [lead ? `${count(w.pending, "file")} ${LEADS_APPLY}` : `${count(w.pending, "file")} wait${w.pending === 1 ? "s" : ""} for your Apply`, linesWords(w.added, w.removed)].filter(Boolean).join(" · ");
+  if (w?.pending && s?.status !== "running") return [`${count(w.pending, "file")} wait${w.pending === 1 ? "s" : ""} for your Apply`, linesWords(w.added, w.removed)].filter(Boolean).join(" · ");
   const so = n || w?.pending || 0;
   if (s?.status === "running") return so ? [`${count(so, "file")} so far`, linesWords(added || w?.added || 0, removed || w?.removed || 0)].filter(Boolean).join(" · ") : "nothing written yet";
   if (w?.lastApplied) return appliedWhen(w.lastApplied, clock, { who: false });

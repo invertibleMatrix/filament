@@ -1,6 +1,6 @@
 // @ts-check
 // A flow's box, changed on its sheet (HarnessV4_Flow_Plan F5; the F0 mock's "Edit a box"; HarnessV4_OneAgent_Plan
-// OA3): who it is — one of your agents, at its own level or reading only, one of your teams, or your own review — what
+// OA3): who it is — one of your agents, at its own level or reading only, one of your orchestrators, or your own review — what
 // it is asked, which boxes before it it needs (their results are what it is handed, OA-D5), what it sees of your chat
 // (its card's choice unless you change it, FL-D7), what it runs on (FL-D13), and whether an agent box is the flow's
 // gate (never the first step, needing what it checks: the server says so in words where it is not). Done writes the
@@ -12,42 +12,39 @@ import { dialog, menu } from "../lib/ui.js";
 import { kids } from "../widgets/kit.js";
 import { toggle } from "../lib/fields.js";
 import { cardIcon, cardTone } from "../lib/agent-cards.js";
-import { leadLook } from "../lib/brief.js";
 import { createModelSelect } from "../composer/model.js";
 import { effortChip } from "../lib/effort-chip.js";
 import { KIND_TIPS, stepsBody } from "../lib/flow.js";
-import { state } from "../state.js";
-import { teamsOn } from "../../lib/teams-on.js";
 
 /** @typedef {typeof h} Mk */
 /** @typedef {import("../lib/flow.js").Flow} Flow */
 /**
- * @typedef {{ id: string, kind: "agent" | "team" | "review", agent: string, words: string, needs: string[], gate: boolean, readOnly: boolean,
+ * @typedef {{ id: string, kind: "agent" | "team" | "review", agent: string, meta?: boolean, team?: string, words: string, needs: string[], gate: boolean, readOnly: boolean,
  *   model: string | null, effort?: string, sees: string | null }} BoxBody  `id` "" for a new box: the server gives it one;
- *   `effort` where one is picked
+ *   `effort` where one is picked; `team` the key of a team's box not moved yet
  */
 /** @typedef {{ why: string, boxes: BoxBody[] }} StepBody */
 
-/** What an agent box may see of the chat, as its sheet offers it; null is its card's choice. */
+/** What a worker agent box may see of the chat, as its sheet offers it; null is its card's choice. */
 export const CARD_SEES = Object.freeze([
   { id: "", label: "Its card's choice", title: "What its card says it sees, as when you ask it yourself" },
   { id: "none", label: "Nothing of this chat", title: "Only the flow's words and the results it needs" },
   { id: "folded", label: "This chat folded", title: "Each turn's words, one line per tool call, and its reply" },
 ]);
-/** What a team box reads of the chat; null is the record, as a team on the side reads it. */
-export const TEAM_SEES = Object.freeze([
-  { id: "", label: "The chat's record, as a team reads it", title: "Its lead reads the main chat's record first, as a team you send on the side does" },
-  { id: "words", label: "Only the flow's words", title: "None of the chat: its lead reads the flow's words and the results it needs alone" },
+/** What an orchestrator box reads of the chat; null is the main chat's record. */
+export const ORCH_SEES = Object.freeze([
+  { id: "", label: "The chat's record", title: "It reads the main chat's record first, alongside the flow's hand-off" },
+  { id: "words", label: "Only the flow's words", title: "None of the chat: it reads the flow's words and the results it needs alone" },
 ]);
 
 /**
- * A new box's first shape: your first agent, else your first team, needing what it is given (the step before's boxes).
- * @param {readonly { tag: string }[]} cards @param {readonly { key: string }[]} teams @param {string[]} [needs] @returns {BoxBody}
+ * A new box's first shape: your first worker agent (else first orchestrator), needing what it is given.
+ * @param {readonly { tag: string, meta?: boolean }[]} cards @param {string[]} [needs] @returns {BoxBody}
  */
-export function newBox(cards, teams, needs = []) {
-  const c = cards[0] || null;
-  if (c) return { id: "", kind: "agent", agent: c.tag, words: "", needs: [...needs], gate: false, readOnly: false, model: null, sees: null };
-  return { id: "", kind: "team", agent: teams[0]?.key || "", words: "", needs: [...needs], gate: false, readOnly: false, model: null, sees: null };
+export function newBox(cards, needs = []) {
+  const c = cards.find((x) => !x.meta) || cards[0] || null;
+  if (c) return { id: "", kind: "agent", agent: c.tag, ...(c.meta ? { meta: true } : {}), words: "", needs: [...needs], gate: false, readOnly: false, model: null, sees: null };
+  return { id: "", kind: "agent", agent: "", words: "", needs: [...needs], gate: false, readOnly: false, model: null, sees: null };
 }
 
 /** @param {readonly StepBody[]} steps @returns {StepBody[]} */
@@ -82,8 +79,8 @@ export function withoutBox(steps, step, index) {
 
 /**
  * Open a box's sheet. `index` null: a new box at the step's end; a `step` past the last: a new step.
- * @param {{ flow: Flow, step: number, index: number | null, cards: () => { tag: string, name: string, goodFor?: string, from?: string | null }[],
- *   teams: () => { key: string, name: string, line?: string, readOnly?: boolean }[], models: () => any[],
+ * @param {{ flow: Flow, step: number, index: number | null, cards: () => { tag: string, name: string, goodFor?: string, may?: string, meta?: boolean, from?: string | null }[],
+ *   models: () => any[],
  *   families?: () => any[], accounts?: () => any[],
  *   write: (steps: StepBody[]) => Promise<boolean> }} io  `write`: the flow's steps through its edit route — true once
  *   the server took them, else it said why; `models`, `families`, `accounts`: the catalogue as the page has it, for
@@ -104,7 +101,7 @@ export function openBoxSheet(io, o = {}) {
   const nameIn = (/** @type {string} */ id) => io.flow.steps.flatMap((s) => s.boxes).find((b) => b.id === id)?.name || id;
   /** @type {BoxBody} */
   const box = fresh
-    ? newBox(io.cards(), io.teams(), io.step > 0 ? (steps[Math.min(io.step, steps.length) - 1]?.boxes || []).map((b) => b.id) : [])
+    ? newBox(io.cards(), io.step > 0 ? (steps[Math.min(io.step, steps.length) - 1]?.boxes || []).map((b) => b.id) : [])
     : { ...steps[io.step].boxes[/** @type {number} */ (io.index)] };
   const words = mk("textarea", { class: "fl-input fl-sheet-words", rows: "4", maxlength: "2000", placeholder: "What this box is asked: its part of the flow", "aria-label": "What it is asked", oninput: () => { box.words = String(/** @type {any} */ (words).value || ""); } });
   /** @type {any} */ (words).value = box.words;
@@ -113,61 +110,70 @@ export function openBoxSheet(io, o = {}) {
   let saving = false;
 
   const card = () => io.cards().find((c) => c.tag === box.agent) || null;
-  const team = () => io.teams().find((t) => t.key === box.agent) || null;
-  const nameOf = () => (box.kind === "review" ? "Your review" : (box.kind === "team" ? team()?.name : card()?.name) || box.agent || "Pick who");
+  const isMeta = () => box.kind === "agent" && (card()?.meta === true || box.meta === true);
+  const nameOf = () => (box.kind === "review" ? "Your review" : card()?.name || box.agent || "Pick who");
   const where = fresh
     ? io.step >= steps.length ? `a new step, step ${steps.length + 1}` : `step ${io.step + 1}, beside the others`
     : `step ${io.step + 1}`;
-  /** A face: a team's with its crown, your review's, an agent's card. @param {Pick<BoxBody, "kind" | "agent">} b @param {string} size */
+  /** A face: your review's, an orchestrator's, or a worker agent's card. @param {Pick<BoxBody, "kind" | "agent" | "meta">} b @param {string} size */
   const faceOf = (b, size) => {
-    if (b.kind === "team") {
-      const look = leadLook(b.agent);
-      return mk("span", { class: `pf ${size} t-${look.tone}`, "aria-hidden": "true" }, glyph(look.icon, "pf-ic"), glyph("crown", "pf-crown"));
-    }
     if (b.kind === "review") return mk("span", { class: `pf ${size} t-gray`, "aria-hidden": "true" }, glyph("user", "pf-ic"));
     const c = io.cards().find((x) => x.tag === b.agent) || null;
-    return mk("span", { class: `pf ${size} t-${c ? cardTone(c) : "gray"}`, "aria-hidden": "true" }, glyph(c ? cardIcon(c) : "bot", "pf-ic"));
+    const tone = c ? cardTone(c) : b.meta ? "purple" : "gray";
+    const ic = c ? cardIcon(c) : b.meta ? "crown" : "bot";
+    return mk("span", { class: `pf ${size} t-${tone}`, "aria-hidden": "true" }, glyph(ic, "pf-ic"));
   };
 
-  /** Who it is: your agents, your teams each with its crown, and your own review. @param {any} anchor */
+  /** Who it is: your orchestrators, your worker agents, and your own review. @param {any} anchor */
   const pickWho = (anchor) => {
-    const cards = io.cards();
-    const teams = io.teams();
-    const pick = (/** @type {"agent" | "team" | "review"} */ as, /** @type {string} */ id) => {
-      // Its effort goes with its model where it changes kind (the review of a8e034ded): a lead's is not an agent's, and a
-      // review has none.
-      if (as !== box.kind) delete box.effort;
-      if (as === "review") Object.assign(box, { kind: "review", agent: "", gate: false, readOnly: false, sees: null, model: null });
-      else if (as === "team") Object.assign(box, { kind: "team", agent: id, gate: false, sees: box.kind === "team" ? box.sees : null, model: box.kind === "team" ? box.model : null });
-      else Object.assign(box, { kind: "agent", agent: id, sees: box.kind === "agent" ? box.sees : null, model: box.kind === "agent" ? box.model : null });
+    const all = io.cards();
+    const orchestrators = all.filter((c) => c.meta);
+    const workers = all.filter((c) => !c.meta);
+    const pick = (/** @type {"agent" | "review"} */ as, /** @type {string} */ id, /** @type {boolean} */ nextMeta = false) => {
+      const wasMeta = isMeta();
+      // A team's box not moved yet takes the one picked in its team's place (core/flow.js `boxFrom` reads `team` first).
+      delete box.team;
+      if (as !== box.kind || nextMeta !== wasMeta) delete box.effort;
+      if (as === "review") {
+        delete box.meta;
+        Object.assign(box, { kind: "review", agent: "", gate: false, readOnly: false, sees: null, model: null });
+      } else {
+        Object.assign(box, {
+          kind: "agent",
+          agent: id,
+          ...(nextMeta ? { meta: true, gate: false } : {}),
+          sees: box.kind === "agent" && nextMeta === wasMeta ? box.sees : null,
+          model: box.kind === "agent" && nextMeta === wasMeta ? box.model : null,
+        });
+        if (!nextMeta) delete box.meta;
+      }
       paint();
     };
     openMenu([
-      ...(cards.length ? [{ type: "label", label: "Your agents" }, ...cards.map((c) => ({ type: "radio", label: c.name, desc: c.goodFor || "", icon: cardIcon(c), checked: box.kind === "agent" && box.agent === c.tag, onClick: () => pick("agent", c.tag) }))] : []),
-      ...(teams.length ? [{ type: "label", label: "Your teams: a lead and its workers" }, ...teams.map((t) => ({ type: "radio", label: t.name, desc: t.line || "", icon: "crown", checked: box.kind === "team" && box.agent === t.key, onClick: () => pick("team", t.key) }))] : []),
+      ...(orchestrators.length ? [{ type: "label", label: "Orchestrators: lead a thread and delegate" }, ...orchestrators.map((c) => ({ type: "radio", label: c.name, desc: c.goodFor || "", icon: cardIcon(c), checked: box.kind === "agent" && box.agent === c.tag, onClick: () => pick("agent", c.tag, true) }))] : []),
+      ...(workers.length ? [{ type: "label", label: "Worker agents" }, ...workers.map((c) => ({ type: "radio", label: c.name, desc: c.goodFor || "", icon: cardIcon(c), checked: box.kind === "agent" && box.agent === c.tag, onClick: () => pick("agent", c.tag, false) }))] : []),
       { type: "label", label: "You" },
       { type: "radio", label: "Your review", desc: KIND_TIPS.review, icon: "user", checked: box.kind === "review", onClick: () => pick("review", "") },
     ], { anchor, width: 340 });
   };
   /** What it sees of the chat. @param {any} anchor */
   const pickSees = (anchor) => {
-    const list = box.kind === "team" ? TEAM_SEES : CARD_SEES;
-    openMenu(list.map((x) => ({ type: "radio", label: x.label, desc: x.title, checked: (box.sees || "") === x.id || (box.kind === "team" && !box.sees && x.id === "" ), onClick: () => { box.sees = x.id || null; paint(); } })), { anchor, width: 340 });
+    const meta = isMeta();
+    const list = meta ? ORCH_SEES : CARD_SEES;
+    openMenu(list.map((x) => ({ type: "radio", label: x.label, desc: x.title, checked: (box.sees || "") === x.id || (meta && !box.sees && x.id === ""), onClick: () => { box.sees = x.id || null; paint(); } })), { anchor, width: 340 });
   };
-  // What it runs on, in the picker the chat's box has (the owner's of 10-28: "anywhere in the harness where model picker
-  // is used, have it use our standard model picker"): by provider, searchable, each model with its window, its price
-  // and what it takes; Use the default goes back to its card's model, or its team's. One picker for an agent's box and
-  // one for a team's, each saying its own default.
+  // What it runs on, in the standard model picker: one picker for a worker box and one for an orchestrator box.
   const pickerOf = o.modelSelect || createModelSelect;
   /** @type {Record<string, ReturnType<typeof createModelSelect>>} */
   const pickers = {};
   const runsOn = () => {
-    const team = box.kind === "team";
-    const p = pickers[box.kind] || (pickers[box.kind] = pickerOf({
+    const meta = isMeta();
+    const key = meta ? "orchestrator" : "worker";
+    const p = pickers[key] || (pickers[key] = pickerOf({
       onChange: (name) => { box.model = name || null; paint(); },
       onUseDefault: () => { box.model = null; paint(); },
-      defaultDesc: team ? "Its lead and its workers on what the team names" : "This chat's rows for its card, else its card's models, else this chat's list, else the main agent's model",
-      blank: team ? "Its team's models" : "Its card's model",
+      defaultDesc: meta ? "Its orchestrator's backing models, else this chat's model" : "This chat's rows for its card, else its card's models, else this chat's list, else the main agent's model",
+      blank: meta ? "Its orchestrator's models" : "Its card's model",
     }));
     p.el.setAttribute("aria-label", "Runs on");
     p.el.classList.toggle("is-default", !box.model);
@@ -177,18 +183,15 @@ export function openBoxSheet(io, o = {}) {
     p.set(box.model || "");
     return p.el;
   };
-  // How hard it thinks beside its model (the owner's word of 11-05: effort in every model picker): an agent box's agent;
-  // a team box's lead, and its crew where their team and cards name none; the default as its card or team says, else
-  // the main agent's.
+  // How hard it thinks beside its model.
   const effort = effortChip({
     label: "How hard it thinks",
     value: box.effort || "",
     onChange: (l) => { if (l) box.effort = l; else delete box.effort; paint(); },
     model: () => box.model || "",
     families: () => io.families?.() || [],
-    // A team box's says its team's, as its model's picker does (the look of 11-05).
-    inherit: () => (box.kind === "team"
-      ? { level: "", words: "As its team says", desc: "As its team or its lead's card says, else as the main agent thinks" }
+    inherit: () => (isMeta()
+      ? { level: "", words: "As its orchestrator says", desc: "As its orchestrator says, else as the main agent thinks" }
       : { level: "", words: "As its card says", desc: "As its card says, else as the main agent thinks" }),
     mk,
     menu: openMenu,
@@ -224,25 +227,27 @@ export function openBoxSheet(io, o = {}) {
   };
 
   function paint() {
-    const t = team();
-    const sees = (box.kind === "team" ? TEAM_SEES : CARD_SEES).find((x) => x.id === (box.sees || "")) || null;
-    const roTeam = !!t?.readOnly;
+    const c = card();
+    const meta = isMeta();
+    const sees = (meta ? ORCH_SEES : CARD_SEES).find((x) => x.id === (box.sees || "")) || null;
+    const roMeta = meta && c?.may === "read";
     const review = box.kind === "review";
+    const tipKey = review ? "review" : meta ? "orchestrator" : "agent";
     body.replaceChildren(...kids([
       mk("div", { class: "fl-sheet-head" }, faceOf(box, "s32"), mk("div", {}, mk("div", { class: "fl-sheet-t" }, nameOf()), mk("div", { class: "fl-q" }, where))),
-      row("Who", popup(nameOf(), teamsOn(state.config) ? "One of your agents, one of your teams, or your own review" : "One of your agents, or your own review", pickWho)),
-      mk("p", { class: "fl-shint" }, KIND_TIPS[box.kind]),
+      row("Who", popup(nameOf(), "One of your orchestrators, one of your worker agents, or your own review", pickWho)),
+      mk("p", { class: "fl-shint" }, KIND_TIPS[tipKey]),
       mk("div", { class: "fl-srow is-col" }, mk("span", { class: "fl-sl" }, review ? "What you look at" : "What it is asked"), words),
       mk("div", { class: "fl-srow is-col" }, mk("span", { class: "fl-sl" }, "It needs"), ...needsOf()),
-      review ? null : row("It sees", popup(sees?.label || "Its card's choice", sees?.title || "", pickSees)),
+      review ? null : row("It sees", popup(sees?.label || (meta ? "The chat's record" : "Its card's choice"), sees?.title || "", pickSees)),
       review ? null : row("Runs on", runsOn(), (effort.set(box.effort || ""), effort.el)),
-      box.kind === "team"
-        ? row("Reads only", toggle(mk, roTeam || box.readOnly, "Reads only", () => { if (!roTeam) { box.readOnly = !box.readOnly; paint(); } }), mk("span", { class: "fl-shint is-inline" }, roTeam ? "this team reads only as it is" : box.readOnly ? "it changes no file of your project" : "it writes: in a git project, in the flow's own worktree"))
+      meta
+        ? row("Reads only", toggle(mk, roMeta || box.readOnly, "Reads only", () => { if (!roMeta) { box.readOnly = !box.readOnly; paint(); } }), mk("span", { class: "fl-shint is-inline" }, roMeta ? "this orchestrator reads only as it is" : box.readOnly ? "it changes no file of your project" : "it writes: in a git project, in the flow's own worktree"))
         : null,
-      box.kind === "agent"
+      box.kind === "agent" && !meta
         ? row("Reads only", toggle(mk, box.readOnly, "Reads only", () => { box.readOnly = !box.readOnly; paint(); }), mk("span", { class: "fl-shint is-inline" }, box.readOnly ? "it reads, and changes nothing" : "at its card's own level"))
         : null,
-      box.kind === "agent"
+      box.kind === "agent" && !meta
         ? row("A gate", toggle(mk, box.gate, "A gate", () => { box.gate = !box.gate; paint(); }), mk("span", { class: "fl-shint is-inline" }, box.gate ? "its answer begins with its verdict; the steps after it wait for go" : "never the first step: it checks the boxes it needs"))
         : null,
       note,
@@ -264,7 +269,7 @@ export function openBoxSheet(io, o = {}) {
   };
   const done = async () => {
     box.words = String(/** @type {any} */ (words).value || "").trim();
-    if (box.kind !== "review" && !box.agent) return say(teamsOn(state.config) ? "Pick who this box is: one of your agents or teams, or your review" : "Pick who this box is: one of your agents, or your review");
+    if (box.kind !== "review" && !box.agent) return say("Pick who this box is: one of your orchestrators or worker agents, or your review");
     if (box.kind !== "review" && !box.words) return say("Say what this box is asked: its part of the flow");
     if (box.kind === "review" && !box.needs.length) return say("Tick what you review: the boxes whose results you look at");
     await write(withBox(steps, io.step, fresh ? null : io.index, box));

@@ -18,7 +18,8 @@ import { BRIEF_HEAD, BRIEF_END, transcriptTurns } from "../src/ui/harness/conver
 import { againOf, firstMessageName, threadOfWords, threadParent, threadPlaces, threadsLinked, threadsNested, wordsAgain } from "../src/ui/harness/lib/labels.js";
 import { personTextAt } from "../src/services/memory/brain.js";
 import { briefRow } from "../src/ui/harness/conversation/turn.js";
-import { threadRow } from "../src/ui/harness/conversation/tools/render.js";
+import { threadRow, threadWhere } from "../src/ui/harness/conversation/tools/render.js";
+import { startedWords } from "../src/app/agent/thread-tool.js";
 
 const ids = (/** @type {any[]} */ rows) => rows.map((r) => r.id);
 
@@ -250,6 +251,37 @@ describe("the thread call's row", () => {
       const shared = /** @type {any} */ (threadRow({ name: "thread", state: "done", preview: sharing, args: "Advisor: login reviews" }, base, {}, ""));
       assert.equal(shared.querySelector("a.ref-chip")?.getAttribute("data-chat"), "b1lcicap");
       assert.match(String(shared.textContent), /agent\/brain-opus · high effort · in site/);
+      // (fails before: yes — the plan's p9: a thread an orchestrator leads is started "as Bug Hunter", which the row did not
+      // read, so it drew no link, no model and no place)
+      const led = said.replace("(b1lcicap) on", "(b1lcicap) as Bug Hunter (@bughunter) on");
+      const asLead = /** @type {any} */ (threadRow({ name: "thread", state: "done", preview: led, args: "Advisor: login reviews" }, base, {}, ""));
+      assert.equal(asLead.querySelector("a.ref-chip")?.getAttribute("data-chat"), "b1lcicap");
+      assert.match(String(asLead.textContent), /as Bug Hunter · agent\/brain-opus · high effort · in site/);
+      const onDuty = /** @type {any} */ (threadRow({ name: "thread", state: "done", preview: said.replace("(b1lcicap) on", "(b1lcicap) as Eyes on Code (@eyes) on"), args: "Advisor: login reviews" }, base, {}, ""));
+      assert.equal(onDuty.querySelector(".tool-secondary")?.textContent, "as Eyes on Code · agent/brain-opus · high effort · in site");
+      // (fails before: yes — the review of p9: a thread on another machine said where in words the row did not read, so it
+      // drew no link; started as an orchestrator, its name took the model's words up to the machine's)
+      /** @type {import("../src/app/threads.js").ThreadStarted} */
+      const there = { id: "th1remot", title: "GPU job", model: "claude-opus-5", effort: "high", meta: null, folder: "/home/me/proj", branch: null, shares: null, made: false, asked: false, notify: false, machine: { name: "big rig", chat: "c9", mode: "edit", sent: "auto", copy: false, stays: { allows: 2, folders: 0 } } };
+      /** @param {import("../src/app/threads.js").ThreadStarted} t */
+      const remoteRow = (t) => /** @type {any} */ (threadRow({ name: "thread", state: "done", preview: `${startedWords(t)}: it reads your brief now. Nothing comes back by itself.`, args: t.title }, base, {}, ""));
+      for (const [t, words] of /** @type {[import("../src/app/threads.js").ThreadStarted, string][]} */ ([
+        [there, "claude-opus-5 · high effort · on big rig · in proj"],
+        [{ ...there, meta: { tag: "orchestrator", name: "Orchestrator" } }, "as Orchestrator · claude-opus-5 · high effort · on big rig · in proj"],
+        [{ ...there, branch: "thread/gpu-job", asked: true, machine: { ...there.machine, mode: null, copy: true } }, "claude-opus-5 · high effort · on big rig · in proj"],
+        // (fails before: yes — the review of the p8/p9 fixes: an orchestrator whose name holds " on " took the model's
+        // place, and a machine whose name holds a comma read as no where)
+        [{ ...there, meta: { tag: "duty", name: "Lead on Duty" } }, "as Lead on Duty · claude-opus-5 · high effort · on big rig · in proj"],
+        [{ ...there, machine: { ...there.machine, name: "Mac Studio, Office" } }, "claude-opus-5 · high effort · on Mac Studio, Office · in proj"],
+      ])) {
+        const r = remoteRow(t);
+        assert.equal(r.querySelector("a.ref-chip")?.getAttribute("data-chat"), "th1remot", startedWords(t));
+        assert.equal(r.querySelector(".tool-secondary")?.textContent, words, startedWords(t));
+      }
+      assert.equal(threadWhere(" somewhere new"), null, "words neither way are no where");
+      const unread = /** @type {any} */ (threadRow({ name: "thread", state: "done", preview: said.replace(" in C:\\work\\site:", " somewhere new:"), args: "Advisor" }, base, {}, ""));
+      assert.equal(unread.querySelector("a.ref-chip")?.getAttribute("data-chat"), "b1lcicap", "the link and model stay");
+      assert.equal(unread.querySelector(".tool-secondary")?.textContent, "agent/brain-opus · high effort");
       const no = /** @type {any} */ (threadRow({ name: "thread", state: "failed", preview: "Not started: the model can't run here.", args: "Advisor" }, base, {}, ""));
       assert.match(String(no.textContent), /Thread not started/);
       assert.match(String(no.textContent), /the model can't run here/);

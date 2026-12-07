@@ -7,7 +7,7 @@
 // chip's pick, the Your agent may use list, or the compaction card.
 import { lineFromWords, windowTokensOf, LINE_STOPS } from "../widgets/context.js";
 import { tok } from "../widgets/kit.js";
-import { MODES } from "../composer/mode.js";
+import { MODES, readingWords } from "../composer/mode.js";
 import { LEVEL_ORDER, levelWords, windowWords } from "./families.js";
 
 /**
@@ -17,7 +17,7 @@ import { LEVEL_ORDER, levelWords, windowWords } from "./families.js";
  * @typedef {{
  *   chat: boolean, client?: boolean,
  *   line?: { percent: number, window: number | null } | null,
- *   permission?: string,
+ *   permission?: string, reading?: import("../composer/mode.js").Reading | null,
  *   effort?: { levels: string[], now: string | null, auto: boolean } | null,
  *   window?: { options: number[], now: number, standard: number } | null,
  *   model?: string, modelId?: string, families?: { id: string, name: string }[],
@@ -181,7 +181,8 @@ export function settingRows(query, f) {
       const list = i.id ? MODES.filter((x) => x.id === i.id) : MODES.filter((x) => x.id !== now?.id);
       for (const x of list) {
         if (x.id === now?.id) { why.push(`Permission is ${x.label} already`); continue; }
-        rows.push({ id: `permission-${x.id}`, icon: x.icon, tone: x.tone, label: `Permission → ${x.label}`, now: `now ${now?.label || ""}`, effect: x.desc, change: { write: { patch: { loop: { permissions: x.id } } } } });
+        // Held to reading (a read-only orchestrator): the mode is the chat's own, in force once it leaves the orchestrator.
+        rows.push({ id: `permission-${x.id}`, icon: x.icon, tone: x.tone, label: `Permission → ${x.label}`, now: `now ${now?.label || ""}`, effect: f.reading ? readingWords(f.reading, x.label) : x.desc, change: { write: { patch: { loop: { permissions: x.id } } } } });
       }
     } else if (i.kind === "effort") {
       const e = f.effort;

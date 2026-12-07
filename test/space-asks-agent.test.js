@@ -374,7 +374,7 @@ describe("a coding agent's call (case 23)", () => {
     const w = worldOf();
     const at = w.atOf();
     const tools = createAgentTools(/** @type {any} */ ({
-      memory: null, memoryToolsOn: () => false, graphs: () => null, turns: { get: () => null }, subagents: () => null, membersOf: () => null,
+      memory: null, memoryToolsOn: () => false, graphs: () => null, turns: { get: () => null }, subagents: () => null,
       space: { store: w.spaces, projectOf: () => "p1", nameOf, on: () => true, dashboards: at.dashboards, chatsOf: at.chatsOf, runOf: () => null },
     }));
     const ctx = /** @type {any} */ ({ cwd: "/r", chain: "c2", permit: null });

@@ -40,7 +40,7 @@ import { ICONS, icon } from "../lib/icons.js";
 import { dialog, menu, sheet, toast } from "../lib/ui.js";
 import { copyText } from "../lib/clipboard.js";
 import { keepingFocus } from "../lib/keep-focus.js";
-import { branchWords, possessive, sessionAge } from "../lib/labels.js";
+import { branchWords, sessionAge } from "../lib/labels.js";
 import { editorButton } from "../lib/editors.js";
 import { ASK_MAKES_SPACE, BOARD_COLUMNS, LOOK_AFTER_OWN, LOOK_AFTER_SHOWN, REPRO_TIP, ageWords, backWords, fedCountWords, laneFed,laneNews, lanePlaces, laneTask, leftOff, lookWords, madeWords, moveAsk, needGroups, noSpaceYet, overlapWords, ownersOf, placeKey, pullChipWords, routineMakeWords, watcherMakeWords, sizeWords, syncBetween, taskFileUrl, whenWords } from "../lib/space-view.js";
 import { pullSheet } from "./pull-sheet.js";
@@ -108,11 +108,11 @@ const SHOW_WHAT = "Its chats get this Space's connectors and plugins; what needs
 
 /**
  * A chat in a lane: its name, what it does now and in which tone — `needs` it asks you, `works` it runs, `error` its
- * last run stopped — who runs it (`model`: the model at work, or a lead's team and its workers), the team it leads,
- * the newest line memory keeps of it, and when it last moved.
+ * last run stopped — who runs it (`model`: the model at work), the newest line memory keeps of it, and when it last
+ * moved.
  * `routine`: a routine's run (S6), which leads its lane only while it works or needs you.
  * @typedef {{ id: string, name: string, state: string, tone: "" | "needs" | "works" | "error", model: string,
- *   team: string, line: string, when: number, routine: boolean }} LaneChat
+ *   line: string, when: number, routine: boolean }} LaneChat
  */
 
 /**
@@ -123,9 +123,6 @@ const SHOW_WHAT = "Its chats get this Space's connectors and plugins; what needs
 
 /** How a chat's tone ranks a lane's lead: what needs you first, then what works, then what stopped. */
 const RANK = Object.freeze({ needs: 0, works: 1, error: 2, "": 3 });
-
-/** A team at work, as a lane says who runs it: "Builders team · 3 workers". @param {string} team @param {number} workers */
-const teamWords = (team, workers) => `${team}${/\bteam$/i.test(team) ? "" : " team"} · ${workers} worker${workers === 1 ? "" : "s"}`;
 
 /**
  * A chat of a place, as a lane shows it.
@@ -138,15 +135,12 @@ export function laneChat(c, look) {
   const when = facts?.when || 0;
   const name = facts?.title || c.name || "an untitled chat";
   const line = facts?.line || "";
-  const team = row?.team || "";
-  const model = team ? teamWords(team, row?.under?.length || 0) : row?.model ? look.modelName(row.model) : "";
-  const was = { id: c.id, name, model, team, line, when, routine: !!c.routine };
+  const model = row?.model ? look.modelName(row.model) : "";
+  const was = { id: c.id, name, model, line, when, routine: !!c.routine };
   // A turn that failed waits for you in Now, its fact "failed: …": the lane says it so.
   if (row?.tone === "error") return { ...was, state: row.fact || "its last run stopped", tone: "error" };
   if (row?.group === "needs") return { ...was, state: row.fact || "waits for you", tone: "needs" };
-  // A lead's row names its chat and its workers in its fact: the lane says them apart, its step alone here.
-  const doing = team ? row?.step : row?.fact;
-  if (row?.group === "works") return { ...was, state: doing ? `working · ${doing}` : "working", tone: "works" };
+  if (row?.group === "works") return { ...was, state: row.fact ? `working · ${row.fact}` : "working", tone: "works" };
   if (look.failed(c.id)) return { ...was, state: "its last run stopped", tone: "error" };
   // A moment a little ahead of this clock (another machine's) is "now", not no age at all.
   const age = when ? sessionAge(new Date(Math.min(when, Date.now())).toISOString()) : "";
@@ -604,7 +598,7 @@ export function renderSpace(host, at, cb) {
       lanes.flatMap((l) => {
         const ref = laneRef(l);
         /** @param {LaneChat} c @param {boolean} lead */
-        const row = (c, lead) => ({ chain: c.id, name: c.team ? `${possessive(c.team)} lead` : c.name, chip: ref.chip, main: l.main, works: c.tone === "works" || c.tone === "needs", lead });
+        const row = (c, lead) => ({ chain: c.id, name: c.name, chip: ref.chip, main: l.main, works: c.tone === "works" || c.tone === "needs", lead });
         return [...(l.lead ? [row(l.lead, true)] : []), ...l.others.map((o) => row(o, false))];
       }),
     last: () => space?.syncs.at(-1) || null,

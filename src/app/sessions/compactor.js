@@ -36,7 +36,6 @@ import { placeKeptIn } from "../../core/kept-marks.js";
 import { MORE_WAIT_MS } from "../agent/still-open.js";
 import { CHATS_AGENT, createSkillsBack } from "../agent/skills-back.js";
 import { agentSessionOf, codingAgentOf } from "../engine.js";
-import { leadingTeams } from "../../core/teams-on.js";
 
 /** The window assumed for a writer whose window nobody states — most models' floor. */
 export const ASSUMED_WINDOW = 128_000;
@@ -376,18 +375,17 @@ export function chooseWriter({ cfg, doc, sessionModel, cheapModel: summarizer = 
  *   subagents?: { forkCall: (chainId: string, instruction: string, o?: any) => Promise<any>, cacheOf: (chainId: string) => any } | null,
  *   speedOf?: ((model: string) => { ttftMs: number, tps: number, calls: number } | null) | null,
  *   timeOf?: ((model: string, kind: "compact") => { ms: number, calls: number } | null) | null,
- *   teams?: import("../../services/teams.js").TeamStore | null,
  *   graphKept?: ((chainId: string) => import("../../core/task-graph.js").Kept | null) | null,
- *   graphWhere?: ((chainId: string, crew: import("../../core/task-graph.js").Crew) => string | null) | null,
+ *   graphWhere?: ((chainId: string) => string | null) | null,
  *   stillOpen?: Pick<import("../agent/still-open.js").StillOpen, "lines" | "told" | "untold"> & Partial<Pick<import("../agent/still-open.js").StillOpen, "refresh" | "folded">> | null,
  *   skillsLoaded?: ((chainId: string) => { name: string, turn: number }[]) | null,
  *   now?: () => number }} deps
  *   The plan's "about how long" is counted from the request log: `timeOf`, how long that model's summaries have taken,
  *   whole; else `speedOf`, its measured speed (its first byte, its tokens a second) — which
  *   leaves out what it thinks before it writes. With neither, or for a model the log has no finished call of, the
- *   plan says none. `teams`: a session's open tasks come back after a summary in its planner's words, and a team's
- *   lead's name its members. `graphKept`: what is kept behind each of their tasks (E33), marked. `graphWhere`: where the
- *   planner stands, the running and paused tasks' checkpoints in it (E41 P1), after the graph. `stillOpen`: what is
+ *   plan says none. A session's open tasks come back after a summary in its planner's words. `graphKept`: what is kept
+ *   behind each of their tasks (E33), marked. `graphWhere`: where the planner stands, the running and paused tasks'
+ *   checkpoints in it (E41 P1), after the graph. `stillOpen`: what is
  *   still open in the chat for its main agent (agent/still-open.js), last — its main agent hears it once the summary
  *   lands (`told`); after the agent's own compaction, which says none, its next turn's first prompt does (`untold`), and
  *   so it does after a fold, which brings nothing back after it (`folded`, the owner's of 11-09: every compaction
@@ -396,7 +394,7 @@ export function chooseWriter({ cfg, doc, sessionModel, cheapModel: summarizer = 
  *   its head, the newest first (service.js): what its own compaction may take with it, owed to it with what is still
  *   open (`own`, agent/skills-back.js).
  */
-export function createCompactor({ memory, config, ops, log, subagents = null, speedOf = null, timeOf = null, teams = null, graphKept = null, graphWhere = null, stillOpen = null, skillsLoaded = null, now = Date.now }) {
+export function createCompactor({ memory, config, ops, log, subagents = null, speedOf = null, timeOf = null, graphKept = null, graphWhere = null, stillOpen = null, skillsLoaded = null, now = Date.now }) {
   const archive = () => memory?.archive;
   /** The skills each chat's coding agent is owed after its own compaction: what one asked of it outside a turn took, too. */
   const skillsBack = createSkillsBack({ archive });
@@ -469,7 +467,7 @@ export function createCompactor({ memory, config, ops, log, subagents = null, sp
     // summary's stand-in here, read again when the summary is written (`backAfter`, each time it is asked).
     /** @param {number} toTurn */
     const backAfter = (toTurn) =>
-      backAfterSummary({ doc, turns, toTurn, head, root, window: win || ASSUMED_WINDOW, graph: chain?.meta?.graph, teams: leadingTeams(cfg, chain?.kind === "team", teams), kept: chain ? graphKept?.(chain.id) ?? null : null, where: chain && graphWhere ? (crew) => graphWhere(chain.id, crew) : null, open: chain ? stillOpen?.lines(chain.id) ?? null : null, owed: Object.keys(chain?.meta?.letters?.asks || {}) });
+      backAfterSummary({ doc, turns, toTurn, head, root, window: win || ASSUMED_WINDOW, graph: chain?.meta?.graph, kept: chain ? graphKept?.(chain.id) ?? null : null, where: chain && graphWhere ? () => graphWhere(chain.id) : null, open: chain ? stillOpen?.lines(chain.id) ?? null : null, owed: Object.keys(chain?.meta?.letters?.asks || {}) });
     const last = inWindow[inWindow.length - 1];
     const summaryAfter = last
       ? (await measure({ turns, compactions: [...compactions, { from_turn: head ? Number(head.from_turn) || 1 : fromN, to_turn: last.n, kind: "pending", text: filler(summaryOut), attached: backAfter(last.n).text || null }] })).sent

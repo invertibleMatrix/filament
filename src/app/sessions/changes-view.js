@@ -153,7 +153,7 @@ async function keyedFrom(repo, rev, files) {
 }
 
 /**
- * What of a worker's change its lead is not shown (`show_changes`; adapters/git/worktree.js `HeldOf`), by `heldBack`'s
+ * What of a worker's change a patch of it does not show (`changes`; adapters/git/worktree.js `HeldOf`), by `heldBack`'s
  * rule, each file's first lines as `head`, the change's commit, holds them, and as `base`, where it starts, held them.
  * @type {import("../../adapters/git/worktree.js").HeldOf}
  */

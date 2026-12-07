@@ -1,6 +1,6 @@
 // @ts-check
-// The main agent's `flow` tool (HarnessV4_OneAgent_Plan OA3, OA-D7): it designs a flow of the person's agents and teams
-// beside its chat once the person asks with `/flow` — `draft` — changes a draft of its own while it stands — `edit` —
+// The main agent's `flow` tool (HarnessV4_OneAgent_Plan OA3, OA-D7): it designs a flow of the person's agents and
+// orchestrators beside its chat once the person asks with `/flow` — `draft` — changes a draft of its own while it stands — `edit` —
 // and reads how the chat's flows stand — `read`. It never starts one: Start is the person's press alone (L26). Every
 // draft is checked whole (names, needs, order, writers) and a refusal comes back to the agent in words, to fix (L37).
 // A flow the person started In place, the agent drives (OA4): `box` stops, skips or retries one of its boxes, or answers
@@ -10,8 +10,8 @@
 // the message it stands under; the offer itself draws nothing, and comes once a reply.
 // One tool of Filament's own, the same for both engines: the loop offers it, and a coding agent reaches it over Filament's
 // MCP server or as Cursor's custom tools (agent-tools.js). Offered from the chat's first message to a harness chat's own
-// agent while its `loop.tools.flow` switch is on — never to a team's lead, a worker or a helper, nor in a team's own
-// chat: a team draws no flow. A call made after the person switched it off is refused in words. It rides on every
+// agent while its `loop.tools.flow` switch is on — never to a sub-agent, nor in the chat an older Filament's team had
+// beside another: that chat draws no flow. A call made after the person switched it off is refused in words. It rides on every
 // request of the chat, so its description stays short: the rules and the roster come with the /flow message itself
 // (core/flow.js flowAskLine), on the one turn that draws.
 import { FLOW_LIMITS, flowText, nowOf } from "../../core/flow.js";
@@ -21,7 +21,7 @@ export const FLOW_NAME = "flow";
 export const FLOW_ACTIONS = Object.freeze(["read", "draft", "edit", "offer", "box", "stop"]);
 /** What `box` does to a box of a flow the agent drives (OA4): stop, skip or retry it; at a gate it waits at, go or back. */
 export const FLOW_BOX_DOES = Object.freeze(["stop", "skip", "retry", "go", "back"]);
-/** A call where the chat draws no flow: no harness chat, a team's own, or a lead's, a worker's or a helper's. */
+/** A call where the chat draws no flow: no harness chat, a team's own from an older Filament, or a sub-agent's. */
 export const FLOW_OFF = "Not run: a flow is drawn by a harness chat's own agent, and this is none.";
 /** A call made after the person switched the tool off for the chat. */
 export const FLOW_SWITCHED_OFF = "Not run: the person switched the flow tool off for this chat. Say in your answer what you would draw, and that the chat's settings turn it on.";
@@ -32,12 +32,11 @@ const BOX_SCHEMA = {
   required: ["id"],
   properties: {
     id: { type: "string", description: "A short word (plan, build): how later boxes name it in needs." },
-    agent: { type: "string", description: "One of the person's agents, by its tag." },
-    team: { type: "string", description: "One of the person's teams, by its key." },
+    agent: { type: "string", description: "One of the person's worker agents or orchestrators, by its tag." },
     review: { type: "boolean", description: "true: the person's own review." },
     words: { type: "string", description: `What it is asked; ${FLOW_LIMITS.words} characters at most. A review's: what the person looks at.` },
     needs: { type: "array", items: { type: "string" }, description: "Ids of earlier steps' boxes whose results it is handed." },
-    gate: { type: "boolean", description: "An agent box that checks what it needs." },
+    gate: { type: "boolean", description: "A worker agent box that checks what it needs." },
     readOnly: { type: "boolean", description: "It changes no file." },
   },
 };
@@ -45,10 +44,10 @@ const BOX_SCHEMA = {
 export const FLOW_TOOL = Object.freeze({
   name: FLOW_NAME,
   description:
-    "Design a flow beside this chat when the person asks for one with /flow: their agents and teams in steps, each box handed the person's words and the results of the boxes it needs. Never start one: the draft stands over the person's message box for them to change and Start. Their /flow message brings the rules and their agents and teams. " +
+    "Design a flow beside this chat when the person asks for one with /flow: their agents and orchestrators in steps, each box handed the person's words and the results of the boxes it needs. Never start one: the draft stands over the person's message box for them to change and Start. Their /flow message brings the rules and their agents and orchestrators. " +
     "draft draws it (title, steps), only while the person's newest message is /flow. " +
     "edit changes a draft of yours that stands, as the person asks, or the steps to come of a flow you drive: the steps whole, or a new title. " +
-    "read says how this chat's flows stand, whether you may draft now, and the person's agents and teams. " +
+    "read says how this chat's flows stand, whether you may draft now, and the person's agents and orchestrators. " +
     "offer, without /flow, where their message lays out three or more steps in order or a review point: it puts a Run as a flow button under your reply (their press is their /flow), draws nothing, and is used once a reply. " +
     "box and stop act on a flow you drive in place, as its start told you. " +
     "A refusal says what to fix: fix it and call again.",
@@ -83,17 +82,17 @@ export const FLOW_TOOL = Object.freeze({
  * Where a call stands: the chat it draws beside, and the flow runner's draft, edit, read and act — on a flow it drives —
  * for it, and whether the person's switch leaves the tool on now.
  * @typedef {{ chain: string, draft: (input: any) => import("../../core/flow.js").Flow, edit: (input: any) => import("../../core/flow.js").Flow,
- *   read: () => string, act?: (input: any) => { flow: import("../../core/flow.js").Flow, did: string }, offer?: () => unknown, on?: () => boolean }} FlowAt
+ *   read: () => string, act?: (input: any) => { flow: import("../../core/flow.js").Flow, did: string }, offer?: () => unknown, roster?: () => import("../../core/flow.js").Roster, on?: () => boolean }} FlowAt
  */
 
 /**
  * The flows beside the chats as the agents' tools reach them, wired once by the server: a draft, an edit, a read and an
  * act on a flow it drives (OA4) as the main agent's, the offer of Run as a flow under the reply of the turn that runs
- * (OA6), whether a chat draws flows at all (a team's own does not), and whether its `loop.tools` switch leaves the tool
+ * (OA6), whether a chat draws flows at all (a team's own from an older Filament does not), and whether its `loop.tools` switch leaves the tool
  * on now.
  * @typedef {{ draft: (chain: string, input: any) => import("../../core/flow.js").Flow, edit: (chain: string, input: any) => import("../../core/flow.js").Flow,
  *   read: (chain: string) => string, act?: (chain: string, input: any) => { flow: import("../../core/flow.js").Flow, did: string },
- *   offer?: (chain: string) => unknown, fires: (chain: string) => boolean, on: (chain: string) => boolean }} FlowDeps
+ *   offer?: (chain: string) => unknown, roster?: () => import("../../core/flow.js").Roster, fires: (chain: string) => boolean, on: (chain: string) => boolean }} FlowDeps
  */
 
 /**
@@ -104,7 +103,8 @@ export function flowAtOf(deps, chain) {
   if (!deps || !chain || !deps.fires(chain)) return null;
   const act = deps.act;
   const offer = deps.offer;
-  return { chain, draft: (input) => deps.draft(chain, input), edit: (input) => deps.edit(chain, input), read: () => deps.read(chain), ...(act ? { act: (/** @type {any} */ input) => act(chain, input) } : {}), ...(offer ? { offer: () => offer(chain) } : {}), on: () => deps.on(chain) };
+  const roster = deps.roster;
+  return { chain, draft: (input) => deps.draft(chain, input), edit: (input) => deps.edit(chain, input), read: () => deps.read(chain), ...(act ? { act: (/** @type {any} */ input) => act(chain, input) } : {}), ...(offer ? { offer: () => offer(chain) } : {}), ...(roster ? { roster } : {}), on: () => deps.on(chain) };
 }
 
 /** @param {string} error @returns {{ ok: false, error: string }} */
@@ -153,7 +153,7 @@ export async function flowCall(input, at) {
           ? "Changed: the steps to come of the flow you drive, as below — Filament runs them as their turn comes, and the person sees the change."
           : `${action === "draft" ? "Drawn" : "Changed"}: the draft stands over the person's message box, where they change it and press Start — nothing runs before. In your reply, say why each step is where it is; where they ask for a change, edit this draft.`,
         "",
-        flowText(flow),
+        flowText(flow, at.roster?.() || null),
       ].join("\n"),
     };
   } catch (/** @type {any} */ e) {

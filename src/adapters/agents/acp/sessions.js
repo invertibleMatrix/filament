@@ -173,7 +173,7 @@ export function kept(c, share = null) {
     // Cursor's to-do list as it keeps it in the session: its next update may name only the items it changes.
     todos: c.todos,
     // What the session has of Filament's context, and whether it was given the graph's tool, memory's tools, a task's
-    // report, a worker's ask_lead — by its id — a team's tools, Filament's agent tool — as the word for what that tool
+    // report, a team's worker's ask_lead or its lead's tools (an older session's, opened again once), Filament's agent tool — as the word for what that tool
     // offered — the visual tools or the artifact tool (HarnessV3-ACP AC4-1, AC4-5, AC6-1, AC6-3; D4 of 11-01;
     // HarnessV4_Tasks E15 step 3; HarnessV3-TaskGraph-v2 TG2-D49; HarnessV4_Visuals_Plan E16; HarnessV4_Artifacts_Plan
     // E18), and which of the chat's own MCP servers and added folders, by their keys
@@ -189,7 +189,6 @@ export function kept(c, share = null) {
     toolsReads: c.toolsReads === true,
     toolsVisuals: c.toolsVisuals === true,
     toolsArtifacts: c.toolsArtifacts === true,
-    toolsBeside: c.toolsBeside === true,
     toolsThread: c.toolsThread === true,
     toolsFlow: c.toolsFlow === true,
     toolsBrowser: c.toolsBrowser === true,

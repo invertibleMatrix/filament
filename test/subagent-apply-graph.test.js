@@ -149,7 +149,7 @@ const wired = (dir, workspace = null) => {
       throw new Error("a page that hears the graph broke");
     }
   };
-  graphs = createGraphRunner({ archive, registry: /** @type {any} */ ({ ...registry, tell: (/** @type {string} */ c, /** @type {any} */ d) => (told.push(d), registry.tell(c, d)) }), events: { publish }, crew: () => "agent", log: () => {} });
+  graphs = createGraphRunner({ archive, registry: /** @type {any} */ ({ ...registry, tell: (/** @type {string} */ c, /** @type {any} */ d) => (told.push(d), registry.tell(c, d)) }), events: { publish }, log: () => {} });
   /** @param {string} id @returns {any} */
   const task = (id) => chains.get("c1").meta.graph?.tasks.find((/** @type {any} */ t) => t.id === id);
   return { registry, graphs, told, runs, posts, state, task, ran };
@@ -169,9 +169,9 @@ test("a graph worker's change waits in its copy until the agent applies it; the 
   const add = w.graphs.apply("c1", { action: "add", goal: "Ship", tasks: [
     { id: "t1", name: "Write a", by: "sub-agent", writes: ["a.txt"], goal: "a.txt holds A", steps: ["Write it"], acceptance: "check a passes", check: ["check a"] },
     { id: "t2", name: "Write b", needs: ["t1"], by: "sub-agent", writes: ["b.txt"], goal: "b.txt holds B", steps: ["Write it"], acceptance: "b.txt is there" },
-  ] }, { crew: "agent" });
+  ] });
   assert.ok(add.ok, add.ok ? "" : add.error);
-  w.graphs.attach("c1", { runId: "turn-1", cwd: dir, mode: null, model: "m", thinking: null, team: null });
+  w.graphs.attach("c1", { runId: "turn-1", cwd: dir, mode: null, model: "m", thinking: null });
   await until(() => w.task("t1")?.step === "yours", "t1 ready", { timeoutMs: 60_000 });
   const agent = String(w.task("t1").agent);
   // Ready: nothing written into the folder, nothing that needs it started, its check passed in its copy.
@@ -216,9 +216,9 @@ test("a graph task in a patch reads the change of the task it needs through its 
   const add = w.graphs.apply("c1", { action: "add", goal: "Ship", tasks: [
     { id: "t1", name: "Write a", by: "sub-agent", writes: ["a.txt"], goal: "a.txt holds A", steps: ["Write it"], acceptance: "check a passes", check: ["check a"] },
     { id: "t2", name: "Write b", needs: ["t1"], by: "sub-agent", writes: ["b.txt"], goal: "b.txt holds B", steps: ["Write it"], acceptance: "b.txt is there" },
-  ] }, { crew: "agent" });
+  ] });
   assert.ok(add.ok, add.ok ? "" : add.error);
-  w.graphs.attach("c1", { runId: "turn-1", cwd: dir, mode: null, model: "m", thinking: null, team: null });
+  w.graphs.attach("c1", { runId: "turn-1", cwd: dir, mode: null, model: "m", thinking: null });
   await until(() => w.task("t1")?.step === "yours", "t1 ready", { timeoutMs: 60_000 });
   const answer = /** @type {any} */ (await w.registry.apply(String(w.task("t1").agent), "c1", "agent"));
   assert.equal(answer.ok, true, answer.error);
@@ -237,9 +237,9 @@ test("a graph task's change takes mine: the folder's file is kept, its change to
   const dir = repo();
   const w = wired(dir);
   w.runs.push(writes({ "a.txt": "A\n" }));
-  const add = w.graphs.apply("c1", { action: "add", goal: "Ship", tasks: [{ id: "t1", name: "Write a", by: "sub-agent", writes: ["a.txt"], goal: "a.txt holds A", steps: ["Write it"], acceptance: "check a passes", check: ["check a"] }] }, { crew: "agent" });
+  const add = w.graphs.apply("c1", { action: "add", goal: "Ship", tasks: [{ id: "t1", name: "Write a", by: "sub-agent", writes: ["a.txt"], goal: "a.txt holds A", steps: ["Write it"], acceptance: "check a passes", check: ["check a"] }] });
   assert.ok(add.ok, add.ok ? "" : add.error);
-  w.graphs.attach("c1", { runId: "turn-1", cwd: dir, mode: null, model: "m", thinking: null, team: null });
+  w.graphs.attach("c1", { runId: "turn-1", cwd: dir, mode: null, model: "m", thinking: null });
   await until(() => w.task("t1")?.step === "yours", "t1 ready", { timeoutMs: 60_000 });
   const agent = String(w.task("t1").agent);
   writeFileSync(join(dir, "a.txt"), "MINE\n");
@@ -263,9 +263,9 @@ test("one apply records what it wrote once: with the call that answered as it we
   const dir = repo();
   const w = wired(dir);
   w.runs.push(writes({ "a.txt": "A\n" }));
-  const add = w.graphs.apply("c1", { ...PAIR, tasks: [PAIR.tasks[0]] }, { crew: "agent" });
+  const add = w.graphs.apply("c1", { ...PAIR, tasks: [PAIR.tasks[0]] });
   assert.ok(add.ok, add.ok ? "" : add.error);
-  w.graphs.attach("c1", { runId: "turn-1", cwd: dir, mode: null, model: "m", thinking: null, team: null });
+  w.graphs.attach("c1", { runId: "turn-1", cwd: dir, mode: null, model: "m", thinking: null });
   await until(() => w.task("t1")?.step === "yours", "t1 ready", { timeoutMs: 60_000 });
   const agent = String(w.task("t1").agent);
   /** @type {(v: any) => void} */
@@ -295,9 +295,9 @@ const pairReady = async (dir) => {
   // The two start side by side: each writes its own task's file, whichever calls first.
   const own = (/** @type {{ host: any, body: any }} */ o) => (JSON.stringify(o.body.messages).includes("a.txt holds A") ? writes({ "a.txt": "A\n" }) : writes({ "b.txt": "B\n" }))(o);
   w.runs.push(own, own);
-  const add = w.graphs.apply("c1", PAIR, { crew: "agent" });
+  const add = w.graphs.apply("c1", PAIR);
   assert.ok(add.ok, add.ok ? "" : add.error);
-  w.graphs.attach("c1", { runId: "turn-1", cwd: dir, mode: null, model: "m", thinking: null, team: null });
+  w.graphs.attach("c1", { runId: "turn-1", cwd: dir, mode: null, model: "m", thinking: null });
   await until(() => w.task("t1")?.step === "yours" && w.task("t2")?.step === "yours", "both ready", { timeoutMs: 60_000 });
   return { w, a1: String(w.task("t1").agent), a2: String(w.task("t2").agent) };
 };

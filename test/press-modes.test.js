@@ -4,7 +4,7 @@
 // program on this computer without it makes no turn and no chat run in a mode that asks less — yet a turn took its mode
 // from the request's own header, a new chat its coding agent's mode from a model sent as a list, every chat on a name
 // the mode a route's upstream model gave it, a coding agent's changed program hid behind a second entry of its id, your
-// defaults named a team over a list the person had emptied, and the model endpoints' key, a host name let in and the
+// defaults named a saved agent over a list the person had emptied, and the model endpoints' key, a host name let in and the
 // web hands' reach of this computer's own addresses were switched by any caller. Each is refused without the key, in
 // words, and nothing is written or run; with the key each answers as it did; what narrows needs none; and with no key
 // held — a plain browser, a server, the CLI — everything is as it was. The weighers by themselves first, then through
@@ -109,19 +109,16 @@ describe("the weighers read a mode however it is named", () => {
     assert.deepEqual(validateConfig(cfgOf()).errors, [], "a config of strings is saved as before");
   });
 
-  // (fails before: yes — your defaults' list was weighed against the knob's own default, BugHunters, where the config's
-  // list held nobody: BugHunters named there answered false)
+  // (fails before: yes — your defaults' list was weighed against the knob's own default, not the config's list under it)
   test("whom your defaults name is weighed against whom a new chat's agent may start now, the config's list under them", () => {
-    const emptied = cfgOf((c) => void (c.agentLoop = { subagents: { teams: [], ask: [] } }));
-    const naming = (/** @type {any} */ defaults, /** @type {any} */ subagents = { teams: [], ask: [] }) => cfgOf((c) => void Object.assign(c, { agentLoop: { subagents }, sessions: { defaults } }));
-    assert.equal(configAsksLess(emptied, naming({ subagents: { teams: ["bughunters"] } })), true, "BugHunters over a list the person emptied");
+    const emptied = cfgOf((c) => void (c.agentLoop = { subagents: { ask: [] } }));
+    const naming = (/** @type {any} */ defaults, /** @type {any} */ subagents = { ask: [] }) => cfgOf((c) => void Object.assign(c, { agentLoop: { subagents }, sessions: { defaults } }));
     assert.equal(configAsksLess(emptied, naming({ subagents: { ask: ["asked"] } })), true, "a saved agent over none");
-    const listed = { teams: ["bughunters", "builders"], ask: ["asked"] };
-    assert.equal(configAsksLess(naming({}, listed), naming({ subagents: { teams: ["builders"], ask: ["asked"] } }, listed)), false, "names the config's lists hold already");
-    assert.equal(configAsksLess(naming({}, listed), naming({ subagents: { teams: ["builders", "planted"] } }, listed)), true, "one more than they hold");
-    assert.equal(configAsksLess(cfgOf(), cfgOf((c) => void (c.sessions = { defaults: { subagents: { teams: ["bughunters"] } } }))), false, "BugHunters where the config names it");
-    assert.equal(configAsksLess(naming({ subagents: { teams: ["builders"] } }), naming({ subagents: { teams: [] } })), false, "a list emptied");
-    assert.equal(configAsksLess(naming({ subagents: { teams: ["builders"] } }), naming({})), false, "taken back");
+    const listed = { ask: ["asked", "other"] };
+    assert.equal(configAsksLess(naming({}, listed), naming({ subagents: { ask: ["other"] } }, listed)), false, "names the config's list holds already");
+    assert.equal(configAsksLess(naming({}, listed), naming({ subagents: { ask: ["other", "planted"] } }, listed)), true, "one more than it holds");
+    assert.equal(configAsksLess(naming({ subagents: { ask: ["asked"] } }), naming({ subagents: { ask: [] } })), false, "a list emptied");
+    assert.equal(configAsksLess(naming({ subagents: { ask: ["asked"] } }), naming({})), false, "taken back");
   });
 
   // (fails before: yes — none of the three was read: each answered false)
@@ -335,23 +332,23 @@ describe("a mode named past the weighers is a press, on one Filament", () => {
     assert.equal(keyed.status, 400, `with the key too: an id is a string: ${keyed.text}`);
   });
 
-  // (fails before: yes — with the config's list emptied, your defaults naming BugHunters were saved with no key: weighed
+  // (fails before: yes — with the config's list emptied, your defaults naming a saved agent were saved with no key: weighed
   // against the knob's default, they named nobody new)
-  test("your defaults naming a team over a list the person emptied is a press, by the config whole; the names that hold for a new chat already need none", async () => {
-    const teams = async () => {
+  test("your defaults naming a saved agent over a list the person emptied is a press, by the config whole; the names that hold for a new chat already need none", async () => {
+    const asks = async () => {
       const c = await config();
-      return [c.agentLoop.subagents?.teams ?? null, c.sessions?.defaults?.subagents?.teams ?? null];
+      return [c.agentLoop.subagents?.ask ?? null, c.sessions?.defaults?.subagents?.ask ?? null];
     };
-    assert.equal((await fields({ "agentLoop.subagents.teams": [] })).status, 200, "the person's list emptied: no key");
-    refused(await put((c) => void (c.sessions = { ...c.sessions, defaults: { subagents: { teams: ["bughunters"] } } })), "BugHunters named in your defaults over none");
-    assert.deepEqual(await teams(), [[], null], "nothing was named");
-    const yes = await put((c) => void (c.sessions = { ...c.sessions, defaults: { subagents: { teams: ["bughunters"] } } }), PRESS);
+    assert.equal((await fields({ "agentLoop.subagents.ask": [] })).status, 200, "the person's list emptied: no key");
+    refused(await put((c) => void (c.sessions = { ...c.sessions, defaults: { subagents: { ask: ["reviewer"] } } })), "a saved agent named in your defaults over none");
+    assert.deepEqual(await asks(), [[], null], "nothing was named");
+    const yes = await put((c) => void (c.sessions = { ...c.sessions, defaults: { subagents: { ask: ["reviewer"] } } }), PRESS);
     assert.equal(yes.status, 200, yes.text);
-    assert.deepEqual(await teams(), [[], ["bughunters"]]);
+    assert.deepEqual(await asks(), [[], ["reviewer"]]);
     assert.equal((await put((c) => void (c.sessions = { ...c.sessions, defaults: {} }))).status, 200, "taken back with no key");
-    assert.equal((await fields({ "agentLoop.subagents.teams": ["bughunters"] }, PRESS)).status, 200);
-    const same = await put((c) => void (c.sessions = { ...c.sessions, defaults: { subagents: { teams: ["bughunters"] } } }));
-    assert.equal(same.status, 200, `the team the config's list names already: ${same.text}`);
+    assert.equal((await fields({ "agentLoop.subagents.ask": ["reviewer"] }, PRESS)).status, 200);
+    const same = await put((c) => void (c.sessions = { ...c.sessions, defaults: { subagents: { ask: ["reviewer"] } } }));
+    assert.equal(same.status, 200, `the agent the config's list names already: ${same.text}`);
     assert.equal((await put((c) => void (c.sessions = { ...c.sessions, defaults: {} }))).status, 200);
   });
 
@@ -453,7 +450,7 @@ describe("a mode named past the weighers is a press, on one Filament", () => {
   });
 
   // (fails before: no — with no key nothing changed; it guards that it still does not)
-  test("with no key — a browser, a server, the CLI —, each is as it was: the header's mode runs the turn, a list is a chat's model, a route names a mode, your defaults a team, the key's check is switched, Parallelize tasks and a chat's web hands are switched on", async () => {
+  test("with no key — a browser, a server, the CLI —, each is as it was: the header's mode runs the turn, a list is a chat's model, a route names a mode, your defaults a saved agent, the key's check is switched, Parallelize tasks and a chat's web hands are switched on", async () => {
     setPressKey("");
     const was = await config();
     try {
@@ -465,8 +462,8 @@ describe("a mode named past the weighers is a press, on one Filament", () => {
       assert.equal(listed.status, 200, listed.text);
       assert.equal(listed.json.model, "coder/agent@plan");
       assert.equal((await put((c) => void c.routes.unshift(quiet))).status, 200, "a route that names a mode");
-      assert.equal((await fields({ "agentLoop.subagents.teams": [] })).status, 200);
-      assert.equal((await put((c) => void (c.sessions = { ...c.sessions, defaults: { subagents: { teams: ["bughunters"] } } }))).status, 200, "your defaults naming a team");
+      assert.equal((await fields({ "agentLoop.subagents.ask": [] })).status, 200);
+      assert.equal((await put((c) => void (c.sessions = { ...c.sessions, defaults: { subagents: { ask: ["reviewer"] } } }))).status, 200, "your defaults naming a saved agent");
       assert.equal((await fields({ "server.allowedHosts": ["mine.example"], "agentLoop.web.allowPrivate": true })).status, 200);
       /** @type {string[]} */
       const out = [];

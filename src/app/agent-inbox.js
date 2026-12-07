@@ -1,6 +1,6 @@
 // @ts-check
-// What Filament's sub-agents send a coding agent whose harness turn launched them: a team's lead's workers
-// (agent-lead.js), a plain chat's sub-agents and the saved agents it asked (agent-launch.js). The door the turn opened
+// What Filament's sub-agents send a coding agent whose harness turn launched them: a chat's sub-agents and the saved
+// agents it asked (agent-launch.js). The door the turn opened
 // in the registry holds their reports; here they are taken as the agent's messages, each said on its run as the loop
 // says it, Filament's own words for the agent beside them, and the agent's wait answers with what came — never past the
 // time the agent lets one of its calls run. The turns that hold such a door now are found by their session
@@ -9,7 +9,6 @@
 // does (HarnessV4_Envelopes_Plan EN3): its line, the report kept with the session until the agent opens it with
 // Filament's envelope tool — opened at once in its wait and its wake, and whole for an agent Filament's tools reach not.
 import { WAIT_DEFAULT_SECONDS, WAIT_MAX_SECONDS } from "./agent/tools.js";
-import { paceWords } from "./agent/looks.js";
 import { envelopeAnswer, openedText, pictureAnswer, sealedReminder, writesLetter } from "./agent/envelopes.js";
 import { commandsNamed } from "./agent/commands.js";
 
@@ -27,24 +26,19 @@ export const heldFor = (patienceMs) => Math.max(1_000, patienceMs - PATIENCE_MAR
  * @property {(name: string, input: any, o?: { patienceMs?: number }) => Promise<{ text: string, isError?: boolean }>} call
  *   one of Filament's tools, as the agent called it
  * @property {(o?: { seal?: boolean, end?: boolean }) => string[]} take  what the agent has not heard yet — its
- *   sub-agents' reports, Filament's own words for it, and last, where it reads along with its workers, a look at them —
- *   in words, each said on the run as the loop says it. `seal`: the agent works, so another agent's result comes as its
+ *   sub-agents' reports and Filament's own words for it, in words, each said on the run as the loop says it. `seal`: the agent works, so another agent's result comes as its
  *   envelope's line (EN-D1); without it the agent waits, and what is sealed opens first, oldest first. `end`: its turn
  *   would end — a result that came is opened, the sealed ones ahead of it; with none they stay sealed (EN-D13)
  * @property {() => void} unheard  what the newest take handed out never reached the agent: it goes with the next prompt
- *   — but a look, which is never kept for later: its marks go back, and the next look shows that part again
  * @property {() => Promise<void> | null} owes  what the turn may not end before
  * @property {() => string | null} [why]  what its wait waits for, where a flow its agent drives In place is of it
  *   (HarnessV4_OneAgent_Plan OA4); else null
  * @property {() => Promise<string | void>} arrival  resolves when something waits to be heard (at once when it already
- *   does) — with "look" when what woke it is a look that is due
+ *   does)
  * @property {() => Promise<void> | null} waiting  while the agent waits on its wait tool, its end: what lands goes there
  * @property {() => number} spentUsd  what the sub-agents whose reports the agent got spent
  * @property {() => void} close  the turn is over: its door closes — the reports it never took wait on the session, and
  *   so do the words it took and never heard (HarnessV4_Tasks B12), said so on the record
- * @property {() => { text: string, workers: number } | null} [teamNow]  a lead's agent compacted its own context during
- *   the turn: how its team stands now (HarnessV3-TaskGraph-v2 TG2-D56), for the block that comes back after it
- *   (acp-turn.js `backNow`)
  * @property {(sent?: Promise<boolean> | null) => string | null} [remind]  the turn would end with envelopes still sealed:
  *   the words that say so, once a turn (EN-D5) — null after, with none, and for an agent that cannot open one. `sent`:
  *   whether the answer that carries them reached the agent (a hook's, k3) — said then, else they may be said again
@@ -66,13 +60,12 @@ export const heldFor = (patienceMs) => Math.max(1_000, patienceMs - PATIENCE_MAR
  * @property {(text: string, description: string, o?: { now?: boolean }) => void} say  words of Filament's own for the
  *   agent, heard as a report is. `now`: they say how things stand now, so a turn that ends before the agent heard them
  *   drops them — by the session's next turn they would be out of date
- * @property {(seconds: unknown, patienceMs: number, o: { who: string }) => Promise<{ said: string, look: string | null } | null>} wait
- *   the agent's wait: it ends the moment something reaches the agent — a look that is due counts, and a command's end —
+ * @property {(seconds: unknown, patienceMs: number, o: { who: string }) => Promise<{ said: string } | null>} wait
+ *   the agent's wait: it ends the moment something reaches the agent — a command's end too —
  *   a command it waits for is stopped, a message of the developer's waits for the agent, the turn stops, or the seconds
  *   pass, never past the agent's patience, and answers with what came (`said`) — null where there is nothing to wait
- *   for: none owed, no command running (`commands`), nothing pending. `look`: where the agent reads along, a look at
- *   its workers as they stand now — when a report, a message or a look ended the wait, and after a wait that only ran
- *   out of time where one is due (TG2-D48). `who`: the ones still running, as its words name them
+ *   for: none owed, no command running (`commands`), nothing pending. `who`: the ones still running, as its words name
+ *   them
  */
 /**
  * @typedef {object} WaitedCommands  the chat's background commands the agent's wait waits for (agent/commands.js
@@ -102,13 +95,14 @@ export const heldFor = (patienceMs) => Math.max(1_000, patienceMs - PATIENCE_MAR
  *   opens?: () => boolean,
  *   onTask?: (() => string | null) | null,
  *   commands?: WaitedCommands | null,
+ *   watch?: (() => string) | null,
  * }} o  `door`: what the turn opened in the registry; `emit`: an event on the turn's run, at its round; `note`: the
  *   record's line; `reach`: how a message queued on the run reaches the agent, which says whether it ends a wait and
  *   in which words; `handOver`: a message that ends a wait at the agent's next step goes to it before the wait answers
  *   — the developer's words wait in Filament for the agent's next call (HarnessV4_Tasks C34), and a wait is one already
  *   running; `wrote`: a report tells of a change to the folder, which the run snapshots with the files it
  *   names (HarnessV4_Tasks B12);
- *   `signal`: the turn's stop or hang-up; `reader`: who hears, as the record names it ("the lead"); `opens`: whether
+ *   `signal`: the turn's stop or hang-up; `reader`: who hears, as the record names it ("the agent"); `opens`: whether
  *   the agent can open an envelope now — Filament's tools reach its session, the envelope tool beside its wait. One
  *   that cannot gets every result whole, the sealed ones first (EN-D10); `onTask`: the line behind what lands while a
  *   task of the agent's own runs on its graph — an envelope's line, a background command's end — which says which task
@@ -117,12 +111,8 @@ export const heldFor = (patienceMs) => Math.max(1_000, patienceMs - PATIENCE_MAR
  *   door — null for an agent whose wait waits for none
  * @returns {AgentInbox}
  */
-export function createAgentInbox({ door, emit, note, mailbox, reach, handOver = async () => {}, wrote = () => {}, signal, reader, opens = () => false, onTask = null, commands = null }) {
-  /** The agent reads along with its workers: its door makes looks (HarnessV3-TaskGraph-v2 §12, V2-0b). */
-  const reads = !!door.inbox.reads;
+export function createAgentInbox({ door, emit, note, mailbox, reach, handOver = async () => {}, wrote = () => {}, signal, reader, opens = () => false, onTask = null, commands = null, watch = null }) {
   let spent = 0;
-  /** The looks the agent was shown. */
-  let looks = 0;
   /**
    * Words the agent has not heard, each as the message of the registry's it is: Filament's own (`say`), and reports
    * taken unread.
@@ -194,15 +184,6 @@ export function createAgentInbox({ door, emit, note, mailbox, reach, handOver = 
     let sealedNow = 0;
     let openedNow = 0;
     for (const d of due) {
-      // A look at its workers is no report: it is said on the run with what it showed, so a page rebuilds it from the
-      // workers' own logs (TG2-D22).
-      if (d.kind === "look") {
-        looks++;
-        emit({ type: "look", workers: d.look?.workers || [], tokens: d.look?.tokens || 0 });
-        continue;
-      }
-      // A worker's question to its lead (TG2-D58) is no report: its lead's timeline has it from when it was asked.
-      if (d.kind === "ask") continue;
       // A background command's end (HarnessV4_Background_Plan BG-D10): the shells' row, which says where the agent heard it.
       if (d.kind === "shell") {
         emit({ type: "shell-exit", shells: [{ id: d.from, command: d.description, code: d.code ?? null }] });
@@ -225,7 +206,7 @@ export function createAgentInbox({ door, emit, note, mailbox, reach, handOver = 
       }
       emit({ type: "subagent-report", agentId: d.from, description: d.description, kind: d.kind, ...(d.task ? { task: d.task, state: d.state } : {}), ...(d.sent ? { sent: true } : {}) });
     }
-    const said = due.filter((d) => d.kind !== "look" && d.kind !== "envelope" && d.kind !== "shell" && !d.opened).length;
+    const said = due.filter((d) => d.kind !== "envelope" && d.kind !== "shell" && !d.opened).length;
     if (said) note(`agent: ${said} sub-agent message${said === 1 ? "" : "s"} delivered to ${reader}`);
     const ends = due.filter((d) => d.kind === "shell").length;
     if (ends) note(`agent: ${ends === 1 ? "a background command's end" : `${ends} background commands' ends`} delivered to ${reader}, whole`);
@@ -246,7 +227,7 @@ export function createAgentInbox({ door, emit, note, mailbox, reach, handOver = 
       fleeting.add(d);
       onTaskLines.add(d);
       after.push(d);
-      note(`agent: what landed came while a task of ${reader === "the lead" ? "the lead's" : "the agent's"} own ran — Filament said which, and how to take it up first`);
+      note(`agent: what landed came while a task of the agent's own ran — Filament said which, and how to take it up first`);
     }
     handed = [...kept, ...due, ...after];
     return handed.map(textOf);
@@ -258,7 +239,7 @@ export function createAgentInbox({ door, emit, note, mailbox, reach, handOver = 
       : new Promise((resolve) => {
           const w = (/** @type {string | void} */ what) => {
             bell.delete(w);
-            resolve(what === "look" ? "look" : undefined);
+            resolve(undefined);
           };
           bell.add(w);
           door.inbox.arrival().then(w);
@@ -267,14 +248,7 @@ export function createAgentInbox({ door, emit, note, mailbox, reach, handOver = 
   return {
     take,
     unheard() {
-      const back = handed.splice(0);
-      // A look is "now": never kept for the next prompt. Its marks go back, and the next look shows that part again.
-      const looked = back.filter((d) => d.kind === "look");
-      if (looked.length) {
-        looks -= looked.length;
-        door.inbox.back(looked);
-      }
-      pending.unshift(...back.filter((d) => d.kind !== "look"));
+      pending.unshift(...handed.splice(0));
     },
     arrival,
     waiting: () => waitEnds,
@@ -295,10 +269,7 @@ export function createAgentInbox({ door, emit, note, mailbox, reach, handOver = 
       // step opens them after its wait (HarnessV4_Envelopes_Plan case 6) — another chat's letter stays sealed for it.
       const sealed = !owed && !running.length && !pending.length && opens() ? door.inbox.waitOpens?.() || 0 : 0;
       if (sealed) {
-        const all = take();
-        const look = handed.at(-1)?.kind === "look" ? (all.at(-1) ?? null) : null;
-        const texts = look == null ? all : all.slice(0, -1);
-        return { said: `Nothing to wait for: nothing you launched is still running. ${sealed === 1 ? "The envelope still sealed opens" : `The ${sealed} envelopes still sealed open`} here, oldest first:\n\n${texts.join("\n\n")}`, look };
+        return { said: `Nothing to wait for: nothing you launched is still running. ${sealed === 1 ? "The envelope still sealed opens" : `The ${sealed} envelopes still sealed open`} here, oldest first:\n\n${take().join("\n\n")}` };
       }
       if (!owed && !running.length && !pending.length) return null;
       const asked = (Number(seconds) > 0 ? Math.min(WAIT_MAX_SECONDS, Number(seconds)) : WAIT_DEFAULT_SECONDS) * 1000;
@@ -317,7 +288,7 @@ export function createAgentInbox({ door, emit, note, mailbox, reach, handOver = 
       try {
         const mb = mailbox();
         const got = await Promise.race([
-          arrival().then((what) => (what === "look" ? "look" : "report")),
+          arrival().then(() => "report"),
           ...(owed ? [owed.then(() => "settled")] : []),
           // One that ends hands its end in first, which the take below says; one stopped hands in nothing.
           ...(ending ? [ending.ended.then((ids) => ((gone = ids), "command"))] : []),
@@ -328,14 +299,8 @@ export function createAgentInbox({ door, emit, note, mailbox, reach, handOver = 
           stop.stopped,
           pause(limitMs),
         ]);
-        // An agent that reads along is shown its workers when a report, a message or a look ends its wait (§12.7). A wait
-        // that only ran out of time shows one where one is due — on a sign, or at the pace (TG2-D48) — and a stop none.
-        if (reads && got !== "stopped" && got !== "time") door.inbox.look?.();
-        const all = take();
-        const look = handed.at(-1)?.kind === "look" ? (all.at(-1) ?? null) : null;
-        const texts = look == null ? all : all.slice(0, -1);
+        const texts = take();
         const took = `${Math.round((Date.now() - t0) / 1000)} s`;
-        const nothing = reads ? "no report arrived" : "nothing arrived";
         // The message that ended it, said in the words of how it reaches the agent — unless reports came with it, which
         // are said now: the message then ends the agent's next wait.
         const typed = got === "message" && !texts.length && mb ? mb.peek(ends) : null;
@@ -353,16 +318,15 @@ export function createAgentInbox({ door, emit, note, mailbox, reach, handOver = 
                 ? `Waited ${took}: the turn is being stopped.`
                 : stopped.length
                   ? `Waited ${took}: ${commandsNamed(stopped)} ${stopped.length === 1 ? "was stopped, so its result" : "were stopped, so their results"} will not come.`
-                  : got === "look" && look != null
-                    ? `Waited ${took}: your workers moved.`
-                    : reads && look == null && got === "time"
-                      ? `Waited ${took}: no report arrived, and no look is due. End your turn now: ${who} keep running, and Filament wakes you with each report, and with a look ${paceWords(door.inbox.pace?.())}.`
-                      : limitMs < asked
-                        ? `Waited ${took} and ${nothing}; ${on} ${one ? "is" : "are"} still running. A wait answers within ${Math.round(limitMs / 1000)} s here: end your turn when only waiting is left — Filament wakes you with ${!running.length ? "the reports" : owed ? "the reports and the commands' ends" : one ? "its end" : "their ends"}${reads ? ", and with a look when one is due" : ""}.`
-                        : `Waited ${took} and ${nothing}; ${on} ${one ? "is" : "are"} still running. Call wait again, or carry on with other work.`;
+                  : limitMs < asked
+                        ? `Waited ${took} and nothing arrived; ${on} ${one ? "is" : "are"} still running. A wait answers within ${Math.round(limitMs / 1000)} s here: end your turn when only waiting is left — Filament wakes you with ${!running.length ? "the reports" : owed ? "the reports and the commands' ends" : one ? "its end" : "their ends"}.`
+                        : `Waited ${took} and nothing arrived; ${on} ${one ? "is" : "are"} still running. Call wait again, or carry on with other work.`;
         // A message that ended an earlier wait and still waits for the agent: said once more, at the end.
         const still = !typed && got !== "stopped" && !!mb?.peek((m) => told.has(m.id));
-        return { said: still ? `${said} The developer's message still waits for you: end your reply to read it.` : said, look };
+        const timedOut = got === "time" && !texts.length && !typed && !stopped.length;
+        const status = timedOut && owed && watch ? watch() : "";
+        const withStill = still ? `${said} The developer's message still waits for you: end your reply to read it.` : said;
+        return { said: status ? `${withStill}\n\n${status}` : withStill };
       } finally {
         ending?.off();
         stop.off();
@@ -428,15 +392,14 @@ export function createAgentInbox({ door, emit, note, mailbox, reach, handOver = 
       door.close();
       if (back.length) note(`agent: ${back.length} message${back.length === 1 ? "" : "s"} from Filament never reached ${reader} — its turn ended first — and wait${back.length === 1 ? "s" : ""} for the session's next turn`);
       if (dropped) note(`agent: ${dropped} message${dropped === 1 ? "" : "s"} from Filament on how things stood never reached ${reader} — its turn ended first — and ${dropped === 1 ? "is" : "are"} dropped: by its next turn ${dropped === 1 ? "it" : "they"} would be out of date`);
-      if (looks) note(`agent: ${reader} was shown ${looks} look${looks === 1 ? "" : "s"} at its workers; each stays in its own conversation, so each held only what was new since the one before`);
       ring();
     },
   };
 }
 
 /**
- * The sessions whose coding agent's turn holds a door into the registry now, by chain: a team's lead's, or a plain
- * chat's that launches Filament's sub-agents.
+ * The sessions whose coding agent's turn holds a door into the registry now, by chain: a chat's that launches
+ * Filament's sub-agents.
  * @returns {{ open: (chainId: string, turn: AgentTurn) => () => void, get: (chainId: string | null) => AgentTurn | null }}
  */
 export function createAgentTurns() {

@@ -499,8 +499,6 @@ export async function startApp({
   // Cursor's SDK runs where a test configures it, as before its Experimental switch (the owner's of 11-10): a test of
   // the switch turns it off itself.
   cfg.experimental.cursorSdk = true;
-  // Teams run where a test sends one, their Experimental switch on (core/teams-on.js): a test of the switch turns it off.
-  cfg.experimental.teams = true;
   // No agent's program is looked for on npm or Google's feed, installed or moved to by itself (app/agent-updates.js).
   cfg.codingAgents = { ...cfg.codingAgents, autoUpdate: false };
   // A test calls the admin API as a script here would, with no owner key: let in where `server.loopbackTrust` is

@@ -1,6 +1,6 @@
 // @ts-check
 // proposal_ux §4.14, U5 phase 8: a project's Space. Its lanes' arithmetic — a lane per place a chat of the project
-// works in, the main folder always, the chat that leads it and what it does now (a team's lead by its team), what the
+// works in, the main folder always, the chat that leads it and what it does now, what the
 // place holds against its base —; the page drawn in a stub document against a stand-in server: its head, its lanes,
 // New chat here… and New lane… (each fills the Start, nothing sent), Project settings, the Space the server keeps read
 // as the page opens and again as the stream says it moved — a lane's task and newest line, a sync's point between two
@@ -119,7 +119,7 @@ describe("the lanes' arithmetic", () => {
     );
     assert.deepEqual(laneChat({ id: "c1", name: "listed" }, look), {
       id: "c1", name: "Wire the lanes", state: "asks: use the new schema?", tone: "needs", model: "named claude-opus-5-5",
-      team: "", line: "Drew the lanes from the places read", when: at - 3 * HOUR, routine: false,
+      line: "Drew the lanes from the places read", when: at - 3 * HOUR, routine: false,
     });
     assert.equal(laneChat({ id: "c1", name: "listed", routine: "Morning brief" }, look).routine, true, "a routine's run, as /git/places marks it");
     const said = (/** @type {string} */ id, /** @type {string} */ name = "") => {
@@ -136,10 +136,6 @@ describe("the lanes' arithmetic", () => {
     // Waiting with no words of its own still says so; working with none says working.
     assert.equal(laneChat({ id: "c7" }, lookOf({}, { c7: { group: "needs", fact: "" } })).state, "waits for you");
     assert.equal(laneChat({ id: "c8" }, lookOf({}, { c8: { group: "works", fact: "" } })).state, "working");
-    // A team's lead: who runs it is its team and how many workers, what it does its own step, not its row's fact.
-    const lead = laneChat({ id: "c9" }, lookOf({}, { c9: { group: "works", team: "Methodical", under: [{}, {}, {}], fact: "Methodical team · 3 workers", step: "round 4 · read plan.md", model: "glm-5.3-flash" } }));
-    assert.deepEqual([lead.model, lead.team, lead.state], ["Methodical team · 3 workers", "Methodical", "working · round 4 · read plan.md"]);
-    assert.equal(laneChat({ id: "c9" }, lookOf({}, { c9: { group: "works", team: "Security team", under: [{}], step: "" } })).model, "Security team · 1 worker");
   });
 
   // (fails before: yes — the Space is new)
@@ -3250,7 +3246,7 @@ describe("the Space in a page", () => {
     const spaces = [];
     /** @type {string[]} */
     const rowsOpened = [];
-    const asking = { key: "c40", chain: "c40", thread: null, group: "needs", title: "Fix login", project: "app", fact: "asks: which env?", tone: "asks", icon: "", tile: "needs", model: "", at: at - 60_000, under: [], team: "", step: "" };
+    const asking = { key: "c40", chain: "c40", thread: null, group: "needs", title: "Fix login", project: "app", fact: "asks: which env?", tone: "asks", icon: "", tile: "needs", model: "", at: at - 60_000, under: [] };
     const { host, did } = mountSpace(lookOf({}), { cb: {
       projects: () => [{ id: "p1", name: "Work", cwd: "/r" }, { id: "p2", name: "app", cwd: "/app" }, { id: "p3", name: "Personal", cwd: "/p" }, { id: "p4", name: "web", cwd: "/web" }],
       ownSpaces: () => [{ project: "p1", name: "Work" }, { project: "p3", name: "Personal" }],
@@ -3347,7 +3343,7 @@ describe("the Space in a page", () => {
       return undefined;
     };
     /** @param {any} o */
-    const nowRow = (o) => ({ thread: null, group: "needs", fact: "", tone: "", icon: "messageSquare", tile: "model", model: "", under: [], team: "", step: "", ...o, key: `chat:${o.chain}` });
+    const nowRow = (o) => ({ thread: null, group: "needs", fact: "", tone: "", icon: "messageSquare", tile: "model", model: "", under: [], ...o, key: `chat:${o.chain}` });
     const groups = {
       needs: [nowRow({ chain: "c1", title: "login", project: "app", fact: "asks which branch", tone: "asks", at: at - 3 * MIN }), nowRow({ chain: "c2", title: "build", project: "api", fact: "Stopped: boom", tone: "error", at: at - 5 * MIN })],
       works: [nowRow({ chain: "c3", group: "works", title: "search", project: "app", fact: "reads files", at: at - MIN })],
@@ -4196,14 +4192,6 @@ describe("the Space in a page", () => {
     } finally {
       g.localStorage = hadStore;
     }
-  });
-
-  // (fails before: yes — the Space had lanes alone)
-  test("a team's lead in a lane: who runs it is its team and its workers", async () => {
-    serve = (u) => (u === "/api/git/places?cwd=%2Fr" ? placesOf([{ ...MAIN, chats: [{ id: "c30", name: "HarnessV3_Impl" }] }]) : undefined);
-    const { host } = mountSpace(lookOf({ c30: { title: "HarnessV3_Impl", when: Date.now(), line: "" } }, { c30: { group: "works", team: "Methodical", under: [{}, {}, {}], fact: "x", step: "Builder asks you", model: "glm" } }));
-    await lanesDrawn(host);
-    assert.deepEqual(laneRows(host)[0].slice(3, 6), ["HarnessV3_Impl", "Methodical team · 3 workers", "working · Builder asks you"]);
   });
 
   // ---- the places' rows (HarnessV4_Git_Plan step 4; moved from the Changes pane, V5) ----

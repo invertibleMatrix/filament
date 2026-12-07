@@ -3,9 +3,9 @@
 // x-sec-press-key.test.js's, r-doors' press-programs.test.js's). While the desktop app holds a key, a program on this
 // computer without it had Filament start any program it named, by testing an upstream nobody kept; had a kept
 // provider's key sent to an address of its choosing, by a test or by moving the provider's address; made an Always
-// allow by typing `@mem confirm` into a chat; had a Space of your own read the whole computer; made BugHunters — the
-// team a chat's main agent may start by itself — change files; and brought an archived project back, its routines and
-// watchers with it. Each is refused without the key, in words, and nothing is started, sent or written; with the key —
+// allow by typing `@mem confirm` into a chat; had a Space of your own read the whole computer; and brought an archived
+// project back, its routines and watchers with it (a team's row, BugHunters made to change files, went with Teams: the
+// plan's p8). Each is refused without the key, in words, and nothing is started, sent or written; with the key —
 // the page's every write carries it — each answers as it did; what narrows, and what is kept tested as it is kept,
 // needs none; and with no key held — a plain browser, a server, the CLI — everything is as it was. Through a real
 // Filament, a fake provider, and a second one at another address that says what reached it.
@@ -27,7 +27,6 @@ import { reachWidens } from "../src/core/space.js";
 import { keysSentTo } from "../src/services/config/secrets.js";
 import { allowsAlways } from "../src/services/memory/permissions.js";
 import { configAsksLess } from "../src/services/session-settings.js";
-import { checksUnasked, writesMore } from "../src/services/teams.js";
 
 const KEY = randomBytes(32).toString("base64url");
 const PRESS = { [PRESS_HEADER]: KEY };
@@ -405,82 +404,6 @@ describe("the rows that answered without a press, on one Filament", () => {
     assert.equal((await call(O, { method: "DELETE" })).status, 200, "deleted with no key");
   });
 
-  // (fails before: yes — the team's row weighed its check alone: BugHunters, which every chat's main agent may start by
-  // itself and which changes no file as it ships, was made to change files with no key — 200, and its chat no longer
-  // read-only; and a team that builds, renamed to a name that agent's list holds, was on the list — 200)
-  test("a team a chat's main agent may start by itself, made to change files or seated with a card it had not, is a press — BugHunters' read-only taken off, a listed team's lead changed, one made new under a listed name —; made read-only, put back as it ships, or a team not on the list needs none", async () => {
-    const teams = async () => (await call("/api/teams")).json;
-    const shipped = async (/** @type {string} */ key) => (await teams()).shipped.find((/** @type {any} */ t) => t.key === key);
-    const mine = async (/** @type {string} */ key) => (await teams()).saved.find((/** @type {any} */ t) => t.key === key);
-    const tags = (/** @type {any} */ t) => t.members.map((/** @type {any} */ m) => m.card || m.tag);
-    assert.deepEqual([(await teams()).agentTeams, (await shipped("bughunters")).readOnly], [["bughunters"], true], "BugHunters is the one the agent may start, and reads only");
-    const B = "/api/teams/bughunters";
-    /** @type {[string, () => Promise<any>][]} */
-    const rows = [
-      ["BugHunters' read-only taken off", () => call(B, { method: "PUT", body: { readOnly: false } })],
-      ["BugHunters made a team that builds", () => call(B, { method: "PUT", body: { readOnly: false, lead: "buildlead", members: [{ tag: "builder", line: "Fix it." }] } })],
-    ];
-    const got = await statuses(rows);
-    const hunters = await shipped("bughunters");
-    assert.deepEqual({ answered: got, readOnly: hunters.readOnly, lead: hunters.lead.tag, members: tags(hunters) }, { answered: all403(rows), readOnly: true, lead: "huntlead", members: ["reviewer", "reviewer"] });
-    for (const [what, row] of rows.slice(0, 1)) refused(await row(), what);
-    // While its chat changes no file, who sits in it changes none either: no key. Nor to put it back as it ships.
-    const seated = await call(B, { method: "PUT", body: { members: [{ tag: "reviewer", name: "Hunter", line: "Hunt." }, { tag: "builder", name: "Fixer", line: "Say the fix." }] } });
-    assert.equal(seated.status, 200, `a read-only team's members: ${seated.text}`);
-    assert.equal((await call(B, { method: "PUT", body: { reset: true } })).status, 200, "put back as it ships");
-    assert.deepEqual(tags(await shipped("bughunters")), ["reviewer", "reviewer"]);
-    // A team the agent may not start by itself is the person's to send: no key, whatever it does.
-    const dup = await call("/api/teams", { method: "POST", body: { from: "builders", name: "Mine" } });
-    assert.equal(dup.status, 200, dup.text);
-    assert.equal((await call("/api/teams/mine", { method: "PUT", body: { lead: "huntlead" } })).status, 200, "a team not on the list, its lead changed");
-    assert.equal((await call("/api/teams/mine", { method: "PUT", body: { lead: "buildlead" } })).status, 200);
-    // Listed, with the key: from then on a card it had not seated, and read-only taken off again, are presses.
-    const listed = await call("/api/subagents/teams", { method: "PUT", headers: PRESS, body: { teams: ["bughunters", "mine"] } });
-    assert.equal(listed.status, 200, listed.text);
-    refused(await call("/api/teams/mine", { method: "PUT", body: { lead: "huntlead" } }), "a listed team's lead changed");
-    const card = await call("/api/agents", { method: "POST", headers: PRESS, body: { tag: "asked", name: "Asked", goodFor: "Trying the press", thinks: "You do what the brief says and no more." } });
-    assert.equal(card.status, 200, card.text);
-    refused(await call("/api/teams/mine", { method: "PUT", body: { members: [{ tag: "builder", line: "" }, { tag: "reviewer", name: "Second", line: "" }, { tag: "asked", line: "" }] } }), "a listed team seated with a card it had not");
-    assert.equal((await mine("mine")).lead.tag, "buildlead", "its lead is as it was");
-    assert.equal((await call("/api/teams/mine", { method: "PUT", body: { name: "Mine too", members: [{ tag: "builder", line: "Build it." }] } })).status, 200, "its name, and fewer of the cards it had");
-    assert.equal((await call("/api/teams/mine", { method: "PUT", body: { readOnly: true } })).status, 200, "made read-only");
-    refused(await call("/api/teams/mine", { method: "PUT", body: { readOnly: false } }), "read-only taken off again");
-    const off = await call("/api/teams/mine", { method: "PUT", headers: PRESS, body: { readOnly: false } });
-    assert.equal(off.status, 200, off.text);
-    assert.equal((await mine("mine")).readOnly, false, "with the key it builds again");
-    // A name the list holds that no team answers to: a team made under it is on the list from its first moment.
-    assert.equal((await call("/api/teams/mine", { method: "DELETE" })).status, 200, "deleted with no key");
-    refused(await call("/api/teams", { method: "POST", body: { from: "builders", name: "Mine" } }), "a team that builds, made under a listed name");
-    assert.equal(await mine("mine"), undefined, "no team was made");
-    assert.equal((await call("/api/teams", { method: "POST", body: { from: "bughunters", name: "Mine" } })).status, 200, "one that reads only, under the same name");
-    assert.equal((await call("/api/teams/mine", { method: "DELETE" })).status, 200);
-    // So is one that builds, not on the list, renamed to that name: its key stays, and the list finds it by its name.
-    assert.equal((await call("/api/teams", { method: "POST", body: { from: "builders", name: "Other" } })).status, 200, "a team that builds, not on the list");
-    const renamed = await call("/api/teams/other", { method: "PUT", body: { name: "Mine" } });
-    assert.deepEqual([renamed.status, (await teams()).agentTeams], [403, ["bughunters"]], `a team that builds, renamed to a listed name: ${renamed.text}`);
-    refused(renamed, "a team that builds, renamed to a listed name");
-    assert.equal((await call("/api/teams/builders", { method: "PUT", body: { name: "Mine" } })).status, 403, "Builders itself, renamed to it");
-    assert.equal((await call("/api/teams/other", { method: "PUT", body: { name: "Mine", readOnly: true } })).status, 200, "renamed to it and made read-only");
-    assert.deepEqual((await teams()).agentTeams, ["bughunters", "other"], "the list finds it by its name");
-    refused(await call("/api/teams/other", { method: "PUT", body: { readOnly: false } }), "and read-only taken off it from then on");
-    assert.equal((await call("/api/teams/other", { method: "DELETE" })).status, 200);
-    // Your defaults' list is read as the configuration's is.
-    const own = await call("/api/defaults/settings", { method: "PATCH", headers: PRESS, body: { patch: { subagents: { teams: ["bughunters", "yours"] } } } });
-    assert.equal(own.status, 200, own.text);
-    refused(await call("/api/teams", { method: "POST", body: { from: "builders", name: "Yours" } }), "a team that builds, made under a name your defaults list");
-    assert.equal((await call("/api/defaults/settings", { method: "PATCH", body: { unset: ["subagents.teams"] } })).status, 200, "your defaults' list taken back");
-    assert.equal((await call("/api/teams", { method: "POST", body: { from: "builders", name: "Yours" } })).status, 200, "the same team, the name on no list");
-    assert.equal((await call("/api/teams/yours", { method: "DELETE" })).status, 200);
-    // With the key BugHunters builds, as the page's editor saves it; put back as it ships needs none.
-    const yes = await call(B, { method: "PUT", headers: PRESS, body: { readOnly: false } });
-    assert.equal(yes.status, 200, yes.text);
-    assert.equal((await shipped("bughunters")).readOnly, false);
-    refused(await call(B, { method: "PUT", body: { lead: "buildlead" } }), "its lead changed while it builds");
-    assert.equal((await call(B, { method: "PUT", body: { readOnly: null } })).status, 200, "read-only put back as it ships");
-    assert.equal((await shipped("bughunters")).readOnly, true);
-    assert.equal((await call("/api/subagents/teams", { method: "PUT", body: { teams: ["bughunters"] } })).status, 200, "a team taken off the list");
-  });
-
   // (fails before: yes — the row was classed as one that narrows whatever its body said: an archived project was brought
   // back with no key — 200 —, and its routines and watchers armed again)
   test("an archived project brought back is a press — what runs by itself in it goes again —; archiving one, and a chat's own way back, need none", async () => {
@@ -513,7 +436,7 @@ describe("the rows that answered without a press, on one Filament", () => {
   });
 
   // (fails before: no — with no key nothing changed; it guards that it still does not)
-  test("with no key — a browser, a server, the CLI —, each row answers as it did: an upstream nobody kept tested, a provider's address moved, an offer confirmed in the chat, a Space reading the whole computer, BugHunters building, a project brought back", async () => {
+  test("with no key — a browser, a server, the CLI —, each row answers as it did: an upstream nobody kept tested, a provider's address moved, an offer confirmed in the chat, a Space reading the whole computer, a project brought back", async () => {
     setPressKey("");
     try {
       const mark = join(root, "tested-with-no-key.txt");
@@ -535,9 +458,6 @@ describe("the rows that answered without a press, on one Filament", () => {
       assert.equal(space.status, 200, space.text);
       assert.equal(space.json.reach, "computer");
       assert.equal((await call(`/api/space/${space.json.project}/own`, { method: "DELETE" })).status, 200);
-      const builds = await call("/api/teams/bughunters", { method: "PUT", body: { readOnly: false } });
-      assert.equal(builds.status, 200, builds.text);
-      assert.equal((await call("/api/teams/bughunters", { method: "PUT", body: { reset: true } })).status, 200);
       const folder = join(root, "archived-with-no-key");
       mkdirSync(folder);
       const made = await call("/api/memory/projects", { method: "POST", body: { cwd: folder } });
@@ -659,26 +579,5 @@ describe("the rules those rows read, each alone", () => {
       ["anything where nothing was kept", ["/work/a"], [], {}, true],
     ]))
       assert.equal(reachWidens(list, have, o), widens, what);
-  });
-
-  // (fails before: yes — there was no such rule: the team's row weighed its check alone)
-  test("`writesMore` and `checksUnasked`: a team that changes files where the kept one changed none, or seats a card it did not", () => {
-    const hunters = { lead: "huntlead", members: [{ tag: "reviewer" }, { tag: "reviewer" }], readOnly: true };
-    const builders = { lead: "buildlead", members: [{ tag: "builder" }, { tag: "reviewer" }] };
-    for (const [what, was, now, more] of /** @type {[string, any, any, boolean][]} */ ([
-      ["read-only taken off", hunters, { ...hunters, readOnly: false }, true],
-      ["read-only left out", hunters, { lead: hunters.lead, members: hunters.members }, true],
-      ["a read-only team, other cards", hunters, { ...hunters, lead: "buildlead", members: [{ tag: "builder" }] }, false],
-      ["made read-only", builders, { ...builders, readOnly: true }, false],
-      ["one that builds, as it was", builders, structuredClone(builders), false],
-      ["one that builds, fewer of its cards", builders, { ...builders, members: [{ tag: "builder" }] }, false],
-      ["one that builds, a card more", builders, { ...builders, members: [...builders.members, { tag: "asked" }] }, true],
-      ["one that builds, another lead", builders, { ...builders, lead: "huntlead" }, true],
-      ["one that builds, its lead seated as a worker", builders, { ...builders, members: [{ tag: "buildlead" }] }, false],
-      ["a new one that builds", null, builders, true],
-      ["a new one that reads only", null, hunters, false],
-    ]))
-      assert.equal(writesMore(was, now), more, what);
-    assert.deepEqual([checksUnasked({ check: "npm test" }), checksUnasked({ check: "  " }), checksUnasked({ check: null }), checksUnasked({ from: "builders", name: "Mine" }), checksUnasked(null)], [true, false, false, false, false]);
   });
 });

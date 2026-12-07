@@ -115,15 +115,13 @@ export const startsWithSent = (sent, live) => !!sent && !!live && sent.length <=
 /**
  * Whether a fork may weigh a note of a running turn now (`weighAside`'s `can`): true, or why not in words — false
  * where the chat's switch is off and the person did not ask for a fork, which they are not told of note by note.
- * @param {{ off: boolean, lead: boolean, sent: readonly unknown[] | null, live: readonly unknown[] | null, pays: () => boolean }} s
+ * @param {{ off: boolean, sent: readonly unknown[] | null, live: readonly unknown[] | null, pays: () => boolean }} s
  *   `sent`: the turn's newest request's messages, null before one came back whole; `pays`: it was read from the cache or
  *   wrote to it, within the cache's lifetime, and a fork of it carries at most half its line (subagents.js `forkPays`)
  * @returns {boolean | string}
  */
-export function steerGate({ off, lead, sent, live, pays }) {
+export function steerGate({ off, sent, live, pays }) {
   if (off) return false;
-  // As no task of a lead's graph starts as its fork.
-  if (lead) return "a team's lead weighs no message aside";
   if (!sent) return "the turn's first request has not come back yet";
   if (!startsWithSent(sent, live)) return "the conversation was compacted since its newest request, and the provider's cache holds none of it as it is now";
   return pays() || "the provider's cache has gone cold, or a fork would carry more than half its line";

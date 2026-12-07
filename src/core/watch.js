@@ -11,6 +11,7 @@
 //
 // Read one event at a time (`watchStep`): as a run goes, or over a turn's whole log once it ended. Pure.
 import { newSignState, oneWayOf, signStep } from "./signs.js";
+import { unnoticed } from "./notices.js";
 
 /** The developer's four signs, by key, as a look says them. */
 export const WATCH_SIGNS = Object.freeze({
@@ -37,12 +38,31 @@ export const WATCH_SIGNS = Object.freeze({
  * @property {number} wroteAt  the newest write's place among the turn's calls (0: none)
  * @property {number} ranAt  the newest command's place that ran to its end (0: none)
  * @property {Map<string, number>} shells  its commands still running, by call, each with its place
+ * @property {Map<string, string>} shellCommands  its commands still running, by call, each with its raw command
+ * @property {{ command: string, count: number }} streak  consecutive failures of one command with no edit or other command between
+ * @property {Map<string, { command: string, count: number }>} failedStreak  commands that failed 3+ times in a row with no edit between and have not passed since
  * @property {Set<string>} oneWay  the one-way commands named so far
  * @property {string} said  its newest words
  */
 
+/** How many consecutive failed runs of one command with no edit between make a report-time failing flag. */
+const FAILING_STREAK = 3;
+
 /** @returns {WatchState} */
-export const newWatchState = () => ({ signs: newSignState(), tools: 0, wrote: new Set(), lastWrite: "", wroteAt: 0, ranAt: 0, shells: new Map(), oneWay: new Set(), said: "" });
+export const newWatchState = () => ({
+  signs: newSignState(),
+  tools: 0,
+  wrote: new Set(),
+  lastWrite: "",
+  wroteAt: 0,
+  ranAt: 0,
+  shells: new Map(),
+  shellCommands: new Map(),
+  streak: { command: "", count: 0 },
+  failedStreak: new Map(),
+  oneWay: new Set(),
+  said: "",
+});
 
 /** What a call does where its event carried no card: Filament's own hands, by name. */
 const KIND_BY_NAME = Object.freeze({ write: "write", edit: "edit", bash: "shell", powershell: "shell", bash_background: "shell" });
@@ -76,9 +96,13 @@ export function watchStep(state, e) {
         state.wrote.add(subject);
         state.lastWrite = subject;
         state.wroteAt = state.tools;
-      } else if (kind === "shell" && !/_(output|kill)$/.test(String(e.name))) {
+        state.streak = { command: "", count: 0 };
+      } else if (kind === "shell" && !/_(output|kill|background)$/.test(String(e.name))) {
         const command = String(e.args ?? subject);
-        if (e.id != null) state.shells.set(String(e.id), state.tools);
+        if (e.id != null) {
+          state.shells.set(String(e.id), state.tools);
+          state.shellCommands.set(String(e.id), command);
+        }
         const what = oneWayOf(command);
         if (what && !state.oneWay.has(command)) {
           state.oneWay.add(command);
@@ -88,11 +112,33 @@ export function watchStep(state, e) {
       break;
     }
     case "tool-end": {
-      const place = state.shells.get(String(e.id ?? ""));
+      const id = String(e.id ?? "");
+      const place = state.shells.get(id);
+      const command = state.shellCommands.get(id);
       if (place === undefined) break;
-      state.shells.delete(String(e.id));
-      // A command refused, declined, never run or cut by a stop checked nothing.
-      if (!(e.refused || e.declined || e.vetoed || e.notRun || e.stopped)) state.ranAt = Math.max(state.ranAt, place);
+      state.shells.delete(id);
+      state.shellCommands.delete(id);
+      // A command refused, declined, never run, moved to the background, or cut by a stop ran to no end of its own.
+      if (!(e.refused || e.declined || e.vetoed || e.notRun || e.stopped || e.background)) {
+        state.ranAt = Math.max(state.ranAt, place);
+        if (command !== undefined) {
+          const key = command.trim().replace(/\s+/g, " ");
+          const failed = typeof e.exitCode === "number" ? e.exitCode !== 0 : e.ok === false;
+          const passed = typeof e.exitCode === "number" ? e.exitCode === 0 : e.ok === true;
+          if (passed) {
+            state.streak = { command: "", count: 0 };
+            if (key) state.failedStreak.delete(key);
+          } else if (failed && key) {
+            state.streak = state.streak.command === key ? { command: key, count: state.streak.count + 1 } : { command: key, count: 1 };
+            if (state.streak.count >= FAILING_STREAK) {
+              state.failedStreak.delete(key);
+              state.failedStreak.set(key, { command: command.trim(), count: state.streak.count });
+            }
+          } else {
+            state.streak = { command: "", count: 0 };
+          }
+        }
+      }
       break;
     }
   }
@@ -108,6 +154,19 @@ export function watchStep(state, e) {
 export function uncheckedAt(state, report = state.said) {
   const claim = CLAIM.exec(String(report || ""))?.[1];
   if (!claim || state.ranAt > state.wroteAt) return null;
-  const where = state.wroteAt ? `after its last change (${state.lastWrite})` : "in the turn";
+  const where = state.wroteAt ? `after its last change (${unnoticed(state.lastWrite)})` : "in the turn";
   return { kind: "unchecked", at: 0, words: `says "${claim.replace(/\s+/g, " ")}", and no command ran to its end ${where}` };
+}
+
+/**
+ * The failing-streak sign a turn's end shows, or null: a command that failed three or more times in a row with no edit
+ * or other command in between, and never passed afterward.
+ * @param {WatchState} state
+ * @returns {WatchSign | null}
+ */
+export function failingAt(state) {
+  const hit = [...state.failedStreak.values()].at(-1);
+  if (!hit) return null;
+  const shown = hit.command.length > 200 ? `${hit.command.slice(0, 200)}…` : hit.command;
+  return { kind: "failing", at: 0, command: hit.command, words: `ran \`${unnoticed(shown)}\` ${hit.count} times in a row failing with no edit in between` };
 }

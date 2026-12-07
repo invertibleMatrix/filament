@@ -15,7 +15,7 @@ import { commandCatalog } from "../src/app/commands/registry.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { APP_SRC, lift } from "./helpers/app-lift.js";
 import { isClientView } from "../src/ui/harness/widgets/compaction.js";
-import { asksYou } from "../src/ui/harness/lib/team.js";
+import { asksYou } from "../src/ui/harness/lib/agent-words.js";
 import { newestOnRecord } from "../src/ui/harness/conversation/history.js";
 
 /** @param {string} rel */

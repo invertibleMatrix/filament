@@ -109,8 +109,8 @@ export function spendWidget(ctx, io = {}) {
             group(m,
               row(m, { icon: "messageSquare", iconColor: "var(--color-sys-blue)", label: "This chat's agent", sub: "Its own turns", value: share((Number(u.usd) || 0) - (Number(a.usd) || 0), (Number(u.listUsd) || 0) - (Number(a.listUsd) || 0)) }),
               row(m, { icon: "bot", iconColor: "var(--color-sys-purple)", label: "Sub-agents", sub: `${a.requests} request${a.requests === 1 ? "" : "s"}`, value: share(Number(a.usd) || 0, Number(a.listUsd) || 0) }),
-              // Teams that ran stay counted; none ran, the row waits for Settings › Experimental's Teams switch.
-              t.runs || ctx.team?.on?.() !== false ? row(m, { icon: "users", iconColor: "var(--color-sys-orange)", label: "Teams beside it", sub: t.runs ? `${t.runs} run${t.runs === 1 ? "" : "s"}, each a chat of its own` : "None ran", value: share(Number(t.usd) || 0, Number(t.listUsd) || 0) }) : null),
+              // Teams that ran beside an older chat stay counted (Teams became orchestrators, which run in this chat).
+              t.runs ? row(m, { icon: "users", iconColor: "var(--color-sys-orange)", label: "Teams beside it", sub: `${t.runs} run${t.runs === 1 ? "" : "s"}, each a chat of its own`, value: share(Number(t.usd) || 0, Number(t.listUsd) || 0) }) : null),
             Number(a.before) > 0 ? note(m, `The ${usd(Number(a.before))} spent before sub-agents were counted apart is under the chat's agent.`) : null)
         : null,
       m("div", { class: "inst-card" },

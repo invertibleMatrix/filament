@@ -239,7 +239,8 @@ test("situate: a chat Memory settings leave out by its model or its folder keeps
     const p = join(dir, "p");
     const out = archive.chainForKey("n:left-out-chat", { cwd: p, client: "harness", model: "brain-model", meta: { native: true } });
     const kept = archive.chainForKey("n:left-in-chat", { cwd: p, client: "harness", model: "gpt-6", meta: { native: true } });
-    // A team's chat beside the left-out one, on its lead's model (teams-beside.js), and another beside the chat left in.
+    // A team's chat beside the left-out one, on its lead's model, as Teams made them before they became orchestrators,
+    // and another beside the chat left in.
     const team = archive.chainForKey("n:team-beside", { cwd: p, client: "harness", model: "gpt-6", kind: "team", meta: { native: true } });
     archive.link(team.id, out.id, "beside", 1);
     const keptTeam = archive.chainForKey("n:team-beside-kept", { cwd: p, client: "harness", model: "gpt-6", kind: "team", meta: { native: true } });

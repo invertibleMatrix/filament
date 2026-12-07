@@ -1283,11 +1283,11 @@ export class CursorSdkBridge extends TurnBridge {
     // Filament's own tools go with every message (AC4-2, AC4-5), so a switch flipped since reaches the agent at once.
     const own = this.#ownTools(turn, upstream, where);
     const graphGiven = !!own[GRAPH_TOOL];
-    // A plain chat's agent tool (HarnessV4_Tasks E12 step 2); a lead's own agent tool is its team's.
-    const launchGiven = !!own[LAUNCH_TOOL] && !!turn.toolsAt?.launch && !turn.toolsAt?.team;
+    // A plain chat's agent tool (HarnessV4_Tasks E12 step 2).
+    const launchGiven = !!own[LAUNCH_TOOL] && !!turn.toolsAt?.launch;
     const customTools =
       toolsOffered || Object.keys(own).length ? this.#guarded(turn, { ...(toolsOffered ? this.#customTools(turn, upstream, where) : {}), ...own }) : undefined;
-    // Its own sub-agents (`task`) off where Filament's agent tool, or its team's, stands in for them (the owner's of 11-10:
+    // Its own sub-agents (`task`) off where Filament's agent tool stands in for them (the owner's of 11-10:
     // "have other agents stop from spawning their sub agents"), as Claude Code's are (acp/toolset.js `CLAUDE_OWN_AGENTS`):
     // the SDK takes them off its list (its options' "Disallow `task` to prevent subagents entirely"), at every load.
     const ownHeld = !!own[LAUNCH_TOOL];
@@ -1516,9 +1516,8 @@ export class CursorSdkBridge extends TurnBridge {
     // Filament's context (AC4-1) — composed as the ACP agents' are. Cursor has no system channel: the standing context
     // goes ahead of the first prompt, and what changes ahead of the next.
     conv.given = stateOf(conv.given);
-    // A lead's envelope tool goes with its team's (HarnessV4_Envelopes_Plan EN3); Filament's ask, where it is served the
-    // agent in place of Cursor's own (`CURSOR_OWN_ASK`), with its rule.
-    const has = givenTools({ graph: graphGiven, launch: launchGiven, team: !!turn.toolsAt?.team && !!own[ENVELOPES_TOOL], skills: !!own[SKILLS_TOOL], ask: !!own[SERVED_ASK_TOOL], artifact: !!own[ARTIFACT_TOOL_NAME], thread: !!own[THREAD_TOOL_NAME] });
+    // Filament's ask, where it is served the agent in place of Cursor's own (`CURSOR_OWN_ASK`), with its rule.
+    const has = givenTools({ graph: graphGiven, launch: launchGiven, skills: !!own[SKILLS_TOOL], ask: !!own[SERVED_ASK_TOOL], artifact: !!own[ARTIFACT_TOOL_NAME], thread: !!own[THREAD_TOOL_NAME] });
     const standing = standingFor(context, has, ownHeld);
     const recall = promptFor(context, has, seeded);
     const update = context ? contextUpdate(conv.given, standing) : null;
@@ -2077,9 +2076,7 @@ export class CursorSdkBridge extends TurnBridge {
   /**
    * Filament's own tools as Cursor's custom tools (HarnessV3-ACP AC4-2, AC4-5): memory's while their switch is on — not
    * in a chat Memory settings leave out (D4 of 11-01) — the task graph's while the session's is, a graph task's report for
-   * a sub-agent on one (AC6-1), ask_lead for a team's
-   * worker whose lead reads along (HarnessV3-TaskGraph-v2 TG2-D49), a team's tools while the agent leads the session's
-   * team (AC6-3), the visual tools in a chat that shows them (HarnessV4_Visuals_Plan E16). A call stands where the
+   * a sub-agent on one (AC6-1), the visual tools in a chat that shows them (HarnessV4_Visuals_Plan E16). A call stands where the
    * turn running in the agent stands as it is made, and finds the agent's call it answers by its name (`callOf`), as
    * one over Filament's MCP server does: the agent keeps the tools it was created with, past this turn. Where the
    * agent's session holds no turn (one that ended long ago is forgotten), the call stands where the turn that gave the
@@ -2097,7 +2094,7 @@ export class CursorSdkBridge extends TurnBridge {
       const held = /** @type {import("./acp/bridge.js").BridgeTurn | undefined} */ (this.turns.get(/** @type {string} */ (turn.sessionId)));
       const now = held || turn;
       const live = now.done ? null : now;
-      return { cwd, upstream: upstream.id, chain: now.toolsAt?.chain ?? null, turn: live?.toolsAt?.turn ?? null, ...(live?.toolsAt?.run ? { run: String(live.toolsAt.run) } : {}), graph: !!now.toolsAt?.graph, report: !!now.toolsAt?.report, asksLead: now.toolsAt?.asksLead || null, team: !!now.toolsAt?.team, launch: !!now.toolsAt?.launch && !now.toolsAt?.team, held: !!now.toolsAt?.launch && !now.toolsAt?.team, reads: !!now.toolsAt?.team && !!now.toolsAt?.reads, ...(!held || now.toolsAt?.confined ? { confined: true } : {}), ...(now.toolsAt?.leftOut ? { leftOut: true } : {}), ...(now.toolsAt?.rowless ? { rowless: true } : {}), visuals: !!now.toolsAt?.visuals, artifacts: !!now.toolsAt?.artifacts, beside: !!now.toolsAt?.beside, thread: !!now.toolsAt?.thread, flow: !!now.toolsAt?.flow, browser: !!now.toolsAt?.browser, skills: !!now.toolsAt?.skills, ...(now.toolsAt?.ask ? { ask: true } : {}), tell: live?.toolsAt?.tell ?? null, ...(now.toolsAt?.space === false ? { space: false } : {}), model: String(now.toolsAt?.model || ""), dirs: now.toolsAt?.dirs || [], by: now.toolsAt?.by ?? null, callOf: live?.toolsAt?.callOf ?? null, callIsOwn: live?.toolsAt?.callIsOwn ?? null, emit: live ? live.sayer() : null, permit: (calls, what, o) => this.permitCalls(live, upstream, calls, what, o), judgeNow: (calls) => this.judgeNow(live, calls), modeNow: () => this.modeNow(live), askPerson: (form, o) => this.askPerson(live, form, o), rulesAsk: (calls) => this.rulesAsk(live, calls), signal: live?.over.signal ?? null, ...(live?.toolsAt?.agentsChat === true ? { fenced: true } : {}) };
+      return { cwd, upstream: upstream.id, chain: now.toolsAt?.chain ?? null, turn: live?.toolsAt?.turn ?? null, ...(live?.toolsAt?.run ? { run: String(live.toolsAt.run) } : {}), graph: !!now.toolsAt?.graph, report: !!now.toolsAt?.report, launch: !!now.toolsAt?.launch, held: !!now.toolsAt?.launch, ...(!held || now.toolsAt?.confined ? { confined: true } : {}), ...(now.toolsAt?.leftOut ? { leftOut: true } : {}), ...(now.toolsAt?.rowless ? { rowless: true } : {}), visuals: !!now.toolsAt?.visuals, artifacts: !!now.toolsAt?.artifacts, thread: !!now.toolsAt?.thread, flow: !!now.toolsAt?.flow, browser: !!now.toolsAt?.browser, skills: !!now.toolsAt?.skills, ...(now.toolsAt?.ask ? { ask: true } : {}), tell: live?.toolsAt?.tell ?? null, ...(now.toolsAt?.space === false ? { space: false } : {}), model: String(now.toolsAt?.model || ""), dirs: now.toolsAt?.dirs || [], by: now.toolsAt?.by ?? null, callOf: live?.toolsAt?.callOf ?? null, callIsOwn: live?.toolsAt?.callIsOwn ?? null, emit: live ? live.sayer() : null, permit: (calls, what, o) => this.permitCalls(live, upstream, calls, what, o), judgeNow: (calls) => this.judgeNow(live, calls), modeNow: () => this.modeNow(live), askPerson: (form, o) => this.askPerson(live, form, o), rulesAsk: (calls) => this.rulesAsk(live, calls), signal: live?.over.signal ?? null, ...(live?.toolsAt?.agentsChat === true ? { fenced: true } : {}) };
     };
     /** @param {string} text */
     const failed = (text) => ({ content: [{ type: "text", text }], isError: true });

@@ -52,7 +52,6 @@ export const FILAMENT_OWN = Object.freeze({
   visual_guide: "visual_guide",
   show_visual: "show_visual",
   artifact: "artifact",
-  team: "team",
   flow: "flow",
   thread: "thread",
   browser: "browser",

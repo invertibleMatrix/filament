@@ -29,7 +29,7 @@ function viewAfter(calls) {
   /** @type {any} */
   let g = null;
   for (const [input, at] of calls) {
-    const r = /** @type {any} */ (applyTasks(g, input, { at, crew: "agent" }));
+    const r = /** @type {any} */ (applyTasks(g, input, { at }));
     assert.ok(r.ok, r.error);
     g = r.graph;
   }
@@ -536,10 +536,6 @@ describe("the Plan page: one page", () => {
     assert.match(textOf(one(body, "tg-sbs")), /\|Asked your agent \d\d:\d\d — waiting for it to start them$/);
     press(body, "Beside the chat")?.dispatch("click");
     assert.equal(sides, 1);
-    // A team's lead gives its tasks to members: no offer of sub-agents.
-    const led = chatOf("sbs-team", [turnWith(events(two))]);
-    /** @type {any} */ (led.view.settings).engine = { mode: "team", team: "architect", teams: [] };
-    assert.equal(byClass(page(led, { send: () => {} }).body, "tg-sbs").length, 0);
     // Copy plan: the checklist page copies the checklist.
     const copied = /** @type {string[]} */ ([]);
     const was = Object.getOwnPropertyDescriptor(globalThis, "navigator");
@@ -660,7 +656,7 @@ describe("the rail's steps: what runs at once, and who (the owner's of 11-09)", 
     { id: "q", name: "Q part", by: "sub-agent", writes: ["src/q.js"], ...BRIEF },
     { id: "r", name: "R part", by: "sub-agent", writes: ["src/r.js"], ...BRIEF },
     { id: "d", name: "Release", needs: ["p", "q", "r"] },
-  ] }, { at: T0, crew: "agent" })).graph;
+  ] }, { at: T0 })).graph;
   /** The graph after each step the core took. @param {any} g @param {((g: any) => any)[]} steps @returns {any} */
   const stepped = (g, ...steps) => steps.reduce((x, step) => {
     const next = step(x);
@@ -698,7 +694,7 @@ describe("the rail's steps: what runs at once, and who (the owner's of 11-09)", 
     // (fails before: yes — the box of one waiting for its slot slid its bar, as if it ran)
     const bars = byClass(drawGraph(graphView(slot), { h: fakeH, now: NOW, pane: true }).el, "tg-node").map((n) => [n.attrs["data-id"], !!one(n, "tg-node-bar")]);
     assert.deepEqual(bars, [["p", false], ["q", true], ["r", false], ["d", false]]);
-    const mixed = graphView(stepped(slot, (g) => /** @type {any} */ (applyTasks(g, { action: "start", id: "p" }, { at: T0 + 2000, crew: "agent" })).graph));
+    const mixed = graphView(stepped(slot, (g) => /** @type {any} */ (applyTasks(g, { action: "start", id: "p" }, { at: T0 + 2000 })).graph));
     assert.deepEqual(railed(mixed, { atWork: true }).steps[0], ["tg-st is-now", "Step 1| · |at work| · 1 sub-agent + the agent"]);
     assert.equal(railed(mixed, { atWork: true }).figs, "0 of 4 done · 2 running · 5 min");
     // Both waiting for a slot: nothing runs — the step waits, and its boxes can run at once.
@@ -713,8 +709,8 @@ describe("the rail's steps: what runs at once, and who (the owner's of 11-09)", 
       { id: "s1", name: "Sub-tasks", needs: ["map"] },
       { id: "c1", name: "One", under: "s1", by: "sub-agent", writes: ["src/one.js"], ...BRIEF },
       { id: "c3", name: "Three", under: "s1", by: "sub-agent", writes: ["src/three.js"], ...BRIEF },
-    ] }, { at: T0, crew: "agent" })).graph;
-    const mapped = stepped(g, (x) => /** @type {any} */ (applyTasks(x, { action: "start", ids: ["map"] }, { at: T0 + 500, crew: "agent" })).graph, (x) => /** @type {any} */ (applyTasks(x, { action: "done", id: "map", summary: "Mapped" }, { at: T0 + 800, crew: "agent" })).graph);
+    ] }, { at: T0 })).graph;
+    const mapped = stepped(g, (x) => /** @type {any} */ (applyTasks(x, { action: "start", ids: ["map"] }, { at: T0 + 500 })).graph, (x) => /** @type {any} */ (applyTasks(x, { action: "done", id: "map", summary: "Mapped" }, { at: T0 + 800 })).graph);
     const v = graphView(stepped(mapped, took("c1", "sa-1"), took("c3", "sa-3")));
     assert.deepEqual(railed(v), { steps: [["tg-st is-done", "Step 1| · done"], ["tg-st is-now", "Step 2| · |at work| · 2 sub-agents"]], figs: "1 of 3 done · 2 running · 5 min" });
   });
@@ -740,7 +736,7 @@ describe("the rail's steps: what runs at once, and who (the owner's of 11-09)", 
   // (fails before: yes — "at work" over a step whose only open task failed, or asks you: CALLS was counted as work)
   test("a step where nothing runs and a task calls for you says the call, in its box's word and colour", () => {
     const end = /** @type {any} */ ({ agent: "sa-q", status: "done", stoppedBy: null, error: null, report: { status: "done", did: "Wrote Q", met: false, evidence: "its test fails", left: "" }, words: "", files: [], shared: false, wrote: false, workError: null, ran: [], calls: [], written: [], spentUsd: 0, ms: 1000, cut: false });
-    const solo = /** @type {any} */ (applyTasks(null, { action: "add", goal: "Solo", tasks: [{ id: "q", name: "Q part", by: "sub-agent", writes: ["src/q.js"], ...BRIEF }, { id: "d", name: "Release", needs: ["q"] }] }, { at: T0, crew: "agent" })).graph;
+    const solo = /** @type {any} */ (applyTasks(null, { action: "add", goal: "Solo", tasks: [{ id: "q", name: "Q part", by: "sub-agent", writes: ["src/q.js"], ...BRIEF }, { id: "d", name: "Release", needs: ["q"] }] }, { at: T0 })).graph;
     const failed = /** @type {any} */ (graphView(stepped(solo, took("q", "sa-q"), (g) => taskEnded(g, "q", end, T0 + 5000)?.graph)));
     assert.equal(failed.tasks[0].state, "failed");
     const el = drawGraph(failed, { h: fakeH, now: NOW, pane: true }).el;
@@ -984,10 +980,6 @@ describe("the review of 67038d835", () => {
     const live = chatOf("list-live", [turnWith(events(null, ["Write the notes"]))]);
     /** @type {any} */ (live).live = { status: "streaming" };
     assert.deepEqual(items(page(live).body), [["Write the notes|now", "tg-mark is-running"]]);
-    // A team's lead keeps its checklist apart from the chat's turn: as before.
-    const led = chatOf("list-led", [turnWith(events(null, ["Write the notes"]))]);
-    /** @type {any} */ (led.view.settings).engine = { mode: "team", team: "architect", teams: [] };
-    assert.deepEqual(items(page(led).body), [["Write the notes|now", "tg-mark is-running"]]);
     // The agent's own running task, its checklist on its card (the owner's of 11-11).
     const v = viewAfter(RUN);
     const listed = { ...v, tasks: v.tasks.map((/** @type {any} */ t) => (t.id === "t2" ? { ...t, list: [{ text: "Read", status: "done" }, { text: "Fix", status: "doing" }] } : t)) };

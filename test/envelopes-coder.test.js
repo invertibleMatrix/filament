@@ -216,13 +216,12 @@ describe("a coding agent's turn", () => {
     assert.equal(s.registry.peekQueued("c1").length, 0, "no line of it waits: the list is the registry's");
   });
 
-  test("the list for a turn's first prompt goes only to a session given the envelope tool, a plain chat's or a lead's", () => {
+  test("the list for a turn's first prompt goes only to a session given the envelope tool, a plain chat's", () => {
     const block = envelopesBlock([{ n: 3, from: "sa_1", description: "Audit", sender: "your background sub-agent sa_1 (\"Audit\")", subject: "Two stale keys" }]);
     assert.deepEqual([block.id, block.tool, ENVELOPES_BLOCK, ENVELOPES_TOOL], ["envelopes", "envelope", "envelopes", "envelope"]);
     assert.equal(block.text, `[Filament: one envelope is still sealed, oldest first:\n- envelope 3, from your background sub-agent sa_1 ("Audit"): Two stale keys.\nOpen it with Filament's envelope tool when you reach a stopping point.]`);
     const context = { standing: [], prompt: [{ id: "recall", text: "R" }, block] };
     assert.deepEqual(promptFor(context, givenTools({ graph: false, launch: true })).map((b) => b.id), ["recall", "envelopes"]);
-    assert.deepEqual(promptFor(context, givenTools({ graph: false, launch: false, team: true })).map((b) => b.id), ["recall", "envelopes"]);
     assert.deepEqual(promptFor(context, givenTools({ graph: true, launch: false })).map((b) => b.id), ["recall"], "no tool, no list");
     assert.ok(TOOL_TEXT.envelope.startsWith("Your mailbox: open the results other agents sent you"));
   });

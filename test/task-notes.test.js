@@ -17,7 +17,7 @@ import { PART_BYTES, createGraphNotes, graphNoteSources, partOf } from "../src/a
 import { createGraphRunner } from "../src/app/agent/graph-runner.js";
 import { createAgentTools } from "../src/app/agent-tools.js";
 import { createAgentTurns } from "../src/app/agent-inbox.js";
-import { CODER_TASKS_TOOL, LEAD_TASKS_TOOL, TASKS_READS_TOOL, TASKS_TOOL, argSummary } from "../src/app/agent/tools.js";
+import { CODER_TASKS_TOOL, TASKS_TOOL, argSummary } from "../src/app/agent/tools.js";
 import { drawGraph } from "../src/ui/harness/views/task-graph.js";
 import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
@@ -29,7 +29,7 @@ const T0 = Date.UTC(2026, 9, 24, 12, 0);
 const ADD = { action: "add", goal: "Finish the design pass", tasks: [{ id: "t1", name: "Read the reviews" }, { id: "t2", name: "Build the mocks", needs: ["t1"] }] };
 /** A graph as its planner left it. @returns {any} */
 const graphOf = () => {
-  const r = applyTasks(null, ADD, { at: T0, crew: "agent" });
+  const r = applyTasks(null, ADD, { at: T0 });
   assert.ok(r.ok);
   return r.graph;
 };
@@ -101,7 +101,7 @@ describe("the call, checked as every tasks call is", () => {
     const g = graphOf();
     /** @param {any} graph @param {any} input */
     const no = (graph, input) => {
-      const r = applyTasks(graph, input, { at: T0, crew: "agent" });
+      const r = applyTasks(graph, input, { at: T0 });
       assert.equal(r.ok, false, JSON.stringify(r));
       return /** @type {any} */ (r).error;
     };
@@ -114,25 +114,24 @@ describe("the call, checked as every tasks call is", () => {
     assert.equal(no(g, { action: "keep", title: "t", text: "x".repeat(200_001) }), "text is 200,001 characters: a note is 200,000 at most — keep it as two notes");
     assert.equal(no(g, { action: "read", id: "t1", text: "x", from: -1 }), "2 problems, so nothing of this call changed — one call can fix them all:\n- read takes id, title and from alone: text is keep's\n- from is a whole number: where a long note's or file's next part starts, as its last part said");
     assert.equal(no(g, { action: "read", from: 20 }), "from reads on in one note or file: give its title too");
-    const ok = applyTasks(g, { action: "keep", id: "T1", title: " Designer  review ", text: "words", files: [" a.png "], picture: "login", forget: ["old"] }, { at: T0, crew: "agent" });
+    const ok = applyTasks(g, { action: "keep", id: "T1", title: " Designer  review ", text: "words", files: [" a.png "], picture: "login", forget: ["old"] }, { at: T0 });
     assert.ok(ok.ok);
     assert.deepEqual(/** @type {any} */ (ok).notes, { kind: "keep", task: "t1", graph: T0, title: "Designer review", text: "words", files: ["a.png"], picture: "login", forget: ["old"], from: 0 });
     assert.equal(/** @type {any} */ (ok).graph, g, "the graph as it was");
     // A closed graph keeps and reads the same: what was learned stays (case 10).
-    const closed = /** @type {any} */ (applyTasks(g, { action: "close", reason: "Done." }, { at: T0, crew: "agent" })).graph;
-    assert.equal(/** @type {any} */ (applyTasks(closed, { action: "read", id: "t1" }, { at: T0, crew: "agent" })).notes.kind, "read");
-    // Every planner's tool has them: the agent's, one that reads along, a lead's and a coding agent's.
-    for (const tool of [TASKS_TOOL, TASKS_READS_TOOL, LEAD_TASKS_TOOL, CODER_TASKS_TOOL]) {
+    const closed = /** @type {any} */ (applyTasks(g, { action: "close", reason: "Done." }, { at: T0 })).graph;
+    assert.equal(/** @type {any} */ (applyTasks(closed, { action: "read", id: "t1" }, { at: T0 })).notes.kind, "read");
+    // Every planner's tool has them: the agent's and a coding agent's.
+    for (const tool of [TASKS_TOOL, CODER_TASKS_TOOL]) {
       const p = /** @type {any} */ (tool.input_schema.properties);
       assert.ok(p.action.enum.includes("keep") && p.action.enum.includes("read"), tool.description.slice(0, 40));
       for (const f of ["title", "text", "files", "picture", "forget", "from"]) assert.ok(p[f], f);
       // A coding agent's actions are said at its action field, and its id says what keep and read name (the owner's tool
-      // plan of 11-08); a lead's actions at its action field too (version 140, x96: its text whole was past what Grok
-      // Build keeps).
+      // plan of 11-08).
       if (tool === CODER_TASKS_TOOL) {
         assert.match(p.action.description, /keep: a note, files or a picture kept on disk behind a task or the graph, so a compaction loses none; forget takes them away\./);
         assert.match(p.id.description, /keep, read: the task it is kept behind \(left out: the graph itself\)\./);
-      } else assert.match(tool === LEAD_TASKS_TOOL ? p.action.description : tool.description, /keep: behind a task by id, or behind the graph itself with none/);
+      } else assert.match(tool.description, /keep: behind a task by id, or behind the graph itself with none/);
     }
     assert.match(/** @type {any} */ (CODER_TASKS_TOOL.input_schema.properties.action).description, /read: what is kept: a note or a text file in parts, an image as an image\./);
     assert.match(/** @type {any} */ (CODER_TASKS_TOOL.input_schema.properties.from).description, /^read: where a long note's or text file's next part starts, as its last part said\.$/);
@@ -143,13 +142,13 @@ describe("the call, checked as every tasks call is", () => {
   test("the graph's words mark what each task keeps, and the graph's own; its page's view carries the counts", () => {
     const g = graphOf();
     const kept = { "": { notes: 1, files: 0 }, t1: { notes: 2, files: 1 } };
-    const shown = showText(g, "agent", kept);
+    const shown = showText(g, kept);
     assert.ok(shown.includes('\nKept behind the graph itself: 1 note.\n- t1 "Read the reviews" — ready · keeps 2 notes, 1 file\n- t2 "Build the mocks" — waiting · needs t1\n'), shown);
     assert.ok(shown.endsWith("A task whole: tasks show with its id.\nWhat is kept: tasks read with a task's id — none for the graph's own — lists it; with a title too, reads that one."), shown);
-    assert.equal(showText(g, "agent"), showText(g, "agent", {}), "nothing kept: the words as they were");
-    const one = /** @type {any} */ (applyTasks(g, { action: "show", id: "t1" }, { at: T0, crew: "agent", kept })).text;
+    assert.equal(showText(g), showText(g, {}), "nothing kept: the words as they were");
+    const one = /** @type {any} */ (applyTasks(g, { action: "show", id: "t1" }, { at: T0, kept })).text;
     assert.ok(one.startsWith('t1 "Read the reviews" — ready · keeps 2 notes, 1 file\nKept behind it: 2 notes, 1 file — tasks read with id t1 lists them'), one);
-    assert.equal(openGraphText(g, "agent", kept), shown, "after a summary too (case 9)");
+    assert.equal(openGraphText(g, kept), shown, "after a summary too (case 9)");
     const view = /** @type {any} */ (graphView(g, kept));
     assert.deepEqual([view.kept, view.tasks[0].kept, "kept" in view.tasks[1]], [{ notes: 1, files: 0 }, { notes: 2, files: 1 }, false]);
     assert.equal("kept" in /** @type {any} */ (graphView(g)), false);
@@ -240,11 +239,9 @@ function rig() {
   };
   // Its clock moves, as a real one does: each graph starts at a time of its own.
   let t = T0;
-  const runner = createGraphRunner({ archive, registry: /** @type {any} */ (registry), events: { publish: (topic, e) => published.push({ topic, e }) }, crew: () => "agent", log: () => {}, now: () => t++, notes });
+  const runner = createGraphRunner({ archive, registry: /** @type {any} */ (registry), events: { publish: (topic, e) => published.push({ topic, e }) }, log: () => {}, now: () => t++, notes });
   return { runner, chains, published, root, store, graph: () => chains.get("c1").meta.graph };
 }
-/** @type {{ crew: import("../src/core/task-graph.js").Crew }} */
-const AGENT = { crew: "agent" };
 /** @param {any} r @returns {any} */
 const ok = (r) => (assert.ok(r.ok, JSON.stringify(r)), r);
 
@@ -252,25 +249,25 @@ describe("the runner: keep and read change nothing in the graph, and let go of n
   // (fails before: yes — the owner watched me dig two reviews and four mocks back out of an old transcript)
   test("a 150,000-character note kept and read back whole in parts; a file and a picture kept; read lists them; show marks them", () => {
     const r = rig();
-    ok(r.runner.apply("c1", ADD, AGENT));
+    ok(r.runner.apply("c1", ADD));
     const text = longNote(150_000);
-    const kept = ok(r.runner.apply("c1", { action: "keep", id: "t1", title: "Designer review", text }, AGENT));
+    const kept = ok(r.runner.apply("c1", { action: "keep", id: "t1", title: "Designer review", text }));
     assert.equal(kept.text, 'Behind t1:\n- kept the note "Designer review", 150,000 characters\nTask t1 keeps 1 note now: tasks read with id t1 lists them.');
     assert.deepEqual([kept.changed, kept.view.tasks[0].kept], [true, { notes: 1, files: 0, bytes: 150_000, titles: ["Designer review"] }], "the page draws it again");
     const last = r.published.at(-1).e;
     assert.deepEqual([last.rev, last.graph.tasks[0].kept.notes], [r.graph().rev, 1], "on the bus, its rev one on");
-    const files = ok(r.runner.apply("c1", { action: "keep", id: "t1", files: ["shot.png", "gone.png"], picture: "login_wireframe" }, AGENT));
+    const files = ok(r.runner.apply("c1", { action: "keep", id: "t1", files: ["shot.png", "gone.png"], picture: "login_wireframe" }));
     assert.equal(files.text, `Behind t1:\n- kept the file shot.png, ${PNG.length} bytes\n- kept the picture login_wireframe's code as the file login_wireframe.html, 16 bytes\nNot done:\n- gone.png: no such file (${join(r.root, "gone.png")})\nTask t1 keeps 1 note, 2 files now: tasks read with id t1 lists them.`);
-    ok(r.runner.apply("c1", { action: "keep", title: "The plan", text: "Every control stays on screen.\nThen the mocks." }, AGENT));
+    ok(r.runner.apply("c1", { action: "keep", title: "The plan", text: "Every control stays on screen.\nThen the mocks." }));
     // The list: notes and files, a line each.
-    const list = ok(r.runner.apply("c1", { action: "read", id: "t1" }, AGENT));
+    const list = ok(r.runner.apply("c1", { action: "read", id: "t1" }));
     assert.equal(list.text, `Kept behind t1: 1 note, 2 files.\nNotes:\n- "Designer review" — 150,000 characters, kept 2026-10-24 12:00 UTC by the agent: line 0: the Designer's review says every control stays on screen.\nFiles:\n- shot.png — ${PNG.length} bytes, kept 2026-10-24 12:00 UTC by the agent\n- login_wireframe.html — 16 bytes, kept 2026-10-24 12:00 UTC by the agent\nRead one: tasks read with id t1 and its title — a note's, or a file's name.\nKept elsewhere in this graph: the graph itself (1 note).`);
     // The note, whole, in parts.
     /** @type {string[]} */
     const parts = [];
     let from = 0;
     for (let n = 0; n < 20; n++) {
-      const got = ok(r.runner.apply("c1", { action: "read", id: "t1", title: "designer review", ...(from ? { from } : {}) }, AGENT));
+      const got = ok(r.runner.apply("c1", { action: "read", id: "t1", title: "designer review", ...(from ? { from } : {}) }));
       assert.ok(Buffer.byteLength(got.text) < 24_000, `${Buffer.byteLength(got.text)} bytes`);
       const head = got.text.indexOf(":\n\n");
       assert.match(got.text.slice(0, head), /^The note "Designer review" behind t1, 150,000 characters, kept 2026-10-24 12:00 UTC by the agent — characters [\d,]+–[\d,]+ of 150,000$/);
@@ -282,47 +279,47 @@ describe("the runner: keep and read change nothing in the graph, and let go of n
     assert.ok(parts.length > 6);
     assert.equal(parts.join(""), text, "read back whole");
     // An image as an image; a picture's code as text.
-    const img = ok(r.runner.apply("c1", { action: "read", id: "t1", title: "shot.png" }, AGENT));
+    const img = ok(r.runner.apply("c1", { action: "read", id: "t1", title: "shot.png" }));
     assert.equal(img.text, `The file shot.png behind t1, ${PNG.length} bytes, kept 2026-10-24 12:00 UTC by the agent: an image (image/png), shown with this answer.`);
     assert.deepEqual(img.media, [{ type: "image", source: { type: "base64", media_type: "image/png", data: PNG.toString("base64") } }]);
-    assert.equal(ok(r.runner.apply("c1", { action: "read", id: "t1", title: "login_wireframe.html" }, AGENT)).text, "The file login_wireframe.html behind t1, 16 bytes, kept 2026-10-24 12:00 UTC by the agent:\n\n<svg>LOGIN</svg>");
-    assert.deepEqual(r.runner.apply("c1", { action: "read", id: "t1", title: "nothing" }, AGENT), { ok: false, error: 'Task t1 keeps no note titled "nothing" and no file of that name: it keeps "Designer review", shot.png, login_wireframe.html.' });
+    assert.equal(ok(r.runner.apply("c1", { action: "read", id: "t1", title: "login_wireframe.html" })).text, "The file login_wireframe.html behind t1, 16 bytes, kept 2026-10-24 12:00 UTC by the agent:\n\n<svg>LOGIN</svg>");
+    assert.deepEqual(r.runner.apply("c1", { action: "read", id: "t1", title: "nothing" }), { ok: false, error: 'Task t1 keeps no note titled "nothing" and no file of that name: it keeps "Designer review", shot.png, login_wireframe.html.' });
     // The graph's own, and the marks a show and a summary carry.
-    assert.equal(ok(r.runner.apply("c1", { action: "read", title: "the plan" }, AGENT)).text, 'The note "The plan" behind the graph itself, 46 characters, kept 2026-10-24 12:00 UTC by the agent:\n\nEvery control stays on screen.\nThen the mocks.');
-    const show = ok(r.runner.apply("c1", { action: "show" }, AGENT)).text;
+    assert.equal(ok(r.runner.apply("c1", { action: "read", title: "the plan" })).text, 'The note "The plan" behind the graph itself, 46 characters, kept 2026-10-24 12:00 UTC by the agent:\n\nEvery control stays on screen.\nThen the mocks.');
+    const show = ok(r.runner.apply("c1", { action: "show" })).text;
     assert.ok(show.includes('Kept behind the graph itself: 1 note.\n- t1 "Read the reviews" — ready · keeps 1 note, 2 files\n'), show);
     // After a summary, by title (11-09).
-    assert.ok(String(r.runner.open("c1", "agent")).includes('keeps "Designer review", "shot.png" and "login_wireframe.html"'), String(r.runner.open("c1", "agent")));
+    assert.ok(String(r.runner.open("c1")).includes('keeps "Designer review", "shot.png" and "login_wireframe.html"'), String(r.runner.open("c1")));
     assert.deepEqual(r.runner.kept("c1"), { "": { notes: 1, files: 0, bytes: 46, titles: ["The plan"] }, t1: { notes: 1, files: 2, bytes: 150_000 + PNG.length + 16, titles: ["Designer review", "shot.png", "login_wireframe.html"] } });
     // Forget; a file not there is said, and a keep that did nothing is refused, saying what the task keeps.
-    assert.equal(ok(r.runner.apply("c1", { action: "keep", id: "t1", forget: ["shot.png"] }, AGENT)).text, "Behind t1:\n- forgot the file shot.png\nTask t1 keeps 1 note, 1 file now: tasks read with id t1 lists them.");
-    assert.deepEqual(r.runner.apply("c1", { action: "keep", id: "t1", forget: ["shot.png"] }, AGENT), { ok: false, error: "Nothing changed behind t1:\n- shot.png: no note or file of that name is kept behind t1\nTask t1 keeps 1 note, 1 file now: tasks read with id t1 lists them." });
+    assert.equal(ok(r.runner.apply("c1", { action: "keep", id: "t1", forget: ["shot.png"] })).text, "Behind t1:\n- forgot the file shot.png\nTask t1 keeps 1 note, 1 file now: tasks read with id t1 lists them.");
+    assert.deepEqual(r.runner.apply("c1", { action: "keep", id: "t1", forget: ["shot.png"] }), { ok: false, error: "Nothing changed behind t1:\n- shot.png: no note or file of that name is kept behind t1\nTask t1 keeps 1 note, 1 file now: tasks read with id t1 lists them." });
     // A new graph starts with nothing kept (case 11).
-    ok(r.runner.apply("c1", { action: "close", reason: "Done." }, AGENT));
-    ok(r.runner.apply("c1", { ...ADD, goal: "Again" }, AGENT));
-    assert.equal(ok(r.runner.apply("c1", { action: "read", id: "t1" }, AGENT)).text, "Nothing is kept behind t1 yet: tasks keep keeps a note there — title and text — or files, or a picture by its name.");
+    ok(r.runner.apply("c1", { action: "close", reason: "Done." }));
+    ok(r.runner.apply("c1", { ...ADD, goal: "Again" }));
+    assert.equal(ok(r.runner.apply("c1", { action: "read", id: "t1" })).text, "Nothing is kept behind t1 yet: tasks keep keeps a note there — title and text — or files, or a picture by its name.");
   });
 
   // (fails before: yes — a guard the plan asked for: keep and read are no answer to the developer's stop)
   test("the developer's stop holds through a keep and a read; a text file reads in parts; no store, refused in words", () => {
     const r = rig();
-    ok(r.runner.apply("c1", ADD, AGENT));
+    ok(r.runner.apply("c1", ADD));
     r.chains.get("c1").meta.graph = hold(r.graph(), T0);
-    ok(r.runner.apply("c1", { action: "keep", id: "t2", files: ["notes.md"] }, AGENT));
-    ok(r.runner.apply("c1", { action: "read", id: "t2" }, AGENT));
+    ok(r.runner.apply("c1", { action: "keep", id: "t2", files: ["notes.md"] }));
+    ok(r.runner.apply("c1", { action: "read", id: "t2" }));
     assert.ok(r.graph().held, "still held");
-    const first = ok(r.runner.apply("c1", { action: "read", id: "t2", title: "notes.md" }, AGENT)).text;
+    const first = ok(r.runner.apply("c1", { action: "read", id: "t2", title: "notes.md" })).text;
     assert.match(first, /^The file notes\.md behind t2, 59 KB, kept 2026-10-24 12:00 UTC by the agent — characters 1–[\d,]+ of 60,000:\n\nline 0:/);
     assert.match(first, /\[Filament: more follows — tasks read with id t2, title "notes\.md" and from \d+ reads the next part\]$/);
-    const off = createGraphRunner({ archive: { metaOf: () => ({ graph: r.graph() }), mergeMeta: () => null, openGraphs: () => [] }, registry: /** @type {any} */ ({}), events: { publish: () => {} }, crew: () => "agent", log: () => {}, notes: createGraphNotes({ notes: createTaskNotes({ dir: null }) }) });
-    assert.deepEqual(off.apply("c1", { action: "keep", title: "x", text: "y" }, AGENT), { ok: false, error: "This Filament keeps no notes behind its tasks: it runs with no folder of its own to keep them in." });
+    const off = createGraphRunner({ archive: { metaOf: () => ({ graph: r.graph() }), mergeMeta: () => null, openGraphs: () => [] }, registry: /** @type {any} */ ({}), events: { publish: () => {} }, log: () => {}, notes: createGraphNotes({ notes: createTaskNotes({ dir: null }) }) });
+    assert.deepEqual(off.apply("c1", { action: "keep", title: "x", text: "y" }), { ok: false, error: "This Filament keeps no notes behind its tasks: it runs with no folder of its own to keep them in." });
   });
 
   // (fails before: yes — a coding agent's tasks over Filament's MCP server had no keep, and no image came back)
   test("a coding agent's tasks over Filament's server: keep and read, an image beside the words", async () => {
     const r = rig();
-    ok(r.runner.apply("c1", ADD, AGENT));
-    const tools = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => /** @type {any} */ (r.runner), turns: createAgentTurns(), subagents: () => null, membersOf: () => null });
+    ok(r.runner.apply("c1", ADD));
+    const tools = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => /** @type {any} */ (r.runner), turns: createAgentTurns(), subagents: () => null });
     const at = /** @type {any} */ ({ cwd: r.root, upstream: "claude", chain: "c1", turn: "t_1", graph: true });
     assert.equal((await tools.call("tasks", { action: "keep", id: "t1", files: ["shot.png"] }, at)).text, `Behind t1:\n- kept the file shot.png, ${PNG.length} bytes\nTask t1 keeps 1 file now: tasks read with id t1 lists them.`);
     const got = await tools.call("tasks", { action: "read", id: "t1", title: "shot.png" }, at);

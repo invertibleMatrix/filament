@@ -24,7 +24,6 @@ import { filamentBelow, keptBelow, resolveInside } from "../adapters/tools/fs-fe
 import { widenFor } from "../adapters/git/worktree.js";
 import { widenedWords } from "../adapters/git/sparse.js";
 import { SPACE } from "../app/agent/space.js";
-import { BESIDE_TEAM } from "../app/agent/beside-tool.js";
 import { FLOW_NAME } from "../app/agent/flow-tool.js";
 import { THREAD } from "../app/agent/thread-tool.js";
 import { BACKGROUND_COMMAND } from "../app/agent/commands.js";
@@ -161,7 +160,7 @@ const patienceOf = (ctx, sink) => {
  * unless the bridge says the caller reaches every session (`confined: false`): a call no turn places is kept to them.
  * @param {any} ctx @param {AbortSignal | null} [signal] @returns {import("../core/ports.js").AgentToolCtx}
  */
-const toolCtxOf = (ctx, signal = null) => ({ cwd: ctx.cwd || "", upstream: ctx.upstream?.id || "", chain: ctx.chain ?? null, turn: ctx.turnId ?? null, ...(ctx.turn && !ctx.turn.done && ctx.turn.toolsAt?.run ? { run: String(ctx.turn.toolsAt.run) } : {}), graph: ctx.graph === true, report: ctx.report === true, ...(ctx.asksLead ? { asksLead: String(ctx.asksLead) } : {}), team: ctx.team === true, launch: ctx.launch === true, ...(ctx.held === true ? { held: true } : {}), reads: ctx.reads === true, ...(ctx.confined !== false ? { confined: true } : {}), ...(ctx.leftOut === true ? { leftOut: true } : {}), ...(ctx.turn?.toolsAt?.rowless === true ? { rowless: true } : {}), visuals: ctx.visuals === true, artifacts: ctx.artifacts === true, beside: ctx.beside === true, thread: ctx.thread === true, flow: ctx.flow === true, browser: ctx.browser === true, skills: ctx.skills === true, ...(ctx.ask === true ? { ask: true } : {}), ...((ctx.turn?.toolsAt?.space ?? ctx.space) === false ? { space: false } : {}), ...(ctx.checklist === false ? { checklist: false } : {}), permit: ctx.permit ?? null, judgeNow: ctx.judgeNow ?? null, modeNow: ctx.modeNow ?? null, askPerson: ctx.askPerson ?? null, rulesAsk: ctx.rulesAsk ?? null, model: String(ctx.turn?.toolsAt?.model || ""), dirs: Array.isArray(ctx.turn?.toolsAt?.dirs) ? ctx.turn.toolsAt.dirs : [], by: ctx.turn?.toolsAt?.by ?? ctx.by ?? null, results: ctx.results ?? null, resultBytes: resultBudget(limitsNamed(ctx.shape)), callOf: ctx.turn && !ctx.turn.done ? (ctx.turn.toolsAt?.callOf ?? null) : null, callIsOwn: ctx.turn && !ctx.turn.done ? (ctx.turn.toolsAt?.callIsOwn ?? null) : null, tell: ctx.turn && !ctx.turn.done ? (ctx.turn.toolsAt?.tell ?? null) : null, ...(ctx.patienceMs ? { patienceMs: ctx.patienceMs } : {}), ...(ctx.weighs === true ? { weighs: true } : {}), ...(ctx.turn && !ctx.turn.done && ctx.turn.toolsAt?.agentsChat === true ? { fenced: true } : {}), ...(ctx.turn?.toolsAt?.commandEnv ? { env: ctx.turn.toolsAt.commandEnv } : {}), emit: ctx.emit || null, signal });
+const toolCtxOf = (ctx, signal = null) => ({ cwd: ctx.cwd || "", upstream: ctx.upstream?.id || "", chain: ctx.chain ?? null, turn: ctx.turnId ?? null, ...(ctx.turn && !ctx.turn.done && ctx.turn.toolsAt?.run ? { run: String(ctx.turn.toolsAt.run) } : {}), graph: ctx.graph === true, report: ctx.report === true, launch: ctx.launch === true, ...(ctx.held === true ? { held: true } : {}), ...(ctx.confined !== false ? { confined: true } : {}), ...(ctx.leftOut === true ? { leftOut: true } : {}), ...(ctx.turn?.toolsAt?.rowless === true ? { rowless: true } : {}), visuals: ctx.visuals === true, artifacts: ctx.artifacts === true, thread: ctx.thread === true, flow: ctx.flow === true, browser: ctx.browser === true, skills: ctx.skills === true, ...(ctx.ask === true ? { ask: true } : {}), ...((ctx.turn?.toolsAt?.space ?? ctx.space) === false ? { space: false } : {}), ...(ctx.checklist === false ? { checklist: false } : {}), permit: ctx.permit ?? null, judgeNow: ctx.judgeNow ?? null, modeNow: ctx.modeNow ?? null, askPerson: ctx.askPerson ?? null, rulesAsk: ctx.rulesAsk ?? null, model: String(ctx.turn?.toolsAt?.model || ""), dirs: Array.isArray(ctx.turn?.toolsAt?.dirs) ? ctx.turn.toolsAt.dirs : [], by: ctx.turn?.toolsAt?.by ?? ctx.by ?? null, results: ctx.results ?? null, resultBytes: resultBudget(limitsNamed(ctx.shape)), callOf: ctx.turn && !ctx.turn.done ? (ctx.turn.toolsAt?.callOf ?? null) : null, callIsOwn: ctx.turn && !ctx.turn.done ? (ctx.turn.toolsAt?.callIsOwn ?? null) : null, tell: ctx.turn && !ctx.turn.done ? (ctx.turn.toolsAt?.tell ?? null) : null, ...(ctx.patienceMs ? { patienceMs: ctx.patienceMs } : {}), ...(ctx.weighs === true ? { weighs: true } : {}), ...(ctx.turn && !ctx.turn.done && ctx.turn.toolsAt?.agentsChat === true ? { fenced: true } : {}), ...(ctx.turn?.toolsAt?.commandEnv ? { env: ctx.turn.toolsAt.commandEnv } : {}), emit: ctx.emit || null, signal });
 
 /**
  * What the agent is told of Filament's server as it connects (MCP's `instructions`, which Claude Code adds to its system
@@ -178,17 +177,17 @@ export const serverInstructions = (ctx) => {
   // where Filament holds that one back (`held`: Claude Code's, Codex's, Qoder's, Cursor's SDK's, Grok Build's), said plainly
   // (the owner's prompt pass of 11-08); where it can't (Cursor's CLI), asked in place of the agent's own (11-10).
   const launch =
-    ctx.launch !== true || ctx.team === true
+    ctx.launch !== true
       ? ""
       : ctx.held === true
         ? " Its `agent` tool launches Filament's own sub-agents, or the saved agents the person named, each as its card says; your client's own sub-agent tool is off in this session."
         : " Its `agent` tool launches Filament's own sub-agents, or the saved agents the person named, each as its card says. Where your client has a sub-agent tool of its own, Filament's stands beside it: call it directly, by its own name, which is never an agent type of yours, and use it in place of your own, whose helpers Filament's page and wait know nothing of.";
   // Beside the wait of either (HarnessV4_Envelopes_Plan EN3): named, so an agent that holds the server's tools by name
   // knows where an envelope's line points.
-  const envelope = ctx.launch === true || ctx.team === true ? " Its `envelope` opens, oldest first, the results other agents sent you that wait sealed: Filament's line names each as it lands." : "";
+  const envelope = ctx.launch === true ? " Its `envelope` opens, oldest first, the results other agents sent you that wait sealed: Filament's line names each as it lands." : "";
   // Beside it (HarnessV4_Background_Plan BG-D7): a command that can take more than a minute goes there. Named wherever
   // the session's list has it (`background`): a sub-agent's too (h1, the owner's of 11-08).
-  const background = ctx.launch === true || ctx.team === true || ctx.background === true ? " Its `background_command` runs any command that can take more than a minute, a test suite or a build, while you keep working; its result comes back to you whole, beside your next tool call or as a message from Filament." : "";
+  const background = ctx.launch === true || ctx.background === true ? " Its `background_command` runs any command that can take more than a minute, a test suite or a build, while you keep working; its result comes back to you whole, beside your next tool call or as a message from Filament." : "";
   // Coming back later (x50): named wherever the list has it, as the agent's own timers are off beside it.
   const comeBack = ctx.comeBack === true ? " Its `come_back` comes back to this chat by itself at a time you set, with your note: Filament keeps it across a restart, which a timer of your own would not outlive." : "";
   // A secret asked of the person (t-secret-card): named wherever the list has it, so no key is asked for in chat.
@@ -200,12 +199,10 @@ export const serverInstructions = (ctx) => {
   const visuals = ctx.visuals === true ? " Its `show_visual` draws a picture in the person's chat (a diagram, a chart, a screen, a small thing to try) after `visual_guide` gives Filament's rules for it." : "";
   // A harness chat makes the agent's artifacts (HarnessV4_Artifacts_Plan E18), named the same way.
   const artifacts = ctx.artifacts === true ? " Its `artifact` makes a page the person keeps apart from the chat (a tracker, a report, a small tool) in their Artifacts list, under an address of its own." : "";
-  // The team, thread and flow tools, named the same way (the owner's list of 11-08): a client holding them by name until
-  // it looks one up, Claude Code's or Codex's tool search, reads here what each is for. The flow's names no team while
-  // Settings › Experimental's Teams switch is off (`teams` false).
-  const team = ctx.beside === true ? " Its `team` sends a team to work beside this chat, in a chat of its own, for a large job you can say in a few lines and need not watch, such as a bug hunt over recent work." : "";
+  // The thread and flow tools, named the same way (the owner's list of 11-08): a client holding them by name until it
+  // looks one up, Claude Code's or Codex's tool search, reads here what each is for.
   const thread = ctx.thread === true ? " Its `thread` starts a chat of its own linked to this one, an advisor or a worker you brief and write letters to with `envelope`." : "";
-  const flow = ctx.flow === true ? ` Its \`flow\` designs a flow of the person's ${ctx.teams === false ? "agents" : "agents and teams"} when they ask for one with /flow.` : "";
+  const flow = ctx.flow === true ? " Its `flow` designs a flow of the person's agents when they ask for one with /flow." : "";
   // A chat of a project has the project's Space (proposal_ux §4.14): `space` is offered it, so `space` is set.
   const space = ctx.space === true ? " Its `space` reads and writes this project's Space, which the person and the project's other chats share: the board of tasks, What happened (its logbook), and routines (work an agent does by itself at a time, or as a watcher when something happens)." : "";
   // A chat whose agents drive its browser (HarnessV4_AgentTools_Plan AT-D7), named the same way.
@@ -221,7 +218,7 @@ export const serverInstructions = (ctx) => {
   // wait on a call of its servers handed back running.
   if (ctx.doorAlone === true)
     return `Filament is the harness the person works with you through: its own tools are among yours, and this server holds its door alone.${door} A call of one of those servers that runs longer than your program lets one run comes back running, its id named: \`mcp\`'s wait takes its answer.${cli} The project folder is ${ctx.cwd || "unknown"}.`;
-  return `${own}${hands}${launch}${envelope}${background}${comeBack}${secret}${asks}${visuals}${artifacts}${team}${thread}${flow}${space}${browser}${skills}${door}${cli} The project folder is ${ctx.cwd || "unknown"}.`;
+  return `${own}${hands}${launch}${envelope}${background}${comeBack}${secret}${asks}${visuals}${artifacts}${thread}${flow}${space}${browser}${skills}${door}${cli} The project folder is ${ctx.cwd || "unknown"}.`;
 };
 
 
@@ -494,13 +491,13 @@ export class McpToolServer {
     }
   }
   #json(res, status, obj) { const s = JSON.stringify(obj); res.writeHead(status, { "content-type": "application/json; charset=utf-8", "content-length": Buffer.byteLength(s) }); res.end(s); }
-  // The instructions as the agent connects, naming the Space's, the team's, the thread's and the flow's tools only where
-  // the session's list has them: each is listed only where its chat resolves (a project, a chain that fires teams),
+  // The instructions as the agent connects, naming the Space's, the thread's and the flow's tools only where the
+  // session's list has them: each is listed only where its chat resolves (a project, a chain that draws flows),
   // which the session's flags alone do not say (the review of 11-08). The background command is named wherever the list
   // has it, a sub-agent's list too (h1).
   #instructions(ctx, token = "") {
     const names = new Set((this.tools?.list(toolCtxOf(ctx)) || []).map((t) => t.name));
-    return serverInstructions({ ...ctx, cli: this.cli, space: names.has(SPACE), beside: ctx.beside === true && names.has(BESIDE_TEAM), thread: ctx.thread === true && names.has(THREAD), flow: ctx.flow === true && names.has(FLOW_NAME), teams: this.tools?.teamsOn?.() !== false, background: names.has(BACKGROUND_COMMAND), comeBack: names.has(COME_BACK), secret: names.has(SECRET), asks: names.has(ASK_OWN_TOOL.name), door: this.#fitted(ctx, token).door });
+    return serverInstructions({ ...ctx, cli: this.cli, space: names.has(SPACE), thread: ctx.thread === true && names.has(THREAD), flow: ctx.flow === true && names.has(FLOW_NAME), background: names.has(BACKGROUND_COMMAND), comeBack: names.has(COME_BACK), secret: names.has(SECRET), asks: names.has(ASK_OWN_TOOL.name), door: this.#fitted(ctx, token).door });
   }
 
   /**
@@ -928,6 +925,9 @@ export class McpToolServer {
     const clean = this.#cleanOf(at);
     if (clean === SETTINGS_UNREAD) return wordsOf(SETTINGS_UNREAD, true);
     const id = (await claimed)?.id || `mcp-door-${randomBytes(6).toString("hex")}`;
+    // A server the chat's turn goes without (its orchestrator's card): refused before the person's hooks see the call.
+    const off = this.connectors.offOf?.(door.chat, t.server) ?? null;
+    if (off) return wordsOf(off, true);
     const before = typeof toolsAt?.beforeCall === "function" ? await toolsAt.beforeCall({ tool_use_id: id, tool_name: t.name, tool_input: args }) : null;
     if (before?.text) return wordsOf(String(before.text), true);
     const permit = at.permit;

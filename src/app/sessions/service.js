@@ -6,15 +6,15 @@
 import { createHash, randomBytes } from "node:crypto";
 import { outputCeiling, findRoute, findUpstream, renderUpstreamModel, priceCardFor, upstreamSupports, oneMToAdd } from "../../core/routing.js";
 import { agentFollowsInTurn, agentFollowsNoneWhy, agentHoldsLineInTurn, agentKey, agentTitle } from "../../core/catalogues.js";
-import { leadingTeams, teamsOn } from "../../core/teams-on.js";
 import { isAgentUpstream } from "../../core/schema.js";
 import { nameIn, CARRY_WORDS } from "../../core/context-words.js";
-import { engineFor, engineProblemFor, codingAgentOf, agentModeOf, agentSessionOf, harnessRunsLoop, upstreamsOffProblem } from "../engine.js";
+import { codingAgentOf, agentModeOf, agentSessionOf, harnessRunsLoop, upstreamsOffProblem } from "../engine.js";
 import { COMPACTION_HEADER, EARLIER_TRY_HEADER, LINE_HEADER, SEEN_HEADER, STANDS_ON_HEADER, standsOn, standsOnHeader } from "../../adapters/agents/compactions.js";
 import { agentHeld, agentLine, agentSpent, agentWay, endedAtOf, hadSession, heldWords, namedWindow, ownShareOf, seedRoom, seenBy, startsFromOurs } from "./agent-line.js";
 import { REWIND_WAYS, planFiles, putBack, putForward, rewindNote, roundsFrom } from "./rewind.js";
 import { resolveRange } from "../hunt-range.js";
 import { isRangeBlock } from "../../core/hunt-range.js";
+import { PAST_TEAM_WORDS } from "../../core/legacy-teams.js";
 import { placeOf } from "../../adapters/git/snapshot.js";
 import { languageServers } from "../../adapters/lsp/servers.js";
 import { redactorOf } from "../../core/redact.js";
@@ -61,7 +61,6 @@ import { teamsSpendOf, usageOf } from "../../services/spend.js";
 import { compactedShapeOf, conversationProblem, cutOffBefore, modelTurnsOf, rawMessages, refusedTurn, statusResults } from "./shapes.js";
 import { mediaWeights, readPdfs } from "../pipeline/dispatch/pdfs.js";
 import { LEAD_WORDS_CHARS, compactionWords, leadNow, newestCompaction, runningWork } from "../../core/run-work.js";
-import { SHIPPED_CREW, teamRow } from "../../core/roster.js";
 import { eventsOf } from "./cut-turns.js";
 import { NOTHING_TO_RESUME, RESUME_LINE, isResumeMessage } from "./resume-cut.js";
 import { changesView } from "./changes-view.js";
@@ -74,7 +73,8 @@ import { agentOwnPlugins, ownPluginsOf, readsOwnPlugins, withoutPlugins } from "
 const onNames = (eff) => (Array.isArray(eff?.skills?.on) ? eff.skills.on : []).map((/** @type {any} */ s) => String(s?.name));
 import { draftEngine, startAnatomy } from "./draft-start.js";
 import { storedEnvironment } from "../agent/environment.js";
-import { KNOBS, readsAlong, BUILT_PHASE, RESULTS_BY_FORM, CARRY_FORMS, COMPACTION_METHODS, COMPACTION_WRITERS, RULE_VERDICTS, resolveChainSettings, redactorForChain, resolveSettings, spaceLayerOf, globalLayer, harnessGlobalLayer, ownDefaults, applyPatch, flatten, scopeOf, sessionEngineOf, teamMembersOf, agentTeamsOf, unmarkedRules } from "../../services/session-settings.js";
+import { KNOBS, withoutRetired, BUILT_PHASE, RESULTS_BY_FORM, CARRY_FORMS, COMPACTION_METHODS, COMPACTION_WRITERS, RULE_VERDICTS, resolveChainSettings, withMetaBacking, redactorForChain, resolveSettings, spaceLayerOf, globalLayer, harnessGlobalLayer, ownDefaults, applyPatch, flatten, scopeOf, sessionMetaOf, unmarkedRules } from "../../services/session-settings.js";
+import { metaPatchProblem } from "../../core/meta-words.js";
 import { chatCommandOf } from "../commands/recognize.js";
 import { setAsksLess } from "../commands/settings.js";
 import { memAsksLess } from "../commands/mem.js";
@@ -89,7 +89,7 @@ import { TURN_BY, byOfTurn, turnBy } from "../../core/turn-by.js";
 import { cardWaitMs, unansweredLine, unansweredWhy } from "../../core/card-wait.js";
 import { createStretches, goesOn } from "./stretch.js";
 import { isSyncMessage } from "../../core/space.js";
-import { isRecordBlock, isTeamResult, recordBlock } from "../../core/beside.js";
+import { isRecordBlock, isTeamResult, recordBlock } from "../../core/chat-records.js";
 import { THREAD_LINK, briefBlock, briefFrom, briefWords, isThreadBrief, leadKeyOf } from "../../core/threads.js";
 import { WAKE_HEAD, guidanceParts, isGuidance, isWatchWake } from "../../core/watchers.js";
 import { flowAskLine, isFlowDrive, isFlowEnd, isFlowNews, isFlowSaid, isFlowStart, isHandoffBlock } from "../../core/flow.js";
@@ -118,8 +118,6 @@ const FORK_TRANSCRIPTS = Object.freeze(["ditto", "folds", "brief"]);
 const FORK_RESULTS = Object.freeze(["keep", "line", "dedupe-to-tail", "pointer"]);
 /** The developer's sub-agent marks a session keeps between its turns (subagentMark); the oldest go first. */
 const SUBAGENT_MARKS = 100;
-/** The newest marks of the teams beside a chat its transcript keeps: each one's fire and each result (team_v2_plan §5.4). */
-const TEAM_MARKS = 100;
 /** A lead's window where Filament knows none for its model: its record fills half of it at most (§9 Q4). */
 const RECORD_WINDOW = 200_000;
 /** The composer's forms a record tries, the fullest first, until one fits half the lead's window. */
@@ -158,8 +156,8 @@ const COPY_RENEW_MS = 60 * 60_000;
 export const ARCHIVED_CHAT = "the person archived it";
 export const ARCHIVED_PROJECT = "its project is archived";
 /**
- * What is archived, as a refusal of a turn of Filament's own begins — and as a team's card says why Then notify sent
- * nothing by itself (app/teams-beside.js). @param {string | null} why  `notByItself`'s
+ * What is archived, as a refusal of a turn of Filament's own begins — and as a flow's end says why it reached no turn of
+ * the main agent's (app/result-delivery.js). @param {string | null} why  `notByItself`'s
  */
 export const archivedSaid = (why) => (why === ARCHIVED_PROJECT ? "the chat's project is archived" : "the chat is archived");
 export const PLAN_OFFER_WAITS = "[Filament: the plan you offered still waits on its card for the person — Plan first, or Just do it. Change nothing of that work until they choose: answer what came, and end your turn.]";
@@ -471,7 +469,7 @@ export function settingsChangeOfLine(line) {
  * `knobs` the switch knobs it was weighed at (switch-runs-on.js `switchKnobsOf`); `set` those of them it moves that
  * move what the turn would run on, by path with the value each moves to (`knobsThatMove`), what `filament set --now`
  * answers by.
- * @typedef {ReturnType<typeof switchKind> & { id: number, name: string, problem: string | null, follows: boolean | null,
+ * @typedef {ReturnType<typeof switchKind> & { id: number, name: string, backingModel: string | null, problem: string | null, follows: boolean | null,
  *   carry: string | null, cannot: string | null, stays: string | null, to: import("../../core/switch-kind.js").RunsOn, knobs: string,
  *   set: Record<string, any>, at: number }} PendingSwitch
  */
@@ -482,7 +480,7 @@ export function settingsChangeOfLine(line) {
  * says it did; `soFar`: how to read what the turn holds so far, as its engine handed it over (`SwitchHook.soFar`), null
  * until it did; `moving`: the move to another engine the turn ends for, from the step its engine said so
  * (`SwitchHook.moving`). What its engine follows inside it is read where the switch is (`takesOf`).
- * @typedef {{ on: import("../../core/switch-kind.js").RunsOn, name: string, knobs: string, began: string, pending: PendingSwitch | null,
+ * @typedef {{ on: import("../../core/switch-kind.js").RunsOn, name: string, backingModel: string | null, knobs: string, began: string, meta: string | null, pending: PendingSwitch | null,
  *   handed: PendingSwitch | null, soFar: (() => import("../pipeline/context.js").SwitchSoFar | null) | null, moving: PendingSwitch | null }} TurnSwitch
  */
 
@@ -501,7 +499,7 @@ export function settingsChangeOfLine(line) {
  * `skip` is there while Filament writes the summary the turn waits on: Send without it (skipWait) lets it go.
  * `ended` settles once the turn has given the session back: a message sent the moment its reply lands waits for it.
  * @typedef {{ startedAt: number, requestId: string | null, res: import("node:http").ServerResponse, cancel: AbortController, skip?: AbortController | null,
- *   ended?: Promise<void>, use?: { tag?: string, key?: string, name: string }[], plain?: boolean, worded?: boolean, flowing?: boolean, flowOffer?: boolean, planning?: boolean, planOffer?: import("../../core/task-graph.js").PlanOffer,
+ *   ended?: Promise<void>, use?: { tag: string, name: string }[], plain?: boolean, worded?: boolean, flowing?: boolean, flowOffer?: boolean, planning?: boolean, planOffer?: import("../../core/task-graph.js").PlanOffer,
  *   planOfferRow?: string, since?: number, switching?: TurnSwitch | null }} LiveTurn  `use`: the
  *   agents and teams its message and its notes named with an `@` (HarnessV4_OneAgent_Plan OA2) — at its end, those the
  *   main agent did not use are said on it; `plain`: its message is the person's own, `worded` with words of theirs, not
@@ -521,14 +519,13 @@ export function settingsChangeOfLine(line) {
  *     held?: (chainId: string) => import("../agent/held-launch.js").HoldView[],
  *     askables?: (tags: unknown) => import("../agent/tools.js").Askable[], asks?: (chainId: string) => import("../agent/tools.js").Askable[],
  *     placesFor?: (asks: readonly import("../agent/tools.js").Askable[]) => import("../agent/tools.js").Askable[],
- *     modelsOf?: (chainId: string | null, members: readonly { tag: string, card?: string, own?: { model?: string } }[], leadModel: string | null | undefined, sub?: any) => import("../agent/prompt.js").TeamModels,
- *     seatsOf?: (team: { key?: string, members: readonly { tag: string, card?: string, own?: { model?: string } }[], models?: readonly string[] | null, efforts?: Readonly<Record<string, string>> | null }, at?: { chainId?: string | null, doc?: any, leadModel?: string | null }) => Promise<{ crew: string | null, members: { tag: string, model: string, from: string }[] }>,
  *     overruleFrames?: (chainId: string, list: unknown) => { text: string, from: string, description: string, kind: string, exchange?: number }[],
  *     overruled?: (chainId: string, frames: readonly any[], words: string) => void, overrule?: (chainId: string, list: unknown, words: string) => number,
  *     usesOf?: (tags: unknown) => { tag: string, name: string }[], heard?: (chainId: string, text: unknown, o?: { add?: boolean }) => string[],
  *     usedSince?: (chainId: string, since: number) => Set<string>,
  *     carried: (chainId: string, turn: number, carried: readonly { agentId: string, exchange: number, kind: string }[]) => void,
  *     forkCall: (chainId: string, instruction: string, o?: any) => Promise<any>, cacheOf: (chainId: string) => any,
+ *     runningWriters?: (chainId: string) => { id: string, name: string, tag: string }[],
  *     atWork?: () => string[] } | null,
  *   records?: { detail: (id: string) => any, on?: (ev: "event", fn: (e: any) => void) => any,
  *     speedOf?: (model: string) => { ttftMs: number, tps: number, calls: number } | null,
@@ -537,10 +534,10 @@ export function settingsChangeOfLine(line) {
  *   parks?: { letGo: (chainId: string) => void } | null,
  *   runs?: (Pick<import("../../services/runs.js").RunLog, "hasRun"> & Partial<Pick<import("../../services/runs.js").RunLog, "runningIn" | "events">>) | null,
  *   modelProblem?: ((name: string) => string | null) | null,
+ *   backingModelProblem?: ((name: string) => string | null) | null,
  *   environment?: ((root: string) => Promise<import("../agent/environment.js").EnvironmentFacts>) | null,
- *   teams?: import("../../services/teams.js").TeamStore | null,
- *   besides?: (() => { usesOf: (keys: unknown) => { key: string, name: string }[], heard: (mainId: string, text: unknown, o?: { add?: boolean }) => string[],
- *     usedSince: (mainId: string, since: number) => Set<string>, owing?: (mainId: string) => number } | null) | null,
+ *   agentCards?: import("../../services/agent-cards.js").AgentCardStore | null,
+ *   results?: (() => Pick<import("../result-delivery.js").ResultDelivery, "owing"> | null) | null,
  *   flows?: (() => Pick<import("../flow-runner.js").FlowRunner, "asked" | "roster"> | null) | null,
  *   agentSelf?: ReturnType<typeof import("../agent-self.js").createAgentSelf> | null,
  *   agentTasks?: ((chainId: string) => import("../../adapters/agents/acp/bridge.js").AgentTask[]) | null,
@@ -557,7 +554,7 @@ export function settingsChangeOfLine(line) {
  *   agentProfile?: ((upstreamId: string) => any) | null,
  *   agentsFenced?: ((chainId: string) => boolean) | null,
  *   graphKept?: ((chainId: string) => import("../../core/task-graph.js").Kept | null) | null,
- *   graphWhere?: ((chainId: string, crew: import("../../core/task-graph.js").Crew, o?: { starting?: boolean }) => string | null) | null,
+ *   graphWhere?: ((chainId: string, o?: { starting?: boolean }) => string | null) | null,
  *   stillOpen?: Pick<import("../agent/still-open.js").StillOpen, "lines" | "told" | "untold" | "undone"> & Partial<Pick<import("../agent/still-open.js").StillOpen, "refresh" | "folded">> | null,
  *   sideOffers?: { offered: (chainId: string) => (import("../../core/task-graph.js").SideOffer & { tasks: { id: string, name: string, writes: string[] }[] }) | null } | null,
  *   plans?: { turn: (chainId: string, on: boolean) => void, carryRefusal?: (chainId: string) => string | null,
@@ -647,8 +644,6 @@ export function settingsChangeOfLine(line) {
  *   the New Task board offers delegate_read only where the loop would. Absent, every named reader counts as fine.
  *   `environment` is the app's capture of a folder's Environment section (HarnessV3-SystemPrompt SP-D7): the board weighs
  *   the section the session's first turn will send. Absent, the board weighs a prompt without one, as the loop sends it.
- *   `teams` are the teams a session's engine can name (HarnessV3-AtHome P2): the settings answer lists them and says
- *   whether the chosen one can lead. Absent, no team exists and a session that names one is told so.
  *   `agentSelf` asks a coding agent to write Filament's summary of its own session (HarnessV3-ACP AC5-4: Self), or to
  *   compact it its own way (AC5-5: own). Absent, an agent's session makes room on Filament's copy.
  *   `agentTasks` are the tasks the session's coding agent runs now (Claude's, HarnessV3-FailurePoints §5.1 item 2): the
@@ -663,7 +658,7 @@ export function settingsChangeOfLine(line) {
  */
 
 /** @param {SessionsDeps} deps */
-export function createSessions({ memory, config, pipeline, ops, log, forkSession, sessionTurns = null, subagents = null, records = null, publish = null, parks = null, runs = null, modelProblem = null, environment = null, teams = null, besides = null, flows = null, agentSelf = null, agentTasks = null, agentTaskStop = null, mcpTests = null, spaceMade = null, chatWatchers = null, chatWatching = null, copies = null, copyLease = null, agentTakesMcp = null, agentReopensOn = null, agentProfile = null, agentsFenced = null, graphKept = null, graphWhere = null, stillOpen = null, sideOffers = null, plans = null, withPlugins = null, wakeComing = null, remoteAtWork = null, remoteStandIn = null, wakeEnded = null, graphChecks = null, goalRound = null, roomMade = null, cardUnanswered = null, switchTurn = null, roomHoldMs = ROOM_SEND_MS, idleWake = null, letters = null, turnEnded = null, threadReady = null, agentHold = null, weightsKept = 150_000, now = Date.now }) {
+export function createSessions({ memory, config, pipeline, ops, log, forkSession, sessionTurns = null, subagents = null, records = null, publish = null, parks = null, runs = null, modelProblem = null, backingModelProblem = null, environment = null, agentCards = null, results = null, flows = null, agentSelf = null, agentTasks = null, agentTaskStop = null, mcpTests = null, spaceMade = null, chatWatchers = null, chatWatching = null, copies = null, copyLease = null, agentTakesMcp = null, agentReopensOn = null, agentProfile = null, agentsFenced = null, graphKept = null, graphWhere = null, stillOpen = null, sideOffers = null, plans = null, withPlugins = null, wakeComing = null, remoteAtWork = null, remoteStandIn = null, wakeEnded = null, graphChecks = null, goalRound = null, roomMade = null, cardUnanswered = null, switchTurn = null, roomHoldMs = ROOM_SEND_MS, idleWake = null, letters = null, turnEnded = null, threadReady = null, agentHold = null, weightsKept = 150_000, now = Date.now }) {
   /** A document with what its plugins on bring (B3), as a turn's request reads it. @param {any} doc @param {{ project?: string | null, chat?: string | null, cwd?: string }} where */
   const pluginsIn = (doc, where) => (withPlugins && doc ? withPlugins(doc, where) : doc);
   // One turn at a time in a chat is SessionTurns' (HarnessV3 Step 3 D12), keyed by the chain key and shared with the
@@ -977,15 +972,12 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * in an archived conversation brings it back in any messenger —, so what its agent starts from here and ends its
    * turn on wakes it (`notByItself`). Written as the page's Unarchive writes it (memory `patchSessionSettings`): the
    * chat's mark and its teams' beside follow, the lists read it again, the feed says its settings moved, and the
-   * start's hold on it goes (server.js `unarchived`). A team's own chat lies archived with the chat it runs beside,
-   * by that chat's word: written in, it brings that chat back, and comes back with it. Logged where it fails: their
-   * message goes all the same.
+   * start's hold on it goes (server.js `unarchived`). Logged where it fails: their message goes all the same.
    * @param {any} chain  the chat they wrote in
    */
   const backFromArchive = (chain) => {
     try {
-      const id = (chain.kind === "team" && archive().mainOf(chain.id)) || chain.id;
-      const r = memory.patchSessionSettings(id, { patch: { display: { archived: false } } }, { via: "the person's message" });
+      const r = memory.patchSessionSettings(chain.id, { patch: { display: { archived: false } } }, { via: "the person's message" });
       if (r.errors.length) log("warn", `sessions: session ${chain.id}: the person wrote in it, and it could not be brought back from the archive (${r.errors.join("; ")})`);
     } catch (/** @type {any} */ e) {
       log("warn", `sessions: session ${chain.id}: the person wrote in it, and it could not be brought back from the archive (${e?.message || e})`);
@@ -1047,7 +1039,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     commands: runningShellsOf(chainId).length,
     agents: subagents?.wakingWork?.(chainId) || 0,
     tasks: (agentTasks?.(chainId) || []).filter((t) => t.background === true).length,
-    teams: besides?.()?.owing?.(chainId) || 0,
+    results: results?.()?.owing?.(chainId) || 0,
     // …its task graph's checks Filament runs, whose verdict wakes its agent (the owner's of 11-06)…
     checks: graphChecks?.(chainId) || 0,
     // …the threads it waits on — none once the person stopped it, or archived it —…
@@ -1167,16 +1159,15 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   };
   /**
    * The loop's tool arguments for a session's document (Step 3 D7): the one derivation (`loopToolArgs`) the loop
-   * itself uses, so the adapter rebuilds another window's calls against what the request will really carry — a team's
-   * lead's when `lead` (HarnessV3-AtHome AH-O7). The
+   * itself uses, so the adapter rebuilds another window's calls against what the request will really carry. The
    * reader model is the loop's choice at turn time, so `delegate_read` is not declared here — another window's call
    * to it folds rather than ride a tool this request may not carry. MCP tools are discovered when the loop starts
    * and never appear here. `skill`: the chat's document as a turn's request is situated (`pluginsIn`), where the skill
    * tool is read from it.
    * @param {any} doc  the effective settings document
-   * @param {{ lead: boolean, skill?: any }} o
+   * @param {{ skill?: any }} [o]
    */
-  const composeToolArgs = (doc, { lead, skill = null }) => {
+  const composeToolArgs = (doc, { skill = null } = {}) => {
     const al = loopConfig(config.get().agentLoop || {}, doc?.loop || null);
     const webDoc = doc?.plugins?.web || null;
     // The memory family passes through by name only (never rebuilt), so declaring it here keeps another window's
@@ -1202,17 +1193,11 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         web: webDoc ? { fetch: webDoc.fetch === true, search: webDoc.search === true } : null,
         // Memory gives the loop's every request the recall tool (memory-prepare.js).
         recall: !!memory?.archive,
-        lead,
-        // A lead's tools name its team's members.
-        members: lead ? teamMembersOf(doc, teams) : null,
         graph: true,
-        // A lead that reads along has its own worker and wait (HarnessV3-TaskGraph-v2 §12), and so has the agent with
-        // its graph's sub-agents, its tasks too: the set the loop sends.
-        supervise: readsAlong(doc),
         // The agent's browser, on the session's switch (HarnessV4_Browser_Plan BR-D5).
         browser: browserOffered(doc, disabledTools(al.tools)),
-        // A harness chat's own agent may come back to it later (agent/come-back.js); a lead's chat goes on with its team.
-        comeBack: !lead,
+        // A harness chat's own agent may come back to it later (agent/come-back.js).
+        comeBack: true,
       }),
       ...memTools,
       ...(skillOn ? [SKILL_TOOL] : []),
@@ -1234,11 +1219,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * The turns for one composition, another window's and the other engine's rebuilt (D7, HarnessV3-AtHome AH-O7):
    * translated to Anthropic and the tools in force when every call maps, folded as a whole when anything doesn't (the
    * composer's report says which). The harness's own turns made under the engine in force ride as stored — D6's rule:
-   * the requesting window's turns never go through the adapter. Those the other engine made — the agent loop's under
-   * a team's lead, a lead's under the loop — go through it with the tools they were made with, so a call passes by
-   * name only to the very tool that took it: a write folds under a lead, and a sub-agent's launch folds either way.
-   * A turn no engine stamped is the loop's: the harness runs on it. Who leads is draftEngine's answer, the one the
-   * New Task board reads. The flags ride the turn's in-memory meta (`adapted`); nothing is written back to the archive.
+   * the requesting window's turns never go through the adapter. A turn a team's lead made (before teams became
+   * orchestrators, its stamp `team`) goes through it with none of the tools it was made with: the lead's own are gone,
+   * so a call of one folds, and only what it shares with the loop by kind — its hands — is rebuilt. A turn no engine
+   * stamped is the loop's: the harness runs on it. The flags ride the turn's in-memory meta (`adapted`); nothing is written back to the archive.
    * A turn folded as a whole carries the same fold with its calls counted in one line too (`tallied`, shapes.js).
    * They are the turns of Filament's copy: the one a coding agent compacted its own context in the middle of, where
    * the copy starts from that summary, comes from the compaction on — cut first, as archived (`copyTurns`). The turns
@@ -1256,16 +1240,12 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * @param {{ loop?: boolean }} [o]
    */
   const adaptForCompose = (turns, doc, chain, compactions, { loop = false } = {}) => {
-    const lead = draftEngine(config.get(), String(doc?.model?.name || chain.model || "").trim(), sessionEngineOf(doc), teams, chain.kind === "team").kind === "team";
     const asTools = (/** @type {any[]} */ set) => set.map((d) => ({ name: d.name, schema: d.input_schema }));
     /** The chat's document as its turn's request is situated, the skills read from it — read when a turn needs it. */
     let situated;
     const skill = () => (situated ??= pluginsIn(doc, { project: chain.project_id, chat: chain.id, cwd: cwdOf(chain) }));
     /** The tools in force, derived when a turn needs them. @type {{ name: string, schema: any }[] | null} */
     let tools = null;
-    /** The other engine's tools — what its turns were made with — derived when a turn needs them. @type {{ name: string, schema: any }[] | null} */
-    let other = null;
-    const now = lead ? "team" : "loop";
     /** A rebuilt turn's messages as a turn's parts. @param {any} t @param {any[]} messages */
     const parts = (t, messages) => {
       const [user, ...rest] = messages;
@@ -1289,9 +1269,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // one as itself) names no engine of the loop's, so it crosses as a turn no engine stamped does.
       const agents = own && (typeof t.meta?.facts?.agentSession === "boolean" || t.n <= imported);
       const coder = loop && agents;
-      const crossed = own && !coder && ((agents ? null : t.meta?.engine?.kind) ?? "loop") !== now;
+      const crossed = own && !coder && !agents && t.meta?.engine?.kind === "team";
       if (own && !crossed && !coder) return t;
-      const r = adaptTurn(coder ? filamentNamed(t) : t, { format: "anthropic", tools: (tools ??= asTools(composeToolArgs(doc, { lead, skill: skill() }))), ...(crossed ? { madeWith: (other ??= asTools(composeToolArgs(doc, { lead: !lead, skill: skill() }))) } : {}) });
+      const r = adaptTurn(coder ? filamentNamed(t) : t, { format: "anthropic", tools: (tools ??= asTools(composeToolArgs(doc, { skill: skill() }))), ...(crossed ? { madeWith: [] } : {}) });
       if (!r.messages.length) return t;
       return { ...t, ...parts(t, r.messages), ...(r.tallied ? { tallied: parts(t, r.tallied) } : {}), ...(r.talliedBare ? { talliedBare: parts(t, r.talliedBare) } : {}), meta: { ...t.meta, adapted: r.mode, ...(r.mode === "folded" && r.reason ? { adaptedWhy: r.reason } : {}) } };
     });
@@ -1388,7 +1368,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * @param {any} settings @param {any} eff
    */
   const lostFormOf = (settings, eff) => (settings.sources["context.carry"] !== "default" ? carryOf(eff) : "plain");
-  const compactor = createCompactor({ memory, config, ops, log, subagents, speedOf: (model) => records?.speedOf?.(model) || null, timeOf: (model, kind) => records?.callTimeOf?.(model, kind) || null, teams, graphKept, graphWhere, stillOpen, skillsLoaded: (id) => skillsLoaded(id), now });
+  const compactor = createCompactor({ memory, config, ops, log, subagents, speedOf: (model) => records?.speedOf?.(model) || null, timeOf: (model, kind) => records?.callTimeOf?.(model, kind) || null, graphKept, graphWhere, stillOpen, skillsLoaded: (id) => skillsLoaded(id), now });
   /**
    * How a coding agent's session makes room now (HarnessV3-ACP AC5-3 to AC5-5): the session's way — `chosen`, for this
    * once — with the agent as the summary's writer where that way is Self (the agent writing Filament's summary of the
@@ -1623,7 +1603,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * @param {{ turns: any[], compactions: any[], window: number, others: boolean, whole: number, recall: boolean, from: string, after: number }} o
    */
   const handoverOfChat = (chain, eff, { turns, compactions, window, others, whole, recall, from, after }) =>
-    handoverFor({ doc: eff, turns: copyTurns(turns, compactions), head: compactionHead(compactions), root: loopRootOf(chain), window, graph: chain.meta?.graph, teams: leadingTeams(config.get(), chain.kind === "team", teams), kept: graphKept?.(chain.id) ?? null, where: graphWhere ? (crew) => graphWhere(chain.id, crew, { starting: true }) : null, open: stillOpen?.lines(chain.id, { others }) ?? null, owed: Object.keys(chain.meta?.letters?.asks || {}), from, whole, after, recall });
+    handoverFor({ doc: eff, turns: copyTurns(turns, compactions), head: compactionHead(compactions), root: loopRootOf(chain), window, graph: chain.meta?.graph, kept: graphKept?.(chain.id) ?? null, where: graphWhere ? () => graphWhere(chain.id, { starting: true }) : null, open: stillOpen?.lines(chain.id, { others }) ?? null, owed: Object.keys(chain.meta?.letters?.asks || {}), from, whole, after, recall });
   const agentRoom = (eff, at, ref, model, chosen = null) => {
     const writes = agentSelf?.how(ref) || null;
     const self = writes ? agentSelf : null;
@@ -1765,7 +1745,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     if (shareKeptOut(config.get(), cwdOf(chain))) return 0;
     const cwd = realFolder(cwdOf(chain));
     const env = storedEnvironment(chain.meta?.environment, cwd) || (environment ? await environment(cwd).catch(() => null) : null);
-    return startAnatomy({ cfg: config.get(), eff: pluginsIn(eff, { project: chain.project_id, chat: chain.id, cwd: cwdOf(chain) }), cwd, projectId: chain.project_id, spaceMade, memory, modelProblem, environment: env, teams, modelsOf: (members, lead) => subagents?.modelsOf?.(chain.id, members, lead) ?? null }).loopFixed + mcpWeightOf(chain, eff);
+    return startAnatomy({ cfg: config.get(), eff: pluginsIn(eff, { project: chain.project_id, chat: chain.id, cwd: cwdOf(chain) }), cwd, projectId: chain.project_id, spaceMade, memory, modelProblem, environment: env }).loopFixed + mcpWeightOf(chain, eff);
   };
   /**
    * What rides beside the composed history on this session's next request (HarnessV3-Launch LD-D6): the loop's part
@@ -1844,12 +1824,36 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   }
 
   /**
+   * The active orchestrator card (`model.meta`) for a resolved effective document, or null.
+   * @param {any} eff
+   */
+  function activeMetaOf(eff) {
+    if (!agentCards || !eff) return null;
+    const tag = sessionMetaOf(eff);
+    if (!tag) return null;
+    const card = agentCards.find(tag);
+    return card?.meta ? card : null;
+  }
+
+  /**
+   * Apply the active orchestrator's backing model priority list and per-model effort via the shared resolver
+   * (`services/session-settings.js` `withMetaBacking`), keeping the live turn's backing model sticky while a turn runs
+   * so transient quota/health changes never raise spurious mid-turn switch cards.
+   * @param {import("../../services/session-settings.js").Resolved} resolved @param {string | null} [chainId]
+   * @returns {import("../../services/session-settings.js").Resolved}
+   */
+  function applyMetaBacking(resolved, chainId = null) {
+    const stickyModel = chainId ? liveTurns.get(chainId)?.switching?.backingModel || null : null;
+    return withMetaBacking(resolved, { agentCards, modelProblem: backingModelProblem || modelProblem, stickyModel });
+  }
+
+  /**
    * What every reading of a session's settings starts from: its layers resolved — the whole settings answer
    * (`settingsOf`) and the transcript's few fields both build on it.
    * @param {any} chain  the session's chain, as read
    */
   function settingsBase(chain) {
-    return { resolved: /** @type {import("../../services/session-settings.js").Resolved} */ (resolveChainSettings(archive(), config.get(), chain.id)) };
+    return { resolved: applyMetaBacking(/** @type {import("../../services/session-settings.js").Resolved} */ (resolveChainSettings(archive(), config.get(), chain.id)), chain.id) };
   }
 
   /**
@@ -1873,6 +1877,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       cache: cacheSettingOf(chain, resolved.effective),
       engine: engineOf(chain, resolved.effective),
       rulesInForce: rulesInForceOf(chain, resolved),
+      // Started read-only in a folder it shares (a read-only orchestrator's thread or flow box, `meta.readOnlyMeta`):
+      // it changes no file whatever its orchestrator or mode, as turn.js and subagents.js hold it.
+      readOnlyPinned: !!chain.meta?.readOnlyMeta,
     };
   }
 
@@ -1886,7 +1893,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   function effectiveOf(id) {
     const resolved = resolveChainSettings(archive(), config.get(), String(id || ""));
     if (!resolved) throw new Error("no such session");
-    return resolved.effective;
+    return applyMetaBacking(resolved, String(id || "")).effective;
   }
 
   /**
@@ -2201,41 +2208,23 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   }
 
   /**
-   * Which engine answers the session (HarnessV3 Step 5 D9), resolved here so the widget never reads the config: the
-   * mode, whether Filament runs the session's turns through this engine at all
-   * (`active`, app/engine.js's answer — a harness session's alone: an outside client's turns go to the model it names), the team the session names, and why its engine cannot run (`problem`), the
-   * teams it can choose (HarnessV3-AtHome P2) — each with the lead in charge and its members by name —, the crew every
-   * shipped team seats (`shippedCrew`: who a graph task's seat is where no team that leads names it), and the coding agent the name reaches (`coder`, its upstream's id, or
-   * null — the page reads the agent's session as the agent counts it, HarnessV3-ACP AC3-5). The answers are for the
-   * name the session's turns carry — the loop's model for an `agent/` name, as `windowOf` reads it: a name that
-   * reaches a coding agent keeps its own turn. `leftOut`: why Memory settings leave the chat out, in their words
-   * (memory's `chatLeftOut`: a harness chat's as its turns go out, a team's chat beside a chat they leave out among them;
-   * an outside client's as its own requests reach memory), or null — Overview names memory only where it works in the
-   * chat; `learnsNothing`: where it works in the chat, why memory learns nothing from it now (memory's
-   * `learningOffWhy`), or null — the Memory pill says it. `agentTeams`: the teams its main agent may start on the side
-   * by itself, by key, as its team tool reads them (`agentTeamsOf`: a key no team has is dropped, and a list of none
-   * but those is the default).
+   * What the session's settings answer says of who answers it (HarnessV3 Step 5 D9), resolved here so the widget never
+   * reads the config: the coding agent the name reaches (`coder`, its upstream's id, or null — the page reads the
+   * agent's session as the agent counts it, HarnessV3-ACP AC3-5), for the name the session's turns carry — the loop's
+   * model for an `agent/` name, as `windowOf` reads it. `leftOut`: why Memory settings leave the chat out, in their
+   * words (memory's `chatLeftOut`: a harness chat's as its turns go out; an outside client's as its own requests reach
+   * memory), or null — Overview names memory only where it works in the chat; `learnsNothing`: where it works in the
+   * chat, why memory learns nothing from it now (memory's `learningOffWhy`), or null — the Memory pill says it.
    * @param {any} chain @param {any} eff
    */
   function engineOf(chain, eff) {
     const cfg = config.get();
-    const e = sessionEngineOf(eff);
     const name = String(eff?.model?.name || chain.model || "").trim();
     const native = !!chain.meta?.native;
     const out = memory.chatLeftOut?.(chain.id, native ? (name ? turnModelName(cfg, eff, name) : "") : null) ?? null;
-    const named = { model: parseAgentModel(name)?.model || name, agent: null };
-    const teamChat = chain.kind === "team";
-    const runs = engineFor(e, cfg, named, teams, teamChat);
+    const model = parseAgentModel(name)?.model || name;
     return {
-      mode: e.mode,
-      active: native && !!(runs.agent || runs.lead),
-      team: e.team,
-      problem: engineProblemFor(e, cfg, named, teams, teamChat),
-      teams: (teams?.list() || []).map(teamRow),
-      // While Settings › Experimental's Teams switch is off its main agent may start none (core/teams-on.js).
-      agentTeams: teamsOn(cfg) ? agentTeamsOf(eff, (k) => teams?.find(k)?.key ?? null) : [],
-      shippedCrew: SHIPPED_CREW,
-      coder: named.model ? codingAgentOf(cfg, named.model) : null,
+      coder: model ? codingAgentOf(cfg, model) : null,
       leftOut: out,
       learnsNothing: out ? null : memory.learningOffWhy?.(chain.id) ?? null,
     };
@@ -2318,7 +2307,17 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    */
   function patchSettings(id, { patch = {}, unset = [] } = {}, { audit = true, via = "settings", title = null } = {}) {
     const chain = chainOf(id);
-    const r = memory.patchSessionSettings(chain.id, { patch, unset: Array.isArray(unset) ? unset.map(String) : [] }, { via, audit, title });
+    const unsetList = Array.isArray(unset) ? unset.map(String) : [];
+    const curResolved = resolveChainSettings(archive(), config.get(), chain.id);
+    const metaErr = metaPatchProblem({
+      findCard: agentCards ? (t) => agentCards.find(t) : null,
+      runningWriters: subagents?.runningWriters ? () => subagents.runningWriters?.(chain.id) || [] : null,
+      wasMeta: sessionMetaOf(curResolved?.effective),
+      patch,
+      unset: unsetList,
+    });
+    if (metaErr) throw refusal(metaErr.status, metaErr.message, metaErr.runningWriters ? { runningWriters: metaErr.runningWriters } : undefined);
+    const r = memory.patchSessionSettings(chain.id, { patch, unset: unsetList }, { via, audit, title });
     if (r.errors.length) throw refusal(400, r.errors.join("; "), { errors: r.errors });
     // A permission card waiting in the chat waits by its wait as set now (`watchCardWait`).
     if (cardWaitSet(r.changes)) rewatchCards([chain.id]);
@@ -2387,7 +2386,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     // `usage`, `derived` and `price` ride along (Step 6 §2.2): a write can move the derivations (and, with the model,
     // the price card), and the harness view's loader (`viewSettingsOf`) expects this answer to carry the same fields
     // a full read does — a field left out here reads as null on the page after every write.
-    return { hash: s.hash, native: s.native, effective: s.effective, flat: s.flat, sources: s.sources, layers: s.layers, window: s.window, engine: s.engine, usage: s.usage, derived: s.derived, price: s.price, cache: s.cache, rulesInForce: s.rulesInForce };
+    return { hash: s.hash, native: s.native, effective: s.effective, flat: s.flat, sources: s.sources, layers: s.layers, window: s.window, engine: s.engine, usage: s.usage, derived: s.derived, price: s.price, cache: s.cache, rulesInForce: s.rulesInForce, readOnlyPinned: s.readOnlyPinned };
   }
 
   /**
@@ -2508,20 +2507,26 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     // conjure its project row.
     const home = projectFolderOf(real);
     const projectId = projectIdOf(home);
-    const layer = settings && typeof settings === "object" ? settings : {};
+    // A draft from before a setting retired (core/legacy-teams.js) still starts, without it.
+    const layer = settings && typeof settings === "object" ? withoutRetired(settings) : {};
     const merged = applyPatch({}, { patch: { ...layer, ...(model ? { model: { ...(layer.model || {}), name: String(model) } } : {}) } }, { at: "session" });
     if (merged.errors.length) throw refusal(400, merged.errors.join("; "), { errors: merged.errors });
+    const draftMeta = sessionMetaOf(merged.layer);
+    if (agentCards && draftMeta) {
+      const card = agentCards.find(draftMeta);
+      if (!card) throw refusal(400, `unknown orchestrator "${draftMeta}"`);
+      if (!card.meta) throw refusal(400, `"${card.name}" (${card.tag}) is a worker agent, not an orchestrator`);
+    }
     return { cwd: real, home, projectId, layer: merged.layer };
   }
 
   /**
    * A new session: the folder validated, its project row ensured (D3), the chain created with the harness as client
    * and the given session layer (plus `model.name`).
-   * @param {{ cwd: string, model?: string | null, title?: string | null, autoTitle?: boolean, settings?: any, kind?: string, preset?: string | null, parentId?: string | null, beside?: string | null, from?: { space: string } | null, thread?: string | null, agents?: boolean, ownCopy?: string, projectName?: string, source?: string | null }} args
+   * @param {{ cwd: string, model?: string | null, title?: string | null, autoTitle?: boolean, settings?: any, kind?: string, preset?: string | null, parentId?: string | null, from?: { space: string } | null, thread?: string | null, agents?: boolean, ownCopy?: string, projectName?: string, source?: string | null }} args
    *   `preset`: none, as `draftOf` reads it. `autoTitle` (no `title`): named by the first line of its first message
    *   that reaches the model, never by a command Filament answers (backlog 18) — the archive writes it when that turn
-   *   begins. `beside`: the chat a team's chat runs beside
-   *   (kind `team`, team_v2_plan §5.3), tied to it by a `beside` link as it is made — Filament's own, never a route's.
+   *   begins.
    *   `from`: the Space of your own it was handed from (HarnessV4_SpacesPlugins_Plan A4), kept in its meta: that
    *   Space's What happened says when it finishes (app/space-news.js).
    *   `thread`: the chat whose agent started this one (core/threads.js), an interactive chat tied to it by a `thread`
@@ -2533,16 +2538,15 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    *   it (a replay's fresh copy). One made from the person's chat in the copy Run on placed for it works in that copy
    *   too, where its folder lies in it (`adoptCopy`).
    */
-  function create({ cwd, model = null, title = null, autoTitle = false, settings = null, kind = "interactive", preset, parentId = null, beside = null, from = null, thread = null, agents = false, ownCopy = "", projectName = "", source = null }) {
+  function create({ cwd, model = null, title = null, autoTitle = false, settings = null, kind = "interactive", preset, parentId = null, from = null, thread = null, agents = false, ownCopy = "", projectName = "", source = null }) {
     const a = archive();
-    if (kind === "team" ? !beside || !a.hasChain(String(beside)) : kind !== "interactive" && kind !== "fork") throw refusal(400, `kind must be interactive or fork, not "${kind}"`);
+    if (kind !== "interactive" && kind !== "fork") throw refusal(400, `kind must be interactive or fork, not "${kind}"`);
     if (thread != null && (kind !== "interactive" || !a.hasChain(String(thread)))) throw refusal(400, "a thread is an interactive chat started from one that is there");
-    // A chat made from another machine's agents' chat — a team's beside it, one it names its parent, a thread its agent
-    // started — is theirs as that chat is (the remote-agents plan's f-fence2): their device kept on it, so the person's
+    // A chat made from another machine's agents' chat — one it names its parent, a thread its agent started — is theirs as that chat is (the remote-agents plan's f-fence2): their device kept on it, so the person's
     // folders never count its own (archive `chatFolders`), and memory's recall and tools off while it runs fenced, as
     // their chat's (archive.js `fenced`). What their chat's lead on their machine keeps it to holds on it too
     // (session-settings.js `keptTo`): never that lead's thread itself, which takes no brief nor letters of it.
-    const madeFrom = beside || parentId || thread || source;
+    const madeFrom = parentId || thread || source;
     const theirs = madeFrom ? a.metaOf(String(madeFrom), ["agentDevice", "agentFrom", "leadKeeps"]) : null;
     const device = theirs?.agentDevice;
     const keeps = typeof device === "string" && theirs?.leadKeeps && typeof theirs.leadKeeps === "object" ? { leadKeeps: theirs.leadKeeps } : {};
@@ -2553,9 +2557,18 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     // The project is the folder's, or its main folder's for a worktree (GW-D46); the chat's own folder is `meta.cwd`.
     const project = a.ensureProject(draft.home, { name: String(projectName || "").trim().slice(0, 200) || null });
     const tmpKey = `n:new-${randomBytes(6).toString("base64url")}`;
-    const chain = a.chainForKey(tmpKey, { project: project.id, cwd: draft.home, client: "harness", model: model ? String(model) : null, kind, parentId });
+    // When a chat starts on an orchestrator with pinned backing model(s) and no explicit `model`, seed `chain.model`
+    // immediately so the archive column and early readers never see null before Turn 1.
+    const draftMetaTag = !model ? sessionMetaOf(draft.layer) : null;
+    const draftMetaCard = draftMetaTag && agentCards ? agentCards.find(draftMetaTag) : null;
+    const problem = backingModelProblem || modelProblem;
+    const initialModel = model
+      ? String(model)
+      : draftMetaCard?.meta && Array.isArray(draftMetaCard.models) && draftMetaCard.models.length
+        ? String(draftMetaCard.models.find((m) => !(problem && problem(m))) || draftMetaCard.models[0])
+        : null;
+    const chain = a.chainForKey(tmpKey, { project: project.id, cwd: draft.home, client: "harness", model: initialModel, kind, parentId });
     a.rekeyChain(chain.id, `n:${chain.id}`);
-    if (kind === "team") a.link(chain.id, String(beside), "beside", 1);
     if (thread != null) a.link(chain.id, String(thread), THREAD_LINK, 1);
     if (title && String(title).trim()) a.setTitle(chain.id, String(title).trim().slice(0, 200));
     const named = !!(title && String(title).trim());
@@ -2637,14 +2650,16 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const a = archive();
     const draft = draftOf(args);
     const project = a.getProject(draft.projectId);
-    const resolved = resolveSettings({
+    const resolved = applyMetaBacking(resolveSettings({
       global: harnessGlobalLayer(config.get()),
       space: spaceLayerOf(a, project?.id),
       project: project ? a.projectSettings(project.id) || {} : {},
       session: draft.layer,
-    });
+    }));
     // A capture that fails leaves the section out, as the loop's own keeper does.
     const env = environment ? await environment(draft.cwd).catch(() => null) : null;
+    const draftMeta = activeMetaOf(resolved.effective);
+    // Keep tool schemas invariant across orchestrator switches (cache safety): `asks` comes from session `subagents.ask`.
     const asks = subagents?.askables?.(resolved.effective?.subagents?.ask) || [];
     // What the start gives each setting this draft changes, before the change (the design pass of 10-24, UX5): a row's
     // ↺ puts it back, and a change made back to it is no change.
@@ -2652,11 +2667,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const bare = changed.length
       ? resolveSettings({ global: harnessGlobalLayer(config.get()), space: spaceLayerOf(a, project?.id), project: project ? a.projectSettings(project.id) || {} : {}, session: draftOf({ ...args, settings: null }).layer }).flat
       : {};
-    const anatomy = startAnatomy({ cfg: config.get(), eff: pluginsIn(resolved.effective, { project: draft.projectId, cwd: draft.cwd }), cwd: draft.cwd, projectId: draft.projectId, spaceMade, text: String(args.text || ""), memory, modelProblem, environment: env, teams, asks, places: subagents?.placesFor?.(asks) || [], modelsOf: (members, lead) => subagents?.modelsOf?.(null, members, lead, resolved.effective?.subagents) ?? null, mcpTested: (spec) => mcpTests?.get(specKey(spec)) ?? null, excluded: excludedOf(resolved.effective, String(resolved.effective?.model?.name || "").trim(), draft.cwd), outside: !!args.outside });
-    // The team that would lead it, each of its workers with the model it runs on where its lead names none and whose
-    // that is (GitHub issue #4): its lead is the chat's main agent, on the chat's model.
-    const leads = anatomy.who.team ? teams?.find(anatomy.who.team) || null : null;
-    const seats = leads && subagents?.seatsOf ? await subagents.seatsOf(leads, { doc: resolved.effective, leadModel: anatomy.engine.model }) : null;
+    const anatomy = startAnatomy({ cfg: config.get(), eff: pluginsIn(resolved.effective, { project: draft.projectId, cwd: draft.cwd }), cwd: draft.cwd, projectId: draft.projectId, spaceMade, text: String(args.text || ""), memory, modelProblem, environment: env, asks, places: subagents?.placesFor?.(asks) || [], mcpTested: (spec) => mcpTests?.get(specKey(spec)) ?? null, excluded: excludedOf(resolved.effective, String(resolved.effective?.model?.name || "").trim(), draft.cwd), outside: !!args.outside, metaParallel: draftMeta?.workers?.parallelize === true });
     return {
       cwd: draft.cwd,
       projectId: draft.projectId,
@@ -2665,13 +2676,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       flat: resolved.flat,
       sources: resolved.sources,
       base: Object.fromEntries(changed.filter((p) => Object.hasOwn(bare, p)).map((p) => [p, bare[p]])),
-      // The teams its agent may start by itself, as its team tool will read them (`agentTeamsOf`): a key no team has is
-      // left out, a list of none but those is the default; none while Settings › Experimental's Teams switch is off.
-      agentTeams: teamsOn(config.get()) ? agentTeamsOf(resolved.effective, (k) => teams?.find(k)?.key ?? null) : [],
       // The chat it makes is the harness's, in the draft's folder: where Memory settings leave it out, none of memory's
       // parts ride its start.
       ...anatomy,
-      ...(seats ? { who: { ...anatomy.who, seats: { lead: { model: String(anatomy.engine.model || "") }, ...seats } } } : {}),
       ...(args.outside ? { outside: true } : {}),
     };
   }
@@ -2805,7 +2812,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * traffic addressed to this chain, then stamp the turn with the settings hash and the composition. The reply goes
    * to `res` in the Anthropic wire shape (SSE when `stream`), exactly as a `/v1/messages` client would get it.
    * @param {string} id
-   * @param {{ content: any, stream?: boolean, permissions?: string | null, allow?: boolean, card?: string, modeSwitch?: boolean, settingsPatch?: any, load?: string | null, runEvents?: boolean, sendAsIs?: boolean, unattended?: boolean, overrules?: unknown, use?: unknown, useTeams?: unknown, flow?: boolean, parallel?: boolean, plan?: boolean, carry?: string, resume?: boolean, wake?: boolean, goal?: boolean, sync?: boolean, beside?: boolean, byFilament?: boolean, thread?: boolean, watch?: boolean, works?: boolean, by?: unknown, sendId?: unknown, continues?: unknown }} input
+   * @param {{ content: any, stream?: boolean, permissions?: string | null, allow?: boolean, card?: string, modeSwitch?: boolean, settingsPatch?: any, load?: string | null, runEvents?: boolean, sendAsIs?: boolean, unattended?: boolean, overrules?: unknown, use?: unknown, flow?: boolean, parallel?: boolean, plan?: boolean, carry?: string, resume?: boolean, wake?: boolean, goal?: boolean, sync?: boolean, beside?: boolean, byFilament?: boolean, thread?: boolean, watch?: boolean, works?: boolean, by?: unknown, sendId?: unknown, continues?: unknown }} input
    *   `by`: who begins the turn (core/turn-by.js `turnBy`), the person's message where it names none; each boolean below
    *   names its kind as an older caller did, read as that kind — two kinds at once, or a `by` no kind is, refused 400.
    *   `routine`, `ask` and `team`: a routine's run, a Space ask's run, a team's opening, each its chat's first message,
@@ -2836,10 +2843,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    *   `sync`: a sync from the project's Space that the person ran (proposal_ux §4.14): its message is the sync's,
    *   `content`, which must read as one (`isSyncMessage`); refused (`extra.sync`) while a question waits for the
    *   person's answer ("asking"), which it would otherwise answer; it asks no cold-cache question — the person ran it
-   *   `beside`: a team's result reaching the main agent (team_v2_plan §5.4): its message is the result's, `content`,
-   *   which must read as one (`isTeamResult`); refused (`extra.beside`) while a question waits for the person's answer
-   *   ("asking"); it asks no cold-cache question — the person pressed Notify, or switched it on
-   *   `byFilament`: Filament's own turn in a flow's team box's chat (flow-runner.js): it asks no question, as a wake
+   *   `beside`: a flow's end reaching the main agent, or the turn a flow started In place opens (core/flow.js): its
+   *   message is the flow's, `content`, which must read as one (`isFlowEnd`, `isFlowDrive`); refused (`extra.beside`)
+   *   while a question waits for the person's answer ("asking"); it asks no cold-cache question — the person started it
+   *   `byFilament`: Filament's own turn in a flow box's own chat (flow-runner.js): it asks no question, as a wake
    *   does; never the person's Send as it is — the print a coding agent's session goes on with is kept only where it
    *   opens — nor a message of theirs; refused (`extra.byFilament`) while a question waits for the person's answer
    *   ("asking"), which it would otherwise answer
@@ -2875,6 +2882,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     // chat's, there.
     const standsFor = chain.meta?.remoteThread;
     if (standsFor) throw refusal(409, `this thread runs on ${String(standsFor.machine?.name || "another machine")}: write in it there, or send it a letter with the envelope tool`, { there: true });
+    // A team's own chat (Teams became orchestrators, 12-07) is kept to read: it runs no turn. Its work goes on in the chat
+    // it worked for, where an orchestrator leads.
+    if (chain.kind === "team") throw refusal(409, PAST_TEAM_WORDS, { pastTeam: true });
     // Who begins the turn (core/turn-by.js): the input's `by`, or the boolean an older caller names its kind by — read
     // once, here; every rule after asks it by a trait, and each kind's own gate below is that kind's.
     const begun = turnBy(input);
@@ -2960,13 +2970,12 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const syncing = by === "sync";
     if (syncing && !isSyncMessage({ content: input?.content })) throw refusal(400, "a sync's turn carries a sync's message");
     if (syncing && !held && !own && pausedNow(chain)) throw refusal(409, "a question waits for the person's answer: the sync goes once the answer's turn ends", { sync: "asking" });
-    // A team's result (team_v2_plan §5.4) is Filament's message too, sent on the person's word — and so is a flow's end,
-    // which goes the same way (HarnessV4_Flow_Plan FL-D11), and the turn a flow started In place opens to drive it
-    // (HarnessV4_OneAgent_Plan OA4).
+    // A flow's end is Filament's message too, sent on the person's word (HarnessV4_Flow_Plan FL-D11), and so is the turn
+    // a flow started In place opens to drive it (HarnessV4_OneAgent_Plan OA4).
     const besiding = by === "beside";
-    if (besiding && !isTeamResult({ content: input?.content }) && !isFlowEnd({ content: input?.content }) && !isFlowDrive({ content: input?.content }))
-      throw refusal(400, "a team's result turn carries a team's result, a flow's end, or a flow's start in place");
-    if (besiding && !held && !own && pausedNow(chain)) throw refusal(409, "a question waits for the person's answer: the team's result goes once the answer's turn ends", { beside: "asking" });
+    if (besiding && !isFlowEnd({ content: input?.content }) && !isFlowDrive({ content: input?.content }))
+      throw refusal(400, "a flow's turn carries a flow's end, or a flow's start in place");
+    if (besiding && !held && !own && pausedNow(chain)) throw refusal(409, "a question waits for the person's answer: the flow's word goes once the answer's turn ends", { beside: "asking" });
     // Filament's own turn in a flow's team box's chat — its line to go on, or what sent the box back (flow-runner.js): it
     // goes past the questions as a wake does, and is neither the person's Send as it is nor a message of theirs (the
     // owner's of 11-09: as Send as it is, a team led by a coding agent kept a print its session never loaded).
@@ -3012,13 +3021,11 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     if (guiding && !held && !own && roomNow(chain.id)) throw refusal(409, "room is being made for this chat: the watcher's guidance goes once it is made", { guide: "room" });
     if (guiding && !held && !own && pausedNow(chain)) throw refusal(409, "a question waits for the person's answer: the watcher's guidance goes once the answer's turn ends", { guide: "asking" });
     if (guiding && !held && !own && stoppedSince(chain)) throw refusal(409, "the chat was stopped: the watcher's guidance goes after the person's next message", { guide: "stopped" });
-    // A routine's run, a Space ask's run and a team's opening are Filament's first message to a chat it made for each
-    // (app/routines.js, which marks the chat `routine`; app/space-asks.js, `ask`; app/teams-beside.js, a team's own chat
-    // beside, `beside`): taken only in such a chat, while it has no turn. Never the person's — nor sent again: the page
+    // A routine's run and a Space ask's run are Filament's first message to a chat it made for each (app/routines.js,
+    // which marks the chat `routine`; app/space-asks.js, `ask`): taken only in such a chat, while it has no turn. Never the person's — nor sent again: the page
     // offers no Retry of one (the transcript's `opening`).
     if (by === "routine" && !chain.meta?.routine) throw refusal(409, "a routine's run goes to the chat Filament made for it, and this is none");
     if (by === "ask" && !chain.meta?.ask) throw refusal(409, "an app's ask runs in the chat Filament made for it, and this is none");
-    if (by === "team" && (chain.kind !== "team" || !chain.meta?.beside)) throw refusal(409, "a team's opening goes to the team's own chat beside, and this is none");
     if (who.opens && archive().newestTurnN(chain.id) > 0) throw refusal(409, `${who.what} is its chat's first message, and this chat has turns`);
     // Filament's no for the person to a permission card the loop's turn paused on, nobody answered in its wait
     // (core/card-wait.js, the owner's of 11-30): only while that card still waits — its wait over, read below with the
@@ -3211,19 +3218,6 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       const movingOn = agentHold ? agentSessionOf(cfg, inner) : null;
       const moving = movingOn ? agentHold?.(movingOn) : null;
       if (moving) await waitForAgentMove(chain, lock, live, moving);
-      // A block its first message waits for — a hunt's range, read from git as its lead starts (the plan's p6) — set in
-      // after the record and a flow's hand-off, ahead of the person's words.
-      const opening = who.line ? null : openings.get(chain.id);
-      if (opening) {
-        openings.delete(chain.id);
-        opening.taken();
-        const block = await Promise.race([opening.block.catch(() => null), new Promise((r) => live.cancel.signal.addEventListener("abort", () => r(null), { once: true }))]);
-        if (live.cancel.signal.aborted) throw refusal(409, "the turn was stopped from the harness before it was sent to the model");
-        if (block) {
-          const at = content.findIndex((/** @type {any} */ b) => !isRecordBlock(b) && !isHandoffBlock(b));
-          content = at < 0 ? [...content, block] : [...content.slice(0, at), block, ...content.slice(at)];
-        }
-      }
       const all = archive().turnBodies(chain.id);
       // A resume goes on with the chat's newest turn, which a restart cut off or a clean stop failed (TG2-D85); with
       // neither, there is nothing to go on with. A failed turn that did no work drops out of the history, as Retry
@@ -3547,11 +3541,11 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       const toolOn = agentReach || (!agentUp && harnessRunsLoop(cfg, inner) && !disabledTools(loopConfig(cfg.agentLoop || {}, eff?.loop || null).tools).includes("agent"));
       const mayAsk = carriesNone || !toolOn || (!!agentUp && !!slashWordOf(typed.trim())) ? [] : subagents?.asks?.(chain.id) || [];
       const asking = mayAsk.length ? [askLine(mayAsk.map((a) => a.tag))] : [];
-      // The agents and teams the developer named with an `@` past the message's start (HarnessV4_OneAgent_Plan OA2,
-      // L27: "there should be a process mid way instead of it immediately going to tagged agent"): nothing starts at
-      // Send — the line ahead of the words tells the main agent to use them, through Filament's agent and team tools,
-      // when the work is ready for them, or says which of those tools this chat has off. None for a command's turn, an
-      // answer to what waits (read whole as the answer), or Filament's own; a team's own chat starts no teams.
+      // The saved agents the developer named with an `@` past the message's start (HarnessV4_OneAgent_Plan OA2, L27:
+      // "there should be a process mid way instead of it immediately going to tagged agent"): nothing starts at Send —
+      // the line ahead of the words tells the main agent to use them, through Filament's agent tool, when the work is
+      // ready for them, or says this chat has that tool off. None for a command's turn, an answer to what waits (read
+      // whole as the answer), or Filament's own.
       const plain = who.person && !typedCommand && !answering;
       // `/flow <words>` (HarnessV4_OneAgent_Plan OA3, OA-D6, L22): the developer asks the main agent to design a flow from
       // their words. The page sends the words with `flow` on; the line ahead of them gives the rules of a flow and the
@@ -3559,12 +3553,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // now. A team's own chat draws none.
       const flowing = plain && input?.flow === true;
       if (flowing && chain.kind === "team") throw refusal(400, "a team's own chat draws no flow: ask for one in its main chat");
-      const useAgents = plain && !flowing ? subagents?.usesOf?.(input?.use) || [] : [];
-      const useTeams = plain && !flowing && chain.kind !== "team" ? besides?.()?.usesOf(input?.useTeams) || [] : [];
-      const use = [...useAgents, ...useTeams];
+      if (flowing && chain.meta?.flowBox) throw refusal(400, "a flow box's own chat draws no flow: ask for one in its main chat");
+      const use = plain && !flowing ? subagents?.usesOf?.(input?.use) || [] : [];
       const loopOff = disabledTools(loopConfig(cfg.agentLoop || {}, eff?.loop || null).tools);
-      const teamOff = !!agentUp ? !agentReach : !harnessRunsLoop(cfg, inner) || loopOff.includes("team");
-      const uses = use.length ? [useLine(use, { off: { agent: !toolOn, team: teamOff } })] : [];
+      const uses = use.length ? [useLine(use, { off: { agent: !toolOn } })] : [];
       const flowRuns = flowing ? flows?.() || null : null;
       // A model that takes no tools runs Filament's loop in words alone (agent/turn.js `wordsOnly`): no flow tool, no
       // task graph.
@@ -3572,17 +3564,16 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       const wordsOnly = !!toolsSaid && !toolsSaid.available;
       // Why the flow tool is out of reach, where it is: the words say what helps (the bug round of 10-23).
       const flowOff = !flowRuns ? "none" : agentUp && !agentReach ? "agent" : !agentUp && !harnessRunsLoop(cfg, inner) ? "plain" : wordsOnly ? "words" : loopOff.includes("flow") ? "switch" : false;
-      // While Settings › Experimental's Teams switch is off the line names no team, and the roster it reads holds none.
-      const teamsHere = teamsOn(cfg);
-      const roster = flowRuns ? flowRuns.roster() : { cards: [], teams: [] };
-      const flowAsks = flowing ? [flowAskLine(teamsHere ? roster : { ...roster, teams: [] }, { off: flowOff, teams: teamsHere })] : [];
+      const roster = flowRuns ? flowRuns.roster() : { cards: [] };
+      const flowAsks = flowing ? [flowAskLine(roster, { off: flowOff })] : [];
       // Why the chat's agent has no task graph, where it has none: a /plan's line says so.
       const graphOff = agentUp && !agentReach ? "agent" : !agentUp && !harnessRunsLoop(cfg, inner) ? "plain" : wordsOnly ? "words" : false;
       // Parallelize tasks on (the owner's of 11-09), Settings › Experimental's or the chat's own (`subagents.parallelize`,
       // the owner's of 11-16): the person's consent — the agent starts what can run at once itself, and no card asks
       // them. None where the agent has no task graph.
       const ownParallel = eff?.subagents?.parallelize ?? null;
-      const parallelOn = !graphOff && (ownParallel == null ? cfg?.experimental?.parallelizeTasks === true : ownParallel === true);
+      const metaParallel = activeMetaOf(eff)?.workers?.parallelize === true;
+      const parallelOn = !graphOff && (ownParallel == null ? (metaParallel || cfg?.experimental?.parallelizeTasks === true) : ownParallel === true);
       // `/plan [words]` (the owner's of 11-05): the developer asks the main agent to plan the work whole before any of it
       // starts — the checklist for a short job, the graph for complex work, the plan's summary kept behind it — and to end
       // its reply with the summary; the line ahead of the message says how, or that the chat's agent has no task graph.
@@ -3590,9 +3581,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // How deep it goes is in the person's words, which their agent reads — nothing here reads them (the owner's of
       // 11-06: not everyone speaks English). Parallelize tasks is Settings › Experimental's, for every chat (the owner's
       // of 11-08), read here as the agent's prompt says it (the review of 11-09): no page's
-      // word, which another client never sends and a page that has not heard the switch move sends wrong. None where a
-      // team leads the chat — its lead, a coding agent's too, plans its workers' tasks in parallel already.
-      const sideOn = parallelOn && input?.plan === true && !draftEngine(cfg, modelName, sessionEngineOf(eff), teams, chain.kind === "team").team;
+      // word, which another client never sends and a page that has not heard the switch move sends wrong.
+      const sideOn = parallelOn && input?.plan === true;
       const planAsks = plain && input?.plan === true ? [planAskLine({ off: graphOff, side: sideOn })] : [];
       if (planAsks.length && chain.kind === "team") throw refusal(400, "a team's own chat runs its lead's plan: ask for /plan in its main chat");
       // Where the plan starts from — the time and the graph's rev —, kept on the turn: an answer to a question its agent
@@ -3942,13 +3932,12 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       live.planning = !!planFrom || planHeld;
       // Its tasks calls start nothing, and what they change waits for the person's Approve (11-06).
       if (live.planning) plans?.turn(chain.id, true);
-      // The saved agents and teams the developer's message names, in plain words or with an `@`: its agent may ask,
-      // send or start them while it is their newest (the owner's 10-19 list: "the main agent spawns these when asked in
-      // plain words"; HarnessV4_OneAgent_Plan OA2: teams the same). A turn of Filament's own, an answer or a command
-      // leaves the names of the message before.
+      // The saved agents the developer's message names, in plain words or with an `@`: its agent may ask or start them
+      // while it is their newest (the owner's 10-19 list: "the main agent spawns these when asked in plain words";
+      // HarnessV4_OneAgent_Plan OA2). A turn of Filament's own, an answer or a command leaves the names of the message
+      // before.
       if (plain) {
         subagents?.heard?.(chain.id, typed);
-        if (chain.kind !== "team") besides?.()?.heard(chain.id, typed);
         // A /flow opens its drafting until the developer's next message; any other message closes it (OA3, L26).
         if (chain.kind !== "team") flows?.()?.asked(chain.id, flowing ? typed : null);
       }
@@ -4532,31 +4521,29 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
 
   /**
    * Whom a turn named with an `@` — its message and its notes — and its main agent did not use in it, for its stamp
-   * (HarnessV4_OneAgent_Plan OA-D12): a saved agent it launched or followed up on, or a team it fired, since the turn
-   * began, counts as used. `{ unused: [] }` where it named some and used them all, so a page that reads the turn knows it
+   * (HarnessV4_OneAgent_Plan OA-D12): a saved agent it launched or followed up on since the turn began counts as used. `{ unused: [] }` where it named some and used them all, so a page that reads the turn knows it
    * was counted; nothing where it named none, or the turn was stopped, or ended without its reply.
    * @param {any} chain @param {LiveTurn} live @param {any[]} mine  the turn's archived rows
-   * @returns {{ unused?: { tag?: string, key?: string, name: string }[] }}
+   * @returns {{ unused?: { tag: string, name: string }[] }}
    */
   function unusedOf(chain, live, mine) {
     const named = live.use || [];
     const last = mine.at(-1);
     if (!named.length || live.cancel.signal.aborted || !last?.final_hash || last.meta?.stopped) return {};
     const agents = subagents?.usedSince?.(chain.id, live.startedAt) || new Set();
-    const teams = besides?.()?.usedSince(chain.id, live.startedAt) || new Set();
-    return { unused: named.filter((n) => (n.tag ? !agents.has(n.tag) : !teams.has(String(n.key)))) };
+    return { unused: named.filter((n) => !agents.has(n.tag)) };
   }
 
   /**
-   * A note into a chat's running turn named agents or teams with an `@` (HarnessV4_OneAgent_Plan OA2 case 6): they join
-   * whom the turn named, for its end to say which went unused. A chat with no harness turn running keeps nothing.
-   * @param {string} id @param {readonly { tag?: string, key?: string, name: string }[]} named
+   * A note into a chat's running turn named agents with an `@` (HarnessV4_OneAgent_Plan OA2 case 6): they join whom
+   * the turn named, for its end to say which went unused. A chat with no harness turn running keeps nothing.
+   * @param {string} id @param {readonly { tag: string, name: string }[]} named
    */
   function useInTurn(id, named) {
     const live = liveTurns.get(chainOf(id).id);
     if (!live || !named.length) return;
     const had = live.use || [];
-    live.use = [...had, ...named.filter((n) => !had.some((h) => (n.tag ? h.tag === n.tag : h.key === n.key)))];
+    live.use = [...had, ...named.filter((n) => !had.some((h) => h.tag === n.tag))];
   }
 
   /**
@@ -4632,7 +4619,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // What wakes the agent by itself — not the goal's own round, which this decides —, and the threads its agent
       // started at work, which hold the round until one writes or the last one ends (`goalAfterThreads`).
       const w = waitsOf(chain.id);
-      goalDecided(chain.id, goal, drive, afterTurn(drive, { stopped, reply, waits: w.agents + w.tasks + w.teams > 0 || !!wakeComing?.(chain.id), threads: w.threads > 0, now: now() }), planning);
+      goalDecided(chain.id, goal, drive, afterTurn(drive, { stopped, reply, waits: w.agents + w.tasks + w.results > 0 || !!wakeComing?.(chain.id), threads: w.threads > 0, now: now() }), planning);
     } catch (/** @type {any} */ e) {
       log("warn", `sessions: session ${chain.id}: its goal's next round was not weighed (${e?.message || e})`);
     }
@@ -4692,7 +4679,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       if (!drive || drive.halted || stoppedSince(chain)) return void keepGoalHeld(chainId, false);
       if (threadsWaited(chainId).length) return;
       const w = waitsOf(chainId);
-      goalDecided(chainId, goal, drive, afterTurn(drive, { stopped: false, reply: "", waits: w.agents + w.tasks + w.teams > 0 || !!wakeComing?.(chainId), now: now() }), false);
+      goalDecided(chainId, goal, drive, afterTurn(drive, { stopped: false, reply: "", waits: w.agents + w.tasks + w.results > 0 || !!wakeComing?.(chainId), now: now() }), false);
     } catch (/** @type {any} */ e) {
       log("warn", `sessions: session ${chainId}: its goal's round its threads held was not weighed again (${e?.message || e})`);
     }
@@ -4833,7 +4820,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       const read = runsOnOf(cfg, eff, chain.model);
       if (!read) return null;
       const knobs = switchKnobsOf(eff, chain.model);
-      return { on: read.runsOn, name: read.name, knobs, began: knobs, pending: null, handed: null, soFar: null, moving: null };
+      const backingModel = String(eff?.model?.name || chain.model || "").trim() || null;
+      return { on: read.runsOn, name: read.name, backingModel, knobs, began: knobs, meta: sessionMetaOf(eff), pending: null, handed: null, soFar: null, moving: null };
     } catch (/** @type {any} */ e) {
       log("warn", `sessions: session ${chain.id}: what its turn runs on was not read (${e?.message || e}): a change of its model or effort reaches its next turn`);
       return null;
@@ -4920,7 +4908,11 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       return sw.pending;
     }
     const before = sw.pending;
+    // Persona switches (`model.meta`) take effect at the next turn without blocking subsequent backing model/effort
+    // switches during the running turn; `stickyModel` keeps the running turn's backing model steady on transient health
+    // changes so pure persona switches with unchanged backing model leave `knobs === sw.knobs` (`read = null`).
     const knobs = switchKnobsOf(eff, chain.model);
+    const backingModel = String(eff?.model?.name || chain.model || "").trim() || null;
     const cfg = config.get();
     const read = knobs === sw.knobs ? null : runsOnOf(cfg, eff, chain.model);
     // A level alone keeps the loop's cache where its model takes one inside the conversation (core/effort-marks.js).
@@ -4934,7 +4926,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // model where its window is the one the turn runs in (`otherWindow`).
       const takes = takesOf(cfg, sw);
       const stays = takes && k.kind !== "engine" ? (!k.changed.every((p) => takes.parts.includes(p)) ? takes.why : k.kind === "model" && takes.line ? otherWindow(cfg, eff, sw, read) : null) : null;
-      next = { ...k, id: same ? before.id : ++switchIds, name: read.name, problem: read.problem, follows: same ? before.follows : null, carry: same ? before.carry : null, cannot: same ? before.cannot : null, stays, to: read.runsOn, knobs, set: knobsThatMove(cfg, eff, chain.model, sw.knobs, read), at: same ? before.at : now() };
+      next = { ...k, id: same ? before.id : ++switchIds, name: read.name, backingModel, problem: read.problem, follows: same ? before.follows : null, carry: same ? before.carry : null, cannot: same ? before.cannot : null, stays, to: read.runsOn, knobs, set: knobsThatMove(cfg, eff, chain.model, sw.knobs, read), at: same ? before.at : now() };
     }
     const moved = JSON.stringify(switchView({ ...sw, pending: before })) !== JSON.stringify(switchView({ ...sw, pending: next }));
     sw.pending = next;
@@ -5080,6 +5072,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         if (!sw || !p || p.id !== id || p.kind === "engine") return false;
         sw.on = p.to;
         sw.name = p.name;
+        sw.backingModel = p.backingModel;
         sw.knobs = p.knobs;
         sw.handed = null;
         try {
@@ -6116,12 +6109,13 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const a = archive();
     const starts = a.startedThreads?.(chainId) || [];
     if (!starts.length) return [];
-    const rows = new Map(a.listChains({ ids: starts.map((/** @type {any} */ s) => s.id), archived: "all", limit: starts.length, keys: ["ranOn"] }).map((/** @type {any} */ c) => [String(c.id), c]));
+    const rows = new Map(a.listChains({ ids: starts.map((/** @type {any} */ s) => s.id), archived: "all", limit: starts.length, keys: ["ranOn", "flowBox"] }).map((/** @type {any} */ c) => [String(c.id), c]));
     /** @type {Map<number, { at: number, threads: { id: string, title: string, at: number, on: any, effort: string | null, mode: string | null }[] }>} */
     const byTurn = new Map();
     for (const s of starts) {
       const c = rows.get(s.id);
-      if (!c) continue;
+      // A flow's orchestrator box leaves no inline card in the main chat: the flow's card is where it shows (FL-D10).
+      if (!c || c.meta?.flowBox) continue;
       /** @type {any} */
       let eff = null;
       try {
@@ -6173,7 +6167,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       if (down.includes(String(id))) return false;
       const t = a.chainHead(id);
       if (!t) return false;
-      const thread = { ...t, meta: a.metaOf(t.id, ["paused"]) || {} };
+      const thread = { ...t, meta: a.metaOf(t.id, ["paused", "flowBox"]) || {} };
+      if (thread.meta.flowBox) return false;
       return !!liveOf(thread) || !!waitingNow(thread) || goesOn(waitsOf(String(id), down)) || !!remoteAtWork?.(String(id));
     });
   }
@@ -6214,7 +6209,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const threads = (link.started || []).flatMap((/** @type {string} */ t) => {
       const head = a.chainHead(String(t));
       if (!head) return [];
-      const meta = a.metaOf(head.id, ["paused", "archived", "threadTree", "remoteThread"]) || {};
+      const meta = a.metaOf(head.id, ["paused", "archived", "threadTree", "flowBox", "remoteThread"]) || {};
       const at = { ...head, meta };
       const remote = meta.remoteThread ? (remoteStandIn?.(String(head.id), { rt: meta.remoteThread, archived: !!meta.archived }) ?? null) : null;
       return [
@@ -6222,7 +6217,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
           id: String(head.id),
           title: String(head.title || ""),
           state: remote ? remote.state : waitingNow(at) ? "asks" : liveOf(at) || goesOn(waitsOf(String(head.id))) ? "works" : "rests",
-          branch: typeof meta.threadTree?.branch === "string" ? meta.threadTree.branch : (remote?.branch ?? null),
+          branch: typeof meta.threadTree?.branch === "string" ? meta.threadTree.branch : typeof meta.flowBox?.place?.branch === "string" ? meta.flowBox.place.branch : (remote?.branch ?? null),
           archived: !!meta.archived,
           ...(remote ? { remote } : {}),
         },
@@ -6460,8 +6455,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         // …and the one it sent as a driving goal's next round (core/goal-drive.js), with its round.
         ...(begunBy.get(t) === "goal" && goalRoundOf(t.user) ? { goalRound: goalRoundOf(t.user) } : {}),
         ...(begunBy.get(t) === "sync" ? { synced: true } : {}),
-        // A team beside's result the person sent on (team_v2_plan §5.4), and a team's lead's first message, whose first
-        // block is the main chat's record: the page folds it under What the lead read.
+        // A team beside's result the person sent on (team_v2_plan §5.4), on turns from before Teams became orchestrators:
+        // the page draws it as it was.
         ...(begunBy.get(t) === "beside" && isTeamResult(t.user) ? { teamResult: true } : {}),
         // A flow's end (HarnessV4_Flow_Plan FL-D11): Filament's message, drawn as a team's result is. So is the one that
         // opened the turn a flow started In place (HarnessV4_OneAgent_Plan OA4).
@@ -6482,14 +6477,14 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         // table's `opens`): taken once, while that chat has no turn, so the page offers no way to send it again
         // (r-doors, 11-12: its Retry posted it as the person's message).
         ...(TURN_BY[/** @type {import("../../core/turn-by.js").TurnBy} */ (begunBy.get(t))].opens ? { opening: true } : {}),
-        ...(chain.kind === "team" && Array.isArray(t.user?.content) && isRecordBlock(t.user.content[0]) ? { record: true } : {}),
-        // A flow's team box: its first message carries the flow's hand-off, which the page folds too.
-        ...(chain.kind === "team" && Array.isArray(t.user?.content) && t.user.content.some(isHandoffBlock) ? { handoff: true } : {}),
+        ...((chain.kind === "team" || !!chain.meta?.flowBox) && Array.isArray(t.user?.content) && isRecordBlock(t.user.content[0]) ? { record: true } : {}),
+        // A flow's orchestrator (or legacy team) box: its first message carries the flow's hand-off, which the page folds too.
+        ...((chain.kind === "team" || !!chain.meta?.flowBox) && Array.isArray(t.user?.content) && t.user.content.some(isHandoffBlock) ? { handoff: true } : {}),
         // A hunt's first message carries its range (the plan's p6): Filament's, never the person's words, which the page
         // draws alone.
-        ...(chain.kind === "team" && Array.isArray(t.user?.content) && t.user.content.some(isRangeBlock) ? { range: true } : {}),
-        // The flow's own word to its team box — go on, or sent back from its gate (HarnessV4_Flow_Plan F5): the page draws it as the flow's.
-        ...(chain.kind === "team" && begunBy.get(t) === "flow" ? { flowSaid: true } : {}),
+        ...((chain.kind === "team" || !!chain.meta?.flowBox) && Array.isArray(t.user?.content) && t.user.content.some(isRangeBlock) ? { range: true } : {}),
+        // The flow's own word to its orchestrator (or legacy team) box — go on, or sent back from its gate (HarnessV4_Flow_Plan F5): the page draws it as the flow's.
+        ...((chain.kind === "team" || !!chain.meta?.flowBox) && begunBy.get(t) === "flow" && Array.isArray(t.user?.content) && t.user.content.some(isFlowSaid) ? { flowSaid: true } : {}),
         // It failed: why, in one line and in its fields, and what it had said (HarnessV3-FailurePoints §5.2).
         ...(!t.final && t.meta?.failed && !tryingAgain(t) ? { failed: t.meta.failed } : {}),
         summary: t.summary || null,
@@ -6561,6 +6556,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // and its state there (`remoteStandIn`); its own page says where it runs and offers what it can do from here. The
       // `turns` topic says it again as it moves (`there`).
       ...(chain.meta?.remoteThread ? { remote: remoteStandIn?.(chain.id, { rt: chain.meta.remoteThread, archived: !!chain.meta.archived }) ?? null } : {}),
+      // A team's own chat, kept to read since Teams became orchestrators (`turn` refuses one there): the chat it worked
+      // for, which its page's bar opens.
+      ...(chain.kind === "team" ? { pastTeam: { main: archive().mainOf(chain.id) || null } } : {}),
       // The visuals the session keeps itself (HarnessV4_Visuals_Plan VS-D48): a helper's that no turn launched, each by
       // who drew it and in which exchange; the page fetches one's code as it draws it (`sessionVisual`).
       ...(Array.isArray(chain.meta?.visuals) && chain.meta.visuals.length ? { visuals: chain.meta.visuals.map(({ hash: _hash, ...v }) => v) } : {}),
@@ -6707,6 +6705,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   async function compact(id, { method = null, within = null, way = null, words = "", onEvent = null, onceTurnEnds = false, signal = null, once = null, by = null, sending = false } = {}) {
     const chain = chainOf(id);
     if (!chain.meta?.native) throw clientSessionRefusal(chain, "its client owns the history and compacts it", { fork: false });
+    // A team's own chat is kept to read: its record stays as it was, and no model is asked to fold it.
+    if (chain.kind === "team") throw refusal(409, PAST_TEAM_WORDS, { pastTeam: true });
     if (once && (once.model != null || once.writer != null) && method !== "summary") throw refusal(400, "once (a writer) is a summary's that Filament writes: name the method summary with it");
     if (method != null && !COMPACTION_METHODS.includes(/** @type {any} */ (method))) throw refusal(400, `method must be one of ${COMPACTION_METHODS.join(", ")}`);
     if (way != null && !AGENT_WAYS.includes(/** @type {any} */ (way))) throw refusal(400, `way must be one of ${AGENT_WAYS.join(", ")}`);
@@ -6887,7 +6887,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       const split = !!rest && rest !== fell;
       const turns = adaptForCompose(split ? [...raw, { ...rest, n: Number(cut?.during) + 1 }] : raw, eff, chain, compactions);
       const window = (inner && sessionWindowFor(config.get(), inner, eff.model?.window).tokens) || ASSUMED_WINDOW;
-      return backAfterSummary({ doc: eff, turns, toTurn: split ? Number(cut?.during) : toTurn, head: compactionHead(compactions), root: loopRootOf(chain), window, graph: chain.meta?.graph, teams: leadingTeams(config.get(), chain.kind === "team", teams), kept: graphKept?.(chain.id) ?? null, where: graphWhere ? (crew) => graphWhere(chain.id, crew) : null, open: stillOpen?.lines(chain.id) ?? null, owed: Object.keys(chain.meta?.letters?.asks || {}) });
+      return backAfterSummary({ doc: eff, turns, toTurn: split ? Number(cut?.during) : toTurn, head: compactionHead(compactions), root: loopRootOf(chain), window, graph: chain.meta?.graph, kept: graphKept?.(chain.id) ?? null, where: graphWhere ? () => graphWhere(chain.id) : null, open: stillOpen?.lines(chain.id) ?? null, owed: Object.keys(chain.meta?.letters?.asks || {}) });
     } catch (/** @type {any} */ e) {
       log("warn", `sessions: session ${id}: the block after the agent's own summary was not read (${e?.message || e})`);
       return null;
@@ -7605,7 +7605,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       return w.text;
     };
     /** What comes back after the summary of the turns up to `to` (HarnessV3-AtHome AH-D9 b), read from the loop's folder. */
-    const backAfter = (/** @type {number} */ to) => backAfterSummary({ doc: eff, turns: [...byN.values()], toTurn: to, head: headRow, root: loopRootOf(chain), window: windowTokens, graph: chain.meta?.graph, teams: leadingTeams(config.get(), chain.kind === "team", teams), kept: graphKept?.(chain.id) ?? null, where: graphWhere ? (crew) => graphWhere(chain.id, crew) : null, open: stillOpen?.lines(chain.id) ?? null, owed: Object.keys(chain.meta?.letters?.asks || {}) });
+    const backAfter = (/** @type {number} */ to) => backAfterSummary({ doc: eff, turns: [...byN.values()], toTurn: to, head: headRow, root: loopRootOf(chain), window: windowTokens, graph: chain.meta?.graph, kept: graphKept?.(chain.id) ?? null, where: graphWhere ? () => graphWhere(chain.id) : null, open: stillOpen?.lines(chain.id) ?? null, owed: Object.keys(chain.meta?.letters?.asks || {}) });
     // What the folder holds, read while the summary is written: the block after it says it.
     void stillOpen?.refresh?.(chain.id);
     /** What the next request weighs with this summary and its block standing — composed, not guessed, and nothing written. */
@@ -8116,34 +8116,14 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   }
 
   /**
-   * The full record of a chat a team's lead starts from (team_v2_plan §5.3, TV2-D4): its finished turns as the
-   * composer builds a request from them, compactions as they stand — the fullest form that fits half the lead's
-   * window (§9 Q4), the oldest part left out where none does — then its running turn as far as the run log has it, and
-   * the question it waits on. Local: no model is called, nothing is written.
-   * @param {string} id @param {{ model: string, team: string }} o  `model`: the lead's, whose window it fits
+   * The full record of a chat a flow's box starts from (team_v2_plan §5.3, TV2-D4; core/chat-records.js): its finished
+   * turns as the composer builds a request from them, compactions as they stand — the fullest form that fits half the
+   * box's window (§9 Q4), the oldest part left out where none does — then its running turn as far as the run log has
+   * it, and the question it waits on. Local: no model is called, nothing is written.
+   * @param {string} id @param {{ model: string, box: string }} o  `model`: the box's, whose window it fits; `box`: its name
    */
-  async function recordFor(id, { model, team }) {
-    return (await recordParts(id, { model, team })).text;
-  }
-
-  /**
-   * Blocks a chat's next turn waits for and sets in ahead of the person's words, by chat (`openingAfter`).
-   * @type {Map<string, { block: Promise<any>, taken: () => void }>}
-   */
-  const openings = new Map();
-  /**
-   * A block the chat's next turn waits for before it is sent, set in after its record and a flow's hand-off, ahead of
-   * the person's words (the plan's p6: a hunt's range, read from git as its lead starts, so its fire need not wait):
-   * `block` resolves to it, or to null for none; a stop while it waits stops the turn. → `taken`, which resolves once
-   * a turn holds the chat and waits for it; `drop`, which lets go of one no turn took.
-   * @param {string} id @param {Promise<any>} block
-   */
-  function openingAfter(id, block) {
-    /** @type {() => void} */
-    let taken = () => {};
-    const took = new Promise((r) => (taken = () => r(undefined)));
-    openings.set(id, { block, taken });
-    return { taken: took, drop: () => void (openings.get(id)?.block === block && openings.delete(id)) };
+  async function recordFor(id, { model, box }) {
+    return (await recordParts(id, { model, box })).text;
   }
 
   /**
@@ -8159,29 +8139,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     return resolveRange({ folder: cwdOf(chain) || null, spec, rounds, alone, label });
   }
 
-  /**
-   * What a team's lead would read of a chat, said before Send (the Brief's What its lead reads, team_v2_plan §10 O1):
-   * the record as recordFor builds it, its size, the finished turns it holds and how, the running turn's rounds, a
-   * question waiting, the chat's compactions and the lead's window. Local: no model is called, nothing is written.
-   * @param {string} id @param {{ model: string, team: string }} o
-   */
-  async function recordFacts(id, { model, team }) {
-    const r = await recordParts(id, { model, team });
-    return {
-      text: r.text,
-      tokens: estimateTokens(r.text),
-      turns: r.turns,
-      form: r.form,
-      cut: r.cut,
-      running: r.running ? { rounds: r.running.rounds } : null,
-      waiting: !!r.waiting,
-      compactions: compactionsOf(chainOf(id).id).length,
-      window: r.window,
-    };
-  }
-
-  /** recordFor's parts: the block and what went into it. @param {string} id @param {{ model: string, team: string }} o */
-  async function recordParts(id, { model, team }) {
+  /** recordFor's parts: the block and what went into it. @param {string} id @param {{ model: string, box: string }} o */
+  async function recordParts(id, { model, box }) {
     const chain = chainOf(id);
     const inner = parseAgentModel(String(model || ""))?.model || String(model || "");
     const window = (inner && sessionWindowFor(config.get(), inner, null).tokens) || RECORD_WINDOW;
@@ -8192,10 +8151,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const runRoom = Math.floor(budget / 4);
     const running = runningNow?.text ? { rounds: runningNow.rounds, tools: runningNow.tools, text: estimateTokens(runningNow.text) > runRoom ? `…\n${tailWithinTokens(runningNow.text, runRoom)}` : runningNow.text } : null;
     // Its task graph as it stands now, whole while it has open tasks (g3b, the owner's of 11-09): the turns hold it only
-    // as tasks calls as old as they are. By itself: a lead reads the whole chat, and nothing has to remember to ask. As a
-    // compaction hands it back — what is kept behind its tasks marked, where the main agent stands after it — and, as the
-    // running turn, a quarter of the budget at most, its oldest part left out past it.
-    const whole = openGraphText(chain.meta?.graph, "agent", graphKept?.(chain.id) ?? null, graphWhere?.(chain.id, "agent") ?? null);
+    // as tasks calls as old as they are. By itself: whoever reads the whole chat has it, and nothing has to remember to
+    // ask. As a compaction hands it back — what is kept behind its tasks marked, where the main agent stands after it —
+    // and, as the running turn, a quarter of the budget at most, its oldest part left out past it.
+    const whole = openGraphText(chain.meta?.graph, graphKept?.(chain.id) ?? null, graphWhere?.(chain.id) ?? null);
     const graph = whole && estimateTokens(whole) > runRoom ? `…\n${tailWithinTokens(whole, runRoom)}` : whole;
     const fixed = estimateTokens(`${running?.text || ""}${waiting ? waiting.question + waiting.said : ""}${graph || ""}`) + 600;
     /** @type {{ form: string, text: string, turns: number }} */
@@ -8207,20 +8166,26 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     }
     const cut = estimateTokens(pick.text) + fixed > budget;
     const text = cut ? `…\n${tailWithinTokens(pick.text, Math.max(0, budget - fixed))}` : pick.text;
-    const block = recordBlock({ team, title: chain.title || "", turns: pick.turns, text, form: pick.form, cut, running, waiting: waiting ? { question: waiting.question, said: waiting.said } : null, graph });
+    const block = recordBlock({ box, title: chain.title || "", turns: pick.turns, text, form: pick.form, cut, running, waiting: waiting ? { question: waiting.question, said: waiting.said } : null, graph });
     return { text: block, turns: pick.turns, form: pick.form, cut, running, waiting, window };
   }
 
   /**
-   * A team beside's chat as its card reads it (team_v2_plan §5.3): whether a turn holds it, whether a question waits
-   * for the person, and its newest turn — its reply's words where it ended with one, and whether a restart or a clean
-   * stop cut it (the start marks a team's turn either cut, resume-cut.js `resumePlan`). A main chat's too, as a flow
-   * it drives In place reads its turn's end (HarnessV4_OneAgent_Plan OA4): whether it failed and why, and whether the
-   * person stopped it. A turn failed with no reply: the failure it kept with its work, or — one that failed before it
-   * did any — its newest request's, which its facts keep as the page reads it.
-   * A team's card is looked at again as its workers move: the chat's head and the two keys of its meta read here
-   * (its parked question, its last stop), and its newest turn alone. `turns`, how many it has, is counted where it is
-   * read.
+   * What a chat has spent, in dollars, as its usage counts it (services/spend.js `usageOf`): a flow's box's, read as
+   * its flow's card is drawn (flow-runner.js `usdOf`). @param {string} id @returns {number}
+   */
+  function spentOf(id) {
+    return usageOf(chainOf(id)).usd;
+  }
+  /**
+   * A flow box's chat as its flow reads it (app/flow-runner.js): whether a turn holds it, whether a question waits for
+   * the person, and its newest turn — its reply's words where it ended with one, and whether a restart or a clean stop
+   * cut it (resume-cut.js `resumePlan`). A main chat's too, as a flow it drives In place reads its turn's end
+   * (HarnessV4_OneAgent_Plan OA4): whether it failed and why, and whether the person stopped it. A turn failed with no
+   * reply: the failure it kept with its work, or — one that failed before it did any — its newest request's, which its
+   * facts keep as the page reads it. It is read again as the flow moves: the chat's head and the two keys of its meta
+   * read here (its parked question, its last stop), and its newest turn alone. `turns`, how many it has, is counted
+   * where it is read.
    * @param {string} id
    */
   function besideFacts(id) {
@@ -8251,35 +8216,6 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         : null,
     };
     return lazy(facts, "turns", () => a.turnOutline(chain.id).length);
-  }
-
-  /**
-   * Where a chat's lead is now, for a team's board on its main chat's Teams tab (team_v2_plan §10 O2): read off its
-   * running turn's run log (`leadNow`) — its rounds, its newest words, its newest round's calls — with what the chat
-   * has spent; with no turn running, its newest turn's reply as its words. Local: nothing is written.
-   * @param {string} id
-   * @returns {{ running: boolean, rounds: number, words: string, calls: { name: string, subject: string, open: boolean }[], startedAt: number | null, usd: number }}
-   */
-  function leadFacts(id) {
-    const chain = chainOf(id);
-    const usd = usageOf(chain).usd;
-    const log = /** @type {any} */ (runs);
-    const live = liveRunOf(chain);
-    if (live && log?.events) return { running: true, ...leadNow(eventsOf(log, live.id)), startedAt: Number(live.startedAt) || null, usd };
-    const last = archive().turnBodies(chain.id, { last: 1 })[0] || null;
-    const text = last?.final ? textOfMessage(last.final).trim() : "";
-    return { running: false, rounds: 0, words: text.length > LEAD_WORDS_CHARS ? `…${text.slice(-LEAD_WORDS_CHARS)}` : text, calls: [], startedAt: null, usd };
-  }
-
-  /**
-   * A team beside fired, or its result in (team_v2_plan §5.4): recorded on its main chat with the turn it follows, so
-   * the transcript draws its card there — now and after a restart. The newest TEAM_MARKS are kept.
-   * @param {string} id @param {{ event: "fired" | "result", id: string, at: number }} mark
-   */
-  function teamMark(id, mark) {
-    const chain = chainOf(id);
-    const a = archive();
-    return a.appendMeta(chain.id, "teamMarks", { ...mark, afterTurn: a.newestTurnN(chain.id) }, TEAM_MARKS);
   }
 
   /**
@@ -8564,15 +8500,12 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     handedChanges,
     windowView,
     recordFor,
-    recordFacts,
     huntRange,
-    openingAfter,
     besideFacts,
+    spentOf,
     turnRead,
     wakeOf,
     turnPatch,
-    leadFacts,
-    teamMark,
     sinceMessage,
     /**
      * Whether a question the session's turn paused on waits for the person's answer (`askingNow`), watched for its lapse

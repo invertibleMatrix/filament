@@ -706,71 +706,18 @@ describe("each chat's browser", () => {
     assert.equal(browsers.allowed("c1", "localhost"), true, "the chat's, whoever asked");
   });
 
-  const HUNTERS = { key: "hunters", name: "Hunters" };
-  const SCOUTS = { key: "scouts", name: "Scouts" };
-
-  // (fails before: yes — the bug hunt of 10-30, LOOP-2: every yes was kept for the chat, a team's lead's among them)
-  test("a site's yes: the developer's holds for every agent of the chat, a team's lead's for that team's workers alone; the pane says whose, and Forget takes both back", async () => {
+  // (fails before: yes — the bug hunt of 10-30, LOOP-2, kept as Teams went: a site's yes, whoever it was said to, is the chat's)
+  test("a site's yes holds for every agent of the chat, the developer's to the chat or to one of its sub-agents; the pane lists it, and Forget takes it back", async () => {
     const browsers = createBrowsers({ host: perTab().host });
-    browsers.allow("c1", "shop.test", HUNTERS);
-    assert.deepEqual([browsers.allowed("c1", "shop.test", HUNTERS), browsers.allowed("c1", "shop.test", SCOUTS), browsers.allowed("c1", "shop.test")], [true, false, false]);
     browsers.allow("c1", "docs.test");
-    assert.deepEqual([browsers.allowed("c1", "docs.test", HUNTERS), browsers.allowed("c1", "docs.test", SCOUTS), browsers.allowed("c1", "docs.test")], [true, true, true]);
-    // An agent in no team keeps a lead's yes for nobody; the developer's for the chat.
-    const helper = browsers.forAgent("c1", { id: "sa_9", name: "Helper" }, null);
-    helper.allow("pay.test", true);
-    assert.deepEqual([browsers.allowed("c1", "pay.test"), browsers.allowed("c1", "pay.test", HUNTERS)], [false, false]);
+    const helper = browsers.forAgent("c1", { id: "sa_9", name: "Helper" });
+    assert.deepEqual([browsers.allowed("c1", "docs.test"), helper.allowed("docs.test")], [true, true]);
     helper.allow("pay.test");
-    assert.equal(browsers.allowed("c1", "pay.test", SCOUTS), true);
-    const st = await browsers.stateOf("c1");
-    assert.deepEqual([st.sites, st.teamSites], [["docs.test", "pay.test"], [{ site: "shop.test", team: "Hunters" }]]);
-    assert.deepEqual(await browsers.person("c1", { act: "forbid", site: "shop.test" }), { ok: true });
-    assert.equal(browsers.allowed("c1", "shop.test", HUNTERS), false, "Forget takes a lead's yes back too");
-    assert.deepEqual((await browsers.stateOf("c1")).teamSites, []);
-  });
-
-  // (fails before: yes — the bug hunt of 10-30, LOOP-2: a team's lead's yes to its worker's act was kept for the chat, so
-  // the main agent — the lead itself — and every other agent of it acted on the site unasked)
-  test("a team's worker on Filament's loop: its lead's yes to an act runs it and holds for that team's workers alone", async () => {
-    const browsers = createBrowsers({ host: perTab().host });
-    /** @type {string[]} */
-    const ran = [];
-    /** @type {string[]} */
-    const asked = [];
-    let n = 0;
-    const out = await runAgentTurn(/** @type {any} */ ({
-      model: "m",
-      messages: [{ role: "user", content: "sign in" }],
-      system: "s",
-      tools: toolSetFor({ delegateRead: false, browser: true }),
-      modeNow: () => "edit",
-      root: tmpdir(),
-      readerModel: "",
-      maxTokens: 100,
-      unattended: "worker",
-      asker: async (/** @type {any} */ q) => (asked.push(q.question), { text: "yes", allow: true, by: "lead" }),
-      // The worker's tab is on the shop's sign-in page.
-      browser: { ...browsers.forAgent("c1", { id: "sa_1", name: "Tester" }, HUNTERS), page: () => "https://shop.test/login" },
-      call: async () => ({ ok: true, status: 200, json: { content: n++ === 0 ? [{ type: "tool_use", id: "b1", name: "browser", input: CLICK }] : [{ type: "text", text: "Done." }], usage: { input_tokens: 10, output_tokens: 5 } }, id: null }),
-      costOf: () => 0,
-      runHand: async (/** @type {string} */ name) => (ran.push(name), "clicked"),
-      delegateRead: null,
-      mailbox: null,
-      permissions: null,
-      tree: null,
-      onEvent: () => {},
-      previewChars: 0,
-      sink: { blocks: 0, text() {}, thinking() {}, signThinking() {}, endBlock() {}, count() { return 0; } },
-      signal: null,
-      resume: null,
-    }));
-    assert.deepEqual(ran, ["browser"], "its lead's yes ran the click");
-    // Its question, which the developer and its lead may each answer, says what each one's yes holds for.
-    assert.deepEqual(asked.map((q) => q.match(/An allow holds .*? \(/)?.[0]), ["An allow holds for the rest of this chat — yours for every agent of it, my lead's for the Hunters team's workers alone ("]);
-    assert.equal(browsers.allowed("c1", "shop.test"), false, "no yes for the chat: its main agent, the lead, still asks");
-    assert.equal(browsers.allowed("c1", "shop.test", SCOUTS), false, "nor for another team's workers");
-    assert.equal(browsers.allowed("c1", "shop.test", HUNTERS), true, "the team's workers act there unasked");
-    assert.ok(out.notes.includes("agent: the browser may act on shop.test for the rest of this chat, for its team's workers — its lead said yes"), out.notes.join("\n"));
+    assert.equal(browsers.allowed("c1", "pay.test"), true, "a yes to a sub-agent's act holds for the chat");
+    assert.deepEqual((await browsers.stateOf("c1")).sites, ["docs.test", "pay.test"]);
+    assert.deepEqual(await browsers.person("c1", { act: "forbid", site: "pay.test" }), { ok: true });
+    assert.deepEqual([browsers.allowed("c1", "pay.test"), helper.allowed("pay.test")], [false, false], "Forget takes it back for every agent");
+    assert.deepEqual((await browsers.stateOf("c1")).sites, ["docs.test"]);
   });
 
   // (fails before: yes — AT-D5)
@@ -827,7 +774,7 @@ describe("each chat's browser", () => {
 
   /** Filament's own tools over the chats' browsers. @param {any} browsers */
   const ownTools = (browsers) =>
-    createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: createAgentTurns(), subagents: () => null, membersOf: () => null, browsers: () => browsers });
+    createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: createAgentTurns(), subagents: () => null, browsers: () => browsers });
   const CLICK = { action: "click", ref: "e3" };
 
   // (fails before: yes — the owner's words of 10-23: a coding agent had no browser, Filament's server offered none)
@@ -877,43 +824,6 @@ describe("each chat's browser", () => {
     assert.deepEqual(await tools.call("browser", { action: "snapshot" }, ctx({ permit: null })), { text: "Not run: no turn of this chat runs now to judge the call.", isError: true });
   });
 
-  // (fails before: yes — the bug hunt of 10-30, LOOP-2: a coding agent's worker's act its lead said yes to was kept for the
-  // chat, as the person's yes is)
-  test("a coding agent's: a team's worker's act its lead said yes to holds for that team's workers alone; the person's yes for the chat", async () => {
-    const browsers = createBrowsers({ host: perTab().host });
-    const tools = ownTools(browsers);
-    /** @type {{ asked: boolean, by?: "lead" }} */
-    let yes = { asked: true, by: "lead" };
-    const tester = { id: "sa_1", exchange: 1, name: "Tester", team: HUNTERS };
-    /** @param {any} [o] @returns {any} */
-    const ctx = (o = {}) => ({ cwd: ".", upstream: "claude", chain: "c1", turn: "t1", graph: false, browser: true, permit: async () => yes, judgeNow: () => "run", by: tester, ...o });
-    await tools.call("browser", { action: "navigate", url: "https://shop.test/login" }, ctx());
-    await tools.call("browser", CLICK, ctx());
-    assert.equal(browsers.allowed("c1", "shop.test"), false, "no yes for the chat");
-    assert.equal(browsers.allowed("c1", "shop.test", HUNTERS), true, "its team's workers act there unasked");
-    // A lead's yes to an agent in no team holds for nobody; the person's holds for the chat.
-    const helper = { id: "sa_2", exchange: 1, name: "Helper" };
-    await tools.call("browser", { action: "navigate", url: "https://pay.test/" }, ctx({ by: helper }));
-    await tools.call("browser", CLICK, ctx({ by: helper }));
-    assert.deepEqual([browsers.allowed("c1", "pay.test"), browsers.allowed("c1", "pay.test", HUNTERS)], [false, false]);
-    yes = { asked: true };
-    await tools.call("browser", CLICK, ctx({ by: helper }));
-    assert.equal(browsers.allowed("c1", "pay.test"), true);
-  });
-
-  // (fails before: yes — the bug hunt of 10-30, LOOP-2: the bridge said a yes ran it, not whose)
-  test("a coding agent's call its worker's lead said yes to is said so by the bridge, apart from the person's", async () => {
-    const tb = new TurnBridge();
-    const calls = [{ name: "browser", input: { ...CLICK, page: "https://shop.test/login" } }];
-    /** @type {any} */
-    let by = "lead";
-    const turn = /** @type {any} */ ({ done: false, conv: { cwd: "." }, emit: () => {}, sayer: () => () => {}, permits: createAgentPermits({ rules: [], modeNow: () => "edit", learned: null }) });
-    /** @type {any} */ (tb).askPerson = async () => ({ outcome: "answered", answers: { permission: { chosen: ["allow"] } }, ...(by ? { by } : {}) });
-    assert.deepEqual(await tb.permitCalls(turn, { id: "claude" }, calls, "use the browser: click e3"), { asked: true, by: "lead" });
-    by = null;
-    assert.deepEqual(await tb.permitCalls(turn, { id: "claude" }, calls, "use the browser: click e3"), { asked: true });
-  });
-
   // (fails before: yes — AT-D7: the generic gate judged a coding agent's browser call, a look asked as a click did)
   test("the chat's switch judges a coding agent's browser call as the loop's gate does: looking runs, acting is refused in read-only, asks once a site in Edit", () => {
     const yes = new Set(["localhost"]);
@@ -928,17 +838,6 @@ describe("each chat's browser", () => {
     assert.equal(at("auto").judge(call(CLICK), ".").verdict, "run");
     assert.equal(at("edit").allowed(call(CLICK), ".").verdict, "run", "the person's yes runs it");
     assert.equal(at("read-only").allowed(call(CLICK), ".").verdict, "refuse");
-    // A team's worker's question says its lead's yes holds for its team's workers alone (the bug hunt of 10-30, LOOP-2).
-    const worker = createAgentPermits({ rules: [], modeNow: () => "edit", learned: null, browserAllowed: () => false, browserTeam: HUNTERS }).judge(call(CLICK), ".");
-    assert.match(String(worker.question), /^May I act on shop\.test in the browser\? First: click e3\. An allow holds for the rest of this chat — yours for every agent of it, my lead's for the Hunters team's workers alone \(the Browser pane's ⋯ takes either back\);/);
-  });
-
-  // (fails before: yes — the E27 hunt of 10-23: the plan's hold counted no browser act, and a held worker's click went to the card)
-  test("a worker whose plan waits for its lead's review acts on no page: its browser only looks", () => {
-    const p = createAgentPermits({ rules: [], modeNow: () => "auto", learned: null, held: () => true });
-    assert.equal(p.judge([{ name: "browser", input: { ...CLICK, page: "https://shop.test/" } }], ".").verdict, "refuse");
-    assert.equal(p.judge([{ name: "browser", input: { action: "batch", steps: [{ action: "navigate", url: "https://shop.test/" }, CLICK] } }], ".").verdict, "refuse");
-    assert.equal(p.judge([{ name: "browser", input: { action: "snapshot", page: "https://shop.test/" } }], ".").verdict, "run");
   });
 
   test("a coding agent's call with no turn of the chat to judge it is refused; the card where the switch asks, its yes said as asked", async () => {
@@ -1137,7 +1036,7 @@ describe("each chat's browser", () => {
     const app = perTab();
     const browsers = createBrowsers({ host: app.host });
     let on = false;
-    const tools = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: createAgentTurns(), subagents: () => null, membersOf: () => null, browsers: () => browsers, browserOn: () => on });
+    const tools = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: createAgentTurns(), subagents: () => null, browsers: () => browsers, browserOn: () => on });
     /** @param {any} [o] @returns {any} */
     const ctx = (o = {}) => ({ cwd: ".", upstream: "claude", chain: "c1", turn: "t1", graph: false, browser: true, permit: async () => ({ asked: false }), judgeNow: () => "run", ...o });
     assert.deepEqual(await tools.call("browser", { action: "snapshot" }, ctx()), { text: "Not run: the person switched the browser off for this chat. Carry on without it.", isError: true });

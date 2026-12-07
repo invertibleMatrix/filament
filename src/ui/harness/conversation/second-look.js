@@ -15,7 +15,7 @@ import { routeFor } from "../lib/router.js";
 import { holdJump } from "../settings/search.js";
 import { lookAnswer, lookLine, lookTime, readingWords, roundText } from "../lib/second-look.js";
 import { state } from "../state.js";
-import { agentsPage } from "../../lib/teams-on.js";
+import { AGENTS_PAGE } from "../../lib/agents-page.js";
 
 /** Library's agents page, the Reviewer's card lit: where its model — every look's, where none is chosen — is set. */
 export const openReviewerCard = () => {
@@ -71,7 +71,7 @@ export function secondLookView(look, o = {}) {
     asked.hidden = !asked.hidden;
     toggle.setAttribute("aria-expanded", asked.hidden ? "false" : "true");
   });
-  const card = mk("button", { class: "slk-link slk-card", type: "button", title: `${agentsPage(state.config)}: the model every second look runs on, where you choose none` }, "The Reviewer's card");
+  const card = mk("button", { class: "slk-link slk-card", type: "button", title: `${AGENTS_PAGE}: the model every second look runs on, where you choose none` }, "The Reviewer's card");
   card.addEventListener("click", () => openCard());
   const meta = mk("div", { class: "slk-meta" }, on, mk("span", { class: "slk-sep", "aria-hidden": "true" }, "·"), toggle, mk("span", { class: "slk-sep", "aria-hidden": "true" }, "·"), card);
   meta.hidden = true;

@@ -7,6 +7,7 @@
 import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { FLOW_LIMITS } from "../core/flow.js";
+import { boxFromTeam } from "../core/legacy-teams.js";
 
 /** A chat's id as a file's name: nothing but letters, digits, dashes and underscores. @param {string} chainId */
 const fileName = (chainId) => `${String(chainId).replace(/[^A-Za-z0-9_-]/g, "_")}.json`;
@@ -14,9 +15,11 @@ const fileName = (chainId) => `${String(chainId).replace(/[^A-Za-z0-9_-]/g, "_")
 const closed = (f) => f?.state === "done" || f?.state === "stopped";
 
 /**
- * @param {{ dir: string | null, log?: (level: string, msg: string) => void }} o  `dir`: Filament's data folder's `flows`
+ * @param {{ dir: string | null, log?: (level: string, msg: string) => void, movedTeams?: () => Readonly<Record<string, string>> | null }} o
+ *   `dir`: Filament's data folder's `flows`; `movedTeams`: each team key by the orchestrator it moved onto
+ *   (app/teams-moved.js), which a box an older Filament kept as a team's runs
  */
-export function createFlowStore({ dir, log = () => {} }) {
+export function createFlowStore({ dir, log = () => {}, movedTeams = () => null }) {
   /** Each chat's flows, oldest first, as last written. @type {Map<string, import("../core/flow.js").Flow[]>} */
   const held = new Map();
 
@@ -30,7 +33,16 @@ export function createFlowStore({ dir, log = () => {} }) {
     if (dir)
       try {
         const j = JSON.parse(readFileSync(join(dir, fileName(id)), "utf8"));
-        flows = Array.isArray(j?.flows) ? j.flows.filter((/** @type {any} */ f) => f && typeof f.id === "string" && Array.isArray(f.steps)) : [];
+        flows = Array.isArray(j?.flows)
+          ? j.flows
+            .filter((/** @type {any} */ f) => f && typeof f.id === "string" && Array.isArray(f.steps))
+            .map((/** @type {any} */ f) => {
+              // A box an older Filament kept as a team's: an orchestrator's box (core/legacy-teams.js `boxFromTeam`).
+              const moved = movedTeams();
+              for (const s of f.steps) if (Array.isArray(s?.boxes)) for (const b of s.boxes) boxFromTeam(b, moved);
+              return f;
+            })
+          : [];
       } catch (/** @type {any} */ e) {
         if (e?.code !== "ENOENT") log("warn", `flows: ${id}'s flows could not be read (${e?.message || e}); it starts with none`);
       }

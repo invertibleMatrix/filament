@@ -2,59 +2,46 @@
 // The session's views (HarnessV3-Views VW-D1): the tabs in the conversation's header and the views they bring — Chat,
 // the transcript itself; Overview (overview.js, proposal_ux §4.6), everything about the chat as widgets, with no dock
 // (it has no box: a widget's back changes what it owns), its tab shown only while it is on screen and half a minute
-// after — the dashboard button under the box brings it (`overviewShown`, the owner's of 10-30); Plan (plan.js); and Team (team.js), who works on the session — each a view of its own in the
-// conversation's frame with the dock under it, so the developer talks to the agent from any; and Sub Agents (side.js,
-// HarnessV4_Tasks E15 step 5, U12), every agent that works for the session, which has a box of its own and no dock
-// (AG-100). Each chat keeps the view it shows (`chat.viewTab`), and its address carries it (router.js); a chat with no
-// session yet is the conversation alone. The Plan tab shows while the session has a task graph with tasks in it, and
-// while its view is on screen, never taken from under you (`planShown`; the owner's words of
-// 10-18: "it should not be visible unless there is a task with task graph running"). The Team tab was in every chat with
-// a session (team_v2_plan TV2-D1); since
-// HarnessV4_Tasks U13-D5 (10-20) it is the Agents tab's: a team is a row there with its crew under it, its pane the Team
-// view (`paint(chat, focus)`), and the Teams row at the list's foot is where the chat is handed to one. The `team`
-// address and every way in that named it — the band's "its workers are on the Agents tab", a worker's card, Show Team — open
-// the Agents tab on the team's row; the dock shows under the team in charge, as it did under its tab. The tabs say what
-// changes out of sight: the Plan tab counts what is open, the Agents tab what works for the chat or needs you — your
-// agents, a team's crew, the lead in charge, the teams on the side (`agentsBadge`) — else the answers you have not
-// opened (AG-107), and the Chat tab, while another view shows, wears a dot when the agent waits for an answer (orange) or works (blue). The
-// Team view's tasks still to come are the Plan view's graph's, and each opens there. A pane popped out of the right bar
-// (HarnessV4_DesignPass_Plan UX10) is a view too, `pane:<its tab>`, its tab after Plan, in any chat — a session or not;
-// the pane host draws it (`top`), full size, and its tab's × puts it back. The Plan goes the other way too (E41 P4,
-// D12): Beside the chat puts its page in the right bar as a pane (`planPane`), and the Plan tab, or that pane's own
-// button, takes it back — one place at a time. The message box is not under it (the owner's
-// word of 10-24): what waits for you is, and words going to the box bring Chat (views.css; app.js `toBox`). Its address is the
-// chat's, and a reload opens the chat on Chat with the panes still on top. The run's events come dozens a second: a
-// pulse gathers them into one repaint of the tabs and the view on screen, and while the Team view or the Sub Agents
+// after — the dashboard button under the box brings it (`overviewShown`, the owner's of 10-30); Plan (plan.js), with the
+// dock under it, so the developer talks to the agent from it; and Agents (side.js, HarnessV4_Tasks E15 step 5, U12),
+// every agent that works for the session and each flow beside it, which has a box of its own and no dock (AG-100). Each
+// chat keeps the view it shows (`chat.viewTab`), and its address carries it (router.js); a chat with no session yet is
+// the conversation alone. The Plan tab shows while the session has a task graph with tasks in it, and while its view
+// is on screen, never taken from under you (`planShown`; the owner's words of 10-18: "it should not be visible unless
+// there is a task with task graph running"). A flow's row on the Agents tab shows the flow's pane, and the row of your
+// agent's own work its picture (`parts`); the Team view that held them went with Teams (the plan's p8), its address now
+// the Agents tab's (router.js). The tabs say what changes out of sight: the Plan tab counts what is open, the Agents tab
+// what works for the chat or needs you — your agents, the flows (`agentsBadge`) — else the answers you have not opened
+// (AG-107), and the Chat tab, while another view shows, wears a dot when the agent waits for an answer (orange) or works
+// (blue). A pane popped out of the right bar (HarnessV4_DesignPass_Plan UX10) is a view too, `pane:<its tab>`, its tab
+// after Plan, in any chat — a session or not; the pane host draws it (`top`), full size, and its tab's × puts it back.
+// The Plan goes the other way too (E41 P4, D12): Beside the chat puts its page in the right bar as a pane
+// (`planPane`), and the Plan tab, or that pane's own button, takes it back — one place at a time. The message box is not
+// under it (the owner's word of 10-24): what waits for you is, and words going to the box bring Chat (views.css; app.js
+// `toBox`). Its address is the chat's, and a reload opens the chat on Chat with the panes still on top. The run's events
+// come dozens a second: a pulse gathers them into one repaint of the tabs and the view on screen, and while the Agents
 // view shows work running, the pulses go on, so its clocks move.
-import { h } from "../../lib/dom.js";
+import { h, placeChildren } from "../../lib/dom.js";
 import { VIEWS } from "../lib/router.js";
-import { asksYou, leadingTeam, ownLast, teamBadge } from "../lib/team.js";
-import { TEAM_CHARGE, TEAM_HOME, agentsBadge, isTeamItem, mineAtWork, selfTeamItem, teamItems } from "../lib/side.js";
-import { FLOW_HOME, flowOfItem, flowRow, isFlowTeam, needsYou } from "../lib/flow.js";
+import { agentsBadge, mineAtWork } from "../lib/side.js";
+import { FLOW_HOME, flowOfItem, flowRow, needsYou } from "../lib/flow.js";
 import { WORK_ITEM } from "../lib/agent-work.js";
 import { comboOf } from "../shortcuts.js";
 import { viewTabs } from "./tabs.js";
-import { chooseTask, graphOf, planAtWork, planBadge, planNow, renderPlan } from "./plan.js";
+import { graphOf, planAtWork, planBadge, planNow, renderPlan } from "./plan.js";
 import { createPlanPeek } from "./plan-peek.js";
 import { keepingFocus } from "../lib/keep-focus.js";
-import { createTeamView } from "./team.js";
 import { createSideView } from "./side.js";
 import { newestOnRecord } from "../conversation/history.js";
-import { state } from "../state.js";
-import { teamsOn } from "../../lib/teams-on.js";
 
 /** Each view's tab: its word, glyph and line, and the shortcut that brings it. @type {Record<string, { label: string, icon: string, tip: string, shortcut: string }>} */
 const TABS = {
   chat: { label: "Chat", icon: "messageSquare", tip: "The conversation", shortcut: "view-chat" },
   overview: { label: "Overview", icon: "layoutDashboard", tip: "Everything about this chat: what it is doing, what it has used, and how it is set up", shortcut: "view-overview" },
   plan: { label: "Plan", icon: "listTodo", tip: "The plan: the task graph and the checklist", shortcut: "view-plan" },
-  // Its tab is the Agents tab's since U13-D5: never shown, its address kept.
-  team: { label: "Teams", icon: "users", tip: "Teams: a lead and its workers, on the side of this chat or in charge of it", shortcut: "view-team" },
-  // Sub Agents, the owner's name of 10-18 (HarnessV4_Tasks U12-D1), and the Teams tab, made one (U13-D5); its id and address stay `side`.
-  side: { label: "Agents", icon: "users", tip: "Everyone working for this chat: whom you asked, the jobs given, the teams in charge or on the side, those on their own", shortcut: "view-side" },
+  // Sub Agents, the owner's name of 10-18 (HarnessV4_Tasks U12-D1); its id and address stay `side`.
+  side: { label: "Agents", icon: "users", tip: "Everyone working for this chat: whom you asked, the jobs given, its flows, those on their own", shortcut: "view-side" },
 };
-/** The Agents tab's words while Settings › Experimental's Teams switch is off (src/ui/lib/teams-on.js). */
-const SIDE_TIP_ALONE = "Everyone working for this chat: whom you asked, the jobs given, those on their own";
 
 /** How long a pulse gathers the run's events before the views repaint, ms. */
 const PULSE_MS = 1200;
@@ -74,9 +61,9 @@ export const topOf = (id) => (typeof id === "string" && id.startsWith(TOP_VIEW) 
 
 /**
  * The view a chat shows: a pane on top while it shows one (in any chat; the host keeps it to the panes on top), its own
- * while it has a session, else the conversation; the Teams view's is the Agents tab's. @param {any} chat
+ * while it has a session, else the conversation. @param {any} chat
  */
-export const viewOf = (chat) => (topOf(chat?.viewTab) ? chat.viewTab : chat?.chainId && VIEWS.includes(chat.viewTab) ? (chat.viewTab === "team" ? "side" : chat.viewTab) : "chat");
+export const viewOf = (chat) => (topOf(chat?.viewTab) ? chat.viewTab : chat?.chainId && VIEWS.includes(chat.viewTab) ? chat.viewTab : "chat");
 
 /**
  * Whether the Plan tab shows: while the Plan view is on screen, and while the session has a task graph with tasks in it
@@ -85,20 +72,6 @@ export const viewOf = (chat) => (topOf(chat?.viewTab) ? chat.viewTab : chat?.cha
  * @param {any} chat @param {any} graph  the graph as the Plan view draws it, or null
  */
 export const planShown = (chat, graph) => viewOf(chat) === "plan" || (Array.isArray(graph?.tasks) && graph.tasks.length > 0);
-
-/**
- * Whether the Team tab shows: never since U13-D5 — a team is the Agents tab's row, and its Teams row is where the chat is
- * handed to one, in every chat with a session (team_v2_plan TV2-D1, the owner's words of 10-19: "bring the team tab back
- * so that session can be handed off right from that tab").
- * @param {any} _chat
- */
-export const teamShown = (_chat) => false;
-
-/**
- * What a team's row asks of the Team view, by its id: a flow's row and the Flows row are the flow pane's; your agent's
- * own work, its picture's (HarnessV4_OneAgent_Plan L47). @param {string} id
- */
-const focusOf = (id) => (id === WORK_ITEM ? "work" : id === FLOW_HOME || flowOfItem(id) ? `flow:${id}` : id === TEAM_CHARGE ? "charge" : id === TEAM_HOME ? "home" : id.startsWith("team:side:") ? `side:${id.slice(10)}` : "");
 
 /**
  * What the Chat tab says while another view shows: the newest turn waits for the developer's answer, or the agent
@@ -111,10 +84,20 @@ export function chatBadge(chat) {
 }
 
 /**
+ * What the Agents tab's flows and the Plan page read of the host: the session's agents (`rows`), a failed task of the
+ * graph sent back (`sendBack`), the chat's flows (`flows`), the pane a flow's row shows (`flow`, views/flow.js
+ * `createFlowPane`) and the picture of your agent's own work drawn as a flow (`work`, HarnessV4_OneAgent_Plan L47): its
+ * row's words while it sent any.
+ * @typedef {{ rows: () => import("../lib/subagents.js").SubagentRow[], sendBack: (task: string, fresh: boolean) => void,
+ *   flows?: () => import("../lib/flow.js").Flow[], flow?: { el: any, paint: (chat: any, id: string) => void },
+ *   work?: { el: any, paint: (chat: any) => void, row: () => import("../lib/agent-work.js").WorkRow | null } }} PartsIO
+ */
+
+/**
  * @param {{ frame: any, slot: any, overview: { el: any, setShown: (on: boolean) => void, paint: () => void }, openAgent: (id: string) => void,
  *   reviewAgent?: ((id: string) => void) | null, opening?: ((chat: any) => boolean) | null,
  *   openRunLog: () => void, onShow: (chat: any) => void, loadRun: (turn: any) => Promise<void>,
- *   team: Omit<import("./team.js").TeamIO, "graph" | "openTask">, side: import("./side.js").SideIO, mk?: typeof h,
+ *   parts: PartsIO, side: import("./side.js").SideIO, mk?: typeof h,
  *   place?: (parent: any, wanted: any[]) => void, drawIn?: (parent: any, nodes: any[]) => void, modelSelect?: any,
  *   api?: (path: string) => Promise<any>,
  *   later?: (fn: () => void, ms: number) => void, onPainted?: (chat: any) => void,
@@ -136,8 +119,8 @@ export function chatBadge(chat) {
  *   `frame` the conversation's frame, `slot` the header's place for the tabs; `overview` the Overview page (overview.js),
  *   shown and painted while its tab is on; `onShow` hears a switch (the address
  *   follows it); `loadRun` reads an earlier turn's run onto it, resolving once it is read or failed (the transcript's
- *   own reader); `team` what the Team view reads and does, but for the graph's tasks, which are the host's; `side`
- *   what the Sub Agents view reads and does; `hunt` starts a Reviewer hunting a done task of the Plan view's graph
+ *   own reader); `parts` what the Agents tab's flows and the Plan page read (`PartsIO`); `side` what the Agents view
+ *   reads and does; `hunt` starts a Reviewer hunting a done task of the Plan view's graph
  *   (HarnessV4_DesignPass_Plan UX9); `top` the panes popped out on top (UX10), the pane host's; `onPainted` hears
  *   each paint of the tabs' badges, with its chat, so what shows the plan the Plan tab counts (the status capsule)
  *   paints with it; `opening` says a chat's transcript is on its way — the session's answer is asked for once it has
@@ -169,75 +152,32 @@ export function createViews(o) {
   /** Whether a chat's transcript is on its way: the session's answer waits for it (plan.js `viewsAnswer`). @param {any} c */
   const held = (c) => !!o.opening?.(c);
   const planEl = mk("div", { class: "vw vw-plan", role: "tabpanel", "aria-label": "Plan" });
-  const team = createTeamView({
-    ...o.team,
-    graph: () => graphOf(chat, { api: o.api, onLand: drawTeam, held: held(chat) }),
-    openTask: (id) => {
-      chooseTask(chat, id);
-      show("plan");
-    },
-  }, { h: mk, ...(o.place ? { place: o.place } : {}), ...(o.drawIn ? { drawIn: o.drawIn } : {}), later });
-  /**
-   * The teams beside this chat, as the Team view reads them: a flow's team box is the flow's row's (HarnessV4_Flow_Plan
-   * F5). While Settings › Experimental's Teams switch is off (src/ui/lib/teams-on.js) one shows while it works or asks,
-   * and goes once it is done: its result card in the conversation still opens it.
-   */
-  const besides = () => (o.team.beside?.main?.() ? [] : (o.team.beside?.rows() || []).filter((r) => !isFlowTeam(r) && (teamsOn(state.config) || r.state === "working" || r.state === "asking")));
-  /** The chat's flows: none in a team's own chat, which draws none. */
-  const flows = () => (o.team.beside?.main?.() ? [] : o.team.flows?.() || []);
-  /**
-   * The row a way into the teams opens: in a team's own chat that team, else the team in charge, else the Teams row —
-   * the new thread while Settings › Experimental's Teams switch is off.
-   * @param {any} c
-   */
-  const aimOf = (c) => {
-    const self = o.team.beside?.main?.() ? o.team.beside?.self?.() || null : null;
-    return self ? selfTeamItem(self.id) : leadingTeam(c?.view?.settings?.engine) ? TEAM_CHARGE : teamsOn(state.config) ? TEAM_HOME : "";
-  };
-  /** The teams' part of the Agents tab (U13-D5): their rows, and the Team view as their pane. @type {import("./side.js").TeamsPart} */
-  const teams = {
-    el: team.el,
-    items: () => [
-      ...teamItems({
-        leading: leadingTeam(chat?.view?.settings?.engine),
-        live: !!chat?.live,
-        paused: asksYou(ownLast(chat?.turns)),
-        rows: o.team.rows(),
-        beside: besides(),
-        self: o.team.beside?.main?.() ? o.team.beside?.self?.() || null : null,
-        boards: (tid) => o.team.beside?.board?.rows(tid) || [],
-        now: Date.now(),
-      }),
-      // Each flow beside the chat: a row by what it needs of you, its boxes at work under it (HarnessV4_Flow_Plan F5).
-      ...flows().map((f) => flowRow(f, Date.now())),
-    ],
-    // Its leader's orders and round are read from the newest turn's run: after a reload the view asks for it as the
-    // Plan view does, and paints again once it lands — meanwhile it shows everything else.
+  const place = o.place || placeChildren;
+  /** The chat's flows (HarnessV4_Flow_Plan F5). */
+  const flows = () => o.parts.flows?.() || [];
+  /** The pane a flow's row shows on the Agents tab: the flow's own, or your agent's own work's picture. */
+  const partEl = mk("div", { class: "tv" });
+  /** The flows' part of the Agents tab (U13-D5): their rows, and their pane. @type {import("./side.js").TeamsPart} */
+  const parts = {
+    el: partEl,
+    // Each flow beside the chat: a row by what it needs of you, its boxes at work under it (HarnessV4_Flow_Plan F5).
+    items: () => flows().map((f) => flowRow(f, Date.now())),
+    // A flow's row, or the Flows row: the flow's pane alone; your agent's own work (L47): its picture alone.
     paint: (c, id) => {
-      readNewest();
-      team.paint(c, focusOf(id));
+      if (c?.chainId && o.parts.work && id === WORK_ITEM) {
+        o.parts.work.paint(c);
+        return place(partEl, [o.parts.work.el]);
+      }
+      if (c?.chainId && o.parts.flow && (id === FLOW_HOME || flowOfItem(id) !== null)) {
+        o.parts.flow.paint(c, id);
+        return place(partEl, [o.parts.flow.el]);
+      }
+      place(partEl, []);
     },
-    // The Teams row at the list's foot: none in a team's own chat, nor while teams are off.
-    home: () => teamsOn(state.config) && !o.team.beside?.main?.(),
-    flows: () => !!o.team.flow && !o.team.beside?.main?.(),
-    // Your agent's own work as a flow (L47): its row's words while it sent any; none in a team's own chat, whose agents
-    // are the team's (case 12).
-    work: () => (o.team.work && !o.team.beside?.main?.() ? o.team.work.row() : null),
+    flows: () => !!o.parts.flow,
+    work: () => (o.parts.work ? o.parts.work.row() : null),
   };
-  /**
-   * Whether the Agents tab shows the team in charge: its row's pane, or the Teams row's while a team leads — which
-   * shows the team in charge too (team.js).
-   * @param {string} [pane]
-   */
-  const inCharge = (pane = side.pane(chat)) => viewOf(chat) === "side" && (pane === TEAM_CHARGE || pane === TEAM_HOME) && !!leadingTeam(chat?.view?.settings?.engine);
-  /** The dock stands under the team in charge, as it did under the Teams tab: its lead is who you talk to. @param {string} id */
-  const onPane = (id) => {
-    const on = inCharge(id);
-    if (on === o.frame.classList.contains("side-team")) return;
-    o.frame.classList.toggle("side-team", on);
-    if (mounted) o.onShow(chat);
-  };
-  const side = createSideView({ ...o.side, teams, onPane }, { h: mk, ...(o.place ? { place: o.place } : {}), ...(o.modelSelect ? { modelSelect: o.modelSelect } : {}), ...o.sideSeams });
+  const side = createSideView({ ...o.side, teams: parts }, { h: mk, ...(o.place ? { place: o.place } : {}), ...(o.modelSelect ? { modelSelect: o.modelSelect } : {}), ...o.sideSeams });
   const sideEl = mk("div", { class: "vw vw-side", role: "tabpanel", "aria-label": "Agents" }, side.el);
   const overviewEl = mk("div", { class: "vw vw-overview", role: "tabpanel", "aria-label": "Overview" }, o.overview.el);
   /** Whether the Agents view follows a thread now: it lets go when another view shows. */
@@ -268,15 +208,10 @@ export function createViews(o) {
     return overviewTab;
   };
 
-  /** @param {string} id  a view; `team` the Agents tab on the team's row; `pane:<tab>` a pane on top */
+  /** @param {string} id  a view; `pane:<tab>` a pane on top */
   const show = (id) => {
     // A pane on top shows in any chat, a session or not; so does Chat, coming back from one.
     if (!chat || (topOf(id) ? !isTop(topOf(id)) : !VIEWS.includes(id) || (!chat.chainId && id !== "chat"))) return;
-    if (id === "team") {
-      side.aim(chat, aimOf(chat));
-      id = "side";
-      if (viewOf(chat) === id) return draw();
-    }
     // The Plan beside the chat comes back to its tab: one place at a time (D12, BS-D8). Its peek goes.
     if (id === "plan" && o.besidePlan?.shown()) o.besidePlan.close();
     if (id === "plan") peek?.close();
@@ -289,7 +224,7 @@ export function createViews(o) {
   const tabs = viewTabs({
     views: VIEWS.map((id) => {
       const t = TABS[id];
-      return { id, label: t.label, icon: t.icon, tip: id === "side" ? () => (teamsOn(state.config) ? t.tip : SIDE_TIP_ALONE) : t.tip, kbd: () => comboOf(t.shortcut) };
+      return { id, label: t.label, icon: t.icon, tip: t.tip, kbd: () => comboOf(t.shortcut) };
     }),
     value: () => viewOf(chat),
     onChange: show,
@@ -301,10 +236,8 @@ export function createViews(o) {
     const n = planBadge(chat, { api: o.api, onLand: paintBadges, held: held(chat) });
     tabs.badge("plan", n ? { text: `${n.done}/${n.all}`, words: `${n.done} of ${n.all} done` } : null);
     tabs.shown("plan", planShown(chat, graphOf(chat, { api: o.api, onLand: paintBadges, held: held(chat) })));
-    tabs.shown("team", teamShown(chat));
-    const team_ = teamBadge({ live: !!chat.live, paused: asksYou(ownLast(chat.turns)), rows: o.team.rows(), leads: !!leadingTeam(chat.view?.settings?.engine) });
     const fl = flows();
-    tabs.badge("side", agentsBadge(side.badge(chat), team_, besides(), mineAtWork(o.team.rows()), { works: fl.filter((f) => f.state === "running" && !needsYou(f)).length, asks: fl.filter((f) => f.state !== "draft" && needsYou(f)).length }));
+    tabs.badge("side", agentsBadge(side.badge(chat), mineAtWork(o.parts.rows()), { works: fl.filter((f) => f.state === "running" && !needsYou(f)).length, asks: fl.filter((f) => f.state !== "draft" && needsYou(f)).length }));
     tabs.badge("chat", viewOf(chat) === "chat" ? null : chatBadge(chat));
     watchPlan();
     // The plan's work under way, for the header's Plan button where the Plan is out of sight (the owner's of 11-10): on
@@ -373,7 +306,6 @@ export function createViews(o) {
           if (chat !== c) return;
           paintBadges();
           drawPlan();
-          drawTeam();
         });
       }
       return /** @type {boolean} */ (asked.get(t));
@@ -415,7 +347,7 @@ export function createViews(o) {
     openAgent: o.openAgent,
     reviewAgent: o.reviewAgent || null,
     openRunLog: o.openRunLog,
-    sendBack: o.team.sendBack,
+    sendBack: o.parts.sendBack,
     hunt: o.hunt || null,
     send: o.send || null,
     sideRun: o.sideRun || null,
@@ -444,8 +376,8 @@ export function createViews(o) {
       })
     : null;
 
-  /** The teams moved — on the side, in charge, their crews: the Agents tab paints again where it shows, and its badge. */
-  const drawTeam = () => {
+  /** The flows moved: the Agents tab paints again where it shows, and its badge. */
+  const drawAgents = () => {
     if (viewOf(chat) === "side") side.paint(chat);
     paintBadges();
   };
@@ -462,11 +394,6 @@ export function createViews(o) {
   };
 
   function draw() {
-    // A chat kept on the Teams tab, or an address that names it, opens the Agents tab on the team's row.
-    if (chat?.chainId && chat.viewTab === "team") {
-      chat.viewTab = "side";
-      side.aim(chat, aimOf(chat));
-    }
     // A pane no longer on top here — put back, closed, another chat's — leaves the chat on Chat.
     const list = tops();
     if (chat && topOf(viewOf(chat)) && !isTop(topOf(viewOf(chat)))) chat.viewTab = "chat";
@@ -483,7 +410,7 @@ export function createViews(o) {
     tabs.setTops(list.map((t) => ({ id: TOP_VIEW + t.id, label: t.label, icon: t.icon, title: t.title })));
     // Without a session yet, the views are not there: Chat and the panes on top alone.
     const overview = overviewShown();
-    if (!has) for (const id of ["overview", "side", "team", "plan"]) tabs.shown(id, false);
+    if (!has) for (const id of ["overview", "side", "plan"]) tabs.shown(id, false);
     else {
       tabs.shown("overview", overview);
       tabs.shown("side", true);
@@ -494,7 +421,6 @@ export function createViews(o) {
     o.frame.classList.toggle("view-side", viewOf(chat) === "side");
     o.frame.classList.toggle("view-pane", !!topOf(viewOf(chat)));
     o.frame.classList.toggle("view-browser", topOf(viewOf(chat)) === "browser");
-    o.frame.classList.toggle("side-team", inCharge());
     o.top?.show(topOf(viewOf(chat)));
     drawSide();
     o.overview.setShown(viewOf(chat) === "overview");
@@ -503,8 +429,8 @@ export function createViews(o) {
     if (beside && mounted) o.onShow(chat);
   }
 
-  /** Whether the Agents view shows work going on — an agent's, a team's: its clocks move, so the pulses go on while it does. */
-  const ticking = () => viewOf(chat) === "side" && (!!chat?.live || o.team.rows().some((r) => r.status === "running") || besides().some((r) => r.state === "working" || r.state === "asking") || flows().some((f) => f.state === "running"));
+  /** Whether the Agents view shows work going on — an agent's, a flow's: its clocks move, so the pulses go on while it does. */
+  const ticking = () => viewOf(chat) === "side" && (!!chat?.live || o.parts.rows().some((r) => r.status === "running") || flows().some((f) => f.state === "running"));
 
   /** The run moved: one repaint of the tabs and the view for every event within PULSE_MS. */
   const pulse = () => {
@@ -566,26 +492,17 @@ export function createViews(o) {
       if (chat?.chainId) show("plan");
       else o.besidePlan?.close();
     },
-    /** A sub-agent's card, in the team's pane of the Agents tab: the dock's "who asks" and a turn's order rows bring it. @param {string} id */
+    /** An agent's thread on the Agents tab: the dock's "who asks" brings it. @param {string} id */
     reveal(id) {
-      // While Settings › Experimental's Teams switch is off, outside a team's own chat and a chat still set to be led by a
-      // team, there is no team's pane to bring it in: its own thread opens.
-      if (!teamsOn(state.config) && !o.team.beside?.main?.() && !leadingTeam(chat?.view?.settings?.engine)) {
-        if (!chat?.chainId) return;
-        side.aim(chat, String(id));
-        if (viewOf(chat) === "side") draw();
-        else show("side");
-        return;
-      }
-      show("team");
-      if (viewOf(chat) === "side") team.reveal(id);
+      if (!chat?.chainId) return;
+      side.aim(chat, String(id));
+      if (viewOf(chat) === "side") draw();
+      else show("side");
     },
-    /** The Agents tab painted again where it shows: the teams beside this chat moved. */
-    drawTeam,
+    /** The Agents tab painted again where it shows: the flows beside this chat moved. */
+    drawAgents,
     /** Whether this view is the one the open chat shows. @param {string} id */
     shows: (id) => viewOf(chat) === id,
-    /** Whether the Agents tab shows a team's row now. */
-    showsTeam: () => viewOf(chat) === "side" && isTeamItem(side.pane(chat)),
     /**
      * The Sub Agents view's doors: an agent's thread (`followUp`: its box takes the keys), a new thread (`tag`: on that
      * card), and a paint now, for what the view reads having landed.
@@ -617,6 +534,11 @@ export function createViews(o) {
         if (!why) show("side");
         return why;
       },
+      /** Open this chat's Agents in this chat gear sheet directly (e.g. from the picker's Workers… button). */
+      openGear() {
+        show("side");
+        if (viewOf(chat) === "side") side.openGear();
+      },
       paint: () => {
         drawSide();
         paintBadges();
@@ -631,7 +553,7 @@ export function createViews(o) {
         paintBadges();
       },
     },
-    /** The view on screen, as the dock reads it: under the team in charge, the Team view's, where a worker's card asks. */
-    get view() { return inCharge() ? "team" : viewOf(chat); },
+    /** The view on screen, as the dock reads it. */
+    get view() { return viewOf(chat); },
   };
 }

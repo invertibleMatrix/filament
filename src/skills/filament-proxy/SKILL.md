@@ -124,8 +124,9 @@ A coding agent's account is under Settings › Coding agents instead, and every 
   panel forgets the learned caps.
 - **Retry** under a failed turn of Filament's own loop goes on from its last finished round, its work kept and no call
   run again; a coding agent's failed turn is sent again as its message.
-- **A team's lead** hears a worker's provider failure in one line, with where the work stands, and decides: launch the
-  brief on the worker's next row, follow it up once the provider serves, or tell the person.
+- **A sub-agent** a provider fails goes on to the next model of its list, and its report says which it passed and why;
+  where none is left, the agent that launched it hears the failure in a line with where the work stands, and decides:
+  launch it again on the next model that can run, follow it up once the provider serves, or tell the person.
 - **Strategies** pick among a route's entries: in order, round robin, random, least latency, least cost (by price
   card), quota aware (prefers the ones that have not reported their quota spent).
 - **Restarting** (the desktop app's Restart, `POST /api/shutdown`) refuses new turns ("Filament is restarting; send

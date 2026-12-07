@@ -1,9 +1,9 @@
 // @ts-check
-// What a team's brief lets its worker run without anyone's answer (HarnessV3-TaskGraph-v2 TG2-D44): its `check` — the
-// commands that prove the task done, which Filament runs itself once the worker reports (TG2-D45) — and its `may_run`,
-// the others the task needs. In the worker's own git worktree a command they cover runs at once. No mode changes
-// meaning; only the moment of the yes moves, to the brief, where the task is decided: the grants are the lead's, as its
-// yes to each call is (TG2-D41).
+// What a sub-agent's launch lets it run without anyone's answer (HarnessV3-TaskGraph-v2 TG2-D44): its `check` — the
+// commands that prove the task done, which Filament runs itself once the worker reports (TG2-D45) — and a graph task's
+// commands the task needs. In the worker's own git worktree a command they cover runs at once. No mode changes
+// meaning; only the moment of the yes moves, to the launch, where the task is decided: the grants are its launcher's,
+// as its yes to each call is (TG2-D41).
 //
 // A grant covers its command as written, or followed by more words: `npm test` covers `npm test -- --grep money`, never
 // `npm testify`. A check's part of one word (`pytest`) covers only itself, and may_run takes no bare program name. A
@@ -16,9 +16,9 @@
 // developer's folder. A grant turns the gate's own ask into a run and nothing more: a deny rule, an ask rule, read-only
 // and the fence still win, and it covers commands only, never a change to a file. A saved agent's card may carry such
 // commands too (HarnessV4_Tasks decision 21, AG-267), which hold wherever it works in its own copy, whoever called it,
-// beside a team's brief's. A chat's own always-allow (d-allow, chat-always.js) is read the same way, from exact entries
-// (`exact`): the command as written and no more words after it. The words the lead and the worker read of grants are
-// here. Pure.
+// beside its launch's. A chat's own always-allow (d-allow, chat-always.js) is read the same way, from exact entries
+// (`exact`): the command as written and no more words after it. The words the launcher and the worker read of grants
+// are here. Pure.
 import { UNCOVERABLE, asksFirst, commandMarks, commandSegments, describeRule, grammarOf, ruleFor, staysPut, uncoverable } from "./rules.js";
 import { oneWayOf } from "../../core/signs.js";
 import { listed, sentence } from "../../core/text.js";
@@ -214,31 +214,6 @@ export function checkCommandsProblem(list) {
 }
 
 /**
- * Why a brief's check and may_run cannot launch its worker, read from the brief alone, in the words the lead reads —
- * or null. `member`: the team's member its role names, whose card says what it may do — one that reads changes
- * nothing, so it has no worktree to run them in, and one in a copy keeps nothing, so it has no change to check.
- * @param {any} input @param {{ tag: string, may: string }} member
- */
-export function grantsProblem(input, member) {
-  const i = input && typeof input === "object" ? input : {};
-  if (i.check != null && !(textList(i.check) && i.check.length <= CHECK_MAX)) return "check must be one to five commands, the ones that prove the task done";
-  if (i.may_run != null && !textList(i.may_run)) return "may_run must be a list of non-empty strings";
-  const g = grantsOf(i);
-  if (!g) return null;
-  if (member.may === "read") return `check and may_run are for a worker that runs commands in its own worktree, and ${member.tag} changes nothing`;
-  if (g.check.length && member.may === "copy") return `check is for a worker whose change is kept, and ${member.tag} works in its own copy, where nothing it changes is kept: give its commands in may_run`;
-  for (const c of g.check) {
-    const why = commandProblem("check", c);
-    if (why) return why;
-  }
-  for (const c of g.mayRun) {
-    const why = commandProblem("may_run", c);
-    if (why) return why;
-  }
-  return null;
-}
-
-/**
  * Why a brief's grants cannot hold in the session that launches its worker, in the words the lead reads — or null: a
  * command that names the developer's folder (`names`), where the worker runs it in its own worktree, or one a deny or
  * an ask rule of the session's speaks for. A brief lifts no rule: an ask rule's command would run without the yes the
@@ -416,62 +391,28 @@ export function launchWords(grants, tree) {
   const { check, mayRun } = grants;
   if (!tree) {
     const fields = check.length && mayRun.length ? "check and may_run do" : check.length ? "check does" : "may_run does";
-    return ` Its brief's ${fields} nothing here: it works in your folder, not a worktree of its own, so its commands ask as any do${check.length ? ", and Filament runs no check" : ""}.`;
+    return ` Its ${fields} nothing here: it works in your folder, not a worktree of its own, so its commands ask as any do${check.length ? ", and Filament runs no check" : ""}.`;
   }
   return ` It may run without asking, in its worktree: ${named([...new Set([...check, ...mayRun])])}${check.length ? `; Filament runs its check — ${inOrder(check)} — once it reports` : ""}.`;
 }
 
 /**
- * A brief's grants with its team's check (the plan's p6): the team's command joins its check — once — so the member that
- * edits runs it without asking and Filament runs it when it reports, as a brief's check is.
- * @param {Grants | null} brief @param {string | null | undefined} check  the team's
- * @returns {Grants | null}
- */
-export function withTeamCheck(brief, check) {
-  const c = String(check ?? "").trim();
-  if (!c) return brief;
-  return { ...(brief || { mayRun: [] }), check: [...new Set([...(brief?.check ?? []), c])], mayRun: brief?.mayRun ?? [] };
-}
-
-/**
- * Why a team's check is not given to a member that changes files (the plan's p6), as its lead reads it after the check
- * is named: what the session says of it — the team's is no brief's to leave out — or, for a command no check may be,
- * why, in a graph task's check's words.
- * @param {CheckBar} bar
- */
-export function teamCheckWhy(bar) {
-  if ("readOnly" in bar) return "this session is read-only, so Filament runs no check in it";
-  if ("shape" in bar) return `Filament runs no such check (${bar.shape})`;
-  const { hit, folder } = bar;
-  if ("names" in hit) return `it names your folder (${folder}), and Filament runs it in a copy of the folder, where the same files are at the same paths`;
-  return hit.verdict === "deny" ? `this session's rule ${hit.rule} refuses it` : `this session's rule ${hit.rule} asks first, and Filament runs a check without asking`;
-}
-
-/**
- * What a lead hears where a launch of its team's member went without its team's check (the plan's p6): the check, and
- * why (`teamCheckWhy`). @param {{ check: string, why: string }} u @param {string} [who]  the worker
- */
-export const uncheckedWords = ({ check, why }, who = "it") => `Your team's check ${q(check)} is not given to ${who}: ${sentence(why)}`;
-
-/**
  * Filament's note to an agent in its own worktree whose brief or card grants commands, ahead of its brief, after the
  * worktree's note: what it may run there without waiting for anyone's answer — each as written or followed by more
  * words; a check with a part of one word as written only — and that Filament runs its check when it reports. A graph
- * task's worker (V2-1) has its task's check, and — under the session's agent, no lead's — reports to the agent. A team's
- * worker given its team's check (`team`, `withTeamCheck`) is told its team gives it.
- * @param {Grants} grants @param {{ task?: boolean, agent?: boolean, team?: string | null }} [o]
+ * task's worker (V2-1) has its task's check, and reports to the agent.
+ * @param {Grants} grants @param {{ task?: boolean }} [o]
  */
-export function grantsNote({ check, mayRun, card = [] }, { task = false, agent = false, team = null } = {}) {
+export function grantsNote({ check, mayRun, card = [] }, { task = false } = {}) {
   const entries = [...mayRun, ...card];
   const all = [...new Set([...check, ...entries])];
   const shut = all.filter((c) => !entries.includes(c) && commandSegments(plain(c)).some((p) => !p.includes(" ")));
   const open = all.filter((c) => !shut.includes(c));
   const runs = [open.length ? `each as written, or followed by more words: ${named(open)}` : "", shut.length ? `${open.length ? "and " : ""}as written only: ${named(shut)}` : ""].filter(Boolean).join("; ");
-  const checked = check.length ? ` When you report, Filament runs your check — ${inOrder(check)} — in your worktree before ${agent ? "the agent" : "your lead"} hears of it; if it fails, its output comes back to you.` : "";
-  const teams = team && check.includes(team);
-  const brief = check.some((c) => !teams || c !== team) || mayRun.length;
-  const given = task ? "your task" : "your lead's brief";
-  const by = [card.length ? "your card" : "", teams ? "your team" : "", brief ? given : ""].filter(Boolean);
+  const checked = check.length ? ` When you report, Filament runs your check — ${inOrder(check)} — in your worktree before the agent hears of it; if it fails, its output comes back to you.` : "";
+  const brief = check.length || mayRun.length;
+  const given = task ? "your task" : "the agent that launched you";
+  const by = [card.length ? "your card" : "", brief ? given : ""].filter(Boolean);
   const who = by.length > 1 ? `${listed(by)} let` : `${by[0] || given} lets`;
   // Whether anything else is asked depends on who started the agent (you are asked; nobody is, for one the main agent
   // called or that started by itself), so the note names the mode, which is true for each (AG-268).

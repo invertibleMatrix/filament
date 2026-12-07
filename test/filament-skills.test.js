@@ -17,9 +17,6 @@ import { loopToolArgs } from "../src/app/agent/tools.js";
 import { SPACE_ACTIONS } from "../src/app/agent/space.js";
 import { FLOW_ACTIONS, FLOW_BOX_DOES, FLOW_TOOL } from "../src/app/agent/flow-tool.js";
 import { FLOW_LIMITS } from "../src/core/flow.js";
-import { BESIDE_ACTIONS, BESIDE_TOOL } from "../src/app/agent/beside-tool.js";
-import { BESIDE_LIMITS } from "../src/core/beside.js";
-import { SHIPPED_TEAMS } from "../src/services/teams.js";
 import { MAY_WORDS, TOOL_WORDS } from "../src/ui/harness/lib/agent-cards.js";
 import { CARD_LIMITS, CARD_VIEWS } from "../src/services/agent-cards.js";
 import { SUBAGENT_VIEW_WORDS } from "../src/core/context-words.js";
@@ -245,24 +242,6 @@ test("filament-agents makes a card by the editor's own labels: its parts, its th
   assert.equal(["", "one", "two", "three", "four", "five", "six", "seven", "eight"].indexOf(most), CARD_LIMITS.models);
   assert.ok(page.includes('"New agent…"') && body.includes("**New agent…**"));
   assert.ok(page.includes("Your agent may use it") && body.includes("**Your agent may use it**"));
-});
-
-// (fails before: yes — teams had four lines in filament-agents, and no skill said how a team is made, sent or what it
-// runs on)
-test("filament-teams names the team tool's actions and every field it takes, its limits, and the teams that ship with their seats", () => {
-  const body = skillOf("filament-teams").body;
-  const table = body.slice(body.indexOf("| Action |"), body.indexOf("\n\n", body.indexOf("| Action |")));
-  assert.deepEqual([...table.matchAll(/^\| `([a-z]+)` \|/gm)].map((m) => m[1]), [...BESIDE_ACTIONS]);
-  const props = BESIDE_TOOL.input_schema.properties;
-  const said = [...table.matchAll(/^\| `[a-z]+` \| (.*)$/gm)].flatMap((m) => [...m[1].matchAll(/`([a-z_]+)`/g)].map((x) => x[1]));
-  for (const f of said) assert.ok(f in props, `the team tool takes ${f}`);
-  for (const f of Object.keys(props).filter((f) => f !== "action")) assert.ok(said.includes(f), `the table says ${f}`);
-  assert.match(table, new RegExp(`\`ask\` \\(what to do, ${BESIDE_LIMITS.ask.toLocaleString("en-US")} characters\\)`));
-  assert.match(table, new RegExp(`\`note\`, ${BESIDE_LIMITS.note} characters`));
-  for (const t of Object.values(SHIPPED_TEAMS)) {
-    assert.ok(body.includes(`**${t.name}**`), `the skill names ${t.name}`);
-    for (const m of t.members) if ("name" in m && m.name) assert.ok(body.includes(m.name), `${t.name}'s seat ${m.name} is said`);
-  }
 });
 
 // (fails before: yes — the owner's of 12-02, everything new in Filament covered in its skill: the thread tool's

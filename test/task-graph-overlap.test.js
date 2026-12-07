@@ -13,11 +13,10 @@ import assert from "node:assert/strict";
 import { applyTasks, graphView, helperTook, launched, showText, sideRun, whereText } from "../src/core/task-graph.js";
 import { drawGraph } from "../src/ui/harness/views/task-graph.js";
 import { fakeH, textOf } from "./helpers/fake-dom.js";
-import { MEMBERS as LED } from "./helpers/roster.js";
 
 const AT = 1_000;
 /** @param {Record<string, any>} [o] @returns {any} */
-const opts = (o = {}) => ({ at: AT, crew: "agent", ...o });
+const opts = (o = {}) => ({ at: AT, ...o });
 /** One call that must go through. @param {any} g @param {any} input @param {Record<string, any>} [o] @returns {{ ok: true, graph: any, text: string, changed: boolean }} */
 const ok = (g, input, o) => {
   const r = applyTasks(g, input, opts(o));
@@ -64,7 +63,7 @@ test("the agent's own task and a sub-agent's meet; one that needs the other does
   assert.ok(g.text.endsWith("\nt1 and t2 both write src/a.js; t2 and t3 both write src/a.js: whichever of each two lands second merges three-way at its apply."), g.text);
   const later = ok(g.graph, { action: "add", tasks: [own("t9", ["README.md"])] });
   assert.doesNotMatch(later.text, /merges three-way/, "the same set: said once");
-  assert.match(showText(later.graph, "agent"), /\nt1 and t2 both write src\/a\.js; t2 and t3 both write src\/a\.js: whichever of each two lands second merges three-way at its apply\.\n/);
+  assert.match(showText(later.graph), /\nt1 and t2 both write src\/a\.js; t2 and t3 both write src\/a\.js: whichever of each two lands second merges three-way at its apply\.\n/);
   // (fails before: yes — FabeleHelper's of 11-10: a new meeting said every meeting again) A new one: said, with the
   // meetings over the files it touches alone.
   const more = ok(later.graph, { action: "add", tasks: [sub("t8", ["README.md"])] });
@@ -100,7 +99,7 @@ test("an answer says tasks that all meet over a file in one line, and three grou
   const seven = ok(null, { action: "add", goal: "g", tasks: pairs });
   const line = seven.text.split("\n").at(-1);
   assert.equal(line, "a1 and b1 both write f1.js; a2 and b2 both write f2.js; a3 and b3 both write f3.js: whichever of each two lands second merges three-way at its apply. And 4 more groups of tasks that meet over files: tasks show names them.");
-  assert.match(showText(seven.graph, "agent"), /a7 and b7 both write f7\.js: whichever of each two lands second merges three-way at its apply\.\n/, "a show is not capped");
+  assert.match(showText(seven.graph), /a7 and b7 both write f7\.js: whichever of each two lands second merges three-way at its apply\.\n/, "a show is not capped");
 });
 
 // (fails before: yes — two of the agent's own were refused one file)
@@ -108,7 +107,7 @@ test("two of the agent's own tasks may write one file: it does them one at a tim
   const g = ok(null, { action: "add", goal: "g", tasks: [own("t3", ["src/parse.js"]), own("t5", ["src/parse.js"]), own("t6", ["src/*.js"])] });
   assert.doesNotMatch(g.text, /both write/);
   assert.deepEqual(merges(g.graph), {});
-  assert.doesNotMatch(showText(g.graph, "agent"), /both write/);
+  assert.doesNotMatch(showText(g.graph), /both write/);
   const handed = ok(g.graph, { action: "change", tasks: [{ id: "t5", by: "sub-agent", ...BRIEF }] });
   // The add said t3, t5 and t6 may run side by side, a shared file keeping none out (g3b): the two left its own are not
   // said again (FabeleHelper's of 11-10: each task once).
@@ -137,7 +136,7 @@ test("a coding agent's task a helper took: in its own copy, a merge point; in th
 test("the developer's side run refuses two in their folder at once that write one file — the one guard writes keep; in its own copy, one may", () => {
   const g = ok(null, { action: "add", goal: "g", tasks: [own("t1", ["src/a.js"]), own("t2", ["src/a.js", "src/b.js"]), own("t3", ["src/*.md"])] }).graph;
   /** @param {any} graph @param {[string, "copy" | "yours"][]} picks */
-  const run = (graph, picks) => sideRun(graph, picks.map(([id, folder]) => ({ id, model: "m", folder })), { at: AT, crew: "agent", starts: "now" });
+  const run = (graph, picks) => sideRun(graph, picks.map(([id, folder]) => ({ id, model: "m", folder })), { at: AT, starts: "now" });
   assert.deepEqual(run(g, [["t1", "yours"], ["t2", "yours"]]), { ok: false, error: "t1 and t2 both write src/a.js, both in your folder at once: one would write over the other's edits — run one in its own copy, or one at a time" });
   assert.ok(run(g, [["t1", "yours"], ["t2", "copy"]]).ok);
   assert.ok(run(g, [["t1", "yours"], ["t3", "yours"]]).ok, "other files: both may work there");
@@ -146,13 +145,12 @@ test("the developer's side run refuses two in their folder at once that write on
   assert.deepEqual(run(/** @type {any} */ (first).graph, [["t2", "yours"]]), { ok: false, error: "t2 and t1 both write src/a.js, both in your folder at once: one would write over the other's edits — run one in its own copy, or one at a time" });
 });
 
-// (fails before: yes — the same: a lead's builders were refused one file)
-test("a team's writing workers meet at merge points; where the session's sub-agents share its folder, the answer says they write there at once", () => {
-  const built = (/** @type {string} */ id) => own(id, ["src/a.js"], { by: "builder", ...BRIEF });
-  const r = ok(null, { action: "add", goal: "g", tasks: [built("t1"), built("t2")] }, { crew: LED });
+// (fails before: yes — the same)
+test("sub-agents' writing tasks meet at merge points; where the session's sub-agents share its folder, the answer says they write there at once", () => {
+  const r = ok(null, { action: "add", goal: "g", tasks: [sub("t1", ["src/a.js"]), sub("t2", ["src/a.js"])] });
   assert.ok(r.text.endsWith(`\nt1 and t2 both write src/a.js${MERGES}`), r.text);
-  const shared = ok(null, { action: "add", goal: "g", tasks: [built("t1"), built("t2")] }, { crew: LED, shared: true });
-  assert.ok(shared.text.endsWith("\nt1 and t2 both write src/a.js, in the folder at once: one may write over the other's edits — have one need the other, or work one in its own copy."), shared.text);
+  const shared = ok(null, { action: "add", goal: "g", tasks: [sub("t1", ["src/a.js"]), sub("t2", ["src/a.js"])] }, { shared: true });
+  assert.ok(shared.text.endsWith("\nt1 and t2 both write src/a.js, in your folder at once: one may write over the other's edits — have one need the other, or work one in its own copy."), shared.text);
 });
 
 // (fails before: yes — a running task's needs and who does it could not change)
@@ -206,6 +204,6 @@ test("where the session's sub-agents share its folder, two of the agent's own th
   const shared = ok(null, { action: "add", goal: "g", tasks }, { parallel: true, shared: true });
   assert.match(shared.text, /\nThe graph lets t1 and t3 run side by side: none needs another's work\. Whether they should is your call[^\n]* If so, Parallelize tasks is on/);
   // Its standing block says the same set.
-  assert.match(String(whereText(shared.graph, { crew: "agent", shared: true })), /\n- Side by side now: t1, t3(\n|$)/);
-  assert.match(String(whereText(apart.graph, { crew: "agent" })), /\n- Side by side now: t1, t2, t3(\n|$)/);
+  assert.match(String(whereText(shared.graph, { shared: true })), /\n- Side by side now: t1, t3(\n|$)/);
+  assert.match(String(whereText(apart.graph)), /\n- Side by side now: t1, t2, t3(\n|$)/);
 });

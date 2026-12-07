@@ -14,7 +14,6 @@ import { createKeptMarks, KEPT_ENDS, placeKept } from "../src/core/kept-marks.js
 import { ActivityRenderer } from "../src/app/acp-render.js";
 import { alignEvents, roundCompactingWords, roundCompactionWords, roundNotes } from "../src/ui/harness/lib/labels.js";
 import { compactionWords, stationsFrom } from "../src/ui/harness/panes/run.js";
-import { compactionCount } from "../src/ui/harness/lib/team.js";
 
 /** A translator over a recording sink. @param {string} [agent] */
 function make(agent) {
@@ -348,17 +347,6 @@ describe("the agent's own compaction, drawn (AC2-1)", () => {
     ]);
     assert.deepEqual([view.metrics.rounds, view.metrics.compactions], [1, 1]);
     assert.equal(compactionWords({ own: true, manual: true }), "The agent compacted its own context on request — what came before is a summary in its session now.");
-  });
-
-  test("the lead's count takes the agent's own compactions, not one that failed", () => {
-    const aligned = alignEvents([
-      { type: "compaction", round: 0, own: true, by: "Codex" },
-      { type: "round-start", round: 1 },
-      { type: "compaction", round: 1, own: true, by: "Codex", result: "failed" },
-      { type: "compaction", round: 1, fromRound: 1, toRound: 1 },
-      { type: "compaction", round: 1, manual: true, result: "little" },
-    ]);
-    assert.equal(compactionCount([{ aligned }]), 2);
   });
 
   test("an outside client's text: a line once it has compacted, or could not; none while it runs", () => {

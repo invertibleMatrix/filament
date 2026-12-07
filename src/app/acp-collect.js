@@ -222,7 +222,7 @@ export function createTurnCollector({ rec, stream, wire, thoughtsMode, renderer,
     } else if (ev.type === "note") {
       (rec.priorChanges ||= []).push(String(ev.text || ""));
       if (ev.note) (rec._priorNotes ||= []).push(ev.note);
-    } else if (ev.type === "ask" && ev.waits) tick(ev.kind === "lead" ? "waiting for its lead's answer" : "waiting for your answer");
+    } else if (ev.type === "ask" && ev.waits) tick("waiting for your answer");
     else if (ev.type === "ask-end") tick("using tools");
   };
   /** Filament's own sentence in the reply, set apart from the agent's words: in the harness, a block of its own. @param {string} text */

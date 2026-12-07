@@ -4,7 +4,7 @@
 // that come while the card waits join it, its countdown starting over; Accept starts them, and the agent hears which;
 // One at a time keeps the work with the agent, and a further writing launch of that turn is refused in words; with no
 // answer in 60 s the card answers itself — Accept wherever each would work (the owner's choice of 11-14), only one with
-// no model known staying the agent's; a turn that ends first starts nothing. Never held: a reviewer, a follow-up, a lead's worker, a saved agent
+// no model known staying the agent's; a turn that ends first starts nothing. Never held: a reviewer, a follow-up, a saved agent
 // the person named, and any launch while the switch is on.
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
@@ -289,11 +289,13 @@ describe("the card", () => {
 
 /**
  * A registry over the real card store, its writers held where `holds` says, and a coding agent's turn on it; with
- * `taskHelper`, a graph whose every task may take a helper.
- * @param {{ holds?: boolean, taskHelper?: boolean }} [o]
+ * `taskHelper`, a graph whose every task may take a helper; `ask`, the saved agents the chat's agent may use on its
+ * own; `made`, cards of the person's in the store; `kept`, why the chat takes no work (a team's own, kept to read).
+ * @param {{ holds?: boolean, taskHelper?: boolean, ask?: string[], made?: any[], kept?: () => string | null }} [o]
  */
-function scripted({ holds = true, taskHelper = false } = {}) {
+function scripted({ holds = true, taskHelper = false, ask = [], made = [], kept = () => null } = {}) {
   const store = createAgentCardStore({ dataDir: null });
+  for (const c of made) store.create(c);
   const time = fakeTime();
   /** @type {any[]} */ const published = [];
   let n = 0;
@@ -307,7 +309,8 @@ function scripted({ holds = true, taskHelper = false } = {}) {
     later: (fn, ms) => void time.later(fn, ms),
     context: {
       card: (tag) => store.find(tag),
-      settings: () => ({ subagents: { pool: [{ model: "m-sub" }], ask: [] }, loop: { permissions: "edit" } }),
+      cards: () => store.list(),
+      settings: () => ({ subagents: { pool: [{ model: "m-sub" }], ask }, loop: { permissions: "edit" } }),
       modelFacts: (name) => ({ problem: null, limit: null, at: { upstream: "u", model: name } }),
       session: () => ({ cwd: tmpdir(), model: "coder-1", projectId: "p1" }),
       view: async () => ({ text: "User: fix the parser", turns: 1 }),
@@ -317,6 +320,7 @@ function scripted({ holds = true, taskHelper = false } = {}) {
       mark: (_chain, m) => ({ ...m, afterTurn: 1 }),
       holdsWriters: () => holds,
       newestTurn: () => 4,
+      keptToRead: kept,
       ...(taskHelper ? { taskHelper: { refusal: () => null, took: () => {} } } : {}),
     },
     call: async ({ body, headers = {} }) => {
@@ -392,6 +396,71 @@ describe("the agent tool while Parallelize tasks is off", () => {
     const r = await s.turn.call("agent", { description: "Fix the parser", prompt: "Fix it" });
     assert.match(r.text, /^Done\./);
     assert.deepEqual(s.registry.held("c1"), []);
+  });
+
+  // (fails before: yes — the review of p8: a saved agent the chat's agent may use on its own, by the chat's list or an
+  // orchestrator's, started with no card; only one the person's newest message names has their yes)
+  test("a saved agent that changes files is held where the agent may use it on its own, and starts where the person's message names it", async () => {
+    const s = scripted({ ask: ["fixer"], made: [{ tag: "fixer", name: "Fixer", goodFor: "fixes what is broken", thinks: "You fix.", may: "edit" }] });
+    const held = await s.turn.call("agent", { description: "Fix the parser", prompt: "Fix it", saved_agent: "fixer", run_in_background: true });
+    assert.equal(held.text, heldWords(""));
+    assert.deepEqual([s.running(), s.registry.held("c1")[0].launches[0].kind], [0, "fixer"]);
+    assert.deepEqual(s.registry.heard("c1", "have the Fixer look at the parser"), ["fixer"]);
+    const named = await s.turn.call("agent", { description: "Fix the lexer", prompt: "Fix it", saved_agent: "fixer" });
+    assert.match(named.text, /^Done\./, "the person's word is the yes");
+    assert.equal(s.registry.held("c1")[0].launches.length, 1, "no second card");
+    // (fails before: yes — the review of the p8/p9 fixes: given as its kind, the saved agent the person named was held)
+    const asKind = await s.turn.call("agent", { description: "Fix the tokens", prompt: "Fix it", subagent_type: "fixer" });
+    assert.match(asKind.text, /^Done\./, "their word, whichever field it came in");
+    assert.equal(s.registry.held("c1")[0].launches.length, 1, "no second card");
+  });
+
+  // (fails before: yes — the review of 12-07: Builder named in `saved_agent` started with no card where the person's
+  // message said "builder" in passing, a word of any message, which its kind never takes as their yes)
+  test("Builder is held whichever field names it, a message that says builder or reviewer in passing no yes", async () => {
+    const s = scripted();
+    assert.ok(s.registry.heard("c1", "have a builder fix the parser, then the reviewer reads it").includes("builder"), "the word is heard");
+    const asSaved = await s.turn.call("agent", { description: "Fix the parser", prompt: "Fix it", saved_agent: "builder", run_in_background: true });
+    assert.equal(asSaved.text, heldWords(""));
+    const asKind = await s.turn.call("agent", { description: "Fix the lexer", prompt: "Fix it", subagent_type: "builder", run_in_background: true });
+    assert.equal(asKind.text, heldWords(""));
+    assert.equal(s.running(), 0, "neither started");
+  });
+
+  // (fails before: yes — the review of 12-07: a copy of Builder's in Builder's place, which the person's message named,
+  // was held when the agent gave its tag as the kind, the field the tool's words offer it in)
+  test("a copy of Builder's in its place that the person names starts by either field; unnamed, it is held", async () => {
+    const s = scripted({ ask: ["fixer"], made: [{ from: "builder", tag: "fixer", name: "Fixer", goodFor: "fixes what is broken" }] });
+    const held = await s.turn.call("agent", { description: "Fix the parser", prompt: "Fix it", subagent_type: "fixer", run_in_background: true });
+    assert.equal(held.text, heldWords(""), "the agent's own choice: held");
+    s.registry.heard("c1", "have the Fixer look at the lexer");
+    const asKind = await s.turn.call("agent", { description: "Fix the lexer", prompt: "Fix it", subagent_type: "fixer" });
+    assert.match(asKind.text, /^Done\./, "named by the person, given as its kind");
+    const asSaved = await s.turn.call("agent", { description: "Fix the tokens", prompt: "Fix it", saved_agent: "fixer" });
+    assert.match(asSaved.text, /^Done\./, "and as the saved agent");
+    // (fails before: yes — the review of 12-07: the kind the agent typed was weighed, not the card that runs)
+    for (const kind of [undefined, "builder"]) {
+      const inPlace = await s.turn.call("agent", { description: "Fix the docs", prompt: "Fix it", ...(kind ? { subagent_type: kind } : {}) });
+      assert.match(inPlace.text, /^Done\./, `Builder's place, which the Fixer holds: ${kind ?? "the default"}`);
+    }
+    assert.equal(s.registry.held("c1")[0].launches.length, 1, "no second card");
+  });
+
+  // (fails before: yes — the review of 12-07: each route of the person's was guarded alone, and a rebase, the CLI or a
+  // graph's start still started work in a team's own chat, kept to read, whose report nobody could ever read)
+  test("a chat kept to read takes no work: launch, follow-up, send and rebase are refused in its words, whoever asks", async () => {
+    let kept = /** @type {string | null} */ (null);
+    const s = scripted({ kept: () => kept });
+    const r = await s.turn.call("agent", { description: "Map it", prompt: "List the files", subagent_type: "reviewer" });
+    assert.match(r.text, /^Done\./);
+    const [sa] = s.registry.list("c1");
+    kept = "this chat is kept to read";
+    assert.deepEqual(s.registry.launch({ origin: "owner", chainId: "c1", prompt: "Map it again" }), { ok: false, error: kept });
+    assert.deepEqual(s.registry.followUp(sa.id, { prompt: "And the tests?", chainId: "c1" }), { ok: false, error: kept });
+    assert.deepEqual(s.registry.send(sa.id, "c1"), { ok: false, error: kept });
+    assert.deepEqual(await s.registry.rebase(sa.id, "c1"), { ok: false, error: kept });
+    const asked = await s.turn.call("agent", { description: "Map it", prompt: "List the files", subagent_type: "reviewer" });
+    assert.match(String(asked.text), /this chat is kept to read/, "the chat's own agent too");
   });
 
   test("a follow-up to a sub-agent is never held", async () => {
@@ -482,7 +551,7 @@ describe("the agent tool while Parallelize tasks is off", () => {
     assert.ok(r.ok, JSON.stringify(r));
     const sa = String(r.hold.started[0]);
     assert.match(sa, /^sa_/);
-    const owns = again.inbox.own?.() ?? [];
+    const owns = again.close({ paused: true }).own;
     assert.ok(owns.includes(sa), `the running turn owns ${sa}: ${JSON.stringify(owns)}`);
   });
 
@@ -544,10 +613,10 @@ function graphRig({ holds = true, cwd = REPO, refusing = false } = {}) {
     newestTurnN: () => 1,
   };
   let t = 1000;
-  const runner = createGraphRunner({ archive, registry: /** @type {any} */ (registry), events: { publish: () => {} }, crew: () => "agent", log: () => {}, now: () => t++, holdsWriters: () => holds });
+  const runner = createGraphRunner({ archive, registry: /** @type {any} */ (registry), events: { publish: () => {} }, log: () => {}, now: () => t++, holdsWriters: () => holds });
   /** @param {string} id @returns {any} */
   const task = (id) => chains.get("c1").meta.graph?.tasks.find((/** @type {any} */ x) => x.id === id);
-  const turn = { runId: "turn-1", cwd, mode: null, model: "m", thinking: null, team: null };
+  const turn = { runId: "turn-1", cwd, mode: null, model: "m", thinking: null };
   /** The card's entries, once its folder was read. @param {number} k */
   const onCard = (k) => until(() => carded.length >= k, `${k} on the card`);
   return { runner, launched, carded, told, task, turn, onCard };
@@ -558,7 +627,7 @@ const FIX = { id: "t1", name: "Fix", by: "sub-agent", writes: ["src/parse.js"], 
 describe("the task graph's sub-agent tasks while Parallelize tasks is off", () => {
   test("a writing one waits on the card, once; an explorer starts; Accept starts it and names its sub-agent", async () => {
     const g = graphRig();
-    g.runner.apply("c1", { action: "add", goal: "g", tasks: [FIX, { id: "t2", name: "Map", by: "explorer", ...BRIEF }] }, { crew: "agent" });
+    g.runner.apply("c1", { action: "add", goal: "g", tasks: [FIX, { id: "t2", name: "Map", by: "explorer", ...BRIEF }] });
     g.runner.attach("c1", g.turn);
     assert.deepEqual(g.launched.map((s) => s.description), ["t2: Map"], "the explorer only reads");
     await g.onCard(1);
@@ -575,10 +644,10 @@ describe("the task graph's sub-agent tasks while Parallelize tasks is off", () =
   // the Accept, to start once a slot was free, and never did)
   test("taken by the agent while its card waited: the Accept starts nothing for it, and says why", async () => {
     const g = graphRig();
-    g.runner.apply("c1", { action: "add", goal: "g", tasks: [FIX] }, { crew: "agent" });
+    g.runner.apply("c1", { action: "add", goal: "g", tasks: [FIX] });
     g.runner.attach("c1", g.turn);
     await g.onCard(1);
-    g.runner.apply("c1", { action: "change", tasks: [{ id: "t1", by: "you" }] }, { crew: "agent" });
+    g.runner.apply("c1", { action: "change", tasks: [{ id: "t1", by: "you" }] });
     assert.throws(() => g.carded[0].start(), { message: "your agent took it as its own meanwhile" });
     assert.deepEqual([g.task("t1").state, g.task("t1").by, g.launched.length], ["waiting", "you", 0]);
   });
@@ -587,7 +656,7 @@ describe("the task graph's sub-agent tasks while Parallelize tasks is off", () =
   // and the card started its task by itself in the person's folder)
   test("in a folder that gives no copy, the card says so, and its clock starts the task all the same", async () => {
     const g = graphRig({ cwd: BARE });
-    g.runner.apply("c1", { action: "add", goal: "g", tasks: [FIX] }, { crew: "agent" });
+    g.runner.apply("c1", { action: "add", goal: "g", tasks: [FIX] });
     g.runner.attach("c1", g.turn);
     await g.onCard(1);
     assert.deepEqual([g.carded[0].view.where, g.carded[0].view.declines], ["folder", ""]);
@@ -595,7 +664,7 @@ describe("the task graph's sub-agent tasks while Parallelize tasks is off", () =
 
   test("kept with the agent: it is told to take it as its own, and the turn holds it no more; the turn's end says nothing and the next turn holds it again", async () => {
     const g = graphRig();
-    g.runner.apply("c1", { action: "add", goal: "g", tasks: [FIX] }, { crew: "agent" });
+    g.runner.apply("c1", { action: "add", goal: "g", tasks: [FIX] });
     g.runner.attach("c1", g.turn);
     await g.onCard(1);
     g.carded[0].declined("person");
@@ -604,7 +673,7 @@ describe("the task graph's sub-agent tasks while Parallelize tasks is off", () =
     await new Promise((r) => setTimeout(r, 50));
     assert.deepEqual([g.carded.length, g.launched.length], [1, 0]);
     const s = graphRig();
-    s.runner.apply("c1", { action: "add", goal: "g", tasks: [FIX] }, { crew: "agent" });
+    s.runner.apply("c1", { action: "add", goal: "g", tasks: [FIX] });
     s.runner.attach("c1", s.turn);
     await s.onCard(1);
     s.carded[0].declined("stop");
@@ -616,16 +685,16 @@ describe("the task graph's sub-agent tasks while Parallelize tasks is off", () =
   // (fails before: yes — the review of 11-14: a yes was kept by the task's id alone, so a new graph's t1 started unheld)
   test("a yes is for that task of that graph, once: a new graph's t1 waits on a card again", async () => {
     const g = graphRig();
-    g.runner.apply("c1", { action: "add", goal: "g", tasks: [FIX] }, { crew: "agent" });
+    g.runner.apply("c1", { action: "add", goal: "g", tasks: [FIX] });
     g.runner.attach("c1", g.turn);
     await g.onCard(1);
     g.carded[0].start();
     assert.equal(g.launched.length, 1);
-    const dropped = g.runner.apply("c1", { action: "drop", ids: ["t1"], reason: "done another way" }, { crew: "agent" });
+    const dropped = g.runner.apply("c1", { action: "drop", ids: ["t1"], reason: "done another way" });
     assert.ok(dropped.ok !== false, JSON.stringify(dropped));
-    const closed = g.runner.apply("c1", { action: "close", reason: "over" }, { crew: "agent" });
+    const closed = g.runner.apply("c1", { action: "close", reason: "over" });
     assert.ok(closed.ok !== false, JSON.stringify(closed));
-    g.runner.apply("c1", { action: "add", goal: "g2", tasks: [FIX] }, { crew: "agent" });
+    g.runner.apply("c1", { action: "add", goal: "g2", tasks: [FIX] });
     g.runner.attach("c1", g.turn);
     await g.onCard(2);
     assert.equal(g.launched.length, 1, "not started unheld");
@@ -634,7 +703,7 @@ describe("the task graph's sub-agent tasks while Parallelize tasks is off", () =
   // (fails before: yes — the review of 11-14: after One at a time a graph task ready later in the turn asked again)
   test("One at a time on the turn's card: a graph task ready later in the turn is the agent's, said once, no card", async () => {
     const g = graphRig({ refusing: true });
-    g.runner.apply("c1", { action: "add", goal: "g", tasks: [FIX] }, { crew: "agent" });
+    g.runner.apply("c1", { action: "add", goal: "g", tasks: [FIX] });
     g.runner.attach("c1", g.turn);
     g.runner.attach("c1", g.turn);
     await new Promise((r) => setTimeout(r, 50));
@@ -644,7 +713,7 @@ describe("the task graph's sub-agent tasks while Parallelize tasks is off", () =
 
   test("the switch on: it starts as ever", () => {
     const g = graphRig({ holds: false });
-    g.runner.apply("c1", { action: "add", goal: "g", tasks: [FIX] }, { crew: "agent" });
+    g.runner.apply("c1", { action: "add", goal: "g", tasks: [FIX] });
     g.runner.attach("c1", g.turn);
     assert.deepEqual([g.launched.length, g.carded.length], [1, 0]);
   });

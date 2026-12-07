@@ -7,9 +7,9 @@
 // waits on the graph, the ends told while the graph's other workers still work with the last one's. A sub-agent that
 // would end without its report is asked for it once; a failure — no report, the check not met, a change that does not
 // merge — is the agent's to answer: sent back with a note, or dropped. The developer's Stop holds the graph until the
-// agent's next tasks call; a task a crash cut fails, told once. G3: a team's lead runs the graph through its turn —
-// its orders run at once beside what is refused, each task goes to the team's worker of its role, a reviewer reads a
-// builder's change before it is ready, and the lead applies it; what a crash cut is told in the lead's words.
+// agent's next tasks call; a task a crash cut fails, told once. G3: a graph a team's lead kept from before Teams became
+// orchestrators runs under the agent's turn — each task goes to the sub-agent or explorer that does its work, a reviewer
+// reads a builder's change before it is ready, and the agent applies it.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -18,11 +18,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { until, removeDirs } from "./helpers/wait.js";
-import { PROMPT, readAlongReport } from "../src/app/agent/prompt.js";
+import { PROMPT } from "../src/app/agent/prompt.js";
 import { SUBAGENT_NOTES } from "../src/app/agent/subagents.js";
 import { taskWorktreePath } from "../src/adapters/git/worktree.js";
 import { REPORT_ASK, applyTasks, briefText, endText, launched, resumeText, reviewBrief } from "../src/core/task-graph.js";
-import { MEMBERS as LED } from "./helpers/roster.js";
 
 const toolUse = (/** @type {string} */ id, /** @type {string} */ name, /** @type {any} */ input) => ({ type: "tool_use", id, name, input });
 const reply = (/** @type {any[]} */ blocks, stop = "end_turn") => anthropicReply("", { model: "brain-model", stop, blocks, usage: { input_tokens: 30, output_tokens: 7 } });
@@ -57,26 +56,23 @@ const endWord = (h) => /^\[Filament: task \S+ "[^"]*" (?:is )?(done|ready|failed
 /** Whether `task` was heard done — its change merged, or none to merge. @param {{ task: string, text: string }[]} heard @param {string} task */
 const heardDone = (heard, task) => heard.some((h) => h.task === task && endWord(h) === "done");
 /** A told end whose worker's change is ready, waiting in its copy for its planner's apply (the owner's of 11-02): its worker. */
-const READY = / is ready: .*? apply it when you choose — (?:agent|worker) with agent_id "(sa_[0-9a-f]{8})" and apply_changes: true\./;
+const READY = / is ready: .*? apply it when you choose — agent with agent_id "(sa_[0-9a-f]{8})" and apply_changes: true\./;
 /**
- * The planner applies each ready change the newest message tells (the owner's of 11-02): a reply of one `tool` call a
- * worker — the agent's `agent`, a lead's `worker` — with `apply_changes: true`, its id `ap_` and the worker's; null where
- * the message tells none. `as`: the reply's maker.
- * @param {any} b @param {"agent" | "worker"} [tool] @param {(blocks: any[], stop: string) => any} [as]
+ * The planner applies each ready change the newest message tells (the owner's of 11-02): a reply of one `agent` call a
+ * worker with `apply_changes: true`, its id `ap_` and the worker's; null where the message tells none. `as`: the
+ * reply's maker.
+ * @param {any} b @param {(blocks: any[], stop: string) => any} [as]
  */
-const applyReady = (b, tool = "agent", as = reply) => {
+const applyReady = (b, as = reply) => {
   const ids = toldIn(b).flatMap((h) => READY.exec(h.text)?.[1] ?? []);
-  return ids.length ? as(ids.map((sa) => toolUse(`ap_${sa}`, tool, { agent_id: sa, apply_changes: true })), "tool_use") : null;
+  return ids.length ? as(ids.map((sa) => toolUse(`ap_${sa}`, "agent", { agent_id: sa, apply_changes: true })), "tool_use") : null;
 };
 /** A graph task's sub-agent's call: its prompt has the task's report line. @param {any} call */
 const isTask = (call) => sysOf(call.body).includes(PROMPT.taskReport);
 /** The session's own loop's call: a sub-agent has no ask. @param {any} call */
 const isAgent = (call) => !isTask(call) && toolNames(call.body).includes("ask");
-/** A team's lead's call, a graph task's worker's, and a reviewer's: each prompt has its own line (G3). @param {any} call */
-const isLead = (call) => sysOf(call.body).includes(String(PROMPT.leadRole));
-// Each report line of a team's worker ends on asking its lead (TG2-D58, prompt version 29).
-const isWorkerTask = (/** @type {any} */ call) => sysOf(call.body).includes(readAlongReport(PROMPT.workerTaskReport, PROMPT.workerAsksLead));
-const isReviewer = (/** @type {any} */ call) => sysOf(call.body).includes(readAlongReport(PROMPT.reviewReport, PROMPT.workerAsksLead));
+/** A graph task's reviewer's call: its prompt has the review's report line (G3). @param {any} call */
+const isReviewer = (call) => sysOf(call.body).includes(PROMPT.reviewReport);
 /** The texts a sub-agent's first message opens with: the worktree's note for a writer, then its brief. @param {any} call @returns {string[]} */
 const openingOf = (call) => {
   const c = call.body.messages[0].content;
@@ -172,13 +168,7 @@ describe("the task graph's sub-agents, end to end", () => {
   };
   /** A session in the repository with the graph on and one sub-agent at a time. @param {string} cwd */
   const create = async (cwd) => {
-    const r = await shim.api("/api/sessions", { method: "POST", body: { cwd, model: "agent/brain-model", preset: "plain", settings: { engine: { supervise: false }, subagents: { pool: [{ model: "" }] } } } });
-    if (r.status !== 200) assert.fail(`HTTP ${r.status}: ${await r.text()}`);
-    return String((await r.json()).id);
-  };
-  /** A session in the repository that team Builders leads, the graph on and one worker at a time. @param {string} cwd */
-  const teamSession = async (cwd) => {
-    const r = await shim.api("/api/sessions", { method: "POST", body: { cwd, model: "brain-model", preset: "plain", settings: { engine: { mode: "team", team: "builders", supervise: false }, subagents: { pool: [{ model: "" }] } } } });
+    const r = await shim.api("/api/sessions", { method: "POST", body: { cwd, model: "agent/brain-model", preset: "plain", settings: { subagents: { pool: [{ model: "" }] } } } });
     if (r.status !== 200) assert.fail(`HTTP ${r.status}: ${await r.text()}`);
     return String((await r.json()).id);
   };
@@ -213,18 +203,18 @@ describe("the task graph's sub-agents, end to end", () => {
    * The graph an end the planner heard was told from: the newest of `graphs` the session kept by the time it was heard
    * (`h.graph`) whose words for the task are the ones heard — else the graph as it was heard, so a check shows how the
    * words differ.
-   * @param {any[]} graphs @param {{ task: string, text: string, graph: any }} h @param {any} crew
+   * @param {any[]} graphs @param {{ task: string, text: string, graph: any }} h
    */
-  const toldFrom = (graphs, h, crew) => [...graphs.filter((g) => g.rev <= h.graph.rev)].reverse().find((g) => wordsOf(g, h, crew) === h.text) ?? h.graph;
+  const toldFrom = (graphs, h) => [...graphs.filter((g) => g.rev <= h.graph.rev)].reverse().find((g) => wordsOf(g, h) === h.text) ?? h.graph;
   /**
    * The graph's words for the end heard: with how the graph stands — all done, said so, weighed against what the person
    * asked since it began where they wrote since (the owner's of 11-10) —, or — an end held for the graph's other workers
-   * — without (the review of 11-03). @param {any} g @param {{ task: string, text: string }} h @param {any} crew
+   * — without (the review of 11-03). @param {any} g @param {{ task: string, text: string }} h
    */
-  const wordsOf = (g, h, crew) =>
+  const wordsOf = (g, h) =>
     /\n(Now: |All \d+ tasks are done|Its one task is done)[^\n]*\]$/.test(h.text)
-      ? endText(g, h.task, { crew, personAt: / and what the person asked since the graph began: /.test(h.text) ? Number.MAX_SAFE_INTEGER : null })
-      : endText(g, h.task, { crew, now: false });
+      ? endText(g, h.task, { personAt: / and what the person asked since the graph began: /.test(h.text) ? Number.MAX_SAFE_INTEGER : null })
+      : endText(g, h.task, { now: false });
   const eventsOf = async (/** @type {string} */ runId) => (await (await shim.api(`/api/runs/${encodeURIComponent(runId)}/events?since=0&limit=2000`)).json()).events || [];
   const subsOf = async (/** @type {string} */ id) => (await (await shim.api(`/api/sessions/${encodeURIComponent(id)}/subagents`)).json()).subagents || [];
 
@@ -270,11 +260,11 @@ describe("the task graph's sub-agents, end to end", () => {
    */
   const inTheGraphsWords = (seen) => {
     for (const s of seen.starts) {
-      const brief = briefText(s.graph, s.task, "agent");
+      const brief = briefText(s.graph, s.task);
       const by = s.graph.tasks.find((/** @type {any} */ t) => t.id === s.task).by;
       assert.deepEqual(s.opening, by === "explorer" ? [brief] : [SUBAGENT_NOTES.taskWorktree, s.twin, brief], `${s.task}'s brief`);
     }
-    for (const h of seen.heard) assert.equal(h.text, wordsOf(toldFrom(seen.graphs, h, "agent"), h, "agent"), `what the agent heard of ${h.task}`);
+    for (const h of seen.heard) assert.equal(h.text, wordsOf(toldFrom(seen.graphs, h), h), `what the agent heard of ${h.task}`);
   };
 
   // (fails before: yes — there was no runner: a sub-agent's task waited for a start nothing made, and the turn ended)
@@ -421,7 +411,7 @@ describe("the task graph's sub-agents, end to end", () => {
     assert.deepEqual(sentBack, [`Sent t2 back: sub-agent ${agent} goes on with it once its needs are done and a slot is free, in its own conversation — what it did is there, and it reads what failed and your note. 0 of 1 done · ready: t2.\nFilament started t2 again on its sub-agent ${agent}, in its own conversation. Now: 0 of 1 done · running: t2.`]);
     // It went on in the conversation it had, reading what failed, the note and its task as Filament wrote them.
     const [on] = wentOn;
-    assert.deepEqual([on.round, on.texts], [3, [resumeText(on.graph, "t2", "agent")]]);
+    assert.deepEqual([on.round, on.texts], [3, [resumeText(on.graph, "t2")]]);
     assert.ok(on.texts[0].startsWith("[Filament: your try at task t2 ended: it ended without its report. The agent sent the task back to you: go on from where you stopped"), on.texts[0]);
     assert.ok(on.texts[0].includes("\n\nThe agent's note for you: End with the report tool.\n\n"), on.texts[0]);
     const [, second] = seen.heard;
@@ -518,7 +508,7 @@ describe("the task graph's sub-agents, end to end", () => {
     // Then its change was ready, and the agent's apply of it merged (the owner's of 11-02).
     assert.deepEqual(seen.heard.map((h) => [h.task, endWord(h)]), [["t2", "stopped"], ["t2", "ready"], ["t2", "done"]]);
     assert.deepEqual(seen.applied.map((a) => a.agent), [sa.id]);
-    assert.equal(seen.heard[0].text, endText(held, "t2", { crew: "agent" }));
+    assert.equal(seen.heard[0].text, endText(held, "t2"));
     assert.match(seen.heard[0].text, /^\[Filament: the developer stopped sub-agent sa_[0-9a-f]{8} on task t2 "Fix the parser"\. The task waits again: after your next tasks call sa_[0-9a-f]{8} goes on with it where it stopped, in its own conversation/);
     inTheGraphsWords(seen);
     // The same sub-agent went on: no second one started, and it read the stop's words under the rounds it had done.
@@ -561,8 +551,8 @@ describe("the task graph's sub-agents, end to end", () => {
     // The answer's turn hears the explorer's end as the graph stood then, and what started as it opened; then t2's change
     // ready, and — the agent's apply of it merged — t2 done (the owner's of 11-02).
     assert.deepEqual(seen.heard.map((h) => [h.task, endWord(h)]), [["t1", "done"], ["t2", "ready"], ["t2", "done"]]);
-    assert.equal(seen.heard[0].text, endText(ended, "t1", { crew: "agent" }));
-    for (const h of seen.heard.slice(1)) assert.equal(h.text, wordsOf(toldFrom(seen.graphs, h, "agent"), h, "agent"));
+    assert.equal(seen.heard[0].text, endText(ended, "t1"));
+    for (const h of seen.heard.slice(1)) assert.equal(h.text, wordsOf(toldFrom(seen.graphs, h), h));
     assert.deepEqual(seen.applied.map((a) => a.agent), [seen.heard[1].graph.tasks[1].agent]);
     assert.ok(resumed[0].some((t) => /^\[Filament started t2 on a sub-agent \(sa_[0-9a-f]{8}\)\. /.test(t)), resumed[0].join("\n"));
     assert.equal(r0.read("src/parse.js"), FIXED);
@@ -574,7 +564,7 @@ describe("the task graph's sub-agents, end to end", () => {
     const r0 = repo("crash");
     const id = await create(r0.dir);
     // The graph as a crash left it: t2's sub-agent ran.
-    const added = applyTasks(null, { action: "add", goal: "Fix the parser", tasks: [{ ...FIX, needs: [] }, { ...CHECK, needs: ["t2"] }] }, { at: 1, crew: "agent" });
+    const added = applyTasks(null, { action: "add", goal: "Fix the parser", tasks: [{ ...FIX, needs: [] }, { ...CHECK, needs: ["t2"] }] }, { at: 1 });
     assert.ok(added.ok);
     const running = launched(/** @type {any} */ (added.graph), "t2", "sa_0c0ffee0", 2, "sub-agent");
     /** @type {any} */ (shim.app).memory.archive.mergeMeta(id, { graph: { ...running, rev: 3 } });
@@ -587,30 +577,32 @@ describe("the task graph's sub-agents, end to end", () => {
     assert.equal((await turn(id, "where were we")).text, "I will send it back.");
     await turn(id, "again");
     assert.deepEqual(seen.heard.map((h) => h.task), ["t2"], "told once");
-    assert.equal(seen.heard[0].text, endText(cut, "t2", { crew: "agent" }));
+    assert.equal(seen.heard[0].text, endText(cut, "t2"));
     inTheGraphsWords(seen);
     assert.deepEqual([seen.starts.length, states(graphNow(id))], [0, "failed,waiting"]);
   });
 
-  // (fails before: no — a guard the mutation pass asked for: no test ran a team's lead on the graph through its
-  // session's turns, so the turn's wiring for a lead went unchecked — who plans, the graph's run with the team's
-  // workers, and its launcher's refusals)
-  // The owner's of 11-02: the builder's change, its review met, is ready, and nothing of Filament's merges it — the lead
-  // applies it through its worker tool, an order as any other, which runs at once.
-  test("a team's lead runs the graph: its add runs at once beside what is refused; each task goes to the team's worker of its role, a reviewer reads the builder's change before it is ready, and the lead's apply of it merges it", async () => {
-    const r0 = repo("team");
-    const id = await teamSession(r0.dir);
-    const ADD = { action: "add", goal: "Fix the parser", tasks: [{ ...MAP, by: "scout" }, { ...FIX, by: "builder", review: true }] };
-    const WHY = "A scout maps the callers; a builder fixes the parser, and a reviewer reads its change first.";
+  // (fails before: no — a guard the mutation pass asked for: no test ran a graph with a review through its session's
+  // turns, so the turn's wiring for a review went unchecked — who reads the change, the graph's run, and its apply)
+  // The owner's of 11-02: the builder's change, its review met, is ready, and nothing of Filament's merges it — the agent
+  // applies it through its agent tool.
+  test("a graph a team's lead kept, run by the agent's turn: each task goes to the sub-agent or explorer that does its work, a reviewer reads the builder's change before it is ready, and the agent's apply of it merges it", async () => {
+    const r0 = repo("kept-team");
+    const id = await create(r0.dir);
+    // The graph as a team's lead kept it, before Teams became orchestrators: t1 its scout's, t2 its builder's with a review.
+    const added = applyTasks(null, { action: "add", goal: "Fix the parser", tasks: [MAP, { ...FIX }] }, { at: 1 });
+    assert.ok(added.ok);
+    const led = /** @type {any} */ (added.graph).tasks.map((/** @type {any} */ t) => (t.id === "t1" ? { ...t, by: "scout" } : { ...t, by: "builder", review: true }));
+    /** @type {any} */ (shim.app).memory.archive.mergeMeta(id, { graph: { .../** @type {any} */ (added.graph), tasks: led, rev: 1 } });
     const MET = { status: "done", did: "Read the change to src/parse.js against the task.", met: true, evidence: 'parse("a,") gives ["a"]', left: "" };
-    /** Each end the lead heard, the graph then, and the lead's call it came in (from 0). @type {{ task: string, text: string, graph: any, at: number }[]} */
+    /** Each end the agent heard, the graph then, and the agent's call it came in (from 0). @type {{ task: string, text: string, graph: any, at: number }[]} */
     const heard = [];
     /** @type {{ opening: string[], graph: any }[]} */
     const reviews = [];
     /** @type {any[]} */
-    const leads = [];
+    const agents = [];
     const graphs = keptGraphs(id);
-    /** t2 and the folder as the lead's apply of t2's change is made. @type {any} */
+    /** t2 and the folder as the agent's apply of t2's change is made. @type {any} */
     let atApply = null;
     brain = async (call) => {
       if (isReviewer(call)) {
@@ -618,54 +610,48 @@ describe("the task graph's sub-agents, end to end", () => {
         reviews.push({ opening: openingOf(call), graph: graphNow(id) });
         return call1("rv", "report", MET);
       }
-      if (isWorkerTask(call)) {
+      if (isTask(call)) {
         const task = taskOf(call);
         const round = roundOf(call);
-        // t1 starts once the lead's call with the add's answer was made: its end, told as t2 started, wakes the lead at
-        // once, t2 needing it (the review of 11-03).
-        if (round === 1 && task === "t1") await until(() => leads.length >= 2, "the lead's call with the add's answer");
+        // t1 starts with the turn, its start told on its own: its end, told as t2 starts, comes after the agent's call that
+        // heard that start and wakes it at once, t2 needing it (the review of 11-03).
+        if (round === 1 && task === "t1") await until(() => agents.length >= 2, "the agent's call that heard t1 start");
         if (task === "t1") return round === 1 ? call1("r1", "report", DONE("One caller: src/main.js:2", "grep -rn 'parse(' src lists src/main.js:2")) : said("Reported.");
         return rewrites(round, "src/parse.js", FIXED, FIX_DONE);
       }
-      if (!isLead(call)) return undefined;
-      const at = leads.push(call.body) - 1;
+      if (!isAgent(call)) return undefined;
+      const at = agents.push(call.body) - 1;
       for (const h of toldIn(call.body)) heard.push({ ...h, graph: graphNow(id), at });
-      if (newestTexts(call.body).includes("fix the parser, as a team"))
-        return reply([{ type: "text", text: WHY }, toolUse("gs", "tasks", { action: "start", ids: ["t1"] }), toolUse("bad", "agent", { role: "scout", description: "Look around", steps: ["List the files"], acceptance: "every file is named" }), toolUse("ga", "tasks", ADD)], "tool_use");
-      const apply = applyReady(call.body, "worker");
+      const apply = applyReady(call.body);
       if (apply && !atApply) {
         const t2 = graphNow(id).tasks.find((/** @type {any} */ t) => t.id === "t2");
         atApply = { state: t2.state, step: t2.step, file: r0.read("src/parse.js") };
       }
       return apply ?? said(heardDone(heard, "t2") ? "Shipped." : WAITING);
     };
-    // One turn: the start the graph refuses, the brief its launcher refuses and the add ran at once; the turn waited for
-    // the graph's work — t1's end, then t2's — and the lead's apply heard its verdict.
-    const first = await turn(id, "fix the parser, as a team");
-    assert.equal(first.text, `${WHY}${WAITING.repeat(2)}Shipped.`);
-    assert.ok(!(await shim.record(first.runId)).changes.some((/** @type {string} */ c) => c.includes("proposal")));
+    // One turn: it heard t1 start, waited for the graph's work — t1's end, then t2's — and the agent's apply heard its
+    // verdict.
+    const first = await turn(id, "fix the parser");
+    assert.equal(first.text, `${WAITING.repeat(3)}Shipped.`);
+    assert.match(newestTexts(agents[1]).join("\n"), /^\[Filament started t1 on an explorer \(sa_[0-9a-f]{8}\)\. Now: 0 of 2 done · running: t1\.\]$/);
     const builder = heard.find((h) => h.task === "t2")?.graph.tasks.find((/** @type {any} */ t) => t.id === "t2").agent;
-    assert.deepEqual(atApply, { state: "merging", step: "yours", file: PARSE }, "ready, and nothing in the folder before the lead's apply");
-    const [results] = leads.slice(1);
-    assert.deepEqual([resultIn(results, "gs")?.is_error, textOf(resultIn(results, "gs")?.content)], [true, "Error: there is no graph yet — tasks add starts one, with its goal"]);
-    assert.deepEqual([resultIn(results, "bad")?.is_error, /goal is required/.test(textOf(resultIn(results, "bad")?.content))], [true, true]);
-    assert.match(textOf(resultIn(results, "ga")?.content), /^Added t1, t2\. [\s\S]*\nFilament started t1 on a scout \(sa_[0-9a-f]{8}\)\. Now: /);
-    // Each task went to the team's worker of its role, and a reviewer of the team read the builder's change first.
-    const rows = (await subsOf(id)).map((/** @type {any} */ s) => [s.task, s.team?.role, s.status]);
-    assert.deepEqual(rows.sort(), [["t1", "scout", "done"], ["t2", "builder", "done"], ["t2", "reviewer", "done"]]);
+    assert.deepEqual(atApply, { state: "merging", step: "yours", file: PARSE }, "ready, and nothing in the folder before the agent's apply");
+    // Each task went to the agent's sub-agent or explorer that does its work, and an explorer read the builder's change first.
+    const rows = (await subsOf(id)).map((/** @type {any} */ s) => [s.task, s.card.tag, s.review, s.status]);
+    assert.deepEqual(rows.sort(), [["t1", "reviewer", false, "done"], ["t2", "builder", false, "done"], ["t2", "reviewer", true, "done"]]);
     assert.equal(reviews.length, 1);
-    assert.equal(reviews[0].opening.at(-1), reviewBrief(reviews[0].graph, "t2", LED));
-    // The lead heard each end in its own words, as the graph stood when Filament told it: t1's — told as t2 started, which
-    // needs it — at once, on its own; then t2's change ready; then t2 done as its apply merged, in the call that heard
-    // what the apply answered.
+    assert.equal(reviews[0].opening.at(-1), reviewBrief(reviews[0].graph, "t2"));
+    // The agent heard each end in the graph's words, as the graph stood when Filament told it: t1's — told as t2 started,
+    // which needs it — at once, on its own; then t2's change ready; then t2 done as its apply merged, in the call that
+    // heard what the apply answered.
     assert.deepEqual(heard.map((h) => [h.task, endWord(h), h.at]), [["t1", "done", 2], ["t2", "ready", 3], ["t2", "done", 4]]);
-    for (const h of heard) assert.equal(h.text, wordsOf(toldFrom(graphs, h, LED), h, LED), `what the lead heard of ${h.task}`);
-    assert.match(heard[1].text, new RegExp(`^\\[Filament: task t2 "Fix the parser" is ready: builder ${builder} reported it done with its acceptance check passed — unchecked: the task has no check, and its report named none — its reviewer found the change does what the task asks\\. Its change waits in ${builder}'s own copy, not in the folder yet: apply it when you choose — worker with agent_id "${builder}" and apply_changes: true\\.`));
+    for (const h of heard) assert.equal(h.text, wordsOf(toldFrom(graphs, h), h), `what the agent heard of ${h.task}`);
+    assert.match(heard[1].text, new RegExp(`^\\[Filament: task t2 "Fix the parser" is ready: sub-agent ${builder} reported it done with its acceptance check passed — unchecked: the task has no check, and its report named none — its reviewer found the change does what the task asks\\. Its change waits in ${builder}'s own copy, not in your folder yet: apply it when you choose — agent with agent_id "${builder}" and apply_changes: true\\.`));
     // Its apply answered as the change went into the folder.
-    assert.equal(textOf(resultIn(leads[4], `ap_${builder}`)?.content), `Applied the changes of sub-agent ${builder} to your folder: 1 file (+1 −1) — src/parse.js.`);
+    assert.equal(textOf(resultIn(agents[4], `ap_${builder}`)?.content), `Applied the changes of sub-agent ${builder} to your folder: 1 file (+1 −1) — src/parse.js.`);
     const g = graphNow(id);
     const t2 = g.tasks.find((/** @type {any} */ t) => t.id === "t2");
-    assert.deepEqual([states(g), t2.agent, t2.ranAs, t2.merged?.files, t2.reviews.map((/** @type {any} */ r) => [r.round, r.met])], ["done,done", builder, "builder", 1, [[1, true]]]);
+    assert.deepEqual([states(g), t2.agent, t2.ranAs, t2.merged?.files, t2.reviews.map((/** @type {any} */ r) => [r.round, r.met])], ["done,done", builder, "sub-agent", 1, [[1, true]]]);
     assert.equal(r0.read("src/parse.js"), FIXED);
     assert.equal(r0.git("rev-list", "--count", "HEAD"), "1");
   });
@@ -715,7 +701,7 @@ describe("the task graph's sub-agents, end to end", () => {
       const unmarked = (/** @type {any} */ m) => ({ ...m, content: m.content.map((/** @type {any} */ { cache_control: _, ...rest }) => rest) });
       assert.deepEqual(unmarked(fork.messages[0]), unmarked(planner.messages[0]), "its conversation first");
       const told = newestTexts(fork).join("\n\n");
-      assert.ok(told.includes(briefText(graphNow(id), "t1", "agent")), "the task's brief follows the note");
+      assert.ok(told.includes(briefText(graphNow(id), "t1")), "the task's brief follows the note");
       assert.match(told, /end it with the report tool/);
       const g = graphNow(id);
       assert.deepEqual(g.tasks.map((/** @type {any} */ t) => [t.id, t.state, t.report?.did]), [["t1", "done", "One caller: src/main.js:2"]]);
@@ -1062,7 +1048,7 @@ describe("the task graph's sub-agents, end to end", () => {
         if (newestTexts(call.body).includes("map and fix")) return warm([toolUse("ga", "tasks", { action: "add", goal: "Fix the parser", tasks: [MAP, FIX] })], "tool_use");
         if (answered(call.body).includes("ga")) return warm([toolUse("b", "bash", { command: 'node -e "1"' })], "tool_use");
         // t2's change is ready in its copy: the agent applies it (the owner's of 11-02).
-        return applyReady(call.body, "agent", warm) ?? warm([{ type: "text", text: t2done ? "Fixed." : WAITING }]);
+        return applyReady(call.body, warm) ?? warm([{ type: "text", text: t2done ? "Fixed." : WAITING }]);
       };
       assert.match((await turn(id, "map and fix")).text, /May I run this command\?/);
       open();
@@ -1076,31 +1062,5 @@ describe("the task graph's sub-agents, end to end", () => {
     } finally {
       assert.equal((await shim.api("/api/config", { method: "PUT", body: st.config })).status, 200);
     }
-  });
-
-  // (fails before: no — a guard the mutation pass asked for: what a restart cut is told while no turn runs, in the
-  // words of whoever plans the session's graph — under a team its lead, which the server reads from the session)
-  test("a task a crash cut under a team is told to its lead in a lead's words, with its next turn", async () => {
-    const r0 = repo("team-crash");
-    const id = await teamSession(r0.dir);
-    const added = applyTasks(null, { action: "add", goal: "Fix the parser", tasks: [{ ...FIX, needs: [], by: "builder" }] }, { at: 1, crew: LED });
-    assert.ok(added.ok);
-    const running = launched(/** @type {any} */ (added.graph), "t2", "sa_0c0ffee1", 2, "builder");
-    /** @type {any} */ (shim.app).memory.archive.mergeMeta(id, { graph: { ...running, rev: 3 } });
-    const dataDir = shim.dataDir;
-    await shim.stop();
-    shim = await startApp({ memory: true, keep: true, dataDir, configure });
-    const cut = graphNow(id);
-    assert.deepEqual(cut.tasks.map((/** @type {any} */ t) => [t.id, t.state, t.why]), [["t2", "failed", "cut by a Filament restart"]]);
-    /** @type {string[]} */
-    const heard = [];
-    brain = (call) => {
-      if (!isLead(call)) return undefined;
-      heard.push(...toldIn(call.body).map((h) => h.text));
-      return said("I will send it back.");
-    };
-    assert.equal((await turn(id, "where were we")).text, "I will send it back.");
-    assert.deepEqual(heard, [endText(cut, "t2", { crew: LED })]);
-    assert.match(heard[0], /\nYour choices: send it back — tasks start with its id and a note: its worker goes on where it stopped, in its own conversation, or with fresh: true a new one starts from the folder as it stands; re-plan around it/);
   });
 });

@@ -15,7 +15,7 @@ import { attachEventsStream } from "../events.js";
 import { placeOf } from "../../services/session-writers.js";
 import { featureBoard } from "../../app/features.js";
 import { systemPromptFor, PROMPT, PROMPT_VERSION } from "../../app/agent/prompt.js";
-import { CODER_TASKS_TOOL, ENVELOPE_TOOL, FORK_REFUSALS, REPORT_TOOL, SUBAGENT_OFF, TEAM_AGENT_TOOL, TEAM_WAIT_TOOL, WORKER_TOOL, leadToolSetFor, toolSetFor } from "../../app/agent/tools.js";
+import { CODER_TASKS_TOOL, FORK_REFUSALS, REPORT_TOOL, SUBAGENT_OFF, toolSetFor } from "../../app/agent/tools.js";
 import { SUBAGENT_NOTES } from "../../app/agent/subagents.js";
 import { instructionsBlock, INSTRUCTIONS_FILE_CAP } from "../../app/agent/instructions.js";
 import { environmentText, systemOf } from "../../app/agent/environment.js";
@@ -23,14 +23,12 @@ import { SHELL, POWERSHELL } from "../../adapters/tools/shell.js";
 import { clonesOf, folderFacts, remoteKey } from "../../adapters/git/inspect.js";
 import { MEMORY_TOOL_NAMES, RECALL_TOOL } from "../../app/memory-tools.js";
 import { KNOBS } from "../../services/session-settings.js";
-import { SHIPPED_CREW, SHIPPED_MEMBERS, memberCard } from "../../core/roster.js";
-import { teamsOn } from "../../core/teams-on.js";
-import { OWN_WORKERS, shippedCard } from "../../services/agent-cards.js";
+import { OWN_WORKERS, SHIPPED_CARDS, shippedCard } from "../../services/agent-cards.js";
+import { META_GONE_TEXT, metaContextText } from "../../core/meta-words.js";
 import { clip } from "../../core/text.js";
 import { startFacts } from "../../app/readiness.js";
 import { CODER_GRAPH_TEXT } from "../../app/agent-context.js";
 import { workerWords } from "../../app/agent-worker.js";
-import { leadWords } from "../../app/agent-lead.js";
 import { CONTEXT_HEAD, UPDATE_HEAD } from "../../adapters/agents/context.js";
 import { MCP_TOOLS, serverInstructions } from "../mcp.js";
 import { AGENT_WORK } from "../../adapters/agents/acp/bridge.js";
@@ -41,12 +39,6 @@ import { holderPass } from "../artifacts.js";
 import { tailnetDoor } from "../../services/tailscale.js";
 import { createMachineCaps } from "../../services/machine-caps.js";
 import { AGENT_TAKES, agentFolderRefusal } from "./remote.js";
-
-/**
- * The models a placeholder team's members run on, as the lead's lines name them where nothing is set: no card names one,
- * and the pool is its one row, the session's model.
- */
-const PREVIEW_MODELS = { members: SHIPPED_MEMBERS.map((tag) => ({ tag, model: null })), pool: [{ model: "«the workers' model»", seats: 4 }] };
 
 /** The folders /clones looks at most: each costs a git run, and a clone two more. */
 const CLONE_FOLDERS = 200;
@@ -290,8 +282,8 @@ export function systemRoutes(a) {
     // Every system prompt Filament itself authors, assembled as the next turn would carry it, plus the request's
     // anatomy around it: the three system slots in wire order (memory's shaped system first, the loop's prompt,
     // the project's instructions & skills last), the tools array that follows the system (every available tool
-    // with its one-liner — per session the set differs), each sub-agent type's own prompt, and a team's lead's and
-    // each worker's (HarnessV3-AtHome P2), and what a coding agent's session is given, whose system prompt is its
+    // with its one-liner — per session the set differs), each sub-agent type's own prompt, each orchestrator's
+    // words, and what a coding agent's session is given, whose system prompt is its
     // maker's (HarnessV4_Tasks C18). The loop's prompt
     // is one for every permission mode (the mode is enforced at the tool gate and never touches these bytes).
     // Read-only — the overlay is edited where it lives (agentLoop.systemPrompt, this page); the built-in bytes are
@@ -364,36 +356,29 @@ export function systemRoutes(a) {
             notes: SUBAGENT_NOTES,
             forkRefusals: FORK_REFUSALS,
           },
-          // A team's lead and its workers: the lead's own prompt — its team's name and persona after its role, here
-          // a placeholder team's with the four members every shipped team has — and its tools, which only read; each
-          // of those members' prompts, written from its card with its team's own line for it, offered the sub-agents' tools. As a session has them
-          // where nothing is set: the lead reads along with its workers (`engine.supervise`, HarnessV3-TaskGraph-v2 §12).
-          // None while Settings › Experimental's Teams switch is off (core/teams-on.js).
-          teams: !teamsOn(cfg) ? null : {
-            lead: systemPromptFor({ root, delegateRead, lead: { name: "«the team»", persona: "«the team's persona»", models: PREVIEW_MODELS }, environment: env, supervise: true, trailer }),
-            leadTools: leadToolSetFor({ delegateRead, supervise: true }).map((t) => t.name),
-            roleMay: Object.fromEntries(SHIPPED_CREW.map((m) => [m.tag, cardOf(memberCard(m))?.may])),
-            workers: Object.fromEntries(
-              SHIPPED_CREW.map((m) => [m.tag, systemPromptFor({ root, delegateRead, toolsOff: SUBAGENT_OFF, subagent: true, card: cardOf(memberCard(m)), worker: { team: "«the team»", words: "«the team's own line for this worker»" }, environment: env, supervise: true, trailer })]),
-            ),
+          // The orchestrators (the plan's p4): none has a prompt of its own. Each runs on its backing model's, Filament's
+          // loop's or a coding agent's, and its instructions ride Filament's context as a block of their own
+          // (core/meta-words.js), as a chat on it is given them: each orchestrator's, the person's own among them, and
+          // the words a chat that leaves one hears. Its workers are sub-agents, with the sub-agents' prompts above.
+          orchestrators: {
+            cards: (a.agentCards?.list() || Object.keys(SHIPPED_CARDS).map(shippedCard))
+              .filter((c) => c?.meta)
+              .map((c) => ({ tag: c.tag, name: c.name, may: c.may, text: metaContextText(c) })),
+            gone: META_GONE_TEXT,
           },
           // A coding agent's session (Claude Code, Codex, Antigravity, Cursor over a bridge): Filament writes none of its
           // system prompt. What it does write for one: the words ahead of the context it gives the session and ahead
           // of a change to it, its MCP server's words as the agent connects, the task graph's words, and the agent's
-          // part as a sub-agent, a team's worker (a builder's here: a role changes its role's line) or a team's lead
-          // — and the tools it offers over that server.
+          // part as a sub-agent — and the tools it offers over that server.
           coder: {
             head: CONTEXT_HEAD,
             update: UPDATE_HEAD,
             server: serverInstructions({ cwd: root }),
             graph: CODER_GRAPH_TEXT,
-            subagent: workerWords({ id: "", card: /** @type {any} */ (cardOf(OWN_WORKERS[0])), readOnly: false, asks: false, team: null, task: null }),
-            worker: workerWords({ id: "", card: /** @type {any} */ (cardOf("builder")), readOnly: false, asks: false, team: { name: "«the team»", role: "builder", words: "«the team's own line for this worker»" }, task: null }),
-            lead: leadWords({ name: "«the team»", persona: "«the team's persona»" }, { supervise: true, models: PREVIEW_MODELS }),
+            subagent: workerWords({ id: "", card: /** @type {any} */ (cardOf(OWN_WORKERS[0])), readOnly: false, asks: false, task: null }),
             tools: {
               graph: CODER_TASKS_TOOL.name,
               report: REPORT_TOOL.name,
-              lead: [TEAM_AGENT_TOOL, WORKER_TOOL, TEAM_WAIT_TOOL, ENVELOPE_TOOL].map((t) => t.name),
               hands: MCP_TOOLS.map((t) => t.name),
             },
           },

@@ -2,8 +2,7 @@
 // HarnessV3-Views V2: the session's views — the address that carries the view, the tabs in the header (their roles,
 // keys and badges), what the Plan tab counts, the host that switches views per chat and gathers the run's events into
 // one repaint, the side pane without Plan and Session, the views' shortcuts and Command Center rows, and the app's
-// wiring — on the fake DOM. V3: the Team tab — its badge, its view drawn while it shows, the pulses that keep its
-// clocks moving, and a card brought into sight; HarnessV3-TaskGraph G3-7: a task still to come opening on the graph.
+// wiring — on the fake DOM. V3: an agent's thread brought on the Agents tab.
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -19,9 +18,8 @@ import { viewTabs } from "../src/ui/harness/views/tabs.js";
 import { OVERVIEW_STAYS_MS, createViews, viewOf, chatBadge, planShown } from "../src/ui/harness/views/host.js";
 import { planCount } from "../src/ui/harness/views/plan.js";
 import { fakeH, fakeDrawIn, textOf, buttonsOf } from "./helpers/fake-dom.js";
-import { teamIO, modelSelects } from "./helpers/team-view.js";
-import { sideIO, sideSeams } from "./helpers/side-view.js";
-import "./helpers/teams-on-page.js";
+import { partsIO, modelSelects } from "./helpers/views-io.js";
+import { agentRow, sideIO, sideSeams } from "./helpers/side-view.js";
 
 /** Every node under `n` that `pred` picks. @param {any} n @param {(x: any) => boolean} pred @param {any[]} [out] @returns {any[]} */
 const all = (n, pred, out = []) => {
@@ -74,7 +72,7 @@ function graphAfter(calls) {
   /** @type {any} */
   let g = null;
   calls.forEach((input, i) => {
-    const r = /** @type {any} */ (applyTasks(g, input, { at: T0 + i * 60_000, crew: "agent" }));
+    const r = /** @type {any} */ (applyTasks(g, input, { at: T0 + i * 60_000 }));
     assert.ok(r.ok, r.error);
     g = r.graph;
   });
@@ -82,17 +80,16 @@ function graphAfter(calls) {
 }
 
 describe("Views V2: the address", () => {
-  // (fails before: yes — the address had no view: `#/task/abc/plan` opened the session on its conversation; V3: and
-  // `/team` opened it on its conversation)
-  test("a session's address carries its view: bare is Chat, `/plan` and `/team` their views, one the page does not know is Chat", () => {
-    assert.deepEqual(VIEWS, ["chat", "overview", "side", "team", "plan"], "the tabs' order (proposal_ux D4)");
+  // (fails before: yes — the address had no view: `#/task/abc/plan` opened the session on its conversation) The Teams
+  // tab went with Teams (the plan's p8): an old `/team` address opens the Agents tab, where its flows and work are.
+  test("a session's address carries its view: bare is Chat, `/plan` its view, an old `/team` the Agents tab, one the page does not know is Chat", () => {
+    assert.deepEqual(VIEWS, ["chat", "overview", "side", "plan"], "the tabs' order (proposal_ux D4)");
     assert.deepEqual(parseRoute("#/task/abc/plan"), { kind: "task", id: "abc", view: "plan" });
     assert.deepEqual(parseRoute("#/task/abc/overview"), { kind: "task", id: "abc", view: "overview" });
-    assert.deepEqual(parseRoute("#/task/abc/team"), { kind: "task", id: "abc", view: "team" });
+    assert.deepEqual(parseRoute("#/task/abc/team"), { kind: "task", id: "abc", view: "side" });
     assert.deepEqual(parseRoute("#/task/abc"), { kind: "task", id: "abc", view: "chat" });
     assert.deepEqual(parseRoute("#/task/abc/graph"), { kind: "task", id: "abc", view: "chat" }, "an old or mistyped view opens the conversation");
     assert.equal(routeFor("task", { id: "a b", view: "plan" }), "#/task/a%20b/plan");
-    assert.equal(routeFor("task", { id: "a b", view: "team" }), "#/task/a%20b/team");
     assert.equal(routeFor("task", { id: "a b", view: "chat" }), "#/task/a%20b", "Chat is the bare address");
     assert.equal(routeFor("task", { id: "a b", view: "graph" }), "#/task/a%20b");
     assert.equal(routeFor({ kind: "task", id: "x/y", view: "plan" }), "#/task/x%2Fy/plan");
@@ -100,7 +97,7 @@ describe("Views V2: the address", () => {
   });
 
   // (fails before: yes — phase 7: the Library's pages were Settings sections)
-  test("the Library's addresses: a page each, Memory's with the workspace it opens on; an unknown page is Agents and teams; each a full-frame screen", () => {
+  test("the Library's addresses: a page each, Memory's with the workspace it opens on; an unknown page is Agents; each a full-frame screen", () => {
     assert.deepEqual(parseRoute("#/library/agents"), { kind: "library", page: "agents", scope: "" });
     assert.deepEqual(parseRoute("#/library/skills"), { kind: "library", page: "skills", scope: "" });
     assert.deepEqual(parseRoute("#/library/memory"), { kind: "library", page: "memory", scope: "" });
@@ -255,7 +252,7 @@ describe("Views V2: the views, per chat", () => {
         assert.equal(ms, 1200);
         due.push(fn);
       },
-      team: teamIO(),
+      parts: partsIO(),
       side: /** @type {any} */ (sideIO()),
       sideSeams: sideSeams().seams,
       place: (p, k) => p.replaceChildren(...k), drawIn: fakeDrawIn,
@@ -320,12 +317,11 @@ describe("Views V2: the views, per chat", () => {
     views.setChat(a);
     const [tabs] = slot.kids;
     assert.equal(tabs.attrs.class, "view-tabs");
-    assert.deepEqual(tabsOn(slot), [["Chat", "true"], ["Overview", "false"], ["Agents", "false"], ["Teams", "false"], ["Plan", "false"]]);
-    assert.equal(tabOf(slot, "team").classList.contains("hidden"), true, "the Teams tab is the Agents tab's (U13-D5): its address alone stays");
+    assert.deepEqual(tabsOn(slot), [["Chat", "true"], ["Overview", "false"], ["Agents", "false"], ["Plan", "false"]]);
     assert.deepEqual([frame.classList.contains("view-plan"), plan.kids], [false, []]);
     views.show("plan");
     assert.deepEqual(shown, [["host-a", "plan"]], "the address follows the switch");
-    assert.deepEqual(tabsOn(slot), [["Chat", "false"], ["Overview", "false"], ["Agents", "false"], ["Teams", "false"], ["Plan", "true"]]);
+    assert.deepEqual(tabsOn(slot), [["Chat", "false"], ["Overview", "false"], ["Agents", "false"], ["Plan", "true"]]);
     assert.equal(frame.classList.contains("view-plan"), true, "the conversation's parts make way (views.css)");
     assert.equal(plan.kids[0].attrs.class, "plan-view");
     views.show("plan");
@@ -586,19 +582,15 @@ describe("Views V2: the views, per chat", () => {
   });
 });
 
-// U13-D5 (10-20): the Team tab is the Agents tab's — a team a row there, its pane the Team view, the badge one.
-describe("Views V3: the teams, on the Agents tab", () => {
-  /** A sub-agent at work, or asking when `asking` names its call. @param {string} id @param {any} [asking] */
-  const working = (id, asking = null) => ({ id, card: { tag: "builder", name: "Builder", kind: "worker" }, asked: false, may: "edit", status: "running", startedAt: 1, team: { team: "architect", role: "builder" }, description: `Task ${id}`,
-    progress: asking ? { asking } : null, exchanges: [{ description: `Task ${id}`, startedAt: 1, endedAt: null }] });
-  /** A host on the fake DOM whose session's sub-agents are `rows()`, its repaints held until a test lets them go. @param {() => any[]} rows */
-  function hostOf(rows) {
+// The Teams tab went with Teams (the plan's p8): who asks in the dock opens its thread on the Agents tab.
+describe("Views V3: an agent's thread brought, on the Agents tab", () => {
+  // (fails before: yes — nothing brought a worker's card: the dock's "who asks" and a turn's order rows led nowhere)
+  test("reveal: the Agents tab shows the agent's thread; a chat with no session has no tab to show it in", () => {
     const frame = fakeH("div", { class: "conv-frame" });
     const slot = fakeH("div", { class: "view-tabs-slot" });
-    /** @type {(() => void)[]} */
-    const due = [];
     /** @type {any[]} */
     const shown = [];
+    const seams = sideSeams();
     const views = createViews({
       frame,
       slot,
@@ -609,99 +601,20 @@ describe("Views V3: the teams, on the Agents tab", () => {
       openRunLog: () => {},
       onShow: (chat) => { shown.push([chat.id, chat.viewTab]); },
       loadRun: () => Promise.resolve(),
-      later: (fn, ms) => { assert.equal(ms, 1200); due.push(fn); },
-      team: teamIO({ rows }),
-      side: /** @type {any} */ (sideIO({ rows })),
-      sideSeams: sideSeams().seams,
+      later: () => {},
+      parts: partsIO({ rows: () => [agentRow("s1")] }),
+      side: /** @type {any} */ (sideIO({ rows: () => [agentRow("s1")] })),
+      sideSeams: seams.seams,
       place: (p, k) => p.replaceChildren(...k), drawIn: fakeDrawIn,
       modelSelect: modelSelects().make,
     });
-    /** The team's pane in the Agents tab, once the tab has shown. */
-    const team = () => one(frame, "sd-team");
-    return { frame, slot, due, shown, views, team };
-  }
-
-  // (fails before: yes — there was no Team tab: who was at work showed in the status capsule's count alone; U13-D5: the
-  // count is the Agents tab's, and the team's pane is drawn once its row opens)
-  test("the Agents tab counts a team's crew at work, its dot orange while one asks you; the team's pane is drawn once the teams are asked for", () => {
-    /** @type {any[]} */
-    let rows = [];
-    const { frame, slot, views, team } = hostOf(() => rows);
-    assert.deepEqual([frame.kids[1].attrs.class, frame.kids[1].attrs.role, frame.kids[1].attrs["aria-label"]], ["vw vw-side", "tabpanel", "Agents"]);
-    const c = sessionChat("team-a");
-    views.setChat(c);
-    assert.deepEqual([badgeOf(slot, "side").kids, tabOf(slot, "side").attrs["aria-label"], team()], [[], "Agents", undefined], "nobody at work: no badge; the tab not drawn");
-    rows = [working("w1"), working("w2", { tool: "bash", args: "npm test" })];
-    c.live = { turn: { n: 1, status: "running" } };
-    views.draw();
-    assert.deepEqual([textOf(badgeOf(slot, "side")), badgeOf(slot, "side").classList.contains("is-asks"), tabOf(slot, "side").attrs["aria-label"]],
-      ["2", true, "Agents, 2 at work · 1 asks you"], "your agent at work and two workers, one asking: the number is the workers', as the Workers row's is (V6-13)");
-    views.show("team");
-    assert.deepEqual([views.view, frame.classList.contains("view-side"), frame.classList.contains("view-plan"), one(team(), "tv-head") !== undefined], ["side", true, false, true]);
-    assert.deepEqual(all(team(), (x) => !!x.attrs?.["data-id"]).map((x) => x.attrs["data-id"]), ["w2", "w1"], "the one asking first");
-    // (fails before: no — a guard the mutation pass asked for: a question waiting on the turn's run, with no pause,
-    // left the dot saying work, and passed every test)
-    rows = [];
-    c.turns = [{ n: 1, status: "streaming", waiting: [{ type: "ask", kind: "proposal", id: "proposal:run_1:1" }] }];
-    c.view.settings.engine = { mode: "team", team: "architect" };
-    views.draw();
-    assert.deepEqual([badgeOf(slot, "side").classList.contains("is-asks"), tabOf(slot, "side").attrs["aria-label"]], [true, "Agents, the lead works · 1 asks you"]);
-    assert.deepEqual([views.view, frame.classList.contains("side-team")], ["team", true], "a team in charge: the dock stands under it, and a worker's card asks there");
-    // (fails before: yes — the owner's words of 10-18: the dot blinked while the chat's turn ran with no team, and an
-    // agent asked on the side said "Team 1")
-    c.view.settings.engine = { mode: "model" };
-    c.turns = [{ n: 1, status: "streaming" }];
-    rows = [{ ...working("s1"), team: null, origin: "owner" }];
-    views.draw();
-    assert.deepEqual([textOf(badgeOf(slot, "side")), tabOf(slot, "side").attrs["aria-label"]], ["1", "Agents, 1 working"], "your agent at work, an agent of yours on the side: that one counts, your agent's own turn does not");
-  });
-
-  // (fails before: yes — the pulses stopped with the run's events, so a worker's clock stood still on the Team view)
-  test("while the Team view shows work running the pulses go on, so its clocks move; they rest with the work, or out of sight", () => {
-    /** @type {any[]} */
-    let rows = [working("w1")];
-    const { due, views } = hostOf(() => rows);
-    const c = sessionChat("tick");
-    c.viewTab = "team";
-    views.setChat(c);
-    views.pulse();
-    /** @type {() => void} */ (due.shift())();
-    assert.equal(due.length, 1, "work runs: the next pulse is due");
-    rows = [];
-    /** @type {() => void} */ (due.shift())();
-    assert.equal(due.length, 0, "nothing runs: the pulses rest");
-    rows = [working("w1")];
-    views.show("chat");
-    views.pulse();
-    /** @type {() => void} */ (due.shift())();
-    assert.equal(due.length, 0, "the Team view out of sight: no clock to move");
-  });
-
-  // (fails before: yes — nothing brought a worker's card: the dock's "who asks" and a turn's order rows led nowhere)
-  test("reveal: the Agents tab shows the team's pane, and the card is brought into sight and marked a moment", () => {
-    const { frame, shown, views, team } = hostOf(() => [working("w1")]);
-    views.setChat(sessionChat("rev"));
-    views.reveal("w1");
-    assert.deepEqual([views.view, shown.at(-1), frame.classList.contains("view-side")], ["side", ["rev", "side"], true]);
-    assert.equal(all(team(), (x) => x.attrs?.["data-id"] === "w1")[0].classList.contains("is-flash"), true);
-  });
-
-  // (fails before: yes — HarnessV3-TaskGraph G3-7: the Team view held no task still to come, nor a way to the graph)
-  test("a task still to come in the Team view opens on the Plan view's graph, chosen", () => {
-    const { frame, shown, views, team } = hostOf(() => []);
-    const graph = graphAfter([{ action: "add", goal: "Ship the parser", tasks: [
-      { id: "t1", name: "Map the callers", by: "explorer", goal: "Every caller is known", steps: ["Search"], acceptance: "each listed" },
-      { id: "t2", name: "Fix the parser", needs: ["t1"], by: "sub-agent", writes: ["src/parse.js"], goal: "parse() takes a comma", steps: ["Fix"], acceptance: "npm test passes" },
-    ] }]);
-    const c = sessionChat("tasks", { turns: [turnWith([{ n: 1, type: "graph", round: 1, graph }])] });
-    c.viewTab = "team";
-    views.setChat(c);
-    assert.equal(c.viewTab, "side", "a chat kept on the Teams tab opens the Agents tab, on the teams");
-    const cards = all(team(), (x) => !!x.attrs?.["data-task"]);
-    assert.deepEqual(cards.map((x) => textOf(x)), ["Explorer|t1|Map the callers|ready|Filament starts it", "Agent|t2|Fix the parser|waiting|needs t1"]);
-    cards[1].dispatch("click");
-    assert.deepEqual([views.view, shown.at(-1), frame.classList.contains("view-plan")], ["plan", ["tasks", "plan"], true]);
-    assert.match(textOf(one(frame.kids[0], "tg-card")), /^t2\|Fix the parser\|waiting\|/, "the task chosen, not the ready one the view would choose");
+    views.setChat({ ...sessionChat("rev"), chainId: null });
+    views.reveal("s1");
+    assert.deepEqual([views.view, shown, seams.threads.length], ["chat", [], 0]);
+    // On the chain the sub-agents' store holds (helpers/side-view.js).
+    views.setChat({ ...sessionChat("rev"), chainId: "c1" });
+    views.reveal("s1");
+    assert.deepEqual([views.view, shown.at(-1), frame.classList.contains("view-side"), seams.threads.map((t) => t.o.id)], ["side", ["rev", "side"], true, ["s1"]]);
   });
 });
 
@@ -838,9 +751,10 @@ describe("Views V2: the shortcuts and Command Center", () => {
   const key = (o) => /** @type {KeyboardEvent} */ ({ repeat: false, isComposing: false, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, key: "", code: "", ...o });
 
   // (fails before: yes — no shortcut brought a view, and a Mac's Option+2 arrives as "™"; V3: Alt+3 brought nothing;
-  // proposal_ux D4: the keys follow the tabs' order, Overview second)
-  test("Alt+1 to Alt+5 bring Chat, Overview, Sub Agents, Team and Plan, by the key pressed whatever character it makes", () => {
-    assert.deepEqual(["view-chat", "view-overview", "view-side", "view-team", "view-plan"].map(comboOf), ["Alt+1", "Alt+2", "Alt+3", "Alt+4", "Alt+5"]);
+  // proposal_ux D4: the keys follow the tabs' order, Overview second) The Teams tab's Alt+4 went with Teams (the plan's
+  // p8); Plan keeps Alt+5, the key people learnt.
+  test("Alt+1, Alt+2, Alt+3 and Alt+5 bring Chat, Overview, Agents and Plan, by the key pressed whatever character it makes", () => {
+    assert.deepEqual(["view-chat", "view-overview", "view-side", "view-team", "view-plan"].map(comboOf), ["Alt+1", "Alt+2", "Alt+3", "", "Alt+5"]);
     assert.equal(matchShortcut(key({ altKey: true, key: "1", code: "Digit1" })), "view-chat");
     assert.equal(matchShortcut(key({ altKey: true, key: "™", code: "Digit2" })), "view-overview", "a Mac's Option+2");
     assert.equal(matchShortcut(key({ altKey: true, key: "£", code: "Digit3" })), "view-side", "a Mac's Option+3");
@@ -863,18 +777,16 @@ describe("Views V2: the shortcuts and Command Center", () => {
     assert.deepEqual(actionsFor(acts, "zzz"), []);
   });
 
-  // (fails before: yes — the views were not wired: no tabs, no Plan view, Find stayed on the plan; V3: no Team row, key
-  // or sheet)
+  // (fails before: yes — the views were not wired: no tabs, no Plan view, Find stayed on the plan)
   test("the app's wiring: the views' rows only with a session, their keys, and Find and a widget's turn come back to Chat", () => {
     const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
-    assert.equal([...app.matchAll(/id: "view-(chat|overview|plan)", .*when: \(\) => !!chatOf\(state\.currentId\)\?\.chainId, run: \(\) => views\.show\("\1"\)/g)].length, 3);
-    // The teams' row and key only while Settings › Experimental's Teams switch is on.
-    assert.match(app, /id: "view-team", .*when: \(\) => teamsOn\(state\.config\) && !!chatOf\(state\.currentId\)\?\.chainId, run: \(\) => views\.show\("team"\)/);
-    assert.match(app, /"view-chat": \(\) => views\.show\("chat"\),\n\s*"view-overview": \(\) => views\.show\("overview"\),\n\s*"view-plan": \(\) => views\.show\("plan"\),\n\s*"view-team": \(\) => \{ if \(teamsOn\(state\.config\)\) views\.show\("team"\); \},/);
+    assert.equal([...app.matchAll(/id: "view-(chat|overview|plan|side)", .*when: \(\) => !!chatOf\(state\.currentId\)\?\.chainId, run: \(\) => views\.show\("\1"\)/g)].length, 4);
+    assert.ok(!app.includes('"view-team"'), "no Teams tab: no row, no key");
+    assert.match(app, /"view-chat": \(\) => views\.show\("chat"\),\n\s*"view-overview": \(\) => views\.show\("overview"\),\n\s*"view-plan": \(\) => views\.show\("plan"\),\n\s*"view-side": \(\) => views\.show\("side"\),/);
     assert.match(app, /function findInTask\(\) \{\n {2}views\.show\("chat"\);\n {2}find\.open\(\);/);
     assert.match(app, /scrollToTurn: \(n\) => \{\n?\s*views\.show\("chat"\);/);
     const page = readFileSync(new URL("../src/ui/harness.html", import.meta.url), "utf8");
-    assert.match(page, /<link rel="stylesheet" href="\/ui\/harness\/views\/views\.css" \/>\n\s*<link rel="stylesheet" href="\/ui\/harness\/views\/team\.css" \/>/);
+    assert.match(page, /<link rel="stylesheet" href="\/ui\/harness\/views\/views\.css" \/>\n\s*<link rel="stylesheet" href="\/ui\/harness\/views\/side\.css" \/>/);
     // (fails before: no — a guard the mutation pass asked for: the palette offers its actions through `actionsFor`, read
     // as it opens: the pane rows go by what is open then)
     assert.match(readFileSync(new URL("../src/ui/harness/command-center.js", import.meta.url), "utf8"), /\? actionsFor\(cb\.actions\(\), q\)\.map\(/);

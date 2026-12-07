@@ -12,7 +12,7 @@ import { isAbsolute } from "node:path";
 import { shortHash } from "../core/hash.js";
 import { editDistance } from "../core/text.js";
 import { TRIM_DEFAULTS } from "../core/trim.js";
-import { DEFAULT_POOL, byCardProblem, byTeamProblem, poolKept, poolProblem } from "../core/pool.js";
+import { DEFAULT_POOL, byCardProblem, poolKept, poolProblem } from "../core/pool.js";
 import { SUBAGENT_EFFORTS, isAgentUpstream } from "../core/schema.js";
 import { modelKeepsThinking } from "../core/routing.js";
 import { sessionWindowFor, windowOptionsFor } from "../core/model-families.js";
@@ -24,6 +24,7 @@ import { loopbackHost } from "./config/store.js";
 import { ACCOUNT_RE, MAIN_ACCOUNT } from "../core/oauth.js";
 import { EXTENSION_RE } from "../core/plugin-parts.js";
 import { CARD_WAIT_MAX_MINUTES, CARD_WAIT_MINUTES } from "../core/card-wait.js";
+import { RETIRED_KNOBS, RETIRED_TOOLS, RETIRED_WORDS, retiredOf } from "../core/legacy-teams.js";
 
 /** The phase of HarnessV2 that is built; knobs with a later phase are declared, stored and inert. */
 export const BUILT_PHASE = 5;
@@ -32,10 +33,10 @@ export const BUILT_PHASE = 5;
  * The loop's hands and its own tools, in the order `loop.tools` lists them (glob and the web hands also need their
  * plugin switch). `show_visual` switches the agent's visuals, its guide with them (HarnessV4_Visuals_Plan VS-D2);
  * `artifact`, its pages kept apart from the chat (HarnessV4_Artifacts_Plan AF-D3); `space`, its project's Space
- * (proposal_ux §4.14); `team`, the teams it fires beside its chat (team_v2_plan §5.5); `flow`, the flows it designs beside
+ * (proposal_ux §4.14); `flow`, the flows it designs beside
  * it (HarnessV4_OneAgent_Plan OA3); `thread`, the chats it starts linked to its own (app/threads.js); `lsp`, what the language servers know of the code (the owner's LSP of 11-04).
  */
-export const LOOP_TOOL_NAMES = Object.freeze(["read", "write", "edit", "bash", "bash_background", "bash_output", "bash_kill", "powershell", "grep", "ask", "plan", "agent", "delegate_read", "glob", "lsp", "web_fetch", "web_search", "show_visual", "artifact", "space", "team", "flow", "thread", "come_back", "secret"]);
+export const LOOP_TOOL_NAMES = Object.freeze(["read", "write", "edit", "bash", "bash_background", "bash_output", "bash_kill", "powershell", "grep", "ask", "plan", "agent", "delegate_read", "glob", "lsp", "web_fetch", "web_search", "show_visual", "artifact", "space", "flow", "thread", "come_back", "secret"]);
 
 /**
  * What a sub-agent may see of its session, its launch's choice: a view name → the form that renders its completed
@@ -81,13 +82,6 @@ export const CARRY_FORMS = Object.freeze(["words", "fold", "fold+2", "plain"]);
 /** How a coding agent's session makes room (HarnessV3-ACP AC5): the suggestion, the agent's own compaction, the agent
  *  writing Filament's summary (Self), or Filament's methods on its copy (Ours). */
 export const COMPACTION_AGENT_WAYS = Object.freeze(["suggested", "own", "self", "ours"]);
-/** Which engine answers a harness session's turns (HarnessV3 §11, Step 5 D1): the session's model, or a team — a lead
- *  on the loop and its workers (HarnessV3-AtHome P2). */
-export const ENGINE_MODES = Object.freeze(["model", "team"]);
-/** The pace of a lead's looks where a session names none (HarnessV3-TaskGraph-v2 TG2-D48): a heartbeat of five minutes, the signs making one due at once between. */
-export const LOOK_SECONDS = 300;
-/** The teams a main agent may start on the side by itself where nobody said (U13-D9): the one that changes no file. */
-export const AGENT_TEAMS = Object.freeze(["bughunters"]);
 const SCOPES = Object.freeze(["session", "repo", "mode"]);
 /** The most folders `loop.addedFolders` holds in one layer (its doc says the number). */
 export const ADDED_FOLDERS_MAX = 16;
@@ -249,6 +243,7 @@ const REACHES = Object.freeze(["every", "filament", "screens"]);
 export const KNOBS = {
   // 5.1 model
   "model.name": K("string", null, 2, "The model this session's turns go to.", { nullable: true, scope: "session", reach: "filament" }),
+  "model.meta": K("string", null, 5, "The orchestrator preset (meta model) this session runs as, by its saved-agent tag (for example orchestrator or bughunter); null = a plain model chat. Its backing model is model.name and its effort is model.effort.", { nullable: true, scope: "session", reach: "filament" }),
   "model.effort": K("enum", null, 2, "Reasoning effort: the level joined to the model name as Filament's own suffix (-high); null = the model's own default. The harness offers the levels the model takes — its row on the Upstreams page, else its provider's model list, else rules.effort.modelCaps, else Filament's built-in traits — and a level the model does not take is clamped on the wire (rules.effort.onUnsupported).", { options: ["low", "medium", "high", "xhigh", "max"], nullable: true, scope: "mode", reach: "filament" }),
   "model.fast": K("bool", false, 5, "Fast mode where the model has one — Anthropic's speed: fast (the families rules.speed.models names, up to 2.5× the output speed), or a provider's own request fields its Upstreams page row declares (xAI's and OpenAI's service_tier: priority) — billed at the model's fastMultiplier (2 = twice the price; on a flat-rate plan, twice the quota): joined to the model name as the -fast suffix. A model without fast mode runs at standard speed and the record says so.", { scope: "mode", reach: "filament" }),
   "model.flex": K("bool", false, 5, "The flex tier where the model has one (Providers P5): a provider's cheaper, slower processing, asked for with the request fields its Upstreams page row declares (OpenAI's service_tier: flex) — billed at the row's flexMultiplier (0.5 = half the price) only when the reply says it was served on that tier, else at the standard price. Joined to the model name as the -flex suffix, and only where the model has a flex tier; model.fast wins when both are on.", { scope: "mode", reach: "filament" }),
@@ -259,7 +254,7 @@ export const KNOBS = {
   "model.thinking.keepInHistory": K("bool", false, 4, "Keep the model's thinking blocks in completed turns sent raw; off strips them (cheap only where the provider ignores earlier turns' thinking — see the derivation below). Derived on when thinking is on and the model keeps its thinking (Opus 4.5+, Sonnet 4.6+ — keepsThinking on its model card): stripping those blocks re-writes the whole history to the provider's cache every turn. An explicit choice always wins.", { scope: "mode", reach: "filament" }),
   // 5.2 loop
   "loop.permissions": K("enum", "edit", 2, "What the agent may do without asking: read-only, edit, ask or auto (agentLoop.permissions says what each runs). A command that only reads runs in every mode.", { options: ["read-only", "edit", "ask", "auto"], scope: "mode", reach: "filament" }),
-  "loop.tools": K("json", null, 3, "Per-tool on/off: { read, write, edit, bash, bash_background, bash_output, bash_kill, powershell, grep, ask, plan, agent, delegate_read, glob, lsp, web_fetch, web_search, show_visual, artifact, space } (powershell is offered on Windows only). A tool set false is not offered to the model (the permission mode never leaves a tool out — it is enforced at the gate, so flipping it changes no request bytes). show_visual is the agent's visuals in the chat, with their guide (visual_guide), and its switch reaches a coding agent's visuals too. artifact is the agent's pages kept apart from the chat, in the Artifacts list; its switch reaches a coding agent's too. space is the project's Space — its board, logbook and claimed files — for a chat of a project; its switch reaches a coding agent's too. team is the main agent's tool that sends a team beside the chat (engine.agentTeams says where its result goes); its switch reaches a coding agent's too. thread is the main agent's tool that starts a chat of its own linked to this one, briefed by it (never in a team's chat nor one of another machine's agents); its switch reaches a coding agent's too. come_back is a harness chat's own agent coming back to the chat later, by itself, with a note. secret is the same agent asking you for a key or an app's secret on a card that keeps it where it belongs, never shown to a model.", { nullable: true, options: [...LOOP_TOOL_NAMES], scope: "mode", reach: "filament" }),
+  "loop.tools": K("json", null, 3, "Per-tool on/off: { read, write, edit, bash, bash_background, bash_output, bash_kill, powershell, grep, ask, plan, agent, delegate_read, glob, lsp, web_fetch, web_search, show_visual, artifact, space } (powershell is offered on Windows only). A tool set false is not offered to the model (the permission mode never leaves a tool out — it is enforced at the gate, so flipping it changes no request bytes). show_visual is the agent's visuals in the chat, with their guide (visual_guide), and its switch reaches a coding agent's visuals too. artifact is the agent's pages kept apart from the chat, in the Artifacts list; its switch reaches a coding agent's too. space is the project's Space — its board, logbook and claimed files — for a chat of a project; its switch reaches a coding agent's too. thread is the main agent's tool that starts a chat of its own linked to this one, briefed by it (never in another machine's agents' chat); its switch reaches a coding agent's too. come_back is a harness chat's own agent coming back to the chat later, by itself, with a note. secret is the same agent asking you for a key or an app's secret on a card that keeps it where it belongs, never shown to a model.", { nullable: true, options: [...LOOP_TOOL_NAMES], scope: "mode", reach: "filament" }),
   "loop.rules": K("list", [], 5, "Rules judged before the permission gate, first match wins: [{ tool, pattern, verdict: allow|ask|deny|review }]. tool is a hand (bash, powershell, write, edit, read, grep, glob, web_fetch, web_search, browser, an mcp__server__tool name) or *; a rule on bash covers bash_background and powershell too. pattern is a glob (* any run, ? one character) over the call's subject — bash and powershell: the command and each of its && || ; | & and line-break segments (a deny or an ask on any segment covers the command; an allow must cover every segment, and never one that redirects or substitutes); write/edit/read: the path; grep/glob: the pattern; web_fetch: the URL; web_search: the query; browser: the address of the page it works on, and each it goes to (browser(*bank*) deny keeps it off a site, browser(https://github.com/*) allow lets it act there without asking); any other tool (an mcp__server__tool): the call's input as JSON. allow runs without asking (a learned rule carries learned: true and matches its permission's shape), ask asks even in auto, deny refuses in words, review asks with a second look first — the Reviewer, read-only, reads the move and says five lines on the card — even in auto, with no Always allow, and no allow rule or brief lifts it (a command Filament can tell only reads is left to the gate). Put a deny or an ask before the broad allow it is an exception to. Always allow in this project adds a learned allow; the harness's permission switch lists the rules in force in words, each with Forget.", { scope: "repo", reach: "filament" }),
   "loop.addedFolders": K("list", [], 5, "Folders besides the working folder the agent may read without asking: absolute paths, at most 16 in one place. The lists of your defaults, the project and the chat add up by path: a narrower one adds folders, and none takes one away. Each is judged as the working folder is (it exists, and lies under a folder agentLoop.roots lists when it lists any; a folder that does not pass is left out of the turn, said). Filament's agent reads, greps and globs there in every mode, and a command that only reads there passes as reading; a write there asks first in Edit and Ask, as anywhere outside the working folder, and runs without asking in Full access (auto). A coding agent in a harness chat is given them as its session opens where it takes them — Claude Code and Qoder (their added directories), Cursor's SDK way — and treats them as part of its workspace: it may change files there as its mode lets it, outside Filament's undo of the working folder. Codex reads anywhere already; Filament's judge of its commands takes them as readable.", { scope: "repo", reach: "filament" }),
   "loop.secondLook": K("bool", false, 3, "Second look before risky commands (HarnessV4_Space_Plan SG-D13): deploys, migrations, terraform apply and destroy, kubectl apply and delete, git push --force and tags, DROP/TRUNCATE/DELETE FROM, deleting cloud resources — review rules on bash (core/second-look.js RISKY) after loop.rules, each asking with the Reviewer's five lines first, in every mode, Full access too.", { scope: "repo", reach: "filament" }),
@@ -272,24 +267,13 @@ export const KNOBS = {
   "loop.resultCapChars": K("int", null, 4, "A tool result longer than this many characters reaches the model as its head plus a pointer (r:…) as it happens; the whole result is archived and filament_recall brings it back. Null takes the global agentLoop.resultCapChars; 0 means no cap (here it overrides a global one).", { nullable: true, min: 0, scope: "mode", reach: "every" }),
   "loop.verify.afterEdits": K("string", null, 5, "A command run in the project folder when a turn that wrote or edited files is about to end (a turn-end hook): a non-zero exit hands its output back to the model for one more round before the turn ends. Null = none.", { nullable: true, scope: "repo", reach: "filament" }),
   "loop.verify.readBackBeforeDone": K("bool", false, 5, "A turn that wrote or edited files it did not read back afterwards gets one more round asking for the read-back before it ends.", { scope: "mode", reach: "filament" }),
-  "subagents.pool": K("list", DEFAULT_POOL, 5, "The models this chat's agents run on where neither their launch, this chat's rows for them (subagents.byCard, subagents.byTeam), their team nor their card names one, in your order — the chat's list: [{ model, effort? }] — model \"\" is the main agent's model, a row's effort how hard its agents think on it (none: the main agent's), up to 8 rows, each model once. A launch takes the first model from the top that can run and has room under its limit across Filament (each model's row under its provider or its coding agent; none set, no limit); one its provider fails, or answers with a 429 at its first call, goes on to the next row at that row's effort — never once it has acted. A team's workers run on it too, where nothing comes before (U13-D14). A row's old `seats` say nothing. The chat's own alone (the owner's word of 11-05): no default list of Filament's or a project's — with none, the main agent's model.", { scope: "session", reach: "filament", example: '[{"model":"zai/glm-5.3-flash"},{"model":""}]' }),
-  "subagents.byCard": K("json", null, 5, "This chat's own models for an agent, by its card's tag (the owner's plan of 11-05: its Agents tab, Who runs on what): { tag: [{ model, effort? }] }, each list as the chat's list holds — in order, model \"\" the main agent's, a row's effort how hard it thinks on it. An agent of that card runs on them where its launch, its team and a Brief name no model, before its card's own models; one that cannot run, or has no room, passes it to the next, and only none that can is refused in words. Null, or a tag left out: its card's models, else the chat's list (subagents.pool), else the main agent's model. The chat's own alone. A team beside the chat takes them to its chat, for its workers.", { nullable: true, scope: "session", reach: "filament", example: '{"reviewer":[{"model":"zai/glm-5.3-flash","effort":"high"},{"model":""}]}' }),
-  "subagents.byTeam": K("json", null, 5, "This chat's own models for a team, by its key: { key: { lead?, workers? } }, each a list as the chat's list holds — in order, model \"\" the chat's own model, a row's effort how hard it thinks on it. Its lead beside the chat runs on the first of its lead's that can run, where the Brief picks none, before the team's own (leadModels) and its card's; its workers on theirs where the Brief picks none, before the team's own models — a worker the team names a model for keeps it; a workers' row with no effort thinks as its lead. Null, or a key left out: as the team says. The chat's own alone; a team beside the chat takes its workers' to its chat.", { nullable: true, scope: "session", reach: "filament", example: '{"bughunters":{"lead":[{"model":"claude-opus-5-5","effort":"high"}],"workers":[{"model":"zai/glm-5.3-flash"}]}}' }),
+  "subagents.pool": K("list", DEFAULT_POOL, 5, "The models this chat's agents run on when neither their launch nor this chat's per-card rows (subagents.byCard) names one, in your order — the chat's list: [{ model, effort? }] — model \"\" is the chat's backing model, a row's effort how hard its agents think on it (none: the chat's), up to 8 rows, each model once. Set on this session, it overrides an active orchestrator's worker list and a worker card's own models so you can redirect all workers at once mid-chat; when unset, an active orchestrator's per-card overrides and default workers, then the worker card's own models, then the chat's live backing model apply. A launch takes the first model from the top that can run and has room under its limit across Filament (each model's row under its provider or its coding agent; none set, no limit); one its provider fails, or answers with a 429 at its first call, goes on to the next row at that row's effort — never once it has acted. A row's old `seats` say nothing. The chat's own alone (the owner's word of 11-05): no default list of Filament's or a project's — with none, the main agent's model.", { scope: "session", reach: "filament", example: '[{"model":"zai/glm-5.3-flash"},{"model":""}]' }),
+  "subagents.byCard": K("json", null, 5, "This chat's own models for an agent, by its card's tag (the owner's plan of 11-05: its Agents tab, Who runs on what): { tag: [{ model, effort? }] }, each list as the chat's list holds — in order, model \"\" the main agent's, a row's effort how hard it thinks on it. An agent of that card runs on them where its launch names no model, before its card's own models; one that cannot run, or has no room, passes it to the next, and only none that can is refused in words. Null, or a tag left out: its card's models, else the chat's list (subagents.pool), else the main agent's model. The chat's own alone.", { nullable: true, scope: "session", reach: "filament", example: '{"reviewer":[{"model":"zai/glm-5.3-flash","effort":"high"},{"model":""}]}' }),
   "subagents.ask": K("list", [], 5, "The saved agents this session's main agent may ask, by tag (Library lists them); empty = nobody. The agent tool lists them, each with the line that says what it is good for, and the agent's instructions say when to ask one. Set here it replaces the global agentLoop.subagents.ask for this session.", { scope: "mode", reach: "filament" }),
-  "subagents.teams": K("list", [...AGENT_TEAMS], 5, "The teams this session's main agent may send on the side by itself, by key (U13-D9: Library › Agents, \"Your agent may use it\"): its team tool refuses any other in words, and its status names the rest as the person's to send. A team the person sends — a Brief, or a team named after @ in their message — is theirs, whatever this says. Empty = none. Set here it replaces the global agentLoop.subagents.teams for this session.", { scope: "mode", reach: "filament", example: '["bughunters","builders"]' }),
-  "subagents.envelopes": K("enum", "sealed", 5, "How another agent's result reaches this chat's agent while it works (HarnessV4_Envelopes_Plan): sealed (the default) — one line in its sender's words, the report kept with Filament until the agent opens it with envelope, oldest first; what lands while the agent waits comes opened — or whole: every result reaches it whole, the moment it lands. A background sub-agent's report, a saved agent's answer, a team's worker's report to its lead, a team's result beside the chat, a flow's end; for Filament's own loop and a coding agent that has Filament's tools alike; never your own Send, a question, a look or the task graph's words. Read at each step, so a change reaches a running turn. How you work: your defaults (Settings › Context) may set it (EN5).", { options: ["sealed", "whole"], scope: "mode", reach: "filament" }),
+  "subagents.envelopes": K("enum", "sealed", 5, "How another agent's result reaches this chat's agent while it works (HarnessV4_Envelopes_Plan): sealed (the default) — one line in its sender's words, the report kept with Filament until the agent opens it with envelope, oldest first; what lands while the agent waits comes opened — or whole: every result reaches it whole, the moment it lands. A background sub-agent's report, a saved agent's answer, a flow's end; for Filament's own loop and a coding agent that has Filament's tools alike; never your own Send, a question, a look or the task graph's words. Read at each step, so a change reaches a running turn. How you work: your defaults (Settings › Context) may set it (EN5).", { options: ["sealed", "whole"], scope: "mode", reach: "filament" }),
   "subagents.parallelize": K("bool", null, 5, "Parallelize tasks for this chat alone (the owner's of 11-16: the card's Always accept in this chat): on, a sub-agent its agent launches that changes files starts without the card that asks you first, its task graph's tasks that can run at once start by themselves, and its agent is told it may run them so, as Settings › Experimental › Parallelize tasks on says for every chat; off, the card asks in this chat whatever that switch says. Null = as that switch says. Its Agents tab says it and turns it off.", { nullable: true, scope: "session", reach: "filament" }),
   "subagents.worktree": K("bool", true, 5, "A sub-agent that changes files works in its own git worktree — a copy of the project as it stands at the launch, uncommitted changes included — so it never collides with the main agent's edits; its changes reach the folder when the main agent or you apply them (merged with what changed meanwhile, all or nothing). Off: it works in the session's folder, beside the main agent. A folder outside git always shares. A launch may say otherwise.", { scope: "mode", reach: "filament" }),
   "subagents.workspace": K("enum", null, 5, "Where a sub-agent that changes files works (the owner's plan of 11-09 for big repos): auto — a builder on Filament's own loop gets a patch: no checkout, a folder at its worktree's place holding only the files it read or wrote, the rest read from the project as it stood at its launch, its changes waiting to be applied as a worktree's do; it moves to a worktree at the same folder once it runs a command, a language server or a hook. A coding agent, one that runs in a copy, a worker or task with a check, a brief or card that names commands, attempts, a session with hooks on read, write or edit or with MCP servers on this computer (which a patch's folder would hold), and a card whose last three launches here each moved within five calls get a worktree from the start. patch or worktree: that kind for every builder (a coding agent, or a session with MCP servers on this computer, always gets a worktree); folder: the session's folder, beside the main agent. A worktree on auto is a copy-on-write clone where the drive clones files and git ignores build caches here (they come warm), a sparse checkout of the folders its launch names for a builder in a big repository (widened as it reads or writes outside them), else every file checked out; worktree always checks out every file. Null: as subagents.worktree says — on, auto; off, the folder. A launch may say otherwise.", { options: ["auto", "patch", "worktree", "folder"], nullable: true, scope: "mode", reach: "filament" }),
-  // 5.3 the engine
-  "engine.mode": K("enum", "model", 5, "Which engine answers this session's turns: `model` — the session's model, as its turns name it (the default); `team` — the team engine.team names: a lead on that model, which plans, briefs and checks, and workers that do the work (`/team <name>` sets both).", { options: [...ENGINE_MODES], scope: "mode", reach: "filament" }),
-  "engine.team": K("string", null, 5, "The team that answers this session's turns when engine.mode is team: a shipped one (builders, bughunters) or one of yours, by its key. `/team` lists them; a name that is no team is said on every turn, and the turns go to the session's model.", { nullable: true, scope: "mode", reach: "filament" }),
-  "engine.teamWorkers": K("string", null, 5, "The model the leading team's workers run on in this chat, the team's own models and its workers' cards set aside (U13-D8): what a team's Brief picked for the run — a team on the side, its own chat; a team in charge, this one. Null = this chat's rows for its workers (subagents.byTeam), else the team's own models, else each worker's card, else the chat's list (subagents.pool) — with none of its own, its lead's model. Read at each launch.", { nullable: true, scope: "mode", reach: "filament" }),
-  "engine.teamEffort": K("enum", null, 5, "How hard the leading team's workers think in this chat, where their lead's launch names no effort: what a team's Brief picked for the run — a team on the side, its own chat; a team in charge, this one. Each runs at the highest level its model takes at or below it; `model`, each model's own default. Null = each row's effort, else its lead's (model.effort of the chat its lead runs in; a team in charge, the main agent's). Read at each launch.", { options: [...SUBAGENT_EFFORTS], nullable: true, scope: "mode", reach: "filament" }),
-  "engine.supervise": K("bool", true, 5, "Whoever hands work out reads along with those who do it: a team's lead with its workers, and the session's own agent with the sub-agents of its task graph. On (the default): while they run, Filament shows the lead a look at them — each worker's plan as it said it, what it has done so far in a line, and every round since the last look whole: what it thought, said and called — due at once on a sign (it said its plan, made its first change, wrote outside its files, the same command failed a third time, it tried a step that cannot be undone, it compacted its context, it asks its lead or it waits for your answer), else at the pace engine.lookSeconds sets. The lead corrects a worker that heads wrong with a message it reads at its next step — a team's lead with its worker tool, the agent with tasks note. Only the newest look stays in the lead's conversation: each one replaces the one before, and a finished turn keeps none. A coding agent that leads a team keeps its own conversation, where Filament replaces nothing: each of its looks holds only what is new since the one before. Off: a lead sees a line of status for each worker when its wait returns, and the agent hears each task's end. Read when a turn starts, so a switch reaches the next turn.", { scope: "mode", reach: "filament" }),
-  "engine.agentTeams.notifyWhenDone": K("bool", null, 5, "When this chat's main agent sends a team beside it (its team tool), whether the team's result goes to the agent by itself when the team ends — into its running turn, or as a turn of Filament's own where it is at rest; after BugHunters' check, where engine.agentTeams.verifyFirst is on too. Null = as the team says (its own setting on Library › Agents and teams; the teams that ship say off). The team's card in the chat has the switch too, which may be flipped while it works. A team you send yourself takes the switches of its Brief, off unless you turn them on.", { nullable: true, scope: "mode", reach: "filament" }),
-  "engine.agentTeams.verifyFirst": K("bool", null, 5, "When this chat's main agent sends a team beside it (its team tool), whether BugHunters checks the team's result when it ends, against the code as it is then, fixing nothing. Null = as the team says (its own setting on Library › Agents and teams; the teams that ship say off). The team's card in the chat has the switch too, which may be flipped while it works.", { nullable: true, scope: "mode", reach: "filament" }),
-  "engine.lookSeconds": K("int", LOOK_SECONDS, 5, "The pace of a lead's looks at its workers (engine.supervise): the seconds between two looks while no sign makes one due at once. 0 = whenever something is new. The default, 300, is five minutes. Read at each look, so a change reaches a running turn.", { min: 0, max: 3600, scope: "mode", reach: "filament" }),
   // 5.4 context
   "context.carry": K("enum", "words", 5, "What a fresh coding-agent session carries of the earlier turns — a switch into the agent, a start after Filament's compaction, a start after its own session was lost — each value with its name: words (Words, the default): your words and the agent's, with one line that counts each turn's tool calls and names the files they changed · fold (Folded): the same with one line per tool call · fold+2 (Folded, newest 2 whole) · plain (Whole): every finished turn as it was sent, tool calls and their output as text. Tool output is what an agent's session is mostly made of, and a fresh session cannot use it as its own: it reads the files again. Where the agent compacted its own context and handed its summary over, the start is that summary and the turns since, in this form. The agent keeps its own history, so this shapes that start only. One summary of everything is compaction's (Compact now).", { options: [...CARRY_FORMS], scope: "mode", reach: "filament" }),
   "context.results": K("enum", "keep", 2, "Tool-result policy on the finished turns sent whole: keep (the default) as they ran · line each its one line, with its recall id (r:…) where the line leaves something out, on a finished turn whose lines save 10K tokens or more (a smaller one goes as it ran, so its cache holds). Kept for chats that chose them before: status the line without an id · dedupe-to-tail the same call's older results point at the newest · pointer every result a pointer (r:…).", { options: RESULT_POLICIES, scope: "mode", reach: "filament" }),
@@ -322,7 +306,7 @@ export const KNOBS = {
   "instructions.session": K("string", "", 5, "Free text placed after the instruction files in the system prompt, for this session alone; a coding agent is given it in its standing context.", { scope: "mode", reach: "filament" }),
   "skills.on": K("list", SKILLS_ON_SHIPPED, 5, "Your skills (Library › Skills) that are on here: [{ name, enabled? }], each by its name there. Filament turns filament-skill on beneath them all. The lists of your defaults, a Space of your own that shows the project, the project and the chat add up by name: a narrower one turns a skill on, or off with { name, enabled: false }. A skill on is named in every agent's instructions — Filament's own and a coding agent's, which loads it with Filament's skill tool (one in the agent's own skill folders it loads with its own) —, rides whole on a turn whose message names one of its triggers or types /<name>, and its folder's files are read with the same tool.", { scope: "repo", reach: "filament" }),
   "hooks": K("list", [], 5, "Commands run in the project folder at pre-tool (before a hand runs; may block or rewrite its input), post-tool (after; may annotate or block the result), turn-end (may send the turn back for one more round), session-start (the first turn, again after a block; may refuse it), prompt-submit (your message, before the model reads it; may refuse it, and a note rides it), pre-compact (before a compaction folds the turn's work; told, never a block) and subagent-end (a sub-agent about to finish; may send it back): [{ on, tool?, command, timeoutMs? }]. The hook reads the event as JSON on stdin and answers { verdict: allow|block, args?, note? } on stdout; no JSON = allow, a non-zero exit = block with the output as the note. A pre-tool hook runs before the call is judged: a rewrite is the call loop.rules, the mode and your answer judge, and asked about where it asks. Every run is audited and shown as a card.", { scope: "repo", reach: "filament" }),
-  "plugins.mcp": K("list", [], 5, "Your MCP servers, for whichever engine answers: [{ name, command, args?, env?, cwd? }] over stdio or [{ name, url, headers? }] over streamable HTTP. The lists of your defaults, the project and the chat add up by name: a narrower one adds a server, replaces one of its name, switches one on or off with { name, enabled }, or picks the account a remote one signs in with by { name, account } (main is the first; a server may say account itself), or how its tools reach the loop by { name, load }; a server may say enabled: false to be kept off. An env value or header whose name looks like a credential is never shown again: it reads __SECRET__, and __SECRET__ written back keeps it. The loop offers their tools as mcp__<name>__<tool>: a server whose load is core every tool in full with every request; any other (load on-demand, the default) each tool by its name in the prompt, which the agent loads and calls through its mcp tool, so a server costs its names until it is used. A server that does not answer is left out with a note; loop.rules can name its tools. A coding agent in a harness chat is given them as its session opens, beside its upstream's own mcpServers (on one name this list's wins): over ACP without a cwd, which ACP cannot carry, and an HTTP one only where the agent takes MCP over HTTP; Codex and Cursor's SDK way take them whole. A change reaches the agent at the next turn. A team's lead gets none. `filament` is Filament's own server's name.", { scope: "repo", reach: "filament" }),
+  "plugins.mcp": K("list", [], 5, "Your MCP servers, for whichever engine answers: [{ name, command, args?, env?, cwd? }] over stdio or [{ name, url, headers? }] over streamable HTTP. The lists of your defaults, the project and the chat add up by name: a narrower one adds a server, replaces one of its name, switches one on or off with { name, enabled }, or picks the account a remote one signs in with by { name, account } (main is the first; a server may say account itself), or how its tools reach the loop by { name, load }; a server may say enabled: false to be kept off. An env value or header whose name looks like a credential is never shown again: it reads __SECRET__, and __SECRET__ written back keeps it. The loop offers their tools as mcp__<name>__<tool>: a server whose load is core every tool in full with every request; any other (load on-demand, the default) each tool by its name in the prompt, which the agent loads and calls through its mcp tool, so a server costs its names until it is used. A server that does not answer is left out with a note; loop.rules can name its tools. A coding agent in a harness chat is given them as its session opens, beside its upstream's own mcpServers (on one name this list's wins): over ACP without a cwd, which ACP cannot carry, and an HTTP one only where the agent takes MCP over HTTP; Codex and Cursor's SDK way take them whole. A change reaches the agent at the next turn. `filament` is Filament's own server's name.", { scope: "repo", reach: "filament" }),
   "plugins.web.fetch": K("bool", true, 5, "The web_fetch hand: GET a public http(s) URL, the page as text (HTML stripped, at most 24,000 bytes of it per call, 20 s). On by default, as every tool is in a new chat. It runs in every mode, read-only included — a URL can carry words out of the session, so a loop.rules entry web_fetch(*) ask asks first.", { scope: "mode", reach: "filament" }),
   "plugins.web.search": K("bool", true, 5, "The web_search hand: one query or several at once (merged, duplicates removed) to the search service with your key (web.searchProvider and web.searchApiKey in the config: Brave, Tavily or Serper) or to the search endpoint (web.searchEndpoint; DuckDuckGo's HTML page by default), the first results as title, URL and snippet. On by default, as every tool is in a new chat. Runs in every mode; the query leaves the session — web_search(*) ask in loop.rules asks first.", { scope: "mode", reach: "filament" }),
   "plugins.browser": K("bool", true, 5, "The browser tool (HarnessV4_Browser_Plan): the agent drives a browser in the Browser pane beside the chat — Chromium in the Filament desktop app, one profile for every chat with its sign-ins kept, or where no app is connected, headless Chrome on Filament's own machine, whose sign-ins last until Filament stops — which you watch and can take over. On by default, as every tool is in a new chat. Every agent of the chat has it — its sub-agents, each in tabs of its own the pane names, and a coding agent through Filament's MCP server (HarnessV4_AgentTools_Plan AT-D2, AT-D7); taking it over holds them all. Looking (going to a page, reading it, a screenshot) runs in every mode; acting on a page (click, type, press a key, choose, run a script) is refused in read-only, asks once per site in Edit — the yes holds for the chat — and runs in Full access. With neither the app connected nor Chrome on Filament's machine, its calls say so.", { scope: "mode", reach: "filament" }),
@@ -385,7 +369,7 @@ export const reachOf = (path) => (REACHES.includes(/** @type {any} */ (knobOf(pa
 
 /**
  * The result policy each form of the earlier turns implies (§6.2/§6.3) — a fresh agent session's start
- * (`context.carry`), a sub-agent's folded view, a lead's record of a team's chat — where no layer chose
+ * (`context.carry`), a sub-agent's folded view — where no layer chose
  * `context.results`. A policy acts on the turns a form sends whole only, so a form that keeps turns whole keeps their
  * results: "Folded, newest 2 whole" is whole (HarnessV4_Tasks U0 item 8, V4-D302: they went as one status line each).
  */
@@ -583,7 +567,7 @@ export function mcpEntryProblem(m) {
  */
 export function problemWith(path, v) {
   const k = knobOf(path);
-  if (!k) return `unknown setting "${path}"`;
+  if (!k) return retiredOf(path) ? `"${path}" is retired: ${RETIRED_WORDS}` : `unknown setting "${path}"`;
   if (v === null) return k.nullable || k.default === null ? null : `"${path}" cannot be null`;
   switch (k.type) {
     case "string": return typeof v === "string" ? null : `"${path}" must be a string`;
@@ -631,6 +615,10 @@ export function valueProblems(path, v) {
   if (first) return [first];
   /** @type {string[]} */
   const errors = [];
+  if (path === "model.meta" && typeof v === "string") {
+    const t = v.trim().replace(/^@/, "").toLowerCase();
+    if (!/^[a-z][a-z0-9-]{1,23}$/.test(t)) errors.push('"model.meta" must be an orchestrator tag (2 to 24 letters, digits and dashes, starting with a letter), or null');
+  }
   if (path === "loop.rules" && Array.isArray(v))
     for (const [i, r] of v.entries()) {
       const p = ruleProblem(r);
@@ -640,8 +628,8 @@ export function valueProblems(path, v) {
     const p = poolProblem(v);
     if (p) errors.push(`"${path}" ${p}`);
   }
-  if ((path === "subagents.byCard" || path === "subagents.byTeam") && v != null) {
-    const p = path === "subagents.byCard" ? byCardProblem(v) : byTeamProblem(v);
+  if (path === "subagents.byCard" && v != null) {
+    const p = byCardProblem(v);
     if (p) errors.push(`"${path}" ${p}`);
   }
   if (path === "hooks" && Array.isArray(v))
@@ -685,7 +673,7 @@ export function valueProblems(path, v) {
     for (const n of new Set(names.filter((n, i) => names.indexOf(n) !== i))) errors.push(`"${LSP_KNOB}" names the server ${n} twice`);
     if (v.length > LSP_SERVERS_MAX) errors.push(`"${LSP_KNOB}" holds at most ${LSP_SERVERS_MAX} servers`);
   }
-  if (["instructions.files", "instructions.userFiles", "privacy.redact", "privacy.bashDeny", "subagents.ask", "subagents.teams", "loop.addedFolders"].includes(path) && Array.isArray(v) && v.some((x) => typeof x !== "string" || !x.trim()))
+  if (["instructions.files", "instructions.userFiles", "privacy.redact", "privacy.bashDeny", "subagents.ask", "loop.addedFolders"].includes(path) && Array.isArray(v) && v.some((x) => typeof x !== "string" || !x.trim()))
     errors.push(`"${path}" must be a list of non-empty strings`);
   if (path === "loop.addedFolders" && Array.isArray(v)) {
     for (const [i, f] of v.entries()) if (typeof f === "string" && f.trim() && !isAbsolute(f.trim())) errors.push(`"loop.addedFolders[${i}]" must be a whole path (${f} is relative)`);
@@ -706,6 +694,18 @@ export function valueProblems(path, v) {
       if (compiled && compiled.test("")) errors.push(`"privacy.redact[${i}]" matches the empty string`);
     }
   return errors;
+}
+
+/**
+ * A layer document without the settings that are retired (core/legacy-teams.js `RETIRED_KNOBS`), as a new chat's input
+ * takes it: a draft saved or replayed from before they went still starts, without them. A write that names one is
+ * refused in words (`problemWith`). Nested, as `unflatten` gives it.
+ * @param {any} doc
+ */
+export function withoutRetired(doc) {
+  const flat = flatten(doc);
+  const kept = Object.fromEntries(Object.entries(flat).filter(([path]) => knobOf(path) || !retiredOf(path)));
+  return Object.keys(kept).length === Object.keys(flat).length ? doc : unflatten(kept);
 }
 
 /**
@@ -783,8 +783,6 @@ export function globalLayer(cfg) {
   put("subagents.workspace", loop.subagents?.workspace === "auto" || loop.subagents?.workspace === "folder" ? undefined : loop.subagents?.workspace);
   // Nobody asked is the document's own default: only a list that names someone is stated.
   put("subagents.ask", Array.isArray(loop.subagents?.ask) && loop.subagents.ask.length ? loop.subagents.ask.map(String) : undefined);
-  // The teams it may start by itself (U13-D9): a list the config says, an empty one too — none — is stated.
-  put("subagents.teams", Array.isArray(loop.subagents?.teams) ? loop.subagents.teams.map(String) : undefined);
   // The config's 0 is "no cap", which the document says with its default (null): only a real cap is stated, so the
   // hash moves when a global cap is set, and not before.
   put("loop.resultCapChars", Number(loop.resultCapChars) > 0 ? Math.floor(Number(loop.resultCapChars)) : undefined);
@@ -811,7 +809,7 @@ export function ownDefaults(cfg) {
 }
 
 /**
- * The global layer of a session the harness holds — Filament's own loop, a team, a coding agent's chat made here, a
+ * The global layer of a session the harness holds — Filament's own loop, a coding agent's chat made here, a
  * draft on the Start board: the config's mirror with your defaults over it (HarnessV4_Tasks U3-8), a choice made in
  * the document's words winning over the dashboard's rule said in its own. Never an outside client's session: what
  * Settings › Context says of the harness's chats does not reshape a client's requests (V4-D105).
@@ -900,11 +898,11 @@ const startsMore = (k, now, was) => {
 };
 
 /**
- * The knobs that say whom a chat's main agent may start by itself (r-doors, 11-12): the saved agents it may ask, the
- * teams it may send. A name on one lets the agent start what the person alone started until then — a saved agent runs
- * the commands its card names unasked, a team that builds changes files.
+ * The knobs that say whom a chat's main agent may start by itself (r-doors, 11-12): the saved agents it may ask. A name
+ * on one lets the agent start what the person alone started until then — a saved agent runs the commands its card names
+ * unasked.
  */
-const WHOM_KNOBS = Object.freeze(["subagents.ask", "subagents.teams"]);
+const WHOM_KNOBS = Object.freeze(["subagents.ask"]);
 /**
  * The chat's own Parallelize tasks (the owner's of 11-16): on, its agent starts sub-agents that change files with no card
  * asking the person first. Switched on, or to anything but off, it lets the agent do more unasked; taken back or
@@ -940,11 +938,11 @@ export const namesMore = (now, was) => {
  */
 export function asksLess(change) {
   const set = flatten(change?.patch);
-  if (namesMode(set["model.name"]) || Object.keys(STARTING_KNOBS).some((k) => startsMore(k, set[k])) || WHOM_KNOBS.some((k) => namesMore(set[k]))) return true;
+  if (namesMode(set["model.name"]) || set["model.meta"] != null || Object.keys(STARTING_KNOBS).some((k) => startsMore(k, set[k])) || WHOM_KNOBS.some((k) => namesMore(set[k]))) return true;
   if (set[PARALLEL_KNOB] != null && set[PARALLEL_KNOB] !== false) return true;
   const gone = [...(Array.isArray(change?.unset) ? change.unset.map(String) : []), ...Object.keys(set).filter((p) => set[p] === null)];
   const under = (/** @type {string} */ p, /** @type {string} */ k) => p === k || k.startsWith(`${p}.`);
-  if (gone.some((p) => under(p, PARALLEL_KNOB))) return true;
+  if (gone.some((p) => under(p, PARALLEL_KNOB) || under(p, "model.meta"))) return true;
   return ASKING_KNOBS.some(
     (k) => gone.some((p) => under(p, k)) || Object.keys(set).some((p) => (p === k ? !asksMore(k, set[p]) : under(k, p) || under(p, k))),
   );
@@ -1036,7 +1034,7 @@ const parallelOn = (cfg) => cfg?.experimental?.parallelizeTasks === true;
  * (`agentPrograms`: a save pointed one at any program, started at its next turn); what your defaults start by
  * themselves, named or switched on (`STARTING_KNOBS`); a door opened beyond this computer, or its host moved to
  * another beyond it (`doorsOf`). One of those taken out, switched off or closed is no press. Or names one more whom a
- * chat's main agent may start by itself (`WHOM_KNOBS`, `namesMore`): a saved agent to ask, a team to send — your
+ * chat's main agent may start by itself (`WHOM_KNOBS`, `namesMore`): a saved agent to ask — your
  * defaults' list weighed against what held for a new chat until now, the config's own list under it.
  * Or names a mode, or opens a door, in a way the above did not read (the second read of 11-12): a route that gives the
  * names it catches a coding agent's mode, new, changed or left the names of one that stood ahead of it (`modeRoutes`);
@@ -1073,9 +1071,8 @@ export function configAsksLess(was, now) {
     const named = namesMode(b["model.name"]) && a["model.name"] !== b["model.name"];
     const starts = Object.keys(STARTING_KNOBS).some((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k]) && startsMore(k, b[k], a[k]));
     // Where the layer named none before, what stood under it did: under your defaults the config's own list
-    // (`harnessGlobalLayer` — the second read of 11-12: BugHunters named there over a list the person had emptied was
-    // weighed against the knob's default, and so was nobody new), else the knob's default — BugHunters named again
-    // over that is nobody new.
+    // (`harnessGlobalLayer` — the second read of 11-12: a name there over a list the person had emptied was weighed
+    // against the knob's default, and so was nobody new), else the knob's default.
     const under = layer === ownDefaults ? globalLayer(was) : {};
     const whom = WHOM_KNOBS.some((k) => namesMore(b[k], a[k] ?? under[k] ?? KNOBS[k].default));
     return named || starts || whom || ASKING_KNOBS.some((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k]) && !asksMore(k, b[k]));
@@ -1115,90 +1112,19 @@ export function chosenDocument(resolved) {
 export const requestDocument = (resolved, composed) => (resolved ? (composed ? resolved.effective : chosenDocument(resolved)) || null : null);
 
 /**
- * The members of the team that answers a session (HarnessV4_Tasks E15 step 6) — each a worker card by its tag, with the
- * team's words for it — or null where none does: the agent's own session, or an engine that names no team there is.
- * @param {any} doc
- * @param {{ find: (text: unknown) => { members: readonly import("../core/roster.js").Member[] } | null } | null} [teams]
- * @returns {readonly import("../core/roster.js").Member[] | null}
- */
-export const teamMembersOf = (doc, teams = null) => {
-  const engine = sessionEngineOf(doc);
-  return (engine.mode === "team" && teams?.find(engine.team)?.members) || null;
-};
-
-/**
- * Who plans a session's task graph (HarnessV3-TaskGraph G3-1): a team's lead while a team answers the session — the
- * graph then reads that team's members, whom its tasks name — else the agent. The graph's words, its tasks' fields
- * and its actions follow.
- * @param {any} doc @param {Parameters<typeof teamMembersOf>[1]} [teams]
- * @returns {import("../core/task-graph.js").Crew}
- */
-export const graphCrew = (doc, teams = null) => teamMembersOf(doc, teams) || "agent";
-
-/**
- * Which engine answers a session (HarnessV3 §11, Step 5 D1): the document's `engine` section read once — the engine
- * stage and the settings answer ask here, as most of the server does; memory (`leaderOf`, a team's chat's guard) and
- * the harness page read the fields they need from the section itself. Anything but a known mode is `model`;
- * `team` is the team's key or name as written (app/engine.js finds it), or null. `agentOff`: the session switched the
- * agent tool off (`loop.tools.agent`), which a team's lead launches its workers with (HarnessV3-AtHome P2).
- * @param {any} doc  the document a request runs under (whole or chosen), or null
- * @returns {{ mode: "model" | "team", team: string | null, agentOff: boolean }}
- */
-export function sessionEngineOf(doc) {
-  const e = doc?.engine || {};
-  const team = typeof e.team === "string" && e.team.trim() ? e.team.trim() : null;
-  return { mode: ENGINE_MODES.includes(e.mode) ? e.mode : "model", team, agentOff: doc?.loop?.tools?.agent === false };
-}
-
-/**
- * Whether a session's lead reads along with its workers — a team's, or the agent with its graph's sub-agents
- * (HarnessV3-TaskGraph-v2 §12, TG2-D21, TG2-D20): `engine.supervise`, on
- * unless the session switched it off.
- * @param {any} doc
- */
-export const readsAlong = (doc) => doc?.engine?.supervise !== false;
-/**
- * The model a Brief picked for the leading team's workers in a session (U13-D8): `engine.teamWorkers`, as a person names
- * it, else null — the team's own models, then its members' cards, then the chat's list.
- * @param {any} doc @returns {string | null}
- */
-export const teamWorkersOf = (doc) => (typeof doc?.engine?.teamWorkers === "string" && doc.engine.teamWorkers.trim() ? doc.engine.teamWorkers.trim() : null);
-/**
- * How hard a Brief asked the leading team's workers to think in a session: `engine.teamEffort`, one of SUBAGENT_EFFORTS,
- * else null — the main agent's (`mainEffortOf`).
- * @param {any} doc @returns {string | null}
- */
-export const teamEffortOf = (doc) => (SUBAGENT_EFFORTS.includes(String(doc?.engine?.teamEffort)) ? String(doc.engine.teamEffort) : null);
-/**
  * The effort an agent runs at where nothing names one (the owner's word of 11-05): the main agent's, `model.effort`,
  * else `model` — its model's own default.
  * @param {any} doc @returns {string}
  */
 export const mainEffortOf = (doc) => (SUBAGENT_EFFORTS.includes(String(doc?.model?.effort)) ? String(doc.model.effort) : "model");
 /**
- * The teams a session's main agent may start on the side by itself (U13-D9): `subagents.teams`, BugHunters where the
- * document names none. `known`, where given, reads each name as a team's key, null for one that is
- * no team: those are dropped, and a list none of whose names is a team any more is the default again, as an old saved
- * setting is (the owner's rule of 10-31) — an empty list stays none.
- * @param {any} doc @param {((name: string) => string | null) | null} [known] @returns {string[]}
+ * The orchestrator preset (meta model) a session runs as (`model.meta`): its normalized tag, or null for a plain chat.
+ * @param {any} doc @returns {string | null}
  */
-export const agentTeamsOf = (doc, known = null) => {
-  if (!Array.isArray(doc?.subagents?.teams)) return [...AGENT_TEAMS];
-  const named = doc.subagents.teams.map((/** @type {unknown} */ k) => String(k).trim()).filter(Boolean);
-  if (!known) return named;
-  const kept = named.map(known).filter((/** @type {string | null} */ k) => typeof k === "string");
-  return named.length && !kept.length ? [...AGENT_TEAMS] : kept;
+export const sessionMetaOf = (doc) => {
+  const raw = typeof doc?.model?.meta === "string" ? doc.model.meta.trim().replace(/^@/, "").toLowerCase() : "";
+  return /^[a-z][a-z0-9-]{1,23}$/.test(raw) ? raw : null;
 };
-/**
- * The pace of a lead's looks (TG2-D15): `engine.lookSeconds`, five minutes where the document names none (TG2-D48); 0 is
- * every round.
- * @param {any} doc
- */
-export const lookSecondsOf = (doc) => {
-  const n = doc?.engine?.lookSeconds;
-  return n != null && Number.isFinite(Number(n)) ? Math.max(0, Number(n)) : LOOK_SECONDS;
-};
-
 /**
  * The slice pass's configuration (`rules.trim`, Rules → trim): how a compaction summary too big for one call of its
  * writer is read in sequential slices. Global: no session sets it.
@@ -1207,7 +1133,7 @@ export const lookSecondsOf = (doc) => {
 export const sliceConfigOf = (cfg) => ({ ...TRIM_DEFAULTS, ...(cfg?.rules?.trim || {}) });
 
 /**
- * @typedef {{ effective: any, flat: Record<string, any>, sources: Record<string, "session" | "project" | "global" | "default">,
+ * @typedef {{ effective: any, flat: Record<string, any>, sources: Record<string, "session" | "project" | "global" | "default" | "orchestrator">,
  *   kept?: string[], live: Record<string, boolean>, hash: string, layers: { session: any, project: any, global: any },
  *   derived?: { path: string, value: any, why: string, note?: string }[], loop?: boolean }} Resolved  `kept`: the knobs
  *   a thread's lead on another machine holds over every layer (`keptTo`), whatever `sources` says of them; `loop`:
@@ -1272,7 +1198,8 @@ export function keepsProblem(keeps) {
     if (allows >= 0) return `keeps: "loop.rules[${allows}]" allows: an allow rule widens what a chat may do, and stays on its lead's machine`;
     const on = path === "loop.tools" ? Object.entries(v).find(([, x]) => x !== false) : null;
     if (on) return `keeps: "loop.tools" holds the tools switched off alone; ${on[0]} is ${JSON.stringify(on[1])}`;
-    const unknown = path === "loop.tools" ? Object.keys(v).find((t) => !LOOP_TOOL_NAMES.includes(t)) : null;
+    // An older Filament's switch for a tool that is gone (core/legacy-teams.js `RETIRED_TOOLS`) narrows nothing, and is no fault.
+    const unknown = path === "loop.tools" ? Object.keys(v).find((t) => !LOOP_TOOL_NAMES.includes(t) && !RETIRED_TOOLS.includes(t)) : null;
     if (unknown) return `keeps: "loop.tools" names a tool of ${LOOP_TOOL_NAMES.join(", ")}; ${unknown} is none`;
     if (path === "loop.secondLook" && v !== true) return `keeps: "loop.secondLook" is on or not kept: off widens what a chat may do`;
     if ((path === "privacy.learn" || path === "privacy.index") && v !== false) return `keeps: "${path}" is off or not kept: on widens what memory takes of a chat`;
@@ -1415,7 +1342,13 @@ export function resolveSettings({ global = {}, space = {}, project = {}, session
  */
 export function settingsHash(flat) {
   const parts = [];
-  for (const path of Object.keys(KNOBS).sort()) {
+  for (const path of [...Object.keys(KNOBS), ...Object.keys(RETIRED_KNOBS).filter((p) => !knobOf(p))].sort()) {
+    // A retired knob counts at its last default (core/legacy-teams.js): a chat that never set it hashes as it did.
+    if (!knobOf(path)) {
+      const was = RETIRED_KNOBS[path];
+      if (was !== null) parts.push(`${path}=${JSON.stringify(was)}`);
+      continue;
+    }
     if (path.startsWith("display.") || KNOBS[path].turns === false) continue;
     if (KNOBS[path].phase > BUILT_PHASE) continue;
     if (flat[path] == null && KNOBS[path].default === null) continue;
@@ -1445,7 +1378,7 @@ export function settingsHash(flat) {
 export function applyPatch(layer, { patch = {}, unset = [] } = {}, { at, beneath = null } = {}) {
   const cur = flatten(layer);
   const { flat: add, errors } = validateLayer(patch, at ? { at } : {});
-  for (const u of unset) if (!knobOf(u)) errors.push(`unknown setting "${u}"`);
+  for (const u of unset) if (!knobOf(u)) errors.push(retiredOf(u) ? `"${u}" is retired: ${RETIRED_WORDS}` : `unknown setting "${u}"`);
   // A page sees an MCP server's credentials as the placeholder and sends it back unchanged: the layer's own value
   // stands for it (HarnessV4_Settings_Plan HS-D8), then the one of the server it replaces beneath. The patch's own key
   // alone (`flatten`'s keys are its own). A language server's likewise.
@@ -1612,6 +1545,54 @@ export function resolveChainSettings(archive, cfg, chainId) {
   const session = archive.fenced?.(chain.id) ? { ...own, memory: { ...(own?.memory && typeof own.memory === "object" ? own.memory : {}), enabled: false, tools: false, briefing: false } } : own;
   const resolved = resolveSettings({ ...chainBeneath(archive, cfg, chain), session, keeps: leadKeepsOf(archive, chain.id) });
   return derivedFor(resolved, cfg, { model: chain.model });
+}
+
+/**
+ * Apply an active orchestrator's backing model priority list (`card.models`) and per-model effort (`card.efforts`) to
+ * a resolved settings document so sessions, sub-agents, and memory all see one backing model and effort.
+ * - When `model.name` is explicitly pinned on the session (`sources["model.name"] === "session"`), keeps that model,
+ *   and still inherits `card.efforts[sessionModel]` when `model.effort` is not pinned on the session.
+ * - Otherwise, when `card.models` is non-empty, keeps `stickyModel` if it appears in `card.models` (so a running turn
+ *   never flaps on transient quota/health changes), else picks the first runnable model via `modelProblem`, else
+ *   `card.models[0]`. Marks overridden fields as `source: "orchestrator"` and recomputes `hash`.
+ * @template {Resolved} T
+ * @param {T} resolved
+ * @param {{ agentCards?: { find: (tag: string) => any } | null, modelProblem?: ((model: string) => string | null | undefined) | null, stickyModel?: string | null }} [o]
+ * @returns {T}
+ */
+export function withMetaBacking(resolved, { agentCards = null, modelProblem = null, stickyModel = null } = {}) {
+  if (!resolved || !agentCards) return resolved;
+  const tag = sessionMetaOf(resolved.effective);
+  if (!tag) return resolved;
+  const card = agentCards.find(tag);
+  if (!card?.meta) return resolved;
+  const sessionPinnedModel = resolved.sources?.["model.name"] === "session";
+  const sessionPinnedEffort = resolved.sources?.["model.effort"] === "session";
+  if (sessionPinnedModel) {
+    const curModel = String(resolved.effective?.model?.name || "").trim();
+    const cardEffort = !sessionPinnedEffort && curModel ? card.efforts?.[curModel] : undefined;
+    if (cardEffort == null || cardEffort === resolved.effective?.model?.effort) return resolved;
+    const model = { ...resolved.effective.model, effort: cardEffort };
+    const effective = { ...resolved.effective, model };
+    const flat = { ...resolved.flat, "model.effort": cardEffort };
+    const sources = { ...resolved.sources, "model.effort": /** @type {const} */ ("orchestrator") };
+    return { ...resolved, effective, flat, sources, hash: settingsHash(flat) };
+  }
+  if (!Array.isArray(card.models) || !card.models.length) return resolved;
+  const sticky = stickyModel ? String(stickyModel).trim() : "";
+  const picked = (sticky && card.models.includes(sticky) ? sticky : null) || card.models.find((/** @type {string} */ m) => !(modelProblem && modelProblem(m))) || card.models[0];
+  if (!picked) return resolved;
+  const cardEffort = !sessionPinnedEffort ? card.efforts?.[picked] : undefined;
+  const effort = cardEffort !== undefined ? cardEffort : resolved.effective?.model?.effort;
+  const model = { ...resolved.effective.model, name: picked, ...(effort !== undefined ? { effort } : {}) };
+  const effective = { ...resolved.effective, model };
+  const flat = { ...resolved.flat, "model.name": picked, ...(effort !== undefined ? { "model.effort": effort } : {}) };
+  const sources = {
+    ...resolved.sources,
+    "model.name": /** @type {const} */ ("orchestrator"),
+    ...(cardEffort !== undefined ? { "model.effort": /** @type {const} */ ("orchestrator") } : {}),
+  };
+  return { ...resolved, effective, flat, sources, hash: settingsHash(flat) };
 }
 
 /**

@@ -1,6 +1,6 @@
 // @ts-check
 // One failure card for every failure (HarnessV4_Tasks U1; HarnessV3-FailurePoints §5.2): a failed turn in the chat, a
-// failed sub-agent in its tool card, in its own view and in the Team view, a failed task in the Plan view. The cause
+// failed sub-agent in its tool card, in its own view and in the Agents tab, a failed task in the Plan view. The cause
 // in one line; under it what it had done, what Filament kept and what happens next; a failure that repeats, called
 // out; what was said under the words — a coding agent's own error, the body a provider sent — in a fold; then the
 // ways on, as the surface's own buttons. The words are the server's (core/failure.js `worded`: a failure's `head` and

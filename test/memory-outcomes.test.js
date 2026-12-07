@@ -227,38 +227,6 @@ test("M7-D51: memory keeps an outcome — what it did read from its counts; noth
     assert.equal(/** @type {any} */ (w.svc.archive).outcomes.list({ since: 0 }).length, 2, "the rest stay");
   }));
 
-// (fails before: yes — nothing marked a worker's outcome: the lead had no way to say its work fell short)
-test("M7-D50, AH-O5: a team's lead's correction marks its worker's exchange by its request, once — never a sub-agent's or a turn's, another session's, nor while memory is off; a failure to keep it is logged, never thrown", () =>
-  world({}, async (w) => {
-    const s = await w.session("s-lead").send("lead the build");
-    const chain = s.prep.chain;
-    const base = { chain, turn: s.prep.turn, agent: "builder", model: "m-cheap", counts: counts({ edited: 1 }), ended: "done", rounds: 2, tokensIn: 10, tokensOut: 5, usd: null, ms: 100 };
-    w.svc.recordOutcome({ ...base, request: "run-w", kind: "worker" });
-    w.svc.recordOutcome({ ...base, request: "run-s", kind: "subagent", agent: "general-purpose" });
-    w.svc.recordOutcome({ ...base, request: "run-t", kind: "turn", agent: null });
-    const marked = () => /** @type {any} */ (w.svc.archive).outcomes.list({ since: 0 }).map((/** @type {any} */ r) => [r.request_id, r.corrected]);
-    w.cfg.memory.enabled = false;
-    assert.equal(w.svc.correctWorker({ chainId: chain, request: "run-w" }), 0, "memory off: nothing marked");
-    w.cfg.memory.enabled = true;
-    assert.equal(w.svc.correctWorker({ chainId: "no-such-chain", request: "run-w" }), 0, "another session's");
-    assert.equal(w.svc.correctWorker({ chainId: chain, request: "run-s" }), 0, "a sub-agent's exchange is no worker's");
-    assert.equal(w.svc.correctWorker({ chainId: chain, request: "run-t" }), 0, "nor is a turn");
-    assert.equal(w.svc.correctWorker({ chainId: chain, request: "run-w" }), 1);
-    assert.equal(w.svc.correctWorker({ chainId: chain, request: "run-w" }), 0, "once");
-    assert.deepEqual(marked(), [["run-w", "lead"], ["run-s", null], ["run-t", null]]);
-    assert.deepEqual(w.svc.outcomes({ kind: "worker" }).groups.map((/** @type {any} */ g) => [g.kind, g.runs, g.corrected, g.held]), [["worker", 1, 1, 0]], "how models did counts it corrected, and not held");
-    /** @type {string[]} */
-    const logs = [];
-    w.svc.log = (/** @type {string} */ level, /** @type {string} */ msg) => logs.push(`${level} ${msg}`);
-    const correct = /** @type {any} */ (w.svc.archive).outcomes.correctWorker;
-    /** @type {any} */ (w.svc.archive).outcomes.correctWorker = () => {
-      throw new Error("disk full");
-    };
-    assert.equal(w.svc.correctWorker({ chainId: chain, request: "run-w" }), 0);
-    assert.deepEqual(logs, ["warn memory: a lead's correction was not kept: disk full"]);
-    /** @type {any} */ (w.svc.archive).outcomes.correctWorker = correct;
-  }));
-
 // (fails before: yes — a message opening "no, …" or "wrong, …" marked the turn before as it arrived)
 test("M7-D50, the memory plan's d4: no message marks the reply before by its words — an opener in any language marks nothing as it arrives; the learner or the agent's quoted correct judges it", () =>
   world({}, async (w) => {

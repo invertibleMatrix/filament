@@ -7,20 +7,19 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { applyTasks, briefText, endText, fixLaunched, fixText, jobs, launched, launchRefused, resumed, resumeRefused, resumeText, reviewBrief, reviewEnded, reviewLaunched, runsAs, taskEnded } from "../src/core/task-graph.js";
-import { MEMBERS as LED } from "./helpers/roster.js";
 
 const AT = 1_000;
-/** @typedef {{ at?: number, crew?: import("../src/core/task-graph.js").Crew, resumable?: import("../src/core/task-graph.js").Resumable }} Opts */
+/** @typedef {{ at?: number, resumable?: import("../src/core/task-graph.js").Resumable }} Opts */
 /** One call that must go through. @param {any} g @param {any} input @param {Opts} [o] @returns {{ ok: true, graph: any, text: string, changed: boolean }} */
 const ok = (g, input, o = {}) => {
-  const r = applyTasks(g, input, { at: AT, crew: "agent", ...o });
+  const r = applyTasks(g, input, { at: AT, ...o });
   assert.ok(r.ok, r.ok ? "" : r.error);
   return r;
 };
 /** One call that must be refused: its words, the graph left as it was. @param {any} g @param {any} input @param {Opts} [o] */
 const no = (g, input, o = {}) => {
   const before = JSON.stringify(g);
-  const r = applyTasks(g, input, { at: AT, crew: "agent", ...o });
+  const r = applyTasks(g, input, { at: AT, ...o });
   assert.equal(r.ok, false, "refused");
   assert.equal(JSON.stringify(g), before, "the graph is left as it was");
   return r.ok ? "" : r.error;
@@ -29,9 +28,9 @@ const no = (g, input, o = {}) => {
 const task = (g, id) => g.tasks.find((/** @type {any} */ t) => t.id === id);
 /** A sub-agent's end as the registry hands it over: done, its check passed, nothing changed. @param {string} agent @param {Record<string, any>} [more] @returns {any} */
 const END = (agent, more = {}) => ({ agent, status: "done", stoppedBy: null, error: null, report: { status: "done", did: "Did it.", met: true, evidence: "the check passed", left: "" }, words: "Finished.", files: [], shared: false, wrote: false, workError: null, ran: [], calls: [], written: [], spentUsd: 0.25, ms: 60_000, cut: false, ...more });
-/** A task launched as `crew` runs it. @param {any} g @param {string} id @param {string} agent @param {import("../src/core/task-graph.js").Crew} [crew] @returns {any} */
-const launch = (g, id, agent, crew = "agent") => {
-  const r = launched(g, id, agent, AT, String(runsAs(task(g, id), crew)));
+/** A task launched as what runs it. @param {any} g @param {string} id @param {string} agent @returns {any} */
+const launch = (g, id, agent) => {
+  const r = launched(g, id, agent, AT, String(runsAs(task(g, id))));
   assert.ok(r, `${id} launches`);
   return r;
 };
@@ -41,8 +40,8 @@ const ended = (g, id, end, at = 2_000) => {
   assert.ok(r, `${id} ends`);
   return r.graph;
 };
-/** The words the planner hears as the task ends. @param {any} g @param {import("../src/core/task-graph.js").Crew} [crew] */
-const told = (g, crew = "agent") => endText(g, "t1", { crew }).split("\n");
+/** The words the planner hears as the task ends. @param {any} g */
+const told = (g) => endText(g, "t1").split("\n");
 
 const FIX = { id: "t1", name: "Fix the parser", by: "sub-agent", writes: ["src/parse.js"], goal: "parse() takes trailing commas", steps: ["Fix parse()", "Run npm test"], acceptance: "npm test passes" };
 const graphOf = () => ok(null, { action: "add", goal: "Ship the parser", tasks: [FIX] }).graph;
@@ -88,10 +87,12 @@ test("sent back, a failed task's last sub-agent goes on with it — unless fresh
 
 // (fails before: yes — HarnessV3-FailurePoints §6 item 4: a send-back had no last worker to keep, nor a role to check)
 test("a task given to another role can't go on with its last worker: at the send-back, or changed after it — a change that keeps its role keeps it", () => {
-  // Planned by the agent, sent back under a team's lead: a builder takes a sub-agent's task now.
-  const led = ok(failed(), { action: "start", ids: ["t1"] }, { crew: LED, resumable: () => null });
-  assert.equal(led.text, `Sent t1 back: sa-1 can't go on with it — the task goes to a builder now, and sa-1 is a sub-agent — so a new worker takes it once its needs are done and a slot is free, with the earlier try in its brief. ${READY}`);
-  assert.equal(task(led.graph, "t1").resume, null);
+  // Run by a team's builder on a graph kept from before, sent back now: a sub-agent takes a builder's task.
+  const led = failed();
+  task(led, "t1").ranAs = "builder";
+  const ledBack = ok(led, { action: "start", ids: ["t1"] }, { resumable: () => null });
+  assert.equal(ledBack.text, `Sent t1 back: sa-1 can't go on with it — the task goes to a sub-agent now, and sa-1 is a builder — so a new sub-agent takes it once its needs are done and a slot is free, with the earlier try in its brief. ${READY}`);
+  assert.equal(task(ledBack.graph, "t1").resume, null);
   // Sent back to it, then given to an explorer: the change says a new one takes it.
   const back = ok(failed(), { action: "start", ids: ["t1"] }, { resumable: () => null }).graph;
   const changed = ok(back, { action: "change", tasks: [{ id: "t1", by: "explorer", writes: [] }] });
@@ -110,7 +111,7 @@ test("a try that left no record goes to a new worker plainly, and the next brief
   const never = /** @type {any} */ (launchRefused(graphOf(), "t1", "the session's sub-agents are at their ceiling", 2_000, "sub-agent"));
   const plain = ok(never, { action: "start", ids: ["t1"] }, { resumable: says(null, asked) });
   assert.deepEqual([asked, plain.text], [[], `Sent t1 back: a new sub-agent takes it once its needs are done and a slot is free, with the earlier try in its brief. ${READY}`]);
-  assert.ok(briefText(plain.graph, "t1", "agent").includes("\n\nAn earlier try at this task ended: Filament could not start its sub-agent: the session's sub-agents are at their ceiling.\nYou start from"));
+  assert.ok(briefText(plain.graph, "t1").includes("\n\nAn earlier try at this task ended: Filament could not start its sub-agent: the session's sub-agents are at their ceiling.\nYou start from"));
   // Its worker could not go on as it started: the task fails in those words.
   const back = ok(failed(), { action: "start", ids: ["t1"] }, { resumable: () => null }).graph;
   assert.equal(resumeRefused(failed(), "t1", "x", 3_000), null, "no resume to refuse");
@@ -121,7 +122,7 @@ test("a try that left no record goes to a new worker plainly, and the next brief
   // Sent back again: a new one, whose brief builds on sa-1's try — the one that ran.
   const again = ok(refused, { action: "start", ids: ["t1"], note: "Start over" }, { resumable: says(null, asked) });
   assert.deepEqual([asked, task(again.graph, "t1").resume, task(again.graph, "t1").earlier.agent, task(again.graph, "t1").earlier.why], [[], null, "sa-1", "its acceptance check did not pass: npm test: 2 failed."]);
-  const brief = briefText(again.graph, "t1", "agent");
+  const brief = briefText(again.graph, "t1");
   assert.ok(brief.includes("\n\nAn earlier try at this task ended: its acceptance check did not pass: npm test: 2 failed.\nDid: Fixed it.\n"), brief);
   // So after a launch Filament could not make for it.
   const fresh = ok(failed(), { action: "start", ids: ["t1"], fresh: true }).graph;
@@ -153,15 +154,15 @@ test("the try a new worker reads carries its tool calls, the newest 30; the work
   const g = failed({ calls: [...calls.slice(0, 34), `Run ${"x".repeat(300)}`] });
   const tried = task(g, "t1").report;
   assert.deepEqual([tried.calls.length, tried.callsMade, tried.calls[0], tried.calls.at(-1).length <= 160], [30, 35, "Run npm test -- --shard 6", true]);
-  const brief = briefText(ok(g, { action: "start", ids: ["t1"], fresh: true }).graph, "t1", "agent");
+  const brief = briefText(ok(g, { action: "start", ids: ["t1"], fresh: true }).graph, "t1");
   assert.ok(brief.includes("\nIts tool calls, the newest 30 of 35:\n- Run npm test -- --shard 6\n- Run npm test -- --shard 7\n"), brief);
   assert.ok(brief.includes("\n- Run npm test -- --shard 34\n- Run xxx"), brief);
   // A few calls: all of them, no count.
-  const few = briefText(ok(failed({ calls: ["Read src/parse.js", "Run npm test (failed)"] }), { action: "start", ids: ["t1"], fresh: true }).graph, "t1", "agent");
+  const few = briefText(ok(failed({ calls: ["Read src/parse.js", "Run npm test (failed)"] }), { action: "start", ids: ["t1"], fresh: true }).graph, "t1");
   assert.ok(few.includes("\nIts tool calls:\n- Read src/parse.js\n- Run npm test (failed)\nYou start from the project as it stands now, without that try's change"), few);
   // The worker that goes on, in its own conversation.
   const back = ok(g, { action: "start", ids: ["t1"], note: "Run the whole suite" }, { resumable: () => null }).graph;
-  const words = resumeText(back, "t1", "agent").split("\n\n");
+  const words = resumeText(back, "t1").split("\n\n");
   assert.deepEqual(words.slice(0, -1), [
     "[Filament: your try at task t1 ended: its acceptance check did not pass: npm test: 2 failed. The agent sent the task back to you: go on from where you stopped — your work so far is above. Your worktree holds your change as you left it.",
     "The agent's note for you: Run the whole suite",
@@ -174,10 +175,15 @@ test("the try a new worker reads carries its tool calls, the newest 30; the work
   assert.ok(words.at(-1)?.startsWith("When the task is done — or you cannot finish it — call report once, then end:") && words.at(-1)?.endsWith("your change goes into the project. Your task has no check: in checked, name the commands that prove it done — the tests you ran, each exactly as you ran it. Filament runs them again in your worktree before the agent hears your report, sends the task back to you if one fails, and keeps them as your task's check, guarding the project after your change goes in. Leave checked out only where no command can check your change.]"), words.at(-1));
   // One that worked in the folder itself finds its change there.
   const inFolder = ok(failed({ files: [], shared: true, wrote: true, written: ["src/parse.js"] }), { action: "start", ids: ["t1"] }, { resumable: () => null }).graph;
-  assert.ok(resumeText(inFolder, "t1", "agent").split("\n\n")[0].endsWith("your work so far is above. What you changed in the folder is there as you left it."));
+  assert.ok(resumeText(inFolder, "t1").split("\n\n")[0].endsWith("your work so far is above. What you changed in the folder is there as you left it."));
 });
 
-const BUILD = { id: "t1", name: "Fix the parser", by: "builder", writes: ["src/parse.js"], review: true, goal: "parse() takes trailing commas", steps: ["Fix parse()", "Run npm test"], acceptance: "npm test passes" };
+/** A graph a team's lead kept from before Teams became orchestrators: its builder's task, with the review it asked or none. @param {boolean} review */
+const keptBuild = (review) => {
+  const g = graphOf();
+  Object.assign(task(g, "t1"), { by: "builder", review });
+  return g;
+};
 const DONE = { status: "done", did: "parse() takes trailing commas.", met: true, evidence: "npm test: 41 passed", left: "" };
 /** A builder's end in the folder itself — no git: the files its calls wrote. @param {string} agent @param {Record<string, any>} [more] */
 const IN_FOLDER = (agent, more = {}) => END(agent, { report: DONE, shared: true, wrote: true, written: ["src/parse.js"], ...more });
@@ -187,11 +193,10 @@ const REVIEWED = (agent, left) => END(agent, { report: { status: "done", did: "R
 // (fails before: yes — HarnessV3-FailurePoints §8 item 2: a change made in the folder itself skipped the review it asked
 // for, told as done)
 test("a change made in the folder itself is reviewed there: its files named by its calls, the changes asked made in the folder, met is done with nothing to merge", () => {
-  const g0 = ok(null, { action: "add", goal: "Ship the parser", tasks: [BUILD] }, { crew: LED }).graph;
-  let g = ended(launch(g0, "t1", "sa-1", LED), "t1", IN_FOLDER("sa-1"));
+  let g = ended(launch(keptBuild(true), "t1", "sa-1"), "t1", IN_FOLDER("sa-1"));
   assert.deepEqual([task(g, "t1").state, task(g, "t1").step, jobs(g)], ["review", "queued", [{ id: "t1", kind: "review" }]]);
-  const brief = reviewBrief(g, "t1", LED);
-  assert.ok(brief.startsWith("You review one task's change, in a larger piece of work which your team's lead planned as a task graph: its builder, sa-1, made the change above in the folder you work in and reported the task done."), brief);
+  const brief = reviewBrief(g, "t1");
+  assert.ok(brief.startsWith("You review one task's change, in a larger piece of work which the agent you work for planned as a task graph: its sub-agent, sa-1, made the change above in the folder you work in and reported the task done."), brief);
   assert.ok(brief.includes("\nWrote, in the folder: src/parse.js\n"), brief);
   // It asks for changes: the builder makes them in the folder, and its change is read again.
   g = /** @type {any} */ (reviewLaunched(g, "t1", "sa-2"));
@@ -203,24 +208,23 @@ test("a change made in the folder itself is reviewed there: its files named by i
   // Met: done — there is nothing to merge.
   const met = /** @type {any} */ (reviewEnded(/** @type {any} */ (reviewLaunched(g, "t1", "sa-2")), "t1", REVIEWED("sa-2", ""), 5_000));
   assert.deepEqual([met.state, task(met.graph, "t1").summary, task(met.graph, "t1").merged, task(met.graph, "t1").endedAt], ["done", "parse() takes trailing commas.", null, 5_000]);
-  assert.equal(told(met.graph, LED)[0], `[Filament: task t1 "Fix the parser" is done: builder sa-1 reported it done with its acceptance check passed — unchecked: the task has no check, and its report named none — its reviewer found the change does what the task asks; it worked in the folder, so what it changed is there already.`);
+  assert.equal(told(met.graph)[0], `[Filament: task t1 "Fix the parser" is done: sub-agent sa-1 reported it done with its acceptance check passed — unchecked: the task has no check, and its report named none — its reviewer found the change does what the task asks; it worked in your folder, so what it changed is there already.`);
 });
 
 // (fails before: yes — HarnessV3-FailurePoints §8 item 2: a review asked for and not run went unsaid)
 test("a change in the folder whose files no call named is done unreviewed, and says so", () => {
-  const g0 = ok(null, { action: "add", goal: "Ship the parser", tasks: [BUILD] }, { crew: LED }).graph;
-  const r = taskEnded(launch(g0, "t1", "sa-1", LED), "t1", IN_FOLDER("sa-1", { written: [] }), 2_000);
+  const r = taskEnded(launch(keptBuild(true), "t1", "sa-1"), "t1", IN_FOLDER("sa-1", { written: [] }), 2_000);
   assert.equal(r?.state, "done");
   const g = r?.graph;
   const why = "it worked in the folder itself, and none of its calls wrote or edited a file by name, so Filament can't tell a reviewer which files it changed";
   assert.equal(task(g, "t1").unreviewed, why);
-  assert.ok(told(g, LED).includes(`Its review did not run: ${why} — check its change in the folder before you go on.`), told(g, LED).join("\n"));
-  assert.ok(ok(g, { action: "show", id: "t1" }, { crew: LED }).text.includes(`\nNot reviewed: ${why}`));
+  assert.ok(told(g).includes(`Its review did not run: ${why} — check its change in your folder before you go on.`), told(g).join("\n"));
+  assert.ok(ok(g, { action: "show", id: "t1" }).text.includes(`\nNot reviewed: ${why}`));
   // Reviewed — or none asked for — nothing is said.
-  const plain = ok(null, { action: "add", goal: "Ship the parser", tasks: [{ ...BUILD, review: false }] }, { crew: LED }).graph;
-  const done = ended(launch(plain, "t1", "sa-1", LED), "t1", IN_FOLDER("sa-1", { written: [] }));
+  const plain = keptBuild(false);
+  const done = ended(launch(plain, "t1", "sa-1"), "t1", IN_FOLDER("sa-1", { written: [] }));
   assert.deepEqual([task(done, "t1").state, task(done, "t1").unreviewed], ["done", ""]);
   // Its files named, with no review asked for: done — there is nothing to merge.
-  const named = ended(launch(plain, "t1", "sa-1", LED), "t1", IN_FOLDER("sa-1"));
+  const named = ended(launch(plain, "t1", "sa-1"), "t1", IN_FOLDER("sa-1"));
   assert.deepEqual([task(named, "t1").state, task(named, "t1").merged, task(named, "t1").unreviewed], ["done", null, ""]);
 });

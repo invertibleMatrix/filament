@@ -33,7 +33,7 @@ function viewAfter(calls) {
   /** @type {any} */
   let g = null;
   calls.forEach((input, i) => {
-    const r = /** @type {any} */ (applyTasks(g, input, { at: T0 + i * 60_000, crew: "agent" }));
+    const r = /** @type {any} */ (applyTasks(g, input, { at: T0 + i * 60_000 }));
     assert.ok(r.ok, r.error);
     g = r.graph;
   });
@@ -161,9 +161,6 @@ describe("the step's box on the page", () => {
     assert.match(textOf(line), /2 of 3 done$/);
     assert.equal(textOf(byClass(byClass(r.el, "tg-card")[0], "tg-badge")[0]), "under way");
     assert.match(planText(rest), /\n- \[ \] s1 Sub-tasks in the core — under way · needs map\n/);
-    // Under a team's lead too, a step's line is its sub-tasks'.
-    const lead = drawGraph(rest, { h: fakeH, now: NOW, width: 1200, atWork: true, crew: "team", steps: { open: () => true, toggle: () => {} } });
-    assert.match(lineOf(lead.el, "s1").attrs.title, /\nunder way · c2 ready\n/);
     // A sub-task's worker that asks you works no more: its step rests, said as its feed says it — and the drawing as it
     // stood is no patch away, nor are the pops: they read the graph as it is drawn.
     const bySub = { ...working(), tasks: working().tasks.map((/** @type {any} */ t) => (t.id === "c3" ? { ...t, by: "sub-agent", agent: "sa_00000001" } : t)) };

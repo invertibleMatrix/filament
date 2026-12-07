@@ -28,6 +28,9 @@ export const viewSettingsOf = (doc) => ({
   derived: Array.isArray(doc.derived) ? doc.derived : [],
   // The rules in force (HarnessV3-AtHome AH-D7): the permission switch lists them, each with its Forget.
   rulesInForce: Array.isArray(doc.rulesInForce) ? doc.rulesInForce : [],
+  // Started read-only in a folder it shares (a read-only orchestrator's thread or flow box): the mode chip says it reads,
+  // whatever its orchestrator or mode now.
+  readOnlyPinned: doc.readOnlyPinned === true,
   ...(doc.knobs ? { knobs: doc.knobs } : {}),
 });
 

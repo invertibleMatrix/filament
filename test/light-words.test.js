@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 
 const SHEETS = [
   "harness.css", "harness/instruments.css", "harness/settings/settings.css", "harness/panes/panes.css", "harness/views/views.css",
-  "harness/views/team.css", "harness/views/teams.css", "harness/views/side.css", "harness/views/flow.css",
+  "harness/views/side.css", "harness/views/flow.css",
   "harness/views/overview.css", "harness/library/library.css", "harness/space/space.css", "harness/aqua.css", "tray-card.css",
 ];
 const HUES = ["blue", "indigo", "purple", "green", "orange", "red", "teal", "cyan", "mint", "pink", "yellow", "gray"];

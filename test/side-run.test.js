@@ -11,12 +11,10 @@ import * as tg from "../src/core/task-graph.js";
 import { createGraphRunner } from "../src/app/agent/graph-runner.js";
 
 const T0 = Date.UTC(2026, 9, 28, 14, 2);
-/** @type {import("../src/core/task-graph.js").Crew} */
-const AGENT = "agent";
 /** @param {any} r @returns {any} */
 const ok = (r) => (assert.ok(r.ok, JSON.stringify(r)), r);
 /** The agent's suggestion of its ready tasks nowgap and cbshow (the owner's of 11-10): the Plan offers them then alone. @param {any} g */
-const suggested = (g) => ok(tg.applyTasks(g, { action: "parallel", ids: ["nowgap", "cbshow"] }, { at: T0, crew: AGENT, turn: 1 })).graph;
+const suggested = (g) => ok(tg.applyTasks(g, { action: "parallel", ids: ["nowgap", "cbshow"] }, { at: T0, turn: 1 })).graph;
 /** A graph of the planner's own: nowgap and cbshow ready and apart, later needs nowgap. */
 const graph = () =>
   ok(
@@ -31,7 +29,7 @@ const graph = () =>
           { id: "later", name: "Then the docs", needs: ["nowgap"], writes: ["docs/x.md"] },
         ],
       },
-      { at: T0, crew: AGENT },
+      { at: T0 },
     ),
   ).graph;
 /** @type {import("../src/core/task-graph.js").SidePick} */
@@ -42,7 +40,7 @@ const task = (g, id) => g.tasks.find((/** @type {any} */ t) => t.id === id);
 // (fails before: yes — there was no side run: the Plan page's button sent the agent a sentence, and the graph never
 // learned which sub-agent took which task)
 test("a side run claims the planner's own ready tasks: a start, a change and a drop of them are refused in the claim's words", () => {
-  const r = ok(tg.sideRun(graph(), [PICK, { id: "cbshow", model: "GLM 5.3", folder: "yours" }], { at: T0, crew: AGENT, starts: "now" }));
+  const r = ok(tg.sideRun(graph(), [PICK, { id: "cbshow", model: "GLM 5.3", folder: "yours" }], { at: T0, starts: "now" }));
   const t = task(r.graph, "nowgap");
   assert.deepEqual([t.by, t.state, t.goal, t.side.model, t.side.folder, t.side.pending], ["sub-agent", "waiting", "Close the gap in Now", "Opus 5.5", "copy", true], "its name is the goal where it had none");
   assert.deepEqual(task(r.graph, "cbshow").side.was, { goal: "", steps: ["Show it"], acceptance: "" }, "the brief as its planner left it");
@@ -50,7 +48,7 @@ test("a side run claims the planner's own ready tasks: a start, a change and a d
   assert.deepEqual(tg.sideBySide(r.graph), [], "nothing more to offer side by side");
   const words = "the developer started nowgap on a sub-agent; leave it — its report comes to you";
   for (const call of [{ action: "start", ids: ["nowgap"] }, { action: "change", tasks: [{ id: "nowgap", by: "you" }] }, { action: "drop", ids: ["nowgap"], reason: "mine" }]) {
-    const no = tg.applyTasks(r.graph, call, { at: T0, crew: AGENT });
+    const no = tg.applyTasks(r.graph, call, { at: T0 });
     assert.equal(no.ok, false);
     assert.match(/** @type {any} */ (no).error, new RegExp(words), call.action);
   }
@@ -58,18 +56,17 @@ test("a side run claims the planner's own ready tasks: a start, a change and a d
   assert.equal(tg.sideNote(["nowgap"], true), "[Filament: the developer gave nowgap to sub-agents, which start when your turn ends; leave it — its report comes to you]");
 });
 
-test("all or none: a task not ready, one the planner runs, one with no model, or a lead's graph — nothing is claimed", () => {
+test("all or none: a task not ready, one the planner runs, one with no model — nothing is claimed", () => {
   const g = graph();
-  const notReady = tg.sideRun(g, [PICK, { ...PICK, id: "later" }], { at: T0, crew: AGENT, starts: "now" });
+  const notReady = tg.sideRun(g, [PICK, { ...PICK, id: "later" }], { at: T0, starts: "now" });
   assert.deepEqual(notReady, { ok: false, error: "later can't start yet: it needs nowgap (waiting) done first" });
-  const mine = ok(tg.applyTasks(g, { action: "start", ids: ["nowgap"] }, { at: T0, crew: AGENT })).graph;
-  assert.deepEqual(tg.sideRun(mine, [PICK], { at: T0, crew: AGENT, starts: "now" }), { ok: false, error: "nowgap is running — only a task that waits to start goes to a sub-agent" }, "the planner started it first: the claim loses the race in words");
-  assert.equal(tg.sideRun(g, [{ ...PICK, model: "" }], { at: T0, crew: AGENT, starts: "now" }).ok, false);
-  assert.deepEqual(tg.sideRun(g, [PICK], { at: T0, crew: /** @type {any} */ ([{ tag: "builder" }]), starts: "now" }), { ok: false, error: "a team's lead plans this graph: its workers take its tasks" });
+  const mine = ok(tg.applyTasks(g, { action: "start", ids: ["nowgap"] }, { at: T0 })).graph;
+  assert.deepEqual(tg.sideRun(mine, [PICK], { at: T0, starts: "now" }), { ok: false, error: "nowgap is running — only a task that waits to start goes to a sub-agent" }, "the planner started it first: the claim loses the race in words");
+  assert.equal(tg.sideRun(g, [{ ...PICK, model: "" }], { at: T0, starts: "now" }).ok, false);
 });
 
 test("a ready change waits in its copy for its apply, holding no turn; the developer's apply makes the task done", () => {
-  let g = ok(tg.sideRun(graph(), [PICK], { at: T0, crew: AGENT, starts: "now" })).graph;
+  let g = ok(tg.sideRun(graph(), [PICK], { at: T0, starts: "now" })).graph;
   g = /** @type {any} */ (tg.launched(g, "nowgap", "sa_1", T0 + 1, "sub-agent"));
   assert.equal(task(g, "nowgap").side.pending, false);
   const files = [{ path: "src/ui/harness/lib/now.js", added: 4, removed: 1 }];
@@ -78,15 +75,15 @@ test("a ready change waits in its copy for its apply, holding no turn; the devel
   assert.equal(ended.state, "yours");
   g = ended.graph;
   assert.deepEqual([task(g, "nowgap").state, task(g, "nowgap").step, tg.mergeNext(g), tg.busy(g)], ["merging", "yours", null, false], "nothing merges it, and no turn waits on it");
-  assert.match(tg.endText(g, "nowgap", { crew: AGENT }), /task nowgap "Close the gap in Now" is ready: .* Its change waits in sa_1's own copy, not in your folder yet: apply it when you choose — agent with agent_id "sa_1" and apply_changes: true\. .* later needs it, and waits for its apply\. To have its sub-agent change it first, send it back with a note: tasks start with its id and note\. The developer may apply it themselves instead\./);
-  assert.ok(tg.applyTasks(g, { action: "drop", ids: ["nowgap", "later"], reason: "not needed" }, { at: T0, crew: AGENT }).ok, "a waiting change may be dropped: it stays in its copy");
+  assert.match(tg.endText(g, "nowgap"), /task nowgap "Close the gap in Now" is ready: .* Its change waits in sa_1's own copy, not in your folder yet: apply it when you choose — agent with agent_id "sa_1" and apply_changes: true\. .* later needs it, and waits for its apply\. To have its sub-agent change it first, send it back with a note: tasks start with its id and note\. The developer may apply it themselves instead\./);
+  assert.ok(tg.applyTasks(g, { action: "drop", ids: ["nowgap", "later"], reason: "not needed" }, { at: T0 }).ok, "a waiting change may be dropped: it stays in its copy");
   const applied = /** @type {any} */ (tg.sideApplied(g, "sa_1", files, T0 + 3));
   assert.deepEqual([task(applied, "nowgap").state, task(applied, "nowgap").step, task(applied, "nowgap").merged], ["done", null, { files: 1, added: 4, removed: 1 }]);
   assert.equal(tg.sideApplied(applied, "sa_1", files, T0 + 4), null, "once");
 });
 
 test("a restart before a side run's launch gives the task back to its planner, its brief as it left it", () => {
-  const g = ok(tg.sideRun(graph(), [{ ...PICK, goal: "Mine", steps: ["Do it"] }], { at: T0, crew: AGENT, starts: "turn" })).graph;
+  const g = ok(tg.sideRun(graph(), [{ ...PICK, goal: "Mine", steps: ["Do it"] }], { at: T0, starts: "turn" })).graph;
   assert.deepEqual(tg.sidePending(g), ["nowgap"]);
   const cut = /** @type {any} */ (tg.restartCut(g, T0 + 5));
   assert.deepEqual([cut.ids, cut.back], [[], ["nowgap"]]);
@@ -100,7 +97,7 @@ test("a coding agent's launch names its task: the task stays its own, and its bo
   assert.equal(tg.helperRefusal(g, "nope"), "nope is no task in your graph: name one of its open tasks, or leave task out");
   const took = /** @type {any} */ (tg.helperTook(g, "nowgap", { agent: "sa_9", model: "GLM 5.3", copy: true, at: T0 }));
   assert.deepEqual([task(took, "nowgap").by, task(took, "nowgap").state, task(took, "nowgap").helper], ["you", "running", { agent: "sa_9", model: "GLM 5.3", copy: true, at: T0 }]);
-  const done = ok(tg.applyTasks(took, { action: "done", ids: ["nowgap"], summary: "in" }, { at: T0, crew: AGENT, solo: true })).graph;
+  const done = ok(tg.applyTasks(took, { action: "done", ids: ["nowgap"], summary: "in" }, { at: T0, solo: true })).graph;
   assert.equal(tg.helperRefusal(done, "nowgap"), "nowgap is being checked — task names one that is still to do", "its check runs: no launch is for it now");
 });
 
@@ -122,22 +119,22 @@ test("a helper is for a task that can start; a task with a helper at work is no 
   const card = tg.suggestSide(helped, ["nowgap", "cbshow"], { at: T0, turn: 1, helping: atWork });
   assert.deepEqual(card, { ok: false, error: "cbshow has the sub-agent sa_9 at work on it, launched for it: a card would start a second one on it — suggest it once that one has ended, or leave it out" });
   assert.ok(tg.suggestSide(helped, ["nowgap", "cbshow"], { at: T0, turn: 1, helping: ended }).ok, "its helper ended: it may go on a card");
-  const run = tg.sideRun(helped, [{ ...PICK, id: "cbshow" }], { at: T0, crew: AGENT, starts: "now", helping: atWork });
+  const run = tg.sideRun(helped, [{ ...PICK, id: "cbshow" }], { at: T0, starts: "now", helping: atWork });
   assert.deepEqual(run, { ok: false, error: "cbshow has the sub-agent sa_9 at work on it, which the agent launched for it — only a task nobody works on goes to a sub-agent here" });
-  assert.ok(tg.sideRun(helped, [{ ...PICK, id: "cbshow" }], { at: T0, crew: AGENT, starts: "now", helping: ended }).ok);
+  assert.ok(tg.sideRun(helped, [{ ...PICK, id: "cbshow" }], { at: T0, starts: "now", helping: ended }).ok);
   // What comes next of the agent's own: not one a helper works on now, and the first ready one once that helper ended.
   // Tasks that name no writes, so no set to run side by side is said beside it.
-  const plain = ok(tg.applyTasks(null, { action: "add", goal: "g", tasks: [{ id: "a", name: "A" }, { id: "b", name: "B" }, { id: "c", name: "C" }] }, { at: T0, crew: AGENT })).graph;
+  const plain = ok(tg.applyTasks(null, { action: "add", goal: "g", tasks: [{ id: "a", name: "A" }, { id: "b", name: "B" }, { id: "c", name: "C" }] }, { at: T0 })).graph;
   task(plain, "b").helper = HELPER;
-  const started = ok(tg.applyTasks(plain, { action: "start", ids: ["a"] }, { at: T0, crew: AGENT })).graph;
+  const started = ok(tg.applyTasks(plain, { action: "start", ids: ["a"] }, { at: T0 })).graph;
   /** @param {(agent: string) => boolean} helping */
-  const next = (helping) => /Next of yours: (\w+) /.exec(ok(tg.applyTasks(started, { action: "done", id: "a", summary: "in" }, { at: T0, crew: AGENT, helping })).text)?.[1];
+  const next = (helping) => /Next of yours: (\w+) /.exec(ok(tg.applyTasks(started, { action: "done", id: "a", summary: "in" }, { at: T0, helping })).text)?.[1];
   assert.deepEqual([next(atWork), next(ended)], ["c", "b"]);
   // The runner asks its registry whether that helper runs still — this one cannot say, so every helper named does.
   const r = rig();
   r.put(helped);
   assert.deepEqual(r.runner.sideRun("c1", [{ ...PICK, id: "cbshow" }], { starts: "now" }), run);
-  assert.match(/** @type {any} */ (r.runner.apply("c1", { action: "parallel", ids: ["nowgap", "cbshow"] }, { crew: AGENT })).error, /^cbshow has the sub-agent sa_9 at work on it, launched for it: /);
+  assert.match(/** @type {any} */ (r.runner.apply("c1", { action: "parallel", ids: ["nowgap", "cbshow"] })).error, /^cbshow has the sub-agent sa_9 at work on it, launched for it: /);
 });
 
 /**
@@ -197,7 +194,7 @@ function rig({ max = 4, running = 0, turn = false, resumable = () => null, refus
     openGraphs: () => [],
   };
   let t = T0;
-  const runner = createGraphRunner({ archive, registry: /** @type {any} */ (registry), events: { publish: () => {} }, crew: () => AGENT, log: () => {}, now: () => t++ });
+  const runner = createGraphRunner({ archive, registry: /** @type {any} */ (registry), events: { publish: () => {} }, log: () => {}, now: () => t++ });
   return { runner, launches, notices, told, after, room, g: () => chains.get("c1").meta.graph, /** @param {any} g */ put: (g) => void (chains.get("c1").meta.graph = g) };
 }
 
@@ -313,7 +310,7 @@ test("a side run's task keeps the effort picked for it, and its launch runs at i
   ok(r.runner.sideRun("c1", [{ ...PICK, effort: "high" }, { id: "cbshow", model: "GLM 5.3", folder: "yours" }], { starts: "now" }));
   assert.deepEqual(r.launches.map((l) => [l.task.id, l.effort]), [["nowgap", "high"], ["cbshow", undefined]]);
   assert.deepEqual([task(r.g(), "nowgap").side.effort, "effort" in task(r.g(), "cbshow").side], ["high", false]);
-  const no = tg.sideRun(graph(), [{ ...PICK, effort: "turbo" }], { at: T0, crew: AGENT, starts: "now" });
+  const no = tg.sideRun(graph(), [{ ...PICK, effort: "turbo" }], { at: T0, starts: "now" });
   assert.equal(/** @type {any} */ (no).error, "nowgap: how hard it thinks is one of model, low, medium, high, xhigh, max");
 });
 
@@ -348,7 +345,7 @@ test("no number of the chat's own: a side run starts whatever the chat runs; ask
   const out = ok(mid.runner.sideRun("c1", [PICK], { starts: "turn" }));
   assert.deepEqual([out.started, out.later, mid.launches.length, task(mid.g(), "nowgap").side.pending], [[], true, 0, true]);
   assert.deepEqual(mid.notices, ["[Filament: the developer gave nowgap to sub-agents, which start when your turn ends; leave it — its report comes to you]"]);
-  const refused = mid.runner.apply("c1", { action: "start", ids: ["nowgap"] }, { crew: AGENT });
+  const refused = mid.runner.apply("c1", { action: "start", ids: ["nowgap"] });
   assert.match(/** @type {any} */ (refused).error, /the developer gave nowgap to a sub-agent, which starts when your turn ends; leave it/);
   for (const go of mid.after.splice(0)) go();
   assert.deepEqual([mid.launches.map((l) => l.task.id), task(mid.g(), "nowgap").state], [["nowgap"], "running"]);
@@ -380,7 +377,7 @@ test("the sheet's words: the brief from the task or thin, what happens when done
 // that ran for hours left the tasks unstarted; a side run starts now, always)
 test("the sheet reads the room, starts the tasks now even mid-turn, and Run posts the ticked rows — a refusal said in the sheet", async () => {
   const { fakeH, textOf, buttonsOf } = await import("./helpers/fake-dom.js");
-  const { modelSelects } = await import("./helpers/team-view.js");
+  const { modelSelects } = await import("./helpers/views-io.js");
   const { openSideRunSheet } = await import("../src/ui/harness/views/side-run-sheet.js");
   const pickers = modelSelects();
   /** @type {any[]} */
@@ -427,7 +424,7 @@ test("the sheet reads the room, starts the tasks now even mid-turn, and Run post
 // task worked in your folder, writing beside the agent)
 test("mid-turn, a task in your folder is said to write beside your agent; a copy, what it is made of", async () => {
   const { fakeH, textOf } = await import("./helpers/fake-dom.js");
-  const { modelSelects } = await import("./helpers/team-view.js");
+  const { modelSelects } = await import("./helpers/views-io.js");
   const { openSideRunSheet, YOURS_MID_WORDS } = await import("../src/ui/harness/views/side-run-sheet.js");
   const COPY_WORDS = "Your agent is still working: each copy is your folder as it stands, its edits so far included.";
   const tasks = [{ id: "nowgap", name: "Close the gap in Now", writes: ["src/ui/harness/lib/now.js"], check: [] }, { id: "look", name: "Look", writes: [], check: [] }];
@@ -460,7 +457,7 @@ test("mid-turn, a task in your folder is said to write beside your agent; a copy
 // picker": the sheet's Runs on had a model and no effort)
 test("the sheet's Runs on says how hard every task thinks, beside its model; a pick goes with each ticked row", async () => {
   const { fakeH, textOf, buttonsOf } = await import("./helpers/fake-dom.js");
-  const { modelSelects } = await import("./helpers/team-view.js");
+  const { modelSelects } = await import("./helpers/views-io.js");
   const { openSideRunSheet } = await import("../src/ui/harness/views/side-run-sheet.js");
   const pickers = modelSelects();
   /** @type {any[]} */
@@ -493,7 +490,7 @@ test("the sheet's Runs on says how hard every task thinks, beside its model; a p
 // every task's and ran at your agent's)
 test("a row's own effort goes back to every task's, as its model does: its chip says so, and its task runs at every task's", async () => {
   const { fakeH, textOf, buttonsOf } = await import("./helpers/fake-dom.js");
-  const { modelSelects } = await import("./helpers/team-view.js");
+  const { modelSelects } = await import("./helpers/views-io.js");
   const { openSideRunSheet } = await import("../src/ui/harness/views/side-run-sheet.js");
   const pickers = modelSelects();
   /** @type {any[]} */
@@ -537,7 +534,7 @@ test("a row's own effort goes back to every task's, as its model does: its chip 
 // your agent with a row unticked still said the offer waited for all)
 test("the sheet keeps a Works in chosen before the room's read lands, and Ask your agent names only the rows ticked", async () => {
   const { fakeH, textOf, buttonsOf } = await import("./helpers/fake-dom.js");
-  const { modelSelects } = await import("./helpers/team-view.js");
+  const { modelSelects } = await import("./helpers/views-io.js");
   const { openSideRunSheet } = await import("../src/ui/harness/views/side-run-sheet.js");
   const { drawGraph } = await import("../src/ui/harness/views/task-graph.js");
   const pickers = modelSelects();
@@ -584,7 +581,7 @@ test("the sheet keeps a Works in chosen before the room's read lands, and Ask yo
 // with" — each task drew the same four lines, Runs on, Works in, Brief and When done, and the sheet ran off the window)
 test("six tasks: every task's choices once on top, a row a task with only what differs, Change opens a row's own; the sheet fits the window", async () => {
   const { fakeH, textOf, buttonsOf } = await import("./helpers/fake-dom.js");
-  const { modelSelects } = await import("./helpers/team-view.js");
+  const { modelSelects } = await import("./helpers/views-io.js");
   const { openSideRunSheet } = await import("../src/ui/harness/views/side-run-sheet.js");
   const { readFileSync } = await import("node:fs");
   const pickers = modelSelects();
@@ -639,7 +636,7 @@ test("the offer opens the sheet; a box says starting, its model and where, you r
     const el = drawGraph(v, { h: fakeH, now: T0 + 60_000 }).el;
     return [textOf(el), ...tipsOf(el)].join("\n");
   };
-  let g = ok(tg.sideRun(graph(), [PICK], { at: T0, crew: AGENT, starts: "turn" })).graph;
+  let g = ok(tg.sideRun(graph(), [PICK], { at: T0, starts: "turn" })).graph;
   const starting = said(tg.graphView(g));
   assert.ok(starting.includes("when the agent's turn ends · Opus 5.5"), starting);
   assert.ok(starting.includes("You ran it on a sub-agent — Opus 5.5, in its own copy"), starting);
@@ -678,7 +675,7 @@ test("the offer opens the sheet; a box says starting, its model and where, you r
 test("a task whose change did not merge: its box says so with Resolve in Changes; applied with your choices it is done; sent back to rebase, its worker goes on with the note", async () => {
   const { fakeH, textOf, buttonsOf, tipsOf } = await import("./helpers/fake-dom.js");
   const { drawGraph } = await import("../src/ui/harness/views/task-graph.js");
-  let g = ok(tg.sideRun(graph(), [PICK], { at: T0, crew: AGENT, starts: "now" })).graph;
+  let g = ok(tg.sideRun(graph(), [PICK], { at: T0, starts: "now" })).graph;
   g = /** @type {any} */ (tg.launched(g, "nowgap", "sa_1", T0 + 1, "sub-agent"));
   const files = [{ path: "src/ui/harness/lib/now.js", added: 4, removed: 1 }];
   const end = /** @type {any} */ ({ agent: "sa_1", status: "done", stoppedBy: null, error: null, report: { status: "done", did: "Closed it.", met: true, evidence: "npm test", left: "" }, words: "", files, shared: false, wrote: true, workError: null, ran: [], calls: [], written: [], spentUsd: 0, ms: 1, cut: false, check: { ran: true, commands: ["npm test"], runs: [{ command: "npm test", exit: 0, ms: 9, output: "", stopped: false }], bounces: 0, stopped: false } });
@@ -711,7 +708,7 @@ test("a task whose change did not merge: its box says so with Resolve in Changes
   const t = task(back.graph, "nowgap");
   assert.deepEqual([t.state, t.resume, t.note, t.earlier.why], ["waiting", "sa_1", "[Filament: the developer sent your work back to rebase …]", "its change did not merge: 1 file does not come through cleanly — src/ui/harness/lib/now.js: 2 changes overlap yours"]);
   assert.deepEqual(tg.jobs(back.graph).find((j) => j.id === "nowgap"), { id: "nowgap", kind: "resume" }, "the runner gives it to its worker");
-  const resume = tg.resumeText(back.graph, "nowgap", AGENT);
+  const resume = tg.resumeText(back.graph, "nowgap");
   assert.match(resume, /sent your work back to rebase/);
   // (fails before: yes — the Hunter's of 10-28: it read "your try … ended" and "Your worktree holds your change as you
   // left it", where its copy holds the developer's folder now)
@@ -727,13 +724,13 @@ test("a task whose change did not merge: its box says so with Resolve in Changes
 // (fails before: yes — the Hunter's of 10-28: Send back to rebase on a side run's change that waits for your Apply
 // failed, "no longer one whose change did not merge")
 test("a side run's change that waits for your Apply goes back to its worker to rebase, as one that did not merge does", () => {
-  let g = ok(tg.sideRun(graph(), [PICK], { at: T0, crew: AGENT, starts: "now" })).graph;
+  let g = ok(tg.sideRun(graph(), [PICK], { at: T0, starts: "now" })).graph;
   g = /** @type {any} */ (tg.launched(g, "nowgap", "sa_1", T0 + 1, "sub-agent"));
   const files = [{ path: "src/ui/harness/lib/now.js", added: 4, removed: 1 }];
   const end = /** @type {any} */ ({ agent: "sa_1", status: "done", stoppedBy: null, error: null, report: { status: "done", did: "Closed it.", met: true, evidence: "e", left: "" }, words: "", files, shared: false, wrote: true, workError: null, ran: [], calls: [], written: [], spentUsd: 0, ms: 1, cut: false });
   const waits = /** @type {any} */ (tg.taskEnded(g, "nowgap", end, T0 + 2)).graph;
   assert.deepEqual([task(waits, "nowgap").state, task(waits, "nowgap").step], ["merging", "yours"]);
-  assert.equal(tg.rebaseRefusal(waits, "sa_1", "nowgap", AGENT), null);
+  assert.equal(tg.rebaseRefusal(waits, "sa_1", "nowgap"), null);
   const back = /** @type {any} */ (tg.sentToRebase(waits, "sa_1", "[Filament: the developer sent your work back to rebase …]"));
   assert.ok(back, "sent back");
   assert.deepEqual([task(back.graph, "nowgap").state, task(back.graph, "nowgap").resume], ["waiting", "sa_1"]);
@@ -741,7 +738,7 @@ test("a side run's change that waits for your Apply goes back to its worker to r
   // One merging into the folder now is refused in its own words.
   const merging = structuredClone(waits);
   task(merging, "nowgap").step = null;
-  assert.equal(tg.rebaseRefusal(merging, "sa_1", "nowgap", AGENT), "task nowgap's change is merging into your folder now — wait for its end");
+  assert.equal(tg.rebaseRefusal(merging, "sa_1", "nowgap"), "task nowgap's change is merging into your folder now — wait for its end");
 });
 
 // (fails before: yes — the Hunter's of 10-28: a task whose change did not merge went back to its worker on the folder as
@@ -750,25 +747,20 @@ test("a side run's change that waits for your Apply goes back to its worker to r
 test("a task whose change did not merge: a new worker on its start, no merge as it stands, the developer's to resolve; a restart gives one sent back to rebase to them; markers named on its box", async () => {
   const { fakeH, tipsOf } = await import("./helpers/fake-dom.js");
   const { drawGraph } = await import("../src/ui/harness/views/task-graph.js");
-  let g = ok(tg.sideRun(graph(), [PICK], { at: T0, crew: AGENT, starts: "now" })).graph;
+  let g = ok(tg.sideRun(graph(), [PICK], { at: T0, starts: "now" })).graph;
   g = /** @type {any} */ (tg.launched(g, "nowgap", "sa_1", T0 + 1, "sub-agent"));
   const files = [{ path: "src/ui/harness/lib/now.js", added: 4, removed: 1 }];
   const end = /** @type {any} */ ({ agent: "sa_1", status: "done", stoppedBy: null, error: null, report: { status: "done", did: "Closed it.", met: true, evidence: "e", left: "" }, words: "", files, shared: false, wrote: true, workError: null, ran: [], calls: [], written: [], spentUsd: 0, ms: 1, cut: false });
   const failed = /** @type {any} */ (tg.taskMergeFailed(/** @type {any} */ (tg.taskEnded(g, "nowgap", end, T0 + 2)).graph, "nowgap", "1 file does not come through cleanly", T0 + 3));
-  const said = tg.endText(failed, "nowgap", { crew: AGENT });
+  const said = tg.endText(failed, "nowgap");
   assert.match(said, /It waits in its worker's copy: apply it again once the files it overlaps in the folder are as its change needs them, or the developer resolves it from Changes/);
   assert.match(said, /start it again — tasks start with its id and a note: a new sub-agent starts from the folder as it stands/);
   assert.doesNotMatch(said, /apply_changes: true to apply it as it is|its sub-agent goes on where it stopped/);
   // Its start: a new worker, said why.
-  const started = /** @type {any} */ (tg.applyTasks(failed, { action: "start", ids: ["nowgap"] }, { at: T0 + 4, crew: AGENT, resumable: () => null }));
+  const started = /** @type {any} */ (tg.applyTasks(failed, { action: "start", ids: ["nowgap"] }, { at: T0 + 4, resumable: () => null }));
   assert.ok(started.ok, started.error);
   assert.equal(task(started.graph, "nowgap").resume, null, "not its last worker");
   assert.match(started.text, /its change did not merge, and sa_1's worktree holds the folder as it was before — a new one starts from the folder as it stands/);
-  // A lead's merge as it stands: refused in words.
-  const lead = /** @type {any} */ ([{ tag: "builder", role: "builder" }]);
-  const merged = /** @type {any} */ (tg.applyTasks(failed, { action: "merge", id: "nowgap", reason: "it is fine" }, { at: T0 + 4, crew: lead }));
-  assert.equal(merged.ok, false);
-  assert.match(merged.error, /nowgap's change did not merge with the folder as it is — a merge as it stands meets the same overlap\./);
   // Sent back to rebase, then a restart before its worker went on: the developer's to resolve again.
   const back = /** @type {any} */ (tg.sentToRebase(failed, "sa_1", "N")).graph;
   const cut = /** @type {any} */ (tg.restartCut(back, T0 + 9));
@@ -787,7 +779,7 @@ test("a task whose change did not merge: a new worker on its start, no merge as 
 test("the runner sends a task back to rebase only to a worker that can go on with it, and waits for it only while it does", () => {
   const can = { why: /** @type {string | null} */ ("Filament restarted since it ran, and its conversation went with it") };
   const r = rig({ resumable: () => can.why });
-  let g = ok(tg.sideRun(graph(), [PICK], { at: T0, crew: AGENT, starts: "now" })).graph;
+  let g = ok(tg.sideRun(graph(), [PICK], { at: T0, starts: "now" })).graph;
   g = /** @type {any} */ (tg.launched(g, "nowgap", "sa_1", T0 + 1, "sub-agent"));
   const files = [{ path: "src/ui/harness/lib/now.js", added: 4, removed: 1 }];
   const end = /** @type {any} */ ({ agent: "sa_1", status: "done", stoppedBy: null, error: null, report: { status: "done", did: "Closed it.", met: true, evidence: "e", left: "" }, words: "", files, shared: false, wrote: true, workError: null, ran: [], calls: [], written: [], spentUsd: 0, ms: 1, cut: false });

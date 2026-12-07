@@ -1,7 +1,8 @@
 // @ts-check
 // Deleting from the Agents tab, through a throwaway Filament (the owner's ask of 10-23: "i should be able to right click
-// threads in Agents tab and be able to delete those for cleanup"): a thread's route and a team on the side's, each
-// refused in words while it works and gone once it ended — from the list, from its address, and after a restart.
+// threads in Agents tab and be able to delete those for cleanup"): a thread's route, refused in words while it works and
+// gone once it ended — from the list, from its address, and after a restart. A team on the side's went with Teams (the
+// plan's p8).
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
@@ -24,9 +25,8 @@ describe("deleting from the Agents tab, through a throwaway Filament", () => {
   /** @type {string} */ let root;
   /** @type {string} */ let sid;
   const subDoor = door();
-  const teamDoor = door();
   /** What the fake was asked that waits at a door. */
-  const at = { sub: false, team: false };
+  const at = { sub: false };
   /** @param {any} cfg */
   const configure = (cfg) => {
     cfg.upstreams = [{ id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true, models: ["m-1"] }];
@@ -43,11 +43,6 @@ describe("deleting from the Agents tab, through a throwaway Filament", () => {
         at.sub = true;
         await subDoor.shut;
         return anthropicReply("The folder holds a parser.", { model: "m-1" });
-      }
-      if (text.includes("<main-chat") && text.includes("HOLD-TEAM")) {
-        at.team = true;
-        await teamDoor.shut;
-        return anthropicReply("Found: parse.js:3 reads a field of null.", { model: "m-1" });
       }
       if (text.includes("KEEP-SUB")) return anthropicReply("Kept: the lexer is fine.", { model: "m-1" });
       return anthropicReply("The parser is built.", { model: "m-1" });
@@ -68,7 +63,6 @@ describe("deleting from the Agents tab, through a throwaway Filament", () => {
   const subagents = async () => /** @type {any[]} */ ((await (await shim.api(`/api/sessions/${sid}/subagents`)).json()).subagents || []);
   /** The reports kept aside for the person, as the chat's transcript names them (`agentId:exchange`). */
   const keptAside = async () => /** @type {string[]} */ ((await (await shim.api(`/api/sessions/${sid}/transcript`)).json()).subagentHeld || []);
-  const besideList = async () => /** @type {any[]} */ ((await (await shim.api(`/api/sessions/${sid}/beside`)).json()).teams || []);
   /** @param {string} path */
   const del = async (path) => {
     const r = await shim.api(path, { method: "DELETE" });
@@ -99,26 +93,6 @@ describe("deleting from the Agents tab, through a throwaway Filament", () => {
     const again = await del(`/api/sessions/${sid}/subagents/${held.id}`);
     assert.deepEqual([again.status, again.body.error], [404, "no such sub-agent in this session"]);
     assert.equal((await del(`/api/sessions/other-chat/subagents/${(await subagents())[0].id}`)).status, 404, "a thread of another chat is no thread of this one");
-  });
-
-  // (fails before: yes — the owner's ask of 10-23)
-  test("a team on the side: refused while it works; deleted once done — off the list, its own chat gone, its marks in the main chat left alone", async () => {
-    const r = await shim.api(`/api/sessions/${sid}/beside`, { method: "POST", body: { team: "bughunters", ask: "HOLD-TEAM find bugs in the parser", model: "m-1" } });
-    const fired = await r.json();
-    assert.equal(r.status, 200, JSON.stringify(fired));
-    const tid = String(fired.team.id);
-    await until(async () => at.team, "the lead's request");
-    const busy = await del(`/api/sessions/${sid}/beside/${tid}`);
-    assert.deepEqual([busy.status, busy.body.error], [409, "it is at work: stop it first"]);
-    teamDoor.open();
-    await until(async () => (await besideList()).find((t) => t.id === tid)?.state === "done", "the hunt's result");
-    const gone = await del(`/api/sessions/${sid}/beside/${tid}`);
-    assert.deepEqual([gone.status, gone.body], [200, { ok: true, id: tid }]);
-    assert.equal((await besideList()).some((t) => t.id === tid), false);
-    assert.notEqual((await shim.api(`/api/sessions/${tid}/transcript`)).status, 200, "its own chat is gone");
-    const main = await (await shim.api(`/api/sessions/${sid}/transcript`)).json();
-    assert.deepEqual(main.boundaries.filter((/** @type {any} */ b) => b.type === "team" && b.id === tid).map((/** @type {any} */ b) => b.event), ["fired", "result"], "the page draws them as a team that was sent");
-    assert.equal((await del(`/api/sessions/${sid}/beside/${tid}`)).status, 404);
   });
 
   // (fails before: yes — the owner's ask of 10-23)

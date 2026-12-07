@@ -11,7 +11,6 @@ import { BACKGROUND_COMMAND, BACKGROUND_COMMAND_TOOL, TAIL_CHARS, createBackgrou
 import { comeBackLater, comeBackOf, disposeBackgroundShells, disposeSpills, endChatShells, onShellWake, peekShellExits, runHand, runningShellsOf, shellNow, tellLater, tellShellExits } from "../src/adapters/tools/hands.js";
 import { createAgentTools } from "../src/app/agent-tools.js";
 import { createLaunchTurn } from "../src/app/agent-launch.js";
-import { createLeadTurn } from "../src/app/agent-lead.js";
 import { createSubagentRegistry } from "../src/app/agent/subagents.js";
 import { CODER_WAIT_TOOL } from "../src/app/agent/tools.js";
 import { serverInstructions } from "../src/http/mcp.js";
@@ -63,10 +62,9 @@ test("the tool's words: any command that can take more than a minute; its result
   assert.match(d, /beside the result of your next tool call while your turn runs, or as a message from Filament once your turn has ended/);
   assert.match(d, /instead of in the foreground or with your own shell's background option/);
   assert.doesNotMatch(d, /envelope/i);
-  const tools = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: { get: () => null }, subagents: () => null, membersOf: () => null, commands: createBackgroundCommands() });
+  const tools = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: { get: () => null }, subagents: () => null, commands: createBackgroundCommands() });
   const at = (/** @type {any} */ ctx) => tools.list({ cwd: root, upstream: "u", turn: null, graph: false, ...ctx }).find((t) => t.name === BACKGROUND_COMMAND) || null;
   assert.ok(at({ chain: "c1", launch: true }), "a plain chat's agent");
-  assert.ok(at({ chain: "c1", team: true }), "a team's lead");
   assert.equal(at({ chain: "c1" }), null, "a session given no envelope tool (a sub-agent's) has no turn for its end");
   assert.equal(at({ chain: null, launch: true }), null);
   assert.ok(tools.has(BACKGROUND_COMMAND));
@@ -166,7 +164,7 @@ const atWork = (chain, { owes = null } = {}) => {
   const events = [];
   const turn = createLaunchTurn({ registry, door, chainId: chain, emit: (e) => events.push(e), note: () => {}, mailbox: () => null, signal: new AbortController().signal, stopSignal: new AbortController().signal, opens: () => true });
   const commands = createBackgroundCommands({ registry: () => registry, graceMs: 50 });
-  const tools = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: { get: (c) => (c === chain ? turn : null) }, subagents: () => null, membersOf: () => null, commands });
+  const tools = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: { get: (c) => (c === chain ? turn : null) }, subagents: () => null, commands });
   const ctx = /** @type {any} */ ({ chain, cwd: root, upstream: "u", turn: null, graph: false, launch: true, permit: allow });
   return {
     registry,
@@ -208,25 +206,6 @@ test("the agent's wait waits for its background command: named while it runs, it
   } finally {
     rmSync(join(root, gate), { force: true });
     await a.stop(id);
-  }
-});
-
-// (fails before: yes — 109 left the lead's seat out: a coding agent leading a team, no worker running and its build
-// running in the background, heard "Nothing to wait for")
-test("a coding agent in the lead's seat: its wait waits for its background command too, naming it", async () => {
-  const { registry: fake } = fakeRegistry(true);
-  const commands = createBackgroundCommands({ registry: () => fake, graceMs: 50 });
-  const id = idOf((await call(commands, { command: node("setInterval(()=>{},1000)") }, "c-lead")).text);
-  try {
-    const registry = /** @type {any} */ ({ recall: () => {}, list: () => [], standing: () => "", planHeld: () => false, launchWords: () => ({ on: "", chose: "" }), teamRows: async () => null });
-    const door = /** @type {any} */ ({ inbox: { take: () => [], arrival: () => new Promise(() => {}), owed: () => null, back: () => {} }, close() {} });
-    const lead = createLeadTurn({ registry, door, chainId: "c-lead", runId: "r1", cwd: root, model: "m-1", team: { key: "architect", name: "Architect", members: [] }, emit: () => {}, note: () => {}, mailbox: () => null, signal: new AbortController().signal });
-    const said = (await lead.call("wait", { seconds: 1 }, { patienceMs: 6_000 })).text;
-    assert.doesNotMatch(said, /Nothing to wait for/, said);
-    assert.match(said, new RegExp(`^Waited \\d+ s and nothing arrived; the background command ${id} \\(\`node -e .+\`\\) is still running\\.`), said);
-  } finally {
-    await call(commands, { id, stop: true }, "c-lead");
-    tellShellExits({ session: "c-lead", agent: null }, [id]);
   }
 });
 

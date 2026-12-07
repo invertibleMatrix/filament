@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 import { createLspPool } from "../src/adapters/lsp/pool.js";
 import { languageServers } from "../src/adapters/lsp/servers.js";
 import { LSP, LSP_TOOL, runLsp } from "../src/app/agent/lsp-tool.js";
-import { argSummary, changesOrRuns, gate, isLoopTool, leadToolSetFor, toolSetFor } from "../src/app/agent/tools.js";
+import { argSummary, changesOrRuns, gate, isLoopTool, toolSetFor } from "../src/app/agent/tools.js";
 import { cardOf } from "../src/core/tool-vocab.js";
 import { LOOP_TOOL_NAMES } from "../src/services/session-settings.js";
 import { roundRows } from "../src/ui/harness/conversation/tools/render.js";
@@ -191,11 +191,9 @@ describe("as the files and the call stand", () => {
 });
 
 describe("offered to every agent of the loop, in every mode", () => {
-  test("after the hands in the loop's set and a lead's; its switch takes it; it runs in read-only; its call in words; its card by what it asks", () => {
+  test("after the hands in the loop's set; its switch takes it; it runs in read-only; its call in words; its card by what it asks", () => {
     const names = toolSetFor({ delegateRead: false }).map((t) => t.name);
     assert.equal(names[names.indexOf("glob") + 1], LSP);
-    const lead = leadToolSetFor({ delegateRead: false }).map((t) => t.name);
-    assert.equal(lead[lead.indexOf("glob") + 1], LSP);
     assert.ok(!toolSetFor({ delegateRead: false, disabled: [LSP] }).some((t) => t.name === LSP));
     assert.ok(LOOP_TOOL_NAMES.includes(LSP) && isLoopTool(LSP));
     assert.deepEqual(LSP_TOOL.input_schema.required, ["action", "path"]);
@@ -208,7 +206,7 @@ describe("offered to every agent of the loop, in every mode", () => {
     assert.deepEqual(cardOf(LSP, { action: "workspace_symbols", path: "a.js", query: "Gre" }), { kind: "search", title: "Workspace symbols", subject: "Gre" });
   });
 
-  // Its words ride every request of every agent of the loop, a lead's and each sub-agent's (the owner's of 11-04: keep the
+  // Its words ride every request of every agent of the loop, the chat's own and each sub-agent's (the owner's of 11-04: keep the
   // tokens of what LSP adds in mind): short, and still naming every action.
   // (fails before: yes — they were some 2,100 characters)
   test("its words are short, and name every action", () => {

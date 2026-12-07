@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { STALE_FILES, changedSecond, driftChanged, driftKept, failedAgain, failingLine, listMoved, listStale, newDriftState, outsideLine, staleListLine } from "../src/core/drift.js";
 import { runAgentTurn } from "../src/app/agent/loop.js";
 import { createGraphRunner } from "../src/app/agent/graph-runner.js";
-import { changesWhatFailed, leadToolSetFor, toolSetFor } from "../src/app/agent/tools.js";
+import { changesWhatFailed, toolSetFor } from "../src/app/agent/tools.js";
 import { outsideOwnWrites } from "../src/core/task-graph.js";
 
 test("the same command failing a third time in a row with nothing changed between is a sign once; a change, a pass or another command starts its count again", () => {
@@ -64,14 +64,12 @@ test("a turn's second changed file is its second, once: a file changed again is 
 
 // (fails before: no — the rule's own rows; a coding agent's calls through it are coder-nudges.test.js's, which failed
 // first: the review of 11-11 found the coding path counted a failed run a third time though a sub-agent's change was
-// applied between)
-test("what starts a failed command's count again is one rule: a change, a command, another server's tool not said to only read, a sub-agent's change applied, a task's merged", () => {
+// applied between; a lead's worker apply and its tasks' merge went with Teams, the plan's p8)
+test("what starts a failed command's count again is one rule: a change, a command, another server's tool not said to only read, a sub-agent's change applied", () => {
   for (const name of ["write", "edit", "bash", "powershell", "bash_background"]) assert.equal(changesWhatFailed(name), true, name);
   assert.equal(changesWhatFailed("mcp__github__create_issue", "mutate", {}), true, "another server's tool");
   assert.equal(changesWhatFailed("mcp__github__get_issue", "read", {}), false, "one said to only read");
   assert.equal(changesWhatFailed("agent", "mutate", { agent_id: "sa_1", apply_changes: true }), true, "a sub-agent's change applied");
-  assert.equal(changesWhatFailed("worker", "mutate", { agent_id: "w1", apply_changes: true }), true, "a worker's");
-  assert.equal(changesWhatFailed("tasks", "mutate", { action: "merge", id: "t1" }), true, "a task's merged");
   for (const [name, input] of /** @type {[string, any][]} */ ([["read", { path: "a.js" }], ["agent", { agent_id: "sa_1", prompt: "go on" }], ["tasks", { action: "show" }], ["filament_memory_search", { query: "x" }], ["background_command", { id: "bg_1" }]]))
     assert.equal(changesWhatFailed(name, "mutate", input), false, `${name} ${JSON.stringify(input)}`);
 });
@@ -146,20 +144,19 @@ test("the loop: the third failed run of the same command in a row, with only rea
   }
 });
 
-// (fails before: yes — the review of the drift signals, d-fails: a sub-agent's change applied, or a failed task's merged,
-// into the folder between two failed runs read as nothing changed)
-test("the loop: a sub-agent's change applied or a task's change merged between two failed runs starts the count again", async () => {
+// (fails before: yes — the review of the drift signals, d-fails: a sub-agent's change applied into the folder between two
+// failed runs read as nothing changed; a team's lead's worker apply and its tasks' merge went with Teams, the plan's p8)
+test("the loop: a sub-agent's change applied between two failed runs starts the count again", async () => {
   const test3 = ["bash", { command: "npm test" }];
-  // A lead's tools: the agent's apply, its worker's, and its tasks' merge of a failed task's change.
-  const lead = { tools: leadToolSetFor({ delegateRead: false, graph: true }), graph: { apply: () => ({ ok: false, error: "nothing here" }), open: () => null, hasOpen: () => true } };
-  for (const between of [["agent", { agent_id: "sa_1", apply_changes: true }], ["worker", { agent_id: "w1", apply_changes: true }], ["tasks", { action: "merge", id: "t1", reason: "its check is flaky" }]]) {
-    const { sent, result } = await loopTurn({ calls: [[test3], [between], [test3], [between], [test3]], fails: () => true, ...lead });
-    assert.ok(!JSON.stringify(sent).includes("not available here"), `${between[0]} is offered`);
-    assert.ok(!result(6).includes("failed a third time"), `${between[0]}: ${result(6)}`);
-  }
+  // The agent's tools with its graph: its apply of a sub-agent's change.
+  const own = { tools: toolSetFor({ delegateRead: false, graph: true }), graph: { apply: () => ({ ok: false, error: "nothing here" }), open: () => null, hasOpen: () => true } };
+  const apply = ["agent", { agent_id: "sa_1", apply_changes: true }];
+  const { sent, result } = await loopTurn({ calls: [[test3], [apply], [test3], [apply], [test3]], fails: () => true, ...own });
+  assert.ok(!JSON.stringify(sent).includes("not available here"), "the agent tool is offered");
+  assert.ok(!result(6).includes("failed a third time"), result(6));
   // A follow-up, or a mark that the change is in already, writes nothing: the count goes on.
   for (const between of [["agent", { agent_id: "sa_1", prompt: "go on" }], ["agent", { agent_id: "sa_1", mark_applied: true }]]) {
-    const { result } = await loopTurn({ calls: [[test3], [between], [test3], [between], [test3]], fails: () => true, ...lead });
+    const { result } = await loopTurn({ calls: [[test3], [between], [test3], [between], [test3]], fails: () => true, ...own });
     assert.ok(result(6).endsWith(failingLine("npm test", "loop")), `${JSON.stringify(between[1])}: ${result(6)}`);
   }
 });
@@ -176,11 +173,10 @@ function rig({ atWork = () => /** @type {string[]} */ ([]), kept = { meta: {} } 
     openGraphs: () => [],
   };
   const registry = { slots: () => 4, tell: () => {}, stop: () => ({ ok: true }), resumable: () => null, launch: () => ({ ok: false, error: "no launches here" }), guard: () => {}, atWork };
-  const runner = createGraphRunner({ archive, registry: /** @type {any} */ (registry), events: { publish: () => {} }, crew: () => "agent", log: () => {} });
-  const AGENT = { crew: /** @type {const} */ ("agent") };
+  const runner = createGraphRunner({ archive, registry: /** @type {any} */ (registry), events: { publish: () => {} }, log: () => {} });
   /** @param {any} input */
   const apply = (input) => {
-    const r = /** @type {any} */ (runner.apply("c1", input, AGENT));
+    const r = /** @type {any} */ (runner.apply("c1", input));
     assert.ok(r.ok, JSON.stringify(r));
     return r;
   };
@@ -277,7 +273,7 @@ test("a turn's end leaves the planner's running tasks idle only where nothing is
   const r = rig({ atWork: () => working });
   r.apply({ action: "add", goal: "Ship the lexer", tasks: [{ id: "t1", name: "Write the lexer" }] });
   r.apply({ action: "start", ids: ["t1"] });
-  const where = () => String(r.runner.where("c1", "agent"));
+  const where = () => String(r.runner.where("c1"));
   working = ["c1"];
   r.runner.turnEnded("c1");
   assert.ok(!where().includes(IDLE), "a sub-agent of its chat's at work");
@@ -292,7 +288,7 @@ test("a turn's end leaves the planner's running tasks idle only where nothing is
   r.runner.turnEnded("c1", { commands: true });
   assert.ok(!where().includes(IDLE), "a later end with something at work clears the mark, unsaid");
   r.runner.turnEnded("c1");
-  assert.ok(String(r.runner.begin("c1", "agent")).includes(IDLE), "the turn's start says it");
+  assert.ok(String(r.runner.begin("c1")).includes(IDLE), "the turn's start says it");
   assert.ok(!where().includes(IDLE), "once said, the mark goes");
   r.runner.turnEnded("c1");
   assert.ok(!where().includes(IDLE), "once a task");
@@ -347,13 +343,12 @@ test("the loop: a checklist left with work open while three files change carries
 // (fails before: yes — the review of n4: with the graph on, the count came from the turn's own copy of the list, which a
 // tasks call's ticks never reach, and a move was read by the action's word, not by what the call changed)
 test("the loop, its checklist on the graph: a tick through the tasks tool, in any of its words, moves the list, a look moves none, and the line counts the items as the graph keeps them", async () => {
-  const AGENT = { crew: /** @type {const} */ ("agent") };
   /** A loop's graph on a runner of its own, as turn.js hands it. */
   const onGraph = () => {
     const r = rig();
     return {
-      apply: (/** @type {any} */ input) => /** @type {any} */ (r.runner.apply("c1", input, AGENT)),
-      open: () => r.runner.open("c1", "agent"),
+      apply: (/** @type {any} */ input) => /** @type {any} */ (r.runner.apply("c1", input)),
+      open: () => r.runner.open("c1"),
       hasOpen: () => r.runner.hasOpen("c1"),
       plan: (/** @type {any[]} */ items, /** @type {string | undefined} */ task) => r.runner.plan("c1", items, task ? { task } : undefined),
       checklistOpen: () => r.runner.checklistOpen("c1"),

@@ -336,7 +336,7 @@ test("another machine's agents set their chat's mode by its name, at its start a
   for (const mode of ["bypass", 1, true])
     assert.match(String(agentBodyRefusal("POST /sessions", { cwd: "x", settings: { loop: { permissions: mode } } })), /^another machine's agents set a chat's mode by its name, read-only, edit, ask, auto; settings: loop.permissions is /, JSON.stringify(mode));
   assert.match(String(agentBodyRefusal("POST /sessions/:id/turns", { content: "hi", settingsPatch: { loop: { permissions: "yolo" } } })), /settingsPatch: loop.permissions is "yolo"$/);
-  assert.equal(String(agentBodyRefusal("POST /sessions", { cwd: "x", settings: { loop: { tools: { show_visual: true } } } })), "another machine's agents set a chat's model.name, model.effort and loop.permissions alone; settings: loop.tools is more than that");
+  assert.equal(String(agentBodyRefusal("POST /sessions", { cwd: "x", settings: { loop: { tools: { show_visual: true } } } })), "another machine's agents set a chat's model.name, model.effort, model.meta and loop.permissions alone; settings: loop.tools is more than that");
 });
 
 test("where another machine's agents may start a chat: a folder of this machine's own, never the data folder, in it or around it, a home folder, what holds one, or a drive's root", () => {

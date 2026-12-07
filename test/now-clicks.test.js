@@ -1,7 +1,7 @@
 // @ts-check
-// Now, in the left bar (now-list.js): a team's workers folded under its lead open their own threads, and the row of the
+// Now, in the left bar (now-list.js): the agents at work under a chat's row open their own threads, and the row of the
 // chat open now is marked (the owner's word of 10-22: a press on Now marked nothing where they pressed, and a worker's
-// line under its lead did nothing). The bar's own Now decides where its chats stand: here or under their project, never
+// line under its row did nothing). The bar's own Now decides where its chats stand: here or under their project, never
 // both (the Designer's of 10-27, on the owner's words: "two same things showing at the same time is not a good design").
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -25,20 +25,20 @@ const every = (el, c) => {
   return out;
 };
 
-/** Now over a fake Filament: the Bug Hunter's chat, its lead at work with two hunters, and another chat at work. @param {{ current: string | null }} open */
-async function teamNow(open) {
+/** Now over a fake Filament: a chat at work with two hunters its agent started, and another chat at work. @param {{ current: string | null }} open */
+async function huntNow(open) {
   const t = Date.now();
   const runs = [
-    { id: "r1", kind: "agent-turn", status: "running", startedAt: t - 60_000, endedAt: null, events: 1, meta: { chain: "team1", model: "opus" } },
-    { id: "s1", kind: "subagent", status: "running", startedAt: t - 30_000, endedAt: null, events: 1, meta: { chain: "team1" } },
+    { id: "r1", kind: "agent-turn", status: "running", startedAt: t - 60_000, endedAt: null, events: 1, meta: { chain: "c1", model: "opus" } },
+    { id: "s1", kind: "subagent", status: "running", startedAt: t - 30_000, endedAt: null, events: 1, meta: { chain: "c1" } },
     { id: "r2", kind: "agent-turn", status: "running", startedAt: t - 90_000, endedAt: null, events: 1, meta: { chain: "c2", model: "opus" } },
   ];
   /** @param {string} id @param {string} task */
-  const hunter = (id, task) => ({ id, origin: "agent", status: "running", team: { key: "bug-hunter", name: "Bug Hunter", role: "hunter" }, card: { tag: "hunter", name: "Hunter" }, description: task, exchanges: [{ description: task, startedAt: t - 20_000, endedAt: null }], startedAt: t - 20_000, progress: {} });
+  const hunter = (id, task) => ({ id, origin: "agent", status: "running", card: { tag: "hunter", name: "Hunter" }, description: task, exchanges: [{ description: task, startedAt: t - 20_000, endedAt: null }], startedAt: t - 20_000, progress: {} });
   /** @param {string} p */
-  const call = async (p) => (p.startsWith("/sessions/team1/subagents") ? { subagents: [hunter("sa_1", "Hunt the parser"), hunter("sa_2", "Hunt the store")] } : { events: [] });
+  const call = async (p) => (p.startsWith("/sessions/c1/subagents") ? { subagents: [hunter("sa_1", "Hunt the parser"), hunter("sa_2", "Hunt the store")] } : { events: [] });
   /** @type {Record<string, any>} */
-  const chats = { team1: { title: "Bug Hunter · beside opus55", project: "filament", when: t, unread: false }, c2: { title: "Release notes", project: "site", when: t, unread: false } };
+  const chats = { c1: { title: "Hunt the bugs", project: "filament", when: t, unread: false }, c2: { title: "Release notes", project: "site", when: t, unread: false } };
   /** @type {[string, string | null][]} */
   const opened = [];
   const now = createNow({ h: mk, drawIn: fakeDrawIn, call: /** @type {any} */ (call), chats: (c) => chats[c] || null, unread: () => new Set(), holders: () => new Map(), onOpen: (r) => void opened.push([r.chain, r.thread]), onSeen: () => {}, current: () => open.current,
@@ -47,42 +47,42 @@ async function teamNow(open) {
   return { now, opened };
 }
 
-// (fails before: yes — a worker's line under its lead was no button: a press did nothing)
-test("a team's worker under its lead opens its own thread, by a press or Enter", async () => {
-  const { now, opened } = await teamNow({ current: null });
+// (fails before: yes — a worker's line under its row was no button: a press did nothing)
+test("an agent at work under its chat's row opens its own thread, by a press or Enter", async () => {
+  const { now, opened } = await huntNow({ current: null });
   const lines = every(now.el, "now-under");
-  // Each worker by its seat's name, else its card's (lib/team.js `workerCalled`).
+  // Each by its card's name (lib/agent-words.js `workerCalled`).
   assert.deepEqual(lines.map((l) => [textOf(l.kids[1]), l.attrs.role, l.attrs.title]), [
     ["Hunter · Hunt the parser", "button", "Open its thread: Hunter · Hunt the parser"],
     ["Hunter · Hunt the store", "button", "Open its thread: Hunter · Hunt the store"],
   ]);
   lines[0].dispatch("click");
   lines[1].dispatch("keydown", { key: "Enter" });
-  assert.deepEqual(opened, [["team1", "sa_1"], ["team1", "sa_2"]], "each its thread, in its team's chat");
+  assert.deepEqual(opened, [["c1", "sa_1"], ["c1", "sa_2"]], "each its thread, in its chat");
   every(now.el, "now-row")[0].dispatch("click");
-  assert.deepEqual(opened.at(-1), ["team1", null], "the lead's row opens its chat, as before");
+  assert.deepEqual(opened.at(-1), ["c1", null], "the chat's row opens its chat, as before");
 });
 
 // (fails before: yes — the open chat was marked under Projects only)
 test("the row of the chat open now is marked, and the mark follows the chat", async () => {
   const open = { current: /** @type {string | null} */ (null) };
-  const { now } = await teamNow(open);
+  const { now } = await huntNow(open);
   const marks = () => every(now.el, "now-row").map((r) => [textOf(r).split("|")[0], r.attrs.class.includes("is-current"), r.attrs["aria-current"] ?? null]);
-  // A team in charge keeps its chat's title on the row (the Designer's of 10-27).
-  assert.deepEqual(marks(), [["Bug Hunter · beside opus55", false, null], ["Release notes", false, null]]);
-  open.current = "team1";
+  // A chat keeps its title on the row (the Designer's of 10-27).
+  assert.deepEqual(marks(), [["Hunt the bugs", false, null], ["Release notes", false, null]]);
+  open.current = "c1";
   now.refresh();
-  assert.deepEqual(marks(), [["Bug Hunter · beside opus55", true, "page"], ["Release notes", false, null]]);
+  assert.deepEqual(marks(), [["Hunt the bugs", true, "page"], ["Release notes", false, null]]);
   open.current = "c2";
   now.refresh();
-  assert.deepEqual(marks(), [["Bug Hunter · beside opus55", false, null], ["Release notes", true, "page"]], "drawn again when only the open chat moved");
+  assert.deepEqual(marks(), [["Hunt the bugs", false, null], ["Release notes", true, "page"]], "drawn again when only the open chat moved");
 });
 
 // (fails before: yes — the reviewer of the Designer's walk fixes, 10-29: with a Space on screen, the chat behind it stayed
 // marked in Now, though the bar's other rows were not)
 test("the mark is the page's: a chat open behind a Space is not marked in Now, and is again once the Space is left", async () => {
   const open = { current: /** @type {string | null} */ ("c2"), marked: /** @type {string | null} */ (null) };
-  const { now } = await teamNow(open);
+  const { now } = await huntNow(open);
   const marked = () => every(now.el, "now-row").filter((r) => r.attrs.class.includes("is-current")).map((r) => textOf(r).split("|")[0]);
   assert.deepEqual(marked(), [], "a Space on screen: no chat marked");
   open.marked = "c2";

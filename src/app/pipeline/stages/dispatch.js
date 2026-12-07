@@ -234,7 +234,6 @@ export const dispatch = (agentTurn) => async (ctx, deps) => {
         handover: ctx.pre?.api === "session" ? ctx.pre.handover ?? null : null,
         session: ctx.pre?.api === "session",
         ownCycle,
-        lead: ctx.lead || null,
         phase,
         named,
         reseed: reseedAt(candUp.id),

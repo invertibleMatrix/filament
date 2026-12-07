@@ -5,8 +5,6 @@
 import { h } from "../../lib/dom.js";
 import { button, confirmDialog, tooltip } from "../lib/ui.js";
 import { list, rebind, reset, conflicts, comboFromEvent, comboLabel, isReserved } from "../shortcuts.js";
-import { state } from "../state.js";
-import { teamsOn } from "../../lib/teams-on.js";
 
 /** @param {HTMLElement} body */
 // The recorder of the previous render: a section switch re-renders into the same connected body, so the
@@ -127,8 +125,6 @@ export function renderShortcuts(body) {
     table.replaceChildren(h("div", { class: "set-table-head" },
       h("span", {}, "Command"), h("span", {}, "Keybinding"), h("span", {}, "Scope"), h("span", {}, "Actions")));
     const rows = list().filter((s) => {
-      // Show Team while Settings › Experimental's Teams switch is on.
-      if (s.id === "view-team" && !teamsOn(state.config)) return false;
       if (search) return s.combo === search;
       if (query) return s.label.toLowerCase().includes(query);
       return true;

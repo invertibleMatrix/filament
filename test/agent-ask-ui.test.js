@@ -353,7 +353,7 @@ describe("a coding agent's question in the dock (AC2-4)", () => {
       open: () => {},
     }, { h: fakeH, place, later: () => {} });
     const chat = { id: "c1", turns: [{ waiting: [askOf(fromCursorPlan({ name: "Add auth" }, { agent: "Cursor" }))] }] };
-    const paint = () => dock.paint({ chat, rows: [], view: "chat", team: null });
+    const paint = () => dock.paint({ chat, rows: [] });
     paint();
     const first = dock.el.kids[0];
     assert.deepEqual([dock.el.classList.contains("is-empty"), textOf(first).startsWith("Cursor proposes a plan")], [false, true]);
@@ -388,7 +388,7 @@ describe("a coding agent's question in the dock (AC2-4)", () => {
     }, { h: fakeH, place, later: () => {} });
     const command = "rm -rf build &&\nrm -rf dist";
     const form = fromJudged({ agent: "Claude", call: "cb1", tool: "bash", words: "May I run this command? `rm -rf build` — answer /allow to run it, or say what to do instead.", command, reason: "It can't tell whether `rm` only reads.", offer: { itemId: 7, tool: "bash", shape: "rm" } });
-    dock.paint({ chat: { id: "c1", turns: [{ waiting: [askOf(form)] }] }, rows: [], view: "chat", team: null });
+    dock.paint({ chat: { id: "c1", turns: [{ waiting: [askOf(form)] }] }, rows: [] });
     const card = dock.el.kids[0];
     assert.deepEqual([textOf(card.querySelector(".ix-origin")), textOf(card.querySelector(".ix-preview"))], ["Claude · bash", command], "the command whole");
     assert.deepEqual(rows(card).map((x) => textOf(x)), ["Allow|only this time", "Always allow in this project|don't ask again to run rm", "Deny|reject it for now"]);
@@ -425,7 +425,7 @@ describe("a coding agent's question in the dock (AC2-4)", () => {
     }, { h: fakeH, place, later: () => {} });
     const form = fromAgentPlan({ title: "Ready to code?", plan: "# Plan", agent: "Claude", options: CLAUDE_PLAN });
     const chat = { id: "c1", view: { settings: { effective: { loop: { permissions: "read-only" } } } }, turns: [{ waiting: [askOf(form)] }] };
-    const paint = () => dock.paint({ chat, rows: [], view: "chat", team: null });
+    const paint = () => dock.paint({ chat, rows: [] });
     paint();
     const first = dock.el.kids[0];
     assert.equal(first.querySelector(".ax-detail").classList.contains("hidden"), false, "Read-only: a yes moves the switch");

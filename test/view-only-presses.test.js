@@ -204,11 +204,9 @@ const MARKED = /** @type {[string, RegExp[]][]} */ ([
   ["conversation/tools/render.js", [/class: "tool-bg", type: "button", "data-writes": "",/]],
   ["conversation/agent-card.js", [/button\("Stop", `Stop \$\{name\}[^\n]*, "", true\)/, /c\.button\("Ask again", `Ask \$\{name\} this once more`[^\n]*, "", true\)/, /c\.button\("Ask again", c\.known[^\n]*, "", true\)/, /c\.button\(over \? "Overrule again" : "Overrule"[^\n]*, "", true\)/, /\}, "", true\);\n/]],
   ["conversation/subagent-marks.js", [/class: "sub-mark-send", type: "button", "data-writes": "",/]],
-  ["conversation/beside-marks.js", [/class: "bes-mark-switches", "data-writes": ""/, /button\("Send to your agent…"[^\n]*, true\)/, /button\("Verify, then send…"[^\n]*, true\)/]],
   ["conversation/held-launch.js", [/class: "so-acts", "data-writes": ""/]],
   ["conversation/side-offer.js", [/class: "so-acts", "data-writes": ""/]],
   ["conversation/cards.js", [/"data-writes": "", title: `Puts @mem load/]],
-  ["conversation/in-charge.js", [/class: "inst-btn ich-back", type: "button", "data-writes": ""/]],
   ["conversation/visual.js", [/label: "Keep as artifact", [^\n]*writes: true/]],
   ["conversation/status-panel.js", [/"data-key": "detach", "data-writes": ""/, /r\.status === "running" \? h\("button", \{ class: "ghost sm", type: "button", "data-key": "stop", "data-writes": ""/, /r\.stop && cb\.onStopAgentTask \? h\("button", \{ class: "ghost sm", type: "button", "data-key": "stop", "data-writes": ""/]],
   ["header.js", [/const move = h\("button", \{ class: "sm ghost", type: "button", "data-writes": ""/]],
@@ -219,7 +217,6 @@ const MARKED = /** @type {[string, RegExp[]][]} */ ([
   ["subagent-viewer.js", [/label: "Send to main agent", [^\n]*writes: true/, /const stopBtn = button\(\{ label: "Stop", [^\n]*writes: true/, /const moreBtn = button\(\{ icon: "ellipsis", [^\n]*writes: true/, /menu\(background\.map\(\(b\) => \(\{ label: b\.label, desc: b\.desc, writes: true,/, /"Undoing…" : "Undo", [^\n]*writes: true/, /`Apply \$\{w\.pending\} file[^\n]*writes: true/, /"Marking…" : "Mark as applied", [^\n]*writes: true/, /class: "sav-foot", "data-writes": ""/]],
   ["views/side.js", [/variant: "destructive", writes: true/, /if \(!d \|\| pageViewOnly\(\)\)/, /if \(e\.key !== "Delete" \|\| pageViewOnly\(\)\)/, /"data-writes": "", title: "Ask it the same question again/, /class: "sd-quick", "data-writes": ""/, /class: "sd-who", "data-writes": ""/, /class: "sd-fresh-foot", "data-writes": ""/, /class: "sd-new", type: "button", "data-writes": ""/]],
   ["views/side-watch.js", [/class: "sw-stop", type: "button", "data-writes": ""/]],
-  ["views/team.js", [/class: "ag-stop", type: "button", "data-writes": ""/, /class: "tg-acts", "data-writes": ""/, /class: "ag-msg", type: "button", "data-writes": ""/, /class: "ag-tell", "data-writes": ""/, /"data-writes": "", onclick: \(\) => \{ if \(!wait\) io\.back\(\); \} \}, "Back to your agent"\)/]],
   ["views/flow.js", [/\.\.\.\(p\.reads \? \{\} : \{ "data-writes": "" \}\)/, /class: "fl-box-acts", "data-writes": ""/, /class: "fl-add", type: "button", "data-writes": ""/, /class: "fl-add is-step", type: "button", "data-writes": ""/, /class: "fl-foot", "data-writes": ""/, /class: "fl-field", "data-writes": ""/, /"data-key": "goal", "data-writes": ""/, /"data-key": "from", "data-writes": ""/, /"data-key": "froms", "data-writes": ""/, /"data-key": "foot", "data-writes": ""/]],
 ]);
 
@@ -229,7 +226,7 @@ test("the presses of the transcript's other rows, the panes, the views and the s
     const src = readFileSync(new URL(`../src/ui/harness/${file}`, import.meta.url), "utf8");
     for (const m of marks) assert.match(src, m, `${file}: ${m.source.slice(0, 60)}`);
   }
-  // The flow's two reads keep no mark: they open what the person answers in, which writes nothing.
+  // The flow's three reads keep no mark: they open what the person answers in, or a box's chat, which writes nothing.
   const flow = readFileSync(new URL("../src/ui/harness/views/flow.js", import.meta.url), "utf8");
-  assert.equal((flow.match(/reads: true/g) || []).length, 2);
+  assert.equal((flow.match(/reads: true/g) || []).length, 3);
 });

@@ -24,8 +24,6 @@ const made = [];
 after(() => removeDirs(...made));
 
 const T0 = Date.UTC(2026, 10, 14, 9, 0);
-/** @type {import("../src/core/task-graph.js").Crew} */
-const AGENT = "agent";
 /** @param {any} r @returns {any} */
 const ok = (r) => (assert.ok(r.ok, JSON.stringify(r)), r);
 /** api and ui ready, apart, and each writes; docs needs api; look only reads. */
@@ -39,7 +37,7 @@ const ADD = {
     { id: "look", name: "A look", steps: ["Read the code"] },
   ],
 };
-const graph = () => ok(tg.applyTasks(null, ADD, { at: T0, crew: AGENT })).graph;
+const graph = () => ok(tg.applyTasks(null, ADD, { at: T0 })).graph;
 const NO_MODEL = "no model is known for them to run on";
 
 /** A folder git holds. */
@@ -60,13 +58,13 @@ const plain = () => {
 
 describe("the card's answer, as it is put", () => {
   /** @param {any} o */
-  const offerOf = (o) => ok(tg.applyTasks(graph(), { action: "parallel", ids: ["api", "ui"] }, { at: T0 + 1, crew: AGENT, turn: 2, ...o })).graph.offer;
+  const offerOf = (o) => ok(tg.applyTasks(graph(), { action: "parallel", ids: ["api", "ui"] }, { at: T0 + 1, turn: 2, ...o })).graph.offer;
 
   test("it starts its tasks by itself where a model is known, 60 seconds after it was put", () => {
     assert.equal(tg.SIDE_ANSWER_MS, 60_000);
     const offer = offerOf({ model: "m-main" });
     assert.deepEqual(offer, { ids: ["api", "ui"], at: T0 + 1, turn: 2, model: "m-main", until: T0 + 1 + 60_000, onTimeout: "accept" });
-    const g = ok(tg.applyTasks(graph(), { action: "parallel", ids: ["api", "ui"] }, { at: T0 + 1, crew: AGENT, turn: 2, model: "m-main" })).graph;
+    const g = ok(tg.applyTasks(graph(), { action: "parallel", ids: ["api", "ui"] }, { at: T0 + 1, turn: 2, model: "m-main" })).graph;
     const card = /** @type {any} */ (tg.sideOfferOf(g));
     assert.deepEqual([card.until, card.onTimeout, "why" in card, "model" in card], [T0 + 60_001, "accept", false, false], "every page counts down from the server's deadline");
     assert.deepEqual(tg.graphView(g)?.offer, card, "the pages hear it with the graph");
@@ -153,7 +151,7 @@ function rig({ cwd, worktree = true, chains = new Map([["c1", { id: "c1", meta: 
       return () => void set.delete(fn);
     },
   };
-  const runner = createGraphRunner({ archive, registry: /** @type {any} */ (registry), events, crew: () => AGENT, log: () => {}, now: () => clock.t, parallel: (/** @type {string} */ chainId) => switches.parallel || !!switches.own?.has(chainId), chatModel });
+  const runner = createGraphRunner({ archive, registry: /** @type {any} */ (registry), events, log: () => {}, now: () => clock.t, parallel: (/** @type {string} */ chainId) => switches.parallel || !!switches.own?.has(chainId), chatModel });
   return {
     runner,
     launches,
@@ -163,8 +161,8 @@ function rig({ cwd, worktree = true, chains = new Map([["c1", { id: "c1", meta: 
     clock,
     g: () => chains.get("c1").meta.graph,
     /** The chat's turn, on `model`. @param {string} model */
-    turn: (model) => runner.attach("c1", { runId: "r1", cwd, mode: null, model, thinking: null, team: null }),
-    suggest: () => ok(runner.apply("c1", { action: "parallel", ids: ["api", "ui"] }, { crew: AGENT })),
+    turn: (model) => runner.attach("c1", { runId: "r1", cwd, mode: null, model, thinking: null }),
+    suggest: () => ok(runner.apply("c1", { action: "parallel", ids: ["api", "ui"] })),
     /** Settings saved: the bus's config topic says so. */
     saved: () => config.forEach((fn) => fn({ type: "config-changed", version: 2 })),
     /** A chat's settings written. @param {string} chainId */
@@ -239,7 +237,7 @@ describe("the runner answers the card at its deadline", () => {
   });
 
   test("two that write one file, in a folder that gives no copy: at 60 seconds neither starts, and the agent hears why", async () => {
-    const both = ok(tg.applyTasks(null, { ...ADD, tasks: ADD.tasks.map((t) => (t.id === "ui" ? { ...t, writes: ["src/http/a.js"] } : t)) }, { at: T0, crew: AGENT })).graph;
+    const both = ok(tg.applyTasks(null, { ...ADD, tasks: ADD.tasks.map((t) => (t.id === "ui" ? { ...t, writes: ["src/http/a.js"] } : t)) }, { at: T0 })).graph;
     const r = rig({ cwd: plain(), chains: new Map([["c1", { id: "c1", meta: { graph: both } }]]) });
     r.turn("m-main");
     r.suggest();
@@ -278,7 +276,7 @@ describe("the runner answers the card at its deadline", () => {
     const r = rig({ cwd: plain() });
     r.turn("m-main");
     r.suggest();
-    ok(r.runner.apply("c1", { action: "start", ids: ["api"] }, { crew: AGENT }));
+    ok(r.runner.apply("c1", { action: "start", ids: ["api"] }));
     assert.equal(r.runner.offered("c1"), null, "the agent started api itself");
     r.pass(60_000);
     assert.deepEqual([r.launches, r.tells], [[], []], "nothing answered, nothing told");

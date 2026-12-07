@@ -1,6 +1,6 @@
 // @ts-check
-// The Still open list made fuller (the owner's of 11-09, d1): waiting changes from a graph's tasks and a team's workers,
-// a dropped task's change, how long each waited and whether the folder moved on since, failed captures, a deleted chat's
+// The Still open list made fuller (the owner's of 11-09, d1): waiting changes from a graph's tasks, a dropped task's
+// change, how long each waited and whether the folder moved on since, failed captures, a deleted chat's
 // work, Filament's copies on disk, leftover worktrees, branches and forks — each line with its id, which the envelope
 // tool's dismiss takes, so a false alarm stops coming back until what it names changes; and a sub-agent's change that
 // waits, said again once a few turns went by without a word of it.
@@ -50,7 +50,7 @@ const archiveOf = () => {
 };
 
 // (fails before: yes — the list had none of these, and no line carried an id)
-test("the lines: each ends with its id; graph tasks', workers' and a dropped task's changes, with how long they waited and the folder's drift; failed captures, a deleted chat's work, copies and leftovers", () => {
+test("the lines: each ends with its id; graph tasks' and a dropped task's changes, with how long they waited and the folder's drift; failed captures, a deleted chat's work, copies and leftovers", () => {
   const o = openList({
     shells: [],
     agent: null,
@@ -58,7 +58,6 @@ test("the lines: each ends with its id; graph tasks', workers' and a dropped tas
     changes: [
       { kind: "graph", id: "sa_7", task: "t3", title: "parse the config", files: 2, mark: "b7:h7", since: NOW - 5 * MIN, drift: 0 },
       { kind: "dropped", id: "sa_8", task: "t4", title: "old idea", files: 1, mark: "b8:h8", since: null, drift: 1 },
-      { kind: "worker", id: "sa_9", description: "tests", files: 2, mark: "b9:h9" },
     ],
     uncaptured: [{ id: "sa_5", error: "git: index.lock exists", dest: "/r/.git/filament-tasks/sa_5", at: NOW - 3 * MIN }],
     deleted: [{ id: "sa_6", chainId: "c_gone", deletedAt: NOW - 60 * MIN, head: "abc123", at: NOW - 90 * MIN }],
@@ -68,17 +67,16 @@ test("the lines: each ends with its id; graph tasks', workers' and a dropped tas
     forks: [{ chain: "c_f", path: "/r-fork", head: "f1", why: "locked" }],
     now: NOW,
   });
-  assert.deepEqual(o.keys, ["agent:sa_3:waits", "graph:t3:waits", "worker:sa_9:waits", "graph:t4:dropped", "agent:sa_5:uncaptured", "deleted:sa_6", "copies:/r", "worktree:/r-old", "branch:spike", "fork:c_f"]);
+  assert.deepEqual(o.keys, ["agent:sa_3:waits", "graph:t3:waits", "graph:t4:dropped", "agent:sa_5:uncaptured", "deleted:sa_6", "copies:/r", "worktree:/r-old", "branch:spike", "fork:c_f"]);
   assert.equal(o.lines[0], '- sub-agent sa_3 ("add export"): 3 files of its work wait to be applied (for 2 h 5 min; your folder has 4 commits it did not start from) [agent:sa_3:waits]');
   assert.equal(o.lines[1], '- task t3 of your task graph ("parse the config"): 2 files of sub-agent sa_7\'s change wait to be applied (for 5 min) — agent with agent_id "sa_7" and apply_changes: true, or leave it [graph:t3:waits]', "the drift's words dropped at 0");
-  assert.equal(o.lines[2], '- worker sa_9 ("tests") of your team: 2 files of its change wait to be applied — worker with its agent_id and apply_changes: true, or leave it [worker:sa_9:waits]');
-  assert.equal(o.lines[3], '- task t4 of your task graph ("old idea"), dropped: 1 file of sub-agent sa_8\'s change still waits in its copy (your folder has 1 commit it did not start from) — agent with agent_id "sa_8" and apply_changes: true to apply it, mark_applied: true where it came into your folder another way, or leave it [graph:t4:dropped]');
-  assert.match(o.lines[4], /^- sub-agent sa_5: its work could not be saved \(git: index\.lock exists\), so it is only in its copy at \/r\/\.git\/filament-tasks\/sa_5, kept as it is .+ \[agent:sa_5:uncaptured\]$/);
-  assert.equal(o.lines[5], `- sub-agent sa_6 of a chat deleted 1 h ago (c_gone): its work waits on the repository's refs, which only the person can apply or let go — at ${ROAD}, Filament's footprint at its foot [deleted:sa_6]`);
-  assert.match(o.lines[6], /^- Filament's copies of \/r: 4 on disk, 3\.0 GB — .* \[copies:\/r\]$/);
-  assert.match(o.lines[7], /^- worktree \/r-old \(branch old\): merged into main, nothing uncommitted, its last commit 3 days ago — .* \[worktree:\/r-old\]$/);
-  assert.match(o.lines[8], /^- branch spike: merged into main and checked out nowhere, its last commit 2 days ago — .* \[branch:spike\]$/);
-  assert.match(o.lines[9], /^- fork \/r-fork of a deleted chat \(c_f\): it stays — locked — .* \[fork:c_f\]$/);
+  assert.equal(o.lines[2], '- task t4 of your task graph ("old idea"), dropped: 1 file of sub-agent sa_8\'s change still waits in its copy (your folder has 1 commit it did not start from) — agent with agent_id "sa_8" and apply_changes: true to apply it, mark_applied: true where it came into your folder another way, or leave it [graph:t4:dropped]');
+  assert.match(o.lines[3], /^- sub-agent sa_5: its work could not be saved \(git: index\.lock exists\), so it is only in its copy at \/r\/\.git\/filament-tasks\/sa_5, kept as it is .+ \[agent:sa_5:uncaptured\]$/);
+  assert.equal(o.lines[4], `- sub-agent sa_6 of a chat deleted 1 h ago (c_gone): its work waits on the repository's refs, which only the person can apply or let go — at ${ROAD}, Filament's footprint at its foot [deleted:sa_6]`);
+  assert.match(o.lines[5], /^- Filament's copies of \/r: 4 on disk, 3\.0 GB — .* \[copies:\/r\]$/);
+  assert.match(o.lines[6], /^- worktree \/r-old \(branch old\): merged into main, nothing uncommitted, its last commit 3 days ago — .* \[worktree:\/r-old\]$/);
+  assert.match(o.lines[7], /^- branch spike: merged into main and checked out nowhere, its last commit 2 days ago — .* \[branch:spike\]$/);
+  assert.match(o.lines[8], /^- fork \/r-fork of a deleted chat \(c_f\): it stays — locked — .* \[fork:c_f\]$/);
   assert.deepEqual(
     o.rows.map((r) => r.key),
     o.keys,
@@ -143,7 +141,6 @@ test("the card's words: each row's view — its group, how it stands, a title an
     changes: [
       { kind: "graph", id: "sa_7", task: "t3", title: "parse the config", files: 2, mark: "b7:h7", since: NOW - 5 * MIN, drift: 0 },
       { kind: "dropped", id: "sa_8", task: "c1", title: "old idea", files: 35, mark: "b8:h8", since: null, drift: 1 },
-      { kind: "worker", id: "sa_9", description: "tests", files: 1, mark: "b9:h9" },
     ],
     uncaptured: [{ id: "sa_5", error: "git: index.lock exists", dest: "/r/.git/filament-tasks/sa_5", at: NOW - 3 * MIN }],
     deleted: [{ id: "sa_6", chainId: "c_gone", deletedAt: NOW - 60 * MIN, head: "abc123", at: NOW - 90 * MIN }],
@@ -162,7 +159,6 @@ test("the card's words: each row's view — its group, how it stands, a title an
     "agent:sa_2:asks": { group: "waiting", tone: "ask", title: "Sub-agent sa_2", detail: "A sub-agent at work asks you a question", act: "thread", agent: "sa_2" },
     "agent:sa_3:waits": { group: "waiting", tone: "wait", title: "add export", detail: "3 files to apply · waiting 2 h 5 min · 4 commits in your folder since it started", act: "review", agent: "sa_3" },
     "graph:t3:waits": { group: "waiting", tone: "wait", title: "Task t3: parse the config", detail: "2 files to apply, from its sub-agent · waiting 5 min", act: "review", agent: "sa_7" },
-    "worker:sa_9:waits": { group: "waiting", tone: "wait", title: "tests", detail: "Team worker · 1 file to apply", act: "review", agent: "sa_9" },
     "graph:c1:dropped": { group: "waiting", tone: "wait", title: "Task c1: old idea", detail: "Dropped task · 35 files of its change still to apply · 1 commit in your folder since it started", act: "review", agent: "sa_8" },
     "agent:sa_4:failed": { group: "waiting", tone: "fail", title: "port the parser", detail: "Failed: rate limited: try again in 30 s", act: "thread", agent: "sa_4" },
     "agent:sa_5:uncaptured": { group: "waiting", tone: "fail", title: "Sub-agent sa_5", detail: "Its work could not be saved: it is only in its copy at /r/.git/filament-tasks/sa_5", act: "thread", agent: "sa_5" },
@@ -326,10 +322,10 @@ test("a dismissed sub-agent's change comes back once its work moves on; one that
 });
 
 // (fails before: yes — the new keys would have forced a block at a turn's start as they went)
-test("a graph task's change, a worker's and a leftover going fire no `changed`; a sub-agent's change going still does", async () => {
+test("a graph task's change and a leftover going fire no `changed`; a sub-agent's change going still does", async () => {
   const { so, agents } = chatOf();
   await so.refresh("c1");
-  so.heard("c1", [...so.keys("c1"), "worker:sa_9:waits", "graph:t9:dropped"]);
+  so.heard("c1", [...so.keys("c1"), "graph:t9:dropped"]);
   assert.equal(so.due("c1"), null);
   agents.sa_1.files = 0;
   const d = so.due("c1");
@@ -512,7 +508,7 @@ test("a sub-agent whose change waited, followed up and at work again, is no chan
   assert.equal(so.due("c1")?.why, "changed");
 });
 
-// (fails before: yes — nothing read a chat's graph tasks' or workers' changes for the list)
+// (fails before: yes — nothing read a chat's graph tasks' changes for the list)
 // (fails before: yes — the owner's of 11-10: sa_9c3a5f84's 35 files, its task c1 dropped and its graph closed by the next
 // checklist, waited in Changes while Still open said "Nothing is waiting or running": the registry's list leaves a task's
 // change to its graph, and the graph that holds it was gone.)
@@ -536,26 +532,23 @@ test("an earlier graph's task's change still waits: its id gone from the graph, 
 
 // (fails before: yes — the owner's of 11-10: a dismissed change kept waiting in Changes, and the agent was told only that
 // Filament would leave it out)
-test("dismissing a sub-agent's change that waits says it still waits in the person's Changes, and how a mark ends that; a worker's is its lead's", () => {
-  const so = createStillOpen({ archive: () => archiveOf(), changes: () => [{ kind: "dropped", id: "sa_8", task: "t4", title: "old", files: 1, mark: "m" }, { kind: "worker", id: "sa_9", description: "tests", files: 2, mark: "w" }], now: () => NOW });
-  const r = so.dismiss("c1", ["graph:t4:dropped", "worker:sa_9:waits"]);
-  assert.deepEqual(r, { dismissed: ["graph:t4:dropped", "worker:sa_9:waits"], unknown: [], waits: ["sa_8"] });
-  assert.equal(dismissAnswer(r), "Dismissed graph:t4:dropped, worker:sa_9:waits: Filament leaves them out of what is still open until what they name changes. The change of sub-agent sa_8 still waits in the person's Changes: where it came into your folder another way, mark it applied (agent with its agent_id and mark_applied: true), so it waits there no more either.");
+test("dismissing a sub-agent's change that waits says it still waits in the person's Changes, and how a mark ends that", () => {
+  const so = createStillOpen({ archive: () => archiveOf(), changes: () => [{ kind: "dropped", id: "sa_8", task: "t4", title: "old", files: 1, mark: "m" }], now: () => NOW });
+  const r = so.dismiss("c1", ["graph:t4:dropped"]);
+  assert.deepEqual(r, { dismissed: ["graph:t4:dropped"], unknown: [], waits: ["sa_8"] });
+  assert.equal(dismissAnswer(r), "Dismissed graph:t4:dropped: Filament leaves it out of what is still open until what it names changes. The change of sub-agent sa_8 still waits in the person's Changes: where it came into your folder another way, mark it applied (agent with its agent_id and mark_applied: true), so it waits there no more either.");
   assert.equal(dismissAnswer({ dismissed: ["copies:/r"], unknown: [] }), "Dismissed copies:/r: Filament leaves it out of what is still open until what it names changes.");
 });
 
-test("the changes that wait, from the chat's sub-agents and its graph: a task's ready change, a dropped task's, a task's older sub-agent's, a worker's — never one that works, a lost attempt or one in review", () => {
+test("the changes that wait, from the chat's sub-agents and its graph: a task's ready change, a dropped task's, a task's older sub-agent's — never one that works, one in review or one of no task", () => {
   const work = (/** @type {number} */ pending) => ({ pending, sig: "aaaaaaaaaaaa:bbbbbbbbbbbb" });
   const subs = [
     { id: "sa_1", status: "done", task: "t1", endedAt: NOW - 5 * MIN, work: work(2) },
     { id: "sa_2", status: "done", task: "t2", endedAt: NOW, work: work(1) },
     { id: "sa_3", status: "done", task: "t3", work: work(1) },
     { id: "sa_4", status: "done", task: "t4", work: work(3) },
-    { id: "sa_5", status: "done", team: { key: "builders" }, description: "tests", work: work(2) },
-    { id: "sa_6", status: "running", team: { key: "builders" }, work: work(2) },
-    { id: "sa_7", status: "done", team: { key: "builders" }, attempt: { dropped: "sa_5" }, work: work(2) },
+    { id: "sa_6", status: "running", task: "t1", work: work(2) },
     { id: "sa_8", status: "done", work: work(4) },
-    { id: "sa_9", status: "done", team: { key: "builders" }, work: work(0) },
   ];
   const graph = {
     tasks: [
@@ -565,22 +558,15 @@ test("the changes that wait, from the chat's sub-agents and its graph: a task's 
       { id: "t4", name: "docs", state: "merging", step: "yours", agent: "sa_40" },
     ],
   };
-  const worker = { kind: "worker", description: "tests", id: "sa_5", files: 2, mark: "aaaaaaaaaaaa:bbbbbbbbbbbb", since: null };
   assert.deepEqual(changesOf(subs, graph), [
     { kind: "graph", task: "t1", title: "parser", id: "sa_1", files: 2, mark: "aaaaaaaaaaaa:bbbbbbbbbbbb", since: NOW - 5 * MIN },
     { kind: "dropped", task: "t2", title: "old idea", id: "sa_2", files: 1, mark: "aaaaaaaaaaaa:bbbbbbbbbbbb", since: NOW },
     // t4's older sub-agent: its change waits in Changes, and no task holds it (Fable52's of 11-10).
     { kind: "try", task: "t4", description: "", id: "sa_4", files: 3, mark: "aaaaaaaaaaaa:bbbbbbbbbbbb", since: null },
-    worker,
   ]);
-  // No graph holds a task's change any more: each is an earlier graph's (the owner's of 11-10), never one that works,
-  // a lost attempt or a worker's.
+  // No graph holds a task's change any more: each is an earlier graph's (the owner's of 11-10), never one that works.
   const earlier = (/** @type {string} */ id, /** @type {string} */ task, /** @type {number} */ files, /** @type {number | null} */ since) => ({ kind: "earlier", task, description: "", id, files, mark: "aaaaaaaaaaaa:bbbbbbbbbbbb", since });
-  assert.deepEqual(changesOf(subs, null), [earlier("sa_1", "t1", 2, NOW - 5 * MIN), earlier("sa_2", "t2", 1, NOW), earlier("sa_3", "t3", 1, null), earlier("sa_4", "t4", 3, null), worker], "no graph: each task's change is an earlier graph's");
-  // A lead's list (workers false) leaves its workers' changes to its team's words.
-  const open = createStillOpen({ archive: () => archiveOf(), changes: () => changesOf(subs, graph), now: () => NOW });
-  assert.ok(open.lines("c1").some((l) => l.endsWith("[worker:sa_5:waits]")));
-  assert.ok(!open.of("c1", null, { workers: false }).keys.includes("worker:sa_5:waits"), "a lead's list: none of its workers");
+  assert.deepEqual(changesOf(subs, null), [earlier("sa_1", "t1", 2, NOW - 5 * MIN), earlier("sa_2", "t2", 1, NOW), earlier("sa_3", "t3", 1, null), earlier("sa_4", "t4", 3, null)], "no graph: each task's change is an earlier graph's");
 });
 
 // (fails before: yes — no folder was read for the list)
@@ -641,7 +627,6 @@ test("a coding agent's envelope dismisses by the ids, over Filament's tools: a c
     graphs: () => null,
     turns: createAgentTurns(),
     subagents: () => null,
-    membersOf: () => null,
     dismiss: (chain, ids) => {
       asked.push({ chain, ids: [...ids] });
       return { dismissed: ["graph:t1:waits"], unknown: ["nope"] };

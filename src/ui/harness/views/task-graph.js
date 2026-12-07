@@ -23,14 +23,14 @@
 // each Reviewer sent from it — hunting, its report sent, or the fixes its finding became, each a line inside the box —
 // the box folded to one strip once nothing in it is open, and a card that says which hunt found a fix, with the way to
 // the hunt's thread. It draws `graphView`'s answer (core/task-graph.js), which the `graph` run event, the page's feed
-// and the session's answer carry, in the words of whoever plans it (`crew`). Every builder takes the host's `h`, so the
+// and the session's answer carry, in the words of the agent that plans it (`PLANNER_WORDS`). Every builder takes the host's `h`, so the
 // tests draw it on the fake DOM; every place is the layout's, so the lines are drawn with the boxes, in one pass; a
 // mark and a line are SVG strings of shapes and class names only, and a task's words reach the page as text.
 import { clocked, h, standing } from "../../lib/dom.js";
 import { ICONS } from "../lib/icons.js";
 import { curvePath, lineLook, straightLine } from "../lib/graph-lanes.js";
 import { BOX, boxesOf, groupsOf, stepsOf } from "../lib/graph-boxes.js";
-import { askWords, listWords, repeatWords, sendBackTitles, stoppedWords, whoOfTask, yourAsk } from "../lib/team.js";
+import { askWords, listWords, repeatWords, sendBackTitles, stoppedWords, whoOfTask, yourAsk } from "../lib/agent-words.js";
 import { failureCard, failureWords } from "../lib/failure.js";
 import { ago, kids, link, usd } from "../widgets/kit.js";
 import { MARKS } from "../lib/marks.js";
@@ -38,12 +38,10 @@ import { prettyModel } from "../lib/families.js";
 import { clockOf } from "../panes/changes-data.js";
 
 /** @typedef {typeof h} Mk */
-/** @typedef {"agent" | "team"} Crew  who plans the graph: the agent, or a team's lead */
 /**
  * @typedef {{ agent: string, round: number, tool: { name: string, args: string } | null,
- *   asking?: { tool: string, args: string, to?: "lead" } | null }} TaskProgress  a running sub-agent's or worker's newest
- *   step, from its run: its round, its newest tool, and the call that waits for your answer — or its question to its
- *   lead (`to`, HarnessV3-TaskGraph-v2 TG2-D49)
+ *   asking?: { tool: string, args: string } | null }} TaskProgress  a running sub-agent's or worker's newest
+ *   step, from its run: its round, its newest tool, and the call that waits for your answer
  */
 
 /** The states that call for you, and their word on the box: the only boxes that carry one. */
@@ -61,8 +59,6 @@ const TURNS = new Set(["running", "checking", "review", "merging", "starting"]);
  * one word for one act (the Designer's). A step under way that none of its sub-tasks works on (`restingSteps`).
  */
 const WORDS = Object.freeze({ done: "done", running: "running", paused: "paused", asking: "asks you", checking: "checking", review: "in review", merging: "applying", ready: "ready", waiting: "waiting", failed: "failed", dropped: "dropped", starting: "starting", yours: "ready to apply", underway: "under way" });
-
-/** @typedef {readonly import("../lib/team.js").TeamMember[] | null} Members  the members of the team that leads */
 
 /** Who does one of the agent's own tasks, in words (G2-1, G3-1) — and a command task, under any planner (V2-3). */
 const WHO = Object.freeze({ you: "the agent", "sub-agent": "an agent", explorer: "an explorer", command: "Filament runs its commands — no model" });
@@ -214,33 +210,15 @@ const atATime = (n) => (n === 1 ? "one at a time" : `${n} at a time`);
 /** A command task's runs so far, in a line (V2-3). @param {{ ran: number, passed: number, of: number, lanes: number }} p */
 const goingWords = (p) => `${p.ran} of ${p.of} so far, ${p.passed} passed, ${atATime(p.lanes)}`;
 
-/**
- * Whoever plans the graph, in the page's words: the agent and its sub-agents, or a team's lead and its workers — with
- * the team's members, whose cards name who does a task (HarnessV4_Tasks E15 step 6, AG-172), and the crew every
- * shipped team seats, which names a seat where no member does (`shippedCrew`, lib/team.js `whoOfTask`).
- * @param {Crew} crew @param {Members} [members] @param {readonly import("../lib/team.js").CrewSeat[] | null} [shippedCrew]
- */
-export const crewWords = (crew, members = null, shippedCrew = null) => ({
-  ...(crew === "team"
-    ? { planner: "the lead", Planner: "The lead", worker: "worker", workers: "workers" }
-    : { planner: "the agent", Planner: "The agent", worker: "agent", workers: "agents" }),
-  members,
-  shippedCrew,
-});
-/** @typedef {ReturnType<typeof crewWords>} CrewWords */
+/** Whoever plans the graph, in the page's words: the agent, and the agents it launches. */
+export const PLANNER_WORDS = Object.freeze({ planner: "the agent", Planner: "The agent", worker: "agent", workers: "agents" });
+/** @typedef {typeof PLANNER_WORDS} PlannerWords */
 
-/** Who does a task, in words: the agent's own by what they are, a team's member by its card's name. @param {string} as @param {CrewWords} w */
-const whoWords = (as, w) => (Object.hasOwn(WHO, as) ? WHO[/** @type {keyof typeof WHO} */ (as)] : whoOfTask(as, w.members, w.shippedCrew).word);
+/** Who does a task, in words: the agent's own by what they are, a past team's member by its tag. @param {string} as */
+const whoWords = (as) => (Object.hasOwn(WHO, as) ? WHO[/** @type {keyof typeof WHO} */ (as)] : whoOfTask(as).word);
 
-/**
- * The member that reads a change before it merges, by its name: the one in Reviewer's place under the card's own name
- * before a seat the team names for other work, as the shipped teams' Scout (core/roster.js `reviewersOf`).
- * @param {CrewWords} w
- */
-const reviewerName = (w) => {
-  const all = (w.members || []).filter((m) => m.place === "reviewer");
-  return (all.find((m) => !(/** @type {{ card?: string }} */ (m).card)) || all[0])?.name || "Reviewer";
-};
+/** Who reads a change before it merges. */
+const REVIEWER = "Reviewer";
 
 /**
  * Who works on a task now, by the id its feed comes from: its worker while it runs, its reviewer while it reads.
@@ -249,7 +227,7 @@ const reviewerName = (w) => {
 const askerOf = (t) => (t.state === "review" ? t.reviewer : t.agent);
 /**
  * The call a running task's worker, or its reading reviewer, asks you about, from the page's feed: null when it asks
- * nothing, the step is another's — a send-back's — or its question is its lead's (HarnessV3-TaskGraph-v2 TG2-D49).
+ * nothing, or the step is another's — a send-back's.
  * @param {any} t @param {Map<string, TaskProgress> | null | undefined} progress
  */
 const askingOf = (t, progress) => {
@@ -314,7 +292,7 @@ const laneCount = (n) => n.own + n.sub + n.explorer + n.worker + n.reviewer + n.
 const counted = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
 /**
  * What runs at once, in a step's words — who, never how many boxes: "the agent", "2 sub-agents", "1 sub-agent + the
- * agent", "1 reviewer + a merge"; "" where nothing does. @param {Lanes} n @param {CrewWords} w
+ * agent", "1 reviewer + a merge"; "" where nothing does. @param {Lanes} n @param {PlannerWords} w
  */
 const lanesWords = (n, w) => [
   n.sub ? counted(n.sub, "sub-agent") : "",
@@ -433,18 +411,17 @@ export function restingSteps(view, progress = null) {
 /**
  * The graph as `drawGraph` draws it, for whatever else reads its states — the pops (`stateChanges`), the head's count
  * (`runningNow`), the task the Plan goes to (plan.js `startedLast`): the agent's own task between its turns
- * (`betweenTurns`, the agent's crew alone: a team's lead plans apart from the chat's turn), and each step at rest
- * (`restingSteps`). @param {any} view  graphView's answer
- * @param {{ atWork?: boolean, crew?: Crew, progress?: Map<string, TaskProgress> | null }} [o]  as `drawGraph`'s
+ * (`betweenTurns`), and each step at rest (`restingSteps`). @param {any} view  graphView's answer
+ * @param {{ atWork?: boolean, progress?: Map<string, TaskProgress> | null }} [o]  as `drawGraph`'s
  */
-export const drawnView = (view, o = {}) => restingSteps(o.atWork === false && (o.crew || "agent") === "agent" ? betweenTurns(view) : view, o.progress || null);
+export const drawnView = (view, o = {}) => restingSteps(o.atWork === false ? betweenTurns(view) : view, o.progress || null);
 
 /**
  * What runs of a graph now, as its head counts it ("2 running", `lanesOf`): none of the agent's own between its turns
  * (`betweenTurns`, as `drawGraph` draws it) — the header's Plan button says work is under way by it (the owner's of
  * 11-10, panes/pane-buttons.js).
  * @param {any} view  graphView's answer
- * @param {{ atWork?: boolean, crew?: Crew, progress?: Map<string, TaskProgress> | null }} [o]  as `drawGraph`'s
+ * @param {{ atWork?: boolean, progress?: Map<string, TaskProgress> | null }} [o]  as `drawGraph`'s
  */
 export function runningNow(view, o = {}) {
   if (!view?.tasks?.length) return 0;
@@ -499,11 +476,11 @@ function stepsLine(list) {
  * A task in review, on its card's line (G3-3): its reviewer reading — with its newest tool, from the feed — or to
  * start: stopped by the developer, by its lead or by the agent itself, held until the next tasks call of whoever plans,
  * or next; or the changes it asked on their way to the worker.
- * @param {any} t @param {any} view @param {Map<string, TaskProgress> | null | undefined} progress @param {CrewWords} w
+ * @param {any} t @param {any} view @param {Map<string, TaskProgress> | null | undefined} progress @param {PlannerWords} w
  */
 function reviewLine(t, view, progress, w) {
   if (t.step === "asked") return `changes asked · round ${t.reviews.length} of ${view.reviewRounds}`;
-  const round = `${reviewerName(w)} · round ${t.reviews.length + 1} of ${view.reviewRounds}`;
+  const round = `${REVIEWER} · round ${t.reviews.length + 1} of ${view.reviewRounds}`;
   if (t.step !== "reading") return `${round} · ${t.stopped ? stoppedWords(t.stopped) : view.planning ? "waits for your Approve" : view.held ? `held until ${w.planner}'s next tasks call` : "starts next"}`;
   // Its reviewer waits for a slot (the bug hunt of 10-30, SUB-3): it starts by itself once one is free.
   if (t.slot && t.slot.agent === t.reviewer) return `${round} · ${SLOT_WAITS} · ${t.slot.why}`;
@@ -517,7 +494,7 @@ function reviewLine(t, view, progress, w) {
  * review's changes — when the agent's own task started — under a lead, that it waits for a worker — who starts a ready
  * one, that the developer stopped it — it waits, its needs done, for the next tasks call — or the needs it waits on.
  * @param {any} t @param {Map<string, any>} byId @param {number} now @param {any} view
- * @param {Map<string, TaskProgress> | null | undefined} progress @param {CrewWords} w
+ * @param {Map<string, TaskProgress> | null | undefined} progress @param {PlannerWords} w
  */
 function nowLine(t, byId, now, view, progress, w) {
   const st = drawnState(t, progress);
@@ -537,14 +514,13 @@ function nowLine(t, byId, now, view, progress, w) {
   if (st === "review") return reviewLine(t, view, progress, w);
   // A step's work is its sub-tasks', under a lead too.
   if (st === "underway") return restWords(t, byId, progress, w);
-  if (t.by === "you" && w.planner === "the lead") return "the agent's own: it waits for a worker";
   // A command task's runs, as they go (V2-3).
   if (t.by === "command" && st === "running") return t.progress ? `${t.progress.ran} of ${t.progress.of} runs · ${t.progress.passed} passed` : `Filament runs it · started ${ago(t.startedAt, now)}`;
-  const doer = whoOfTask(doerOf(t), w.members, w.shippedCrew);
+  const doer = whoOfTask(doerOf(t));
   const who = doer.worker ? doer.word : t.agent;
   if (st === "asking") {
     const a = askWords(/** @type {{ tool: string, args: string }} */ (askingOf(t, progress)));
-    return `${t.state === "review" ? reviewerName(w) : who} · ${a.verb}${a.what ? ` ${a.what}` : ""}`;
+    return `${t.state === "review" ? REVIEWER : who} · ${a.verb}${a.what ? ` ${a.what}` : ""}`;
   }
   // Left on purpose with its checkpoint (E36): which one, and when.
   if (st === "paused") return t.checkpoint ? `paused · ${String(t.checkpoint.title).replace(/^Checkpoint/, "checkpoint").replace(" · ", ", ")}` : "paused";
@@ -564,9 +540,7 @@ function nowLine(t, byId, now, view, progress, w) {
     // Its merge undone, it fixes its change against the folder's check (V2-2).
     if (t.gate?.kind === "undone" && t.gate.back?.n) return `fixing the folder's check · ${t.gate.back.n} of ${GATE_RETURNS}${tool ? ` · ${tool}` : ""}`;
     if (t.reviews.length) return `fixing its review · round ${t.reviews.length} of ${view.reviewRounds}${tool ? ` · ${tool}` : ""}`;
-    // Its question to its lead (TG2-D49) is what it does now.
-    const doing = mine?.asking?.to === "lead" ? "asks its lead" : tool;
-    return mine ? `${by} · round ${mine.round}${doing ? ` · ${doing}` : ""}` : `${by} · started ${ago(t.startedAt, now)}`;
+    return mine ? `${by} · round ${mine.round}${tool ? ` · ${tool}` : ""}` : `${by} · started ${ago(t.startedAt, now)}`;
   }
   if (st === "ready") return t.by === "you" ? "ready to start" : view.planning ? "waits for your Approve" : view.held ? `held until ${w.planner}'s next tasks call` : t.resume ? `${t.resume} goes on with it` : "Filament starts it";
   if (t.stopped) return stoppedWords(t.stopped);
@@ -581,7 +555,7 @@ function nowLine(t, byId, now, view, progress, w) {
 /**
  * A step under way at rest (`restingSteps`), in its line's words: where its sub-tasks stand — failed, asking you, ready
  * to apply, paused, between the planner's turns, ready — else that none of them is at work.
- * @param {any} t @param {Map<string, any>} byId @param {Map<string, TaskProgress> | null | undefined} progress @param {CrewWords} w
+ * @param {any} t @param {Map<string, any>} byId @param {Map<string, TaskProgress> | null | undefined} progress @param {PlannerWords} w
  */
 function restWords(t, byId, progress, w) {
   /** @type {any[]} */
@@ -604,7 +578,7 @@ const WORKSPACE_PLACE = { folder: "in your folder", worktree: "in its own worktr
 /**
  * When a task moved, in words: added, started — paused, and when; between its planner's turns — or ended, and how
  * long it took, once it had started.
- * @param {any} t @param {number} now @param {CrewWords} w
+ * @param {any} t @param {number} now @param {PlannerWords} w
  */
 function whenWords(t, now, w) {
   const st = drawnState(t);
@@ -831,9 +805,7 @@ const subsWords = (sb) => (sb.live ? `${sb.done} of ${sb.live} done${sb.dropped 
  * box (11-06): its line, a strip of how many are done that folds them, their lines.
  * `popped` names the tasks whose state just changed (stateChanges); `progress` holds each running worker's newest step,
  * and `onOpenAgent` opens a sub-agent's or a worker's conversation; `onSendBack` sends a failed task back in the
- * developer's own name; `crew` says who plans it, for the words, `members` who a team's tasks go to, and
- * `shippedCrew` who a seat of the crew every shipped team has is where no member names it. `atWork:
- * false` says the chat's agent is not at work now: its own running task is drawn between turns, its arc still (D1-1).
+ * developer's own name. `atWork: false` says the chat's agent is not at work now: its own running task is drawn between turns, its arc still (D1-1).
  * `width` is the room the page gives it (`layoutOf`), `height` the canvas's own as the page measured it (none yet: Fit
  * goes by the width alone), `font` the size of the page's type, which the boxes' size follows.
  * `fold` holds the person's Show or Hide of the finished steps, `hunts` the hunt boxes done that the person opened,
@@ -848,8 +820,8 @@ const subsWords = (sb) => (sb.live ? `${sb.done} of ${sb.live} done${sb.dropped 
  * @param {any} view  graphView's answer
  * @param {{ h?: Mk, chosen?: string | null, onChoose?: (id: string) => void, popped?: Set<string>, now?: number,
  *   onRunLog?: (() => void) | null, progress?: Map<string, TaskProgress> | null,
- *   onOpenAgent?: ((id: string) => void) | null, onReview?: ((agent: string) => void) | null, onSendBack?: ((id: string, fresh: boolean) => void) | null, crew?: Crew,
- *   members?: Members, shippedCrew?: readonly import("../lib/team.js").CrewSeat[] | null, atWork?: boolean, kept?: KeptPane | null, hunt?: HuntPane | null, width?: number | null, height?: number | null, font?: number | null,
+ *   onOpenAgent?: ((id: string) => void) | null, onReview?: ((agent: string) => void) | null, onSendBack?: ((id: string, fresh: boolean) => void) | null,
+ *   atWork?: boolean, kept?: KeptPane | null, hunt?: HuntPane | null, width?: number | null, height?: number | null, font?: number | null,
  *   pane?: boolean, autoPick?: boolean, fold?: { open: boolean, onToggle: () => void } | null,
  *   hunts?: { open: (id: string) => boolean, toggle: (id: string) => void } | null,
  *   steps?: { open: (id: string) => boolean | null, toggle: (id: string, folded: boolean) => void } | null,
@@ -884,7 +856,7 @@ export function drawGraph(view, o = {}) {
   view = drawnView(view, o);
   const mk = o.h || h;
   const now = o.now ?? Date.now();
-  const w = crewWords(o.crew || "agent", o.members || null, o.shippedCrew || null);
+  const w = PLANNER_WORDS;
   /** @type {any[]} */
   const tasks = view.tasks;
   const byId = new Map(tasks.map((t) => [t.id, t]));
@@ -1046,7 +1018,7 @@ export function drawGraph(view, o = {}) {
     : null;
 
   const cardOf = (/** @type {any} */ t) =>
-    card(mk, t, view, byId, now, { onOpenAgent: o.onOpenAgent || null, onReview: o.onReview || null, w, onSendBack: !view.closed ? o.onSendBack || null : null, crew: o.crew || "agent", kept: t.kept && o.kept ? o.kept : null, hunt: o.hunt || null, progress: o.progress || null, more: o.more || null, pane: !!o.pane });
+    card(mk, t, view, byId, now, { onOpenAgent: o.onOpenAgent || null, onReview: o.onReview || null, w, onSendBack: !view.closed ? o.onSendBack || null : null, kept: t.kept && o.kept ? o.kept : null, hunt: o.hunt || null, progress: o.progress || null, more: o.more || null, pane: !!o.pane });
 
   /** @type {{ id: string, el: any } | null} */
   let shown = null;
@@ -1070,7 +1042,7 @@ export function drawGraph(view, o = {}) {
   const faceOf = (t, progress = o.progress, popped = o.popped) => {
     const st = drawnState(t, progress);
     const as = doerOf(t);
-    const who = whoWords(as, w);
+    const who = whoWords(as);
     const call = CALLS[/** @type {keyof typeof CALLS} */ (st)] || null;
     const blocked = !!t.blocked && OPEN.has(t.state);
     const said = nowLine(t, byId, now, view, progress, w);
@@ -1106,7 +1078,7 @@ export function drawGraph(view, o = {}) {
               ? t.blocked ? "blocked" : st === "ready" ? WORDS[st] : t.proposed ? "proposed" : t.stopped ? "stopped" : (o.pane || step) && open.length ? `after ${open.join(", ")}` : ""
               : t.between ? "between turns" : line;
     // A command task is Filament's own: no seat does it.
-    const role = as === "command" ? null : whoOfTask(as, w.members, w.shippedCrew);
+    const role = as === "command" ? null : whoOfTask(as);
     const by = as === "command"
       ? WHO.command
       : role?.worker
@@ -1122,7 +1094,7 @@ export function drawGraph(view, o = {}) {
       subsSaid ? `${subsSaid.charAt(0).toUpperCase()}${subsSaid.slice(1)}` : "",
       partOf ? `${partOf.charAt(0).toUpperCase()}${partOf.slice(1)}` : "",
       needs.length ? `Needs ${listWords(needs)}` : "",
-      t.thread ? `Memory's thread ${threadLine(t, w)}` : "",
+      t.thread ? `Memory's thread ${threadLine(t)}` : "",
       t.kept ? `Keeps ${keptWords(t.kept)} — choose it to read them` : "",
       fired.length ? huntersWords(t.id, fired) : "",
       t.foundBy ? foundWords(t, byId) : "",
@@ -1632,17 +1604,16 @@ const row = (k, v, cls) => (v === null || v === undefined || v === "" ? [] : [cl
  * The open thread of memory a task finishes (HarnessV4_GraphThreads E28), in its card's words: its id and words, then
  * how it stands — closed with the task's summary once it is done, the user's own asked about, closed when it was done,
  * closed already, or not closed and why. Null for a task that names none.
- * @param {any} t @param {CrewWords} w @returns {string | null}
+ * @param {any} t @returns {string | null}
  */
-export function threadLine(t, w) {
+export function threadLine(t) {
   const th = t.thread;
   if (!th) return null;
-  const yours = w.planner === "the lead" ? "the developer's own" : "yours";
   const end = th.end;
   const how = !end
-    ? th.own ? `${yours}: once it is done, memory asks you to close it` : "Filament closes it with the task's summary once it is done"
+    ? th.own ? "yours: once it is done, memory asks you to close it" : "Filament closes it with the task's summary once it is done"
     : end.how === "closed" ? "closed when it was done"
-      : end.how === "asked" ? `${yours}: memory asks you to close it, on the Memory page`
+      : end.how === "asked" ? "yours: memory asks you to close it, on the Memory page"
         : end.how === "already" ? "it was closed already when the task was done"
           : `not closed: ${end.words}`;
   return `${th.id} · “${th.text}” — ${how}`;
@@ -1669,8 +1640,8 @@ const isCheckpoint = (n, t) => n.title === t.checkpoint?.title || /^Checkpoint \
  * which hunt and on which task, with the way to the hunt's thread (11-02). Beside the chat, the parts after its first
  * fold into one More line (D14).
  * @param {Mk} mk @param {any} t @param {any} view @param {Map<string, any>} byId @param {number} now
- * @param {{ onOpenAgent: ((id: string) => void) | null, w: CrewWords, onSendBack: ((id: string, fresh: boolean) => void) | null,
- *   crew: Crew, kept: KeptPane | null, hunt: HuntPane | null, progress: Map<string, TaskProgress> | null,
+ * @param {{ onOpenAgent: ((id: string) => void) | null, w: PlannerWords, onSendBack: ((id: string, fresh: boolean) => void) | null,
+ *   kept: KeptPane | null, hunt: HuntPane | null, progress: Map<string, TaskProgress> | null,
  *   more: { open: (id: string) => boolean, toggle: (id: string) => void } | null, pane: boolean,
  *   onReview?: ((agent: string) => void) | null }} o
  *   `onSendBack` null where nothing is sent back: a closed graph. `onReview`: the agent's row in
@@ -1688,10 +1659,10 @@ function card(mk, t, view, byId, now, o) {
   const as = doerOf(t);
   const who =
     t.by === "you"
-      ? w.planner === "the lead" && st !== "done" && st !== "dropped" ? "the agent's own — it waits for the lead to give it to a worker" : t.checklist ? `${WHO.you} — an item of its checklist` : WHO.you
-      : `${whoWords(as, w) || "—"}${t.agent ? ` — ${t.agent}` : ""}${t.tries > 1 ? ` · try ${t.tries}` : ""}`;
+      ? t.checklist ? `${WHO.you} — an item of its checklist` : WHO.you
+      : `${whoWords(as) || "—"}${t.agent ? ` — ${t.agent}` : ""}${t.tries > 1 ? ` · try ${t.tries}` : ""}`;
   // Who does it, by its glyph: a team's seat wears its card's, an agent, an explorer and a command theirs.
-  const role = as === "command" ? null : whoOfTask(as, w.members, w.shippedCrew);
+  const role = as === "command" ? null : whoOfTask(as);
   const glyph = t.by === "you" ? "" : as === "command" ? ICONS.terminal : role?.worker ? ICONS[/** @type {keyof typeof ICONS} */ (role.icon)] : as === "sub-agent" ? ICONS.bot : as === "explorer" ? ICONS.search : "";
   // What it needs and what needs it, on one line in its head (D9; the owner's of 11-10: where it stands in the graph is
   // the head's to say, with who does it and when) — HEAD_CHIPS of each, the rest a press away, kept with the card's
@@ -1821,7 +1792,7 @@ function card(mk, t, view, byId, now, o) {
   const open = t.agent && onOpenAgent ? link(mk, `Open ${t.agent}`, () => onOpenAgent(t.agent)) : null;
   const report = t.by === "command"
     ? commandEnd(mk, t, st, view, w, o.onSendBack)
-    : t.by === "you" ? ownEnd(mk, t, st, w) : agentEnd(mk, t, st, view, open, onOpenAgent, w, o.onSendBack, o.crew);
+    : t.by === "you" ? null : agentEnd(mk, t, st, view, open, onOpenAgent, w, o.onSendBack);
   if (report) put("report", report.name, report.el);
   // Its checkpoints but the one shown whole, and what else is kept behind it (E33).
   if (list?.list) {
@@ -1843,7 +1814,7 @@ function card(mk, t, view, byId, now, o) {
         ...(t.overruled || t.overruledBy ? [/** @type {[string, any]} */ (["Merge", `as it stands, on ${asker} word${t.overruled ? `: ${t.overruled}` : ""}`])] : []),
         ...(t.note ? [/** @type {[string, any]} */ (["Note", t.note])] : []),
       ];
-  if (t.thread) rows.push(["Memory", threadLine(t, w)]);
+  if (t.thread) rows.push(["Memory", threadLine(t)]);
   if (rows.length) put("details", "details", mk("div", { class: "tg-sec" }, kv(mk, rows)));
   // A done task's Hunt for bugs: the card's foot, after all it says and its More — an action under the reading, never
   // folded: it is what a done task is chosen for (the owner's of 10-29: last, it was folded away beside the chat; of
@@ -1905,7 +1876,7 @@ export const huntGoTitle = (id) => `Start a Reviewer hunting bugs in what ${id} 
  * it still runs, the model chip and Hunt bugs (Hunt again then), what the hunt runs and where its findings go, then
  * each Reviewer sent from it, with Open. A closed graph keeps it: a hunt reads, and changes no graph (cases 1, 6 to 9).
  * @param {Mk} mk @param {any} t @param {string} st @param {HuntPane | null} hunt @param {number} now
- * @param {((id: string) => void) | null} onOpenAgent @param {CrewWords} w
+ * @param {((id: string) => void) | null} onOpenAgent @param {PlannerWords} w
  */
 function huntCard(mk, t, st, hunt, now, onOpenAgent, w) {
   if (!hunt || !huntable(t, st)) return null;
@@ -1928,7 +1899,7 @@ function huntCard(mk, t, st, hunt, now, onOpenAgent, w) {
  * How a command task's runs go (V2-3): why it failed — the failure card, with Run again — that the developer stopped it,
  * or why it was dropped; then its runs as they go or as they ended, and each that did not pass, with the end of its
  * output where it was kept; or, before it ran, when it runs.
- * @param {Mk} mk @param {any} t @param {string} st @param {any} view @param {CrewWords} w
+ * @param {Mk} mk @param {any} t @param {string} st @param {any} view @param {PlannerWords} w
  * @param {((id: string, fresh: boolean) => void) | null} onSendBack
  */
 function commandEnd(mk, t, st, view, w, onSendBack) {
@@ -1967,16 +1938,6 @@ function commandEnd(mk, t, st, view, w, onSendBack) {
   return { name: title.toLowerCase(), el: part(mk, title, null, ...kids([why, rows.length ? kv(mk, rows) : null, !rows.length && !why ? mk("p", { class: "tg-card-quiet" }, pending) : null])) };
 }
 
-/**
- * Who ends the agent's own task while it is open under a lead: the worker of the member the lead gives it to (G3-2).
- * The agent's own says what was done in its card's first part, and nothing while it is open.
- * @param {Mk} mk @param {any} t @param {string} st @param {CrewWords} w
- */
-function ownEnd(mk, t, st, w) {
-  if (w.planner !== "the lead" || st === "done" || st === "checking" || st === "dropped") return null;
-  return { name: "when it is done", el: part(mk, "When it is done", null, mk("p", { class: "tg-card-quiet" }, "The lead gives it to a worker and Filament starts it, or the lead marks it done or drops it; it shows here.")) };
-}
-
 /** What a review's round found (G3-3): it does what the task asks, the changes asked, or no review. @param {any} r */
 const roundWords = (r) =>
   r.status === null
@@ -1995,10 +1956,10 @@ const roundWords = (r) =>
  * with their exits, and what it spent — then its review's rounds, each what it found and then its reviewer, Open for
  * its conversation, and the one reading now; or, before one ended, who starts it.
  * @param {Mk} mk @param {any} t @param {string} st @param {any} view @param {any} open
- * @param {((id: string) => void) | null} onOpenAgent @param {CrewWords} w
- * @param {((id: string, fresh: boolean) => void) | null} onSendBack @param {Crew} crew
+ * @param {((id: string) => void) | null} onOpenAgent @param {PlannerWords} w
+ * @param {((id: string, fresh: boolean) => void) | null} onSendBack
  */
-function agentEnd(mk, t, st, view, open, onOpenAgent, w, onSendBack, crew) {
+function agentEnd(mk, t, st, view, open, onOpenAgent, w, onSendBack) {
   // Stopped by the developer — or by its lead (HarnessV4_Tasks B11), or by the agent with its agent tool (ag-stop) — its
   // try is set aside: it waits for whoever plans, or for the developer's own start of it.
   const stopped = t.state === "waiting" && !!t.stopped;
@@ -2006,7 +1967,7 @@ function agentEnd(mk, t, st, view, open, onOpenAgent, w, onSendBack, crew) {
   /** @type {any} */
   const a = stopped ? t.earlier?.report || null : t.report;
   const title = st === "failed" ? "Why it failed" : st === "dropped" ? "Why it was dropped" : stopped ? (t.stopped === "lead" ? "Stopped by its lead" : t.stopped === "agent" ? "Stopped by your agent" : "Stopped by you") : "Its report";
-  const titles = sendBackTitles(t.id, crew, stopped);
+  const titles = sendBackTitles(t.id, stopped);
   const why = stopped
     ? mk("div", { class: "tg-card-stopped" },
         mk("p", { class: "tg-card-text" }, !onSendBack

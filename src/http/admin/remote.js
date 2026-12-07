@@ -46,7 +46,7 @@ export const VIEW_ROUTES = Object.freeze([
   "/sessions/:id/transcript", "/sessions/:id/thread-cards", "/sessions/:id/threads", "/sessions/:id/asks",
   "/sessions/:id/turns/:n/work", "/sessions/:id/turns/:n/calls/:call/change", "/sessions/:id/turns/:n/calls/:call/result",
   "/sessions/:id/turns/:n/visuals/:vid", "/sessions/:id/visuals/:vid", "/sessions/:id/settings", "/sessions/:id/settings/history",
-  "/sessions/:id/commands", "/sessions/:id/beside", "/sessions/:id/switch", "/defaults/settings",
+  "/sessions/:id/commands", "/sessions/:id/switch", "/defaults/settings",
   // The archive's chat list and turns.
   "/memory/status", "/memory/sessions", "/memory/sessions/:id", "/memory/sessions/:id/turns/:n/memory", "/memory/sessions/:id/lineage",
   "/memory/sessions/:id/changes", "/memory/sessions/:id/outputs", "/memory/projects", "/memory/turns/:id",
@@ -55,7 +55,7 @@ export const VIEW_ROUTES = Object.freeze([
   // Flows.
   "/sessions/:id/flows", "/sessions/:id/flows/:fid", "/sessions/:id/flows/:fid/boxes/:bid", "/flows/saved",
   // The lists the page draws.
-  "/teams", "/agents", "/skills", "/coding-agents", "/coding-agents/icons/:id", "/model-routes", "/agent-accounts", "/spaces", "/spaces/own",
+  "/agents", "/skills", "/coding-agents", "/coding-agents/icons/:id", "/model-routes", "/agent-accounts", "/spaces", "/spaces/own",
   "/artifacts", "/artifacts/:name", "/artifacts/:name/text",
   // Traffic and usage.
   "/requests", "/requests/:id*", "/requests/:id/replays", "/requests/:id/composition", "/ops", "/usage/summary", "/usage/daily", "/usage/days", "/usage/days.csv", "/usage/breakdown", "/usage/timeline", "/usage/upstreams",
@@ -185,7 +185,9 @@ export const AGENT_BODIES = Object.freeze({
  * effort, and its permission mode — the mode of the chat that sent them (the owner's of 11-10), which their device's
  * grants cap at each call: Full access without Without asking or Full control runs as Edit (turn.js `sessionMode`).
  */
-const AGENT_SETTINGS = Object.freeze(["model.name", "model.effort", "loop.permissions"]);
+const AGENT_SETTINGS = Object.freeze(["model.name", "model.effort", "model.meta", "loop.permissions"]);
+/** A valid orchestrator tag as another machine's agents may pass it in `model.meta`. */
+const META_TAG_RE = /^[a-z][a-z0-9-]{1,23}$/;
 /**
  * What this Filament takes from another machine's agents beyond what every Filament that let them in did, each by its
  * name, said to them in GET /state (`takes`): theirs sends a field where its name is said, and never reads a refusal's
@@ -201,7 +203,7 @@ const AGENT_SETTINGS = Object.freeze(["model.name", "model.effort", "loop.permis
  * /sessions/:id/turns `by: "thread"`); `thread-starts`: a key that start carries (`lead.start`), by which what it made
  * is archived where their machine never heard its answer (POST /thread-starts/:key/archive).
  */
-export const AGENT_TAKES = Object.freeze(["mode", "exec-mode", "transfer", "copy", "back", "repo", "person-copy", "threads", "thread-starts"]);
+export const AGENT_TAKES = Object.freeze(["mode", "exec-mode", "transfer", "copy", "back", "repo", "person-copy", "threads", "thread-starts", "meta"]);
 /**
  * How a chat on their machine is named to this one: by its id there, kept as words — never read as a chat of this
  * machine's, whose ids the same shape may take.
@@ -305,6 +307,8 @@ export function agentBodyRefusal(row, body) {
     // Their effort a level's name, or none: the f-grant hunt's — any value passed, a number among them.
     const effort = flat?.["model.effort"];
     if (effort != null && !SUBAGENT_EFFORTS.includes(/** @type {any} */ (effort))) return `another machine's agents set a chat's effort by a level's name, ${SUBAGENT_EFFORTS.join(", ")}; ${k}: model.effort is ${JSON.stringify(effort)}`;
+    const meta = flat?.["model.meta"];
+    if (meta != null && (typeof meta !== "string" || !META_TAG_RE.test(meta))) return `another machine's agents set a chat's orchestrator by its tag; ${k}: model.meta is ${JSON.stringify(meta)}`;
     const mode = flat?.["loop.permissions"];
     if (mode != null && !PERMISSION_MODES.includes(/** @type {any} */ (mode))) return `another machine's agents set a chat's mode by its name, ${PERMISSION_MODES.join(", ")}; ${k}: loop.permissions is ${JSON.stringify(mode)}`;
   }
@@ -885,8 +889,9 @@ export function remoteRoutes(a) {
     // device, its scope and its grants — what another machine's agents read to say why they are refused. `pages`: the
     // addresses this Filament's page opens that another machine's app sends it to (`PAGES`): an app that reads none
     // sends it nowhere a page from before would not open. `desk`: what it does for another machine's desk (`DESK`).
-    // `modes`, to another machine's agents: for each mode a chat of theirs is set to, the one it runs in here (`modesRun`).
-    ["GET", "/remote/me", (r) => sendJson(r.res, 200, { who: r.who?.kind ?? null, ...(r.who?.kind === "device" ? { device: r.who.device } : {}), ...(r.who?.kind === "device" && r.who.scope === "agent" ? { modes: modesRun(r.who.device) } : {}), ...(r.who?.kind === "tailnet" ? { login: r.who.login } : {}), machine: machine(), pages: PAGES, desk: DESK })],
+    // `modes`, to another machine's agents: for each mode a chat of theirs is set to, the one it runs in here (`modesRun`),
+    // and `orchestrators`: the orchestrator tags available on this machine for remote threads.
+    ["GET", "/remote/me", (r) => sendJson(r.res, 200, { who: r.who?.kind ?? null, ...(r.who?.kind === "device" ? { device: r.who.device } : {}), ...(r.who?.kind === "device" && r.who.scope === "agent" ? { modes: modesRun(r.who.device), ...(a.agentCards ? { orchestrators: a.agentCards.list().filter((/** @type {any} */ c) => c.meta).map((/** @type {any} */ c) => c.tag) } : {}) } : {}), ...(r.who?.kind === "tailnet" ? { login: r.who.login } : {}), machine: machine(), pages: PAGES, desk: DESK })],
     [
       // A device signs itself out: its token stops working at once, and its cookie goes. One that lapsed unused too
       // (guards.js `lapsedDevice`): pairing again signs the one it replaces out.

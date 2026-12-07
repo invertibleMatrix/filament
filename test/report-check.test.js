@@ -18,10 +18,9 @@ import { createSubagentRegistry } from "../src/app/agent/subagents.js";
 import { createAgentTools } from "../src/app/agent-tools.js";
 import { runAgentTurn } from "../src/app/agent/loop.js";
 import { bounceText } from "../src/app/agent/check.js";
-import { checkCommandsProblem, grantsProblem } from "../src/app/agent/grants.js";
-import { REPORT_TOOL, TASKS_TOOL, TASKS_READS_TOOL, LEAD_TASKS_TOOL, CODER_TASKS_TOOL, SUBAGENT_OFF, loopToolArgs } from "../src/app/agent/tools.js";
+import { cardRunsProblem, checkCommandsProblem } from "../src/app/agent/grants.js";
+import { REPORT_TOOL, TASKS_TOOL, CODER_TASKS_TOOL, SUBAGENT_OFF, loopToolArgs } from "../src/app/agent/tools.js";
 import { PROMPT_VERSION, TOOL_TEXT } from "../src/app/agent/prompt.js";
-import { membersOf } from "./helpers/roster.js";
 import { until } from "./helpers/wait.js";
 
 /** @type {string[]} */
@@ -33,8 +32,6 @@ after(() => {
     } catch {}
 });
 
-const AGENT = { crew: /** @type {const} */ ("agent") };
-const LED = membersOf({ scout: "Map what exists.", builder: "Build against the contract.", tester: "", reviewer: "Review against the contract." });
 /** @param {any} r @returns {any} */
 const ok = (r) => (assert.ok(r.ok, JSON.stringify(r)), r);
 const T1 = 1000;
@@ -48,8 +45,8 @@ const RAN = (runs, more = {}) => ({ ran: true, commands: runs.map((r) => r.comma
 /** A writing sub-agent's task with no check. */
 const NOCHECK = { id: "t2", name: "Format amounts", by: "sub-agent", writes: ["src/format.js", "test/format.test.js"], goal: "Amounts read as money", steps: ["Write format", "Test it"], acceptance: "its tests pass" };
 const NAMED = ["node --test test/format.test.js"];
-/** The graph with t2 — no check — running on sa-1. @param {any} [crew] @param {Record<string, any>} [more] */
-const noCheckGraph = (crew = AGENT, more = {}) => /** @type {any} */ (tg.launched(ok(tg.applyTasks(null, { action: "add", goal: "Ship", tasks: [{ ...NOCHECK, ...more }] }, { at: T1, ...crew })).graph, "t2", "sa-1", T1 + 1, crew.crew === "agent" ? "sub-agent" : "builder"));
+/** The graph with t2 — no check — running on sa-1. */
+const noCheckGraph = () => /** @type {any} */ (tg.launched(ok(tg.applyTasks(null, { action: "add", goal: "Ship", tasks: [NOCHECK] }, { at: T1 })).graph, "t2", "sa-1", T1 + 1, "sub-agent"));
 const FILES = [{ path: "src/format.js", added: 12, removed: 0 }];
 const REPORT = { status: "done", did: "Wrote format and its tests.", met: true, evidence: "3/3 tests passing under node --test", left: "" };
 /** A graph task's end. @param {Record<string, any>} [more] @returns {any} */
@@ -82,11 +79,11 @@ test("a writing task with no check takes the commands its report named: its chec
   assert.equal(r.state, "yours");
   const t = task(r.graph, "t2");
   assert.deepEqual([t.check, t.checkBy, t.verdict.kind], [NAMED, "worker", "passed"]);
-  const told = tg.endText(merged(r.graph, "t2"), "t2", { crew: "agent" });
+  const told = tg.endText(merged(r.graph, "t2"), "t2");
   assert.match(told, /^\[Filament: task t2 "Format amounts" is done: sub-agent sa-1 reported it done, and Filament ran the commands its report named as the task's check, which passed \(`node --test test\/format\.test\.js`, 2 s\), and its change is merged into your folder\./);
   // Flaky, said so.
   const fl = /** @type {any} */ (tg.taskEnded(noCheckGraph(), "t2", END({ taken: NAMED, check: RAN([RUN(NAMED[0], 0, { first: { exit: 1, ms: 3000 } })]) }), T1 + 9));
-  assert.match(tg.endText(merged(fl.graph, "t2"), "t2", { crew: "agent" }), /Filament ran the commands its report named as the task's check, which passed, flaky: `node --test test\/format\.test\.js` failed \(exit 1, 3 s\), then passed \(exit 0, 2 s\) on a second run, and its change is merged/);
+  assert.match(tg.endText(merged(fl.graph, "t2"), "t2"), /Filament ran the commands its report named as the task's check, which passed, flaky: `node --test test\/format\.test\.js` failed \(exit 1, 3 s\), then passed \(exit 0, 2 s\) on a second run, and its change is merged/);
 });
 
 // (fails before: yes — the same)
@@ -97,9 +94,9 @@ test("red after two returns: the task fails on its check, and the commands stay 
   assert.deepEqual([t.failures.cause, t.check, t.checkBy], ["check", NAMED, "worker"]);
   assert.match(t.why, /^Filament ran its check after it reported, and it failed after going back to its sub-agent twice/);
   // A new worker sent the task starts with them as its check.
-  const fresh = ok(tg.applyTasks(r.graph, { action: "start", ids: ["t2"], fresh: true }, { at: T1 + 11, ...AGENT })).graph;
-  assert.match(tg.briefText(fresh, "t2", "agent"), /\n\nIts check — the commands that prove it done: `node --test test\/format\.test\.js`\n\n/);
-  assert.doesNotMatch(tg.briefText(fresh, "t2", "agent"), /in checked/, "its brief asks for none: it has one");
+  const fresh = ok(tg.applyTasks(r.graph, { action: "start", ids: ["t2"], fresh: true }, { at: T1 + 11 })).graph;
+  assert.match(tg.briefText(fresh, "t2"), /\n\nIts check — the commands that prove it done: `node --test test\/format\.test\.js`\n\n/);
+  assert.doesNotMatch(tg.briefText(fresh, "t2"), /in checked/, "its brief asks for none: it has one");
 });
 
 // (fails before: yes — the words said only that Filament ran none)
@@ -107,15 +104,15 @@ test("a report that named none: done, unchecked, and the words say its report na
   const r = /** @type {any} */ (tg.taskEnded(noCheckGraph(), "t2", END(), T1 + 9));
   const t = task(r.graph, "t2");
   assert.deepEqual([t.check, "checkBy" in t], [[], false]);
-  assert.match(tg.endText(merged(r.graph, "t2"), "t2", { crew: "agent" }), /reported it done with its acceptance check passed — unchecked: the task has no check, and its report named none — and its change is merged into your folder\./);
+  assert.match(tg.endText(merged(r.graph, "t2"), "t2"), /reported it done with its acceptance check passed — unchecked: the task has no check, and its report named none — and its change is merged into your folder\./);
 });
 
 // (fails before: no — a guard: a check the task has, and a task that writes nothing, take none)
 test("a task with its own check, an explorer's, and a report not done take none", () => {
-  const own = /** @type {any} */ (tg.launched(ok(tg.applyTasks(null, { action: "add", goal: "Ship", tasks: [{ ...NOCHECK, check: ["npm test"] }] }, { at: T1, ...AGENT })).graph, "t2", "sa-1", T1 + 1, "sub-agent"));
+  const own = /** @type {any} */ (tg.launched(ok(tg.applyTasks(null, { action: "add", goal: "Ship", tasks: [{ ...NOCHECK, check: ["npm test"] }] }, { at: T1 })).graph, "t2", "sa-1", T1 + 1, "sub-agent"));
   const o = /** @type {any} */ (tg.taskEnded(own, "t2", END({ taken: NAMED, check: RAN([RUN("npm test", 0)]) }), T1 + 9));
   assert.deepEqual([task(o.graph, "t2").check, "checkBy" in task(o.graph, "t2")], [["npm test"], false]);
-  const ex = ok(tg.applyTasks(null, { action: "add", goal: "Map", tasks: [{ id: "x1", name: "Map it", by: "explorer", goal: "Know", steps: ["Look"], acceptance: "listed" }] }, { at: T1, ...AGENT })).graph;
+  const ex = ok(tg.applyTasks(null, { action: "add", goal: "Map", tasks: [{ id: "x1", name: "Map it", by: "explorer", goal: "Know", steps: ["Look"], acceptance: "listed" }] }, { at: T1 })).graph;
   const xr = /** @type {any} */ (tg.taskEnded(/** @type {any} */ (tg.launched(ex, "x1", "sa-2", T1, "explorer")), "x1", END({ agent: "sa-2", files: [], taken: NAMED }), T1 + 1));
   assert.deepEqual(task(xr.graph, "x1").check, []);
   const blocked = /** @type {any} */ (tg.taskEnded(noCheckGraph(), "t2", END({ report: { ...REPORT, status: "blocked", left: "the spec" }, taken: NAMED }), T1 + 9));
@@ -128,20 +125,17 @@ test("a task with its own check, an explorer's, and a report not done take none"
 test("show says who named it; the close runs it; the planner's change of the check replaces it, and a change of another field keeps it", () => {
   const r = /** @type {any} */ (tg.taskEnded(noCheckGraph(), "t2", END({ taken: NAMED, check: RAN([RUN(NAMED[0], 0)]) }), T1 + 9));
   const done = merged(r.graph, "t2");
-  const shown = /** @type {any} */ (tg.applyTasks(done, { action: "show", id: "t2" }, { at: T1, ...AGENT })).text;
+  const shown = /** @type {any} */ (tg.applyTasks(done, { action: "show", id: "t2" }, { at: T1 })).text;
   assert.match(shown, /\nCheck: `node --test test\/format\.test\.js` — named by its sub-agent\n/);
   assert.deepEqual(tg.closeRuns(done), [{ command: NAMED[0], tasks: ["t2"] }]);
   assert.equal(tg.graphView(done)?.tasks[0].checkBy, "worker", "the page reads who named it");
   // A task that failed on them is the planner's to change.
   const red = /** @type {any} */ (tg.taskEnded(noCheckGraph(), "t2", END({ taken: NAMED, check: RAN([RUN(NAMED[0], 1)], { bounces: 2 }) }), T1 + 9)).graph;
-  const renamed = ok(tg.applyTasks(red, { action: "change", tasks: [{ id: "t2", name: "Format amounts well" }] }, { at: T1 + 11, ...AGENT })).graph;
+  const renamed = ok(tg.applyTasks(red, { action: "change", tasks: [{ id: "t2", name: "Format amounts well" }] }, { at: T1 + 11 })).graph;
   assert.deepEqual([task(renamed, "t2").check, task(renamed, "t2").checkBy], [NAMED, "worker"]);
-  const changed = ok(tg.applyTasks(red, { action: "change", tasks: [{ id: "t2", check: ["npm test"] }] }, { at: T1 + 11, ...AGENT })).graph;
+  const changed = ok(tg.applyTasks(red, { action: "change", tasks: [{ id: "t2", check: ["npm test"] }] }, { at: T1 + 11 })).graph;
   assert.deepEqual([task(changed, "t2").check, "checkBy" in task(changed, "t2")], [["npm test"], false]);
-  assert.doesNotMatch(/** @type {any} */ (tg.applyTasks(changed, { action: "show", id: "t2" }, { at: T1, ...AGENT })).text, /named by/);
-  // Under a lead, in its words.
-  const lr = /** @type {any} */ (tg.taskEnded(noCheckGraph({ crew: LED }, { by: "builder" }), "t2", END({ taken: NAMED, check: RAN([RUN(NAMED[0], 0)]) }), T1 + 9));
-  assert.match(/** @type {any} */ (tg.applyTasks(merged(lr.graph, "t2"), { action: "show", id: "t2" }, { at: T1, crew: LED })).text, /\nCheck: `node --test test\/format\.test\.js` — named by its builder\n/);
+  assert.doesNotMatch(/** @type {any} */ (tg.applyTasks(changed, { action: "show", id: "t2" }, { at: T1 })).text, /named by/);
 });
 
 // ---- case 14: the brief and the tasks call's answer ------------------------------------------------------------------
@@ -152,22 +146,19 @@ const ASK_AGENT =
 // (fails before: yes — the brief asked for no commands)
 test("the brief of a writing task with no check asks for checked after the report's line — and only there", () => {
   const g = noCheckGraph();
-  assert.ok(tg.briefText(g, "t2", "agent").endsWith(` ${ASK_AGENT}`), tg.briefText(g, "t2", "agent"));
-  assert.ok(tg.briefText(noCheckGraph({ crew: LED }, { by: "builder" }), "t2", LED).endsWith(` ${ASK_AGENT.replace("the agent hears", "your lead hears")}`));
-  const own = ok(tg.applyTasks(null, { action: "add", goal: "Ship", tasks: [{ ...NOCHECK, check: ["npm test"] }, { id: "x1", name: "Map it", by: "explorer", goal: "Know", steps: ["Look"], acceptance: "listed" }] }, { at: T1, ...AGENT })).graph;
-  assert.doesNotMatch(tg.briefText(own, "t2", "agent"), /in checked/);
-  assert.doesNotMatch(tg.briefText(own, "x1", "agent"), /in checked/);
+  assert.ok(tg.briefText(g, "t2").endsWith(` ${ASK_AGENT}`), tg.briefText(g, "t2"));
+  const own = ok(tg.applyTasks(null, { action: "add", goal: "Ship", tasks: [{ ...NOCHECK, check: ["npm test"] }, { id: "x1", name: "Map it", by: "explorer", goal: "Know", steps: ["Look"], acceptance: "listed" }] }, { at: T1 })).graph;
+  assert.doesNotMatch(tg.briefText(own, "t2"), /in checked/);
+  assert.doesNotMatch(tg.briefText(own, "x1"), /in checked/);
 });
 
 // (fails before: yes — the answer said nothing of a check)
 test("the tasks call's answer says which writing sub-agent tasks it added have no check, and how they get one", () => {
-  const one = ok(tg.applyTasks(null, { action: "add", goal: "Ship", tasks: [NOCHECK, { id: "t3", name: "Own", needs: ["t2"] }, { id: "x1", name: "Map it", by: "explorer", goal: "Know", steps: ["Look"], acceptance: "listed" }] }, { at: T1, ...AGENT }));
+  const one = ok(tg.applyTasks(null, { action: "add", goal: "Ship", tasks: [NOCHECK, { id: "t3", name: "Own", needs: ["t2"] }, { id: "x1", name: "Map it", by: "explorer", goal: "Know", steps: ["Look"], acceptance: "listed" }] }, { at: T1 }));
   assert.match(one.text, /^Added t2, t3, x1\. t2 has no check: its sub-agent names the commands that prove it done in its report, and Filament runs them as its check\. /);
-  const two = ok(tg.applyTasks(null, { action: "add", goal: "Ship", tasks: [NOCHECK, { ...NOCHECK, id: "t4", writes: ["src/b.js"] }] }, { at: T1, ...AGENT }));
+  const two = ok(tg.applyTasks(null, { action: "add", goal: "Ship", tasks: [NOCHECK, { ...NOCHECK, id: "t4", writes: ["src/b.js"] }] }, { at: T1 }));
   assert.match(two.text, /^Added t2, t4\. t2, t4 have no check: their sub-agents name the commands that prove them done in their reports, and Filament runs them as their check\. /);
-  const led = ok(tg.applyTasks(null, { action: "add", goal: "Ship", tasks: [{ ...NOCHECK, by: "builder" }] }, { at: T1, crew: LED }));
-  assert.match(led.text, /^Added t2\. t2 has no check: its worker names the commands that prove it done in its report, and Filament runs them as its check\. /);
-  const checked = ok(tg.applyTasks(null, { action: "add", goal: "Ship", tasks: [{ ...NOCHECK, check: ["npm test"] }] }, { at: T1, ...AGENT }));
+  const checked = ok(tg.applyTasks(null, { action: "add", goal: "Ship", tasks: [{ ...NOCHECK, check: ["npm test"] }] }, { at: T1 }));
   assert.doesNotMatch(checked.text, /no check/);
 });
 
@@ -181,8 +172,8 @@ test("the report tool has checked, its words say it, and the prompt is version 3
   // Said at its own field since the owner's tool plan of 11-08, not in the tool's text.
   assert.equal(c.description, "Only where your task changes files and has no check: one to five commands that prove it done, each exactly as you ran it. Filament runs them again in your worktree as the task's check.");
   assert.doesNotMatch(TOOL_TEXT.report, /checked/);
-  assert.equal(PROMPT_VERSION, 140);
-  for (const tool of [TASKS_TOOL, TASKS_READS_TOOL, LEAD_TASKS_TOOL, CODER_TASKS_TOOL]) assert.doesNotMatch(JSON.stringify(tool), /checked/, tool.name);
+  assert.equal(PROMPT_VERSION, 141);
+  for (const tool of [TASKS_TOOL, CODER_TASKS_TOOL]) assert.doesNotMatch(JSON.stringify(tool), /checked/, tool.name);
 });
 
 // ---- the registry ----------------------------------------------------------------------------------------------------
@@ -385,11 +376,11 @@ test("the runner sends a task back to its worker with the task's check as it sta
     openGraphs: () => [],
   };
   let t = 2000;
-  const runner = createGraphRunner({ archive, registry: /** @type {any} */ (registry), events: { publish: () => {} }, crew: () => "agent", log: () => {}, now: () => t++ });
+  const runner = createGraphRunner({ archive, registry: /** @type {any} */ (registry), events: { publish: () => {} }, log: () => {}, now: () => t++ });
   const r = /** @type {any} */ (tg.taskEnded(noCheckGraph(), "t2", END({ taken: NAMED, check: RAN([RUN(NAMED[0], 1)], { bounces: 2 }) }), T1 + 9));
   chains.get("c1").meta.graph = r.graph;
-  runner.attach("c1", { runId: "turn-1", cwd: "/p", mode: null, model: "m", thinking: null, team: null });
-  ok(runner.apply("c1", { action: "start", ids: ["t2"], note: "Fix the parser" }, AGENT));
+  runner.attach("c1", { runId: "turn-1", cwd: "/p", mode: null, model: "m", thinking: null });
+  ok(runner.apply("c1", { action: "start", ids: ["t2"], note: "Fix the parser" }));
   assert.deepEqual([resumes.length, resumes[0]?.check], [1, NAMED]);
 });
 
@@ -450,7 +441,7 @@ test("over Filament's MCP server, a coding agent's report is vetted the same, by
   /** @type {any[]} */
   const emitted = [];
   const subagents = { checkedProblem: (/** @type {string} */ chain, /** @type {string[]} */ c) => (asked.push([chain, c]), c.includes("npm i") ? "report's checked: `npm i` installs packages" : null) };
-  const tools = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: /** @type {any} */ ({ get: () => null }), subagents: () => /** @type {any} */ (subagents), membersOf: () => null });
+  const tools = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: /** @type {any} */ ({ get: () => null }), subagents: () => /** @type {any} */ (subagents) });
   const ctx = /** @type {any} */ ({ cwd: "/w", upstream: "claude", chain: "c1", turn: null, graph: false, report: true, emit: (/** @type {any} */ e) => emitted.push(e) });
   assert.deepEqual(await tools.call("report", { ...REPORT, checked: ["npm i"] }, ctx), { text: "report's checked: `npm i` installs packages", isError: true });
   assert.equal(emitted.length, 0);
@@ -472,16 +463,16 @@ test("a mark or a redirect inside quotes is the program's text, not the shell's:
   assert.match(String(checkCommandsProblem([`node -e 'a' | tail -5`])), /joins its parts with \|/);
   assert.match(String(checkCommandsProblem([`node -e "$(cat x)"`])), /redirects or substitutes/);
   assert.match(String(checkCommandsProblem([`echo "a" > out.txt`])), /redirects or substitutes/);
-  // A brief's may_run reads quotes the same: one command.
-  assert.equal(grantsProblem({ may_run: [`node -e "a; b"`] }, { tag: "builder", may: "edit" }), null);
-  assert.match(String(grantsProblem({ may_run: [`node -e "a"; node -e "b"`] }, { tag: "builder", may: "edit" })), /is more than one command/);
+  // A card's commands read quotes the same, each one command as a may_run entry: one command.
+  assert.equal(cardRunsProblem([`node -e "a; b"`]), null);
+  assert.match(String(cardRunsProblem([`node -e "a"; node -e "b"`])), /is more than one command/);
 });
 
 // (fails before: yes — one set of words for every check)
 test("the words that send a worker back say its report named the commands, and that they stay its check", () => {
   const c = RAN([RUN("node --test", 1)]);
-  const named = bounceText(c, 1, { task: true, agent: true, named: true });
+  const named = bounceText(c, 1, { task: true, named: true });
   assert.match(named, /^\[Filament: you reported, and Filament ran the commands your report named in checked — your task's check now — in your worktree before the agent heard of it\. It failed:/);
   assert.match(named, / They stay your task's check whatever a later report names\.\]$/);
-  assert.equal(bounceText(c, 1, { task: true, agent: true }), bounceText(c, 1, { task: true, agent: true, named: false }), "a task's own: as before");
+  assert.equal(bounceText(c, 1, { task: true }), bounceText(c, 1, { task: true, named: false }), "a task's own: as before");
 });

@@ -34,7 +34,7 @@ function bookedProject(prep, rec, usage) {
 }
 
 /** @type {import("../context.js").Stage} */
-export async function memoryPrepare(ctx, { config, memory, destination, usage, toolsRefused, teams = null }) {
+export async function memoryPrepare(ctx, { config, memory, destination, usage, toolsRefused }) {
   const { format, body, pre, rec, candidates, route, requested } = ctx;
   const { sit, kept, trace } = ctx.memory;
   // Who answers: the route's first, or the coding agent a turn of its own goes to (dispatch's `ownCycle`), whatever
@@ -144,7 +144,7 @@ export async function memoryPrepare(ctx, { config, memory, destination, usage, t
       upstream: answers || "",
       captureOnly: memAgent && (at.position === "toolLeg" || !!at.ownCycle),
       // Who answers the turn, stamped on it when it opens (HarnessV3-AtHome AH-O7): the engine stage has resolved it.
-      engine: turnEngine(ctx.agent, teams, ctx.lead || null),
+      engine: turnEngine(ctx.agent),
       // What memory makes a harness turn wait on is said on its lock, and the person may send it without
       // (HarnessV3-FailurePoints §5.1 item 3).
       waiting: lock ? lock.turns.waiting(lock.key, lock.token) : null,

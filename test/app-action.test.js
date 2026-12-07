@@ -244,7 +244,7 @@ describe("in Filament's own loop and in a coding agent's call", () => {
   test("a coding agent's call: judged through its permit with the action's command", async () => {
     const w = await world();
     const tools = createAgentTools({
-      memory: null, memoryToolsOn: () => false, graphs: () => null, turns: { get: () => null }, subagents: () => null, membersOf: () => null,
+      memory: null, memoryToolsOn: () => false, graphs: () => null, turns: { get: () => null }, subagents: () => null,
       space: { store: w.spaces, projectOf: () => "p1", nameOf: () => "Release", on: () => true, dashboards: w.runner },
     });
     /** @type {any[]} */

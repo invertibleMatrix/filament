@@ -74,21 +74,6 @@ test("the block: what was open last, said in its lead and outside the room; a pl
   assert.doesNotMatch(red.text, /hunter2/);
 });
 
-// (fails before: yes — the owner's "Teams, improved and kept", 11-03: a team's lead after Filament's fold heard its workers
-// running and those whose change waits, never those that ended)
-test("a team's lead's workers that ended ride last, under the same redaction, its lead saying so; the main agent's block, which has none, is as it was", () => {
-  const base = { root: "", rules: [], redact: (/** @type {string} */ t) => t.replace(/hunter2/g, "[redacted]"), window: 200_000, files: [], plan: null };
-  const open = ["- sub-agent sa_1 (\"tests\"): still working; its report comes to you"];
-  const ended = ['- scout sa_2 ("Map it"): reported — "PASS=hunter2 found"', "To read more of what one of them found, follow it up: worker with its agent_id and prompt."];
-  const b = reattachBlock({ ...base, open, ended });
-  assert.equal(
-    b.text,
-    `[Filament brought these back after the summary: what was still open as the summary was written, and your workers of this turn that had ended. What was open still is unless a later message says it ended: read a command's output or stop it by its id rather than starting it again. ${THROUGH}]\n\n<open>\n${open[0]}\n</open>\n\n<ended>\n- scout sa_2 ("Map it"): reported — "PASS=[redacted] found"\n${ended[1]}\n</ended>`,
-  );
-  assert.match(reattachBlock({ ...base, ended }).text, /^\[Filament brought these back after the summary: your workers of this turn that had ended\.\]\n\n<ended>\n/);
-  assert.equal(reattachBlock({ ...base, open, ended: [] }).text, reattachBlock({ ...base, open }).text, "none ended: the block as the main agent's");
-});
-
 // (fails before: yes — nothing kept a chat's running commands past Filament's stop)
 test("the archive keeps the chats whose commands ran, each with its record, until the record goes", () => {
   const dir = mkdtempSync(join(tmpdir(), "filament-shells-running-"));

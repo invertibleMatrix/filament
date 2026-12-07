@@ -87,7 +87,7 @@ test("Now drawn again keeps its rows and its lines, and a press acts on the newe
   const turn = (id, chain) => ({ id, kind: "agent-turn", status: "running", startedAt: t - 60_000, endedAt: null, events: 1, meta: { chain, model: "opus" } });
   const sub = { id: "s1", kind: "subagent", status: "running", startedAt: t - 30_000, endedAt: null, events: 1, meta: { chain: "c1" } };
   /** @param {string} id @param {string} task */
-  const hunter = (id, task) => ({ id, origin: "agent", status: "running", team: { key: "bug-hunter", name: "Bug Hunter", role: "hunter" }, card: { tag: "hunter", name: "Hunter" }, description: task, exchanges: [{ description: task, startedAt: t - 20_000, endedAt: null }], startedAt: t - 20_000, progress: {} });
+  const hunter = (id, task) => ({ id, origin: "agent", status: "running", card: { tag: "hunter", name: "Hunter" }, description: task, exchanges: [{ description: task, startedAt: t - 20_000, endedAt: null }], startedAt: t - 20_000, progress: {} });
   /** @param {string} p */
   const call = async (p) => (p.startsWith("/sessions/c1/subagents") ? { subagents: [hunter("sa_1", "Hunt the parser")] } : { events: [] });
   /** @type {Record<string, any>} */
@@ -107,14 +107,14 @@ test("Now drawn again keeps its rows and its lines, and a press acts on the newe
   const head = now.el.querySelector(".now-head");
   const line = now.el.querySelector(".now-under");
   assert.equal(before.length, 2);
-  assert.ok(line, "the worker's line under its lead");
+  assert.ok(line, "the line of its agent at work, under its chat");
   chats.c2 = { ...chats.c2, title: "Release notes, rewritten" };
   now.refresh();
   const after = rowsOf();
   assert.deepEqual(after.map((r) => r.getAttribute("data-chain")), before.map((r) => r.getAttribute("data-chain")));
   after.forEach((r, i) => assert.equal(r, before[i], `the row of ${r.getAttribute("data-chain")} is the element that stood`));
   assert.equal(now.el.querySelector(".now-head"), head, "and Now's head");
-  assert.equal(now.el.querySelector(".now-under"), line, "and the line under its lead");
+  assert.equal(now.el.querySelector(".now-under"), line, "and the line under its chat");
   const c2 = after.find((r) => r.getAttribute("data-chain") === "c2");
   assert.match(String(c2.textContent), /Release notes, rewritten/);
   c2.dispatch("click");

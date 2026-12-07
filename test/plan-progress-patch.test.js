@@ -14,7 +14,6 @@ import { drawGraph } from "../src/ui/harness/views/task-graph.js";
 import { renderPlan } from "../src/ui/harness/views/plan.js";
 import { fakeH, textOf, fakeDrawIn } from "./helpers/fake-dom.js";
 import { stubDocument } from "./helpers/dom-stub.js";
-import { MEMBERS as LED } from "./helpers/roster.js";
 
 const T0 = 1_000_000;
 const NOW = T0 + 320_700;
@@ -77,10 +76,6 @@ test("drawn, then patched with the next steps: equal to the drawing made with th
     assert.deepEqual(tree(g.el), tree(fresh.el), `the same drawing${pane ? ", on the rail" : ""}`);
     assert.match(textOf(nodeOf(g.el, "t2")), /round 2 · edit src\/parse\.js/);
     assert.match(textOf(nodeOf(g.el, "t3")), /round 1 · read test\/parse\.test\.js/);
-    // A question to its lead is words on its line too (TG2-D49).
-    const lead = steps({ t2: at("sa-2", 2, "edit src/parse.js", { tool: "ask", args: "which file?", to: "lead" }), t3: at("sa-3", 1, null) });
-    assert.equal(g.patch(lead), true);
-    assert.deepEqual(tree(g.el), tree(drawGraph(view, { ...o, h: fakeH, progress: lead }).el));
     // The steps gone: the lines say when they started, as drawn afresh.
     assert.equal(g.patch(null), true);
     assert.deepEqual(tree(g.el), tree(drawGraph(view, { ...o, h: fakeH, progress: null }).el));
@@ -99,17 +94,14 @@ test("a step that moves more than words is no patch: a task that asks you, and w
   assert.deepEqual(tree(asking.el), tree(drawGraph(view, { ...o, progress: steps({ t2: at("sa-2", 1, "edit x", { tool: "bash", args: "npm publish" }), t3: at("sa-3", 2, "read y") }) }).el));
 });
 
-test("a team's reviewer reading: its newest tool patched in, as drawn afresh", () => {
-  const TEAM = { action: "add", goal: "Ship the parser", tasks: [
-    { id: "t1", name: "Map the callers", by: "scout", goal: "Every caller of parse() is known", steps: ["Search for parse("], acceptance: "each caller listed" },
-    { id: "t2", name: "Fix the parser", needs: ["t1"], by: "builder", review: true, writes: ["src/parse.js"], goal: "parse() takes a trailing comma", steps: ["Fix parse.js", "Run npm test"], acceptance: "npm test passes" },
-    { id: "t3", name: "Test the comma", needs: ["t1"], by: "tester", writes: ["test/parse.test.js"], goal: "A test pins the trailing comma", steps: ["Add the test"], acceptance: "the new test passes" },
-  ] };
-  const start = /** @type {any} */ (applyTasks(null, TEAM, { at: T0, crew: LED })).graph;
-  const reading = stepped(start, took("t1", "sa-1", T0 + 10_000, "scout"), ended("t1", END("sa-1"), T0 + 100_000), took("t2", "sa-2", T0 + 110_000, "builder"), took("t3", "sa-3", T0 + 110_000, "tester"),
+test("a reviewer reading: its newest tool patched in, as drawn afresh", () => {
+  const added = /** @type {any} */ (applyTasks(null, { ...HANDED, tasks: HANDED.tasks.filter((t) => t.id !== "t4") }, { at: T0 })).graph;
+  // A task read before it merges is a graph's kept from before Teams became orchestrators: no tasks call gives review now.
+  const start = { ...added, tasks: added.tasks.map((/** @type {any} */ t) => (t.id === "t2" ? { ...t, review: true } : t)) };
+  const reading = stepped(start, took("t1", "sa-1", T0 + 10_000, "explorer"), ended("t1", END("sa-1"), T0 + 100_000), took("t2", "sa-2", T0 + 110_000, "sub-agent"), took("t3", "sa-3", T0 + 110_000, "sub-agent"),
     ended("t2", END("sa-2", { files: [{ path: "src/parse.js", added: 30, removed: 0 }], wrote: true }), T0 + 200_000), (g) => tg.reviewLaunched(g, "t2", "sa-4"));
   const view = graphView(reading);
-  const o = { h: fakeH, now: NOW, crew: /** @type {const} */ ("team"), members: LED, width: 1400 };
+  const o = { h: fakeH, now: NOW, width: 1400 };
   const g = drawGraph(view, { ...o, progress: steps({ t2: at("sa-4", 1, "read src/parse.js") }) });
   assert.match(textOf(nodeOf(g.el, "t2")), /round 1 of 2 · read src\/parse\.js/);
   const next = steps({ t2: at("sa-4", 2, "bash npm test"), t3: at("sa-3", 3, "edit test/parse.test.js") });

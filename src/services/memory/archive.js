@@ -1319,13 +1319,6 @@ export class Archive {
           : 0;
       },
       /**
-       * The lead's correction (M7-D50): a worker's outcome, by the request its run made, not corrected yet, is
-       * corrected by its lead, now — a follow-up that says what fell short. → how many were marked.
-       * @param {string} chainId @param {string} requestId
-       */
-      correctWorker: (chainId, requestId) =>
-        this.#q("UPDATE outcomes SET corrected = 'lead', corrected_at = ? WHERE chain_id = ? AND request_id = ? AND kind = 'worker' AND corrected IS NULL").run(this.now(), chainId, requestId).changes,
-      /**
        * The outcomes written since `since`, oldest first, each with its session's project; in `project` when one is
        * named, of `kind` when one is. @param {{ since: number, project?: string | null, kind?: string | null }} o
        */

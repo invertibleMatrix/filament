@@ -1,36 +1,34 @@
 // @ts-check
-// Library › Agents and teams (HarnessV4_Tasks E15 steps 2 and 4; proposal_ux §4.15, phase 7; team_v2_plan §10 O5; U13,
-// "Agents, one thing"; HarnessV4_OneAgent_Plan OA1, one kind of agent): one page — the Teams, as pods
-// (teams-page.test.js); the Agents, yours first, each saying the teams that seat it, with their New agent…; those On
-// their own — and New agent… and New team… at its head. Each card's face opens it to its whole: how it thinks, what it may do, its model, what it sees, what
+// Library › Agents (HarnessV4_Tasks E15 steps 2 and 4; proposal_ux §4.15, phase 7; U13, "Agents, one thing";
+// HarnessV4_OneAgent_Plan OA1, one kind of agent; the plan's p6 and p8, Teams became orchestrators): one page — the
+// Orchestrators, then the Agents, yours first, with their New agent… — and New orchestrator… and New agent… at its
+// head. Each card's face opens it to its whole: how it thinks, what it may do, its model, what it sees, what
 // asking it or a job does, who uses it, Make a copy and Delete; its foot holds its one tick, "Your agent may use it"
 // (step 3) — none on Helper and Scout, which your agent can always use: the ticks are the list of whom a chat's main
 // agent may ask or give a job by itself, written whole. Beside them, How you use them: in a chat, never from here. Yours
 // carry Edit, Make a copy and Delete, the shipped ones Edit and Make a copy; the editor, where a copy needs a tag of its
 // own and a refusal comes in the server's words; Delete asked first on the sheet. Its reads and writes go through the
 // admin routes, here a thin stand-in over the real card store. The editor's Listed under and May do, an agent's words
-// left out, a model checked as it is picked. The teams and Models for agents are teams-page.test.js's. Under the
-// Agents, Every sub-agent: how soon each compacts, one of Filament's settings. Then where the page is reached: Settings keeps a link to it, apart from Coding agents. DOM-free: the fake `h`, a
-// stand-in model picker and sheet (helpers/agents-page.js).
+// left out, a model checked as it is picked. Under the Agents, Every sub-agent: how soon each compacts, one of
+// Filament's settings. Then where the page is reached: Settings keeps a link to it, apart from Coding agents.
+// DOM-free: the fake `h`, a stand-in model picker and sheet (helpers/agents-page.js).
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { libraryOf } from "../src/ui/harness/lib/router.js";
-import { LIBRARY_HITS, SECTIONS, PAGE_ROWS, libraryHits } from "../src/ui/harness/settings/page.js";
+import { LIBRARY_HITS, SECTIONS, PAGE_ROWS } from "../src/ui/harness/settings/page.js";
 import { schemaHits, findHits } from "../src/ui/harness/settings/search.js";
 import { schemaAsJson } from "../src/core/schema.js";
 import { defaultConfig } from "../src/config.js";
-import { seesWords, leadingTags, addressed, listed, usedByWords, cardIcon, cardTone, toolsOffWords, agentsCount, isBuildTeam, BUILD_TEAM, COPY_HOLDS, RUNS_HINT, TOOL_WORDS } from "../src/ui/harness/lib/agent-cards.js";
+import { seesWords, leadingTags, addressed, listed, usedByWords, cardIcon, cardTone, toolsOffWords, agentsCount, COPY_HOLDS, RUNS_HINT, TOOL_WORDS, createAgentCardList } from "../src/ui/harness/lib/agent-cards.js";
 import { prettyModel } from "../src/ui/harness/lib/families.js";
 import { AGENT_CARDS_FILE, CARD_LIMITS, SHIPPED_CARDS, shippedCard } from "../src/services/agent-cards.js";
-import { SHIPPED_TEAMS } from "../src/services/teams.js";
 import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
 import { all, every, one, btn, field, type, settle, openAgents as open } from "./helpers/agents-page.js";
-import "./helpers/teams-on-page.js";
 
-/** An agent's card — or, for a shipped team's lead, its seat in its pod. @param {any} n @param {string} tag */
+/** An agent's card. @param {any} n @param {string} tag */
 const cardOf = (n, tag) => all(n, (x) => x.attrs?.["data-tag"] === tag)[0];
 /** A card's face: the press that opens and folds it. @param {any} n @param {string} tag */
 const faceOf = (n, tag) => one(cardOf(n, tag), "lib-card-face");
@@ -54,9 +52,9 @@ const ASKED_EDIT = ASKED("or does the work in its own copy of the project, and w
 const ASKED_READ = "it answers, and changes nothing; its answer comes to you, and stays with you until you send it on; one your agent asks reports to your agent";
 const SECURITY = { tag: "security", name: "Security", goodFor: "What an attacker would try first", thinks: "You read a change as someone who wants to break it." };
 /** What a card that names no model runs on, in its whole. */
-const NO_MODEL = "Same as the main agent, unless this chat sets its own — as a team's worker, its team's models first";
+const NO_MODEL = "Same as the main agent, unless this chat sets its own";
 
-describe("Library › Agents and teams", () => {
+describe("Library › Agents", () => {
   // (fails before: yes — phase 7: the page was Settings › Agents; team_v2_plan §10 O5: it opened on four ways; the
   // owner's 10-20: two tabs, Teams and Agents, the leads of the teams that ship as chips, Catch me up a tile — U13-D4:
   // one page)
@@ -64,29 +62,30 @@ describe("Library › Agents and teams", () => {
   // (fails before: yes — the owner's word of 11-05: Models for agents stood beside them, a model's limit set there)
   // (fails before: yes — the owner's of 11-09, "a lot of space is wasted": how you use them stood open in a column
   // beside the Teams and the Agents, cut off at the window's edge)
-  test("one page, one column: the Teams and the Agents; How to use them at its head opens how you use them in a chat and the coding agents' own, closed until it is pressed; New agent… and New team… beside it", async () => {
+  // (the plan's p8: Teams became orchestrators, the Orchestrators first and no Teams)
+  test("one page, one column: the Orchestrators and the Agents; How to use them at its head opens how you use them in a chat and the coding agents' own, closed until it is pressed; New orchestrator… and New agent… beside it", async () => {
     const p = await open({ saved: [SECURITY] });
-    assert.deepEqual(p.calls.map(([m, path]) => `${m} ${path}`).sort(), ["GET /agents", "GET /models?all=1", "GET /schema", "GET /state", "GET /teams"], "each asked once: the catalogue only draws it again");
+    assert.deepEqual(p.calls.map(([m, path]) => `${m} ${path}`).sort(), ["GET /agents", "GET /models?all=1", "GET /schema", "GET /state"], "each asked once: the catalogue only draws it again");
     const page = () => one(p.body, "lib-ag");
-    assert.deepEqual(page().kids.map((/** @type {any} */ k) => k.attrs.class), ["lib-ag-bar", "lib-sec aset-groups", "lib-sec aset-agents", "lib-sec aset-every"], "one column: nothing beside them");
-    assert.deepEqual(buttonsOf(one(page(), "lib-ag-bar")).map(textOf), ["How to use them", "New agent…", "New team…"]);
+    assert.deepEqual(page().kids.map((/** @type {any} */ k) => k.attrs.class), ["lib-ag-bar", "lib-sec aset-orchestrators", "lib-sec aset-agents", "lib-sec aset-every"], "one column: nothing beside them");
+    assert.deepEqual(buttonsOf(one(page(), "lib-ag-bar")).map(textOf), ["How to use them", "New orchestrator…", "New agent…"]);
     assert.equal(all(page(), (x) => x.attrs?.role === "tab").length, 0, "no tabs");
-    // How to use them: closed until it is pressed; pressed, its guide stands over the Teams.
+    // How to use them: closed until it is pressed; pressed, its guide stands over the Orchestrators.
     const how = () => /** @type {any} */ (btn(one(p.body, "lib-ag-bar"), "How to use them"));
     assert.equal(how().attrs["aria-expanded"], "false");
     assert.equal(one(p.body, "lib-guide"), undefined, "closed at first");
     how().dispatch("click");
     assert.equal(how().attrs["aria-expanded"], "true");
     const uses = one(p.body, "lib-guide");
-    assert.equal(page().kids[1], uses, "between the head and the Teams");
+    assert.equal(page().kids[1], uses, "between the head and the Orchestrators");
     assert.equal(how().attrs["aria-controls"], uses.attrs.id);
     // How you use them: in a chat, never from here — words, each way where it is done.
     assert.equal(textOf(one(uses, "lib-panel-h")), "How you use them — in a chat");
     const lines = every(uses, "lib-where-line");
-    assert.deepEqual(lines.map((l) => textOf(l.kids[0])), ["Ask", "Start one beside you", "Put a team in charge", "Send a team on the side", "Pick its model", "Your agent by itself", "Coding agents' own"]);
-    assert.equal(textOf(lines[0]), "Ask| |— start a message with |@product is this worth it?| and the answer is yours alone. Name it later in a message to your agent, and the answer goes to your agent too. The line over the box says who gets it, and on which model, before you send.");
-    assert.equal(textOf(lines[2]), "Put a team in charge| |— Agents › New agent › a team › In charge, or |/team builders|. It runs your chat until Back to your agent.");
-    assert.equal(textOf(lines[5]), "Your agent by itself| |— only what you let it use: Builder and Reviewer always; BugHunters to start with. A team it sends works on the side, its result waiting for you unless the team says otherwise. Ticks here count in every chat; a chat can change its own on its Agents tab.");
+    assert.deepEqual(lines.map((l) => textOf(l.kids[0])), ["Pick an orchestrator", "Ask", "Start one beside you", "Pick its model", "Your agent by itself", "Coding agents' own"]);
+    assert.equal(textOf(lines[1]), "Ask| |— start a message with |@product is this worth it?| and the answer is yours alone. Name it later in a message to your agent, and the answer goes to your agent too. The line over the box says who gets it, and on which model, before you send.");
+    assert.equal(textOf(lines[0]), "Pick an orchestrator| |— choose one under the model picker's Orchestrators tab to lead a chat or a thread, keep your context lean, and delegate to workers.");
+    assert.equal(textOf(lines[4]), "Your agent by itself| |— only what you let it use: Builder and Reviewer always. Ticks here count in every chat; a chat can change its own on its Agents tab.");
     // The coding agents' own: shown when they run, never kept here — the guide's last word.
     assert.equal(textOf(one(uses, "lib-own")), "Coding agents' own| — Claude Code starts sub-agents of its own: general-purpose, Explore, Plan. They show in a chat's Agents tab tagged |Claude Code's own|, with Stop; Filament keeps none of them and cannot change them.");
     assert.deepEqual(buttonsOf(uses).map((b) => b.attrs["aria-label"]), ["Close how to use them"], "nothing in it is pressed but its ×");
@@ -97,21 +96,21 @@ describe("Library › Agents and teams", () => {
     how().dispatch("click");
     assert.equal(one(p.body, "lib-guide"), undefined);
     assert.deepEqual(p.writes(), [], "nothing of it is written");
-    // Agents: yours first, then those that ship — every one, each at its level, and their New agent…; the leads of the
-    // teams that ship live in their pods (U13-D3, OA-D4).
-    const agents = p.part("Agents");
-    assert.equal(textOf(one(agents, "lib-sec-h")), "Agents|5|any of them can be asked, lead a team or work in one");
-    // (fails before: yes — the design pass of 10-24 drew a Second opinion and a Crew apart; the owner's word of 10-24: "I liked the previous design better where everything was just an Agent and Teams just
-    // referenced those agents into their desk") One grid, every card the same: yours, then the shipped ones; a card a
-    // team seats says so on its chip ("in 4 teams", below).
-    // ("Teams, improved and kept" of 11-03: four ship beside the Leads)
+    // Orchestrators section: shipped Orchestrator and Bug Hunter in their own section.
+    const orchs = p.part("Orchestrators");
+    assert.equal(textOf(one(orchs, "lib-sec-h")), "Orchestrators|2|pick one in a chat's model picker to lead work and delegate");
+    assert.deepEqual(tagsIn(orchs), ["orchestrator", "bughunter"]);
+    // Worker agents: yours first, then those that ship — every worker card; orchestrators live in Orchestrators above.
+    const agents = p.part("Worker agents");
+    assert.equal(textOf(one(agents, "lib-sec-h")), "Worker agents|5|any of them can be asked or delegated to");
     assert.deepEqual(tagsIn(agents), ["security", "product", "enduser", "builder", "reviewer"]);
     assert.deepEqual(tagsIn(one(agents, "lib-grid")), tagsIn(agents), "one grid, no groups");
     // (fails before: yes — the owner's of 11-09: a dashed New agent… ended them, beside the head's) One of them is yours:
     // New agent… is the head's alone.
     assert.equal(one(agents, "lib-new"), undefined);
     const main = page();
-    for (const tag of ["buildlead", "huntlead"]) assert.ok(String(cardOf(main, tag)?.attrs.class).startsWith("lib-seat"), `${tag}: its seat in its pod, no card of its own`);
+    // (the plan's p8) The Leads of the teams that shipped went with Teams: no card, no seat.
+    for (const tag of ["buildlead", "huntlead"]) assert.equal(cardOf(main, tag), undefined, `${tag}: gone with its team`);
     // (the plan's p6) The four build teams' Leads are gone: no card, no row of theirs.
     for (const tag of ["tenx", "methodical", "architect", "oneshot"]) assert.equal(cardOf(main, tag), undefined, `${tag}: Builders does its work, no card of its own`);
     // (the plan's p6) The Verifier's Lead is gone with its team, into BugHunters: no card, no seat of its own.
@@ -121,12 +120,11 @@ describe("Library › Agents and teams", () => {
     // (fails before: yes — OA1: PM read only, as every lead did; Product edits in its own copy as PM did)
     assert.equal(textOf(faceOf(p.body, "product")), "Product|@product|Is it worth building, its smallest version, and where it lives on the page|Changes files|Sees what it is asked");
     assert.deepEqual(["builder", "reviewer", "enduser"].map((t) => chipsOf(p.body, t)), [
-      ["Changes files", "in Builders", "Sees what it is asked"],
-      ["Reads only", "in 2 teams", "Sees what it is asked"],
+      ["Changes files", "Sees what it is asked"],
+      ["Reads only", "Sees what it is asked"],
       ["Runs in its own copy", "Sees what it is asked"],
     ]);
-    assert.equal(every(faceOf(p.body, "reviewer"), "lib-chip")[1].attrs.title, "One card, a worker in Builders and BugHunters: a change to it is a change in each");
-    assert.equal(every(faceOf(p.body, "reviewer"), "lib-chip")[2].attrs.title, "Your question alone");
+    assert.deepEqual(every(faceOf(p.body, "reviewer"), "lib-chip").map((c) => c.attrs.title), ["Read only: it changes nothing", "Your question alone"]);
     // Builder and Reviewer: your agent can always use them — in grey, nothing to tick.
     assert.deepEqual(["builder", "reviewer", "product"].map((t) => textOf(footOf(p.body, t))), ["Your agent can always use it|Edit", "Your agent can always use it|Edit", "Your agent may use it|Edit"]);
     // (fails before: yes — the owner's word of 11-05: On their own held Explainer and Watcher, which started by
@@ -140,57 +138,31 @@ describe("Library › Agents and teams", () => {
   });
 
   // (fails before: yes — U13-D4: New agent… and New team… stood by the tabs, one on each)
-  test("New agent… and New team… stand at the page's head — beside its title where it has one —; New agent… opens the editor in a sheet over the page, which stays behind it; a start opens the page on the teams; nothing is written", async () => {
+  test("New orchestrator… and New agent… stand at the page's head — beside its title where it has one —; New agent… opens the editor in a sheet over the page, which stays behind it; nothing is written", async () => {
     const head = fakeH("span", {});
     const p = await open({ acts: head });
-    assert.deepEqual(buttonsOf(head).map(textOf), ["How to use them", "New agent…", "New team…"]);
+    assert.deepEqual(buttonsOf(head).map(textOf), ["How to use them", "New orchestrator…", "New agent…"]);
     assert.equal(one(p.body, "lib-ag-bar"), undefined, "no bar of its own");
     /** @type {any} */ (btn(head, "New agent…")).dispatch("click");
     const ed = p.editor();
     assert.equal(textOf(one(ed, "zc-dialog-title")), "New agent");
     assert.equal(one(ed, "aset-place-line"), undefined, "no list to choose: one kind of agent (OA1)");
     // (fails before: yes — the owner's 10-21, "it could have been a popup": the editor took the page's place)
-    assert.deepEqual([head.kids.length, !!p.part("Agents")], [3, true], "the page and its head stay behind the editor's sheet");
+    assert.deepEqual([head.kids.length, !!p.part("Worker agents")], [3, true], "the page and its head stay behind the editor's sheet");
     /** @type {any} */ (btn(ed, "Cancel")).dispatch("click");
     assert.ok(/** @type {any} */ (btn(head, "New agent…")).focused);
-    /** @type {any} */ (btn(head, "New team…")).dispatch("click");
-    assert.equal(textOf(one(p.editor(), "zc-dialog-title")), "New team");
-    /** @type {any} */ (btn(p.editor(), "Cancel")).dispatch("click");
-    assert.ok(/** @type {any} */ (btn(head, "New team…")).focused);
-    // How to use them, in the head: its guide opens over the page's Teams.
+    // How to use them, in the head: its guide opens over the page's Orchestrators.
     /** @type {any} */ (btn(head, "How to use them")).dispatch("click");
     assert.deepEqual([btn(head, "How to use them")?.attrs["aria-expanded"], one(p.body, "lib-ag").kids[0]?.attrs.class], ["true", "lib-panel lib-guide"]);
     assert.deepEqual(p.writes(), [], "nothing is written to Filament");
-    // Opened on the teams (where Settings search's rows for the teams land).
-    assert.deepEqual((await open({ start: "groups" })).groups().scrolledIntoView, { block: "start" });
-  });
-
-  // (fails before: yes — U13-D3: the leads of the teams that ship were chips on the Agents tab, apart from their pods)
-  test("a lead that heads a team that ships lives in its pod: its seat carries its card — its words, its models and what it sees set in place, or a copy — and a search for its card lands on its seat", async () => {
-    const p = await open();
-    // Builders (the plan's p6): one pod, its lead's seat where a search for its card lands, as every shipped team's.
-    const seat = p.seat("builders", "buildlead");
-    assert.equal(seat.attrs["data-tag"], "buildlead", "where a search for its card lands");
-    assert.equal(p.seat("bughunters", "huntlead").attrs["data-tag"], "huntlead", "a pod of its own: on its seat");
-    assert.equal(p.seat("builders", "scout").attrs["data-tag"], undefined, "a crew member has its card on the page: a search lands there");
-    seat.dispatch("click");
-    const card = one(p.table("builders"), "lib-seat-card");
-    assert.ok(textOf(card).startsWith("Builders|@buildlead|Here|it leads: plans the work, hands the pieces to its workers, checks what comes back — and can do any of it itself|Runs on|your chat's model|Good for|Builds it with its workers: planned, run in parallel where it can, each claim checked|Thinks|You lead a team that builds"), textOf(card));
-    assert.deepEqual(buttonsOf(one(card, "lib-seat-acts")).map(textOf), ["Edit its card", "Make a copy"]);
-    /** @type {any} */ (btn(card, "Edit its card")).dispatch("click");
-    assert.equal(textOf(one(p.editor(), "zc-dialog-title")), "Edit Builders");
-    /** @type {any} */ (btn(p.editor(), "Cancel")).dispatch("click");
-    assert.ok(/** @type {any} */ (btn(one(p.table("builders"), "lib-seat-card"), "Edit its card")).focused, "back on its seat's card");
-    assert.deepEqual(p.writes(), []);
   });
 
   // (fails before: yes — phase 7: the leads folded after six; team_v2_plan §10 O5: a lead was made by New agent alone;
   // OA1: an agent in charge of a team stood apart, after those asked for a view)
-  test("every agent shown, one in charge of a team where it stood; the Agents' New agent… opens the editor; a card opened stays in sight", async () => {
-    const p = await open({ teams: [{ name: "Docs", lead: "product", members: [{ tag: "builder", line: "Plain words." }] }] });
-    const agents = () => p.part("Agents");
-    assert.deepEqual(tagsIn(agents()).slice(0, 2), ["product", "enduser"], "Product in charge of Docs stands where it stood");
-    assert.deepEqual(chipsOf(p.body, "product"), ["Changes files", "leads Docs", "Sees what it is asked"], "its card says the team it leads");
+  test("every agent shown; the Agents' New agent… opens the editor; a card opened stays in sight", async () => {
+    const p = await open();
+    const agents = () => p.part("Worker agents");
+    assert.deepEqual(tagsIn(agents()).slice(0, 2), ["product", "enduser"], "none of yours: those that ship");
     /** @type {any} */ (btn(agents(), "New agent…")).dispatch("click");
     const ed = p.editor();
     assert.equal(textOf(one(ed, "zc-dialog-title")), "New agent");
@@ -202,7 +174,7 @@ describe("Library › Agents and teams", () => {
     assert.equal(textOf(one(agents(), "lib-new-row")), "New agent…|None of these is yours yet: make one, or Edit one that ships.");
     assert.equal(buttonsOf(one(agents(), "lib-grid")).filter((b) => textOf(b) === "New agent…").length, 0, "not a tile among the cards");
     const r = await open({ saved: [SECURITY], start: "new" });
-    assert.equal(one(r.part("Agents"), "lib-new-row"), undefined);
+    assert.equal(one(r.part("Worker agents"), "lib-new-row"), undefined);
     /** @type {any} */ (btn(r.editor(), "Cancel")).dispatch("click");
     assert.ok(/** @type {any} */ (btn(one(r.body, "lib-ag-bar"), "New agent…")).focused);
     // A card opened stays in sight, however far down a new card of yours pushes it.
@@ -214,7 +186,7 @@ describe("Library › Agents and teams", () => {
     type(field(copy, "How it thinks"), "Another view.");
     /** @type {any} */ (btn(copy, "Save")).dispatch("click");
     await settle();
-    assert.deepEqual(tagsIn(q.part("Agents")).slice(0, 3), ["pm-two", "security", "product"], "a copy of Product is yours: first among yours");
+    assert.deepEqual(tagsIn(q.part("Worker agents")).slice(0, 3), ["pm-two", "security", "product"], "a copy of Product is yours: first among yours");
     assert.ok(one(cardOf(q.body, "reviewer"), "lib-card-detail"), "the card opened is still open");
   });
 
@@ -236,20 +208,20 @@ describe("Library › Agents and teams", () => {
     // (fails before: yes — the owner's words of 10-19: a lead that saw the session gave the main agent's view back)
     assert.equal(facts[3], "Sees|Your question alone");
     assert.equal(facts[4], `Asked|${ASKED_EDIT}`);
-    assert.equal(facts.length, 5, "no team has it for a lead or a member, and no start launches it");
+    assert.equal(facts.length, 5, "no start launches it");
     assert.deepEqual(buttonsOf(one(pm, "lib-card-more")).map(textOf), ["Make a copy"], "a shipped card has no Delete");
     // (fails before: yes — step 4) Reviewer's whole: what it may do, that it sees its question alone, what asking it
-    // does and who uses it — every team that ships, and three starts ("Teams, improved and kept" of 11-03).
+    // does and who uses it — three starts.
     assert.deepEqual(factsOf(p.body, "reviewer"), [
       `Thinks|${SHIPPED_CARDS.reviewer.thinks}`,
       "May do|Read only: it changes nothing| — one ask may lower it, never raise it",
       `Model|${NO_MODEL}| — a different model family from your agent's gives a more independent view`,
       "Sees|Your question alone",
       `Asked|${ASKED_READ}`,
-      "Used by|Builders, BugHunters: each adds its own line · /subagent start=ask · /subagent start=review · /subagent start=catchup",
+      "Used by|/subagent start=ask · /subagent start=review · /subagent start=catchup",
     ]);
     const builder = factsOf(p.body, "builder");
-    assert.deepEqual([builder[0], builder[1], builder.at(-1)], [`Thinks|${SHIPPED_CARDS.builder.thinks}`, "May do|Edits in its own copy, you apply| — one ask may lower it, never raise it", "Used by|Builders: it adds its own line · /subagent start=job"]);
+    assert.deepEqual([builder[0], builder[1], builder.at(-1)], [`Thinks|${SHIPPED_CARDS.builder.thinks}`, "May do|Edits in its own copy, you apply| — one ask may lower it, never raise it", "Used by|/subagent start=job"]);
     // Yours: the model it names, what it sees, and what it was copied from.
     const mine = factsOf(p.body, "security");
     assert.equal(mine[2], "Model|Grok 4.6", "named as the model picker names it");
@@ -292,7 +264,7 @@ describe("Library › Agents and teams", () => {
     });
     assert.equal(p.editor(), undefined, "back on the page");
     const made = cardOf(p.body, "strict-pm");
-    assert.equal(tagsIn(p.part("Agents"))[0], "strict-pm", "yours lead the agents");
+    assert.equal(tagsIn(p.part("Worker agents"))[0], "strict-pm", "yours lead the agents");
     assert.deepEqual(buttonsOf(one(made, "lib-card-bar")).map(textOf), ["Edit"]);
     assert.ok(/** @type {any} */ (btn(made, "Edit")).focused, "focus lands on the agent the save made");
     assert.deepEqual(p.toasts.at(-1), ["Product is saved: start a message with @strict-pm to ask it, or tick “Your agent may use it” for your agent to use it", undefined]);
@@ -456,6 +428,12 @@ describe("Library › Agents and teams", () => {
     await settle();
     assert.equal(no.sheets[0].title, "Delete Security (@security)?");
     assert.equal(no.sheets[0].description, "Answers it already gave stay in their chats under its name. This cannot be undone.");
+    // (fails before: yes — the review of p8: it said chats fall back to their backing model; a chat whose orchestrator is
+    // gone only reads until it picks another, as the server holds it)
+    const lead = await open({ saved: [{ ...SECURITY, tag: "lead", name: "Lead", meta: true }], confirm: false });
+    /** @type {any} */ (btn(openCard(lead.body, "lead"), "Delete")).dispatch("click");
+    await settle();
+    assert.equal(lead.sheets[0].description, "Chats already using it keep their history and only read from their next turn, until each picks another orchestrator or Standard agent. This cannot be undone.");
     assert.equal(no.sheets[0].destructive, true);
     assert.deepEqual(no.writes(), []);
     assert.ok(cardOf(no.body, "security"));
@@ -531,7 +509,7 @@ describe("Library › Agents and teams", () => {
     assert.ok(!("hidden" in levels.attrs));
     assert.deepEqual(every(levels, "aset-check").map(textOf), ["Read only: it changes nothing", "Runs in its own copy, nothing kept", "Edits in its own copy, you apply"]);
     assert.deepEqual(levelsOf(ed).map((r) => [r.attrs.value, r.checked]), [["read", true], ["copy", false], ["edit", false]]);
-    assert.ok(every(ed, "ed-part-foot").some((x) => textOf(x) === "Whoever asks it, alone or in a team. One ask may lower it, never raise it."));
+    assert.ok(every(ed, "ed-part-foot").some((x) => textOf(x) === "Whoever asks it. One ask may lower it, never raise it."));
     type(field(ed, "Tag"), "translator");
     type(field(ed, "Name"), "Translator");
     type(field(ed, "Good for"), "Puts strings into German");
@@ -552,7 +530,7 @@ describe("Library › Agents and teams", () => {
     }], "no kind is sent");
     assert.deepEqual(p.toasts.at(-1), ["Translator is saved: start a message with @translator to ask it, or tick “Your agent may use it” for your agent to use it", undefined]);
     assert.deepEqual(chipsOf(p.body, "translator"), ["Runs in its own copy", "Sees what it is asked"]);
-    assert.equal(tagsIn(p.part("Agents"))[0], "translator", "yours lead the agents");
+    assert.equal(tagsIn(p.part("Worker agents"))[0], "translator", "yours lead the agents");
     await tick(p.body, "translator", true);
     assert.deepEqual(p.toasts.at(-1), ["Your agent may use Translator, in every chat that chose no list of its own", undefined]);
     const facts = factsOf(p.body, "translator");
@@ -853,17 +831,15 @@ describe("Library › Agents and teams", () => {
   // (fails before: yes — Settings had no Agents section; phase 7: it was the page itself; the owner's word of 10-23
   // took its link and Abilities' off Settings' list: the left bar's Library holds them; the owner's word of 10-26 took
   // MCP servers too, Library › Plugins & Connectors now)
-  test("Settings lists neither Agents and teams, Skills nor MCP servers — the Library holds them, and the search still finds them; Teams is no entry of its own", () => {
+  test("Settings lists neither Agents, Skills nor MCP servers — the Library holds them, and the search still finds them; Teams is no entry of its own", () => {
     const ids = SECTIONS.map((s) => s.id);
     assert.equal(ids.includes("saved-agents"), false);
     assert.equal(ids.includes("skills"), false);
     assert.equal(ids.includes("mcp-servers"), false);
-    assert.deepEqual(LIBRARY_HITS.map((s) => [s.id, s.group, s.label]), [["saved-agents", "Library", "Agents and teams"], ["skills", "Library", "Skills"], ["mcp-servers", "Library", "Connectors"]]);
+    assert.deepEqual(LIBRARY_HITS.map((s) => [s.id, s.group, s.label]), [["saved-agents", "Library", "Agents"], ["skills", "Library", "Skills"], ["mcp-servers", "Library", "Connectors"]]);
     assert.deepEqual(LIBRARY_HITS.map((s) => libraryOf(s.id)?.page), ["agents", "skills", "connectors"], "a result opens the Library there");
     const page = readFileSync("src/ui/harness/settings/page.js", "utf8");
-    assert.match(page, /sections: \[\.\.\.SECTIONS, \.\.\.libraryHits\(state\.config\)\],/);
-    // While Settings › Experimental's Teams switch is off the search finds the page as Agents.
-    assert.deepEqual([libraryHits({}), libraryHits({ experimental: { teams: true } })].map((x) => x[0].label), ["Agents", "Agents and teams"]);
+    assert.match(page, /sections: \[\.\.\.SECTIONS, \.\.\.LIBRARY_HITS\],/);
     assert.doesNotMatch(page, /is-library|settings-item-go|drawMoved/);
     assert.equal(SECTIONS[ids.indexOf("agents")].label, "Coding agents");
     // (fails before: yes — step 6: Teams stood beside Agents, a second place for who works on a session)
@@ -875,7 +851,7 @@ describe("Library › Agents and teams", () => {
   // Doers' own New agent…)
   test("the Agents' New agent… opens the editor; an agent saved stands first among the agents, with no kind", async () => {
     const p = await open();
-    /** @type {any} */ (btn(p.part("Agents"), "New agent…")).dispatch("click");
+    /** @type {any} */ (btn(p.part("Worker agents"), "New agent…")).dispatch("click");
     const ed = p.editor();
     type(field(ed, "Tag"), "linter");
     type(field(ed, "Name"), "Linter");
@@ -883,33 +859,26 @@ describe("Library › Agents and teams", () => {
     /** @type {any} */ (btn(ed, "Save")).dispatch("click");
     await settle();
     assert.equal("kind" in p.writes()[0][2], false);
-    assert.deepEqual(tagsIn(p.part("Agents")).slice(0, 3), ["linter", "product", "enduser"]);
+    assert.deepEqual(tagsIn(p.part("Worker agents")).slice(0, 3), ["linter", "product", "enduser"]);
   });
 });
 
 
-describe("Builders (the design pass of 10-24, UX6; the plan's p6)", () => {
-  // (fails before: yes — the Library and the menus drew the four teams that build as four teams; the plan's p6: they
-  // are one team, Builders)
-  test("the team that builds is Builders where it ships; the crew wear their seats' glyphs", () => {
-    assert.equal(BUILD_TEAM, "builders");
-    assert.ok(Object.hasOwn(SHIPPED_TEAMS, BUILD_TEAM), "it ships");
-    assert.deepEqual([isBuildTeam({ key: "builders", shipped: true }), isBuildTeam({ key: "builders", shipped: false }), isBuildTeam({ key: "methodical", shipped: true }), isBuildTeam({ key: "bughunters", shipped: true }), isBuildTeam(null)], [true, false, false, false, false]);
-    assert.deepEqual([cardIcon({ tag: "buildlead" }), cardTone({ tag: "buildlead" }), cardIcon({ tag: "tenx" }), cardTone({ tag: "architect" })], ["wrench", "orange", "bot", "blue"], "its Lead's look; a gone Lead's tag wears an agent's");
-    // The Crew wear their cards' glyphs: every seat — a Scout, a Hunter, a Checker — sits on Reviewer or Builder
-    // ("Teams, improved and kept" of 11-03).
+describe("the shipped agents on the page (the design pass of 10-24, UX6; the plan's p6 and p8)", () => {
+  // (fails before: yes — the Library and the menus drew the four teams that build as four teams; the plan's p8: no
+  // team ships, and two orchestrators do)
+  test("each shipped agent wears its glyph and tone; an orchestrator of yours the crown, an agent of yours the bot", () => {
     assert.deepEqual([cardIcon({ tag: "reviewer" }), cardIcon({ tag: "builder" }), cardTone({ tag: "reviewer" }), cardTone({ tag: "builder" })], ["eye", "hammer", "indigo", "orange"]);
+    assert.deepEqual([cardIcon({ tag: "orchestrator" }), cardIcon({ tag: "bughunter" }), cardTone({ tag: "orchestrator" }), cardTone({ tag: "bughunter" })], ["crown", "bug", "purple", "teal"]);
+    assert.deepEqual([cardIcon({ tag: "mine", meta: true }), cardTone({ tag: "mine", meta: true }), cardIcon({ tag: "tenx" }), cardTone({ tag: "architect" })], ["crown", "purple", "bot", "blue"], "a gone Lead's tag wears an agent's");
   });
 
   // (fails before: yes — the left bar said 26: each shipped team's own Lead counted twice, as a card and in its team)
-  test("the left bar's count: each agent once and each team once", () => {
+  test("the left bar's count: each agent and each orchestrator once, the cards a team held not at all", () => {
     const shipped = Object.keys(SHIPPED_CARDS).map((tag) => shippedCard(tag));
-    const teams = Object.keys(SHIPPED_TEAMS).map((key) => ({ key }));
-    // (the plan's p6) Two teams ship, each with its own Lead: Builders, BugHunters.
-    assert.equal(shipped.length + teams.length, 8, "what it counted");
-    assert.equal(agentsCount({ shipped, saved: [] }, { shipped: teams, saved: [] }), 6);
-    assert.equal(agentsCount({ shipped, saved: [SECURITY] }, { shipped: teams, saved: [{ key: "docs" }] }), 8, "yours too");
-    assert.deepEqual([agentsCount({ shipped, saved: [] }, null), agentsCount(null, { shipped: teams })], [4, null], "the teams unread: the agents alone; the agents unread: no count");
+    assert.equal(agentsCount({ shipped, saved: [] }), 6, "Product, End user, Builder, Reviewer, Orchestrator, Bug Hunter");
+    assert.equal(agentsCount({ shipped, saved: [SECURITY] }), 7, "yours too");
+    assert.equal(agentsCount(null), null, "the agents unread: no count");
   });
 
   // (case 6) A shipped card you changed stays where it stood, marked, its Put back in its whole.
@@ -919,7 +888,7 @@ describe("Builders (the design pass of 10-24, UX6; the plan's p6)", () => {
     type(field(p.editor(), "Name"), "Doubter");
     /** @type {any} */ (btn(p.editor(), "Save")).dispatch("click");
     await settle();
-    const agents = p.part("Agents");
+    const agents = p.part("Worker agents");
     assert.deepEqual(tagsIn(agents).slice(0, 4), ["product", "enduser", "builder", "reviewer"]);
     assert.equal(textOf(faceOf(agents, "reviewer")).split("|").slice(0, 3).join("|"), "Doubter|@reviewer|changed by you");
     assert.ok(btn(openCard(p.body, "reviewer"), "Put back as it ships"));
@@ -939,18 +908,10 @@ describe("a saved agent's words on the page", () => {
   });
 
   // (fails before: yes — step 4, case 15: a card did not say who uses it)
-  test("who uses a card, in a line: its teams, which of them add a line of their own, and the starts that launch it", () => {
-    const teams = (/** @type {boolean[]} */ ...words) => words.map((w, i) => ({ name: ["Methodical", "Architect", "One-Shot"][i], words: w }));
-    assert.equal(usedByWords({ teams: teams(true, true, true), starts: [] }), "Methodical, Architect, One-Shot: each adds its own line");
-    assert.equal(usedByWords({ teams: teams(true, false, true), starts: [] }), "Methodical, Architect, One-Shot: Methodical and One-Shot add their own line");
-    assert.equal(usedByWords({ teams: teams(false, true), starts: [] }), "Methodical, Architect: Architect adds its own line");
-    assert.equal(usedByWords({ teams: teams(false, false), starts: [{ id: "review" }] }), "Methodical, Architect · /subagent start=review");
-    assert.equal(usedByWords({ teams: teams(true), starts: [] }), "Methodical: it adds its own line");
-    assert.deepEqual([usedByWords({ teams: [], starts: [] }), usedByWords(null), usedByWords(undefined)], ["", "", ""]);
-    // (fails before: yes — step 6: a card that leads a team read as a member of it)
-    const lead = (/** @type {string} */ name) => ({ key: name.toLowerCase(), name, as: "lead", words: false });
-    assert.equal(usedByWords({ teams: [lead("Docs")], starts: [] }), "leads the Docs team");
-    assert.equal(usedByWords({ teams: [lead("Docs"), lead("Ops"), ...teams(true)], starts: [{ id: "ask" }] }), "leads the Docs and Ops teams · Methodical: it adds its own line · /subagent start=ask");
+  test("who uses a card, in a line: the starts that launch it", () => {
+    assert.equal(usedByWords({ starts: [{ id: "review" }] }), "/subagent start=review");
+    assert.equal(usedByWords({ starts: [{ id: "ask" }, { id: "review" }] }), "/subagent start=ask · /subagent start=review");
+    assert.deepEqual([usedByWords({ starts: [] }), usedByWords(null), usedByWords(undefined)], ["", "", ""]);
   });
 
   // (fails before: yes — a draft was never read for whom it is for)
@@ -1078,5 +1039,331 @@ describe("Every sub-agent: Sub-agents compact by", () => {
     const hits = schemaHits(SECTIONS, PAGE_ROWS, schemaAsJson(), { config: defaultConfig() });
     for (const q of ["compact by", PATH]) assert.deepEqual(findHits(hits, q).map((x) => x.go), [{ section: "saved-agents", selector: `[data-path="${PATH}"]` }], q);
     assert.equal(libraryOf("saved-agents")?.page, "agents");
+  });
+});
+
+describe("Library › Agents: Orchestrators", () => {
+  test("Orchestrators section shows Orchestrator and Bug Hunter with model-picker footers, no ask tick, and expanded worker/backing facts", async () => {
+    const p = await open();
+    const orchs = p.part("Orchestrators");
+    assert.deepEqual(tagsIn(orchs), ["orchestrator", "bughunter"]);
+    assert.deepEqual([cardIcon({ tag: "orchestrator", meta: true }), cardTone({ tag: "orchestrator", meta: true }), cardIcon({ tag: "bughunter", meta: true }), cardTone({ tag: "bughunter", meta: true }), cardIcon({ tag: "custom-lead", meta: true }), cardTone({ tag: "custom-lead", meta: true })], ["crown", "purple", "bug", "teal", "crown", "purple"]);
+    assert.deepEqual(chipsOf(orchs, "orchestrator"), ["Follows chat mode", "Chat's model", "Parallel workers"]);
+    assert.deepEqual(chipsOf(orchs, "bughunter"), ["Reads only", "Chat's model", "Parallel workers"]);
+    assert.equal(textOf(footOf(orchs, "orchestrator")), "In model picker|Edit");
+    assert.equal(all(footOf(orchs, "orchestrator"), (x) => x.tag === "input" && x.attrs?.type === "checkbox").length, 0, "no ask checkbox on orchestrators");
+    const facts = factsOf(p.body, "orchestrator");
+    assert.ok(facts.some((f) => f.startsWith("Permissions|Follows the chat's permission mode")), facts.join("\n"));
+    assert.ok(facts.some((f) => f.startsWith("Backing model|Use the chat's current model")), facts.join("\n"));
+    assert.ok(facts.some((f) => f.startsWith("Workers|Each worker's card, else the chat's list · uses chat's worker list · parallel edits on")), facts.join("\n"));
+    assert.ok(facts.some((f) => f.startsWith("Used in|Model picker › Orchestrators")), facts.join("\n"));
+  });
+
+  test("New orchestrator… saves backing models, worker defaults, per-worker overrides (including Same as backing model), ask subset, parallel switch, and filters meta models from pickers", async () => {
+    const p = await open({
+      start: "new-orchestrator",
+      catalogue: [{ id: "glm-5.3" }, { id: "grok-4.6" }, { id: "meta:orchestrator", meta: true }],
+    });
+    const ed = p.editor();
+    assert.equal(textOf(one(ed, "zc-dialog-title")), "New orchestrator");
+    assert.equal(textOf(one(ed, "tset-why")), "An orchestrator needs a tag");
+    // Backing and worker model pickers exclude meta orchestrator entries.
+    const backingSec = all(ed, (x) => x.tag === "section" && x.attrs?.["aria-label"] === "Backing model")[0];
+    const workersSec = all(ed, (x) => x.tag === "section" && x.attrs?.["aria-label"] === "Workers")[0];
+    const backingChip = p.chipIn(backingSec);
+    assert.deepEqual(backingChip.models, [{ id: "glm-5.3" }, { id: "grok-4.6" }], "meta models excluded from backing picker");
+    backingChip.o.onChange("grok-4.6");
+
+    type(field(ed, "Tag"), "architect");
+    type(field(ed, "Name"), "Architect");
+    type(field(ed, "Good for"), "Designs systems and delegates implementation");
+    type(field(ed, "How it thinks"), "Plan carefully and delegate.");
+
+    // Default worker model
+    const workerDefaultChip = p.pickers.made.find((c) => all(workersSec, (x) => x === c.el).length > 0);
+    assert.deepEqual(workerDefaultChip.models, [{ id: "glm-5.3" }, { id: "grok-4.6" }], "meta models excluded from worker picker");
+    workerDefaultChip.o.onChange("glm-5.3");
+
+    // Per-worker override: add Builder -> starts as Same as backing model (""), pick concrete model, add backing fallback
+    const addBy = field(workersSec, "Add a worker override");
+    assert.equal(addBy.kids.some((/** @type {any} */ k) => k.attrs?.value === "orchestrator" || k.attrs?.value === "bughunter"), false, "orchestrators not offered as worker overrides");
+    addBy.value = "builder";
+    addBy.dispatch("change");
+    const builderCard = all(workersSec, (x) => x.attrs?.["data-worker"] === "builder")[0];
+    assert.ok(builderCard, "Builder override card rendered");
+    const builderFirstChip = p.pickers.made.find((c) => all(builderCard, (x) => x === c.el).length > 0 && c.o.blank === "Same as backing model");
+    builderFirstChip.o.onChange("glm-5.3");
+    const builderCardAfter = all(workersSec, (x) => x.attrs?.["data-worker"] === "builder")[0];
+    /** @type {any} */ (btn(builderCardAfter, "+ Backing model")).dispatch("click");
+
+    // Askable worker subset
+    const askMode = field(workersSec, "Worker agents it may use");
+    askMode.value = "custom";
+    askMode.dispatch("change");
+    const prodBox = field(workersSec, "May use Product");
+    prodBox.checked = true;
+    prodBox.dispatch("change");
+
+    // Parallel toggle
+    const par = field(workersSec, "Run parallel file-editing workers");
+    assert.equal(par.checked, false, "new custom orchestrator defaults parallel edits off");
+    par.checked = true;
+    par.dispatch("change");
+
+    /** @type {any} */ (btn(ed, "Save")).dispatch("click");
+    await settle();
+    const [method, path, sent] = p.writes()[0];
+    assert.equal(`${method} ${path}`, "POST /agents");
+    assert.deepEqual(sent, {
+      meta: true,
+      tag: "architect",
+      name: "Architect",
+      goodFor: "Designs systems and delegates implementation",
+      thinks: "Plan carefully and delegate.",
+      may: "edit",
+      models: ["grok-4.6"],
+      toolsOff: [],
+      workers: {
+        models: ["glm-5.3"],
+        efforts: {},
+        byCard: { builder: [{ model: "glm-5.3" }, { model: "" }] },
+        ask: ["product"],
+        parallelize: true,
+      },
+    });
+    assert.deepEqual(tagsIn(p.part("Orchestrators")).slice(0, 2), ["architect", "orchestrator"]);
+    assert.deepEqual(p.toasts.at(-1), ["Architect is saved: pick it in a chat or thread's model picker under Orchestrators", undefined]);
+    assert.equal(tagsIn(p.part("Worker agents")).includes("architect"), false, "orchestrators stay out of worker Agents section");
+  });
+
+  test("shipped Orchestrator: editing workers marks changed, Put back Workers sends workers: null, and worker model problems/fallbacks show on card", async () => {
+    const WHY = 'no route matches model "nowhere-9"';
+    const p = await open({ problems: { "nowhere-9": WHY } });
+    /** @type {any} */ (btn(cardOf(p.part("Orchestrators"), "orchestrator"), "Edit")).dispatch("click");
+    let ed = p.editor();
+    const workersSec = all(ed, (x) => x.tag === "section" && x.attrs?.["aria-label"] === "Workers")[0];
+    const workerDefaultChip = p.pickers.made.find((c) => all(workersSec, (x) => x === c.el).length > 0);
+    workerDefaultChip.o.onChange("nowhere-9");
+    await settle();
+    assert.ok(textOf(one(ed, "aset-problem")).includes("nowhere-9"), "health problem checked live for worker model");
+    const par = field(workersSec, "Run parallel file-editing workers");
+    assert.equal(par.checked, true, "shipped Orchestrator starts with parallel workers on");
+    par.checked = false;
+    par.dispatch("change");
+    const changed = every(ed, "ed-mine").filter((s) => !("hidden" in s.attrs)).map((s) => String(buttonsOf(s)[0].attrs["aria-label"]));
+    assert.deepEqual(changed, ["Put back Workers"]);
+    /** @type {any} */ (btn(ed, "Save")).dispatch("click");
+    await settle();
+    assert.deepEqual(p.writes()[0], ["PUT", "/agents/orchestrator", {
+      workers: { models: ["nowhere-9"], efforts: {}, byCard: {}, ask: null, parallelize: false },
+    }]);
+    assert.ok(textOf(one(cardOf(p.part("Orchestrators"), "orchestrator"), "aset-problem")).includes(`Default worker models cannot run now: ${WHY}`));
+
+    // Re-open Edit and click Put back Workers -> sends { workers: null }
+    /** @type {any} */ (btn(cardOf(p.part("Orchestrators"), "orchestrator"), "Edit")).dispatch("click");
+    ed = p.editor();
+    /** @type {any} */ (buttonsOf(ed).find((b) => b.attrs["aria-label"] === "Put back Workers")).dispatch("click");
+    /** @type {any} */ (btn(ed, "Save")).dispatch("click");
+    await settle();
+    assert.deepEqual(p.writes()[1], ["PUT", "/agents/orchestrator", { workers: null }]);
+    assert.equal(one(cardOf(p.part("Orchestrators"), "orchestrator"), "aset-problem"), undefined);
+    assert.deepEqual(p.store.find("orchestrator")?.set, []);
+  });
+
+  test("createAgentCardList excludes orchestrators from all() and exposes them via orchestrators()", async () => {
+    const list = createAgentCardList({
+      call: async () => ({
+        shipped: [
+          { tag: "builder", name: "Builder", goodFor: "builds", thinks: "", may: "edit", model: null, sees: { view: "none", running: false, changes: null }, shipped: true, meta: false },
+          { tag: "orchestrator", name: "Orchestrator", goodFor: "leads", thinks: "", may: "edit", model: null, sees: { view: "none", running: false, changes: null }, shipped: true, meta: true },
+        ],
+        saved: [
+          { tag: "custom-orch", name: "Custom", goodFor: "custom", thinks: "", may: "read", model: null, sees: { view: "none", running: false, changes: null }, shipped: false, meta: true },
+        ],
+        always: ["builder"],
+        ask: [],
+      }),
+      bus: () => {},
+    });
+    // Before the first read a tag it lacks may only be unread: the page must not take an orchestrator for gone.
+    assert.equal(list.read(), false);
+    await list.load();
+    assert.equal(list.read(), true);
+    assert.deepEqual(list.all().map((c) => c.tag), ["builder"]);
+    assert.deepEqual(list.orchestrators().map((c) => c.tag), ["orchestrator", "custom-orch"]);
+    assert.equal(list.find("orchestrator")?.name, "Orchestrator");
+  });
+
+  test("uninstalled/missing worker tags in workers.ask and workers.byCard render as no longer available and can be removed to save", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "filament-orch-missing-"));
+    try {
+      writeFileSync(join(dir, AGENT_CARDS_FILE), JSON.stringify({
+        version: 1,
+        agents: {
+          lead: {
+            name: "Lead",
+            goodFor: "Leads work",
+            thinks: "Lead carefully.",
+            may: "edit",
+            models: [],
+            meta: true,
+            workers: {
+              models: [],
+              efforts: {},
+              byCard: { "goneplug:scout": [{ model: "glm-5.3" }] },
+              ask: ["goneplug:scout", "product"],
+              parallelize: false,
+            },
+          },
+        },
+      }));
+      const p = await open({ dataDir: dir });
+      /** @type {any} */ (btn(cardOf(p.part("Orchestrators"), "lead"), "Edit")).dispatch("click");
+      const ed = p.editor();
+      const workersSec = all(ed, (x) => x.tag === "section" && x.attrs?.["aria-label"] === "Workers")[0];
+      // Missing byCard entry is clearly marked and removable
+      const goneCard = all(workersSec, (x) => x.attrs?.["data-worker"] === "goneplug:scout")[0];
+      assert.ok(goneCard && textOf(goneCard).includes("(no longer available)"), "missing byCard worker labelled");
+      /** @type {any} */ (btn(goneCard, "Remove")).dispatch("click");
+      // Missing ask entry is rendered as a ticked checkbox so it can be unticked
+      const missingAsk = field(workersSec, "Remove unavailable worker @goneplug:scout");
+      assert.ok(missingAsk && missingAsk.checked, "missing ask tag rendered as ticked checkbox");
+      missingAsk.checked = false;
+      missingAsk.dispatch("change");
+      /** @type {any} */ (btn(ed, "Save")).dispatch("click");
+      await settle();
+      assert.equal(p.editor(), undefined, "saved cleanly after removing missing tags");
+      assert.deepEqual(p.writes().at(-1), ["PUT", "/agents/lead", {
+        workers: { models: [], efforts: {}, byCard: {}, ask: ["product"], parallelize: false },
+      }]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("override effort clears on model change and Use backing, Take out removes a fallback row, custom ask with none ticked sends [], and worker fallback notes render", async () => {
+    const WHY = "upstream offline";
+    const p = await open({
+      problems: { "nowhere-9": WHY },
+      families: [
+        { id: "glm", kind: "model", members: [{ id: "glm-5.3" }], effort: { levels: ["low", "high"] } },
+        { id: "grok", kind: "model", members: [{ id: "grok-4.6" }], effort: { levels: ["low", "high"] } },
+      ],
+      saved: [{
+        tag: "orch-x",
+        name: "Orch X",
+        goodFor: "Tests overrides",
+        thinks: "Delegate.",
+        may: "edit",
+        meta: true,
+        models: ["grok-4.6"],
+        workers: {
+          models: ["nowhere-9", "glm-5.3"],
+          efforts: { "glm-5.3": "high" },
+          byCard: { builder: [{ model: "grok-4.6", effort: "high" }, { model: "glm-5.3" }] },
+          ask: null,
+          parallelize: false,
+        },
+      }],
+    });
+    // Fallback note shows on the orchestrator card when first worker model fails and second can run
+    const card = cardOf(p.part("Orchestrators"), "orch-x");
+    assert.ok(textOf(card).includes("default workers run on"), "worker fallback note shown on card");
+    /** @type {any} */ (btn(card, "Edit")).dispatch("click");
+    const ed = p.editor();
+    const workersSec = all(ed, (x) => x.tag === "section" && x.attrs?.["aria-label"] === "Workers")[0];
+    // Changing the first override row's model clears its previous effort ("high" -> "") and deduplicates the second row
+    let bCard = all(workersSec, (x) => x.attrs?.["data-worker"] === "builder")[0];
+    const bFirstChip = p.pickers.made.filter((c) => all(bCard, (x) => x === c.el).length > 0 && c.o.blank === "Same as backing model")[0];
+    bFirstChip.o.onChange("glm-5.3");
+    bCard = all(workersSec, (x) => x.attrs?.["data-worker"] === "builder")[0];
+    assert.equal(all(bCard, (x) => "data-model" in (x.attrs || {})).length, 1, "duplicate model deduplicated");
+    assert.equal(every(bCard, "ec")[0].querySelector(".ec-words").textContent, "The backing model's", "effort cleared on model change");
+    // Add a second row, press Take out to remove it, set effort on remaining row, then Use backing clears effort too
+    const addBackup = p.pickers.made.findLast((c) => all(bCard, (x) => x === c.el).length > 0 && c.o.blank === "Add a backup");
+    addBackup.o.onChange("grok-4.6");
+    bCard = all(workersSec, (x) => x.attrs?.["data-worker"] === "builder")[0];
+    assert.equal(all(bCard, (x) => "data-model" in (x.attrs || {})).length, 2);
+    /** @type {any} */ (buttonsOf(bCard).find((b) => textOf(b) === "Take out")).dispatch("click");
+    bCard = all(workersSec, (x) => x.attrs?.["data-worker"] === "builder")[0];
+    assert.equal(all(bCard, (x) => "data-model" in (x.attrs || {})).length, 1);
+    // Open effort chip menu on the remaining row and pick "high", then click Use backing
+    every(bCard, "ec")[0].dispatch("click");
+    p.menus.at(-1)?.find((/** @type {any} */ it) => it.label === "High")?.onClick();
+    /** @type {any} */ (btn(bCard, "Use backing")).dispatch("click");
+    bCard = all(workersSec, (x) => x.attrs?.["data-worker"] === "builder")[0];
+    assert.equal(every(bCard, "ec")[0].querySelector(".ec-words").textContent, "The backing model's", "effort cleared on Use backing");
+    // Switch ask to custom with nothing ticked -> sends ask: []
+    const askMode = field(workersSec, "Worker agents it may use");
+    askMode.value = "custom";
+    askMode.dispatch("change");
+    /** @type {any} */ (btn(ed, "Save")).dispatch("click");
+    await settle();
+    const sent = p.writes().at(-1)?.[2];
+    assert.deepEqual(sent.workers.byCard.builder, [{ model: "" }], "Use backing sets empty model with no lingering effort");
+    assert.deepEqual(sent.workers.ask, [], "custom ask with nothing ticked sends empty list, not null");
+    assert.deepEqual(sent.workers.efforts, { "glm-5.3": "high" }, "default worker effort preserved");
+  });
+
+  test("Make a copy of Orchestrator, card-level Put back as it ships, orchestrator a11y labels, and Delete/removeKept refreshing shipped", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "filament-orch-ops-"));
+    try {
+      // Seed a kept card (`ghost`) that fails validation AND a shipped orchestrator override referencing `ghost`
+      writeFileSync(join(dir, AGENT_CARDS_FILE), JSON.stringify({
+        version: 1,
+        agents: {
+          ghost: { name: "Ghost", goodFor: "Invalid", thinks: "", may: "bogus-level" },
+          customw: { name: "Custom Worker", goodFor: "Does things", thinks: "Work.", may: "read" },
+        },
+        shipped: {
+          orchestrator: {
+            may: "read",
+            models: ["glm-5.3"],
+            workers: { models: [], efforts: {}, byCard: { ghost: [{ model: "glm-5.3" }], customw: [{ model: "glm-5.3" }] }, ask: null, parallelize: true },
+          },
+        },
+      }));
+      const p = await open({ dataDir: dir });
+      // Accessibility labels in shipped orchestrator editor use "Permissions" and "Backing model"
+      /** @type {any} */ (btn(cardOf(p.part("Orchestrators"), "orchestrator"), "Edit")).dispatch("click");
+      const ed = p.editor();
+      assert.ok(all(ed, (x) => x.attrs?.role === "radiogroup" && x.attrs?.["aria-label"] === "Permissions")[0], "radiogroup labelled Permissions");
+      const changed = every(ed, "ed-mine").filter((s) => !("hidden" in s.attrs)).map((s) => String(buttonsOf(s)[0].attrs["aria-label"]));
+      assert.deepEqual(changed, ["Put back Permissions", "Put back Backing model", "Put back Workers"]);
+      /** @type {any} */ (btn(ed, "Cancel")).dispatch("click");
+
+      // Deleting a kept card refreshes st.data.shipped (ghost pruned from Orchestrator's workers.byCard)
+      const keptPart = all(p.body, (x) => x.attrs?.["aria-label"] === "Your agents that cannot be used now")[0];
+      /** @type {any} */ (btn(keptPart, "Delete")).dispatch("click");
+      await settle();
+      assert.equal(factsOf(p.body, "orchestrator").some((f) => f.includes("ghost")), false, "removeKept refreshed shipped orchestrator");
+
+      // Deleting a saved worker refreshes st.data.shipped too (customw pruned)
+      /** @type {any} */ (btn(openCard(p.body, "customw"), "Delete")).dispatch("click");
+      await settle();
+      assert.equal(factsOf(p.body, "orchestrator").some((f) => f.includes("Custom Worker")), false, "remove refreshed shipped orchestrator");
+
+      // Make a copy of Orchestrator sends meta: true, from, workers, and omits sees/mayRun
+      /** @type {any} */ (btn(openCard(p.body, "orchestrator"), "Make a copy")).dispatch("click");
+      const copyEd = p.editor();
+      type(field(copyEd, "Tag"), "orch-copy");
+      /** @type {any} */ (btn(copyEd, "Save")).dispatch("click");
+      await settle();
+      const [method, path, copyBody] = p.writes().at(-1) || [];
+      assert.equal(`${method} ${path}`, "POST /agents");
+      assert.equal(copyBody.from, "orchestrator");
+      assert.equal(copyBody.meta, true);
+      assert.equal("sees" in copyBody, false);
+      assert.equal("mayRun" in copyBody, false);
+      assert.ok(cardOf(p.part("Orchestrators"), "orch-copy"));
+
+      // Card-level Put back as it ships resets Orchestrator whole
+      /** @type {any} */ (btn(openCard(p.body, "orchestrator"), "Put back as it ships")).dispatch("click");
+      await settle();
+      assert.deepEqual(p.writes().at(-1), ["PUT", "/agents/orchestrator", { reset: true }]);
+      assert.deepEqual(p.store.find("orchestrator")?.set, []);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

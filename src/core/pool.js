@@ -73,11 +73,11 @@ export function poolProblem(v) {
   return null;
 }
 
-/** How many agents, or teams, a chat sets rows of its own for at most. */
+/** How many agents a chat sets rows of its own for at most. */
 export const CHAT_ROWS_MOST = 64;
 /**
- * A key of a chat's own rows: an agent's tag — a plugin's agent's too, `<plugin>:<name>` — or a team's key, lower-case
- * as each is (the review of 11-05: one with capitals matched none). @param {string} k
+ * A key of a chat's own rows: an agent's tag — a plugin's agent's too, `<plugin>:<name>` — lower-case as each is (the
+ * review of 11-05: one with capitals matched none). @param {string} k
  */
 const keyed = (k) => /^[a-z0-9][a-z0-9._:-]{0,128}$/.test(k);
 
@@ -94,30 +94,6 @@ export function byCardProblem(v) {
     if (!keyed(t)) return `"${t}" is no agent's tag`;
     const p = poolProblem(/** @type {Record<string, unknown>} */ (v)[t]);
     if (p) return `["${t}"] ${p}`;
-  }
-  return null;
-}
-
-/**
- * What is wrong with a chat's own rows for its teams (`subagents.byTeam`): each key its lead's and its workers', each
- * where it sets them a list as the chat's list holds — in words; null for one that holds. @param {unknown} v
- * @returns {string | null}
- */
-export function byTeamProblem(v) {
-  if (!v || typeof v !== "object" || Array.isArray(v)) return "must be { key: { lead?, workers? } }: the models each team's lead and workers run on in this chat, each in order";
-  const keys = Object.keys(v);
-  if (keys.length > CHAT_ROWS_MOST) return `holds at most ${CHAT_ROWS_MOST} teams`;
-  for (const k of keys) {
-    if (!keyed(k)) return `"${k}" is no team's key`;
-    const o = /** @type {Record<string, unknown>} */ (v)[k];
-    if (!o || typeof o !== "object" || Array.isArray(o)) return `["${k}"] must be { lead?, workers? }, each a list of { model, effort? } rows`;
-    const extra = Object.keys(o).filter((x) => x !== "lead" && x !== "workers");
-    if (extra.length) return `["${k}"] holds ${extra.map((x) => `"${x}"`).join(", ")}: a team's rows are { lead?, workers? }`;
-    for (const part of /** @type {const} */ (["lead", "workers"])) {
-      const rows = /** @type {Record<string, unknown>} */ (o)[part];
-      const p = rows === undefined ? null : poolProblem(rows);
-      if (p) return `["${k}"].${part} ${p}`;
-    }
   }
   return null;
 }
@@ -198,7 +174,7 @@ export const seatFree = (s) => !s.problem && s.running < s.lent && slotFree(s.sh
 export const poolRoom = (seats) => seats.reduce((n, s) => n + (s.problem ? 0 : Math.max(0, Math.min(s.lent - s.running, s.shared ? s.shared.cap - s.shared.running : Infinity))), 0);
 
 /**
- * The model a launch the pool is full for waits on, where it may wait (a team's worker, team_v2_plan §5.7): the model it
+ * The model a launch the pool is full for waits on, where it may wait (a graph task's or a flow's, team_v2_plan §5.7): the model it
  * named, else the first row from the top that can run — or null where none can.
  * @param {Seat[]} seats @param {{ want?: string, key?: (model: string) => string }} [o]
  */

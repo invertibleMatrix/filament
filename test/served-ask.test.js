@@ -51,8 +51,8 @@ describe("Filament's ask, served where the agent's program has none (SS-08)", ()
   });
 
   // (fails before: yes — Filament's server listed no ask to any coding agent)
-  test("listed to a harness chat's own agent that is served it, never a sub-agent, a worker or a lead", async () => {
-    const tools = createAgentTools({ memory: null, memoryToolsOn: () => false, turns: createAgentTurns(), subagents: () => null, membersOf: () => null, graphs: () => null });
+  test("listed to a harness chat's own agent that is served it, never a sub-agent", async () => {
+    const tools = createAgentTools({ memory: null, memoryToolsOn: () => false, turns: createAgentTurns(), subagents: () => null, graphs: () => null });
     const base = { cwd: "/p", upstream: "cursor", chain: "c1", graph: false };
     const has = (/** @type {any} */ ctx) => tools.list(/** @type {any} */ ({ ...base, ...ctx })).some((t) => t.name === "ask");
     assert.equal(has({ ask: true }), true, "the chat's own agent");
@@ -60,8 +60,6 @@ describe("Filament's ask, served where the agent's program has none (SS-08)", ()
     assert.equal(has({ ask: true, chain: null }), false, "no chat");
     assert.equal(has({ ask: true, by: { id: "sa_1", exchange: 1 } }), false, "a sub-agent");
     assert.equal(has({ ask: true, report: true }), false, "a graph task's");
-    assert.equal(has({ ask: true, asksLead: "sa_1" }), false, "a worker");
-    assert.equal(has({ ask: true, team: true }), false, "a team's lead");
     const refused = await tools.call("ask", CHOICES, /** @type {any} */ ({ ...base, askPerson: async () => ({ outcome: "skipped" }) }));
     assert.equal(refused.isError, true);
     assert.match(refused.text, /^Not run: Filament's ask is not served in this session/);

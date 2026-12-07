@@ -1,19 +1,18 @@
 // @ts-check
 // The Agents tab (HarnessV4_Tasks E15 step 5; U12, the owner's words of 10-18: "rename the Side to Sub Agents as
 // this is what those essentialy are … team workers also go there"; U13-D5, 10-20: the Sub Agents and Teams tabs made
-// one): every agent that works for the session, in one place, and every team — the one in charge of the chat in a
-// part of its own on top, each on its side by what it needs of you and among that part's agents by when it began (the
-// owner's 10-24) — a row with its crew under it, whose pane is the
-// team's board or card (views/team.js, `io.teams`); a Teams row at the list's foot opens what a team is and each one,
-// and a line under the list the Threads pane, where the chat has threads (chats of their own). On the left the session's agents by what they need of you (U12-D3) — Needs you, Working, Done, the older done
+// one; the plan's p8: Teams became orchestrators, a model the chat runs on): every agent that works for the session, in
+// one place, and each flow beside the chat — a row with its boxes at work under it, among the agents by when it began,
+// whose pane is the flow's (`io.teams`, the host's) —, the Flows row and your agent's own work at the list's foot, and
+// a line under the list the Threads pane, where the chat has threads (chats of their own). On the left the session's agents by what they need of you (U12-D3) — Needs you, Working, Done, the older done
 // under Earlier — each a row (the owner's of 12-04, design artifact agents-tab-redrawn-bryh): what it was asked and
 // how long it has run or took, its card's glyph (U12-D4) with its state in the corner, whose model it runs on, a tag of
 // who started it where your agent did not (U12-D2), the one fact that matters now — while it works, the call it is in —
 // and its cost; with none yet, what a new thread is. The gear beside the list's title opens this chat's own settings for its agents over Library's (the
 // owner's of 11-05; proposal_ux §4.7): whom the main agent may ask — the row the Agents pane held —, Who runs on what,
 // and the seat (U12-D5; the owner's 10-25): Agents run on, this chat's list in force on a chip tagged with whose it is,
-// a line that says whose it is, Use the default where it is the chat's own, and a meter of its agents at work; a team's
-// seats are set in the Team tab alone (the owner's word of 10-18). The sheet is the chat's it opened on: the view
+// a line that says whose it is, Use the default where it is the chat's own, and a meter of its agents at work. The
+// sheet is the chat's it opened on: the view
 // leaving, or another chat shown, closes it. On the right,
 // Threads or Watch all: Threads is the open one's thread, the part a thread's pane beside the chat draws too
 // (panes/thread.js, subagent-viewer.js): what it was shown, each question and its work as it streams, the changes it
@@ -21,10 +20,9 @@
 // failed offers Retry, its question asked again in that same thread (the owner's word of 10-24) — or, on
 // Start…, the launcher (U12-D6; U13 W3, regrouped): the quick starts as tiles — Catch me up, Review my last change,
 // Try it in a copy — chosen and never sent: Catch me up's puts its question in the box, and Send asks it (the owner's
-// word of 10-18: a press starts nothing); Who, the saved agents and the teams the @ chip offers as cards (the owner's of
-// 12-04, design artifact agents-tab-redrawn-bryh), a card picked the chip's pick; the box, who gets the words an @ chip in it whose menu groups the saved
-// agents and the teams, a team with its crown, and for a team how beside it — On the side or In charge, each of which
-// opens the team's Brief, where Send starts it (an agent has no how: it runs at its card's level, OA1); under the box an agent's chips (U12-D7)
+// word of 10-18: a press starts nothing); Who, the saved agents the @ chip offers as cards (the owner's of 12-04, design
+// artifact agents-tab-redrawn-bryh), a card picked the chip's pick; the box, who gets the words an @ chip in it whose
+// menu lists the saved agents (an agent runs at its card's level, OA1); under the box an agent's chips (U12-D7)
 // — its model, its effort, what it sees with each size, what it may do (only lower), where its answer goes, More —
 // Enhance, pictures and files, Enter. The main agent's
 // composer is not here (AG-100), nor any bar of the main agent's: its Stop there stopped the main agent when the owner
@@ -44,25 +42,22 @@ import { createAttachments, pdfRefused } from "../composer/attachments.js";
 import { createPoolChip } from "../widgets/pool.js";
 import { createRunsOn } from "../widgets/runs-on.js";
 import { answersKey, workerAskBlock } from "../conversation/decisions.js";
-import { yourAsk } from "../lib/team.js";
+import { yourAsk } from "../lib/agent-words.js";
 import { prettyModel } from "../lib/families.js";
 import { cardIcon } from "../lib/agent-cards.js";
-import { WAYS, chargeWords, leadLook, usualWay } from "../lib/brief.js";
-import { possessive } from "../lib/labels.js";
 import { fmt } from "../../lib/format.js";
 import { WORDS } from "../lib/words.js";
 import { comboOf } from "../shortcuts.js";
 import { group, segmented } from "../widgets/kit.js";
 import { mayAskRow, chatParallelRow } from "../widgets/may-ask.js";
 import { createWatchAll } from "./side-watch.js";
-import { FLOW_HOME } from "../lib/flow.js";
-import { state } from "../state.js";
-import { agentsLabel, agentsPage, teamsOn } from "../../lib/teams-on.js";
+import { FLOW_HOME, flowOfItem } from "../lib/flow.js";
+import { AGENTS_LABEL, AGENTS_PAGE } from "../../lib/agents-page.js";
 import { WORK_ITEM } from "../lib/agent-work.js";
 import { markFailureSeen } from "../lib/failures-seen.js";
 import {
-  BTW_START, DONE_SHOWN, NO_SESSION_YET, TEAM_HOME, answerKey, cardGroups, chosen, draftOn, effortChoices, enhanceWords, exchangeKey, guestRow, isGuest, isTeamItem, launchBody, lineParts, lineStop, listSum, mayChoices,
-  noPatchWhy, quickStarts, rowBadge, rowIcon, rowLook, seatsFoot, seatsFrom, seatsLine, seesChoices, shortcutsOf, sideBadge, sideGroups, sideRow, stateBadge, teamLine, unopened, watchRows, whoTag, withTeams,
+  BTW_START, DONE_SHOWN, NO_SESSION_YET, answerKey, cardGroups, chosen, draftOn, effortChoices, enhanceWords, exchangeKey, guestRow, isGuest, isTeamItem, launchBody, lineParts, lineStop, listSum, mayChoices,
+  noPatchWhy, quickStarts, rowBadge, rowIcon, rowLook, seatsFoot, seatsFrom, seatsLine, seesChoices, shortcutsOf, sideBadge, sideGroups, sideRow, stateBadge, unopened, watchRows, whoTag, withTeams,
   dropOf,
 } from "../lib/side.js";
 import { guestOn, makerMark, makerNamed, makerOf, onKey, subagentOn } from "../lib/makers.js";
@@ -70,12 +65,11 @@ import { guestOn, makerMark, makerNamed, makerOf, onKey, subagentOn } from "../l
 /** @typedef {typeof h} Mk */
 /** @typedef {import("../lib/side.js").SideDraft} SideDraft */
 /**
- * The teams' part of the tab — the host's (U13-D5): `el` the pane a team's row shows (the Team view), `items` the
- * teams as rows, `paint` that pane for a row's id, `home` whether the list's foot offers the Teams row (a team's own
- * chat sends no team of its own), `flows` whether it offers the Flows row (HarnessV4_Flow_Plan F5): a flow drawn by
- * hand or from a saved one. A flow's own row is among the items. `work`: the row of your agent's own work, drawn as a
- * flow (HarnessV4_OneAgent_Plan L47): its words, its steps as bars and its state; null while it sent none.
- * @typedef {{ el: any, items: () => import("../lib/side.js").TeamItem[], paint: (chat: any, id: string) => void, home: () => boolean, flows?: () => boolean,
+ * The flows' part of the tab — the host's (U13-D5, HarnessV4_Flow_Plan F5): `el` the pane a flow's row shows, `items`
+ * the flows beside the chat as rows, `paint` that pane for a row's id, `flows` whether the list's foot offers the Flows
+ * row: a flow drawn by hand or from a saved one. `work`: the row of your agent's own work, drawn as a flow
+ * (HarnessV4_OneAgent_Plan L47): its words, its steps as bars and its state; null while it sent none.
+ * @typedef {{ el: any, items: () => import("../lib/side.js").TeamItem[], paint: (chat: any, id: string) => void, flows?: () => boolean,
  *   work?: () => import("../lib/agent-work.js").WorkRow | null }} TeamsPart
  */
 /**
@@ -97,7 +91,7 @@ import { guestOn, makerMark, makerNamed, makerOf, onKey, subagentOn } from "../l
  *   models: () => any[],
  *   families?: () => any[],
  *   accounts?: () => any[],
- *   pool: () => { rows: unknown, source: string, main: string, most?: number | null } | null,
+ *   pool: () => { rows: unknown, source: string, main: string, most?: number | null, meta?: { tag: string, name: string } | null } | null,
  *   poolFacts?: import("../widgets/pool.js").PoolChipIO["facts"],
  *   setPool: (rows: import("../lib/pool.js").PoolRow[] | null) => void,
  *   whoRuns?: () => import("../widgets/runs-on.js").RunsOnIO | null,
@@ -125,12 +119,6 @@ import { guestOn, makerMark, makerNamed, makerOf, onKey, subagentOn } from "../l
  *   toast: (msg: string, kind?: string) => void,
  *   offered: { seen: () => boolean, mark: () => void },
  *   teams?: TeamsPart,
- *   teamsList?: () => any[],
- *   brief?: (fill: { team: string, way: "side" | "charge", ask?: string }) => void,
- *   runsOn?: (team: string, pick: { model?: string, workers?: string }) => Promise<import("../lib/beside.js").BesideOn | null>,
- *   lastPicks?: (team: string) => import("../lib/brief.js").Picks | null,
- *   seats?: () => string[],
- *   onPane?: (id: string) => void,
  *   chatThreads?: () => { words: string, title: string } | null,
  *   openChatThreads?: () => void,
  *   now?: () => number,
@@ -152,47 +140,34 @@ import { guestOn, makerMark, makerNamed, makerOf, onKey, subagentOn } from "../l
  *   owner's ask of 10-23) — whether it went; `held`: the words held for agents still at work; `offered`: whether the offer to pick a cheaper model
  *   was used before, kept by the page; `mayAsk`: the gear's row of whom the agent may use, as the page reads and writes
  *   it — null where the chat has none yet; `agentsOwn`: whether anything the gear sets is this chat's own;
- *   `resetAgents`: all of it dropped at once, Library's holding again; `openLibrary`: Library › Agents and teams, where
- *   the defaults are; `teams`: the teams' rows and their pane; `teamsList`: the teams Start… offers in its Who;
- *   `brief`: a team's Brief opened, filled with its way and the box's words — Send there starts it; `runsOn`: what a
- *   team would run on now, as its Brief asks; `lastPicks`: its Brief's picks of its last run in this browser; `seats`:
- *   this chat's models for agents, in order; `onPane`: the pane changed to another row's; `chatThreads`: the line on the
+ *   `resetAgents`: all of it dropped at once, Library's holding again; `openLibrary`: Library › Agents, where the
+ *   defaults are; `teams`: the flows' rows and their pane; `chatThreads`: the line on the
  *   threads the open chat started, chats of their own (lib/threads-pane.js `threadsLine`), null while it has none;
  *   `openChatThreads`: their Threads pane opened beside the chat
  */
 
 /** The launcher's name, on the list's button that opens it, its heading and the narrow list's menu. */
 const TITLE = "New agent";
-const LEAD = "Ask an agent, or send a team. Your agent keeps working, and hears nothing unless you send it.";
-/** The same while Settings › Experimental's Teams switch is off (src/ui/lib/teams-on.js). */
-const LEAD_ALONE = "Ask an agent. Your agent keeps working, and hears nothing unless you send it.";
+const LEAD = "Ask an agent. Your agent keeps working, and hears nothing unless you send it.";
 const FORK_MODEL = "A live copy runs on your agent's model: the cache it reads is that model's";
 const FORK_EFFORT = "A live copy thinks as your agent's request it copies: the cache it reads is that request's";
-/** What a team picked in Start… says over the box: its Brief starts it. */
-export const TEAM_BRIEF = "On the side… or In charge… opens its Brief with your words: its models and how hard each thinks are picked there, and Send there starts it.";
 /** Each start's glyph on its tile (services/subagent-starts.js), else its card's. @type {Readonly<Record<string, string>>} */
 const START_ICONS = Object.freeze({ ask: "messageCircle", job: "hammer", review: "eye", catchup: "history" });
-/** The @ menu's groups, each in its own colour; the teams in gold, as everything in charge is. */
-const GROUP_TONES = Object.freeze({ agents: "var(--color-sys-blue)", teams: "var(--color-sys-yellow)" });
+/** The @ menu's group's colour. */
+const GROUP_TONES = Object.freeze({ agents: "var(--color-sys-blue)" });
 /** The new thread, where a chat's open thread is kept. */
 const NEW = "";
 /** The list with nothing in it yet. */
 // The lead line over the box says your agent hears nothing unless you send it: said once (the Designer's review of 10-24).
 export const NO_THREADS = `Nobody works for this chat yet. ${TITLE} asks an agent or gives one a job.`;
-/** What the Teams row at the list's foot opens. */
-const TEAMS_ROW = "Put one in charge of this chat, or send one on the side";
 /** The Flows row's line (HarnessV4_Flow_Plan F5). */
-const FLOWS_ROW = "Your agents and teams in steps: draw one by hand or from a saved one";
-/** The Flows row's words as the switch has it. */
-const flowsRow = () => (teamsOn(state.config) ? FLOWS_ROW : "Your agents in steps: draw one by hand or from a saved one");
+const FLOWS_ROW = "Your agents in steps: draw one by hand or from a saved one";
 /** The name of the row of your agent's own work, drawn as a flow (HarnessV4_OneAgent_Plan L47). */
 export const WORK_ROW = "Your agent's work";
 /** Past this many steps, a flow's bars stand closer: each step keeps its own bar however long the flow. */
 const DENSE_BARS = 24;
 /** What the list is, its title's tooltip. */
-export const LIST_LINE = "The agents you or your agent asked, the teams in charge or on the side, and those on their own.";
-/** The same while the switch is off. */
-export const LIST_LINE_ALONE = "The agents you or your agent asked, and those on their own.";
+export const LIST_LINE = "The agents you or your agent asked, and those on their own.";
 /** What Watch all is, over its tiles: its title, and what a press there does. */
 const WATCH_TITLE = "Every agent at work";
 const WATCH_NOTE = "Live. A tile opens its thread; nothing here launches an agent.";
@@ -213,11 +188,9 @@ const SEATS_USE = "This chat's agents at work on these models, and the room for 
  */
 export const GEAR_TITLE = "Agents in this chat";
 /** What the sheet is, under its title: overrides for this chat alone, over Library's. */
-export const GEAR_LINE = "Overrides for this chat only. Every agent and team starts as Library › Agents and teams sets it; a change here holds in this chat alone, and Use the default on its row takes it back.";
-/** The same while Settings › Experimental's Teams switch is off (src/ui/lib/teams-on.js). */
-const GEAR_LINE_ALONE = "Overrides for this chat only. Every agent starts as Library › Agents sets it; a change here holds in this chat alone, and Use the default on its row takes it back.";
-/** The gear's tooltip, as the switch has it. */
-const gearTip = () => (teamsOn(state.config) ? "This chat's agent settings: whom your agent may use, and what its agents and teams run on" : "This chat's agent settings: whom your agent may use, and what its agents run on");
+export const GEAR_LINE = `Overrides for this chat only. Every agent starts as ${AGENTS_PAGE} sets it; a change here holds in this chat alone, and Use the default on its row takes it back.`;
+/** The gear's tooltip. */
+const GEAR_TIP = "This chat's agent settings: whom your agent may use, and what its agents run on";
 
 /**
  * @param {SideIO} io
@@ -231,6 +204,7 @@ const gearTip = () => (teamsOn(state.config) ? "This chat's agent settings: whom
  *   elements under a resting pointer the ones that stood (the owner's of 11-01: buttons blinking, clicks lost)
  * @returns {{ el: any, paint: (chat: any) => void, open: (id: string, o?: { followUp?: boolean }) => void,
  *   fresh: (tag?: string) => void, begin: (start: string) => void, ask: (chat: any, question: string, files?: any[]) => Promise<string | null>,
+ *   openGear: () => void,
  *   badge: (chat: any) => import("./tabs.js").Badge | null, seen: (chat: any, id: string, exchange: number) => void,
  *   pane: (chat: any) => string, aim: (chat: any, id: string) => void, close: () => void }}
  */
@@ -257,8 +231,6 @@ export function createSideView(io, o = {}) {
   let pressed = false;
   /** Why the thread's model could not run an agent now, by model; undefined while it is asked. @type {Map<string, string | null | undefined>} */
   const problems = new Map();
-  /** What the team picked in Start… runs on, read once for its models and its last picks. @type {{ key: string, on: import("../lib/beside.js").BesideOn | null, done: boolean }} */
-  let teamOn = { key: "", on: null, done: false };
 
   const el = mk("div", { class: "sd" });
   /** The view's parts, built when it first shows. @type {any} */
@@ -349,9 +321,7 @@ export function createSideView(io, o = {}) {
     const agentName = mk("span", { class: "sd-agent-name" });
     const agent = mk("button", { class: "sd-agent", type: "button", title: "Who gets your words", "aria-haspopup": "menu", onclick: () => openCards(agent) },
       agentIc, mk("span", { class: "sd-agent-at" }, "@"), agentName, mk("span", { class: "sd-caret", html: ICONS.chevronDown }));
-    // A team's two ways, beside who (U13 W3), each opening its Brief; an agent does what its card's level lets it.
-    const how = mk("div", { class: "sd-how", role: "group", "aria-label": "How" });
-    const box = mk("div", { class: "sd-box" }, mk("div", { class: "sd-box-head" }, agent, how), atts.el, task,
+    const box = mk("div", { class: "sd-box" }, mk("div", { class: "sd-box-head" }, agent), atts.el, task,
       mk("div", { class: "sd-box-bar" }, attach, atts.input, mk("span", { class: "sd-box-gap" }), enhance, send));
     box.addEventListener("dragover", (/** @type {any} */ e) => e.preventDefault());
     box.addEventListener("drop", (/** @type {any} */ e) => {
@@ -367,8 +337,8 @@ export function createSideView(io, o = {}) {
     // Runs on · Effort · Sees · May · Answer to (U13 W3), then More.
     const chips = mk("div", { class: "sd-chips", role: "group", "aria-label": "What the next message does" }, mk("span", { class: "sd-model" }, models.el), effort.el, sees.el, may.el, answer.el, more.el);
     const shorts = mk("div", { class: "sd-shortcuts", role: "radiogroup", "aria-label": "Quick starts" });
-    // Who (the owner's of 12-04, design artifact agents-tab-redrawn-bryh): the saved agents and teams the @ chip offers,
-    // a card each, and the way to where they are saved.
+    // Who (the owner's of 12-04, design artifact agents-tab-redrawn-bryh): the saved agents the @ chip offers, a card
+    // each, and the way to where they are saved.
     const whoCards = mk("div", { class: "sd-who-cards", role: "radiogroup", "aria-label": "Who gets your words" });
     const whoLib = io.openLibrary ? mk("button", { class: "sd-link sd-who-lib", type: "button", onclick: () => io.openLibrary?.() }) : null;
     const notes = mk("div", { class: "sd-notes", role: "status", "aria-live": "polite" });
@@ -386,7 +356,7 @@ export function createSideView(io, o = {}) {
     const newBtn = mk("button", { class: "sd-new", type: "button", "data-writes": "", title: "Ask an agent: choose who, how and what — nothing goes until Send", onclick: () => fresh() },
       mk("span", { class: "sd-new-ic", html: ICONS.plus }), TITLE, newKbd ? mk("kbd", { class: "sd-new-kbd" }, newKbd) : null);
     /** The gear: this chat's agent settings in a sheet (`openGear`), marked where any is the chat's own. @param {string} cls */
-    const gearOf = (cls) => mk("button", { class: `sd-gear ${cls}`, type: "button", title: gearTip(), "aria-label": GEAR_TITLE, "aria-haspopup": "dialog", onclick: () => openGear() },
+    const gearOf = (cls) => mk("button", { class: `sd-gear ${cls}`, type: "button", title: GEAR_TIP, "aria-label": GEAR_TITLE, "aria-haspopup": "dialog", onclick: () => openGear() },
       mk("span", { class: "sd-gear-ic", html: ICONS.settings }));
     const gear = gearOf("is-head");
     const barGear = gearOf("is-bar");
@@ -394,7 +364,7 @@ export function createSideView(io, o = {}) {
     // where the tab is too narrow for the list (side.css).
     const modesOf = () => segmented(mk, {
       options: [
-        { id: "threads", label: "List", icon: "list", title: () => (teamsOn(state.config) ? "List: one agent's thread or one team: what it was asked, its work as it streams, its answer" : "List: one agent's thread: what it was asked, its work as it streams, its answer") },
+        { id: "threads", label: "List", icon: "list", title: "List: one agent's thread: what it was asked, its work as it streams, its answer" },
         { id: "watch", label: "Tiles", icon: "layoutGrid", title: "Tiles: every agent at work for this chat, live, a tile each" },
       ],
       value: () => stateOf(chat).mode,
@@ -417,8 +387,8 @@ export function createSideView(io, o = {}) {
     const footCount = mk("span", { class: "sd-list-foot-n" });
     const listFoot = mk("button", { class: "sd-list-foot hidden", type: "button", "aria-haspopup": "dialog", onclick: () => openGear() },
       footMarks, mk("span", { class: "sd-list-foot-words" }, "Run on ", footWhose), mk("span", { class: "sd-list-gap" }), footMeter, footCount);
-    // A team's row shows its pane here: the Team view, moved in once (U13-D5).
-    const teamBox = mk("div", { class: "vw-team sd-team hidden", role: "region", "aria-label": "The team" });
+    // A flow's row shows its pane here, moved in once (U13-D5).
+    const teamBox = mk("div", { class: "vw-team sd-team hidden", role: "region", "aria-label": "The flow" });
     // Narrow, the list is a menu in the thread's head (views.css folds the column away), and the side list's chip
     // stands beside it.
     const threadsWords = mk("span", { class: "sd-threads-words" }, TITLE);
@@ -431,8 +401,7 @@ export function createSideView(io, o = {}) {
 
     // The seat (U12-D5; the owner's 10-25): what this chat's agents run on — its list in force, under a name of its own,
     // its chip's tag and a line saying whose list it is, Use the default where it is the chat's own, and how many are at
-    // work. Its chip opens the list's editor as the model picker's does; it stands in the gear's sheet. A team's Workers
-    // have their one picker in the Team tab.
+    // work. Its chip opens the list's editor as the model picker's does; it stands in the gear's sheet.
     const sideIO = {
       rows: () => io.pool()?.rows,
       source: () => io.pool()?.source || "default",
@@ -444,7 +413,7 @@ export function createSideView(io, o = {}) {
       // A row that says no effort thinks as the main agent does (the owner's word of 11-05).
       inherit: () => ({ level: io.facts().defaultEffort || "model", desc: "The main agent's effort, as this chat sets it" }),
       label: SEATS_EDITOR,
-      tag: () => seatsFrom(io.pool()?.source || "default").tag,
+      tag: () => seatsFrom(io.pool()?.source || "default", io.pool()?.meta?.name || "").tag,
       defaultWords: SEATS_BACK,
       onChange: (/** @type {any} */ rows) => io.setPool(rows),
       onUseDefault: () => io.setPool(null),
@@ -456,7 +425,7 @@ export function createSideView(io, o = {}) {
     const seatFill = mk("span", { class: "sd-meter-fill" });
     const seatMeter = mk("div", { class: "sd-meter", role: "meter", "aria-label": "This chat's agents at work, of the room it has", "aria-valuemin": "0", "aria-valuemax": "100" }, seatFill);
     // The gear's sheet (proposal_ux §4.7; the owner's of 11-05): whom the main agent may ask, Who runs on what (each
-    // agent's and team's models in this chat), then the seat.
+    // agent's models in this chat), then the seat.
     const footRows = mk("div", { class: "sd-foot-rows" });
     const runsSlot = mk("div", { class: "sd-runs-on hidden" });
     const seats = mk("div", { class: "sd-seats", role: "group", "aria-label": "Who your agent may use, and what this chat's agents run on" },
@@ -480,11 +449,11 @@ export function createSideView(io, o = {}) {
     el.replaceChildren(mk("div", { class: "sd-main" }, mk("aside", { class: "sd-list", "aria-label": "Everyone working for this chat" }, listHead, newBtn, groups, listFoot), pane));
     // The sheet's foot: back to Library's for all of it, and where Library's are set.
     const gearReset = mk("button", { class: "inst-btn sd-gear-reset", type: "button", title: "Drop everything this chat sets for its agents: Library's settings hold again", onclick: () => io.resetAgents?.() }, "Reset all for this chat");
-    const gearLibrary = mk("button", { class: "inst-btn sd-gear-lib", type: "button", title: `The defaults every chat starts from: ${agentsPage(state.config)}`, onclick: () => { ui.sheet?.close(); io.openLibrary?.(); } }, "Edit defaults in Library");
+    const gearLibrary = mk("button", { class: "inst-btn sd-gear-lib", type: "button", title: `The defaults every chat starts from: ${AGENTS_PAGE}`, onclick: () => { ui.sheet?.close(); io.openLibrary?.(); } }, "Edit defaults in Library");
     const gearDone = mk("button", { class: "inst-btn is-primary sd-gear-done", type: "button", onclick: () => ui.sheet?.close() }, "Done");
     const gearFoot = mk("div", { class: "sd-gear-foot" }, gearReset, ...(io.openLibrary ? [gearLibrary] : []), mk("span", { class: "sd-gear-gap" }), gearDone);
     ui = {
-      models, atts, task, enhance, enhanceWord, send, agent, agentIc, agentName, how, chips, sees, may, answer, effort, more, shorts, whoCards, whoLib, notes, enhanced, freshEl, leadEl, listTitle, listSumEl, groups, newBtn,
+      models, atts, task, enhance, enhanceWord, send, agent, agentIc, agentName, chips, sees, may, answer, effort, more, shorts, whoCards, whoLib, notes, enhanced, freshEl, leadEl, listTitle, listSumEl, groups, newBtn,
       threadsWords, threadEl, threadHead, scroll, asks, footSlot, pane, pool, seats, seatBack, seatFrom, seatCount, seatFill, seatMeter, seatsKey: "",
       listFoot, footMarks, footWhose, footMeter, footFill, footCount,
       gear, barGear, gearFoot, gearReset, sheet: /** @type {{ close: () => void } | null} */ (null), sheetFor: "",
@@ -504,7 +473,7 @@ export function createSideView(io, o = {}) {
     ui.sheet = (o.sheet || sheet)({
       label: GEAR_TITLE,
       class: "sd-gear-sheet",
-      head: mk("div", { class: "sd-gear-head" }, mk("b", { class: "sd-gear-title" }, GEAR_TITLE), mk("p", { class: "sd-gear-line" }, teamsOn(state.config) ? GEAR_LINE : GEAR_LINE_ALONE)),
+      head: mk("div", { class: "sd-gear-head" }, mk("b", { class: "sd-gear-title" }, GEAR_TITLE), mk("p", { class: "sd-gear-line" }, GEAR_LINE)),
       body: ui.seats,
       foot: ui.gearFoot,
       onClose: () => {
@@ -585,21 +554,13 @@ export function createSideView(io, o = {}) {
       { type: "check", label: "Tell your agent it began", desc: c.deliver ? "It hears the task at once, and leaves that work to this one" : needs, checked: c.inform, disabled: !c.deliver, onClick: () => choose({ inform: !c.inform }) },
     ], { anchor, align: "end", width: 340 });
   }
-  /** The teams Start… offers: none in a team's own chat, which sends no team of its own. */
-  const teamsHere = () => (io.teams && !io.teams.home() ? [] : io.teamsList?.() || []);
-  /** The team the draft picked, where it is still one; else null. @param {ReturnType<typeof stateOf>} st */
-  const teamOf = (st) => {
-    const key = st.draft?.team;
-    return key ? teamsHere().find((t) => t.key === key) || null : null;
-  };
   /**
    * Who gets the words (U12-D6; one kind of agent, HarnessV4_OneAgent_Plan OA1): the agents, one list (the owner's word
-   * of 10-24), then the teams, each with its crown. The box's @ chip.
+   * of 10-24). The box's @ chip.
    * @param {any} anchor
    */
   function openCards(anchor) {
     const draft = draftOf(stateOf(chat));
-    const teams = teamsHere();
     const by = new Map(cardGroups(io.cards()).map((g) => [g.id, g]));
     /** @param {"agents"} id */
     const section = (id) => {
@@ -607,16 +568,11 @@ export function createSideView(io, o = {}) {
       if (!g) return [];
       return [{ type: "label", label: g.title },
         // The agent already chosen stays on its start: picked again, nothing changes.
-        ...g.cards.map((c) => ({ type: "radio", label: c.name, desc: c.goodFor, icon: cardIcon(c), tone: GROUP_TONES[id], checked: !draft.team && draft.tag === c.tag, onClick: () => { if (draft.team || draft.tag !== c.tag) pick(null, c.tag); } }))];
+        ...g.cards.map((c) => ({ type: "radio", label: c.name, desc: c.goodFor, icon: cardIcon(c), tone: GROUP_TONES[id], checked: draft.tag === c.tag, onClick: () => { if (draft.tag !== c.tag) pick(null, c.tag); } }))];
     };
-    /** @param {any} t */
-    const team = (t) => ({ type: "radio", label: t.name, desc: t.line || "", icon: "crown", tone: GROUP_TONES.teams, checked: draft.team === t.key, onClick: () => pickTeam(t.key) });
-    openMenu([
-      ...section("agents"),
-      ...(teams.length ? [{ type: "label", label: "Teams: a lead and its workers" }, ...teams.map(team)] : []),
-    ], { anchor, width: 360 });
+    openMenu(section("agents"), { anchor, width: 360 });
   }
-  /** The session's agents by what they need of you, the coding agents' own among them, and the teams (U13-D5). */
+  /** The session's agents by what they need of you, the coding agents' own among them, and the flows (U13-D5). */
   const groups = () => withTeams(sideGroups(io.rows(), io.own()), io.teams?.items() || [], (r) => String(r.id));
   /**
    * A row's words: one of the coding agents' own says its calls and its time, any other its cost.
@@ -642,14 +598,13 @@ export function createSideView(io, o = {}) {
         ...g.entries.map((e) => {
           if ("item" in e) {
             const x = e.item;
-            return { type: "radio", label: `${x.name}: ${x.task}`, icon: (x.look || leadLook(x.key)).icon, desc: [x.tag, x.fact].join(" · "), checked: st.open === x.id, onClick: () => open(x.id) };
+            return { type: "radio", label: `${x.name}: ${x.task}`, icon: x.look.icon, desc: [x.tag, x.fact].join(" · "), checked: st.open === x.id, onClick: () => open(x.id) };
           }
           const r = e.row;
           const w = wordsOf(r, t);
           return { type: "radio", label: `${w.name}: ${w.task}`, icon: rowIcon(r), desc: [whoTag(r), w.fact, w.where, w.right].filter(Boolean).join(" · "), checked: st.open === r.id, onClick: () => open(r.id) };
         })]),
-      ...(io.teams?.home() ? [{ type: "separator" }, { type: "radio", label: "Teams", icon: "users", desc: TEAMS_ROW, checked: st.open === TEAM_HOME, onClick: () => open(TEAM_HOME) }] : []),
-      ...(io.teams?.flows?.() ? [{ type: "radio", label: "Flows", icon: "waypoints", desc: flowsRow(), checked: st.open === FLOW_HOME, onClick: () => open(FLOW_HOME) }] : []),
+      ...(io.teams?.flows?.() ? [{ type: "separator" }, { type: "radio", label: "Flows", icon: "waypoints", desc: FLOWS_ROW, checked: st.open === FLOW_HOME, onClick: () => open(FLOW_HOME) }] : []),
       ...(work ? [{ type: "radio", label: WORK_ROW, icon: "waypoints", desc: work.words, checked: st.open === WORK_ITEM, onClick: () => open(WORK_ITEM) }] : []),
       ...(started ? [{ type: "separator" }, { label: started.words, icon: "messagesSquare", desc: started.title, onClick: () => io.openChatThreads?.() }] : []),
     ], { anchor, width: 360 });
@@ -675,60 +630,19 @@ export function createSideView(io, o = {}) {
     paintFresh();
     ui?.task.focus?.();
   };
-  /** A team picked in Who (U13 W3): the box's words go to its Brief, which its two ways open. @param {string} key */
-  const pickTeam = (key) => {
-    const st = stateOf(chat);
-    st.draft = { ...draftOf(st), team: key };
-    pressed = false;
-    paintFresh();
-    ui?.task.focus?.();
-  };
-  /** A team's Brief, opened on a way with the box's words: Send there starts it. @param {any} team @param {"side" | "charge"} way */
-  const briefOf = (team, way) => {
-    const ask = String(ui?.task.value || "").trim();
-    io.brief?.({ team: team.key, way, ...(ask ? { ask } : {}) });
-  };
-
   // ---- the new thread ---------------------------------------------------------------------------------------------------
   const syncBox = () => {
     const st = stateOf(chat);
     const c = resolved(st);
     const empty = !String(ui.task.value || "").trim();
-    // A team: Send opens its Brief on its usual way, the box's words in it; nothing starts here.
-    const team = teamOf(st);
-    const stop = team ? "" : c ? lineStop(c, io.facts()) : "";
-    ui.send.toggleAttribute("disabled", empty || launching || enhancing || (!c && !team) || !!stop);
-    ui.send.setAttribute("title", team ? "Open its Brief (Enter): Send there starts it" : "Send (Enter)");
+    const stop = c ? lineStop(c, io.facts()) : "";
+    ui.send.toggleAttribute("disabled", empty || launching || enhancing || !c || !!stop);
+    ui.send.setAttribute("title", "Send (Enter)");
     ui.enhance.toggleAttribute("disabled", empty || launching || enhancing);
     ui.enhance.classList.toggle("busy", enhancing);
     ui.enhanceWord.replaceChildren(enhancing ? "Enhancing" : "Enhance");
     ui.enhance.setAttribute("title", enhanceWords(io.cache()));
     ui.task.readOnly = enhancing || launching;
-  };
-
-  /**
-   * What a team picked in Start… runs on, as its Brief opens on it (the owner's 10-21: they forgot the Brief picks its
-   * models): read once for its own models and its last picks, the notes painted again once it is — for the chat on
-   * screen, whose session it is read for (the copies hunt of 10-23: another chat's note stood in this one's). Null until then.
-   * @param {any} team
-   */
-  const teamNote = (team) => {
-    const picks = io.lastPicks?.(team.key) || null;
-    const key = JSON.stringify([chat?.chainId || "", team.key, team.leadModels || team.leadModel || null, team.models || null, picks?.model || "", picks?.workers || ""]);
-    if (teamOn.key !== key && io.runsOn) {
-      teamOn = { key, on: null, done: false };
-      void io.runsOn(team.key, { model: picks?.model || "", workers: picks?.workers || "" }).then((on) => {
-        if (teamOn.key !== key) return;
-        teamOn = { key, on, done: true };
-        if (chat && ui && stateOf(chat).open === NEW) paintNotes();
-      });
-    }
-    const on = teamOn.key === key ? teamOn.on : null;
-    if (!on) return null;
-    // This chat's list as it holds one: none, and its crew runs on each card's, else its lead's (lib/side.js `teamLine`).
-    const seats = io.seats?.() || [];
-    return mk("p", { class: "sd-note sd-team-line", "data-key": "team" }, glyph("crown", "sd-team-line-ic"),
-      mk("span", {}, teamLine({ team, on, picks, seats })));
   };
 
   /** The notes over the box: why it does not go yet, a model that cannot run it, the price where none was chosen. */
@@ -737,13 +651,7 @@ export function createSideView(io, o = {}) {
     const c = resolved(st);
     /** @type {any[]} */
     const out = [];
-    const team = teamOf(st);
-    if (team) {
-      const line = teamNote(team);
-      if (line) out.push(line);
-      out.push(mk("p", { class: "sd-note", "data-key": "brief" }, TEAM_BRIEF));
-    }
-    else if (c) {
+    if (c) {
       const stop = lineStop(c, io.facts());
       if (stop) out.push(mk("p", { class: `sd-note is-stop${pressed ? " is-pressed" : ""}`, "data-key": "stop" }, stop));
       const problem = c.model ? problems.get(c.model) : null;
@@ -792,10 +700,9 @@ export function createSideView(io, o = {}) {
   /**
    * A card of Who: its glyph on a tile, its name, what it is for (the whole on hover), a tick where it is the one chosen.
    * @param {string} key @param {string} icon @param {string} name @param {string} line @param {boolean} on @param {() => void} onclick
-   * @param {boolean} [team] a team's, its crown
    */
-  const whoCard = (key, icon, name, line, on, onclick, team = false) =>
-    mk("button", { class: `sd-who-card${on ? " is-on" : ""}${team ? " is-team" : ""}`, type: "button", role: "radio", "aria-checked": on ? "true" : "false", "data-key": key, ...(line ? { title: `${name}: ${line}` } : {}), onclick },
+  const whoCard = (key, icon, name, line, on, onclick) =>
+    mk("button", { class: `sd-who-card${on ? " is-on" : ""}`, type: "button", role: "radio", "aria-checked": on ? "true" : "false", "data-key": key, ...(line ? { title: `${name}: ${line}` } : {}), onclick },
       glyph(icon, "sd-who-ic"),
       mk("span", { class: "sd-who-name" }, name),
       line ? mk("span", { class: "sd-who-desc" }, line) : null,
@@ -828,12 +735,11 @@ export function createSideView(io, o = {}) {
     }
     const draft = draftOf(st);
     const f = io.facts();
-    const team = teamOf(st);
     // The quick starts (U13 W3): a tile chosen again lets go, and Start… is back on asking.
     const asking = shortcuts().find((s) => s.id === BTW_START) || null;
     keepingFocus(ui.shorts, () => drawIn(ui.shorts,
       quickStarts(shortcuts()).map((s) => {
-        const on = !team && draft.start === s.id;
+        const on = draft.start === s.id;
         return mk("button", {
           class: `sd-short${on ? " is-on" : ""}`, type: "button", role: "radio", "aria-checked": on ? "true" : "false", "data-key": s.id,
           ...(s.task ? { title: `${s.name}: its question goes in the box, to send or change` } : {}),
@@ -842,39 +748,22 @@ export function createSideView(io, o = {}) {
           glyph(START_ICONS[s.id] || cardIcon(io.cards().find((c) => c.tag === s.tag)), "sd-short-ic"),
           mk("span", { class: "sd-short-text" }, mk("span", { class: "sd-short-name" }, s.name), mk("span", { class: "sd-short-sub" }, s.sub)));
       })));
-    // Who: every saved agent, then the teams, as the @ chip lists them; a card picked is the chip's pick, the one chosen
-    // ringed and ticked.
-    keepingFocus(ui.whoCards, () => drawIn(ui.whoCards, [
-      ...cardGroups(io.cards()).flatMap((g) => g.cards).map((c) => whoCard(`agent ${c.tag}`, cardIcon(c), c.name, c.goodFor, !team && draft.tag === c.tag, () => { if (team || draft.tag !== c.tag) pick(null, c.tag); })),
-      ...teamsHere().map((t) => whoCard(`team ${t.key}`, "crown", t.name, t.line || "", draft.team === t.key, () => pickTeam(t.key), true)),
-    ]));
+    // Who: every saved agent, as the @ chip lists them; a card picked is the chip's pick, the one chosen ringed and
+    // ticked.
+    keepingFocus(ui.whoCards, () => drawIn(ui.whoCards,
+      cardGroups(io.cards()).flatMap((g) => g.cards).map((c) => whoCard(`agent ${c.tag}`, cardIcon(c), c.name, c.goodFor, draft.tag === c.tag, () => { if (draft.tag !== c.tag) pick(null, c.tag); }))));
     if (ui.whoLib) {
-      ui.whoLib.replaceChildren(`${agentsLabel(state.config)} in Library`);
-      ui.whoLib.setAttribute("title", `Where they are saved and changed: ${agentsPage(state.config)}`);
+      ui.whoLib.replaceChildren(`${AGENTS_LABEL} in Library`);
+      ui.whoLib.setAttribute("title", `Where they are saved and changed: ${AGENTS_PAGE}`);
     }
     const c = resolved(st);
-    ui.chips.classList.toggle("hidden", !!team);
-    ui.enhance.classList.toggle("hidden", !!team);
-    ui.agent.classList.toggle("is-team", !!team);
-    if (team) {
-      // A team (U13 W3): its crown and name, and its two ways — each opens its Brief, the usual one ringed. In
-      // charge's tip is the team's: one that changes no file says what the server holds the chat to (d-side, 11-12).
-      setHtml(ui.agentIc, ICONS.crown);
-      ui.agentName.replaceChildren(team.name);
-      ui.task.setAttribute("placeholder", `Tell ${possessive(team.name)} lead what the team is to do`);
-      const usual = usualWay(team);
-      ui.how.setAttribute("role", "group");
-      keepingFocus(ui.how, () => drawIn(ui.how, (/** @type {const} */ (["side", "charge"])).map((way) =>
-        mk("button", { class: `sd-way${way === usual ? " is-usual" : ""}`, type: "button", "data-key": way, title: `${way === "charge" ? chargeWords(team).short : WAYS[way].short} Opens its Brief; Send there starts it`, onclick: () => briefOf(team, way) },
-          glyph(way === "side" ? "columns2" : "crown", "sd-way-ic"), `${WAYS[way].label}…`))));
-    } else if (c) {
+    if (c) {
       const w = lineParts(c, f);
       const card = io.cards().find((x) => x.tag === c.tag);
       setHtml(ui.agentIc, /** @type {any} */ (ICONS)[cardIcon(card)] || ICONS.bot);
       ui.agentName.replaceChildren(w.who);
       ui.task.setAttribute("placeholder", `Tell ${c.name} what you need`);
       // One kind of agent (OA1): it may do what its card's level lets it, the May chip lowering it.
-      drawIn(ui.how, []);
       ui.sees.words.replaceChildren(w.sees);
       ui.may.words.replaceChildren(w.may);
       ui.may.el.setAttribute("title", "What it may do: only lower than its card");
@@ -927,12 +816,6 @@ export function createSideView(io, o = {}) {
     const mine = chat;
     const text = String(ui.task.value || "").trim();
     const c = resolved(st);
-    // A team starts from its Brief: Send opens it on its usual way, the words in it.
-    const team = teamOf(st);
-    if (team) {
-      if (text) briefOf(team, usualWay(team));
-      return;
-    }
     if (!text || launching || enhancing || !c) return;
     if (lineStop(c, io.facts())) {
       pressed = true;
@@ -1102,14 +985,13 @@ export function createSideView(io, o = {}) {
      */
     const barsEl = (bars) => (bars?.length ? mk("span", { class: `sd-bars${bars.length > DENSE_BARS ? " is-dense" : ""}`, "aria-hidden": "true" }, ...bars.map((b) => mk("i", { class: `is-${b}` }))) : null);
     /**
-     * A team's row (U13-D5), as an agent's: its lead's glyph in its team's colour with its state in the corner, what it
-     * was asked; under it the team, how it works for the chat and its state. Its crew under it. A flow's says its tag
-     * alone for its name, its steps' bars under it.
+     * A flow's row (HarnessV4_Flow_Plan F5), as an agent's: its glyph in its colour with its state in the corner, its tag
+     * for its name, its state, its steps' bars under it; its boxes at work under it.
      * @param {import("../lib/side.js").TeamItem} x
      */
     const teamEl = (x) => {
       const on = st.open === x.id;
-      const look = x.look || leadLook(x.key);
+      const look = x.look;
       const badge = rowBadge(x.tone);
       return [
         keepNode(`team ${x.id}`, "button", { class: `sd-row sd-team-row is-${x.way}${x.group === "done" ? " is-done" : ""}${on ? " is-on" : ""}`, type: "button", "data-id": x.id, "aria-current": on ? "true" : "false", title: `${x.name}: ${x.task}` }, () => open(x.id),
@@ -1119,13 +1001,12 @@ export function createSideView(io, o = {}) {
             mk("span", { class: "sd-row-text" },
               mk("span", { class: "sd-row-top" }, mk("span", { class: "sd-row-task" }, x.task || x.name)),
               mk("span", { class: "sd-row-meta" },
-                x.task && x.way !== "flow" ? mk("span", { class: "sd-row-name" }, x.name) : null,
                 mk("span", { class: `sd-row-tag is-${x.way}` }, x.tag),
                 mk("span", { class: `sd-row-fact is-${x.tone}` }, mk("span", { class: "sd-row-fact-words" }, x.fact))),
               barsEl(x.bars)),
           ],
           () => dropOf({ kind: "item", item: x })),
-        ...x.crew.map((c) => keepNode(`crew ${x.id} ${c.id}`, "button", { class: `sd-row sd-crew-row${st.open === c.id ? " is-on" : ""}`, type: "button", "data-id": c.id, title: c.thread ? `${c.name}: its thread` : `${c.name}: its team's board` }, () => open(c.thread ? c.id : x.id),
+        ...x.crew.map((c) => keepNode(`crew ${x.id} ${c.id}`, "button", { class: `sd-row sd-crew-row${st.open === c.id ? " is-on" : ""}`, type: "button", "data-id": c.id, title: c.thread ? `${c.name}: its thread` : `${c.name}: its flow` }, () => open(c.thread ? c.id : x.id),
           [look.tone, c.icon, c.name, c.tone, c.fact],
           () => [
             mk("span", { class: `sd-av is-crew t-${look.tone}`, html: /** @type {any} */ (ICONS)[c.icon] || ICONS.bot }),
@@ -1150,21 +1031,19 @@ export function createSideView(io, o = {}) {
             mk("span", { class: "sd-row-meta" }, mk("span", { class: `sd-row-fact${f.tone ? ` is-${f.tone}` : ""}` }, f.words)),
             barsEl(f.bars)),
         ]);
-    const homeEl = io.teams?.home() ? footEl({ key: "teams", id: TEAM_HOME, icon: "users", name: "Teams", words: TEAMS_ROW }) : null;
     // The Flows row (HarnessV4_Flow_Plan F5, F6): a flow drawn by hand or from a saved one, and the saved flows.
-    const flowsEl = io.teams?.flows?.() ? footEl({ key: "flows", id: FLOW_HOME, cls: "sd-flows-row", icon: "waypoints", name: "Flows", words: flowsRow() }) : null;
+    const flowsEl = io.teams?.flows?.() ? footEl({ key: "flows", id: FLOW_HOME, cls: "sd-flows-row", icon: "waypoints", name: "Flows", words: FLOWS_ROW }) : null;
     // Your agent's own work, drawn as a flow (HarnessV4_OneAgent_Plan L47): first at the foot, while it sent any, its
     // state in its glyph's corner and its steps' bars under it.
     const work = io.teams?.work?.() || null;
     const workEl = work
       ? footEl({ key: "work", id: WORK_ITEM, cls: "sd-work-row", icon: "waypoints", name: WORK_ROW, words: work.words, tone: work.tone, title: `${WORK_ROW}: ${work.words}`, badge: rowBadge(work.tone), bars: work.bars })
       : null;
-    const flowsShown = !!(workEl || flowsEl);
-    const feetTitle = homeEl && flowsShown ? "Teams and flows" : homeEl ? "Teams" : flowsShown ? "Flows" : "";
-    // Under a head of their own, as a part's (the owner's of 12-04): what your agent sent in steps, teams and flows.
+    const feetTitle = workEl || flowsEl ? "Flows" : "";
+    // Under a head of their own, as a part's (the owner's of 12-04): what your agent sent in steps, and the flows.
     const feetHead = feetTitle ? keepNode("head feet", "div", { class: "sd-group is-feet", role: "heading", "aria-level": "3" }, null, [feetTitle], () => [mk("span", { class: "sd-group-title" }, feetTitle)]) : null;
-    const feet = [...(feetHead ? [feetHead] : []), ...(workEl ? [workEl] : []), ...(homeEl ? [homeEl] : []), ...(flowsEl ? [flowsEl] : [])];
-    const footWords = () => (st.open === TEAM_HOME ? "Teams" : st.open === FLOW_HOME ? "Flows" : st.open === WORK_ITEM ? WORK_ROW : "");
+    const feet = [...(feetHead ? [feetHead] : []), ...(workEl ? [workEl] : []), ...(flowsEl ? [flowsEl] : [])];
+    const footWords = () => (st.open === FLOW_HOME ? "Flows" : st.open === WORK_ITEM ? WORK_ROW : "");
     // The threads this chat started, in a quiet line that opens their pane: no row, as each is a chat of its own.
     const started = chatThreadsLine();
     const startedEl = started
@@ -1181,8 +1060,8 @@ export function createSideView(io, o = {}) {
       return;
     }
     keepingFocus(ui.groups, () => place(ui.groups, [...all.flatMap((g) => {
-      // Past the newest done — agents, teams and flows alike, by when each began — the rest fold under Earlier,
-      // unfolded while the open thread, or a crew line of a team among them, is there.
+      // Past the newest done — agents and flows alike, by when each began — the rest fold under Earlier, unfolded while
+      // the open thread, or a line of a flow's box among them, is there.
       const older = g.id === "done" ? g.entries.length - DONE_SHOWN : 0;
       const opens = (/** @type {(typeof g.entries)[number]} */ e) => ("item" in e ? e.item.id === st.open || e.item.crew.some((c) => c.id === st.open) : e.row.id === st.open);
       const holdsOpen = older > 0 && g.entries.slice(DONE_SHOWN).some(opens);
@@ -1215,7 +1094,7 @@ export function createSideView(io, o = {}) {
     const a = io.mayAsk?.() || null;
     const par = a ? io.chatParallel?.() || null : null;
     // The chat in the key: a row drawn for one chat never stands, with its writes, in another's (the review of 9355b6724).
-    const key = JSON.stringify(a && [chat?.chainId || null, a.tags, a.sub, a.own, a.off, a.teams || [], a.cards.map((c) => [c.tag, c.name]), !!par]);
+    const key = JSON.stringify(a && [chat?.chainId || null, a.tags, a.sub, a.own, a.off, a.cards.map((c) => [c.tag, c.name]), !!par]);
     if (key === ui.footKey) return;
     ui.footKey = key;
     ui.footRows.classList.toggle("hidden", !a);
@@ -1246,19 +1125,21 @@ export function createSideView(io, o = {}) {
     for (const g of [ui.gear, ui.barGear]) {
       g.classList.toggle("hidden", !any);
       g.classList.toggle("is-own", own);
-      g.setAttribute("title", own ? `${gearTip()}. Some are this chat's own` : gearTip());
+      g.setAttribute("title", own ? `${GEAR_TIP}. Some are this chat's own` : GEAR_TIP);
     }
     ui.gearReset.classList.toggle("hidden", !own || !io.resetAgents);
     if (!any && ui.sheet) ui.sheet.close();
     ui.listFoot.classList.toggle("hidden", !p);
     if (!p) return;
     const f = io.facts();
-    const key = JSON.stringify([p.rows ?? null, p.source, p.main, f.seats ?? null]);
+    const metaName = p.meta?.name || "";
+    const key = JSON.stringify([p.rows ?? null, p.source, p.main, metaName, f.seats ?? null]);
     if (key === ui.seatsKey) return;
     ui.seatsKey = key;
-    const from = seatsFrom(p.source);
+    const from = seatsFrom(p.source, metaName);
+    const backTip = metaName ? `Drop this chat's all-workers override: ${metaName}'s worker settings hold again` : SEATS_BACK;
     drawIn(ui.seatBack, from.own
-      ? [mk("button", { class: "inst-link sd-seat-default", type: "button", title: SEATS_BACK, onclick: () => io.setPool(null) }, "Use the default")]
+      ? [mk("button", { class: "inst-link sd-seat-default", type: "button", title: backTip, onclick: () => io.setPool(null) }, "Use the default")]
       : []);
     drawIn(ui.seatFrom, [from.lead, from.tail].filter((x) => x !== ""));
     const line = seatsLine(f.seats);
@@ -1308,16 +1189,12 @@ export function createSideView(io, o = {}) {
     io.opened?.(row);
   };
 
-  /** The open thread's part, mounted once for it; a team's pane for a team's row; the new thread's pane otherwise. */
+  /** The open thread's part, mounted once for it; the flows' pane for a flow's row; the new thread's pane otherwise. */
   const paintThread = () => {
     const st = stateOf(chat);
     const chain = io.chainId();
     const team = isTeamItem(st.open) && !!io.teams;
     ui.teamBox.classList.toggle("hidden", !team);
-    if (ui.pane_ !== st.open) {
-      ui.pane_ = st.open;
-      io.onPane?.(st.open);
-    }
     if (team && io.teams) {
       ui.freshEl.classList.add("hidden");
       ui.threadEl.classList.add("hidden");
@@ -1365,8 +1242,7 @@ export function createSideView(io, o = {}) {
       shown = { id: st.open, chain, conv, followUp, askKey: null };
       conv.mount(ui.scroll);
     }
-    // A call of its agent that waits for you is answered here: the dock, which asks elsewhere, is not in this tab. A
-    // worker's question to its lead is its lead's (HarnessV3-TaskGraph-v2 TG2-D49).
+    // A call of its agent that waits for you is answered here: the dock, which asks elsewhere, is not in this tab.
     const row = io.rows().find((r) => r.id === st.open) || null;
     const asking = row?.status === "running" ? yourAsk(row.progress) : null;
     const failed = !asking && row && (row.status === "failed" || row.status === "aborted") ? row : null;
@@ -1392,14 +1268,10 @@ export function createSideView(io, o = {}) {
     chat = c;
     if (!chat?.chainId) return;
     if (!ui) build();
-    // Its words as Settings › Experimental's Teams switch has them.
-    const teams = teamsOn(state.config);
-    ui.leadEl.replaceChildren(teams ? LEAD : LEAD_ALONE);
-    ui.listTitle.setAttribute("title", teams ? LIST_LINE : LIST_LINE_ALONE);
     const st = stateOf(chat);
-    // The Teams row's pane while the switch is off — an address, a way into the teams, a pane left on it as the switch
-    // moved — is the new thread's, in List and in Tiles.
-    if (st.open === TEAM_HOME && !teams) st.open = NEW;
+    // A team's pane an older chat kept, or an address named (Teams became orchestrators: the plan's p8), is the new
+    // thread's, in List and in Tiles: the flows' rows alone are the part's.
+    if (isTeamItem(st.open) && st.open !== FLOW_HOME && st.open !== WORK_ITEM && flowOfItem(st.open) === null) st.open = NEW;
     watchRows(io.rows(), st.watch);
     paintSeats();
     paintMode();
@@ -1519,6 +1391,12 @@ export function createSideView(io, o = {}) {
     fresh,
     begin,
     ask,
+    /** Open this chat's Agents in this chat gear sheet (e.g. from the model picker's Workers… button). */
+    openGear() {
+      if (!chat?.chainId) return;
+      if (!ui) build();
+      openGear();
+    },
     /** What the tab says while another view shows; an answer shown beside the chat is opened too. @param {any} c */
     badge(c) {
       if (!c?.chainId) return null;
@@ -1539,7 +1417,7 @@ export function createSideView(io, o = {}) {
     seen(c, id, exchange) {
       if (c?.chainId) stateOf(c).watch.opened.add(exchangeKey(id, exchange));
     },
-    /** What the pane shows for a chat: a thread's id, a team's row's, or "" for the new thread. @param {any} c */
+    /** What the pane shows for a chat: a thread's id, a flow's row's, or "" for the new thread. @param {any} c */
     pane: (c) => (c?.chainId ? stateOf(c).open : ""),
     /** A chat's pane aimed at a row before the tab shows: it paints there when it does. @param {any} c @param {string} id */
     aim(c, id) {

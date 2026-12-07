@@ -376,7 +376,7 @@ describe("TaskGraph: the graph comes back after a summary", () => {
   /** The graph after these calls, each one taken. @param {any[]} calls */
   const graphOf = (calls) =>
     calls.reduce((/** @type {any} */ g, c) => {
-      const r = applyTasks(g, c, { at: 1, crew: "agent" });
+      const r = applyTasks(g, c, { at: 1 });
       assert.ok(r.ok, r.ok ? "" : r.error);
       return r.graph;
     }, null);
@@ -393,7 +393,7 @@ describe("TaskGraph: the graph comes back after a summary", () => {
 
   // (fails before: yes — the block carried no graph: it came back with the files and the plan only)
   test("the block carries the graph after the plan, whole, and its lead names it", () => {
-    const text = /** @type {string} */ (openGraphText(open, "agent"));
+    const text = /** @type {string} */ (openGraphText(open));
     const b = reattachBlock({ files: [], plan: [{ text: "go on", status: "doing" }], graph: text, root: "", rules: [], redact: null, window: 200_000 });
     assert.equal(b.text, `[Filament brought these back after the summary: the plan as it stood, and the task graph as it stood.]\n\n<plan>\n- [doing] go on\n</plan>\n\n<tasks>\n${text}\n</tasks>`);
     assert.equal(b.graph, true);
@@ -408,7 +408,7 @@ describe("TaskGraph: the graph comes back after a summary", () => {
     const on = resolveSettings({}).effective;
     const back = (/** @type {any} */ doc, /** @type {any} */ graph) => backAfterSummary({ doc, turns: [{ n: 1, work: [] }], toTurn: 1, root: "", window: 200_000, graph }).text;
     // The turn it stands for, which filament_recall brings back, the composer says (`withRecall`; the owner's of 11-09, D6).
-    assert.equal(back(on, open), `[Filament brought these back after the summary: the task graph as it stood.]\n\n<tasks>\n${showText(open, "agent")}\n</tasks>`);
+    assert.equal(back(on, open), `[Filament brought these back after the summary: the task graph as it stood.]\n\n<tasks>\n${showText(open)}\n</tasks>`);
     assert.equal(back(on, closed), "", "a closed graph has nothing left to carry");
     assert.equal(back(on, null), "");
   });

@@ -3,7 +3,7 @@
 // `agent/<model>`. The tick is decide → act → observe: one model call per tick, the tools it asked for run in order,
 // their results are appended, and the conversation — the whole state — is resent on the next tick. Budgets are
 // events, never silent stops; a permission or a question pauses the turn and the developer's next message resumes
-// it — except in a team's worker and a sub-agent the developer launched, whose call waits in place for their answer
+// it — except in a sub-agent the developer launched, whose call waits in place for their answer
 // (`asker`, HarnessV3-AtHome P2);
 // a message typed while the loop works is delivered at the next round boundary, never mid-tool. The exceptions to
 // "in order": a reply's consecutive `agent` calls run side by side — each is a whole sub-agent run (subagents.js), and
@@ -13,20 +13,16 @@
 // background sub-agents still run. A round whose provider was busy for a moment is tried again, its waits said on the
 // stream and the record (retry.js, HarnessV3-AtHome AH-F4).
 //
-// A team's lead that reads along with its workers (HarnessV3-TaskGraph-v2 §12) is shown a look at them through the
-// same inbox, behind the reports. Its conversation keeps only the newest (looks.js `tidyLooks`, before each model
-// call): the one before becomes a line, a wait it answered a look with leaves with its answer — the round still
-// counts — and what the turn hands the session holds none.
-//
 // This module is the loop alone: no HTTP, no records. `turn.js` wires it to a request, the run log and the reply.
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { redactSecrets } from "../../core/redact.js";
 import { isMemoryTool, MEMORY_TOOLS_OFF } from "../memory-tools.js";
-import { ASK_TOOL, gate, ruled, isLoopTool, argSummary, shownCommand, shownChange, commandReason, readOnlyRefusal, unattendedAsk, NOBODY_ANSWERS, askOf, askText, plainSleepSeconds, leadAnswerWords, leadQuestionOf, stepsTaskOf, changesOrRuns, changesWhatFailed, ENVELOPE, FOREGROUND_SHELLS, PLAN_HELD, SLEEP_REFUSAL, SLEEP_REFUSAL_REASON, SLEEP_REFUSE_SECONDS, WAIT_DEFAULT_SECONDS, WAIT_MAX_SECONDS } from "./tools.js";
+import { ASK_TOOL, gate, ruled, isLoopTool, argSummary, shownCommand, shownChange, commandReason, readOnlyRefusal, unattendedAsk, NOBODY_ANSWERS, askOf, askText, plainSleepSeconds, stepsTaskOf, changesOrRuns, changesWhatFailed, ENVELOPE, FOREGROUND_SHELLS, SLEEP_REFUSAL, SLEEP_REFUSAL_REASON, SLEEP_REFUSE_SECONDS, WAIT_DEFAULT_SECONDS, WAIT_MAX_SECONDS } from "./tools.js";
 import { dismissAnswer, dismisses, envelopeAnswer, openedText, otherThanDismiss, pictureAnswer, sealedListText, sealedReminder, writesLetter } from "./envelopes.js";
 import { compose, READERS } from "./checkpoint.js";
 import { modeHeardIn, modeToSay } from "../../core/mode-words.js";
+import { metaHeardIn, metaToSay } from "../../core/meta-words.js";
 import { dateToSay } from "../../core/date-words.js";
 import { createQuiet } from "../../core/quiet.js";
 import { switchWords } from "../../core/switch-kind.js";
@@ -39,7 +35,6 @@ import { ARTIFACT, ARTIFACTS_OFF, artifactCall, pinnedFor } from "./artifacts.js
 import { SPACE, SPACE_OFF, spaceRun } from "./space.js";
 import { PRESS_FENCED, PRESS_MOVED, PRESS_READ_ONLY, appToolStandIn, pressFieldsOf, pressSaid, pressStandIn } from "./space-dashboard.js";
 import { spaceFields } from "../../core/space.js";
-import { BESIDE_OFF, BESIDE_TEAM, besideCall } from "./beside-tool.js";
 import { FLOW_NAME, FLOW_OFF, flowCall } from "./flow-tool.js";
 import { THREAD, THREAD_OFF, folderVerdict, sendAskOf, threadAskWords, threadCall } from "./thread-tool.js";
 import { CRAFT_NAME, CRAFT_OFF, craftCall } from "./craft-tool.js";
@@ -58,7 +53,7 @@ import { clearResults } from "../sessions/shapes.js";
 import { KEEP_ROUNDS } from "../../services/session-settings.js";
 import { ruleFor, describeRule, denialText, asItRuns, asksFirst } from "./rules.js";
 import { declinedWords, objectedWords } from "../../core/refusal-words.js";
-import { AGENT_HEAD, FILAMENT_HEAD, LEAD_HEAD, STEERING_HEAD, relayedWords } from "../../core/relay-words.js";
+import { AGENT_HEAD, FILAMENT, FILAMENT_HEAD, LEAD_HEAD, STEERING_HEAD, relayedWords, whoseStop } from "../../core/relay-words.js";
 import { AGENTS_CHAT_THERE, CWD_HERE, ENDED_THERE, NOT_OFFERED_THERE, READ_ONLY_THERE, onMachine, thereForm, thereReply } from "./remote-commands.js";
 import { ANSWERED_THERE } from "./remote-agents.js";
 import { answerWords, askedOf, checkAnswer, lapsedAnswer } from "../../adapters/agents/asks.js";
@@ -79,7 +74,6 @@ import { MCP_DOOR, unwrapDoor } from "../../core/mcp-door.js";
 import { offerText } from "../../services/memory/permissions.js";
 import { RETRY_TRIES, causeOf, withRetries } from "../../core/retry.js";
 import { isFinal } from "../../core/provider-cause.js";
-import { FILAMENT, holdsLook, lookOf, paceWords, tidyLooks, whoseStop, withoutLooks } from "./looks.js";
 import { REPORT_ASK, REPORT_IN, idleAtEndLine, readReport, stepsRefused } from "../../core/task-graph.js";
 import { headChars } from "../../core/text.js";
 import { failureLine, keptRounds, saidOf, worded } from "../../core/failure.js";
@@ -105,16 +99,14 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  * @typedef {{ itemId: number | null, tool: string, shape: string }} Offer  an always-allow offered to the developer
  *   (WP-L) for a call's shape, from its first ask (HarnessV4_Tasks E3): with the inferred permission item a yes
  *   brought to the threshold, which the page's Always allow confirms (HarnessV3-Views V3), or none yet, which it makes
- * @typedef {{ text: string, allow?: boolean, go?: boolean, modeSwitch?: boolean, by?: "lead" | "filament", choice?: string, lapsed?: number }} AskAnswer  the developer's answer to a
+ * @typedef {{ text: string, allow?: boolean, modeSwitch?: boolean, by?: "filament", choice?: string, lapsed?: number }} AskAnswer  the developer's answer to a
  *   worker's waiting call: their words, which run it only with their press (`allow`: never read from the words), or their permission switch (`modeSwitch`, HarnessV3-AtHome AH-F1), which has the
- *   call judged again — or its lead's words (`by`, HarnessV3-TaskGraph-v2 TG2-D41), whose yes is never the developer's
- *   learned one — or Filament's not now, nobody asked: the worker's question to its lead waits (TG2-D49), or nobody
- *   answered its card in its wait, `lapsed` ms (core/card-wait.js). `choice`: the number of
+ *   call judged again — or Filament's no for the developer (`by`): nobody answered its card in its wait, `lapsed` ms (core/card-wait.js). `choice`: the number of
  *   the choice, from 1, that answers a question another machine's chat asks (the s-asks hunt's), its words the choice's
  */
 /**
- * @typedef {object} AskedCall  a call that waits in place for the developer — a team's worker's (HarnessV3-AtHome P2),
- *   or a sub-agent's they launched themselves — as its asker holds it and the page shows it
+ * @typedef {object} AskedCall  a call that waits in place for the developer — a sub-agent's they launched themselves
+ *   (HarnessV3-AtHome P2) — as its asker holds it and the page shows it
  * @property {string} tool
  * @property {string} args  its arguments on one line, cut (`argSummary`)
  * @property {string} question  the words it asks in, for a client that draws no card
@@ -175,8 +167,6 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  *   would keep of the command that asks (d-allow), as the page and a reload read it
  * @property {string} [reason]  why a permission asks, apart from its command: the card says it beside the command
  *   (HarnessV3-Views V6-9)
- * @property {boolean} [supervise]  the turn's lead read along with its workers: its resume keeps that, as it keeps its
- *   tools and prompt (HarnessV3-TaskGraph-v2 TG2-D21)
  * @property {string} [model]  the model its replies were written on, as sent, and `upstream` the provider its route sent
  *   them to: a resume on another model, or on the same through another provider, leaves their thinking out (turn.js)
  * @property {string | null} [upstream]
@@ -243,6 +233,8 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  * @property {readonly any[]} [tools]  the frozen toolset for this configuration, where `profile` is not given
  * @property {() => PermissionMode} modeNow  the permission mode in force, asked at each call (HarnessV3-AtHome AH-F1):
  *   the mode the request fixed, else the session's as it stands — a switch reaches the next call, a resume's included
+ * @property {string} [metaContext]  the active orchestrator preset's standing block (core/meta-words.js `metaContextText`),
+ *   or "" for a plain chat — told at turn-start whenever the conversation last said otherwise, never in the system prompt
  * @property {number} [quietSteps]  steps in a row with no words to the person before the agent is asked to say where
  *   things stand (core/quiet.js, agentLoop.quietSteps); 0 or none: never, as for a sub-agent
  * @property {string} [startedOn]  the day the system prompt's Environment section states (YYYY-MM-DD), where it states
@@ -286,7 +278,7 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  *   batch's later steps judged on the page each acts on, as its call was (HarnessV4_Browser_Plan BR2); `remote`,
  *   bash_background's start on another machine (`machines`); `ask`, an MCP tool's server's question put on its call's
  *   card (`answerCard`, g-asks)
- * @property {{ apply: (input: any) => { ok: true, text: string, view: any, changed: boolean, media?: any[], more?: Promise<string> } | { ok: false, error: string }, open: () => string | null, hasOpen?: (() => boolean) | null, checklistOpen?: (() => number) | null, begin?: (() => string | null) | null, nudges?: (() => string | null) | null, where?: ((o?: { back?: boolean }) => string | null) | null, onTask?: (() => string | null) | null, ownWork?: (() => string | null) | null, outside?: ((file: string, folder: string) => { path: string, tasks: { id: string, name: string, writes: string[] }[] } | null) | null, soFar?: ((input: any) => Promise<string | null>) | null, plan?: ((items: { text: string, status: string }[], task?: string) => { text: string, view: any, changed: boolean, more?: Promise<string> }) | null, stepsRefusal?: ((task: string) => string | null) | null, idleAtEnd?: (() => { id: string, name: string }[]) | null, idleAtEndSaid?: ((ids: readonly string[]) => void) | null } | null} [graph]
+ * @property {{ apply: (input: any) => { ok: true, text: string, view: any, changed: boolean, media?: any[], more?: Promise<string> } | { ok: false, error: string }, open: () => string | null, hasOpen?: (() => boolean) | null, checklistOpen?: (() => number) | null, begin?: (() => string | null) | null, nudges?: (() => string | null) | null, where?: ((o?: { back?: boolean }) => string | null) | null, onTask?: (() => string | null) | null, ownWork?: (() => string | null) | null, outside?: ((file: string, folder: string) => { path: string, tasks: { id: string, name: string, writes: string[] }[] } | null) | null, plan?: ((items: { text: string, status: string }[], task?: string) => { text: string, view: any, changed: boolean, more?: Promise<string> }) | null, stepsRefusal?: ((task: string) => string | null) | null, idleAtEnd?: (() => { id: string, name: string }[]) | null, idleAtEndSaid?: ((ids: readonly string[]) => void) | null } | null} [graph]
  *   the session's task graph (HarnessV3-TaskGraph), behind the `tasks` tool: `apply` runs one
  *   call against it and keeps what changed — the words the model reads, the view the page draws, or the refusal's
  *   words, and `more`, what git read of what its done tasks changed (E41 P2 case 11), to wait for — `open` is the graph
@@ -297,7 +289,7 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  *   with none), and `ownWork` the agent's own running tasks, which a wait with no sub-agent running names (E41 P5's
  *   measure; null with none); `plan` puts the agent's checklist on it, and `stepsRefusal` says why a checklist may not
  *   name a task as the one its items are the steps of (null where it may), and `checklistOpen` counts its items doing
- *   or pending as the graph keeps them (task-graph.js `checklistOpen`), all three null for a lead's; `idleAtEnd` names the
+ *   or pending as the graph keeps them (task-graph.js `checklistOpen`); `idleAtEnd` names the
  *   tasks of its own its turn ending now would leave running with nothing at work on them, none told so before, and
  *   `idleAtEndSaid` says its line goes on the next request, whose coming back whole marks them told (task-graph.js
  *   `idleAtEnd`, TE-07), null for a lead's too; null when it is off
@@ -308,8 +300,6 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  *   none, and `artifact` is not offered
  * @property {import("./space.js").SpaceAt | null} [space]  where this run's calls to its project's Space stand
  *   (proposal_ux §4.14) — null for a chat of no project, and `space` is not offered
- * @property {import("./beside-tool.js").BesideAt | null} [beside]  where this run's calls to fire teams beside its chat
- *   stand (team_v2_plan §5.5) — null where it fires none, and `team` is not offered
  * @property {import("./flow-tool.js").FlowAt | null} [flow]  where this run's calls to draw a flow beside its chat stand
  *   (HarnessV4_OneAgent_Plan OA3) — null where it draws none, and `flow` is not offered
  * @property {import("./thread-tool.js").ThreadAt | null} [thread]  where this run's calls to start a thread of its chat
@@ -324,11 +314,10 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  * @property {((signal: AbortSignal | null) => Promise<{ ok: true, text: string } | { ok: false, error: string }>) | null} [runCheck]
  *   a sub-agent that only reads: its run of the check of the graph task it looks at, in a copy of the folder
  *   (agent/run-check.js, x20) — null where it holds none, and `run_check` is not offered
- * @property {{ page: () => string, allowed: (site: string) => boolean, allow: (site: string, lead?: boolean) => void, team?: import("../browser/registry.js").TeamOf | null } | null} [browser]
+ * @property {{ page: () => string, allowed: (site: string) => boolean, allow: (site: string) => void } | null} [browser]
  *   the chat's browser while `browser` is offered (HarnessV4_Browser_Plan BR2): the page it shows now, which the rules
- *   and the gate read, and the sites this agent may act on — those the developer said yes to for this chat (BR-D6), and
- *   a team's worker's (`team`, which its question names) those its lead said yes to for its team; `allow` keeps a yes,
- *   `lead` a lead's — null where it is not
+ *   and the gate read, and the sites this agent may act on — those the developer said yes to for this chat (BR-D6); `allow`
+ *   keeps a yes — null where it is not
  * @property {((paths: string[], question: string, opts: { root: string, signal?: AbortSignal | null }) => Promise<{ text: string, requestId: string | null }>) | null} delegateRead
  *   the cheap-model reader behind `delegate_read`, or null when it is not offered; `signal` is the round's cut (the
  *   client's hang-up and the developer's stop), so a Stop ends the reader's call too
@@ -382,7 +371,6 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  * @property {(() => { id: string, command: string }[]) | null} [shellsWaited]  the agent's own background commands that
  *   still run: its wait waits for them as for its sub-agents, their ends coming in by `shellDue` (the gap of 11-10, f6's
  *   follow-up: with only `npm install` running, a wait answered at once that nothing ran)
- * @property {boolean} [lead]  the turn is a team's lead's: its checkpoints are a lead's (checkpoint.js `READERS`)
  * @property {(() => { id: string, command: string }[]) | null} [shellsRunning]  a sub-agent's own background commands
  *   that still run: said once each as its turn would end (`shellsReminder`, the friction of 11-09), since their ends go
  *   to whoever launched it once its run is over — null for an agent whose chat a command's end wakes
@@ -394,14 +382,14 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  *   the conversation it copies, not by the newest request's count, rounds behind it. `work`: the turn's work as the
  *   session would keep it were the turn to end now (`workSoFar`), what a switch of the chat's model to another engine
  *   weighs the running turn at (the owner's of 12-05)
- * @property {false | import("./tools.js").Unanswered} [unattended]  a sub-agent's run, a team's worker's, or that
- *   of an agent that started by itself: nobody can answer,
+ * @property {false | import("./tools.js").Unanswered} [unattended]  a sub-agent's run, or that of an agent that
+ *   started by itself: nobody can answer,
  *   so a call the gate or a rule would ask about is refused in words instead of pausing — unless `asker` can answer
  * @property {{ start: (about: import("../../core/second-look.js").LookAbout) => import("../second-look.js").LookRef, stop: (look: import("../second-look.js").LookRef) => void } | null} [secondLook]
  *   a review rule's second look (HarnessV4_Space_Plan S3b): the Reviewer starts on the call that asks, in this chat, and
  *   stops once it is answered
  * @property {((q: AskedCall, signal: AbortSignal) => Promise<AskAnswer | null>) | null} [asker]
- *   a team's worker in a session whose page can answer (HarnessV3-AtHome P2): a call the gate or a rule would ask about
+ *   a sub-agent in a session whose page can answer (HarnessV3-AtHome P2): a call the gate or a rule would ask about
  *   waits in place for the developer's answer, which this resolves with — null when the wait ended unanswered (its
  *   stop, the hang-up: the signal). The question carries the always-allow waiting for the call's shape (`offer`).
  * @property {{ start: (input: any, o: { root: string, ask: import("./remote-commands.js").AskHere, rule?: string | null, signal?: AbortSignal | null, mode?: string | null }) => Promise<{ id: string, s: any }>, answer: (id: string, o: { check: (answer: any) => string, signal: AbortSignal }) => Promise<any>, agentsChat?: boolean } | null} [machines]
@@ -417,16 +405,9 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  *   keeper (`secretOnCard`); none, nobody is asked and it ends unanswered
  * @property {boolean} [agentsChat]  the chat was started by another machine's agents, whether or not this Filament
  *   keeps a machine: Filament's own command line is no read for its commands (tools/read-only-commands.js `NOT_THEIRS`)
- * @property {((q: { question: string, options: string[] }, o: { signal: AbortSignal | null, emit: (e: any) => void }) => Promise<import("./subagents.js").LeadAnswer>) | null} [askLead]
- *   a team's worker (HarnessV3-TaskGraph-v2 TG2-D49, TG2-D58), behind its `ask_lead`: the question waits for its lead's
- *   answer — until its lead's turn ends, a plan 3 minutes at most; the round's cut (a stop, the hang-up) ends it — and
- *   `emit` puts it on the run, where it is a sign
  * @property {((commands: readonly string[]) => string | null) | null} [checkedVet]  a graph task's sub-agent
  *   (HarnessV3-TaskGraph-v2 TG2-D63): why the commands its report names in checked cannot be its task's check, in the
  *   words its call's error says — or null
- * @property {(() => boolean) | null} [planHeld]  a worker whose lead reviews its plan (TG2-D50): while this says so, its
- *   changes and commands are refused in Filament's words — its brief's grants among them — and its reads run. Asked at
- *   each call, as its lead's go ends it mid-turn
  * @property {Readonly<Record<string, string>> | null} [notCallable]  offered tools this run may not call (a fork carries
  *   the main agent's tool set byte for byte): a call is answered with its words, never run or asked about
  * @property {((pictures: { mediaType: string, data: string }[]) => void) | null} [steerPictures]  the pictures the
@@ -537,7 +518,7 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  *   it gave none
  */
 
-export { STEERING_HEAD, LEAD_HEAD, AGENT_HEAD, FILAMENT_HEAD };
+export { STEERING_HEAD, AGENT_HEAD, FILAMENT_HEAD };
 export { FILAMENT };
 /**
  * What the `wait` tool answers, after how long it waited, where what ended it is no report (the nudge map of 11-10: each
@@ -650,7 +631,7 @@ export function runAgentTurn(a) {
  * @returns {Promise<LoopResult>}
  */
 async function loopTurn(a, ctl) {
-  const { lead = false, modeNow, root, added = [], readerModel, call, costOf, writingOf = null, cacheSaidOf = null, runHand, delegateRead, subagents = null, inbox = null, letter = null, dismiss = null, shellNews = null, fileNews = null, openNews = null, openWaited = null, folderNews = null, problemsOf = null, movedNews = null, widen = null, shellDue = null, shellsWaited = null, shellsRunning = null, unattended = false, asker = null, machines = null, answerCard = null, askLead = null, checkedVet = null, planHeld = null, notCallable = null, steerPictures = null, mailbox, permissions, rules = [], rateMovesOn = false, grants = null, fence = null, hooks = null, reminders = null, observe = null, mcpReadOnly = new Set(), mcpDoor = null, mcpCalled = new Map(), acts = new Set(), tree, saysPlace = false, onEvent, signal } = a;
+  const { modeNow, root, added = [], readerModel, call, costOf, writingOf = null, cacheSaidOf = null, runHand, delegateRead, subagents = null, inbox = null, letter = null, dismiss = null, shellNews = null, fileNews = null, openNews = null, openWaited = null, folderNews = null, problemsOf = null, movedNews = null, widen = null, shellDue = null, shellsWaited = null, shellsRunning = null, unattended = false, asker = null, machines = null, answerCard = null, checkedVet = null, notCallable = null, steerPictures = null, mailbox, permissions, rules = [], rateMovesOn = false, grants = null, fence = null, hooks = null, reminders = null, observe = null, mcpReadOnly = new Set(), mcpDoor = null, mcpCalled = new Map(), acts = new Set(), tree, saysPlace = false, onEvent, signal } = a;
   // After a Force stop the reply is closed: the loop's later writes land nowhere.
   /** @type {LoopArgs["sink"]} */
   const sink = {
@@ -736,13 +717,8 @@ async function loopTurn(a, ctl) {
     spent = 0,
     toolCalls = 0;
   let round = a.resume ? a.resume.paused.round : Number(a.goesOn?.round) > 0 ? Number(a.goesOn?.round) : 0;
-  /** The turn's lead reads along with its workers (HarnessV3-TaskGraph-v2 §12): a look at them rides the inbox, and its wait says so. */
-  const reads = !!inbox?.reads;
-  /** Whom it reads along with, and what the record calls the reader: a team's lead and its workers, or the agent and its graph's sub-agents (V2-0c). */
-  const crew = inbox?.who || "workers";
-  const reader = crew === "workers" ? "the lead" : "the agent";
-  /** What this loop can take, for its checkpoints (checkpoint.js): a team's lead, a sub-agent, the envelope tool. @type {import("./checkpoint.js").Reader} */
-  const checkpointReader = { ...READERS.loop, lead, worker: !!shellsRunning, envelopes: !!inbox?.sealed };
+  /** What this loop can take, for its checkpoints (checkpoint.js): a sub-agent, the envelope tool. @type {import("./checkpoint.js").Reader} */
+  const checkpointReader = { ...READERS.loop, worker: !!shellsRunning, envelopes: !!inbox?.sealed };
   /**
    * The stretch of this turn's steps with no words to the person (core/quiet.js, n2): a reply with text, or a call of a
    * tool that puts something before the person — a question, a picture in the chat —, begins a new one, and so do the
@@ -765,13 +741,6 @@ async function loopTurn(a, ctl) {
    * system prompt states (core/date-words.js, n3): the note owed, "" where none is. @param {readonly any[]} told
    */
   const dateDue = (told) => (a.startedOn && a.today ? dateToSay(told, a.startedOn, a.today()) : "");
-  /** The look the conversation was last given, until the model has answered it. @type {import("./subagents.js").Taken | null} */
-  let unheard = null;
-  /** The conversation was given a look, and should hold one while workers run. */
-  let lookHeld = false;
-  /** The looks the turn was shown, and how many of them became a line. */
-  let looksTaken = 0;
-  let looksLined = 0;
   /** The agent waited — its wait, or the developer's paused launch — so the next take opens what is sealed and what
    *  arrived, oldest first (HarnessV4_Envelopes_Plan EN-D1); a take at work seals another agent's result. */
   let openNext = false;
@@ -921,13 +890,6 @@ async function loopTurn(a, ctl) {
       textBlocks++;
     }
     go(status, error || note?.text || status);
-    // A look the model never answered — its call failed, or the turn ended first — puts its marks back: the next look
-    // shows that part again (TG2-D15).
-    if (unheard) {
-      inbox?.back?.([unheard]);
-      unheard = null;
-    }
-    if (looksTaken) notes.push(`agent: ${reader} was shown ${looksTaken} look${looksTaken === 1 ? "" : "s"} at its ${crew}; its conversation kept the newest whole while they ran${looksLined ? `, ${looksLined} older one${looksLined === 1 ? "" : "s"} as a line` : ""}${gone.size ? `, and ${gone.size} round${gone.size === 1 ? "" : "s"} in which it only waited left it` : ""} — what the session keeps of the turn holds none`);
     return {
       status,
       error,
@@ -1012,8 +974,8 @@ async function loopTurn(a, ctl) {
   }
   /** The newest round's results so far (`runTools` fills it): what a Force stop keeps of the round. @type {any[]} */
   let roundResults = [];
-  /** The turn's work as the session keeps it: the conversation from where the turn's own work begins, no look among it. */
-  const keptWork = () => (reads ? withoutLooks(convo.slice(workFrom)) : convo.slice(workFrom));
+  /** The turn's work as the session keeps it: the conversation from where the turn's own work begins. */
+  const keptWork = () => convo.slice(workFrom);
   /**
    * The turn's work as the session would keep it were the turn to end now (`keptWork`), the newest reply's calls answered
    * as far as their results came back and a call still running by a line that says so (`STILL_RUNNING`): what a switch
@@ -1130,7 +1092,7 @@ async function loopTurn(a, ctl) {
   const gateOf = (mode, u, learned, reads = readsOnly) => {
     // Another machine's agents' chat without Full control never touches Filament's data folder, in any mode (s0d).
     if (a.agentsChat === true && filamentFolderNamed(u, root)) return { verdict: /** @type {const} */ ("refuse"), text: FOLDER_REFUSAL };
-    if (u.name === BROWSER) return browserGate(mode, u.input, { page: a.browser?.page() || "", allowed: (site) => !!a.browser?.allowed(site), team: a.browser?.team || null });
+    if (u.name === BROWSER) return browserGate(mode, u.input, { page: a.browser?.page() || "", allowed: (site) => !!a.browser?.allowed(site) });
     const g = gate(mode, u.name, u.input, learned, kindOf(u.name), reads, root, heldReads());
     // A routine's run acts through the connections' tools the person switched it on with, read-only or not (A2c), each
     // named as a Space calls it (`mcpCalled`): a tool that name does not mean is not among them; the rules still judge
@@ -1282,7 +1244,7 @@ async function loopTurn(a, ctl) {
   };
   /**
    * What happens to one call before it runs: answered at once (`result`: not a loop tool, refused, not offered), a
-   * pause for the developer (`pause`), a wait in place for their answer (`ask`: a team's worker's question), or cleared
+   * pause for the developer (`pause`), a wait in place for their answer (`ask`: a sub-agent's call), or cleared
    * to run (`run`: true when it runs on a learned permission).
    * @param {any} u
    * @param {import("../second-look.js").LookRef | null} [kept]  the second look that already reads this call (a switch
@@ -1338,12 +1300,6 @@ async function loopTurn(a, ctl) {
     if (s.press && fence) {
       notes.push(`agent: ${u.name} refused — a dashboard's button runs in the project's folder, outside the worktree it works in`);
       return { result: refusedCall(u, pressSaid(PRESS_FENCED, s.input), null) };
-    }
-    // Its changes and commands wait for its lead's review of its plan (HarnessV3-TaskGraph-v2 TG2-D50), ahead of the
-    // rules, the gate and its brief's grants, which let none of them run meanwhile; its reads run.
-    if (planHeld?.() && changesOrRuns(s.name, kindOf(s.name), s.input)) {
-      notes.push(`agent: ${u.name} refused — its plan waits for its lead's review (plan_review)`);
-      return { result: refusedCall(u, PLAN_HELD, null) };
     }
     // A command that only sleeps while a background sub-agent runs is refused (runOne says why) — before the gate, so
     // nobody is asked about a call whose yes would not run it.
@@ -1462,74 +1418,69 @@ async function loopTurn(a, ctl) {
    * the question waited, the session gone read-only, or the tool switched off since, wins over the yes, and the result
    * says so, so the model does not read it as a whim. Anything else answers it "Not run", in their words. A yes counts
    * towards the learned permission; its offer becomes a closing line of the reply where the developer reads the reply
-   * (`offerLine`) — a worker's reply is its lead's to read, so its offer is the page's alone. A worker's lead answers
-   * as the developer does (`by`, HarnessV3-TaskGraph-v2 TG2-D41), in its own name, and its yes is no learned one. Nor is
+   * (`offerLine`) — a sub-agent's reply is the agent's to read, so its offer is the page's alone. Nor does
    * a yes to a review rule's ask (`review`, HarnessV4_Space_Plan SG-D13): its card offers no Always allow, so its yes
    * counts towards none — five force-pushes allowed would otherwise offer every `git push`.
    * A dashboard's button pressed (SA-D4) is judged as its command again, and runs only where what it runs now is what
    * was asked (`asked`, the question): a row read again while the question waited may fill it otherwise.
-   * @param {any} p @param {string} answer @param {{ allow: boolean, offerLine: boolean, by?: "lead", review?: boolean, asked?: string }} o
+   * @param {any} p @param {string} answer @param {{ allow: boolean, offerLine: boolean, review?: boolean, asked?: string }} o
    */
-  const answered = async (p, answer, { allow, offerLine, by, review = false, asked = "" }) => {
-    const who = by === "lead" ? "your lead" : "the developer";
-    const whose = by === "lead" ? "its lead" : "the developer";
+  const answered = async (p, answer, { allow, offerLine, review = false, asked = "" }) => {
+    const who = "the developer";
     if (!allow) {
-      notes.push(`agent: ${whose} declined ${p.name}`);
-      return declinedCall(p, declinedWords(answer, by));
+      notes.push(`agent: ${who} declined ${p.name}`);
+      return declinedCall(p, declinedWords(answer));
     }
     const s = judgedAs(p);
     if (s.press && asked && !asked.includes(String(s.input?.press?.runs ?? ""))) {
-      notes.push(`agent: ${whose} allowed ${p.name}, but the row changed while it waited: what the button runs now was not asked`);
+      notes.push(`agent: ${who} allowed ${p.name}, but the row changed while it waited: what the button runs now was not asked`);
       return refusedCall(p, pressSaid(PRESS_MOVED, s.input), null);
     }
     const hit = ruleOn(s, subjectOf(s));
     const g = gateOf(modeHere(), s, null);
     if (hit?.verdict === "deny") {
       denied++;
-      notes.push(`agent: ${whose} allowed ${p.name}, but the rule ${describeRule(hit.rule)} refuses it now`);
+      notes.push(`agent: ${who} allowed ${p.name}, but the rule ${describeRule(hit.rule)} refuses it now`);
       emit({ type: "tool-start", round, name: p.name, args: argSummary(p.name, p.input), id: p.id, input: p.input });
       emit({ type: "tool-end", round, name: p.name, ok: false, ms: 0, id: p.id, chars: 0, refused: true, rule: describeRule(hit.rule) });
       return errResult(p.id, denialText(p.name, hit.rule, hit.subject, `Not run: ${who} said yes, but`));
     }
     if (g.verdict === "refuse" && g.text === FOLDER_REFUSAL) {
-      notes.push(`agent: ${whose} allowed ${p.name}, but ${FOLDER_NOTE}`);
+      notes.push(`agent: ${who} allowed ${p.name}, but ${FOLDER_NOTE}`);
       return refusedCall(p, g.text.replace(/^Not run: /, `Not run: ${who} said yes, but `), null);
     }
     if (g.verdict === "refuse") {
-      notes.push(`agent: ${whose} allowed ${p.name}, but this session is read-only now`);
+      notes.push(`agent: ${who} allowed ${p.name}, but this session is read-only now`);
       if (p.name === BROWSER) return refusedCall(p, g.text.replace(/^Not run: /, `Not run: ${who} said yes, but `), null);
       if (s.press) return refusedCall(p, pressSaid(PRESS_READ_ONLY, s.input).replace(/^Not (pressed|run): /, (_, w) => `Not ${w}: ${who} said yes, but `), null);
-      return refusedCall(p, by === "lead" ? readOnlyRefusal(p.name, { why: g.why }).replace(/^Not run: /, "Not run: your lead said yes, but ") : readOnlyRefusal(p.name, { yes: true, why: g.why }), null);
+      return refusedCall(p, readOnlyRefusal(p.name, { yes: true, why: g.why }), null);
     }
     if (!isOffered(p.name)) {
-      notes.push(`agent: ${whose} allowed ${p.name}, but it is no longer offered in this session`);
+      notes.push(`agent: ${who} allowed ${p.name}, but it is no longer offered in this session`);
       return errResult(p.id, `Not run: ${who} said yes, but that tool is no longer available here; use the tools you were given or answer in text.`);
     }
-    notes.push(`agent: ${whose} allowed ${p.name}`);
+    notes.push(`agent: ${who} allowed ${p.name}`);
     // A yes to a press is a yes to what it runs now, and to this call alone (SA-D4).
     if (s.press) pressYes.set(String(p.id), String(s.input?.press?.runs ?? ""));
     // A yes to acting on a site in the browser holds for the chat (HarnessV4_Browser_Plan BR-D6); the pane's ⋯ takes it back.
-    // A lead's holds for its team's workers alone: an AI's yes is none for the chat's other agents (the bug hunt of 10-30,
-    // LOOP-2).
     const site = p.name === BROWSER && a.browser ? actingSite(p.input, a.browser.page()) : "";
     if (site && a.browser) {
-      a.browser.allow(site, by === "lead");
-      notes.push(by === "lead" ? `agent: the browser may act on ${site} for the rest of this chat, for its team's workers — its lead said yes` : `agent: the browser may act on ${site} for the rest of this chat`);
+      a.browser.allow(site);
+      notes.push(`agent: the browser may act on ${site} for the rest of this chat`);
     }
     // A yes to a thread's folder is a yes to that start alone (`threadFolder`): no write's, and never learned.
     if (s.thread) {
       threadFolder.set(String(p.id), { asked: true });
-      notes.push(`agent: ${whose} allowed a thread in ${s.thread}, this once`);
+      notes.push(`agent: ${who} allowed a thread in ${s.thread}, this once`);
       return runOne(p);
     }
     // A yes to a write outside the chat's folder is a yes to that write alone, and is never learned
     // (HarnessV4_SpacesPlugins_Plan A2b).
     if (g.verdict === "ask" && "outside" in g && g.outside) {
       outsideYes.add(String(p.id));
-      notes.push(`agent: ${whose} allowed a write outside this chat's folder, this once`);
+      notes.push(`agent: ${who} allowed a write outside this chat's folder, this once`);
       return runOne(p);
     }
-    if (by === "lead") return runOne(p);
     if (review) {
       notes.push(`agent: a yes to a review rule's ask counts towards no always-allow`);
       return runOne(p);
@@ -1584,7 +1535,7 @@ async function loopTurn(a, ctl) {
     return { ...(command ? { command } : {}), ...(reason ? { reason } : {}), ...(change ? { changes: [change] } : {}) };
   };
   /**
-   * A team's worker's call that asks (HarnessV3-AtHome P2): it waits in place for the developer's answer — the run's
+   * A sub-agent's call that asks (HarnessV3-AtHome P2): it waits in place for the developer's answer — the run's
    * state says what it waits on, and no pause ends the run — then the answer runs it or answers it. The wait ends
    * unanswered on the run's stop or its hang-up: the call is not run, and the turn ends on the stop. A permission
    * switch answers it as it answers the session's own waiting call (AH-F1): the call is judged again under the mode
@@ -1604,11 +1555,11 @@ async function loopTurn(a, ctl) {
     const was = state;
     go("waiting", `the developer's answer — may it run ${u.name} \`${args}\`?`);
     const answer = await /** @type {NonNullable<typeof asker>} */ (asker)({ tool: u.name, args, question, ...shown, ...(offer ? { offer } : {}) }, cut || new AbortController().signal);
-    go(was, answer == null ? "no answer: the wait was cut" : answer.modeSwitch ? "the developer switched the mode" : answer.by === "lead" ? "its lead answered" : answer.lapsed ? `Filament said no: ${unansweredWhy(answer.lapsed)}` : answer.by === "filament" ? "Filament answered: not now" : "the developer answered");
+    go(was, answer == null ? "no answer: the wait was cut" : answer.modeSwitch ? "the developer switched the mode" : answer.lapsed ? `Filament said no: ${unansweredWhy(answer.lapsed)}` : "the developer answered");
     if (!answer?.modeSwitch) endLook(look);
     if (answer == null) return notRun([u])[0];
     if (answer.by === "filament") return refusedCall(u, answer.text, null);
-    if (!answer.modeSwitch) return answered(u, answer.text, { allow: answer.allow === true, offerLine: false, review: !!review, asked: question, ...(answer.by ? { by: answer.by } : {}) });
+    if (!answer.modeSwitch) return answered(u, answer.text, { allow: answer.allow === true, offerLine: false, review: !!review, asked: question });
     notes.push(`agent: the developer switched the mode to ${modeNow()} while ${u.name} waited — judged again under it`);
     const v = admit(u, look || null);
     if (!("ask" in v)) endLook(look);
@@ -1821,7 +1772,7 @@ async function loopTurn(a, ctl) {
   const parked = (kind, pending, remaining, results) => {
     mailbox?.unweigh?.("the turn paused for your answer before its fork weighed it");
     if (mailbox) heard = [...heard, ...mailbox.read((m) => m.kind === "note")];
-    return { kind, convo, results, pending, remaining, round, root, readerModel, heard, baseLen, workFrom: convo.length - 1, ...keptNow(), supervise: reads };
+    return { kind, convo, results, pending, remaining, round, root, readerModel, heard, baseLen, workFrom: convo.length - 1, ...keptNow() };
   };
   /** What the turn holds of its own now, as a pause parks it and a failure keeps it (`TurnKept`). @returns {TurnKept} */
   const keptNow = () => ({ plan, subagentWrote: [...subagentWrote], wrote: wroteThisTurn, unread: unreadWrites(), changed: [...changedFiles], quiet: quiet.state(), drift: driftKept(drift) });
@@ -1905,8 +1856,6 @@ async function loopTurn(a, ctl) {
             const s = String(b.text);
             // What came back after an earlier summary is no work of these rounds: it comes back again after this one.
             if (blockFiles(s) !== null) continue;
-            // A look at the lead's workers is no work of these rounds either: the next look brings the picture back.
-            if (lookOf(s) !== null) continue;
             const earlier = roundsSummaryOf(s);
             lines.push(earlier !== null ? earlierRounds(earlier) : `Note: ${s.slice(0, saysWords(s) ? REPORT_CHARS : 500)}`);
           }
@@ -2441,10 +2390,7 @@ async function loopTurn(a, ctl) {
         if (r.changed) listMoved(drift);
         // What the folder changed while a task it marked done ran (E41 P2 case 11), once git has read it.
         const changedWords = r.more ? await r.more : "";
-        // An agent that reads along is shown, with one task, what its sub-agent has changed so far (TG2-D33).
-        const more = graph.soFar ? await graph.soFar(u.input) : null;
-        const said = changedWords ? `${r.text}\n${changedWords}` : r.text;
-        out = more ? `${said}\n\n${more}` : said;
+        out = changedWords ? `${r.text}\n${changedWords}` : r.text;
         // An image kept behind a task, read (HarnessV4_TaskNotes_Plan E33), rides beside the words as a hand's does.
         if (r.media?.length) {
           if (imagesRefused) out += `\n${imagesRefused}`;
@@ -2459,20 +2405,6 @@ async function loopTurn(a, ctl) {
         if (refused) throw new Error(refused);
         taskReport = r.report;
         out = REPORT_IN;
-      } else if (u.name === "ask_lead") {
-        // Offered only to a team's worker (HarnessV3-TaskGraph-v2 TG2-D49, TG2-D58), so it has a lead: the call waits in
-        // place for its answer — until its lead's turn ends, or a plan's 3 minutes; the round's cut ends it — while the
-        // run says what it waits on. A question that does not read, or one refused, is the call's error, in its words.
-        const v = leadQuestionOf(input);
-        if (!v.ok) throw new Error(v.error);
-        const at = round;
-        const was = state;
-        go("waiting", "its lead's answer to its question");
-        const r = await /** @type {NonNullable<typeof askLead>} */ (askLead)(/** @type {NonNullable<typeof v.q>} */ (v.q), { signal: cut, emit: (e) => emit({ ...e, round: at }) });
-        go(was, !r.ok ? "its question was refused" : r.how === "answered" ? `${r.by === "lead" ? "its lead" : "the developer"} answered` : r.how === "none" ? "no answer from its lead" : "no answer: the wait was cut");
-        if (!r.ok) throw new Error(r.error);
-        out = leadAnswerWords(r);
-        notes.push(`agent: ask_lead — ${r.how === "answered" ? `${r.by === "lead" ? "its lead" : "the developer"} answered` : r.how === "none" ? (r.plan ? "no answer from its lead in 3 minutes" : "no answer: its lead's turn ended") : "stopped while it waited for its lead"} (ask ${r.n})`);
       } else if (u.name === VISUAL_GUIDE) {
         const r = visualGuide(u.input);
         if (!r.ok) throw new Error(r.error);
@@ -2503,10 +2435,9 @@ async function loopTurn(a, ctl) {
         // yes to this call and it runs what they were asked; the round's stop stops it.
         const id = String(u.id);
         const judgeNow = async (/** @type {{ name: string, input: any }} */ call) => {
-          // A press or a tool runs in the project's folder: never for a worker held to its worktree, nor while its plan
-          // waits for its lead's review — whatever its call's admission read it as.
+          // A press or a tool runs in the project's folder: never for a sub-agent held to its worktree, whatever its call's
+          // admission read it as.
           if (call.input?.press && fence) return { ok: /** @type {const} */ (false), error: pressSaid(PRESS_FENCED, call.input) };
-          if (call.input?.press && planHeld?.()) return { ok: /** @type {const} */ (false), error: PLAN_HELD };
           const v = judge(gateOf(modeHere(), call, permissions ? permissions.allowed : null), ruleOn(call, subjectOf(call), here), call.name, call.input);
           if (v.verdict === "run") return { ok: /** @type {const} */ (true) };
           if (v.verdict === "ask" && pressYes.get(id) === String(call.input?.press?.runs ?? "")) return { ok: /** @type {const} */ (true) };
@@ -2517,12 +2448,6 @@ async function loopTurn(a, ctl) {
         if (!r.ok) throw new Error(r.error);
         // A routine or a watcher it proposed or changed is said under the call: the chat's card switches it on.
         if (r.event) emit({ ...r.event, round, id });
-        out = r.text;
-      } else if (u.name === BESIDE_TEAM) {
-        // A team beside the chat (team_v2_plan §5.5): fired, or how those beside it stand — never a result.
-        if (!a.beside) throw new Error(BESIDE_OFF);
-        const r = await besideCall(u.input, a.beside, undefined, { mode: modeNow });
-        if (!r.ok) throw new Error(r.error);
         out = r.text;
       } else if (u.name === FLOW_NAME) {
         // A flow beside the chat (HarnessV4_OneAgent_Plan OA3): drawn after /flow, changed, or read — never started.
@@ -2629,9 +2554,8 @@ async function loopTurn(a, ctl) {
           emit({ type: "subagent-report", round, agentId: d.from, description: d.description, kind: d.kind, envelope: d.envelope });
         }
         if (opened.length) notes.push(`agent: envelope opened ${opened.map((d) => d.envelope).join(", ")}`);
-      } else if (u.name === "agent" || u.name === "worker") {
-        // A team's lead follows up on its workers through the same door (HarnessV3-AtHome P2).
-        const go = u.name === "worker" ? subagents?.worker : subagents?.run;
+      } else if (u.name === "agent") {
+        const go = subagents?.run;
         if (!go) throw new Error("sub-agents are not available in this session");
         // The sub-agent inherits this turn's hang-up when it runs in the foreground. Its events keep the launching
         // round, however late a background one reports.
@@ -2909,15 +2833,14 @@ async function loopTurn(a, ctl) {
       if (folders.told.length) emit({ type: "instructions-told", round, files: folders.told.map(({ file, as, how, chars, truncated, text }) => ({ file, as, how, chars, ...(truncated ? { truncated } : {}), text })) });
     }
     if (heard.length) {
-      // A team's lead's messages to its worker are its lead's, said apart from the developer's; and so are the session's
-      // agent's to a sub-agent — of its task graph, or a letter — and Filament's own (TG2-D59).
-      const lead = heard.filter((m) => m.from === "lead");
+      // The session's agent's messages to a sub-agent — of its task graph, or a letter — are said apart from the
+      // developer's, and so are Filament's own (TG2-D59).
       const planner = heard.filter((m) => m.from === "agent");
       const shim = heard.filter((m) => m.from === FILAMENT);
       // A watcher's guidance to this chat (app/watchers/guidance.js) is a reviewer's, never the developer's: each
       // watcher's under a heading of its own, with how to weigh it.
       const guided = heard.filter((m) => m.from === WATCHER);
-      const developer = heard.filter((m) => m.from !== "lead" && m.from !== "agent" && m.from !== FILAMENT && m.from !== WATCHER);
+      const developer = heard.filter((m) => m.from !== "agent" && m.from !== FILAMENT && m.from !== WATCHER);
       // The pictures the developer sent with a message follow the messages, in the order sent: each line says how
       // many are its own, so the model knows which words a picture came with. Once this turn's provider has refused
       // a request with images (`imagesRefused`), a picture is not sent: its line says so, and so does the run.
@@ -2925,14 +2848,14 @@ async function loopTurn(a, ctl) {
       const count = carried.reduce((n, m) => n + m.images.length, 0);
       const pictures = imagesRefused ? [] : carried.flatMap((m) => m.images);
       if (count) steerPictures?.(carried.flatMap((m) => m.images));
-      notes.push(`agent: ${heard.length} steering message(s) delivered at the round boundary${lead.length ? ` (${lead.length} from the team's lead)` : ""}${planner.length ? ` (${planner.length} from the main agent)` : ""}${shim.length ? ` (${shim.length} from Filament)` : ""}${guided.length ? ` (${guided.length} a watcher's guidance)` : ""}${!count ? "" : imagesRefused ? `, ${count === 1 ? "its picture" : `their ${count} pictures`} not sent (the provider refused images this turn)` : `, with ${count} picture${count === 1 ? "" : "s"}`}`);
+      notes.push(`agent: ${heard.length} steering message(s) delivered at the round boundary${planner.length ? ` (${planner.length} from the main agent)` : ""}${shim.length ? ` (${shim.length} from Filament)` : ""}${guided.length ? ` (${guided.length} a watcher's guidance)` : ""}${!count ? "" : imagesRefused ? `, ${count === 1 ? "its picture" : `their ${count} pictures`} not sent (the provider refused images this turn)` : `, with ${count} picture${count === 1 ? "" : "s"}`}`);
       /** @param {any} m */
       const withPictures = (m) => {
         if (!m.images?.length) return m.text;
         const where = imagesRefused ? "not sent: this turn's provider refused a request with images" : `after these messages${count > m.images.length ? ", in the order sent" : ""}`;
         return `${m.text || "(no words)"} [with ${m.images.length === 1 ? "a picture" : `${m.images.length} pictures`}, ${where}]`;
       };
-      for (const [head, list] of /** @type {const} */ ([[STEERING_HEAD, developer], [LEAD_HEAD, lead], [AGENT_HEAD, planner], [FILAMENT_HEAD, shim]]))
+      for (const [head, list] of /** @type {const} */ ([[STEERING_HEAD, developer], [AGENT_HEAD, planner], [FILAMENT_HEAD, shim]]))
         if (list.length) results.push({ type: "text", text: relayedWords(head, list.map((m) => (m.kind === "veto" ? `(objection, arrived after ${after}) ${withPictures(m)}` : withPictures(m)))) });
       for (const text of guideBlocks(guided)) results.push({ type: "text", text });
       for (const p of pictures) results.push({ type: "image", source: { type: "base64", media_type: p.mediaType, data: p.data } });
@@ -2943,7 +2866,7 @@ async function loopTurn(a, ctl) {
       for (const b of compose("note", checkpointReader, { onTask: onTaskLine() }).blocks) results.push({ type: "text", text: String(b.text) });
     }
     // Words of the developer's own begin a new stretch of steps with none to them (`quiet`), at any boundary.
-    if (heard.some((m) => m.from !== "lead" && m.from !== "agent" && m.from !== FILAMENT && m.from !== WATCHER)) quiet.heard();
+    if (heard.some((m) => m.from !== "agent" && m.from !== FILAMENT && m.from !== WATCHER)) quiet.heard();
     return { stop: null };
   };
   /**
@@ -3013,17 +2936,6 @@ async function loopTurn(a, ctl) {
         emit({ type: "subagent-report", round, agentId: d.from, description: d.description, kind: d.kind, envelope: d.envelope });
         continue;
       }
-      // A look at the lead's workers (HarnessV3-TaskGraph-v2 §12): no report — it is said on the run with what it
-      // showed, so a page rebuilds it from the workers' own logs (TG2-D22), and it is the model's to answer.
-      if (d.kind === "look") {
-        unheard = d;
-        lookHeld = true;
-        looksTaken++;
-        emit({ type: "look", round, workers: d.look?.workers || [], tokens: d.look?.tokens || 0 });
-        continue;
-      }
-      // A worker's question to its lead (TG2-D58) is no report: its lead's timeline has it from when it was asked.
-      if (d.kind === "ask") continue;
       // A coding agent's background command that ended after the chat moved to Filament's loop (HarnessV4_Background_Plan
       // BG-D10): the shells' row.
       if (d.kind === "shell") {
@@ -3040,38 +2952,12 @@ async function loopTurn(a, ctl) {
       if (d.writes) deliveredList.push(d.writes);
       emit({ type: "subagent-report", round, agentId: d.from, description: d.description, kind: d.kind, ...(d.task ? { task: d.task, state: d.state } : {}), ...(d.sent ? { sent: true } : {}) });
     }
-    const said = due.filter((d) => d.kind !== "look" && d.kind !== "envelope" && !d.opened).length;
+    const said = due.filter((d) => d.kind !== "envelope" && !d.opened).length;
     if (said) notes.push(`agent: ${said} sub-agent message${said === 1 ? "" : "s"} delivered before round ${round + 1}`);
     if (sealedNow) notes.push(`agent: ${sealedNow} result${sealedNow === 1 ? "" : "s"} sealed before round ${round + 1}: ${sealedNow === 1 ? "its line" : "their lines"} delivered, ${sealedNow === 1 ? "its report waits" : "their reports wait"} for the envelope tool`);
     if (openedNow) notes.push(`agent: ${openedNow} sealed result${openedNow === 1 ? "" : "s"} opened before round ${round + 1}, as the agent waited`);
     if (sealedNow) sayOnTask(into);
     return due.length;
-  };
-  /**
-   * The lead's conversation before its next model call (TG2-D24): only the newest look whole, and a wait it answered a
-   * look with gone with its answer — its round is remembered as one that left.
-   */
-  const tidy = () => {
-    if (!reads) return;
-    const was = convo.slice();
-    const t = tidyLooks(convo, { from: baseLen, own: workFrom });
-    unbindThinking(convo, firstChange(was, convo));
-    looksLined += t.lined;
-    for (let k = 0, n = round; k < t.left && n >= workFirst; k++, n--) {
-      while (gone.has(n) && n > workFirst) n--;
-      gone.add(n);
-    }
-    if (t.left) notes.push(`agent: ${t.left} round${t.left === 1 ? "" : "s"} in which ${reader} only waited left its conversation before round ${round + 1} — the newest look at its ${crew} stands where the one before stood`);
-  };
-  /**
-   * A fold of the turn's rounds took the look the lead's conversation held (TG2-D24): the read that follows brings one,
-   * whether or not a worker moved, so the lead's picture of its workers is never only a summary's.
-   */
-  const lookAgain = () => {
-    if (!reads || !lookHeld || holdsLook(convo, baseLen)) return;
-    lookHeld = false;
-    inbox?.look?.();
-    notes.push(`agent: a fold of this turn's rounds took the look the lead's conversation held; a new one was asked for before round ${round + 1}`);
   };
   /**
    * Wait on sub-agents — the developer's paused launch, or the turn's own background ones before it may end. The wait
@@ -3093,7 +2979,7 @@ async function loopTurn(a, ctl) {
     /** @type {Promise<string> | null} */
     let told = null;
     for (;;) {
-      if (reports && !landed && inbox?.arrival) landed = inbox.arrival().then((what) => (what === "look" ? "look" : "report"));
+      if (reports && !landed && inbox?.arrival) landed = inbox.arrival().then(() => "report");
       if (!told && mailbox?.next) told = mailbox.next().then(() => "message");
       const got = await Promise.race([settled, ...(landed ? [landed] : []), ...(told ? [told] : []), new Promise((res) => setTimeout(res, 1000, "tick").unref?.())]);
       if (got === "settled") return null;
@@ -3112,26 +2998,19 @@ async function loopTurn(a, ctl) {
       if (got === "report") return null;
       // A background command of the agent's own ended: the caller tells it, as it delivers a report (the 1 s tick looks).
       if (reports && shellDue?.()) return null;
-      // A look that was due woke the wait: the caller reads it — unless it is due no more (its worker ended, and its
-      // report is on its way), and the wait goes on.
-      if (got === "look") {
-        landed = null;
-        if (inbox?.due?.()) return null;
-      }
     }
   };
   /**
    * The `wait` tool (HarnessV3-Responsiveness R5): the model's own pause for its background sub-agents. It returns the
    * moment there is something for the model — a report lands, the last launch settles, the developer types — or the
    * stop, the hang-up or the time limit comes. Like `waitOut` it reads nothing: the report rides the next round
-   * (`takeInbox`) and a message the boundary, as after any other tool. A team's lead's wait answers with its watch too:
-   * the workers still running, and how each goes (HarnessV3-AtHome AH-O5) — where the lead reads along, only after a
-   * wait that ran out of time with no look due: else a look shows them (HarnessV3-TaskGraph-v2 TG2-D48).
+   * (`takeInbox`) and a message the boundary, as after any other tool. Its answer has the watch too: the sub-agents
+   * still running, and how each goes (HarnessV3-AtHome AH-O5).
    * @param {unknown} seconds @returns {Promise<string>}
    */
   const waitForSubagents = async (seconds) => {
-    const { said, lines } = await waitWords(seconds);
-    const watch = lines ? subagents?.watch?.() || "" : "";
+    const { said, lines, timedOut } = await waitWords(seconds);
+    const watch = lines ? subagents?.watch?.({ timedOut }) || "" : "";
     return watch ? `${said}\n\n${watch}` : said;
   };
   /**
@@ -3190,11 +3069,11 @@ async function loopTurn(a, ctl) {
   };
   /**
    * What the wait itself answers: what ended it, and after how long — and whether the workers' lines go with it.
-   * @param {unknown} seconds @returns {Promise<{ said: string, lines: boolean }>}
+   * @param {unknown} seconds @returns {Promise<{ said: string, lines: boolean, timedOut: boolean }>}
    */
   const waitWords = async (seconds) => {
-    /** @param {string} said @param {boolean} [lines] */
-    const as = (said, lines = !reads) => ({ said, lines });
+    /** @param {string} said @param {boolean} [lines] @param {boolean} [timedOut] */
+    const as = (said, lines = true, timedOut = false) => ({ said, lines, timedOut });
     const owed = inbox?.owed?.() || null;
     // Its own background commands are waited for as its sub-agents are, an end that waits untold among them (the gap of
     // 11-10, f6's follow-up). Its own tasks that run are named: no sub-agent does them (E41 P5's measure).
@@ -3221,7 +3100,7 @@ async function loopTurn(a, ctl) {
     let looks;
     const got = await Promise.race([
       ...(owed ? [owed.then(() => "settled")] : []),
-      ...(inbox?.arrival ? [inbox.arrival().then((what) => (what && CAME_WORDS[what] ? what : what === "look" || what === "told" || what === "notice" || what === "letter" ? what : "report"))] : []),
+      ...(inbox?.arrival ? [inbox.arrival().then((what) => (what && CAME_WORDS[what] ? what : what === "told" || what === "notice" || what === "letter" ? what : "report"))] : []),
       ...(mailbox?.next ? [mailbox.next().then(() => "message")] : []),
       new Promise((res) => {
         timer = setTimeout(res, limitMs, "time");
@@ -3250,18 +3129,13 @@ async function loopTurn(a, ctl) {
     clearInterval(looks);
     onStop.off?.();
     const took = `${Math.round((Date.now() - t0) / 1000)} s`;
-    // A lead that reads along is shown its workers when a report, a message or a look ends its wait (HarnessV3-TaskGraph-v2
-    // §12.7). One that only ran out of time is shown a look where one is due — on a sign, or at the pace — and else
-    // their lines, a worker each (TG2-D48).
-    if (reads && got !== "time") inbox?.look?.();
-    if (got === "look") return as(`Waited ${took}: your ${crew} moved. A look follows as a message.`);
     // What came says itself (the nudge map of 11-10: a check's verdict, a command task's end, an apply's verdict and the
     // card's answer all ended the wait as "a sub-agent reported") — and so does what waits as the work it owed let go.
     const came = got === "settled" ? inbox?.came?.() || "report" : got;
     if (CAME_WORDS[came]) return as(`Waited ${took}: ${CAME_WORDS[came]}`);
     if (came === "report") return as(`Waited ${took}: a sub-agent reported. Its report follows as a message.`);
-    // The developer's own words to one of them, past the lead (HarnessV4_Tasks decision 10): no report.
-    if (came === "told") return as(`Waited ${took}: the developer wrote to one of your ${crew} directly. What they wrote follows as a message.`);
+    // The developer's own words to one of them (HarnessV4_Tasks decision 10): no report.
+    if (came === "told") return as(`Waited ${took}: the developer wrote to one of your sub-agents directly. What they wrote follows as a message.`);
     // Another chat's letter, or the one of the fork that weighed the developer's message (the owner's of 11-04): its
     // envelope's line, or the letter whole where this agent opens no envelopes, says whose.
     if (came === "letter") return as(`Waited ${took}: a letter came. It follows as a message.`);
@@ -3274,10 +3148,9 @@ async function loopTurn(a, ctl) {
     if (got === "stopped") return as(`Waited ${took}: the turn is being stopped.`);
     // Ends of the graph's tasks that nothing waits on came meanwhile, held for its other workers: they ride this step.
     const held = inbox?.held?.() || 0;
-    if (held) return as(`Waited ${took}: ${held === 1 ? "a task of your graph ended" : `${held} tasks of your graph ended`} while its other ${crew} still run — ${held === 1 ? "its end follows" : "their ends follow"} as a message. Filament wakes you once the rest are done, or as soon as one ends that another task waits on.`);
-    if (reads) return inbox?.due?.() ? as(`Waited ${took}: no report yet. A look follows as a message.`) : as(`Waited ${took}: no report yet, and no look is due — Filament shows you one ${paceWords(inbox?.pace?.())}.`, true);
+    if (held) return as(`Waited ${took}: ${held === 1 ? "a task of your graph ended" : `${held} tasks of your graph ended`} while its other sub-agents still run — ${held === 1 ? "its end follows" : "their ends follow"} as a message. Filament wakes you once the rest are done, or as soon as one ends that another task waits on.`);
     if (!owed) return as(`Waited ${took} and nothing arrived; ${shells.length === 1 ? `your background command ${shells[0].id} is` : "your background commands are"} still running. Call wait again, or carry on with other work — a result reaches you the moment its command ends.`);
-    return as(`Waited ${took} and nothing arrived; the sub-agents are still running. Call wait again, or carry on with other work — a report reaches you the moment it lands.`);
+    return as(`Waited ${took} and nothing arrived; the sub-agents are still running. Call wait again, or carry on with other work — a report reaches you the moment it lands.`, true, true);
   };
   /** A developer's stop ends the turn in its words, and says whose it was (BUG-07: the archive stamps the turn
    *  stopped, the page draws it so, the queue waits). @param {{ text?: string, from?: string }} m @returns {LoopResult} */
@@ -3524,6 +3397,9 @@ async function loopTurn(a, ctl) {
   // message anew, and the next turn would send that message bare — each a miss of the provider's cache.
   const modeAtStart = modeNow();
   const modeFact = opening && a.saidAt ? modeToSay(modeAtStart, modeHeardIn(convo.slice(0, -1))) : "";
+  // Active orchestrator persona (core/meta-words.js): told at turn-start only when it changed since what the prior
+  // messages last carried (entry, switch, exit, or post-compaction), never in the system prompt, keeping prompt cache warm.
+  const metaFact = opening && a.saidAt ? metaToSay(a.metaContext || "", metaHeardIn(convo.slice(0, -1))) : "";
   // Today, where the day moved since the request last told one (n3): kept as the mode is, or, where the turn cannot keep
   // it, on its first step's results (`sayAtStepEnd`).
   const dateFact = opening && a.saidAt ? dateDue(convo.slice(0, -1)) : "";
@@ -3531,8 +3407,8 @@ async function loopTurn(a, ctl) {
   const newsFact = changedSince ? { text: changedSince, names: "" } : null;
   const sealedFact = stillSealed.length ? sealedListText(stillSealed) : "";
   const turnStart = a.switched
-    ? compose("switch", checkpointReader, { exits: exitsText, mode: modeFact, date: dateFact, fileNews: newsFact, handover: openSince, sealed: sealedFact })
-    : compose("turn-start", checkpointReader, { exits: exitsText, mode: modeFact, date: dateFact, fileNews: newsFact, open: openSince, sealed: sealedFact, where: whereNow || "", whereHeld, nudges: whereNudges });
+    ? compose("switch", checkpointReader, { exits: exitsText, mode: modeFact, meta: metaFact, date: dateFact, fileNews: newsFact, handover: openSince, sealed: sealedFact })
+    : compose("turn-start", checkpointReader, { exits: exitsText, mode: modeFact, meta: metaFact, date: dateFact, fileNews: newsFact, open: openSince, sealed: sealedFact, where: whereNow || "", whereHeld, nudges: whereNudges });
   for (const b of turnStart.blocks) {
     const text = String(b.text);
     const content = Array.isArray(began.content) ? began.content : [{ type: "text", text: String(began.content ?? "") }];
@@ -3544,6 +3420,7 @@ async function loopTurn(a, ctl) {
       const ended = exits.filter((x) => (x.kind || "exit") === "exit");
       if (ended.length) emit({ type: "shell-exit", round: round + 1, shells: ended.map(({ id, command, code }) => ({ id, command, code })) });
     } else if (b.id === "mode") notes.push(`agent: the chat's mode — ${modeAtStart === "read-only" ? "Read-only" : "Read-only no longer"} — told with the turn's first request, where its request last said otherwise`);
+    else if (b.id === "meta") notes.push(`agent: orchestrator instructions (${a.metaContext ? "in force" : "cleared"}) told with the turn's first request, where its request last said otherwise`);
     else if (b.id === "date") notes.push("agent: the date changed since the agent was last told it — told with the turn's first request");
     else if (b.id === "file-news") notes.push("agent: files it read changed since — told with the turn's first request");
     else if (b.id === "still-open" || b.id === "handover") notes.push(a.openNote || "agent: what is still open changed since the agent was told — said with the turn's first request");
@@ -3575,7 +3452,6 @@ async function loopTurn(a, ctl) {
       }
       const last = convo.at(-1);
       if (convo.length > workFrom && last?.role === "user" && Array.isArray(last.content)) {
-        lookAgain();
         // At work, another agent's result comes sealed; after a wait it comes opened (EN-D1).
         takeInbox(last.content, { seal: !openNext });
         openNext = false;
@@ -3587,7 +3463,6 @@ async function loopTurn(a, ctl) {
           if (b.stop) return stopped(b.stop);
         }
       }
-      tidy();
     }
     // The errors the language server found in a file after its write's or edit's result was written ride the next step,
     // on the newest message of the turn's own work (the owner's LSP of 11-04).
@@ -4157,8 +4032,6 @@ async function loopTurn(a, ctl) {
     const uses = j.content.filter((b) => b?.type === "tool_use").map((u) => unwrapDoor(u, mcpDoor));
     // A step of the stretch with no words to the person, or the words that end it (`quiet`).
     quiet.reply(!!fullText.trim() || uses.some((u) => SPEAKS.has(u.name)));
-    // The model has read the look it was given.
-    unheard = null;
     if (cutSaid && !uses.length) {
       // Nothing of the cut reply runs. Its words join the work where it wrote some; else the note rides the newest
       // message — the turn's own work's, or the model's copy of the client's message when the turn's first reply was

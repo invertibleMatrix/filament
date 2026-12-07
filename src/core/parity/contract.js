@@ -39,9 +39,8 @@ export const CHANNELS = Object.freeze({
  */
 
 /**
- * Which sessions an item applies to: the person's own chat (`main`), a sub-agent, a graph task's sub-agent (`task`),
- * a team's `lead` or `worker`.
- * @typedef {"main" | "subagent" | "task" | "lead" | "worker"} SessionKind
+ * Which sessions an item applies to: the person's own chat (`main`), a sub-agent, or a graph task's sub-agent (`task`).
+ * @typedef {"main" | "subagent" | "task"} SessionKind
  */
 
 /**
@@ -110,7 +109,7 @@ export const CONTRACT = Object.freeze([
   { id: "SS-24", area: "start", what: "The chat's plugins, and what their session-start hooks said.", when: "as the session opens", channels: STANDING, framing: "filament", source: [{ file: "src/app/agent/skills.js", words: "# Plugins" }, { file: "src/app/agent/system.js", words: "Said by the plugins' hooks" }], by: ["k8"], was: ["SS20"] },
   { id: "SS-25", area: "start", critical: true, what: "Memory's briefing: the person's rules, the project's dossier, where things stand, recent sessions.", when: "as the session opens", channels: STANDING, framing: "filament", source: [{ file: "src/services/memory/brain.js", words: "Long-term memory (Filament)" }], was: ["SS21", "MM1"] },
   { id: "SS-26", area: "start", what: "The session's goal, while one is set.", when: "as the session opens, and when it changes", channels: STANDING, framing: "filament", source: [{ file: "src/services/memory/goal.js", words: "Goal for this session" }], was: ["SS22"] },
-  { id: "SS-27", area: "start", what: "Its part when it is a sub-agent, a team's lead or worker: whose task, what is background, how it reports.", when: "as the session opens", channels: STANDING, framing: "filament", source: [{ file: P, words: "You are a sub-agent run by Filament" }], sessions: ["subagent", "task", "lead", "worker"], was: ["SS23"] },
+  { id: "SS-27", area: "start", what: "Its part when it is a sub-agent: whose task, what is background, how it reports.", when: "as the session opens", channels: STANDING, framing: "filament", source: [{ file: P, words: "You are a sub-agent run by Filament" }], sessions: ["subagent", "task"], was: ["SS23"] },
   { id: "SS-28", area: "start", what: "The tools the person switched off for this session, named.", when: "as the session opens", channels: STANDING, framing: "filament", source: [{ file: "src/core/tools-off.js", words: "Not offered in this session" }, { file: P, words: "toolsOff: TOOLS_OFF_WORDS" }, { file: "src/adapters/agents/acp/bridge.js", words: "toolsOffBlocks(plan.offNamed)" }], by: ["k13"], was: ["TS13"] },
   { id: "SS-29", area: "start", what: "The session's mode (Read-only, plan), and that a refusal it brings is the chat's setting, not the person's answer.", when: "as the session opens, and when it changes", channels: [...STANDING, "message"], framing: "filament", source: [{ file: "src/core/mode-words.js", words: "This chat runs in Read-only mode" }, { file: "src/app/agent/loop.js", words: "modeToSay(modeAtStart, modeHeardIn(" }], was: ["SP9"] },
   { id: "SS-30", area: "start", what: "When a thread and when a sub-agent, where its chat has the thread tool.", when: "as the session opens, and while it has the tool", channels: STANDING, framing: "filament", source: [{ file: P, words: "Thread or sub-agent." }, { file: AC, words: "threadBlock()" }] },
@@ -163,7 +162,6 @@ export const CONTRACT = Object.freeze([
   // words its queue took after its last call with its Stop hook next.
   { id: "MT-11", area: "mid-turn", what: "Something came while one of its tasks runs: pause it with a checkpoint, or do it inside the task.", when: "at the next step, or as the turn would end where it came in at the last", channels: [...MID_TURN, "turn-end"], framing: "filament", source: [{ file: "src/core/task-graph.js", words: "this came while you are on" }], by: ["k3"], was: ["MT11"] },
   { id: "MT-12", area: "mid-turn", what: "Notices from the page: a sub-agent the person launched, a change they applied, a machine gone quiet, a card answered.", when: "at the next step", channels: MID_TURN, framing: "filament", source: [{ file: "src/app/agent/subagents.js", words: "read again before you edit" }], by: ["k3"], was: ["MT12"] },
-  { id: "MT-13", area: "mid-turn", what: "A lead's look at its workers, the newest replacing the older.", when: "at the next step", channels: MID_TURN, framing: "filament", source: [{ file: "src/app/agent/looks.js", words: "a look at your" }], sessions: ["lead"], was: ["MT13"] },
   { id: "MT-14", area: "mid-turn", what: "Filament's tools answer in Filament's words: wait, agent, envelope, letters, come_back.", when: "as the tool answers", channels: ["tool-answer"], framing: "filament", source: [{ file: "src/app/agent/subagents.js", words: "never sleep or poll" }], was: ["MT14"] },
   // MT-15 and MT-19 at an agent's ask, where its own program ends its turn at the refusal (TL-17's, agy 1.5.15): in the
   // prompt that carries its turn on.
@@ -246,6 +244,7 @@ export const CONTRACT = Object.freeze([
 export const FOLDED = Object.freeze({
   X1: "Filament's words framed as Filament's: the framing every item carries, checked item by item.",
   X2: "Mid-turn words reach the agent at its next step: the `when` of every mid-turn item.",
+  MT13: "A lead's look at its workers: Teams and their read-along went with Orchestrators (12-07), whose workers report when done and whose checks run without waking the orchestrator's model, so no look is said.",
   MM7: "The same call allowed many times: confirming it as a rule is the person's to do on the Memory page, so Filament says it to them (on the reply, or as a card for a coding agent's turn), and no agent's model needs it.",
 });
 

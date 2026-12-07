@@ -15,7 +15,7 @@ import * as tg from "../src/core/task-graph.js";
 import { createTaskNotes } from "../src/services/task-notes.js";
 import { createGraphNotes } from "../src/app/agent/graph-notes.js";
 import { createGraphRunner } from "../src/app/agent/graph-runner.js";
-import { CODER_TASKS_TOOL, LEAD_TASKS_TOOL, TASKS_READS_TOOL, TASKS_TOOL } from "../src/app/agent/tools.js";
+import { CODER_TASKS_TOOL, TASKS_TOOL } from "../src/app/agent/tools.js";
 import { cardOf } from "../src/core/tool-vocab.js";
 
 const T0 = Date.UTC(2026, 10, 6, 9, 0);
@@ -26,7 +26,7 @@ const no = (r) => (assert.equal(r.ok, false, JSON.stringify(r)), r.error);
 /** @param {any} g @param {string} id @returns {any} */
 const task = (g, id) => g.tasks.find((/** @type {any} */ t) => t.id === id);
 /** One tasks call of the agent's, a minute after the last. @param {any} g @param {any} input @param {number} [dt] */
-const call = (g, input, dt = 60_000) => tg.applyTasks(g, input, { at: T0 + dt, crew: "agent" });
+const call = (g, input, dt = 60_000) => tg.applyTasks(g, input, { at: T0 + dt });
 /** @param {any} g */
 const readyOf = (g) => /** @type {any} */ (tg.graphView(g)).tasks.filter((/** @type {any} */ t) => t.ready).map((/** @type {any} */ t) => t.id);
 
@@ -64,10 +64,10 @@ describe("a step and its sub-tasks", () => {
   test("a sub-task begun sets its step under way; the last one done ends the step, and what needs it is ready in the same answer", () => {
     let g = ok(call(mapped(), { action: "start", ids: ["c1", "c3"] })).graph;
     assert.equal(task(g, "s1").state, "running");
-    assert.match(tg.showText(g, "agent"), /\n- s1 "Sub-tasks in the core" — under way — 0 of 3 sub-tasks done · needs map\n {2}- c1 "The under field" — running · writes src\/core\/task-graph\.js\n {2}- c2 "The roll-up" — waiting · needs c1 · writes src\/core\/task-graph\.js\n {2}- c3 "The tool words" — running · writes src\/app\/agent\/prompt\.js\n- s2 "The Plan view" — waiting · needs s1\n/);
+    assert.match(tg.showText(g), /\n- s1 "Sub-tasks in the core" — under way — 0 of 3 sub-tasks done · needs map\n {2}- c1 "The under field" — running · writes src\/core\/task-graph\.js\n {2}- c2 "The roll-up" — waiting · needs c1 · writes src\/core\/task-graph\.js\n {2}- c3 "The tool words" — running · writes src\/app\/agent\/prompt\.js\n- s2 "The Plan view" — waiting · needs s1\n/);
     g = ok(call(g, { action: "done", id: "c1", summary: "Field in" })).graph;
     g = ok(call(g, { action: "done", id: "c3", summary: "Words in" })).graph;
-    assert.match(tg.showText(g, "agent"), /\n- s1 "Sub-tasks in the core" — under way — 2 of 3 sub-tasks done · needs map\n {2}- done: c1, c3\n {2}- c2 "The roll-up" — ready · needs c1 · writes src\/core\/task-graph\.js\n/);
+    assert.match(tg.showText(g), /\n- s1 "Sub-tasks in the core" — under way — 2 of 3 sub-tasks done · needs map\n {2}- done: c1, c3\n {2}- c2 "The roll-up" — ready · needs c1 · writes src\/core\/task-graph\.js\n/);
     g = ok(call(g, { action: "start", ids: ["c2"] })).graph;
     const d = ok(call(g, { action: "done", id: "c2", summary: "Rolls up" }));
     // What needs the step is ready in the same answer, named once: it comes next of the agent's own.
@@ -153,7 +153,7 @@ describe("a step and its sub-tasks", () => {
     const left = ok(call(h, { action: "drop", ids: ["c2"], reason: "folded into c1" }));
     assert.match(left.text, /^Dropped c2\. s1 is done with it: every sub-task of it is\. /);
     assert.equal(task(left.graph, "s1").summary, "Its 2 sub-tasks are done: c1, c3.");
-    assert.match(tg.showText(left.graph, "agent"), /\n {2}- done: c1, c3\n {2}- dropped: c2\n/);
+    assert.match(tg.showText(left.graph), /\n {2}- done: c1, c3\n {2}- dropped: c2\n/);
   });
 
   test("the loops a step makes are refused in words: what needs a step waits on its sub-tasks, and a sub-task on its step's needs", () => {
@@ -177,7 +177,7 @@ describe("a step and its sub-tasks", () => {
 
   test("where you are names the sub-task at work and its step, counts the work by sub-tasks, and a step under way is no work of the planner's own", () => {
     const g = ok(call(mapped(), { action: "start", ids: ["c1"] }, 120_000)).graph;
-    const w = /** @type {string} */ (tg.whereText(g, { crew: "agent" }));
+    const w = /** @type {string} */ (tg.whereText(g));
     assert.match(w, /: 1 of 5 done\.\n- On it: c1 "The under field" — running, since \d\d:\d\d · part of s1 "Sub-tasks in the core" \(0 of 3 done\)\n- Ready next: c3 "The tool words"\n/);
     assert.ok(!w.includes("On it: s1"), w);
     assert.match(/** @type {string} */ (tg.onTaskText(g)), /^\[Filament: this came while you are on c1 "The under field"\. /);
@@ -212,11 +212,11 @@ describe("a graph of hundreds of tasks", () => {
       g = ok(call(g, { action: "start", ids })).graph;
       for (const id of ids) g = ok(call(g, { action: "done", id, summary: "done" })).graph;
     }
-    const show = tg.showText(g, "agent");
+    const show = tg.showText(g);
     assert.match(show, /\n- s1 "Step 1" — done: Its 19 sub-tasks are done: s1k1, s1k2, s1k3, s1k4, s1k5, s1k6, s1k7, s1k8, s1k9, s1k10 and 9 more\.\n {2}- done: s1k1, s1k2, s1k3, s1k4, s1k5, s1k6, s1k7, s1k8, s1k9, s1k10 and 9 more\n- s2 /);
     assert.ok(show.length < 12_000, `the whole graph in ${show.length} characters`);
     assert.match(show, /\n- s20 "Step 20" — waiting — 0 of 19 sub-tasks done\n {2}- s20k1 /);
-    assert.match(/** @type {string} */ (tg.whereText(g, { crew: "agent" })), /: 361 of 380 done\.\n- Ready next: s20k1 "Part 1 of step 20", s20k2 "Part 2 of step 20", s20k3 "Part 3 of step 20", s20k4 "Part 4 of step 20", s20k5 "Part 5 of step 20", and 14 more\n/);
+    assert.match(/** @type {string} */ (tg.whereText(g)), /: 361 of 380 done\.\n- Ready next: s20k1 "Part 1 of step 20", s20k2 "Part 2 of step 20", s20k3 "Part 3 of step 20", s20k4 "Part 4 of step 20", s20k5 "Part 5 of step 20", and 14 more\n/);
   });
 });
 
@@ -227,7 +227,7 @@ describe("find", () => {
     assert.equal(tg.findText(g, ask(g, "the", "c3"), null), '1 line in c3 that hold "the":\n- c3 "The tool words", its name: The tool words');
     assert.equal(tg.findText(g, ask(g, "parser nope"), null), 'No line holds "parser nope": not in the tasks\' own words — and this Filament keeps no notes behind them.');
     assert.equal(tg.findText(g, ask(g, "parser"), { hits: [], more: false }), 'No line holds "parser": not in the tasks\' own words, nor in what is kept behind them.');
-    const meant = tg.asMeant({ action: "search", query: "roll", ids: ["c2"] }, { crew: "agent" });
+    const meant = tg.asMeant({ action: "search", query: "roll", ids: ["c2"] });
     assert.deepEqual([meant.input, meant.said], [{ action: "find", words: "roll", id: "c2" }, ['"search" as find', "ids of one as id", "query as words"]]);
     assert.match(no(call(g, { action: "find" })), /^find needs words: what to look for — each line found holds every one of them\nThe call: \{"action":"find","words":"retry backoff"\}$/);
     assert.equal(no(call(g, { action: "find", words: "x", title: "Plan" })), "find takes words, and id alone: title is read's");
@@ -293,18 +293,17 @@ describe("the runner", () => {
     const dir = mkdtempSync(join(tmpdir(), "filament-steps-"));
     made.push(dir);
     let t = T0;
-    const runner = createGraphRunner({ archive, registry: /** @type {any} */ (registry), events: { publish: () => {} }, crew: () => "agent", log: () => {}, now: () => t++, notes: createGraphNotes({ notes: createTaskNotes({ dir }) }) });
+    const runner = createGraphRunner({ archive, registry: /** @type {any} */ (registry), events: { publish: () => {} }, log: () => {}, now: () => t++, notes: createGraphNotes({ notes: createTaskNotes({ dir }) }) });
     return { runner, checks, graph: () => chains.get("c1").meta.graph };
   };
-  const AGENT = { crew: /** @type {const} */ ("agent") };
 
   // (fails before: yes — a step stayed open while its last sub-task's check passed)
   test("a sub-task's check that passes ends its step in the runner's keep, and what needs the step is ready", async () => {
     const r = rig();
-    ok(r.runner.apply("c1", { action: "add", goal: "g", tasks: [{ id: "s", name: "S" }, { id: "k1", name: "K1", under: "s", check: ["npm test"] }, { id: "k2", name: "K2", under: "s" }, { id: "after", name: "After", needs: ["s"] }] }, AGENT));
-    ok(r.runner.apply("c1", { action: "start", ids: ["k1", "k2"] }, AGENT));
-    ok(r.runner.apply("c1", { action: "done", id: "k2", summary: "in" }, AGENT));
-    assert.match(ok(r.runner.apply("c1", { action: "done", id: "k1", summary: "in" }, AGENT)).text, /^Checking k1: /);
+    ok(r.runner.apply("c1", { action: "add", goal: "g", tasks: [{ id: "s", name: "S" }, { id: "k1", name: "K1", under: "s", check: ["npm test"] }, { id: "k2", name: "K2", under: "s" }, { id: "after", name: "After", needs: ["s"] }] }));
+    ok(r.runner.apply("c1", { action: "start", ids: ["k1", "k2"] }));
+    ok(r.runner.apply("c1", { action: "done", id: "k2", summary: "in" }));
+    assert.match(ok(r.runner.apply("c1", { action: "done", id: "k1", summary: "in" })).text, /^Checking k1: /);
     assert.equal(task(r.graph(), "s").state, "running");
     r.checks[0].done({ ran: true, commands: ["npm test"], runs: [{ command: "npm test", exit: 0, ms: 9, output: "ok", stopped: false }], bounces: 0, stopped: false });
     await new Promise((d) => setImmediate(d));
@@ -314,15 +313,15 @@ describe("the runner", () => {
 
   test("find reads what is kept behind the graph and its tasks: each line, its number and where a read goes on from it", () => {
     const r = rig();
-    ok(r.runner.apply("c1", PLAN, AGENT));
-    ok(r.runner.apply("c1", { action: "keep", title: "Plan", text: "# Plan\n\nA. the under field\nB. the roll-up rule: a step ends with its last sub-task\nC. find" }, AGENT));
-    ok(r.runner.apply("c1", { action: "keep", id: "c2", title: "Notes", text: "nothing here\nRoll-up in keep, too" }, AGENT));
-    const f = ok(r.runner.apply("c1", { action: "find", words: "roll-up" }, AGENT));
+    ok(r.runner.apply("c1", PLAN));
+    ok(r.runner.apply("c1", { action: "keep", title: "Plan", text: "# Plan\n\nA. the under field\nB. the roll-up rule: a step ends with its last sub-task\nC. find" }));
+    ok(r.runner.apply("c1", { action: "keep", id: "c2", title: "Notes", text: "nothing here\nRoll-up in keep, too" }));
+    const f = ok(r.runner.apply("c1", { action: "find", words: "roll-up" }));
     assert.equal(f.text, '3 lines that hold "roll-up":\n- c2 "The roll-up", its name: The roll-up\n- the graph itself, the note "Plan", line 4 (from 27): B. the roll-up rule: a step ends with its last sub-task\n- c2, the note "Notes", line 2 (from 13): Roll-up in keep, too\nRead on from one: tasks read with its task\'s id (none for the graph\'s own), its title and from.');
     assert.equal(f.changed, false);
-    const read = ok(r.runner.apply("c1", { action: "read", title: "Plan", from: 27 }, AGENT));
+    const read = ok(r.runner.apply("c1", { action: "read", title: "Plan", from: 27 }));
     assert.match(read.text, /:\n\nB\. the roll-up rule/);
-    assert.match(ok(r.runner.apply("c1", { action: "grep", query: "keep", id: "c2" }, AGENT)).text, /^1 line in c2 that hold "keep":\n- c2, the note "Notes", line 2 \(from 13\): Roll-up in keep, too\n/);
+    assert.match(ok(r.runner.apply("c1", { action: "grep", query: "keep", id: "c2" })).text, /^1 line in c2 that hold "keep":\n- c2, the note "Notes", line 2 \(from 13\): Roll-up in keep, too\n/);
   });
 });
 
@@ -345,10 +344,10 @@ describe("the review of 1d7591aa8", () => {
 
   // (fails before: yes — p2 was dropped with the checklist's item, and k1 stayed open under a dropped step)
   test("a checklist step whose sub-task is open stays when its item leaves the checklist", () => {
-    let g = /** @type {any} */ (tg.applyPlan(null, [{ text: "Plan it", status: "pending" }, { text: "Build it", status: "pending" }], { at: T0, crew: "agent" })).graph;
+    let g = /** @type {any} */ (tg.applyPlan(null, [{ text: "Plan it", status: "pending" }, { text: "Build it", status: "pending" }], { at: T0 })).graph;
     const p2 = g.tasks[1].id;
     g = ok(call(g, { action: "add", tasks: [{ id: "k1", name: "Part of it", under: p2 }] })).graph;
-    const r = /** @type {any} */ (tg.applyPlan(g, [{ text: "Plan it", status: "pending" }], { at: T0 + 120_000, crew: "agent" }));
+    const r = /** @type {any} */ (tg.applyPlan(g, [{ text: "Plan it", status: "pending" }], { at: T0 + 120_000 }));
     assert.equal(task(r.graph, p2).state, "waiting");
     assert.match(r.text, new RegExp(`${p2} left your checklist, but k1 is a sub-task of it: it stays\\.`));
   });
@@ -390,7 +389,7 @@ describe("the review of 1d7591aa8", () => {
 
   // (fails before: yes — the error said "null")
   test("a side run of a step says why it can't: its sub-tasks do its work", () => {
-    const r = /** @type {any} */ (tg.sideRun(mapped(), [{ id: "s1", model: "GLM 5.3", folder: "copy" }], { at: T0, crew: "agent", starts: "now" }));
+    const r = /** @type {any} */ (tg.sideRun(mapped(), [{ id: "s1", model: "GLM 5.3", folder: "copy" }], { at: T0, starts: "now" }));
     assert.deepEqual(r, { ok: false, error: "s1 is a step with sub-tasks (c1, c2, c3), which do its work — run one of them" });
   });
 
@@ -403,7 +402,7 @@ describe("the review of 1d7591aa8", () => {
     const after = /** @type {any} */ (tg.checked(g, "c4", /** @type {any} */ (ran), T0 + 600_000)).graph;
     const passed = tg.rollUp(after, T0 + 600_000) || after;
     assert.equal(task(passed, "s1").state, "done");
-    assert.match(tg.endText(passed, "c4", { crew: "agent" }), /It is done\. s1 is done with it: every sub-task of it is\.\nNow: /);
+    assert.match(tg.endText(passed, "c4"), /It is done\. s1 is done with it: every sub-task of it is\.\nNow: /);
   });
 });
 
@@ -423,7 +422,7 @@ describe("the review of 7d8059000", () => {
     const ended = /** @type {any} */ (tg.commandEnded(g, "c2", { ran: true, runs: [{ item: null, command: "npm test", invert: false, exit: 0, ms: 900, passed: true, output: "", stopped: false }], of: 1, lanes: 1, ms: 900, cut: null }, T0 + 360_000));
     const after = tg.rollUp(ended.graph, T0 + 360_000) || ended.graph;
     assert.equal(task(after, "s1").state, "done");
-    assert.match(tg.endText(after, "c2", { crew: "agent" }), /^\[Filament: task c2 "The roll-up" is done: Filament ran it, and it passed: `npm test` \(1 s\)\. s1 is done with it: every sub-task of it is\.\nNow: /);
+    assert.match(tg.endText(after, "c2"), /^\[Filament: task c2 "The roll-up" is done: Filament ran it, and it passed: `npm test` \(1 s\)\. s1 is done with it: every sub-task of it is\.\nNow: /);
   });
 
   // (fails before: yes — both ends said "s1 is done with it")
@@ -433,7 +432,7 @@ describe("the review of 7d8059000", () => {
     g = ok(call(g, { action: "done", id: "c2", summary: "c2" })).graph;
     const same = structuredClone(g);
     for (const id of ["c1", "c2", "c3"]) task(same, id).endedAt = T0 + 900_000;
-    const said = ["c1", "c2", "c3"].map((id) => /s1 is done with it/.test(tg.endText(same, id, { crew: "agent" })));
+    const said = ["c1", "c2", "c3"].map((id) => /s1 is done with it/.test(tg.endText(same, id)));
     assert.deepEqual(said, [false, false, true], "c3 is the last of them in the graph's order");
   });
 
@@ -441,25 +440,25 @@ describe("the review of 7d8059000", () => {
   test("a ready sub-task's words name what needs its step, which waits for its apply too", () => {
     const g = structuredClone(twoDone());
     Object.assign(task(g, "c2"), { by: "sub-agent", state: "merging", step: "yours", agent: "sa-1", ranAs: null, goal: "g", steps: ["s"] });
-    assert.match(tg.endText(g, "c2", { crew: "agent" }), / s2 needs its step s1, which waits for its apply too\. To have its /);
+    assert.match(tg.endText(g, "c2"), / s2 needs its step s1, which waits for its apply too\. To have its /);
   });
 
   // (fails before: yes — the checklist dropped k1, s1's last open sub-task, and said nothing of s1)
   test("a checklist that drops a step's last open sub-task says the step is its planner's own again", () => {
-    let g = /** @type {any} */ (tg.applyPlan(null, [{ text: "Plan it", status: "pending" }, { text: "Part of it", status: "pending" }], { at: T0, crew: "agent" })).graph;
+    let g = /** @type {any} */ (tg.applyPlan(null, [{ text: "Plan it", status: "pending" }, { text: "Part of it", status: "pending" }], { at: T0 })).graph;
     const [p1, p2] = g.tasks.map((/** @type {any} */ t) => t.id);
     g = ok(call(g, { action: "change", tasks: [{ id: p2, under: p1 }] })).graph;
-    const r = /** @type {any} */ (tg.applyPlan(g, [{ text: "Plan it", status: "pending" }], { at: T0 + 120_000, crew: "agent" }));
+    const r = /** @type {any} */ (tg.applyPlan(g, [{ text: "Plan it", status: "pending" }], { at: T0 + 120_000 }));
     assert.equal(task(r.graph, p2).state, "dropped");
     assert.match(r.text, new RegExp(`${p1} has no sub-task left, so it is your own task again: do it, put sub-tasks under it, or drop it\\.`));
   });
 
   // (fails before: yes — the item ticked as doing started p1 itself, a step whose sub-tasks waited)
   test("a step's item ticked as doing starts no step: it runs as its sub-tasks begin", () => {
-    let g = /** @type {any} */ (tg.applyPlan(null, [{ text: "Plan it", status: "pending" }, { text: "Part of it", status: "pending" }], { at: T0, crew: "agent" })).graph;
+    let g = /** @type {any} */ (tg.applyPlan(null, [{ text: "Plan it", status: "pending" }, { text: "Part of it", status: "pending" }], { at: T0 })).graph;
     const [p1, p2] = g.tasks.map((/** @type {any} */ t) => t.id);
     g = ok(call(g, { action: "change", tasks: [{ id: p2, under: p1 }] })).graph;
-    const r = /** @type {any} */ (tg.applyPlan(g, [{ text: "Plan it", status: "doing" }, { text: "Part of it", status: "pending" }], { at: T0 + 120_000, crew: "agent" }));
+    const r = /** @type {any} */ (tg.applyPlan(g, [{ text: "Plan it", status: "doing" }, { text: "Part of it", status: "pending" }], { at: T0 + 120_000 }));
     assert.equal(task(r.graph, p1).state, "waiting");
     assert.match(r.text, new RegExp(`${p1} is a step: its work is its sub-tasks \\(${p2}\\), and it runs as they begin, not by its item\\.`));
   });
@@ -476,8 +475,8 @@ describe("the review of 7d8059000", () => {
 describe("the tool", () => {
   // (fails before: yes — the coding agent's text ran to 2,281 characters, and Claude Code cuts a tool's at 2,048: its
   // read's end and what is refused were lost)
-  test("every planner but a lead puts a task under a step; every one finds; a coding agent's text stays under Claude Code's 2,048", () => {
-    for (const tool of [TASKS_TOOL, TASKS_READS_TOOL, CODER_TASKS_TOOL]) {
+  test("every planner puts a task under a step, and finds; a coding agent's text stays under Claude Code's 2,048", () => {
+    for (const tool of [TASKS_TOOL, CODER_TASKS_TOOL]) {
       const p = /** @type {any} */ (tool.input_schema.properties);
       assert.ok(p.tasks.items.properties.under, tool.description.slice(0, 40));
       assert.ok(p.action.enum.includes("find") && p.words);
@@ -485,8 +484,6 @@ describe("the tool", () => {
       // A coding agent's actions are said at its action field (the owner's tool plan of 11-08).
       assert.match(tool === CODER_TASKS_TOOL ? p.action.description : tool.description, tool === CODER_TASKS_TOOL ? /find: the lines of the tasks and of what is kept behind them that hold every word\./ : /find: words, and id to look in one task/);
     }
-    const lead = /** @type {any} */ (LEAD_TASKS_TOOL.input_schema.properties);
-    assert.deepEqual([!!lead.tasks.items.properties.under, lead.action.enum.includes("find")], [false, true]);
     assert.ok(CODER_TASKS_TOOL.description.length < 2048, `${CODER_TASKS_TOOL.description.length} characters`);
     // Its refusals left the tool's text for the session's graph section (the owner's tool plan of 11-08): its end is whole.
     assert.match(CODER_TASKS_TOOL.description, /Steps you take yourself one after another go on checklist instead\.$/);

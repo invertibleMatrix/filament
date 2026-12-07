@@ -9,20 +9,17 @@ import { ICONS } from "../lib/icons.js";
 import { button, diffView } from "../lib/ui.js";
 import { MARKED_NOTE, PREVIEW_MS, REBASE_DUE_NOTE, SHARED_DONE, WHY_WAITS, choiceEffect, choiceLabel, choicesFor, effectLine, howApplyWorks, kindWords, leaf, markedWords, markersWords, rebaseWords, resultLine } from "../lib/apply-words.js";
 import { clockOf, fileCount } from "./changes-data.js";
-import { leadApplies } from "../lib/side.js";
 
 /** @typedef {import("../lib/subagents.js").SubagentRow} SubagentRow */
 
 /**
  * The Changes tab's and button's mark for a chat's sub-agents: "1 agent asks you · 1 agent's work waits for your Apply ·
  * receipt.js has conflict markers"; null where nothing waits for you. Work sent back to rebase waits for its agent, not
- * for your Apply (the Hunter's of 10-28); a worker's, while its team leads the chat and its lead is at work, for its
- * lead's (lib/side.js `leadApplies`).
- * @param {readonly SubagentRow[]} rows @param {boolean} [live]  the chat's turn is at work
+ * for your Apply (the Hunter's of 10-28).
+ * @param {readonly SubagentRow[]} rows
  */
-export function agentsMark(rows, live = false) {
-  const leads = leadApplies(rows, live);
-  const waits = rows.filter((r) => r.status !== "running" && r.work?.pending && !r.rebaseDue && !leads.has(String(r.id))).length;
+export function agentsMark(rows) {
+  const waits = rows.filter((r) => r.status !== "running" && r.work?.pending && !r.rebaseDue).length;
   const asks = rows.filter((r) => r.status === "running" && r.progress?.asking).length;
   const marked = rows.flatMap((r) => (r.work?.pending ? [] : r.work?.lastApplied?.marked || []));
   return [

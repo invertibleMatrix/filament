@@ -169,6 +169,7 @@
 
 /* The model chip: the maker's tile, the name. */
 .model-chip { max-width: 17rem; padding-left: 6px; }
+.model-chip.is-meta { max-width: 24rem; }
 .model-chip-tile { display: inline-flex; flex: none; }
 .model-chip .model-name { font-weight: 550; }
 .model-chip.is-locked { opacity: 0.6; cursor: default; }
@@ -238,9 +239,10 @@
 .read-only-bar .ro-ic svg { width: 15px; height: 15px; }
 .read-only-bar .ro-words { flex: 1; min-width: 0; }
 /* A thread on another machine's stand-in: its bar holds the page's presses for it, Open on <machine> and Bring back. At a
-   phone's width the presses go under its words, and a long machine's name in Open on is cut short. */
-.there-bar { flex-wrap: wrap; row-gap: 6px; }
-.there-bar .ro-words { flex: 1 1 14em; }
+   phone's width the presses go under its words, and a long machine's name in Open on is cut short. A team's own chat kept
+   to read holds its one press, Open the chat it worked for, the same way. */
+.there-bar, .kept-bar { flex-wrap: wrap; row-gap: 6px; }
+.there-bar .ro-words, .kept-bar .ro-words { flex: 1 1 14em; }
 .read-only-bar .ro-acts { display: inline-flex; flex: 0 1 auto; min-width: 0; max-width: 100%; gap: 6px; }
 .read-only-bar .ro-acts .zc-btn:first-child { min-width: 0; }
 .read-only-bar .ro-acts .zc-btn:first-child .zc-btn-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -389,6 +391,30 @@
 .mp-search-ic svg { width: 14px; height: 14px; stroke-width: 2.3; }
 .mp-search-input { flex: 1; min-width: 0; height: 100%; border: 0; outline: none; background: none; color: var(--aq-label); font-size: 13px; }
 .mp-search-input::placeholder { color: var(--aq-label-3); }
+.mp-orch-banner {
+  display: flex; align-items: center; gap: 9px; margin: 0 10px 8px; padding: 7px 10px;
+  border-radius: 9px; background: color-mix(in oklab, var(--aq-accent) 10%, var(--inst-well));
+  border: 1px solid color-mix(in oklab, var(--aq-accent) 22%, transparent);
+}
+.mp-orch-text { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; }
+.mp-orch-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.mp-orch-name { font-size: 12.5px; font-weight: 600; color: var(--aq-label); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mp-orch-pill { flex: none; padding: 0 6px; border-radius: 999px; font-size: 10.5px; font-weight: 600; line-height: 16px; color: var(--color-sys-blue-text, var(--aq-accent)); background: color-mix(in oklab, var(--color-sys-blue) 14%, transparent); }
+.mp-orch-sub { font-size: 11px; color: var(--aq-label-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mp-orch-acts { display: flex; align-items: center; gap: 6px; flex: none; }
+.mp-orch-btn {
+  display: inline-flex; align-items: center; height: 24px; padding: 0 9px; flex: none;
+  border: 0; border-radius: 12px; background: var(--inst-btn); color: var(--aq-label);
+  font-size: 11.5px; font-weight: 500; cursor: pointer; white-space: nowrap;
+}
+.mp-orch-btn:hover { background: var(--inst-btn-hover); }
+.mp-source-ic { display: inline-flex; flex: none; color: var(--color-sys-purple-text); }
+.mp-source-ic svg { width: 13px; height: 13px; stroke-width: 2.2; }
+.mp-source.is-on .mp-source-ic { color: #fff; }
+.mp-source.is-orch-tab { margin-bottom: 4px; }
+.mp-row-sub { font-size: 11.5px; color: var(--aq-label-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mp-row.is-hi .mp-row-sub { color: rgba(255, 255, 255, 0.85); }
+.mp-fact.is-read .mp-fact-ic { color: var(--color-sys-blue-text); }
 .mp-body { display: grid; grid-template-columns: 200px minmax(0, 1fr); flex: 1; min-height: 0; border-top: 1px solid var(--inst-sep); }
 .mp-sources { display: flex; flex-direction: column; gap: 1px; padding: 8px 6px; overflow-y: auto; border-right: 1px solid var(--inst-sep); background: color-mix(in oklab, var(--inst-well) 60%, transparent); }
 .mp-source {
@@ -492,7 +518,7 @@
 .pool-chip-tag { flex: none; padding: 1px 6px; border-radius: 6px; background: var(--aq-control-hover); font-size: 11px; font-weight: 600; line-height: 1.4; color: var(--aq-label-2); }
 .pool-chip-tag:empty { display: none; }
 .pool-chip .mode-caret { display: inline-flex; flex: none; }
-/* Who runs on what (widgets/runs-on.js): one folded row, then an agent or a team's part a row, its list's chip trailing */
+/* Who runs on what (widgets/runs-on.js): one folded row, then an agent a row, its list's chip trailing */
 .runs-on { display: flex; flex-direction: column; gap: 6px; }
 .runs-on-chev { display: inline-flex; color: var(--aq-label-2); transition: transform 0.15s ease; }
 .runs-on-chev.is-open { transform: rotate(90deg); }
@@ -627,7 +653,7 @@
 
 /* The typing row as its room runs out (the owner's of 11-14; composer/bar-fit.js): each pill at its own width, never
    squeezed under the next; while the row is wider than its room one pill more folds to its glyph — the permission, the
-   plan's usage, the team, the Context, the model, the effort — a name it reads by kept for a screen reader, its
+   plan's usage, the Context, the model, the effort — a name it reads by kept for a screen reader, its
    tooltip whole. Past the last fold the widgets give way, so nothing covers Send. */
 .composer-bar > :not(.grow) { flex-shrink: 0; }
 .composer-bar :is(.mode-chip, .model-chip) { position: relative; }
@@ -636,11 +662,10 @@
 }
 .composer-bar.fold-mode .mode-chip .mode-caret, .composer-bar.fold-model .model-chip .mode-caret,
 .composer-bar.fold-usage .widget-account :is(.inst-face-tag, .inst-face-text),
-.composer-bar.fold-team .widget-team .widget-value,
 .composer-bar.fold-context .widget-context :is(.widget-label, .widget-more, .inst-face-text),
 .composer-bar.fold-effort .tune-chip :is(.tune-label, .tune-badge.is-window) { display: none; }
 .composer-bar.fold-mode .mode-chip, .composer-bar.fold-model .model-chip, .composer-bar.fold-effort .tune-chip { padding: 0 7px; }
-.composer-bar.fold-usage .widget-account.widget-pill, .composer-bar.fold-team .widget-team.widget-pill, .composer-bar.fold-context .widget-context.widget-pill { padding: 0 6px; }
+.composer-bar.fold-usage .widget-account.widget-pill, .composer-bar.fold-context .widget-context.widget-pill { padding: 0 6px; }
 .composer-bar.is-squeezed .widget-slot { flex-shrink: 1; overflow-x: clip; }
 
 [data-motion="reduced"] .composer-shell .stop::before { animation: none; border-color: color-mix(in oklab, var(--aq-accent) 50%, transparent); }
@@ -1042,38 +1067,15 @@ button.boundary-row:focus-visible .boundary-label { outline: 2px solid color-mix
 /* A team beside's two marks in the transcript: where it was fired, where its result came — the page's, never sent. */
 .boundary-row.is-beside { justify-content: stretch; }
 .bes-mark { display: flex; align-items: flex-start; gap: 10px; width: 100%; max-width: 680px; margin: 0 auto; padding: 10px 12px; border: 1px solid var(--aq-hairline); border-radius: 12px; background: var(--aq-card); color: var(--aq-label); }
-.bes-mark-ic { flex: none; display: inline-flex; margin-top: 2px; color: var(--color-sys-purple-text); }
-.bes-mark-ic.is-done { color: var(--color-sys-green-text); }
-.bes-mark-ic svg { width: 15px; height: 15px; }
 .bes-mark-body { display: contents; }
-.bes-mark-main { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 0; }
-.bes-mark-text { font-size: var(--text-ui-sm); line-height: 1.45; overflow-wrap: anywhere; }
-.bes-mark-ask { color: var(--aq-label-2); }
-.bes-mark-facts { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--aq-label-3); }
-.bes-mark-switches { display: flex; flex-wrap: wrap; gap: 14px; }
-.bes-mark-switch { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--aq-label-2); }
-.bes-mark-result { font-size: 12px; line-height: 1.45; color: var(--aq-label-2); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 7.5em; overflow: auto; padding: 8px 10px; border-radius: 10px; background: var(--aq-code); }
-.bes-mark-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.bes-mark-acts:empty { display: none; }
-/* Where its result stands with your agent: quiet while it has not seen it, green once it went. */
-.bes-mark-sent { font-size: 12px; color: var(--aq-label-3); }
-.bes-mark-sent.is-sent { color: var(--color-sys-green-text); }
 /* In the transcript its row's rule takes a note's padding away: the card keeps its own, so nothing touches its edge. */
 .boundary-row.is-subagent.is-beside > .tool-note.bes-mark { padding: 10px 12px 10px 14px; }
 .bes-mark > .bes-mark-body > .subagent-open { align-self: flex-start; margin-top: 1px; }
-/* Its fold (the owner's ask of 10-23): folded, its head line alone. */
-.bes-mark-fold { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin: -2px -4px 0 0; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--aq-label-3); cursor: pointer; }
-.bes-mark-fold:hover { background: var(--aq-code); color: var(--aq-label); }
-.bes-mark-fold:focus-visible { outline: 2px solid var(--color-sys-blue); outline-offset: 1px; }
-.bes-mark-fold svg { width: 14px; height: 14px; }
-.bes-mark.is-folded { align-items: center; padding-top: 7px; padding-bottom: 7px; }
-.boundary-row.is-subagent.is-beside > .tool-note.bes-mark.is-folded { padding-top: 7px; padding-bottom: 7px; }
-.bes-mark.is-folded .bes-mark-ic { margin-top: 0; }
-.bes-mark.is-folded > .bes-mark-body > .subagent-open { align-self: center; margin-top: 0; }
-.bes-mark-sent.is-folded { flex: none; white-space: nowrap; }
-/* A long ask shows three lines until Show all. */
-.bes-mark-text.is-clamped { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.bes-mark-more { align-self: flex-start; margin: -2px 0 0; }
+/* An older chat's mark (conversation/past-teams.js): its one line, centred. */
+.bes-mark.is-past { align-items: center; padding-top: 7px; padding-bottom: 7px; }
+.bes-mark-words { flex: 1; min-width: 0; font-size: var(--text-ui-sm); line-height: 1.45; overflow-wrap: anywhere; }
+.boundary-row.is-subagent.is-beside > .tool-note.bes-mark.is-past { padding-top: 7px; padding-bottom: 7px; }
+.bes-mark.is-past > .bes-mark-body > .subagent-open { align-self: center; margin-top: 0; }
 /* A thread's brief (core/threads.js): another chat's agent's words for this one, a card across the column under who
    wrote them and the way to that chat, never the person's bubble on the right; a thread's own indigo marks it. A long
    one clamps at a dozen lines as a message does, fading out, its chevron opening it. */
@@ -1627,7 +1629,6 @@ textarea.zc-input { height: auto; padding: 8px 10px; }
 .settings-item .settings-ic svg { width: 13px; height: 13px; stroke-width: 2.2; }
 .settings-item[href$="/appearance"] .settings-ic { --tile: var(--color-sys-blue); }
 .settings-item[href$="/memory"] .settings-ic { --tile: var(--color-sys-pink); }
-.settings-item[href$="/teams"] .settings-ic { --tile: var(--color-sys-purple); }
 .settings-item[href$="/agents"] .settings-ic { --tile: var(--color-sys-cyan); }
 .settings-item[href$="/models"] .settings-ic { --tile: var(--color-sys-indigo); }
 .settings-item[href$="/usage"] .settings-ic { --tile: var(--color-sys-green); }

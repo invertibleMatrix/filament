@@ -26,7 +26,7 @@ import { readFileSync } from "node:fs";
 import { cardTone } from "../src/ui/harness/lib/agent-cards.js";
 import { fakeH, fakeDrawIn, textOf, buttonsOf } from "./helpers/fake-dom.js";
 import { sideIO, sideSeams } from "./helpers/side-view.js";
-import { modelSelects, teamIO } from "./helpers/team-view.js";
+import { modelSelects, partsIO } from "./helpers/views-io.js";
 import { FLOW_BEATS, playFlowMoves } from "../src/ui/harness/views/flow-moves.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 
@@ -70,8 +70,13 @@ const flow = (o = {}) => ({
   tell: true, hold: null, end: null, drawn: "agent", at: 0, startedAt: null, endedAt: null, sentBack: 0, line: "Flow · drawn, not started",
   problem: null, seats: 1, usd: 0, ...o,
 });
-const CARDS = [{ tag: "pm", name: "PM", kind: "lead" }, { tag: "skeptic", name: "Skeptic", kind: "lead" }, { tag: "helper", name: "Helper", kind: "worker" }];
-const TEAMS = [{ key: "bug-hunter", name: "Bug Hunter", readOnly: true }, { key: "tenx", name: "10x Engineer" }];
+const CARDS = [
+  { tag: "pm", name: "PM", kind: "lead" },
+  { tag: "skeptic", name: "Skeptic", kind: "lead" },
+  { tag: "helper", name: "Helper", kind: "worker" },
+  { tag: "bughunter", name: "Bug Hunter", meta: true, may: "read" },
+  { tag: "tenx", name: "10x Engineer", meta: true, may: "edit" },
+];
 
 /**
  * A flow's cards on the fake DOM, every press recorded as the route it called.
@@ -91,7 +96,6 @@ const world = (flows, extra = {}, made = null) => {
   const io = {
     rows: () => flows,
     cards: () => CARDS,
-    teams: () => TEAMS,
     seats: () => 4,
     press: (/** @type {any} */ fn) => fn(routes),
     editBox: (/** @type {any} */ f, /** @type {number} */ step, /** @type {number | null} */ index) => opened.push(["edit", f.id, step, index]),
@@ -126,7 +130,7 @@ describe("the words a flow's card, its row and its line say", () => {
     assert.equal(boxLine(box({ state: "waits" }), 2, running, NOW), "waits for step 2");
     assert.equal(boxLine(box({ state: "seat", waiting: "a seat on GLM 5.3" }), 1, running, NOW), "waits for a seat on GLM 5.3");
     assert.equal(boxLine(box({ state: "working", startedAt: NOW - 180_000 }), 1, running, NOW), "at work · 3 min");
-    assert.equal(boxLine(box({ kind: "team", state: "working", startedAt: NOW - 60_000, sentBack: 1 }), 1, running, NOW), "sent back · its lead and its workers at work · 1 min");
+    assert.equal(boxLine(box({ kind: "agent", meta: true, state: "working", startedAt: NOW - 60_000, sentBack: 1 }), 1, running, NOW), "sent back · its orchestrator and workers at work · 1 min");
     assert.equal(boxLine(box({ state: "done", usd: 0.31, startedAt: NOW - 180_000, endedAt: NOW, result: { text: "x", at: NOW, made: [{ title: "Mock", address: "/a/1" }, { title: "Mock 2", address: "/a/2" }] } }), 0, running, NOW), "2 artifacts · $0.31 · 3 min");
     assert.equal(boxLine(box({ state: "done", usd: 0.2, result: { text: "x", at: NOW, wrote: true } }), 0, running, NOW), "changes in its own copy · $0.20");
     // HarnessV4_DesignPass_Plan, case 13: the pictures it drew, counted as its artifacts are.
@@ -181,8 +185,8 @@ describe("the words a flow's card, its row and its line say", () => {
     const tree = { kind: "worktree", name: "flow-x", branch: "flow-x", folder: "H:/repo-flow-x", cwd: "H:/repo-flow-x" };
     const outside = { kind: "folder", folder: "H:/plain", why: "it is not in a git repository" };
     assert.equal(worksWords(flow()), null, "nothing before a team that writes started");
-    assert.deepEqual(worksWords(flow({ place: tree })), { words: "Works in its own worktree · branch flow-x", title: "H:/repo-flow-x\nMade from your folder's last commit when its first team that writes started; every box after it works there, never in your folder. Nothing is merged: the branch is yours to merge, or to let go", worktree: true });
-    assert.deepEqual(worksWords(flow({ place: outside })), { words: "Works in your folder", title: "It is not in a git repository: its teams that write change your folder's files", worktree: false });
+    assert.deepEqual(worksWords(flow({ place: tree })), { words: "Works in its own worktree · branch flow-x", title: "H:/repo-flow-x\nMade from your folder's last commit when its first writing box started; every box after it works there, never in your folder. Nothing is merged: the branch is yours to merge, or to let go", worktree: true });
+    assert.deepEqual(worksWords(flow({ place: outside })), { words: "Works in your folder", title: "It is not in a git repository: its boxes that write change your folder's files", worktree: false });
     assert.equal(writeTip(box({})), "Writes: in a git project, in a worktree of the flow's own, never in your folder; else in your folder");
     assert.equal(writeTip(box({ place: tree })), "Writes on branch flow-x, in the flow's own worktree: never in your folder");
     assert.equal(writeTip(box({ place: outside })), "Writes in your folder: it is not a git repository");
@@ -248,9 +252,9 @@ describe("the words a flow's card, its row and its line say", () => {
   });
 
   test("the Agents tab's badge counts a flow that runs, and one that waits for you wears the orange dot", () => {
-    assert.equal(agentsBadge(null, null, [], { works: 0, asks: 0 }), null);
-    assert.deepEqual(agentsBadge(null, null, [], { works: 0, asks: 0 }, { works: 1, asks: 0 }), { text: "1", dot: "works", words: "a flow runs" });
-    assert.deepEqual(agentsBadge(null, null, [], { works: 0, asks: 0 }, { works: 0, asks: 2 }), { text: "2", dot: "asks", words: "2 flows wait for you" });
+    assert.equal(agentsBadge(null, { works: 0, asks: 0 }), null);
+    assert.deepEqual(agentsBadge(null, { works: 0, asks: 0 }, { works: 1, asks: 0 }), { text: "1", dot: "works", words: "a flow runs" });
+    assert.deepEqual(agentsBadge(null, { works: 0, asks: 0 }, { works: 0, asks: 2 }), { text: "2", dot: "asks", words: "2 flows wait for you" });
   });
 
   // (OA3, OA-D6: the chip above Send is gone; /flow is how a message asks for a flow)
@@ -269,6 +273,13 @@ describe("the words a flow's card, its row and its line say", () => {
   test("an edit sends each step's why, each box's own fields — its id and needs — none of its run", () => {
     const f = flow({ steps: [{ why: "first", boxes: [box({ state: "done", run: { sub: "s1" }, result: { text: "x", at: 1 }, model: "m-1", needs: ["b0"], needsOf: [{ id: "b0", name: "X" }] })] }] });
     assert.deepEqual(stepsBody(f), [{ why: "first", boxes: [{ id: "b1", kind: "agent", agent: "pm", words: "plan the parser", needs: ["b0"], gate: false, readOnly: false, model: "m-1", sees: null }] }]);
+  });
+
+  // (fails before: yes — the review of p8: an edit dropped a box's orchestrator mark and the key of the team an older
+  // flow named, so one whose card was gone came back a worker's box, and a team's box lost the key its move maps)
+  test("an edit keeps an orchestrator box's mark, and the team key an older flow's box holds until its move is known", () => {
+    const f = flow({ steps: [{ why: "first", boxes: [box({ meta: true }), box({ id: "b2", agent: "reviewer", meta: true, team: "reviewer" })] }] });
+    assert.deepEqual(stepsBody(f)[0].boxes.map((/** @type {any} */ b) => [b.agent, b.meta, b.team]), [["pm", true, undefined], ["reviewer", true, "reviewer"]]);
   });
 
   test("a box moved up or down a step: into the step there, or a step of its own past either end; a step it leaves empty goes", () => {
@@ -547,6 +558,16 @@ describe("a flow's card", () => {
     assert.deepEqual(w.calls, [["act", "fl-1", "b1", "retry"], ["act", "fl-1", "b1", "skip"]]);
   });
 
+  // (fails before: yes — the review of 12-07: Retry said its chat goes on for an orchestrator box that starts afresh: one
+  // whose chat never started, and one that ran in an older flow's team chat, kept to read)
+  test("Retry says an orchestrator box's chat goes on only where it has a thread chat to go on in", () => {
+    const tipOf = (/** @type {any} */ run) => {
+      const f = flow({ state: "holds", at: 0, hold: { kind: "box", box: "b1" }, steps: [{ boxes: [box({ agent: "orchestrator", name: "Orchestrator", meta: true, state: "failed", error: "its key is out", run })] }, { boxes: [box({ id: "b2" })] }] });
+      return String(btn(one(world([f]).cards.card(f, "dock"), "fl-gate"), "Retry")?.attrs?.title);
+    };
+    assert.deepEqual([tipOf({ thread: "t1" }), tipOf({ team: "tm1" }), tipOf(null)], ["Its chat goes on from where it stopped", "It starts again, handed the same", "It starts again, handed the same"]);
+  });
+
   test("on the Agents tab a box picked shows what it was asked, what it was handed — the boxes it needs — and its answer, read whole on a press", async () => {
     const f = flow({
       state: "running", at: 1,
@@ -567,7 +588,7 @@ describe("a flow's card", () => {
     el = w.cards.card(f, "pane");
     const d = one(el, "fl-detail");
     assert.match(textOf(d), /Skeptic/);
-    assert.match(textOf(d), /an agent at its card's level · step 2/);
+    assert.match(textOf(d), /a worker agent at its card's level · step 2/);
     assert.match(textOf(d), /check the plan/);
     assert.deepEqual(all(one(d, "fl-handed"), (x) => String(x.attrs?.class || "").startsWith("fl-hchip")).map(textOf), ["your words", "PM's answer", "Helper: skipped"], "only what it needs");
     assert.deepEqual(buttonsOf(one(d, "fl-foot")).map(textOf), ["Open its thread", "Stop", "Skip"]);
@@ -582,6 +603,8 @@ describe("a flow's card", () => {
     await settle();
     assert.deepEqual(w.calls.at(-1), ["result", "fl-1", "b3"]);
     assert.ok(btn(d3, "Open its chat"));
+    // (fails before: yes — the review of p8: it carried the mark a view-only device's page hides, though it only opens)
+    assert.equal(btn(d3, "Open its chat").hasAttribute("data-writes"), false, "it only opens: a view-only device shows it");
   });
 
   test("an ended flow: where its end went, Send its end where it did not go, Remove", async () => {
@@ -693,7 +716,7 @@ describe("where a flow shows", () => {
 describe("a box's face", () => {
   // (fails before: yes — the Skeptic's tone, red, had no colour: its face had no tile, white on white in light)
   test("every shipped agent's tone gives its face a colour", () => {
-    const css = readFileSync(new URL("../src/ui/harness/views/teams.css", import.meta.url), "utf8");
+    const css = readFileSync(new URL("../src/ui/harness/views/views.css", import.meta.url), "utf8");
     const tags = ["helper", "scout", "builder", "tester", "reviewer", "pm", "designer", "enduser", "engineer", "skeptic", "tenx", "methodical", "architect", "oneshot", "explainer", "watcher"];
     const missing = [...new Set(tags.map((tag) => cardTone({ tag })))].filter((t) => !new RegExp(`\\.t-${t} \\{ --pf:`).test(css));
     assert.deepEqual(missing, []);
@@ -706,9 +729,10 @@ describe("a box's sheet", () => {
   const fakeDialog = /** @type {any} */ (() => ({ close: () => {} }));
 
   test("a new box needs the step before's; its place in the steps; a box taken out — a step it leaves empty goes, and a box that needed it needs what it needed", () => {
-    assert.deepEqual(newBox(CARDS, TEAMS), { id: "", kind: "agent", agent: "pm", words: "", needs: [], gate: false, readOnly: false, model: null, sees: null });
-    assert.deepEqual(newBox(CARDS, TEAMS, ["b1"]).needs, ["b1"]);
-    assert.equal(newBox([], TEAMS).kind, "team");
+    assert.deepEqual(newBox(CARDS), { id: "", kind: "agent", agent: "pm", words: "", needs: [], gate: false, readOnly: false, model: null, sees: null });
+    assert.deepEqual(newBox(CARDS, ["b1"]).needs, ["b1"]);
+    const orchOnly = CARDS.filter((c) => c.meta);
+    assert.deepEqual([newBox(orchOnly).kind, newBox(orchOnly).meta], ["agent", true]);
     const a = at({ id: "a" }), b = at({ id: "b", needs: ["a"] }), c = at({ id: "c", needs: ["b"] });
     const steps = [{ why: "first", boxes: [a] }, { why: "second", boxes: [b] }];
     assert.deepEqual(withBox(steps, 1, null, c).map((s) => [s.why, s.boxes.map((x) => x.id)]), [["first", ["a"]], ["second", ["b", "c"]]]);
@@ -724,7 +748,7 @@ describe("a box's sheet", () => {
     /** @type {any[]} */
     const writes = [];
     const f = flow();
-    const s = openBoxSheet({ flow: f, step: 3, index: null, cards: () => CARDS, teams: () => TEAMS, models: () => ["m-1"], write: async (steps) => { writes.push(steps); return true; } }, { h: fakeH, dialog: fakeDialog, menu: /** @type {any} */ (() => {}), modelSelect: /** @type {any} */ (modelSelects().make) });
+    const s = openBoxSheet({ flow: f, step: 3, index: null, cards: () => CARDS, models: () => ["m-1"], write: async (steps) => { writes.push(steps); return true; } }, { h: fakeH, dialog: fakeDialog, menu: /** @type {any} */ (() => {}), modelSelect: /** @type {any} */ (modelSelects().make) });
     await s.done();
     assert.equal(writes.length, 0);
     assert.match(textOf(s.body), /Say what this box is asked/);
@@ -735,7 +759,7 @@ describe("a box's sheet", () => {
     assert.equal(writes[0].length, 4, "a step of its own after the last");
     assert.deepEqual(writes[0][3], { why: "", boxes: [{ id: "", kind: "agent", agent: "pm", words: "review the plan for the tray", needs: ["b3"], gate: false, readOnly: false, model: null, sees: null }] });
     assert.equal(writes[0][1].why, "Nothing is hunted before the plan holds.", "each step keeps its why");
-    const r = openBoxSheet({ flow: f, step: 0, index: 0, cards: () => CARDS, teams: () => TEAMS, models: () => [], write: async (steps) => { writes.push(steps); return true; } }, { h: fakeH, dialog: fakeDialog, menu: /** @type {any} */ (() => {}), modelSelect: /** @type {any} */ (modelSelects().make) });
+    const r = openBoxSheet({ flow: f, step: 0, index: 0, cards: () => CARDS, models: () => [], write: async (steps) => { writes.push(steps); return true; } }, { h: fakeH, dialog: fakeDialog, menu: /** @type {any} */ (() => {}), modelSelect: /** @type {any} */ (modelSelects().make) });
     assert.match(textOf(r.body), /Remove the box/);
     assert.match(textOf(r.body), /Nothing: the first step is handed your words alone\./);
     await r.remove();
@@ -746,7 +770,7 @@ describe("a box's sheet", () => {
     /** @type {any[]} */
     const writes = [];
     const f = flow({ steps: [...flow().steps.slice(0, 2), { boxes: [box({ id: "b3", kind: "team", agent: "bug-hunter", name: "Bug Hunter", words: "hunt", needs: ["b2", "b9"] })] }] });
-    const s = openBoxSheet({ flow: f, step: 2, index: 0, cards: () => CARDS, teams: () => TEAMS, models: () => [], write: async (steps) => { writes.push(steps); return true; } }, { h: fakeH, dialog: fakeDialog, menu: /** @type {any} */ (() => {}), modelSelect: /** @type {any} */ (modelSelects().make) });
+    const s = openBoxSheet({ flow: f, step: 2, index: 0, cards: () => CARDS, models: () => [], write: async (steps) => { writes.push(steps); return true; } }, { h: fakeH, dialog: fakeDialog, menu: /** @type {any} */ (() => {}), modelSelect: /** @type {any} */ (modelSelects().make) });
     const ticks = () => all(s.body, (x) => x.attrs?.type === "checkbox");
     assert.deepEqual(ticks().map((x) => [x.attrs["aria-label"], "checked" in x.attrs]), [["Needs PM", false], ["Needs Skeptic", true], ["Needs b9", true]]);
     assert.ok(one(s.body, "is-broken"), "the need that is no box before it");
@@ -757,21 +781,36 @@ describe("a box's sheet", () => {
     assert.deepEqual(writes[0][2].boxes[0].needs, ["b2", "b1"]);
   });
 
-  test("Who: your agents, your teams, or your review — which needs what it looks at, and no words", async () => {
+  test("Who: your orchestrators, your agents, or your review — which needs what it looks at, and no words", async () => {
     /** @type {any[]} */
     const writes = [];
     /** @type {any[]} */
     let items = [];
     const f = flow();
-    const s = openBoxSheet({ flow: f, step: 1, index: null, cards: () => CARDS, teams: () => TEAMS, models: () => [], write: async (steps) => { writes.push(steps); return true; } }, { h: fakeH, dialog: fakeDialog, menu: /** @type {any} */ ((/** @type {any[]} */ list) => { items = list; }), modelSelect: /** @type {any} */ (modelSelects().make) });
+    const s = openBoxSheet({ flow: f, step: 1, index: null, cards: () => CARDS, models: () => [], write: async (steps) => { writes.push(steps); return true; } }, { h: fakeH, dialog: fakeDialog, menu: /** @type {any} */ ((/** @type {any[]} */ list) => { items = list; }), modelSelect: /** @type {any} */ (modelSelects().make) });
     buttonsOf(s.body).find((b) => String(b.attrs?.class) === "fl-popup")?.dispatch("click");
-    assert.deepEqual(items.filter((x) => x.type === "label").map((x) => x.label), ["Your agents", "Your teams: a lead and its workers", "You"]);
+    assert.deepEqual(items.filter((x) => x.type === "label").map((x) => x.label), ["Orchestrators: lead a thread and delegate", "Worker agents", "You"]);
     items.find((x) => x.label === "Your review").onClick();
     assert.match(textOf(s.body), /Your review/);
     assert.match(textOf(s.body), /What you look at/);
     assert.equal(all(s.body, (x) => String(x.attrs?.class || "") === "fl-srow").filter((x) => /It sees|Runs on|A gate|Reads only/.test(textOf(x))).length, 0, "a review has no level, model, view or gate");
     await s.done();
     assert.deepEqual(writes[0][1].boxes.at(-1), { id: "", kind: "review", agent: "", words: "", needs: ["b1"], gate: false, readOnly: false, model: null, sees: null });
+  });
+
+  // (fails before: yes — the review of the p8/p9 fixes: a box of a team not moved yet kept its team's key, which the
+  // flow reads first, so the one picked in its place was written and lost)
+  test("a team's box not moved yet takes the one picked in its place", async () => {
+    /** @type {any[]} */
+    const writes = [];
+    /** @type {any[]} */
+    let items = [];
+    const f = flow({ steps: [{ why: "first", boxes: [box({ agent: "builders", name: "Builders", meta: true, team: "builders" })] }] });
+    const s = openBoxSheet({ flow: f, step: 0, index: 0, cards: () => CARDS, models: () => [], write: async (steps) => { writes.push(steps); return true; } }, { h: fakeH, dialog: fakeDialog, menu: /** @type {any} */ ((/** @type {any[]} */ list) => { items = list; }), modelSelect: /** @type {any} */ (modelSelects().make) });
+    buttonsOf(s.body).find((b) => String(b.attrs?.class) === "fl-popup")?.dispatch("click");
+    items.find((x) => x.label === "10x Engineer").onClick();
+    await s.done();
+    assert.deepEqual([writes[0][0].boxes[0].agent, writes[0][0].boxes[0].meta, writes[0][0].boxes[0].team], ["tenx", true, undefined]);
   });
 
   // (fails before: yes — Runs on was a plain menu of the first 40 model names; the owner's of 10-28: "anywhere in the
@@ -785,7 +824,7 @@ describe("a box's sheet", () => {
     const MODELS = [{ id: "claude-opus-5-5", upstream: "anthropic" }, { id: "glm-5.3", upstream: "zai" }];
     const FAMILIES = [{ id: "claude-opus-5-5", members: [] }];
     const ACCOUNTS = [{ agent: "claude-code" }];
-    const s = openBoxSheet({ flow: flow(), step: 1, index: null, cards: () => CARDS, teams: () => TEAMS, models: () => MODELS, families: () => FAMILIES, accounts: () => ACCOUNTS, write: async (steps) => { writes.push(steps); return true; } }, { h: fakeH, dialog: fakeDialog, menu: /** @type {any} */ ((/** @type {any[]} */ list) => { items = list; }), modelSelect: /** @type {any} */ (pickers.make) });
+    const s = openBoxSheet({ flow: flow(), step: 1, index: null, cards: () => CARDS, models: () => MODELS, families: () => FAMILIES, accounts: () => ACCOUNTS, write: async (steps) => { writes.push(steps); return true; } }, { h: fakeH, dialog: fakeDialog, menu: /** @type {any} */ ((/** @type {any[]} */ list) => { items = list; }), modelSelect: /** @type {any} */ (pickers.make) });
     const agent = pickers.made[0];
     assert.ok(agent, "the picker, not a menu of names");
     assert.deepEqual([agent.models, agent.families, agent.accounts], [MODELS, FAMILIES, ACCOUNTS], "by provider and family, each coding agent's tab with its plan");
@@ -798,17 +837,18 @@ describe("a box's sheet", () => {
     agent.o.onUseDefault();
     assert.equal(agent.name, "", "Use the default: its card's model again");
     agent.o.onChange("claude-opus-5-5");
-    // A team's box says its own default, in a picker of its own.
+    // An orchestrator box says its own default, in a picker of its own.
     buttonsOf(s.body).find((b) => String(b.attrs?.class) === "fl-popup")?.dispatch("click");
     items.find((x) => x.label === "Bug Hunter").onClick();
-    const team = pickers.made[1];
-    assert.equal(team?.o.blank, "Its team's models");
-    assert.equal(team?.name, "", "a box made a team goes back to its team's models");
-    team.o.onChange("glm-5.3");
+    const orch = pickers.made[1];
+    assert.equal(orch?.o.blank, "Its orchestrator's models");
+    assert.equal(orch?.name, "", "a box made an orchestrator goes back to its orchestrator's models");
+    orch.o.onChange("glm-5.3");
     all(s.body, (x) => x.tag === "textarea")[0].value = "hunt the tray's bugs";
     await s.done();
     assert.equal(writes[0][1].boxes.at(-1).model, "glm-5.3");
-    assert.equal(writes[0][1].boxes.at(-1).kind, "team");
+    assert.equal(writes[0][1].boxes.at(-1).kind, "agent");
+    assert.equal(writes[0][1].boxes.at(-1).meta, true);
   });
 
   // (fails before: yes — the review of 4f02eeb86, the owner's word of 11-05 "include reasoning effort across every model
@@ -819,7 +859,7 @@ describe("a box's sheet", () => {
     /** @type {any[]} */
     let items = [];
     const pickers = modelSelects();
-    const s = openBoxSheet({ flow: flow(), step: 1, index: null, cards: () => CARDS, teams: () => TEAMS, models: () => [], write: async (steps) => { writes.push(steps); return true; } }, { h: fakeH, dialog: fakeDialog, menu: /** @type {any} */ ((/** @type {any[]} */ list) => { items = list; }), modelSelect: /** @type {any} */ (pickers.make) });
+    const s = openBoxSheet({ flow: flow(), step: 1, index: null, cards: () => CARDS, models: () => [], write: async (steps) => { writes.push(steps); return true; } }, { h: fakeH, dialog: fakeDialog, menu: /** @type {any} */ ((/** @type {any[]} */ list) => { items = list; }), modelSelect: /** @type {any} */ (pickers.make) });
     const chip = () => buttonsOf(s.body).find((b) => b.attrs?.["aria-label"] === "How hard it thinks");
     const rowOf = () => all(s.body, (x) => String(x.attrs?.class || "") === "fl-srow").find((x) => /Runs on/.test(textOf(x)));
     assert.ok(rowOf()?.kids?.includes(chip()), "the chip stands in the Runs on row");
@@ -838,7 +878,7 @@ describe("a box's sheet", () => {
     /** @type {any[]} */
     let items = [];
     const pickers = modelSelects();
-    const s = openBoxSheet({ flow: flow(), step: 1, index: null, cards: () => CARDS, teams: () => TEAMS, models: () => [], write: async (steps) => { writes.push(steps); return true; } }, { h: fakeH, dialog: fakeDialog, menu: /** @type {any} */ ((/** @type {any[]} */ x) => { items = x; }), modelSelect: /** @type {any} */ (pickers.make) });
+    const s = openBoxSheet({ flow: flow(), step: 1, index: null, cards: () => CARDS, models: () => [], write: async (steps) => { writes.push(steps); return true; } }, { h: fakeH, dialog: fakeDialog, menu: /** @type {any} */ ((/** @type {any[]} */ x) => { items = x; }), modelSelect: /** @type {any} */ (pickers.make) });
     const chip = () => buttonsOf(s.body).find((b) => b.attrs?.["aria-label"] === "How hard it thinks");
     chip().dispatch("click");
     items.find((x) => x.label === "High").onClick();
@@ -846,10 +886,10 @@ describe("a box's sheet", () => {
     buttonsOf(s.body).find((b) => String(b.attrs?.class) === "fl-popup")?.dispatch("click");
     items.find((x) => x.label === "Bug Hunter").onClick();
     // (fails before: yes — the look of 11-05: a team box's chip said its card's, its model's picker its team's)
-    assert.equal(chip().querySelector(".ec-words").textContent, "As its team says");
+    assert.equal(chip().querySelector(".ec-words").textContent, "As its orchestrator says");
     all(s.body, (x) => x.tag === "textarea")[0].value = "hunt the tray's bugs";
     await s.done();
-    assert.deepEqual([writes[0][1].boxes.at(-1).kind, "effort" in writes[0][1].boxes.at(-1)], ["team", false]);
+    assert.deepEqual([writes[0][1].boxes.at(-1).kind, writes[0][1].boxes.at(-1).meta, "effort" in writes[0][1].boxes.at(-1)], ["agent", true, false]);
   });
 });
 
@@ -888,28 +928,19 @@ describe("a team box's chat", () => {
 });
 
 describe("the host: a flow on the Agents tab", () => {
-  /** A team beside the chat, as its store lists it; a flow's team box has `flow`. @param {Record<string, any>} [o] @returns {any} */
-  const besideRow = (o = {}) => ({
-    id: "t1", main: "c1", team: { key: "verifier", name: "Verifier" }, ask: "check it", firedBy: "you", at: NOW - 60_000, model: "m-1", title: "",
-    state: "working", workers: { running: 1, waiting: 0, total: 1 }, verify: false, notify: false, of: null, verifiedBy: null, result: null, notified: null, cut: false, readOnly: true,
-    on: { lead: "m-1", workers: [], from: "team", fell: [] }, flow: null, ...o,
-  });
-
-  test("its row in the list, its team box's chat no row of its own, its row's pane the flow pane's, and the badge counting it", () => {
+  test("its row in the list, its row's pane the flow pane's, and the badge counting it", () => {
     const frame = fakeH("div", { class: "conv-frame" });
     const slot = fakeH("div", { class: "view-tabs-slot" });
     /** @type {string[]} */
     const painted = [];
     const pane = { el: fakeH("div", { class: "fl-test-pane" }), paint: (/** @type {any} */ _c, /** @type {string} */ id) => { painted.push(id); } };
-    const running = flow({ state: "running", at: 0, steps: [{ boxes: [box({ kind: "team", name: "Bug Hunter", state: "working", run: { team: "t2" } })] }] });
-    const rows = [besideRow(), besideRow({ id: "t2", team: { key: "bug-hunter", name: "Bug Hunter" }, flow: { id: "fl-1", box: "b1" } })];
-    const beside = { rows: () => rows, brief: () => {}, set: () => {}, notify: () => {}, verify: () => {}, stop: () => {}, open: () => {}, resume: () => {}, now: () => NOW };
+    const running = flow({ state: "running", at: 0, steps: [{ boxes: [box({ state: "working" })] }] });
     const views = createViews({
       frame, slot,
       overview: { el: fakeH("div", {}), setShown: () => {}, paint: () => {} },
       mk: fakeH, api: async () => null, openAgent: () => {}, openRunLog: () => {},
       onShow: () => {}, loadRun: () => Promise.resolve(), later: () => {},
-      team: teamIO({ beside, flows: () => [running], flow: pane }),
+      parts: partsIO({ flows: () => [running], flow: pane }),
       side: /** @type {any} */ (sideIO({ rows: () => [] })),
       sideSeams: sideSeams().seams,
       drawIn: fakeDrawIn, place: (p, k) => p.replaceChildren(...k),
@@ -920,8 +951,6 @@ describe("the host: a flow on the Agents tab", () => {
     views.show("side");
     const ids = all(frame, (x) => !!x.attrs?.["data-id"]).map((x) => x.attrs["data-id"]);
     assert.ok(ids.includes("team:flow:fl-1"), "the flow's row");
-    assert.ok(ids.includes("team:side:t1"), "a team of yours beside the chat");
-    assert.ok(!ids.includes("team:side:t2"), "the flow's team box is the flow's row's, not a row of its own");
     assert.ok(ids.includes(FLOW_HOME), "the Flows row at the list's foot");
     assert.deepEqual(painted.at(-1), "team:flow:fl-1", "its pane is the flow pane's");
     assert.ok(all(frame, (x) => x === pane.el).length === 1, "the flow pane stands in the Agents tab's pane");
@@ -989,18 +1018,18 @@ describe("a flow that moves (the Designer's of 10-28)", () => {
     assert.deepEqual(list.changes("fl-1"), [], "another chat keeps none");
   });
 
-  test("a box at work says what it does now over a sliding bar — its round, its tool, how long; a team's workers — said again in place, the card not drawn again as the clock moves", () => {
+  test("a box at work says what it does now over a sliding bar — its round, its tool, how long; an orchestrator's, that it and its workers are at work — said again in place, the card not drawn again as the clock moves", () => {
     let clock = NOW;
     /** @type {any} */
     let said = { round: 4, tool: { name: "edit", args: "src/lib/now.js" }, words: "" };
     const running = moving();
-    const { cards } = world([running], { now: () => clock, live: (/** @type {any} */ b) => (b.run?.sub ? said : b.run?.team ? { team: "2 at work · 1 waits for a slot" } : null) });
+    const { cards } = world([running], { now: () => clock, live: (/** @type {any} */ b) => (b.run?.sub ? said : null) });
     const el = cards.card(running, "pane");
     const b2 = boxAt(el, "b2");
     assert.deepEqual([textOf(one(b2, "fl-live")), textOf(one(b2, "fl-tool")), one(b2, "fl-tool").classList.contains("hidden")], ["at work · round 4 · 1m 12s", "edit| src/lib/now.js", false]);
     assert.deepEqual([one(b2, "tg-node-bar-fill").attrs["data-clock"], one(b2, "tg-node-bar-fill").attrs.style], ["0 tg-slide", undefined], "its bar slides as if never drawn again: on the wall's clock, no delay of the draw's");
     const b3 = boxAt(el, "b3");
-    assert.deepEqual([textOf(one(b3, "fl-live")), one(b3, "fl-tool").classList.contains("hidden")], ["its lead · 2 at work · 1 waits for a slot · 3m 10s", true]);
+    assert.deepEqual([textOf(one(b3, "fl-live")), one(b3, "fl-tool").classList.contains("hidden")], ["its orchestrator and workers at work · 3m 10s", true]);
     assert.equal(one(boxAt(el, "b1"), "tg-node-bar"), undefined, "a box done has no bar");
     assert.deepEqual(all(el, (x) => String(x.attrs?.class || "").split(/\s+/).includes("fl-step")).map((x) => x.attrs["data-step"]), ["0", "1", "2"]);
     assert.deepEqual([textOf(one(el, "fl-fig")), textOf(one(el, "fl-fig-n"))], ["step |2| of 3", "2"], "the head's digit in a span of its own, which rolls");

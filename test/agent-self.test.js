@@ -67,7 +67,6 @@ const tools = {
     memoryToolsOn: () => false,
     turns: createAgentTurns(),
     subagents: () => null,
-    membersOf: () => null,
     graphs: () => ({
       apply: (/** @type {string} */ _chain, /** @type {any} */ input, /** @type {any} */ opts) => {
         const r = applyTasks(null, input, { at: 1, ...opts });

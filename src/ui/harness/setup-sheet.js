@@ -4,8 +4,8 @@
 // own document. A sheet reads the document when it opens and again after every write, so a row never flips back to
 // what it first drew; a write lands from the next turn, as the editor's toast says. The inspector's old addresses
 // (`#/context/<tab>`) open the sheet that took the tab's place, over Overview (`OLD_TABS`); its Context Map is the Next
-// request pane's. Who runs this chat opens on the teams to hand the chat to (widgets/hand.js, R4), above its settings;
-// the models its agents run on are its Agents tab's, never this sheet's (the owner's plan of 11-05: three places at most).
+// request pane's. The models a chat's agents run on are its Agents tab's, never this sheet's (the owner's plan of 11-05:
+// three places at most).
 import { h } from "../lib/dom.js";
 import { api } from "./lib/api.js";
 import { ICONS } from "./lib/icons.js";
@@ -15,9 +15,6 @@ import { sectionCard, historyList } from "../lib/settings/editor.js";
 import { createInspectorCallbacks } from "./context-callbacks.js";
 import { createMcpList } from "./lib/mcp-list.js";
 import { routeFor } from "./lib/router.js";
-import { handSection } from "./widgets/hand.js";
-import { state } from "./state.js";
-import { teamsOn } from "../lib/teams-on.js";
 
 /**
  * Each sheet: its title and glyph as its widget says them, the line under the title, and the settings' sections it
@@ -28,15 +25,13 @@ import { teamsOn } from "../lib/teams-on.js";
 
 /** @type {Readonly<Record<string, SetupSheet>>} */
 export const SETUP_SHEETS = Object.freeze({
-  who: { title: "Who runs this chat", icon: "bot", line: "The engine that answers — the model you pick, the agent loop, or a lead and its team — and how its sub-agents work. The models they run on are its Agents tab's.", sections: ["agents"] },
+  who: { title: "Who runs this chat", icon: "bot", line: "The engine that answers — the model you pick, or the agent loop — and how its sub-agents work. The models they run on are its Agents tab's.", sections: ["agents"] },
   may: { title: "What it may do", icon: "shieldCheck", line: "What the agent may do without asking, the tools it has, and the connectors this chat gets.", sections: ["loop"], mcp: true },
   memory: { title: "Memory", icon: "brain", line: "What memory brings into this chat and learns from it. Off mutes it here; what you say is still kept.", sections: ["memory"] },
   rules: { title: "Instructions and rules", icon: "scrollText", line: "The project's instruction files, your skills, hooks on tool events, connectors and the web tools, and what a new worktree gets.", sections: ["instructions"] },
   fork: { title: "Forks and privacy", icon: "gitFork", line: "What a fork of this chat takes with it, and what memory and search may read of it.", sections: ["fork", "privacy"] },
   history: { title: "Changes to its settings", icon: "rotateCcw", line: "Every change of this chat's settings, newest first; each lands on the next turn.", sections: ["display"], history: true },
 });
-/** Who runs this chat's line while Settings › Experimental's Teams switch is off (src/ui/lib/teams-on.js). */
-const WHO_LINE_ALONE = "The engine that answers — the model you pick, or the agent loop — and how its sub-agents work. The models they run on are its Agents tab's.";
 
 /**
  * Where each of the Session inspector's tabs went (R1): a setup sheet, or — the Context Map — the Next request pane.
@@ -48,10 +43,8 @@ export const OLD_TABS = Object.freeze({ map: "next-request", behavior: "may", me
  * Open a setup sheet over the chat.
  * @param {string} id  one of SETUP_SHEETS
  * @param {{ chainId: string, onToast: (msg: string, kind?: string) => void, draft?: () => string, onChanged?: () => void,
- *   open?: (id: string) => void, hand?: () => import("./widgets/hand.js").HandIO }} o  `onChanged`:
- *   a write landed — the page reads the session's view again; `open`: another sheet, where this one points to it;
- *   `hand`: the teams to hand the chat to, read as Who runs this chat draws — a press there closes the sheet first, for
- *   the switch's own sheet or the team editor
+ *   open?: (id: string) => void }} o  `onChanged`: a write landed — the page reads the session's view again; `open`:
+ *   another sheet, where this one points to it
  * @returns {{ close: () => void } | null}  null for a sheet that does not exist
  */
 export function openSetupSheet(id, o) {
@@ -95,20 +88,15 @@ export function openSetupSheet(id, o) {
     const cards = spec.sections
       .map((sid) => SECTIONS.find((/** @type {any} */ x) => x.id === sid))
       .filter(Boolean)
-      .map((/** @type {any} */ x) => sectionCard(x, doc, icb, { instructions: h("span", { class: "muted small" }, "") }, { filamentRuns: true, parts, teams: teamsOn(state.config) }))
+      .map((/** @type {any} */ x) => sectionCard(x, doc, icb, { instructions: h("span", { class: "muted small" }, "") }, { filamentRuns: true, parts }))
       .filter(Boolean);
-    // The teams it can be handed to, while Settings › Experimental's Teams switch is on.
-    const hand = id === "who" && teamsOn(state.config) ? o.hand?.() : null;
-    const handEl = hand
-      ? handSection({ ...hand, lead: (team) => { s.close(); hand.lead(team); }, newTeam: () => { s.close(); hand.newTeam(); } })
-      : null;
-    box.replaceChildren(...[handEl, history, mcp?.el, ...cards].filter((x) => x != null));
+    box.replaceChildren(...[history, mcp?.el, ...cards].filter((x) => x != null));
   }
   const head = h("div", { class: "setup-sheet-head" },
     h("span", { class: `setup-sheet-ic setup-${id}`, html: ICONS[spec.icon] || "" }),
     h("div", { class: "setup-sheet-titles" },
       h("h2", { class: "setup-sheet-title" }, spec.title),
-      h("p", { class: "setup-sheet-line" }, id === "who" && !teamsOn(state.config) ? WHO_LINE_ALONE : spec.line)));
+      h("p", { class: "setup-sheet-line" }, spec.line)));
   const s = sheet({ label: spec.title, head, body: h("div", { class: "setup-sheet-body" }, box), class: "setup-sheet" });
   void reload();
   if (history)

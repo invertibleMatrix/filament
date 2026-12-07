@@ -3,7 +3,7 @@
 // tasks tool rides beside plan and the prompt has its section from a session's first turn — no note, no switch. The
 // tasks calls keep the graph with the session: the run hears each change, the session's answer draws it, a restart
 // keeps it, and a summary of the session's turns brings it back. A turn that resumes has it too; a sub-agent never has
-// the graph, and a team's lead has it as its own tracker. `/graph` shows it, and no form of the command switches it.
+// the graph. `/graph` shows it, and no form of the command switches it.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -11,7 +11,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { PROMPT } from "../src/app/agent/prompt.js";
-import { HAND_TOOLS } from "../src/adapters/tools/hands.js";
 import { COMPACTION_SYSTEM } from "../src/app/sessions/compaction.js";
 import { IDLE_AT_END_MARK, WHERE_ROOM, applyTasks, idleAtEndLine, showText, whereText } from "../src/core/task-graph.js";
 import { RUN_EVENT_FIELDS, RUN_EVENT_TYPE_LIST } from "../src/services/runs.js";
@@ -33,13 +32,12 @@ const resultIn = (body, id) => {
   return null;
 };
 const isSub = (/** @type {any} */ call) => sysOf(call.body).includes(PROMPT.subagentRole);
-const isLead = (/** @type {any} */ call) => sysOf(call.body).includes(String(PROMPT.leadRole));
 const isSummary = (/** @type {any} */ call) => sysOf(call.body).includes(COMPACTION_SYSTEM.slice(0, 40));
 const ADD = { action: "add", goal: "Ship the parser", tasks: [{ id: "t1", name: "Map the parser" }, { id: "t2", name: "Fix the parser", needs: ["t1"] }] };
 /** The graph these calls leave, as the session keeps it (the times aside: no words carry them). @param {any[]} calls */
 const graphAfter = (calls) =>
   calls.reduce((/** @type {any} */ g, c) => {
-    const r = applyTasks(g, c, { at: 1, crew: "agent" });
+    const r = applyTasks(g, c, { at: 1 });
     assert.ok(r.ok, r.ok ? "" : r.error);
     return r.graph;
   }, null);
@@ -91,7 +89,7 @@ describe("the task graph, end to end on a native session", () => {
   };
   /** The session's graph as its answer draws it. @param {string} id */
   const graphOf = async (id) => (await (await shim.api(`/api/sessions/${encodeURIComponent(id)}`)).json()).inForce.graph;
-  /** The session's own loop's model calls since the last reset: a sub-agent's, a summary's and a lead's are not. */
+  /** The session's own loop's model calls since the last reset: a sub-agent's and a summary's are not. */
   const loopCalls = () => up.received.filter((/** @type {any} */ c) => !isSub(c) && !isSummary(c) && toolNames(c.body).includes("ask"));
   const chainMeta = (/** @type {string} */ id) => /** @type {any} */ (shim.app).memory.archive.getChain(id).meta;
 
@@ -172,7 +170,7 @@ describe("the task graph, end to end on a native session", () => {
     up.reset();
     await turn(id, "where were we");
     const shown = textOf(resultIn(loopCalls()[1].body, "g4")?.content);
-    assert.equal(shown, showText(graphAfter([ADD, { action: "start", id: "t1" }]), "agent"));
+    assert.equal(shown, showText(graphAfter([ADD, { action: "start", id: "t1" }])));
   });
 
   // (fails before: yes — the review of n6: the loop marked the tasks told as it wrote the line, so a request the provider
@@ -213,8 +211,8 @@ describe("the task graph, end to end on a native session", () => {
     for (const how of ["read-only", "stopped"]) {
       const id = await create();
       const graphs = /** @type {any} */ (shim.app).graphs;
-      assert.ok(graphs.apply(id, { action: "add", goal: "Ship the parser", tasks: [{ id: "t1", name: "Map the parser" }] }, { crew: "agent" }).ok);
-      assert.ok(graphs.apply(id, { action: "start", ids: ["t1"] }, { crew: "agent" }).ok);
+      assert.ok(graphs.apply(id, { action: "add", goal: "Ship the parser", tasks: [{ id: "t1", name: "Map the parser" }] }).ok);
+      assert.ok(graphs.apply(id, { action: "start", ids: ["t1"] }).ok);
       if (how === "stopped") graphs.stop(id);
       brain = () => said("Read.");
       up.reset();
@@ -307,20 +305,6 @@ describe("the task graph, end to end on a native session", () => {
     assert.ok(loopCalls().every((c) => toolNames(c.body).includes("tasks")), "the main agent has it throughout");
   });
 
-  // (fails before: yes — a lead had no tasks tool)
-  test("a team's lead has the tasks tool beside its own, and its own graph section (G3)", async () => {
-    const id = await create({ engine: { mode: "team", team: "builders" } }, "brain-model");
-    brain = () => said("LEAD ANSWER");
-    up.reset();
-    const r = await turn(id, "what is here");
-    assert.equal(r.text, "LEAD ANSWER");
-    const lead = up.received.filter(isLead);
-    assert.equal(lead.length, 1);
-    assert.deepEqual(toolNames(lead[0].body), [...HAND_TOOLS.map((t) => t.name), "lsp", "ask", "plan", "tasks", "agent", "worker", "wait", "envelope", "visual_guide", "show_visual", "artifact", "web_fetch", "web_search", "browser", "skill", "filament_recall"]);
-    assert.ok(sysOf(lead[0].body).includes(`${PROMPT.headGraph}\n${PROMPT.leadGraph}`));
-    assert.equal(r.rec.agent.graph, true);
-  });
-
   // (fails before: yes — a summary of the session's turns brought back its files and plan, never the graph)
   test("a summary of the session's turns brings the graph back after it while it has open tasks", async () => {
     const id = await create();
@@ -340,7 +324,7 @@ describe("the task graph, end to end on a native session", () => {
     const [n] = loopCalls();
     const block = textOf(n.body.messages[0].content.slice(1));
     // It ends with where the agent stands (HarnessV4_TaskGraphPlus_Plan E41 P1 case 3).
-    assert.ok(block.startsWith(`[Filament brought these back after the summary: the task graph as it stood, and your reply that ended turn 2, which the person's message after the summary answers. Any of turns 1–2 comes back word for word with filament_recall({ turn: n }), and filament_recall with no arguments lists them, newest first, with how each answer ended.]\n\n<tasks>\n${showText(chainMeta(id).graph, "agent", null, { back: true })}\n\n${whereText(chainMeta(id).graph, { crew: "agent", room: WHERE_ROOM.back })}\n</tasks>\n\n<last-reply turn="2">\n…`), block.slice(0, 600));
+    assert.ok(block.startsWith(`[Filament brought these back after the summary: the task graph as it stood, and your reply that ended turn 2, which the person's message after the summary answers. Any of turns 1–2 comes back word for word with filament_recall({ turn: n }), and filament_recall with no arguments lists them, newest first, with how each answer ended.]\n\n<tasks>\n${showText(chainMeta(id).graph, null, { back: true })}\n\n${whereText(chainMeta(id).graph, { room: WHERE_ROOM.back })}\n</tasks>\n\n<last-reply turn="2">\n…`), block.slice(0, 600));
     assert.ok(block.endsWith("The parser's callers, one by one.\n</last-reply>"), "the second turn's reply, its end");
   });
 
@@ -362,7 +346,7 @@ describe("the task graph, end to end on a native session", () => {
     let round = 0;
     brain = () => (++round === 1 ? reply([toolUse("g1", "tasks", ADD)], "tool_use") : said("Planned."));
     await turn(id, "plan the parser");
-    const shown = ["The graph, as the agent reads it:", "```text", showText(graphAfter([ADD]), "agent"), "```"].join("\n");
+    const shown = ["The graph, as the agent reads it:", "```text", showText(graphAfter([ADD])), "```"].join("\n");
     assert.equal((await turn(id, "/graph")).text.split("\n").slice(1).join("\n"), shown);
     // An outside client's chat is a plain proxy with memory: its /graph goes to its model as typed.
     brain = () => said("MODEL");

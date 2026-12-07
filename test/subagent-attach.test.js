@@ -15,7 +15,7 @@ import { heldWords } from "../src/app/agent/held-launch.js";
 import { runAgentTurn } from "../src/app/agent/loop.js";
 import { AGENT_TOOL, agentToolFor, coderAgentToolFor, toolSetFor } from "../src/app/agent/tools.js";
 import { PROMPT_VERSION, TOOL_TEXT } from "../src/app/agent/prompt.js";
-import { watched } from "./helpers/team.js";
+import { watched } from "./helpers/registry.js";
 import { until } from "./helpers/wait.js";
 
 /** @type {string[]} */
@@ -240,7 +240,7 @@ test("the pictures of a request's newest user message: its own blocks, an Anthro
 
 // (fails before: yes — neither agent tool took attach)
 test("both agent tools take attach after changes, one field in the same words, on every copy; version 127", () => {
-  assert.equal(PROMPT_VERSION, 140);
+  assert.equal(PROMPT_VERSION, 141);
   const field = /** @type {any} */ (AGENT_TOOL.input_schema.properties).attach;
   assert.deepEqual(field, { type: "array", items: { type: "string" }, description: TOOL_TEXT.agentAttach });
   assert.equal(
@@ -257,7 +257,7 @@ test("both agent tools take attach after changes, one field in the same words, o
 });
 
 // (fails before: yes — the loop told nobody of the pictures its steers carried)
-test("the loop tells the turn the pictures the developer's messages carry as it hears them, in order — a watcher's, a lead's and the main agent's never", async () => {
+test("the loop tells the turn the pictures the developer's messages carry as it hears them, in order — a watcher's and the main agent's never", async () => {
   /** @type {{ mediaType: string, data: string }[][]} */
   const told = [];
   /** @type {any[]} */
@@ -279,7 +279,7 @@ test("the loop tells the turn the pictures the developer's messages carry as it 
         pending = [
           { id: "m1", kind: "note", text: "this one", from: "harness", images: [pic("D1"), pic("D2")] },
           { id: "m2", kind: "note", text: "drift", from: "watcher", title: "Supervisor", images: [pic("W1")] },
-          { id: "m3", kind: "note", text: "from the lead", from: "lead", images: [pic("L1")] },
+          { id: "m3", kind: "note", text: "from the main agent", from: "agent", images: [pic("A1")] },
           { id: "m4", kind: "note", text: "and that", from: "harness", images: [pic("D3")] },
           { id: "m5", kind: "note", text: "words alone", from: "harness" },
         ];

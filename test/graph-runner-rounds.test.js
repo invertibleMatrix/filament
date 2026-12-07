@@ -8,9 +8,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createGraphRunner } from "../src/app/agent/graph-runner.js";
 
-const TURN = { runId: "turn-1", cwd: "/p", mode: null, model: "m", thinking: null, team: null };
-/** @type {{ crew: import("../src/core/task-graph.js").Crew }} */
-const AGENT = { crew: "agent" };
+const TURN = { runId: "turn-1", cwd: "/p", mode: null, model: "m", thinking: null };
 const BRIEF = { goal: "parse() takes trailing commas", steps: ["Fix parse()"], acceptance: "npm test passes" };
 const FIX = [{ path: "src/parse.js", added: 12, removed: 3 }];
 /** A graph task's end as the registry tells it. @param {string} id @param {string} agent @param {Record<string, any>} [more] @returns {any} */
@@ -67,7 +65,7 @@ function rig() {
     uncommitted: async (folder) => (gitReads.push(folder), { ok: /** @type {const} */ (true), repo: folder, files: [...state.open] }),
   };
   const notes = /** @type {any} */ ({ get on() { return state.notes.on; }, kept: () => (state.notes.on ? state.notes.kept : null) });
-  const runner = createGraphRunner({ archive, registry: /** @type {any} */ (registry), events: { publish: () => {} }, crew: () => "agent", log: () => {}, now: () => state.t++, notes, folders });
+  const runner = createGraphRunner({ archive, registry: /** @type {any} */ (registry), events: { publish: () => {} }, log: () => {}, now: () => state.t++, notes, folders });
   /** @param {string} id @returns {any} */
   const task = (id) => chains.get("c1").meta.graph?.tasks.find((/** @type {any} */ t) => t.id === id);
   return { runner, state, applies, gitReads, task };
@@ -77,21 +75,21 @@ function rig() {
 test("a task added and changed keeps the archive's turn, said after a compaction; a worker keeps where its launch put it", () => {
   const r = rig();
   r.state.turn = 12;
-  ok(r.runner.apply("c1", { action: "add", goal: "g", tasks: [{ id: "t1", name: "Fix", by: "sub-agent", writes: ["src/parse.js"], ...BRIEF }, { id: "t2", name: "Docs" }] }, AGENT));
+  ok(r.runner.apply("c1", { action: "add", goal: "g", tasks: [{ id: "t1", name: "Fix", by: "sub-agent", writes: ["src/parse.js"], ...BRIEF }, { id: "t2", name: "Docs" }] }));
   assert.deepEqual([r.task("t2").addedTurn, r.task("t2").changedTurn], [12, 12]);
   r.state.turn = 15;
-  ok(r.runner.apply("c1", { action: "change", tasks: [{ id: "t2", name: "Docs, whole" }] }, AGENT));
+  ok(r.runner.apply("c1", { action: "change", tasks: [{ id: "t2", name: "Docs, whole" }] }));
   assert.deepEqual([r.task("t2").addedTurn, r.task("t2").changedTurn], [12, 15]);
-  assert.match(String(r.runner.open("c1", "agent")), /\n- t2 "Docs, whole" — ready · added turn 12, changed turn 15\n/);
+  assert.match(String(r.runner.open("c1")), /\n- t2 "Docs, whole" — ready · added turn 12, changed turn 15\n/);
   r.runner.attach("c1", TURN);
   assert.deepEqual([r.task("t1").state, r.task("t1").workspace], ["running", "patch"]);
-  assert.match(String(r.runner.open("c1", "agent")), /\n- t1 "Fix" — running on sa-1, in a patch of its own · by sub-agent/);
+  assert.match(String(r.runner.open("c1")), /\n- t1 "Fix" — running on sa-1, in a patch of its own · by sub-agent/);
 });
 
 // (fails before: yes — a merged change read as finished whether or not it was committed)
 test("after a merge, one git read marks the task applied, not committed; at a turn's start a read clears it once committed", async () => {
   const r = rig();
-  ok(r.runner.apply("c1", { action: "add", goal: "g", tasks: [{ id: "t1", name: "Fix", by: "sub-agent", writes: ["src/parse.js"], ...BRIEF }] }, AGENT));
+  ok(r.runner.apply("c1", { action: "add", goal: "g", tasks: [{ id: "t1", name: "Fix", by: "sub-agent", writes: ["src/parse.js"], ...BRIEF }] }));
   r.runner.attach("c1", TURN);
   r.runner.ended({ chainId: "c1", task: END("t1", "sa-1", { files: FIX }) });
   assert.equal(r.task("t1").step, "yours");
@@ -101,13 +99,13 @@ test("after a merge, one git read marks the task applied, not committed; at a tu
   await tick();
   await tick();
   assert.deepEqual([r.task("t1").state, r.task("t1").uncommitted, r.gitReads], ["done", ["src/parse.js"], ["/repo"]]);
-  assert.match(ok(r.runner.apply("c1", { action: "show", id: "t1" }, AGENT)).text, /\nApplied, not committed: src\/parse\.js is uncommitted in the folder\./);
+  assert.match(ok(r.runner.apply("c1", { action: "show", id: "t1" })).text, /\nApplied, not committed: src\/parse\.js is uncommitted in the folder\./);
   // Committed: the next turn's read clears it; a turn with nothing marked reads nothing.
   r.state.open = [];
-  r.runner.begin("c1", "agent");
+  r.runner.begin("c1");
   await tick();
   assert.deepEqual([r.task("t1").uncommitted, r.gitReads.length], [undefined, 2]);
-  r.runner.begin("c1", "agent");
+  r.runner.begin("c1");
   await tick();
   assert.equal(r.gitReads.length, 2, "nothing marked: no read");
 });
@@ -116,17 +114,17 @@ test("after a merge, one git read marks the task applied, not committed; at a tu
 test("an add of three with nothing kept behind the graph asks once to keep the design, notes on; a long name is cut and said", () => {
   const three = [{ id: "t1", name: "A" }, { id: "t2", name: "B" }, { id: "t3", name: "C" }];
   const r = rig();
-  const added = ok(r.runner.apply("c1", { action: "add", goal: "g", tasks: three }, AGENT));
+  const added = ok(r.runner.apply("c1", { action: "add", goal: "g", tasks: three }));
   assert.ok(added.text.endsWith(" Keep the design behind it: tasks keep with no id, titled Design."), added.text);
   const off = rig();
   off.state.notes.on = false;
-  assert.ok(!ok(off.runner.apply("c1", { action: "add", goal: "g", tasks: three }, AGENT)).text.includes("Keep the design"), "no notes kept: nothing asked");
+  assert.ok(!ok(off.runner.apply("c1", { action: "add", goal: "g", tasks: three })).text.includes("Keep the design"), "no notes kept: nothing asked");
   // A graph whose design is kept already, added three more: nothing asked.
   const kept = rig();
-  ok(kept.runner.apply("c1", { action: "add", goal: "g", tasks: [{ id: "t0", name: "Map it" }] }, AGENT));
+  ok(kept.runner.apply("c1", { action: "add", goal: "g", tasks: [{ id: "t0", name: "Map it" }] }));
   kept.state.notes.kept = { "": { notes: 1, files: 0, bytes: 9, titles: ["Design"] } };
-  assert.ok(!ok(kept.runner.apply("c1", { action: "add", tasks: three }, AGENT)).text.includes("Keep the design"), "kept already");
+  assert.ok(!ok(kept.runner.apply("c1", { action: "add", tasks: three })).text.includes("Keep the design"), "kept already");
   const long = `Fix ${"the parser ".repeat(14)}`.trim();
-  const cut = ok(rig().runner.apply("c1", { action: "add", goal: "g", tasks: [{ id: "t1", name: long }] }, AGENT));
+  const cut = ok(rig().runner.apply("c1", { action: "add", goal: "g", tasks: [{ id: "t1", name: long }] }));
   assert.match(cut.text, /\nRead as meant: t1's name cut to 120 characters\.$/);
 });

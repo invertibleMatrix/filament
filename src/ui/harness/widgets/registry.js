@@ -10,7 +10,6 @@ import { memoryWidget } from "./memory.js";
 import { spendWidget } from "./spend.js";
 import { cacheWidget } from "./cache.js";
 import { speedWidget } from "./speed.js";
-import { teamWidget } from "./team.js";
 import { agentsWidget, turnWidget } from "./overview-now.js";
 import { activityWidget, compactionsWidget, filesWidget, goalWidget, modelsWidget, tokensWidget } from "./overview-sofar.js";
 import { changesWidget, forkWidget, howKeptWidget, mayWidget, rulesWidget, toldWidget, whoWidget } from "./overview-setup.js";
@@ -55,13 +54,14 @@ import { changesWidget, forkWidget, howKeptWidget, mayWidget, rulesWidget, toldW
  * @property {() => void} dryRun  the request the composer would send for the draft, message by message
  * @property {WidgetSubagents} subagents  the open session's agents on the side
  * @property {WidgetMemory} memory  the owner's word on what memory did for the turn
- * @property {WidgetTeam} team  who answers the session: the Team view, and the switch back to your agent
+ * @property {() => ({ name: string, kind: "orchestrator" | "pinned" } | null)} [reading]  what holds the chat to reading
+ *   whatever its mode (app.js `readingOf`): a read-only orchestrator, or a chat started read-only in a folder it shares
  * @property {WidgetAccounts} accounts  the coding agents' accounts: the chosen agent's, Check now, a reset credit
  *
  * Overview's doors (proposal_ux §4.6) — each opens something, none starts or spends but Stop:
  * @property {() => any} [chat]  the open chat as the page holds it: its turns, its live turn, its goal, its folder's git
  * @property {() => { text: string, status: string }[]} [checklist]  the agent's checklist, as the Plan view reads it
- * @property {(id: string) => void} [openView]  one of the chat's views: chat, overview, side, team, plan
+ * @property {(id: string) => void} [openView]  one of the chat's views: chat, overview, side, plan
  * @property {(id: string) => void} [openPane]  a pane beside the chat: run, run:calls (the newest call), changes,
  *   next-request
  * @property {(id: string) => void} [openSetup]  one of the setup sheets (setup-sheet.js): who, may, memory, rules, fork,
@@ -93,17 +93,6 @@ import { changesWidget, forkWidget, howKeptWidget, mayWidget, rulesWidget, toldW
  * @property {(upstream: string) => void} switchTo  the session's model moved to the same model on another account of
  *   its agent, as *Continue on* moves it, nothing sent; refused in a toast while a turn runs
  * @property {() => void} manage  where the accounts are kept: Settings → Coding agents
- */
-
-/**
- * The team door (HarnessV3-Views VW-D7): the Team view, and the switch back to your agent — which the app confirms on
- * its sheet, and which waits while the session is busy.
- * @typedef {object} WidgetTeam
- * @property {() => void} open  the Team view
- * @property {() => boolean} [on]  Settings › Experimental's Teams switch (src/ui/lib/teams-on.js): off, no door hands
- *   the chat to a team
- * @property {() => void} back  back to your agent, through the switch's sheet
- * @property {() => string | null} wait  why a switch must wait now (a turn runs, a question waits, workers work), else null
  */
 
 /**
@@ -158,7 +147,6 @@ export const WIDGETS = Object.freeze({
   spend: spendWidget,
   cache: cacheWidget,
   speed: speedWidget,
-  team: teamWidget,
   turn: turnWidget,
   agents: agentsWidget,
   tokens: tokensWidget,
@@ -190,7 +178,7 @@ export const WIDGETS = Object.freeze({
  * @type {Readonly<Record<string, readonly string[]>>}
  */
 export const DEFAULT_LAYOUT = Object.freeze({
-  bar: Object.freeze(["account", "context", "team"]),
+  bar: Object.freeze(["account", "context"]),
   strip: Object.freeze([]),
   meters: Object.freeze(["speed", "cache", "spend"]),
 });

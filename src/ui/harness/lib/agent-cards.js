@@ -12,53 +12,53 @@ import { CHAT_LINK } from "./labels.js";
 import { listOf } from "../../lib/lists.js";
 
 /**
+ * @typedef {{ models: string[], efforts?: Record<string, string>, byCard?: Record<string, { model: string, effort?: string }[]>,
+ *   ask?: string[] | null, parallelize?: boolean }} CardWorkers
  * @typedef {{ tag: string, name: string, goodFor: string, thinks: string, may: "read" | "copy" | "edit",
- *   model: string | null, sees: { view: string, running: boolean, changes: "turn" | "uncommitted" | null }, shipped: boolean,
- *   from?: string | null, always?: boolean, partOf?: string | null }} AgentCard
- *   `always`: the main agent has it in every session — Builder and Reviewer — so no list ticks it; `partOf`: the team
- *   whose own Lead it is (OA-D4) — its team's page holds it, and no list offers it
+ *   model: string | null, models?: string[], efforts?: Record<string, string>,
+ *   sees: { view: string, running: boolean, changes: "turn" | "uncommitted" | null }, shipped: boolean,
+ *   meta?: boolean, workers?: CardWorkers | null,
+ *   from?: string | null, always?: boolean }} AgentCard
+ *   `always`: the main agent has it in every session — Builder and Reviewer — so no list ticks it; `meta`: an
+ *   orchestrator selectable under the model picker's Orchestrators tab rather than asked as a worker
  */
 
-/** The shipped team that builds (the plan's p6). */
-export const BUILD_TEAM = "builders";
-/** Whether a team is the shipped Builders team. @param {{ key?: string, shipped?: boolean } | null | undefined} t */
-export const isBuildTeam = (t) => !!t?.shipped && t.key === BUILD_TEAM;
 /**
- * How many agents and teams the Library holds, as the left bar counts them: each agent once and each team once — a
- * shipped team's own Lead is its team's (`partOf`), not one card more (UX6: 20 where 26 were), and a plugin's agents,
- * which the page lists too (the Designer's of 10-26: a count is the rows its page shows). Null where the agents were
- * not read; the agents alone where the teams were not.
- * @param {{ shipped?: any[], saved?: any[], plugins?: any[] } | null | undefined} agents @param {{ shipped?: any[], saved?: any[] } | null | undefined} teams
+ * How many agents the Library holds, as the left bar counts them: each once, a plugin's agents too, which the page
+ * lists (the Designer's of 10-26: a count is the rows its page shows). Null where the agents were not read.
+ * @param {{ shipped?: any[], saved?: any[], plugins?: any[] } | null | undefined} agents
  * @returns {number | null}
  */
-export function agentsCount(agents, teams) {
+export function agentsCount(agents) {
   if (!agents) return null;
-  const n = (/** @type {unknown} */ x) => (Array.isArray(x) ? x.filter((c) => !c?.partOf).length : 0);
-  return n(agents.shipped) + n(agents.saved) + n(agents.plugins) + (teams ? n(teams.shipped) + n(teams.saved) : 0);
+  const n = (/** @type {unknown} */ x) => (Array.isArray(x) ? x.length : 0);
+  return n(agents.shipped) + n(agents.saved) + n(agents.plugins);
 }
 
 /** Each shipped agent's glyph (lib/icons.js), by its tag (HarnessV4_Tasks U12-D4). @type {Readonly<Record<string, string>>} */
 const CARD_ICONS = Object.freeze({
   builder: "hammer", reviewer: "eye",
   product: "goal", enduser: "user",
+  orchestrator: "crown", bughunter: "bug",
   buildlead: "wrench",
 });
 /**
- * A saved agent's glyph: a shipped one's own, a copy's its source's, else an agent's.
- * @param {{ tag?: string, from?: string | null } | null | undefined} c
+ * A saved agent's glyph: a shipped one's own, a copy's its source's, else a crown for an orchestrator or an agent's.
+ * @param {{ tag?: string, from?: string | null, meta?: boolean } | null | undefined} c
  */
-export const cardIcon = (c) => CARD_ICONS[String(c?.tag || "")] || CARD_ICONS[String(c?.from || "")] || "bot";
+export const cardIcon = (c) => CARD_ICONS[String(c?.tag || "")] || CARD_ICONS[String(c?.from || "")] || (c?.meta ? "crown" : "bot");
 /** Each shipped agent's tile tone in the Library, a system colour's name (proposal_ux mock-library). @type {Readonly<Record<string, string>>} */
 const CARD_TONES = Object.freeze({
   builder: "orange", reviewer: "indigo",
   product: "pink", enduser: "green",
+  orchestrator: "purple", bughunter: "teal",
   buildlead: "orange",
 });
 /**
- * A saved agent's tile tone: a shipped one's own, a copy's its source's, else an agent's blue.
- * @param {{ tag?: string, from?: string | null } | null | undefined} c
+ * A saved agent's tile tone: a shipped one's own, a copy's its source's, else purple for an orchestrator or blue.
+ * @param {{ tag?: string, from?: string | null, meta?: boolean } | null | undefined} c
  */
-export const cardTone = (c) => CARD_TONES[String(c?.tag || "")] || CARD_TONES[String(c?.from || "")] || "blue";
+export const cardTone = (c) => CARD_TONES[String(c?.tag || "")] || CARD_TONES[String(c?.from || "")] || (c?.meta ? "purple" : "blue");
 /**
  * The cards with the two the main agent always has marked so (`always`: their tags, as the server's list says).
  * @param {readonly AgentCard[]} cards @param {readonly string[] | null | undefined} always @returns {AgentCard[]}
@@ -73,6 +73,11 @@ export const MAY_WORDS = Object.freeze({
   read: "Read only: it changes nothing",
   copy: "Runs in its own copy, nothing kept",
   edit: "Edits in its own copy, you apply",
+});
+/** What an orchestrator's permission ceiling says on its card and editor. @type {Readonly<Record<string, string>>} */
+export const ORCHESTRATOR_MAY_WORDS = Object.freeze({
+  read: "Read only: changes nothing (keeps Full-access read scope)",
+  edit: "Follows the chat's permission mode",
 });
 /** What a copy holds, under the editor's "May do": in a git worktree with none of its own, its main checkout's are the ones linked (f3's of 11-10). */
 export const COPY_HOLDS = "A copy holds what git tracks. Of what git ignores, only node_modules and a virtualenv are there, linked to your own (in a git worktree with none, to its main checkout's): a command that writes into them changes those.";
@@ -210,17 +215,16 @@ const TAG_AT_START = /^@([A-Za-z][A-Za-z0-9-]{1,23})[,:]?(?=\s|$)/;
 
 /**
  * The `@words` a draft starts with, one after another, as typed (each once), and what follows them. A word later in
- * the message is the message's own text, and so is a word of `stop` and all after it: a team's key, which is no
- * agent to ask (U13-D13).
- * @param {string} text @param {readonly string[]} [stop]  lowered @returns {{ words: string[], question: string }}
+ * the message is the message's own text.
+ * @param {string} text @returns {{ words: string[], question: string }}
  */
-export function leadingTags(text, stop = []) {
+export function leadingTags(text) {
   let rest = String(text || "").replace(/^\s+/, "");
   /** @type {string[]} */
   const words = [];
   for (;;) {
     const m = TAG_AT_START.exec(rest);
-    if (!m || stop.includes(m[1].toLowerCase())) break;
+    if (!m) break;
     if (!words.some((w) => w.toLowerCase() === m[1].toLowerCase())) words.push(m[1]);
     rest = rest.slice(m[0].length).replace(/^\s+/, "");
   }
@@ -247,13 +251,11 @@ export function askDraft(value, tagged) {
  * message is then theirs, and the main agent hears nothing. `unknown`: leading `@words` that name no agent, as typed;
  * with any, the message is not the agents'. `question`: the draft without its leading tags — and, where it is the
  * agents', without the range it names first (`since:v1.2`), which is `changes`: the change each is handed as a patch.
- * A team's key is no agent's tag here (U13-D13): the leading tags end before it, a card that holds the same word
- * set aside — `teamAddressed` finds a draft that opens with one.
- * @param {string} text @param {readonly AgentCard[]} cards @param {readonly { key: string }[]} [teams]
+ * @param {string} text @param {readonly AgentCard[]} cards
  * @returns {{ to: AgentCard[], unknown: string[], question: string, changes: string | null }}
  */
-export function addressed(text, cards, teams = []) {
-  const { words, question } = leadingTags(text, teams.map((t) => t.key));
+export function addressed(text, cards) {
+  const { words, question } = leadingTags(text);
   /** @type {AgentCard[]} */
   const to = [];
   /** @type {string[]} */
@@ -269,27 +271,6 @@ export function addressed(text, cards, teams = []) {
 }
 
 /**
- * The team a draft opens with (U13-D13): its first `@word` a team's key — a card that holds the same word set aside.
- * The draft is then that team's: Enter opens its Brief with the rest as its ask, and the Brief's Send starts it.
- * Null for any other draft, and for a command.
- * @template {{ key: string }} T
- * @param {string} text @param {readonly T[]} teams @returns {{ team: T, ask: string } | null}
- */
-export function teamAddressed(text, teams) {
-  const draft = String(text || "").replace(/^\s+/, "");
-  if (!draft.startsWith("@")) return null;
-  for (const team of teams) {
-    const key = String(team.key || "").toLowerCase();
-    if (!key || draft.slice(1, 1 + key.length).toLowerCase() !== key) continue;
-    // The key whole: a comma or a colon may follow it, then a space or the end.
-    const rest = draft.slice(1 + key.length);
-    const m = /^[,:]?(?=\s|$)/.exec(rest);
-    if (m) return { team, ask: rest.slice(m[0].length).trim() };
-  }
-  return null;
-}
-
-/**
  * A tag past a draft's start: `@` after a space, an opening bracket or a quote — never in an address (`a@b.dev`) — and
  * never followed by what makes it a path (`@src/app.js`, `@notes.md`). A sentence's full stop after it is no path.
  */
@@ -301,66 +282,47 @@ const CODE_IN_TEXT = /```[\s\S]*?(?:```|$)|`[^`\n]*`/g;
  * The saved agents a draft to the main agent names with an `@` past its start (HarnessV4_OneAgent_Plan OA2, L27):
  * each once, in the draft's order. Nothing starts at Send: the message goes to the main agent with Filament's line
  * telling it to use them, and the line over the box says so ("For your agent to use"). None for a draft that is the
- * agents' own (`addressed`) or a command, and none in code. A team's key is the team's (U13-D13), a card of the same
- * tag set aside.
- * @param {string} text @param {readonly AgentCard[]} cards @param {readonly { key: string }[]} [teams]
+ * agents' own (`addressed`) or a command, and none in code.
+ * @param {string} text @param {readonly AgentCard[]} cards
  * @returns {AgentCard[]}
  */
-export function usesIn(text, cards, teams = []) {
+export function usesIn(text, cards) {
   /** @type {AgentCard[]} */
   const out = [];
-  for (const typed of tagsPast(text, cards, teams)) {
+  for (const typed of tagsPast(text, cards)) {
     const word = typed.toLowerCase();
-    const card = teams.some((t) => t.key === word) ? null : cards.find((c) => c.tag === word);
+    const card = cards.find((c) => c.tag === word);
     if (card && !out.includes(card)) out.push(card);
   }
   return out;
 }
 
 /**
- * The teams a draft to the main agent names with an `@` past its start (HarnessV4_OneAgent_Plan OA2: "teams the
- * same"): each once, in the draft's order — none started at Send; the main agent is told to start them with its team
- * tool. A team's key is the team's, where a saved agent's tag holds the same word too (U13-D13). Where `usesIn` finds
- * none, as it finds none.
- * @template {{ key: string }} T
- * @param {string} text @param {readonly AgentCard[]} cards @param {readonly T[]} teams @returns {T[]}
+ * The `@words` past a draft's start that name no saved agent (HarnessV4_OneAgent_Plan OA-D11, L4: "QA doesn't exist
+ * yet"): each once, as typed, in the draft's order — the composer holds such a draft once, and Enter again sends it as
+ * written. Where `usesIn` finds none, as it finds none.
+ * @param {string} text @param {readonly AgentCard[]} cards @returns {string[]}
  */
-export function teamUsesIn(text, cards, teams) {
-  /** @type {T[]} */
-  const out = [];
-  for (const typed of tagsPast(text, cards, teams)) {
-    const team = teams.find((t) => t.key === typed.toLowerCase());
-    if (team && !out.includes(team)) out.push(team);
-  }
-  return out;
-}
-
-/**
- * The `@words` past a draft's start that name no saved agent and no team (HarnessV4_OneAgent_Plan OA-D11, L4: "QA
- * doesn't exist yet"): each once, as typed, in the draft's order — the composer holds such a draft once, and Enter
- * again sends it as written. Where `usesIn` finds none, as it finds none.
- * @param {string} text @param {readonly AgentCard[]} cards @param {readonly { key: string }[]} [teams] @returns {string[]}
- */
-export function unknownTagsPast(text, cards, teams = []) {
+export function unknownTagsPast(text, cards) {
   /** @type {string[]} */
   const out = [];
-  for (const typed of tagsPast(text, cards, teams)) {
+  for (const typed of tagsPast(text, cards)) {
     const word = typed.toLowerCase();
-    if (!teams.some((t) => t.key === word) && !cards.some((c) => c.tag === word) && !out.some((w) => w.toLowerCase() === word)) out.push(typed);
+    if (!cards.some((c) => c.tag === word) && !out.some((w) => w.toLowerCase() === word)) out.push(typed);
   }
   return out;
 }
 
 /**
  * The `@words` a draft to the main agent holds past its start, as typed, in order — none in code, in a command, or in
- * a draft that is the agents' own (`addressed`) or a team's (`teamAddressed`).
- * @param {string} text @param {readonly AgentCard[]} cards @param {readonly { key: string }[]} [teams] @returns {string[]}
+ * a draft that is the agents' own (`addressed`).
+ * @param {string} text @param {readonly AgentCard[]} cards @returns {string[]}
  */
-function tagsPast(text, cards, teams = []) {
+function tagsPast(text, cards) {
   const draft = String(text || "").trim();
-  if (!draft || draft.startsWith("/") || teamAddressed(draft, teams) || addressed(draft, cards, teams).to.length) return [];
+  if (!draft || draft.startsWith("/") || addressed(draft, cards).to.length) return [];
   // Code's `@words` are code, and a tagged chat's title is its name (labels.js `CHAT_LINK`): neither names an agent.
-  const words = leadingTags(draft, teams.map((t) => t.key)).question.replace(CODE_IN_TEXT, " ").replace(CHAT_LINK, " ");
+  const words = leadingTags(draft).question.replace(CODE_IN_TEXT, " ").replace(CHAT_LINK, " ");
   return [...words.matchAll(TAG_IN_TEXT)].map((m) => m[2]);
 }
 
@@ -428,6 +390,9 @@ export function listed(names) {
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
+/** A card's tag as the server reads one written anywhere (`@BugHunter` is `bughunter`). @param {unknown} t */
+export const tagOf = (t) => String(t ?? "").trim().replace(/^@/, "").toLowerCase();
+
 /**
  * Whom a list of tags names (a session's `subagents.ask`, or the default): the cards that exist, each once, in the
  * list's order, and the tags whose card is gone — the agent's tool leaves those out.
@@ -435,7 +400,7 @@ export function listed(names) {
  * @returns {{ tags: string[], named: AgentCard[], gone: string[] }}  `tags`: the list as written, each once
  */
 export function askNamed(tags, cards) {
-  const list = [...new Set(listOf(tags).map((t) => String(t || "").trim().replace(/^@/, "").toLowerCase()).filter(Boolean))];
+  const list = [...new Set(listOf(tags).map(tagOf).filter(Boolean))];
   /** @type {AgentCard[]} */
   const named = [];
   /** @type {string[]} */
@@ -449,23 +414,11 @@ export function askNamed(tags, cards) {
 }
 
 /**
- * Who uses a card, in a line (steps 4 and 6): the teams it leads, then the teams whose member it is, with which of
- * them add a line of their own for it, then the starts of `/subagent` that launch it. "" where nobody does.
- * @param {{ teams?: readonly { name: string, words: boolean, as?: string }[], starts?: readonly { id: string }[] } | null | undefined} used
+ * Who uses a card, in a line (steps 4 and 6): the starts of `/subagent` that launch it. "" where nobody does.
+ * @param {{ starts?: readonly { id: string }[] } | null | undefined} used
  */
 export function usedByWords(used) {
-  const led = (used?.teams || []).filter((t) => t.as === "lead");
-  const teams = (used?.teams || []).filter((t) => t.as !== "lead");
-  const leads = led.length ? `leads the ${listed(led.map((t) => t.name))} team${led.length === 1 ? "" : "s"}` : "";
-  const own = teams.filter((t) => t.words);
-  const adds = !own.length
-    ? ""
-    : own.length < teams.length
-      ? `: ${listed(own.map((t) => t.name))} ${own.length === 1 ? "adds its" : "add their"} own line`
-      : teams.length === 1
-        ? ": it adds its own line"
-        : ": each adds its own line";
-  return [leads, teams.length ? `${teams.map((t) => t.name).join(", ")}${adds}` : "", ...(used?.starts || []).map((s) => `/subagent start=${s.id}`)].filter(Boolean).join(" · ");
+  return (used?.starts || []).map((s) => `/subagent start=${s.id}`).join(" · ");
 }
 
 /** Whom may be asked, in a row's few words: "Nobody", up to three names, "Product, End user and 2 more". @param {readonly string[]} names */
@@ -480,7 +433,7 @@ export const askAfter = (tags, tag, on) => (on ? [...tags.filter((t) => t !== ta
 /**
  * Your saved agents, the shipped ones first, read once and again whenever one is made, changed or deleted — here or
  * in another window — and with them the tags ticked "The main agent may ask it": the default of every chat that has
- * not chosen its own list. `all` is what a list offers: never a team's own Lead (OA-D4), which `find` still finds.
+ * not chosen its own list. `all` is what a list offers: never an orchestrator, which `find` still finds.
  * @param {{ call?: (path: string) => Promise<any>, bus?: (fn: (msg: any) => void) => unknown }} [io]
  */
 export function createAgentCardList({ call = api, bus = onBus } = {}) {
@@ -489,6 +442,8 @@ export function createAgentCardList({ call = api, bus = onBus } = {}) {
   /** @type {string[]} */
   let ask = [];
   let seq = 0;
+  /** The list was read once: before then a tag it lacks may only be unread, not gone. */
+  let read = false;
   /** @type {Set<() => void>} */
   const listeners = new Set();
   async function load() {
@@ -498,6 +453,7 @@ export function createAgentCardList({ call = api, bus = onBus } = {}) {
       if (mine !== seq) return;
       cards = withAlways([...(Array.isArray(r?.shipped) ? r.shipped : []), ...(Array.isArray(r?.saved) ? r.saved : [])], r?.always);
       ask = Array.isArray(r?.ask) ? r.ask.map(String) : [];
+      read = true;
       for (const fn of listeners) fn();
     } catch {
       // Unreachable for now: the list stays as last read, and the next change or reload reads it again.
@@ -507,11 +463,16 @@ export function createAgentCardList({ call = api, bus = onBus } = {}) {
     if (msg?.type === "agents-changed") void load();
   });
   return {
-    all: () => cards.filter((c) => !c.partOf),
+    /** Worker agents selectable for asking by tag and sub-agent delegation (never orchestrators). */
+    all: () => cards.filter((c) => !c.meta),
+    /** Orchestrator presets selectable in a chat or thread's model picker. */
+    orchestrators: () => cards.filter((c) => !!c.meta),
     /** The tags ticked on their cards: whom a chat's main agent may ask where the chat chose no list of its own. */
     asks: () => ask,
     /** @param {string} tag */
-    find: (tag) => cards.find((c) => c.tag === String(tag || "").replace(/^@/, "").toLowerCase()) || null,
+    find: (tag) => cards.find((c) => c.tag === tagOf(tag)) || null,
+    /** Whether the list was read once: a tag `find` misses after that is gone from Library. */
+    read: () => read,
     load,
     /** @param {() => void} fn */
     onChange(fn) {

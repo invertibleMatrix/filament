@@ -147,14 +147,14 @@ const WORK_GONE = "Filament's working rules no longer stand for this session.";
 
 /**
  * The loop's working rules for a coding agent, one standing block, in the lines its own prompt reads (prompt.js
- * `coderRules`): a harness chat's main agent whole; a sub-agent's or a worker's, and a lead's, less what their part says.
+ * `coderRules`): a harness chat's main agent whole; a sub-agent's or a worker's less what its part says.
  * `ask`: the agent's own tool for a question to the person (catalogues.js `agentOwnAsk`), which a main agent's rules name;
  * `wakes`: its own timer tool that stays beside come_back (`agentOwnWakes`), as `wakesNamed` gives it for the seat: a
  * main agent's rules put come_back for it, a part's say it sets none.
- * @param {"main" | "part" | "lead"} who @param {string | null} [ask] @param {string | null} [wakes]
+ * @param {"main" | "part"} who @param {string | null} [ask] @param {string | null} [wakes]
  * @returns {ContextBlock}
  */
-export const workBlock = (who, ask = null, wakes = null) => ({ id: WORK_BLOCK, text: `<filament-context kind="${WORK_BLOCK}">\n${coderRules({ part: who === "part", lead: who === "lead", ask, wakes })}\n</filament-context>`, gone: WORK_GONE });
+export const workBlock = (who, ask = null, wakes = null) => ({ id: WORK_BLOCK, text: `<filament-context kind="${WORK_BLOCK}">\n${coderRules({ part: who === "part", ask, wakes })}\n</filament-context>`, gone: WORK_GONE });
 
 const ASK_BLOCK = "ask";
 const ASK_GONE = "Filament's ask is no longer served in this session: put a question to the developer in your answer instead.";
@@ -192,10 +192,10 @@ ${PROMPT.threadOrAgent}
 /**
  * The agent's own timer its working rules name (TL-09), for its seat: where Filament's come_back stands in for it — a
  * main agent given Filament's agent tool in a chat of the person's, as come_back is offered (agent-tools.js `comesBack`)
- * — and in a sub-agent or a worker, whose run ends with its report. None for a lead, which keeps its own as Claude Code's
- * does, nor for a main agent without come_back, whose own timer is its only one.
+ * — and in a sub-agent or a worker, whose run ends with its report. None for a main agent without come_back, whose own
+ * timer is its only one.
  * @param {string | null} own  its own timer tool (catalogues.js `agentOwnWakes`)
- * @param {{ seat: "main" | "part" | "lead" | null, launch: boolean, theirs: boolean }} o  `launch`: Filament's agent tool
+ * @param {{ seat: "main" | "part" | null, launch: boolean, theirs: boolean }} o  `launch`: Filament's agent tool
  *   is offered; `theirs`: another machine's agents started the chat
  * @returns {string | null}
  */
@@ -209,10 +209,10 @@ const CARE_GONE = "Filament's care with actions no longer stands for this sessio
 /**
  * The loop's care with actions for a coding agent whose own program gives none (catalogues.js `agentOwnContext`), one
  * standing block after the working rules, worded for its seat (prompt.js `coderCare`).
- * @param {"main" | "part" | "lead"} who
+ * @param {"main" | "part"} who
  * @returns {ContextBlock}
  */
-export const careBlock = (who) => ({ id: CARE_BLOCK, text: `<filament-context kind="${CARE_BLOCK}">\n${coderCare({ part: who === "part", lead: who === "lead" })}\n</filament-context>`, gone: CARE_GONE });
+export const careBlock = (who) => ({ id: CARE_BLOCK, text: `<filament-context kind="${CARE_BLOCK}">\n${coderCare({ part: who === "part" })}\n</filament-context>`, gone: CARE_GONE });
 
 /** The standing block of the session's environment (SS-16). */
 export const ENVIRONMENT_BLOCK = "environment";
@@ -326,13 +326,13 @@ function goneOf(kind) {
  * `briefingInForce`, `goalInForce`: the text, "" for none) — each stands in the agent's context, changed as it changes,
  * in place of the one memory's blocks carry: the system prompt keeps what stood at the chat's newest compaction, and
  * what came since rides a person's message once.
- * `graph`: the session has the task graph — a team's lead's graph words are the loop lead's (`lead`, HarnessV3-ACP
- * AC6-3). `role`: a sub-agent's, a worker's or a lead's part (agent-worker.js, agent-lead.js), first; `roleGone`, the
- * words for its going where the session goes on without it (a lead's). `launch`: what the session offers its agent of
+ * `graph`: the session has the task graph. `role`: a sub-agent's or a worker's part (agent-worker.js), or an active
+ * orchestrator's (core/meta-words.js), first; `roleGone`, the words for its going where the session goes on without it
+ * (an orchestrator's). `launch`: what the session offers its agent of
  * Filament's sub-agents — the words stand while the session has the agent tool, and say its going once nothing is
  * offered; a main agent's (`work` main) when a thread and when a sub-agent stands while it has the thread tool and
  * the agent tool (`threadBlock`). `parallel`: Parallelize tasks is on (the owner's of 11-09) — its block stands beside the graph's where the
- * session has the graph and Filament's agent tool, never a lead's. Off, the block says the hold on the person's card
+ * session has the graph and Filament's agent tool. Off, the block says the hold on the person's card
  * wherever the session has Filament's agent tool, graph or none (the owner's of 11-14); a flip says it again whole.
  * `moved`: the chat moved to another place since its agent's last turn (core/move-note.js), said with this prompt.
  * `servers`: the chat's MCP servers, whose notes — what of each the place uses — stand as one block (`usesBlock`).
@@ -357,17 +357,17 @@ function goneOf(kind) {
  * keeps them, never in native mode (`editsBlock`).
  * `hooksSaid`: what the plugins' session-start hooks said at the chat's start (hooks.js `startSaidOf`), standing after
  * the skills that name the plugins.
- * @param {{ format: string, body: any, graph: boolean, trailer?: boolean, edits?: boolean, role?: string | null, roleGone?: string | null, lead?: boolean,
+ * @param {{ format: string, body: any, graph: boolean, trailer?: boolean, edits?: boolean, role?: string | null, roleGone?: string | null,
  *   launch?: import("./agent/tools.js").LaunchOffer | null, parallel?: boolean, moved?: string | null, servers?: readonly Record<string, any>[] | null,
  *   skills?: { skills: readonly import("./agent/skills.js").Skill[], plugins: readonly import("./agent/skills.js").PluginSet[] } | null,
- *   instructions?: import("./agent/instructions.js").InstructionsBlock | null, work?: "main" | "part" | "lead" | null, ask?: string | null, asks?: boolean, wakes?: string | null,
+ *   instructions?: import("./agent/instructions.js").InstructionsBlock | null, work?: "main" | "part" | null, ask?: string | null, asks?: boolean, wakes?: string | null,
  *   ownArtifacts?: { tool: string, shownIn: string } | null,
  *   care?: boolean, environment?: string | null, date?: string | null,
  *   own?: Omit<import("../adapters/agents/context.js").OwnReading, "at" | "count"> | null,
  *   briefing?: string | null, goal?: string | null, hooksSaid?: string }} o
  * @returns {AgentContext}
  */
-export function agentContext({ format, body, graph, trailer = false, edits = false, role = null, roleGone = null, lead = false, launch = null, parallel = false, moved = null, servers = null, skills = null, instructions = null, own = null, work = null, ask = null, asks = false, wakes = null, ownArtifacts = null, care = false, environment = null, date = null, briefing = null, goal = null, hooksSaid = "" }) {
+export function agentContext({ format, body, graph, trailer = false, edits = false, role = null, roleGone = null, launch = null, parallel = false, moved = null, servers = null, skills = null, instructions = null, own = null, work = null, ask = null, asks = false, wakes = null, ownArtifacts = null, care = false, environment = null, date = null, briefing = null, goal = null, hooksSaid = "" }) {
   const lifted = liftMemoryBlocks(format, body);
   /** @type {[string, string][]} */
   const inForce = [];
@@ -386,9 +386,9 @@ export function agentContext({ format, body, graph, trailer = false, edits = fal
     ...(work && care ? [careBlock(work)] : []),
     ...system.map((b) => ({ id: b.kind, text: memoryBlock(b.kind, b.text), gone: goneOf(b.kind) })),
   ];
-  if (graph) standing.push({ id: GRAPH_TOOL, text: `<filament-context kind="tasks">\n${lead ? PROMPT.leadGraph : CODER_GRAPH_TEXT}\n</filament-context>`, gone: GRAPH_GONE, tool: GRAPH_TOOL });
-  if (graph && parallel && launch && !lead) standing.push({ id: PARALLEL_BLOCK, text: `<filament-context kind="parallel">\n${CODER_PARALLEL_TEXT}\n</filament-context>`, gone: PARALLEL_GONE, tool: GRAPH_TOOL });
-  else if (!parallel && launch && !lead) standing.push({ id: PARALLEL_BLOCK, text: `<filament-context kind="parallel">\n${CODER_PARALLEL_OFF_TEXT}\n</filament-context>`, gone: PARALLEL_OFF_GONE, tool: LAUNCH_TOOL });
+  if (graph) standing.push({ id: GRAPH_TOOL, text: `<filament-context kind="tasks">\n${CODER_GRAPH_TEXT}\n</filament-context>`, gone: GRAPH_GONE, tool: GRAPH_TOOL });
+  if (graph && parallel && launch) standing.push({ id: PARALLEL_BLOCK, text: `<filament-context kind="parallel">\n${CODER_PARALLEL_TEXT}\n</filament-context>`, gone: PARALLEL_GONE, tool: GRAPH_TOOL });
+  else if (!parallel && launch) standing.push({ id: PARALLEL_BLOCK, text: `<filament-context kind="parallel">\n${CODER_PARALLEL_OFF_TEXT}\n</filament-context>`, gone: PARALLEL_OFF_GONE, tool: LAUNCH_TOOL });
   if (launch) standing.push({ id: LAUNCH_BLOCK, text: launchWords({ ...launch, held: false }), held: launchWords({ ...launch, held: true }), gone: LAUNCH_GONE, tool: LAUNCH_TOOL });
   if (work === "main") standing.push(threadBlock());
   if (trailer) standing.push({ id: TRAILER_BLOCK, text: CODER_TRAILER_TEXT, gone: TRAILER_GONE });

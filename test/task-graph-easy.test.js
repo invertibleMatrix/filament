@@ -10,14 +10,12 @@ import assert from "node:assert/strict";
 import { createGraphRunner } from "../src/app/agent/graph-runner.js";
 import { ACTION_WORDS, TASK_ACTIONS, TASK_CALLS, applyTasks, asMeant, callFor, meantWords } from "../src/core/task-graph.js";
 import { cardOf } from "../src/core/tool-vocab.js";
-import { MEMBERS } from "./helpers/roster.js";
 import { argSummary } from "../src/app/agent/tools.js";
 import { archivedRows, groupRuns } from "../src/ui/harness/conversation/tools/render.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 
-const AGENT = /** @type {const} */ ({ crew: "agent" });
 /** The call as it was meant, and what was read loosely. @param {any} input @param {any} [o] */
-const meant = (input, o = AGENT) => /** @type {{ input: any, said: string[] }} */ (asMeant(input, o));
+const meant = (input, o = {}) => /** @type {{ input: any, said: string[] }} */ (asMeant(input, o));
 /** @param {{ ok: boolean }} r @returns {any} */
 const ok = (r) => (assert.ok(r.ok, JSON.stringify(r)), r);
 /** @param {any} r @returns {string} */
@@ -31,7 +29,6 @@ describe("a call as it was meant (TG1)", () => {
     assert.deepEqual(meant({ action: "complete" }), { input: { action: "done" }, said: ['"complete" as done'] });
     for (const [word, action] of Object.entries(ACTION_WORDS)) assert.equal(meant({ action: word }).input.action, action, word);
     assert.deepEqual(meant({ action: "merge" }), { input: { action: "merge" }, said: [] }, "the agent has no merge: its refusal says which actions there are");
-    assert.equal(meant({ action: "Merge" }, { crew: "lead" }).input.action, "Merge", "a lead's own words read only as its own list holds them");
     assert.equal(meant({ action: "frob" }).input.action, "frob");
   });
 
@@ -102,25 +99,25 @@ describe("through the runner, as an agent's call goes (TG1)", () => {
       openGraphs: () => [],
     };
     let t = 1000;
-    const runner = createGraphRunner({ archive: /** @type {any} */ (archive), registry: /** @type {any} */ (registry), events: { publish: () => {} }, crew: () => "agent", log: () => {}, now: () => t++ });
+    const runner = createGraphRunner({ archive: /** @type {any} */ (archive), registry: /** @type {any} */ (registry), events: { publish: () => {} }, log: () => {}, now: () => t++ });
     return { runner, graph: () => chains.get("c1").meta.graph };
   };
 
   // (fails before: yes — the G2-era runner refused each of these calls)
   test("a weaker model's calls run, and each answer ends naming what was read loosely; a refusal says it too", () => {
     const { runner, graph } = rig();
-    const added = ok(runner.apply("c1", { action: "create", goal: "Fix the login redirect", tasks: '[{"id":"t1","title":"Find the cause"},{"id":"t2","name":"Fix it","depends_on":"t1"}]' }, AGENT));
+    const added = ok(runner.apply("c1", { action: "create", goal: "Fix the login redirect", tasks: '[{"id":"t1","title":"Find the cause"},{"id":"t2","name":"Fix it","depends_on":"t1"}]' }));
     assert.deepEqual(graph().tasks.map((/** @type {any} */ x) => [x.id, x.name, x.needs]), [["t1", "Find the cause", []], ["t2", "Fix it", ["t1"]]]);
     assert.equal(added.text.split("\n").at(-1), `Read as meant: "create" as add; tasks was text, read as its list; t1's title as its name; t2's depends_on as its needs; t2's needs as a list.`);
-    assert.equal(ok(runner.apply("c1", { action: "Begin", ids: "t1" }, AGENT)).text.split("\n").at(-1), 'Read as meant: "Begin" as start; ids as a list.');
-    const done = ok(runner.apply("c1", { action: "complete", task_id: "t1", result: "The guard reads the old cookie." }, AGENT));
+    assert.equal(ok(runner.apply("c1", { action: "Begin", ids: "t1" })).text.split("\n").at(-1), 'Read as meant: "Begin" as start; ids as a list.');
+    const done = ok(runner.apply("c1", { action: "complete", task_id: "t1", result: "The guard reads the old cookie." }));
     assert.deepEqual([graph().tasks[0].state, graph().tasks[0].summary], ["done", "The guard reads the old cookie."]);
     assert.equal(done.text.split("\n").at(-1), 'Read as meant: "complete" as done; task_id as id; result as summary.');
     // A refusal: its words, the call to copy, and what was read on the way.
-    assert.equal(no(runner.apply("c1", { action: "done", ids: ["t2"] }, AGENT)), `done needs summary: what was done, in a line or two\nThe call: ${TASK_CALLS.done}\nRead as meant: ids of one as id.`);
+    assert.equal(no(runner.apply("c1", { action: "done", ids: ["t2"] })), `done needs summary: what was done, in a line or two\nThe call: ${TASK_CALLS.done}\nRead as meant: ids of one as id.`);
     assert.equal(graph().tasks[1].state, "waiting", "the graph left as it was");
     // A call read as it came says nothing more.
-    assert.ok(!ok(runner.apply("c1", { action: "show" }, AGENT)).text.includes("Read as meant"));
+    assert.ok(!ok(runner.apply("c1", { action: "show" })).text.includes("Read as meant"));
   });
 });
 
@@ -128,7 +125,7 @@ describe("refusals that teach (TG2)", () => {
   // (fails before: yes — a refusal named what was wrong, never the call that is right)
   test("every call a refusal offers is one the graph takes, in the order work goes", () => {
     for (const [action, call] of Object.entries(TASK_CALLS)) assert.equal(JSON.parse(call).action, action, call);
-    const o = { at: 1000, crew: /** @type {const} */ ("agent") };
+    const o = { at: 1000 };
     const call = (/** @type {string} */ a) => JSON.parse(TASK_CALLS[a]);
     let g = ok(applyTasks(null, call("add"), o)).graph;
     g = ok(applyTasks(g, call("change"), o)).graph;
@@ -140,18 +137,17 @@ describe("refusals that teach (TG2)", () => {
     ok(applyTasks(g, call("show"), o));
     g = ok(applyTasks(g, call("pause"), o)).graph;
     g = ok(applyTasks(g, call("start"), o)).graph;
-    assert.match(no(applyTasks(g, call("note"), { ...o, reads: true })), /^nobody works on t2 now/, "a note's shape is right; only nobody reads it here");
     g = ok(applyTasks(g, call("done"), o)).graph;
     g = ok(applyTasks(g, { action: "add", tasks: [{ id: "t3", name: "Docs" }] }, o)).graph;
     g = ok(applyTasks(g, call("drop"), o)).graph;
     g = ok(applyTasks(g, call("close"), o)).graph;
     assert.ok(g.closed);
-    assert.deepEqual(Object.keys(TASK_CALLS).filter((a) => !TASK_ACTIONS.includes(a)), ["note", "merge"], "the reader's and the lead's own calls beside the agent's");
+    assert.deepEqual(Object.keys(TASK_CALLS).filter((a) => !TASK_ACTIONS.includes(a)), [], "every call it offers is one of the agent's actions");
   });
 
   // (fails before: yes — status was refused as any field, with no word on how a task's state moves)
   test("a task given a status is told its state moves by its own actions, with the call", () => {
-    const o = { at: 1000, crew: /** @type {const} */ ("agent") };
+    const o = { at: 1000 };
     const g = ok(applyTasks(null, JSON.parse(TASK_CALLS.add), o)).graph;
     const words = no(applyTasks(g, { action: "change", tasks: [{ id: "t1", status: "done" }] }, o));
     assert.equal(words, `t1: status is no field of a task — its fields are id, name, needs, writes, acceptance, check, by, goal, steps, run, items, thread, found_by, under — a task's state moves by its own actions: done ends it ({"action":"done","id":"t1","summary":"what was done, in a line or two"}), start starts it, drop drops it\nThe call: ${TASK_CALLS.change}`);
@@ -174,7 +170,7 @@ describe("refusals that teach (TG2)", () => {
   });
 
   test("a refusal of the graph's state, not the call's shape, offers no call", () => {
-    const o = { at: 1000, crew: /** @type {const} */ ("agent") };
+    const o = { at: 1000 };
     const g = ok(applyTasks(null, JSON.parse(TASK_CALLS.add), o)).graph;
     assert.ok(!no(applyTasks(g, { action: "start", ids: ["t2"] }, o)).includes("The call:"), "t2 waits on t1: the call was right");
     assert.ok(!no(applyTasks(g, { action: "add", tasks: [{ id: "t1", name: "Again" }] }, o)).includes("The call:"), "an id the graph has");
@@ -272,8 +268,6 @@ describe("a tasks call in the chat (TG3)", () => {
 });
 
 describe("every reader reads a call as it runs (the Hunter on E40)", () => {
-  const LEAD = { at: 1000, crew: MEMBERS };
-
   // (fails before: yes — "end" with a task was a close: the whole graph closed, its open tasks dropped)
   test("end with a task is that task's done; end alone is the close; a close that names a task is refused", () => {
     assert.deepEqual(meant({ action: "end", id: "t1", summary: "Found it." }), { input: { action: "done", id: "t1", summary: "Found it." }, said: ['"end" as done'] });
@@ -281,7 +275,7 @@ describe("every reader reads a call as it runs (the Hunter on E40)", () => {
     assert.deepEqual(meant({ action: "end", task_id: "t1", summary: "s" }).input.action, "done");
     assert.deepEqual(meant({ action: "end", summary: "Shipped." }), { input: { action: "close", reason: "Shipped." }, said: ['"end" as close', "summary as reason"] });
     assert.deepEqual(meant({ action: "end", id: "", reason: "Shipped." }).input.action, "close", "an empty id names no task");
-    const o = { at: 1000, crew: /** @type {const} */ ("agent") };
+    const o = { at: 1000 };
     const g = ok(applyTasks(null, JSON.parse(TASK_CALLS.add), o)).graph;
     const r = no(applyTasks(g, { action: "close", id: "t1", reason: "t1 is finished" }, o));
     assert.equal(r, `close names no task: it ends the whole graph and drops what is still open. To end t1 alone: {"action":"done","id":"t1","summary":"what was done, in a line or two"}\nThe call: ${TASK_CALLS.close}`);
@@ -294,22 +288,10 @@ describe("every reader reads a call as it runs (the Hunter on E40)", () => {
     for (const action of ["show", "keep", "read", "done", "pause"]) assert.equal(meant({ action, ids: ["t1"] }).input.id, "t1", action);
     assert.deepEqual(meant({ action: "show", id: ["t1"] }), { input: { action: "show", id: "t1" }, said: ["id as ids", "ids of one as id"] });
     assert.deepEqual(meant({ action: "show", ids: ["t1", "t2"] }).input.ids, ["t1", "t2"], "two are no one task");
-    const o = { at: 1000, crew: /** @type {const} */ ("agent") };
+    const o = { at: 1000 };
     const g = ok(applyTasks(null, JSON.parse(TASK_CALLS.add), o)).graph;
     assert.equal(ok(applyTasks(g, meant({ action: "show", ids: ["t2"] }).input, o)).text, ok(applyTasks(g, { action: "show", id: "t2" }, o)).text);
     const kept = ok(applyTasks(g, meant({ action: "keep", ids: ["t2"], title: "Checkpoint", text: "where it stands" }).input, o));
     assert.equal(/** @type {any} */ (kept).notes.task, "t2");
-  });
-
-  // (fails before: yes — note's and merge's refusals of their shape named no call to copy)
-  test("note's and merge's refusals of their shape end with the call to copy, naming the task", () => {
-    const g = ok(applyTasks(null, { action: "add", goal: "Ship", tasks: [{ id: "t1", name: "Map", by: "scout", goal: "Every caller is known", steps: ["Search"], acceptance: "each caller listed" }] }, LEAD)).graph;
-    assert.equal(no(applyTasks(g, { action: "merge" }, LEAD)), `merge needs id: the failed task whose change goes into the folder as it stands, with your reason\nThe call: ${TASK_CALLS.merge}`);
-    assert.equal(no(applyTasks(g, { action: "merge", ids: ["t1", "t2"], reason: "r" }, LEAD)), `merge takes one task at a time, each with its own reason — call it once a task\nThe call: ${callFor("merge", { ids: ["t1"] })}`);
-    assert.equal(no(applyTasks(g, { action: "merge", id: "t1" }, LEAD)), `merge needs reason: why its change goes in as it stands\nThe call: ${callFor("merge", { id: "t1" })}`);
-    const reads = { at: 1000, crew: /** @type {const} */ ("agent"), reads: true };
-    const a = ok(applyTasks(null, JSON.parse(TASK_CALLS.add), reads)).graph;
-    assert.equal(no(applyTasks(a, { action: "note" }, reads)), `note needs id: the one task whose sub-agent reads your note\nThe call: ${TASK_CALLS.note}`);
-    assert.equal(no(applyTasks(a, { action: "note", id: "t2" }, reads)), `note needs note: your line to the sub-agent working on the task — what to do instead, and why\nThe call: ${TASK_CALLS.note}`);
   });
 });

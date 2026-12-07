@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as tg from "../src/core/task-graph.js";
 import { createGraphRunner } from "../src/app/agent/graph-runner.js";
-import { CODER_TASKS_TOOL, LEAD_TASKS_TOOL, TASKS_READS_TOOL, TASKS_TOOL } from "../src/app/agent/tools.js";
+import { CODER_TASKS_TOOL, TASKS_TOOL } from "../src/app/agent/tools.js";
 import { PROMPT, TOOL_TEXT } from "../src/app/agent/prompt.js";
 import { CODER_GRAPH_TEXT } from "../src/app/agent-context.js";
 import { JUST_DO_TEXT, PLAN_GO_TEXT, planSendText } from "../src/ui/harness/lib/plan-ask.js";
@@ -39,9 +39,8 @@ const ok = (r) => (assert.ok(r.ok, JSON.stringify(r)), r);
 const no = (r) => (assert.equal(r.ok, false, JSON.stringify(r)), r.error);
 /** @param {any} g @param {string} id @returns {any} */
 const task = (g, id) => g.tasks.find((/** @type {any} */ t) => t.id === id);
-const AGENT = /** @type {const} */ ("agent");
 /** One tasks call, a minute after the last; `planning`: a planning turn runs. @param {any} g @param {any} input @param {boolean} [planning] @param {number} [dt] */
-const call = (g, input, planning = false, dt = 60_000) => tg.applyTasks(g, input, { at: T0 + dt, crew: AGENT, planning });
+const call = (g, input, planning = false, dt = 60_000) => tg.applyTasks(g, input, { at: T0 + dt, planning });
 const WORKER = { by: "sub-agent", goal: "it works", steps: ["do it"], acceptance: "it works" };
 /** A transcript's row of turn `n`: its message's words, its reply, and what else it says. @param {number} n @param {string} words @param {Record<string, any>} [more] */
 const row = (n, words, more = {}) => ({ n, turnId: `t${n}`, requestIds: [`r${n}`], user: { role: "user", content: words ? [{ type: "text", text: words }] : [] }, final: { role: "assistant", content: [{ type: "text", text: `Reply ${n}.` }] }, ...more });
@@ -88,7 +87,6 @@ describe("the offer", () => {
     assert.deepEqual(ok(call(null, { action: "offer" })).offer, { depth: "standard", side: false });
     assert.equal(no(call(null, { action: "offer", depth: "huge" })), 'depth is light, standard, deep — the plan you suggest\nThe call: {"action":"offer","depth":"standard","side_by_side":false}');
     assert.match(no(call(null, { action: "offer" }, true)), /^you are planning already/);
-    assert.ok(!tg.LEAD_ACTIONS.includes("offer"), "a lead plans as its team does");
   });
 });
 
@@ -106,8 +104,8 @@ describe("a planning turn and the hold", () => {
     assert.deepEqual(tg.jobs(reviewing), [{ id: "lexer", kind: "review" }], "the work under way goes on");
     assert.match(no(call(g, { action: "parallel", ids: ["lexer", "parser"] })), /^the plan waits for the person's Approve: suggest nothing to start until it goes/, "no side-by-side card on a plan that waits");
     assert.deepEqual(/** @type {any} */ (tg.graphView(g)).planning, { at: T0 });
-    assert.match(tg.showText(g, AGENT), /\nThe plan waits for the developer's go: Filament starts none of its sub-agents' tasks until they approve it, in their own words, and you then start a task — one of theirs too, which Filament starts\.\n/);
-    const where = String(tg.whereText(g, { crew: AGENT }));
+    assert.match(tg.showText(g), /\nThe plan waits for the developer's go: Filament starts none of its sub-agents' tasks until they approve it, in their own words, and you then start a task — one of theirs too, which Filament starts\.\n/);
+    const where = String(tg.whereText(g));
     assert.match(where, /\n- The plan waits for the developer's go: /);
     assert.doesNotMatch(where, /Nothing is running/, "never told to start what waits");
     assert.equal(ok(call(g, { action: "show" }, false)).graph.planning?.at, T0, "a look lets nothing go");
@@ -127,8 +125,8 @@ describe("a planning turn and the hold", () => {
     assert.deepEqual(tg.jobs(theirs.graph), [{ id: "lexer", kind: "start" }]);
     assert.match(no(call(tg.planGo(g), { action: "start", ids: ["x"] })), /x is no task/, "no plan held: a start as before");
     // (fails before: yes — a coding agent, whose tasks are all its own, heard of sub-agents' tasks and commands Filament starts)
-    const own = ok(tg.applyTasks(null, { action: "add", goal: "Ship it", tasks: [{ id: "docs", name: "The docs" }] }, { at: T0, crew: AGENT, solo: true, planning: true })).graph;
-    assert.match(ok(tg.applyTasks(own, { action: "start", ids: ["docs"] }, { at: T0 + 1, crew: AGENT, solo: true })).text, /^The plan no longer waits for the person's Approve\. Started docs/);
+    const own = ok(tg.applyTasks(null, { action: "add", goal: "Ship it", tasks: [{ id: "docs", name: "The docs" }] }, { at: T0, solo: true, planning: true })).graph;
+    assert.match(ok(tg.applyTasks(own, { action: "start", ids: ["docs"] }, { at: T0 + 1, solo: true })).text, /^The plan no longer waits for the person's Approve\. Started docs/);
   });
 
   // (fails before: yes — a planning turn heard its tasks could run side by side, and the set counted as said, so the
@@ -145,21 +143,21 @@ describe("a planning turn and the hold", () => {
   // (fails before: yes — a planning turn's checklist started its item ticked as doing, and held nothing)
   test("a planning turn's checklist: an item ticked as doing waits, and what it changed waits for the Approve", () => {
     const items = [{ text: "Write the lexer", status: "doing" }, { text: "The docs", status: "pending" }];
-    const planned = /** @type {any} */ (tg.applyPlan(null, items, { at: T0, crew: AGENT, planning: true }));
+    const planned = /** @type {any} */ (tg.applyPlan(null, items, { at: T0, planning: true }));
     assert.deepEqual([task(planned.graph, "p1").state, planned.graph.planning], ["waiting", { at: T0 }]);
     assert.match(planned.text, /p1 waits: the plan waits for the person's Approve: start none of it in this turn/);
-    const again = tg.applyPlan(planned.graph, items, { at: T0 + 1, crew: AGENT, planning: true });
+    const again = tg.applyPlan(planned.graph, items, { at: T0 + 1, planning: true });
     assert.equal(task(again.graph || planned.graph, "p1").state, "waiting");
-    const free = /** @type {any} */ (tg.applyPlan(null, items, { at: T0, crew: AGENT }));
+    const free = /** @type {any} */ (tg.applyPlan(null, items, { at: T0 }));
     assert.deepEqual([task(free.graph, "p1").state, free.graph.planning ?? null], ["running", null]);
     const pending = items.map((x) => ({ ...x, status: "pending" }));
-    assert.equal(tg.applyPlan(planned.graph, [...pending, { text: "The tests", status: "pending" }], { at: T0 + 2, crew: AGENT }).graph?.planning?.at, T0, "a checklist in a later turn that starts nothing lets nothing go");
+    assert.equal(tg.applyPlan(planned.graph, [...pending, { text: "The tests", status: "pending" }], { at: T0 + 2 }).graph?.planning?.at, T0, "a checklist in a later turn that starts nothing lets nothing go");
     // (fails before: yes — the review of the words rework: once nothing read the Approve's words, a plan kept on the
     // checklist was held for good — its item ticked as doing in a later turn started it, and the hold stayed)
-    const go = /** @type {any} */ (tg.applyPlan(planned.graph, items, { at: T0 + 3, crew: AGENT }));
+    const go = /** @type {any} */ (tg.applyPlan(planned.graph, items, { at: T0 + 3 }));
     assert.deepEqual([task(go.graph, "p1").state, go.graph.planning], ["running", null]);
     assert.match(go.text, /The plan no longer waits for the person's Approve: Filament starts its sub-agents' tasks and its commands as their needs are done\./);
-    assert.match(/** @type {any} */ (tg.applyPlan(planned.graph, items, { at: T0 + 3, crew: AGENT, solo: true })).text, /The plan no longer waits for the person's Approve\.(?! Filament)/, "a coding agent's: Filament starts none of its tasks");
+    assert.match(/** @type {any} */ (tg.applyPlan(planned.graph, items, { at: T0 + 3, solo: true })).text, /The plan no longer waits for the person's Approve\.(?! Filament)/, "a coding agent's: Filament starts none of its tasks");
   });
 
   // (fails before: yes — the review of the words rework: a start the graph refused kept the hold, and a command task
@@ -209,8 +207,8 @@ describe("the /plan line", () => {
 
 describe("the tools' and the prompt's words", () => {
   // (fails before: yes — no offer, no depth)
-  test("the agent and a coding agent offer; a lead never; the coding agent's text stays under Claude Code's 2,048", () => {
-    for (const t of [TASKS_TOOL, TASKS_READS_TOOL, CODER_TASKS_TOOL]) {
+  test("the agent and a coding agent offer; the coding agent's text stays under Claude Code's 2,048", () => {
+    for (const t of [TASKS_TOOL, CODER_TASKS_TOOL]) {
       const p = /** @type {any} */ (t.input_schema.properties);
       assert.ok(p.action.enum.includes("offer"), t.description.slice(0, 40));
       assert.deepEqual(p.depth.enum, ["light", "standard", "deep"]);
@@ -219,8 +217,6 @@ describe("the tools' and the prompt's words", () => {
       if (t === CODER_TASKS_TOOL) assert.match(p.action.description, /offer: a card asking the person whether to plan first; then end your reply\./);
       else assert.match(t.description, /offer — /);
     }
-    const lead = /** @type {any} */ (LEAD_TASKS_TOOL.input_schema.properties);
-    assert.deepEqual([lead.action.enum.includes("offer"), "depth" in lead, /offer — /.test(LEAD_TASKS_TOOL.description)], [false, false, false]);
     assert.ok(TOOL_TEXT.coderTasks.length < 2048, String(TOOL_TEXT.coderTasks.length));
     assert.match(PROMPT.graph, /\n- Complex work nobody asked you to plan .* you offer to plan first, before you change anything: tasks offer, .* Just do it skips planning first, never the checklist or the graph: the work goes on them as you do it\. Small work you just do, on the checklist where it takes more than one step\. While you plan, the turn is read-only/);
     assert.match(CODER_GRAPH_TEXT, /\n- Complex work nobody asked you to plan: offer to plan it first, .* Plan with Filament's tasks tool, never a plan mode of your own\./);
@@ -266,7 +262,6 @@ describe("the runner", () => {
       archive,
       registry: /** @type {any} */ (registry),
       events: { publish: () => {} },
-      crew: () => AGENT,
       log: () => {},
       now: () => T0,
       offerPlan: (chainId, o) => {
@@ -274,26 +269,25 @@ describe("the runner", () => {
         offered.push({ chainId, ...o });
       },
     });
-    runner.attach("c1", { runId: "turn-1", cwd: "/p", mode: "read-only", model: "m", thinking: null, team: null });
+    runner.attach("c1", { runId: "turn-1", cwd: "/p", mode: "read-only", model: "m", thinking: null });
     return { runner, launched, modes, offered, graph: () => chains.get("c1").meta.graph, seed: (/** @type {any} */ g) => void (chains.get("c1").meta.graph = g), refuse: (/** @type {string} */ w) => void (refuse = w) };
   };
-  const O = { crew: AGENT };
 
   // (fails before: yes — offer was no action, a planning turn started the sub-agent's task, and its check was refused)
   test("an offer marks the person's turn; a planning turn holds its plan, weighs checks against the session's own mode, and the Approve starts what is ready", () => {
     const r = rig();
-    const said = ok(r.runner.apply("c1", { action: "offer", depth: "deep", side_by_side: true }, O));
+    const said = ok(r.runner.apply("c1", { action: "offer", depth: "deep", side_by_side: true }));
     assert.deepEqual(r.offered, [{ chainId: "c1", depth: "deep", side: true }]);
     assert.equal(said.text, "Offered: under your reply, Filament shows the person a card — Plan first (deep suggested, its tasks parallelized, theirs to change) or Just do it. End your reply now, with a line on why you would plan first; change nothing until they choose.");
     r.refuse("this reply offers it already: one a reply");
-    assert.equal(no(r.runner.apply("c1", { action: "offer" }, O)), "this reply offers it already: one a reply");
+    assert.equal(no(r.runner.apply("c1", { action: "offer" })), "this reply offers it already: one a reply");
     r.runner.planTurn("c1", true);
-    ok(r.runner.apply("c1", { ...PLAN, tasks: [{ ...PLAN.tasks[0], check: ["npm test"] }, PLAN.tasks[1]] }, O));
+    ok(r.runner.apply("c1", { ...PLAN, tasks: [{ ...PLAN.tasks[0], check: ["npm test"] }, PLAN.tasks[1]] }));
     assert.deepEqual(r.modes, [null], "the chat's own mode, not the turn's read-only one");
     assert.deepEqual([r.graph().planning, r.launched], [{ at: T0 }, []]);
     r.runner.planTurn("c1", false);
     // The person's go, in their words: their agent starts a task — its sub-agent's one too —, and the plan goes.
-    ok(r.runner.apply("c1", { action: "start", ids: ["lexer"] }, O));
+    ok(r.runner.apply("c1", { action: "start", ids: ["lexer"] }));
     assert.equal(r.graph().planning, null);
     assert.deepEqual(r.launched, ["lexer"], "Filament started what was ready");
   });
@@ -303,7 +297,7 @@ describe("the runner", () => {
   test("a coding agent's helper: no task of a waiting plan in a planning turn; in a later turn, its launch lets the plan go", () => {
     const r = rig();
     r.runner.planTurn("c1", true);
-    ok(r.runner.apply("c1", { ...PLAN, tasks: [...PLAN.tasks, { id: "docs", name: "The docs" }] }, O));
+    ok(r.runner.apply("c1", { ...PLAN, tasks: [...PLAN.tasks, { id: "docs", name: "The docs" }] }));
     assert.match(String(r.runner.helperRefusal("c1", "docs")), /^docs is a task of the plan, which waits for the person's Approve: start none of it in this turn/);
     r.runner.planTurn("c1", false);
     assert.equal(r.runner.helperRefusal("c1", "docs"), null);
@@ -318,10 +312,10 @@ describe("the runner", () => {
     const g = ok(call(null, PLAN, false, 0)).graph;
     r.seed(tg.hold(g, T0));
     r.runner.planTurn("c1", true);
-    ok(r.runner.apply("c1", { action: "show" }, O));
+    ok(r.runner.apply("c1", { action: "show" }));
     assert.deepEqual([r.launched, !!r.graph().held], [[], true], "the stop holds until a tasks call of a later turn");
     r.seed(g);
-    ok(r.runner.apply("c1", { action: "show" }, O));
+    ok(r.runner.apply("c1", { action: "show" }));
     assert.deepEqual([r.launched, r.modes], [["lexer"], ["launch:null"]], "work the person let go before runs on, in the chat's own mode");
   });
 });

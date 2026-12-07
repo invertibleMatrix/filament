@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { runAgentTurn } from "../src/app/agent/loop.js";
 import { createSubagentRegistry } from "../src/app/agent/subagents.js";
 import { openedText, sealedListText, sealedReminder } from "../src/app/agent/envelopes.js";
-import { ENVELOPE, FORK_REFUSALS, SUBAGENT_OFF, leadToolSetFor, toolSetFor } from "../src/app/agent/tools.js";
+import { ENVELOPE, FORK_REFUSALS, SUBAGENT_OFF, toolSetFor } from "../src/app/agent/tools.js";
 import { PROMPT_VERSION, TOOL_TEXT } from "../src/app/agent/prompt.js";
 import { reattachBlock } from "../src/app/sessions/reattach.js";
 import { SKILL_TOOL } from "../src/app/agent/skills.js";
@@ -491,13 +491,11 @@ test("the main agent's envelope dismisses lines of what is still open by their i
 // (fails before: yes — the tool did not exist)
 // (fails before: yes for its sub-agent's part — the owner's of 11-04: a sub-agent had no envelope tool, so it wrote the
 // agent that launched it no letter, and a fork's was refused)
-test("the envelope tool: after wait for a session's agent and a lead; a sub-agent and a fork keep it to write their lead; nothing sealed says so", async () => {
-  assert.equal(PROMPT_VERSION, 140);
+test("the envelope tool: after wait for a session's agent; a sub-agent and a fork keep it to write the agent that launched them; nothing sealed says so", async () => {
+  assert.equal(PROMPT_VERSION, 141);
   assert.match(TOOL_TEXT.envelope, /^Your mailbox: open the results other agents sent you, and write letters\. Unless the chat takes results whole, one that lands while you work shows as one line/);
   const names = toolSetFor({ delegateRead: false }).map((t) => t.name);
   assert.equal(names.indexOf(ENVELOPE), names.indexOf("wait") + 1);
-  const lead = leadToolSetFor({ delegateRead: false }).map((t) => t.name);
-  assert.equal(lead.indexOf(ENVELOPE), lead.indexOf("wait") + 1);
   assert.ok(toolSetFor({ delegateRead: false, disabled: SUBAGENT_OFF }).some((t) => t.name === ENVELOPE), "a sub-agent writes the agent that launched it");
   assert.equal(/** @type {Record<string, string>} */ (FORK_REFUSALS).envelope, undefined, "and so does a fork");
   const s = scripted();

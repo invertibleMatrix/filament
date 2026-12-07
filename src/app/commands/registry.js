@@ -11,7 +11,7 @@
 // turn answers the `agent` group's. An outside client's chat is a plain proxy with memory: there they go to its model
 // or its coding agent as typed.
 import { DRIVE_MS, DRIVE_ROUNDS } from "../../core/goal-drive.js";
-import { agentsPage, teamsOn } from "../../core/teams-on.js";
+import { AGENTS_PAGE } from "../../core/folded-cards.js";
 
 /** A goal's drive's time in words. */
 const DRIVE_TIME = `${DRIVE_MS / 3_600_000} hours`;
@@ -117,7 +117,7 @@ export function commandCatalog(cfg = {}) {
         forms: ["/subagent <task>", "/subagent model=<m> view=<none|folded|window|fork> <task>", "/subagent may=<read|copy|edit> pause=on inform=on <task>", "/subagent worktree=off <task>", "/subagent wait=on <task>", "/subagent wait=off <task>", "/subagent start=<ask|job|review> <task>", "/subagent as=<tag> <question>"],
         where: ["api", "agent"],
         summary:
-          "Launch one. Options are `key=value`, before the task: `model=` (else this chat's rows for its card, else its card's models, else this chat's list `subagents.pool`, else the main agent's model — each at its row's effort), `view=none|folded|window|fork` (what it sees of this conversation, else nothing — `folded` every completed turn folded, `window` the agent's context window, `fork` the agent's newest request whole, on the agent's model), `may=read|copy|edit` (what it may do, where lower than its card says: `read` only reads; `copy` works in its own copy of the project, under the session's permission mode, and nothing it changes there is kept; `edit` changes files), `worktree=on|off` (a writing sub-agent works in its own git worktree and its changes wait for `apply`; else the session's `subagents.worktree`), `pause=on` (the agent turn running now waits for the report; with none running there is nothing to pause), `inform=on` (the running agent hears at once what you launched), `wait=on|off` (the report kept with you as this command's answer, or delivered to the session's agent). `pause` and `inform` need the report delivered. `start=ask|job|review` fills the options for one of three starts, an option you name beside it winning, and keeps the report with you: `ask` is the Reviewer, who only reads, and sees the conversation folded and the turn running now; `job` is the Builder, in its own worktree, and sees the conversation folded and the turn running now; `review` is the Reviewer, who only reads, and sees what the last finished turn changed, as a patch, and nothing of the conversation. `as=<tag>` calls one of your saved agents by its tag (" + agentsPage(cfg) + ": `product`, `enduser`, `builder`, `reviewer`, and yours): it sees and may do what its card says, runs on this chat's rows for it, else its card's models, first choice first, else this chat's list, else the main agent's model, and its answer comes back to you as this command's answer; `model=`, `view=` and `wait=off` beside it win over the card, `may=` lowers its level for this one launch and never raises it, and it takes no `start=`.",
+          "Launch one. Options are `key=value`, before the task: `model=` (else this chat's rows for its card, else its card's models, else this chat's list `subagents.pool`, else the main agent's model — each at its row's effort), `view=none|folded|window|fork` (what it sees of this conversation, else nothing — `folded` every completed turn folded, `window` the agent's context window, `fork` the agent's newest request whole, on the agent's model), `may=read|copy|edit` (what it may do, where lower than its card says: `read` only reads; `copy` works in its own copy of the project, under the session's permission mode, and nothing it changes there is kept; `edit` changes files), `worktree=on|off` (a writing sub-agent works in its own git worktree and its changes wait for `apply`; else the session's `subagents.worktree`), `pause=on` (the agent turn running now waits for the report; with none running there is nothing to pause), `inform=on` (the running agent hears at once what you launched), `wait=on|off` (the report kept with you as this command's answer, or delivered to the session's agent). `pause` and `inform` need the report delivered. `start=ask|job|review` fills the options for one of three starts, an option you name beside it winning, and keeps the report with you: `ask` is the Reviewer, who only reads, and sees the conversation folded and the turn running now; `job` is the Builder, in its own worktree, and sees the conversation folded and the turn running now; `review` is the Reviewer, who only reads, and sees what the last finished turn changed, as a patch, and nothing of the conversation. `as=<tag>` calls one of your saved agents by its tag (" + AGENTS_PAGE + ": `product`, `enduser`, `builder`, `reviewer`, and yours): it sees and may do what its card says, runs on this chat's rows for it, else its card's models, first choice first, else this chat's list, else the main agent's model, and its answer comes back to you as this command's answer; `model=`, `view=` and `wait=off` beside it win over the card, `may=` lowers its level for this one launch and never raises it, and it takes no `start=`.",
       },
       {
         command: "/btw <question>",
@@ -203,49 +203,19 @@ export function commandCatalog(cfg = {}) {
     ],
   });
 
-  // `/team` while Settings › Experimental's Teams switch is on (core/teams-on.js); off, typed, it says so.
-  if (teamsOn(cfg)) groups.push({
-    id: "team",
-    title: "Teams (/team)",
-    where: ["api"],
-    word: "/team",
-    intro:
-      "Which team answers this chat's turns in the harness. A team is a lead on the chat's model — it plans, briefs and checks — and workers that do the work — Builders and Reviewers, seated as its Scout, Builder, Tester and Reviewer — on a seat's own model, else the Brief's pick, else this chat's rows for its workers, else the team's models, else each worker's card, else this chat's list (subagents.pool), else its lead's model, at its lead's effort where a row names none. Two ship with Filament (`builders`, and `bughunters`, which finds bugs and checks claims), and yours sit beside them. Choosing one writes this chat's settings (engine.mode and engine.team), so it holds until you give the chat back. The lead's orders run at once — an apply writes the worker's change into your folder and commits nothing. While its workers run the lead reads along with them (engine.supervise, on unless you turn it off): Filament shows it what each one thinks, says and calls, and it corrects one that heads wrong with a message the worker reads at its next step. A compaction and Filament's own calls never go to the team. Teams are still being tried: these are answered while Settings › Experimental's Teams switch is on, and off, `/team` says so and `/team off` still gives a chat back.",
-    commands: [
-      {
-        command: "/team",
-        forms: ["/team", "/team help"],
-        where: ["api"],
-        summary: "The teams — each one's lead in a sentence — which one leads this chat, and the model its workers run on.",
-      },
-      {
-        command: "/team <name>",
-        forms: ["/team <name>"],
-        where: ["api"],
-        summary:
-          "Hand this chat's turns to a team from the next message on: its key or its name (`/team BugHunters`). Switching costs one fresh prompt cache, once.",
-      },
-      {
-        command: "/team off",
-        forms: ["/team off"],
-        where: ["api"],
-        summary: "Give the chat back: its turns go to your agent again.",
-      },
-    ],
-  });
   groups.push({
     id: "graph",
     title: "Task graph (/graph)",
     where: ["api"],
     word: "/graph",
     intro:
-      "How every session plans — the agent, or a team's lead while a team answers the session. The planner has a tasks tool beside its checklist: work whose pieces depend on each other or could run in parallel goes on a graph of tasks, each with the tasks it needs — Filament keeps them in order, and refuses a loop of needs, an unknown need and two tasks at once on one file — while a short straight list stays on the checklist. The planner chooses, piece by piece. The agent gives each task to itself, a sub-agent or an explorer; a lead gives each to a worker of its team's roles, and may have a reviewer read a builder's or a tester's change before it merges, two rounds at most. Filament starts each task by itself once its needs are done and a slot is free, merges each change into the folder when its worker reports done with its check passed, and tells the planner each end. The harness's Plan view draws the graph live.",
+      "How every session plans. The planner, the agent, has a tasks tool beside its checklist: work whose pieces depend on each other or could run in parallel goes on a graph of tasks, each with the tasks it needs — Filament keeps them in order, and refuses a loop of needs, an unknown need and two tasks at once on one file — while a short straight list stays on the checklist. The planner chooses, piece by piece. The agent gives each task to itself, a sub-agent or an explorer. Filament starts each task by itself once its needs are done and a slot is free, merges each change into the folder when its worker reports done with its check passed, and tells the planner each end. The harness's Plan view draws the graph live.",
     commands: [
       {
         command: "/graph",
         forms: ["/graph"],
         where: ["api"],
-        summary: "This session's task graph as its planner reads it — the agent, or a team's lead.",
+        summary: "This session's task graph as its planner, the agent, reads it.",
       },
     ],
   });
@@ -316,7 +286,7 @@ export function commandCatalog(cfg = {}) {
     title: "A flow (/flow)",
     where: ["api", "agent"],
     intro:
-      `In the harness, ask your main agent for a flow: ${teamsOn(cfg) ? "your agents and teams" : "your agents"} in steps beside the chat, each box handed your words and the results of the boxes it needs. Your agent designs it with its flow tool and the draft stands over the message box; nothing runs until you press Start.`,
+      `In the harness, ask your main agent for a flow: your agents and orchestrators in steps beside the chat, each box handed your words and the results of the boxes it needs. Your agent designs it with its flow tool and the draft stands over the message box; nothing runs until you press Start.`,
     commands: [
       {
         command: "/flow <words>",
@@ -400,14 +370,14 @@ export function commandCatalog(cfg = {}) {
     id: "welcome",
     title: "Welcome (/welcome)",
     where: ["api"],
-    intro: `In the harness, the welcome tour: connect a coding agent or a key, choose the model new chats start on and how the agent asks, set memory up, bring in the chats you had in other coding agents, pick a folder, meet ${teamsOn(cfg) ? "the agents and teams" : "the agents"}, and see what else Filament does.`,
+    intro: `In the harness, the welcome tour: connect a coding agent or a key, choose the model new chats start on and how the agent asks, set memory up, bring in the chats you had in other coding agents, pick a folder, meet the agents, and see what else Filament does.`,
     commands: [
       {
         command: "/welcome",
         forms: ["/welcome"],
         where: ["api"],
         summary:
-          "Open the welcome tour, at the step it was left on: Welcome, Connect a model, Default model, How it asks, Memory, Your chats, Your work, " + (teamsOn(cfg) ? "Agents and teams" : "Agents") + ", Everything else, Ready. The command center's Welcome tour and the help menu's open it too. Outside the harness the word goes to the model or agent as typed.",
+          "Open the welcome tour, at the step it was left on: Welcome, Connect a model, Default model, How it asks, Memory, Your chats, Your work, Agents, Everything else, Ready. The command center's Welcome tour and the help menu's open it too. Outside the harness the word goes to the model or agent as typed.",
       },
     ],
   });
@@ -625,9 +595,9 @@ export function commandCatalog(cfg = {}) {
 }
 
 // The Markdown version for docs/COMMANDS.md — the same catalogue with the DEFAULT words, since a generated file
-// cannot know a particular install's configuration; `/team` among them, whose group says it waits for its switch.
+// cannot know a particular install's configuration.
 export function commandsMarkdown(cfg = {}) {
-  const cat = commandCatalog({ ...cfg, experimental: { ...(/** @type {any} */ (cfg)?.experimental || {}), teams: true } });
+  const cat = commandCatalog(cfg);
   const WHERE = {
     api: "API-model chats",
     agent: "agent chats",

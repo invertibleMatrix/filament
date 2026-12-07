@@ -355,25 +355,6 @@ describe("a run its provider failed goes on down its list's rows, each at its ow
     assert.deepEqual([c.posts, c.registry.get(first.id)?.seat?.named], [["agent/m-out", "agent/m"], false]);
   });
 
-  // (fails before: yes — the review of 3664a7358: a team's worker given back after a restart lost its team's rows, so a
-  // follow-up its provider failed read its next row on the chat's list: its seat still said a row named its model)
-  test("a team's worker goes on down its team's rows after a restart too", async () => {
-    const store = threadStore();
-    const rows = [{ model: "m-x" }, { model: "" }];
-    const WORKER = { origin: /** @type {const} */ ("agent"), chainId: "c1", prompt: "fix the lexer", team: { key: "squad", name: "Squad", role: "security", words: "", card: "security" }, rows };
-    const first = scripted({ models: [], store });
-    const r = /** @type {any} */ (first.registry.launch(WORKER));
-    assert.equal(r.ok, true, r.error);
-    await r.done;
-    assert.equal(first.posts[0], "agent/m-x");
-    const after = scripted({ models: [], store, script: { "m-x": "out" } });
-    after.registry.list("c1");
-    const f = /** @type {any} */ (after.registry.followUp(r.id, { prompt: "and the parser?", chainId: "c1" }));
-    assert.equal(f.ok, true, f.error);
-    await f.done;
-    assert.deepEqual([after.posts, after.registry.get(r.id)?.model, after.registry.get(r.id)?.seat?.named], [["agent/m-x", "agent/m"], "m", false]);
-  });
-
   // (fails before: yes — the owner's of 11-06: this chat's row for a card that names no model was skipped for a coding
   // agent's helper, AG-238; it is the coding agent's own model, as "Same as the main agent" says)
   test("a coding agent's helper takes this chat's row for its card that names no model: the agent's own model", async () => {

@@ -1,20 +1,14 @@
 // @ts-check
-// A hunt's range (the plan's p6): what BugHunters hunts in — a diff (what is uncommitted, or everything since a ref), a
-// commit range (`a..b`) or a list of files; none named, what is uncommitted and what the chat's turns changed — as a
-// person's Brief, the main agent's team tool or the Plan's hunt names it, and the block a lead's opening carries it in:
-// its files, each with the lines its diff changes and how to read that diff, never the diff itself. Pure:
+// A hunt's range (the plan's p6): what a hunt reads — a diff (what is uncommitted, or everything since a ref), a commit
+// range (`a..b`) or a list of files; none named, what is uncommitted and what the chat's turns changed — as the Plan's
+// hunt names it, and the block its Reviewer's brief carries it in: its files, each with the lines its diff changes and how to read that diff, never the diff itself. Pure:
 // app/hunt-range.js reads it from git.
 
 /**
  * How much of a range is taken and said: the characters a range's words take, the paths a list names, and the files a
- * lead's opening lists — the rest counted, with how to list them.
+ * brief lists — the rest counted, with how to list them.
  */
 export const RANGE_LIMITS = Object.freeze({ words: 2000, paths: 200, files: 40 });
-
-/** The card that leads a hunt: BugHunters' own Lead, which a copy of the team keeps. */
-export const HUNT_LEAD = "huntlead";
-/** Whether a team hunts — its lead is BugHunters' — and so takes a range. @param {{ lead?: { tag?: string } } | null | undefined} team */
-export const huntsIn = (team) => team?.lead?.tag === HUNT_LEAD;
 
 /**
  * A range as it was named: none (`chat`, the default); what is uncommitted; everything since a ref; a commit range;
@@ -39,7 +33,7 @@ export const huntsIn = (team) => team?.lead?.tag === HUNT_LEAD;
  */
 
 /**
- * A range as it was named, read: a string as a person or the team tool writes it, or a list of files. Plain words —
+ * A range as it was named, read: a string as a person writes it, or a list of files. Plain words —
  * "uncommitted"; "since <ref>" or "diff <ref>"; "a..b"; else files and folders, by commas, spaces or lines — a path
  * with spaces in quotes, double, single or back — of which one alone may be a ref instead. Nothing named is the
  * default. An `error` says in words what cannot be one.
@@ -83,19 +77,15 @@ const counted = (n, one) => `${n.toLocaleString("en-US")} ${one}${n === 1 ? "" :
 /** The lines a file's diff changes, in a few words; "" where it is no diff's. @param {RangeFile} f */
 export const linesOf = (f) => (f.binary ? "binary" : f.added == null && f.removed == null ? "" : `+${f.added ?? 0} −${f.removed ?? 0}`);
 
-/**
- * What a range's reader does with its files: a lead splits the hunt by them among its Hunters; a Reviewer sent alone
- * (the Plan's hunt from a node) hunts them itself.
- */
-const RANGE_DOES = Object.freeze({ lead: "Split the hunt by these files: give each Hunter its own, a large one alone.", alone: "Hunt in these files yourself, the riskiest first." });
+/** What a range's reader, a Reviewer sent alone (the Plan's hunt from a node), does with its files. */
+const RANGE_DOES = "Hunt in these files yourself, the riskiest first.";
 
 /**
  * The block a hunt's reader reads its range in, ahead of the words it is given: what it names, how many files and
  * lines, how to read a file's diff, and its files — the first RANGE_LIMITS.files, each with its lines and a word, the
- * rest counted with how to list them. `reader`: a lead, told to split the hunt by them, or one hunting alone. No diff is
- * pasted. @param {HuntRange} r @param {keyof typeof RANGE_DOES} [reader]
+ * rest counted with how to list them. No diff is pasted. @param {HuntRange} r
  */
-export function rangeBlock(r, reader = "lead") {
+export function rangeBlock(r) {
   const shown = r.files.slice(0, RANGE_LIMITS.files);
   const rest = r.files.length - shown.length;
   const added = r.files.reduce((n, f) => n + (f.added ?? 0), 0);
@@ -103,7 +93,7 @@ export function rangeBlock(r, reader = "lead") {
   const sized = r.files.some((f) => f.added != null || f.removed != null) ? `, +${added.toLocaleString("en-US")} −${removed.toLocaleString("en-US")} lines` : "";
   return [
     `<hunt-range files="${r.files.length}">`,
-    `What to hunt in: ${r.label} — ${counted(r.files.length, "file")}${sized}. ${RANGE_DOES[reader]} ${r.read}${r.top ? ` — the paths from the repository's top, ${r.top}` : ""}. No diff is pasted here: read what you need.`,
+    `What to hunt in: ${r.label} — ${counted(r.files.length, "file")}${sized}. ${RANGE_DOES} ${r.read}${r.top ? ` — the paths from the repository's top, ${r.top}` : ""}. No diff is pasted here: read what you need.`,
     "",
     ...shown.map((f) => {
       const parts = [linesOf(f), f.note || ""].filter(Boolean).join(", ");

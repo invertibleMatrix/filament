@@ -741,7 +741,7 @@ describe("the agents' space tool", () => {
     const { store } = memoryStore();
     let on = true;
     const tools = createAgentTools({
-      memory: null, memoryToolsOn: () => false, graphs: () => null, turns: { get: () => null }, subagents: () => null, membersOf: () => null,
+      memory: null, memoryToolsOn: () => false, graphs: () => null, turns: { get: () => null }, subagents: () => null,
       space: { store, projectOf: (c) => (c === "c1" || c === "c2" ? "p1" : null), nameOf, on: () => on },
     });
     const ctx = /** @type {any} */ ({ cwd: "/r", chain: "c1" });

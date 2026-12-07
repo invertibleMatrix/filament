@@ -80,7 +80,7 @@ describe("where its page is shown (AF-D33, AF-D39, AFC-67)", () => {
     const host = read("src/ui/harness/panes/pane-host.js");
     // A file's tab drawn already is read again in place (the owner's of 11-01) between the kept frame's guard and the
     // draw anew: it too returns before the body is let go.
-    assert.match(host, /const kept = \/\*\* @type \{HTMLElement \| null\} \*\/ \(v\.body\.firstElementChild\);\n\s*if \(def\?\.artifact && kept\?\.dataset\.artifactTab === def\.artifact\) return;\n\s*if \(def\?\.thread && v\.letGo && kept\?\.dataset\.thread === def\.thread\) return;\n\s*if \(def\?\.result && v\.letGo && kept\?\.dataset\.result === def\.result\) return;\n(?:\s*\/\/[^\n]*\n)*\s*if \(def\?\.file && kept\?\.dataset\.fileTab === id\) \{\n\s*refreshCodeViewer\(v\.body\);\n\s*return;\n\s*\}\n\s*letGoOf\(v\);\n\s*v\.body\.replaceChildren\(\);/);
+    assert.match(host, /const kept = \/\*\* @type \{HTMLElement \| null\} \*\/ \(v\.body\.firstElementChild\);\n\s*if \(def\?\.artifact && kept\?\.dataset\.artifactTab === def\.artifact\) return;\n\s*if \(def\?\.thread && v\.letGo && kept\?\.dataset\.thread === def\.thread\) return;\n(?:\s*\/\/[^\n]*\n)*\s*if \(def\?\.file && kept\?\.dataset\.fileTab === id\) \{\n\s*refreshCodeViewer\(v\.body\);\n\s*return;\n\s*\}\n\s*letGoOf\(v\);\n\s*v\.body\.replaceChildren\(\);/);
     // A new layout moves only the tiles whose place changed: a frame taken out of the document loads again.
     assert.match(host, /placeChildren\(col, kids\);[\s\S]{0,80}placeChildren\(grid, cols\);/);
     assert.doesNotMatch(host, /grid\.replaceChildren\(/);

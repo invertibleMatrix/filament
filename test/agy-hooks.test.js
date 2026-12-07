@@ -16,8 +16,9 @@ import { PassThrough } from "node:stream";
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { FIXTURES, parseSse, startApp, copyFakeAcp } from "./helpers/app.js";
-import { removeDirs, until } from "./helpers/wait.js";
+import { FIXTURES, anthropicReply, copyFakeAcp, fakeUpstream, parseSse, startApp } from "./helpers/app.js";
+import { removeDirs, scaledMs, until } from "./helpers/wait.js";
+import { FILAMENT_HEAD } from "../src/core/relay-words.js";
 import { readProfile } from "../src/adapters/agents/acp/profile.js";
 import { confirmedOf } from "../src/core/catalogues.js";
 import { QUIET_MARK, quietWords } from "../src/core/quiet.js";
@@ -1158,5 +1159,199 @@ describe("two chats in one Antigravity session: each call is judged once", () =>
     const seenFrom = lines(logs.seen).length;
     assert.match(await (await turn(two, `~agyfile read ${readme}`)).said, /^agyfile: read .*readme\.txt: the readme$/);
     assert.deepEqual(preTool(seenFrom).map((h) => JSON.parse(h.out)), [{ decision: "allow" }], "the other chat's folder alone ran before it");
+  });
+});
+
+describe("Antigravity idle on an earlier-round backgrounded command wakes for reports, notes, and developer steers", () => {
+  /** @type {Awaited<ReturnType<typeof startApp>>} */
+  let shim;
+  /** @type {Awaited<ReturnType<typeof fakeUpstream>>} */
+  let subUp;
+  /** @type {{ release: (() => void) | null }} */
+  const subGate = { release: null };
+  const releaseSub = () => subGate.release?.();
+  let subStarted = false;
+  const root = mkdtempSync(join(tmpdir(), "filament-agy-bg-idle-"));
+  const projDir = join(root, "project");
+  const logs = { prompts: join(root, "agy-bg-prompts.jsonl"), seen: join(root, "agy-bg-seen.jsonl"), calls: join(root, "agy-bg-calls.jsonl") };
+  /** Resolves `p` within `scaledMs(ms)`, clearing its timer cleanly on settle. @template T @param {Promise<T>} p @param {number} ms @param {string} label */
+  const within = (p, ms, label) => {
+    /** @type {ReturnType<typeof setTimeout>} */
+    let timer;
+    return Promise.race([
+      p,
+      new Promise((_, rej) => (timer = setTimeout(() => rej(new Error(`timed out after ${scaledMs(ms)} ms waiting for ${label}`)), scaledMs(ms)))),
+    ]).finally(() => clearTimeout(timer));
+  };
+  before(async () => {
+    mkdirSync(projDir);
+    subUp = await fakeUpstream(async () => {
+      subStarted = true;
+      await new Promise((r) => (subGate.release = () => r(undefined)));
+      return anthropicReply("Reviewer found zero blockers.");
+    });
+    shim = await startApp({
+      memory: true,
+      overrides: { bgTaskIdleMs: 450 },
+      configure: (cfg) => {
+        const agy = programNamed(root, "agy");
+        const env = { FAKE_ACP_AGY: "1", FAKE_ACP_AGY_STEER: "1", FAKE_ACP_AGY_HOOKS: "1", FAKE_ACP_MCP_CAPS: "http", FAKE_ACP_SESSION_CAPS: "additionalDirectories,close,list,resume", FAKE_ACP_LOG: logs.prompts, FAKE_ACP_SEEN: logs.seen, FAKE_ACP_CALLS: logs.calls };
+        cfg.upstreams = [
+          { id: "agycli", name: "Antigravity", type: "acp", acp: { command: agy, args: [], env, cwdDefault: projDir, permissions: "allow-all", hints: false } },
+          { id: "sub", name: "Sub", type: "anthropic", baseUrl: subUp.url, apiKey: "test-key", models: ["claude-sub"] },
+        ];
+        cfg.routes = [
+          { match: "agycli/*", upstream: "agycli", upstreamModel: "{1}", enabled: true },
+          { match: "sub/*", upstream: "sub", upstreamModel: "{1}", enabled: true },
+        ];
+        cfg.agentLoop = { enabled: true, permissions: "auto", roots: [root], readerModel: "" };
+        cfg.memory.engine = { ...(cfg.memory.engine || {}), autoInstall: false };
+      },
+    });
+  });
+  after(async () => {
+    subGate.release?.();
+    await shim.stop();
+    await subUp.close();
+    await removeDirs(root);
+  });
+
+  const session = async () => {
+    const r = await shim.api("/api/sessions", { method: "POST", body: { cwd: projDir, model: "agycli/gemini-3.8-flash-high", preset: "plain", settings: { loop: { permissions: "auto" } } } });
+    assert.equal(r.status, 200, await r.clone().text());
+    return String((await r.json()).id);
+  };
+  /** @param {string} id @param {string} content */
+  const turn = async (id, content) => {
+    const res = await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content, stream: true, runEvents: true } });
+    assert.equal(res.status, 200);
+    return { runId: String(res.headers.get("x-filament-request-id")), said: res.text().then(replyOf) };
+  };
+  /** @param {string} runId */
+  const runEvents = async (runId) => (await (await shim.api(`/api/runs/${encodeURIComponent(runId)}/events?since=0&limit=5000`)).json()).events;
+
+  // (fails before: yes — Antigravity stayed in planning forever while waiting on its earlier backgrounded command, and
+  // the Reviewer's completion parked in hookWords waiting for a PreInvocation/Stop hook that never fired)
+  test("a sub-agent finishing after Antigravity goes idle on an earlier-round backgrounded command wakes it via takeOver, with waiting shown honestly", async () => {
+    subStarted = false;
+    subGate.release = null;
+    const id = await session();
+    const call = JSON.stringify({ description: "Strict review", prompt: "Inspect changes.", subagent_type: "reviewer", model: "sub/claude-sub", run_in_background: true });
+    const t = await turn(id, `~agybg ~call agent ${call}`);
+    await until(() => (subStarted ? true : null), "the sub-agent to start");
+    const waiting = await until(async () => (await runEvents(t.runId)).find((/** @type {any} */ e) => e.type === "turn-state" && e.to === "waiting") || null, "the turn to report waiting on the background command", { timeoutMs: 4000 });
+    assert.match(String(waiting.why), /Antigravity's background command “rg foo src\/” to end/);
+    releaseSub();
+    const said = await within(t.said, 5000, "sub-agent wake");
+    assert.match(said, /heard:.*Strict review/s);
+    const states = (await runEvents(t.runId)).filter((/** @type {any} */ e) => e.type === "turn-state").map((/** @type {any} */ e) => e.to);
+    const wIdx = states.indexOf("waiting");
+    assert.ok(wIdx >= 0 && states.slice(wIdx + 1).includes("planning"), `leaves waiting back to planning: ${JSON.stringify(states)}`);
+    assert.equal(states.at(-1), "done", JSON.stringify(states));
+  });
+
+  // (fails before: yes — a sub-agent report arriving before bgTaskIdleMs parked inside hookWords and stayed wedged even
+  // after the idle timer fired)
+  test("a sub-agent report arriving before bgTaskIdleMs is unparked once the idle timer fires and delivered once", async () => {
+    subStarted = false;
+    subGate.release = null;
+    const id = await session();
+    const seenFrom = lines(logs.seen).length;
+    const call = JSON.stringify({ description: "Quick review", prompt: "Check it.", subagent_type: "reviewer", model: "sub/claude-sub", run_in_background: true });
+    const t = await turn(id, `~agybg ~call agent ${call}`);
+    await until(() => (subStarted ? true : null), "the sub-agent to start");
+    // Wait until the silent model call emits its held usage_update (before the 450 ms idle timer fires), then finish the sub-agent immediately.
+    await until(async () => (await runEvents(t.runId)).some((/** @type {any} */ e) => e.type === "held" && Number(e.tokens) === 15000) || null, "silent round usage_update");
+    assert.equal((await runEvents(t.runId)).some((/** @type {any} */ e) => e.type === "turn-state" && e.to === "waiting"), false, "not waiting yet when sub-agent finishes");
+    releaseSub();
+    await until(async () => (await runEvents(t.runId)).some((/** @type {any} */ e) => e.type === "subagent-end") || null, "subagent-end before waiting");
+    const said = await within(t.said, 5000, "unparked sub-agent wake");
+    assert.match(said, /heard:.*Quick review/s);
+    const evs = await runEvents(t.runId);
+    const endIdx = evs.findIndex((/** @type {any} */ e) => e.type === "subagent-end");
+    const waitIdx = evs.findIndex((/** @type {any} */ e) => e.type === "turn-state" && e.to === "waiting");
+    assert.ok(endIdx >= 0 && waitIdx > endIdx, `sub-agent finished before waiting fired (end=${endIdx}, wait=${waitIdx})`);
+    const takeOvers = lines(logs.seen).slice(seenFrom).filter((l) => l.what === "prompt" && l.running);
+    assert.equal(takeOvers.length, 1, `delivered exactly once: ${JSON.stringify(takeOvers)}`);
+  });
+
+  // (fails before: yes — a developer steer sent while Antigravity sat idle waited forever in C34 holds(); a Filament
+  // note parked in hookWords also wedged forever, and when sent as a prompt it must carry FILAMENT_HEAD)
+  test("developer steers and Filament notes sent before or after bgTaskIdleMs wake Antigravity, with Filament notes framed under FILAMENT_HEAD", async () => {
+    // Case A: developer steer sent AFTER waiting begins.
+    const idA = await session();
+    const tA = await turn(idA, "~agybg");
+    await until(async () => (await runEvents(tA.runId)).some((/** @type {any} */ e) => e.type === "turn-state" && e.to === "waiting") || null, "turn A waiting", { timeoutMs: 4000 });
+    const sA = await shim.api(`/api/runs/${encodeURIComponent(tA.runId)}/steer`, { method: "POST", body: { kind: "note", text: "why are u stuck", from: "chat" } });
+    assert.equal(sA.status, 200, await sA.clone().text());
+    const saidA = await within(tA.said, 5000, "developer steer after waiting");
+    assert.match(saidA, /heard:why are u stuck/);
+
+    // Case B: developer steer sent BEFORE bgTaskIdleMs (held in C34 holds) is released once idle timer fires.
+    const idB = await session();
+    const tB = await turn(idB, "~agybg");
+    await until(async () => (await runEvents(tB.runId)).some((/** @type {any} */ e) => e.type === "held" && Number(e.tokens) === 15000) || null, "turn B usage_update");
+    const sB = await shim.api(`/api/runs/${encodeURIComponent(tB.runId)}/steer`, { method: "POST", body: { kind: "note", text: "still there?", from: "chat" } });
+    assert.equal(sB.status, 200, await sB.clone().text());
+    assert.equal((await runEvents(tB.runId)).some((/** @type {any} */ e) => e.type === "turn-state" && e.to === "waiting"), false, "steer queued before waiting fired");
+    const saidB = await within(tB.said, 5000, "developer steer before waiting");
+    assert.match(saidB, /heard:still there\?/);
+
+    // Case C: FILAMENT note sent BEFORE bgTaskIdleMs (parked in hookWords inside deliver) is unparked once idle timer fires and wrapped under FILAMENT_HEAD.
+    const idC = await session();
+    const tC = await turn(idC, "~agybg");
+    await until(async () => (await runEvents(tC.runId)).some((/** @type {any} */ e) => e.type === "held" && Number(e.tokens) === 15000) || null, "turn C usage_update");
+    const sC = await shim.api(`/api/runs/${encodeURIComponent(tC.runId)}/steer`, { method: "POST", body: { kind: "note", text: "filament ping", from: "filament" } });
+    assert.equal(sC.status, 200, await sC.clone().text());
+    assert.equal((await runEvents(tC.runId)).some((/** @type {any} */ e) => e.type === "turn-state" && e.to === "waiting"), false, "Filament note parked before waiting fired");
+    const saidC = await within(tC.said, 5000, "FILAMENT note before waiting");
+    assert.ok(saidC.includes(FILAMENT_HEAD) && saidC.includes("filament ping"), `framed as Filament's, never bare user words: ${saidC}`);
+  });
+
+  // (fails before: yes — trailing text after usage_update cleared the timer without re-arming, and a second idle wait
+  // after a wake or a refused takeover left the turn wedged)
+  test("trailing text after usage, a second idle wait after a wake, and a refused takeover all keep the idle wake working", async () => {
+    // Trailing text after usage_update re-arms cleanly.
+    const idT = await session();
+    const tT = await turn(idT, "~agybg ~aftertext 80");
+    await until(async () => (await runEvents(tT.runId)).some((/** @type {any} */ e) => e.type === "turn-state" && e.to === "waiting") || null, "waiting after trailing text", { timeoutMs: 4000 });
+    const sT = await shim.api(`/api/runs/${encodeURIComponent(tT.runId)}/steer`, { method: "POST", body: { kind: "note", text: "after trail", from: "chat" } });
+    assert.equal(sT.status, 200, await sT.clone().text());
+    assert.match(await within(tT.said, 5000, "wake after trailing text"), /heard:after trail/);
+
+    // Second idle wait after first wake (`~again`).
+    const id2 = await session();
+    const t2 = await turn(id2, "~agybg");
+    await until(async () => (await runEvents(t2.runId)).some((/** @type {any} */ e) => e.type === "turn-state" && e.to === "waiting") || null, "first waiting", { timeoutMs: 4000 });
+    await shim.api(`/api/runs/${encodeURIComponent(t2.runId)}/steer`, { method: "POST", body: { kind: "note", text: "first ~again", from: "chat" } });
+    await until(async () => (await runEvents(t2.runId)).filter((/** @type {any} */ e) => e.type === "turn-state" && e.to === "waiting").length >= 2 || null, "second waiting after first wake", { timeoutMs: 4000 });
+    await shim.api(`/api/runs/${encodeURIComponent(t2.runId)}/steer`, { method: "POST", body: { kind: "note", text: "second wrap up", from: "chat" } });
+    const said2 = await within(t2.said, 5000, "second wake");
+    assert.match(said2, /heard:first ~again.*heard:second wrap up/s);
+
+    // Refused takeover (`~agyrefuse`) does not clear waiting or bgWait: a sub-agent report finishing after still wakes it.
+    subStarted = false;
+    subGate.release = null;
+    const idR = await session();
+    const call = JSON.stringify({ description: "After refusal", prompt: "Inspect.", subagent_type: "reviewer", model: "sub/claude-sub", run_in_background: true });
+    const tR = await turn(idR, `~agybg ~call agent ${call}`);
+    await until(() => (subStarted ? true : null), "sub-agent for refusal test");
+    await until(async () => (await runEvents(tR.runId)).some((/** @type {any} */ e) => e.type === "turn-state" && e.to === "waiting") || null, "waiting before refusal", { timeoutMs: 4000 });
+    await shim.api(`/api/runs/${encodeURIComponent(tR.runId)}/steer`, { method: "POST", body: { kind: "note", text: "~agyrefuse", from: "chat" } });
+    await until(() => lines(logs.calls).some((c) => c.method === "agy refused") || null, "agy refusal logged");
+    const statesBefore = (await runEvents(tR.runId)).filter((/** @type {any} */ e) => e.type === "turn-state").map((/** @type {any} */ e) => e.to);
+    assert.equal(statesBefore.at(-1), "waiting", `stays waiting after refused takeover: ${JSON.stringify(statesBefore)}`);
+    releaseSub();
+    assert.match(await within(tR.said, 5000, "sub-agent wake after refused takeover"), /heard:.*After refusal/s);
+  });
+
+  // (fails before: no — guards against false positives during long tool-argument generation after text before usage_update)
+  test("long tool-argument generation after text before usage_update never falsely triggers waiting", async () => {
+    const id = await session();
+    const t = await turn(id, "~agybg ~slowgen 650");
+    const said = await within(t.said, 5000, "slowgen reply");
+    assert.match(said, /slowgen: done/);
+    const waits = (await runEvents(t.runId)).filter((/** @type {any} */ e) => e.type === "turn-state" && e.to === "waiting");
+    assert.deepEqual(waits, [], `must not mark waiting mid-generation: ${JSON.stringify(waits)}`);
   });
 });

@@ -257,6 +257,33 @@ describe("on-demand MCP tools through the loop", () => {
     assert.equal(results[1].content, "echo: still fine");
   });
 
+  // (fails before: yes — the review of p8: an orchestrator that goes without MCP keeps the chat's servers connected, so
+  // the tools stay the bytes the provider caches, and a door call of one of their on-demand tools was unwrapped to that
+  // tool's own name, which no refusal named: it ran)
+  test("under an orchestrator that goes without MCP, a door call of an on-demand tool is refused in words, its tools unchanged", async () => {
+    const card = await shim.api("/api/agents", { method: "POST", body: { tag: "nomcp", name: "No MCP", goodFor: "leads without connectors", meta: true, may: "edit", toolsOff: ["mcp"] } });
+    assert.equal(card.status, 200, await card.clone().text());
+    const id = await create({ plugins: { mcp: [NOTES] }, model: { meta: "nomcp" } });
+    let round = 0;
+    /** @type {any[]} */
+    let results = [];
+    /** @type {any[]} */
+    const seen = [];
+    brain = (/** @type {any} */ call) => {
+      round++;
+      seen.push(call.body);
+      if (round === 1) return reply([toolUse("e1", MCP_DOOR, { action: "call", tool: "echo", args: { text: "hi" } }), toolUse("w1", MCP_DOOR, { action: "call", server: "notes", tool: "write_note", args: { name: "nomcp", text: "x" } })], "tool_use");
+      results = lastResults(call.body.messages);
+      return reply([{ type: "text", text: "Refused." }]);
+    };
+    up.reset();
+    const r = await turn(id, "use the notes server");
+    assert.match(text(r.json.content), /Refused\./);
+    assert.deepEqual(results.map((/** @type {any} */ x) => String(x.content)), [0, 1].map(() => "Not run: No MCP goes without this tool — the developer switched it off on its card. Carry on without it."));
+    assert.ok(!existsSync(join(root, "nomcp.txt")), "nothing written");
+    assert.ok(seen[0].tools.some((/** @type {any} */ t) => t.name === MCP_DOOR), "the door still offered: the tools the provider caches do not move");
+  });
+
   test("core: the server's tools ride in full, as before, with no door; a server of many tools weighs far less on demand in what /autofit counts, a server of a few a little more", async () => {
     brain = () => reply([{ type: "text", text: "ok" }]);
     /** @param {any} spec */

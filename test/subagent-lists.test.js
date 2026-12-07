@@ -1,13 +1,12 @@
 // @ts-check
 // HarnessV4_Tasks E23: a sub-agent named by its model, its provider and its effort. The registry's half: the list a
 // launch takes its model from and counts on — one list for every agent of a chat since U13-D14 (10-20: the crews' own
-// list, Workers, E23-D6, is gone) — the effort it runs at and the name its request carries (D5), a lead naming its
-// worker's model (D9), a list of models that launches nothing (D4), a fork that names either (case 13), and `/subagent`'s
-// words for them. The match itself: model-choice.test.js; a coding agent's tool: agents-coder-launch.test.js.
+// list, Workers, E23-D6, is gone) — the effort it runs at and the name its request carries (D5), the agent naming its
+// sub-agent's model (D9, a team's lead's until Teams went: the plan's p8), a list of models that launches nothing (D4), a
+// fork that names either (case 13), and `/subagent`'s words for them. The match itself: model-choice.test.js; a coding agent's tool: agents-coder-launch.test.js.
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import { BRIEF, TEAM, leadOf, watched } from "./helpers/team.js";
-import { MEMBERS } from "./helpers/roster.js";
+import { turnOf, watched } from "./helpers/registry.js";
 import { parseSubagentCommand } from "../src/app/commands/parse.js";
 import { globalLayer, resolveSettings } from "../src/services/session-settings.js";
 import { createAgentCardStore } from "../src/services/agent-cards.js";
@@ -33,59 +32,54 @@ const NAMED = {
   modelList: async (/** @type {{ provider?: string | null }} */ ask, /** @type {(m: string) => string} */ seats) => `${ask.provider ?? "Every provider"}: moonshot/kimi-k3 — ${seats("moonshot/kimi-k3") || "in neither list"}`,
 };
 
+/** The agent's launch of a sub-agent in the background, as its tool's call. @param {Record<string, any>} [more] */
+const FIX = (more = {}) => ({ prompt: "fix parse() for an empty file", run_in_background: true, ...more });
+/** The id a launch's answer names. @param {any} r */
+const idOf = (r) => String(/sa_[0-9a-f]{8}/.exec(String(r.text))?.[0]);
+
 /** Each model's facts as server.js reads them: every name lands at one source, `u`. @param {string} model */
 const AT_U = (model) => ({ problem: null, limit: null, at: { upstream: "u", model } });
 
 // (fails before: yes — one pool served the side agents, a team's workers and the graph's tasks alike, E15 step 8)
 describe("one list for every agent of a chat (U13-D14)", () => {
-  test("a team's worker takes the chat's list, and every agent counts against its model's limit (case 17)", async () => {
+  test("the agent's sub-agent takes the chat's list, and every agent counts against its model's limit (case 17)", async () => {
     const w = watched({ sub: { pool: [{ model: "m-pool" }] }, slots: [{ upstream: "u", model: "m-pool", n: 2 }], facts: AT_U });
-    const l = leadOf(w.registry, w.dir);
-    const worker = await l.tools.agent(l.call(BRIEF));
+    const t = turnOf(w);
+    const worker = await t.call(FIX());
     assert.equal(worker.ok, true, worker.text);
-    assert.equal(w.registry.get(String(worker.agentId))?.model, "m-pool");
+    assert.equal(w.registry.get(idOf(worker))?.model, "m-pool");
     assert.equal(w.registry.launch(SIDE("look")).ok, true);
     assert.deepEqual([w.registry.limit("c1"), w.registry.limit("c1", "workers")], [{ max: 2, running: 2 }, { max: 2, running: 2 }], "one list, one count");
     assert.equal(String(/** @type {any} */ (w.registry.launch(SIDE("again"))).error), "The limit is 2 at once, and 2 are running. Wait for one to finish.");
   });
 
   // (fails before: yes — a crews' list, set, took a team's workers and counted apart: the chat ran more than its number)
-  test("a crews' list or a number an older configuration still holds is read by nothing: the worker runs on the chat's list, counted with the rest", async () => {
+  test("a crews' list or a number an older configuration still holds is read by nothing: the sub-agent runs on the chat's list, counted with the rest", async () => {
     const w = watched({ sub: { pool: [{ model: "m-side" }], workers: [{ model: "m-work", seats: 2 }], most: 2 }, slots: [{ upstream: "u", model: "m-side", n: 2 }], facts: AT_U });
-    const l = leadOf(w.registry, w.dir);
-    const one = await l.tools.agent(l.call(BRIEF));
+    const t = turnOf(w);
+    const one = await t.call(FIX());
     assert.equal(one.ok, true, one.text);
-    assert.equal(w.registry.get(String(one.agentId))?.model, "m-side");
+    assert.equal(w.registry.get(idOf(one))?.model, "m-side");
     assert.match(one.text, /1 running\.$/, "the chat's count");
     const side = /** @type {any} */ (w.registry.launch(SIDE("look")));
     assert.equal(w.registry.get(side.id)?.model, "m-side");
-    const two = await l.tools.agent(l.call({ ...BRIEF, description: "Fix the lexer" }));
-    assert.equal(two.ok, true, two.text);
-    assert.match(two.text, /There is no room for it now \(m-side, 2 of 2 busy\): it waits/, "a lead's worker waits for its model's room");
-    assert.deepEqual(w.registry.modelsOf("c1", MEMBERS, "m-lead").pool.map((/** @type {any} */ r) => r.model), ["m-side"], "the lead's lines name the chat's list");
-  });
-
-  test("the lead's lines read the chat's list: a change to it reaches the workers (cases 17, 18)", () => {
-    /** @type {Record<string, unknown>} */
-    const sub = { pool: [{ model: "m-side" }] };
-    const w = watched({ sub });
-    assert.deepEqual(w.registry.modelsOf("c1", MEMBERS, "m-lead").pool.map((/** @type {any} */ r) => r.model), ["m-side"]);
-    sub.pool = [{ model: "m-other" }, { model: "m-side" }];
-    assert.deepEqual(w.registry.modelsOf("c1", MEMBERS, "m-lead").pool.map((/** @type {any} */ r) => r.model), ["m-other", "m-side"]);
+    // At the model's limit the agent's own launch is refused in words (a team's worker waited for its room, until Teams
+    // went: the plan's p8; a graph's task and a flow's box still do).
+    await assert.rejects(t.call(FIX({ description: "Fix the lexer" })), { message: "The limit is 2 at once, and 2 are running, 1 of them the developer's own. Wait for one to finish." });
   });
 });
 
 // (fails before: yes — the owner's word of 11-05: a chat had a number of its own, 4 unless set, and each model 4 across
 // Filament unless set; "if no limit is set from provider's model then limit is considered to be unlimited")
 describe("no number of the chat's own: each model's limit, set on its row, and none where none is set", () => {
-  test("rows are an order; with no limit on its models a chat runs every agent it launches, a team's workers and the rest", async () => {
+  test("rows are an order; with no limit on its models a chat runs every agent it launches, the agent's and the rest", async () => {
     const w = watched({ sub: { pool: [{ model: "m-side" }, { model: "m-two" }] }, facts: AT_U });
-    const l = leadOf(w.registry, w.dir);
-    const worker = await l.tools.agent(l.call(BRIEF));
+    const t = turnOf(w);
+    const worker = await t.call(FIX());
     assert.equal(worker.ok, true, worker.text);
     const sides = ["look", "again", "and again"].map((p) => /** @type {any} */ (w.registry.launch(SIDE(p))));
     assert.deepEqual(sides.map((x) => x.ok), [true, true, true]);
-    assert.deepEqual([worker.agentId, ...sides.map((x) => x.id)].map((id) => w.registry.get(String(id))?.model), ["m-side", "m-side", "m-side", "m-side"], "the first of the list takes them all");
+    assert.deepEqual([idOf(worker), ...sides.map((x) => x.id)].map((id) => w.registry.get(String(id))?.model), ["m-side", "m-side", "m-side", "m-side"], "the first of the list takes them all");
     assert.deepEqual(w.registry.limit("c1"), { max: Infinity, running: 4 });
   });
 
@@ -190,7 +184,7 @@ describe("a launch's effort (E23-D5)", () => {
 
   // (fails before: yes — the owner's word of 11-05: "Fallback rows: model · account · effort"; a row of the chat's list
   // named its model alone)
-  test("a row's effort is its agents' where the launch names none, over the main agent's; the launch's own, and a Brief's pick for a crew, over it", async () => {
+  test("a row's effort is its agents' where the launch names none, over the main agent's; the launch's own over it", async () => {
     const w = watched({ sub: { pool: [{ model: "m-side", effort: "low" }, { model: "m-two" }] }, model: { effort: "high" }, extra: NAMED });
     const row = /** @type {any} */ (w.registry.launch(SIDE("look")));
     assert.deepEqual([w.registry.get(row.id)?.model, w.registry.get(row.id)?.effort], ["m-side", "low"], "its row's");
@@ -199,10 +193,6 @@ describe("a launch's effort (E23-D5)", () => {
     assert.equal(w.registry.get(two.id)?.effort, "high", "a row that says none: the main agent's");
     const own = /** @type {any} */ (w.registry.launch(SIDE("hard", { effort: "medium" })));
     assert.equal(w.registry.get(own.id)?.effort, "medium", "the launch's own");
-    const crew = watched({ sub: { pool: [{ model: "m-work", effort: "low" }] }, engine: { teamEffort: "high" }, extra: NAMED });
-    const l = leadOf(crew.registry, crew.dir);
-    const worker = await l.tools.agent(l.call(BRIEF));
-    assert.equal(crew.registry.get(String(worker.agentId))?.effort, "high", "the Brief's pick for the crew");
   });
 
   // (fails before: yes — the owner's word of 11-05: "Fallback rows: model · account · effort"; a card's models were
@@ -258,77 +248,19 @@ describe("a launch's effort (E23-D5)", () => {
     assert.deepEqual([main.registry.get(m.id)?.model, main.registry.get(m.id)?.effort], ["m-session", "high"], "the main agent's model, at the highest it takes at or below xhigh");
     const bad = watched({ card: (tag) => cards.find(tag), sub: { byCard: { sec: [{ model: "m-gone" }] } }, problem: (model) => (model === "m-gone" ? "its provider is off" : null), extra: NAMED });
     const no = /** @type {any} */ (bad.registry.launch(SIDE("look", { as: "sec" })));
-    assert.deepEqual([no.ok, no.error], [false, `Sec cannot run on "m-gone": its provider is off — this chat names that model for it (its Agents tab)`]);
-  });
-
-  // (fails before: yes — the review of 11-05: its lead read its member's card's model, where the member runs on this
-  // chat's rows for that card)
-  test("its lead's words name the model a member runs on: this chat's first row for its card, before its card's", () => {
-    const cards = createAgentCardStore({ dataDir: null });
-    const w = watched({ card: (tag) => cards.find(tag), sub: { byCard: { builder: [{ model: "m-c" }], reviewer: [{ model: "" }] } }, extra: NAMED });
-    const said = w.registry.modelsOf("c1", MEMBERS, "m-lead", undefined, null);
-    const byCard = Object.fromEntries(said.members.map((m) => [m.tag, m.model]));
-    assert.deepEqual([byCard.builder, byCard.reviewer], ["m-c", "m-lead"], JSON.stringify(said.members));
-  });
-
-  // (fails before: yes — the owner's plan of 11-05: a chat could set no team's models of its own)
-  test("this chat's rows for a team's workers: before the team's models, each with its effort; its Brief's pick over them", async () => {
-    const team = { ...TEAM, models: ["m-team"] };
-    const w = watched({ model: { effort: "high" }, sub: { byTeam: { architect: { workers: [{ model: "Kimi K3", effort: "low" }] } } }, extra: NAMED });
-    const l = leadOf(w.registry, w.dir);
-    const worker = await l.tools.agent({ ...l.call(BRIEF), team });
-    assert.equal(worker.ok, true, worker.text);
-    assert.deepEqual([w.registry.get(String(worker.agentId))?.model, w.registry.get(String(worker.agentId))?.effort], ["moonshot/kimi-k3", "low"], "this chat's row");
-    assert.deepEqual(await w.registry.teamRows(team, "c1"), [{ model: "moonshot/kimi-k3", effort: "low", seats: Infinity }]);
-    const other = await w.registry.teamRows({ ...team, key: "builders" }, "c1");
-    assert.equal(other, null, "another team: its own models, none of which runs here");
-    const picked = watched({ sub: { byTeam: { architect: { workers: [{ model: "Kimi K3" }] } } }, engine: { teamWorkers: "Kimi K3 OpenRouter" }, extra: { ...NAMED, chooseModel: async (/** @type {string} */ name) => (name === "Kimi K3 OpenRouter" ? { ok: true, model: "openrouter/moonshotai/kimi-k3" } : NAMED.chooseModel(name, null)) } });
-    assert.deepEqual(await picked.registry.teamRows(team, "c1"), [{ model: "openrouter/moonshotai/kimi-k3", seats: Infinity }], "the Brief's pick");
-    const mainRow = watched({ sub: { byTeam: { architect: { workers: [{ model: "" }] } } }, extra: NAMED });
-    assert.deepEqual(await mainRow.registry.teamRows(team, "c1"), [{ model: "m-session", seats: Infinity }], "\"\": its chat's own model");
+    assert.deepEqual([no.ok, no.error], [false, `Sec cannot run on "m-gone": its provider is off; this chat names that model for it (its Agents tab)`]);
   });
 
   // (fails before: yes — the review of 11-05: two rows of one model, "" and its name, took the first row's effort, none,
   // where the chat's list takes the first that says one)
-  test("two of this chat's rows on one model: its effort the first of them says, for a card's agent and a team's workers", async () => {
+  test("two of this chat's rows on one model: its effort the first of them says, for a card's agent", async () => {
     const cards = createAgentCardStore({ dataDir: null });
     cards.create({ tag: "sec", name: "Sec", goodFor: "Breaks in" });
     const rows = [{ model: "" }, { model: "m-session", effort: "low" }];
     const session = { chooseModel: async (/** @type {string} */ name) => (name === "m-session" ? { ok: true, model: "m-session" } : NAMED.chooseModel(name, null)) };
-    const w = watched({ card: (tag) => cards.find(tag), model: { effort: "high" }, sub: { byCard: { sec: rows }, byTeam: { architect: { workers: rows } } }, extra: { ...NAMED, ...session } });
+    const w = watched({ card: (tag) => cards.find(tag), model: { effort: "high" }, sub: { byCard: { sec: rows } }, extra: { ...NAMED, ...session } });
     const a = /** @type {any} */ (w.registry.launch(SIDE("look", { as: "sec" })));
     assert.deepEqual([w.registry.get(a.id)?.model, w.registry.get(a.id)?.effort], ["m-session", "low"], "a card's agent");
-    assert.deepEqual(await w.registry.teamRows({ ...TEAM, models: [] }, "c1"), [{ model: "m-session", effort: "low", seats: Infinity }], "a team's workers");
-  });
-
-  // (fails before: yes — the owner's word of 11-05: "Fallback rows: model · account · effort"; a team's models were
-  // names alone)
-  test("a team's model that says how hard its worker thinks on it: its worker's where its lead and its Brief name none, over the main agent's", async () => {
-    const team = { ...TEAM, models: ["Kimi K3"], efforts: { "Kimi K3": "low" } };
-    const w = watched({ model: { effort: "high" }, extra: NAMED });
-    const l = leadOf(w.registry, w.dir);
-    const worker = await l.tools.agent({ ...l.call(BRIEF), team });
-    assert.equal(worker.ok, true, worker.text);
-    assert.deepEqual([w.registry.get(String(worker.agentId))?.model, w.registry.get(String(worker.agentId))?.effort], ["moonshot/kimi-k3", "low"], "its row's");
-    const picked = watched({ model: { effort: "high" }, engine: { teamEffort: "medium" }, extra: NAMED });
-    const p = leadOf(picked.registry, picked.dir);
-    const crew = await p.tools.agent({ ...p.call(BRIEF), team });
-    assert.equal(crew.ok, true, crew.text);
-    assert.equal(picked.registry.get(String(crew.agentId))?.effort, "medium", "the Brief's pick for the crew over it");
-  });
-
-  // (fails before: yes — the owner's 10-21: a team's Brief picked no effort for its crew, which thought as the session
-  // said for every agent)
-  test("a team's worker whose lead names no effort runs at its Brief's pick for the crew, over the main agent's; one its lead names wins; an agent on the side keeps the main agent's", async () => {
-    const w = watched({ sub: { pool: [{ model: "m-work" }] }, model: { effort: "low" }, engine: { teamEffort: "max" }, extra: NAMED });
-    const l = leadOf(w.registry, w.dir);
-    const picked = await l.tools.agent(l.call(BRIEF));
-    assert.equal(picked.ok, true, picked.text);
-    assert.equal(w.registry.get(String(picked.agentId))?.effort, "high", "max picked, high its highest");
-    const named = await l.tools.agent(l.call({ ...BRIEF, description: "Fix the lexer", effort: "medium" }));
-    assert.equal(w.registry.get(String(named.agentId))?.effort, "medium", "its lead's word for one worker");
-    const side = /** @type {any} */ (w.registry.launch(SIDE("look")));
-    assert.equal(w.registry.get(side.id)?.effort, "low", "no team's: the main agent's");
   });
 
   test("a fork runs as the main agent's request does: naming a model or an effort is refused in words (case 13)", async () => {
@@ -340,37 +272,35 @@ describe("a launch's effort (E23-D5)", () => {
   });
 });
 
-// (fails before: yes — a lead's agent tool had no model field: its workers ran on the pool's or their card's)
-describe("a lead names its worker's model (E23-D9)", () => {
+// (fails before: yes — a lead's agent tool had no model field: its workers ran on the pool's or their card's; the agent's
+// tool names one since, and a team's lead with it until Teams went: the plan's p8)
+describe("the agent names its sub-agent's model (E23-D9)", () => {
   test("as a person says it: that model at its effort, said in the launch's answer with who else serves it; one that cannot run is refused in words (case 16)", async () => {
     const w = watched({ sub: { pool: [{ model: "m-work", seats: 2 }] }, extra: NAMED });
-    const l = leadOf(w.registry, w.dir);
-    const r = await l.tools.agent(l.call({ ...BRIEF, model: "Kimi K3", effort: "xhigh" }));
+    const t = turnOf(w);
+    const r = await t.call(FIX({ model: "Kimi K3", effort: "xhigh" }));
     assert.equal(r.ok, true, r.text);
-    assert.match(r.text, /^Launched builder sa_[0-9a-f]{8} \("Fix the parser"\) on moonshot\/kimi-k3 at high \(its highest; xhigh asked\) in the background\. OpenRouter serves Kimi K3 too: name provider to choose\. /);
+    assert.match(r.text, /^Launched sub-agent sa_[0-9a-f]{8} \("Fix the parser"\) on moonshot\/kimi-k3 at high \(its highest; xhigh asked\) in the background\. OpenRouter serves Kimi K3 too: name provider to choose\. /);
     assert.match(r.text, /1 running\.$/, "a model the list does not name counts in the chat all the same (case 15)");
     assert.equal((await w.run(1)).body.model, "agent/moonshot/kimi-k3@high");
-    assert.match(r.note, /^agent: launched builder sa_[0-9a-f]{8} \(moonshot\/kimi-k3 at high\) for team Architect in the background$/);
-    const at = await l.tools.agent(l.call({ ...BRIEF, description: "Fix the lexer", model: "Kimi K3", provider: "OpenRouter" }));
-    assert.equal(w.registry.get(String(at.agentId))?.model, "openrouter/moonshotai/kimi-k3", "the provider named");
-    const no = await l.tools.agent(l.call({ ...BRIEF, model: "Kimmy" }));
-    assert.deepEqual([no.ok, no.text], [false, 'Not launched: no model like "Kimmy": the nearest is moonshot/kimi-k3 — list_models lists them.']);
-    assert.deepEqual([(await l.tools.agent(l.call({ ...BRIEF, effort: "turbo" }))).text], ["Not launched: effort must be one of model, low, medium, high, xhigh, max."], "read from the brief alone");
+    const at = await t.call(FIX({ description: "Fix the lexer", model: "Kimi K3", provider: "OpenRouter" }));
+    assert.equal(w.registry.get(idOf(at))?.model, "openrouter/moonshotai/kimi-k3", "the provider named");
+    await assert.rejects(t.call(FIX({ model: "Kimmy" })), { message: 'no model like "Kimmy": the nearest is moonshot/kimi-k3 — list_models lists them' });
+    await assert.rejects(t.call(FIX({ effort: "turbo" })), /effort must be one of model, low, medium, high, xhigh, max/);
   });
 
-  test("list_models answers with the models and their room on the chat's list, launches nothing, and reads no brief", async () => {
+  test("list_models answers with the models and their room on the chat's list, and launches nothing", async () => {
     const at = (/** @type {string} */ model) => ({ problem: null, limit: null, at: { upstream: "moonshot", model } });
     const w = watched({ sub: { pool: [{ model: "moonshot/kimi-k3" }] }, slots: [{ upstream: "moonshot", model: "moonshot/kimi-k3", n: 3 }], facts: at, extra: NAMED });
-    const l = leadOf(w.registry, w.dir);
-    const r = await l.tools.agent(l.call({ list_models: true, provider: "Moonshot" }));
+    const t = turnOf(w);
+    const r = await t.call({ list_models: true, provider: "Moonshot" });
     assert.deepEqual([r.ok, r.text], [true, "Moonshot: moonshot/kimi-k3 — on the chat's list, 3 of 3 free"], "its limit across Filament, set on its row");
     // (the owner's word of 11-05: no limit set, none — 4 by default before)
     const bare = watched({ sub: { pool: [{ model: "moonshot/kimi-k3" }] }, facts: at, extra: NAMED });
-    const lb = leadOf(bare.registry, bare.dir);
-    assert.equal((await lb.tools.agent(lb.call({ list_models: true, provider: "Moonshot" }))).text, "Moonshot: moonshot/kimi-k3 — on the chat's list", "no limit set: no room to say");
+    const tb = turnOf(bare);
+    assert.equal((await tb.call({ list_models: true, provider: "Moonshot" })).text, "Moonshot: moonshot/kimi-k3 — on the chat's list", "no limit set: no room to say");
     assert.equal(w.registry.list("c1").length, 0, "nothing launched");
   });
-
 });
 
 // (fails before: yes — `/subagent` took model= alone, one word, and a follow-up dropped it unread)

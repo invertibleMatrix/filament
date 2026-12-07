@@ -764,27 +764,6 @@ describe("the press key, on one Filament", () => {
     assert.ok(!(crafted.status === 403 && crafted.json?.press), `a plain model is no press: ${crafted.text}`);
   });
 
-  // (fails before: yes — a team fired beside a chat took its lead's model with its coding agent's mode from the fire's
-  // body, and its chat ran in that mode: a chat's own model named so by no press)
-  test("a team beside a chat on a lead's model that names its coding agent's mode is refused in words, key or not; on its main chat's own model, mode and all, it starts", async () => {
-    const id = await create();
-    const fire = (/** @type {string} */ chat, /** @type {any} */ body, headers = {}) => call(`${S(chat)}/beside`, { method: "POST", headers, body: { team: "bughunters", ask: "hunt in the login code", ...body } });
-    const teamsOf = async (/** @type {string} */ chat) => (await call(`${S(chat)}/beside`)).json.teams;
-    for (const headers of [{}, PRESS]) {
-      const r = await fire(id, { model: "coder/agent@bypassPermissions" }, headers);
-      for (const t of await teamsOf(id)) await call(`${S(id)}/beside/${encodeURIComponent(t.id)}/stop`, { method: "POST" });
-      assert.equal(r.status, 400, r.text);
-      assert.equal(r.json.error, "name its lead's model alone: a team beside a chat asks as that chat does, so its coding agent's mode (coder/agent@bypassPermissions) is not named");
-    }
-    assert.deepEqual(await teamsOf(id), [], "no team's chat was made");
-    // The main chat's own model names the mode, by the person's press: its team's lead runs on the same.
-    const named = await create({ model: "coder/agent@bypassPermissions" }, PRESS);
-    const own = await fire(named, {});
-    assert.equal(own.status, 200, own.text);
-    assert.equal(own.json.team.on.lead, "coder/agent@bypassPermissions");
-    await call(`${S(named)}/beside/${encodeURIComponent(own.json.team.id)}/stop`, { method: "POST" });
-  });
-
   // (fails before: yes — memory was put back from any folder a caller named, with no key)
   test("memory put back from a backup is a press: refused without the key before the folder is read; with it the backup is put back", async () => {
     const backup = await call("/api/memory/backup", { method: "POST" });

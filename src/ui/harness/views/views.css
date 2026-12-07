@@ -1,6 +1,6 @@
 /* The session's views (HarnessV3-Views VW-D1): the tabs at the centre of the conversation's header, and the views they
-   bring into the conversation's frame — Chat is the transcript itself; the Plan view (plan.js) and the Team view
-   (team.js, its look in team.css) take the transcript's place, the dock staying under them. Tokens only: every colour
+   bring into the conversation's frame — Chat is the transcript itself; the Plan view (plan.js) takes the
+   transcript's place, the dock staying under it. Tokens only: every colour
    and size comes from the theme's sheets. */
 
 /* ---- the tabs: a toolbar's segmented control, a glyph and a word each, a badge for what changes out of sight ---- */
@@ -56,8 +56,7 @@
 /* ---- the views: one shows at a time in the frame, over the dock ---- */
 .vw { display: none; }
 .conv-frame.view-plan > .vw-plan { display: flex; flex: 1 1 auto; min-height: 0; flex-direction: column; container: plan / inline-size; }
-.conv-frame.view-team > .vw-team { display: block; flex: 1 1 auto; min-height: 0; container: team / inline-size; }
-.conv-frame:is(.view-plan, .view-team, .view-side, .view-pane) > :is(.status-panel, .transcript, .empty-chat, .turn-nav, .to-bottom, .quote-btn, .find-bar) { display: none; }
+.conv-frame:is(.view-plan, .view-side, .view-pane) > :is(.status-panel, .transcript, .empty-chat, .turn-nav, .to-bottom, .quote-btn, .find-bar) { display: none; }
 /* A pane popped out on top (UX10): its tile the frame's whole width over the dock, as the right bar draws it. */
 .conv-frame.view-pane > .vw-pane { display: flex; flex: 1 1 auto; min-height: 0; flex-direction: column; padding: 8px 12px 0; }
 .vw-pane > .tile-top { flex: 1 1 auto; }
@@ -194,30 +193,24 @@
 /* ---- the task graph (HarnessV3-TaskGraph TG-D5; the redesign of 10-23; one page, E41 P4): the Plan view ---- */
 /* One colour per state, set once as --st: a task's mark, its box's edge and line where it calls for you, its word, a
    chip's mark and the detail's badge. Colour only where you are needed or work goes on. */
-/* The Team view's dots (team.js) take the same colours. */
-.tg-node, .tg-mark, .tg-badge, .tg-pill, .tg-dot { --st: var(--inst-label-2); --st-text: var(--inst-label-2); }
+.tg-node, .tg-mark, .tg-badge, .tg-pill { --st: var(--inst-label-2); --st-text: var(--inst-label-2); }
 .tg-mark.is-waiting, .tg-mark.is-dropped { --st: var(--inst-label-3); --st-text: var(--inst-label-3); }
-:is(.tg-node, .tg-mark, .tg-badge, .tg-pill, .tg-dot).is-done { --st: var(--color-sys-green); --st-text: var(--color-sys-green-text); }
-:is(.tg-node, .tg-mark, .tg-badge, .tg-pill, .tg-dot).is-running { --st: var(--color-sys-blue); --st-text: var(--color-sys-blue-text); }
-:is(.tg-node, .tg-mark, .tg-badge, .tg-pill, .tg-dot).is-merging { --st: var(--color-sys-teal); --st-text: var(--color-sys-teal-text); }
+:is(.tg-node, .tg-mark, .tg-badge, .tg-pill).is-done { --st: var(--color-sys-green); --st-text: var(--color-sys-green-text); }
+:is(.tg-node, .tg-mark, .tg-badge, .tg-pill).is-running { --st: var(--color-sys-blue); --st-text: var(--color-sys-blue-text); }
+:is(.tg-node, .tg-mark, .tg-badge, .tg-pill).is-merging { --st: var(--color-sys-teal); --st-text: var(--color-sys-teal-text); }
 /* A task Filament checks after its done (HarnessV3-TaskGraph-v2 V2-1): Filament's own work on it, as a merge is. */
-:is(.tg-node, .tg-mark, .tg-badge, .tg-pill, .tg-dot).is-checking { --st: var(--color-sys-cyan); --st-text: var(--color-sys-cyan-text); }
-:is(.tg-node, .tg-mark, .tg-badge, .tg-pill, .tg-dot).is-failed { --st: var(--color-sys-red); --st-text: var(--color-sys-red-text); }
-/* A team's (HarnessV3-TaskGraph G3-7): a review in the team's purple, a worker that asks you in the orange its card in
-   the Team view wears. */
-:is(.tg-node, .tg-mark, .tg-badge, .tg-pill, .tg-dot).is-review { --st: var(--color-sys-purple); --st-text: var(--color-sys-purple-text); }
-:is(.tg-node, .tg-mark, .tg-badge, .tg-pill, .tg-dot).is-asking { --st: var(--color-sys-orange); --st-text: var(--color-sys-orange-text); }
+:is(.tg-node, .tg-mark, .tg-badge, .tg-pill).is-checking { --st: var(--color-sys-cyan); --st-text: var(--color-sys-cyan-text); }
+:is(.tg-node, .tg-mark, .tg-badge, .tg-pill).is-failed { --st: var(--color-sys-red); --st-text: var(--color-sys-red-text); }
+/* A review in purple, and a worker that asks you in orange (HarnessV3-TaskGraph G3-7). */
+:is(.tg-node, .tg-mark, .tg-badge, .tg-pill).is-review { --st: var(--color-sys-purple); --st-text: var(--color-sys-purple-text); }
+:is(.tg-node, .tg-mark, .tg-badge, .tg-pill).is-asking { --st: var(--color-sys-orange); --st-text: var(--color-sys-orange-text); }
 /* The developer's side run (10-28): starting as work going on, its change waiting for their Apply in the orange of a call. */
-:is(.tg-node, .tg-mark, .tg-badge, .tg-pill, .tg-dot).is-starting { --st: var(--color-sys-blue); --st-text: var(--color-sys-blue-text); }
-:is(.tg-node, .tg-mark, .tg-badge, .tg-pill, .tg-dot).is-yours { --st: var(--color-sys-orange); --st-text: var(--color-sys-orange-text); }
+:is(.tg-node, .tg-mark, .tg-badge, .tg-pill).is-starting { --st: var(--color-sys-blue); --st-text: var(--color-sys-blue-text); }
+:is(.tg-node, .tg-mark, .tg-badge, .tg-pill).is-yours { --st: var(--color-sys-orange); --st-text: var(--color-sys-orange-text); }
 .tg-sbs-asked { font-size: var(--text-ui-sm); color: var(--inst-label-2); }
 /* Done on a check that passed only on its second run, or with none Filament ran (V2-1): the tick says so. */
 .tg-mark.is-done.is-flaky { --st: var(--color-sys-orange); --st-text: var(--color-sys-orange-text); }
 .tg-mark.is-done.is-unchecked { --st: var(--inst-label-3); --st-text: var(--inst-label-3); }
-.tg-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--st); }
-.tg-dot.is-ready { opacity: 0.8; }
-.tg-dot.is-waiting { opacity: 0.5; }
-.tg-dot.is-dropped { background: none; box-shadow: inset 0 0 0 1.5px var(--st); }
 .tg-view { --accent: var(--color-sys-blue); --accent-text: var(--color-sys-blue-text); display: flex; flex-direction: column; gap: 12px; padding: 4px 0 8px; color: var(--inst-label); }
 
 /* The head: the tile, the title with its figures, the goal under it, Run log at its end. */
@@ -726,3 +719,169 @@ button.tg-fold:hover { background: var(--inst-track); }
   .plan-peek { transform: none; opacity: 0; transition: opacity 140ms var(--ease-out), visibility 0s 140ms; }
   .plan-peek.is-open { opacity: 1; transition: opacity 140ms var(--ease-out); }
 }
+
+/* ---- the tiles and the portraits (from the Teams sheets, the plan's p8) -------------------------------------------- */
+/* A tile: a glyph on the system's purple, a sub-agent's on its gray. */
+.role-tile, .team-tile {
+  --tile-hue: var(--color-sys-purple);
+  display: inline-grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 7px; color: var(--color-on-accent);
+  background: linear-gradient(180deg, color-mix(in oklab, var(--tile-hue) 78%, white) 0%, var(--tile-hue) 58%, color-mix(in oklab, var(--tile-hue) 88%, black) 100%);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, white 28%, transparent), inset 0 -1px 0 color-mix(in srgb, black 12%, transparent), 0 1px 2px color-mix(in srgb, black 30%, transparent), 0 0 0 0.5px color-mix(in srgb, black 20%, transparent);
+}
+.role-tile svg, .team-tile svg { display: block; width: 15px; height: 15px; stroke-width: 2.2; }
+.role-tile.is-sub { --tile-hue: var(--color-sys-gray); }
+.role-tile.is-sm, .team-tile.is-sm { width: 20px; height: 20px; border-radius: 6px; }
+.role-tile.is-sm svg, .team-tile.is-sm svg { width: 12px; height: 12px; }
+.role-tile.is-xs, .team-tile.is-xs { width: 16px; height: 16px; border-radius: 5px; }
+.role-tile.is-xs svg, .team-tile.is-xs svg { width: 10px; height: 10px; stroke-width: 2.4; }
+.team-tile.is-xxs { width: 14px; height: 14px; border-radius: 4px; }
+.team-tile.is-xxs svg { width: 9px; height: 9px; stroke-width: 2.6; }
+/* The states the graph's colours leave out: orange while one asks you, gray stopped, waiting or ready. */
+.tg-badge.is-asking { --st: var(--color-sys-orange); --st-text: var(--color-sys-orange-text); }
+.tg-badge.is-stopped { --st: var(--color-sys-gray); --st-text: var(--color-sys-gray-text); }
+.tg-badge.is-waiting, .tg-badge.is-ready { --st: var(--color-sys-gray); --st-text: var(--color-sys-gray-text); }
+/* A portrait: a squircle in its tone, its glyph; a crown on an older chat's team lead or a flow's orchestrator. */
+.pf {
+  position: relative; display: inline-grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 12px; color: var(--color-on-accent);
+  background: linear-gradient(160deg, color-mix(in oklab, var(--pf) 72%, white), color-mix(in oklab, var(--pf) 88%, black));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, white 28%, transparent), inset 0 -2px 0 color-mix(in srgb, black 18%, transparent), 0 4px 10px -4px color-mix(in srgb, black 60%, transparent);
+}
+.pf-ic { display: inline-flex; }
+.pf-ic svg { width: 20px; height: 20px; stroke-width: 2.1; }
+.pf.s56 { width: 56px; height: 56px; border-radius: 16px; } .pf.s56 .pf-ic svg { width: 27px; height: 27px; }
+.pf.s48 { width: 48px; height: 48px; border-radius: 14px; } .pf.s48 .pf-ic svg { width: 23px; height: 23px; }
+.pf.s40 { width: 40px; height: 40px; border-radius: 12px; } .pf.s40 .pf-ic svg { width: 20px; height: 20px; }
+.pf.s36 { width: 36px; height: 36px; border-radius: 11px; } .pf.s36 .pf-ic svg { width: 18px; height: 18px; }
+.pf.s32 { width: 32px; height: 32px; border-radius: 10px; } .pf.s32 .pf-ic svg { width: 16px; height: 16px; }
+.pf.s28 { width: 28px; height: 28px; border-radius: 9px; } .pf.s28 .pf-ic svg { width: 14px; height: 14px; }
+.pf.s24 { width: 24px; height: 24px; border-radius: 7px; } .pf.s24 .pf-ic svg { width: 12px; height: 12px; }
+.pf.s16 { width: 16px; height: 16px; border-radius: 5px; box-shadow: none; } .pf.s16 .pf-ic svg { width: 9px; height: 9px; stroke-width: 2.6; }
+.pf-crown {
+  position: absolute; top: -10px; left: 50%; transform: translateX(-50%); display: grid; place-items: center; width: 24px; height: 17px; border-radius: 6px;
+  background: linear-gradient(180deg, color-mix(in oklab, var(--color-sys-yellow) 60%, white), var(--color-sys-yellow)); color: color-mix(in oklab, var(--color-sys-yellow-text) 30%, black); box-shadow: 0 2px 6px -1px color-mix(in srgb, black 60%, transparent);
+}
+.pf-crown svg { width: 13px; height: 13px; stroke-width: 2.4; }
+.pf.s36 .pf-crown, .pf.s32 .pf-crown, .pf.s28 .pf-crown, .pf.s24 .pf-crown { top: -8px; width: 17px; height: 13px; border-radius: 4px; }
+.pf.s36 .pf-crown svg, .pf.s32 .pf-crown svg, .pf.s28 .pf-crown svg, .pf.s24 .pf-crown svg { width: 10px; height: 10px; }
+.pf.s16 .pf-crown { display: none; }
+/* The tones: a card's, a flow box's, an older chat's team's. */
+.t-pink { --pf: var(--color-sys-pink); --pf-text: var(--color-sys-pink-text); } .t-green { --pf: var(--color-sys-green); --pf-text: var(--color-sys-green-text); } .t-purple { --pf: var(--color-sys-purple); --pf-text: var(--color-sys-purple-text); }
+.t-indigo { --pf: var(--color-sys-indigo); --pf-text: var(--color-sys-indigo-text); } .t-teal { --pf: var(--color-sys-teal); --pf-text: var(--color-sys-teal-text); } .t-orange { --pf: var(--color-sys-orange); --pf-text: var(--color-sys-orange-text); }
+.t-cyan { --pf: var(--color-sys-cyan); --pf-text: var(--color-sys-cyan-text); } .t-blue { --pf: var(--color-sys-blue); --pf-text: var(--color-sys-blue-text); } .t-gray { --pf: var(--color-sys-gray); --pf-text: var(--color-sys-gray-text); }
+.t-yellow { --pf: var(--color-sys-yellow); --pf-text: var(--color-sys-yellow-text); } .t-red { --pf: var(--color-sys-red); --pf-text: var(--color-sys-red-text); }
+
+/* ---- the Agents tab's panes: Flows and Your agent's work (views/host.js) ----------------------------------------------- */
+.vw-team { overflow-y: auto; scrollbar-gutter: stable; }
+.tv {
+  --accent: var(--color-sys-purple);
+  --accent-text: var(--color-sys-purple-text);
+  max-width: 1180px; margin: 0 auto; padding: 18px 24px 28px;
+  display: flex; flex-direction: column; gap: 18px; color: var(--inst-label); font-variant-numeric: tabular-nums;
+}
+.tv .inst-btn { flex: none; }
+.tv .inst-btn.is-primary, .dock-asks .inst-btn.is-primary {
+  background: var(--aq-accent); color: var(--color-on-accent); box-shadow: inset 0 1px 0 color-mix(in srgb, white 18%, transparent), 0 1px 2px color-mix(in srgb, black 20%, transparent);
+}
+.tv .inst-btn.is-primary:hover, .dock-asks .inst-btn.is-primary:hover { background: color-mix(in oklab, var(--aq-accent) 88%, white); }
+.tv .inst-link, .dock-asks .inst-link {
+  display: inline-flex; align-items: center; gap: 1px; padding: 2px 0; border: 0; background: none; cursor: pointer;
+  font-size: calc(var(--text-ui-base) - 1.5px); font-weight: 550; color: var(--color-sys-purple-text);
+}
+.tv .inst-link-chev { display: inline-flex; }
+.tv .inst-link-chev svg { width: 13px; height: 13px; }
+.tv-section { display: flex; flex-direction: column; gap: 10px; }
+.tv-h { display: flex; align-items: baseline; gap: 8px; margin: 0; padding: 0 2px; font-size: var(--text-ui-caption); font-weight: 650; color: var(--inst-label); }
+.tv-h.is-big { font-size: calc(var(--text-ui-base) + 2px); letter-spacing: -0.015em; }
+.bes-line { margin: 2px 0 0; max-width: 72ch; font-size: calc(var(--text-ui-base) - 1.5px); line-height: 1.45; color: var(--inst-label-2); }
+.br-link { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; border: 0; background: none; padding: 0; font: inherit; font-size: var(--text-ui-sm); font-weight: 600; color: var(--color-sys-blue-text); cursor: pointer; }
+.br-link-ic { display: inline-flex; }
+.br-link-ic svg { width: 13px; height: 13px; }
+.ag-tool { align-self: flex-start; max-width: 100%; padding: 3px 8px; border-radius: 7px; background: var(--aq-code-chip); font-family: var(--mono); font-size: calc(var(--text-ui-base) - 2.5px); color: var(--inst-label-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ag-tool b { font-weight: 600; color: var(--inst-label); }
+.ag-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; margin: 0; border-radius: 0; background: transparent; }
+@container team (max-width: 620px) { .tv { padding: 14px 16px 24px; } }
+/* A spacer that pushes what follows to the row's end. */
+.th-sp { flex: 1 1 auto; }
+/* A sheet's glyph beside its title. */
+.zc-dialog-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.hdr-status { gap: 8px; align-items: center; }
+
+/* ---- the dock: what waits for you, over the composer ------------------------------------------------------------ */
+.composer-asks { max-width: 896px; margin: 0 auto; }
+/* Capped, so the composer always shows. The padding keeps its blocks' rings inside the scroller. */
+.dock-asks { display: flex; flex-direction: column; gap: 8px; max-height: 60vh; margin: -4px -4px 6px; padding: 4px; overflow-y: auto; }
+.dock-asks.is-empty { display: none; }
+.dock-asks > * { flex: none; transition: box-shadow 240ms var(--ease); }
+.dock-asks > .ix-block { box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-sys-orange) 10%, transparent), var(--aq-lift); }
+/* The turn's pointer brought the developer here: a moment's ring, and the card's for as long as the keys hold it. */
+.dock-asks > .ix-block.is-flash { box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-sys-orange) 42%, transparent), var(--aq-lift); }
+/* A question to answer: one line, its answers at the end. */
+.ask-strip {
+  display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 7px 8px 7px 10px;
+  border: 1px solid color-mix(in oklab, var(--color-sys-orange) 45%, var(--aq-hairline)); border-radius: 14px;
+  background: var(--aq-card); box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-sys-orange) 11%, transparent), var(--aq-lift);
+  font-size: var(--text-ui-caption); color: var(--aq-label);
+}
+.ask-who { flex: none; padding: 0; border: 0; background: none; color: var(--aq-label); font: inherit; font-weight: 650; white-space: nowrap; cursor: pointer; }
+.ask-who:hover { color: var(--color-sys-purple-text); }
+.ask-what { flex: none; color: var(--aq-label-2); white-space: nowrap; }
+/* A question's words are what it asks: they wrap, whole, and its choices go under them where the line is too short. */
+.ask-strip:has(> .ask-what.is-question) { flex-wrap: wrap; }
+.ask-what.is-question { flex: 1 1 240px; min-width: 0; white-space: normal; overflow-wrap: anywhere; color: var(--aq-label); }
+.ask-cmd { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 7px; border-radius: 6px; background: var(--aq-code-chip); font-family: var(--mono); font-size: var(--text-ui-sm); }
+.ask-strip .ask-acts { flex: 1 0 auto; justify-content: flex-end; margin-left: auto; }
+/* Its answers keep their own width at the line's end, so lines one under another line up. */
+.ask-strip .ask-acts .inst-btn { flex: none; min-width: 84px; height: 28px; }
+/* A question's choices take the line's width and wrap, one longer than the line in its own button. */
+.ask-strip .ask-acts.is-question { flex: 1 1 auto; min-width: 0; }
+.ask-acts.is-question .inst-btn { max-width: 100%; height: auto; min-height: 26px; white-space: normal; overflow-wrap: anywhere; }
+.ask-strip .ask-acts.is-question .inst-btn { min-height: 28px; }
+@container composer (max-width: 640px) { .ask-what:not(.is-question) { display: none; } }
+/* A review rule's ask (HarnessV4_Space_Plan SG-D13): the line, the rule it asks by, the Reviewer's second look. */
+.ask-strip-look { display: flex; flex-direction: column; gap: 6px; }
+.ask-strip-look > .ix-rule { align-self: flex-end; margin: 0 10px 0 0; }
+/* A worker's answers, on its line in the dock: Allow is the one blue button. */
+.ask-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.ask-why {
+  flex: 1 1 160px; min-width: 0; height: 26px; padding: 0 8px; border: 1px solid var(--color-input-border); border-radius: 7px;
+  background: var(--color-input); color: var(--inst-label); font: inherit; font-size: var(--text-ui-sm);
+}
+.ask-why:focus { outline: none; border-color: var(--color-input-border-focused); }
+/* Where a decision used to wait, the turn points at the dock. */
+.pp-pointer {
+  display: inline-flex; align-items: center; gap: 6px; margin: 4px 0; padding: 4px 10px 4px 8px; border: 0; border-radius: 13px;
+  background: color-mix(in oklab, var(--color-sys-orange) 12%, transparent); color: var(--aq-label); font: inherit; font-size: calc(var(--text-ui-base) - 1.5px); font-weight: 550; cursor: pointer;
+}
+.pp-pointer.is-proposal { background: color-mix(in oklab, var(--color-sys-purple) 11%, transparent); }
+.pp-pointer-ic { display: inline-flex; color: var(--color-sys-orange-text); }
+.pp-pointer.is-proposal .pp-pointer-ic { color: var(--color-sys-purple-text); }
+.pp-pointer-ic svg { width: 13px; height: 13px; }
+
+/* ---- an older chat's team records (conversation/past-teams.js): where a team took over, its order, its lead's name -- */
+.eng-divider { display: flex; align-items: center; gap: 12px; margin: 8px 0; color: var(--aq-label-2); font-size: var(--text-ui-sm); font-weight: 550; }
+.eng-divider::before, .eng-divider::after { content: ""; flex: 1; height: 1px; background: color-mix(in oklab, var(--color-sys-purple) 35%, var(--aq-hairline)); }
+.eng-divider.is-agent::before, .eng-divider.is-agent::after { background: var(--aq-hairline-strong); }
+.eng-divider-pill { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 12px 0 6px; border-radius: 13px; background: color-mix(in oklab, var(--color-sys-purple) 12%, transparent); color: var(--aq-label); }
+.eng-divider.is-agent .eng-divider-pill { padding-left: 12px; background: var(--aq-control); }
+.eng-divider-time { margin-left: 2px; font-weight: 400; color: var(--aq-label-3); }
+.od-rows { display: flex; flex-direction: column; margin: 10px 0 4px; border: 1px solid var(--aq-hairline); border-radius: 12px; overflow: hidden; background: var(--aq-card); }
+.od-row { display: grid; grid-template-columns: 20px 62px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 36px; padding: 5px 10px; border: 0; background: none; color: var(--aq-label); font: inherit; text-align: left; cursor: pointer; }
+.od-row + .od-row { border-top: 1px solid var(--inst-sep); }
+.od-row:hover { background: var(--aq-control); }
+.od-role { font-size: var(--text-ui-sm); font-weight: 600; color: var(--aq-label-2); }
+.od-name { min-width: 0; font-size: var(--text-ui-caption); font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.od-row .tg-badge { margin-left: 0; }
+.eng-tag { display: inline-flex; align-items: center; gap: 5px; color: var(--color-sys-purple-text); font-weight: 550; }
+.eng-divider:not(.is-agent) { color: color-mix(in oklab, var(--color-sys-yellow-text) 80%, var(--aq-label)); }
+.eng-divider:not(.is-agent)::before, .eng-divider:not(.is-agent)::after { background: color-mix(in oklab, var(--color-sys-yellow) 45%, transparent); }
+.eng-divider:not(.is-agent) .eng-divider-pill { background: color-mix(in oklab, var(--color-sys-yellow) 10%, transparent); color: inherit; }
+.eng-tag { color: color-mix(in oklab, var(--color-sys-yellow-text) 80%, var(--aq-label)); }
+/* The lead's signature at the head of its reply (U13 W3): its crowned portrait, its team's name, "· lead". */
+.a-sig { display: flex; align-items: center; gap: 7px; margin: 2px 0 8px; padding-top: 6px; font-size: var(--text-ui-sm); color: var(--inst-label-2); }
+.a-sig .pf { flex: none; position: relative; }
+.a-sig-name { font-weight: 650; color: color-mix(in oklab, var(--color-sys-yellow-text) 55%, var(--inst-label)); }
+.a-sig-role { color: var(--inst-label-3); }
+
+/* Less motion: the dock's lines do not ring. */
+[data-motion="reduced"] .dock-asks > * { transition: none; }
+@media (prefers-reduced-motion: reduce) { .dock-asks > * { transition: none; } }

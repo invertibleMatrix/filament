@@ -67,7 +67,7 @@ test("the page says a restart cut the turn off; an open turn it can't account fo
   assert.deepEqual([cut.status, cut.cutOff, open.status, open.cutOff], ["open", true, "open", undefined]);
   assert.deepEqual([openTurnWords(cut), openTurnWords(open)], ["cut off before its reply — Filament stopped while it ran", "no reply was recorded for this turn"]);
   const timeline = readFileSync("src/ui/harness/conversation/timeline.js", "utf8");
-  assert.match(timeline, /if \(turn\.status === "open" && !c\.live\) v\.shim = h\("div", \{ class: "turn-open-note" \}, openTurnWords\(turn\)\);/);
+  assert.match(timeline, /if \(turn\.status === "open" && !c\.live\) v\.shim = h\("div", \{ class: "turn-open-note" \}, openTurnWords\(turn, \{ kept: !!c\.pastTeam \}\)\);/);
 });
 
 // (fails before: yes — HarnessV4_Tasks U1: the line said only that the turn was cut. That the next start kept its work

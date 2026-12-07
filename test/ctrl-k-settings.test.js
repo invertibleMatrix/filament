@@ -99,6 +99,11 @@ describe("Ctrl+K reads a setting in what is typed", () => {
     assert.deepEqual(labels("permission auto"), ["Permission → Full access"]);
     assert.deepEqual(labels("permission"), ["Permission → Read-only", "Permission → Ask before changes", "Permission → Full access"]);
     assert.deepEqual(why("edit"), ["Permission is Edit automatically already"]);
+    // (fails before: yes — the review of p8: under a read-only orchestrator a row said its mode's own effect, which does
+    // not hold while the orchestrator leads)
+    const held = settingRows("permission auto", facts({ reading: { name: "Bug Hunter", kind: "orchestrator" } })).rows;
+    assert.deepEqual(held.map((r) => [r.label, r.effect]), [["Permission → Full access", "Bug Hunter is read-only: it changes no files, keeping Full access's read scope. Your chat's own mode (Full access) applies again once you switch to Standard agent or an editing orchestrator."]]);
+    assert.deepEqual(held[0].change, { write: { patch: { loop: { permissions: "auto" } } } }, "it still sets the chat's own mode");
 
     const max = settingRows("max", facts()).rows;
     assert.deepEqual(max.map((r) => [r.label, r.now, r.effect]), [["Reasoning → Max", "now High", "It thinks harder from the next request: slower, and more tokens"]]);
@@ -192,11 +197,15 @@ describe("Ctrl+K reads a setting in what is typed", () => {
     // settings are its chat's there (fails before: yes — rt5's second read: its rows wrote the stand-in's settings here).
     assert.match(app, /const commandCenter = createCommandCenter\(\{\n[^\n]*\n[^\n]*\n {2}settings: \(\) => \(viewOnlyPage\(\) \|\| sessionChat\(\)\?\.remote \? null : settingFacts\(\)\),\n {2}onSetting: \(row\) => \{ void runSetting\(row\); \},/);
     assert.match(app, /if \("write" in c\) done = await writeSessionSettings\(chat, c\.write\);\n {2}else if \("tune" in c\) done = composer\.tune\(c\.tune, c\.value\);\n {2}else if \("family" in c\) done = composer\.pickFamilyById\(c\.family\);/);
-    assert.match(app, /may: may \? \{ tags: \[\.\.\.may\.tags\], cards: may\.cards\.filter\(\(c\) => !c\.partOf\)/);
+    // Whom the agent may ask: the page's list, which holds no orchestrator (lib/agent-cards.js `all`).
+    assert.match(app, /may: may \? \{ tags: \[\.\.\.may\.tags\], cards: may\.cards\.map\(\(c\) => \(\{ tag: c\.tag, name: c\.name \}\)\) \} : null,/);
+    assert.match(app, /cards: agentCards\.all\(\),\n {4}defaults: metaAsk \|\| agentCards\.asks\(\),/);
+    // What holds the chat to reading, as the mode chip says it (`readingOf`).
+    assert.match(app, /permission: String\(st\.effective\.loop\?\.permissions \|\| "edit"\),\n {4}reading: readingOf\(chat\),/);
     const composer = readFileSync("src/ui/harness/composer/composer.js", "utf8");
     // A view-only device's page picks nothing, nor a thread on another machine's stand-in, whose box is shut
     // (remote-view-ui.test.js).
-    assert.match(composer, /const shut = \(\) => viewOnly \|\| thereOn !== null;/);
+    assert.match(composer, /const shut = \(\) => viewOnly \|\| thereOn !== null \|\| kept;/);
     assert.match(composer, /pickFamilyById\(id\) \{\n\s+if \(shut\(\)\) return false;\n\s+const f = families\.find\(\(x\) => String\(x\.id\) === id\);\n\s+if \(f\) pickFamily\(f\);/);
     assert.match(composer, /tune\(key, value\) \{ return shut\(\) \? false : effort\.pick\(key, value\); \},/);
   });
@@ -232,7 +241,7 @@ describe("the tune popover's choice made from Ctrl+K", () => {
 });
 
 describe("the / list in groups", () => {
-  const cat = commandCatalog({ experimental: { teams: true } });
+  const cat = commandCatalog({});
   const every = cat.groups.flatMap((g) => g.commands.map((c) => c.command));
 
   // (fails before: yes — every command sat under one head, Commands, in the catalogue's order)
@@ -243,8 +252,7 @@ describe("the / list in groups", () => {
     const sections = [...new Set(rows.map((r) => r.section))];
     assert.deepEqual(sections.slice(0, 2), ["Everyday", "Make room"]);
     assert.deepEqual(sections.slice(2), [...new Set(cat.groups.map((g) => g.title))].filter((t) => rows.some((r) => r.section === t)), "the rest under their own groups' names, in order");
-    assert.deepEqual(rows.filter((r) => r.section === "Everyday").map((r) => r.label), ["/btw <question>", "/steer-fork <message>", "/subagent <task>", "/status", "/cost", "/help", "/flow <words>", "/plan <words>", "/craft <words>", "/team <name>", "/settings"]);
-    assert.deepEqual(commandRows(commandCatalog({}), "").filter((r) => r.section === "Everyday").map((r) => r.label), ["/btw <question>", "/steer-fork <message>", "/subagent <task>", "/status", "/cost", "/help", "/flow <words>", "/plan <words>", "/craft <words>", "/settings"], "Settings › Experimental's Teams switch off, as it ships: no /team");
+    assert.deepEqual(rows.filter((r) => r.section === "Everyday").map((r) => r.label), ["/btw <question>", "/steer-fork <message>", "/subagent <task>", "/status", "/cost", "/help", "/flow <words>", "/plan <words>", "/craft <words>", "/settings"]);
     assert.deepEqual(rows.filter((r) => r.section === "Make room").map((r) => r.label), ["/compaction", "/compact", "/autofit", "/autocompact"], "(fails before: yes — the owner's rules of 10-31: /trim now and /compact were two, /compact a coding agent's alone; /compact is Compact now in any chat Filament runs)");
     for (const r of rows) assert.equal(r.insert, typedOf(r.label), `${r.label} typed as before`);
   });

@@ -7,7 +7,7 @@
 // resolved.flat/sources).
 import { h } from "../dom.js";
 import { fmt, keyBeside } from "../format.js";
-import { SECTIONS, knobsOf, sectionLive, labelOf, knobWords, editorFor, formatValue, parseInput, ruleLine, hookLine, docParts, docWords, TEAM_KNOBS } from "./knobs.js";
+import { SECTIONS, knobsOf, sectionLive, labelOf, knobWords, editorFor, formatValue, parseInput, ruleLine, hookLine, docParts, docWords } from "./knobs.js";
 
 // The hands the loop has today; the schema's list (`loop.tools` options) also names the ones a later phase brings,
 // drawn as switches that do not move yet.
@@ -47,8 +47,7 @@ export function knobLabel(path, name, compact, mk = h) {
  * their own words (`label`), else it is named by the one rule (`knobWords`); a refusal names it the same way.
  * @param {string} path @param {import("./knobs.js").KnobInfo} k @param {any} doc @param {EditorCallbacks} cb
  * @param {{ mode: "session" | "project", flat: Record<string, any>, sources: Record<string, string>, own: string | null, filamentRuns?: boolean, density?: "compact", label?: string,
- *   derived?: Record<string, { path: string, value: any, why: string, note?: string }>, teams?: boolean }} view
- *   `teams` false: Settings › Experimental's Teams switch is off, and the tools' switches name no team tool
+ *   derived?: Record<string, { path: string, value: any, why: string, note?: string }> }} view
  * @param {typeof h} [mk]  the page's `h`, or a test's stand-in
  */
 export function knobRow(path, k, doc, cb, view, mk = h) {
@@ -92,7 +91,7 @@ export function knobRow(path, k, doc, cb, view, mk = h) {
     control = sel;
   } else if (editor === "tools") {
     const tools = value && typeof value === "object" ? value : {};
-    const names = [...new Set([...TOOL_NAMES, ...(k.options || [])])].filter((n) => view.teams !== false || n !== "team");
+    const names = [...new Set([...TOOL_NAMES, ...(k.options || [])])];
     control = mk("span", { class: "tool-switches" },
       ...names.map((name) => {
         const box = mk("input", { type: "checkbox", ...(tools[name] !== false ? { checked: "" } : {}) });
@@ -180,15 +179,14 @@ export function derivedOf(doc) {
 /**
  * One section card: its knobs — filtered by the mode's scope (project: repo knobs) — or, with
  * nothing live in it, the "not built yet" card listing what each knob will do. `parts`: a page's own part in place of a
- * knob's row, by its path (the harness's MCP servers list for `plugins.mcp`). `teams` false: Settings › Experimental's
- * Teams switch is off, and no knob of teams is offered (knobs.js `TEAM_KNOBS`).
+ * knob's row, by its path (the harness's MCP servers list for `plugins.mcp`).
  * @param {import("./knobs.js").Section} section @param {any} doc @param {EditorCallbacks} cb
- * @param {Record<string, any>} extras @param {{ mode?: "session" | "project", filamentRuns?: boolean, parts?: Record<string, HTMLElement>, teams?: boolean }} [o]
+ * @param {Record<string, any>} extras @param {{ mode?: "session" | "project", filamentRuns?: boolean, parts?: Record<string, HTMLElement> }} [o]
  */
-export function sectionCard(section, doc, cb, extras, { mode = "session", filamentRuns = false, parts = {}, teams = true } = {}) {
+export function sectionCard(section, doc, cb, extras, { mode = "session", filamentRuns = false, parts = {} } = {}) {
   const knobs = doc.knobs || {};
   const scopeOfKnob = (/** @type {string} */ p) => (mode === "project" ? knobs[p]?.scope !== "mode" && knobs[p]?.scope !== "session" : true);
-  const paths = knobsOf(section, knobs).filter((p) => knobs[p] && scopeOfKnob(p) && (teams || !TEAM_KNOBS.includes(p)));
+  const paths = knobsOf(section, knobs).filter((p) => knobs[p] && scopeOfKnob(p));
   if (!paths.length) return null;
   const view = {
     mode: /** @type {"session" | "project"} */ (mode),
@@ -197,7 +195,6 @@ export function sectionCard(section, doc, cb, extras, { mode = "session", filame
     sources: mode === "project" ? doc.resolved?.sources ?? doc.sources : doc.sources,
     own: mode === "project" ? "project" : "session",
     derived: mode === "session" ? derivedOf(doc) : undefined,
-    teams,
   };
   const live = sectionLive(section, knobs);
   const phases = [...new Set(paths.map((p) => knobs[p].phase))].sort();
@@ -215,11 +212,11 @@ export function sectionCard(section, doc, cb, extras, { mode = "session", filame
 
 /**
  * The editor itself: the section cards of `doc` under `mode`, all of §5's sections or the named subset.
- * @param {{ doc: any, cb: EditorCallbacks, mode?: "session" | "project", sections?: string[] | null, extras?: Record<string, any>, filamentRuns?: boolean, teams?: boolean }} o
+ * @param {{ doc: any, cb: EditorCallbacks, mode?: "session" | "project", sections?: string[] | null, extras?: Record<string, any>, filamentRuns?: boolean }} o
  */
-export function settingsEditor({ doc, cb, mode = "session", sections = null, extras = {}, filamentRuns = false, teams = true }) {
+export function settingsEditor({ doc, cb, mode = "session", sections = null, extras = {}, filamentRuns = false }) {
   const list = sections ? sections.map((id) => SECTIONS.find((/** @type {any} */ s) => s.id === id)).filter(Boolean) : SECTIONS;
-  return h("div", { class: `settings-ed is-${mode}` }, ...list.map((/** @type {any} */ s) => sectionCard(s, doc, cb, extras, { mode, filamentRuns, teams })).filter(Boolean));
+  return h("div", { class: `settings-ed is-${mode}` }, ...list.map((/** @type {any} */ s) => sectionCard(s, doc, cb, extras, { mode, filamentRuns })).filter(Boolean));
 }
 
 /**

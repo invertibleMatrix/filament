@@ -10,7 +10,7 @@
 // when every field maps (the output modes' words mapped; `literal` has no clean equivalent); todo translates with the status
 // words mapped; web-fetch does not (Claude Code's `prompt` has no equivalent); subagent never (`Task` and
 // `delegate_read` mean different things); mcp only when the same full name is declared.
-import { besideAction } from "./beside.js";
+import { besideAction } from "./chat-records.js";
 import { callsMade, textOfMessage } from "./messages.js";
 import { redactSecrets } from "./redact.js";
 import { asMeant } from "./task-graph.js";
@@ -731,7 +731,7 @@ const TASK_TITLES = new Map([
  * @param {any} given @returns {{ kind: string, title: string, subject: string }}
  */
 function tasksCard(given) {
-  const input = /** @type {any} */ (asMeant(given, { crew: "agent" }).input);
+  const input = /** @type {any} */ (asMeant(given).input);
   const raw = String(input?.action ?? "").trim().toLowerCase();
   const action = TASK_TITLES.has(raw) ? raw : "";
   const list = Array.isArray(input?.tasks) ? input.tasks : [];
@@ -959,7 +959,7 @@ export function cardOf(name, input) {
     }
     // A team beside the chat by what the call does: the team and its ask's first words, the team and its note's to its
     // lead, or how they stand.
-    // Its action as the tool takes it (core/beside.js `besideAction`): in any case, and an archived call's `fire`, the
+    // Its action as the tool takes it (core/chat-records.js `besideAction`): in any case, and an archived call's `fire`, the
     // act's name before version 123, as send.
     case "team-beside": {
       const action = besideAction(input?.action);

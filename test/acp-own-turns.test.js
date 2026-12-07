@@ -308,22 +308,6 @@ describe("a coding agent's own turns (HarnessV3-ACP AC3-9)", () => {
     assert.ok(!(await runEvents(tr.turns[1].requestIds.at(-1))).some((e) => e.type === "ask"), "nothing asked on the first own turn");
   });
 
-  // (fails before: yes — the developer's Hunter on 547594c77: the engine stage asked only that the request be the
-  // sessions API's, and the agent's own cycle is one, sent by Filament itself, so in a chat a team leads the team took
-  // the agent's own cycle as a turn to lead)
-  test("in a chat a team leads, the agent's own cycle is the agent's: the engine leaves it as it is", async () => {
-    const id = await session();
-    const set = await shim.api(`/api/sessions/${encodeURIComponent(id)}/settings`, { method: "PATCH", body: { patch: { engine: { mode: "team", team: "builders" } } } });
-    assert.equal(set.status, 200, await set.clone().text());
-    const first = await recordOf(await turn(id, "~wake please"));
-    assert.ok((first.changes || []).some((/** @type {string} */ c) => c.startsWith("engine: team Builders answers")), (first.changes || []).join("\n"));
-    const tr = await settled(id, 2);
-    const own = await recordOf(String(tr.turns[1].requestIds.at(-1)));
-    assert.equal(own.acp.own, true);
-    assert.ok(!(own.changes || []).some((/** @type {string} */ c) => c.startsWith("engine:")), (own.changes || []).join("\n"));
-    assert.equal(said(tr.turns[1]), "The tests pass.");
-  });
-
   test("the person's next turn is its own words alone: the agent saw its own turn", async () => {
     const id = await session();
     await turn(id, "~wake please");
@@ -405,25 +389,6 @@ describe("a coding agent's own turns (HarnessV3-ACP AC3-9)", () => {
     const r = await bridge().agentTools.call("agent", { description: "Look", prompt: "List the files", subagent_type: "reviewer", run_in_background: true }, ctx);
     assert.notEqual(r.isError, true, r.text);
     assert.match(String(r.text), /^Launched sub-agent sa_[0-9a-f]{8} \("Look"\) in the background\./, r.text);
-    const stop = await shim.api(`/api/sessions/${encodeURIComponent(id)}/stop`, { method: "POST", body: {} });
-    assert.equal(stop.status, 200);
-    await settled(id, 2);
-  });
-
-  test("in a chat a team leads, a turn of its lead's own holds its team's door: its wait and its worker go to its team, as in a turn of the person's", async () => {
-    const id = await session();
-    const set = await shim.api(`/api/sessions/${encodeURIComponent(id)}/settings`, { method: "PATCH", body: { patch: { engine: { mode: "team", team: "builders" } } } });
-    assert.equal(set.status, 200, await set.clone().text());
-    await turn(id, "~wake-stuck please");
-    await running(id);
-    const at = await bridge().contextForMcpToken(convOf(id).mcpToken).settled();
-    assert.equal(at.team, true, "the chat's session was given its team's tools");
-    const ctx = { cwd: projDir, upstream: "claude", chain: at.chain, turn: at.turnId, graph: at.graph, team: true, emit: at.emit };
-    const waited = await bridge().agentTools.call("wait", { seconds: 1 }, ctx);
-    assert.notEqual(waited.isError, true, waited.text);
-    assert.match(String(waited.text), /^Nothing to wait for: no worker you launched is running, and none of your background commands runs\./, waited.text);
-    const worker = await bridge().agentTools.call("worker", { task: "nothing" }, ctx);
-    assert.doesNotMatch(String(worker.text), /has no worker tool|turn as the team's lead has ended/, worker.text);
     const stop = await shim.api(`/api/sessions/${encodeURIComponent(id)}/stop`, { method: "POST", body: {} });
     assert.equal(stop.status, 200);
     await settled(id, 2);

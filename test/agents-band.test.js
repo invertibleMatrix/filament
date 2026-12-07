@@ -27,13 +27,6 @@ test("the tab's mark names what waits for you: one asking, work waiting for Appl
   // (fails before: yes — the Hunter's of 10-28: work sent back to rebase waits for its agent, and the mark said it
   // waited for your Apply)
   assert.equal(agentsMark([sub({ id: "rb", work: work({ pending: 2 }), rebaseDue: true })]), null);
-  // (fails before: yes — the real team of 11-11: a worker's change its lead applied seconds later was "1 agent's work
-  // waits for your Apply" on the Changes button)
-  const worker = sub({ id: "w", origin: "agent", team: { key: "builders", name: "Builders", role: "builder", charge: true }, work: work({ pending: 2 }) });
-  assert.equal(agentsMark([worker], true), null, "its lead at its turn: the lead's to apply");
-  assert.equal(agentsMark([worker, sub({ id: "w2", origin: "agent", status: "running", team: worker.team })]), null, "its lead due back for a worker still at work");
-  assert.equal(agentsMark([worker]), "1 agent's work waits for your Apply", "the lead gone: yours");
-  assert.equal(agentsMark([{ ...worker, team: { ...worker.team, charge: false } }], true), "1 agent's work waits for your Apply", "the chat handed back: yours");
 });
 
 // (fails before: yes — the Hunter's of 10-28: a refused Send back read "It couldn't be sent back: Nothing applied: …")

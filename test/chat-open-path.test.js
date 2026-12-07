@@ -77,7 +77,6 @@ function openPath({ popped = "" } = {}) {
     apiShared: (/** @type {string} */ path) => scope.api(path, undefined),
     claim: (/** @type {string | null} */ chainId) => calls.push(`PUT /tabs/open ${chainId}`),
     subagentStore: storeOf(calls, "agents"),
-    besideStore: storeOf(calls, "teams"),
     flowList: storeOf(calls, "flows"),
     transcript: { render: (/** @type {any} */ c) => renders.push(c), startTurn() {}, pause() {}, refreshSpace() {} },
     transcriptTurns, withReadWork, mergedTurns, withReadRuns, transcriptWhole, writtenSince,meterTurnOf,
@@ -102,7 +101,7 @@ test("a chat opened asks for its transcript first, and for the rest once it has 
   await opened;
   await tick();
   const after = calls.slice(2);
-  for (const want of ["agents s1", "teams s1", "flows s1", "GET /terminal", "GET /sessions/s1/goal", "PUT /tabs/open s1"])
+  for (const want of ["agents s1", "flows s1", "GET /terminal", "GET /sessions/s1/goal", "PUT /tabs/open s1"])
     assert.ok(after.includes(want), `${want} goes once the transcript has landed (${after.join(", ")})`);
   assert.ok(after.some((c) => c.startsWith("GET /git/place?cwd=")), "the place is looked up once it has landed");
   assert.ok(!calls.some((c) => c.includes("compaction=1")), "the meter never asks for the compactor's plan");
@@ -140,7 +139,7 @@ test("a popped pane's window reads nothing for a meter or a status panel it does
   transcriptRead.land({ turns: [], title: "Running chat", cwd: "C:/work", live: null });
   await opened;
   await tick();
-  assert.deepEqual(calls.filter((c) => !c.startsWith("agents") && !c.startsWith("teams") && !c.startsWith("flows")), ["PATCH /sessions/s1/settings", "GET /sessions/s1/transcript?work=held"], "its panes read the agents' lists; nothing else");
+  assert.deepEqual(calls.filter((c) => !c.startsWith("agents") && !c.startsWith("flows")), ["PATCH /sessions/s1/settings", "GET /sessions/s1/transcript?work=held"], "its panes read the agents' lists; nothing else");
 });
 
 // (fails before: yes — the left bar's open wrote the mark, and the open wrote it again from the sessions list's row)
@@ -237,18 +236,18 @@ test("the chat on screen chosen again is not drawn again; its turns read anew ar
 });
 
 // (fails before: yes — the outside review: a switch drew the chat switched to while the stores that follow one chat still
-// held the chat shown before, so what was drawn for it read that chat's sub-agents, teams and flows)
+// held the chat shown before, so what was drawn for it read that chat's sub-agents and flows)
 test("a switch moves the stores that follow one chat before it draws anything of the chat switched to", () => {
   const { fns, state, scope } = openPath();
   for (const [id, chain] of [["c1", "s1"], ["c2", "s2"]]) state.chats.set(id, { id, chainId: chain, cwd: "C:/work", turns: [], live: null });
   /** What the stores held as each part of the chat was drawn. @type {string[]} */
   const seen = [];
-  const holds = (/** @type {string} */ part) => seen.push(`${part}: ${[scope.subagentStore, scope.besideStore, scope.flowList].map((s) => s.chainId()).join(" ")}`);
+  const holds = (/** @type {string} */ part) => seen.push(`${part}: ${[scope.subagentStore, scope.flowList].map((s) => s.chainId()).join(" ")}`);
   Object.assign(scope, { transcript: { ...scope.transcript, render: () => holds("transcript") }, widgets: { paint: () => holds("widgets") }, paintDock: () => holds("dock") });
   fns.selectChat("c1");
   seen.length = 0;
   fns.selectChat("c2");
-  assert.deepEqual(seen, ["transcript: s2 s2 s2", "widgets: s2 s2 s2", "dock: s2 s2 s2"]);
+  assert.deepEqual(seen, ["transcript: s2 s2", "widgets: s2 s2", "dock: s2 s2"]);
 });
 
 /** A transcript of one ended turn that ran a run. */

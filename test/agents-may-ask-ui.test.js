@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
-import { poolChips, runsOnSubOf } from "./helpers/team-view.js";
+import { poolChips, runsOnSubOf } from "./helpers/views-io.js";
 import { h } from "../src/ui/lib/dom.js";
 import { alignEvents, askedApart, foldSplit, settingChangeWords } from "../src/ui/harness/lib/labels.js";
 import { askedCardRow, askedState, cardFacts } from "../src/ui/harness/conversation/agent-card.js";
@@ -38,8 +38,9 @@ const store = createAgentCardStore({ dataDir: null });
 // The person's own cards ticked here, beside the ones that ship (helpers/flow-cards.js).
 saveOwnCards(store);
 /** The saved agents as the page holds them: the two the main agent always has are marked. @returns {any[]} */
-// What the page's list offers (lib/agent-cards.js `all`): never a team's own Lead (OA-D4).
-const cards = () => withAlways(/** @type {any} */ (store.list().filter((c) => !c.partOf)), OWN_WORKERS);
+// What the page's list offers (lib/agent-cards.js `all`): never an orchestrator, a model of the picker's Orchestrators
+// tab and no agent to ask.
+const cards = () => withAlways(/** @type {any} */ (store.list().filter((c) => !c.meta)), OWN_WORKERS);
 const settle = async () => {
   for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r));
 };
@@ -509,9 +510,8 @@ describe("whom the main agent may ask, in words", () => {
     let moved = 0;
     list.onChange(() => { moved++; });
     await list.load();
-    // (fails before: yes — OA-D4: the six teams' own Leads were offered as any agent)
     assert.deepEqual([list.asks(), list.all().length, moved], [["pm"], 8, 1]);
-    assert.deepEqual([list.all().some((c) => c.tag === "buildlead"), list.find("buildlead")?.partOf], [false, "builders"], "a team's own Lead is in no list, and found by its tag");
+    assert.deepEqual([list.all().some((c) => c.tag === "orchestrator"), list.find("orchestrator")?.meta], [false, true], "an orchestrator is in no list, and found by its tag");
     // (fails before: yes — the list did not say which two the main agent always has, so every menu offered a tick for them)
     assert.deepEqual(list.all().filter((c) => c.always).map((c) => c.tag), ["builder", "reviewer"]);
     ask = ["pm", "skeptic"];
@@ -547,21 +547,6 @@ describe("the row “The main agent may ask”", () => {
     assert.equal(value(row({ tags: [] }).el), "Nobody");
     const many = row({ tags: ["pm", "designer", "enduser", "skeptic"], sub: "this chat's own", own: true });
     assert.deepEqual([value(many.el), sub(many.el), many.el.attrs.title], ["PM, Designer and 2 more", "this chat's own", "PM, Designer, End user, Skeptic"]);
-  });
-
-  // (fails before: yes — the Designer's review of 10-24: Bug Hunter ticked "Your agent may use it" in the Library, and
-  // the chat's row said "Nobody": it counted agents alone)
-  test("the teams it may start beside it are said after the agents, and its menu leads to where they are ticked", () => {
-    const teams = row({ tags: [], teams: ["Bug Hunter", "Verifier"], onTeams: () => {} });
-    assert.equal(value(teams.el), "Bug Hunter team, Verifier team");
-    assert.equal(value(row({ tags: ["pm"], teams: ["Bug Hunter"] }).el), "PM, Bug Hunter team");
-    let went = 0;
-    const items = row({ tags: [], teams: ["Bug Hunter"], onTeams: () => went++ }).open();
-    const at = items.findIndex((/** @type {any} */ it) => it.label === "Teams it may send on the side");
-    assert.deepEqual([items[at].type, items[at + 1].label, items[at + 1].desc], ["label", "Bug Hunter", "Ticked on their cards in Library › Agents and teams"]);
-    items[at + 1].onClick();
-    assert.equal(went, 1);
-    assert.equal(value(row({ tags: [] }).el), "Nobody", "no team, no agent");
   });
 
   // (fails before: yes — AG-53: a list could name a deleted agent and nothing on the page said so)
@@ -633,8 +618,11 @@ describe("the Start board's row", () => {
     memory: { global: false, autopilot: false, on: false, ready: false, briefing: 0, recall: 0, tools: 0, knows: null },
     ...o,
   });
-  /** The board on the fake DOM. @param {Record<string, any>} [held] */
-  const board = (held = {}) => {
+  /**
+   * The board on the fake DOM; `find`, the page's card by its tag, an orchestrator among them.
+   * @param {Record<string, any>} [held] @param {((tag: string) => any) | null} [find]
+   */
+  const board = (held = {}, find = null) => {
     /** @type {any[]} */
     const calls = [];
     /** @type {any[][]} */
@@ -644,8 +632,7 @@ describe("the Start board's row", () => {
       set: (/** @type {string} */ path, /** @type {any} */ v) => calls.push(["set", path, v]),
       unset: (/** @type {string} */ path) => calls.push(["unset", path]),
       permission: () => "edit", setPermission: () => {}, models: () => [{ id: "brain-model" }], mainModel: () => "brain-model",
-      agents: () => ({ cards: cards(), asks: ["pm"] }),
-      teams: () => [{ key: "builders", name: "Builders", models: ["kimi-k2"], leadModels: [] }],
+      agents: () => ({ cards: cards(), asks: ["pm"], ...(find ? { find } : {}) }),
       chat: () => ({}), presets: () => ({}), choosePreset: () => {}, reset: () => {}, saveAs: () => {},
     };
     const pools = poolChips();
@@ -655,27 +642,27 @@ describe("the Start board's row", () => {
     return { b, calls, menus, card, pools: pools.made, row: () => card().querySelector(".may-ask") };
   };
 
-  // (fails before: yes — the owner's plan of 11-05: a new chat set its agents' and its teams' models nowhere before its
-  // first message)
-  test("Who runs on what: folded under its row, each agent and each team's part a chip; an edit is held like every other change, and the way back drops it", () => {
+  // (fails before: yes — the owner's plan of 11-05: a new chat set its agents' models nowhere before its first message)
+  test("Who runs on what: folded under its row, each agent a chip; an edit is held like every other change, and the way back drops it", () => {
     const p = board();
     p.b.paint(answer());
     const head = p.card().querySelector(".runs-on-head");
     assert.equal(textOf(head), "Who runs on what|As in Library, else this chat's list");
     head.dispatch("click");
     const chips = p.pools.filter((/** @type {any} */ c) => /^What /.test(String(c.io.label)) && c.io.label !== "What this chat's agents run on");
-    assert.deepEqual(chips.map((/** @type {any} */ c) => [c.io.label, runsOnSubOf(p.card(), c)]).slice(-2), [["What the Builders team's lead runs on in this chat", "Lead · Main agent"], ["What the Builders team's workers run on in this chat", "Workers · Library"]]);
+    const last = cards().at(-1);
+    assert.deepEqual(chips.map((/** @type {any} */ c) => [c.io.label, runsOnSubOf(p.card(), c)]).at(-1), [`What ${last.name} runs on in this chat`, "Everyone else"]);
     chips.at(-1).io.onChange([{ model: "kimi-k2", seats: Infinity, effort: "low" }]);
-    assert.deepEqual(p.calls, [["set", "subagents.byTeam", { builders: { workers: [{ model: "kimi-k2", effort: "low" }] } }]]);
-    const BY = { builders: { workers: [{ model: "kimi-k2", effort: "low" }] } };
-    const held = board({ "subagents.byTeam": BY });
-    held.b.paint(answer({ flat: { "loop.tools": null, "subagents.ask": ["pm"], "subagents.byTeam": BY } }));
+    const BY = { [last.tag]: [{ model: "kimi-k2", effort: "low" }] };
+    assert.deepEqual(p.calls, [["set", "subagents.byCard", BY]]);
+    const held = board({ "subagents.byCard": BY });
+    held.b.paint(answer({ flat: { "loop.tools": null, "subagents.ask": ["pm"], "subagents.byCard": BY } }));
     assert.equal(textOf(held.card().querySelector(".runs-on-head")), "Who runs on what|1 set in this chat");
     const back = buttonsOf(held.card()).find((/** @type {any} */ x) => x.attrs["aria-label"] === "Put back Who runs on what");
     assert.ok(back, "its dot and ↺ say it is the chat's (UX5)");
     held.card().querySelector(".runs-on-head").dispatch("click");
-    held.pools.at(-1).io.onUseDefault();
-    assert.deepEqual(held.calls, [["unset", "subagents.byTeam"]]);
+    held.pools.filter((/** @type {any} */ c) => c.io.label === `What ${last.name} runs on in this chat`).at(-1).io.onUseDefault();
+    assert.deepEqual(held.calls, [["unset", "subagents.byCard"]]);
   });
 
   // (fails before: yes — the review of 11-05: the board built a second edit on the draft's last answer, so one made
@@ -686,23 +673,13 @@ describe("the Start board's row", () => {
     const p = board(held);
     p.b.paint(answer());
     p.card().querySelector(".runs-on-head").dispatch("click");
-    const [one, two] = p.pools.filter((/** @type {any} */ c) => / runs on in this chat$/.test(String(c.io.label)) && !String(c.io.label).includes("team's"));
+    const [one, two] = p.pools.filter((/** @type {any} */ c) => / runs on in this chat$/.test(String(c.io.label)));
     one.io.onChange([{ model: "kimi-k2", seats: Infinity }]);
     // As conversation/empty.js holds it: at once, while the draft's answer is on its way.
     held["subagents.byCard"] = p.calls[0][2];
     two.io.onChange([{ model: "zai/glm-5.3", seats: Infinity }]);
     const [a, b] = cards();
     assert.deepEqual(p.calls.at(-1), ["set", "subagents.byCard", { [a.tag]: [{ model: "kimi-k2" }], [b.tag]: [{ model: "zai/glm-5.3" }] }]);
-  });
-
-  // (fails before: yes — the review of 8a278df79: the board read the team in charge from the draft's raw words, so one
-  // named by its name ("Builders") still had a lead line, and its crew no Brief's pick)
-  test("Who runs on what: the team in charge as the draft's engine says it, by its key whatever the draft calls it", () => {
-    const p = board();
-    p.b.paint(answer({ flat: { "loop.tools": null, "subagents.ask": ["pm"], "engine.team": "Builders", "engine.teamWorkers": "m-2" }, engine: { kind: "team", model: "brain-model", team: { key: "builders", name: "Builders" } } }));
-    p.card().querySelector(".runs-on-head").dispatch("click");
-    const team = p.pools.filter((/** @type {any} */ c) => / team's /.test(String(c.io.label)));
-    assert.deepEqual(team.map((/** @type {any} */ c) => [c.io.label, runsOnSubOf(p.card(), c)]), [["What the Builders team's workers run on in this chat", "Workers · The Brief's"]]);
   });
 
   // (fails before: yes — task 4: a new chat had no place to say whom its agent may ask before the first message)
@@ -725,6 +702,49 @@ describe("the Start board's row", () => {
     held.row().dispatch("click");
     held.menus[0].at(-1).onClick();
     assert.deepEqual(held.calls, [["unset", "subagents.ask"]]);
+  });
+
+  // (fails before: yes — the review of p8: the row said the Library's list while the orchestrator the chat starts under
+  // has its agent use its own, as the server reads it)
+  test("under an orchestrator that names whom its agent may use, the row says its list, and its default is the orchestrator's; the chat's own list stands over it", () => {
+    const lead = { tag: "lead", name: "Lead", meta: true, workers: { ask: ["skeptic"] } };
+    const find = (/** @type {string} */ t) => (t === "lead" ? lead : null);
+    const p = board({ "model.meta": "lead" }, find);
+    p.b.paint(answer());
+    const r = p.row();
+    assert.deepEqual([textOf(r.querySelector(".may-ask-names")), textOf(r.querySelector(".inst-row-sub"))], ["Skeptic", "as Lead sets it"]);
+    r.dispatch("click");
+    assert.equal(p.menus[0].at(-1).desc, "As Lead sets it: Skeptic");
+    const own = board({ "model.meta": "lead", "subagents.ask": ["pm"] }, find);
+    own.b.paint(answer());
+    assert.equal(textOf(own.row().querySelector(".may-ask-names")), "PM", "the chat's own list");
+    // (fails before: yes — the review of the p8/p9 fixes: a change was weighed against the Library's list, not the
+    // orchestrator's the row showed: one to the Library's list was dropped, and one back to the orchestrator's held)
+    const empty = board({ "model.meta": "lead" }, find);
+    empty.b.paint(answer({ flat: { "loop.tools": null, "subagents.ask": [] } }));
+    empty.row().dispatch("click");
+    empty.menus[0].find((/** @type {any} */ it) => it.label === "Skeptic").onClick();
+    assert.deepEqual(empty.calls, [["set", "subagents.ask", []]], "nobody, as the Library's list says it, held as the chat's own");
+    const back = board({ "model.meta": "lead", "subagents.ask": ["pm", "skeptic"] }, find);
+    back.b.paint(answer({ flat: { "loop.tools": null, "subagents.ask": ["pm", "skeptic"] } }));
+    back.row().dispatch("click");
+    back.menus[0].find((/** @type {any} */ it) => it.label === "PM").onClick();
+    assert.deepEqual(back.calls, [["unset", "subagents.ask"]], "back to the orchestrator's list: nothing of the chat's own");
+    const none = board({ "model.meta": "lead" }, (t) => (t === "lead" ? { ...lead, workers: { ask: null } } : null));
+    none.b.paint(answer());
+    assert.deepEqual([textOf(none.row().querySelector(".may-ask-names")), textOf(none.row().querySelector(".inst-row-sub"))], ["PM", "as in Library"], "one that names none: the chat's list as it stands");
+  });
+
+  // (fails before: yes — the review of p8: under a read-only orchestrator the board said its mode's own effect, which
+  // does not hold while it leads)
+  test("under a read-only orchestrator the permission's note says the chat only reads, and that its mode applies once it leaves", () => {
+    const hunter = { tag: "hunter", name: "Hunter", meta: true, may: "read", workers: { ask: null } };
+    const p = board({ "model.meta": "hunter" }, (t) => (t === "hunter" ? hunter : null));
+    p.b.paint(answer());
+    assert.ok(textOf(p.b.el).includes("Hunter is read-only: it changes no files, keeping Edit automatically's read scope. Your chat's own mode (Edit automatically) applies again once you switch to Standard agent or an editing orchestrator."));
+    const plain = board();
+    plain.b.paint(answer());
+    assert.ok(!textOf(plain.b.el).includes("is read-only"), "no orchestrator: the mode's own words");
   });
 
   test("with the agent tool off the row says nobody is asked; a team's lead has the row, a model answering as plain chat none", () => {
@@ -869,12 +889,15 @@ describe("the row under the Sub Agents list", () => {
     assert.equal(mayAskOff({ effective: {}, engine: { active: false } }, "OpenCode"), "", "a chat on Filament's loop asks whoever sends its turns");
   });
 
-  test("the app reads the row from the open chat: its own list or its project's, else the ticks, and why nobody is asked", () => {
+  test("the app reads the row from the open chat: its own list, its orchestrator's or its project's, else the ticks, and why nobody is asked", () => {
     const app = source("app.js");
     assert.match(app, /if \(!chat\?\.chainId \|\| !st\?\.effective\) return null;/, "a coding agent's chat has the row too");
-    assert.match(app, /tags: own \|\| from === "project" \? kept : agentCards\.asks\(\),/, "a tick shows at once in a chat that chose no list");
-    assert.match(app, /sub: own \? "this chat's own" : from === "project" \? "this project's own" : MAY_ASK_SUB,/);
+    assert.match(app, /const meta = activeMetaCard\(chat\);\s+const metaAsk = Array\.isArray\(meta\?\.workers\?\.ask\) \? meta\.workers\.ask : null;/);
+    assert.match(app, /tags: own \? kept : metaAsk \|\| \(from === "project" \? kept : agentCards\.asks\(\)\),/, "a tick shows at once in a chat that chose no list");
+    assert.match(app, /sub: own \? "this chat's own" : metaAsk \? `as \$\{meta\?\.name\} sets it` : from === "project" \? "this project's own" : MAY_ASK_SUB,/);
+    assert.match(app, /defaults: metaAsk \|\| agentCards\.asks\(\),\s+\.\.\.\(metaAsk \? \{ defaultBy: `As \$\{meta\?\.name\} sets it` \} : \{\}\),/);
     assert.match(app, /off: mayAskOff\(st, chipActions\.outsideClient\?\.\(\) \|\| null\),\s+onChange: \(tags\) => void write\(\{ patch: setPath\("subagents\.ask", tags\) \}\),\s+onDefault: \(\) => void write\(\{ unset: \["subagents\.ask"\] \}\),/);
-    assert.match(app, /agentCards\.onChange\(\(\) => \{\s+composer\.meter\(\);\s+views\.side\.paint\(\);\s+if \(!chatOf\(state\.currentId\)\?\.chainId\) transcript\.startChanged\(\);/);
+    // The cards moved: the picker's Orchestrators tab and the dock's read-only chip (a chat's orchestrator gone) too.
+    assert.match(app, /agentCards\.onChange\(\(\) => \{\s+composer\.setOrchestrators\(agentCards\.orchestrators\(\), agentCards\.read\(\)\);\s+composer\.meter\(\);\s+paintDock\(\);\s+views\.side\.paint\(\);\s+if \(!chatOf\(state\.currentId\)\?\.chainId\) transcript\.startChanged\(\);/);
   });
 });

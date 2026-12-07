@@ -26,7 +26,7 @@ const DRAWN = {
   steps: [
     { why: "The plan comes first: the rest reads it.", boxes: [{ id: "plan", agent: "pm", words: "Plan the parser." }] },
     { why: "Nothing is hunted before the plan holds.", boxes: [{ id: "check", agent: "skeptic", words: "Check the plan.", gate: true, needs: ["plan"] }] },
-    { why: "The hunt reads the plan and the check.", boxes: [{ id: "hunt", team: "bughunters", words: "Hunt for bugs in the parser.", needs: ["plan", "check"] }] },
+    { why: "The hunt reads the plan and the check.", boxes: [{ id: "hunt", agent: "bughunter", words: "Hunt for bugs in the parser.", needs: ["plan", "check"] }] },
   ],
 };
 
@@ -66,10 +66,10 @@ describe("a flow beside a chat, through a throwaway Filament", () => {
       const turn = turnOf(call.body?.messages || []);
       seen.push(text);
       listed.push(call.body.tools.map((/** @type {any} */ t) => String(t.name)));
-      // A box first: a team's lead reads the main chat's record, the /flow message with Filament's line in it.
-      if (turn.includes("You are BugHunters, in step 3")) return anthropicReply("Findings:\n- Found | A null read | parse.js:3 | read it", { model: "m-1" });
+      // A box first: an orchestrator reads the main chat's record, the /flow message with Filament's line in it.
+      if (turn.includes("You are Bug Hunter, in step 3")) return anthropicReply("Findings:\n- Found | A null read | parse.js:3 | read it", { model: "m-1" });
       if (turn.includes("You are Reviewer, in step 3")) return anthropicReply("Verdict: go\n\nThe plan, the architecture and the mocks agree.", { model: "m-1" });
-      if (turn.includes("You are Builders, in step 4") || turn.includes("You are BugHunters, in step 5")) return anthropicReply("The parser is built.", { model: "m-1" });
+      if (turn.includes("You are Orchestrator, in step 4") || turn.includes("You are Bug Hunter, in step 5")) return anthropicReply("The parser is built.", { model: "m-1" });
       // The main agent, asked with /flow: a draft that names an agent nobody has, then the right one, then its words.
       if (turn.includes("the developer typed /flow")) {
         if (!text.includes("tu_flow_1")) return flowCall("tu_flow_1", { action: "draft", title: DRAWN.title, steps: [{ boxes: [{ id: "qa", agent: "qa", words: "Test it." }] }, ...DRAWN.steps] });
@@ -83,7 +83,7 @@ describe("a flow beside a chat, through a throwaway Filament", () => {
       }
       if (text.includes("You are PM, in step 1")) return anthropicReply("THE PLAN: a lexer, then a parser.", { model: "m-1" });
       if (text.includes("You are Skeptic, in step 2")) return anthropicReply("Verdict: go\n\nThe plan holds.", { model: "m-1" });
-      if (text.includes("You are BugHunters, in step 3")) return anthropicReply("Findings:\n- Found | A null read | parse.js:3 | read it", { model: "m-1" });
+      if (text.includes("You are Bug Hunter, in step 3")) return anthropicReply("Findings:\n- Found | A null read | parse.js:3 | read it", { model: "m-1" });
       if (text.includes("a flow beside this chat finished")) return anthropicReply("Noted: I will fix parse.js:3.", { model: "m-1" });
       // The shipped saved flow's gate, the Reviewer (OA-D4: no team's own Lead is a box): it lets the work go on.
       if (text.includes("You are Reviewer, in step 3")) return anthropicReply("Verdict: go\n\nThe plan, the architecture and the mocks agree.", { model: "m-1" });
@@ -92,7 +92,8 @@ describe("a flow beside a chat, through a throwaway Filament", () => {
     shim = await startApp({
       memory: true,
       configure: (cfg) => {
-        cfg.upstreams = [{ id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true, models: ["m-1"] }];
+        // Priced, so what a box spent is more than nothing.
+        cfg.upstreams = [{ id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true, models: ["m-1"], pricing: { "m-1": { input: 1, output: 1, contextTokens: 200000 } } }];
         cfg.routes = [{ match: "m-*", upstream: "m", upstreamModel: "{model}", enabled: true }];
         cfg.agentLoop = { ...cfg.agentLoop, enabled: true, permissions: "auto", roots: [root], readerModel: "" };
       },
@@ -135,7 +136,7 @@ describe("a flow beside a chat, through a throwaway Filament", () => {
     const asked = seen.find((x) => x.includes("the developer typed /flow"));
     assert.ok(asked);
     assert.match(asked, /- pm: PM, /);
-    assert.match(asked, /- bughunters: BugHunters, reads only/);
+    assert.match(asked, /- bughunter: Bug Hunter, reads only/);
     assert.ok(seen.some((x) => x.includes('Not drawn: no agent of the person\'s is called \\"qa\\": theirs are ')), "the stranger refused with who there is");
     assert.ok(seen.some((x) => x.includes("Drawn: the draft stands over the person's message box")));
     const list = await flows();
@@ -163,14 +164,14 @@ describe("a flow beside a chat, through a throwaway Filament", () => {
       { timeoutMs: 30_000 },
     );
     const boxes = done.steps.flatMap((/** @type {any} */ x) => x.boxes);
-    assert.deepEqual(boxes.map((/** @type {any} */ b) => [b.name, b.state]), [["PM", "done"], ["Skeptic", "done"], ["BugHunters", "done"]]);
+    assert.deepEqual(boxes.map((/** @type {any} */ b) => [b.name, b.state]), [["PM", "done"], ["Skeptic", "done"], ["Bug Hunter", "done"]]);
     assert.deepEqual(boxes[1].verdict, { go: true, why: "" });
     assert.match(boxes[2].result.text, /parse\.js:3/);
-    // Each box was handed what it needs: the Skeptic the plan, BugHunters the plan and the verdict.
+    // Each box was handed what it needs: the Skeptic the plan, Bug Hunter the plan and the verdict.
     assert.ok(seen.some((x) => x.includes("You are Skeptic") && x.includes("placed there because: Nothing is hunted before the plan holds") && x.includes("THE PLAN: a lexer")));
-    assert.ok(seen.some((x) => x.includes("You are BugHunters") && x.includes("THE PLAN: a lexer") && x.includes("verdict=\\\"go\\\"")));
-    // The flow tool is the chat's own agent's: no box, no team's lead, has it.
-    const boxCalls = seen.map((x, i) => (/You are (PM|Skeptic|BugHunters), in step/.test(x) ? listed[i] : null)).filter((x) => !!x);
+    assert.ok(seen.some((x) => x.includes("You are Bug Hunter") && x.includes("THE PLAN: a lexer") && x.includes("verdict=\\\"go\\\"")));
+    // The flow tool is the chat's own agent's: no box, no orchestrator flow box, has it.
+    const boxCalls = seen.map((x, i) => (/You are (PM|Skeptic|Bug Hunter), in step/.test(x) ? listed[i] : null)).filter((x) => !!x);
     assert.ok(boxCalls.length >= 3);
     assert.ok(boxCalls.every((names) => !names.includes("flow")), JSON.stringify(boxCalls));
     // The asks were the person's own sub-agents, kept by the flow: none waits aside for a Send.
@@ -178,17 +179,29 @@ describe("a flow beside a chat, through a throwaway Filament", () => {
     const flowSubs = (subs.subagents || subs).filter((/** @type {any} */ x) => x.origin === "flow");
     assert.equal(flowSubs.length, 2);
     assert.ok(flowSubs.every((/** @type {any} */ x) => x.exchanges.at(-1).delivery === "flow"));
-    // The team box: a team chat beside the main one, the flow's, no mark in the main chat.
-    const beside = await (await shim.api(`/api/sessions/${sid}/beside`)).json();
-    const team = beside.teams.find((/** @type {any} */ t) => t.flow?.id === fid);
-    assert.ok(team, "BugHunters' chat is the flow's");
-    assert.equal(boxes[2].run.team, team.id);
-    assert.equal(team.title, "BugHunters: Hunt for bugs in the parser.", "its chat is named for its part");
-    // A team's own chat draws no flow: /flow there is refused, and nothing goes to its lead.
+    // The orchestrator box: a linked thread chat beside the main one, the flow's, no mark in the main chat.
+    const boxChatId = String(boxes[2].run?.thread || "");
+    assert.ok(boxChatId, "Bug Hunter's linked thread chat is recorded on the box");
+    const boxTx = await transcript(boxChatId);
+    assert.equal(boxTx.title, "Bug Hunter: Hunt for bugs in the parser.", "its chat is named for its part");
+    assert.equal(boxTx.turns[0]?.handoff, true, "first turn carries the flow handoff");
+    assert.equal(/** @type {any} */ (shim.app).memory.archive.metaOf(boxChatId, ["flowBox"])?.flowBox?.id, fid);
+    // What its card says it spent is its chat's, as the chat's settings count it (p8c's review: the runner read a reader
+    // the sessions service no longer had, and every box said $0).
+    const usage = (await (await shim.api(`/api/sessions/${boxChatId}/settings`)).json()).usage;
+    assert.ok(usage.usd > 0, JSON.stringify(usage));
+    assert.equal(/** @type {any} */ (shim.app).sessions.spentOf(boxChatId), usage.usd);
+    assert.equal(boxes[2].usd, usage.usd, "its card's");
+    // A picture its chat keeps opens by name in the main chat, as a flow's end names its boxes' pictures, with who drew
+    // it and for what (p8c's review: the main chat opened the pictures of the teams beside it alone).
+    /** @type {any} */ (shim.app).memory.archive.addChainVisual(boxChatId, { id: "v_box", title: "Parser bugs", code: "<svg></svg>" });
+    const pic = /** @type {any} */ (shim.app).subagents.picture(sid, "Parser bugs");
+    assert.deepEqual([pic.found?.by, pic.found?.task, pic.found?.code], ["Bug Hunter in this chat's flow", "Hunt for bugs in the parser.", "<svg></svg>"], JSON.stringify(pic));
+    // A flow box's own chat draws no flow: /flow there is refused, and nothing goes to its orchestrator.
     const asked = seen.length;
-    const teamFlow = await shim.api(`/api/sessions/${team.id}/turns`, { method: "POST", body: { content: "plan more", flow: true, stream: false } });
-    assert.equal(teamFlow.status, 400);
-    assert.match(String((await teamFlow.json()).error), /a team's own chat draws no flow/);
+    const boxFlow = await shim.api(`/api/sessions/${boxChatId}/turns`, { method: "POST", body: { content: "plan more", flow: true, stream: false } });
+    assert.equal(boxFlow.status, 400);
+    assert.match(String((await boxFlow.json()).error), /a flow box's own chat draws no flow/);
     assert.equal(seen.length, asked);
     // The end: one turn of Filament's own in the main chat.
     const main = await until(async () => {
@@ -196,13 +209,14 @@ describe("a flow beside a chat, through a throwaway Filament", () => {
       return t.turns.at(-1)?.final && seen.some((x) => x.includes("a flow beside this chat finished")) ? t : null;
     }, "the main agent's turn with the flow's end");
     assert.equal(main.boundaries.filter((/** @type {any} */ b) => b.type === "team").length, 0, "no team mark in the main chat");
+    assert.equal(main.turns.some((/** @type {any} */ t) => Array.isArray(t.threadsStarted) && t.threadsStarted.some((/** @type {any} */ s) => s.id === boxChatId)), false, "no thread-started mark in main chat for flow box (FL-D10)");
     assert.ok(seen.some((x) => x.includes("a flow beside this chat finished") && x.includes("parse.js:3")), "the main agent read the end whole");
     const after = await (await shim.api(`/api/sessions/${sid}/flows/${fid}`)).json();
     assert.equal(after.end.sent.how, "sent");
     // (OA-D8) Its start reached the main agent, the flow as it stood, with the next message it read.
     const next = await shim.api(`/api/sessions/${sid}/turns`, { method: "POST", body: { content: "thanks", stream: false } });
     assert.equal(next.status, 200);
-    assert.ok(seen.some((x) => x.includes("[Filament: the person started a flow beside this chat") && x.includes("- hunt: BugHunters (team, reads only) · needs plan (PM), check (Skeptic)")), "the start's notice");
+    assert.ok(seen.some((x) => x.includes("[Filament: the person started a flow beside this chat") && x.includes("- hunt: Bug Hunter (orchestrator, reads only) · needs plan (PM), check (Skeptic)")), "the start's notice");
     // The row of the message it rode with says so, as the flow you started (no agent's message).
     const rows = (await (await shim.api(`/api/sessions/${sid}/transcript`)).json()).turns.filter((/** @type {any} */ t) => t.flowStarts);
     assert.deepEqual(rows.map((/** @type {any} */ t) => t.flowStarts), [1]);
@@ -230,7 +244,7 @@ describe("a flow beside a chat, through a throwaway Filament", () => {
     const made = await c.json();
     assert.equal(c.status, 200, JSON.stringify(made));
     assert.deepEqual([made.flow.state, made.flow.drawn, made.flow.goal, made.flow.title, made.flow.problem], ["draft", "saved", goal, "Plan, check, build, hunt", null]);
-    assert.deepEqual(made.flow.steps.map((/** @type {any} */ st) => st.boxes.map((/** @type {any} */ x) => x.name)), [["Product"], ["Builder", "Product"], ["Reviewer"], ["Builders"], ["BugHunters"]]);
+    assert.deepEqual(made.flow.steps.map((/** @type {any} */ st) => st.boxes.map((/** @type {any} */ x) => x.name)), [["Product"], ["Builder", "Product"], ["Reviewer"], ["Orchestrator"], ["Bug Hunter"]]);
     const fid = made.flow.id;
     const s = await shim.api(`/api/sessions/${sid}/flows/${fid}/start`, { method: "POST", body: {} });
     assert.equal(s.status, 200, await s.clone().text());
@@ -258,29 +272,26 @@ describe("a flow beside a chat, through a throwaway Filament", () => {
   });
 
   // (fails before: yes — the owner's ask of 10-23: a flow taken off the list left its boxes' threads and its team's chat)
-  test("Delete flow… from the Agents tab: its boxes' threads and its team's chat go with it; the box's chat alone is refused; a draft goes with nothing", async () => {
+  test("Delete flow… from the Agents tab: its boxes' threads and its orchestrator chat go with it; a draft goes with nothing", async () => {
     const ran = (await flows()).find((/** @type {any} */ f) => f.drawn === "agent" && f.state === "done");
     assert.ok(ran, "the flow /flow drew, run to its end");
     const subIds = ran.steps.flatMap((/** @type {any} */ x) => x.boxes).flatMap((/** @type {any} */ b) => [b.run?.sub, ...(b.ran || [])]).filter((/** @type {any} */ x) => typeof x === "string");
     assert.equal(subIds.length, 2, "the PM's and the Skeptic's");
-    const teamsNow = async () => /** @type {any[]} */ ((await (await shim.api(`/api/sessions/${sid}/beside`)).json()).teams);
-    const team = (await teamsNow()).find((t) => t.flow?.id === ran.id);
-    assert.ok(team, "BugHunters' chat");
-    const alone = await shim.api(`/api/sessions/${sid}/beside/${team.id}`, { method: "DELETE" });
-    assert.deepEqual([alone.status, (await alone.json()).error], [409, "it is a box of a flow: it goes with its flow"]);
+    const boxChatId = String(ran.steps[2].boxes[0].run?.thread || "");
+    assert.ok(boxChatId, "Bug Hunter's linked thread chat");
     const r = await shim.api(`/api/sessions/${sid}/flows/${ran.id}?runs=1`, { method: "DELETE" });
     const out = await r.json();
     assert.equal(r.status, 200, JSON.stringify(out));
-    assert.deepEqual(out, { ok: true, threads: 2, teams: 1 });
+    assert.deepEqual(out, { ok: true, threads: 2, chats: 1 });
     const subs = /** @type {any[]} */ ((await (await shim.api(`/api/sessions/${sid}/subagents`)).json()).subagents);
     assert.equal(subs.some((x) => subIds.includes(x.id)), false, "its threads left the list");
     assert.ok(subs.some((x) => x.origin === "flow"), "the saved flow's threads stay");
-    assert.equal((await teamsNow()).some((t) => t.id === team.id), false, "its team's chat went");
+    assert.equal((await shim.api(`/api/sessions/${boxChatId}`)).status, 404, "its orchestrator chat went");
     assert.equal((await shim.api(`/api/sessions/${sid}/flows/${ran.id}`)).status, 404);
     const draft = (await flows()).find((/** @type {any} */ f) => f.state === "draft");
     assert.ok(draft, "the draft the kept flow made");
     const d = await shim.api(`/api/sessions/${sid}/flows/${draft.id}?runs=1`, { method: "DELETE" });
-    assert.deepEqual([d.status, await d.json()], [200, { ok: true, threads: 0, teams: 0 }]);
+    assert.deepEqual([d.status, await d.json()], [200, { ok: true, threads: 0, chats: 0 }]);
   });
 });
 
@@ -300,7 +311,7 @@ describe("a flow's writer in its own worktree, through a throwaway Filament (OA5
   /** @param {string} id @param {string} name @param {any} input */
   const call = (id, name, input) => anthropicReply("", { model: "m-1", stop: "tool_use", blocks: [{ type: "tool_use", id, name, input }] });
   const STEPS = [
-    { why: "The build first.", boxes: [{ id: "build", team: "builders", words: "Build the lexer." }] },
+    { why: "The build first.", boxes: [{ id: "build", agent: "orchestrator", words: "Build the lexer." }] },
     { why: "Checked where it was built.", boxes: [{ id: "check", agent: "skeptic", words: "Check the build.", gate: true, needs: ["build"] }] },
   ];
   before(async () => {
@@ -318,8 +329,8 @@ describe("a flow's writer in its own worktree, through a throwaway Filament (OA5
       if (!c.body?.tools?.length) return anthropicReply("A title", { model: "m-1" });
       const text = JSON.stringify(c.body?.messages || []);
       seen.push(text);
-      // The Builders' lead writes the build; the Skeptic reads it where the flow works, and says go on finding it.
-      if (text.includes("You are Builders, in step 1")) {
+      // Orchestrator writes the build; the Skeptic reads it where the flow works, and says go on finding it.
+      if (text.includes("You are Orchestrator, in step 1")) {
         leadTools.push(c.body.tools.map((/** @type {any} */ t) => String(t.name)));
         if (!text.includes("tu_write")) return call("tu_write", "write", { path: "built.txt", content: "BUILT\n" });
         return anthropicReply("Built: built.txt holds the lexer.", { model: "m-1" });

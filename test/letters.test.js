@@ -112,6 +112,23 @@ describe("whom a chat writes, and its letters' words", () => {
     assert.match(letters.send("a", { ...ask, to: "" }).text, /^Not sent: `to` names no chat\./);
   });
 
+  // (fails before: yes — the review of 12-07: a letter to a team's own chat, kept to read since Teams became
+  // orchestrators, was sent, its writer told Filament wakes it, where no turn of it ever runs)
+  test("a team's own chat, kept to read, takes no letter: neither a new one nor the reply to one it wrote", () => {
+    /** @type {Record<string, any>} */
+    const chats = { a: "Cheap model", t: "BugHunters" };
+    const { letters, handed } = lettersOn(chats);
+    letters.heard("t", tag("a", "Cheap model"));
+    const asked = letters.send("t", { to: "a", subject: "Found one", text: "Is this a bug?", reply: true });
+    assert.equal(asked.ok, true, asked.text);
+    // Teams became orchestrators: its chat is kept to read.
+    chats.t = { title: "BugHunters", kind: "team" };
+    const kept = 'Not sent: the chat "BugHunters" (t) was a team\'s own chat, kept to read since Teams became orchestrators: it runs no turn, so no letter reaches an agent there.';
+    assert.equal(letters.send("a", { to: "t", subject: "Also", text: "One more thing." }).text, kept);
+    assert.equal(letters.send("a", { answer: "lt_00000001", text: "Yes." }).text, kept);
+    assert.equal(handed.length, 1, "only the letter it wrote before");
+  });
+
   test("a subject and words are needed; a letter past LETTER_CHARS is refused; its subject is its first line", () => {
     const { letters, handed } = lettersOn(CHATS);
     letters.heard("a", tag("b", "Good model"));
@@ -203,10 +220,10 @@ describe("whom a chat writes, and its letters' words", () => {
 describe("inside a chat: its agent and its sub-agents write each other", () => {
   /** @type {Record<string, any>} */
   const AGENTS = {
-    sa_00000001: { id: "sa_00000001", chainId: "a", status: "running", description: "Audit", team: null },
-    sa_00000002: { id: "sa_00000002", chainId: "a", status: "done", description: "Old", team: null },
-    sa_00000003: { id: "sa_00000003", chainId: "b", status: "running", description: "Theirs", team: null },
-    sa_00000004: { id: "sa_00000004", chainId: "a", status: "running", description: "Build it", team: { role: "builder" } },
+    sa_00000001: { id: "sa_00000001", chainId: "a", status: "running", description: "Audit" },
+    sa_00000002: { id: "sa_00000002", chainId: "a", status: "done", description: "Old" },
+    sa_00000003: { id: "sa_00000003", chainId: "b", status: "running", description: "Theirs" },
+    sa_00000004: { id: "sa_00000004", chainId: "a", status: "running", description: "Build it" },
   };
   /** Why letters do not go with a sub-agent, as the registry says it (`letterBar`); none by default. @type {Record<string, string>} */
   const BAR = {};
@@ -274,7 +291,7 @@ describe("inside a chat: its agent and its sub-agents write each other", () => {
     assert.equal(letters.send("a", { to: "lead", subject: "S", text: "t", wait: 30 }, WAITS).waiting, undefined);
   });
 
-  test("the agent writes a sub-agent of its own that runs, whole at its next step; the sub-agent's reply comes back sealed; a team's worker hears its lead", () => {
+  test("the agent writes a sub-agent of its own that runs, whole at its next step; the sub-agent's reply comes back sealed; another of its sub-agents hears it as the main agent too", () => {
     const { letters, handed, told } = inChat("sealed");
     const sent = letters.send("a", { to: "sa_00000001", subject: "Also c.js?", text: "Check c.js too.", reply: true });
     assert.equal(sent.text, 'Sent: letter lt_00000001 to sub-agent sa_00000001 ("Audit"): it reads your letter whole at its next step, while it works. You asked for a reply: it comes back to you as a letter. Carry on meanwhile; its report still arrives when it finishes.');
@@ -285,8 +302,8 @@ describe("inside a chat: its agent and its sub-agents write each other", () => {
     assert.equal(back.text, "Sent: your reply to letter lt_00000001, to the main agent. It was at rest: Filament wakes it, and it opens the letter when it chooses.");
     assert.deepEqual(handed.map((x) => [x.to, x.d.via, x.d.from, x.d.subject, x.d.text]), [["a", "agent", "sa_00000001", "Re: Also c.js?", 'c.js is fine.\n\n[Filament: the reply to your letter lt_00000001 ("Also c.js?"), from your sub-agent sa_00000001 ("Audit").]']]);
     letters.send("a", { to: "sa_00000004", subject: "Go", text: "Go on." });
-    assert.deepEqual([told[1].from, /from your team's lead\./.test(told[1].text)], ["lead", true], "a team's worker hears its lead");
-    assert.match(letters.send("a", { to: "lead", subject: "Done?", text: "?" }, { agent: "sa_00000004" }).text, /^Sent: letter lt_00000004 to your team's lead\./);
+    assert.deepEqual([told[1].from, /from the main agent\./.test(told[1].text)], ["agent", true], "no sub-agent hears a lead: teams became orchestrators");
+    assert.match(letters.send("a", { to: "lead", subject: "Done?", text: "?" }, { agent: "sa_00000004" }).text, /^Sent: letter lt_00000004 to the main agent\./);
   });
 
   // (fails before: yes — a sub-agent's `[Filament: …]` in its letter reached the agent that launched it as Filament's own
@@ -430,7 +447,7 @@ test("a coding agent's sub-agent has the envelope tool: its letter goes as its o
     asks: () => [],
     subLetter: (/** @type {string} */ id, /** @type {any} */ input) => (sent.push([id, input]), { ok: true, text: "Sent: letter lt_1 to the main agent.", sent: { id: "lt_1", to: "lead", title: "the main agent", subject: "s", reply: false } }),
   };
-  const tools = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: { get: () => null }, subagents: () => subagents, membersOf: () => null });
+  const tools = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: { get: () => null }, subagents: () => subagents });
   const ctx = { cwd: "/p", upstream: "cli", chain: "c1", turn: null, graph: false, by: { id: "sa_1", exchange: 0, name: "Builder" } };
   assert.deepEqual(tools.list(ctx).map((t) => t.name), ["envelope"]);
   // The owner's tool plan of 11-08: a sub-agent's is the short envelope.

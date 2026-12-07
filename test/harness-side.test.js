@@ -13,21 +13,20 @@ import { readFileSync } from "node:fs";
 import { parseRoute, routeFor, VIEWS } from "../src/ui/harness/lib/router.js";
 import { comboOf, matchShortcut } from "../src/ui/harness/shortcuts.js";
 import { createViews } from "../src/ui/harness/views/host.js";
-import { GEAR_LINE, GEAR_TITLE, TEAM_BRIEF, createSideView } from "../src/ui/harness/views/side.js";
+import { GEAR_LINE, GEAR_TITLE, createSideView } from "../src/ui/harness/views/side.js";
 import { pdfRefused } from "../src/ui/harness/composer/attachments.js";
 import { typedOf } from "../src/ui/harness/composer/slash.js";
 import { createHeldAsks } from "../src/ui/harness/lib/held-asks.js";
 import { ACT_ON_REPORT, deliveryFact, freshWords, noBoxWhy, sendChoices, sentWords } from "../src/ui/harness/lib/subagents.js";
-import { toldWords } from "../src/ui/harness/lib/team.js";
-import { BTW_USAGE, answerKey, btwOf, callWords, cardGroups, chosen, DONE_SHOWN, draftOn, effortChoices, enhanceWords, GEAR_PATHS, headFigures, launchBody, limitStop, lineParts, lineStop, mayChoices, listSum, needsYou, NO_COPY_YET, noPatchWhy, ownGearPaths, rowBadge, rowIcon, rowLook, seatsFoot, seatsFrom, seatsLine, seesChoices, shortcutsOf, SIDE_EFFORTS, sideBadge, sideGroups, sideRow, teamLine, watchRows, whoTag, withTeams } from "../src/ui/harness/lib/side.js";
+import { toldWords } from "../src/ui/harness/lib/agent-words.js";
+import { BTW_USAGE, answerKey, btwOf, callWords, cardGroups, chosen, DONE_SHOWN, draftOn, effortChoices, enhanceWords, GEAR_PATHS, headFigures, launchBody, limitStop, lineParts, lineStop, mayChoices, listSum, needsYou, NO_COPY_YET, noPatchWhy, ownGearPaths, rowBadge, rowIcon, rowLook, seatsFoot, seatsFrom, seatsLine, seesChoices, shortcutsOf, SIDE_EFFORTS, sideBadge, sideGroups, sideRow, watchRows, whoTag, withTeams } from "../src/ui/harness/lib/side.js";
 import { cardIcon } from "../src/ui/harness/lib/agent-cards.js";
 import { prettyModel } from "../src/ui/harness/lib/families.js";
 import { ICONS } from "../src/ui/harness/lib/icons.js";
 import { SUBAGENT_EFFORTS } from "../src/core/schema.js";
 import { fakeH, fakeDrawIn, textOf, buttonsOf } from "./helpers/fake-dom.js";
-import { teamIO, modelSelects } from "./helpers/team-view.js";
+import { partsIO, modelSelects } from "./helpers/views-io.js";
 import { agentRow, CARDS, FACTS, guestRowOf, menuRow, menuRows, NOW, sideIO, sideSeams, STARTS } from "./helpers/side-view.js";
-import "./helpers/teams-on-page.js";
 
 /** Every node under `n` that `pred` picks. @param {any} n @param {(x: any) => boolean} pred @param {any[]} [out] @returns {any[]} */
 const all = (n, pred, out = []) => {
@@ -102,20 +101,6 @@ describe("Side: a new thread's model", () => {
       [["", "The default: Max", true], ["model", "The model's own", false], ["low", "Low", false], ["medium", "Medium", false], ["high", "High", false], ["xhigh", "Extra high", false], ["max", "Max", false]]);
     assert.deepEqual(effortChoices(high, { ...FACTS, defaultEffort: "low" }).filter((x) => x.on).map((x) => x.id), ["high"]);
     assert.equal(effortChoices(plain, { ...FACTS, defaultEffort: "low" })[0].name, "The default: Low");
-    // (fails before: yes — the review of 11-05: a team's crew with no pick of its own was said at the main agent's
-    // effort, where it runs at its lead's)
-    const T = { key: "hunters", name: "Hunters", members: [{ name: "Hunter" }, { name: "Checker" }] };
-    const line = (/** @type {any} */ picks) => teamLine(/** @type {any} */ ({ team: T, on: { lead: "m-1", workers: ["m-2"] }, picks, seats: [] }));
-    // (the review of 11-05 again: as its lead runs, which its model may take otherwise than picked — so no level named)
-    assert.match(line({ effort: "high" }), /its workers on [^,]+, as hard as its lead · /, "its lead's");
-    assert.match(line({ effort: "high", workersEffort: "max" }), /its workers on [^,]+, max · /, "its own");
-    assert.match(line(null), /its workers on [^,]+, as hard as its lead · /, "the main agent's, as its lead's");
-    // (fails before: yes — the review of 0376f5a4f: a crew with nothing named was said on this chat's model, where it
-    // runs on each card's, else this chat's list, else beside it its lead's)
-    const bare = (/** @type {any} */ on, /** @type {string[]} */ seats = []) => teamLine(/** @type {any} */ ({ team: T, on, picks: null, seats }));
-    assert.ok(bare({ lead: "m-1", workers: null, from: "seats" }).includes(`its workers on each card's, else ${prettyModel("m-1")}, as hard`), bare({ lead: "m-1", workers: null, from: "seats" }));
-    assert.ok(bare({ lead: "m-1", workers: ["m-2", "m-3"], from: "chat" }).includes(`its workers on each card's, else ${prettyModel("m-2")} (then 1 more), as hard`));
-    assert.ok(bare({ lead: "m-1", workers: ["m-2"], from: "team" }).includes(`its workers on ${prettyModel("m-2")}, as hard`));
     assert.deepEqual([...SIDE_EFFORTS], [...SUBAGENT_EFFORTS], "the page offers the levels a launch takes");
   });
 
@@ -270,10 +255,8 @@ describe("Side: the list, the badge and the strip", () => {
     assert.deepEqual(groups.map((g) => [g.id, g.title, g.rows.map((r) => r.id)]), [["works", "Working", ["s2", "run_1~g1"]], ["done", "Done", ["s1", "s3", "s0"]]]);
     const asks = agentRow("s5", { status: "running", exchanges: [{ description: "Run it", startedAt: NOW - 1000, endedAt: null }], progress: { asking: { tool: "bash", args: "npm test" } } });
     const ready = agentRow("s6", { work: { pending: 2 } });
-    const toLead = agentRow("s7", { status: "running", team: { name: "Architect", role: "builder" }, progress: { asking: { to: "lead", n: 1, question: "Queue or fail?" } } });
-    assert.deepEqual(sideGroups([mine, ready, toLead, asks]).map((g) => [g.id, g.title, g.rows.map((r) => r.id)]),
-      [["needs", "Needs you", ["s5", "s6"]], ["works", "Working", ["s7"]], ["done", "Done", ["s1"]]], "a worker's question to its lead is its lead's");
-    assert.deepEqual([needsYou(asks), needsYou(ready), needsYou(toLead), needsYou(mine), needsYou(guestRowOf("g2", { status: "running" }))], [true, true, false, false, false]);
+    assert.deepEqual(sideGroups([mine, ready, asks]).map((g) => [g.id, g.title, g.rows.map((r) => r.id)]), [["needs", "Needs you", ["s5", "s6"]], ["done", "Done", ["s1"]]]);
+    assert.deepEqual([needsYou(asks), needsYou(ready), needsYou(mine), needsYou(guestRowOf("g2", { status: "running" }))], [true, true, false, false]);
     assert.deepEqual(sideGroups([asked]).map((g) => g.title), ["Done"]);
     assert.deepEqual(sideGroups([]), []);
   });
@@ -300,7 +283,6 @@ describe("Side: the list, the badge and the strip", () => {
     assert.deepEqual(fact({ status: "running", progress: { asking: { tool: "bash", args: "npm test" } } }), ["wants to run npm test", "asks"]);
     assert.deepEqual(fact({ status: "running", progress: { asking: { tool: "edit", args: "{}", changes: [{ file: "src/a.js" }] } } }), ["wants to edit src/a.js", "asks"]);
     assert.deepEqual(fact({ status: "running", progress: { tool: { name: "read", args: "src/core/pool.js\nmore" } } }), ["read src/core/pool.js", "works"]);
-    assert.deepEqual(fact({ status: "running", progress: { asking: { to: "lead", n: 1, question: "?" } } }), ["asks its lead", "works"]);
     assert.deepEqual(fact({ status: "failed" }), ["failed", "error"]);
     assert.deepEqual(fact({ status: "aborted" }), ["cut off", "error"]);
     assert.deepEqual(fact({ work: { pending: 2 } }), ["2 files to apply", "apply"]);
@@ -326,7 +308,6 @@ describe("Side: the list, the badge and the strip", () => {
     assert.deepEqual(said({ status: "running", progress: { asking: { kind: "question", question: "Queue or fail?" } } }), ["Queue or fail?", "", "asks", false, true], "a question is its words alone");
     assert.deepEqual(said({ status: "running", progress: { tool: { name: "read", args: "src/core/pool.js\nmore" } } }), ["read", "src/core/pool.js", "works", false, true]);
     assert.deepEqual(said({ status: "running", progress: { tool: { name: "bash", args: "x".repeat(200) } } }).slice(2), ["works", false, true], "cut where its fact is");
-    assert.deepEqual(said({ status: "running", progress: { asking: { to: "lead", n: 1, question: "?" }, tool: { name: "read", args: "a.js" } } }), ["asks its lead", "", "works", false, true]);
     assert.deepEqual(said({ work: { pending: 2 } }), ["2 files to apply", "", "apply", false, true]);
     assert.deepEqual(said({ status: "failed" }), ["failed", "", "error", true, true], "a failed one stands in Done");
     const g = rowLook(guestRowOf("g1"), NOW);
@@ -362,11 +343,6 @@ describe("Side: the list, the badge and the strip", () => {
     assert.equal(listSum(parts([busy, agentRow("e", { status: "running" })])), "2 at work");
     assert.equal(listSum(parts([agentRow("d"), agentRow("e")])), "2 done", "nobody at work: how many are done");
     assert.equal(listSum(parts([])), "", "nobody: nothing said");
-    /** The team in charge, by its state. @param {"works" | "asks" | "ok"} tone @returns {import("../src/ui/harness/lib/side.js").TeamItem} */
-    const lead = (tone) => ({ id: "team:t1", way: "charge", group: "lead", key: "", name: "Architect", tag: "team", task: "the parser", fact: "", tone, at: 0, crew: [], crewIds: [] });
-    assert.equal(listSum(parts([agentRow("d")], [lead("asks")])), "1 needs you", "the team in charge asks you");
-    assert.equal(listSum(parts([busy], [lead("works")])), "2 at work", "the team in charge works");
-    assert.equal(listSum(parts([agentRow("d")], [lead("ok")])), "1 done", "a team in charge at rest is not counted");
   });
 
   // (fails before: yes — U12-D5: how many agents ran and how many seats were free was said nowhere in the tab; the
@@ -617,7 +593,7 @@ describe("Side: the view", () => {
     assert.equal(t.sheets.at(-1)?.o.label, GEAR_TITLE, "its press opens the gear's sheet");
     t.sheets.at(-1).close();
     const s = gearSheet(t);
-    assert.deepEqual([s.o.label, textOf(s.o.head), GEAR_LINE], [GEAR_TITLE, `${GEAR_TITLE}|${GEAR_LINE}`, "Overrides for this chat only. Every agent and team starts as Library › Agents and teams sets it; a change here holds in this chat alone, and Use the default on its row takes it back."]);
+    assert.deepEqual([s.o.label, textOf(s.o.head), GEAR_LINE], [GEAR_TITLE, `${GEAR_TITLE}|${GEAR_LINE}`, "Overrides for this chat only. Every agent starts as Library › Agents sets it; a change here holds in this chat alone, and Use the default on its row takes it back."]);
     const seats = s.o.body;
     assert.ok(seats.attrs.class.includes("sd-seats"));
     const side = byClass(seats, "sd-seat")[0];
@@ -661,7 +637,7 @@ describe("Side: the view", () => {
     own = true;
     t.view.paint(t.chat);
     assert.deepEqual([gears.map((g) => g.classList.contains("is-own")), gears[0].attrs.title, one(foot, "sd-gear-reset").classList.contains("hidden")],
-      [[true, true], "This chat's agent settings: whom your agent may use, and what its agents and teams run on. Some are this chat's own", false]);
+      [[true, true], "This chat's agent settings: whom your agent may use, and what its agents run on. Some are this chat's own", false]);
     /** @type {any} */ (one(foot, "sd-gear-reset")).dispatch("click");
     /** @type {any} */ (one(foot, "sd-gear-lib")).dispatch("click");
     assert.deepEqual([t.io.calls.filter((c) => c[0] === "resetAgents" || c[0] === "openLibrary"), s.closed], [[["resetAgents"], ["openLibrary"]], true], "Library's page: the sheet goes first");
@@ -676,7 +652,7 @@ describe("Side: the view", () => {
   // (fails before: yes — the review of 9355b6724: the sheet stayed over a chat or view switch, showing one chat and
   // writing to another, and Who runs on what was built while it was closed)
   test("the gear's sheet is the chat's it opened on: another chat shown, or the view leaving, closes it; closed, Who runs on what builds nothing", () => {
-    const who = { cards: () => [], teams: () => [], byCard: () => null, byTeam: () => null, setByCard() {}, setByTeam() {}, everyone: () => [{ model: "" }], main: () => "glm-5.3", models: () => [] };
+    const who = { cards: () => [], byCard: () => null, setByCard() {}, everyone: () => [{ model: "" }], main: () => "glm-5.3", models: () => [] };
     const io = sideIO({ pool: () => ({ rows: [{ model: "" }], source: "default", main: "glm-5.3" }), whoRuns: () => who });
     const s = sideSeams();
     let built = 0;
@@ -698,11 +674,11 @@ describe("Side: the view", () => {
     assert.equal(second.closed, true, "the view left: closed");
   });
 
-  // (fails before: yes — the review of 9355b6724: a chat's own teams had no dot and Reset kept them; a list a popover
-  // closed on Reset's press was written after Reset read what to drop)
-  test("the gear's paths: whom the agent may use — its cards and its teams —, the list, the rows; a chat's own are its sources' session's, and Reset waits for a write on its way", () => {
-    assert.deepEqual(GEAR_PATHS, ["subagents.ask", "subagents.teams", "subagents.pool", "subagents.byCard", "subagents.byTeam", "subagents.parallelize"]);
-    assert.deepEqual(ownGearPaths({ "subagents.ask": "session", "subagents.teams": "session", "subagents.pool": "project", "subagents.byCard": "session", "model.name": "session" }), ["subagents.ask", "subagents.teams", "subagents.byCard"]);
+  // (fails before: yes — the review of 9355b6724: a list a popover closed on Reset's press was written after Reset read
+  // what to drop) The teams' paths went with Teams (the plan's p8).
+  test("the gear's paths: whom the agent may use, the list, the rows, parallel work; a chat's own are its sources' session's, and Reset waits for a write on its way", () => {
+    assert.deepEqual(GEAR_PATHS, ["subagents.ask", "subagents.pool", "subagents.byCard", "subagents.parallelize"]);
+    assert.deepEqual(ownGearPaths({ "subagents.ask": "session", "subagents.teams": "session", "subagents.pool": "project", "subagents.byCard": "session", "model.name": "session" }), ["subagents.ask", "subagents.byCard"]);
     assert.deepEqual(ownGearPaths(undefined), []);
     const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
     assert.match(app, /await settingsWrites\.get\(String\(c\.chainId\)\);\n {2}const unset = agentsOwnOf\(c\);/);
@@ -758,7 +734,7 @@ describe("Side: the view", () => {
     view.paint(chat);
     view.paint(chat);
     assert.deepEqual(io.calls, [["readSizes", false], ["readSizes", true]], "the chips' sizes at once, the two changes' behind them — once");
-    assert.deepEqual([textOf(one(el, "sd-title")), textOf(one(el, "sd-lead"))], ["New agent", "Ask an agent, or send a team. Your agent keeps working, and hears nothing unless you send it."]);
+    assert.deepEqual([textOf(one(el, "sd-title")), textOf(one(el, "sd-lead"))], ["New agent", "Ask an agent. Your agent keeps working, and hears nothing unless you send it."]);
     // (fails before: yes — U13 W3: Ask was a tile among four, and no line said what they were) The quick starts, under
     // their cap; Start… begins on asking, with no tile of its own.
     assert.equal(textOf(one(el, "sd-cap")), "Quick starts");
@@ -802,73 +778,20 @@ describe("Side: the view", () => {
     assert.deepEqual([chat.side.draft.tag, chat.side.draft.effort, line(el)[1]], ["product", "high", "High"], "the same agent again keeps what was chosen for it");
   });
 
-  // (fails before: yes — U13 W3: Start… asked agents alone; a team started from the Teams row or the Brief)
-  test("Start…'s Who lists the teams, each crowned, after the agents; a team picked: its two ways each open its Brief with the box's words, and Send opens it on its usual way — nothing starts here", async () => {
-    const TEAMS = [
-      { key: "methodical", name: "Methodical", line: "One step at a time", lead: { tag: "product", name: "Product" }, members: [{ tag: "builder", may: "edit" }] },
-      { key: "bug-hunter", name: "Bug Hunter", line: "Finds bugs", lead: { tag: "hunter", name: "Bug Hunter" }, members: [{ tag: "reviewer", may: "read" }] },
-    ];
-    /** @type {any[]} */
-    const briefs = [];
-    const { io, view, chat, el, menus } = viewOf({ teamsList: () => TEAMS, brief: (/** @type {any} */ f) => briefs.push(f) });
-    view.paint(chat);
-    one(el, "sd-agent").dispatch("click");
-    assert.deepEqual(menuRows(menus[0]), [["label", "Agents"], ["radio", "Builder", true], ["radio", "Reviewer", false], ["radio", "End user", false], ["radio", "Product", false],
-      ["label", "Teams: a lead and its workers"], ["radio", "Methodical", false], ["radio", "Bug Hunter", false]]);
-    // (fails before: yes — UX6 and the plan's p6 drew Builders under a label of its own, a row per way its lead could
-    // lead; the owner's of 11-04: it leads one way) Builders, the shipped team that builds, is one row among the teams.
-    /** @type {any[]} */
-    const shippedBriefs = [];
-    const shipped = viewOf({ teamsList: () => [{ key: "builders", name: "Builders", line: "Builds it with its workers", shipped: true, lead: { tag: "buildlead", name: "Builders" }, members: [{ tag: "builder", may: "edit" }] }, { ...TEAMS[1], shipped: true }], brief: (/** @type {any} */ f) => shippedBriefs.push(f) });
-    shipped.view.paint(shipped.chat);
-    one(shipped.el, "sd-agent").dispatch("click");
-    assert.deepEqual(menuRows(shipped.menus[0]).slice(-3), [["label", "Teams: a lead and its workers"], ["radio", "Builders", false], ["radio", "Bug Hunter", false]]);
-    menuRow(shipped.menus[0], "Builders").onClick();
-    assert.deepEqual([textOf(one(shipped.el, "sd-agent-name")), shipped.chat.side.draft.team, "style" in shipped.chat.side.draft], ["Builders", "builders", false]);
-    write(shipped.el, "add the logbook");
-    buttonsOf(one(shipped.el, "sd-how"))[1].dispatch("click");
-    assert.deepEqual(shippedBriefs, [{ team: "builders", way: "charge", ask: "add the logbook" }], "its Brief opens on the team alone");
-    one(shipped.el, "sd-agent").dispatch("click");
-    assert.deepEqual(menuRows(shipped.menus[1]).filter((r) => r[0] === "radio" && r[2]).map((r) => r[1]), ["Builders"]);
-    assert.deepEqual(menus[0].items.filter((/** @type {any} */ i) => i.label === "Methodical" || i.label === "Bug Hunter").map((/** @type {any} */ i) => [i.icon, i.desc]), [["crown", "One step at a time"], ["crown", "Finds bugs"]]);
-    menuRow(menus[0], "Bug Hunter").onClick();
-    assert.deepEqual([textOf(one(el, "sd-agent-name")), one(el, "sd-agent").classList.contains("is-team"), one(el, "sd-chips").classList.contains("hidden"), one(el, "sd-task").attrs.placeholder, textOf(one(el, "sd-notes"))],
-      ["Bug Hunter", true, true, "Tell Bug Hunter's lead what the team is to do", TEAM_BRIEF]);
-    const ways = buttonsOf(one(el, "sd-how"));
-    assert.deepEqual(ways.map((b) => [textOf(b), b.attrs.class]), [["On the side…", "sd-way is-usual"], ["In charge…", "sd-way"]], "a team that changes no file goes on the side, as usual");
-    write(el, "find bugs in the parser");
-    ways[1].dispatch("click");
-    one(el, "sd-send").dispatch("click");
-    await settled();
-    assert.deepEqual(briefs, [{ team: "bug-hunter", way: "charge", ask: "find bugs in the parser" }, { team: "bug-hunter", way: "side", ask: "find bugs in the parser" }]);
-    assert.deepEqual(io.calls.filter((c) => c[0] === "launch"), [], "one press never starts: the Brief's Send does");
-    // An agent again: the box and its chips are its own.
-    shortcut(el, "Catch me up").dispatch("click");
-    assert.deepEqual([one(el, "sd-chips").classList.contains("hidden"), textOf(one(el, "sd-how")), chat.side.draft.team], [false, "", null]);
-    // A team's own chat sends no team of its own: Who lists none.
-    const own = viewOf({ teamsList: () => TEAMS, teams: { el: fakeH("div", {}), items: () => [], paint: () => {}, home: () => false } });
-    own.view.paint(own.chat);
-    one(own.el, "sd-agent").dispatch("click");
-    assert.equal(menuRow(own.menus[0], "Methodical"), undefined);
-  });
-
   // (fails before: yes — the owner's of 12-04, design artifact agents-tab-redrawn-bryh: who got the words showed in the
   // @ chip's menu alone)
-  test("Start…'s Who: the agents and the teams the @ chip offers, a card each in its order; a card picked is the chip's pick, the one chosen ringed and ticked; its head's link opens Library, where the page has one", () => {
-    const TEAMS = [{ key: "bug-hunter", name: "Bug Hunter", line: "Finds bugs", lead: { tag: "hunter", name: "Bug Hunter" }, members: [{ tag: "reviewer", may: "read" }] }];
+  test("Start…'s Who: the agents the @ chip offers, a card each in its order; a card picked is the chip's pick, the one chosen ringed and ticked; its head's link opens Library, where the page has one", () => {
     /** @type {string[]} */
     const opened = [];
-    const { view, chat, el, menus } = viewOf({ teamsList: () => TEAMS, openLibrary: () => opened.push("library") });
+    const { view, chat, el, menus } = viewOf({ openLibrary: () => opened.push("library") });
     view.paint(chat);
     const cards = () => byClass(el, "sd-who-card");
     const chosen = () => cards().filter((c) => c.attrs["aria-checked"] === "true").map((c) => [textOf(one(c, "sd-who-name")), c.classList.contains("is-on")]);
-    assert.deepEqual([textOf(one(el, "sd-who")).split("|").slice(0, 2), one(el, "sd-who-cards").attrs.role], [["Who", "Agents and teams in Library"], "radiogroup"], "Library's page by its name, the Teams switch on");
+    assert.deepEqual([textOf(one(el, "sd-who")).split("|").slice(0, 2), one(el, "sd-who-cards").attrs.role], [["Who", "Agents in Library"], "radiogroup"], "Library's page by its name");
     assert.deepEqual(cards().map((c) => [textOf(one(c, "sd-who-name")), textOf(one(c, "sd-who-desc")), c.attrs.role, c.attrs.title]),
       [["Builder", card("builder").goodFor, "radio", `Builder: ${card("builder").goodFor}`], ["Reviewer", card("reviewer").goodFor, "radio", `Reviewer: ${card("reviewer").goodFor}`],
-        ["End user", card("enduser").goodFor, "radio", `End user: ${card("enduser").goodFor}`], ["Product", card("product").goodFor, "radio", `Product: ${card("product").goodFor}`],
-        ["Bug Hunter", "Finds bugs", "radio", "Bug Hunter: Finds bugs"]], "the @ chip's agents, then its teams");
-    assert.deepEqual([byClass(el, "sd-who-ic").map((g) => g.attrs.html), cards().map((c) => c.classList.contains("is-team"))],
-      [[ICONS.hammer, ICONS.eye, ICONS.user, ICONS.goal, ICONS.crown], [false, false, false, false, true]]);
+        ["End user", card("enduser").goodFor, "radio", `End user: ${card("enduser").goodFor}`], ["Product", card("product").goodFor, "radio", `Product: ${card("product").goodFor}`]], "the @ chip's agents");
+    assert.deepEqual(byClass(el, "sd-who-ic").map((g) => g.attrs.html), [ICONS.hammer, ICONS.eye, ICONS.user, ICONS.goal]);
     assert.deepEqual(chosen(), [["Builder", true]], "the agent the box names");
     // A card picked: the @ chip's pick, the box and the chips its own, the cursor in the box.
     cards()[3].dispatch("click");
@@ -878,113 +801,19 @@ describe("Side: the view", () => {
     menuRow(menus.at(-1), "High").onClick();
     cards()[3].dispatch("click");
     assert.deepEqual([chat.side.draft.tag, chat.side.draft.effort], ["product", "high"]);
-    // A team: the box is its lead's, its card the one chosen; an agent's card again lets the team go.
-    cards()[4].dispatch("click");
-    assert.deepEqual([textOf(one(el, "sd-agent-name")), chat.side.draft.team, chosen()], ["Bug Hunter", "bug-hunter", [["Bug Hunter", true]]]);
     cards()[1].dispatch("click");
-    assert.deepEqual([textOf(one(el, "sd-agent-name")), chat.side.draft.team, chosen()], ["Reviewer", null, [["Reviewer", true]]]);
+    assert.deepEqual([textOf(one(el, "sd-agent-name")), chosen()], ["Reviewer", [["Reviewer", true]]]);
     // A quick start chosen: Who names its card.
     shortcut(el, "Try it in a copy").dispatch("click");
     assert.deepEqual(chosen(), [["Builder", true]]);
     // The way to where they are saved: Library's page, by its name.
-    assert.equal(one(el, "sd-who-lib").attrs.title, "Where they are saved and changed: Library › Agents and teams");
+    assert.equal(one(el, "sd-who-lib").attrs.title, "Where they are saved and changed: Library › Agents");
     one(el, "sd-who-lib").dispatch("click");
     assert.deepEqual(opened, ["library"]);
-    // A page with no Library has no link; a team's own chat sends no team of its own, and Who has no team's card.
-    const bare = viewOf({ teamsList: () => TEAMS, teams: { el: fakeH("div", {}), items: () => [], paint: () => {}, home: () => false } });
+    // A page with no Library has no link.
+    const bare = viewOf();
     bare.view.paint(bare.chat);
     assert.deepEqual([one(bare.el, "sd-who-lib"), byClass(bare.el, "sd-who-card").map((c) => textOf(one(c, "sd-who-name")))], [undefined, ["Builder", "Reviewer", "End user", "Product"]]);
-  });
-
-  // (fails before: yes — d-side, 11-12: In charge…'s tip said of every team "The team's lead takes your agent's place in
-  // this chat. You talk to the lead from now on.", of BugHunters too, which the server holds to reading there)
-  test("a team picked in Start…: In charge…'s tip says, for one that changes no file, that the chat only reads while it is in charge — before its Brief opens; a team that builds, and one whose workers all read, keep the tip they had, and On the side… its own", () => {
-    const READ = { may: "read", place: "reviewer" };
-    const TEAMS = [
-      { key: "bughunters", name: "BugHunters", line: "Finds bugs", shipped: true, readOnly: true, lead: { tag: "huntlead", name: "BugHunters" }, members: [{ tag: "hunter", card: "reviewer", name: "Hunter", ...READ }, { tag: "checker", card: "reviewer", name: "Checker", ...READ }] },
-      { key: "builders", name: "Builders", line: "Builds it with its workers", shipped: true, readOnly: false, lead: { tag: "buildlead", name: "Builders" }, members: [{ tag: "builder", name: "Builder", may: "edit" }] },
-      { key: "readers", name: "Readers", line: "Reads", shipped: false, readOnly: false, lead: { tag: "product", name: "Product" }, members: [{ tag: "reviewer", name: "Reviewer", ...READ }] },
-    ];
-    /** @type {any[]} */
-    const briefs = [];
-    const { view, chat, el, menus } = viewOf({ teamsList: () => TEAMS, brief: (/** @type {any} */ f) => briefs.push(f) });
-    view.paint(chat);
-    /** The two ways of a team picked in Who: each button's words, whether it is the usual one, its tip. @param {string} name */
-    const waysOf = (name) => {
-      one(el, "sd-agent").dispatch("click");
-      menuRow(menus.at(-1), name).onClick();
-      return buttonsOf(one(el, "sd-how")).map((b) => [textOf(b), b.attrs.class, b.attrs.title]);
-    };
-    const SIDE = "Your agent keeps working. The team works next to it, in a chat of its own. Opens its Brief; Send there starts it";
-    const CHARGE = "The team's lead takes your agent's place in this chat. You talk to the lead from now on. Opens its Brief; Send there starts it";
-    assert.deepEqual(waysOf("BugHunters"), [
-      ["On the side…", "sd-way is-usual", SIDE],
-      ["In charge…", "sd-way", "Its lead takes your agent's place in this chat, and the chat only reads while it is in charge, whatever its mode: BugHunters changes no file. Opens its Brief; Send there starts it"],
-    ]);
-    assert.deepEqual(waysOf("Builders"), [["On the side…", "sd-way", SIDE], ["In charge…", "sd-way is-usual", CHARGE]]);
-    assert.deepEqual(waysOf("Readers"), [["On the side…", "sd-way is-usual", SIDE], ["In charge…", "sd-way", CHARGE]], "on the side by default, and not held where it is put in charge");
-    // The press is what it was: In charge… opens the team's Brief on In charge, and nothing starts here.
-    waysOf("BugHunters");
-    write(el, "hunt the parser");
-    buttonsOf(one(el, "sd-how"))[1].dispatch("click");
-    assert.deepEqual(briefs, [{ team: "bughunters", way: "charge", ask: "hunt the parser" }]);
-  });
-
-  // (fails before: yes — the owner's 10-21: they forgot a team's models and effort are its Brief's, and the box said
-  // nothing of what a team runs on)
-  test("a team picked in Start…: a line over the box says what it runs on as its Brief opens — its lead, its crew and how hard they think, how many at once, whether it changes files — its last run's picks first", async () => {
-    const TEAMS = [{ key: "bug-hunter", name: "Bug Hunter", line: "Finds bugs", most: null, lead: { tag: "hunter", name: "Bug Hunter" }, members: [{ tag: "hunter", name: "Hunter", may: "read" }] }];
-    /** @type {any} */
-    let picks = null;
-    /** @type {any[]} */
-    const asked = [];
-    const { view, chat, el, menus } = viewOf({
-      teamsList: () => TEAMS, brief: () => {}, lastPicks: () => picks, seats: () => ["m-3"],
-      runsOn: async (/** @type {string} */ team, /** @type {any} */ pick) => (asked.push([team, pick]), { lead: pick.model || "m-1", workers: [pick.workers || "m-2"], from: "team", fell: [] }),
-    });
-    view.paint(chat);
-    one(el, "sd-agent").dispatch("click");
-    menuRow(menus[0], "Bug Hunter").onClick();
-    await settled();
-    const notes = () => byClass(one(el, "sd-notes"), "sd-note").map((n) => textOf(n));
-    // (the review of 11-05: none picked, its crew thinks as hard as its lead, whose level its model may take otherwise)
-    assert.deepEqual(notes(), [`Its lead on ${prettyModel("m-1")} · Hunters on ${prettyModel("m-2")}, as hard as its lead · reads only.`, TEAM_BRIEF]);
-    assert.deepEqual(asked, [["bug-hunter", { model: "", workers: "" }]], "asked once");
-    view.paint(chat);
-    await settled();
-    assert.equal(asked.length, 1, "a paint with nothing new asks nothing");
-    picks = { model: "m-4", workers: "m-5", effort: "xhigh", workersEffort: "high" };
-    view.paint(chat);
-    await settled();
-    assert.deepEqual(notes()[0], `Its lead on ${prettyModel("m-4")}, extra high · Hunters on ${prettyModel("m-5")}, high · reads only — as last time.`);
-    // No list of this chat's and no models of its own: its crew on each card's, else its lead's (the review of 0376f5a4f).
-    const bare = viewOf({ teamsList: () => TEAMS, brief: () => {}, seats: () => [], runsOn: async () => ({ lead: "m-1", workers: null, from: "seats", fell: [] }) });
-    bare.view.paint(bare.chat);
-    one(bare.el, "sd-agent").dispatch("click");
-    menuRow(bare.menus[0], "Bug Hunter").onClick();
-    await settled();
-    assert.equal(textOf(byClass(one(bare.el, "sd-notes"), "sd-note")[0]), `Its lead on ${prettyModel("m-1")} · Hunters on each card's, else ${prettyModel("m-1")}, as hard as its lead · reads only.`);
-  });
-
-  // (fails before: yes — the copies hunt of 10-23: the note read for one chat stood in the next chat's Start…)
-  test("Start…'s team note is the chat's own: another chat on screen asks for its own", async () => {
-    const TEAMS = [{ key: "bug-hunter", name: "Bug Hunter", line: "Finds bugs", most: null, lead: { tag: "hunter", name: "Bug Hunter" }, members: [{ tag: "hunter", name: "Hunter", may: "read" }] }];
-    /** @type {string[]} */
-    const asked = [];
-    let lead = "m-1";
-    const { view, chat, el, menus } = viewOf({ teamsList: () => TEAMS, brief: () => {}, seats: () => ["m-3"], runsOn: async () => (asked.push(lead), { lead, workers: ["m-2"], from: "team", fell: [] }) });
-    view.paint(chat);
-    one(el, "sd-agent").dispatch("click");
-    menuRow(menus.at(-1), "Bug Hunter").onClick();
-    await settled();
-    lead = "m-4";
-    view.paint(/** @type {any} */ ({ id: "chat-2", chainId: "c2", turns: [] }));
-    one(el, "sd-agent").dispatch("click");
-    menuRow(menus.at(-1), "Bug Hunter").onClick();
-    await settled();
-    assert.deepEqual(asked, ["m-1", "m-4"]);
-    const note = textOf(byClass(one(el, "sd-notes"), "sd-note")[0]);
-    assert.ok(note.startsWith(`Its lead on ${prettyModel("m-4")} `), note);
   });
 
   // (fails before: yes — the owner's 10-21: the tab's model picker was given the models' names alone — no price, no
@@ -1646,7 +1475,7 @@ describe("Side: a tab among the session's views", () => {
       onShow: (chat) => { shown.push([chat.id, chat.viewTab]); },
       loadRun: () => Promise.resolve(),
       later: (fn) => { due.push(fn); },
-      team: teamIO({ rows: io.rows }),
+      parts: partsIO({ rows: io.rows }),
       side: /** @type {any} */ (io),
       sideSeams: s.seams,
       place: (p, k) => p.replaceChildren(...k), drawIn: fakeDrawIn,
@@ -1660,7 +1489,7 @@ describe("Side: a tab among the session's views", () => {
 
   // (fails before: yes — a session had three views, and `/side` opened its conversation)
   test("the address carries it, Alt+3 brings it, and Alt+A is the key for a new thread", () => {
-    assert.deepEqual(VIEWS, ["chat", "overview", "side", "team", "plan"]);
+    assert.deepEqual(VIEWS, ["chat", "overview", "side", "plan"]);
     assert.deepEqual(parseRoute("#/task/abc/side"), { kind: "task", id: "abc", view: "side" });
     assert.equal(routeFor("task", { id: "abc", view: "side" }), "#/task/abc/side");
     assert.deepEqual([comboOf("view-side"), comboOf("subagent")], ["Alt+3", "Alt+A"]);
@@ -1669,7 +1498,7 @@ describe("Side: a tab among the session's views", () => {
     assert.match(app, /"view-side": \(\) => views\.show\("side"\),/);
     // (fails before: yes — with no session yet, Alt+A opened the Agents popover; AG-144: it says `/btw`'s sentence)
     assert.match(app, /subagent: \(\) => \(chatOf\(state\.currentId\)\?\.chainId \? views\.side\.fresh\(\) : toast\(NO_SESSION_YET\)\),/);
-    assert.match(app, /import \{ NO_SESSION_YET, SIDE_EFFORTS, isGuest, ownGearPaths, rowIcon, sideTeamItem \} from "\.\/lib\/side\.js";/);
+    assert.match(app, /import \{ NO_SESSION_YET, SIDE_EFFORTS, isGuest, ownGearPaths, rowIcon \} from "\.\/lib\/side\.js";/);
     assert.match(app, /\{ id: "view-side", label: "Show Agents", icon: "users",[^\n]*run: \(\) => views\.show\("side"\) \},/);
     assert.match(app, /\{ id: "side-new", label: "Ask on the side",[^\n]*shortcut: "subagent",[^\n]*run: \(\) => views\.side\.fresh\(\) \},/);
   });
@@ -1683,11 +1512,11 @@ describe("Side: a tab among the session's views", () => {
     const c = chat();
     views.setChat(c);
     // The Overview tab shows only while its view does, and a while after (the owner's of 10-30).
-    assert.deepEqual(buttonsOf(slot).map((b) => [b.attrs["data-view"], b.attrs["aria-selected"], b.classList.contains("hidden")]), [["chat", "true", false], ["overview", "false", true], ["side", "false", false], ["team", "false", true], ["plan", "false", true]]);
+    assert.deepEqual(buttonsOf(slot).map((b) => [b.attrs["data-view"], b.attrs["aria-selected"], b.classList.contains("hidden")]), [["chat", "true", false], ["overview", "false", true], ["side", "false", false], ["plan", "false", true]]);
     assert.equal(textOf(tabOf(slot, "side")).replace(/\|/g, " ").trim().startsWith("Agents"), true);
     assert.deepEqual([frame.classList.contains("view-side"), sideEl.kids[0].kids], [false, []], "not drawn until it shows");
     views.side.open("s1");
-    assert.deepEqual([views.view, shown, frame.classList.contains("view-side"), frame.classList.contains("view-team"), threads.length, threads[0].o.id], ["side", [["chat-1", "side"]], true, false, 1, "s1"]);
+    assert.deepEqual([views.view, shown, frame.classList.contains("view-side"), threads.length, threads[0].o.id], ["side", [["chat-1", "side"]], true, 1, "s1"]);
     views.show("chat");
     assert.deepEqual([frame.classList.contains("view-side"), threads[0].closed], [false, true]);
     views.side.fresh("product");
@@ -1722,15 +1551,14 @@ describe("Side: a tab among the session's views", () => {
     assert.deepEqual([textOf(badge()), tabOf(slot, "side").attrs["aria-label"]], ["1", "Agents, 1 answer you have not opened"]);
   });
 
-  // (fails before: yes — a view kept the dock under it; in this tab that would be two boxes, and a slip between them;
-  // U13-D5: but under the team in charge, whose lead is who you talk to, as under the Teams tab it stood)
-  test("the dock is not in this tab but under the team in charge, and the conversation's parts make way as for the other views (AG-100)", () => {
+  // (fails before: yes — a view kept the dock under it; in this tab that would be two boxes, and a slip between them)
+  test("the dock is not in this tab, and the conversation's parts make way as for the other views (AG-100)", () => {
     const side = readFileSync(new URL("../src/ui/harness/views/side.css", import.meta.url), "utf8");
     assert.match(side, /\.conv-frame\.view-side > \.vw-side \{ display: flex; flex: 1 1 auto; min-height: 0; container: side \/ inline-size; \}/);
-    assert.match(side, /\.conv-frame\.view-side:not\(\.side-team\) > \.dock \{ display: none; \}/);
+    assert.match(side, /\.conv-frame\.view-side > \.dock \{ display: none; \}/);
     assert.match(side, /@container side \(max-width: 720px\) \{\n\s*\.sd-list \{ display: none; \}\n\s*\.sd-bar \.sd-threads \{ display: inline-flex; \}\n\s*\.sd-bar \.sd-gear \{ display: inline-grid; \}\n\s*\.sd-bar > \.inst-seg \{ display: grid; \}/, "case 14: narrow, the list folds into the bar's menu, the gear and the List or Tiles switch beside it");
     const views = readFileSync(new URL("../src/ui/harness/views/views.css", import.meta.url), "utf8");
-    assert.match(views, /\.conv-frame:is\(\.view-plan, \.view-team, \.view-side, \.view-pane\) > :is\(\.status-panel, \.transcript,/);
+    assert.match(views, /\.conv-frame:is\(\.view-plan, \.view-side, \.view-pane\) > :is\(\.status-panel, \.transcript,/);
     assert.match(readFileSync(new URL("../src/ui/harness.html", import.meta.url), "utf8"), /<link rel="stylesheet" href="\/ui\/harness\/views\/side\.css" \/>/);
   });
 
@@ -1741,10 +1569,9 @@ describe("Side: a tab among the session's views", () => {
     // sent from the tab, and the line goes and its answer stands open in the chat as before)
     assert.match(app, /launch: async \(body\) => \{\n\s*const chain = subagentStore\.chainId\(\);\n\s*const row = await subagentRoutes\(chain\)\.spawn\(body\);\n(\s*\/\/[^\n]*\n)+\s*if \("start" in body && sideStarts\.some\(\(s\) => s\.id === body\.start && s\.task\)\) \{\n\s*caughtUp\(chain\);\n\s*const chat = chatOf\(state\.currentId\);\n\s*if \(chat\?\.chainId === chain\) \(chat\.cardsOpen \|\|= new Set\(\)\)\.add\(`\$\{row\.id\}:0`\);\n\s*\}\n\s*await subagentStore\.refresh\(\);\n\s*return row;\n\s*\},/,
       "a Catch me up sent from the tab clears the quiet line over the chat's box, and its card stands open in the chat (AG-207)");
-    // (fails before: yes — U12-D2, U12-D5, U12-D6, U12-D7: the tab had no team's leads, no seats, no effort)
-    assert.match(app, /cards: \(\) => agentCards\.all\(\),\n(?:\s*\/\/[^\n]*\n)?\s*teamsList: \(\) => sendable\(sessionChat\(\)\?\.view\?\.settings\?\.engine\),\n\s*brief: \(fill\) => openBriefNow\(fill\),\n\s*starts: \(\) => sideStarts,/, "Start…'s teams, and their Brief (U13 W3)");
-    assert.match(app, /const sendable = \(engine\) => \(teamsOn\(state\.config\) && Array\.isArray\(engine\?\.teams\) \? engine\.teams : \[\]\);/, "none while Settings › Experimental's Teams switch is off");
-    assert.ok(!app.includes("setWorkers"), "the tab writes no Workers: the Team tab holds their one picker");
+    // (fails before: yes — U12-D2, U12-D6, U12-D7: the tab had no seats, no effort)
+    assert.match(app, /cards: \(\) => agentCards\.all\(\),\n\s*starts: \(\) => sideStarts,/, "Start…'s agents");
+    assert.ok(!app.includes("setWorkers"), "the tab writes no Workers of its own");
     // The main agent's effort, as the chat sets it (the owner's of 11-05).
     assert.match(app, /defaultEffort: SIDE_EFFORTS\.includes\(String\(eff\?\.model\?\.effort\)\) \? String\(eff\.model\.effort\) : "model",/);
     assert.match(app, /seats: chat\?\.chainId \? subagentStore\.seats\(\) : null,/);

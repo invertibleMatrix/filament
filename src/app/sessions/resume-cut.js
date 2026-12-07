@@ -5,7 +5,7 @@
 // turn's work, it carries what the stop told the session, it asks the page for permissions, Stop stops it. Every
 // question its send would ask first but the cold-cache one stops it instead (service.js `resume`), and the cut turn
 // says why. With `sessions.resumeAfterRestart` off, nothing goes on: the cut turn waits for the person's message. A
-// team beside a chat never goes on by itself (team_v2_plan §9 Q8): its card says it stopped, with Resume…. Nor does a
+// team's own chat of an older Filament (team_v2_plan §9 Q8) is kept to read and never goes on. Nor does a
 // chat the person archived (sessions/service.js `notByItself`): its cut turn waits for their next message there.
 // A clean stop (TG2-D85) refuses every new model call while it drains, its own turns' included: a turn between rounds
 // fails on that refusal instead of being cut. So the stop notes the chats whose turn runs (`noteRunningAtStop`), and the
@@ -24,11 +24,31 @@ export const NOTHING_TO_RESUME = "nothing to go on with: the chat's newest turn 
 /** Why a resumed turn cut again before it ran a call stays cut: going on again could loop on what stopped Filament. */
 export const CUT_AGAIN = "it was cut again before it ran anything, and going on again could loop on what stopped Filament";
 
-/** Why a team beside a chat stays stopped (team_v2_plan §9 Q8): it spends only on the person's Send. */
-export const TEAM_WAITS = "a team beside a chat goes on only when you send it on: Resume… on its card";
+/**
+ * Why a team's own chat of an older Filament stays stopped: Teams became orchestrators, and it is kept to read and runs
+ * no turn (core/legacy-teams.js `PAST_TEAM_WORDS`). A flow's box that ran in one starts afresh on its card's Go on.
+ */
+export const TEAM_WAITS = "a team's own chat is kept to read: Teams became orchestrators";
 
-/** Why a flow's team box stays stopped (HarnessV4_Flow_Plan FL-D19): its flow goes on on the person's Go on alone. */
+/** Why a flow's orchestrator box stays stopped (HarnessV4_Flow_Plan FL-D19): its flow goes on on the person's Go on alone. */
 export const FLOW_WAITS = "a flow's box goes on only on your word: Go on, on its flow's card";
+
+/**
+ * Why a chat does not go on by itself after a restart, whatever the switch says, or null: a flow's box — an
+ * orchestrator's chat of its own (`flowBox`, flow-runner.js) while its flow goes on, which its card's Go on takes up —
+ * and a team's own chat of an older Filament, kept to read, a flow's box among them (its card's Go on starts that box
+ * afresh). A box's chat whose flow ended or went is a chat as any other: no card offers its Go on. The start's plan (`resumePlan`) and its sweep of what it gave back
+ * (server.js `startSkip`) both ask it.
+ * @param {{ kind?: string, meta?: any } | null | undefined} chain  its kind, and its meta's `flowBox` and `beside`
+ * @param {(chainId: string, mark: { id: string, box: string }) => boolean} [flowGoesOn]  whether the flow a box's chat
+ *   is marked with is running, holding or cut (flow-runner.js `goesOn`); left out, every one is
+ * @param {string} [chainId]  the chat's id, which `flowGoesOn` reads its flow from
+ * @returns {string | null}
+ */
+export const heldAtRestart = (chain, flowGoesOn = () => true, chainId = "") =>
+  chain?.meta?.flowBox ? (flowGoesOn(chainId, chain.meta.flowBox) ? FLOW_WAITS : null)
+  : chain?.kind === "team" ? TEAM_WAITS
+  : null;
 
 /**
  * Whether a user message is the one Filament sends to go on with a cut turn: its last text block is `RESUME_LINE`,
@@ -118,14 +138,15 @@ function mark(archive, turnId, resume) {
 
 /**
  * Which of the turns the start kept go on: with the switch on, each chat's newest turn, once — not one that was itself
- * a resume and was cut again before it ran a call, nor a team's beside a chat, switch or not, nor one in a chat where
- * Filament starts no turn by itself (`notByItself`: why, or null — sessions/service.js's rule, which a wake's gate and
- * the start's sweep ask too: the person archived it). Each one's mark says it (`going`, or `held` with why); a team's
- * turn a clean stop failed gets a mark of its own, so its card knows a stop cut it and offers Resume….
- * @param {{ archive: any, kept: import("./cut-turns.js").KeptTurn[], on: boolean, notByItself?: (chainId: string) => string | null, now?: number }} o
+ * a resume and was cut again before it ran a call, nor one a team had beside a chat or a flow's box, switch or not,
+ * nor one in a chat where Filament starts no turn by itself (`notByItself`: why, or null — sessions/service.js's rule,
+ * which a wake's gate and the start's sweep ask too: the person archived it). Each one's mark says it (`going`, or `held` with why); such a
+ * chat's turn a clean stop failed gets a mark of its own, so its card knows a stop cut it.
+ * @param {{ archive: any, kept: import("./cut-turns.js").KeptTurn[], on: boolean, notByItself?: (chainId: string) => string | null, flowGoesOn?: (chainId: string, mark: { id: string, box: string }) => boolean, now?: number }} o
+ *   `flowGoesOn`: whether a box's flow goes on (`heldAtRestart`)
  * @returns {{ chainId: string, turnId: number }[]}
  */
-export function resumePlan({ archive, kept, on, notByItself = () => null, now = Date.now() }) {
+export function resumePlan({ archive, kept, on, notByItself = () => null, flowGoesOn = () => true, now = Date.now() }) {
   if (!archive) return [];
   /** @type {{ chainId: string, turnId: number }[]} */
   const plan = [];
@@ -134,11 +155,11 @@ export function resumePlan({ archive, kept, on, notByItself = () => null, now = 
     if (!k.chainId || seen.has(k.chainId)) continue;
     if (archive.getTurns(k.chainId).at(-1)?.id !== k.turnId) continue;
     seen.add(k.chainId);
-    const team = archive.getChain(k.chainId);
-    if (team?.kind === "team") {
+    const chain = archive.getChain(k.chainId);
+    const held = heldAtRestart(chain, flowGoesOn, k.chainId);
+    if (held) {
       const cut = archive.getTurn(k.turnId)?.meta?.cut;
-      const flows = !!team.meta?.beside?.flow;
-      archive.mergeTurnMeta(k.turnId, { cut: { ...(cut || { run: k.run, at: now, rounds: 0, tools: k.tools, logged: 0 }), resume: { held: flows ? FLOW_WAITS : TEAM_WAITS } } });
+      archive.mergeTurnMeta(k.turnId, { cut: { ...(cut || { run: k.run, at: now, rounds: 0, tools: k.tools, logged: 0 }), resume: { held } } });
       continue;
     }
     if (!on) continue;

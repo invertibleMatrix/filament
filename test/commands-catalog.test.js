@@ -2,25 +2,7 @@
 // the markdown docs/COMMANDS.md is generated from.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { commandCatalog, commandsMarkdown } from "../src/app/commands/registry.js";
-
-// (fails before: yes — d-send's follow-up: `/team`'s own answer says chat since version 123, and its catalogue, which
-// the page's list of commands and docs/COMMANDS.md read, still said session)
-test("commands catalog: /team's group says chat, as its answer does; docs/COMMANDS.md is generated from it", () => {
-  const team = commandCatalog({ experimental: { teams: true } }).groups.find((g) => g.id === "team");
-  assert.match(team?.intro || "", /^Which team answers this chat's turns in the harness\. A team is a lead on the chat's model — it plans, briefs and checks — /);
-  assert.match(team?.intro || "", / Choosing one writes this chat's settings \(engine\.mode and engine\.team\), so it holds until you give the chat back\. /);
-  assert.deepEqual((team?.commands || []).map((c) => c.summary), [
-    "The teams — each one's lead in a sentence — which one leads this chat, and the model its workers run on.",
-    "Hand this chat's turns to a team from the next message on: its key or its name (`/team BugHunters`). Switching costs one fresh prompt cache, once.",
-    "Give the chat back: its turns go to your agent again.",
-  ]);
-  assert.doesNotMatch(JSON.stringify(team), /session/);
-  const docs = readFileSync(new URL("../docs/COMMANDS.md", import.meta.url), "utf8");
-  assert.ok(docs.includes("\nWhich team answers this chat's turns in the harness. A team is a lead on the chat's model — "), "docs/COMMANDS.md regenerated");
-  for (const row of ["| `/team` | `/team` · `/team help` | api | The teams — each one's lead in a sentence — which one leads this chat, and the model its workers run on. |", "| `/team off` | `/team off` | api | Give the chat back: its turns go to your agent again. |"]) assert.ok(docs.includes(row), row);
-});
 
 // (fails before: yes — the owner's rules of 10-31: the catalogue still listed /turns, a command that chose how earlier
 // turns are sent, with its configured word, and /trim, which answered a client's compaction)

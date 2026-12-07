@@ -8,7 +8,6 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
-import { teamStore } from "./helpers/team.js";
 import { defaultConfig } from "../src/config.js";
 import { draftEngine, startAnatomy } from "../src/app/sessions/draft-start.js";
 import { harnessRunsLoop } from "../src/app/engine.js";
@@ -16,7 +15,6 @@ import { usableWindow } from "../src/app/sessions/compaction.js";
 import { estimateTokens } from "../src/core/tokens.js";
 import { recallToolDef } from "../src/app/memory-tools.js";
 import { PROMPT } from "../src/app/agent/prompt.js";
-import { TEAMS_OFF_WHY } from "../src/core/teams-on.js";
 
 const AGENTS = "Always run the tests before you say a change is done.\nNever push to main.\n".repeat(6);
 
@@ -195,12 +193,12 @@ describe("the board's answer: POST /api/sessions/draft-start", () => {
     const ev = (await (await shim.api(`/api/runs/${encodeURIComponent(String(r.headers.get("x-filament-request-id")))}/events?limit=500`)).json()).events || [];
     assert.equal(ev.find((/** @type {any} */ e) => e.type === "window")?.fixed, d.loopFixed);
     const sent = up.received.find((c) => c.kind === "anthropic");
-    // The Space, then the team tool (team_v2_plan §5.5), the flow tool (HarnessV4_OneAgent_Plan OA3) and the thread tool (th3): last of the
+    // The Space, then the flow tool (HarnessV4_OneAgent_Plan OA3) and the thread tool (th3): last of the
     // loop's own, so the tools before them keep their bytes; report after them while the graph is on, for a task
     // started as the agent's fork (the owner's words of 10-26); the web's and the browser after it, on in a new chat
     // (HarnessV4_AgentTools_Plan AT-D1); the skill tool, where skills are listed (HarnessV4_SpacesPlugins_Plan B4); the
     // recall tool memory adds last, on every request of the chat.
-    assert.deepEqual((sent?.body?.tools || []).slice(-12).map((/** @type {any} */ t) => t.name), ["space", "team", "flow", "thread", "report", "web_fetch", "web_search", "browser", "come_back", "secret", "skill", "filament_recall"]);
+    assert.deepEqual((sent?.body?.tools || []).slice(-11).map((/** @type {any} */ t) => t.name), ["space", "flow", "thread", "report", "web_fetch", "web_search", "browser", "come_back", "secret", "skill", "filament_recall"]);
     assert.ok(d.tools.offered.includes("skill"), "the board names it as the turn sends it");
   });
 });
@@ -250,8 +248,7 @@ describe("which engine a name reaches (NT-D8)", () => {
     // own instruction files (`instrDoc`); every other chat's is the document itself.
     assert.match(turn, /const instrDoc = fenced && doc\?\.instructions\?\.userFiles\?\.length \? \{ \.\.\.doc, instructions: \{ \.\.\.doc\.instructions, userFiles: \[\] \} \} : doc;/);
     // What the prompt is written from is kept (`sysInput`): a switch to another model the turn takes writes it again.
-    assert.match(turn, /const leadSaid = \(models\) => \(leadTeam \? \{ name: leadTeam\.name, persona: leadTeam\.persona, members: leadTeam\.members, models, readOnly: !!leadTeam\.readOnly, held: !leadTeam\.readOnly && fixedMode === "read-only" \} : null\);/);
-    assert.match(turn, /const sysInput = \{ cfg, doc: forked \? null : instrDoc, root, readerModel, off, web, mcp: mcpLine, host, lead: leadSaid\(leadModels\), requestSystem: sysText, environment: envSaid, model: promptModel, window: loopWindow, graph: graphOn, asks: asks\.length > 0, supervise: superviseOn, noTools: wordsOnly, added: wordsOnly \? \[\] : added\.folders, browser: browserOn, skillSet: forked \? null : skillsBase, hooksSaid: startSaid, instructionsKept \};/);
+    assert.match(turn, /const sysInput = \{ cfg, doc: forked \? null : instrDoc, root, readerModel, off, web, mcp: mcpLine, host, requestSystem: sysText, environment: envSaid, model: promptModel, window: loopWindow, graph: graphOn, asks: asks\.length > 0, noTools: wordsOnly, added: wordsOnly \? \[\] : added\.folders, browser: browserOn, skillSet: forked \? null : skillsBase, hooksSaid: startSaid, instructionsKept, metaParallel \};/);
     assert.match(turn, /const sys = loopSystem\(sysInput\);/, "the loop assembles its prompt through loopSystem");
     assert.match(turn, /const fullSystem = forked \? forked\.system : sys\.text;/);
   });
@@ -260,8 +257,6 @@ describe("which engine a name reaches (NT-D8)", () => {
 describe("startAnatomy, unit by unit", () => {
   const cfgOf = (/** @type {(c: any) => void} */ f = () => {}) => {
     const c = defaultConfig();
-    // Settings › Experimental's Teams switch on: these say who runs a session where a team may; off is said by name.
-    c.experimental = { ...c.experimental, teams: true };
     c.upstreams = [
       { id: "api", name: "api", type: "anthropic", baseUrl: "http://127.0.0.1:9", apiKey: "s", enabled: true },
       { id: "cli", name: "cli", type: "acp", command: "agent", enabled: true },
@@ -280,63 +275,6 @@ describe("startAnatomy, unit by unit", () => {
   };
   const cwd = tmpdir();
   const memOf = (/** @type {any} */ a) => a.parts.find((/** @type {any} */ p) => p.id === "memory");
-
-  // (fails before: yes — step 6: the answer said nothing of who may run the session before its first message)
-  test("who runs the session (AG-173): the teams there are, the one that leads and how its orders go out; why no team can lead, by draftEngine's own rules; a team the start names that is none", () => {
-    const teams = teamStore();
-    teams.create({ name: "Docs", lead: "product", members: [{ tag: "builder", line: "Plain words." }] });
-    const eff = { model: { name: "brain-model" } };
-    const of = (/** @type {any} */ e = eff, cfg = cfgOf()) => startAnatomy({ cfg, eff: e, cwd, projectId: "p1", memory: null, teams });
-    const plain = of().who;
-    assert.deepEqual(plain.teams.map((t) => [t.key, t.shipped, t.lead.tag, t.members.map((m) => m.tag).join(" ")]), [
-      ["builders", true, "buildlead", "scout builder tester reviewer"],
-      ["bughunters", true, "huntlead", "hunter checker"],
-      ["docs", false, "product", "builder"],
-    ]);
-    assert.deepEqual(plain.teams.at(-1), {
-      key: "docs", name: "Docs", line: "Is it worth building, its smallest version, and where it lives on the page", shipped: false, check: null,
-      lead: { tag: "product", name: "Product" }, members: [{ tag: "builder", name: "Builder", may: "edit", place: "builder" }],
-      leadModel: null, leadModels: [], readOnly: false, models: [],
-    }, "a team as the page lists it: no persona, no member's words; its lead's models, first choice first (the owner's 10-19 list)");
-    assert.deepEqual({ ...plain, teams: null }, { teams: null, asked: false, team: null, off: null, problem: null });
-    // A team the start names leads: by its key or its name as written; a coding agent leads as itself (case 33). A team
-    // mode an older Filament saved changes nothing.
-    const led = of({ ...eff, engine: { mode: "team", team: "Docs", teamMode: "validate" } });
-    assert.deepEqual([led.engine.kind, led.who.asked, led.who.team, "mode" in led.who, led.who.off, led.who.problem], ["team", true, "docs", false, null, null]);
-    // (fails before: yes — the owner's of 11-17) Settings › Experimental's Teams switch off: no team is listed or leads,
-    // and `off` says why, never that the team named is none.
-    const alone = of({ ...eff, engine: { mode: "team", team: "Docs" } }, cfgOf((c) => { c.experimental.teams = false; }));
-    assert.deepEqual([alone.engine.kind, alone.who.teams, alone.who.asked, alone.who.team, alone.who.off, alone.who.problem], ["loop", [], true, null, TEAMS_OFF_WHY, null]);
-    const coder = of({ model: { name: "coder-one" }, engine: { mode: "team", team: "builders" } });
-    assert.deepEqual([coder.engine.kind, coder.who.team, coder.who.off], ["agent", "builders", null]);
-    // Why no team can lead (case 32), each where draftEngine itself gives none.
-    const NOT_RUN = "Filament's agent loop does not run brain-model, and a team works on it";
-    const AGENT_OFF = "the agent tool is off for this chat (the Tools card), and a lead launches its workers with it";
-    const upOff = cfgOf((c) => { c.upstreams[0].enabled = false; });
-    const asks = { mode: "team", team: "docs" };
-    /** @type {[any, any, string][]} */
-    const cases = [
-      [{}, cfgOf(), "no model chosen yet"],
-      [{ model: { name: "nothing-routes" } }, cfgOf(), 'no route matches "nothing-routes" — add one on the Routes page'],
-      [eff, upOff, NOT_RUN],
-      [{ ...eff, loop: { tools: { agent: false } } }, cfgOf(), AGENT_OFF],
-      [{ model: { name: "coder-one" }, loop: { tools: { agent: false } } }, cfgOf(), AGENT_OFF],
-    ];
-    for (const [e, cfg, why] of cases) {
-      assert.deepEqual([of(e, cfg).who.off, of(e, cfg).who.asked], [why, false], why);
-      const asked = of({ ...e, engine: asks }, cfg);
-      assert.deepEqual([asked.engine.team, asked.who.asked, asked.who.team, asked.who.off, asked.who.problem], [undefined, true, null, why, null], `asked: ${why}`);
-    }
-    // Where nothing is said to be off, any team named leads: the row's second choice never offers what cannot be.
-    for (const e of [eff, { model: { name: "agent/brain-model" } }, { model: { name: "coder-one" } }])
-      for (const t of plain.teams) assert.equal(of({ ...e, engine: { mode: "team", team: t.key } }).who.team, t.key, `${e.model.name} · ${t.key}`);
-    // A team the start names that is none; a start that asks for a team and names none.
-    assert.deepEqual({ ...of({ ...eff, engine: { mode: "team", team: "gone" } }).who, teams: null },
-      { teams: null, asked: true, team: null, off: null, problem: 'it names the team "gone", and there is no such team' });
-    assert.equal(of({ ...eff, engine: { mode: "team" } }).who.problem, "it names no team");
-    // With no team store the list is empty, and the agent itself runs it.
-    assert.deepEqual(startAnatomy({ cfg: cfgOf(), eff, cwd, projectId: "p1", memory: null }).who, { teams: [], asked: false, team: null, off: null, problem: null });
-  });
 
   test("memory's share (NT-D5): a ceiling only when memory is on, ready and on autopilot — the briefing plus a first message's recall (the turn block's own room)", () => {
     const eff = { model: { name: "brain-model" } };
@@ -378,15 +316,14 @@ describe("startAnatomy, unit by unit", () => {
   });
 
   // (fails before: yes — the owner's look of 10-24: the board said none of Filament's switches reach a coding agent,
-  // while the browser, pictures, artifacts, the Space, teams and flows ride its MCP server on the chat's own switches)
+  // while the browser, pictures, artifacts, the Space and flows ride its MCP server on the chat's own switches)
   test("a coding agent's draft: what Filament hands it on the chat's own switches, and whose hands do its files", () => {
     const coder = (/** @type {any} */ eff, cfg = cfgOf(), projectId = "p1") => startAnatomy({ cfg, eff: { model: { name: "coder-one" }, ...eff }, cwd, projectId, memory: null }).tools;
     const all = coder({ plugins: { browser: true } });
-    assert.deepEqual([all.adds, all.hands], [["browser", "show_visual", "artifact", "space", "team", "flow", "thread", "come_back", "secret"], "own"]);
-    assert.deepEqual(coder({ plugins: { browser: true } }, cfgOf((c) => { c.experimental.teams = false; })).adds, ["browser", "show_visual", "artifact", "space", "flow", "thread", "come_back", "secret"], "(fails before: yes) no team tool while Settings › Experimental's Teams switch is off");
-    assert.deepEqual(coder({ plugins: { browser: true }, loop: { tools: { show_visual: false, team: false, browser: false, secret: false } } }).adds, ["artifact", "space", "flow", "thread", "come_back"], "each on its own switch");
-    assert.deepEqual(coder({}).adds, ["show_visual", "artifact", "space", "team", "flow", "thread", "come_back", "secret"], "the browser on its plugin's switch");
-    assert.deepEqual(coder({}, cfgOf(), "none").adds, ["show_visual", "artifact", "team", "flow", "thread", "come_back", "secret"], "no project, no Space");
+    assert.deepEqual([all.adds, all.hands], [["browser", "show_visual", "artifact", "space", "flow", "thread", "come_back", "secret"], "own"]);
+    assert.deepEqual(coder({ plugins: { browser: true }, loop: { tools: { show_visual: false, browser: false, secret: false } } }).adds, ["artifact", "space", "flow", "thread", "come_back"], "each on its own switch");
+    assert.deepEqual(coder({}).adds, ["show_visual", "artifact", "space", "flow", "thread", "come_back", "secret"], "the browser on its plugin's switch");
+    assert.deepEqual(coder({}, cfgOf(), "none").adds, ["show_visual", "artifact", "flow", "thread", "come_back", "secret"], "no project, no Space");
     const native = cfgOf((c) => { c.upstreams[1] = { ...c.upstreams[1], id: "claude-code", acp: { command: "claude-agent-acp", clientBridge: "native" } }; c.routes[1].upstream = "claude-code"; });
     assert.equal(coder({}, native).hands, "native", "Claude Code switches its own off for Filament's");
     const cannot = cfgOf((c) => { c.upstreams[1] = { ...c.upstreams[1], acp: { clientBridge: "native" } }; });

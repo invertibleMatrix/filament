@@ -198,7 +198,7 @@ describe("a coding agent's call (case 13)", () => {
   test("the same door over MCP; the guide and a routine through `with` answer the same", async () => {
     const store = createSpaceStore({ dir: null, now: () => T });
     const tools = createAgentTools({
-      memory: null, memoryToolsOn: () => false, graphs: () => null, turns: { get: () => null }, subagents: () => null, membersOf: () => null,
+      memory: null, memoryToolsOn: () => false, graphs: () => null, turns: { get: () => null }, subagents: () => null,
       space: { store, projectOf: (c) => (c === "c1" ? "p1" : null), nameOf: () => "Release", on: () => true, modelOf: () => "agent/brain-model" },
     });
     const ctx = /** @type {any} */ ({ cwd: "/r", chain: "c1" });

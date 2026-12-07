@@ -51,19 +51,19 @@ describe("the loop's knobs from the session document (HarnessV2 P3)", () => {
     assert.deepEqual(disabledTools({ plan: false, bash: false, read: true, nope: false }), ["bash", "plan"]);
     const base = toolSetFor({ delegateRead: false });
     const off = toolSetFor({ delegateRead: false, disabled: ["bash", "plan"] });
-    assert.deepEqual(base.map((t) => t.name), ["read", "write", "edit", "bash", "bash_background", "bash_output", "bash_kill", ...PS, "grep", "glob", "lsp", "ask", "plan", "agent", "wait", "envelope", "visual_guide", "show_visual", "artifact", "space", "team", "flow", "thread"]);
-    assert.deepEqual(off.map((t) => t.name), ["read", "write", "edit", "bash_background", "bash_output", "bash_kill", ...PS, "grep", "glob", "lsp", "ask", "agent", "wait", "envelope", "visual_guide", "show_visual", "artifact", "space", "team", "flow", "thread"]);
+    assert.deepEqual(base.map((t) => t.name), ["read", "write", "edit", "bash", "bash_background", "bash_output", "bash_kill", ...PS, "grep", "glob", "lsp", "ask", "plan", "agent", "wait", "envelope", "visual_guide", "show_visual", "artifact", "space", "flow", "thread"]);
+    assert.deepEqual(off.map((t) => t.name), ["read", "write", "edit", "bash_background", "bash_output", "bash_kill", ...PS, "grep", "glob", "lsp", "ask", "agent", "wait", "envelope", "visual_guide", "show_visual", "artifact", "space", "flow", "thread"]);
     assert.equal(toolSetFor({ delegateRead: false, disabled: ["plan", "bash"] }), off, "same choice, same frozen array");
     assert.equal(toolSetFor({ delegateRead: false, disabled: [] }), base, "no switches: the pre-Phase-3 set");
     assert.ok(Object.isFrozen(off));
     // Every mode offers every hand — read-only included; the gate refuses, the list never shrinks, so a mid-task
     // mode flip changes nothing the provider cached.
-    assert.deepEqual(toolSetFor({ delegateRead: true, disabled: ["delegate_read", "ask"] }).map((t) => t.name), ["read", "write", "edit", "bash", "bash_background", "bash_output", "bash_kill", ...PS, "grep", "glob", "lsp", "plan", "agent", "wait", "envelope", "visual_guide", "show_visual", "artifact", "space", "team", "flow", "thread"]);
+    assert.deepEqual(toolSetFor({ delegateRead: true, disabled: ["delegate_read", "ask"] }).map((t) => t.name), ["read", "write", "edit", "bash", "bash_background", "bash_output", "bash_kill", ...PS, "grep", "glob", "lsp", "plan", "agent", "wait", "envelope", "visual_guide", "show_visual", "artifact", "space", "flow", "thread"]);
     // Visuals switched off (HarnessV4_Visuals_Plan E16, VC-9) take their guide with them; with artifacts (HarnessV4_
-    // Artifacts_Plan E18, AFC-5), the Space (proposal_ux §4.14), the team tool (team_v2_plan §5.5), the flow tool
+    // Artifacts_Plan E18, AFC-5), the Space (proposal_ux §4.14), the flow tool
     // (HarnessV4_OneAgent_Plan OA3) and the thread tool (th3) off too, the set before E16.
-    assert.deepEqual(toolSetFor({ delegateRead: false, disabled: ["show_visual"] }).map((t) => t.name), ["read", "write", "edit", "bash", "bash_background", "bash_output", "bash_kill", ...PS, "grep", "glob", "lsp", "ask", "plan", "agent", "wait", "envelope", "artifact", "space", "team", "flow", "thread"]);
-    assert.deepEqual(toolSetFor({ delegateRead: false, disabled: ["show_visual", "artifact", "space", "team", "flow", "thread"] }).map((t) => t.name), ["read", "write", "edit", "bash", "bash_background", "bash_output", "bash_kill", ...PS, "grep", "glob", "lsp", "ask", "plan", "agent", "wait", "envelope"]);
+    assert.deepEqual(toolSetFor({ delegateRead: false, disabled: ["show_visual"] }).map((t) => t.name), ["read", "write", "edit", "bash", "bash_background", "bash_output", "bash_kill", ...PS, "grep", "glob", "lsp", "ask", "plan", "agent", "wait", "envelope", "artifact", "space", "flow", "thread"]);
+    assert.deepEqual(toolSetFor({ delegateRead: false, disabled: ["show_visual", "artifact", "space", "flow", "thread"] }).map((t) => t.name), ["read", "write", "edit", "bash", "bash_background", "bash_output", "bash_kill", ...PS, "grep", "glob", "lsp", "ask", "plan", "agent", "wait", "envelope"]);
   });
   test("systemPromptFor: nothing switched off = the old bytes; hands off named in one line; plan/ask sentences go with their tools", () => {
     const before = systemPromptFor({ root: "R", delegateRead: false });
@@ -525,8 +525,9 @@ describe("the agent loop", () => {
     // round — round 1, with small.txt, goes first. 15,000 until the Space's tool rode from the first message (TV2-D7),
     // 16,000 until its drafts (HarnessV4_Space_Plan S5c), 16,500 until its repro (S7), 17,000 until the agent tool's
     // stop (ag-stop: the request with nothing left to fold came to ≈17,034 tokens), 17,500 until the tools outgrew it
-    // (version 126's failed it, its turn never ending) and the agent tools' attach (version 127: ≈17,696).
-    await setWindow(18000);
+    // (version 126's failed it, its turn never ending) and the agent tools' attach (version 127: ≈17,696), 18,000 until
+    // the agent tool's check and reason (the plan's p3, worker checks: ≈18,021).
+    await setWindow(18500);
     try {
       const r = await ask({ max_tokens: 8000, messages: [{ role: "user", content: "read small.txt, then big.txt over and over" }] });
       assert.equal(r.status, 200);
@@ -569,7 +570,8 @@ describe("the agent loop", () => {
       await expectOk(r);
       return Number((await eventsOf(r.headers.get("x-filament-request-id"))).find((e) => e.type === "round-start")?.context) || 0;
     };
-    const WINDOW = 20000;
+    // 20,000 until the agent tool's check and reason (the plan's p3, worker checks) took the prompt and tools to ≈12,097.
+    const WINDOW = 21000;
     await setWindow(WINDOW);
     try {
       const bare = await startOf("x");
@@ -976,8 +978,9 @@ describe("the agent loop", () => {
     // Space's tool rode in every project's chat from its first message (team_v2_plan TV2-D7); 39,000 until its drafts
     // (HarnessV4_Space_Plan S5c); 39,500 until its repro (S7); 40,000, under 100 short, until the checklist's task and
     // the tools' words of version 120; 40,500 until the shell tools' sentence on the filtered environment (version 123);
-    // 41,000 until the agent tools' attach (version 127).
-    const WINDOW = 41500;
+    // 41,000 until the agent tools' attach (version 127); 41,500 until the agent tool's check and reason (the plan's p3,
+    // worker checks).
+    const WINDOW = 42000;
     await setWindow(WINDOW);
     try {
       const r = await ask({ messages: [{ role: "user", content: "read spam.txt over and over, then finish" }] });

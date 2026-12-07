@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  captureTaskWork, letGoOfCopies, isBigRepo, openTaskWorktree, pruneTaskWorktrees, releaseTaskWorktree, reviveTaskWorktree, taskRefs, taskWorkSoFar, taskWorktreePath, widenTaskWorktree,
+  captureTaskWork, letGoOfCopies, isBigRepo, openTaskWorktree, pruneTaskWorktrees, releaseTaskWorktree, reviveTaskWorktree, taskRefs, taskWorktreePath, widenTaskWorktree,
 } from "../src/adapters/git/worktree.js";
 import { bigRepo, BIG_ENTRIES, conePatterns, indexEntries, readCone } from "../src/adapters/git/sparse.js";
 import { runCli } from "../src/cli/main.js";
@@ -81,7 +81,7 @@ test("a sparse copy holds the session folder and the paths it is given, the top'
   await releaseTaskWorktree(wt, "free");
 });
 
-test("its capture and its work so far keep the files outside the cone; a crash's orphan keeps them too", async () => {
+test("its capture keeps the files outside the cone; a crash's orphan keeps them too", async () => {
   const dir = repo();
   const before = sharedConfig(dir);
   const id = "sa_sparse02";
@@ -92,9 +92,6 @@ test("its capture and its work so far keep the files outside the cone; a crash's
   // A command that wrote where the cone does not reach: its file is taken, its folder's others kept.
   mkdirSync(join(wt.dest, "tools", "e"), { recursive: true });
   writeFileSync(join(wt.dest, "tools", "e", "run.js"), "run, by a command\n");
-  const so = await taskWorkSoFar(wt, { id });
-  assert.ok(so.ok, !so.ok ? so.error : "");
-  assert.deepEqual(so.files.map((f) => `${f.status} ${f.path}`), ["M pkg/a/index.js", "M tools/e/run.js"]);
   const cap = await captureTaskWork(wt, { id });
   assert.ok(cap.ok, !cap.ok ? cap.error : "");
   assert.deepEqual(cap.files.map((f) => `${f.status} ${f.path}`), ["M pkg/a/index.js", "M tools/e/run.js"]);

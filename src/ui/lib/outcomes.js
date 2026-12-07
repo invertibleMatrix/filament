@@ -10,18 +10,20 @@ export const OUTCOME_WINDOWS = Object.freeze([
   { value: "90", label: "90 days" },
   { value: "365", label: "Year" },
 ]);
-/** The kinds a reader picks: every kind, or one (the route's `kind`); `noun` names what it shows. */
+/**
+ * The kinds a reader picks: every kind, or one (the route's `kind`); `noun` names what it shows. A team worker's runs
+ * of the year they are kept are said under All: Teams went (the plan's p8), and no run is one since.
+ */
 export const OUTCOME_FILTERS = Object.freeze([
   { value: "", label: "All", noun: "work" },
   { value: "turn", label: "Turns", noun: "turns" },
   { value: "subagent", label: "Agents", noun: "agent runs" },
-  { value: "worker", label: "Team workers", noun: "team worker runs" },
 ]);
 /**
  * The words for no outcomes: what, where, over which window. @param {{ days: string, kind: string, everywhere: boolean }} o
  */
 export const noOutcomesWords = ({ days, kind, everywhere }) =>
-  `No finished ${OUTCOME_FILTERS.find((f) => f.value === kind)?.noun || "work"} ${everywhere ? "anywhere" : "here"} in the last ${(OUTCOME_WINDOWS.find((w) => w.value === days)?.label || `${days} days`).toLowerCase()}. A turn's outcome is kept when it ends, an agent's or a team worker's when its run does.`;
+  `No finished ${OUTCOME_FILTERS.find((f) => f.value === kind)?.noun || "work"} ${everywhere ? "anywhere" : "here"} in the last ${(OUTCOME_WINDOWS.find((w) => w.value === days)?.label || `${days} days`).toLowerCase()}. A turn's outcome is kept when it ends, an agent's when its run does.`;
 /** A group's runs as they are named: one, many. */
 const KIND = /** @type {Record<string, [string, string]>} */ (Object.freeze({ turn: ["turn", "turns"], subagent: ["agent run", "agent runs"], worker: ["team worker run", "team worker runs"] }));
 /** What a run did, as its line says it, in the server's order (`DID`). */

@@ -14,7 +14,7 @@ import { SIDE_LINE_LEAST, SIDE_LINE_MOST } from "../src/core/schema.js";
 import { sideLineMostNow, sideLineMostOf, sideLineOf } from "../src/app/sessions/compaction.js";
 import { validateConfig } from "../src/services/config/store.js";
 import { defaultConfig } from "../src/config.js";
-import { heldTime } from "./helpers/team.js";
+import { heldTime } from "./helpers/registry.js";
 
 const root = tmpdir();
 /** @param {any[]} content @param {string | null} [id] */
@@ -143,7 +143,7 @@ test("a graph task's sub-agent: its brief is its whole task, and its end — wit
       // no name on them, so the turn's record could not tell its own files from its helper's).
       // How it ended, for the watchers (the plan of 11-11).
       ended: { exchange: 0, description: "t3: Fix the parser", ok: true, status: "done", report: "Reported.", helper: false },
-      task: { id: "t3", review: false, exchange: 0, toolCalls: 0, roundIds: ["run-1"], launchedBy: "turn-1", unread: [], agent: r.id, status: "done", stoppedBy: null, error: null, report: REPORT, words: "Reported.", files: [], shared: true, wrote: true, workError: null, ran: [{ command: "npm test", exit: 1 }, { command: "Get-Item x", exit: null }, { command: "npm test", exit: 0 }], calls: ["Run npm test (failed)", "Run rm -rf / (failed)", "Run Get-Item x (failed)", "Write src/parse.js", "Run npm test", `Edit ${LEX}`, `Write ${OUTSIDE}`, "Write src/nope.js (failed)"], written: ["src/parse.js", "src/lex.js", OUTSIDE], writes: { by: r.id, paths: [join(root, "src", "parse.js"), LEX, OUTSIDE], command: true }, spentUsd: 0.5, ms: 0, cut: false, check: null, provider: null },
+      task: { id: "t3", review: false, exchange: 0, toolCalls: 0, roundIds: ["run-1"], launchedBy: "turn-1", agent: r.id, status: "done", stoppedBy: null, error: null, report: REPORT, words: "Reported.", files: [], shared: true, wrote: true, workError: null, ran: [{ command: "npm test", exit: 1 }, { command: "Get-Item x", exit: null }, { command: "npm test", exit: 0 }], calls: ["Run npm test (failed)", "Run rm -rf / (failed)", "Run Get-Item x (failed)", "Write src/parse.js", "Run npm test", `Edit ${LEX}`, `Write ${OUTSIDE}`, "Write src/nope.js (failed)"], written: ["src/parse.js", "src/lex.js", OUTSIDE], writes: { by: r.id, paths: [join(root, "src", "parse.js"), LEX, OUTSIDE], command: true }, spentUsd: 0.5, ms: 0, cut: false, check: null, provider: null },
     },
   );
   assert.deepEqual([door.inbox.take(), registry.queued("c1"), registry.detail(r.id)?.exchanges[0].delivery, registry.slots("c1")], [[], 0, "task", 2], "nothing reached the agent: the runner tells it");
@@ -466,7 +466,7 @@ test("a graph task under the session's agent runs on the planner's own model, wh
 
 // (fails before: yes — the owner's words of 10-26: a graph task's sub-agent was never a fork, so its work began on a fresh
 // conversation from its brief, and none of it read the planner's prefix from the provider's cache)
-test("a graph task the runner starts as a fork runs on the planner's conversation, tools and model, told it is the graph's and to report; a team's worker never is one", async () => {
+test("a graph task the runner starts as a fork runs on the planner's conversation, tools and model, told it is the graph's and to report", async () => {
   /** @type {any[]} */
   const hosts = [];
   const { registry } = scripted(async ({ id }) => {
@@ -493,9 +493,6 @@ test("a graph task the runner starts as a fork runs on the planner's conversatio
   assert.match(told, /end it with the report tool/);
   assert.match(told, /THE BRIEF OF t1/);
   assert.equal(host.task?.id, "t1", "its host knows it does a task: it is asked for its report");
-  // A team's worker starts from its brief, a fork asked or not.
-  const worker = registry.launch(TASK("t2", { view: "fork", team: { key: "architect", name: "Architect", role: "builder", line: "", members: [] } }));
-  assert.match(worker.ok ? "" : worker.error, /^a worker cannot be a fork: it starts from its brief/);
   door.close();
 });
 

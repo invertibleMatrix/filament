@@ -24,12 +24,11 @@ import { WAKE_SETTLE_MS } from "../src/app/sessions/wake.js";
 test("a harness chat's own coding agent is offered come_back; its call sets the chat's come-back while the chat's switch is on", async () => {
   let on = true;
   const memory = /** @type {any} */ ({ archive: { metaOf: (/** @type {string} */ chain) => (chain === "c-theirs" ? { agentDevice: "d1" } : {}) } });
-  const tools = createAgentTools({ memory, memoryToolsOn: () => false, graphs: () => null, turns: { get: () => null }, subagents: () => null, membersOf: () => null, comeBackOn: () => on });
+  const tools = createAgentTools({ memory, memoryToolsOn: () => false, graphs: () => null, turns: { get: () => null }, subagents: () => null, comeBackOn: () => on });
   const ctx = (/** @type {any} */ extra) => /** @type {any} */ ({ cwd: "/w", upstream: "u", turn: null, graph: false, chain: "c-mine", launch: true, ...extra });
   const at = (/** @type {any} */ extra) => tools.list(ctx(extra)).find((t) => t.name === COME_BACK) || null;
   assert.ok(at({}), "the chat's own agent");
   assert.equal(at({ by: { id: "sa_00000001", exchange: 1 } }), null, "a sub-agent: its run ends with its report");
-  assert.equal(at({ team: true }), null, "a team's lead");
   assert.equal(at({ launch: false }), null, "no chat's own agent");
   assert.equal(at({ chain: "c-theirs" }), null, "a chat of another machine's agents");
   assert.deepEqual(await tools.call(COME_BACK, { seconds: 7200, note: "x" }, ctx({ by: { id: "sa_00000001", exchange: 1 } })), { text: COME_BACK_OFF, isError: true }, "a sub-agent's call");
@@ -49,15 +48,13 @@ test("a harness chat's own coding agent is offered come_back; its call sets the 
 });
 
 // (fails before: yes — its Claude Code kept CronCreate and ScheduleWakeup, whose wakes ended with its process)
-test("its Claude Code is opened without its own timers wherever Filament's server serves a chat's agent or a sub-agent; a lead keeps them", () => {
+test("its Claude Code is opened without its own timers wherever Filament's server serves a chat's agent or a sub-agent", () => {
   /** @param {Record<string, any>} want @param {boolean} [http] */
   const plan = (want, http = true) =>
     planToolset(/** @type {any} */ ({ relay: false, acp: {}, upstream: { id: "claude" }, proc: { initResult: { agentCapabilities: { mcpCapabilities: { http } } } }, profile: { rawMessages: true }, turn: { bridge: "prompts" }, fullBridge: false, cwd: "/w", mcpBase: "http://127.0.0.1:9", memoryWanted: false, existingToken: null, notes: [], ...want }));
   const off = (/** @type {any} */ p) => p.sessionMeta._meta?.claudeCode?.options?.disallowedTools;
   assert.deepEqual(CLAUDE_OWN_WAKES, ["CronCreate", "CronDelete", "CronList", "ScheduleWakeup"]);
   assert.deepEqual(off(plan({ launchWanted: "agent" })), ["Agent", "Task", ...CLAUDE_OWN_WAKES], "the chat's own agent");
-  assert.deepEqual(off(plan({ teamWanted: true })), ["Agent", "Task"], "a team's lead keeps its own: no come_back stands in for them");
-  assert.deepEqual(off(plan({ teamWanted: true, launchWanted: "agent" })), ["Agent", "Task"], "a lead offered Filament's agent tool too");
   assert.deepEqual(off(plan({ turn: { bridge: "prompts", toolsAt: { chain: "c1", by: { id: "sa_00000001", exchange: 1 } } } })), ["Agent", "Task", ...CLAUDE_OWN_WAKES, ...CLAUDE_OWN_ASK], "a sub-agent, without its question to the person too (k4)");
   assert.equal(off(plan({ launchWanted: "agent" }, false)), undefined, "no server of Filament's, no come_back: its own stay");
   assert.equal(off(plan({ memoryWanted: true })), undefined, "a session no chat's agent or sub-agent holds");

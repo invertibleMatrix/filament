@@ -126,13 +126,12 @@ describe("come_back: set, replaced, dropped, and told when its time comes", () =
 
 describe("where come_back is offered", () => {
   // (fails before: yes)
-  test("a harness chat's own agent alone, last of its set but the secret's card that rides with it; never a lead's; a fork is refused in words", () => {
+  test("a harness chat's own agent alone, last of its set but the secret's card that rides with it; a fork is refused in words", () => {
     const on = loopToolArgs({ comeBack: true });
     assert.deepEqual(on.slice(-2).map((t) => t.name), [COME_BACK, SECRET], "the secret's card rides on the same seat, after it (t-secret-card)");
     assert.deepEqual(loopToolArgs({ comeBack: true, disabled: [SECRET] }).at(-1).name, COME_BACK, "last where the chat's switch takes the card off");
     assert.ok(!loopToolArgs({}).some((t) => t.name === COME_BACK), "a set without it is the bytes it always was");
     assert.deepEqual(on.slice(0, -2), loopToolArgs({}));
-    assert.ok(!loopToolArgs({ lead: true, comeBack: true }).some((t) => t.name === COME_BACK));
     assert.ok(!loopToolArgs({ comeBack: true, disabled: [COME_BACK] }).some((t) => t.name === COME_BACK), "the chat's switch takes it off");
     assert.ok(isLoopTool(COME_BACK));
     assert.match(FORK_REFUSALS[COME_BACK], /^Not run: coming back to this chat later is the main agent's to set/);

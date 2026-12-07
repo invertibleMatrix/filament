@@ -25,8 +25,8 @@ description: Every page of Filament's Settings (the gear at the left bar's foot)
 6. A change that lets agents do more (a looser mode, a root folder, a way in) is refused from a shell while the
    desktop app runs: it is the person's press on the page. A key is never a word on a command line: typed as stars,
    or piped in (`filament keys set <id> key --key-stdin`).
-7. What Filament keeps across chats is not in Settings but in the **Library** (the left bar's foot): Agents and
-   teams, Skills, Memory, Plugins & Connectors, Artifacts, and **Accounts & limits** (every coding agent's plan).
+7. What Filament keeps across chats is not in Settings but in the **Library** (the left bar's foot): Agents, Skills,
+   Memory, Plugins & Connectors, Artifacts, and **Accounts & limits** (every coding agent's plan).
 
 ## Basics (this browser)
 
@@ -138,8 +138,8 @@ A chat's tool switches (`loop.tools`, a map of tool names: **Ask for secrets** i
 | **Steps before it says where things stand** | `agentLoop.quietSteps`: replies in a row with no words to the person before Filament asks the agent where things stand (5; 0 never) |
 | **Variables passed to commands** | `agentLoop.envPass` |
 | **Where they edit** | `agentLoop.subagents.workspace`: Auto, Patch, Worktree, Session folder |
-| **How soon they compact** | The way to where it is set: Library › Agents and teams, under **Every sub-agent** |
-| Library › Agents and teams › **Sub-agents compact by** | `agentLoop.subagents.lineMost`: the most a sub-agent's context holds before it compacts, in thousands of tokens on the page (400K; 20K or more; **No ceiling**, 0: 85% of its model's window alone). A sub-agent takes it as it starts and keeps it: a change holds for those started after it |
+| **How soon they compact** | The way to where it is set: Library › Agents, under **Every sub-agent** |
+| Library › Agents › **Sub-agents compact by** | `agentLoop.subagents.lineMost`: the most a sub-agent's context holds before it compacts, in thousands of tokens on the page (400K; 20K or more; **No ceiling**, 0: 85% of its model's window alone). A sub-agent takes it as it starts and keeps it: a change holds for those started after it |
 | The web hands | `agentLoop.web.searchProvider`, `agentLoop.web.searchApiKey` (sealed), `agentLoop.web.searchEndpoint`, `agentLoop.web.allowPrivate` |
 | **Go on after a restart** | `sessions.resumeAfterRestart` |
 | **Check in on an idle agent after (minutes)** | `sessions.idleWakeMinutes` (0 off) |
@@ -161,7 +161,6 @@ A chat's tool switches (`loop.tools`, a map of tool names: **Ask for secrets** i
 | **Weigh your messages aside** | `loop.steerFork` |
 | **Use memory** | `filament memory on\|off` |
 | **Cursor through its SDK** | `experimental.cursorSdk` |
-| **Teams** | `experimental.teams` |
 | About › **Version**, **Updates**, **Running for**, **Restart Filament**, **Open the console**, **Records** | |
 
 The console (About › **Open the console**) holds the rest: Settings › Server (`server.maxBodyBytes`), Observability
@@ -203,7 +202,7 @@ outside it, is refused), the Prompts page (`agentLoop.systemPrompt`), Rules, Rou
 - **"Compact earlier."** Context › **Your line**, or that chat's context ring.
 - **"Bring back the welcome tour's card."** The left bar's card stays until its **Don't show again**:
   `filament settings set ui.welcome.card true` brings it back. `/welcome` opens the tour itself.
-- **"Let sub-agents run longer before they compact."** Library › Agents and teams › **Sub-agents compact by**, or
+- **"Let sub-agents run longer before they compact."** Library › Agents › **Sub-agents compact by**, or
   `filament settings set agentLoop.subagents.lineMost 600000` (0: no ceiling). A chat's line never moves a sub-agent's;
   one already running keeps the line it started with.
 - **"My setting did not take in this chat."** The chat chose its own: `/settings <path>` says where its value comes

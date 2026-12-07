@@ -11,11 +11,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fakeUpstream, anthropicReply, startApp } from "./helpers/app.js";
 import { until } from "./helpers/wait.js";
-import { CHANGE_SOURCES, changeSource, changesView, heldInChange, snapshotChangesView } from "../src/app/sessions/changes-view.js";
+import { CHANGE_SOURCES, changeSource, changesView, snapshotChangesView } from "../src/app/sessions/changes-view.js";
 import { isRev } from "../src/adapters/git/changes.js";
 import { bundleSnapshot } from "../src/adapters/git/send.js";
-import { openTaskWorktree, releaseTaskWorktree, taskWorkSoFar } from "../src/adapters/git/worktree.js";
-import { patchWords } from "../src/app/agent/looks.js";
 import { snapshotTree } from "../src/adapters/git/snapshot.js";
 import { parseSubagentCommand } from "../src/app/commands/parse.js";
 import { createSubagentRegistry } from "../src/app/agent/subagents.js";
@@ -294,29 +292,6 @@ describe("what holds a secret is in no patch", () => {
     holds(since, copied);
   });
 
-  // (fails before: yes — show_changes handed the lead a worker's whole diff, a secret's file it made among it)
-  test("a worker's change its lead reads: what holds a secret is left out of its diff, named with why", async () => {
-    const id = "sa_5ec2e701";
-    const o = await openTaskWorktree(repo("filament-chg-worker-"), { id });
-    assert.ok(o.ok, !o.ok ? o.error : "");
-    const { wt } = o;
-    try {
-      writeFileSync(join(wt.dest, "a.txt"), "one\ntwo\n");
-      writeFileSync(join(wt.dest, ".env"), "TOKEN=from-env\n");
-      mkdirSync(join(wt.dest, "notes"));
-      writeFileSync(join(wt.dest, "notes", "deploy.txt"), KEY);
-      const so = await taskWorkSoFar(wt, { id, held: heldInChange });
-      assert.ok(so.ok, !so.ok ? so.error : "");
-      assert.deepEqual(so.held, [{ path: ".env", why: NAMED }, { path: "notes/deploy.txt", why: KEYED }]);
-      const text = patchWords({ id, role: "builder" }, so);
-      for (const secret of ["from-env", "KEYBODY", "PRIVATE KEY"]) assert.ok(!text.includes(secret), `${secret} — in:\n${text}`);
-      assert.ok(text.includes("+++ b/a.txt") && text.includes("+two"), text);
-      assert.ok(text.endsWith(`\n(Filament: 2 files held back for the secrets they hold, none of their lines shown here: .env (${NAMED}); notes/deploy.txt (${KEYED}).)`), text);
-    } finally {
-      await releaseTaskWorktree(wt, "free");
-    }
-  });
-
   /**
    * Keys under names that say nothing, committed in `dir` and tagged `keys`: a cloud's service account as JSON, a key in
    * a text file. @param {string} dir
@@ -364,25 +339,6 @@ describe("what holds a secret is in no patch", () => {
     if (b.dir) made.push(b.dir);
     holdsOld(await snapshotChangesView({ repo: b.repo, head: b.head, commit: b.commit, left: b.left }));
     holdsOld(await changesView({ source: "since:keys", folder: dir, turn: 0, rounds: null, snapshot: { repo: b.repo, head: b.head, commit: b.commit, left: b.left } }));
-  });
-
-  // (fails before: yes — as above, for show_changes: a worker's change was read at its head alone)
-  test("a worker's change its lead reads: a key it deletes or blanks is left out of its diff, read at its base", async () => {
-    const id = "sa_5ec2e702";
-    const main = repo("filament-chg-oldkey-worker-");
-    keysIn(main);
-    const o = await openTaskWorktree(main, { id });
-    assert.ok(o.ok, !o.ok ? o.error : "");
-    const { wt } = o;
-    try {
-      takeKeysOut(wt.dest);
-      const so = await taskWorkSoFar(wt, { id, held: heldInChange });
-      assert.ok(so.ok, !so.ok ? so.error : "");
-      assert.deepEqual(so.held, [{ path: "config/app.json", why: KEYED }, { path: "notes/deploy.txt", why: KEYED }]);
-      holdsOld({ text: patchWords({ id, role: "builder" }, so) });
-    } finally {
-      await releaseTaskWorktree(wt, "free");
-    }
   });
 });
 

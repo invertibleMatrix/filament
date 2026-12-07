@@ -13,6 +13,7 @@ import { SKILL_TOOL, agentSkillFolders, loadSkills, skillsForAgent } from "./ski
 import { DOOR_TOOL } from "../../core/mcp-door.js";
 import { MCP_RESOURCES_TOOL } from "./mcp-resources.js";
 import { LOOP_TOOL_NAMES, mcpServerProblem } from "../../services/session-settings.js";
+import { RETIRED_TOOLS } from "../../core/legacy-teams.js";
 import { loadOf } from "../../services/mcp-servers.js";
 import { buildAgentTools, loadsWhole } from "../agent-tools.js";
 import { CODER_GRAPH_TEXT } from "../agent-context.js";
@@ -34,22 +35,21 @@ import { withoutPlugins } from "../agent-plugins.js";
 let built = null;
 /**
  * The build's own words and tools, every one a chat of the loop may be sent: the prompt and the tools with everything
- * on, read-only, and a lead's. Moves only where a release changed what the model reads — a release that changed
+ * on, and read-only. Moves only where a release changed what the model reads — a release that changed
  * nothing of it asks nothing. Parallelize tasks is weighed on (11-09), as Filament's commit trailer is (11-10, as it
  * ships): a release that rewords its line moves the print, and the switch itself is in no print, so a flip asks nothing.
  */
 export function buildPrint() {
   if (built) return built;
   const web = { fetch: true, search: true };
-  const all = { delegateRead: true, web, recall: true, graph: true, report: true, supervise: true, browser: true, craft: true, comeBack: true, machines: true };
+  const all = { delegateRead: true, web, recall: true, graph: true, report: true, browser: true, craft: true, comeBack: true, machines: true };
   const said = [
     PROMPT_VERSION,
     loopToolArgs(all),
-    loopToolArgs({ ...all, lead: true, members: [] }),
     DOOR_TOOL,
     MCP_RESOURCES_TOOL,
     SKILL_TOOL,
-    systemPromptFor({ root: "/", delegateRead: true, web, graph: true, asks: true, supervise: true, browser: true, attended: true, parallel: true, trailer: true }),
+    systemPromptFor({ root: "/", delegateRead: true, web, graph: true, asks: true, browser: true, attended: true, parallel: true, trailer: true }),
     systemPromptFor({ root: "/", delegateRead: true, web, graph: true, readOnly: true }),
   ];
   built = sha(JSON.stringify(said));
@@ -172,7 +172,8 @@ export function printChanges(was, now) {
   // kept before k18, is no flip of the person's.
   const agents = Array.isArray(was.opens) && Array.isArray(now.opens);
   const weighedBoth = agents ? (Array.isArray(was.weighs) && Array.isArray(now.weighs) ? (/** @type {string} */ n) => !!was.weighs?.includes(n) && !!now.weighs?.includes(n) : () => false) : () => true;
-  const [wasOff, nowOff] = (agents ? [was.opens ?? [], now.opens ?? []] : [was.off, now.off]).map((l) => l.filter(weighedBoth));
+  // A tool that is gone (core/legacy-teams.js `RETIRED_TOOLS`), kept off in an older print, moved nothing.
+  const [wasOff, nowOff] = (agents ? [was.opens ?? [], now.opens ?? []] : [was.off, now.off]).map((l) => l.filter((n) => weighedBoth(n) && !RETIRED_TOOLS.includes(n)));
   const offNow = nowOff.filter((n) => !wasOff.includes(n));
   const onNow = wasOff.filter((n) => !nowOff.includes(n));
   if (offNow.length) out.push(`tools switched off: ${listed(offNow)}`);

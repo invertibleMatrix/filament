@@ -1,8 +1,7 @@
 // @ts-check
 // The agent loop's toolset and its permission gate. The hands come from hands.js byte for byte; `ask`, `plan`,
 // `agent`, `wait` and `delegate_read` are the loop's own, with `visual_guide` and `show_visual` (visuals.js) and
-// `artifact` (artifacts.js), and a team's lead (HarnessV3-AtHome P2) has its own `agent`,
-// `worker` and `wait`. Every offered set is a frozen module constant chosen once per configuration
+// `artifact` (artifacts.js). Every offered set is a frozen module constant chosen once per configuration
 // (whether delegated reads are available, the session's switches) — never by the permission mode, which the gate
 // enforces at call time — so the tool bytes never drift between ticks or turns; a tool array that changes is the
 // classic silent prompt-cache killer.
@@ -17,14 +16,12 @@ import { MCP_DOOR } from "../../core/mcp-door.js";
 import { SKILL_TOOL_NAME } from "./skills.js";
 import { recallToolDef } from "../memory-tools.js";
 import { clip, durationWords } from "../../core/text.js";
-import { COMMAND, LEAD_ACTIONS, MAX_ITEMS, PLAN_DEPTHS, READS_ACTIONS, REPORT_STATUSES, TASK_ACTIONS, TASK_BY, asMeant } from "../../core/task-graph.js";
+import { COMMAND, MAX_ITEMS, PLAN_DEPTHS, REPORT_STATUSES, TASK_ACTIONS, TASK_BY, asMeant } from "../../core/task-graph.js";
 import { redactAndCap, redactSecrets } from "../../core/redact.js";
-import { SHIPPED_MEMBERS } from "../../core/roster.js";
 import { SUBAGENT_VIEWS } from "../../services/session-settings.js";
 import { SUBAGENT_EFFORTS } from "../../core/schema.js";
 import { OWN_WORKERS, SHIPPED_CARDS } from "../../services/agent-cards.js";
-import { TOOL_TEXT, TEAM_TEXT, PERMISSION_MODES, LEAD_HANDS } from "./prompt.js";
-import { SHIPPED_ROSTER_WORDS, rosterKey, rosterWords } from "./roster-words.js";
+import { TOOL_TEXT, PERMISSION_MODES } from "./prompt.js";
 import { commandSegments, describeRule, denialText, grammarOf, ruleFor, rulesFrom, searchesOf, uncoverable } from "./rules.js";
 import { CHECK_MAX } from "./grants.js";
 import { capPatch, lineDiff, unifiedPatch } from "../acp-render.js";
@@ -34,8 +31,7 @@ import { SHOW_VISUAL, SHOW_VISUAL_TOOL, VISUAL_GUIDE, VISUAL_GUIDE_TOOL } from "
 import { ARTIFACT, ARTIFACT_TOOL } from "./artifacts.js";
 import { SPACE, SPACE_TOOL } from "./space.js";
 import { draftWhere, spaceFields } from "../../core/space.js";
-import { besideAction } from "../../core/beside.js";
-import { BESIDE_TEAM, BESIDE_TOOL } from "./beside-tool.js";
+import { besideAction } from "../../core/chat-records.js";
 import { FLOW_NAME, FLOW_TOOL } from "./flow-tool.js";
 import { THREAD, THREAD_TOOL, THREAD_TOOL_THERE } from "./thread-tool.js";
 import { CRAFT_NAME, CRAFT_TOOL } from "./craft-tool.js";
@@ -198,22 +194,16 @@ export function checklistOf(input) {
 const CODER_ACTIONS =
   "add: new tasks, with goal when the add starts a graph. start: tasks whose needs are done, as work on each begins; several at once only where sub-agents or commands work them meanwhile. pause: leave a running task with a checkpoint, handed back whole when you start it again. done: a finished task, with summary, and evidence where it has acceptance and no check. change: fields of tasks not yet finished, or the goal. drop: tasks, with the reason. close: the graph, with its outcome. show: the graph, or one task. keep: a note, files or a picture kept on disk behind a task or the graph, so a compaction loses none; forget takes them away. read: what is kept: a note or a text file in parts, an image as an image. find: the lines of the tasks and of what is kept behind them that hold every word. offer: a card asking the person whether to plan first; then end your reply. parallel: two or more ready tasks you judge truly independent, suggested to the person on a card whose Accept starts each on a sub-agent.";
 /**
- * The task graph's tool (HarnessV3-TaskGraph), offered to the session's own agent or its team's lead, in the words of
- * whoever plans (`crew`): the agent's tasks name who does each — the agent, a sub-agent or an explorer —
- * with its goal and steps, and a send-back its note and whether a new worker takes it (G2, HarnessV3-FailurePoints §6);
- * a team's lead's name its worker's role, a writer's may ask for a review, and a failed one's change may merge as it
- * stands (G3). A coding agent's (`solo`, HarnessV3-ACP AC4-5) are all its own: who does a task, its goal and steps,
- * and a send-back's note are none of its fields. `reads`: the agent reads along with its graph's sub-agents
- * (HarnessV3-TaskGraph-v2 TG2-D20), and has `note`: a line to the one working on a task now. `team`: a lead plans,
- * and a task's `by` is one of its team's members, by tag, in the words written for them (roster-words.js) — a team
- * no member of which reviews has no `review` field. Under the agent and a lead alike a task may be Filament's own (V2-3):
+ * The task graph's tool (HarnessV3-TaskGraph), offered to the session's own agent: its tasks name who does each — the
+ * agent, a sub-agent or an explorer — with its goal and steps, and a send-back its note and whether a new worker takes
+ * it (G2, HarnessV3-FailurePoints §6). A coding agent's (`solo`, HarnessV3-ACP AC4-5) are all its own: who does a task, its goal and steps,
+ * and a send-back's note are none of its fields. A task may be Filament's own (V2-3):
  * by command, with its run and items — never a coding agent's. Under every planner a task may name the open thread of
  * memory it finishes (HarnessV4_GraphThreads E28): its done closes it; and the Hunter whose finding it takes up
  * (`found_by`, 11-02): it hangs off the task the hunt was fired from.
- * @param {string} description @param {{ tags: readonly string[], words: Readonly<import("./roster-words.js").RosterWords> } | null} team
- * @param {boolean} [solo] @param {boolean} [reads]
+ * @param {string} description @param {boolean} [solo]
  */
-const tasksTool = (description, team, solo = false, reads = false) => {
+const tasksTool = (description, solo = false) => {
   return Object.freeze({
     name: "tasks",
     description,
@@ -221,9 +211,9 @@ const tasksTool = (description, team, solo = false, reads = false) => {
       type: "object",
       required: ["action"],
       properties: {
-        // A coding agent's actions are said here, where it picks one (the owner's tool plan of 11-08), and a lead's
-        // (version 140: its tool text whole was past what Grok Build keeps of one); the agent's tool text says them.
-        action: { type: "string", enum: [...(team ? LEAD_ACTIONS : reads ? READS_ACTIONS : TASK_ACTIONS)], ...(solo ? { description: CODER_ACTIONS } : team ? { description: TOOL_TEXT.leadActions } : {}) },
+        // A coding agent's actions are said here, where it picks one (the owner's tool plan of 11-08); the agent's tool
+        // text says them.
+        action: { type: "string", enum: [...TASK_ACTIONS], ...(solo ? { description: CODER_ACTIONS } : {}) },
         goal: { type: "string", description: "add: what the work is for, in a sentence; required when the add starts a graph. change: the goal restated." },
         tasks: {
           type: "array",
@@ -240,9 +230,7 @@ const tasksTool = (description, team, solo = false, reads = false) => {
                 items: { type: "string" },
                 description: solo
                   ? "The files or globs it changes, relative to the working folder. Two tasks that could run at once may write the same file."
-                  : team
-                    ? "The files or globs it changes, relative to the working folder: a forecast. Tasks that could run at once may share a file, and the one that lands second merges three-way at its apply."
-                    : "The files or globs it changes, relative to the working folder.",
+                  : "The files or globs it changes, relative to the working folder.",
               },
               // An add's new task's (g1): the existing tasks that need it from now, checked with the add as one graph.
               needed_by: { type: "array", items: { type: "string" }, description: "add: the ids of existing tasks that then need this new one." },
@@ -253,22 +241,13 @@ const tasksTool = (description, team, solo = false, reads = false) => {
                 maxItems: 5,
                 description: solo
                   ? "One to five commands that prove it done; Filament runs them in a copy of the folder once you mark it done, so done means they passed. [] takes it away."
-                  : team
-                    ? "One to five commands that prove it done, which Filament runs itself in its worker's worktree once it reports, before its change goes in. Only for a worker that changes files; [] takes it away."
-                    : "One to five commands that prove it done, which Filament runs itself: a sub-agent's in its worktree once it reports, before its change goes in; yours in a copy of your folder once you mark it done. Only for a task whose change is kept (yours or a sub-agent's); [] takes it away.",
+                  : "One to five commands that prove it done, which Filament runs itself: a sub-agent's in its worktree once it reports, before its change goes in; yours in a copy of your folder once you mark it done. Only for a task whose change is kept (yours or a sub-agent's); [] takes it away.",
               },
               ...(solo
                 ? {
                     // Its own task's brief, should the person run it side by side (FabeleHelper's of 11-10).
                     goal: { type: "string", description: "What must be true when it is done: with steps, the brief of a sub-agent should it run side by side." },
                     steps: { type: "array", items: { type: "string" }, description: "What to do, in order: one step per item, at most 20. A task you suggest to run side by side (parallel) needs them." },
-                  }
-                : team
-                ? {
-                    by: { type: "string", enum: [...team.tags, COMMAND], description: `${team.words.byField} Or command: Filament runs the task's run itself (no model, no worker) once for each item, several at once, in copies of the folder, once its needs are done; for mechanical work such as a mutation pass, test shards, a typecheck or builds. It is done when every run passed; its end names each run that did not pass, with the end of its output.` },
-                    goal: { type: "string", description: "What must be true when it is done." },
-                    steps: { type: "array", items: { type: "string" }, description: "What to do, in order: one step per item, at most 20." },
-                    ...(team.words.reviewTaskField ? { review: { type: "boolean", description: team.words.reviewTaskField } } : {}),
                   }
                 : {
                     by: { type: "string", enum: [...TASK_BY, COMMAND], description: "Who does it: you (the default), a sub-agent (it changes the files in writes), an explorer (it reads and reports, with no tests and no builds, and names no writes), or command: Filament runs its run itself (no model) once for each item, several at once; for mechanical work such as a mutation pass, test shards, a typecheck or builds." },
@@ -283,21 +262,17 @@ const tasksTool = (description, team, solo = false, reads = false) => {
                   }),
               thread: { type: "string", description: "The open memory thread this task finishes, by its id (i98): once the task is done, Filament closes the thread with the task's summary. \"\" takes it away." },
               found_by: { type: "string", description: "The bug hunt whose finding this task takes up, by the id its report gives (sa_4ff20533): the task then needs the task the hunt was sent from, and the Plan page marks it as that hunt's finding. \"\" takes the mark away." },
-              // A step's sub-task (the owner's plan mode of 11-06): the agent's and a coding agent's, never a lead's.
-              ...(team ? {} : { under: { type: "string", description: "The step this task is a sub-task of, by its id (one level): it starts after the step's needs; the step takes no check and is done once its sub-tasks are. Lay out steps first, then add each step's sub-tasks as you reach it. \"\" takes it out." } }),
+              // A step's sub-task (the owner's plan mode of 11-06): the agent's and a coding agent's.
+              under: { type: "string", description: "The step this task is a sub-task of, by its id (one level): it starts after the step's needs; the step takes no check and is done once its sub-tasks are. Lay out steps first, then add each step's sub-tasks as you reach it. \"\" takes it out." },
             },
           },
         },
-        ids: { type: "array", items: { type: "string" }, description: solo ? "start: tasks whose needs are done, as work on each begins (several at once only where sub-agents or commands work them meanwhile), or done ones to reopen. drop: the tasks; one another needs loses that need. parallel: the ready tasks you suggest to run at once." : team ? "start, drop: the tasks." : "start, drop, parallel: the tasks." },
-        id: { type: "string", description: solo ? "pause: the running task you leave on purpose. done: the task that is done. show: one task whole (left out: the graph). keep, read: the task it is kept behind (left out: the graph itself). find: the one task to look in (left out: all)." : `${team ?"merge: the failed task whose change goes in as it stands. done: the task that is done. show: one task whole (leave it out for the whole graph)." : reads ? "pause: your running task you leave on purpose. done: the task that is done. note: the task whose sub-agent reads your note. show: one task whole (leave it out for the whole graph)." : "pause: your running task you leave on purpose. done: the task that is done. show: one task whole (leave it out for the whole graph)."} keep, read: the task it is kept behind (leave it out for the graph itself). find: the one task to look in (leave it out for all).` },
+        ids: { type: "array", items: { type: "string" }, description: solo ? "start: tasks whose needs are done, as work on each begins (several at once only where sub-agents or commands work them meanwhile), or done ones to reopen. drop: the tasks; one another needs loses that need. parallel: the ready tasks you suggest to run at once." : "start, drop, parallel: the tasks." },
+        id: { type: "string", description: solo ? "pause: the running task you leave on purpose. done: the task that is done. show: one task whole (left out: the graph). keep, read: the task it is kept behind (left out: the graph itself). find: the one task to look in (left out: all)." : `pause: your running task you leave on purpose. done: the task that is done. show: one task whole (leave it out for the whole graph). keep, read: the task it is kept behind (leave it out for the graph itself). find: the one task to look in (leave it out for all).` },
         words: { type: "string", description: "find: what to look for; each line found holds every word and says where it is." },
         // A plan offered on a card under the reply (the owner's plan mode of 11-06): the agent's and a coding agent's.
-        ...(team
-          ? {}
-          : {
-              depth: { type: "string", enum: [...PLAN_DEPTHS], description: "offer: the plan you suggest: light (a few tasks, a line each), standard (each task with its needs, writes and check) or deep (the code mapped widely first, the ways weighed). The person chooses on the card." },
-              side_by_side: { type: "boolean", description: "offer: whether you suggest its tasks run in parallel, each on a sub-agent." },
-            }),
+        depth: { type: "string", enum: [...PLAN_DEPTHS], description: "offer: the plan you suggest: light (a few tasks, a line each), standard (each task with its needs, writes and check) or deep (the code mapped widely first, the ways weighed). The person chooses on the card." },
+        side_by_side: { type: "boolean", description: "offer: whether you suggest its tasks run in parallel, each on a sub-agent." },
         title: { type: "string", description: "keep: the note's title, which you read it back by; a note of the same title is replaced. read: a note's title or a file's name (left out: the list of what is kept)." },
         text: { type: "string", description: "keep: the note's words, whole, up to 200,000 characters." },
         files: { type: "array", items: { type: "string" }, maxItems: 20, description: "keep: paths of files to copy in (a screenshot, a document, any file up to 10 MB) from your folder or the folders you may work in." },
@@ -306,27 +281,22 @@ const tasksTool = (description, team, solo = false, reads = false) => {
         from: { type: "integer", minimum: 0, description: "read: where a long note's or text file's next part starts, as its last part said." },
         summary: { type: "string", description: "done: what was done, in a line or two." },
         evidence: { type: "string", description: "done: what shows its acceptance holds (a test's output, a command you ran, what you saw). Needed where the task has acceptance and no check." },
-        // A lead plans and pauses nothing of its own (E41 P1): its tasks are its workers'.
-        ...(team ? {} : { checkpoint: { type: "string", description: "pause: where the task stands (what is done, what is next, what to re-read on the way back), kept behind it and handed back whole when you start it again. Up to 200,000 characters." } }),
-        reason: { type: "string", description: team ? "drop: why the tasks go. close: the outcome, in a sentence. merge: why its change goes in as it stands." : "drop: why the tasks go. close: the outcome, in a sentence." },
+        checkpoint: { type: "string", description: "pause: where the task stands (what is done, what is next, what to re-read on the way back), kept behind it and handed back whole when you start it again. Up to 200,000 characters." },
+        reason: { type: "string", description: "drop: why the tasks go. close: the outcome, in a sentence." },
         ...(solo
           ? {}
           : {
-              note: { type: "string", description: team ? "start, sending a failed task back or starting one the developer stopped again: a note for its worker, what to do differently." : reads ? "note: your line to the sub-agent working on the task now: what to do instead, and why. start, sending a failed sub-agent's task back or starting one the developer stopped again: a note for its sub-agent, what to do differently." : "start, sending a failed sub-agent's task back or starting one the developer stopped again: a note for its sub-agent, what to do differently." },
-              fresh: { type: "boolean", description: team ? "start, sending a failed task back or starting one the developer stopped again: true for a new worker, which starts from the folder as it stands with the earlier try in its brief. Left out, the task's last worker goes on where it stopped, in its own conversation." : "start, sending a failed sub-agent's task back or starting one the developer stopped again: true for a new sub-agent, which starts from your folder as it stands with the earlier try in its brief. Left out, the task's last sub-agent goes on where it stopped, in its own conversation." },
+              note: { type: "string", description: "start, sending a failed sub-agent's task back or starting one the developer stopped again: a note for its sub-agent, what to do differently." },
+              fresh: { type: "boolean", description: "start, sending a failed sub-agent's task back or starting one the developer stopped again: true for a new sub-agent, which starts from your folder as it stands with the earlier try in its brief. Left out, the task's last sub-agent goes on where it stopped, in its own conversation." },
             }),
       },
     },
   });
 };
 /** The agent's tasks: who does each task, the agent or a sub-agent Filament starts (G2). */
-export const TASKS_TOOL = tasksTool(TOOL_TEXT.tasks, null);
-/** The agent's tasks when it reads along with its graph's sub-agents (V2-0c): `note` reaches the one working on a task. */
-export const TASKS_READS_TOOL = tasksTool(TOOL_TEXT.tasksReads, null, false, true);
-/** A team's lead's tasks: each names the member that does it, whose worker Filament starts (G3) — here the four that ship. */
-export const LEAD_TASKS_TOOL = tasksTool(TOOL_TEXT.leadTasks, { tags: SHIPPED_MEMBERS, words: SHIPPED_ROSTER_WORDS });
+export const TASKS_TOOL = tasksTool(TOOL_TEXT.tasks);
 /** A coding agent's tasks, over Filament's MCP server (HarnessV3-ACP AC4-5): all its own. */
-export const CODER_TASKS_TOOL = tasksTool(TOOL_TEXT.coderTasks, null, true);
+export const CODER_TASKS_TOOL = tasksTool(TOOL_TEXT.coderTasks, true);
 /** The report that ends a graph task's sub-agent (HarnessV3-TaskGraph G2-4) — a team's worker, a reviewer (G3) —
  *  offered to that sub-agent alone. */
 export const REPORT_TOOL = Object.freeze({
@@ -346,89 +316,6 @@ export const REPORT_TOOL = Object.freeze({
     },
   },
 });
-/**
- * A team's worker asks its lead (HarnessV3-TaskGraph-v2 TG2-D49, TG2-D58): offered to every team's worker, whether its
- * lead reads along or not. The call waits in place for the answer. `plan` carries its plan while its lead reviews it
- * (TG2-D50), three minutes at most: a call takes a question or a plan, so neither is required alone.
- */
-export const ASK_LEAD_TOOL = Object.freeze({
-  name: "ask_lead",
-  description: TOOL_TEXT.askLead,
-  input_schema: {
-    type: "object",
-    properties: {
-      question: { type: "string", description: "The choice your brief leaves open, or the problem you are stuck on: what you found or tried, and why it changes the result." },
-      options: { type: "array", minItems: 2, maxItems: 4, items: { type: "string" }, description: "The ways you see, your pick first: the one you go on with if no answer comes." },
-      plan: { type: "string", description: "Only while your lead reviews your plan: the plan itself (the files you will change, the steps in order, how you will prove it done), alone, without question or options. Your lead's go to it lets your changes and commands run." },
-    },
-  },
-});
-/** The same over Filament's MCP server, for a coding agent's worker: its call holds within its client's patience, and
- *  `ask` alone waits again for the question it names. */
-export const ASK_LEAD_OWN_TOOL = Object.freeze({
-  name: "ask_lead",
-  description: TOOL_TEXT.askLeadOwn,
-  input_schema: {
-    type: "object",
-    properties: {
-      ...ASK_LEAD_TOOL.input_schema.properties,
-      ask: { type: "integer", minimum: 1, description: "Alone: the number of a question you already asked, to go on waiting for its answer. Not the question's words." },
-    },
-  },
-});
-/** The most ways a question to the lead names, and the fewest that are a choice. */
-const LEAD_OPTIONS = Object.freeze({ min: 2, max: 4 });
-/**
- * An ask_lead call read the one way both seats read it (TG2-D49): a new question — its words and its options, the
- * worker's pick first — or its plan, alone (`plan`, TG2-D50: what its lead's go is for, the registry's to judge whether
- * one is under review), or, for a coding agent (`coder`), `ask` alone, the number of the question it waits on again.
- * What does not read is refused in the call's words.
- * @param {any} input @param {{ coder?: boolean }} [o]
- * @returns {{ ok: true, q: { question: string, options: string[], plan?: true }, n: null } | { ok: true, q: null, n: number } | { ok: false, error: string }}
- */
-export function leadQuestionOf(input, { coder = false } = {}) {
-  const question = typeof input?.question === "string" ? input.question.trim() : "";
-  const plan = typeof input?.plan === "string" ? input.plan.trim() : "";
-  if (coder && input?.ask != null) {
-    if (question || plan || input?.options != null) return { ok: false, error: "ask goes alone, to go on waiting for a question you asked — a new question takes question, a plan plan" };
-    return { ok: true, q: null, n: Math.floor(Number(input.ask)) || 0 };
-  }
-  if (plan) {
-    if (question || input?.options != null) return { ok: false, error: "plan goes alone: say an open question inside your plan, or ask it in a call of its own" };
-    return { ok: true, q: { question: plan, options: [], plan: true }, n: null };
-  }
-  if (!question) return { ok: false, error: "question is required: the choice or the problem, what you found or tried, and why it changes the result — or plan, your plan, while your lead reviews it" };
-  const said = input?.options;
-  if (said != null && (!Array.isArray(said) || said.length < LEAD_OPTIONS.min || said.length > LEAD_OPTIONS.max || said.some((o) => typeof o !== "string" || !o.trim())))
-    return { ok: false, error: "options must be a list of two to four non-empty strings, your pick first" };
-  return { ok: true, q: { question, options: (said || []).map((/** @type {string} */ o) => o.trim()) }, n: null };
-}
-/**
- * What a worker reads of its question to its lead (TG2-D49): its answer — its lead's, or the developer's — or, with
- * none, its lead's turn having ended (TG2-D58), its pick to go on with; for a coding agent whose call held as long as it
- * may, how long it has waited, and to call again. Its plan, sent while its lead reviews it (TG2-D50): a go lets it
- * change files and run commands, any other answer is a correction and they still wait, and no answer in 3 minutes lets
- * it go on with its plan. A question while its plan is still to come (`held`) says so after its answer, or after none:
- * its plan goes in plan.
- * @param {import("./subagents.js").LeadAnswer} r
- */
-export function leadAnswerWords(r) {
-  if (!r.ok) return r.error;
-  const whose = r.how === "answered" && r.by === "lead" ? "Your lead" : "The developer";
-  const toCome = r.how !== "later" && r.held ? " Your changes and commands still wait for your plan: send it with ask_lead's plan." : "";
-  if (r.how === "answered" && r.plan)
-    return `${whose} answered your plan (ask ${r.n}): "${r.text}". ${r.go ? "You may change files and run commands now." : `That is no go: your changes and commands still wait. Follow ${r.by === "lead" ? "its" : "their"} words, then send your plan again with ask_lead.`}`;
-  if (r.how === "answered") return `${whose} answered your question (ask ${r.n}): "${r.text}"${toCome ? `.${toCome}` : ""}`;
-  if (r.how === "later") return `No answer yet (ask ${r.n}, ${durationWords(r.waited)} ${r.plan ? "of 3 min" : "so far"}): call ask_lead again with ask ${r.n} alone to go on waiting — your lead's answer comes the moment it lands.`;
-  if (r.how === "none" && r.plan) return `No answer from your lead in 3 minutes (ask ${r.n}): go on with your plan — your changes and commands run now — and say in your report that your lead did not review it.`;
-  if (r.how === "none") return `Your lead's turn ended before it answered (ask ${r.n}): ${r.options.length ? `go on with your pick — ${r.options[0]} — and` : "go on with what you judge best, and"} say in your report that your lead did not answer.${toCome}`;
-  return "No answer: the turn is being stopped.";
-}
-/**
- * What a worker whose lead reviews its plan reads of a change or a command it asked for before its lead's go
- * (HarnessV3-TaskGraph-v2 TG2-D50): Filament's loop answers the call so, and a coding agent hears it as Filament's note.
- */
-export const PLAN_HELD = "Not run: your lead reviews your plan before you change anything — send it with ask_lead's plan; this runs once your lead answers go, or 3 minutes after your plan with no answer. Your reads run meanwhile.";
 /**
  * A saved agent a session names for its agent (services/agent-cards.js): its tag, its name, the line that says what it
  * is good for, what it may do, and the card it was copied from.
@@ -528,8 +415,6 @@ export const FORK_REFUSALS = Object.freeze({
   tasks: "Not run: the task graph is the main agent's. As its fork, keep your own steps and carry on with the task.",
   agent: "Not run: a sub-agent launches none of its own — do the work yourself.",
   wait: "Not run: a sub-agent launches none of its own, so it has nothing to wait for — carry on with the task.",
-  worker: "Not run: a sub-agent has no workers to follow up on — do the work yourself.",
-  [BESIDE_TEAM]: "Not run: the teams beside this chat are the main agent's to send. As its fork, carry on with the task.",
   [THREAD]: "Not run: threads of this chat are the main agent's to start. As its fork, carry on with the task.",
   [FLOW_NAME]: "Not run: a flow beside this chat is the main agent's to draw. As its fork, carry on with the task.",
   [CRAFT_NAME]: "Not run: the skill this chat crafts is the main agent's to write. As its fork, carry on with the task.",
@@ -548,9 +433,8 @@ export const FORK_REFUSALS = Object.freeze({
  * answers there.
  * @param {{ who: string, left: string, list: string, self?: string, first?: string, effortLeft?: string, bound?: boolean }} w
  *   whom a launch starts; what one that names no model runs on; whom the list is for; whose effort one that names none
- *   runs at last (the main agent's, or a lead's own); who of several serving a model runs it where the launch names
- *   none; and what effort one that names none runs at, where a seat says it in its own words (a coding agent's has no
- *   team)
+ *   runs at last (the main agent's, or a coding agent's own); who of several serving a model runs it where the launch names
+ *   none; and what effort one that names none runs at, where a seat says it in its own words
  */
 const modelFields = ({ who, left, list, self = "the main agent's", first = "the first of them, in the developer's order, that can run it now", effortLeft = "", bound = false }) =>
   Object.freeze({
@@ -567,7 +451,7 @@ const modelFields = ({ who, left, list, self = "the main agent's", first = "the 
     effort: {
       type: "string",
       enum: [...SUBAGENT_EFFORTS],
-      description: `How hard ${who} thinks: low to max (it runs at the highest level its model takes at or below the one named; the launch's answer says which), or model for its model's own default. Left out: ${effortLeft || `the one its team names, else the one set for that model in the list it runs from, else ${self} effort`}.${bound ? " Where the person set an effort on the list's rows, a launch here runs at it: leave effort out, as another is refused." : ""}`,
+      description: `How hard ${who} thinks: low to max (it runs at the highest level its model takes at or below the one named; the launch's answer says which), or model for its model's own default. Left out: ${effortLeft || `the one set for that model in the list it runs from, else ${self} effort`}.${bound ? " Where the person set an effort on the list's rows, a launch here runs at it: leave effort out, as another is refused." : ""}`,
     },
     list_models: {
       type: "boolean",
@@ -578,11 +462,6 @@ const modelFields = ({ who, left, list, self = "the main agent's", first = "the 
 const SUBAGENT_MODEL_FIELDS = modelFields({ who: "it", left: "this chat's models for its kind where it sets any, else its card's where its kind names them, else this chat's list for agents, which is the main agent's model where the chat sets none; of that one list, the first that can run and has room", list: "a sub-agent", bound: true });
 /** A coding agent's: what this chat or its card sets, its own model last, as the loop's main agent's (the owner's of 11-06). */
 const CODER_MODEL_FIELDS = modelFields({ who: "it", left: "what this chat sets for its kind on its Agents tab, else its card's models, else this chat's list for agents, which is your own model and account where it sets none", list: "a sub-agent", self: "your own", first: "the account you run on where it serves that model, else the first that can run it now", effortLeft: "what this chat sets for that model, else your own effort", bound: true });
-/** A lead's: a worker of its team. The brief's fields are not read for a list. */
-const WORKER_MODEL_FIELDS = (() => {
-  const f = modelFields({ who: "the worker", left: "its own where its team names one, else its team's models for its workers, else this chat's for its kind, else its card's, else your workers' list, which is your own model where none is set (as your instructions name them); of that one list, the first that can run and has room", list: "a worker", self: "your own", first: "your own account where you run on a coding agent's that serves it, else the first of them in the developer's order that can run it now" });
-  return Object.freeze({ ...f, list_models: { ...f.list_models, description: `${f.list_models.description} Nothing is launched, and the brief's fields are not read.` } });
-})();
 /**
  * A saved agent the developer's newest message names in plain words (the owner's 10-19 list: "the main agent spawns
  * these when asked in plain words"), by its name or tag: one field of the agent tool, the same bytes in every session —
@@ -604,6 +483,23 @@ const STOP_FIELD = Object.freeze({ type: "boolean", description: TOOL_TEXT.agent
  * no sub-agent, a file one only as a path). Both agent tools take it, in the same words.
  */
 const ATTACH_FIELD = Object.freeze({ type: "array", items: { type: "string" }, description: TOOL_TEXT.agentAttach });
+/**
+ * Commands Filament runs in an editing sub-agent's worktree once it reports, bouncing failures back up to twice before
+ * the caller hears. Shared by the loop's and a coding agent's agent tool (no em dashes or double hyphens).
+ */
+const CHECK_FIELD = Object.freeze({
+  type: "array",
+  items: { type: "string" },
+  minItems: 1,
+  maxItems: CHECK_MAX,
+  description:
+    "One to five commands that prove the task done, as they run in the sub-agent's worktree (npm test, node test/money.test.js). Only for a sub-agent that edits files. It may run them without asking, and Filament runs them itself once it reports: a failing check goes back to the sub-agent, twice at most, before you hear.",
+});
+/** Why a change whose check Filament saw fail is applied anyway. Shared by both agent tools. */
+const REASON_FIELD = Object.freeze({
+  type: "string",
+  description: "With apply_changes, for a change whose check Filament saw fail: why it goes in anyway.",
+});
 /**
  * What an apply does with the files where a sub-agent's change overlaps edits in the folder (the owner's of 11-09: an
  * apply that overlaps refused with no way on). Both agent tools take it, in the same words.
@@ -649,6 +545,7 @@ export const AGENT_TOOL = Object.freeze({
         description: "With agent_id: apply the changes that sub-agent made in its own git worktree to your folder, instead of a follow-up (no prompt needed). A file changed here meanwhile is merged with its change; where changes overlap, overlap says what happens, and left out nothing is applied and the result names the files. A task graph's sub-agent's work waits for this apply — Filament never writes it into your folder itself — and the tasks that need it wait too: the call answers once the change is in, and Filament's check of your folder with it reaches you as a message.",
       },
       overlap: OVERLAP_FIELD,
+      reason: REASON_FIELD,
       mark_applied: {
         type: "boolean",
         description: "With agent_id: say that sub-agent's changes are in your folder already — you brought them in yourself, as after an apply that was refused — so they no longer wait to be applied. Nothing is written; the developer sees the mark, and can undo it.",
@@ -664,6 +561,7 @@ export const AGENT_TOOL = Object.freeze({
         description: TOOL_TEXT.agentChanges,
       },
       attach: ATTACH_FIELD,
+      check: CHECK_FIELD,
       list_models: SUBAGENT_MODEL_FIELDS.list_models,
     },
   },
@@ -814,263 +712,6 @@ export const WEIGH_REFUSALS = Object.freeze({
   [ENVELOPE]: "Not run: you weigh the person's message while the agent works on undisturbed — what it should know goes in your final message's Letter: line, and no envelope is yours to open.",
 });
 
-/** A list of non-empty strings, as a brief carries its files, steps and what not to touch. @param {string} description */
-const textList = (description) => ({ type: "array", items: { type: "string" }, description });
-/**
- * A brief launched as two or three workers at once, the first whose check passes the lead's worker (HarnessV3-TaskGraph-v2
- * TG2-D53): the field of every lead's agent tool, in both seats.
- */
-export const ATTEMPTS_FIELD = Object.freeze({
-  type: "integer",
-  enum: Object.freeze([2, 3]),
-  description:
-    "2 or 3: that many workers take this brief at once, each in a worktree of its own, for a task worth trying more than once. Filament runs each one's check when it reports: the first that passes is your worker, and you hear its report alone; the others are stopped and their work dropped. If none passes, you hear each. Needs check; never with plan_review, nor for a worker that changes nothing. You do not read along with them.",
-});
-/**
- * The agent tool of a team's lead: a worker launched as one of its team's members (`role`, the member's tag) from a
- * brief's parts — never a bare prompt, never a fork. A team no member of which reviews has no `review` field.
- * @param {string} description @param {readonly string[]} tags @param {Readonly<import("./roster-words.js").RosterWords>} words
- */
-const teamAgentTool = (description, tags, words) =>
-  Object.freeze({
-    name: "agent",
-    description,
-    input_schema: {
-      type: "object",
-      required: ["role", "description", "goal", "steps", "acceptance"],
-      properties: {
-        role: {
-          type: "string",
-          enum: [...tags],
-          description: words.roleField,
-        },
-        description: { type: "string", description: "A short (3-5 word) description of the task, shown to the developer." },
-        model: WORKER_MODEL_FIELDS.model,
-        provider: WORKER_MODEL_FIELDS.provider,
-        effort: WORKER_MODEL_FIELDS.effort,
-        goal: { type: "string", description: "What must be true when the task is done, and why it matters." },
-        read_first: textList("The files or folders the worker reads before it plans, relative to the working folder: the code to imitate, the interfaces to keep."),
-        files: textList("The files the task is about, relative to the working folder."),
-        steps: { ...textList("What to do, in order: one step per item, naming files relative to the working folder (the worker may work in a copy of it)."), minItems: 1 },
-        acceptance: { type: "string", description: "The check that proves the task done: a command and its expected result, or what to look for." },
-        // Where no member changes files, none has a worktree to run commands in: no check, may_run nor attempts to
-        // give (a Bug Hunter's lead gave them to its hunters, and the five launches were refused, 10-19).
-        ...(words.check
-          ? {
-              check: {
-                ...textList("One to five commands that prove the task done, as they run in the worker's folder (npm test, node test/money.test.js). The worker may run them without asking, and Filament runs them itself once it reports: a failing check goes back to the worker, twice at most, before you hear."),
-                minItems: 1,
-                maxItems: CHECK_MAX,
-              },
-              may_run: textList("Other commands the worker may run in its own worktree without anyone's answer, each a command and its first words at least (npm run lint, npm run typecheck): the same followed by more words runs too. Never an install, nor a step that cannot be undone."),
-            }
-          : {}),
-        dont_touch: textList("What the worker must leave alone: files, folders, or things not to do."),
-        context: {
-          type: "string",
-          enum: Object.keys(SUBAGENT_VIEWS).filter((v) => v !== "fork"),
-          description: "What it sees of this session ahead of its brief, from its last compaction on. Left out: none, the brief alone (the default, and almost always right: a worker handed the conversation takes on its view of it, while one handed only its brief works apart from it, so put the facts it needs in the brief instead). Only for a task about the conversation itself: folded (every turn folded to its words, one line per tool call) or window (this session's context window as it stands, the running turn included). Only window includes the current turn's work.",
-        },
-        // Its plan reviewed before it changes anything (HarnessV3-TaskGraph-v2 TG2-D50): in every lead's tools, and
-        // refused at launch where the lead does not read along.
-        plan_review: {
-          type: "boolean",
-          description: "true: the worker reads and plans first, then sends you its plan with ask_lead, and its changes and commands wait for your go. Answer it with go: true to let it start, or with your corrections and no go. With no answer in 3 minutes it goes on with its plan. Only where you read along with your workers.",
-        },
-        ...(words.check ? { attempts: ATTEMPTS_FIELD } : {}),
-        ...(words.reviewField ? { review: { type: "string", description: words.reviewField } } : {}),
-        list_models: WORKER_MODEL_FIELDS.list_models,
-      },
-    },
-  });
-/** A lead's agent tool for the four members every shipped team has. */
-export const TEAM_AGENT_TOOL = teamAgentTool(TOOL_TEXT.teamAgent, SHIPPED_MEMBERS, SHIPPED_ROSTER_WORDS);
-/**
- * A team's lead's agent tool where the session names saved agents it may ask (HarnessV4_Tasks E15 step 3, L-52; one
- * kind of agent, OA1): the same tool, its role field taking their tags beside its members'. A question needs no steps
- * and no acceptance check, so only the role, the few words and the goal are required; a worker's brief is still checked
- * whole (team-tools.js `checkBrief`). Builder's and Reviewer's places are the session's agent's own, not a lead's; a tag
- * of one of its members is that member, launched with a brief, never asked.
- * `members`: the team's, where they are not the four that ship.
- * @param {readonly Askable[]} [named] @param {readonly Member[] | null} [members]
- */
-export function teamAgentToolFor(named = [], members = null) {
-  const base = leadToolsOf(members).agent;
-  const props = base.input_schema.properties;
-  const asks = launchKinds(named).named.filter((a) => !props.role.enum.includes(a.tag));
-  if (!asks.length) return base;
-  const key = `lead|${rosterMark(members)}|${askKey(asks)}`;
-  let tool = ASK_TOOLS.get(key);
-  if (!tool) {
-    tool = Object.freeze({
-      ...base,
-      description: `${base.description}\n\n${TOOL_TEXT.teamAgentAsk} ${askLines(asks)}`,
-      input_schema: {
-        ...base.input_schema,
-        required: ["role", "description", "goal"],
-        properties: {
-          ...props,
-          role: { ...props.role, enum: [...props.role.enum, ...asks.map((a) => a.tag)], description: `${props.role.description} Or a saved agent's tag, to ask it as its card says.` },
-          steps: { ...props.steps, description: `${props.steps.description} A worker's brief needs them.` },
-          acceptance: { ...props.acceptance, description: `${props.acceptance.description} A worker's brief needs it.` },
-        },
-      },
-    });
-    ASK_TOOLS.set(key, tool);
-  }
-  return tool;
-}
-/** What every lead's worker tool takes, in this order: the reads and the answers of each follow. */
-const WORKER_PROPERTIES = Object.freeze({
-  agent_id: { type: "string", description: "The worker's id, as its launch answered it." },
-  prompt: {
-    type: "string",
-    description: "To a running worker, your message: what to change, check or keep in mind, read at its next step. To one that reported, your follow-up: what to fix, what to do next, or what to answer; it keeps everything it already read and did.",
-  },
-  stop: { type: "boolean", description: "Stop a running worker now, with no prompt: its report so far arrives as a message." },
-  correction: { type: "boolean", description: "With prompt, to a worker that reported: its work fell short of its brief, and your prompt says what and what to do instead." },
-  apply_changes: {
-    type: "boolean",
-    description: "Instead of a follow-up (no prompt needed): apply the changes the worker made in its own git worktree to your folder. A file changed here meanwhile is merged with its change; if any change overlaps, nothing is applied and the result names the files, unless overlap sends it back. A task graph's worker's change waits for this apply, and the tasks that need it wait too: the call answers once the change is in, and Filament's check of the folder with it reaches you as a message.",
-  },
-  overlap: {
-    type: "string",
-    enum: ["send_back"],
-    description: "With apply_changes, where the worker's change overlaps edits in your folder, which otherwise stop the whole apply: send_back sends it back to redo its change on the folder as it stands, its report coming again as a message. A task graph's change takes it too, and goes back by itself, twice at most.",
-  },
-  reason: { type: "string", description: "With apply_changes, for a change whose check Filament saw fail: why it goes in anyway." },
-});
-/**
- * A team's lead reaches a worker it launched: a message to it or its stop while it runs; a follow-up, or the apply of its
- * changes, once it reported — and its answer to a question the worker asked it (HarnessV3-TaskGraph-v2 TG2-D58), which
- * reached it as a message with its number.
- */
-export const WORKER_TOOL = Object.freeze({
-  name: "worker",
-  description: TOOL_TEXT.worker,
-  input_schema: {
-    type: "object",
-    required: ["agent_id"],
-    properties: {
-      ...WORKER_PROPERTIES,
-      answer: { type: "string", description: "With ask, and nothing else, to a running worker that asked you a question: your answer, what to do and why." },
-      ask: { type: "integer", minimum: 1, description: "With answer: the number of the question you answer, as it came (ask 2)." },
-    },
-  },
-});
-/** A team's lead waits for its workers as the loop waits for its background sub-agents, in its own words. */
-export const TEAM_WAIT_TOOL = Object.freeze({ name: "wait", description: TOOL_TEXT.teamWait, input_schema: WAIT_TOOL.input_schema });
-/**
- * A lead that reads along answers a worker that waits for the developer's answer on a call (HarnessV3-TaskGraph-v2
- * TG2-D41), and a question the worker asked it (TG2-D49): its look shows the question, by the number its answer names
- * (TG2-D42).
- */
-const ANSWER_PROPERTY = Object.freeze({
-  type: "string",
-  description: "With ask (and allow or go where they fit, nothing else), to a running worker that waits: to its call, what to do; to its question to you, your answer; to its plan, your words on it.",
-});
-/** A lead's yes to its worker's waiting call, never read from its words (the owner's rule: nothing reads words for a yes). */
-const ALLOW_PROPERTY = Object.freeze({ type: "boolean", description: "With answer, to a worker's call that waits: true runs it. Left out, the call is not run, and the worker reads your answer." });
-/** A lead's go to its worker's plan (TG2-D50), never read from its words. */
-const GO_PROPERTY = Object.freeze({ type: "boolean", description: "With answer, to a worker's plan: true lets it change files and run commands. Left out, your answer is its corrections, and it sends its plan again." });
-const ASK_PROPERTY = Object.freeze({ type: "integer", minimum: 1, description: "With answer: the number of the question you answer, as your look shows it (ask 2)." });
-/** Who a lead that reads along reaches: one worker, or every worker of its running now (TG2-D46). */
-const ALL_PROPERTY = Object.freeze({ type: "string", description: "The worker's id, as its launch answered it, or all, with prompt alone: a message to every worker of yours running now." });
-/** The worker tool of a lead that reads along (HarnessV3-TaskGraph-v2 §12, TG2-D14 and D17): two reads of a running worker more, its answer, and one message to all. */
-export const WORKER_READS_TOOL = Object.freeze({
-  name: "worker",
-  description: TOOL_TEXT.workerReads,
-  input_schema: {
-    type: "object",
-    required: ["agent_id"],
-    properties: {
-      ...WORKER_PROPERTIES,
-      agent_id: ALL_PROPERTY,
-      show_trail: { type: "boolean", description: "With no prompt, a running worker's rounds whole: what it said and called. It replaces the trail of that worker you asked for before." },
-      from_round: { type: "integer", minimum: 1, description: "With show_trail: the round to start from. Left out, its first." },
-      show_changes: { type: "boolean", description: "With no prompt, what a worker has changed in its own git worktree, as a patch: so far while it runs, and once it reported the change that waits to be applied. It replaces the one of that worker you asked for before." },
-      answer: ANSWER_PROPERTY,
-      ask: ASK_PROPERTY,
-      allow: ALLOW_PROPERTY,
-      go: GO_PROPERTY,
-    },
-  },
-});
-/** Its wait: a look at its workers follows, in place of the watch. */
-export const TEAM_WAIT_READS_TOOL = Object.freeze({ name: "wait", description: TOOL_TEXT.teamWaitReads, input_schema: WAIT_TOOL.input_schema });
-/**
- * The same for a coding agent in the lead's seat (V2-0b, TG2-D28): its conversation is its own, so a trail or a patch it
- * asks for again replaces nothing, and a look reaches it in its wait's answer. Its agent compacts that conversation by
- * itself, so it has a third read: a worker's brief and its reports whole (`show_report`, HarnessV3-TaskGraph-v2 TG2-D56).
- */
-export const WORKER_READS_OWN_TOOL = Object.freeze({
-  name: "worker",
-  description: TOOL_TEXT.workerReadsOwn,
-  input_schema: {
-    type: "object",
-    required: ["agent_id"],
-    properties: {
-      ...WORKER_PROPERTIES,
-      agent_id: ALL_PROPERTY,
-      show_trail: { type: "boolean", description: "With no prompt, a running worker's rounds whole: what it said and called." },
-      from_round: { type: "integer", minimum: 1, description: "With show_trail: the round to start from. Left out, its first." },
-      show_changes: { type: "boolean", description: "With no prompt, what a worker has changed in its own git worktree, as a patch: so far while it runs, and once it reported the change that waits to be applied." },
-      answer: ANSWER_PROPERTY,
-      ask: ASK_PROPERTY,
-      allow: ALLOW_PROPERTY,
-      go: GO_PROPERTY,
-      show_report: { type: "boolean", description: "With no prompt, a worker's brief and its reports whole, each follow-up and its report too, and its change where one waits: the way back to what a compaction of your context left out." },
-    },
-  },
-});
-export const TEAM_WAIT_OWN_TOOL = Object.freeze({ name: "wait", description: TOOL_TEXT.teamWaitOwn, input_schema: WAIT_TOOL.input_schema });
-/** The wait of the session's agent that reads along with its graph's sub-agents (V2-0c): a look at them follows. */
-export const WAIT_READS_TOOL = Object.freeze({ name: "wait", description: TOOL_TEXT.waitReads, input_schema: WAIT_TOOL.input_schema });
-
-/** @typedef {import("../../core/roster.js").Member} Member */
-/**
- * A lead's tools that name its team's members, and its own tools with them in place: every hand (HarnessV4_Tasks
- * decision 9), then ask, plan, the team's agent, worker and wait — `readsOwn`, the same for a lead that reads along with its workers
- * (`engine.supervise`), whose worker and wait say so; `workerReadsOwn`, the worker of a coding agent that leads and
- * reads along (agent-tools.js lists it).
- * @typedef {{ agent: any, worker: any, workerReads: any, workerReadsOwn: any, tasks: any, own: readonly any[], readsOwn: readonly any[] }} LeadTools
- */
-/** The members a team's agent tool was written for — null for the four that ship. @type {WeakMap<object, readonly Member[] | null>} */
-const ROSTER_OF = new WeakMap();
-/** @type {Map<string, LeadTools>} */
-const LEAD_TOOLS = new Map();
-/**
- * A list of members as a short word, "" for the four that ship: what its frozen tools are kept under.
- * @param {readonly Member[] | null | undefined} members
- */
-const rosterMark = (members) => {
-  const key = members ? rosterKey(members) : "";
-  return key ? createHash("sha256").update(key).digest("hex").slice(0, 16) : "";
-};
-/**
- * The tools of the lead of a team with these members, frozen once per list: the four that ship have the module's own
- * constants, any other list the same tools in the words written from its cards (roster-words.js).
- * @param {readonly Member[] | null | undefined} members @returns {LeadTools}
- */
-export function leadToolsOf(members) {
-  const mark = rosterMark(members);
-  let t = LEAD_TOOLS.get(mark);
-  if (!t) {
-    const words = mark && members ? rosterWords(members) : SHIPPED_ROSTER_WORDS;
-    const worker = mark ? Object.freeze({ ...WORKER_TOOL, description: TEAM_TEXT.worker(words) }) : WORKER_TOOL;
-    const workerReads = mark ? Object.freeze({ ...WORKER_READS_TOOL, description: TEAM_TEXT.workerReads(words) }) : WORKER_READS_TOOL;
-    const workerReadsOwn = mark ? Object.freeze({ ...WORKER_READS_OWN_TOOL, description: TEAM_TEXT.workerReadsOwn(words) }) : WORKER_READS_OWN_TOOL;
-    const agent = mark && members ? teamAgentTool(TEAM_TEXT.agent(words), members.map((m) => m.tag), words) : TEAM_AGENT_TOOL;
-    const tasks = mark && members ? tasksTool(TEAM_TEXT.tasks(words), { tags: members.map((m) => m.tag), words }) : LEAD_TASKS_TOOL;
-    ROSTER_OF.set(agent, mark && members ? members : null);
-    const own = Object.freeze([...HAND_TOOLS.filter((h) => LEAD_HANDS.includes(h.name)), LSP_TOOL, ASK_TOOL, PLAN_TOOL, agent, worker, TEAM_WAIT_TOOL, ENVELOPE_TOOL, VISUAL_GUIDE_TOOL, SHOW_VISUAL_TOOL, ARTIFACT_TOOL, SPACE_TOOL]);
-    const readsOwn = Object.freeze(own.map((o) => (o === worker ? workerReads : o === TEAM_WAIT_TOOL ? TEAM_WAIT_READS_TOOL : o)));
-    t = Object.freeze({ agent, worker, workerReads, workerReadsOwn, tasks, own, readsOwn });
-    LEAD_TOOLS.set(mark, t);
-  }
-  return t;
-}
-
 /**
  * What a session gives its coding agent of Filament's sub-agents (HarnessV4_Tasks E12 step 2, E15 step 3): the saved
  * agents its agent may ask, and Builder and Reviewer where what they may do is set on them (`places`,
@@ -1087,16 +728,6 @@ export function leadToolsOf(members) {
  * @param {LaunchOffer} o
  */
 export const launchKey = ({ asks, places = [], machines = false }) => createHash("sha256").update(`\u0003${askKey(asks)}${places.length ? `\u0003${askKey(places)}` : ""}${machines ? "\u0004m" : ""}`).digest("hex").slice(0, 16);
-/**
- * A lead's tools as one word, the same way: whom it may ask, and — where its team's members are not the four that
- * ship — who they are, since its agent, worker and tasks tools name them.
- * @param {readonly Askable[]} asks @param {readonly Member[] | null | undefined} members
- */
-export const leadLaunchKey = (asks, members) => {
-  const mark = rosterMark(members);
-  const word = asks.length ? launchKey({ asks }) : "";
-  return mark ? createHash("sha256").update(`${word}\u0003${mark}`).digest("hex").slice(0, 16) : word;
-};
 /**
  * Filament's agent tool in a coding agent's own chat: Builder and Reviewer on the model a launch names, else on this
  * chat's and their cards' models, else the agent's own — never as a fork (the agent's request is not Filament's to
@@ -1136,13 +767,16 @@ export function coderAgentToolFor({ asks, places = [], held = false, machines = 
           stop: STOP_FIELD,
           apply_changes: CODER_FIELDS.apply_changes,
           overlap: OVERLAP_FIELD,
+          reason: REASON_FIELD,
           mark_applied: CODER_FIELDS.mark_applied,
           sync: SYNC_FIELD,
           // The graph task a launch is for (the Designer's of 10-27, built 10-28), or a follow-up's (11-09): its box on the Plan page shows who works on it.
           task: CODER_FIELDS.task,
-          context: { ...TEAM_AGENT_TOOL.input_schema.properties.context, description: CODER_FIELDS.context },
+          // A coding agent never forks: its request is not Filament's to copy.
+          context: { type: "string", enum: Object.keys(SUBAGENT_VIEWS).filter((v) => v !== "fork"), description: CODER_FIELDS.context },
           changes: props.changes,
           attach: ATTACH_FIELD,
+          check: CHECK_FIELD,
           list_models: fields.list_models,
           ...(machines ? AGENT_MACHINE_FIELDS : {}),
         },
@@ -1227,25 +861,14 @@ const SETS = new Map();
 /**
  * The coding agent's own tools: every hand and the language server's (`lsp`, the owner's LSP of 11-04, offered with
  * a server or none), then the loop's, then its visuals (HarnessV4_Visuals_Plan VS-D1), its artifacts
- * (HarnessV4_Artifacts_Plan AF-D1), its project's Space (proposal_ux §4.14), the team tool that fires teams beside its
- * chat (team_v2_plan §5.5), the flow tool that designs a flow beside it (HarnessV4_OneAgent_Plan OA3) and the thread
- * tool that starts a chat linked to it (agent/thread-tool.js) — last, so a chat not offered them sends the set it always
- * sent.
+ * (HarnessV4_Artifacts_Plan AF-D1), its project's Space (proposal_ux §4.14), the flow tool that designs a flow beside
+ * it (HarnessV4_OneAgent_Plan OA3) and the thread tool that starts a chat linked to it (agent/thread-tool.js) — last,
+ * so a chat not offered them sends the set it always sent.
  */
-const LOOP_OWN = [...HAND_TOOLS, LSP_TOOL, ASK_TOOL, PLAN_TOOL, AGENT_TOOL, WAIT_TOOL, ENVELOPE_TOOL, VISUAL_GUIDE_TOOL, SHOW_VISUAL_TOOL, ARTIFACT_TOOL, SPACE_TOOL, BESIDE_TOOL, FLOW_TOOL, THREAD_TOOL];
-/** The same for an agent that reads along with its graph's sub-agents (V2-0c): its wait says a look follows. */
-const LOOP_READS_OWN = LOOP_OWN.map((t) => (t === WAIT_TOOL ? WAIT_READS_TOOL : t));
-/**
- * A team's lead's own tools: every hand, then the loop's with the team's agent, worker and wait, then its visuals and
- * its artifacts.
- */
-const LEAD_OWN = leadToolsOf(null).own;
-/** The same for a lead that reads along with its workers (`engine.supervise`): its worker and its wait say so. */
-const LEAD_READS_OWN = leadToolsOf(null).readsOwn;
+const LOOP_OWN = [...HAND_TOOLS, LSP_TOOL, ASK_TOOL, PLAN_TOOL, AGENT_TOOL, WAIT_TOOL, ENVELOPE_TOOL, VISUAL_GUIDE_TOOL, SHOW_VISUAL_TOOL, ARTIFACT_TOOL, SPACE_TOOL, FLOW_TOOL, THREAD_TOOL];
 /**
  * One frozen set per kind of agent and configuration: its own tools — with its task graph's (`tasks`) right after plan
- * where it plans on one — then the report, for a graph task's sub-agent, and ask_lead, for a team's worker
- * (`askLead`, HarnessV3-TaskGraph-v2 TG2-D49, TG2-D58), then a cheaper read, the web and the browser when the session
+ * where it plans on one — then the report, for a graph task's sub-agent, then a cheaper read, the web and the browser when the session
  * offers them, less the tools it switched off. `asks`: the saved agents the session's agent may ask (HarnessV4_Tasks
  * E15 step 3) — its agent tool then lists them. `browser`: the session's switch `plugins.browser` (HarnessV4_Browser_Plan
  * BR-D5), last of all, so a set without it is the bytes it always was — then `craft`, a crafter chat's craft tool
@@ -1256,9 +879,9 @@ const LEAD_READS_OWN = leadToolsOf(null).readsOwn;
  * keeps a machine for its agents, and the loop's agent tool takes `machine` (`agentToolFor`), and so do
  * bash_background (`BASH_BACKGROUND_THERE`, c-tools) and thread (`THREAD_TOOL_THERE`, rt2a) — each while it is on.
  * @param {string} kind @param {readonly any[]} own @param {any} tasks
- * @param {{ delegateRead: boolean, disabled?: readonly string[], web?: { fetch?: boolean, search?: boolean } | null, graph?: boolean, report?: boolean, askLead?: boolean, asks?: readonly Askable[], places?: readonly Askable[], browser?: boolean, craft?: boolean, comeBack?: boolean, runCheck?: boolean, machines?: boolean }} args
+ * @param {{ delegateRead: boolean, disabled?: readonly string[], web?: { fetch?: boolean, search?: boolean } | null, graph?: boolean, report?: boolean, asks?: readonly Askable[], places?: readonly Askable[], browser?: boolean, craft?: boolean, comeBack?: boolean, runCheck?: boolean, machines?: boolean }} args
  */
-function frozenSet(kind, own, tasks, { delegateRead, disabled = [], web = null, graph = false, report = false, askLead = false, asks = [], places = [], browser = false, craft = false, comeBack = false, runCheck = false, machines = false }) {
+function frozenSet(kind, own, tasks, { delegateRead, disabled = [], web = null, graph = false, report = false, asks = [], places = [], browser = false, craft = false, comeBack = false, runCheck = false, machines = false }) {
   const off = new Set(disabled);
   // Visuals are switched off by show_visual: its guide serves nothing without it.
   if (off.has(SHOW_VISUAL)) off.add(VISUAL_GUIDE);
@@ -1273,16 +896,15 @@ function frozenSet(kind, own, tasks, { delegateRead, disabled = [], web = null, 
   const machinesOn = machines && !off.has(AGENT_TOOL.name);
   const commandsThere = machines && !off.has(BASH_BACKGROUND_THERE.name);
   const threadsThere = machines && !off.has(THREAD);
-  const key = `${kind}|${delegateRead ? "d" : "-"}|${[...off].sort().join(",")}|${fetchOn ? "f" : "-"}${searchOn ? "s" : "-"}${graph ? "g" : "-"}${report ? "r" : "-"}${askLead ? "l" : "-"}${browserOn ? "b" : "-"}${craftOn ? "c" : "-"}${comeBackOn ? "w" : "-"}${secretOn ? "z" : "-"}${runCheckOn ? "x" : "-"}${machinesOn ? "m" : "-"}${commandsThere ? "k" : "-"}${threadsThere ? "t" : "-"}|${askKey(asks)}${places.length ? `|${askKey(places)}` : ""}`;
+  const key = `${kind}|${delegateRead ? "d" : "-"}|${[...off].sort().join(",")}|${fetchOn ? "f" : "-"}${searchOn ? "s" : "-"}${graph ? "g" : "-"}${report ? "r" : "-"}${browserOn ? "b" : "-"}${craftOn ? "c" : "-"}${comeBackOn ? "w" : "-"}${secretOn ? "z" : "-"}${runCheckOn ? "x" : "-"}${machinesOn ? "m" : "-"}${commandsThere ? "k" : "-"}${threadsThere ? "t" : "-"}|${askKey(asks)}${places.length ? `|${askKey(places)}` : ""}`;
   let set = SETS.get(key);
   if (!set) {
-    const named = asks.length || places.length || machinesOn ? own.map((t) => (t === AGENT_TOOL ? agentToolFor(asks, places, machinesOn) : ROSTER_OF.has(t) ? teamAgentToolFor(asks, ROSTER_OF.get(t)) : t)) : own;
+    const named = asks.length || places.length || machinesOn ? own.map((t) => (t === AGENT_TOOL ? agentToolFor(asks, places, machinesOn) : t)) : own;
     const mine = commandsThere || threadsThere ? named.map((t) => (commandsThere && t.name === BASH_BACKGROUND_THERE.name ? BASH_BACKGROUND_THERE : threadsThere && t === THREAD_TOOL ? THREAD_TOOL_THERE : t)) : named;
     set = Object.freeze(
       [
         ...(graph ? mine.flatMap((t) => (t === PLAN_TOOL ? [t, tasks] : [t])) : mine),
         ...(report ? [REPORT_TOOL] : []),
-        ...(askLead ? [ASK_LEAD_TOOL] : []),
         ...(delegateRead ? [DELEGATE_READ_TOOL] : []),
         ...(fetchOn ? [WEB_FETCH_TOOL] : []),
         ...(searchOn ? [WEB_SEARCH_TOOL] : []),
@@ -1304,31 +926,15 @@ function frozenSet(kind, own, tasks, { delegateRead, disabled = [], web = null, 
  * longer knows the permission mode: every mode offers every hand (read-only included) and the gate refuses or
  * pauses at call time, so a mode flipped mid-task changes neither these tools nor the system prompt — nothing
  * the provider cached moves. `graph`: the session's task graph is on (HarnessV3-TaskGraph), and tasks rides after plan.
- * `report`: the run is a graph task's sub-agent's, which ends with its report (G2-4). `askLead`: the run is a team's
- * worker, which may ask its lead a question (TG2-D49, TG2-D58). `asks`: the saved agents the session's agent
- * may ask, which its agent tool lists. `supervise`: with the graph on, the agent reads along with its graph's
- * sub-agents (HarnessV3-TaskGraph-v2 TG2-D20) — its tasks has note, and its wait says a look follows; without the
- * graph it moves nothing. `places`: Builder and Reviewer where what they may do is set on them (SA1). `craft`: the chat is
+ * `report`: the run is a graph task's sub-agent's, which ends with its report (G2-4). `asks`: the saved agents the
+ * session's agent may ask, which its agent tool lists. `places`: Builder and Reviewer where what they may do is set on them (SA1). `craft`: the chat is
  * a crafter chat, whose main agent has the craft tool. `comeBack`: the agent is a harness chat's own, which may come
  * back to it later (agent/come-back.js). `runCheck`: a sub-agent that only reads, holding the check of the graph task
  * it looks at (agent/run-check.js, x20). `machines`: this Filament keeps a machine for its agents, and the agent tool
  * and bash_background take `machine`.
- * @param {{ delegateRead: boolean, disabled?: readonly string[], web?: { fetch?: boolean, search?: boolean } | null, graph?: boolean, report?: boolean, askLead?: boolean, asks?: readonly Askable[], places?: readonly Askable[], supervise?: boolean, browser?: boolean, craft?: boolean, comeBack?: boolean, runCheck?: boolean, machines?: boolean }} args
+ * @param {{ delegateRead: boolean, disabled?: readonly string[], web?: { fetch?: boolean, search?: boolean } | null, graph?: boolean, report?: boolean, asks?: readonly Askable[], places?: readonly Askable[], browser?: boolean, craft?: boolean, comeBack?: boolean, runCheck?: boolean, machines?: boolean }} args
  */
-export const toolSetFor = ({ supervise = false, ...args }) => (supervise && args.graph ? frozenSet("loop-reads", LOOP_READS_OWN, TASKS_READS_TOOL, args) : frozenSet("loop", LOOP_OWN, TASKS_TOOL, args));
-/**
- * A team's lead's toolset (HarnessV3-AtHome AH-O3), frozen per configuration the same way: every hand — since
- * HarnessV4_Tasks decision 9 (PT-D11), where AH-O3 gave it read, grep and glob alone; its workers still do most of the
- * work — then ask, plan (and its own tasks, with the task graph on) and the team's agent, worker and wait. `supervise`: the lead reads along with its workers, and its worker and wait are that lead's.
- * `members`: its team's, where they are not the four that ship — its agent, worker and tasks then name them.
- * @param {{ delegateRead: boolean, disabled?: readonly string[], web?: { fetch?: boolean, search?: boolean } | null, graph?: boolean, asks?: readonly Askable[], supervise?: boolean, members?: readonly Member[] | null, browser?: boolean }} args
- */
-export const leadToolSetFor = ({ supervise = false, members = null, ...args }) => {
-  const mark = rosterMark(members);
-  if (!mark) return supervise ? frozenSet("lead-reads", LEAD_READS_OWN, LEAD_TASKS_TOOL, args) : frozenSet("lead", LEAD_OWN, LEAD_TASKS_TOOL, args);
-  const t = leadToolsOf(members);
-  return frozenSet(`${supervise ? "lead-reads" : "lead"}:${mark}`, supervise ? t.readsOwn : t.own, t.tasks, args);
-};
+export const toolSetFor = (args) => frozenSet("loop", LOOP_OWN, TASKS_TOOL, args);
 
 /**
  * The loop's tool arguments for a session (HarnessV3 Step 3 D7): what the loop will actually send, derived once —
@@ -1336,28 +942,26 @@ export const leadToolSetFor = ({ supervise = false, members = null, ...args }) =
  * vocabulary the composer rebuilds against is the one the request carries. `disabled` and `web` arrive as the loop
  * resolves them (the operator config and the document merged); `recall` counts when the session offers the memory
  * tools. MCP tools are discovered only when the loop starts, so they are never here — another window's MCP call
- * folds rather than ride a tool this derivation cannot name. `lead` derives a team's lead's set instead; `graph` adds
- * the task graph's tool (the session's own agent's, or its lead's) and, on the loop's own set, report — refused in words
+ * folds rather than ride a tool this derivation cannot name. `graph` adds
+ * the task graph's tool and, on the loop's own set, report — refused in words
  * (REPORT_NOT_YOURS), it is there so a task of its graph may start as its fork, whose tools are its own byte for byte
  * (the owner's words of 10-26); `report`, the report a graph task's sub-agent ends with;
- * `askLead`, the ask_lead of a team's worker (TG2-D49, TG2-D58); `asks`, the saved agents the session's
- * agent may ask; `supervise`, a lead that reads along with its workers (`engine.supervise`), or the agent with its
- * graph's sub-agents; `members`, a lead's team's, where they are not the four that ship; `browser`, the session's
+ * `asks`, the saved agents the session's agent may ask; `browser`, the session's
  * browser switch (HarnessV4_Browser_Plan BR-D5); `places`, Builder and Reviewer where what they may do is set on them
- * (HarnessV4_ShippedAgents_Plan SA1) — the agent's own agent tool says it; a lead launches its team's members. `craft`,
+ * (HarnessV4_ShippedAgents_Plan SA1) — the agent's own agent tool says it. `craft`,
  * a crafter chat's main agent (agent/craft-tool.js); `comeBack`, a harness chat's own agent, which may come back to it
  * later (agent/come-back.js); `runCheck`, a sub-agent that only reads and holds its task's check (agent/run-check.js);
  * `machines`, this Filament keeps a machine for its agents (`keepsAgentsMachine`) — the agent's own agent tool and
- * bash_background take `machine`, a lead's none.
- * @param {{ delegateRead?: boolean, disabled?: readonly string[], web?: { fetch?: boolean, search?: boolean } | null, recall?: boolean, lead?: boolean, graph?: boolean, report?: boolean, askLead?: boolean, asks?: readonly Askable[], places?: readonly Askable[], supervise?: boolean, members?: readonly Member[] | null, browser?: boolean, craft?: boolean, comeBack?: boolean, runCheck?: boolean, machines?: boolean }} [args]
+ * bash_background take `machine`.
+ * @param {{ delegateRead?: boolean, disabled?: readonly string[], web?: { fetch?: boolean, search?: boolean } | null, recall?: boolean, graph?: boolean, report?: boolean, asks?: readonly Askable[], places?: readonly Askable[], browser?: boolean, craft?: boolean, comeBack?: boolean, runCheck?: boolean, machines?: boolean }} [args]
  * @returns {any[]}
  */
-export function loopToolArgs({ delegateRead = false, disabled = [], web = null, recall = false, lead = false, graph = false, report = false, askLead = false, asks = [], places = [], supervise = false, members = null, browser = false, craft = false, comeBack = false, runCheck = false, machines = false } = {}) {
-  const set = lead ? leadToolSetFor({ delegateRead, disabled, web, graph, asks, supervise, members, browser }) : toolSetFor({ delegateRead, disabled, web, graph, report: report || graph, askLead, asks, places, supervise, browser, craft, comeBack, runCheck, machines });
+export function loopToolArgs({ delegateRead = false, disabled = [], web = null, recall = false, graph = false, report = false, asks = [], places = [], browser = false, craft = false, comeBack = false, runCheck = false, machines = false } = {}) {
+  const set = toolSetFor({ delegateRead, disabled, web, graph, report: report || graph, asks, places, browser, craft, comeBack, runCheck, machines });
   return recall ? [...set, recallToolDef("anthropic")] : [...set];
 }
 export const isLoopTool = (name) =>
-  isHandTool(name) || isWebTool(name) || isMcpTool(name) || name === MCP_DOOR || name === MCP_RESOURCES || name === SKILL_TOOL_NAME || name === "ask" || name === "plan" || name === "tasks" || name === "report" || name === "ask_lead" || name === "agent" || name === "worker" || name === "wait" || name === ENVELOPE || name === "delegate_read" || name === VISUAL_GUIDE || name === SHOW_VISUAL || name === ARTIFACT || name === SPACE || name === BESIDE_TEAM || name === FLOW_NAME || name === THREAD || name === CRAFT_NAME || name === COME_BACK || name === SECRET || name === RUN_CHECK || name === BROWSER || name === LSP;
+  isHandTool(name) || isWebTool(name) || isMcpTool(name) || name === MCP_DOOR || name === MCP_RESOURCES || name === SKILL_TOOL_NAME || name === "ask" || name === "plan" || name === "tasks" || name === "report" || name === "agent" || name === "wait" || name === ENVELOPE || name === "delegate_read" || name === VISUAL_GUIDE || name === SHOW_VISUAL || name === ARTIFACT || name === SPACE || name === FLOW_NAME || name === THREAD || name === CRAFT_NAME || name === COME_BACK || name === SECRET || name === RUN_CHECK || name === BROWSER || name === LSP;
 
 /** @param {unknown} v */
 export const permissionMode = (v) =>
@@ -1368,20 +972,18 @@ const MUTATES = new Set(["write", "edit"]);
 /**
  * Whether a call changes something or runs a command, as the gate tells them apart: a write or an edit, a command in
  * any spelling, an MCP tool its server does not vouch for as read-only (`kind`), a browser call that acts on a page
- * (`input`: click, type, press, select, evaluate — the E27 hunt of 10-23). What a plan's review holds until the lead's
- * go (HarnessV3-TaskGraph-v2 TG2-D50) — a command that only reads among them: the worker reads with its reads.
+ * (`input`: click, type, press, select, evaluate — the E27 hunt of 10-23).
  * @param {string} name @param {"read" | "mutate"} [kind] @param {any} [input]
  */
 export const changesOrRuns = (name, kind = undefined, input = undefined) =>
   MUTATES.has(name) || isCommandHand(name) || (isMcpTool(name) && kind !== "read") || (name === BROWSER && actingSteps(input).length > 0);
 /**
- * Whether a call brings another's change into the folder: a sub-agent's or a worker's applied (`apply_changes`), or a
- * failed task's merged as it stands (a lead's `tasks` merge). Not a write of the agent's own, so no gate holds it as one,
+ * Whether a call brings another's change into the folder: a sub-agent's applied (`apply_changes`). Not a write of the agent's own, so no gate holds it as one,
  * but what failed in the folder may pass after it (core/drift.js, d-fails).
  * @param {string} name @param {any} [input]
  */
 export const bringsChanges = (name, input = undefined) =>
-  ((name === "agent" || name === "worker") && input?.apply_changes === true) || (name === "tasks" && input?.action === "merge");
+  name === "agent" && input?.apply_changes === true;
 /**
  * Whether a call that ran starts the count of a command's failed runs again (core/drift.js, d-fails): it changes
  * something or runs a command (`changesOrRuns`), or brings another's change into the folder (`bringsChanges`) — what
@@ -1597,29 +1199,26 @@ export function readOnlyRefusal(name, { yes = false, why = null } = {}) {
 /**
  * A sub-agent's refusal of a call the gate or a rule would ask about, when nobody can answer it: one the session's
  * agent launched never asks, one that started by itself has nobody waiting on it (HarnessV4_Tasks E15, AG-262), and
- * a team's worker, or one the developer launched, asks only in a session whose page can answer. `why`: the reader's
- * reason, when that is what asks (AH-F2). `who`: a worker's refusal sends the call to its lead, who can take it to
- * the developer; one that started by itself says it in its answer, where the developer reads it. A worker's words
- * name the approval alone: its questions still reach its lead (TG2-D58).
+ * one the developer launched asks only in a session whose page can answer. `why`: the reader's
+ * reason, when that is what asks (AH-F2). `who`: one that started by itself says it in its answer, where the
+ * developer reads it.
  * @param {string} name @param {string | null} [why] @param {Unanswered} [who]
  */
 export const unattendedAsk = (name, why = null, who = "subagent") => {
   const what = why ? `${cannotTell(why)}. It` : name;
-  if (who === "worker") return `Not run: ${what} needs the developer's approval, and in this session Filament cannot ask them for it. Say in your report exactly what you would have run and why — your lead will take it to the developer.`;
   if (who === "self") return `Not run: ${what} needs the developer's approval in this session, and you started by yourself: nobody is asked for you. Say in your answer exactly what you would have run and why — the developer reads it there.`;
   return `Not run: ${what} needs the developer's approval in this session, and a sub-agent cannot ask for it. Say in your report exactly what you would have run and why — the agent that launched you can do it.`;
 };
 
 /**
- * Whose refusal it is where nobody answers a sub-agent's call: a team's worker's, one that started by itself, or a
- * sub-agent's that somebody launched.
- * @typedef {"worker" | "self" | "subagent"} Unanswered
+ * Whose refusal it is where nobody answers a sub-agent's call: one that started by itself, or a sub-agent's that
+ * somebody launched.
+ * @typedef {"self" | "subagent"} Unanswered
  */
-/** @param {{ team?: unknown, self?: boolean }} host @returns {Unanswered} */
-export const unansweredAs = (host) => (host.team ? "worker" : host.self ? "self" : "subagent");
+/** @param {{ self?: boolean }} host @returns {Unanswered} */
+export const unansweredAs = (host) => (host.self ? "self" : "subagent");
 /** Why such a call was refused, as its request's record says it. @type {Readonly<Record<Unanswered, string>>} */
 export const NOBODY_ANSWERS = Object.freeze({
-  worker: "nobody can approve a worker's call in this session",
   subagent: "nobody can answer inside a sub-agent",
   self: "nobody is asked for an agent that started by itself",
 });
@@ -1945,7 +1544,7 @@ export function argSummary(name, input) {
       return envelopeSummary(inp);
     case "tasks": {
       // Read as the graph runs it (E40's asMeant): tasks as JSON text or one alone, ids as text (the Hunter on E40).
-      const m = /** @type {Record<string, any>} */ (asMeant(inp, { crew: "agent" }).input);
+      const m = /** @type {Record<string, any>} */ (asMeant(inp).input);
       const n = Array.isArray(m.tasks) ? m.tasks.length : 0;
       const ids = Array.isArray(m.ids) ? m.ids : m.id != null && m.id !== "" ? [m.id] : [];
       const what = (m.action === "add" || m.action === "change") && n ? ` ${n} task${n === 1 ? "" : "s"}` : ids.length ? ` ${ids.join(", ")}` : "";
@@ -1962,8 +1561,8 @@ export function argSummary(name, input) {
     case "ask":
       return redactSecrets(clip(inp.question, 200));
     case "ask_lead":
-      // A coding agent's call that waits again names its question by its number (TG2-D49); a plan, sent as one while its
-      // lead reviews it (TG2-D50), says so.
+      // A team's worker's question to its lead, in an older Filament's records: a call that waits again names its question
+      // by its number (TG2-D49); a plan, sent as one while its lead reviewed it (TG2-D50), says so.
       if (inp.question == null && inp.plan == null && inp.ask != null) return `ask ${clip(String(inp.ask), 10)}, again`;
       return redactSecrets(typeof inp.plan === "string" && inp.plan.trim() ? `plan: ${clip(inp.plan, 194)}` : clip(inp.question, 200));
     case "delegate_read":
@@ -1989,9 +1588,9 @@ export function argSummary(name, input) {
       const to = action === "draft" ? draftWhere(w) : w.to;
       return redactSecrets(clip(`${action || "?"}${what ? ` ${what}` : ""}${to ? ` → ${to}` : ""}`, 120));
     }
-    // A team beside by its action, the team and the first words of what it was asked; its action as the tool takes it
-    // (core/beside.js `besideAction`: any case, and `fire` as send).
-    case BESIDE_TEAM: {
+    // An archived team call (before teams became orchestrators), by its action, the team and the first words of what it
+    // was asked; its action as the tool took it (core/chat-records.js `besideAction`: any case, and `fire` as send).
+    case "team": {
       const action = besideAction(inp.action);
       return redactSecrets(clip(action === "send" ? `send ${clip(inp.team, 40) || "?"}: ${clip(inp.ask, 80)}` : action || "?", 130));
     }
@@ -2005,12 +1604,11 @@ export function argSummary(name, input) {
     case CRAFT_NAME:
       return redactSecrets(clip(`${inp.action || "?"}${inp.name ? ` ${clip(inp.name, 64)}` : inp.path ? ` ${clip(inp.path, 80)}` : inp.words ? ` ${clip(inp.words, 80)}` : Array.isArray(inp.paths) ? ` ${inp.paths.length} path${inp.paths.length === 1 ? "" : "s"}` : ""}`, 120));
     case "agent":
-      // Its stop of a sub-agent is no task: whom it stops, as a lead's worker tool says its own.
+      // Its stop of a sub-agent is no task: whom it stops.
       if (inp.stop === true && inp.agent_id) return `${clip(inp.agent_id, 40)}: stop it`;
       return redactSecrets(clip(inp.description || inp.prompt, 120));
     case "worker":
-      // A lead that reads along: its answer to the worker's waiting call, and its reads (TG2-D41, TG2-D14, TG2-D56).
-      // Its answer names the question by its number, a call's or one the worker asked it (TG2-D49).
+      // A team's lead's worker tool, in an older Filament's records: its answer to a worker's waiting call, its reads.
       if (typeof inp.answer === "string" && inp.answer.trim()) return `${clip(inp.agent_id, 40)}: answer${inp.ask != null && String(inp.ask).trim() ? ` ask ${clip(String(inp.ask).trim().replace(/^ask\s*/i, ""), 10)}` : ""} — ${redactSecrets(clip(inp.answer, 120))}`;
       if (inp.show_trail === true) return `${clip(inp.agent_id, 40)}: read its rounds`;
       if (inp.show_changes === true) return `${clip(inp.agent_id, 40)}: read its change`;

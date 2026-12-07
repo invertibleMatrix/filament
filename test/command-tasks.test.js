@@ -13,12 +13,11 @@ import * as tg from "../src/core/task-graph.js";
 import { createGraphRunner } from "../src/app/agent/graph-runner.js";
 import { createSubagentRegistry } from "../src/app/agent/subagents.js";
 import { PROMPT_VERSION, systemPromptFor } from "../src/app/agent/prompt.js";
-import { CODER_TASKS_TOOL, LEAD_TASKS_TOOL, TASKS_READS_TOOL, TASKS_TOOL } from "../src/app/agent/tools.js";
+import { CODER_TASKS_TOOL, TASKS_TOOL } from "../src/app/agent/tools.js";
 import { createAgentCardStore } from "../src/services/agent-cards.js";
 import { drawGraph } from "../src/ui/harness/views/task-graph.js";
 import { copiesOf } from "./helpers/copies.js";
 import { fakeH, textOf } from "./helpers/fake-dom.js";
-import { membersOf } from "./helpers/roster.js";
 import { until } from "./helpers/wait.js";
 
 /** @type {string[]} */
@@ -28,14 +27,13 @@ after(() => {
 });
 
 const T0 = 1000;
-const LED = membersOf({ scout: "Map what exists.", builder: "Build against the contract.", tester: "", reviewer: "Review against the contract." });
 const MUT = { id: "mut", name: "Try the mutants", by: "command", run: ["node try.js {item}"], items: ["m01", "m02", "m03"] };
 const FIXER = { id: "fix", name: "Kill the survivors", needs: ["mut"], by: "sub-agent", writes: ["test/more.test.js"], goal: "Every mutant killed", steps: ["Write tests"], acceptance: "npm test passes" };
 /**
- * An add that starts a graph, under the agent unless `o` says another planner.
+ * An add that starts a graph, with what `o` says more.
  * @param {any[]} tasks @param {Record<string, any>} [o] @returns {any}
  */
-const add = (tasks, o = {}) => tg.applyTasks(null, { action: "add", goal: "A mutation pass", tasks }, { at: T0, crew: "agent", ...o });
+const add = (tasks, o = {}) => tg.applyTasks(null, { action: "add", goal: "A mutation pass", tasks }, { at: T0, ...o });
 /** A tasks call, its answer read as either kind. @param {any} graph @param {any} input @param {any} o @returns {any} */
 const call = (graph, input, o) => tg.applyTasks(graph, input, o);
 /** The refusal's words of an add. @param {any[]} tasks @param {Record<string, any>} [o] */
@@ -60,9 +58,6 @@ test("a command task is added with its run and items, and the add says Filament 
   const one = add([{ id: "tsc", name: "Typecheck and test", by: "command", run: ["npx tsc --noEmit", "npm test"] }]);
   assert.match(one.text, /tsc is a command task: Filament runs `npx tsc --noEmit`, then `npm test` in a copy of your folder — no model — and its end says whether it passed\./);
   assert.deepEqual(one.graph.tasks[0].items, []);
-  const led = add([MUT], { crew: LED });
-  assert.equal(led.ok, true, led.error);
-  assert.match(led.text, /in copies of the folder/);
 });
 
 // (fails before: yes)
@@ -82,7 +77,6 @@ test("an add refuses a command task's every problem in words: its run, its items
   assert.match(refusal([{ ...base, run: ["npm test"], writes: ["a.js"] }]), /x: a command task takes name, needs, run and items — writes is a worker's: leave it out/);
   assert.match(refusal([{ ...base, run: ["npm test"], goal: "g", steps: ["s"], check: ["npm test"] }]), /x: a command task takes name, needs, run and items — goal, steps and check are a worker's: leave them out/);
   assert.match(refusal([{ ...FIXER, needs: [], run: ["npm test"] }]), /fix: run and items are a command task's — give it by: command, or leave them out/);
-  assert.match(refusal([{ ...base, run: ["npm test"], review: true }], { crew: LED }), /x: a command task takes name, needs, run and items — review is a worker's: leave it out/);
 });
 
 // (fails before: yes)
@@ -123,10 +117,10 @@ test("a command task runs, keeps its progress, and ends done when every run pass
   assert.deepEqual(tg.agentsAtWork(s), []);
   const p = /** @type {any} */ (tg.commandProgress(s, "mut", { ran: 2, passed: 1, of: 3, lanes: 3 }));
   assert.deepEqual(p.tasks[0].progress, { ran: 2, passed: 1, of: 3, lanes: 3 });
-  assert.match(call(p, { action: "show" }, { at: T0, crew: "agent" }).text ?? "", /mut "Try the mutants" — running: 2 of 3 runs, 1 passed · by command/);
+  assert.match(call(p, { action: "show" }, { at: T0 }).text ?? "", /mut "Try the mutants" — running: 2 of 3 runs, 1 passed · by command/);
   // (fails before: yes — d-send's third follow-up: "on 3 lanes", where the Plan page says "3 at a time": a lane is a
   // folder or worktree a chat works in, and nothing else)
-  assert.match(call(p, { action: "show", id: "mut" }, { at: T0, crew: "agent" }).text ?? "", /^Runs: 2 of 3 so far, 1 passed, 3 at a time$/m);
+  assert.match(call(p, { action: "show", id: "mut" }, { at: T0 }).text ?? "", /^Runs: 2 of 3 so far, 1 passed, 3 at a time$/m);
   assert.match(tg.startedText(s, ["mut"]), /^Filament started mut's runs 3 at a time\. /);
   assert.match(tg.startedText(/** @type {any} */ (tg.commandStarted(g, "mut", 2000, 1)), ["mut"]), /^Filament started mut's runs one at a time\. /);
   const green = /** @type {any} */ (tg.commandEnded(p, "mut", { ran: true, runs: [RUN("m01", 0), RUN("m02", 0), RUN("m03", 0)], of: 3, lanes: 3, ms: 4200, cut: null }, 9000));
@@ -134,10 +128,10 @@ test("a command task runs, keeps its progress, and ends done when every run pass
   const d = green.graph.tasks[0];
   assert.deepEqual([d.state, d.endedAt, d.progress, d.result.runs.length, d.result.lanes, d.result.ms], ["done", 9000, null, 3, 3, 4200]);
   assert.deepEqual(d.result.runs.map((/** @type {any} */ r) => r.output), ["", "", ""], "a run that passed keeps no output");
-  assert.match(tg.endText(green.graph, "mut", { crew: "agent" }), /^\[Filament: task mut "Try the mutants" is done: Filament ran it — 3 runs, 3 at a time, every one passed \(4 s\)\.\nIts one task is done\. Before you close, weigh what was done against the goal "A mutation pass": [^\n]*\(tasks close\)\.\]$/);
+  assert.match(tg.endText(green.graph, "mut"), /^\[Filament: task mut "Try the mutants" is done: Filament ran it — 3 runs, 3 at a time, every one passed \(4 s\)\.\nIts one task is done\. Before you close, weigh what was done against the goal "A mutation pass": [^\n]*\(tasks close\)\.\]$/);
   const tsc = add([{ id: "tsc", name: "Typecheck", by: "command", run: ["npx tsc --noEmit", "npm test"] }]).graph;
   const one = /** @type {any} */ (tg.commandEnded(/** @type {any} */ (tg.commandStarted(tsc, "tsc", 2000, 1)), "tsc", { ran: true, runs: [RUN(null, 0, { ms: 8000 })], of: 1, lanes: 1, ms: 8000, cut: null }, 9000));
-  assert.match(tg.endText(one.graph, "tsc", { crew: "agent" }), /is done: Filament ran it, and it passed: `npx tsc --noEmit`, then `npm test` \(8 s\)\./);
+  assert.match(tg.endText(one.graph, "tsc"), /is done: Filament ran it, and it passed: `npx tsc --noEmit`, then `npm test` \(8 s\)\./);
 });
 
 // (fails before: yes)
@@ -148,7 +142,7 @@ test("a command task with runs that did not pass fails, naming each, the end of 
   const t = red.graph.tasks[0];
   assert.deepEqual([t.state, t.why, t.failures], ["failed", "2 of 3 runs did not pass: items m02 and m03", { cause: "runs", times: 1 }]);
   assert.deepEqual(t.result.runs.map((/** @type {any} */ r) => r.output), ["", "FAIL m02", "all 9 passed"]);
-  const said = tg.endText(red.graph, "mut", { crew: "agent" });
+  const said = tg.endText(red.graph, "mut");
   assert.equal(
     said,
     [
@@ -164,7 +158,7 @@ test("a command task with runs that did not pass fails, naming each, the end of 
   );
   const tsc = add([{ id: "tsc", name: "Typecheck", by: "command", run: ["npm test"] }]).graph;
   const one = /** @type {any} */ (tg.commandEnded(/** @type {any} */ (tg.commandStarted(tsc, "tsc", 2000, 1)), "tsc", { ran: true, runs: [RUN(null, 1, { ms: 6000, output: "1 failing" })], of: 1, lanes: 1, ms: 6000, cut: null }, 9000));
-  assert.match(tg.endText(one.graph, "tsc", { crew: "agent" }), /^\[Filament: task tsc "Typecheck" failed: its run did not pass: `npm test` exit 1 \(6 s\)\.\nThe end of its output:\n1 failing\nYour choices: take it as done — tasks done with its id and a summary — when its failing is what you ran it to find: the tasks that need it start; run it again/);
+  assert.match(tg.endText(one.graph, "tsc"), /^\[Filament: task tsc "Typecheck" failed: its run did not pass: `npm test` exit 1 \(6 s\)\.\nThe end of its output:\n1 failing\nYour choices: take it as done — tasks done with its id and a summary — when its failing is what you ran it to find: the tasks that need it start; run it again/);
   const not = /** @type {any} */ (tg.commandEnded(s, "mut", { ran: false, words: "this folder is not in git, so Filament has no copy of it to run the commands in" }, 9000));
   assert.equal(not.graph.tasks[0].why, "Filament could not run it: this folder is not in git, so Filament has no copy of it to run the commands in");
   const cut = /** @type {any} */ (tg.restartCut(s, 9000));
@@ -176,11 +170,11 @@ test("a command task with runs that did not pass fails, naming each, the end of 
 test("done takes a failed command task as done when what did not pass is what it was run to find: its table kept, the tasks that need it start — refused while it waits or runs, and when it did not run or its runs did not all end", () => {
   const g = add([MUT, FIXER]).graph;
   const s = /** @type {any} */ (tg.commandStarted(g, "mut", 2000, 3));
-  const done = (/** @type {any} */ graph, /** @type {any} */ crew = "agent") => call(graph, { action: "done", id: "mut", summary: "m02 and m03 survived: the tests to write" }, { at: 9500, crew });
+  const done = (/** @type {any} */ graph) => call(graph, { action: "done", id: "mut", summary: "m02 and m03 survived: the tests to write" }, { at: 9500 });
   assert.equal(done(g).error, "mut is a command task: Filament ends it by its runs — it has not run yet");
   assert.equal(done(s).error, "mut is a command task: Filament runs it now, and its runs end it");
   const red = /** @type {any} */ (tg.commandEnded(s, "mut", { ran: true, runs: [RUN("m01", 0), RUN("m02", 1), RUN("m03", 1)], of: 3, lanes: 3, ms: 4200, cut: null }, 9000)).graph;
-  assert.match(tg.endText(red, "mut", { crew: "agent" }), /\nYour choices: take it as done — tasks done with its id and a summary — when the runs that did not pass are what you ran it to find \(the mutants that survived, say\): the tasks that need it start; run it again — tasks start with its id/);
+  assert.match(tg.endText(red, "mut"), /\nYour choices: take it as done — tasks done with its id and a summary — when the runs that did not pass are what you ran it to find \(the mutants that survived, say\): the tasks that need it start; run it again — tasks start with its id/);
   assert.deepEqual(tg.jobs(red), [], "a task that needs a failed one waits");
   const took = done(red);
   assert.equal(took.ok, true, took.error);
@@ -188,20 +182,17 @@ test("done takes a failed command task as done when what did not pass is what it
   const t = took.graph.tasks[0];
   assert.deepEqual([t.state, t.summary, t.why, t.endedAt, t.result.runs.filter((/** @type {any} */ r) => !r.passed).map((/** @type {any} */ r) => r.item)], ["done", "m02 and m03 survived: the tests to write", "", 9500, ["m02", "m03"]]);
   assert.deepEqual(tg.jobs(took.graph), [{ id: "fix", kind: "start" }]);
-  const shown = call(took.graph, { action: "show", id: "mut" }, { at: T0, crew: "agent" }).text ?? "";
+  const shown = call(took.graph, { action: "show", id: "mut" }, { at: T0 }).text ?? "";
   assert.match(shown, /\nTaken as done: m02 and m03 survived: the tests to write\n/);
   assert.match(shown, /Runs: 3, 3 at a time, 1 passed, 2 not \(4 s\)/);
   assert.equal(done(took.graph).error, "mut is done already");
-  // A lead takes one the same way.
-  const led = /** @type {any} */ (tg.commandEnded(/** @type {any} */ (tg.commandStarted(add([MUT], { crew: LED }).graph, "mut", 2000, 3)), "mut", { ran: true, runs: [RUN("m01", 1), RUN("m02", 0), RUN("m03", 0)], of: 3, lanes: 3, ms: 4200, cut: null }, 9000)).graph;
-  assert.equal(done(led, LED).ok, true);
   // Not run, or its runs short of its items: nothing to take.
   const not = /** @type {any} */ (tg.commandEnded(s, "mut", { ran: false, words: "this folder is not in git, so Filament has no copy of it to run the commands in" }, 9000)).graph;
   assert.equal(done(not).error, "mut is a command task whose runs did not all end: start it to run it again, or drop it");
   const short = /** @type {any} */ (tg.commandEnded(s, "mut", { ran: true, runs: [RUN("m01", 1)], of: 3, lanes: 3, ms: 4200, cut: null }, 9000)).graph;
   assert.equal(done(short).error, "mut is a command task whose runs did not all end: start it to run it again, or drop it");
   // A failure with no run that did not pass offers no such choice.
-  assert.doesNotMatch(tg.endText(not, "mut", { crew: "agent" }), /take it as done/);
+  assert.doesNotMatch(tg.endText(not, "mut"), /take it as done/);
 });
 
 // (fails before: yes)
@@ -215,7 +206,7 @@ test("only the first twenty runs that did not pass keep the end of their output,
   assert.equal(runs[0].output.split("\n").length, 20);
   assert.match(runs[0].output, /^line 11\n/);
   assert.equal(r.graph.tasks[0].why, "30 of 30 runs did not pass: items m01, m02, m03, m04, m05, m06, m07, m08, m09, m10 and 20 more");
-  const shown = call(r.graph, { action: "show", id: "mut" }, { at: T0, crew: "agent" }).text ?? "";
+  const shown = call(r.graph, { action: "show", id: "mut" }, { at: T0 }).text ?? "";
   assert.match(shown, /By: Filament itself, no model: it runs the commands once for each item, in copies of your folder, once its needs are done/);
   assert.match(shown, /Run: `node try\.js \{item\}`/);
   assert.match(shown, /Items: 30 — m01, m02, m03, m04, m05, m06, m07, m08, m09, m10, m11, m12, m13, m14, m15, m16, m17, m18, m19, m20, and 10 more/);
@@ -227,30 +218,30 @@ test("only the first twenty runs that did not pass keep the end of their output,
 // (fails before: yes)
 test("the developer's stop sets a command task aside with what ran so far; a start runs it whole again — a note or fresh refused — done is refused, and a change waits for its end", () => {
   const s = /** @type {any} */ (tg.commandStarted(add([MUT]).graph, "mut", 2000, 3));
-  assert.match(call(s, { action: "change", tasks: [{ id: "mut", items: ["m01"] }] }, { at: T0, crew: "agent" }).error ?? "", /mut is being run by Filament now — wait for its end, or drop it/);
-  assert.equal(call(s, { action: "done", id: "mut", summary: "x" }, { at: T0, crew: "agent" }).error, "mut is a command task: Filament runs it now, and its runs end it");
+  assert.match(call(s, { action: "change", tasks: [{ id: "mut", items: ["m01"] }] }, { at: T0 }).error ?? "", /mut is being run by Filament now — wait for its end, or drop it/);
+  assert.equal(call(s, { action: "done", id: "mut", summary: "x" }, { at: T0 }).error, "mut is a command task: Filament runs it now, and its runs end it");
   const st = /** @type {any} */ (tg.commandEnded(s, "mut", { ran: true, runs: [RUN("m01", 0), RUN("m02", 1)], of: 3, lanes: 3, ms: 900, cut: "developer" }, 9000));
   assert.equal(st.state, "stopped");
   const t = st.graph.tasks[0];
   assert.deepEqual([t.state, t.stopped, t.startedAt, t.result.cut, t.result.runs.length], ["waiting", "developer", null, true, 2]);
   assert.deepEqual(tg.jobs(st.graph), [], "stopped, it waits for the planner");
-  assert.match(tg.endText(st.graph, "mut", { crew: "agent" }), /^\[Filament: the developer stopped task mut "Try the mutants" after 2 of 3 runs \(1 did not pass so far: item m02\)\. The task waits again: after your next tasks call Filament runs it whole again\.\n/);
-  assert.match(call(st.graph, { action: "start", ids: ["mut"], note: "again" }, { at: T0, crew: "agent" }).error ?? "", /mut is a command task: no worker reads a note, and none is fresh — leave note and fresh out/);
-  const again = call(st.graph, { action: "start", ids: ["mut"] }, { at: T0, crew: "agent" });
+  assert.match(tg.endText(st.graph, "mut"), /^\[Filament: the developer stopped task mut "Try the mutants" after 2 of 3 runs \(1 did not pass so far: item m02\)\. The task waits again: after your next tasks call Filament runs it whole again\.\n/);
+  assert.match(call(st.graph, { action: "start", ids: ["mut"], note: "again" }, { at: T0 }).error ?? "", /mut is a command task: no worker reads a note, and none is fresh — leave note and fresh out/);
+  const again = call(st.graph, { action: "start", ids: ["mut"] }, { at: T0 });
   assert.equal(again.ok, true, again.error);
   assert.match(again.text ?? "", /Started mut again: Filament runs every item again on your folder as it stands, once its needs are done and there is room\./);
   assert.deepEqual([again.graph?.tasks[0].state, again.graph?.tasks[0].stopped], ["waiting", false]);
   assert.deepEqual(tg.jobs(again.graph ?? null), [{ id: "mut", kind: "command" }]);
-  const released = /** @type {any} */ (tg.release(st.graph, { crew: "agent", resumable: () => null }));
+  const released = /** @type {any} */ (tg.release(st.graph, { resumable: () => null }));
   assert.equal(released.tasks[0].stopped, false, "a tasks call lets go of the stop first");
-  assert.match(call(released, { action: "start", ids: ["mut"] }, { at: T0, crew: "agent" }).text ?? "", /Started mut again: Filament runs every item again/);
+  assert.match(call(released, { action: "start", ids: ["mut"] }, { at: T0 }).text ?? "", /Started mut again: Filament runs every item again/);
   const failed = /** @type {any} */ (tg.commandEnded(s, "mut", { ran: true, runs: [RUN("m01", 1)], of: 3, lanes: 3, ms: 900, cut: null }, 9000)).graph;
-  const back = call(failed, { action: "start", ids: ["mut"] }, { at: T0, crew: "agent" });
+  const back = call(failed, { action: "start", ids: ["mut"] }, { at: T0 });
   assert.match(back.text ?? "", /Set mut to run again: Filament runs every item again on your folder as it stands, once its needs are done and there is room\./);
-  const changed = call(failed, { action: "change", tasks: [{ id: "mut", items: ["m01"] }] }, { at: T0, crew: "agent" });
+  const changed = call(failed, { action: "change", tasks: [{ id: "mut", items: ["m01"] }] }, { at: T0 });
   assert.equal(changed.ok, true, changed.error);
   assert.deepEqual(changed.graph?.tasks[0].items, ["m01"]);
-  const away = call(failed, { action: "change", tasks: [{ id: "mut", by: "you" }] }, { at: T0, crew: "agent" });
+  const away = call(failed, { action: "change", tasks: [{ id: "mut", by: "you" }] }, { at: T0 });
   assert.equal(away.ok, true, away.error);
   const was = /** @type {any} */ (away.graph?.tasks[0]);
   assert.deepEqual([was.by, "run" in was, "items" in was, "result" in was], ["you", false, false, false], "a task that is no command task any more keeps none of its fields");
@@ -298,29 +289,29 @@ function rig({ slots = 0, lanes = 4 } = {}) {
     },
     openGraphs: () => [...chains.values()].filter((c) => c.meta.graph && !c.meta.graph.closed).map((c) => ({ id: c.id, graph: structuredClone(c.meta.graph) })),
   };
-  const make = () => createGraphRunner({ archive, registry: /** @type {any} */ (registry), events: { publish: (topic, e) => published.push({ topic, e }) }, crew: () => "agent", log: () => {}, now: () => state.t, lanes });
+  const make = () => createGraphRunner({ archive, registry: /** @type {any} */ (registry), events: { publish: (topic, e) => published.push({ topic, e }) }, log: () => {}, now: () => state.t, lanes });
   const runner = make();
   /** @param {string} chainId */
   const graph = (chainId) => chains.get(chainId).meta.graph;
   return { runner, calls, told, published, state, graph, chains, make };
 }
 /** @param {string} chainId */
-const TURN = (chainId) => ({ runId: `turn-${chainId}`, cwd: "/p", mode: null, model: "m", thinking: null, team: null });
+const TURN = (chainId) => ({ runId: `turn-${chainId}`, cwd: "/p", mode: null, model: "m", thinking: null });
 
 // (fails before: yes)
 test("the runner starts a command task with no model slot free, on as many lanes as it has runs and the lanes left — shared by every session — and one with none left waits for a lane", async () => {
   const r = rig({ slots: 0, lanes: 4 });
   r.runner.attach("c1", TURN("c1"));
   r.runner.attach("c2", TURN("c2"));
-  const a = r.runner.apply("c1", { action: "add", goal: "Mutants", tasks: [MUT] }, { crew: "agent" });
+  const a = r.runner.apply("c1", { action: "add", goal: "Mutants", tasks: [MUT] });
   assert.equal(a.ok, true);
   assert.equal(r.calls.length, 1);
   assert.deepEqual([r.calls[0].chainId, r.calls[0].o.lanes, r.calls[0].runs.map((/** @type {any} */ x) => x.item)], ["c1", 3, ["m01", "m02", "m03"]]);
   assert.match(r.calls[0].o.id, /^cmd-mut$/);
   assert.equal(r.graph("c1").tasks[0].state, "running");
-  r.runner.apply("c2", { action: "add", goal: "Shards", tasks: [{ id: "shards", name: "Test shards", by: "command", run: ["node --test {item}"], items: ["a.test.js", "b.test.js", "c.test.js"] }] }, { crew: "agent" });
+  r.runner.apply("c2", { action: "add", goal: "Shards", tasks: [{ id: "shards", name: "Test shards", by: "command", run: ["node --test {item}"], items: ["a.test.js", "b.test.js", "c.test.js"] }] });
   assert.deepEqual([r.calls.length, r.calls[1].o.lanes], [2, 1], "one lane was left");
-  r.runner.apply("c2", { action: "add", tasks: [{ id: "tsc", name: "Typecheck", by: "command", run: ["npx tsc --noEmit"] }] }, { crew: "agent" });
+  r.runner.apply("c2", { action: "add", tasks: [{ id: "tsc", name: "Typecheck", by: "command", run: ["npx tsc --noEmit"] }] });
   assert.equal(r.calls.length, 2, "no lane is left: it waits");
   assert.equal(r.graph("c2").tasks[1].state, "waiting");
   r.calls[0].done({ ran: true, runs: [RUN("m01", 0), RUN("m02", 0), RUN("m03", 0)], of: 3, lanes: 3, ms: 4000, stopped: false });
@@ -334,7 +325,7 @@ test("the runner starts a command task with no model slot free, on as many lanes
 test("while a command task runs its progress is kept, at most every two seconds, the turn owes it, and its end is told", async () => {
   const r = rig({ lanes: 2 });
   r.runner.attach("c1", TURN("c1"));
-  r.runner.apply("c1", { action: "add", goal: "Mutants", tasks: [MUT, FIXER] }, { crew: "agent" });
+  r.runner.apply("c1", { action: "add", goal: "Mutants", tasks: [MUT, FIXER] });
   const owes = r.runner.owes("c1");
   assert.ok(owes, "the turn owes the running command task");
   const { o } = r.calls[0];
@@ -354,28 +345,28 @@ test("while a command task runs its progress is kept, at most every two seconds,
 test("the developer's stop cuts a command task's runs — it waits again, stopped — a drop or a close cuts them and keeps nothing, and Filament stopping fails it", async () => {
   const r = rig({ lanes: 2 });
   r.runner.attach("c1", TURN("c1"));
-  r.runner.apply("c1", { action: "add", goal: "Mutants", tasks: [MUT] }, { crew: "agent" });
+  r.runner.apply("c1", { action: "add", goal: "Mutants", tasks: [MUT] });
   r.runner.stop("c1");
   assert.equal(r.calls[0].o.signal.aborted, true);
   r.calls[0].done({ ran: true, runs: [RUN("m01", 0), RUN("m02", null, { output: "", stopped: true })], of: 3, lanes: 2, ms: 900, stopped: true });
   await until(() => r.told.length === 1, "the stop to be told");
   assert.deepEqual([r.graph("c1").tasks[0].state, r.graph("c1").tasks[0].stopped], ["waiting", "developer"]);
   assert.match(r.told[0].text, /the developer stopped task mut "Try the mutants" after 1 of 3 runs/);
-  r.runner.apply("c1", { action: "start", ids: ["mut"] }, { crew: "agent" });
+  r.runner.apply("c1", { action: "start", ids: ["mut"] });
   assert.equal(r.calls.length, 2, "a start runs it whole again");
   assert.equal(r.calls[1].runs.length, 3);
-  r.runner.apply("c1", { action: "drop", ids: ["mut"], reason: "not needed" }, { crew: "agent" });
+  r.runner.apply("c1", { action: "drop", ids: ["mut"], reason: "not needed" });
   assert.equal(r.calls[1].o.signal.aborted, true);
   r.calls[1].done({ ran: true, runs: [], of: 3, lanes: 2, ms: 10, stopped: true });
   await new Promise((go) => setImmediate(go));
   assert.deepEqual([r.graph("c1").tasks[0].state, r.told.length], ["dropped", 1], "a dropped one's end keeps nothing and tells nothing");
-  r.runner.apply("c1", { action: "add", tasks: [{ ...MUT, id: "mut2" }] }, { crew: "agent" });
-  r.runner.apply("c1", { action: "close", reason: "done enough" }, { crew: "agent" });
+  r.runner.apply("c1", { action: "add", tasks: [{ ...MUT, id: "mut2" }] });
+  r.runner.apply("c1", { action: "close", reason: "done enough" });
   assert.equal(r.calls[2].o.signal.aborted, true, "a close cuts it too");
   r.calls[2].done({ ran: true, runs: [], of: 3, lanes: 2, ms: 10, stopped: true });
   const s = rig({ lanes: 2 });
   s.runner.attach("c1", TURN("c1"));
-  s.runner.apply("c1", { action: "add", goal: "Mutants", tasks: [MUT] }, { crew: "agent" });
+  s.runner.apply("c1", { action: "add", goal: "Mutants", tasks: [MUT] });
   s.runner.shutdown();
   assert.equal(s.calls[0].o.signal.aborted, true);
   s.calls[0].done({ ran: true, runs: [RUN("m01", 0)], of: 3, lanes: 2, ms: 900, stopped: true });
@@ -387,7 +378,7 @@ test("the developer's stop cuts a command task's runs — it waits again, stoppe
 test("the developer's own Run again, from the page, runs a failed command task whole; one their stop set aside runs again at the next tasks call", async () => {
   const r = rig({ lanes: 2 });
   r.runner.attach("c1", TURN("c1"));
-  r.runner.apply("c1", { action: "add", goal: "Mutants", tasks: [MUT] }, { crew: "agent" });
+  r.runner.apply("c1", { action: "add", goal: "Mutants", tasks: [MUT] });
   r.calls[0].done({ ran: true, runs: [RUN("m01", 1), RUN("m02", 0), RUN("m03", 0)], of: 3, lanes: 2, ms: 900, stopped: false });
   await until(() => r.graph("c1").tasks[0].state === "failed", "the task to fail");
   const back = /** @type {any} */ (r.runner.sendBack("c1", "mut"));
@@ -397,7 +388,7 @@ test("the developer's own Run again, from the page, runs a failed command task w
   r.runner.stop("c1");
   r.calls[1].done({ ran: true, runs: [RUN("m01", 0)], of: 3, lanes: 2, ms: 900, stopped: true });
   await until(() => r.graph("c1").tasks[0].stopped === "developer", "the stop to set it aside");
-  r.runner.apply("c1", { action: "show" }, { crew: "agent" });
+  r.runner.apply("c1", { action: "show" });
   assert.equal(r.calls.length, 3, "a tasks call lets go of the stop, and it runs again by itself");
 });
 
@@ -514,49 +505,36 @@ test("no command task runs outside git, in a read-only session, or where a rule 
 });
 
 // (fails before: yes)
-test("the tasks tool offers command tasks to the agent and a lead — by command, run and items — and a coding agent's own graph has none", () => {
-  for (const tool of [TASKS_TOOL, TASKS_READS_TOOL, LEAD_TASKS_TOOL]) {
-    const p = /** @type {any} */ (tool.input_schema.properties.tasks.items.properties);
-    assert.ok(p.by.enum.includes("command"), tool.description.slice(0, 40));
-    assert.match(p.by.description, /command/);
-    assert.deepEqual([p.run.type, p.run.maxItems, p.items.type, p.items.maxItems], ["array", 5, "array", 500]);
-    assert.match(p.run.description, /\{item\}/);
-  }
+test("the tasks tool offers command tasks to the agent — by command, run and items — and a coding agent's own graph has none", () => {
+  const p = /** @type {any} */ (TASKS_TOOL.input_schema.properties.tasks.items.properties);
+  assert.ok(p.by.enum.includes("command"));
+  assert.match(p.by.description, /command/);
+  assert.deepEqual([p.run.type, p.run.maxItems, p.items.type, p.items.maxItems], ["array", 5, "array", 500]);
+  assert.match(p.run.description, /\{item\}/);
   const coder = /** @type {any} */ (CODER_TASKS_TOOL.input_schema.properties.tasks.items.properties);
   assert.deepEqual(["by" in coder, "run" in coder, "items" in coder], [false, false, false]);
-  assert.match(call(null, { action: "add", goal: "g", tasks: [{ ...MUT }] }, { at: T0, crew: "agent", solo: true }).error ?? "", /by, run, items are no fields of a task/);
-  assert.equal(PROMPT_VERSION, 140);
+  assert.match(call(null, { action: "add", goal: "g", tasks: [{ ...MUT }] }, { at: T0, solo: true }).error ?? "", /by, run, items are no fields of a task/);
+  assert.equal(PROMPT_VERSION, 141);
 });
 
 // (fails before: yes — V2-3's drive (TG2-D72): the tool's words named three who-does-its, by's field alone named command,
 // and the planner gave the mutation pass to itself, its tries in six background shells)
-test("the tasks tool's words and the graph's section say when a task is a command task — the agent's and a lead's — and a coding agent's say nothing of one", () => {
-  for (const tool of [TASKS_TOOL, TASKS_READS_TOOL]) {
-    assert.match(tool.description, /or command, which Filament runs itself with no model, for mechanical work such as a mutation pass/, tool.description.slice(0, 40));
-    assert.match(tool.description, /A command task gives run \(one to five commands, in order\) and may give items \(up to 500 plain words, one run each, each filling \{item\} in run\)/);
-    assert.match(tool.description, /its end names each run that did not pass, with the end of its output\./);
-  }
-  // A lead's text names a command task in short, and its fields say the rest (version 140, x96: its text whole was past
-  // what Grok Build keeps).
-  const leads = /** @type {any} */ (LEAD_TASKS_TOOL.input_schema.properties.tasks).items.properties;
-  assert.match(LEAD_TASKS_TOOL.description, /Or command, which no worker does: Filament runs the task itself, for mechanical work \(by, run and items\)\./);
-  assert.match(leads.by.description, /Or command: Filament runs the task's run itself \(no model, no worker\) once for each item, several at once, in copies of the folder, once its needs are done; for mechanical work such as a mutation pass, test shards, a typecheck or builds\. It is done when every run passed; its end names each run that did not pass, with the end of its output\.$/);
-  assert.match(leads.run.description, /^by command: one to five commands, in order,/);
-  assert.match(leads.items.description, /^by command: what fills \{item\} in run, one run each, up to 500, each one plain word/);
+test("the tasks tool's words and the graph's section say when a task is a command task — the agent's — and a coding agent's say nothing of one", () => {
+  assert.match(TASKS_TOOL.description, /or command, which Filament runs itself with no model, for mechanical work such as a mutation pass/);
+  assert.match(TASKS_TOOL.description, /A command task gives run \(one to five commands, in order\) and may give items \(up to 500 plain words, one run each, each filling \{item\} in run\)/);
+  assert.match(TASKS_TOOL.description, /its end names each run that did not pass, with the end of its output\./);
   // And done takes a failed one as done (TG2-D73).
-  for (const tool of [TASKS_TOOL, TASKS_READS_TOOL]) assert.match(tool.description, /done — id and summary, what was done, and evidence where the task has acceptance and no check: what shows that holds \(a test's output, a command you ran, what you saw\) \(a failed command task too, taken as done when what did not pass is what it was run to find\), or tasks, each an id with its own summary and evidence, to mark several;/);
-  assert.match(/** @type {any} */ (LEAD_TASKS_TOOL.input_schema.properties.action).description, /done: id and summary, and evidence where the task has acceptance and no check: what shows that holds \(a test's output, a command you ran, what you saw\), only for a task the agent planned for itself before you led, or a failed command task, taken as done when what did not pass is what it was run to find\. keep: /);
+  assert.match(TASKS_TOOL.description, /done — id and summary, what was done, and evidence where the task has acceptance and no check: what shows that holds \(a test's output, a command you ran, what you saw\) \(a failed command task too, taken as done when what did not pass is what it was run to find\), or tasks, each an id with its own summary and evidence, to mark several;/);
   assert.doesNotMatch(CODER_TASKS_TOOL.description, /command task|or command|mutation/);
   const line = /^- Mechanical work — a mutation pass, test shards, a typecheck, builds — needs no model: give it to command\. .* When those are what you ran it to find — the mutants that survived, say — take it as done with tasks done, and the tasks that need it start\.$/m;
-  const lead = { name: "Architect", persona: "You lead." };
-  for (const args of [{ graph: true }, { graph: true, supervise: true }, { graph: true, lead }]) assert.match(systemPromptFor({ root: "/p", delegateRead: false, ...args }), line, JSON.stringify(args));
-  for (const args of [{}, { lead }]) assert.doesNotMatch(systemPromptFor({ root: "/p", delegateRead: false, ...args }), line, `${JSON.stringify(args)}: no graph, no line`);
+  assert.match(systemPromptFor({ root: "/p", delegateRead: false, graph: true }), line);
+  assert.doesNotMatch(systemPromptFor({ root: "/p", delegateRead: false }), line, "no graph, no line");
 });
 
 // (fails before: yes)
-test("a saved agent's tag is never command: a team's graph names command tasks with it", () => {
+test("a saved agent's tag is never command: a task graph names command tasks with it", () => {
   const store = createAgentCardStore({ dataDir: null });
-  assert.throws(() => store.create({ tag: "command", name: "Runner", goodFor: "Running things", thinks: "You run things." }), (/** @type {any} */ e) => /`@command` names Filament's command tasks in a team's task graph; give the agent another tag\./.test(e.message));
+  assert.throws(() => store.create({ tag: "command", name: "Runner", goodFor: "Running things", thinks: "You run things." }), (/** @type {any} */ e) => /`@command` names Filament's command tasks in a task graph; give the agent another tag\./.test(e.message));
 });
 
 // (fails before: yes)
@@ -581,7 +559,7 @@ test("the Plan view's card draws a command task: who runs it, its run and items,
   assert.match(ended, /m02: node try\.js m02 → exit 1 \(2 s\)/);
   assert.match(ended, /FAIL m02/);
   // Taken as done (TG2-D73): the planner's line, and the runs that did not pass still listed.
-  const took = call(red, { action: "done", id: "mut", summary: "m02 survived: a test to write" }, { at: T0 + 9500, crew: "agent" }).graph;
+  const took = call(red, { action: "done", id: "mut", summary: "m02 survived: a test to write" }, { at: T0 + 9500 }).graph;
   const taken = textOf(drawGraph(tg.graphView(took), { h: fakeH, now: T0 + 60_000, chosen: "mut" }).el);
   assert.match(taken, /Taken as done/);
   assert.match(taken, /The agent took it as done, its runs as they ended: m02 survived: a test to write/);

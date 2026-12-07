@@ -9,19 +9,16 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { guestId, guestOf, guestOwner, guestThread, guestWhy } from "../src/ui/harness/lib/guest-thread.js";
 import { guestRow, needsYou, rowIcon, sideBadge, sideGroups, whoTag } from "../src/ui/harness/lib/side.js";
-import { teamBadge } from "../src/ui/harness/lib/team.js";
 import { alignEvents, formatWorkedFor } from "../src/ui/harness/lib/labels.js";
 import { applyWords } from "../src/ui/harness/lib/stream.js";
 import { roundRows } from "../src/ui/harness/conversation/tools/render.js";
 import { chipActions } from "../src/ui/harness/conversation/tools/layout.js";
 import { guestConversation } from "../src/ui/harness/subagent-viewer.js";
 import { createSideView } from "../src/ui/harness/views/side.js";
-import { createTeamView } from "../src/ui/harness/views/team.js";
 import { h } from "../src/ui/lib/dom.js";
 import { stubDocument } from "./helpers/dom-stub.js";
-import { fakeH, fakeDrawIn, textOf } from "./helpers/fake-dom.js";
+import { fakeH, textOf } from "./helpers/fake-dom.js";
 import { agentRow, guestRowOf, menuRow, menuRows, NOW, sideIO, sideSeams } from "./helpers/side-view.js";
-import { teamIO } from "./helpers/team-view.js";
 
 /** Every node under `n` that `pred` picks. @param {any} n @param {(x: any) => boolean} pred @param {any[]} [out] @returns {any[]} */
 const all = (n, pred, out = []) => {
@@ -191,13 +188,10 @@ describe("the Sub Agents tab's rows of them", () => {
     assert.equal(formatWorkedFor(61_000), "1m 1s");
   });
 
-  // (fails before: yes — AG-156 counted them on the Team tab; the owner's words of 10-18 took them off it: "when i
-  // run a side agent it also shows up as a team … Not sure if the side agents should show up in team")
-  test("the Sub Agents tab's badge stays about the agents you called, and the Team tab's is the team's work: a coding agent's own light neither", () => {
+  // (fails before: yes — AG-156 counted them on the Team tab; the owner's words of 10-18 took them off it)
+  test("the Sub Agents tab's badge stays about the agents you called: a coding agent's own lights it not", () => {
     const watch = { live: new Set(), opened: new Set() };
     assert.equal(sideBadge([], watch), null, "a coding agent's own at work lights nothing here: the badge reads Filament's rows alone");
-    assert.equal(teamBadge({ live: true, paused: false, rows: [], leads: false }), null, "nor on the Team tab: they are read in the Sub Agents tab");
-    assert.equal(teamBadge({ live: true, paused: false, rows: [agentRow("s2", { status: "running" })], leads: false }), null, "nor an agent you asked on the side");
     assert.deepEqual([working, done].map((g) => guestRow(g, NOW).fact), ["working", "done"], "the Sub Agents tab's rows say them");
   });
 });
@@ -249,23 +243,6 @@ describe("the Sub Agents view with a coding agent's own agents", () => {
     assert.deepEqual([menuRow(menus[0], "Explore: Map the parser").desc, menuRow(menus[0], "Explore: Map the parser").icon], ["Claude Code's own · working · 6 calls · 1m 1s", "bot"]);
     view.open("run_0~old");
     assert.deepEqual([threads[0].guest, threads[0].o.id, textOf(one(el, "sd-threads-words"))], [true, "run_0~old", "Agent"], "an older turn's: its run tells its thread, whatever the newest thirty are");
-  });
-});
-
-describe("the Team view leaves them to the Sub Agents tab", () => {
-  /** @param {any} n @param {string} cls */
-  const every = (n, cls) => byClass(n, cls);
-  const chat = { chainId: "c1", turns: [], live: null, view: { settings: { engine: { mode: "model", team: null, teams: [] }, effective: {}, flat: {} } } };
-
-  // (fails before: yes — E12's case 15 put a line of them under the heading; the owner's words of 10-18 took the Team
-  // view to the team's work alone)
-  test("no line of them and no section: nor of an agent you asked on the side, nor of one your agent called of itself", () => {
-    const io = teamIO({ rows: () => [agentRow("s1", { status: "running" }), agentRow("s2", { origin: "agent", status: "running" })] });
-    const view = createTeamView(io, { h: fakeH, place: (p, k) => p.replaceChildren(...k), drawIn: fakeDrawIn, later: () => {} });
-    view.paint(chat);
-    assert.deepEqual([every(view.el, "tv-h").length, every(view.el, "tv-grid").length, every(view.el, "tv-empty").length], [0, 0, 0], "their threads are in the Sub Agents tab");
-    // (proposal_ux §4.6, Phase 5: "Your agent" card retired — with no team, the tab has no leader's card to wait on them)
-    assert.equal(one(view.el, "ld-card"), undefined, "no team leads: no leader's card");
   });
 });
 
@@ -457,6 +434,5 @@ describe("the page's wiring", () => {
     assert.match(app, /if \(OWN_AGENT_MOVES\.has\(e\?\.type\) && !e\.agentId && chat\?\.chainId === subagentStore\.chainId\(\)\) subagentStore\.soon\(\);/);
     assert.equal(app.split("ownAgentMoved(chat, e);").length - 1, 2, "the page's own turn and a turn it follows both say so");
     assert.match(app, /own: \(\) => subagentStore\.own\(\),\n    chainId: \(\) => subagentStore\.chainId\(\),/);
-    assert.match(src("views/host.js"), /teamBadge\(\{ live: !!chat\.live, paused: asksYou\(ownLast\(chat\.turns\)\), rows: o\.team\.rows\(\), leads: !!leadingTeam\(chat\.view\?\.settings\?\.engine\) \}\)/);
   });
 });

@@ -5,14 +5,14 @@
 // server anything. DOM-free: the left bar draws it (now-list.js), the rail's list and Alt+N read the same rows.
 //
 // Who gets a row. A chat whose own agent works, waits for you or stopped on an error; a thread that asks you (one you
-// started, or one that started by itself); a team in charge of a chat, as its lead's row with the workers folded under
-// it. The agents at work for a chat — the main agent's and those you started, yours marked — and its teams on the side
-// are lines under its row, in the order they started ("· 2 agents, 1 team" on it), and the row stays under Working while
-// they work on after its turn (the Designer's answers of 10-26 and 10-27, on the owner's words: "when i fire a side
-// agent myself, that should also show as a child of the session"). One that asks you leaves the lines for a row of its
-// own until it is answered; one that failed or was cut off needs you until its thread is opened in the Agents tab, where
-// its Retry is. A row only names what to open: nothing here answers, starts or sends. In the left bar a chat stands in
-// Now or in its project, never in both (`placeChats`), and one that stays a while with nothing at work is `stayRow`'s.
+// started, or one that started by itself). The agents at work for a chat — the main agent's and those you started,
+// yours marked — are lines under its row, in the order they started ("· 2 agents" on it), and the row stays under
+// Working while they work on after its turn (the Designer's answers of 10-26 and 10-27, on the owner's words: "when i
+// fire a side agent myself, that should also show as a child of the session"). One that asks you leaves the lines for a
+// row of its own until it is answered; one that failed or was cut off needs you until its thread is opened in the
+// Agents tab, where its Retry is. A row only names what to open: nothing here answers, starts or sends. In the left bar
+// a chat stands in Now or in its project, never in both (`placeChats`), and one that stays a while with nothing at work
+// is `stayRow`'s.
 // A chat whose agent set a come-back stays under Working until it comes (the Designer's of 10-27): its row says when,
 // and how long until it in its age's slot (`due`); its Cancel is the chat's status's, never Now's.
 // A chat's work stretch (sessions/stretch.js; the owner's of 11-03: "it should not reset the time but accumulate that
@@ -21,10 +21,9 @@
 // from the stretch's start, and between its turns it stays under Working, saying what it waits for — a lead's in its
 // group, the threads it waits on after its count ("4 threads · waits on 2", `withThreads`).
 import { THREAD_STEPS, callWords, sessionAge, threadOfWords, turnStateWords, workingWords } from "./labels.js";
-import { LEADS_APPLY, isGuest, leadApplies, needsYou, rowIcon, sideRow } from "./side.js";
+import { isGuest, needsYou, rowIcon, sideRow } from "./side.js";
 import { commandsCount, commandsFact, commandsWaited } from "./commands.js";
 import { comeBackFact, idleWakeFact, wakeAgainFact } from "./come-back.js";
-import { workerCalled } from "./team.js";
 import { onKey, runOn, subagentOn } from "./makers.js";
 
 /**
@@ -43,10 +42,8 @@ import { onKey, runOn, subagentOn } from "./makers.js";
 
 /**
  * A row of Now. `tile`: what its tile is coloured by — `needs` orange, `model` the hue of the model that runs it
- * (`model`), `agent` an agent's blue, `lead` a team lead's purple, `done` gray. `tone`: how its fact line reads — asks
- * orange, error red. `under`: the lines under a chat's row — a lead's workers, then the agents at work for it and its
- * teams on the side (`NowLine`). `at`: when it got here, for its age. A chat's turn at work says its step apart
- * (`step`), and a lead's its team's name (`team`), for a reader that names them in words of its own (the Space's lanes).
+ * (`model`), `agent` an agent's blue, `done` gray. `tone`: how its fact line reads — asks orange, error red. `under`:
+ * the agents at work for a chat, lines under its row (`NowLine`). `at`: when it got here, for its age.
  * `stay`: a chat that stands in the left bar's Now with nothing at work or waiting for it (`stayRow`), seen already.
  * `due`: a chat under Working for its come-back alone — its age's slot says how long until it ("in 18m").
  * `space`: a Space's button running (the owner's of 10-29) — no chat's; the row opens its dashboard's or app's tab.
@@ -65,8 +62,8 @@ import { onKey, runOn, subagentOn } from "./makers.js";
  * stretch waits on threads its agent started between its turns (`Stretch`'s `waits.threads`): how many, and its fact with
  * them left out, which its line in its group says after "4 threads · waits on 2" (`withThreads`).
  * @typedef {{ key: string, chain: string, thread: string | null, group: "needs" | "works" | "done", title: string,
- *   project: string, fact: string, tone: "asks" | "error" | "", icon: string, tile: "needs" | "model" | "agent" | "lead" | "done",
- *   model: string, at: number, under: NowLine[], team: string, step: string, stay?: boolean,
+ *   project: string, fact: string, tone: "asks" | "error" | "", icon: string, tile: "needs" | "model" | "agent" | "done",
+ *   model: string, at: number, under: NowLine[], stay?: boolean,
  *   due?: import("./come-back.js").ComeBack, space?: { project: string, name: string }, where?: PlaceWords | null,
  *   apart?: PlaceWords | null, from?: string, ranOn?: RanOn | null, agent?: string, threads?: NowRow[], threadOf?: string,
  *   stepIn?: number, ofWords?: string, behind?: boolean, waitsOn?: { threads: number, fact: string } }} NowRow
@@ -83,19 +80,18 @@ import { onKey, runOn, subagentOn } from "./makers.js";
  */
 
 /**
- * A line under a chat's row: an agent's thread (`thread`), or a team on the side, whose own chat it opens (`chain`,
- * `thread` null). `yours`: an agent you started, which the line marks. `ranOn`: an agent's, what it runs on, its maker's
- * mark leading the line; `waits`: a worker that finished, its change waiting for its lead. `fact`, `tone`: under a thread
- * in its lead's group, an agent of the thread's that asks you or failed, in its row's words and tone.
- * @typedef {{ key: string, thread: string | null, name: string, at: number, yours?: boolean, chain?: string, ranOn?: RanOn, waits?: boolean,
+ * A line under a chat's row: an agent's thread (`thread`). `yours`: an agent you started, which the line marks.
+ * `ranOn`: what it runs on, its maker's mark leading the line. `fact`, `tone`: under a thread in its lead's group, an
+ * agent of the thread's that asks you or failed, in its row's words and tone.
+ * @typedef {{ key: string, thread: string, name: string, at: number, yours?: boolean, ranOn?: RanOn,
  *   fact?: string, tone?: "asks" | "error" | "" }} NowLine
  */
 /**
  * A chat's work stretch while it goes on, as the server says it (sessions/stretch.js): its start, and between its turns
  * what keeps it — how many of its commands run, of its agents work for its main agent, of its coding agent's own
- * background tasks run, of its teams beside it will send their result by themselves, and of the threads its agent
- * started it waits on (sessions/service.js `threadsWaited`, which the line after its last turn says too).
- * @typedef {{ since: number, waits?: { commands: number, agents: number, tasks: number, teams: number, checks?: number, threads?: number } | null }} Stretch
+ * background tasks run, and of the threads its agent started it waits on (sessions/service.js `threadsWaited`, which
+ * the line after its last turn says too).
+ * @typedef {{ since: number, waits?: { commands: number, agents: number, tasks: number, checks?: number, threads?: number } | null }} Stretch
  */
 /**
  * A flow at work, as the holders read says it (flow-runner.js `live()`): its chat, running, holding or cut by a restart
@@ -103,11 +99,8 @@ import { onKey, runOn, subagentOn } from "./makers.js";
  * @typedef {{ chainId: string, id: string, state: "running" | "holds" | "cut", line: string, asks: boolean, at: number }} FlowAtWork
  */
 
-/** A team's name as a line or a row says it: "BugHunters team", never "… team team". @param {string} name */
-export const teamLine = (name) => (/\bteam$/i.test(String(name).trim()) ? String(name).trim() : `${String(name).trim() || "A"} team`);
-
-/** What works for a chat, counted: "2 agents", "2 agents, 1 team", "1 team". @param {number} agents @param {number} teams */
-const atWorkWords = (agents, teams) => [agents ? `${agents} agent${agents === 1 ? "" : "s"}` : "", teams ? `${teams} team${teams === 1 ? "" : "s"}` : ""].filter(Boolean).join(", ");
+/** What works for a chat, counted: "2 agents". @param {number} agents */
+const atWorkWords = (agents) => counted(agents, "agent", "agents");
 
 /** The events a fold reads: the rest (a command's output, the words) never move a row. */
 export const FOLD_TYPES = Object.freeze(new Set(["round-start", "tool-start", "tool-end", "turn-state", "ask", "ask-end"]));
@@ -120,8 +113,7 @@ export const blankFold = () => ({ n: 0, round: 0, calls: new Map(), state: null,
 
 /**
  * Fold a page of a turn's events into what it does now. A round's start closes the calls of the round before it (the
- * loop waits for them); a coding agent's question stays until its `ask-end`. A worker's question to its lead is its
- * lead's, never yours (HarnessV3-TaskGraph-v2 TG2-D49).
+ * loop waits for them); a coding agent's question stays until its `ask-end`.
  * @param {RunFold} f @param {readonly any[]} events
  */
 export function foldEvents(f, events) {
@@ -143,13 +135,12 @@ export function foldEvents(f, events) {
       case "turn-state":
         f.state = { to: e.to, why: e.why, tokens: e.tokens, retry: e.retry, queue: e.queue };
         break;
-      case "ask":
+      case "ask": {
         // An ask shown again waits since it was first asked.
-        if (e.kind !== "lead") {
-          const id = e.id != null ? String(e.id) : null;
-          f.ask = { kind: String(e.kind || "question"), id, question: String(e.question || ""), at: id !== null && f.ask?.id === id ? f.ask.at : Number(e.ts) || 0 };
-        }
+        const id = e.id != null ? String(e.id) : null;
+        f.ask = { kind: String(e.kind || "question"), id, question: String(e.question || ""), at: id !== null && f.ask?.id === id ? f.ask.at : Number(e.ts) || 0 };
         break;
+      }
       case "ask-end":
         if (!f.ask || f.ask.id == null || f.ask.id === String(e.id)) f.ask = null;
         if (Number(e.lapsed) > 0) f.unanswered += 1;
@@ -260,8 +251,8 @@ export function chainsWithThreads(runs) {
 export const behindItsRun = (t, runs) => t?.status === "running" && !t.progress?.check && !!t.runId && runs.some((r) => r.id === t.runId && r.endedAt != null);
 
 /**
- * Whether a thread has a row under Needs you (`nowRows`): one you started, or one that started by itself, or a team's
- * worker, that asks you or whose changes wait for your Apply. @param {any} r
+ * Whether a thread has a row under Needs you (`nowRows`): one you started, or one that started by itself, or a past
+ * team's worker (its lead gone), that asks you or whose changes wait for your Apply. @param {any} r
  */
 const threadNeedsYou = (r) => !isGuest(r) && needsYou(r) && (r.origin === "owner" || r.origin === "command" || r.origin === "self" || !!r.team);
 
@@ -306,7 +297,6 @@ export async function readInTurns(items, read, n) {
  * @param {{ runs: readonly RunRow[], folds: ReadonlyMap<string, RunFold>, threads: ReadonlyMap<string, readonly any[]>,
  *   chats: (chain: string) => ChatFacts | null, unread: ReadonlySet<string>, holders: ReadonlyMap<string, any>,
  *   commands?: ReadonlyMap<string, readonly import("./commands.js").CommandRow[]>, seen?: (r: any) => boolean, now: number,
- *   beside?: (chain: string) => { main: string, name: string } | null,
  *   comeBacks?: ReadonlyMap<string, import("./come-back.js").ComeBack>, idleWakes?: ReadonlyMap<string, import("./come-back.js").IdleWake>,
  *   wakesAgain?: ReadonlyMap<string, import("./come-back.js").WakeAgain>, stretches?: ReadonlyMap<string, Stretch>,
  *   flows?: ReadonlyMap<string, readonly FlowAtWork[]>, apps?: readonly AppRun[],
@@ -316,9 +306,7 @@ export async function readInTurns(items, read, n) {
  *   who holds each session's turn (another tab's turn shows as working); `commands`: the commands each chat's agents
  *   run in the background (HarnessV4_Background_Plan E38-D1) — a working row counts them, and a chat whose turn ended
  *   stays under Working while one runs, its turn's end said first where it is unread; `seen`: whether a thread's
- *   failure was seen (lib/failures-seen.js) — none is, left out; `beside`: a team on the side's chat — the chat it works
- *   for and its team — whose turn at work is a line under that chat's row; none known (the tray's Now), a row of its own;
- *   `comeBacks`: each chat's come-back while it waits (the Designer's of 10-27) — a chat whose turn ended stays under
+ *   failure was seen (lib/failures-seen.js) — none is, left out; `comeBacks`: each chat's come-back while it waits (the Designer's of 10-27) — a chat whose turn ended stays under
  *   Working until it comes, as it does for a command, its row saying when; `idleWakes`: each chat's check-in on its agent
  *   idle while its command runs (app/sessions/idle-wake.js, the owner's of 11-08), its row saying when; `wakesAgain`:
  *   each chat whose woken turn failed while Filament waits to try it again (app/sessions/wake.js) — its failure's row,
@@ -352,26 +340,12 @@ export function nowRows(o) {
    * own (`ranOn`, given with it).
    * @param {string} chain @param {Partial<NowRow>} r @returns {NowRow}
    */
-  const row = (chain, r) => ({ key: `chat:${chain}`, chain, thread: null, group: "works", title: facts(chain).title, project: facts(chain).project, where: (!r.thread && facts(chain).where) || null, apart: (!r.thread && facts(chain).apart) || null, from: (!r.thread && facts(chain).from) || "", ...(!r.thread && facts(chain).threadOf ? { threadOf: facts(chain).threadOf } : {}), fact: "", tone: "", icon: "messageSquare", tile: "model", model: "", at: 0, under: [], team: "", step: "", ranOn: facts(chain).ranOn || null, ...r });
+  const row = (chain, r) => ({ key: `chat:${chain}`, chain, thread: null, group: "works", title: facts(chain).title, project: facts(chain).project, where: (!r.thread && facts(chain).where) || null, apart: (!r.thread && facts(chain).apart) || null, from: (!r.thread && facts(chain).from) || "", ...(!r.thread && facts(chain).threadOf ? { threadOf: facts(chain).threadOf } : {}), fact: "", tone: "", icon: "messageSquare", tile: "model", model: "", at: 0, under: [], ranOn: facts(chain).ranOn || null, ...r });
 
-  // The chats whose newest turn is at work, or waits on you in its middle: where a team leads one, its lead holds it.
-  /** @type {Set<string>} */
-  const atTurn = new Set();
-  /** @type {Set<string>} */
-  const turnRead = new Set();
-  for (const r of o.runs) {
-    const chain = String(r.meta?.chain || "");
-    if (!isTurn(r) || !chain || turnRead.has(chain)) continue;
-    turnRead.add(chain);
-    if (goes(r) || r.status === "paused") atTurn.add(chain);
-  }
-  // Each chat's threads, by what they need: one that asks you gets a row — yours, a self-started one's, a worker's; a
-  // team's workers fold under its lead; the agents at work for it, the main agent's and yours, are lines under its row;
-  // one whose failure you have not seen needs you.
-  // A worker's change that waits is its lead's to apply while its team leads the chat (`team.charge`, as the chat's
-  // settings say) and its lead is at work — at its turn, or due back for a worker still at work: a line under the
-  // lead's row (`waits`). The lead gone, or the chat handed back to your agent, it is yours: a row under Needs you.
-  /** @type {Map<string, { team: string, workers: any[], waits: any[], helpers: number, agents: any[] }>} */
+  // Each chat's threads, by what they need: one that asks you gets a row — yours, a self-started one's, a past team's
+  // worker's, its lead gone —; the agents at work for it, the main agent's and yours, are lines under its row; one whose
+  // failure you have not seen needs you.
+  /** @type {Map<string, any[]>} */
   const crews = new Map();
   // Each chat's flows at work (the owner's of 10-28): one that asks you needs you; the rest keep it at work.
   /** @param {string} chain */
@@ -380,9 +354,8 @@ export function nowRows(o) {
     for (const x of list) if (x.asks) needs.push(row(chain, { key: `flow:${x.id}`, group: "needs", fact: x.line, tone: "asks", tile: "needs", icon: "waypoints", ranOn: null, at: Number(x.at) || o.now }));
   }
   for (const [chain, list] of o.threads) {
-    const crew = { team: "", workers: /** @type {any[]} */ ([]), waits: /** @type {any[]} */ ([]), helpers: 0, agents: /** @type {any[]} */ ([]) };
-    // The workers whose change waits for their lead's apply (lib/side.js `leadApplies`).
-    const leads = leadApplies(list, atTurn.has(chain));
+    /** The agents at work for it. @type {any[]} */
+    const agents = [];
     /** A thread's row under Needs you. @param {any} r */
     const needsRow = (r) => {
       const w = sideRow(r, o.now);
@@ -392,45 +365,17 @@ export function nowRows(o) {
       if (isGuest(r)) continue;
       const yours = r.origin === "owner" || r.origin === "command";
       const mine = yours || (r.origin === "self" && needsYou(r));
-      if (r.team?.name && r.status === "running") {
-        crew.team = String(r.team.name);
-        crew.workers.push(r);
-      } else if (r.status === "running" && (r.origin === "agent" || (yours && !needsYou(r)))) {
-        crew.helpers++;
-        crew.agents.push(r);
-      }
+      if (r.status === "running" && !r.team && (r.origin === "agent" || (yours && !needsYou(r)))) agents.push(r);
       const failed = agentFailure(r);
       if (failed && !o.seen?.(r)) {
         const w = sideRow(r, o.now);
         needs.push(row(chain, { key: `thread:${r.id}`, thread: String(r.id), title: `${w.name} · for ${facts(chain).title}`, agent: w.name, icon: rowIcon(r), model: String(r.model || ""), ranOn: subagentOn(r), group: "needs", fact: failed, tone: "error", tile: "agent", at: Number(r.exchanges?.at(-1)?.endedAt) || Number(r.startedAt) || 0 }));
       }
-      if (!needsYou(r) || !(mine || r.team)) continue;
-      if (leads.has(String(r.id))) crew.waits.push(r);
-      else needs.push(needsRow(r));
+      if (needsYou(r) && (mine || r.team)) needs.push(needsRow(r));
     }
-    if (crew.waits.length) crew.team ||= String(crew.waits[0].team.name || "");
-    crews.set(chain, crew);
+    crews.set(chain, agents);
   }
 
-  // The teams on the side at work, whoever started them, by the chat they work for: a line each under its row, as the
-  // Projects list draws them — the lead and its workers in the team's own chat, a click away (the Designer's answer of
-  // 10-27). One whose lead asks you keeps a row of its own.
-  /** @type {Map<string, { chain: string, name: string, at: number }[]>} */
-  const sides = new Map();
-  /** The side teams' chats drawn as lines. @type {Set<string>} */
-  const asLines = new Set();
-  const newestTurns = new Set();
-  for (const r of o.runs) {
-    const chain = String(r.meta?.chain || "");
-    if (!isTurn(r) || !chain || newestTurns.has(chain)) continue;
-    newestTurns.add(chain);
-    const side = o.beside?.(chain) || null;
-    // At work while its lead's turn goes, or its workers work on after it (the Hunter's find of 10-27).
-    const working = goes(r) || (r.status !== "paused" && !!crews.get(chain)?.workers.length);
-    if (!side || !working || o.folds.get(r.id)?.ask) continue;
-    sides.set(side.main, [...(sides.get(side.main) || []), { chain, name: teamLine(side.name), at: r.startedAt }]);
-    asLines.add(chain);
-  }
   // Each chat's newest turn. One over says nothing of its own (`over`) where it was read, or where the page is at work on
   // a message sent since: what the chat does now stands — a turn the server holds for it before the list has its run,
   // the page making room for its message or sending it again (the drive of 11-01: a chat with a turn finished before
@@ -447,36 +392,24 @@ export function nowRows(o) {
   for (const r of o.runs) {
     const chain = String(r.meta?.chain || "");
     if (!isTurn(r) || !chain || seen.has(chain) || over.has(chain)) continue;
-    if (!goes(r) && r.status !== "paused" && !asLines.has(chain) && (!o.unread.has(chain) || o.asked?.get(chain)?.working === true)) {
+    if (!goes(r) && r.status !== "paused" && (!o.unread.has(chain) || o.asked?.get(chain)?.working === true)) {
       over.add(chain);
       continue;
     }
     seen.add(chain);
     const f = o.folds.get(r.id) || null;
-    const crew = crews.get(chain);
     const model = modelOf(r);
-    if (asLines.has(chain)) continue;
     // A turn that goes runs on what its run was sent to, which the chat's newest finished turn may not have.
     const on = runOn(r) || facts(chain).ranOn || null;
     if (r.status === "paused" || (goes(r) && f?.ask)) {
       needs.push(row(chain, { group: "needs", fact: f?.ask ? askLine(f.ask) : "waits for your yes", tone: "asks", tile: "needs", icon: "hand", model, ranOn: on, at: f?.ask?.at || Number(r.endedAt) || r.startedAt }));
     } else if (goes(r)) {
-      const lead = !!crew?.team;
-      const others = atWorkWords(crew?.helpers || 0, sides.get(chain)?.length || 0);
-      const more = lead ? [counted(crew?.workers.length || 0, "worker", "workers"), others].filter(Boolean).join(", ") : others;
-      // A team in charge keeps its chat's title on the row, its team on the line, so the row reads the same in Now and
-      // in its project (the Designer's of 10-27); a chat nothing names (the tray's team chats) is named by its team.
-      const known = !!o.chats(chain);
       works.push(row(chain, {
-        ...(lead ? { icon: "users", tile: /** @type {const} */ ("lead"), ...(known ? {} : { title: `${crew?.team} · lead` }) } : {}),
-        fact: [lead && known ? `${crew?.team} leads` : "", foldLine(f), more, commandsCount(o.commands?.get(chain)), flowsFact(flowsGoing(chain)), unansweredOf(r, f) ? unansweredWords(unansweredOf(r, f)) : ""].filter(Boolean).join(" · "),
-        team: lead ? String(crew?.team || "") : "",
-        step: foldLine(f),
+        fact: [foldLine(f), atWorkWords(crews.get(chain)?.length || 0), commandsCount(o.commands?.get(chain)), flowsFact(flowsGoing(chain)), unansweredOf(r, f) ? unansweredWords(unansweredOf(r, f)) : ""].filter(Boolean).join(" · "),
         model,
         ranOn: on,
         // From its work stretch's start where the turn goes on with one: the turns before it and the waits between count.
         at: o.stretches?.get(chain)?.since || r.startedAt,
-        under: lead ? crewLines(crew) : [],
       }));
     } else if (o.unread.has(chain)) {
       const failed = r.status === "error" || r.status === "failed";
@@ -487,11 +420,9 @@ export function nowRows(o) {
       else done.push(row(chain, { group: "done", fact: [r.status === "stopped" || r.status === "aborted" ? "stopped" : "finished", unansweredOf(r, f) ? unansweredWords(unansweredOf(r, f)) : ""].filter(Boolean).join(" · "), icon: "check", tile: "done", model, at: Number(r.endedAt) || r.startedAt }));
     }
   }
-  // Another tab's turn, or a chat's move, on a session this page runs nothing in. A team on the side's chat is said as a
-  // line under the chat it works for once the list has its turn, never as a row of its own (the review of 11-01: placed,
-  // it stood a minute as finished once the line took its place).
+  // Another tab's turn, or a chat's move, on a session this page runs nothing in.
   for (const [chain, holder] of o.holders) {
-    if (seen.has(chain) || o.beside?.(chain)) continue;
+    if (seen.has(chain)) continue;
     seen.add(chain);
     works.push(row(chain, { fact: workingWords(holder), at: o.stretches?.get(chain)?.since || Number(holder?.since) || o.now }));
   }
@@ -509,21 +440,18 @@ export function nowRows(o) {
     const c = o.chats(chain);
     if (c) done.push(row(chain, { group: "done", fact: "finished", icon: "check", tile: "done", at: c.when }));
   }
-  // A chat whose turn is over while agents or teams work on for it (the Designer's answers of 10-26 and 10-27), a
+  // A chat whose turn is over while agents work on for it (the Designer's answers of 10-26 and 10-27), a
   // command of its agents runs (E38-D1) or the come-back its agent set waits (the Designer's of 10-27): under Working,
   // not Done — its end first where you have not read it, then what works, its lines under it ("at work": one you started
   // after its turn was never "still" at it), then when it comes back; the terminal's tile where commands keep it there,
   // the timer's where its come-back alone does, and how long until it in the age's slot. One that needs you stays there;
   // one at work counted them above.
-  // A team in charge whose lead's turn is over while its workers work on (the Hunter's find of 10-27) stays too, as its
-  // lead's row: the team on its line, the workers under it.
   // A chat whose work stretch goes on between its turns (the owner's of 11-03) stays too, its end not said — its agent
   // waits, it has not finished —, what keeps it in its place as the server counts it (`waitWords`), its age from the
   // stretch's start.
   const busy = new Set([
     ...[...(o.commands || [])].filter(([, l]) => l?.length).map(([c]) => c),
-    ...[...crews].filter(([, c]) => c.agents.length || c.workers.length).map(([c]) => c),
-    ...sides.keys(),
+    ...[...crews].filter(([, c]) => c.length).map(([c]) => c),
     ...(o.comeBacks?.keys() || []),
     ...(o.idleWakes?.keys() || []),
     ...[...(o.flows || [])].filter(([c]) => flowsGoing(c).length).map(([c]) => c),
@@ -531,10 +459,7 @@ export function nowRows(o) {
   ]);
   for (const chain of busy) {
     const list = o.commands?.get(chain) || [];
-    const crew = crews.get(chain);
-    const agents = crew?.agents || [];
-    const workers = crew?.workers || [];
-    const teams = sides.get(chain) || [];
+    const agents = crews.get(chain) || [];
     const back = o.comeBacks?.get(chain) || null;
     const idle = o.idleWakes?.get(chain) || null;
     const again = o.wakesAgain?.get(chain) || null;
@@ -542,28 +467,24 @@ export function nowRows(o) {
     const stretch = o.stretches?.get(chain) || null;
     const since = stretch?.since || 0;
     const key = `chat:${chain}`;
-    if (asLines.has(chain) || needs.some((r) => r.key === key) || works.some((r) => r.key === key)) continue;
+    if (needs.some((r) => r.key === key) || works.some((r) => r.key === key)) continue;
     const at = done.findIndex((r) => r.key === key);
     const ended = at >= 0 ? done.splice(at, 1)[0] : null;
     const newestRun = o.runs.find((r) => isTurn(r) && String(r.meta?.chain || "") === chain);
-    const lead = workers.length > 0;
-    const known = !!o.chats(chain);
-    const working = [lead ? `${workers.length} worker${workers.length === 1 ? "" : "s"}` : "", atWorkWords(agents.length, teams.length)].filter(Boolean).join(", ");
+    const working = atWorkWords(agents.length);
     const alone = !since && !working && !list.length && !flowing.length;
     /** Its fact while its stretch goes on, what the stretch waits for said as `waited` says it. @param {string} waited */
-    const stretchFact = (waited) => [lead && known ? `${crew?.team} leads` : "", waited, idle ? idleWakeFact(idle) : "", again ? wakeAgainFact(again, o.now) : "", flowsFact(flowing), back ? comeBackFact(back) : ""].filter(Boolean).join(" · ");
+    const stretchFact = (waited) => [waited, idle ? idleWakeFact(idle) : "", again ? wakeAgainFact(again, o.now) : "", flowsFact(flowing), back ? comeBackFact(back) : ""].filter(Boolean).join(" · ");
     const waits = since ? stretch?.waits || null : null;
     const threadsOn = Number(waits?.threads) || 0;
     works.push(row(chain, {
       fact: since
-        ? stretchFact(waitWords(waits, list, lead))
-        : [ended?.fact || "", lead && known ? `${crew?.team} leads` : "", working ? `${working} at work` : "", list.length ? commandsFact(list) : "", idle ? idleWakeFact(idle) : "", again ? wakeAgainFact(again, o.now) : "", flowsFact(flowing), back ? comeBackFact(back) : ""].filter(Boolean).join(" · "),
-      ...(waits && threadsOn ? { waitsOn: { threads: threadsOn, fact: stretchFact(waitWords({ ...waits, threads: 0 }, list, lead, "")) } } : {}),
-      ...(lead ? { icon: "users", tile: /** @type {const} */ ("lead"), ...(known ? {} : { title: `${crew?.team} · lead` }) } : working || (since && !list.length && !flowing.length) ? {} : { icon: list.length ? "terminal" : flowing.length ? "waypoints" : "timer" }),
-      team: lead ? String(crew?.team || "") : "",
+        ? stretchFact(waitWords(waits, list))
+        : [ended?.fact || "", working ? `${working} at work` : "", list.length ? commandsFact(list) : "", idle ? idleWakeFact(idle) : "", again ? wakeAgainFact(again, o.now) : "", flowsFact(flowing), back ? comeBackFact(back) : ""].filter(Boolean).join(" · "),
+      ...(waits && threadsOn ? { waitsOn: { threads: threadsOn, fact: stretchFact(waitWords({ ...waits, threads: 0 }, list, "")) } } : {}),
+      ...(working || (since && !list.length && !flowing.length) ? {} : { icon: list.length ? "terminal" : flowing.length ? "waypoints" : "timer" }),
       model: newestRun ? modelOf(newestRun) : "",
-      at: since || (alone ? ended?.at || o.chats(chain)?.when || o.now : Math.min(...list.map((c) => Number(c.startedAt) || o.now), ...[...workers, ...agents].map((a) => Number(a.startedAt) || o.now), ...teams.map((t) => Number(t.at) || o.now), ...flowing.map((x) => Number(x.at) || o.now))),
-      under: crewLines(crew),
+      at: since || (alone ? ended?.at || o.chats(chain)?.when || o.now : Math.min(...list.map((c) => Number(c.startedAt) || o.now), ...agents.map((a) => Number(a.startedAt) || o.now), ...flowing.map((x) => Number(x.at) || o.now))),
       ...(alone && back ? { due: back } : {}),
     }));
   }
@@ -572,7 +493,7 @@ export function nowRows(o) {
   // first on a row at work for it already, and out of Done, whose end it no longer is. One that needs you stays there.
   for (const [chain, c] of o.compacting || []) {
     const key = `chat:${chain}`;
-    if (asLines.has(chain) || needs.some((r) => r.key === key)) continue;
+    if (needs.some((r) => r.key === key)) continue;
     const at = works.find((r) => r.key === key);
     if (at) {
       at.fact = ["compacting", at.fact].filter(Boolean).join(" · ");
@@ -594,25 +515,19 @@ export function nowRows(o) {
     if (t.state === "asks") needs.push(row(chain, { group: "needs", fact: thereFact(t), tone: "asks", tile: "needs", icon: "hand", at }));
     else if (t.state === "works") works.push(row(chain, { fact: thereFact(t), at }));
   }
-  // What works for a chat, as lines under its row wherever it stands — after a lead's workers — in the order they
-  // started, so a new one comes in at the foot: the agents at work, yours marked, and its teams on the side.
+  // What works for a chat, as lines under its row wherever it stands, in the order they started, so a new one comes in
+  // at the foot: the agents at work, yours marked.
   for (const r of [...needs, ...works]) {
     if (r.thread) continue;
-    const agents = crews.get(r.chain)?.agents || [];
-    const teams = sides.get(r.chain) || [];
-    if (!agents.length && !teams.length) continue;
-    /** @type {{ start: number, line: NowLine }[]} */
-    const lines = [
-      ...agents.map((a) => ({ start: Number(a.startedAt) || 0, line: { key: `thread:${a.id}`, thread: String(a.id), name: agentName(a), at: Number(a.exchanges?.at(-1)?.startedAt ?? a.startedAt) || 0, ranOn: subagentOn(a), ...(a.origin === "agent" ? {} : { yours: true }) } })),
-      ...teams.map((t) => ({ start: Number(t.at) || 0, line: { key: `chat:${t.chain}`, thread: null, chain: t.chain, name: t.name, at: Number(t.at) || 0 } })),
-    ];
-    r.under = [...r.under, ...lines.sort((a, b) => a.start - b.start).map((x) => x.line)];
+    const agents = crews.get(r.chain) || [];
+    if (!agents.length) continue;
+    r.under = [...agents].sort((a, b) => (Number(a.startedAt) || 0) - (Number(b.startedAt) || 0)).map((a) => ({ key: `thread:${a.id}`, thread: String(a.id), name: agentName(a), at: Number(a.exchanges?.at(-1)?.startedAt ?? a.startedAt) || 0, ranOn: subagentOn(a), ...(a.origin === "agent" ? {} : { yours: true }) }));
   }
   for (const x of o.apps || []) {
     works.push({
       key: `app:${x.name}`, chain: "", thread: null, group: "works", title: String(x.title || x.name), project: String(x.projectName || ""),
       fact: `“${x.label}” is running${x.by ? ` · pressed by ${x.by}` : ""}`, tone: "", icon: "play", tile: "agent", model: "",
-      at: Number(x.startedAt) || o.now, under: [], team: "", step: "", space: { project: String(x.project), name: String(x.name) },
+      at: Number(x.startedAt) || o.now, under: [], space: { project: String(x.project), name: String(x.name) },
     });
   }
   const newest = (/** @type {NowRow} */ a, /** @type {NowRow} */ b) => b.at - a.at;
@@ -624,15 +539,14 @@ const counted = (n, one, many) => (n > 0 ? `${n} ${n === 1 ? one : many}` : "");
 
 /**
  * What a chat's agent waits for between the turns of its work stretch, as its row says it: what the server counts keeping
- * it (`Stretch`'s `waits`) — its agents (a lead's workers), the threads its agent started, its teams beside it, its
+ * it (`Stretch`'s `waits`) — its agents, the threads its agent started, its
  * coding agent's own tasks, its task graph's checks Filament runs (the owner's of 11-06) — and the commands the page
  * holds, the same ones the server counts: "waiting for 2 agents, 2 threads and 1 command: npm test". `none` where none is
  * said — "working": the turn its agent is woken with on its way.
- * @param {Stretch["waits"]} w @param {readonly import("./commands.js").CommandRow[]} list @param {boolean} lead
- * @param {string} [none]
+ * @param {Stretch["waits"]} w @param {readonly import("./commands.js").CommandRow[]} list @param {string} [none]
  */
-export function waitWords(w, list, lead, none = "working") {
-  const what = [counted(Number(w?.agents) || 0, lead ? "worker" : "agent", lead ? "workers" : "agents"), counted(Number(w?.threads) || 0, "thread", "threads"), counted(Number(w?.teams) || 0, "team", "teams"), counted(Number(w?.tasks) || 0, "task", "tasks"), counted(Number(w?.checks) || 0, "check", "checks"), commandsWaited(list)].filter(Boolean);
+export function waitWords(w, list, none = "working") {
+  const what = [counted(Number(w?.agents) || 0, "agent", "agents"), counted(Number(w?.threads) || 0, "thread", "threads"), counted(Number(w?.tasks) || 0, "task", "tasks"), counted(Number(w?.checks) || 0, "check", "checks"), commandsWaited(list)].filter(Boolean);
   if (!what.length) return none;
   return `waiting for ${what.length > 1 ? `${what.slice(0, -1).join(", ")} and ${what.at(-1)}` : what[0]}`;
 }
@@ -659,7 +573,7 @@ const FAILS_FOR_YOU = Object.freeze(new Set(["agent", "owner", "command"]));
 /**
  * Where an agent ended in a way that needs you (the Designer's answer of 10-26; yours too since 10-26): failed, or cut
  * off, never by a stop — the person's, the main agent's, or its turn's, which cut it with `stoppedBy` — and never at a
- * budget, where it stopped as told. Said with its failure's own short words. A team's worker's is its lead's, a graph
+ * budget, where it stopped as told. Said with its failure's own short words. A past team's worker's was its lead's, a graph
  * task's its graph's, which sends it back, and one that started by itself is left to its next start. Null where it
  * needs nothing.
  * @param {any} r @returns {string | null}
@@ -671,24 +585,6 @@ export function agentFailure(r) {
   const cut = r.status === "aborted" || !!r.cut;
   const said = r.cut ? "Filament restarted before it finished" : oneLine(out?.failure?.said || "");
   return `${cut ? "cut off" : "failed"}${said ? `: ${said}` : ""}`;
-}
-
-/**
- * A lead's lines under its row: its workers at work, then each whose change waits for the lead's apply, in those words.
- * @param {{ workers: any[], waits: any[] } | null | undefined} crew @returns {NowLine[]}
- */
-function crewLines(crew) {
-  return [
-    ...(crew?.workers || []).map((w) => ({ key: `thread:${w.id}`, thread: String(w.id), name: workerName(w), at: Number(w.exchanges?.at(-1)?.startedAt ?? w.startedAt) || 0, ranOn: subagentOn(w) })),
-    ...(crew?.waits || []).map((w) => ({ key: `thread:${w.id}`, thread: String(w.id), name: `${workerName(w)} · ${counted(Number(w.work?.pending) || 0, "file", "files")} ${LEADS_APPLY}`, at: askedAt(w), ranOn: subagentOn(w), waits: true })),
-  ];
-}
-
-/** A team's worker under its lead: what it is called (`workerCalled`), its task, its first words. @param {any} r */
-function workerName(r) {
-  const who = workerCalled(r) || String(r.team?.role || "worker");
-  const what = oneLine(r.exchanges?.at(-1)?.description || r.description);
-  return [who, [r.task || "", what].filter(Boolean).join(" ")].filter(Boolean).join(" · ");
 }
 
 /** A row's age, in one word: 2m, 3h, 4d. @param {number} at @param {number} now */
@@ -782,13 +678,11 @@ export const thereFact = (t) => {
  * A chat that stands in the left bar's Now with nothing at work or waiting for it — in its quiet minute, or open —
  * under Done: its last turn's end in a word, seen already. A failure keeps its words and its alert, in the error's
  * tone, on Done's tile (the Designer's of 10-27, on the Hunter's find: the chat open on screen failed under a check).
- * One at work — `working`: a team on the side's, a line under the row of the chat it works for, where the pointer on
- * the bar keeps that row from coming, its lead's turn going or its workers on after it — or whose newest turn goes is
- * at work, under Working (the review of 11-01: it read "finished"). A thread on another machine (`ChatFacts`' `there`)
- * stands as its state there says — under Needs you where a question of it waits there, under Working where it works —,
- * its fact naming that machine (`thereFact`).
+ * One whose newest turn goes is at work, under Working (the review of 11-01: it read "finished"). A thread on another
+ * machine (`ChatFacts`' `there`) stands as its state there says — under Needs you where a question of it waits there,
+ * under Working where it works —, its fact naming that machine (`thereFact`).
  * @param {string} chain @param {number} since  when its row went
- * @param {{ runs: readonly RunRow[], chats: (chain: string) => ChatFacts | null, working?: boolean }} o
+ * @param {{ runs: readonly RunRow[], chats: (chain: string) => ChatFacts | null }} o
  * @returns {NowRow}
  */
 export function stayRow(chain, since, o) {
@@ -797,11 +691,11 @@ export function stayRow(chain, since, o) {
   const status = String(last?.status || "");
   const there = facts.there || null;
   const asks = there?.state === "asks";
-  const working = !asks && (o.working === true || (!!last && goes(last)) || there?.state === "works");
+  const working = !asks && ((!!last && goes(last)) || there?.state === "works");
   const failed = !working && !asks && (status === "error" || status === "failed");
   const fact = there ? thereFact(there) : working ? "working" : status === "stopped" || status === "aborted" ? "stopped" : failed ? failedWords(last) : "finished";
   const at = Number.isFinite(since) && since > 0 ? since : Number(last?.endedAt) || facts.when;
-  return { key: `chat:${chain}`, chain, thread: null, group: asks ? "needs" : working ? "works" : "done", title: facts.title, project: facts.project, where: facts.where || null, apart: facts.apart || null, from: facts.from || "", ...(facts.threadOf ? { threadOf: facts.threadOf } : {}), fact, tone: asks ? "asks" : failed ? "error" : "", icon: asks ? "hand" : working ? "messageSquare" : failed ? "circleAlert" : "check", tile: asks ? "needs" : working ? "model" : "done", model: modelOf(last), at, under: [], team: "", step: "", stay: true, ranOn: facts.ranOn || null };
+  return { key: `chat:${chain}`, chain, thread: null, group: asks ? "needs" : working ? "works" : "done", title: facts.title, project: facts.project, where: facts.where || null, apart: facts.apart || null, from: facts.from || "", ...(facts.threadOf ? { threadOf: facts.threadOf } : {}), fact, tone: asks ? "asks" : failed ? "error" : "", icon: asks ? "hand" : working ? "messageSquare" : failed ? "circleAlert" : "check", tile: asks ? "needs" : working ? "model" : "done", model: modelOf(last), at, under: [], stay: true, ranOn: facts.ranOn || null };
 }
 
 /** Now's groups, highest first (the owner's design of 11-30, "Left bar, limits and threads": Needs you > Working > Done). */
@@ -853,7 +747,7 @@ export function threadsLed(lead, chats) {
 }
 
 /** An agent's row of a thread's (`thread`) as a line under the thread in its lead's group, in its row's words. @param {NowRow} r @returns {NowLine} */
-const agentLine = (r) => ({ key: r.key, thread: r.thread, name: r.agent || r.title, at: r.at, ...(r.ranOn ? { ranOn: r.ranOn } : {}), fact: r.fact, tone: r.tone });
+const agentLine = (r) => ({ key: r.key, thread: String(r.thread), name: r.agent || r.title, at: r.at, ...(r.ranOn ? { ranOn: r.ranOn } : {}), fact: r.fact, tone: r.tone });
 
 /**
  * Whether a thread's line in its lead's group (`withThreads`) finished and was seen, so its lead's finished line holds it
@@ -1025,7 +919,7 @@ export function withThreads(g, o) {
 }
 
 /** What a row shows, for its signature: a lead's threads' too, each where it is drawn. @param {NowRow} r @returns {unknown[]} */
-const rowKey = (r) => [r.key, r.group, r.title, r.project, r.where?.text || "", r.where?.title || "", r.apart?.text || "", r.apart?.title || "", r.from || "", r.fact, r.tone, r.tile, r.model, r.icon, onKey(r.ranOn), r.under.map((u) => [u.name, onKey(u.ranOn), u.waits ? 1 : 0, u.fact || "", u.tone || ""]), r.stay ? 1 : 0, r.stepIn || 0, r.ofWords || "", r.behind ? 1 : 0, (r.threads || []).map(rowKey)];
+const rowKey = (r) => [r.key, r.group, r.title, r.project, r.where?.text || "", r.where?.title || "", r.apart?.text || "", r.apart?.title || "", r.from || "", r.fact, r.tone, r.tile, r.model, r.icon, onKey(r.ranOn), r.under.map((u) => [u.name, onKey(u.ranOn), u.fact || "", u.tone || ""]), r.stay ? 1 : 0, r.stepIn || 0, r.ofWords || "", r.behind ? 1 : 0, (r.threads || []).map(rowKey)];
 
 /**
  * What a row is for its signature: a draw is skipped while nothing a row shows moved.

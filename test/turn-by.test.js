@@ -1,7 +1,8 @@
 // @ts-check
 // Who begins a chat's turn (core/turn-by.js): the person, one of Filament's own — a wake, a goal's round, a restart's
-// resume, a sync, a team's or a flow's result, a flow's line to its team box, a thread's brief, a watcher's wake, a
-// watcher's guidance, a routine's run, a Space ask's run, a team's opening — or a coding agent by itself. One table says what each is; the
+// resume, a sync, a flow's end, a flow's line to its box's chat, a thread's brief, a watcher's wake, a watcher's
+// guidance, a routine's run, a Space ask's run — or a coding agent by itself; a team's opening, on turns from before
+// Teams became orchestrators, is read alone. One table says what each is; the
 // turn's row keeps who began it (`meta.by`); one reader reads it back.
 // The characterisation table runs each kind as its real caller posts it, through a running Filament, and reads what the
 // turn did: when the person last wrote (`personAt`), a driving goal halted as by their words, the chat's letters heard,
@@ -25,8 +26,7 @@ import { WAKE_LINE } from "../src/app/sessions/wake.js";
 import { tellLater } from "../src/adapters/tools/hands.js";
 import { newGoal } from "../src/services/memory/goal.js";
 import { SYNC_HEAD } from "../src/core/space.js";
-import { resultMessage } from "../src/core/beside.js";
-import { FLOW_GO_ON } from "../src/core/flow.js";
+import { FLOW_END_HEAD, FLOW_GO_ON } from "../src/core/flow.js";
 import { guideWords, routineFields, wakeWords } from "../src/core/routines.js";
 import { estimateTokens } from "../src/core/tokens.js";
 
@@ -35,7 +35,7 @@ const SRC = fileURLToPath(new URL("../src/", import.meta.url));
 /** A message's words, its text blocks alone. @param {any} m */
 const textOf = (m) => (typeof m?.content === "string" ? m.content : (Array.isArray(m?.content) ? m.content : []).map((/** @type {any} */ b) => (b?.type === "text" ? b.text : "")).join(""));
 const SYNC = `${SYNC_HEAD}, which the person ran just now. The board as it stands: nothing new.]`;
-const RESULT = resultMessage({ name: "Bughunters", ask: "find bugs in the parser", firedBy: "you", result: "Found nothing.", auto: false });
+const RESULT = `${FLOW_END_HEAD}: "Hunt", which the person started, asked for: "find bugs in the parser". The person set it to reach you when done.]`;
 const WATCHED = wakeWords({ id: "r9", title: "Supervisor", task: "Read its turn; say where it drifted." }, { project: "P", when: "a turn of this chat ends", by: "you" });
 const GUIDED = guideWords({ id: "r9", title: "Supervisor" }, { project: "P", byName: "Lead", text: "You drifted: the parser, not the lexer." });
 /** The transcript's marks of who began a turn, as the page draws each. */
@@ -83,8 +83,12 @@ describe("who begins a turn, through a running Filament", () => {
     const r = await post(id, { content: words });
     assert.equal(r.status, 200, r.text);
   };
-  /** A team's own chat beside `main`, as a fire makes it. @param {string} main */
-  const teamChat = (main) => String(app().sessions.create({ cwd: root, model: "m-1", kind: "team", beside: main, preset: "plain" }).id);
+  /** A flow box's own chat, linked to `main`, as a flow makes it (app/flow-runner.js). @param {string} main */
+  const boxChat = (main) => {
+    const id = String(app().sessions.create({ cwd: root, model: "m-1", preset: "plain" }).id);
+    archive().mergeMeta(id, { flowBox: { id: `fl_${main}`, box: "b1" } });
+    return id;
+  };
   /** The chat a tag in a message names, for letters to take as theirs. */
   let tagged = "";
   const tag = () => `[Tagged](chat:${tagged})`;
@@ -148,7 +152,7 @@ describe("who begins a turn, through a running Filament", () => {
 
   /**
    * The characterisation table: each kind as its real caller posts it, and what its turn did. "—" where the column
-   * cannot be reached for the kind: a routine's run, a Space ask's run and a team's opening are each the first message of
+   * cannot be reached for the kind: a routine's run and a Space ask's run are each the first message of
    * a chat Filament makes for it (no goal, no room, no history to ask about), and a thread's brief is its chat's first.
    * @type {{ kind: string, form: string, personAt: boolean, halted: boolean | "—", heard: boolean, mark: string, run: () => Promise<string> }[]}
    */
@@ -194,7 +198,7 @@ describe("who begins a turn, through a running Filament", () => {
       assert.equal((await post(id, { sync: true, content: SYNC })).status, 200);
       return id;
     } },
-    { kind: "beside", form: "beside: true", personAt: false, halted: false, heard: false, mark: "teamResult", run: async () => {
+    { kind: "beside", form: "beside: true", personAt: false, halted: false, heard: false, mark: "flowEnd", run: async () => {
       const id = await chat();
       await say(id, "hello");
       prime(id);
@@ -204,7 +208,7 @@ describe("who begins a turn, through a running Filament", () => {
     { kind: "flow", form: "byFilament: true", personAt: false, halted: false, heard: false, mark: "flowSaid", run: async () => {
       const main = await chat();
       await say(main, "hello");
-      const id = teamChat(main);
+      const id = boxChat(main);
       await say(id, "hello");
       prime(id);
       assert.equal((await post(id, { byFilament: true, content: FLOW_GO_ON })).status, 200);
@@ -253,15 +257,6 @@ describe("who begins a turn, through a running Filament", () => {
       await until(() => (!app().sessions.besideFacts(id).busy && archive().newestTurnN(id) > 0 ? true : null), "the ask's turn");
       return id;
     } },
-    { kind: "team", form: "a team fired beside", personAt: false, halted: "—", heard: false, mark: "none", run: async () => {
-      const main = await chat();
-      await say(main, "hello");
-      const fired = await call(`${S(main)}/beside`, { team: "bughunters", ask: `Find bugs in ${tag()}.`, model: "m-1" });
-      assert.equal(fired.status, 200, fired.text);
-      const id = String(fired.json.team.id);
-      await until(() => (!app().sessions.besideFacts(id).busy && archive().newestTurnN(id) > 0 ? true : null), "the lead's first turn");
-      return id;
-    } },
     // The same kinds, as their callers post them now: by name.
     { kind: "wake", form: "by", personAt: false, halted: false, heard: false, mark: "woke", run: async () => {
       const id = await chat();
@@ -278,7 +273,7 @@ describe("who begins a turn, through a running Filament", () => {
       assert.equal((await post(id, { by: "sync", content: SYNC })).status, 200);
       return id;
     } },
-    { kind: "beside", form: "by", personAt: false, halted: false, heard: false, mark: "teamResult", run: async () => {
+    { kind: "beside", form: "by", personAt: false, halted: false, heard: false, mark: "flowEnd", run: async () => {
       const id = await chat();
       await say(id, "hello");
       prime(id);
@@ -288,7 +283,7 @@ describe("who begins a turn, through a running Filament", () => {
     { kind: "flow", form: "by", personAt: false, halted: false, heard: false, mark: "flowSaid", run: async () => {
       const main = await chat();
       await say(main, "hello");
-      const id = teamChat(main);
+      const id = boxChat(main);
       await say(id, "hello");
       prime(id);
       assert.equal((await post(id, { by: "flow", content: FLOW_GO_ON })).status, 200);
@@ -323,7 +318,7 @@ describe("who begins a turn, through a running Filament", () => {
     });
 
   // The turn's row keeps who began it, the transcript says it, and memory quotes none of Filament's own as the person's.
-  for (const kind of ["person", "wake", "goal", "resume", "sync", "beside", "flow", "watch", "guide", "thread", "routine", "ask", "team"])
+  for (const kind of ["person", "wake", "goal", "resume", "sync", "beside", "flow", "watch", "guide", "thread", "routine", "ask"])
     test(`marks: ${kind}'s turn — meta.by, the transcript's by, memory's personTurns`, async () => {
       const id = chats.get(kind);
       assert.ok(id, `its row ran: ${kind}`);
@@ -333,13 +328,13 @@ describe("who begins a turn, through a running Filament", () => {
 
   // (fails before: yes — r-doors, 11-12: the transcript said of none that it opens its chat, and the page's Retry sent
   // Filament's first message of a run again as the person's)
-  test("the first message of a chat Filament made for it — a routine's run, an app's ask, a team's opening — is said so (`opening`), and no other kind's is", async () => {
+  test("the first message of a chat Filament made for it — a routine's run, an app's ask — is said so (`opening`), and no other kind's is", async () => {
     const said = [];
-    for (const kind of ["person", "wake", "goal", "resume", "sync", "beside", "flow", "watch", "guide", "thread", "routine", "ask", "team"]) {
+    for (const kind of ["person", "wake", "goal", "resume", "sync", "beside", "flow", "watch", "guide", "thread", "routine", "ask"]) {
       const t = (await transcript(String(chats.get(kind)))).turns.at(-1);
       if (t.opening) said.push([kind, t.opening]);
     }
-    assert.deepEqual(said, [["routine", true], ["ask", true], ["team", true]]);
+    assert.deepEqual(said, [["routine", true], ["ask", true]]);
   });
 
   // (fails before: yes — a message the person typed that reads as Filament's wake line was drawn as Filament's wake)
@@ -432,7 +427,7 @@ describe("who begins a turn, through a running Filament", () => {
   // A message past the compaction line asks the person first (`context.compaction.mode: "ask"`, the default); every turn
   // of Filament's own makes room by the session's method and goes, nobody being there to answer.
   // (fails before: no — a guard)
-  test("past the line: the person's message is asked; a wake, a goal's round, a sync, a team's result, a flow's line, a watcher's wake and its guidance make room and go", async () => {
+  test("past the line: the person's message is asked; a wake, a goal's round, a sync, a flow's end, a flow's line, a watcher's wake and its guidance make room and go", async () => {
     const probe = await chat("m-past");
     const fixed = Number((await call(`${S(probe)}/compose`)).json?.current?.fixed) || 0;
     assert.ok(fixed > 0, "the request's fixed part is weighed");
@@ -470,7 +465,7 @@ describe("who begins a turn, through a running Filament", () => {
   });
 
   // Filament's own turn in another machine's agents' chat whose device lets them in no more: refused, all of them — the
-  // rule is "Filament starts no turn of its own here", and a sync's, a team's result or a flow's line went on all the
+  // rule is "Filament starts no turn of its own here", and a sync's, a flow's end or a flow's line went on all the
   // same (drift). The person's own message still goes.
   // (fails before: yes — the route refused a wake, a goal's round, a resume and a watcher's wake alone)
   test("a chat another machine's agents started, their device let go: every turn of Filament's own is refused, the person's goes", async () => {
@@ -560,7 +555,8 @@ describe("core/turn-by.js", () => {
       assert.equal(JSON.stringify(Object.keys(TURN_BY[k]).sort()), keys, `${k} has every trait`);
     }
     assert.deepEqual(kinds.filter((k) => TURN_BY[k].person), ["person"]);
-    assert.deepEqual(kinds.filter((k) => !TURN_BY[k].input), ["agent"]);
+    // A team's opening is read on turns from before Teams became orchestrators, never begun.
+    assert.deepEqual(kinds.filter((k) => !TURN_BY[k].input), ["team", "agent"]);
     assert.deepEqual(kinds.filter((k) => TURN_BY[k].opens).sort(), ["ask", "routine", "team"]);
     assert.deepEqual(kinds.filter((k) => TURN_BY[k].line).sort(), ["goal", "resume", "switch", "unanswered", "wake"]);
     // A watcher's guidance: Filament's own, its message the content posted, in a chat that has turns; no older boolean.

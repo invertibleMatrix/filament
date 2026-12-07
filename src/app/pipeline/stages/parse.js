@@ -113,8 +113,6 @@ export async function parseAndAuthenticate(ctx, { config, checkInboundAuth, read
   // The loop runs the name as sent, suffixes and all: the session's effort and fast mode ride it (`-high-fast`), and
   // every tick's own parse turns them into the request's effort and speed — the base alone would drop both.
   if (!ctx.agent && !ctx.house && pre?.api === "session" && harnessRunsLoop(cfg, body.model, ctx.requested.base)) ctx.agent = parseAgentModel(`agent/${body.model}`);
-  // A harness session's engine (engine.mode) may re-resolve the name after situate: the engine stage uses the same
-  // builders.
   ctx.route = ctx.agent ? agentRoute(ctx.agent) : findRoute(cfg, ctx.requested.base) || findRoute(cfg, body.model);
   if (!ctx.route) {
     sendJson(

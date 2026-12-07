@@ -1,6 +1,6 @@
 // @ts-check
 // HarnessV3-TaskGraph-v2 V2-2 (§14.2; TG2-D2): the gate. When the task graph merges a worker's change into the folder,
-// Filament checks the folder with it as it checks a lead's apply (TG2-D55): the change's own check where it passed on this
+// Filament checks the folder with it, as TG2-D55 first checked a lead's apply: the change's own check where it passed on this
 // very work, every command that passed in the folder after an earlier apply or merge — and the planner's own tasks'
 // checks once they passed — and the session's loop.verify.afterEdits, in a worktree of a snapshot of the folder after
 // the merge, a red one on the snapshot from before it too. A merge that broke one is undone, and the task goes back to
@@ -18,7 +18,6 @@ import { createSubagentRegistry } from "../src/app/agent/subagents.js";
 import { PROMPT_VERSION } from "../src/app/agent/prompt.js";
 import { drawGraph } from "../src/ui/harness/views/task-graph.js";
 import { fakeH, textOf } from "./helpers/fake-dom.js";
-import { membersOf } from "./helpers/roster.js";
 import { until } from "./helpers/wait.js";
 
 /** @type {string[]} */
@@ -30,9 +29,6 @@ after(() => {
     } catch {}
 });
 
-/** @type {{ crew: import("../src/core/task-graph.js").Crew }} */
-const AGENT = { crew: "agent" };
-const LED = membersOf({ scout: "Map what exists.", builder: "Build against the contract.", tester: "", reviewer: "Review against the contract." });
 /** @param {any} r @returns {any} */
 const ok = (r) => (assert.ok(r.ok, JSON.stringify(r)), r);
 const tick = () => new Promise((r) => setImmediate(r));
@@ -44,7 +40,7 @@ const task = (graph, id) => graph.tasks.find((/** @type {any} */ t) => t.id === 
 
 /** A sub-agent's t3 with a check, and t4 after it: t3 runs on sa-1. */
 const running = () => {
-  const g = ok(tg.applyTasks(null, { action: "add", goal: "Ship", tasks: [{ id: "t3", name: "Write more tests", by: "sub-agent", writes: ["test/more.test.js"], goal: "More tests", steps: ["Write them"], acceptance: "they pass", check: ["node --test test/more.test.js"] }, { id: "t4", name: "Ship it", needs: ["t3"] }] }, { at: T1, ...AGENT })).graph;
+  const g = ok(tg.applyTasks(null, { action: "add", goal: "Ship", tasks: [{ id: "t3", name: "Write more tests", by: "sub-agent", writes: ["test/more.test.js"], goal: "More tests", steps: ["Write them"], acceptance: "they pass", check: ["node --test test/more.test.js"] }, { id: "t4", name: "Ship it", needs: ["t3"] }] }, { at: T1 })).graph;
   return /** @type {any} */ (tg.launched(g, "t3", "sa-1", T1 + 1, "sub-agent"));
 };
 /** t3's end: it reported done, and its check passed in its worktree. */
@@ -91,13 +87,13 @@ test("passed: the task is done, keeps the verdict, and its end and show name eac
   assert.deepEqual(gate, { kind: "passed", runs: [{ command: "node --test test/more.test.js", exit: 0, ms: 6000, before: null }, { command: "npm test", exit: 0, ms: 6000, before: null }], broke: null, output: "", words: "", ruled: [], back: null, conflicts: [], stuck: [], at: T1 + 3 });
   const done = /** @type {any} */ (tg.taskMerged(merging(), "t3", FILES, T1 + 3, gate));
   assert.deepEqual([task(done, "t3").state, task(done, "t3").gate.kind], ["done", "passed"]);
-  assert.match(tg.endText(done, "t3", { crew: "agent" }), /^\[Filament: task t3 "Write more tests" is done: sub-agent sa-1 reported it done, and Filament's check passed \(`node --test test\/more\.test\.js`, 2 s\), and its change is merged into your folder\. Filament's check of the folder with it passed: `node --test test\/more\.test\.js` passed \(exit 0, 6 s\), and `npm test` passed \(exit 0, 6 s\)\.\n/);
-  const shown = /** @type {any} */ (tg.applyTasks(done, { action: "show", id: "t3" }, { at: T1 + 4, ...AGENT })).text;
+  assert.match(tg.endText(done, "t3"), /^\[Filament: task t3 "Write more tests" is done: sub-agent sa-1 reported it done, and Filament's check passed \(`node --test test\/more\.test\.js`, 2 s\), and its change is merged into your folder\. Filament's check of the folder with it passed: `node --test test\/more\.test\.js` passed \(exit 0, 6 s\), and `npm test` passed \(exit 0, 6 s\)\.\n/);
+  const shown = /** @type {any} */ (tg.applyTasks(done, { action: "show", id: "t3" }, { at: T1 + 4 })).text;
   assert.match(shown, /\nFolder: Filament's check of the folder with its change passed: `node --test test\/more\.test\.js` passed \(exit 0, 6 s\), and `npm test` passed \(exit 0, 6 s\)\n/);
   // A merge with no command to run keeps no verdict, and says none, as before.
   const plain = /** @type {any} */ (tg.taskMerged(merging(), "t3", FILES, T1 + 3, null));
   assert.equal(task(plain, "t3").gate, null);
-  assert.doesNotMatch(tg.endText(plain, "t3", { crew: "agent" }), /check of the folder/);
+  assert.doesNotMatch(tg.endText(plain, "t3"), /check of the folder/);
 });
 
 // (fails before: yes — nothing undid a merge, so nothing went back)
@@ -112,7 +108,7 @@ test("undone, sent back: the task waits on its worker, step back; the job gate c
   assert.equal(tg.mergeNext(r.graph), null, "a change undone does not merge again before its worker reports");
   assert.deepEqual(tg.jobs(r.graph), [{ id: "t3", kind: "gate" }]);
   assert.equal(
-    tg.endText(r.graph, "t3", { crew: "agent" }),
+    tg.endText(r.graph, "t3"),
     [
       '[Filament: task t3 "Write more tests": its change went into your folder and broke it — `npm test` passes without it and fails with it (exit 1, 6 s). Filament undid the merge, so your folder is as it was before it, and sends the task back to its sub-agent sa-1 with the output (the first time of two); its worktree holds your folder with its change in it. Leave the fix to it until it reports: an edit of yours to a file it fixes meanwhile collides with its fix, and then its change cannot merge. Its end reaches you as a message.',
       "The end of the output:\nFAIL a.test.js\n  expected 2 to equal 3",
@@ -120,7 +116,7 @@ test("undone, sent back: the task waits on its worker, step back; the job gate c
     ].join("\n"),
   );
   assert.equal(
-    tg.gateBackText(r.graph, "t3", "agent"),
+    tg.gateBackText(r.graph, "t3"),
     "[Filament: your change for task t3 went into the developer's folder, and the folder's check failed with it: `npm test` passes without your change and fails with it. The merge was undone. Your worktree now holds the developer's folder with your change in it, so the command fails here as it did there; Filament runs it with your task's check when you report. Make your change pass with the rest of the folder, never by weakening the check, run it yourself, and call report again. This is the first time Filament sent your task back for the folder's check; after the second, the agent decides.\n\n$ npm test\nexit 1 after 6 s — the end of its output:\nFAIL a.test.js\n  expected 2 to equal 3]",
   );
   const going = /** @type {any} */ (tg.gateLaunched(r.graph, "t3"));
@@ -140,33 +136,28 @@ test("undone, not sent back: twice already, or it cannot go — the task fails w
   assert.equal(twice.state, "failed");
   const t = task(twice.graph, "t3");
   assert.deepEqual([t.failures.cause, t.why], ["gate", "its change broke your folder's check: `npm test` passes without it and fails with it (exit 1, 6 s); Filament undid the merge, and it went back to its sub-agent twice already"]);
-  const told = tg.endText(twice.graph, "t3", { crew: "agent" });
+  const told = tg.endText(twice.graph, "t3");
   assert.match(told, /^\[Filament: task t3 "Write more tests" failed: its change broke your folder's check: `npm test` passes without it and fails with it \(exit 1, 6 s\); Filament undid the merge, and it went back to its sub-agent twice already\.\n/);
   assert.match(told, /\nThe end of the output:\nFAIL a\.test\.js\n {2}expected 2 to equal 3\n/);
   assert.match(told, /\nIts change is not in your folder: it waits in sub-agent sa-1's own worktree/);
   const gone = /** @type {any} */ (tg.gateUndone(merging(), "t3", tg.gateOf({ kind: "undone", runs: [broke], ruled: [], broke, back: { why: "Filament is stopping" } }, T1 + 3), T1 + 3));
   assert.equal(task(gone.graph, "t3").why, "its change broke your folder's check: `npm test` passes without it and fails with it (exit 1, 6 s); Filament undid the merge, and it could not go back to its sub-agent (Filament is stopping)");
-  // Under a lead: the folder, its worker, and the lead's merge as it stands among its choices.
-  const lg = ok(tg.applyTasks(null, { action: "add", goal: "Ship", tasks: [{ id: "b1", name: "Build", by: "builder", writes: ["a.js"], goal: "g", steps: ["s"], acceptance: "a" }] }, { at: T1, crew: LED })).graph;
-  const lr = /** @type {any} */ (tg.taskEnded(/** @type {any} */ (tg.launched(lg, "b1", "sa-9", T1, "builder")), "b1", { agent: "sa-9", status: "done", stoppedBy: null, error: null, report: { status: "done", did: "Built.", met: true, evidence: "ok", left: "" }, words: "", files: [{ path: "a.js", added: 1, removed: 0 }], shared: false, wrote: true, workError: null, ran: [], calls: [], written: [], spentUsd: 0, ms: 1, cut: false, check: null, provider: null }, T1 + 1));
-  const lf = /** @type {any} */ (tg.gateUndone(lr.graph, "b1", tg.gateOf({ kind: "undone", runs: [broke], ruled: [], broke, back: { twice: true } }, T1 + 3), T1 + 3));
-  assert.match(tg.endText(lf.graph, "b1", { crew: LED }), /failed: its change broke the folder's check: `npm test` passes without it and fails with it \(exit 1, 6 s\); Filament undid the merge, and it went back to its builder twice already\.\n[\s\S]*tasks merge takes it as it stands/);
 });
 
 // (fails before: yes — the same)
 test("its own check red in the folder: undone though it fails before too, the words say so", () => {
   const broke = FR("node --test test/more.test.js", 1, 1, true);
   const r = /** @type {any} */ (tg.gateUndone(merging(), "t3", tg.gateOf({ kind: "undone", runs: [broke], ruled: [], broke, back: { n: 2 } }, T1 + 3), T1 + 3));
-  assert.match(tg.endText(r.graph, "t3", { crew: "agent" }), /its change went into your folder and broke it — its own check `node --test test\/more\.test\.js` passed in its worktree, and fails with the rest of your folder \(exit 1, 6 s\), and without the change too\. Filament undid the merge, so your folder is as it was before it, and sends the task back to its sub-agent sa-1 with the output \(the second time of two\);/);
-  assert.match(tg.gateBackText(r.graph, "t3", "agent"), /the folder's check failed with it: your task's check `node --test test\/more\.test\.js` passed in your worktree, and fails with the rest of the folder, and without your change too\. [\s\S]*This is the second time Filament sent your task back for the folder's check; after the second, the agent decides\./);
+  assert.match(tg.endText(r.graph, "t3"), /its change went into your folder and broke it — its own check `node --test test\/more\.test\.js` passed in its worktree, and fails with the rest of your folder \(exit 1, 6 s\), and without the change too\. Filament undid the merge, so your folder is as it was before it, and sends the task back to its sub-agent sa-1 with the output \(the second time of two\);/);
+  assert.match(tg.gateBackText(r.graph, "t3"), /the folder's check failed with it: your task's check `node --test test\/more\.test\.js` passed in your worktree, and fails with the rest of the folder, and without your change too\. [\s\S]*This is the second time Filament sent your task back for the folder's check; after the second, the agent decides\./);
 });
 
 // (fails before: yes — the same)
-test("red already, an unclean undo, a lead's reason, not checked: the merge stands, done, each said", () => {
+test("red already, an unclean undo, the planner's reason, not checked: the merge stands, done, each said", () => {
   /** @param {any} check */
   const doneWith = (check) => {
     const g = /** @type {any} */ (tg.taskMerged(merging(), "t3", FILES, T1 + 3, tg.gateOf(check, T1 + 3)));
-    return { g, text: tg.endText(g, "t3", { crew: "agent" }) };
+    return { g, text: tg.endText(g, "t3") };
   };
   const red = doneWith({ kind: "red", runs: [FR("node --test test/more.test.js", 0), FR("npm test", 1, 1)], ruled: [] });
   assert.equal(task(red.g, "t3").state, "done");
@@ -185,10 +176,10 @@ test("red already, an unclean undo, a lead's reason, not checked: the merge stan
 test("a new try of the task starts with no verdict of the folder's: launched again, or sent back by the planner", () => {
   const broke = FR("npm test", 1, 0);
   const failed = /** @type {any} */ (tg.gateUndone(merging(), "t3", tg.gateOf({ kind: "undone", runs: [broke], ruled: [], broke, back: { twice: true } }, T1 + 3), T1 + 3)).graph;
-  const sent = ok(tg.applyTasks(failed, { action: "start", id: "t3", note: "Keep the default at 2." }, { at: T1 + 5, ...AGENT, resumable: () => null }));
+  const sent = ok(tg.applyTasks(failed, { action: "start", id: "t3", note: "Keep the default at 2." }, { at: T1 + 5, resumable: () => null }));
   const again = /** @type {any} */ (tg.resumed(sent.graph, "t3", T1 + 6));
   assert.equal(task(again, "t3").gate, null);
-  const fresh = ok(tg.applyTasks(failed, { action: "start", id: "t3", fresh: true }, { at: T1 + 5, ...AGENT, resumable: () => null }));
+  const fresh = ok(tg.applyTasks(failed, { action: "start", id: "t3", fresh: true }, { at: T1 + 5, resumable: () => null }));
   assert.equal(task(/** @type {any} */ (tg.launched(fresh.graph, "t3", "sa-2", T1 + 6, "sub-agent")), "t3").gate, null);
 });
 
@@ -197,9 +188,9 @@ test("a task sent back holds nothing in the folder: it may be dropped, the graph
   const broke = FR("npm test", 1, 0);
   const back = /** @type {any} */ (tg.gateUndone(merging(), "t3", tg.gateOf({ kind: "undone", runs: [broke], ruled: [], broke, back: { n: 1 } }, T1 + 3), T1 + 3)).graph;
   assert.equal(tg.busy(back), false, "nobody works on it until its worker takes it back");
-  const dropped = ok(tg.applyTasks(back, { action: "drop", ids: ["t3", "t4"], reason: "done another way" }, { at: T1 + 4, ...AGENT }));
+  const dropped = ok(tg.applyTasks(back, { action: "drop", ids: ["t3", "t4"], reason: "done another way" }, { at: T1 + 4 }));
   assert.deepEqual([task(dropped.graph, "t3").state, task(dropped.graph, "t3").step], ["dropped", null]);
-  const closed = ok(tg.applyTasks(back, { action: "close", reason: "enough" }, { at: T1 + 4, ...AGENT }));
+  const closed = ok(tg.applyTasks(back, { action: "close", reason: "enough" }, { at: T1 + 4 }));
   assert.equal(task(closed.graph, "t3").state, "dropped");
   const cut = /** @type {any} */ (tg.restartCut(back, T1 + 5));
   assert.deepEqual(cut.ids, ["t3"]);
@@ -265,12 +256,12 @@ function rig() {
     },
     openGraphs: () => [...chains.values()].filter((c) => c.meta.graph && !c.meta.graph.closed).map((c) => ({ id: c.id, graph: structuredClone(c.meta.graph) })),
   };
-  const runner = createGraphRunner({ archive, registry: /** @type {any} */ (registry), events: { publish: () => {} }, crew: () => "agent", log: () => {}, now: () => state.t++ });
+  const runner = createGraphRunner({ archive, registry: /** @type {any} */ (registry), events: { publish: () => {} }, log: () => {}, now: () => state.t++ });
   return { runner, chains, told, launches, merges, resumes, guards, folderChecks, state, graph: () => chains.get("c1").meta.graph };
 }
-const TURN = { runId: "turn-1", cwd: "/p", mode: null, model: "m", thinking: null, team: null };
+const TURN = { runId: "turn-1", cwd: "/p", mode: null, model: "m", thinking: null };
 /** t3's end as the registry hands it to the runner. */
-const ENDED = { ...END, id: "t3", review: false, exchange: 0, toolCalls: 1, roundIds: ["r1"], launchedBy: "turn-1", unread: [] };
+const ENDED = { ...END, id: "t3", review: false, exchange: 0, toolCalls: 1, roundIds: ["r1"], launchedBy: "turn-1" };
 /**
  * A rig whose t3 ran and ended, ready, and whose planner applied it (the owner's of 11-02): its merge has begun.
  * @param {(r: ReturnType<typeof rig>) => void} [before]
@@ -306,7 +297,7 @@ test("undone with a return: the planner hears it, the task's worker takes the no
   await until(() => r.resumes.length === 1, "its worker to take it back");
   assert.match(r.told.at(-1).text, /^\[Filament: task t3 "Write more tests": its change went into your folder and broke it — /);
   assert.deepEqual([r.resumes[0].id, r.resumes[0].o.requestId], ["sa-1", "turn-1"]);
-  assert.equal(r.resumes[0].o.prompt, tg.gateBackText(r.graph(), "t3", "agent"));
+  assert.equal(r.resumes[0].o.prompt, tg.gateBackText(r.graph(), "t3"));
   assert.deepEqual([task(r.graph(), "t3").state, task(r.graph(), "t3").step], ["running", null]);
   // Its worker could not take it: the task fails, told.
   const r2 = await merged((x) => (x.state.resume = "sub-agent sa-1 is still working"));
@@ -345,7 +336,7 @@ test("a chat no turn of Filament's runs in — a coding agent's: the change its 
   await until(() => r.resumes.length === 1, "its worker to take it back, no turn running");
   assert.deepEqual([task(r.graph(), "t3").state, task(r.graph(), "t3").step], ["running", null]);
   assert.deepEqual([r.resumes[0].id, r.resumes[0].o.requestId], ["sa-1", null], "no turn's spend: none runs");
-  assert.equal(r.resumes[0].o.prompt, tg.gateBackText(r.graph(), "t3", "agent"));
+  assert.equal(r.resumes[0].o.prompt, tg.gateBackText(r.graph(), "t3"));
   assert.match(r.told.find((d) => /broke it/.test(d.text))?.text || "", /sends the task back to its sub-agent sa-1 with the output \(the first time of two\)/);
   assert.equal(r.runner.markRefusal("c1", "sa-1"), "its worker is still at work on task t3: its change waits for its report");
   await undoneAlone(r, 1, { n: 2 });
@@ -381,7 +372,7 @@ test("a coding agent sends a failed task back: its sub-agent goes on at once, no
     r.chains.get("c1").meta.graph = running();
     r.runner.ended({ chainId: "c1", task: /** @type {any} */ ({ ...ENDED, status: "failed", error: "the model call failed", report: null, files: [], check: null }) });
     assert.equal(task(r.graph(), "t3").state, "failed");
-    const a = /** @type {any} */ (r.runner.apply("c1", { action: "start", ids: ["t3"], note: "the parser too" }, { crew: "agent", solo }));
+    const a = /** @type {any} */ (r.runner.apply("c1", { action: "start", ids: ["t3"], note: "the parser too" }, { solo }));
     assert.ok(a.ok, a.error);
     if (solo) {
       assert.deepEqual([r.resumes.length, r.resumes[0]?.id, r.resumes[0]?.o.requestId, task(r.graph(), "t3").state], [1, "sa-1", null, "running"], "its own sub-agent, now, on no turn's spend");
@@ -394,7 +385,7 @@ test("a coding agent sends a failed task back: its sub-agent goes on at once, no
 // (fails before: yes, at the registry — a sub-agent whose task was dropped was refused its mark with "apply it, or drop
 // the task", its task dropped already: c1's of 11-10, its change brought in by hand)
 test("a dropped task's worker: its change is the planner's to mark applied, no graph's word against it", () => {
-  const g = ok(tg.applyTasks(running(), { action: "drop", ids: ["t3"], reason: "brought in by hand" }, { at: T1 + 2, ...AGENT })).graph;
+  const g = ok(tg.applyTasks(running(), { action: "drop", ids: ["t3"], reason: "brought in by hand" }, { at: T1 + 2 })).graph;
   assert.equal(task(g, "t3").state, "dropped");
   assert.equal(tg.markRefusal(g, "sa-1"), null);
 });
@@ -403,7 +394,7 @@ test("a dropped task's worker: its change is the planner's to mark applied, no g
 test("the developer's stop cuts a running gate: the merge stands unchecked, said", async () => {
   const r = await merged();
   // A tasks call of the planner's meanwhile cuts nothing of it.
-  ok(r.runner.apply("c1", { action: "show" }, AGENT));
+  ok(r.runner.apply("c1", { action: "show" }));
   assert.equal(r.merges[0].o.signal.aborted, false);
   r.runner.stop("c1");
   assert.equal(r.merges[0].o.signal.aborted, true);
@@ -413,7 +404,7 @@ test("the developer's stop cuts a running gate: the merge stands unchecked, said
 });
 
 // (fails before: yes — a lead's word reached the plain apply, and no check could stand red for it)
-test("a lead's merge as it stands passes its reason to the merge", async () => {
+test("the planner's apply of a failed task's change as it stands passes its reason to the merge", async () => {
   const r = rig();
   // One its check failed: a change that met the folder and did not merge is no merge's as it stands (the Hunter's of
   // 10-28, test/side-run.test.js).
@@ -421,7 +412,7 @@ test("a lead's merge as it stands passes its reason to the merge", async () => {
   g.tasks.find((/** @type {any} */ t) => t.id === "t3").failures = { cause: "check", times: 1 };
   r.chains.get("c1").meta.graph = g;
   r.runner.attach("c1", TURN);
-  ok(r.runner.apply("c1", { action: "merge", id: "t3", reason: "the flaky timing test" }, { crew: LED }));
+  assert.deepEqual(r.runner.applyAsked({ chainId: "c1", agentId: "sa-1", reason: "the flaky timing test" }), { ok: true, id: "t3", stands: true });
   await until(() => r.merges.length === 1, "the merge to start");
   assert.equal(r.merges[0].o.reason, "the flaky timing test");
 });
@@ -429,14 +420,14 @@ test("a lead's merge as it stands passes its reason to the merge", async () => {
 // (fails before: yes — case 7: the planner's own passing check guarded nothing)
 test("a task of the planner's own whose check passed adds its commands to the folder's list; a red one adds none", async () => {
   const r = rig();
-  ok(r.runner.apply("c1", { action: "add", goal: "g", tasks: [{ id: "t1", name: "Fix the parser", writes: ["src/parse.js"], check: ["npm test", "node --test test/parse.test.js"] }] }, AGENT));
+  ok(r.runner.apply("c1", { action: "add", goal: "g", tasks: [{ id: "t1", name: "Fix the parser", writes: ["src/parse.js"], check: ["npm test", "node --test test/parse.test.js"] }] }));
   r.runner.attach("c1", TURN);
-  ok(r.runner.apply("c1", { action: "done", id: "t1", summary: "Fixed" }, AGENT));
+  ok(r.runner.apply("c1", { action: "done", id: "t1", summary: "Fixed" }));
   const run = (/** @type {number} */ exit) => ({ ran: true, commands: ["npm test"], runs: [{ command: "npm test", exit, ms: 1000, output: "", stopped: false, first: exit ? { exit, ms: 1000 } : null }], bounces: 0, stopped: false });
   r.folderChecks[0].done(run(1));
   await tick();
   assert.deepEqual(r.guards, []);
-  ok(r.runner.apply("c1", { action: "done", id: "t1", summary: "Fixed again" }, AGENT));
+  ok(r.runner.apply("c1", { action: "done", id: "t1", summary: "Fixed again" }));
   r.folderChecks[1].done({ ran: true, commands: ["npm test", "node --test test/parse.test.js"], runs: [run(0).runs[0], { command: "node --test test/parse.test.js", exit: 0, ms: 1000, output: "", stopped: false, first: null }], bounces: 0, stopped: false });
   await tick();
   assert.deepEqual(r.guards, [{ chainId: "c1", commands: ["npm test", "node --test test/parse.test.js"] }]);
@@ -748,7 +739,7 @@ test("a signal's abort cuts a running gate: the merge stands unchecked, in a mer
 });
 
 // (fails before: yes — case 10: the same)
-test("a lead's reason after a gate's undo: the merge stands red, for its reason", async () => {
+test("the planner's reason after a gate's undo: the merge stands red, for its reason", async () => {
   const dir = repo();
   const r = registryOver(dir);
   const a = await worker(r, dir, "t1", ["check a"], writes({ "a.txt": "A\n" }));
@@ -796,17 +787,18 @@ test("the card: the Folder row says the newest verdict, and a task sent back by 
 });
 
 // (fails before: yes — the card said a change the agent applied as it stood went in "on the lead's word")
-test("the card: a failed task's change the agent applied as it stood is on the agent's word, merging and merged — a lead's on the lead's", () => {
+test("the card: a failed task's change the agent applied as it stood is on the agent's word, merging and merged — a lead's, kept on a graph from before Teams became orchestrators, on the lead's", () => {
   const failed = /** @type {any} */ (tg.taskMergeFailed(merging(), "t3", "its check failed", T1 + 3));
   failed.tasks.find((/** @type {any} */ t) => t.id === "t3").failures = { cause: "check", times: 1 };
   /** @param {any} g */
   const card = (g) => textOf(drawGraph(tg.graphView(g), { h: fakeH, now: T1 + 60_000, chosen: "t3" }).el);
-  const asked = /** @type {any} */ (tg.applyAsked(structuredClone(failed), "sa-1", { by: "planner" })).graph;
+  const asked = /** @type {any} */ (tg.applyAsked(structuredClone(failed), "sa-1")).graph;
   assert.match(card(asked), /3-way apply · on the agent's word/);
   const stood = /** @type {any} */ (tg.taskMerged(asked, "t3", FILES, T1 + 4, tg.gateOf({ kind: "reason", runs: [FR("npm test", 1)], ruled: [] }, T1 + 4)));
   assert.match(card(stood), /\|Folder\|red, on the agent's word: `npm test` \(exit 1, 6 s\)/);
   assert.match(card(stood), /\|Merge\|as it stands, on the agent's word$/);
-  const lead = /** @type {any} */ (tg.applyAsked(structuredClone(failed), "sa-1", { reason: "the flaky timing test", by: "lead" })).graph;
+  const lead = /** @type {any} */ (tg.applyAsked(structuredClone(failed), "sa-1", { reason: "the flaky timing test" })).graph;
+  lead.tasks.find((/** @type {any} */ t) => t.id === "t3").overruledBy = "lead";
   assert.match(card(lead), /3-way apply · on the lead's word/);
   const led = /** @type {any} */ (tg.taskMerged(lead, "t3", FILES, T1 + 4, tg.gateOf({ kind: "reason", runs: [FR("npm test", 1)], ruled: [] }, T1 + 4)));
   assert.match(card(led), /\|Folder\|red, on the lead's word: `npm test` \(exit 1, 6 s\)/);
@@ -815,5 +807,5 @@ test("the card: a failed task's change the agent applied as it stood is on the a
 
 // (kept — case 13: no prompt or tool changed)
 test("the gate changes no prompt: version 33 stayed (34 came with TG2-D63, 35 with V2-3)", () => {
-  assert.equal(PROMPT_VERSION, 140);
+  assert.equal(PROMPT_VERSION, 141);
 });

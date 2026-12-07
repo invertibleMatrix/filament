@@ -170,20 +170,13 @@ export function parseThreadTabId(id) {
   return agent && !/\s/.test(agent) ? agent : null;
 }
 
-/** A team's result beside the chat (team_v2_plan §10 O3, Open beside): its tab's id. @param {string} id  the team chat's */
-export const resultTabId = (id) => `result:${id}`;
-/** The team chat a result's tab names, or null for any other tab. @param {string} id @returns {string | null} */
-export function parseResultTabId(id) {
-  const team = String(id || "").startsWith("result:") ? String(id).slice(7) : "";
-  return team && !/\s/.test(team) ? team : null;
-}
-
 /**
- * A tab id the panes can open: one of theirs, a file, an artifact (HarnessV4_Artifacts_Plan AFC-71), an agent's
- * thread (proposal_ux §4.7), or a team's result (team_v2_plan §10 O3).
+ * A tab id the panes can open: one of theirs, a file, an artifact (HarnessV4_Artifacts_Plan AFC-71), or an agent's
+ * thread (proposal_ux §4.7). A team's result's tab (`result:<id>`, before teams became orchestrators) is none: a layout
+ * kept with one opens without it.
  * @param {any} id @param {readonly { id: string }[]} panes
  */
-export const tabCanOpen = (id, panes) => typeof id === "string" && (panes.some((p) => p.id === id) || !!parseFileTabId(id) || !!parseArtifactTabId(id) || !!parseThreadTabId(id) || !!parseResultTabId(id));
+export const tabCanOpen = (id, panes) => typeof id === "string" && (panes.some((p) => p.id === id) || !!parseFileTabId(id) || !!parseArtifactTabId(id) || !!parseThreadTabId(id));
 
 /**
  * The overview's recently closed tabs as they were saved, newest first and at most `max`, without the ones the side

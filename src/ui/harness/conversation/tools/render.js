@@ -552,7 +552,7 @@ function subagentRow(t, base, o) {
   // The call it makes now, named once it has run a moment (labels.js CALL_NAMED_AFTER_MS): till then the line keeps its
   // count, so a quick call never swaps its words in and out.
   const namedIn = now && !s?.asking ? callNamedIn(now) : 0;
-  /** Its line while it runs, the call named or not. @param {boolean} named */
+  /** Its line while it runs, the call named or not: a question to its lead, or its plan, an older Filament's record's alone (lib/labels.js). @param {boolean} named */
   const runningWords = (named) =>
     [s?.asking ? (s.asking.to === "lead" ? (s.asking.plan ? "Sent its lead its plan" : "Asks its lead") : "Asks you") : now && named ? line(`${now.card?.title || now.name} ${now.card?.subject ?? ""}`) : uses || "Starting", steps, s?.background ? "in the background" : ""].filter(Boolean).join(" · ");
   const secondary = running
@@ -1472,6 +1472,22 @@ function stubOf(t, o = {}) {
 }
 
 /**
+ * Where a thread works, as the tool's answer says it after its model: on this machine (thread-tool.js `whereWords`) its
+ * folder, how it came to it — a new project the person allowed or made unasked, or another folder the person allowed —
+ * and its own branch, or why it shares the chat's files; on another (`thereWords`) the machine, the mode it runs in there,
+ * and its folder there or the copy of this chat's sent to it, with the branch its work comes back onto. Nothing said: no
+ * where. Null where the words are neither.
+ * @param {string} tail @returns {{ folder: string, made: boolean, branch: string, machine: string } | null}
+ */
+export function threadWhere(tail) {
+  if (!tail) return { folder: "", made: false, branch: "", machine: "" };
+  const here = /^ in (.+?)(, a new project(?: the person allowed| made unasked as this chat's mode lets it))?(?:, which the person allowed)?(?:, on its own branch (\S+) made from this folder's last commit|, sharing this chat's files [^:]*)?$/.exec(tail);
+  if (here) return { folder: here[1], made: !!here[2], branch: here[3] || "", machine: "" };
+  const there = /^ on (.+?)(?:, in \S+ mode there(?: \([^)]*\))?|, in the mode that machine sets its chats)(?:, in a copy of this chat's folder there \((.+?)\)(?:, which the person allowed)?(?:, its work coming back onto the branch (\S+) here as each of its turns there ends|, what it changes staying there)|, in (.+?) there)(?:; this chat's .*)?$/.exec(tail);
+  return there ? { folder: there[2] || there[4] || "", made: false, branch: there[3] || "", machine: there[1] } : null;
+}
+
+/**
  * A thread the agent started (core/threads.js) — Filament's own tool, or a coding agent's call of it over Filament's MCP
  * server: the thread by its title, its link opening it, the model it runs on and where; a refusal says why on its line;
  * opened, Filament's answer whole, and the brief it was given where the call came whole.
@@ -1479,10 +1495,12 @@ function stubOf(t, o = {}) {
  */
 export function threadRow(t, base, a, facts) {
   const said = String(t.preview || "");
-  // Where it works, then how its folder came to it, as the tool says it (thread-tool.js `whereWords`): a new project —
-  // the person allowed, or made unasked —, or another folder the person allowed; then its own branch, or why it shares
-  // the chat's files.
-  const m = /^Started the thread "(.*)" \(([A-Za-z0-9_-]{1,64})\) on (\S+)(?: at (\S+) effort)?(?: in (.+?)(, a new project(?: the person allowed| made unasked as this chat's mode lets it))?(?:, which the person allowed)?(?:, on its own branch (\S+) made from this folder's last commit|, sharing this chat's files [^:]*)?)?: it reads your brief now\./.exec(said);
+  // Its head, as thread-tool.js `startedWords` says it: the title, its chat, the orchestrator it runs as where one leads
+  // it, by its name and then its tag, which holds no space (its name may say anything), the model and how hard it thinks;
+  // then where it works (`threadWhere`).
+  const m = /^Started the thread "(.*)" \(([A-Za-z0-9_-]{1,64})\)(?: as (.+?) \(@[a-z0-9][a-z0-9._:-]*\))? on (\S+)(?: at (\S+) effort)?(.*): it reads your brief now\./.exec(said);
+  // Where words this page does not read leave the row its link and model, and no where.
+  const at = m ? threadWhere(m[6]) : null;
   // A refusal as the loop hands it back ("Error: Not started: …") or as the tool says it.
   const why = said.replace(/^Error: /, "").replace(/^Not started: /, "");
   const refused = t.state === "failed" || why !== said;
@@ -1491,9 +1509,10 @@ export function threadRow(t, base, a, facts) {
   // Its press opens the thread (app.js `chatLinks`), and leaves the row folded as it was.
   const open = m ? chatLinkEl(title || "the thread", m[2]) : null;
   open?.addEventListener("click", (e) => e.stopPropagation());
-  const leaf = m?.[5] ? String(m[5]).split(/[\\/]/).filter(Boolean).pop() || m[5] : "";
+  const leaf = at?.folder ? at.folder.split(/[\\/]/).filter(Boolean).pop() || at.folder : "";
   // On a branch of its own, the branch says where: its worktree's folder is the repository's name and the branch again.
-  const where = m ? [m[3], m[4] ? `${m[4]} effort` : "", m[7] ? `on ${m[7]}` : leaf ? `in ${leaf}${m[6] ? ", a new project" : ""}` : ""].filter(Boolean).join(" · ") : "";
+  // On another machine, the machine first.
+  const where = m ? [m[3] ? `as ${m[3]}` : "", m[4], m[5] ? `${m[5]} effort` : "", at?.machine ? `on ${at.machine}` : "", at?.branch && !at.machine ? `on ${at.branch}` : leaf ? `in ${leaf}${at?.made ? ", a new project" : ""}` : ""].filter(Boolean).join(" · ") : "";
   const brief = typeof a.brief === "string" && a.brief.trim() ? a.brief.trim() : "";
   const body = said || brief
     ? h("div", { class: "term-card" },

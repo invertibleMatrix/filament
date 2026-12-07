@@ -3310,24 +3310,6 @@ export async function diffTaskWork(repo, base, head, { leave = [] } = {}) {
 }
 
 /**
- * A running sub-agent's change so far (HarnessV3-TaskGraph-v2 §12, TG2-D17): its tree as it stands now, measured
- * against the worktree's base — the files, and the diff cut as a surface's is. It only reads: the commit it measures is
- * kept under no ref, so the sub-agent's refs and the capture at its exchange's end are untouched. A file written while
- * git reads it may fail the read: answered in words, and asked again. `held`: what of it is held back from its
- * reader (`HeldOf`), given back with it.
- * @param {TaskWorktree} wt @param {{ id: string, previous?: string | null, held?: HeldOf | null }} o  `previous`: its last capture, if any
- * @returns {Promise<{ ok: true, files: ChangedFile[], diff: string, held: { path: string, why: string }[] } | { ok: false, error: string }>}
- */
-export async function taskWorkSoFar(wt, { id, previous = null, held = null }) {
-  const snap = await snapshotTree(wt.dest, { name: `subagent-${id}-so-far`, previous: previous || wt.base, message: `Filament: sub-agent ${id}'s work so far`, keep: false });
-  if (!snap.ok) return { ok: false, error: snap.error || "its work could not be read" };
-  const head = snap.commit || previous || wt.base;
-  const files = await changedFiles(wt.repo, wt.base, head);
-  const back = held ? await held(wt.repo, wt.base, head, files) : [];
-  return { ok: true, files, diff: await diffTaskWork(wt.repo, wt.base, head, { leave: back.map((b) => b.path) }), held: back };
-}
-
-/**
  * Refs moved in one step, all of them or none (`git update-ref --stdin`): each line `update <ref> <commit>` or
  * `delete <ref>` — a ref to delete that is not there is no failure. `reflog`: each ref it writes gets a reflog, which
  * says when it was written (`markHolds`), and goes with the ref. False when git would not move them.

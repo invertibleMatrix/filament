@@ -11,11 +11,11 @@
 const WORDS_KEPT = 1500;
 
 /**
- * The person's no to a call that asked, with their words — or a worker's lead's (`by`), which answers as they do.
- * @param {string | null | undefined} words @param {"lead"} [by]
+ * The person's no to a call that asked, with their words.
+ * @param {string | null | undefined} words
  */
-export const declinedWords = (words, by) =>
-  `Not run: ${by === "lead" ? "your lead" : "the developer"} declined — "${String(words ?? "").slice(0, WORDS_KEPT)}". Weigh that before proposing it again.`;
+export const declinedWords = (words) =>
+  `Not run: the developer declined — "${String(words ?? "").slice(0, WORDS_KEPT)}". Weigh that before proposing it again.`;
 
 /**
  * The person's objection to the calls the model just proposed, before any of them ran: each is refused with it. A

@@ -193,14 +193,14 @@ export function readAgain(conv, moment) {
 
 /**
  * Whether a session was given the Filament tool a block is about: the task graph's, a plain chat's agent tool, the
- * envelope tool — a plain chat's or a team's lead's (`team`) —, the skill tool, Filament's ask served in place of the
+ * envelope tool — a plain chat's —, the skill tool, Filament's ask served in place of the
  * agent's own, the artifact tool, or the thread tool beside the agent tool (the words on when each, which name both);
  * and whether it keeps the agent's own Edit and Write, as every session does but one opened in native mode (`native`).
- * @param {{ graph: boolean, launch: boolean, team?: boolean, skills?: boolean, ask?: boolean, artifact?: boolean, thread?: boolean, native?: boolean }} has
+ * @param {{ graph: boolean, launch: boolean, skills?: boolean, ask?: boolean, artifact?: boolean, thread?: boolean, native?: boolean }} has
  * @returns {(tool: string) => boolean}
  */
 export const givenTools = (has) => (tool) =>
-  tool === GRAPH_TOOL ? has.graph : tool === LAUNCH_TOOL ? has.launch : tool === ENVELOPES_TOOL ? has.launch || has.team === true : tool === SKILLS_TOOL ? has.skills === true : tool === SERVED_ASK_TOOL ? has.ask === true : tool === ARTIFACT_TOOL_NAME ? has.artifact === true : tool === THREAD_TOOL_NAME ? has.thread === true && has.launch : tool === OWN_EDITS_TOOL ? has.native !== true : false;
+  tool === GRAPH_TOOL ? has.graph : tool === LAUNCH_TOOL ? has.launch : tool === ENVELOPES_TOOL ? has.launch : tool === SKILLS_TOOL ? has.skills === true : tool === SERVED_ASK_TOOL ? has.ask === true : tool === ARTIFACT_TOOL_NAME ? has.artifact === true : tool === THREAD_TOOL_NAME ? has.thread === true && has.launch : tool === OWN_EDITS_TOOL ? has.native !== true : false;
 
 /**
  * The standing blocks a session takes: one about a Filament tool stands only where the session was given the tool, in

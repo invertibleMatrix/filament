@@ -11,9 +11,7 @@ import { createGraphRunner } from "../src/app/agent/graph-runner.js";
 import { createSubagentRegistry } from "../src/app/agent/subagents.js";
 import { graphCommandReply } from "../src/app/commands/graph.js";
 
-const TURN = { runId: "turn-1", cwd: "/p", mode: null, model: "m", thinking: null, team: null };
-/** @type {{ crew: import("../src/core/task-graph.js").Crew }} */
-const AGENT = { crew: "agent" };
+const TURN = { runId: "turn-1", cwd: "/p", mode: null, model: "m", thinking: null };
 const BRIEF = { goal: "It is done", steps: ["Do it"], acceptance: "the check passes" };
 const FIX = [{ path: "src/parse.js", added: 12, removed: 3 }];
 /** A graph task's end as the registry tells it. @param {string} id @param {string} agent @param {Record<string, any>} [more] @returns {any} */
@@ -77,7 +75,7 @@ function rig(chains = new Map([["c1", { id: "c1", meta: {} }]])) {
     /** @param {string} folder */
     uncommitted: (folder) => new Promise((resolve) => reads.push({ folder, resolve })),
   };
-  const runner = createGraphRunner({ archive, registry: /** @type {any} */ (registry), events: { publish: (/** @type {string} */ _t, /** @type {any} */ e) => views.push(e) }, crew: () => "agent", log: () => {}, now: () => state.t++, folders: /** @type {any} */ (folders) });
+  const runner = createGraphRunner({ archive, registry: /** @type {any} */ (registry), events: { publish: (/** @type {string} */ _t, /** @type {any} */ e) => views.push(e) }, log: () => {}, now: () => state.t++, folders: /** @type {any} */ (folders) });
   /** @param {string} id @returns {any} */
   const task = (id) => chains.get("c1").meta.graph?.tasks.find((/** @type {any} */ t) => t.id === id);
   /** The next snapshot asked answered, at `commit`. @param {string} commit */
@@ -95,19 +93,19 @@ function rig(chains = new Map([["c1", { id: "c1", meta: {} }]])) {
 test("the session's sub-agents sharing its folder: the graph is kept with it, and the Plan, a compaction's text and /graph say the two write there at once", () => {
   const r = rig();
   r.state.worktree = false;
-  const added = ok(r.runner.apply("c1", { action: "add", goal: "g", tasks: [{ id: "t1", name: "A", by: "sub-agent", writes: ["src/a.js"], ...BRIEF }, { id: "t2", name: "B", by: "sub-agent", writes: ["src/a.js"], ...BRIEF }] }, AGENT));
+  const added = ok(r.runner.apply("c1", { action: "add", goal: "g", tasks: [{ id: "t1", name: "A", by: "sub-agent", writes: ["src/a.js"], ...BRIEF }, { id: "t2", name: "B", by: "sub-agent", writes: ["src/a.js"], ...BRIEF }] }));
   assert.ok(added.text.endsWith(`\n${FOLDER}`), added.text);
   assert.equal(r.chains.get("c1").meta.graph.shared, true);
   const view = r.views.at(-1).graph;
   assert.deepEqual(view.tasks.map((/** @type {any} */ t) => t.mergesWith), [[{ task: "t2", files: ["src/a.js"], folder: true }], [{ task: "t1", files: ["src/a.js"], folder: true }]]);
-  assert.ok(String(r.runner.open("c1", "agent")).includes(`\n${FOLDER}\n`));
+  assert.ok(String(r.runner.open("c1")).includes(`\n${FOLDER}\n`));
   const memory = { archive: { getChain: (/** @type {string} */ id) => r.chains.get(id) }, docFor: () => ({ effective: {} }), archiveWhy: () => "" };
   assert.ok(graphCommandReply(memory, "c1", { arg: "" }).text.includes(`\n${FOLDER}\n`));
   // The setting turned back: the next keep of the graph takes it away.
   r.state.worktree = true;
-  ok(r.runner.apply("c1", { action: "change", tasks: [{ id: "t1", name: "A, again" }] }, AGENT));
+  ok(r.runner.apply("c1", { action: "change", tasks: [{ id: "t1", name: "A, again" }] }));
   assert.equal(r.chains.get("c1").meta.graph.shared, undefined);
-  assert.match(String(r.runner.open("c1", "agent")), /\nt1 and t2 both write src\/a\.js: whichever lands second merges three-way at its apply\.\n/);
+  assert.match(String(r.runner.open("c1")), /\nt1 and t2 both write src\/a\.js: whichever lands second merges three-way at its apply\.\n/);
 });
 
 // (fails before: yes — the registry read subagents.worktree alone: a chat whose workspace is its folder read as in worktrees)
@@ -130,15 +128,15 @@ test("the registry says where a chat's sub-agents work as a launch reads its set
 // (fails before: yes — the late close found the task running again: round 1's files joined round 2's, and its base moved on)
 test("a done's span read after a start reopened the task: its files stay with round 1, and round 2's done says only its own", async () => {
   const r = rig();
-  ok(r.runner.apply("c1", { action: "add", goal: "g", tasks: [{ id: "t9", name: "Own", writes: ["src/a.js"] }] }, AGENT));
+  ok(r.runner.apply("c1", { action: "add", goal: "g", tasks: [{ id: "t9", name: "Own", writes: ["src/a.js"] }] }));
   r.runner.attach("c1", TURN);
-  ok(r.runner.apply("c1", { action: "start", id: "t9" }, AGENT));
+  ok(r.runner.apply("c1", { action: "start", id: "t9" }));
   await r.snap("c0");
   assert.equal(r.task("t9").base.commit, "c0");
-  const done = ok(r.runner.apply("c1", { action: "done", id: "t9", summary: "Round one." }, AGENT));
+  const done = ok(r.runner.apply("c1", { action: "done", id: "t9", summary: "Round one." }));
   // Its close's snapshot is under way as the planner starts it again — a call that waits for no done's words.
   await tick();
-  ok(r.runner.apply("c1", { action: "start", id: "t9" }, AGENT));
+  ok(r.runner.apply("c1", { action: "start", id: "t9" }));
   r.state.diff["c0..c1"] = ["src/a.js", "src/old.js"];
   await r.snap("c1");
   assert.equal(await done.more, "While t9 ran, the folder changed src/a.js, and src/old.js changed too, beyond its writes — if that was other work, nothing to do.", "the done's words are of the round it ended");
@@ -146,7 +144,7 @@ test("a done's span read after a start reopened the task: its files stay with ro
   await r.snap("c1");
   assert.equal(r.task("t9").base.commit, "c1", "round 2 opened a span of its own");
   r.state.diff["c1..c2"] = ["src/a.js"];
-  const two = ok(r.runner.apply("c1", { action: "done", id: "t9", summary: "Round two." }, AGENT));
+  const two = ok(r.runner.apply("c1", { action: "done", id: "t9", summary: "Round two." }));
   await r.snap("c2");
   assert.equal(await two.more, "While t9 ran, the folder changed src/a.js.");
 });
@@ -154,18 +152,18 @@ test("a done's span read after a start reopened the task: its files stay with ro
 // (fails before: yes — a merge that came while the span's snapshot was read was named beyond its writes)
 test("a merge that lands while the agent's own task's span is opening is never named beyond its writes", async () => {
   const r = rig();
-  ok(r.runner.apply("c1", { action: "add", goal: "g", tasks: [{ id: "t9", name: "Own", writes: ["src/a.js"] }, { id: "t1", name: "Fix", by: "sub-agent", writes: ["src/parse.js"], ...BRIEF }] }, AGENT));
+  ok(r.runner.apply("c1", { action: "add", goal: "g", tasks: [{ id: "t9", name: "Own", writes: ["src/a.js"] }, { id: "t1", name: "Fix", by: "sub-agent", writes: ["src/parse.js"], ...BRIEF }] }));
   r.runner.attach("c1", TURN);
   r.runner.ended({ chainId: "c1", task: END("t1", "sa-1", { files: FIX }) });
   ok(r.runner.applyAsked({ chainId: "c1", agentId: "sa-1" }));
-  ok(r.runner.apply("c1", { action: "start", id: "t9" }, AGENT));
+  ok(r.runner.apply("c1", { action: "start", id: "t9" }));
   // The snapshot reads the folder as the merge lands, before its keep.
   r.applies[0].resolve({ ok: true, repo: "/p", files: FIX.map((f) => ({ ...f, status: "M", binary: false })) });
   await tick();
   assert.equal(r.task("t1").state, "done");
   await r.snap("c0");
   r.state.diff["c0..c1"] = ["src/a.js", "src/parse.js"];
-  const done = ok(r.runner.apply("c1", { action: "done", id: "t9", summary: "Own done." }, AGENT));
+  const done = ok(r.runner.apply("c1", { action: "done", id: "t9", summary: "Own done." }));
   await r.snap("c1");
   assert.equal(await done.more, "While t9 ran, the folder changed src/a.js.");
 });
@@ -173,7 +171,7 @@ test("a merge that lands while the agent's own task's span is opening is never n
 // (fails before: yes — the older read came back last and put the mark back the newer one had cleared)
 test("reads of what is uncommitted are taken in the order they were asked: one older than a read that came back is dropped", async () => {
   const r = rig();
-  ok(r.runner.apply("c1", { action: "add", goal: "g", tasks: [{ id: "t1", name: "Fix", by: "sub-agent", writes: ["src/parse.js"], ...BRIEF }] }, AGENT));
+  ok(r.runner.apply("c1", { action: "add", goal: "g", tasks: [{ id: "t1", name: "Fix", by: "sub-agent", writes: ["src/parse.js"], ...BRIEF }] }));
   r.runner.attach("c1", TURN);
   r.runner.ended({ chainId: "c1", task: END("t1", "sa-1", { files: FIX }) });
   ok(r.runner.applyAsked({ chainId: "c1", agentId: "sa-1" }));
@@ -183,8 +181,8 @@ test("reads of what is uncommitted are taken in the order they were asked: one o
   await tick();
   assert.deepEqual(r.task("t1").uncommitted, ["src/parse.js"]);
   // Two turns begin; the first's read is slow, and the folder is committed between them.
-  r.runner.begin("c1", "agent");
-  r.runner.begin("c1", "agent");
+  r.runner.begin("c1");
+  r.runner.begin("c1");
   const [older, newer] = [r.reads.shift(), r.reads.shift()];
   newer?.resolve({ ok: true, repo: "/p", files: [] });
   await tick();
@@ -198,23 +196,23 @@ test("reads of what is uncommitted are taken in the order they were asked: one o
 // it reached counted it a second time)
 test("a turn's start counts once a request: a backup on its route that takes the turn is told the counts as they stand and counts nothing more; the next request counts again", () => {
   const r = rig();
-  ok(r.runner.apply("c1", { action: "add", goal: "g", tasks: [{ id: "t1", name: "Fix the parser" }] }, AGENT));
-  ok(r.runner.apply("c1", { action: "start", ids: ["t1"] }, AGENT));
-  const first = r.runner.opening("c1", "agent", "req-1");
+  ok(r.runner.apply("c1", { action: "add", goal: "g", tasks: [{ id: "t1", name: "Fix the parser" }] }));
+  ok(r.runner.apply("c1", { action: "start", ids: ["t1"] }));
+  const first = r.runner.opening("c1", "req-1");
   first.begun();
   assert.equal(r.task("t1").quiet, 1);
-  const backup = r.runner.opening("c1", "agent", "req-1");
+  const backup = r.runner.opening("c1", "req-1");
   assert.equal(backup.words, first.words, "the backup is told the counts the agent before it was");
   backup.begun();
   assert.equal(r.task("t1").quiet, 1, "counted once");
-  r.runner.opening("c1", "agent", "req-2").begun();
+  r.runner.opening("c1", "req-2").begun();
   assert.equal(r.task("t1").quiet, 2);
 });
 
 // (fails before: yes — with no turn since Filament started, the apply's read had no folder, and nothing was marked)
 test("the developer's apply after a restart, no turn since: what is uncommitted is read where it went in", async () => {
   const before = rig();
-  ok(before.runner.apply("c1", { action: "add", goal: "g", tasks: [{ id: "t1", name: "Fix", by: "sub-agent", writes: ["src/parse.js"], ...BRIEF }] }, AGENT));
+  ok(before.runner.apply("c1", { action: "add", goal: "g", tasks: [{ id: "t1", name: "Fix", by: "sub-agent", writes: ["src/parse.js"], ...BRIEF }] }));
   before.runner.attach("c1", TURN);
   before.runner.ended({ chainId: "c1", task: END("t1", "sa-1", { files: FIX }) });
   assert.equal(before.task("t1").step, "yours");

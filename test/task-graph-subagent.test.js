@@ -6,19 +6,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { TASK_CALLS, agentsToStop, applyAsked, applyTasks, briefText, busy, endText, graphView, hold, jobs, launched, launchRefused, mergeNext, readReport, release, restartCut, resumed, resumeRefused, resumeText, runsAs, showText, startedText, taskEnded, taskMerged, taskMergeFailed } from "../src/core/task-graph.js";
-import { MEMBERS as LED } from "./helpers/roster.js";
 
 const AT = 1_000;
 /** One call that must go through. @param {any} g @param {any} input @param {number} [at] @returns {{ ok: true, graph: any, text: string, changed: boolean }} */
 const ok = (g, input, at = AT) => {
-  const r = applyTasks(g, input, { at, crew: "agent" });
+  const r = applyTasks(g, input, { at });
   assert.ok(r.ok, r.ok ? "" : r.error);
   return r;
 };
 /** One call that must be refused: its words, the graph left as it was. @param {any} g @param {any} input */
 const no = (g, input) => {
   const before = JSON.stringify(g);
-  const r = applyTasks(g, input, { at: AT, crew: "agent" });
+  const r = applyTasks(g, input, { at: AT });
   assert.equal(r.ok, false, "refused");
   assert.equal(JSON.stringify(g), before, "the graph is left as it was");
   return r.ok ? "" : r.error;
@@ -47,16 +46,16 @@ const subs = () =>
 /** A sub-agent's end as the registry hands it over: its run done, its report done with the check passed, nothing
  *  changed. @param {string} agent @param {Record<string, any>} [more] @returns {any} */
 const END = (agent, more = {}) => ({ agent, status: "done", stoppedBy: null, error: null, report: { status: "done", did: "Did it.", met: true, evidence: "the check passed", left: "" }, words: "Finished.", files: [], shared: false, wrote: false, workError: null, ran: [], calls: [], written: [], spentUsd: 0.25, ms: 60_000, cut: false, ...more });
-/** A task launched as the agent's crew runs it. @param {any} g @param {string} id @param {string} agent @param {number} [at] @returns {any} */
+/** A task launched as the sub-agent or explorer it names. @param {any} g @param {string} id @param {string} agent @param {number} [at] @returns {any} */
 const launch = (g, id, agent, at = AT) => {
-  const r = launched(g, id, agent, at, String(runsAs(g.tasks.find((/** @type {any} */ t) => t.id === id), "agent")));
+  const r = launched(g, id, agent, at, String(runsAs(g.tasks.find((/** @type {any} */ t) => t.id === id))));
   assert.ok(r, `${id} launches`);
   return r;
 };
 /** What Filament may start for the graph now — G2's, each a start: the ids. @param {any} g */
 const starts = (g) => jobs(g).map((j) => (assert.equal(j.kind, "start"), j.id));
-/** The planner's next tasks call lets a held graph go, its stopped tasks' last sub-agents able to go on. @type {{ crew: import("../src/core/task-graph.js").Crew, resumable: import("../src/core/task-graph.js").Resumable }} */
-const LET_GO = { crew: "agent", resumable: () => null };
+/** The planner's next tasks call lets a held graph go, its stopped tasks' last sub-agents able to go on. @type {{ resumable: import("../src/core/task-graph.js").Resumable }} */
+const LET_GO = { resumable: () => null };
 /** @param {any} g @param {string} id @param {any} end @param {number} [at] @returns {{ graph: any, state: string }} */
 const ended = (g, id, end, at = AT) => {
   const r = taskEnded(g, id, end, at);
@@ -176,19 +175,19 @@ test("a call's checks say every problem at once: each task's fields and keys, it
   // agent's by is no sub-agent's task, and the agent's review no review.
   /** @param {any} input @param {boolean} solo */
   const refusal = (input, solo) => {
-    const r = applyTasks(null, input, { at: AT, crew: "agent", solo });
+    const r = applyTasks(null, input, { at: AT, solo });
     return r.ok ? "" : r.error;
   };
   assert.equal(refusal({ action: "add", goal: "g", tasks: [T("a", "A", [], { by: "sub-agent" })] }, true), `a: by is no field of a task — its fields are id, name, needs, writes, acceptance, check, goal, steps, thread, found_by, under\nThe call: ${TASK_CALLS.add}`);
   assert.equal(refusal({ action: "add", goal: "g", tasks: [T("a", "A", [], { by: "robot", goal: 5 })] }, true), `2 problems, so nothing of this call changed — one call can fix them all:\n- a: by is no field of a task — its fields are id, name, needs, writes, acceptance, check, goal, steps, thread, found_by, under\n- a: goal is text: what must be true when the task is done\nThe call: ${TASK_CALLS.add}`);
   assert.equal(refusal({ action: "add", goal: "g", tasks: [T("a", "A", [], { review: "yes" })] }, false), `a: review is no field of a task — its fields are id, name, needs, writes, acceptance, check, by, goal, steps, run, items, thread, found_by, under\nThe call: ${TASK_CALLS.add}`);
   const mine = ok(null, { action: "add", goal: "g", tasks: [T("a", "A")] }).graph;
-  const own = applyTasks(mine, { action: "change", tasks: [{ id: "a", name: "B", by: "sub-agent" }] }, { at: AT, crew: "agent", solo: true });
+  const own = applyTasks(mine, { action: "change", tasks: [{ id: "a", name: "B", by: "sub-agent" }] }, { at: AT, solo: true });
   assert.deepEqual(own, { ok: false, error: `a: by is no field of a task — its fields are id, name, needs, writes, acceptance, check, goal, steps, thread, found_by, under\nThe call: ${TASK_CALLS.change}` });
   // Running, the same: no word that who does it can't change.
-  const begun = applyTasks(mine, { action: "start", ids: ["a"] }, { at: AT, crew: "agent", solo: true });
+  const begun = applyTasks(mine, { action: "start", ids: ["a"] }, { at: AT, solo: true });
   assert.ok(begun.ok);
-  assert.deepEqual(applyTasks(begun.graph, { action: "change", tasks: [{ id: "a", name: "B", by: "sub-agent" }] }, { at: AT, crew: "agent", solo: true }), { ok: false, error: `a: by is no field of a task — its fields are id, name, needs, writes, acceptance, check, goal, steps, thread, found_by, under\nThe call: ${TASK_CALLS.change}` });
+  assert.deepEqual(applyTasks(begun.graph, { action: "change", tasks: [{ id: "a", name: "B", by: "sub-agent" }] }, { at: AT, solo: true }), { ok: false, error: `a: by is no field of a task — its fields are id, name, needs, writes, acceptance, check, goal, steps, thread, found_by, under\nThe call: ${TASK_CALLS.change}` });
 });
 
 // (fails before: yes — G1 had no sub-agent's task to refuse a start or a done for)
@@ -224,7 +223,7 @@ test("a sub-agent's task is Filament's to start and its report's to end; change 
 test("a done of a sub-agent's task names only a way that works: its apply or a mark while its change waits, a task of its own for a coding agent", () => {
   /** A tasks call that must be refused, from a coding agent (`solo`) or the agent: its words. @param {any} g @param {any} input @param {boolean} solo */
   const refusal = (g, input, solo) => {
-    const r = applyTasks(g, input, { at: AT, crew: "agent", solo });
+    const r = applyTasks(g, input, { at: AT, solo });
     assert.equal(r.ok, false, "refused");
     return r.ok ? "" : r.error;
   };
@@ -287,7 +286,7 @@ test("a sub-agent's end moves its task on from what Filament saw: done, or ready
     report: { status: "done", did: "Three callers:\n- a.js:3\n- b.js:9", met: true, evidence: "rg 'parse(' lists three", left: "", words: "", files: [], unnamed: [], ran: [{ command: "rg parse(", exit: 0 }], calls: [], callsMade: 0, inFolder: false, written: [], wrote: false, spentUsd: 0.25, ms: 60_000, endedAt: 5_000, provider: null },
   });
   assert.equal(
-    endText(e.graph, "t1", { crew: "agent" }),
+    endText(e.graph, "t1"),
     ['[Filament: task t1 "Map the parser" is done: sub-agent sa-1 reported it done with its acceptance check passed.', "Did: Three callers:", "- a.js:3", "- b.js:9", "Acceptance: met — rg 'parse(' lists three", "Ran: rg parse( (exit 0)", "Now: 1 of 4 done · ready: t2, t3.]"].join("\n"),
   );
   // A writing sub-agent's change is ready first, waiting in its copy for its apply (the owner's of 11-02): nothing merges
@@ -296,31 +295,31 @@ test("a sub-agent's end moves its task on from what Filament saw: done, or ready
   const r = ended(run3, "t3", END("sa-3", { report: FIX_REPORT, files: [{ ...FIX[0], status: "modified" }], ran: [{ command: "npm test", exit: 0 }] }), 9_000);
   assert.equal(r.state, "yours");
   assert.deepEqual([r.graph.tasks[2].state, r.graph.tasks[2].step, mergeNext(r.graph), busy(r.graph)], ["merging", "yours", null, false]);
-  assert.match(showText(r.graph, "agent"), /\n1 of 4 done · ready to apply: t3 · ready: t2\.\n/);
+  assert.match(showText(r.graph), /\n1 of 4 done · ready to apply: t3 · ready: t2\.\n/);
   const m = /** @type {any} */ (applyAsked(r.graph, "sa-3"));
   assert.equal(m.id, "t3");
   const t3 = m.graph.tasks[2];
   assert.deepEqual([t3.state, t3.step, t3.summary, t3.endedAt, t3.report.files, mergeNext(m.graph), busy(m.graph)], ["merging", null, "", null, FIX, "t3", true]);
-  assert.match(showText(m.graph, "agent"), /\n1 of 4 done · merging: t3 · ready: t2\.\n/);
+  assert.match(showText(m.graph), /\n1 of 4 done · merging: t3 · ready: t2\.\n/);
   assert.equal(taskMerged(run3, "t3", FIX, 9_500), null, "only a merging task merges");
   const done3 = /** @type {any} */ (taskMerged(m.graph, "t3", FIX, 9_500));
   assert.deepEqual([done3.tasks[2].state, done3.tasks[2].summary, done3.tasks[2].merged, done3.tasks[2].endedAt, busy(done3)], ["done", "parse() takes trailing commas.", { files: 1, added: 12, removed: 3 }, 9_500, false]);
   assert.equal(
-    endText(done3, "t3", { crew: "agent" }),
+    endText(done3, "t3"),
     ['[Filament: task t3 "Fix the parser" is done: sub-agent sa-3 reported it done with its acceptance check passed — unchecked: the task has no check, and its report named none — and its change is merged into your folder.', "Did: parse() takes trailing commas.", "Acceptance: met — npm test: 41 passed", "Files: 1 file (+12 −3): src/parse.js", "Ran: npm test (exit 0)", "Now: 2 of 4 done · ready: t2.]"].join("\n"),
   );
   // Nothing to merge: a change of nothing, or one made in the session's own folder — no repository, so no worktree.
   const run2 = launch(e.graph, "t2", "sa-2", 6_000);
   const plain = ended(run2, "t2", END("sa-2"), 7_000);
   assert.equal(plain.state, "done");
-  assert.equal(endText(plain.graph, "t2", { crew: "agent" }), ['[Filament: task t2 "Write the tests" is done: sub-agent sa-2 reported it done with its acceptance check passed — unchecked: the task has no check, and its report named none — it changed nothing.', "Did: Did it.", "Acceptance: met — the check passed", "Now: 2 of 4 done · ready: t3.]"].join("\n"));
+  assert.equal(endText(plain.graph, "t2"), ['[Filament: task t2 "Write the tests" is done: sub-agent sa-2 reported it done with its acceptance check passed — unchecked: the task has no check, and its report named none — it changed nothing.', "Did: Did it.", "Acceptance: met — the check passed", "Now: 2 of 4 done · ready: t3.]"].join("\n"));
   const inFolder = ended(run2, "t2", END("sa-2", { shared: true, wrote: true }), 7_000);
   assert.deepEqual([inFolder.state, inFolder.graph.tasks[1].report.inFolder, inFolder.graph.tasks[1].report.wrote, inFolder.graph.tasks[1].merged], ["done", true, true, null]);
   assert.equal(
-    endText(inFolder.graph, "t2", { crew: "agent" }),
+    endText(inFolder.graph, "t2"),
     ['[Filament: task t2 "Write the tests" is done: sub-agent sa-2 reported it done with its acceptance check passed — unchecked: the task has no check, and its report named none — it worked in your folder, so what it changed is there already.', "Did: Did it.", "Acceptance: met — the check passed", "Now: 2 of 4 done · ready: t3.]"].join("\n"),
   );
-  assert.match(endText(ended(run2, "t2", END("sa-2", { shared: true })).graph, "t2", { crew: "agent" }), / — it changed nothing\.\n/, "in the folder, its hands changed nothing");
+  assert.match(endText(ended(run2, "t2", END("sa-2", { shared: true })).graph, "t2"), / — it changed nothing\.\n/, "in the folder, its hands changed nothing");
   // An end that is no longer the task's changes nothing.
   assert.equal(taskEnded(run3, "t3", END("sa-9"), 9_000), null, "another sub-agent's end");
   assert.equal(taskEnded(run3, "t2", END("sa-3"), 9_000), null, "a task no sub-agent runs now");
@@ -369,27 +368,27 @@ test("anything else fails the task, in words that say why — and the agent hear
     CHOICES,
     "Now: 1 of 4 done · failed: t3 · ready: t2.]",
   ];
-  assert.equal(endText(notMet, "t3", { crew: "agent" }), words.join("\n"));
+  assert.equal(endText(notMet, "t3"), words.join("\n"));
   const inFolder = ended(run3, "t3", END("sa-3", { report: null, words: "I gave up.", shared: true, wrote: true }), 9_000).graph;
-  assert.equal(endText(inFolder, "t3", { crew: "agent" }), ['[Filament: task t3 "Fix the parser" failed: it ended without its report.', "Its last words: I gave up.", "It worked in your folder, so what it changed is there already — check it before you go on.", CHOICES, "Now: 1 of 4 done · failed: t3 · ready: t2.]"].join("\n"));
-  assert.equal(endText(ended(run3, "t3", END("sa-3", { report: null, words: "I gave up.", shared: true }), 9_000).graph, "t3", { crew: "agent" }).split("\n")[2], CHOICES, "in the folder, its hands changed nothing");
+  assert.equal(endText(inFolder, "t3"), ['[Filament: task t3 "Fix the parser" failed: it ended without its report.', "Its last words: I gave up.", "It worked in your folder, so what it changed is there already — check it before you go on.", CHOICES, "Now: 1 of 4 done · failed: t3 · ready: t2.]"].join("\n"));
+  assert.equal(endText(ended(run3, "t3", END("sa-3", { report: null, words: "I gave up.", shared: true }), 9_000).graph, "t3").split("\n")[2], CHOICES, "in the folder, its hands changed nothing");
   // A merge that fails: the change waits in its worktree, as the words say.
   const m = /** @type {any} */ (applyAsked(ended(run3, "t3", END("sa-3", { report: FIX_REPORT, files: FIX }), 9_000).graph, "sa-3")).graph;
   assert.equal(taskMergeFailed(run3, "t3", "x", 9_500), null, "only a merging task's merge fails");
   const mf = /** @type {any} */ (taskMergeFailed(m, "t3", "src/parse.js changed in your folder too, and the changes overlap", 9_500));
   assert.deepEqual([mf.tasks[2].state, mf.tasks[2].why, mf.tasks[2].endedAt, mf.tasks[2].merged, busy(mf)], ["failed", "its change did not merge: src/parse.js changed in your folder too, and the changes overlap", 9_500, null, false]);
   assert.equal(
-    endText(mf, "t3", { crew: "agent" }),
+    endText(mf, "t3"),
     ['[Filament: task t3 "Fix the parser" failed: its change did not merge: src/parse.js changed in your folder too, and the changes overlap.', "Did: parse() takes trailing commas.", "Acceptance: met — npm test: 41 passed", "Files: 1 file (+12 −3): src/parse.js", UNMERGED3, UNMERGED_CHOICES, "Now: 1 of 4 done · failed: t3 · ready: t2.]"].join("\n"),
   );
   // A launch refused: no try to tell of.
   const refused = /** @type {any} */ (launchRefused(mapped(), "t3", "the session runs 4 sub-agents already", 6_000, "sub-agent"));
-  assert.equal(endText(refused, "t3", { crew: "agent" }), ['[Filament: task t3 "Fix the parser" failed: Filament could not start its sub-agent: the session runs 4 sub-agents already.', CHOICES, "Now: 1 of 4 done · failed: t3 · ready: t2.]"].join("\n"));
+  assert.equal(endText(refused, "t3"), ['[Filament: task t3 "Fix the parser" failed: Filament could not start its sub-agent: the session runs 4 sub-agents already.', CHOICES, "Now: 1 of 4 done · failed: t3 · ready: t2.]"].join("\n"));
   // (fails before: yes — f5's follow-up of 11-10: a coding agent, whose change takes no by, was offered by: you)
   const take = "take it on yourself — drop it and add a task of your own for the work; ";
-  assert.equal(endText(refused, "t3", { crew: "agent", solo: true }).split("\n")[1], CHOICES.replace("take it on yourself — tasks change it to by: you, then start and done; ", take), "a coding agent's: a task of its own");
-  assert.equal(endText(mf, "t3", { crew: "agent", solo: true }).split("\n")[5], UNMERGED_CHOICES.replace("take it on yourself — tasks change it to by: you, then start and done; ", take));
-  assert.doesNotMatch(endText(notMet, "t3", { crew: "agent", solo: true }), /by: you/);
+  assert.equal(endText(refused, "t3", { solo: true }).split("\n")[1], CHOICES.replace("take it on yourself — tasks change it to by: you, then start and done; ", take), "a coding agent's: a task of its own");
+  assert.equal(endText(mf, "t3", { solo: true }).split("\n")[5], UNMERGED_CHOICES.replace("take it on yourself — tasks change it to by: you, then start and done; ", take));
+  assert.doesNotMatch(endText(notMet, "t3", { solo: true }), /by: you/);
 });
 
 // (fails before: yes — the same: nothing sent a task back, nor let a sub-agent go. And HarnessV3-FailurePoints §6
@@ -459,12 +458,12 @@ test("the developer's Stop: the task waits again with its try, the graph held un
     WAITS3,
     "Now: 1 of 4 done · stopped: t3 · ready: t2.]",
   ];
-  assert.equal(endText(st.graph, "t3", { crew: "agent" }), words.join("\n"));
-  assert.match(showText(st.graph, "agent"), /\n- t3 "Fix the parser" — stopped by the developer · by sub-agent · needs t1 · writes src\/parse\.js\n/);
+  assert.equal(endText(st.graph, "t3"), words.join("\n"));
+  assert.match(showText(st.graph), /\n- t3 "Fix the parser" — stopped by the developer · by sub-agent · needs t1 · writes src\/parse\.js\n/);
   // The hold: nothing of the graph's starts until the agent's next tasks call releases it, and the stopped tasks.
   const h = hold(st.graph, 9_000);
   assert.deepEqual([h.held, st.graph.held, starts(h), graphView(h)?.held], [{ at: 9_000 }, null, [], { at: 9_000 }]);
-  assert.match(showText(h, "agent"), /\nHeld since the developer's stop: Filament starts no sub-agent's task until your next tasks call\.\n/);
+  assert.match(showText(h), /\nHeld since the developer's stop: Filament starts no sub-agent's task until your next tasks call\.\n/);
   const rel = /** @type {any} */ (release(h, LET_GO));
   assert.deepEqual([rel.held, rel.tasks[2].stopped, jobs(rel).map((j) => j.id), h.tasks[2].stopped], [null, false, ["t2", "t3"], "developer"]);
   assert.equal(release(run3, LET_GO), run3, "nothing held: the graph itself");
@@ -472,12 +471,16 @@ test("the developer's Stop: the task waits again with its try, the graph held un
   // (fails before: yes — B4, decision 4: a stopped task let go always went to a new sub-agent, its last one's
   // conversation and worktree left behind)
   assert.deepEqual([rel.tasks[2].resume, jobs(rel).find((j) => j.id === "t3"), h.tasks[2].resume], ["sa-3", { id: "t3", kind: "resume" }, null], "its last sub-agent goes on with it");
-  assert.match(showText(rel, "agent"), /\n- t3 "Fix the parser" — ready — sa-3 goes on with it · by sub-agent · needs t1 · writes src\/parse\.js\n/);
+  assert.match(showText(rel), /\n- t3 "Fix the parser" — ready — sa-3 goes on with it · by sub-agent · needs t1 · writes src\/parse\.js\n/);
   /** @type {string[]} */
   const asked = [];
-  const cant = /** @type {any} */ (release(h, { crew: "agent", resumable: (a) => (asked.push(a), "Filament restarted since it ran, and its conversation went with it") }));
+  const cant = /** @type {any} */ (release(h, { resumable: (a) => (asked.push(a), "Filament restarted since it ran, and its conversation went with it") }));
   assert.deepEqual([asked, cant.tasks[2].resume, jobs(cant).find((j) => j.id === "t3")], [["sa-3"], null, { id: "t3", kind: "start" }], "where it can't, a new one takes it");
-  assert.equal(/** @type {any} */ (release(h, { crew: LED, resumable: () => null })).tasks[2].resume, null, "under a lead the task is a team's worker's: no sub-agent of the agent's goes on with it");
+  // Its last worker one that ran as a team's, on a graph kept from before Teams became orchestrators: none of the
+  // agent's sub-agents, so a new one takes it.
+  const ledBefore = structuredClone(h);
+  ledBefore.tasks[2].ranAs = "builder";
+  assert.equal(/** @type {any} */ (release(ledBefore, LET_GO)).tasks[2].resume, null, "its last worker ran as a team's: no sub-agent of the agent's goes on with it");
   // (fails before: no — a guard the mutation pass asked for: the developer stopped one sub-agent from its row, which
   // holds no graph — the agent's next tasks call lets its task go all the same)
   const one = /** @type {any} */ (release(st.graph, LET_GO));
@@ -521,17 +524,17 @@ test("the agent's own stop of a task's sub-agent sets the task aside as the deve
     WAITS3,
     "Now: 1 of 4 done · stopped: t3 · ready: t2.]",
   ];
-  assert.equal(endText(st.graph, "t3", { crew: "agent" }), words.join("\n"));
-  assert.match(showText(st.graph, "agent"), /\n- t3 "Fix the parser" — stopped by the agent · by sub-agent · needs t1 · writes src\/parse\.js\n/);
+  assert.equal(endText(st.graph, "t3"), words.join("\n"));
+  assert.match(showText(st.graph), /\n- t3 "Fix the parser" — stopped by the agent · by sub-agent · needs t1 · writes src\/parse\.js\n/);
   // Kept and read again, as the archive keeps a graph: whose stop it was is the agent's still, never the developer's.
   const kept = JSON.parse(JSON.stringify(st.graph));
   assert.deepEqual([kept.tasks[2].stopped, kept.tasks[2].earlier.stopped, graphView(kept)?.tasks[2].stopped, restartCut(kept, 20_000)], ["agent", "agent", "agent", null]);
-  assert.equal(endText(kept, "t3", { crew: "agent" }), words.join("\n"));
+  assert.equal(endText(kept, "t3"), words.join("\n"));
   // The agent's next tasks call lets it go: its sub-agent goes on, told whose stop it was; a new one reads the same.
   const rel = /** @type {any} */ (release(kept, LET_GO));
   assert.deepEqual([rel.tasks[2].stopped, rel.tasks[2].resume, jobs(rel).find((j) => j.id === "t3")], [false, "sa-3", { id: "t3", kind: "resume" }]);
-  assert.match(resumeText(rel, "t3", "agent"), /^\[Filament: the agent stopped you on task t3\. The task is yours again: go on from where you stopped — your work so far is above\./);
-  assert.ok(briefText(kept, "t3", "agent").includes("An earlier try at this task ended: stopped by the agent.\nIts last words: I was fixing parse()."), briefText(kept, "t3", "agent"));
+  assert.match(resumeText(rel, "t3"), /^\[Filament: the agent stopped you on task t3\. The task is yours again: go on from where you stopped — your work so far is above\./);
+  assert.ok(briefText(kept, "t3").includes("An earlier try at this task ended: stopped by the agent.\nIts last words: I was fixing parse()."), briefText(kept, "t3"));
 });
 
 // (fails before: yes — no brief was written from a graph)
@@ -548,30 +551,30 @@ test("the brief a sub-agent reads: the work, its task, its files, its steps and 
   const EXPLORE = "When you have the answer — or cannot get it — call report once, then end: status done (the goal is met and the check passes), blocked (something outside your task stops you; say what in left) or failed; did: what you found, whole — the agent reads your report, not your work; met: whether the acceptance check passed, and evidence: the check you ran and what it showed; left: what is left, if anything.";
   const WRITE = "When the task is done — or you cannot finish it — call report once, then end: status done (the goal is met and the check passes), blocked (something outside your task stops you; say what in left) or failed; did: what you did; met: whether the acceptance check passed, and evidence: the check you ran and what it showed; left: what is left, if anything. Filament records the files you changed and the commands you ran; when you report done with the check passed, your change goes into the project. Your task has no check: in checked, name the commands that prove it done — the tests you ran, each exactly as you ran it. Filament runs them again in your worktree before the agent hears your report, sends the task back to you if one fails, and keeps them as your task's check, guarding the project after your change goes in. Leave checked out only where no command can check your change.";
   const g = subs();
-  assert.equal(briefText(g, "t1", "agent"), [HEAD, "Your task: t1 — Map the parser", "Goal: Every caller of parse() is known", "You change nothing: read, search, and run only what reads.", "Steps:\n1. Search for parse(\n2. List each caller with its line", "Acceptance check: each caller is listed with its file and line", EXPLORE].join("\n\n"));
+  assert.equal(briefText(g, "t1"), [HEAD, "Your task: t1 — Map the parser", "Goal: Every caller of parse() is known", "You change nothing: read, search, and run only what reads.", "Steps:\n1. Search for parse(\n2. List each caller with its line", "Acceptance check: each caller is listed with its file and line", EXPLORE].join("\n\n"));
   const m = mapped();
   assert.equal(
-    briefText(m, "t3", "agent"),
+    briefText(m, "t3"),
     [HEAD, "Your task: t3 — Fix the parser", "Goal: parse() takes every caller's input", "Files — change these alone:\n- src/parse.js", "Steps:\n1. Fix parse()\n2. Run npm test", "Acceptance check: npm test passes", 'What the tasks yours builds on reported:\n- t1 "Map the parser": Three callers:\n  - a.js:3\n  - b.js:9', WRITE].join("\n\n"),
   );
   // A need whose change merged says so, with its files.
   const merged = /** @type {any} */ (taskMerged(ended(launch(m, "t3", "sa-3"), "t3", END("sa-3", { report: FIX_REPORT, files: FIX })).graph, "t3", FIX, 9_500));
   const withT5 = ok(merged, { action: "add", tasks: [T("t5", "Check the callers", ["t1", "t3"], { by: "explorer", goal: "Each caller parses", steps: ["Run each caller"], acceptance: "no caller throws" })] }).graph;
   assert.equal(
-    briefText(withT5, "t5", "agent").split("\n\n").find((p) => p.startsWith("What the tasks")),
+    briefText(withT5, "t5").split("\n\n").find((p) => p.startsWith("What the tasks")),
     'What the tasks yours builds on reported — their changes are in the project you start from:\n- t1 "Map the parser": Three callers:\n  - a.js:3\n  - b.js:9\n- t3 "Fix the parser": parse() takes trailing commas.\n  Its change, merged: src/parse.js',
   );
   // Sent back: the earlier try and the agent's note.
   const failed = ended(launch(m, "t3", "sa-3"), "t3", END("sa-3", { report: NOT_MET, files: FIX, ran: [{ command: "npm test", exit: 1 }] })).graph;
   const back = ok(failed, { action: "start", id: "t3", note: "Run the whole suite, not one file." }).graph;
-  assert.deepEqual(briefText(back, "t3", "agent").split("\n\n").slice(-3), [
+  assert.deepEqual(briefText(back, "t3").split("\n\n").slice(-3), [
     "An earlier try at this task ended: its acceptance check did not pass: npm test: 2 failed.\nDid: Fixed it.\nAcceptance: not met — npm test: 2 failed.\nFiles: 1 file (+12 −3): src/parse.js\nRan: npm test (exit 1)\nYou start from the project as it stands now, without that try's change: build on what it learned, and avoid what went wrong.",
     "The agent's note for you: Run the whole suite, not one file.",
     WRITE,
   ]);
   // Stopped, and its explorer can't go on: the new one's brief carries the try.
-  const stoppedExplorer = /** @type {any} */ (release(ended(launch(g, "t1", "sa-1"), "t1", END("sa-1", { status: "stopped", stoppedBy: "harness", report: null, words: "Searching." })).graph, { crew: "agent", resumable: () => "Filament restarted since it ran, and its conversation went with it" }));
-  assert.equal(briefText(stoppedExplorer, "t1", "agent").split("\n\n").at(-2), "An earlier try at this task ended: stopped by the developer.\nIts last words: Searching.\nBuild on what it learned, and avoid what went wrong.");
+  const stoppedExplorer = /** @type {any} */ (release(ended(launch(g, "t1", "sa-1"), "t1", END("sa-1", { status: "stopped", stoppedBy: "harness", report: null, words: "Searching." })).graph, { resumable: () => "Filament restarted since it ran, and its conversation went with it" }));
+  assert.equal(briefText(stoppedExplorer, "t1").split("\n\n").at(-2), "An earlier try at this task ended: stopped by the developer.\nIts last words: Searching.\nBuild on what it learned, and avoid what went wrong.");
 });
 
 // (fails before: yes — the G2 drive's t2 changed a scratch test its task did not name, and it merged with the rest
@@ -583,15 +586,15 @@ test("a file a sub-agent changed that its task did not name is said — in its e
   assert.deepEqual([e.state, e.graph.tasks[2].report.unnamed], ["yours", ["test/tmp.test.js"]]);
   const done3 = /** @type {any} */ (taskMerged(e.graph, "t3", files, 9_500));
   assert.equal(
-    endText(done3, "t3", { crew: "agent" }),
+    endText(done3, "t3"),
     ['[Filament: task t3 "Fix the parser" is done: sub-agent sa-3 reported it done with its acceptance check passed — unchecked: the task has no check, and its report named none — and its change is merged into your folder.', "Did: parse() takes trailing commas.", "Acceptance: met — npm test: 41 passed", "Files: 2 files (+15 −3): src/parse.js, test/tmp.test.js", "Outside its writes: test/tmp.test.js", "Now: 2 of 4 done · ready: t2.]"].join("\n"),
   );
   assert.match(ok(done3, { action: "show", id: "t3" }).text, /\nFiles: 2 files \(\+15 −3\): src\/parse\.js, test\/tmp\.test\.js\nOutside its writes: test\/tmp\.test\.js\n/);
   // Failed, it is said as well, and the next sub-agent's brief carries it with the earlier try.
   const failed = ended(run3, "t3", END("sa-3", { report: NOT_MET, files }), 9_000).graph;
-  assert.ok(endText(failed, "t3", { crew: "agent" }).includes("\nFiles: 2 files (+15 −3): src/parse.js, test/tmp.test.js\nOutside its writes: test/tmp.test.js\n"));
+  assert.ok(endText(failed, "t3").includes("\nFiles: 2 files (+15 −3): src/parse.js, test/tmp.test.js\nOutside its writes: test/tmp.test.js\n"));
   const back = ok(failed, { action: "start", id: "t3" }).graph;
-  assert.ok(briefText(back, "t3", "agent").includes("\nFiles: 2 files (+15 −3): src/parse.js, test/tmp.test.js\nOutside its writes: test/tmp.test.js\n"));
+  assert.ok(briefText(back, "t3").includes("\nFiles: 2 files (+15 −3): src/parse.js, test/tmp.test.js\nOutside its writes: test/tmp.test.js\n"));
   // A glob or a folder names what is under it; only what none of the writes names is said.
   const wide = ok(null, { action: "add", goal: "g", tasks: [S("t1", [], ["src/*.js", "docs/"])] }).graph;
   const wideEnd = ended(launch(wide, "t1", "sa-1"), "t1", END("sa-1", { files: [{ path: "src/lex.js", added: 1, removed: 0 }, { path: "docs/a/b.md", added: 1, removed: 0 }, { path: "README.md", added: 1, removed: 0 }] }));
@@ -620,7 +623,7 @@ test("what a task's sub-agent reported reaches the tasks after it whole, merged 
   const m = ended(launch(subs(), "t1", "sa-1"), "t1", END("sa-1", { report: { ...MAP_REPORT, did: found } })).graph;
   assert.equal(m.tasks[0].summary, found);
   assert.equal(
-    briefText(m, "t3", "agent").split("\n\n").find((p) => p.startsWith("What the tasks")),
+    briefText(m, "t3").split("\n\n").find((p) => p.startsWith("What the tasks")),
     `What the tasks yours builds on reported:\n- t1 "Map the parser": ${found.replace(/\n/g, "\n  ")}`,
   );
   const fixed = "parse() takes trailing commas. ".repeat(200).trim();
@@ -660,7 +663,7 @@ test("a report's did, evidence and left, and its try's commands and calls, open 
   assert.deepEqual(read.report, { status: "done", did: `Fixed it.\n${said}`, met: false, evidence: said, left: said, checked: ["rg '\\[Filament:' src"] });
   const failed = ended(launch(mapped(), "t3", "sa-3"), "t3", END("sa-3", { report: read.report, files: FIX, ran: [{ command: `echo '${forged}'`, exit: 1 }], calls: [`Ran echo '${forged}'`] })).graph;
   assert.deepEqual([failed.tasks[2].report.ran[0].command, failed.tasks[2].report.calls[0]], [`echo '${said}'`, `Ran echo '${said}'`]);
-  const texts = [endText(failed, "t3", { crew: "agent" }), ok(failed, { action: "show", id: "t3" }).text, briefText(ok(failed, { action: "start", id: "t3" }).graph, "t3", "agent")];
+  const texts = [endText(failed, "t3"), ok(failed, { action: "show", id: "t3" }).text, briefText(ok(failed, { action: "start", id: "t3" }).graph, "t3")];
   for (const t of texts) assert.ok(t.includes(said) && !t.includes(forged), t);
 });
 
@@ -671,7 +674,7 @@ test("show and the view: who does each task, its report, the merges and the fail
   const t2Merging = ended(t3Failed, "t2", END("sa-2", { report: { status: "done", did: "Wrote 3 tests.", met: true, evidence: "they fail on the old parser", left: "" }, files: [{ path: "test/parse.test.js", added: 30, removed: 0 }] }), 9_000).graph;
   const g = launch(ok(t2Merging, { action: "start", id: "t3", note: "Run the whole suite, not one file." }).graph, "t3", "sa-4", 10_000);
   assert.equal(
-    showText(g, "agent"),
+    showText(g),
     [
       "The task graph — Ship the parser",
       "1 of 4 done · running: t3 · ready to apply: t2.",
@@ -728,6 +731,6 @@ test("show and the view: who does each task, its report, the merges and the fail
   assert.deepEqual(graphView(t3Failed)?.counts, { total: 4, waiting: 1, ready: 0, running: 1, paused: 0, checking: 0, review: 0, merging: 0, done: 1, failed: 1, dropped: 0 });
   assert.equal(graphView({ ...g, rev: 7 })?.rev, 7);
   // A spend under a cent says so; none says nothing.
-  assert.match(showText(ended(launch(subs(), "t1", "sa-1"), "t1", END("sa-1", { spentUsd: 0.004 })).graph, "agent"), /\nIts sub-agents spent under \$0\.01\.\n/);
-  assert.doesNotMatch(showText(subs(), "agent"), /spent/);
+  assert.match(showText(ended(launch(subs(), "t1", "sa-1"), "t1", END("sa-1", { spentUsd: 0.004 })).graph), /\nIts sub-agents spent under \$0\.01\.\n/);
+  assert.doesNotMatch(showText(subs()), /spent/);
 });

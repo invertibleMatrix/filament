@@ -147,8 +147,8 @@ up says *Nothing to do*. Buttons: **Retry**, **Run in a terminal**.
   again (exit 1). A release built on a newer glibc than the machine's changes nothing.
 - Where no Filament answers, a stopped one runs the new version at its next start; one its service cannot say of, or
   that runs and does not answer, is not restarted (exit 1; `--force` restarts it).
-- A version that cannot read a file another saved (teams, agents, a Space, usage) sets it aside whole under a name
-  with its version (`teams.json.v3.<when>`) and starts that store empty; the version that saved it takes it back.
+- A version that cannot read a file another saved (agents, a Space, usage) sets it aside whole under a name
+  with its version (`agents.json.v2.<when>`) and starts that store empty; the version that saved it takes it back.
   `filament update` names those files before it restarts. A build from before that rule takes nothing back: going
   back to one keeps a copy of each newer file beside it first, before anything stops — one cut off later (its SSH
   session dropped) leaves them kept —, and puts its own set-aside file in place only once the Filament that ran has

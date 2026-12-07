@@ -22,12 +22,12 @@ const T1 = 1000;
 const I = (text, status = "pending") => ({ text, status });
 /** A tasks call, taken. @param {any} graph @param {any} input @param {number} [at] @returns {any} */
 const tasks = (graph, input, at = T1) => {
-  const r = tg.applyTasks(graph, input, { at, crew: "agent" });
+  const r = tg.applyTasks(graph, input, { at });
   assert.ok(r.ok, JSON.stringify(r));
   return r.graph;
 };
 /** A checklist against the graph. @param {any} graph @param {{ text: string, status: string }[]} items @param {Record<string, any>} [o] @returns {any} */
-const plan = (graph, items, o = {}) => tg.applyPlan(graph, items, { at: T1, crew: "agent", ...o });
+const plan = (graph, items, o = {}) => tg.applyPlan(graph, items, { at: T1, ...o });
 /** @param {any} graph @param {string} id @returns {any} */
 const task = (graph, id) => graph.tasks.find((/** @type {any} */ t) => t.id === id);
 /** @param {any} graph */
@@ -155,14 +155,14 @@ test("F1 and F2 through the real runner: a coding agent's steps sent again with 
     };
     const registry = { launch: () => ({ ok: false, error: "none" }), slots: () => 4, tell: () => {}, stop: () => ({ ok: true }), resumable: () => null, checkProblem: () => null, runProblem: () => null, guard: () => {} };
     let t = T1;
-    const runner = createGraphRunner({ archive, registry: /** @type {any} */ (registry), events: { publish: () => {} }, crew: () => "agent", log: () => {}, now: () => t++ });
+    const runner = createGraphRunner({ archive, registry: /** @type {any} */ (registry), events: { publish: () => {} }, log: () => {}, now: () => t++ });
     const memory = { enabled: () => true, isOpen: () => true, cfg: () => ({}) };
-    const tools = createAgentTools({ memory, memoryToolsOn: () => true, graphs: () => /** @type {any} */ (runner), turns: createAgentTurns(), subagents: () => null, membersOf: () => null });
+    const tools = createAgentTools({ memory, memoryToolsOn: () => true, graphs: () => /** @type {any} */ (runner), turns: createAgentTurns(), subagents: () => null });
     /** @type {any[]} */
     const told = [];
     const at = { cwd: "C:/p", upstream: "claude", chain: "ch_1", turn: "t_1", graph: true, emit: (/** @type {any} */ e) => told.push(e) };
     /** @param {any} input */
-    const call = (input) => assert.ok(runner.apply("ch_1", input, { crew: "agent", solo: true }).ok, JSON.stringify(input));
+    const call = (input) => assert.ok(runner.apply("ch_1", input, { solo: true }).ok, JSON.stringify(input));
     return { call, told, checklist: (/** @type {any[]} */ items) => tools.call("checklist", { items }, at), graph: () => meta.get("ch_1").graph };
   };
   // F2: w1 done holding three steps, two of them sent again.
@@ -430,7 +430,7 @@ test("a checklist that names the task that holds its steps, once that task is no
 });
 
 // (fails before: yes — the checklist's `task` reached no runner: the list went to t2, and a wrong one was recorded)
-test("a coding agent's checklist that names its task, through the real runner: the named task's steps; a wrong one refused before anything is drawn; a lead's, which is on no graph, refused too; none named as before", async () => {
+test("a coding agent's checklist that names its task, through the real runner: the named task's steps; a wrong one refused before anything is drawn; none named as before", async () => {
   /** @type {Map<string, any>} */
   const meta = new Map([["ch_1", {}]]);
   const archive = {
@@ -440,13 +440,13 @@ test("a coding agent's checklist that names its task, through the real runner: t
   };
   const registry = { launch: () => ({ ok: false, error: "none" }), slots: () => 4, tell: () => {}, stop: () => ({ ok: true }), resumable: () => null, checkProblem: () => null, runProblem: () => null, guard: () => {} };
   let t = T1;
-  const runner = createGraphRunner({ archive, registry: /** @type {any} */ (registry), events: { publish: () => {} }, crew: () => "agent", log: () => {}, now: () => t++ });
+  const runner = createGraphRunner({ archive, registry: /** @type {any} */ (registry), events: { publish: () => {} }, log: () => {}, now: () => t++ });
   const memory = { enabled: () => true, isOpen: () => true, cfg: () => ({}) };
-  const tools = createAgentTools({ memory, memoryToolsOn: () => true, graphs: () => /** @type {any} */ (runner), turns: createAgentTurns(), subagents: () => null, membersOf: () => null });
+  const tools = createAgentTools({ memory, memoryToolsOn: () => true, graphs: () => /** @type {any} */ (runner), turns: createAgentTurns(), subagents: () => null });
   /** @type {any[]} */
   const told = [];
   const at = { cwd: "C:/p", upstream: "claude", chain: "ch_1", turn: "t_1", graph: true, emit: (/** @type {any} */ e) => told.push(e) };
-  for (const input of [{ action: "add", goal: "G", tasks: [{ id: "t1", name: "Store" }, { id: "t2", name: "Events" }] }, { action: "start", ids: ["t1"] }, { action: "start", ids: ["t2"] }]) assert.ok(runner.apply("ch_1", input, { crew: "agent", solo: true }).ok);
+  for (const input of [{ action: "add", goal: "G", tasks: [{ id: "t1", name: "Store" }, { id: "t2", name: "Events" }] }, { action: "start", ids: ["t1"] }, { action: "start", ids: ["t2"] }]) assert.ok(runner.apply("ch_1", input, { solo: true }).ok);
   const listOf = (/** @type {string} */ id) => meta.get("ch_1").graph.tasks.find((/** @type {any} */ x) => x.id === id).list;
   const named = await tools.call("checklist", { items: STEPS, task: "t1" }, at);
   assert.match(named.text, /^Checklist recorded: 3 items \(1 done\)\. Your checklist is t1's steps: 1 of 3 done, said on its box\./, named.text);
@@ -456,9 +456,6 @@ test("a coding agent's checklist that names its task, through the real runner: t
   const wrong = await tools.call("checklist", { items: NEW, task: "t9" }, at);
   assert.deepEqual(wrong, { text: "Not recorded: task names one of your own tasks at work on your task graph, and t9 is none: t1 and t2 are. Name one of them, or leave task out.", isError: true });
   assert.deepEqual([meta.get("ch_1").graph, told.map((e) => e.type)], [before, ["plan", "graph"]]);
-  // A lead's checklist is on no graph: it names no task.
-  const led = await tools.call("checklist", { items: NEW, task: "t1" }, { ...at, team: true });
-  assert.deepEqual([led, told.length], [{ text: "Not recorded: task names one of your own tasks at work on your task graph, and this checklist is on none: leave task out.", isError: true }, 2]);
   // None named: the rule alone, t2 started last.
   const none = await tools.call("checklist", { items: NEW }, at);
   assert.match(none.text, /Your checklist is t2's steps: 0 of 2 done, said on its box\. t1 held your steps until now, and keeps those it had\./, none.text);

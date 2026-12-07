@@ -320,24 +320,6 @@ describe("the tab by place, as words", () => {
     assert.deepEqual([none.summary, none.badge, none.mine[0].facts], ["No agent is writing in r", 0, "nothing uncommitted"]);
   });
 
-  // (fails before: yes — the real team of 11-11: while Builders' lead worked, the tab called its worker's change yours,
-  // "1 file waits for your Apply", seconds before the lead applied it)
-  test("a worker's change that waits while its team leads the chat and its lead is at work is its lead's to apply: its copy says so, and nothing waits for you", () => {
-    const worker = scout({ origin: "agent", team: { key: "builders", name: "Builders", role: "builder", charge: true } });
-    const led = changesModel(ANSWER, { chain: "c1", live: true, model: "m", subs: [worker], clock: () => "14:02" });
-    assert.deepEqual([led.summary, led.waits, led.badge], ["3 agents writing · 3 files uncommitted", false, 3]);
-    const copy = led.mine[1];
-    assert.deepEqual([copy.facts, copy.waits, copy.agents.map((a) => [a.tone, a.state])], ["1 file for its lead to apply · +3 −0", 0, [["works", "for its lead to apply"]]]);
-    // The lead's turn over, yet due back for a worker still at work: its lead's still.
-    const mate = { ...worker, id: "sa_2", status: "running", work: null };
-    assert.equal(changesModel(ANSWER, { chain: "c1", live: false, model: "m", subs: [worker, mate], clock: () => "14:02" }).waits, false);
-    // The lead gone: yours. One you started yourself, or a chat its team leads no more: yours.
-    for (const yours of [worker, { ...worker, origin: "owner" }, { ...worker, team: { ...worker.team, charge: false } }]) {
-      const m = changesModel(ANSWER, { chain: "c1", live: yours !== worker, model: "m", subs: [yours], clock: () => "14:02" });
-      assert.deepEqual([m.waits, m.mine[1].facts, m.mine[1].agents[0].state], [true, "1 file waits for your Apply · +3 −0", "waits for your Apply"]);
-    }
-  });
-
   // (fails before: yes — the owner's of 11-10: the tab's dot said a sub-agent's work waited for an Apply, and the tab showed
   // none of it — its copy's folder had gone, its work kept on the repository's refs)
   test("a copy whose folder went, its work kept in git: its block says so, with the files that wait, above the copies that came in", () => {

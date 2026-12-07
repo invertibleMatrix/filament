@@ -3,7 +3,7 @@
 // `agentServedAsk`), and its secret's card (t-secret-card, secret-tool.js). The card goes on the turn's run through the
 // turn's own asker (`askPerson`), which waits for the person past the call: a call holds only within its client's
 // patience (Cursor's CLI ends one of Filament's calls at 60 s), and the next call names the card's number to go on
-// waiting, as a worker's ask_lead does. An answer that lands while no call waits on it reaches the agent as a note of
+// waiting. An answer that lands while no call waits on it reaches the agent as a note of
 // Filament's into its turn (`tell`), never dropped. One card waits at a time in a chat, for as long as its asker does:
 // the turn that asked it ends its wait (a stop, its run's end), and the asker's answer then lets it go.
 import { filamentAskSaid, fromFilamentAsk, keepOn } from "../../adapters/agents/asks.js";

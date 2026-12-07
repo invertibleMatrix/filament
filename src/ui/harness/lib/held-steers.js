@@ -6,12 +6,10 @@
 // ended first), handed back to go out as the next message.
 
 /**
- * @typedef {{ id: string, kind: "note" | "veto", text: string, overrules?: any[], teams?: any[], typed?: string, use?: string[], useTeams?: string[], weigh?: true }} HeldSteer
- *   `overrules`: whose answers the message overrules (HarnessV4_Tasks E15 step 3) — they go with it; `teams`: the teams'
- *   results its words carry (team_v2_plan §10 O3), each sent only once a run takes it, and `typed` the person's own words,
- *   for the queue where no run does; `use`, `useTeams`: the agents' tags and the teams' keys its words name with an `@`
- *   past their start, for the main agent to use (HarnessV4_OneAgent_Plan OA2); `weigh`: a fork of the turn weighs it
- *   first, as the person asked (the owner's of 11-05)
+ * @typedef {{ id: string, kind: "note" | "veto", text: string, overrules?: any[], use?: string[], weigh?: true }} HeldSteer
+ *   `overrules`: whose answers the message overrules (HarnessV4_Tasks E15 step 3) — they go with it; `use`: the agents'
+ *   tags its words name with an `@` past their start, for the main agent to use (HarnessV4_OneAgent_Plan OA2); `weigh`:
+ *   a fork of the turn weighs it first, as the person asked (the owner's of 11-05)
  * @typedef {{ held: HeldSteer, out?: any, error?: unknown }} FlushResult
  */
 
@@ -25,15 +23,13 @@ export function createHeldSteers({ post }) {
   return {
     /**
      * Hold a message for the run to come.
-     * @param {"note" | "veto"} kind @param {string} text @param {any[]} [overrules] @param {{ teams?: any[], typed?: string, use?: string[], useTeams?: string[], weigh?: boolean }} [carry]
+     * @param {"note" | "veto"} kind @param {string} text @param {any[]} [overrules] @param {{ use?: string[], weigh?: boolean }} [carry]
      * @returns {HeldSteer}
      */
     hold(kind, text, overrules = [], carry = {}) {
-      const teams = carry.teams || [];
       const use = carry.use || [];
-      const useTeams = carry.useTeams || [];
       /** @type {HeldSteer} */
-      const m = { id: `held-${++n}-${Date.now().toString(36)}`, kind, text: String(text), ...(overrules.length ? { overrules } : {}), ...(teams.length ? { teams, typed: String(carry.typed ?? "") } : {}), ...(use.length ? { use } : {}), ...(useTeams.length ? { useTeams } : {}), ...(kind === "note" && carry.weigh ? { weigh: /** @type {const} */ (true) } : {}) };
+      const m = { id: `held-${++n}-${Date.now().toString(36)}`, kind, text: String(text), ...(overrules.length ? { overrules } : {}), ...(use.length ? { use } : {}), ...(kind === "note" && carry.weigh ? { weigh: /** @type {const} */ (true) } : {}) };
       held.push(m);
       return m;
     },

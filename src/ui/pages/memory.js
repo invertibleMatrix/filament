@@ -8,7 +8,6 @@ import { outcomesPanel } from "./memory-outcomes.js";
 import { metricsPanel } from "./memory-metrics.js";
 import { projectWords, sessionWords } from "../lib/format.js";
 import { learnsWith } from "../lib/claims.js";
-import { teamsOn } from "../lib/teams-on.js";
 import { WITHOUT_ENGINE, OTHER_ENGINE_WORDS, RESTART_WORDS, installWords, otherEngine, restartEngine, stallWords, uninstallWords } from "../lib/engine.js";
 
 /**
@@ -406,7 +405,7 @@ export function sessions() {
               h("span", {}, "session"), h("code", {}, id),
               h("span", {}, "document"), h("code", { title: doc.hash }, String(doc.hash || "").slice(0, 8)),
               h("span", {}, "client"), h("span", {}, String(doc.native ? "the harness" : doc.chainId ? "an outside client" : "–")))),
-            settingsEditor({ doc, cb, filamentRuns: !!doc.native, teams: teamsOn(state.config) }),
+            settingsEditor({ doc, cb, filamentRuns: !!doc.native }),
             h("section", { class: "s-block" },
               h("h4", {}, "Settings history"),
               historyBox));

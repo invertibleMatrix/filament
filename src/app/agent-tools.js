@@ -1,18 +1,14 @@
 // @ts-check
 // Filament's own tools for a coding agent's session (HarnessV3-ACP AC4-2, AC4-5): memory's while its tools are on — never
 // in a chat Memory settings leave out (D4 of 11-01) — the task graph's `tasks` while the session has it, a graph task's
-// `report` for a sub-agent working on one (AC6-1), a
-// team's worker's `ask_lead` (HarnessV3-TaskGraph-v2 TG2-D49, TG2-D58), a team's agent, worker and
-// wait for an agent that leads one (AC6-3) — its tasks the lead's, as its team plans, each
-// naming its team's members (HarnessV4_Tasks E15 step 6); a lead
-// that reads along with its workers has the worker and the wait that say so (HarnessV3-TaskGraph-v2 V2-0b) — and,
+// `report` for a sub-agent working on one (AC6-1) — and,
 // in a plain chat whose session names a model for Filament's sub-agents or saved agents to ask, Filament's agent and
 // wait (HarnessV4_Tasks E12 step 2, E15 step 3); in a harness chat, the visual tools (HarnessV4_Visuals_Plan E16) and
 // the artifact tool (HarnessV4_Artifacts_Plan E18); in a chat of a project, its Space's `space` (proposal_ux §4.14);
-// to a harness chat's own agent, the `team` tool that fires teams beside its chat (team_v2_plan §5.5) and the `flow`
-// tool that designs a flow beside it (HarnessV4_OneAgent_Plan OA3, L41); to the agents of a harness chat that drives
-// a browser — its own and its sub-agents, each in tabs of its own — the `browser` tool (HarnessV4_AgentTools_Plan AT-D7);
-// beside a lead's or a launch's envelope tool, and to a sub-agent (h1, the owner's of 11-08), `background_command`, which
+// to a harness chat's own agent, the `flow` tool that designs a flow beside it (HarnessV4_OneAgent_Plan OA3, L41); to
+// the agents of a harness chat that drives a browser — its own and its sub-agents, each in tabs of its own — the
+// `browser` tool (HarnessV4_AgentTools_Plan AT-D7);
+// beside a launch's envelope tool, and to a sub-agent (h1, the owner's of 11-08), `background_command`, which
 // runs a long command while the agent works and hands its end back whole (HarnessV4_Background_Plan E34); to a
 // sub-agent, the envelope tool that writes the
 // agent that launched it and answers its letters (app/letters.js, the owner's of 11-04); and to the agents of a chat
@@ -24,7 +20,7 @@
 // the turn, its tasks are the session's graph, and a launch goes through the door
 // its turn holds in the registry.
 import { WEIGH_REFUSAL } from "../adapters/agents/turn-bridge.js";
-import { ASK_LEAD_OWN_TOOL, ASK_OWN_TOOL, CODER_CHECKLIST_TOOL, CODER_TASKS_TOOL, CODER_WAIT_TOOL, ENVELOPE_MAIN_TOOL, ENVELOPE_SUB_TOOL, ENVELOPE_TOOL, FORK_REFUSALS, REPORT_TOOL, WEIGH_REFUSALS, TEAM_AGENT_TOOL, TEAM_WAIT_OWN_TOOL, TEAM_WAIT_TOOL, WORKER_TOOL, checklistOf, coderAgentToolFor, keepsAgentsMachine, leadAnswerWords, leadQuestionOf, leadToolsOf, teamAgentToolFor } from "./agent/tools.js";
+import { ASK_OWN_TOOL, CODER_CHECKLIST_TOOL, CODER_TASKS_TOOL, CODER_WAIT_TOOL, ENVELOPE_MAIN_TOOL, ENVELOPE_SUB_TOOL, ENVELOPE_TOOL, FORK_REFUSALS, REPORT_TOOL, WEIGH_REFUSALS, AGENT_TOOL, checklistOf, coderAgentToolFor, keepsAgentsMachine } from "./agent/tools.js";
 import { agentMemoryMcpTools, callAgentMemoryTool, isMemoryTool, isRecallTool, memoryToolDefs, recallToolDef } from "./memory-tools.js";
 import { recallAsync } from "./sessions/recall.js";
 import { REPORT_IN, readReport, stepsRefused } from "../core/task-graph.js";
@@ -33,7 +29,6 @@ import { createHeldAsks } from "./agent/held-asks.js";
 import { SHOW_VISUAL_TOOL, VISUALS_OFF, VISUAL_GUIDE_TOOL, showVisual, visualEvent, visualGuide, visualHome } from "./agent/visuals.js";
 import { ARTIFACTS_OFF, ARTIFACT_TOOL, artifactCall, pinnedFor } from "./agent/artifacts.js";
 import { SPACE_TOOL, spaceOffFor, spaceProjectOf, spaceRun } from "./agent/space.js";
-import { BESIDE_OFF, BESIDE_TEAMS_OFF, BESIDE_TOOL, besideAtOf, besideCall } from "./agent/beside-tool.js";
 import { THREAD_OFF, THREAD_TOOL, THREAD_TOOL_THERE, threadAtOf, threadCall, threadCtxOf } from "./agent/thread-tool.js";
 import { FLOW_OFF, FLOW_TOOL, flowAtOf, flowCall } from "./agent/flow-tool.js";
 import { BROWSER, BROWSER_READ_ONLY, BROWSER_TOOL, actingSite } from "./agent/browser-tool.js";
@@ -56,7 +51,7 @@ import { MediaResult } from "../core/media.js";
 import { PIN_STOPPED } from "../core/web-pins.js";
 import { randomBytes } from "node:crypto";
 
-/** @typedef {import("../core/ports.js").AgentToolCtx} AgentToolCtx @typedef {import("./agent/space.js").SpaceDeps} SpaceDeps @typedef {import("./agent/beside-tool.js").BesideDeps} BesideDeps @typedef {import("./agent/thread-tool.js").ThreadDeps} ThreadDeps @typedef {import("./agent/flow-tool.js").FlowDeps} FlowDeps */
+/** @typedef {import("../core/ports.js").AgentToolCtx} AgentToolCtx @typedef {import("./agent/space.js").SpaceDeps} SpaceDeps @typedef {import("./agent/thread-tool.js").ThreadDeps} ThreadDeps @typedef {import("./agent/flow-tool.js").FlowDeps} FlowDeps */
 
 /**
  * One of the loop's tools as an agent's tool list names it. Each loads whole where a client holds a server's tools by
@@ -89,16 +84,8 @@ const RECALL_DEF = defOf(/** @type {any} */ (recallToolDef("anthropic")));
 /** A graph task's report, as the loop's sub-agent on one is offered it: its brief names it. */
 const REPORT_DEF = defOf(REPORT_TOOL);
 /** A team's worker's question to its lead, whose call holds within the agent's patience; its words name it. */
-const ASK_LEAD_DEF = defOf(ASK_LEAD_OWN_TOOL);
 /** Filament's ask, served to the main agent of a program with no question tool of its own (SS-08). */
 const ASK_OWN_DEF = defOf(ASK_OWN_TOOL);
-/**
- * A team's lead's wait, as the loop's lead is offered it — and the wait of a lead that reads along with its workers
- * (`engine.supervise`), which answers with a look. Its agent, worker and tasks tools name its team's members, so
- * they are its team's (`leadToolsOf`).
- */
-const TEAM_WAIT_DEF = defOf(TEAM_WAIT_TOOL);
-const TEAM_WAIT_READS_DEF = defOf(TEAM_WAIT_OWN_TOOL);
 /** A plain chat's wait for Filament's sub-agents. */
 const CODER_WAIT_DEF = defOf(CODER_WAIT_TOOL);
 /**
@@ -115,8 +102,6 @@ const SHOW_VISUAL_DEF = defOf(SHOW_VISUAL_TOOL);
 const ARTIFACT_DEF = defOf(ARTIFACT_TOOL);
 /** The project's Space, as the loop's is. */
 const SPACE_DEF = defOf(SPACE_TOOL);
-/** The team tool, as the loop's is. */
-const BESIDE_DEF = defOf(BESIDE_TOOL);
 /** The thread tool, as the loop's is (app/agent/thread-tool.js). */
 const THREAD_DEF = defOf(THREAD_TOOL);
 /** The same with machine, where a plain chat's agent tool takes machine (rt2a). */
@@ -180,9 +165,9 @@ const MEMORY_ORDER = ["search", "grep", "load", "sessions", "remember", "correct
 const memoryOrdered = (defs) => [...defs].sort((a, b) => MEMORY_ORDER.indexOf(a.name) - MEMORY_ORDER.indexOf(b.name));
 /**
  * Every Filament tool a coding agent's session may be offered, as this build defines it, in the order a session's list
- * gives them (`list`): the graph's and the checklist, the chat's recall, the language server's, a team's, the waits and the envelopes, a command
- * in the background, a reviewer's run of its task's check, the skill, memory's, a report, ask_lead, then the visuals, the
- * artifact, the Space, the team and flow tools, the browser and the crafter's tool. What a coding agent's print reads (agent/prefix.js
+ * gives them (`list`): the graph's and the checklist, the chat's recall, the language server's, the wait and the envelopes, a command
+ * in the background, a reviewer's run of its task's check, the skill, memory's, a report, then the visuals, the
+ * artifact, the Space, the thread and flow tools, the browser and the crafter's tool. What a coding agent's print reads (agent/prefix.js
  * `agentPrint`), so a release that changed none of them moves nothing. A launch's agent tool is the offer's, not the
  * build's.
  */
@@ -191,10 +176,6 @@ export const buildAgentTools = () => [
   CHECKLIST_DEF,
   RECALL_DEF,
   LSP_DEF,
-  defOf(TEAM_AGENT_TOOL),
-  defOf(WORKER_TOOL),
-  TEAM_WAIT_DEF,
-  TEAM_WAIT_READS_DEF,
   CODER_WAIT_DEF,
   ENVELOPE_DEF,
   ENVELOPE_SUB_DEF,
@@ -205,12 +186,10 @@ export const buildAgentTools = () => [
   SKILL_DEF,
   ...memoryOrdered(memoryToolDefs("anthropic")).map((t) => defOf(t)),
   REPORT_DEF,
-  ASK_LEAD_DEF,
   VISUAL_GUIDE_DEF,
   SHOW_VISUAL_DEF,
   ARTIFACT_DEF,
   SPACE_DEF,
-  BESIDE_DEF,
   THREAD_DEF,
   THREAD_MACHINE_DEF,
   FLOW_DEF,
@@ -219,15 +198,15 @@ export const buildAgentTools = () => [
 ];
 /**
  * Filament's core set (s6 g-shape): the tools its working rules ask of an agent before it knows it needs them — the
- * graph and the checklist, the chat's recall, its sub-agents and a lead's workers, the waits and the mailbox, a command
+ * graph and the checklist, the chat's recall, its sub-agents, the wait and the mailbox, a command
  * in the background, a skill, memory's search, a sub-agent's report, its question to its lead and its task's check, a
  * served question to the person, the
  * crafter's own tool — and the door to every other (core/mcp-door.js). Declared whole as a session opens for every
  * agent (core/tool-shape.js), each marked to load up front (`loadsWhole`); the rest of Filament's — a come-back and
  * memory's keeping among them, which a turn reaches for at its end — may go behind the door where an agent's budget
- * holds no more. Within `CORE_SHARE` of every probed budget, with a dozen saved agents and a team of six, which a test holds.
+ * holds no more. Within `CORE_SHARE` of every probed budget, with a dozen saved agents, which a test holds.
  */
-export const CORE_TOOLS = Object.freeze([TASKS_DEF.name, CHECKLIST_DEF.name, RECALL_DEF.name, TEAM_AGENT_TOOL.name, WORKER_TOOL.name, CODER_WAIT_DEF.name, ENVELOPE_DEF.name, BACKGROUND_DEF.name, RUN_CHECK_DEF.name, SKILL_DEF.name, "filament_memory_search", REPORT_DEF.name, ASK_LEAD_DEF.name, ASK_OWN_DEF.name, CRAFT_DEF.name, MCP_DOOR]);
+export const CORE_TOOLS = Object.freeze([TASKS_DEF.name, CHECKLIST_DEF.name, RECALL_DEF.name, AGENT_TOOL.name, CODER_WAIT_DEF.name, ENVELOPE_DEF.name, BACKGROUND_DEF.name, RUN_CHECK_DEF.name, SKILL_DEF.name, "filament_memory_search", REPORT_DEF.name, ASK_OWN_DEF.name, CRAFT_DEF.name, MCP_DOOR]);
 /** A call to the skill tool where the chat offers none now. */
 const SKILLS_OFF = "Not run: this chat offers no skills now (Settings › Instructions, or a plugin turned on).";
 /** A call to memory's tools in a chat Memory settings leave out (D4 of 11-01). */
@@ -238,17 +217,16 @@ const hasSkills = (set) => !!set && set.skills.length + (set.library?.length ?? 
 const BROWSER_OFF = "Not run: this chat drives no browser now (its Tools, Drive a browser).";
 /** A call to the browser after the person switched it off, in a session given it before. */
 const BROWSER_SWITCHED_OFF = "Not run: the person switched the browser off for this chat. Carry on without it.";
-/** The tools that go to the agent's turn: a lead's three and the envelope, of which a plain chat has all but worker. */
-const TURN_NAMES = new Set(/** @type {string[]} */ ([TEAM_AGENT_TOOL.name, WORKER_TOOL.name, TEAM_WAIT_TOOL.name, ENVELOPE_TOOL.name]));
+/** The tools that go to the agent's turn: a plain chat's agent tool, its wait and its envelope. */
+const TURN_NAMES = new Set(/** @type {string[]} */ ([AGENT_TOOL.name, CODER_WAIT_TOOL.name, ENVELOPE_TOOL.name]));
 
 /**
  * @param {{ memory: any, memoryToolsOn: () => boolean, graphs: () => any,
  *   turns: { get: (chainId: string | null) => import("./agent-inbox.js").AgentTurn | null },
- *   subagents: () => { offer: (chainId: string) => import("./agent/tools.js").LaunchOffer, asks: (chainId: string) => import("./agent/tools.js").Askable[], askLead?: (id: string, q: { question: string, options: string[] } | null, o: { n?: number | null, withinMs?: number, emit?: ((e: any) => void) | null }) => Promise<import("./agent/subagents.js").LeadAnswer>, checkedProblem?: (chainId: string, commands: readonly string[]) => string | null, subLetter?: (id: string, input: any) => { ok: boolean, text: string, sent?: import("./agent/subagents.js").LetterSent }, checksOf?: (id: string) => string[], runCheck?: (id: string, o?: { signal?: AbortSignal | null }) => Promise<{ ok: true, text: string } | { ok: false, error: string }> } | null,
- *   membersOf: (chainId: string) => readonly import("../core/roster.js").Member[] | null,
+ *   subagents: () => { offer: (chainId: string, o?: { meta?: boolean }) => import("./agent/tools.js").LaunchOffer, asks: (chainId: string, o?: { meta?: boolean }) => import("./agent/tools.js").Askable[], checkedProblem?: (chainId: string, commands: readonly string[]) => string | null, subLetter?: (id: string, input: any) => { ok: boolean, text: string, sent?: import("./agent/subagents.js").LetterSent }, checksOf?: (id: string) => string[], runCheck?: (id: string, o?: { signal?: AbortSignal | null }) => Promise<{ ok: true, text: string } | { ok: false, error: string }> } | null,
  *   machines?: import("../services/machines/index.js").Machines | null,
  *   artifacts?: import("../services/artifacts.js").ArtifactStore | null, port?: () => number, maxBytes?: () => number,
- *   space?: SpaceDeps | null, beside?: BesideDeps | null, thread?: ThreadDeps | null, flow?: FlowDeps | null,
+ *   space?: SpaceDeps | null, thread?: ThreadDeps | null, flow?: FlowDeps | null,
  *   browsers?: () => ReturnType<typeof import("./browser/registry.js").createBrowsers> | null, browserOn?: (chainId: string) => boolean,
  *   comeBackOn?: ((chainId: string) => boolean) | null,
  *   secrets?: { asks: () => import("./secret-asks.js").SecretAsks | null, on: (chainId: string) => boolean } | null,
@@ -258,17 +236,18 @@ const TURN_NAMES = new Set(/** @type {string[]} */ ([TEAM_AGENT_TOOL.name, WORKE
  *   dismiss?: ((chainId: string, ids: readonly unknown[]) => { dismissed: string[], unknown: string[] }) | null,
  *   tails?: ReturnType<typeof import("./agent/tool-tail.js").createToolTails> | null,
  *   lsp?: { pool: () => { server: (spec: import("../adapters/lsp/client.js").LspSpec, root: string) => Promise<import("../adapters/lsp/pool.js").LspAsk> } | null, at: (chainId: string) => { on: boolean, servers: readonly import("../adapters/lsp/servers.js").LspEntry[] } | null } | null,
- *   redactOf?: ((chainId: string) => ((text: string) => string) | null) | null }} deps
+ *   redactOf?: ((chainId: string) => ((text: string) => string) | null) | null,
+ *   metaToolsOff?: ((chainId: string) => { name?: string, toolsOff: readonly string[] } | null) | null }} deps
  *   `memoryToolsOn`: whether memory's tools are offered now. `graphs`: the sessions' graph runner, read at each call
  *   (it is built after the bridges). `turns`: the sessions whose coding agent's turn holds a door into the registry now
- *   (agent-inbox.js). `subagents`: the registry, read at each call as the runner is — what a session offers its agent of Filament's sub-agents, whom its lead may ask, a
+ *   (agent-inbox.js). `subagents`: the registry, read at each call as the runner is — what a session offers its agent of Filament's sub-agents, whom it may ask, a
  *   worker's question to its lead, its word on a graph task's report's checked (TG2-D63), and a sub-agent's letter.
- *   `membersOf`: the members of the team that answers a session, whom its lead's tools name. `machines`: the machines
+ *   `machines`: the machines
  *   this Filament is paired with, read at each list — where it keeps one for its agents, the agent tool takes
  *   `machine` (the remote-agents plan's s-tools), and so does background_command (c-tools). `artifacts`: the
  *   artifacts' store (HarnessV4_Artifacts_Plan E18), with the port Filament listens on now, which an address names, and
  *   the most a folder published by its path may hold. `space`: the projects' Spaces, each chat's found by its chain.
- *   `beside`: the teams beside the chats, which a harness chat's own agent fires (`ctx.beside`). `flow`: the flows
+ *   `flow`: the flows
  *   beside the chats, which a harness chat's own agent designs (`ctx.flow`). `thread`: the threads, which a harness
  *   chat's own agent starts (`ctx.thread`, app/threads.js). `browsers`: the chats' browsers, read at
  *   each call (made after the tools), which a chat's agents drive (`ctx.browser`, AT-D7); `browserOn`, whether its
@@ -291,7 +270,7 @@ const TURN_NAMES = new Set(/** @type {string[]} */ ([TEAM_AGENT_TOOL.name, WORKE
  *   cannot be read.
  * @returns {import("../core/ports.js").AgentTools}
  */
-export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagents, membersOf, machines = null, artifacts = null, port = () => 0, maxBytes = () => 0, space = null, beside = null, thread = null, flow = null, browsers = () => null, browserOn = () => true, comeBackOn = null, secrets = null, commands = null, skills = null, craft = null, dismiss = null, tails = null, lsp = null, redactOf = null }) {
+export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagents, machines = null, artifacts = null, port = () => 0, maxBytes = () => 0, space = null, thread = null, flow = null, browsers = () => null, browserOn = () => true, comeBackOn = null, secrets = null, commands = null, skills = null, craft = null, dismiss = null, tails = null, lsp = null, redactOf = null, metaToolsOff = null }) {
   const memoryOn = () => !!memory && memoryToolsOn();
   /**
    * Where a call to the Space stands, or null where the chat has none: a chat of no project (`spaceProjectOf`), or an
@@ -308,14 +287,9 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
     return { store: space.store, project, chain, name: ctx.by ? String(ctx.by.name || "a helper") : null, ...readerNames(space, chain), on: () => space.on(chain), fed: space.fed, connection: space.connection, modelOf: space.modelOf, cwdOf: space.cwdOf, sending: space.sending, dashboards: space.dashboards ?? null, lanes: space.lanes ?? null, routines: space.routines ?? null, runOf: space.runOf, chatsOf: space.chatsOf, guidance: space.guidance ?? null, placeIn: space.placeIn, toolReads: space.toolReads };
   };
   /**
-   * Where a call to fire teams stands, or null where the chat fires none: the session was not given the tool (a
-   * team's lead, a worker, a helper, no harness chat), its chat is a team's own, or Settings › Experimental's Teams
-   * switch is off, which a call is told in words of its own. The list leaves it out while the chat's switch is off
-   * too; a call made after is told so in words.
-   * @param {AgentToolCtx} ctx
+   * Where a call to start a thread stands, or null where the chat starts none: the session was not given the tool (a
+   * worker, a helper, no harness chat), or the chat starts none. @param {AgentToolCtx} ctx
    */
-  const besideAt = (ctx) => (ctx.beside ? besideAtOf(beside, ctx.chain) : null);
-  /** Where a call to start a thread stands, or null where the chat starts none: as for the team tool. @param {AgentToolCtx} ctx */
   const threadAt = (ctx) => (ctx.thread ? threadAtOf(thread, ctx.chain) : null);
   /**
    * Where a call to draw a flow stands, or null where the chat draws none: as for the team tool (OA3). @param {AgentToolCtx} ctx
@@ -334,12 +308,12 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
     }
   };
   /**
-   * Whether this Filament keeps a machine for a call's agent: a plain chat's, never a team's nor another machine's
+   * Whether this Filament keeps a machine for a call's agent: a plain chat's, never another machine's
    * agents' chat. Its thread takes `machine` there wherever it has the thread tool (rt2a), as the loop's does; its agent
    * tool and its background_command where it is given the agent tool (`machinesFor`). The store is read at each ask:
    * once for a list. @param {AgentToolCtx} ctx
    */
-  const machineKept = (ctx) => !ctx.team && !!ctx.chain && !agentsChat(ctx.chain) && keepsAgentsMachine(machines);
+  const machineKept = (ctx) => !!ctx.chain && !agentsChat(ctx.chain) && keepsAgentsMachine(machines);
   /** Whether a call's agent tool and background_command take `machine` (s-tools, c-tools). @param {AgentToolCtx} ctx */
   const machinesFor = (ctx) => !!ctx.launch && machineKept(ctx);
   /**
@@ -347,7 +321,7 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
    * (`machinesFor`). @param {AgentToolCtx} ctx @param {boolean} kept
    */
   const launchTool = (ctx, kept) => {
-    const offer = ctx.launch && !ctx.team && ctx.chain ? subagents()?.offer(ctx.chain) : null;
+    const offer = ctx.launch && ctx.chain ? subagents()?.offer(ctx.chain, { meta: false }) : null;
     return offer ? coderAgentToolFor({ ...offer, held: ctx.held === true, ...(kept ? { machines: true } : {}) }) : null;
   };
   /**
@@ -355,25 +329,25 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
    * sub-agent's, whose run hears the ends of its own and stays open until they came (h1, the owner's of 11-08).
    * @param {AgentToolCtx} ctx
    */
-  const runsCommands = (ctx) => !!commands && !!ctx.chain && (!!ctx.launch || !!ctx.team || !!ctx.by);
+  const runsCommands = (ctx) => !!commands && !!ctx.chain && (!!ctx.launch || !!ctx.by);
   /**
    * Whether a call is a sub-agent's of a session, which writes the agent that launched it with its envelope tool and
-   * answers that agent's letters (app/letters.js, the owner's of 11-04) — a lead's and a launch's envelope is their
+   * answers that agent's letters (app/letters.js, the owner's of 11-04) — a launch's envelope is its
    * turn's. @param {AgentToolCtx} ctx
    */
-  const writesLead = (ctx) => !!ctx.by && !!ctx.chain && !ctx.team && !ctx.launch;
+  const writesLead = (ctx) => !!ctx.by && !!ctx.chain && !ctx.launch;
   /**
    * Whether a call's agent comes back to its chat later (x50): a harness chat's own agent — offered the agent tool, no
-   * team's lead, no sub-agent — never in a chat of another machine's agents. Listed so whatever the chat's switch
+   * sub-agent — never in a chat of another machine's agents. Listed so whatever the chat's switch
    * (`loop.tools.come_back`) says, as the browser is: a session reads its tools once as it opens, so each call asks the
    * switch instead (`COME_BACK_SWITCHED_OFF`). None where no switch is given to ask. @param {AgentToolCtx} ctx
    */
-  const comesBack = (ctx) => !!comeBackOn && !!ctx.launch && !ctx.team && !ctx.by && !!ctx.chain && !agentsChat(ctx.chain);
+  const comesBack = (ctx) => !!comeBackOn && !!ctx.launch && !ctx.by && !!ctx.chain && !agentsChat(ctx.chain);
   /**
    * Whether a call's agent asks the person for a secret on its chat's card (t-secret-card): the same agent that comes
    * back to its chat, listed so whatever the chat's switch says, which each call asks. @param {AgentToolCtx} ctx
    */
-  const asksSecrets = (ctx) => !!secrets && !!ctx.launch && !ctx.team && !ctx.by && !!ctx.chain && !agentsChat(ctx.chain);
+  const asksSecrets = (ctx) => !!secrets && !!ctx.launch && !ctx.by && !!ctx.chain && !agentsChat(ctx.chain);
   /** The cards those secrets wait on, each chat's waited on again by its number. */
   const heldSecrets = secrets
     ? createHeldAsks({
@@ -389,53 +363,47 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
   /** Whether a call's agent is a sub-agent that only reads and holds its graph task's check (x20, run_check). @param {AgentToolCtx} ctx */
   const holdsCheck = (ctx) => !!ctx.by && (subagents()?.checksOf?.(ctx.by.id)?.length ?? 0) > 0;
   /**
-   * Whether a call's agent keeps the chat's checklist (the owner's tool plan of 11-08): the chat's own agent or a team's
-   * lead, in a chat of Filament's, where the session has the task graph whose words send a short job to it. A sub-agent,
+   * Whether a call's agent keeps the chat's checklist (the owner's tool plan of 11-08): the chat's own agent, in a chat of Filament's, where the session has the task graph whose words send a short job to it. A sub-agent,
    * a graph task's or a worker is never offered it, as the loop's are not plan: its list would stand over the one of the
    * agent that launched it. Nor is an outside client's agent, whose own todo list its client draws and mirrors, nor one
    * whose person switched the loop's plan off (`checklist: false`, k13), as the loop then has no plan.
    * @param {AgentToolCtx} ctx
    */
-  const keepsChecklist = (ctx) => ctx.graph && !!ctx.chain && !ctx.by && !ctx.report && !ctx.asksLead && ctx.checklist !== false;
+  const keepsChecklist = (ctx) => ctx.graph && !!ctx.chain && !ctx.by && !ctx.report && ctx.checklist !== false;
   /**
-   * Whether a call's agent asks the language server (k14, TL-07): a harness chat's own agent, its lead or a sub-agent —
+   * Whether a call's agent asks the language server (k14, TL-07): a harness chat's own agent or a sub-agent —
    * each in the folder it works in —, as the loop's agents all are, a server or none. Listed whatever the chat's switch
    * (`loop.tools.lsp`) says, as come_back is: a session reads its tools once as it opens, so each call asks the switch,
    * and its flip opens no session again. @param {AgentToolCtx} ctx
    */
-  const asksLsp = (ctx) => !!lsp && !!ctx.chain && !!ctx.cwd && (!!ctx.launch || !!ctx.team || !!ctx.by);
+  const asksLsp = (ctx) => !!lsp && !!ctx.chain && !!ctx.cwd && (!!ctx.launch || !!ctx.by);
   /** The chat's skills for the agent a call comes from, or null where the session was given none. @param {AgentToolCtx} ctx */
   const skillsAt = (ctx) => (ctx.skills && ctx.chain && skills ? skills(ctx.chain, ctx.upstream, ctx.cwd) : null);
   /**
    * Whether a call's agent is served Filament's ask (SS-08): a harness chat's own agent whose program has no question
-   * tool of its own (`ask`, catalogues.js `agentServedAsk`), as the loop's main agent asks — never a sub-agent, a team's
-   * lead or worker, whose questions go to the agent that launched them. @param {AgentToolCtx} ctx
+   * tool of its own (`ask`, catalogues.js `agentServedAsk`), as the loop's main agent asks — never a sub-agent or a
+   * worker, whose questions go to the agent that launched them. @param {AgentToolCtx} ctx
    */
-  const servesAsk = (ctx) => ctx.ask === true && !!ctx.chain && !ctx.by && !ctx.report && !ctx.asksLead && !ctx.team;
+  const servesAsk = (ctx) => ctx.ask === true && !!ctx.chain && !ctx.by && !ctx.report;
   /** The questions served asks put to the person, each chat's waited on again by its number. */
   const heldAsks = createHeldAsks();
   /** @type {import("../core/ports.js").AgentTools} */
   const tools = {
     memoryOn,
-    teamsOn: () => beside?.teamsOn?.() !== false,
     list: (ctx) => {
       const threadOn = !!threadAt(ctx)?.on?.();
       // The store read once for the list: for the agent tool's and background_command's machine, and the thread's.
       const here = (!!ctx.launch || threadOn) && machineKept(ctx);
       const kept = !!ctx.launch && here;
       const launch = launchTool(ctx, kept);
-      const members = ctx.team && ctx.chain ? membersOf(ctx.chain) : null;
-      const lead = ctx.team ? leadToolsOf(members) : null;
       // The order of the owner's tool plan of 11-08: the most used first, each family together, reads before writes; then
       // the rest. A client's list is fixed for its session, so the order moves no cache.
       return [
-        ...(ctx.graph && ctx.chain ? [lead ? defOf(lead.tasks) : TASKS_DEF] : []),
+        ...(ctx.graph && ctx.chain ? [TASKS_DEF] : []),
         ...(keepsChecklist(ctx) ? [CHECKLIST_DEF] : []),
         // The chat's record, or what Filament kept whole of the session's answers, which a pointer reads back from.
         ...((ctx.chain && memory?.archive) || (ctx.results && memory?.results) ? [RECALL_DEF] : []),
         ...(asksLsp(ctx) ? [LSP_DEF] : []),
-        // A lead's agent, worker and wait: every lead calls them (the owner's tool plan of 11-08).
-        ...(lead ? [defOf(teamAgentToolFor((ctx.chain && subagents()?.asks(ctx.chain)) || [], members)), defOf(ctx.reads ? lead.workerReadsOwn : lead.worker), ctx.reads ? TEAM_WAIT_READS_DEF : TEAM_WAIT_DEF, ENVELOPE_DEF] : []),
         ...(launch ? [defOf(launch), CODER_WAIT_DEF, ENVELOPE_DEF] : []),
         ...(writesLead(ctx) ? [ENVELOPE_SUB_DEF] : []),
         ...(runsCommands(ctx) ? [kept ? BACKGROUND_MACHINE_DEF : BACKGROUND_DEF] : []),
@@ -446,12 +414,10 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
         // Memory's, while its tools are on: never for a chat Memory settings leave out (`leftOut`).
         ...(memoryOn() && !ctx.leftOut ? memoryOrdered(agentMemoryMcpTools(memory)) : []),
         ...(ctx.report ? [REPORT_DEF] : []),
-        ...(ctx.asksLead ? [ASK_LEAD_DEF] : []),
         ...(servesAsk(ctx) ? [ASK_OWN_DEF] : []),
         ...(ctx.visuals ? [VISUAL_GUIDE_DEF, SHOW_VISUAL_DEF] : []),
         ...(ctx.artifacts && artifacts ? [ARTIFACT_DEF] : []),
         ...(spaceAt(ctx)?.on?.() ? [SPACE_DEF] : []),
-        ...(besideAt(ctx)?.on?.() ? [BESIDE_DEF] : []),
         ...(threadOn ? [here ? THREAD_MACHINE_DEF : THREAD_DEF] : []),
         ...(flowAt(ctx)?.on?.() ? [FLOW_DEF] : []),
         ...(ctx.browser && ctx.chain && browsers() ? [BROWSER_DEF] : []),
@@ -459,8 +425,21 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
       ];
     },
     has: (name) =>
-      isMemoryTool(name) || name === TASKS_DEF.name || name === CHECKLIST_DEF.name || name === REPORT_DEF.name || name === ASK_LEAD_DEF.name || name === ASK_OWN_DEF.name || name === VISUAL_GUIDE_DEF.name || name === SHOW_VISUAL_DEF.name || name === ARTIFACT_DEF.name || name === SPACE_DEF.name || name === BESIDE_DEF.name || name === THREAD_DEF.name || name === FLOW_DEF.name || name === BROWSER_DEF.name || name === BACKGROUND_DEF.name || name === RUN_CHECK_DEF.name || name === COME_BACK_DEF.name || name === SECRET_DEF.name || name === SKILL_DEF.name || name === CRAFT_DEF.name || name === LSP_DEF.name || TURN_NAMES.has(name),
+      isMemoryTool(name) || name === TASKS_DEF.name || name === CHECKLIST_DEF.name || name === REPORT_DEF.name || name === ASK_OWN_DEF.name || name === VISUAL_GUIDE_DEF.name || name === SHOW_VISUAL_DEF.name || name === ARTIFACT_DEF.name || name === SPACE_DEF.name || name === THREAD_DEF.name || name === FLOW_DEF.name || name === BROWSER_DEF.name || name === BACKGROUND_DEF.name || name === RUN_CHECK_DEF.name || name === COME_BACK_DEF.name || name === SECRET_DEF.name || name === SKILL_DEF.name || name === CRAFT_DEF.name || name === LSP_DEF.name || TURN_NAMES.has(name),
     async call(name, args, ctx) {
+      // Cache-safe call-time enforcement of an active orchestrator's `toolsOff` for coding-agent chats: tools stay
+      // listed on the session so switching orchestrators never reopens the session, and calls in disabled groups are
+      // refused in words here.
+      const metaOff = !ctx.by && ctx.chain ? metaToolsOff?.(ctx.chain) : null;
+      if (metaOff?.toolsOff?.length) {
+        const off = metaOff.toolsOff;
+        const blocked =
+          (off.includes("visuals") && (name === VISUAL_GUIDE_DEF.name || name === SHOW_VISUAL_DEF.name || name === ARTIFACT_DEF.name)) ||
+          (off.includes("browser") && name === BROWSER_DEF.name) ||
+          (off.includes("space") && name === SPACE_DEF.name) ||
+          (off.includes("shell") && name === BACKGROUND_DEF.name);
+        if (blocked) return { text: `Not run: ${metaOff.name || "this orchestrator"} goes without this tool; the developer switched it off on its card. Carry on without it.`, isError: true };
+      }
       if (isRecallTool(name)) {
         // A pointer reads back what Filament kept whole for the session (s6 g-results) before the chat's record, a part at
         // a time within what the agent's program hands its model whole.
@@ -489,16 +468,15 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
       // The chat's checklist (the owner's tool plan of 11-08): drawn on the running turn as the loop's plan is, the Todo
       // card and the status panel's Progress — and on the chat's task graph as the loop's is (HarnessV3-TaskGraph-v2
       // V2-5; the nudge map of 11-10, c-mirror): its items are tasks of the agent's own — or, while a task it added to its
-      // graph runs, that task's steps (the owner's of 11-11) —, and a tick answers as the loop's does. Never a lead's,
-      // which does no work itself: its answer is the list's count alone.
+      // graph runs, that task's steps (the owner's of 11-11) —, and a tick answers as the loop's does.
       if (name === CHECKLIST_DEF.name) {
-        if (!keepsChecklist(ctx)) return { text: ctx.by || ctx.report || ctx.asksLead ? "Not run: a sub-agent keeps no checklist; the agent that launched you keeps the chat's." : ctx.checklist === false && ctx.graph ? "Not run: the developer switched the checklist off for this session." : "Not run: this session keeps no checklist of Filament's; use your own todo list.", isError: true };
+        if (!keepsChecklist(ctx)) return { text: ctx.by || ctx.report ? "Not run: a sub-agent keeps no checklist; the agent that launched you keeps the chat's." : ctx.checklist === false && ctx.graph ? "Not run: the developer switched the checklist off for this session." : "Not run: this session keeps no checklist of Filament's; use your own todo list.", isError: true };
         const c = checklistOf(args);
         if (!c.ok) return { text: c.error, isError: true };
         if (!ctx.emit) return { text: "Not run: no turn of the person's runs in this session now, so there is no chat to show it in.", isError: true };
-        const runner = ctx.team ? null : graphs();
+        const runner = graphs();
         // A list that names its task (`task`) is refused before anything is drawn where it names none of the agent's own
-        // at work — or where its checklist is on no graph, a lead's.
+        // at work.
         const refused = c.task ? (runner ? runner.stepsRefusal(/** @type {string} */ (ctx.chain), c.task) : stepsRefused()) : null;
         if (refused) return { text: refused, isError: true };
         ctx.emit({ type: "plan", items: c.items });
@@ -509,19 +487,8 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
         const changed = onGraph?.more ? await onGraph.more : "";
         return { text: [onGraph?.text ? `${c.text} ${onGraph.text}` : c.text, changed].filter(Boolean).join("\n") };
       }
-      // A worker's question to its lead (HarnessV3-TaskGraph-v2 TG2-D49, TG2-D58): the call holds within the agent's
-      // patience, as a lead's wait does, and the next call names the question to go on waiting — a plan's 3 minutes run
-      // from the first.
-      if (name === ASK_LEAD_DEF.name) {
-        const ask = ctx.asksLead ? subagents()?.askLead : null;
-        if (!ctx.asksLead || !ask) return { text: "Not run: you have no lead to ask in this session.", isError: true };
-        const v = leadQuestionOf(args, { coder: true });
-        if (!v.ok) return { text: v.error, isError: true };
-        const r = await ask(ctx.asksLead, v.q, { n: v.n, withinMs: heldFor(ctx.patienceMs ?? MCP_PATIENCE_MS), emit: ctx.emit ?? null });
-        return r.ok ? { text: leadAnswerWords(r) } : { text: r.error, isError: true };
-      }
       // A question to the person from an agent whose program has none of its own (SS-08): on the turn's card, as its own
-      // would be, the call holding within the agent's patience as ask_lead's does — the next call names the question to
+      // would be, the call holding within the agent's patience — the next call names the question to
       // go on waiting.
       if (name === ASK_OWN_DEF.name) {
         if (!servesAsk(ctx)) return { text: "Not run: Filament's ask is not served in this session; ask in your answer, or as your own client's tools let you.", isError: true };
@@ -610,13 +577,6 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
         }
         return { text: r.text };
       }
-      // A team beside the chat (team_v2_plan §5.5): fired as the main agent's, or how those beside it stand.
-      if (name === BESIDE_DEF.name) {
-        const at = besideAt(ctx);
-        if (!at) return { text: ctx.beside && beside?.teamsOn?.() === false ? BESIDE_TEAMS_OFF : BESIDE_OFF, isError: true };
-        const r = await besideCall(args, at, undefined, { mode: ctx.modeNow ?? null });
-        return r.ok ? { text: r.text } : { text: r.error, isError: true };
-      }
       // A thread (app/threads.js): a linked chat its agent starts, the person asked on the turn's card where it names
       // a folder that is not the chat's own, and held to reading where its turn is (`threadCtxOf`).
       if (name === THREAD_DEF.name) {
@@ -699,8 +659,7 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
       }
       // The chat's browser (AT-D7): the agent's own tab, a sub-agent's in tabs of its own, judged by the chat's switch as
       // the loop's calls are — looking runs, acting is refused in read-only, asks once per site in Edit on the
-      // permission card, the person's yes kept for the chat and a worker's lead's for its team (the bug hunt of 10-30,
-      // LOOP-2), and runs in Full access; a batch's later step is judged as its own call would be, and a page the rules
+      // permission card, the person's yes kept for the chat, and runs in Full access; a batch's later step is judged as its own call would be, and a page the rules
       // refuse is not read. A screenshot comes back as a picture.
       if (name === BROWSER_DEF.name) {
         const reg = browsers();
@@ -712,9 +671,9 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
         const chain = ctx.chain;
         const judgeNow = ctx.judgeNow;
         const seat = ctx.by ? { id: ctx.by.id, name: ctx.by.name || ctx.by.id } : null;
-        const mine = reg.forAgent(chain, seat, ctx.by?.team || null);
+        const mine = reg.forAgent(chain, seat);
         const page = mine.page();
-        /** @type {{ asked: boolean, by?: "lead" }} */
+        /** @type {{ asked: boolean }} */
         let yes;
         try {
           yes = await ctx.permit([{ name: BROWSER, input: { ...(args || {}), page } }], `use the browser: ${browserArgWords(args || {})}`, { signal: ctx.signal ?? null });
@@ -723,7 +682,7 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
           return { text: /read-only/.test(why) ? BROWSER_READ_ONLY : `Not run: ${why}.`, isError: true };
         }
         const site = actingSite(args || {}, page);
-        if (yes.asked && site) mine.allow(site, yes.by === "lead");
+        if (yes.asked && site) mine.allow(site);
         try {
           const got = await reg.call(chain, args || {}, {
             seat,
@@ -756,27 +715,24 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
         return { text: dismissAnswer(dismiss(ctx.chain, args.dismiss), otherThanDismiss(args)) };
       }
       if (name !== TASKS_DEF.name && !TURN_NAMES.has(name)) throw Object.assign(new Error(`unknown tool: ${name}`), { code: -32601 });
-      // A plain chat given Filament's agent tool has agent and wait of a lead's three.
-      const launches = !ctx.team && !!ctx.launch && name !== WORKER_TOOL.name;
-      if (TURN_NAMES.has(name) && !ctx.team && !launches) return { text: "Not run: this session's agent leads no team.", isError: true };
+      // A plain chat given Filament's agent tool: its agent, its wait and its envelope go to its turn.
+      if (TURN_NAMES.has(name) && !ctx.launch) return { text: "Not run: this session was given no Filament agent tool.", isError: true };
       const runner = graphs();
       if (name === TASKS_DEF.name) {
         if (!ctx.graph || !ctx.chain || !runner) return { text: "Not run: this session has no task graph.", isError: true };
       }
-      // A lead's call goes to its turn while that turn runs; so does a plain chat's launch and its wait.
-      if (ctx.team || TURN_NAMES.has(name)) {
+      // A plain chat's launch and its wait go to its turn while that turn runs.
+      if (TURN_NAMES.has(name)) {
         const turn = turns.get(ctx.chain);
         if (!turn)
           return {
-            text: ctx.team
-              ? "Not run: your turn as the team's lead has ended. Your workers' reports reach you with the developer's next message."
-              : "Not run: Filament holds no turn of the developer's for this session now, so there is nothing to launch from or wait in. A report still owed reaches you with the developer's next message.",
+            text: "Not run: Filament holds no turn of the developer's for this session now, so there is nothing to launch from or wait in. A report still owed reaches you with the developer's next message.",
             isError: true,
           };
         return turn.call(name, args, { patienceMs: ctx.patienceMs });
       }
       // The call's folder is the coding agent's: what a task it starts changes there is read from git (E41 P2 case 11).
-      const r = runner.apply(/** @type {string} */ (ctx.chain), args, { crew: "agent", solo: true, cwd: ctx.cwd || null });
+      const r = runner.apply(/** @type {string} */ (ctx.chain), args, { solo: true, cwd: ctx.cwd || null });
       if (!r.ok) return { text: r.error, isError: true };
       if (r.view) ctx.emit?.({ type: "graph", graph: r.view });
       const changed = r.more ? await r.more : "";
@@ -824,7 +780,7 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
      * @returns {Promise<string>}
      */
     tail: async (name, ctx, { sent, room = null }) => {
-      const at = !ctx.chain ? null : ctx.by?.id ? tailOf(ctx.chain, String(ctx.by.id)) : ctx.report || ctx.asksLead ? null : ctx.chain;
+      const at = !ctx.chain ? null : ctx.by?.id ? tailOf(ctx.chain, String(ctx.by.id)) : ctx.report ? null : ctx.chain;
       if (!tails || !at || ctx.weighs || ctx.signal?.aborted || !(tails.owes(at) || tails.prepares(at))) return "";
       // What the turn works out as the answer goes, owed ahead of what it takes (tool-tail.js `prepare`): owed words a
       // sub-agent's call leaves wait for the agent's own next answer, so whose call it is is asked only where any are.

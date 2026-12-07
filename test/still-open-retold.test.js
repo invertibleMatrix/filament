@@ -125,7 +125,7 @@ test("the letters that wait for an agent's reply: the main agent's from another 
 
 // (fails before: yes — the registry's open work said those working and those whose work waits: never one that asks the
 // person, nor one that failed)
-test("the registry's open work: a failure since the chat's newest summary — never a stop, a team's worker's, or one before it — and a change that waits over a failure", () => {
+test("the registry's open work: a failure since the chat's newest summary — never a stop or one before it — and a change that waits over a failure", () => {
   /** A kept thread, as a session saves it. @param {number} i @param {string} status @param {Record<string, any>} over @param {Record<string, any>} [outcome] @returns {any} */
   const thread = (i, status, over, outcome = {}) => ({
     id: `sa_0000000${i}`, origin: "agent", may: "read", asked: false, card: { tag: "helper", name: "Helper", kind: "worker", may: "read", thinks: "" },
@@ -137,11 +137,10 @@ test("the registry's open work: a failure since the chat's newest summary — ne
   const kept = [
     thread(1, "failed", {}),
     thread(2, "aborted", {}, { stoppedBy: "harness", error: "stopped" }),
-    thread(3, "failed", { team: { key: "builders", name: "Builders", role: "builder" } }),
     thread(4, "failed", { may: "edit", work: { repo: join(tmpdir(), "no-such-repo"), base: "b4", head: "h4", files: [{ path: "a.txt", added: 1, removed: 0 }], applied: [] } }),
     thread(5, "done", {}),
     thread(6, "aborted", {}, { error: "Filament stopped before it finished" }),
-    thread(7, "done", { may: "edit", team: { key: "builders", name: "Builders", role: "builder" }, work: { repo: join(tmpdir(), "no-such-repo"), base: "b7", head: "h7", files: [{ path: "b.txt", added: 1, removed: 0 }], applied: [] } }),
+    thread(7, "done", { may: "edit", work: { repo: join(tmpdir(), "no-such-repo"), base: "b7", head: "h7", files: [{ path: "b.txt", added: 1, removed: 0 }], applied: [] } }),
   ];
   const registry = createSubagentRegistry({
     config: () => ({ agentLoop: {} }),
@@ -166,7 +165,6 @@ test("the registry's open work: a failure since the chat's newest summary — ne
     { id: "sa_00000007", description: "Kept 7", running: false, files: 1 },
   ]);
   assert.deepEqual(registry.openWork("c1", { since: 5005 }).map((a) => a.id), ["sa_00000004", "sa_00000006", "sa_00000007"], "a failure before the chat's newest summary is in it");
-  assert.deepEqual(registry.openWork("c1", { workers: false }).map((a) => a.id), ["sa_00000001", "sa_00000004", "sa_00000006"], "a lead hears its team's workers in its team's words");
 });
 
 /** A chat's list over a real archive, its sub-agents (`agents`) and its agent's tasks (`tasks`) set by the test. */
@@ -177,7 +175,7 @@ function heardRig() {
   const rig = {
     a,
     c,
-    /** @type {(import("../src/app/agent/still-open.js").OpenAgent & { worker?: boolean })[]} */
+    /** @type {import("../src/app/agent/still-open.js").OpenAgent[]} */
     agents: [],
     /** @type {import("../src/app/agent/still-open.js").OwnTask[]} */
     tasks: [],
@@ -196,9 +194,9 @@ function heardRig() {
     },
   };
   const registry = {
-    openWork: (/** @type {string} */ chain, /** @type {{ since?: number, workers?: boolean } | undefined} */ o) => {
+    openWork: (/** @type {string} */ chain, /** @type {{ since?: number } | undefined} */ o) => {
       rig.since.push(o?.since);
-      return chain === c ? rig.agents.filter((x) => o?.workers !== false || !x.worker) : [];
+      return chain === c ? rig.agents : [];
     },
     get: (/** @type {string} */ id) => (Object.hasOwn(rig.ended, id) ? { chainId: c, status: "done", endedAt: rig.ended[id] } : null),
   };
@@ -387,30 +385,6 @@ test("what the chat keeps leaves out the agent's own tasks — said only to the 
     assert.deepEqual(open.of(c, "subagent:sa_3"), { lines: [], keys: [], plain: [], rows: [], all: [] }, "a sub-agent's: its own commands");
   } finally {
     await stopShell(run.id, owner).catch(() => {});
-    r.close();
-  }
-});
-
-// (fails before: yes — the review of 11-03: a lead's record kept its team's workers, and its turn's start said them, which
-// its team's words say)
-test("a team's lead: its record and its turn's start leave its team's workers out; the block after a summary keeps them", () => {
-  const r = heardRig();
-  const s = r.get();
-  try {
-    const { open, c } = r;
-    s.agents = [{ id: "w_1", description: "build", running: false, files: 1, worker: true }, { id: "sa_9", description: "check", running: false, files: 2 }];
-    assert.equal(open.lines(c).length, 2, "the summary's block: workers and all");
-    open.told(c);
-    assert.deepEqual(r.heard(), { keys: ["agent:sa_9:waits"] });
-    // The worker's change is applied: its lead hears that in its team's words — nothing to say at its turn's start.
-    s.agents = [s.agents[1]];
-    assert.equal(open.due(c), null);
-    // A change of a helper's went too: the list said again has no worker in it.
-    s.agents = [{ id: "w_2", description: "build more", running: true, files: 0, worker: true }];
-    assert.deepEqual(open.due(c), { text: CHANGED_ALONE, keys: [], why: "changed" });
-    open.lost(c);
-    assert.deepEqual(open.due(c), { text: `[Filament: This chat's context was compacted earlier.]\n${RECALL_AFTER}`, keys: [], why: "lost" }, "compacted with only its workers open: recall's list of the turns alone");
-  } finally {
     r.close();
   }
 });

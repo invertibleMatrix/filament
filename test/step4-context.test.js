@@ -220,7 +220,6 @@ describe("Step 4: the widget system", () => {
         forget: async (id) => (did.push(`forget ${id}`), { ok: true }),
         answer: async (id, answer) => (did.push(`answer ${id} ${answer}`), { ok: true }),
       },
-      team: { open: () => did.push("open team"), back: () => did.push("back to your agent"), wait: () => null },
       accounts: {
         session: () => state.agent,
         check: async (u) => { did.push(`check ${u}`); },
@@ -270,7 +269,8 @@ describe("Step 4: the widget system", () => {
     const { slots, host } = mount(w);
     // (fails before: yes — the typing row held the context ring alone: nothing by the box said who answers what
     // you type)
-    assert.deepEqual(host.widgets.bar.map((x) => x.spec.id), ["account", "context", "team"], "whose plan answers, how full the context is, the team");
+    // (the plan's p8: Teams became orchestrators, which the model chip says, and their pill went)
+    assert.deepEqual(host.widgets.bar.map((x) => x.spec.id), ["account", "context"], "whose plan answers, how full the context is");
     // (fails before: yes — the strip also held a View and a Compaction pill: HarnessV4_Tasks U3-4, UX-1)
     // (fails before: yes — proposal_ux V8: the preset, chosen at the start, left the strip for Overview; the owner's
     // words of 10-29: the Task graph pill left it, the task graph always on; the owner's of 10-30: the Memory pill left
@@ -318,7 +318,7 @@ describe("Step 4: the widget system", () => {
       return { read, says: !!spec.ledger };
     };
     const each = Object.keys(WIDGETS).map((id) => ({ id, ...readsLedger(id) }));
-    assert.deepEqual(each.filter((x) => x.read).map((x) => x.id).sort(), ["cache", "spend", "team", "tokens"], "the ledger's readers, as they draw");
+    assert.deepEqual(each.filter((x) => x.read).map((x) => x.id).sort(), ["cache", "spend", "tokens"], "the ledger's readers, as they draw");
     assert.deepEqual(each.filter((x) => x.read !== x.says), [], "each says it reads the ledger where it does, and none where it does not");
     // The host's paintLedger repaints those mounted, and nothing else.
     const w = world({ view: { settings: { usage: { usd: 1, requests: 1 } }, windows: [] } });
@@ -331,7 +331,7 @@ describe("Step 4: the widget system", () => {
         x.paint = () => (painted.push(x.spec.id), paint());
       }
     host.paintLedger();
-    assert.deepEqual(painted.sort(), ["cache", "spend", "team"], "the meters' Cache and Spend, the bar's Team; the ring and the speed stand");
+    assert.deepEqual(painted.sort(), ["cache", "spend"], "the meters' Cache and Spend; the ring and the speed stand");
     painted.length = 0;
     host.paint();
     assert.equal(painted.length, Object.values(host.widgets).flat().length, "a move of anything else repaints them all");

@@ -21,13 +21,12 @@ export const MAY_ASK_SUB = "as in Library";
  * @property {string} sub  the words under the label: what the row is, or where its list comes from
  * @property {boolean} own  the chat holds a list of its own, so there is a default to go back to
  * @property {readonly AgentCard[]} cards  your saved agents, the shipped ones first
- * @property {readonly string[]} defaults  the tags ticked on their cards
+ * @property {readonly string[]} defaults  the tags ticked on their cards, or the chat's orchestrator's list where it names one
+ * @property {string} [defaultBy]  where that default comes from, in words: "As in Library" unless an orchestrator's list
+ *   stands in its place
  * @property {string} [off]  why nobody is asked whatever the list says (`mayAskOff`), in the sub-line's place
  * @property {(tags: string[]) => void} onChange  the chat's own list, written whole
  * @property {() => void} onDefault  the chat's own list dropped
- * @property {readonly string[]} [teams]  the teams it may start beside it by itself, by name (`subagents.teams`): said
- *   after the agents, so a ticked team never reads as "Nobody" (the Designer's review of 10-24)
- * @property {() => void} [onTeams]  where the teams are ticked: Library › Agents and teams
  */
 
 /**
@@ -61,14 +60,8 @@ export function mayAskMenu(mk, o) {
     return { type: "check", label: c.name, desc: place ? `${c.goodFor} · takes ${place.name}'s place` : c.goodFor, checked: on, onClick: () => o.onChange(askAfter(tags, c.tag, !on)) };
   };
   const offered = o.cards.filter((c) => !c.always);
-  const teams = o.teams || [];
   return [
     ...(offered.length ? [{ type: "label", label: MAY_ASK_HEAD }, ...offered.map(tick)] : []),
-    // The teams it may send on the side: ticked on their cards, so the row says them and the menu leads there.
-    ...(teams.length ? [
-      { type: "label", label: "Teams it may send on the side" },
-      { label: teams.join(", "), icon: "users", desc: "Ticked on their cards in Library › Agents and teams", ...(o.onTeams ? { onClick: () => o.onTeams?.() } : { disabled: true }) },
-    ] : []),
     ...gone.map((t) => ({
       type: "check",
       label: mk("span", { class: "may-ask-gone" }, mk("s", {}, `@${t}`), " deleted"),
@@ -80,7 +73,7 @@ export function mayAskMenu(mk, o) {
     {
       label: "Use the default",
       icon: "rotateCcw",
-      desc: `As in Library: ${usual.length ? mayAskWords(usual) : "nobody"}`,
+      desc: `${o.defaultBy || "As in Library"}: ${usual.length ? mayAskWords(usual) : "nobody"}`,
       disabled: !o.own,
       onClick: () => o.onDefault(),
     },
@@ -94,7 +87,7 @@ export function mayAskMenu(mk, o) {
  */
 export function mayAskRow(mk, o, openMenu) {
   const { named, gone } = askNamed(o.tags, o.cards);
-  const names = [...named.map((c) => c.name), ...(o.teams || []).map((n) => `${n} team`)];
+  const names = named.map((c) => c.name);
   const lost = gone.length ? `${gone.map((t) => `@${t}`).join(", ")} ${gone.length === 1 ? "was" : "were"} deleted` : "";
   /** @type {HTMLElement} */
   const el = row(mk, {

@@ -155,8 +155,8 @@ const waiting = async (dir, works = [ex]) => {
   readsOf = join(dir, "a.txt");
   reads = 0;
   let turns = 0;
-  /** A turn of the chat's lead, opened. */
-  const turn = () => registry.openTurn({ chainId: "c1", runId: `lead-${++turns}`, cwd: dir, mode: "edit", model: "m", thinking: null, fork: null, emit: () => {}, lead: true, round: () => 1 });
+  /** A turn of the chat's agent, opened. */
+  const turn = () => registry.openTurn({ chainId: "c1", runId: `turn-${++turns}`, cwd: dir, mode: "edit", model: "m", thinking: null, fork: null, emit: () => {}, round: () => 1 });
   return {
     registry,
     id,
@@ -164,7 +164,7 @@ const waiting = async (dir, works = [ex]) => {
     passes,
     later: () => void (shift += 31_000),
     turn,
-    /** A turn of the chat's lead opened and over: its end asks the waiting work to be read. */
+    /** A turn of the chat's agent opened and over: its end asks the waiting work to be read. */
     turnEnds: () => turn().close(),
     work: () => /** @type {any} */ (registry.get(id))?.work,
     /** @param {number} i */

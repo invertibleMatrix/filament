@@ -26,32 +26,22 @@ export const askLine = (tags) => `${ASK_LINE_HEAD} ${tags.join(", ")}. Before yo
 export const filamentBlock = (text) => /^\s*\[Filament[\s:]/.test(String(text ?? ""));
 const ASK_LINE_AT_HEAD = /^\s*\[Filament: the developer named saved agents for you to consult:[^\]]*\]\n?/;
 /**
- * The line Filament puts ahead of a developer's message that names agents or teams with an `@` past its start
+ * The line Filament puts ahead of a developer's message that names saved agents with an `@` past its start
  * (HarnessV4_OneAgent_Plan OA2, L27, L48: "there should be a process mid way instead of it immediately going to tagged
  * agent"): nothing started at Send — the main agent is to use each, when the work is ready for it, through Filament's
- * `agent` tool (a saved agent, by its tag as `saved_agent`) or its `team` tool (a team, sent beside the chat). The
- * same words for either engine: a coding agent's tools of Filament's go by those names too. `off`: the tools this chat
- * has switched off, said so, so the agent says it cannot rather than tries. One of Filament's own blocks, archived with
+ * `agent` tool (by its tag as `saved_agent`). The same words for either engine: a coding agent's tools of Filament's
+ * go by those names too. `off`: the agent tool switched off in this chat, said so, so the agent says it cannot rather
+ * than tries. One of Filament's own blocks, archived with
  * the message; news once, so every reader keeps it. `note`: the message went into a running turn as a note, and the
  * line beside it.
- * @param {readonly { tag?: string, key?: string, name: string }[]} named
- * @param {{ note?: boolean, off?: { agent?: boolean, team?: boolean } }} [o]
+ * @param {readonly { tag: string, name: string }[]} named
+ * @param {{ note?: boolean, off?: { agent?: boolean } }} [o]
  */
 export const useLine = (named, { note = false, off = {} } = {}) => {
-  const agents = named.filter((n) => n.tag);
-  const teams = named.filter((n) => !n.tag && n.key);
   const one = named.length === 1;
-  const who = listed([...agents.map((a) => `${a.name} (@${a.tag})`), ...teams.map((t) => `the ${t.name} team (@${t.key})`)]);
-  const how = [
-    ...(agents.length
-      ? [off.agent ? `Filament's agent tool is off in this chat, so you cannot launch ${agents.length === 1 ? "that agent" : "those agents"}` : `launch ${agents.length === 1 ? "the agent" : "each agent"} with Filament's agent tool (saved_agent ${listed(agents.map((a) => `"${a.tag}"`))})`]
-      : []),
-    ...(teams.length
-      ? [off.team ? `Filament's team tool is off in this chat, so you cannot send ${teams.length === 1 ? "that team" : "those teams"}` : `send ${teams.length === 1 ? "the team" : "each team"} with Filament's team tool (action "send", team ${listed(teams.map((t) => `"${t.key}"`))})`]
-      : []),
-  ];
-  const able = !(agents.length && off.agent) && !(teams.length && off.team);
-  return `[Filament: the developer wants you to use ${who} here, named with @ in ${note ? "the message they just sent you" : "this message"}. Nothing has started: ${how.join("; ")}${able ? ` when the work is ready for ${one ? "it" : "them"}, and say in your answer if you do not` : ", and say so in your answer"}.]`;
+  const who = listed(named.map((a) => `${a.name} (@${a.tag})`));
+  const how = off.agent ? `Filament's agent tool is off in this chat, so you cannot launch ${one ? "that agent" : "those agents"}` : `launch ${one ? "the agent" : "each agent"} with Filament's agent tool (saved_agent ${listed(named.map((a) => `"${a.tag}"`))})`;
+  return `[Filament: the developer wants you to use ${who} here, named with @ in ${note ? "the message they just sent you" : "this message"}. Nothing has started: ${how}${off.agent ? ", and say so in your answer" : ` when the work is ready for ${one ? "it" : "them"}, and say in your answer if you do not`}.]`;
 };
 /**
  * A text without that line at its head. A block of its own as the message is sent and kept; the first line of the one

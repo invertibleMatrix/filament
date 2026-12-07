@@ -84,42 +84,6 @@ test("the stylesheet hides what the root says: every thinking block but a turn's
   assert.ok(css.includes(rule), rule);
 });
 
-// (fails before: yes — each team card heard the teams' list until the list next spoke, holding its drawing: 50 kept,
-// 51 listening)
-test("a team's card drawn over lets go of the teams' list at the next drawing, though the list stays quiet", () => {
-  const out = inNode(`
-const { besideMarkRow, besideActions } = await import(${url("../src/ui/harness/conversation/beside-marks.js")});
-const listening = new Set();
-besideActions.row = () => null;
-besideActions.watch = (fn) => {
-  listening.add(fn);
-  return () => listening.delete(fn);
-};
-const { document } = stubDocument();
-const draw = (i) => {
-  const turn = document.createElement("section");
-  turn.append(besideMarkRow({ type: "team", event: i % 2 ? "result" : "fired", id: "team-" + i, at: 0, afterTurn: 0 }));
-  document.body.replaceChildren(turn);
-  return new WeakRef(turn);
-};
-// Each drawing a task of its own, as a chat's switch is; the last stands, its card following the list.
-const drawings = [];
-for (let i = 0; i < 50; i++) {
-  drawings.push(draw(i));
-  await tick();
-}
-draw(50);
-await collect();
-const kept = drawings.filter((d) => d.deref()).length;
-const after = listening.size;
-// The last drawing taken away with none after it: the list's next word lets its card go.
-document.body.replaceChildren();
-for (const fn of [...listening]) fn();
-console.log(JSON.stringify({ kept, listening: after, spoken: listening.size }));
-`);
-  assert.deepEqual(out, { kept: 0, listening: 1, spoken: 0 });
-});
-
 // (fails before: yes — only a sweep said a row was seen: one placed after the sweep its making ran, with no row made
 // after it, heard the store for good once drawn over)
 test("a row placed after its own sweep is seen when the store speaks while it is drawn, and let go once drawn over", async () => {

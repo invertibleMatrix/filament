@@ -140,8 +140,8 @@ export function footOf(rows, r, now) {
 
 /**
  * What spends each account now, as Now's rows say it (lib/now.js): its chats at work or waiting for you, and the
- * agents at work for them, each under the upstream its turn runs on (`ranOn.upstream`) — one of `accounts`. A worker
- * that finished and waits for its lead spends nothing; a Space's button and a chat that only stays are none of them.
+ * agents at work for them, each under the upstream its turn runs on (`ranOn.upstream`) — one of `accounts`. A Space's
+ * button and a chat that only stays are none of them.
  * @param {{ needs?: readonly NowRow[], works?: readonly NowRow[] } | null | undefined} groups @param {Set<string>} accounts
  * @returns {Map<string, Spender[]>}
  */
@@ -160,7 +160,7 @@ export function spendersOf(groups, accounts) {
   const leading = new Set(going.flatMap((r) => (!r.thread && r.threadOf ? [r.threadOf] : [])));
   for (const r of going) {
     const waits = r.group === "needs";
-    const agents = (r.under || []).filter((l) => l.thread && !l.waits && l.ranOn);
+    const agents = (r.under || []).filter((l) => l.thread && l.ranOn);
     if (r.ranOn) put(r.ranOn.upstream, { key: r.key, title: r.title, on: r.ranOn, run: !waits, waits, role: r.thread ? "agent" : r.threadOf ? "thread" : agents.length || leading.has(r.chain) ? "lead" : "", row: r });
     for (const l of agents) put(l.ranOn?.upstream, { key: `${r.key}/${l.key}`, title: l.name, on: /** @type {RanOn} */ (l.ranOn), run: true, waits: false, role: "agent", row: r });
   }

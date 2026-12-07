@@ -143,8 +143,8 @@ export const CLAUDE_COMPACT_RESERVE = 33_000;
 export const CLAUDE_COMPACT_WINDOWS = { least: 100_000, most: 1_000_000 };
 
 /**
- * Claude Code's own sub-agent tool, by both its names (`Agent`, `Task` before it), which a session that leads a team
- * (HarnessV3-TaskGraph-v2 TG2-D40), is offered Filament's agent tool (the owner's list of 11-08), or runs a sub-agent
+ * Claude Code's own sub-agent tool, by both its names (`Agent`, `Task` before it), which a session that is offered
+ * Filament's agent tool (the owner's list of 11-08), or runs a sub-agent
  * (which launches none, as the loop's own never do: the owner's of 11-25) is opened without.
  * Claude's adapter (0.87.0) adds the session's `disallowedTools` to its own.
  */
@@ -152,7 +152,7 @@ export const CLAUDE_OWN_AGENTS = Object.freeze(["Agent", "Task"]);
 /**
  * Claude Code's own timers (x50), which live in its process alone — gone once Filament lets an idle agent's process go
  * (bridge.js `sweep`), or on a restart, so a wake set for later never came: a session Filament's server serves as a
- * chat's agent, a team's lead or a sub-agent is opened without them. The chat's own agent comes back with Filament's
+ * chat's agent or a sub-agent is opened without them. The chat's own agent comes back with Filament's
  * come_back instead (agent/come-back.js), kept across both.
  */
 export const CLAUDE_OWN_WAKES = Object.freeze(["CronCreate", "CronDelete", "CronList", "ScheduleWakeup"]);
@@ -189,7 +189,7 @@ export const CLAUDE_HELD_FOR = Object.freeze({
  * (app/acp-turn.js `toolsAt` — the checklist with the graph, the visuals, the artifact tool, the project's Space, the
  * team, flow and thread tools), and, where its adapter holds its own back (`holds`: Claude's, `rawMessages`), those
  * `CLAUDE_HELD_FOR` names — in native mode (`native`) only those of a built-in it keeps (`CLAUDE_KEPT_IN_NATIVE`), the
- * rest being off already. `bash_background` moves none: Filament's agent tool, its team's or a sub-agent's run, one of
+ * rest being off already. `bash_background` moves none: Filament's agent tool or a sub-agent's run, one of
  * which every harness chat's agent is given, keeps its background shells off already (`CLAUDE_OFF.background`). And
  * what of Filament's the session is given whose coming or going opens it again (k19, prefix.js `AGENT_GIVES`): the
  * browser, memory's tools and the skill tool (the bridge's `switched`); Filament's file tools where it is given them
@@ -205,7 +205,7 @@ export const acpSessionSwitches = ({ holds = false, native = false, hands = nati
     ...atStart,
   ]),
 ];
-const ACP_SWITCHES = Object.freeze(["plan", "show_visual", "artifact", "space", "team", "flow", "thread", "browser", "memory", "skill"]);
+const ACP_SWITCHES = Object.freeze(["plan", "show_visual", "artifact", "space", "flow", "thread", "browser", "memory", "skill"]);
 /**
  * The variables that switch Claude Code's own ways off where Filament's stand in for them (the owner's list of 11-08;
  * read in claude.exe of claude-agent-sdk 0.3.300, its environment flags): its auto memory, its background tasks and its
@@ -758,13 +758,9 @@ export function planToolset({
   memoryWorks = false,
   graphWanted = false,
   reportWanted = false,
-  asksLeadWanted = "",
-  teamWanted = false,
   launchWanted = false,
-  readsWanted = false,
   visualsWanted = false,
   artifactsWanted = false,
-  besideWanted = false,
   threadWanted = false,
   flowWanted = false,
   browserWanted = false,
@@ -802,15 +798,15 @@ export function planToolset({
   // Hands for the toolset, memory's tools whenever memory is on in a chat it works in (`memoryWanted`; the pending
   // context keeps `leftOut` for a chat Memory settings leave out, D4 of 11-01, and `confined`, whether the turn's caller
   // reaches its own project's sessions alone), the task graph's for the session's own agent, a
-  // graph task's report for a sub-agent on one, ask_lead for a team's worker whose lead reads along, a team's tools for
-  // an agent that leads one, Filament's agent tool for a plain chat whose session offers it, the visual tools for a chat
-  // that shows them, the artifact tool for one that makes them, the team tool and the flow tool for a harness chat's
+  // graph task's report for a sub-agent on one,
+  // Filament's agent tool for a plain chat whose session offers it, the visual tools for a chat
+  // that shows them, the artifact tool for one that makes them, the thread tool and the flow tool for a harness chat's
   // own agent, the browser for the agents of a chat that drives one (HarnessV4_AgentTools_Plan AT-D7), the skill tool
   // for the agents of a chat that offers skills (HarnessV4_Skills_Plan S1-1), the space tool for those of a chat whose
   // project has its Space (the owner's of 11-08, h3), and the background command for a sub-agent (h1, the owner's of
   // 11-08), whatever else it goes without.
   const subWanted = !!turn.toolsAt?.by;
-  const wantMcp = mcpOk && (toolsetOffered || memoryWanted || graphWanted || reportWanted || !!asksLeadWanted || teamWanted || launchWanted || visualsWanted || artifactsWanted || besideWanted || threadWanted || flowWanted || browserWanted || skillsWanted || askWanted || spaceWanted || subWanted);
+  const wantMcp = mcpOk && (toolsetOffered || memoryWanted || graphWanted || reportWanted || launchWanted || visualsWanted || artifactsWanted || threadWanted || flowWanted || browserWanted || skillsWanted || askWanted || spaceWanted || subWanted);
   // What the session's tools are shaped for: its program's probed limits, less the cuts the variables it is opened with
   // lift where it takes variables of its own (`CLAUDE_LIFT`, laid in its `env` below), so the shapes and the session
   // say one thing. A cut whose variable the person's own settings set is theirs (`ownLifts`): Claude Code lays it over
@@ -847,7 +843,7 @@ export function planToolset({
   // One note for everything the missing capability cost this turn, so the record explains a `full` where `native`
   // was configured, a steering setting with nothing to measure, and memory tools that never arrived — and does not
   // claim any of them. Written only when something was actually wanted; an agent nobody asked for MCP loses nothing.
-  if (!mcpOk && (turn.bridge === "native" || acp.steering === true || memoryWanted || graphWanted || reportWanted || !!asksLeadWanted || teamWanted || launchWanted || visualsWanted || artifactsWanted || besideWanted || threadWanted || flowWanted || browserWanted || skillsWanted || askWanted || spaceWanted || subWanted)) {
+  if (!mcpOk && (turn.bridge === "native" || acp.steering === true || memoryWanted || graphWanted || reportWanted || launchWanted || visualsWanted || artifactsWanted || threadWanted || flowWanted || browserWanted || skillsWanted || askWanted || spaceWanted || subWanted)) {
     const lost = [
       turn.bridge === "native" && nativeCapable
         ? "the native toolset (built-in tools left on; behaving as full)"
@@ -856,12 +852,9 @@ export function planToolset({
       memoryWanted ? "the memory tools" : null,
       graphWanted ? "the task graph's tool" : null,
       reportWanted ? "the task's report tool" : null,
-      asksLeadWanted ? "ask_lead, its question to its lead" : null,
-      teamWanted ? "the team's tools" : null,
       launchWanted ? "Filament's agent tool (its sub-agents, and the saved agents it may ask)" : null,
       visualsWanted ? "the visual tools (show_visual, visual_guide)" : null,
       artifactsWanted ? "the artifact tool" : null,
-      besideWanted ? "the team tool (teams beside the chat)" : null,
       threadWanted ? "the thread tool (chats linked to the chat)" : null,
       flowWanted ? "the flow tool (flows beside the chat)" : null,
       browserWanted ? "the browser (the chat's Browser pane)" : null,
@@ -908,13 +901,9 @@ export function planToolset({
       native: toolsetOffered,
       graph: graphWanted,
       report: reportWanted,
-      asksLead: asksLeadWanted || null,
-      team: teamWanted,
       launch: launchWanted,
-      reads: teamWanted && readsWanted,
       visuals: visualsWanted,
       artifacts: artifactsWanted,
-      beside: besideWanted,
       thread: threadWanted,
       flow: flowWanted,
       browser: browserWanted,
@@ -959,11 +948,9 @@ export function planToolset({
     );
   const handed = takesLine && !replaces ? line : null;
   const given = handed != null ? claudeCompactWindow(handed, side) : null;
-  // A lead hands work out with its team's agent tool alone (HarnessV3-TaskGraph-v2 TG2-D40): Claude Code's own
-  // sub-agent tool starts helpers that are no worker of its team — Filament shows the lead nothing of them, the page
-  // nothing, and no apply holds their work — and a lead that reached for it lost its turn to it (V2-0b's drive). So
-  // does a chat's agent offered Filament's agent tool (the owner's list of 11-08, issues 5 and 6): with both, the agent
-  // reached for its own helper, which Filament's wait knew nothing of. Where Filament's server is not offered, its own
+  // A chat's agent offered Filament's agent tool hands work out with it alone (the owner's list of 11-08, issues 5 and
+  // 6): with both, the agent reached for its own helper, which Filament's wait knew nothing of — Filament shows nothing
+  // of those, the page nothing, and no apply holds their work. Where Filament's server is not offered, its own
   // stays. A sub-agent launches none, as the loop's own never do: one on Claude Code that kept its own tool fanned out
   // nine helpers of its own at its model and effort, some 770 calls in ten minutes nobody saw, and the person's plan's
   // window went with them (the owner's of 11-25). Its adapter takes the tools it blocks as a session opens; a session
@@ -971,7 +958,7 @@ export function planToolset({
   // Another machine's agents' chat is opened without its web, skills, ways of coming back and reach of the person's own
   // (`CLAUDE_AGENTS_CHAT_OFF`).
   // Its own timers go wherever Filament's server serves a chat's agent, which comes back with Filament's come_back, or a
-  // sub-agent, whose run ends with its report (`CLAUDE_OWN_WAKES`). A lead keeps them: no come_back stands in for them.
+  // sub-agent, whose run ends with its report (`CLAUDE_OWN_WAKES`).
   // A sub-agent goes without its own question to the person too (`CLAUDE_OWN_ASK`), as the loop's goes without ask.
   // And a chat whose person switched a tool off goes without Claude Code's own that the switch stands for
   // (`CLAUDE_HELD_FOR`, k13): only an adapter that takes Filament's session options holds them (`rawMessages`).
@@ -979,7 +966,7 @@ export function planToolset({
   // holds nothing back, and moves no option of its session (k18). Filament's hands a switch stands for are kept from its
   // list instead, where it is given them (`handsOff`).
   const heldOff = profile.rawMessages ? Object.entries(CLAUDE_HELD_FOR).filter(([n, tools]) => switchedOff.has(n) && (!native || tools.some((t) => CLAUDE_KEPT_IN_NATIVE.includes(t)))) : [];
-  const blocked = [...new Set([...(teamWanted || subWanted || (launchWanted && wantMcp) ? CLAUDE_OWN_AGENTS : []), ...(((launchWanted && !teamWanted) || subWanted) && wantMcp ? CLAUDE_OWN_WAKES : []), ...(subWanted ? CLAUDE_OWN_ASK : []), ...(fenced ? CLAUDE_AGENTS_CHAT_OFF : []), ...heldOff.flatMap(([, tools]) => tools)])];
+  const blocked = [...new Set([...(subWanted || (launchWanted && wantMcp) ? CLAUDE_OWN_AGENTS : []), ...((launchWanted || subWanted) && wantMcp ? CLAUDE_OWN_WAKES : []), ...(subWanted ? CLAUDE_OWN_ASK : []), ...(fenced ? CLAUDE_AGENTS_CHAT_OFF : []), ...heldOff.flatMap(([, tools]) => tools)])];
   const ownAgents = blocked.length ? { disallowedTools: blocked } : {};
   // Native mode keeps Claude Code's own Skill and its question to the person (`CLAUDE_KEPT_IN_NATIVE`): its adapter makes
   // `disableBuiltInTools` an empty tool list, which turns off every built-in, and takes an explicit list first — its file
@@ -993,8 +980,8 @@ export function planToolset({
   const theirs = fenced ? { strictMcpConfig: true, settingSources: ["project", "local"] } : {};
   // Claude Code's own ways that Filament's tools stand in for, off where Filament offers them (the owner's list of
   // 11-08): its auto memory wherever Filament's memory works in the chat, its tools offered or not (the owner's of
-  // 11-09: two memories never write), its background tasks beside the background command its agent and
-  // team tools bring, or a sub-agent is given (h1) — Claude's own Agent tool, which a sub-agent keeps, then runs each
+  // 11-09: two memories never write), its background tasks beside the background command its agent
+  // tool brings, or a sub-agent is given (h1) — Claude's own Agent tool, which a sub-agent keeps, then runs each
   // helper in the foreground, inside its call (read in claude.exe of claude-agent-sdk 0.3.300: the variable drops the
   // tool's `run_in_background`, and a launch runs in the background only where it is a remote one) — its artifacts
   // beside Filament's artifact tool — by the variables it reads, laid over its environment (`sessionEnv`). Another
@@ -1003,7 +990,7 @@ export function planToolset({
   // Its background shells go too where the person switched the loop's off (`bash_background`, k13).
   const backgroundOff = !!profile.rawMessages && switchedOff.has("bash_background");
   const offs = profile.sessionEnv
-    ? Object.fromEntries(/** @type {[string, string][]} */ ([((wantMcp && memoryWanted) || memoryWorks || fenced) && CLAUDE_OFF.memory, ((wantMcp && (teamWanted || launchWanted || subWanted)) || backgroundOff) && CLAUDE_OFF.background, ((wantMcp && artifactsWanted) || fenced) && CLAUDE_OFF.artifact].filter(Boolean)))
+    ? Object.fromEntries(/** @type {[string, string][]} */ ([((wantMcp && memoryWanted) || memoryWorks || fenced) && CLAUDE_OFF.memory, ((wantMcp && (launchWanted || subWanted)) || backgroundOff) && CLAUDE_OFF.background, ((wantMcp && artifactsWanted) || fenced) && CLAUDE_OFF.artifact].filter(Boolean)))
     : {};
   // What the session is opened without of what the person switched off, as the agent knows each (k13, SS-28): Claude
   // Code's own held back and Filament's hands kept from its list (k18) — one name where they share it —, Grok Build's
@@ -1012,7 +999,7 @@ export function planToolset({
   // another reason too, Copilot's `sql` for the task graph's checklist, is the person's switch's only where it is off —,
   // its background shells where its adapter takes their variable, and Filament's checklist where the task graph would
   // bring it (agent-tools.js `keepsChecklist`).
-  const checklistOff = switchedOff.has("plan") && wantMcp && graphWanted && !subWanted && !reportWanted && !asksLeadWanted;
+  const checklistOff = switchedOff.has("plan") && wantMcp && graphWanted && !subWanted && !reportWanted;
   const startedWithout = heldAtStart(upstream, heldWanted(turn.toolsAt)).switched.filter((n) => (proc.heldNames || []).includes(n));
   const offNamed = [
     ...new Set([...heldOff.flatMap(([, tools]) => tools), ...(refusesAtCall(upstream) ? grokOffNamed([...switchedOff], proc.commandShell ?? null) : []), ...startedWithout, ...handsOff]),

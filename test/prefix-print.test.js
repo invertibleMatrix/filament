@@ -41,6 +41,13 @@ describe("a chat's print", () => {
     const web = loopPrint(doc({ plugins: { mcp: [{ name: "github", type: "http", url: "https://api.example/mcp" }], web: { fetch: true, search: true } } }));
     assert.deepEqual(printChanges(was, web), ["web search switched on"]);
   });
+
+  // (fails before: yes — p8c's review: a chat that had the team tool off read "tools switched on: team" once teams went)
+  test("a tool that is gone, kept off in an older print, moves nothing", () => {
+    const now = loopPrint(doc());
+    assert.deepEqual(printChanges({ ...now, off: [...now.off, "team"].sort() }, now), []);
+    assert.deepEqual(printChanges({ ...now, off: [...now.off, "team", "bash"].sort() }, now), ["tools switched on: bash"]);
+  });
 });
 
 describe("a coding agent's print", () => {

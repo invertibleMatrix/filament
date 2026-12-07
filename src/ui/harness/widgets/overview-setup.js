@@ -11,7 +11,6 @@ import { ICONS } from "../lib/icons.js";
 import { menu } from "../lib/ui.js";
 import { compactionLine, contextSources, windowFacts, roomChoices, LINE_STOPS } from "./context.js";
 import { compactionParts, isClientView } from "./compaction.js";
-import { leadingTeam, readingTeam, readsOnlyLine } from "../lib/team.js";
 import { prettyModel } from "../lib/families.js";
 import { settingChangeWords, sourceOfKnob } from "../lib/labels.js";
 import { settingsChangesOf } from "../lib/overview.js";
@@ -135,14 +134,12 @@ const coder = (ctx) => (settingsOf(ctx)?.engine?.coder ? ctx.accounts?.session()
 const coderName = (ctx) => (settingsOf(ctx)?.engine?.coder ? coder(ctx)?.agentName || "The coding agent" : "");
 
 /**
- * Who runs the chat, in a few words — a team, a coding agent (over ACP where it is) or Filament's agent loop, always on
- * (the owner's of 11-09) — its kind, and whether it is a coding agent, whose parts Filament cannot shape are greyed
+ * Who runs the chat, in a few words — a coding agent (over ACP where it is) or Filament's agent loop, always on (the
+ * owner's of 11-09) — its kind, and whether it is a coding agent, whose parts Filament cannot shape are greyed
  * (Overview's head says so).
- * @param {WidgetContext} ctx @returns {{ name: string, kind: "team" | "coder" | "loop", coder: boolean }}
+ * @param {WidgetContext} ctx @returns {{ name: string, kind: "coder" | "loop", coder: boolean }}
  */
 export function engineOf(ctx) {
-  const t = leadingTeam(settingsOf(ctx)?.engine);
-  if (t) return { name: `${t.name} team`, kind: "team", coder: false };
   const c = coderName(ctx);
   if (c) return { name: coder(ctx)?.type === "acp" ? `${c} over ACP` : c, kind: "coder", coder: true };
   return { name: "Filament's agent loop", kind: "loop", coder: false };
@@ -150,37 +147,28 @@ export function engineOf(ctx) {
 
 /** @param {WidgetContext} ctx @returns {WidgetSpec} */
 export function whoWidget(ctx) {
-  const team = () => leadingTeam(settingsOf(ctx)?.engine);
   const model = () => String(flat(ctx, "model.name") || ctx.subagents?.sessionModel() || "").replace(/^agent\//, "");
-  const engineWords = () => {
-    const t = team();
-    return t ? `${t.name} team` : coderName(ctx) || engineOf(ctx).name;
-  };
+  const engineWords = () => coderName(ctx) || engineOf(ctx).name;
   return {
     id: "who",
     label: "Who runs this chat",
     icon: "bot",
     state: engineWords,
     sheet: () => ctx.openSetup?.("who"),
-    tileTrail: (mk) => badge(mk, fromWords(settingsOf(ctx), ["model.name", "engine.mode", "engine.team"])),
+    tileTrail: (mk) => badge(mk, fromWords(settingsOf(ctx), ["model.name"])),
     tile: (mk) => {
-      const t = team();
       const c = coder(ctx);
       const m = model();
       // Memory where it works in the chat; where Memory settings leave the chat out, why (the server's words, D4).
       const out = settingsOf(ctx)?.engine?.leftOut || null;
       const left = out ? ` Memory leaves this chat out: ${out}.` : "";
-      const lineWords = t
-        ? `Its lead plans and its workers do the work${t.problem ? ` — it cannot lead now: ${t.problem}` : ""}.`
-        : c
+      const lineWords = c
           ? `Over the ACP bridge${c.label ? `, on its account “${c.label}”` : ""}. Filament adds ${out ? "" : "memory, "}agents, pictures and artifacts.${left}`
           : `Filament runs the turns: its tools, ${out ? "" : "memory, "}sub-agents and the compaction line.${left}`;
       return [
         mk("div", { class: "ov-who" }, mk("b", { class: "ov-who-name" }, engineWords()), m ? mk("span", { class: "ov-quiet" }, prettyModel(m)) : null),
         mk("p", { class: "ov-line" }, lineWords),
-        mk("div", { class: "ov-acts" },
-          t ? link(mk, "Back to your agent…", () => ctx.team?.back()) : ctx.team?.on?.() === false ? null : link(mk, "Hand it to a team…", () => ctx.team?.open()),
-          c ? link(mk, "Switch account…", () => ctx.showWidget?.("account")) : null),
+        c ? mk("div", { class: "ov-acts" }, link(mk, "Switch account…", () => ctx.showWidget?.("account"))) : null,
       ];
     },
   };
@@ -223,36 +211,34 @@ const PERMISSIONS = Object.freeze({
 
 /**
  * The tool families the loop offers this chat (TOOL_GROUPS), each on unless every one of its tools is switched off —
- * the web's ride on their own switches, and so does the browser (`browser`, off unless said). `teams` false: Settings ›
- * Experimental's Teams switch is off, and the team tool's family is none of them.
+ * the web's ride on their own switches, and so does the browser (`browser`, off unless said).
  * @param {any} tools  `loop.tools` as it resolves @param {{ fetch: boolean, search: boolean, browser?: boolean }} web
- * @param {boolean} [teams]
  */
-export function toolFamilies(tools, web, teams = true) {
+export function toolFamilies(tools, web) {
   const off = (/** @type {string} */ n) => (n === "web_fetch" ? !web.fetch : n === "web_search" ? !web.search : n === "browser" ? !web.browser : tools?.[n] === false);
-  return TOOL_GROUPS.filter((g) => teams || !g.names.includes("team")).map((g) => ({ label: g.label, on: g.names.some((n) => !off(n)) }));
+  return TOOL_GROUPS.map((g) => ({ label: g.label, on: g.names.some((n) => !off(n)) }));
 }
 
 /** @param {WidgetContext} ctx @returns {WidgetSpec} */
 export function mayWidget(ctx) {
   const permId = () => (Object.hasOwn(PERMISSIONS, String(flat(ctx, "loop.permissions"))) ? String(flat(ctx, "loop.permissions")) : "edit");
   const perm = () => PERMISSIONS[/** @type {keyof typeof PERMISSIONS} */ (permId())];
-  /** While a team that changes no file is in charge the chat only reads, whatever the row says: the fact, in a few words. */
+  /** While something holds the chat to reading, whatever the row says: the fact, in a few words, as the mode chip says it. */
   const held = () => {
-    const t = readingTeam(settingsOf(ctx)?.engine);
-    return t ? readsOnlyLine(t.name) : "";
+    const r = ctx.reading?.();
+    return !r ? "" : r.kind === "pinned" ? "only reads: it started read-only in a folder it shares" : `only reads while ${r.name} is its orchestrator`;
   };
   return {
     id: "may",
     label: "What it may do",
     icon: "shieldCheck",
     state: () => [perm().words, held()].filter(Boolean).join(" · "),
-    sheet: () => ctx.openSetup?.("may"),
     tileSub: held,
+    sheet: () => ctx.openSetup?.("may"),
     tile: (mk) => {
       const p = perm();
       const tools = flat(ctx, "loop.tools");
-      const families = toolFamilies(tools, { fetch: flat(ctx, "plugins.web.fetch") !== false, search: flat(ctx, "plugins.web.search") !== false, browser: flat(ctx, "plugins.browser") === true }, ctx.team?.on?.() !== false);
+      const families = toolFamilies(tools, { fetch: flat(ctx, "plugins.web.fetch") !== false, search: flat(ctx, "plugins.web.search") !== false, browser: flat(ctx, "plugins.browser") === true });
       const c = coderName(ctx);
       const mcp = Array.isArray(flat(ctx, "plugins.mcp")) ? flat(ctx, "plugins.mcp").length : 0;
       const shaped = !c;

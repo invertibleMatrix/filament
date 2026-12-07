@@ -1215,7 +1215,11 @@ async function handle(m) {
       }
       setTimeout(async () => {
         await heardThem();
-        if (!last || s.agyAt !== m.id) return;
+        if (!last) {
+          if (s.agyBg) notify(sessionId, { sessionUpdate: "usage_update", used: 16000, size: 1000000 });
+          return;
+        }
+        if (s.agyAt !== m.id) return;
         // `~agymcp <server>_<tool>` in its words: its model calls that tool on them, as a `~agymcp` turn does — refused
         // at its ask, the turn ends there, no hook of its end running.
         const mcp = /~agymcp\s+(\S+)/.exec(words);
@@ -1811,7 +1815,9 @@ async function handle(m) {
     // `~hooked`: Claude's turn POSTs the HTTP hooks its session's settings give (`settings.hooks`, the hook door), each
     // event's payload as Claude Code posts it — the prompt's, before and after one Bash call, the turn's end — and
     // FAKE_ACP_CALLS records each answer (`hook`: its event, status and body; `url: null` where the settings give none).
+    // `~hooked mcp__<server>__<tool>` names that tool in the hooks before and after the call in place of Bash.
     if (/~hooked\b/i.test(text) && claude) {
+      const hookedTool = /~hooked\s+(mcp__\S+)/i.exec(text)?.[1] || "Bash";
       /** @param {string} event @param {any} payload */
       const hook = async (event, payload) => {
         const url = s.hooks?.[event]?.[0]?.hooks?.[0]?.url;
@@ -1824,10 +1830,10 @@ async function handle(m) {
         }
       };
       await hook("UserPromptSubmit", { prompt: text });
-      await hook("PreToolUse", { tool_name: "Bash", tool_input: { command: "echo hi" }, tool_use_id: "hk_b1" });
+      await hook("PreToolUse", { tool_name: hookedTool, tool_input: { command: "echo hi" }, tool_use_id: "hk_b1" });
       notify(sessionId, { sessionUpdate: "tool_call", toolCallId: "hk_b1", title: "`echo hi`", kind: "execute", status: "pending", rawInput: { command: "echo hi" }, ...named("Bash") });
       notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: "hk_b1", status: "completed", ...named("Bash") });
-      await hook("PostToolUse", { tool_name: "Bash", tool_input: { command: "echo hi" }, tool_response: { stdout: "hi" }, tool_use_id: "hk_b1" });
+      await hook("PostToolUse", { tool_name: hookedTool, tool_input: { command: "echo hi" }, tool_response: { stdout: "hi" }, tool_use_id: "hk_b1" });
       say(sessionId, "agent_message_chunk", "Hooked.", "hk1");
       await hook("Stop", { stop_hook_active: false });
       raw({ type: "result", subtype: "success", num_turns: 2 });
@@ -3168,6 +3174,51 @@ async function handle(m) {
     }
     // `~agyquota`: the prompt fails as agy 1.5 words its plan's quota used up.
     if (agySteers && /~agyquota\b/i.test(text)) return write({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Internal error", data: { details: "RESOURCE_EXHAUSTED (code 429): Individual quota reached. Resets in 2h10m40s." } } });
+    // `~agybg`: mimics agy 1.5 backgrounding a shell command (`status: "in_progress"`, never ending) and then
+    // finishing the next model call (`text` + `usage_update`) silently while holding `s.agyAt` open (no PreInvocation
+    // or Stop fires, yet a `session/prompt` sent meanwhile takes over via `s.agyAt`). With `~call <tool> <json>`,
+    // also calls a Filament MCP tool before going silent. With `~slowgen <ms>`, emits text and pauses `<ms>` before
+    // `usage_update` + `write_file` (long tool-arg generation, never idle). With `~aftertext <ms>`, emits a trailing
+    // text chunk `<ms>` after `usage_update`.
+    if (agySteers && /~agybg\b/i.test(text)) {
+      s.agyBg = true;
+      const cmd = { CommandLine: "rg foo src/", WaitMsBeforeAsync: 5000, toolSummary: "Search sources" };
+      notify(sessionId, { sessionUpdate: "usage_update", used: 12000, size: 1000000 });
+      notify(sessionId, { sessionUpdate: "tool_call", toolCallId: "call_bg1", name: "run_command", kind: "execute", title: "rg foo src/", status: "in_progress", rawInput: cmd });
+      const callMatch = /~call\s+(\S+)\s+(\{.*\})/.exec(text);
+      if (callMatch) {
+        await agyStepped();
+        const args = JSON.parse(callMatch[2]);
+        notify(sessionId, { sessionUpdate: "usage_update", used: 14000, size: 1000000 });
+        notify(sessionId, { sessionUpdate: "tool_call", toolCallId: "call_bg_mcp1", name: `mcp_filament_${callMatch[1]}`, title: `Run mcp_filament_${callMatch[1]}`, kind: "other", status: "in_progress", rawInput: { ...args, toolSummary: `Use ${callMatch[1]}` } });
+        const r = await askFilament(s, callMatch[1], args);
+        notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: "call_bg_mcp1", status: r.error || r.result?.isError ? "failed" : "completed" });
+      }
+      const slow = /~slowgen\s+(\d+)/i.exec(text);
+      if (slow) {
+        await agyStepped();
+        agySays(sessionId, "writing large file… ");
+        await new Promise((r) => setTimeout(r, Number(slow[1])));
+        notify(sessionId, { sessionUpdate: "usage_update", used: 18000, size: 1000000 });
+        notify(sessionId, { sessionUpdate: "tool_call", toolCallId: "call_bg_write1", name: "write_file", kind: "edit", title: "Write big.txt", status: "in_progress", rawInput: { Path: "big.txt", Content: "ok" } });
+        notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: "call_bg_write1", status: "completed" });
+        await agyStepped();
+        agySays(sessionId, "slowgen: done");
+        await agyEnds(m, { stopReason: "end_turn", usage: agySpent(200, 20) });
+        return;
+      }
+      await agyStepped();
+      agySays(sessionId, "waiting silently… ");
+      notify(sessionId, { sessionUpdate: "usage_update", used: 15000, size: 1000000 });
+      s.agyAt = m.id;
+      const afterText = /~aftertext\s+(\d+)/i.exec(text);
+      if (afterText) {
+        setTimeout(() => {
+          if (s.agyAt === m.id) agySays(sessionId, "still waiting… ");
+        }, Number(afterText[1]));
+      }
+      return;
+    }
     if (agySteers && /~agysteer\b/i.test(text)) {
       agySays(sessionId, "working… ");
       s.agyAt = m.id;

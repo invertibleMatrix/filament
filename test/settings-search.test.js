@@ -20,7 +20,6 @@ import { renderConnect } from "../src/ui/harness/settings/connect.js";
 import { renderMemoryEngine } from "../src/ui/harness/settings/memory-engine.js";
 import { renderExperimental } from "../src/ui/harness/settings/experimental.js";
 import { mountContext } from "../src/ui/harness/settings/context.js";
-import "./helpers/teams-on-page.js";
 
 const read = (/** @type {string} */ p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 const settle = async () => {
@@ -230,7 +229,6 @@ const THINGS = {
   ] },
   agents: { entries: [{ id: "claude-code", name: "Claude Code" }, { id: "codex", name: "Codex" }] },
   saved: { saved: [{ tag: "pm", name: "PM", goodFor: "plans and priorities" }], shipped: [{ tag: "review", name: "Reviewer", goodFor: "" }] },
-  teams: { saved: [], shipped: [{ key: "build", name: "Build team" }] },
 };
 
 describe("a query (HS-D69)", () => {
@@ -266,16 +264,12 @@ describe("a query (HS-D69)", () => {
   });
 
   // (fails before: yes — the owner's 10-20 two tabs: an agent's result opened the page wherever it stood; U13: one page,
-  // a team and the lists each where it stands on it)
-  test("your things by their names and words: an MCP server by its header's name, an agent by its tag, a team — a team at the teams, a model's agents at once at its provider", () => {
+  // the lists each where it stands on it)
+  test("your things by their names and words: an MCP server by its header's name, an agent by its tag, a model's agents at once at its provider", () => {
     const hits = thingHits(THINGS);
     assert.deepEqual(findHits(hits, "authorization").map((x) => x.label), ["linear"]);
     assert.deepEqual(findHits(hits, "@pm").map((x) => [x.label, x.go]), [["PM", { section: "saved-agents", start: "agents", selector: '[data-tag="pm"]' }]]);
-    assert.deepEqual(findHits(hits, "build").map((x) => x.go), [], "Settings › Experimental's Teams switch off, as it ships: no team is found");
     assert.deepEqual(findHits(hits, "@pm").map((x) => x.where), ["Library › Agents"]);
-    const teamsOn = thingHits({ ...THINGS, state: { config: { experimental: { teams: true } } } });
-    assert.deepEqual(findHits(teamsOn, "build").map((x) => x.go), [{ section: "saved-agents", start: "groups", selector: '[data-key="build"]' }]);
-    assert.deepEqual(findHits(teamsOn, "@pm").map((x) => x.where), ["Library › Agents and teams"]);
     // (fails before: yes — the owner's word of 11-05: Library's Models for agents is gone; a model's limit is set on its
     // row, under its provider or its coding agent) "Agents at once" finds the two pages that set it.
     const rows = staticHits(SECTIONS, DESCRIPTIONS, ROWS);

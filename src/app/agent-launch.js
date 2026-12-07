@@ -73,7 +73,7 @@ export const LAUNCH_GONE = "Filament's agent tool is gone from this session for 
  */
 export function createLaunchTurn({ registry, door, chainId, emit, note, mailbox, reach = () => null, handOver = async () => {}, wrote = () => {}, signal, stopSignal, callOf = async () => null, batchOf = async () => null, opens = () => false, onTask = null, ownWork = null }) {
   // Its wait waits for the chat's background commands too (the gap of 11-10).
-  const box = createAgentInbox({ door, emit, note, mailbox, reach, handOver, wrote, signal: AbortSignal.any([signal, stopSignal]), reader: "the agent", opens, onTask, commands: waitedCommands(chainId) });
+  const box = createAgentInbox({ door, emit, note, mailbox, reach, handOver, wrote, signal: AbortSignal.any([signal, stopSignal]), reader: "the agent", opens, onTask, commands: waitedCommands(chainId), watch: () => door.subagents.watch?.({ timedOut: true }) || "" });
   let n = 0;
   /** What the launches whose report was their call's answer spent. */
   let spent = 0;

@@ -1,13 +1,14 @@
 // @ts-check
-// HarnessV4_Tasks E15 step 2: /api/agents over the live app — the five leads that ship and yours; a save, a copy, an
-// edit and a delete, each in the op log and said on the feed; every refusal in the store's words with its status; and
-// agents.json in the data folder, read back by the next start. Step 3: a deleted agent leaves the list of whom a
-// session's main agent may ask (agents-may-ask.test.js has the list's own routes).
+// HarnessV4_Tasks E15 step 2: /api/agents over the live app — the agents and orchestrators that ship, and yours; a
+// save, a copy, an edit and a delete, each in the op log and said on the feed; every refusal in the store's words with
+// its status; and agents.json in the data folder, read back by the next start. Step 3: a deleted agent leaves the list
+// of whom a session's main agent may ask (agents-may-ask.test.js has the list's own routes).
 import { describe, test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fakeUpstream, anthropicReply, startApp } from "./helpers/app.js";
+import { PRESS_HEADER, setPressKey } from "../src/http/guards.js";
 
 const THINKS = "You think as someone who wants to break in: where would you start?";
 
@@ -40,16 +41,15 @@ describe("/api/agents", () => {
     assert.equal(first.status, 200);
     // (fails before: yes — OA1: a card had a kind, the API listed the two, and PM, Designer and Engineer read only;
     // "Teams, improved and kept" of 11-03: twenty cards, Product's, Builder's and Reviewer's work spread over nine more)
-    assert.deepEqual(first.json.shipped.map((/** @type {any} */ c) => [c.tag, c.name, c.may, c.partOf, c.model]), [
-      ["product", "Product", "edit", null, null],
+    // (fails before: yes — the plan's p8: the Leads of Builders and BugHunters shipped, each part of its team)
+    assert.deepEqual(first.json.shipped.map((/** @type {any} */ c) => [c.tag, c.name, c.may, c.meta, c.model]), [
+      ["product", "Product", "edit", false, null],
       // (fails before: yes — HarnessV4_ShippedAgents_Plan SA5: End user read only)
-      ["enduser", "End user", "copy", null, null],
-      // The plan's p6: the four build teams' Leads are one, Builders'.
-      ["buildlead", "Builders", "read", "builders", null],
-      // The plan's p6: the Bug Hunter's and the Verifier's Leads are one, BugHunters'.
-      ["huntlead", "BugHunters", "read", "bughunters", null],
-      ["builder", "Builder", "edit", null, null],
-      ["reviewer", "Reviewer", "read", null, null],
+      ["enduser", "End user", "copy", false, null],
+      ["builder", "Builder", "edit", false, null],
+      ["reviewer", "Reviewer", "read", false, null],
+      ["orchestrator", "Orchestrator", "edit", true, null],
+      ["bughunter", "Bug Hunter", "read", true, null],
     ]);
     assert.deepEqual(
       [first.json.saved, "kinds" in first.json, first.json.may, first.json.views, first.json.changes, first.json.limits],
@@ -76,31 +76,17 @@ describe("/api/agents", () => {
     for (const title of ["agent `@security` created", "agent `@pm2` created (a copy of `@product`)", "agent `@security` edited", "agent `@pm2` deleted"]) assert.ok(ops.includes(title), `${title}\n${ops.join("\n")}`);
 
     const file = join(shim.dataDir, "agents.json");
-    assert.ok(existsSync(file), "saved beside teams.json, in the data folder");
+    assert.ok(existsSync(file), "saved in the data folder");
     assert.deepEqual(Object.keys(JSON.parse(readFileSync(file, "utf8")).agents), ["security"]);
   });
 
   // (fails before: yes — the list said nothing of who uses a card, and a card's model was checked at its launch alone)
-  test("each card says who uses it — the teams it leads or is a member of, the starts that launch it — and a model that cannot run an agent is said before a launch", async () => {
+  test("each card says who uses it — the starts that launch it — and a model that cannot run an agent is said before a launch", async () => {
     const { usedBy } = (await call("GET", "/agents")).json;
-    assert.deepEqual(Object.keys(usedBy).sort(), ["builder", "buildlead", "huntlead", "reviewer"], "a lead written to give a view leads no team and is behind no start");
-    // (fails before: yes — HarnessV4_Tasks E15 step 6, case 38: a team's lead was no card, so no card said it leads one)
-    assert.deepEqual([usedBy.buildlead, usedBy.huntlead.teams], [{ teams: [{ key: "builders", name: "Builders", as: "lead", words: false }], starts: [] }, [{ key: "bughunters", name: "BugHunters", as: "lead", words: false }]]);
-    const listed = (await call("GET", "/teams")).json;
-    // BugHunters finds and checks with workers of its own (team_v2_plan §5.6, the plan's p6): the team that takes the
-    // work over sits on their crew's cards — Builder and Reviewer, each seated twice ("Teams, improved and kept" of 11-03).
-    const apart = ["bughunters"];
-    const teams = [...listed.shipped, ...listed.saved].filter((/** @type {any} */ t) => !apart.includes(t.key)).map((/** @type {any} */ t) => t.name);
-    assert.ok(teams.length >= 1, JSON.stringify(teams));
-    assert.deepEqual(usedBy.builder.teams.map((/** @type {any} */ t) => t.name), teams, "builder: a member of every team that takes the work over");
-    assert.deepEqual(usedBy.reviewer.teams.map((/** @type {any} */ t) => t.name), [...teams, "BugHunters"], "reviewer: of every team — BugHunters' Hunter and Checker are its seats");
-    assert.deepEqual(
-      ["huntlead"].map((tag) => usedBy[tag].teams.map((/** @type {any} */ t) => [t.name, t.as])),
-      [[["BugHunters", "lead"]]],
-    );
-    assert.ok(usedBy.reviewer.teams.every((/** @type {any} */ t) => t.as === "member" && typeof t.words === "boolean" && typeof t.key === "string"));
+    // (the plan's p8: the teams a card led or sat in went with Teams)
+    assert.deepEqual(Object.keys(usedBy).sort(), ["builder", "reviewer"], "only a card a start launches is used by one");
     // (fails before: yes — a stamp that only fed the Library's groups, gone with them on the owner's word of 10-24: "I liked the previous design better where everything was just an Agent and Teams just
-    // referenced those agents") A card says nothing of its seats: usedBy says which teams use it.
+    // referenced those agents") A card says nothing of its seats.
     assert.equal((await call("GET", "/agents")).json.shipped.some((/** @type {any} */ c) => "seated" in c), false);
     assert.deepEqual([usedBy.builder.starts, usedBy.reviewer.starts], [[{ id: "job", name: "Try it in a copy" }], [{ id: "ask", name: "Ask" }, { id: "review", name: "Review my last change" }, { id: "catchup", name: "Catch me up" }]]);
     // The editor asks as a model is picked; the list says it of every card that names one.
@@ -109,7 +95,7 @@ describe("/api/agents", () => {
     assert.deepEqual([lost.model, typeof lost.problem, /nowhere-9|no route|route/i.test(String(lost.problem))], ["nowhere-9", "string", true], String(lost.problem));
     assert.deepEqual((await call("GET", "/subagents/model-problem")).json, { model: "", problem: null });
     const made = await call("POST", "/agents", { tag: "translator", name: "Translator", goodFor: "Puts strings into German", may: "copy", model: "nowhere-9" });
-    assert.deepEqual([made.status, made.json.agent.partOf, made.json.agent.may, made.json.agent.thinks], [200, null, "copy", ""], "a model that fails now is said, never refused: it may run tomorrow");
+    assert.deepEqual([made.status, made.json.agent.may, made.json.agent.thinks], [200, "copy", ""], "a model that fails now is said, never refused: it may run tomorrow");
     assert.deepEqual((await call("GET", "/agents")).json.problems, { translator: lost.problem });
     assert.equal((await call("DELETE", "/agents/translator")).status, 200);
   });
@@ -162,10 +148,6 @@ describe("/api/agents", () => {
     const auditor = { tag: "auditor", name: "Auditor", goodFor: "What a regulator would ask", thinks: THINKS };
     assert.equal((await call("POST", "/agents", auditor)).status, 200);
     assert.deepEqual((await call("PUT", "/subagents/ask", { tags: ["product", "auditor"] })).json.ask, ["product", "auditor"]);
-    // (fails before: yes — the bug round of 10-23: a team's own Lead went on the list, to be asked by itself)
-    const head = await call("PUT", "/subagents/ask", { tags: ["product", "huntlead"] });
-    assert.equal(head.status, 400);
-    assert.match(head.json.error, /is the `bughunters` team's own Lead: it runs only when that team does — let your agent start the team instead$/);
     try {
       const gone = await call("DELETE", "/agents/auditor");
       assert.deepEqual([gone.status, gone.json.removed, gone.json.ask], [200, "auditor", ["product"]]);
@@ -191,11 +173,89 @@ describe("/api/agents", () => {
     const taken = await call("POST", "/agents", { tag: "product", name: "Mine", goodFor: "x y z", thinks: THINKS });
     assert.deepEqual([taken.status, taken.json.error], [400, "`@product` is taken by Product (shipped) — pick another tag."]);
     const list = await call("POST", "/agents", [1, 2]);
-    assert.deepEqual([list.status, list.json.error], [400, "a JSON object is required: { tag, name, goodFor, thinks?, may? (read | copy | edit), models? [first choice first], sees?, mayRun? [commands], toolsOff? [tools it goes without] }, or { from, tag, … } to copy an agent"]);
+    assert.deepEqual([list.status, list.json.error], [400, "a JSON object is required: { tag, name, goodFor, thinks?, may? (read | copy | edit), models? [first choice first], sees?, mayRun? [commands], toolsOff? [tools it goes without], meta?, workers? }, or { from, tag, … } to copy an agent"]);
     const edit = await call("PUT", "/agents/security", ["words"]);
-    assert.deepEqual([edit.status, edit.json.error], [400, "a JSON object is required: { name?, goodFor?, thinks?, may?, models?, sees?, mayRun?, toolsOff? }, the fields to change — of a shipped agent, each given null is put back as it ships, and { reset: true } puts back all"]);
+    assert.deepEqual([edit.status, edit.json.error], [400, "a JSON object is required: { name?, goodFor?, thinks?, may?, models?, sees?, mayRun?, toolsOff?, meta?, workers? }, the fields to change — of a shipped agent, each given null is put back as it ships, and { reset: true } puts back all"]);
     const r = await fetch(`${shim.url}/api/agents`, { method: "POST", headers: { ...shim.headers, "content-type": "text/plain", origin: shim.url }, body: JSON.stringify({ tag: "sneaky", name: "Sneaky", goodFor: "x y z", thinks: THINKS }) });
     assert.equal(r.status, 415, "a browser's form post is no admin write");
     assert.equal((await call("GET", "/agents")).json.saved.some((/** @type {any} */ c) => c.tag === "sneaky"), false);
+  });
+
+  test("orchestrators: PUT /subagents/ask refuses them, GET /agents reports workerProblems/workerFallbacks, DELETE prunes references, and /v1/models never exposes them", async () => {
+    const refuseAsk = await call("PUT", "/subagents/ask", { tags: ["product", "orchestrator"] });
+    assert.equal(refuseAsk.status, 400);
+    assert.match(refuseAsk.json.error, /is an orchestrator: pick it in the model picker/);
+    assert.equal((await call("POST", "/agents", { tag: "temp-w", name: "Temp W", goodFor: "Temporary worker", thinks: THINKS })).status, 200);
+    try {
+      const set = await call("PUT", "/agents/orchestrator", {
+        workers: {
+          models: ["nowhere-default", "m-1"],
+          byCard: { reviewer: [{ model: "nowhere-rev" }], "temp-w": [{ model: "nowhere-temp" }, { model: "" }] },
+          ask: ["temp-w", "product"],
+          parallelize: true,
+        },
+      });
+      assert.equal(set.status, 200, JSON.stringify(set.json));
+      const listed = await call("GET", "/agents");
+      assert.equal(listed.json.workerFallbacks.orchestrator.default.model, "m-1");
+      assert.equal(listed.json.workerFallbacks.orchestrator.byCard["temp-w"].model, "");
+      assert.match(String(listed.json.workerProblems.orchestrator.byCard.reviewer), /nowhere-rev|no route|route/i);
+      // Deleting temp-w prunes it from the shipped orchestrator override and returns updated shipped list.
+      const gone = await call("DELETE", "/agents/temp-w");
+      assert.equal(gone.status, 200, JSON.stringify(gone.json));
+      const updatedOrch = gone.json.shipped.find((/** @type {any} */ c) => c.tag === "orchestrator");
+      assert.deepEqual(updatedOrch.workers.ask, ["product"]);
+      assert.equal("temp-w" in updatedOrch.workers.byCard, false);
+      // /v1/models must NEVER expose orchestrators.
+      const v1 = await (await fetch(`${shim.url}/v1/models`)).json();
+      const ids = (v1.data || []).map((/** @type {any} */ m) => m.id);
+      assert.equal(ids.includes("orchestrator"), false, JSON.stringify(ids));
+      assert.equal(ids.includes("bughunter"), false, JSON.stringify(ids));
+
+      // Turning a card in subagents.ask into an orchestrator prunes it from subagents.ask automatically.
+      assert.equal((await call("POST", "/agents", { tag: "flip-me", name: "Flip Me", goodFor: "Turns into orchestrator", thinks: THINKS })).status, 200);
+      assert.deepEqual((await call("PUT", "/subagents/ask", { tags: ["product", "flip-me"] })).json.ask, ["product", "flip-me"]);
+      const flipped = await call("PUT", "/agents/flip-me", { meta: true });
+      assert.equal(flipped.status, 200, JSON.stringify(flipped.json));
+      assert.deepEqual(flipped.json.ask, ["product"]);
+      assert.deepEqual((await call("GET", "/agents")).json.ask, ["product"]);
+      // Press enforcement: worker ask additions and parallelize: true require a press key when active.
+      const KEY = "press-test-key-orchestrators";
+      const pressCall = async (/** @type {string} */ method, /** @type {string} */ path, /** @type {any} */ body, /** @type {boolean} */ withKey) => {
+        const r = await shim.api(`/api${path}`, { method, ...(body === undefined ? {} : { body }), headers: withKey ? { [PRESS_HEADER]: KEY } : {} });
+        return { status: r.status, json: await r.json() };
+      };
+      setPressKey(KEY);
+      try {
+        assert.equal((await pressCall("POST", "/agents", { tag: "p-orch", name: "P Orch", goodFor: "Press check", meta: true, workers: { parallelize: true } }, false)).status, 403);
+        assert.equal((await pressCall("POST", "/agents", { tag: "p-orch", name: "P Orch", goodFor: "Press check", meta: true, workers: { ask: ["product"] } }, false)).status, 403);
+        assert.equal((await pressCall("POST", "/agents", { tag: "p-copy", name: "P Copy", from: "orchestrator" }, false)).status, 403, "copying parallelize: true requires press");
+        // Narrowing (parallelize: false, no ask) needs no press.
+        assert.equal((await pressCall("PUT", "/agents/orchestrator", { workers: { parallelize: false } }, false)).status, 200);
+        // Turning parallelize back on (directly or via reset) requires press.
+        assert.equal((await pressCall("PUT", "/agents/orchestrator", { workers: { parallelize: true } }, false)).status, 403);
+        assert.equal((await pressCall("PUT", "/agents/orchestrator", { reset: true }, false)).status, 403);
+        assert.equal((await pressCall("PUT", "/agents/orchestrator", { reset: true }, true)).status, 200);
+        // (fails before: yes — the review of p9: a copy that named some of its workers' fields kept its source's parallel
+        // workers and list unpressed; an orchestrator taken from a list of its own back to the chat's, unpressed)
+        assert.equal((await pressCall("POST", "/agents", { tag: "p-part", name: "P Part", from: "orchestrator", workers: { models: ["m1"] } }, false)).status, 403, "the source's parallel workers ride with a partial workers");
+        assert.equal((await pressCall("POST", "/agents", { tag: "p-part", name: "P Part", from: "orchestrator", workers: { models: ["m1"], parallelize: false } }, false)).status, 200, "said off: no press");
+        assert.equal((await pressCall("PUT", "/agents/p-part", { workers: { ask: [] } }, false)).status, 200, "narrowed to nobody: no press");
+        assert.equal((await pressCall("PUT", "/agents/p-part", { workers: { ask: null } }, false)).status, 403, "back to the chat's list");
+        assert.equal((await pressCall("PUT", "/agents/p-part", { workers: { ask: null } }, true)).status, 200);
+        // (fails before: yes — the review of the p8/p9 fixes: its workers put back whole took it to the chat's list unpressed;
+        // made a worker agent again, it asks nobody, and that needs none)
+        assert.equal((await pressCall("PUT", "/agents/p-part", { workers: { ask: [] } }, false)).status, 200);
+        assert.equal((await pressCall("PUT", "/agents/p-part", { workers: null }, false)).status, 403, "its workers put back: back to the chat's list");
+        assert.equal((await pressCall("PUT", "/agents/p-part", { meta: false, workers: null }, false)).status, 200, "a worker agent again");
+        assert.equal((await pressCall("DELETE", "/agents/p-part", undefined, false)).status, 200);
+      } finally {
+        setPressKey(null);
+      }
+      await call("DELETE", "/agents/flip-me");
+      await call("PUT", "/subagents/ask", { tags: [] });
+    } finally {
+      await call("PUT", "/agents/orchestrator", { reset: true });
+    }
   });
 });

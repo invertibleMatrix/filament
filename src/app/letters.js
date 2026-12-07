@@ -68,7 +68,7 @@ const LETTER_ID = /^lt_[0-9a-f]{8,32}$/;
  */
 /**
  * A sub-agent as letters reads it: the registry's view (subagents.js `get`).
- * @typedef {{ id: string, chainId: string, status: string, description: string, team: { role: string } | null }} AgentSeen
+ * @typedef {{ id: string, chainId: string, status: string, description: string }} AgentSeen
  */
 /**
  * What the envelope tool asks of letters: a letter (`to`, `subject`, `text`, `reply`, and a sub-agent's `wait`) or an
@@ -195,11 +195,17 @@ export function createLetters(deps) {
       },
       ["letters"],
     );
-  /** @param {string} id @returns {{ title: string } | null} */
+  /** A chat by its id: its name, and whether it is kept to read (`keptWords`). @param {string} id @returns {{ title: string, kept: boolean } | null} */
   const chainOf = (id) => {
     const c = deps.archive()?.getChain?.(id);
-    return c ? { title: nameOf(c) } : null;
+    return c ? { title: nameOf(c), kept: c.kind === "team" } : null;
   };
+  /**
+   * Why a letter to a chat reaches no agent, or null: a team's own chat of an older Filament is kept to read and runs no
+   * turn (core/legacy-teams.js `PAST_TEAM_WORDS`), so nothing would wake it with the letter.
+   * @param {string} to @param {{ title: string, kept: boolean }} target
+   */
+  const keptWords = (to, target) => (target.kept ? `Not sent: ${chatWords(to, target.title)} was a team's own chat, kept to read since Teams became orchestrators: it runs no turn, so no letter reaches an agent there.` : null);
   /** A letter that waits for a reply, kept on its chat's record: the newest KEPT. @param {LetterRecord} r @param {string} id @param {Ask} a */
   const keepAsk = (r, id, a) => {
     r.asks[id] = a;
@@ -417,10 +423,10 @@ export function createLetters(deps) {
           ? "Its agent was at rest, and its chat takes letters whole: Filament wakes it with the letter."
           : "That chat has had no turn yet: nothing wakes it, and its agent finds the letter once its person first writes there.";
 
-  /** A sub-agent in a letter's words: `sub-agent sa_1 ("Audit")`, a team's worker by its role. @param {AgentSeen} sa */
-  const agentWords = (sa) => `${sa.team ? sa.team.role : "sub-agent"} ${sa.id}${sa.description ? ` ("${sa.description}")` : ""}`;
-  /** The agent that launched a sub-agent, as the sub-agent is told of it. @param {AgentSeen} sa */
-  const leadWords = (sa) => (sa.team ? "your team's lead" : "the main agent");
+  /** A sub-agent in a letter's words: `sub-agent sa_1 ("Audit")`. @param {AgentSeen} sa */
+  const agentWords = (sa) => `sub-agent ${sa.id}${sa.description ? ` ("${sa.description}")` : ""}`;
+  /** The agent that launched a sub-agent, as the sub-agent is told of it. */
+  const LAUNCHER = "the main agent";
   /** Whether a letter asks for a reply: true, or the words "true". @param {LetterInput} input */
   const replyOf = (input) => input.reply === true || String(input.reply).trim().toLowerCase() === "true";
   /** A letter's or a reply's words past the most a letter holds, said so; else "". @param {string} body @param {string} what */
@@ -471,8 +477,8 @@ export function createLetters(deps) {
     const id = newId();
     const reply = replyOf(input);
     const footer = reply
-      ? `[Filament: letter ${id}, "${w.subject}", from ${leadWords(sa)}. It asks for a reply: once you have one, send it with Filament's envelope tool — answer: "${id}", text: your reply.]`
-      : `[Filament: letter ${id}, "${w.subject}", from ${leadWords(sa)}. It asks for no reply.]`;
+      ? `[Filament: letter ${id}, "${w.subject}", from ${LAUNCHER}. It asks for a reply: once you have one, send it with Filament's envelope tool — answer: "${id}", text: your reply.]`
+      : `[Filament: letter ${id}, "${w.subject}", from ${LAUNCHER}. It asks for no reply.]`;
     const m = toRun(chainId, sa, `${w.body}\n\n${footer}`);
     if (!m.ok) return { ok: false, text: `Not sent: ${m.error}.` };
     update(chainId, (r) => {
@@ -488,7 +494,7 @@ export function createLetters(deps) {
    * @param {string} chainId @param {AgentSeen} sa @param {string} text
    * @returns {{ ok: true, asking?: string | null, ask?: number | null, lead?: boolean } | { ok: false, error: string }}
    */
-  const toRun = (chainId, sa, text) => deps.registry()?.message?.(sa.id, { chainId, text, from: sa.team ? "lead" : "agent" }) ?? { ok: false, error: "Filament is stopping" };
+  const toRun = (chainId, sa, text) => deps.registry()?.message?.(sa.id, { chainId, text, from: "agent" }) ?? { ok: false, error: "Filament is stopping" };
   /**
    * When a sub-agent reads what went into its run: at its next step, or after the answer its call waits for.
    * @param {{ asking?: string | null, ask?: number | null, lead?: boolean }} m @param {string} what
@@ -534,13 +540,13 @@ export function createLetters(deps) {
         ? `[Filament: letter ${id}, from your ${agentWords(sa)}. It asks for a reply: once you have one, send it with Filament's envelope tool — answer: "${id}", text: your reply. Your reply reaches it whole at its next step, while it works.]`
         : `[Filament: letter ${id}, from your ${agentWords(sa)}. It asks for no reply.]`;
     const at = deliverToLead(chainId, sa, { id, subject: w.subject, text: `${w.body}\n\n${footer}` });
-    if (!at) return { ok: false, text: `Not sent: Filament is stopping, and ${leadWords(sa)} takes no letter now.` };
+    if (!at) return { ok: false, text: `Not sent: Filament is stopping, and ${LAUNCHER} takes no letter now.` };
     update(chainId, (r) => {
       r.alone += 1;
       if (reply) keepAsk(r, id, { from: chainId, subject: w.subject, at: now(), by: sa.id });
     });
     log("info", `letters: sub-agent ${sa.id} wrote letter ${id} to chat ${chainId}'s agent${seconds ? `, waiting up to ${seconds} s for a reply` : reply ? ", asking for a reply" : ""} (${at})`);
-    const lead = leadWords(sa);
+    const lead = LAUNCHER;
     const sent = { id, to: "lead", title: lead, subject: w.subject, reply };
     if (seconds) {
       /** @type {(text: string) => void} */
@@ -583,6 +589,8 @@ export function createLetters(deps) {
     if (to === from) return { ok: false, text: "Not sent: that is this chat." };
     const target = chainOf(to);
     if (!target) return { ok: false, text: `Not sent: there is no chat ${to}.` };
+    const kept = keptWords(to, target);
+    if (kept) return { ok: false, text: kept };
     const w = lettered(input);
     if (w.error !== undefined) return { ok: false, text: w.error };
     const { subject, body } = w;
@@ -634,10 +642,10 @@ export function createLetters(deps) {
       const writer = agent ? agentOf(from, agent) : null;
       if (writer) {
         const at = deliverToLead(from, writer, { id: newId(), subject, text: signed(`your ${agentWords(writer)}`) });
-        if (!at) return { ok: false, text: `Not sent: Filament is stopping, and ${leadWords(writer)} takes no letter now.` };
+        if (!at) return { ok: false, text: `Not sent: Filament is stopping, and ${LAUNCHER} takes no letter now.` };
         answered();
         log("info", `letters: sub-agent ${agent} answered letter ${id} from chat ${from}'s agent (${at})`);
-        return { ok: true, text: `Sent: your reply to letter ${id}, to ${leadWords(writer)}. ${wentLeadWords(at)}`, sent: { id, to: "lead", title: leadWords(writer), subject, reply: false } };
+        return { ok: true, text: `Sent: your reply to letter ${id}, to ${LAUNCHER}. ${wentLeadWords(at)}`, sent: { id, to: "lead", title: LAUNCHER, subject, reply: false } };
       }
       const sa = agent ? null : agentOf(from, asked.by || "");
       if (!sa) return { ok: false, text: `Not sent: the sub-agent that wrote letter ${id} is gone.` };
@@ -646,12 +654,12 @@ export function createLetters(deps) {
       if (take) {
         waiting.delete(id);
         answered();
-        take(signed(leadWords(sa)));
+        take(signed(LAUNCHER));
         log("info", `letters: chat ${from}'s agent answered letter ${id} from its sub-agent ${sa.id}, which waited for it`);
         return { ok: true, text: `Sent: your reply to letter ${id}, to ${agentWords(sa)}: it waited for it, and reads it now.`, sent: { id, to: sa.id, title: sa.description || sa.id, subject, reply: false } };
       }
       if (sa.status !== "running") return { ok: false, text: `Not sent: ${agentWords(sa)} has finished, so nothing reaches it now. To tell it more, follow it up with Filament's agent tool, agent_id "${sa.id}".` };
-      const m = toRun(from, sa, signed(leadWords(sa)));
+      const m = toRun(from, sa, signed(LAUNCHER));
       if (!m.ok) return { ok: false, text: `Not sent: ${m.error}.` };
       answered();
       log("info", `letters: chat ${from}'s agent answered letter ${id} from its sub-agent ${sa.id}`);
@@ -671,6 +679,8 @@ export function createLetters(deps) {
     }
     const target = chainOf(asked.from);
     if (!target) return { ok: false, text: `Not sent: the chat that wrote letter ${id} is gone.` };
+    const kept = keptWords(asked.from, target);
+    if (kept) return { ok: false, text: kept };
     // A letter of a thread on another machine, by its stand-in: the reply waits on it for that machine, by the id there
     // of the letter it answers, which that machine signs.
     const far = agent ? null : thereOf(asked.from);
@@ -801,6 +811,8 @@ export function createLetters(deps) {
       if (deps.archive()?.threadsOf?.(from)?.from !== to) return { ok: false, text: `Not sent: ${to} is not the chat whose agent started ${from}.` };
       const target = chainOf(to);
       if (!target) return { ok: false, text: `Not sent: there is no chat ${to}.` };
+      const kept = keptWords(to, target);
+      if (kept) return { ok: false, text: kept };
       const id = newId();
       const cut = unnoticed(String(subject).split("\n")[0].trim().slice(0, SUBJECT_CHARS));
       const at = deliver({ id, from, to, subject: cut, text: `${text}\n\n[Filament: letter ${id}, from ${chatWords(from, chainOf(from)?.title || "")}. It asks for no reply.]`, body: text, reply: false });

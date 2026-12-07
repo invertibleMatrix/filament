@@ -344,33 +344,6 @@ describe("the Browser pane", () => {
     }
   });
 
-  // (fails before: yes — the bug hunt of 10-30, LOOP-2: a team's lead's yes, kept for its team's workers alone, was in no
-  // list the developer could read or take back)
-  test("⋯ lists a team's lead's yes with the team it holds for, and Forget takes it back", async () => {
-    const { document, restore } = stubDocument();
-    const fake = fakeApi(stateOf({ sites: ["docs.test"], teamSites: [{ site: "shop.test", team: "Hunters" }] }));
-    const body = document.createElement("div");
-    try {
-      document.body.append(body);
-      renderBrowser(/** @type {any} */ (body), { chat: { chainId: "c1" }, api: fake.api, bridge: null, doc: /** @type {any} */ (document) });
-      await flush();
-      const more = /** @type {any} */ (body.querySelectorAll(".brw-btn").find((/** @type {any} */ b) => String(b.getAttribute("aria-label")).startsWith("The sites it may act on")));
-      more.dispatch("click", { currentTarget: more });
-      const items = /** @type {any[]} */ (document.querySelectorAll(".zc-menu-item"));
-      const team = items.find((r) => /shop\.test/.test(r.textContent));
-      assert.ok(team, items.map((r) => r.textContent).join(" | "));
-      assert.match(team.textContent, /Its lead's yes, for the Hunters team's workers/);
-      assert.ok(items.some((r) => /docs\.test/.test(r.textContent) && /Forget: it asks again/.test(r.textContent)), "the developer's yes as it was");
-      team.dispatch("click");
-      await flush();
-      assert.deepEqual(fake.calls.filter(([, b]) => b?.act === "forbid").map(([, b]) => b), [{ act: "forbid", site: "shop.test" }]);
-    } finally {
-      body.remove();
-      refreshBrowser(/** @type {any} */ (body));
-      restore();
-    }
-  });
-
   test("the chip's sizes are the browser's own", async () => {
     const { SIZES } = await import("../src/core/browser.js");
     const { PAGE_SIZES, sizeChipWords } = await import("../src/ui/harness/panes/browser.js");

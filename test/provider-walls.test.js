@@ -20,7 +20,7 @@ import { toolSetFor } from "../src/app/agent/tools.js";
 import { failureLine, failureParts, worded } from "../src/core/failure.js";
 import { HealthBoard } from "../src/services/health.js";
 import { FAKE_ACP_AGENT, fakeUpstream, startApp } from "./helpers/app.js";
-import { BRIEF, TEAM, leadOf, running, watched } from "./helpers/team.js";
+import { launched, turnOf, watched } from "./helpers/registry.js";
 import { removeDirs, until } from "./helpers/wait.js";
 
 const ZAI_OUT = "Insufficient balance or no resource package. Please recharge.";
@@ -321,15 +321,19 @@ describe("through the front door", () => {
 // The lead hears it
 // ---------------------------------------------------------------------------------------------------
 
-describe("the lead", () => {
+describe("the agent's sub-agents", () => {
   const POOL = [{ model: "zai/glm-5.3-flash", seats: 2 }, { model: "zai-b/glm-5.3-flash", seats: 2 }];
   const HELD = `zai cannot serve now: this account or its key has no balance or plan left to serve it ("${ZAI_OUT}") — until it is recharged or signed in with a key a plan covers; tried again in 15 min, or once a call there succeeds`;
-  /** A team on that pool, and the providers held as the health board would hold them, by why. */
-  const team = () => {
+  /**
+   * The agent's turn over a registry on that pool, and the providers held as the health board would hold them, by why.
+   * `byCard`: this chat's own models for an agent, by its card's tag.
+   * @param {{ byCard?: Record<string, { model: string }[]> | null }} [o]
+   */
+  const agentOn = ({ byCard = null } = {}) => {
     /** @type {Map<string, string>} */
     const held = new Map();
-    const w = watched({ sub: { pool: POOL }, problem: (m) => held.get(m.split("/")[0]) ?? null });
-    return { w, held, l: leadOf(w.registry, w.dir) };
+    const w = watched({ sub: { pool: POOL, ...(byCard ? { byCard } : {}) }, problem: (m) => held.get(m.split("/")[0]) ?? null });
+    return { w, held, t: turnOf(w) };
   };
   /**
    * A run's failure on its provider, as the loop words it.
@@ -344,9 +348,9 @@ describe("the lead", () => {
 
   // (fails before: yes — the owner's plan of 11-05: fallback down the rows; a worker on the pool's first row stopped
   // there, where the pool's next could run)
-  test("a worker that changed nothing goes on down the pool's rows: out on zai, it runs on zai-b, and its lead hears its report", async () => {
-    const { w, held, l } = team();
-    const { id, r } = await running(w, l);
+  test("a sub-agent that changed nothing goes on down the pool's rows: out on zai, it runs on zai-b, and the agent hears its report", async () => {
+    const { w, held, t } = agentOn();
+    const { id, r } = await launched(w, t);
     held.set("zai", HELD);
     r.finish({ status: "failed", report: "", error: "round 3's model call failed", failure: onProvider("out") });
     const next = await w.run(2);
@@ -355,101 +359,100 @@ describe("the lead", () => {
     assert.equal(w.registry.get(id)?.model, "zai-b/glm-5.3-flash", "the pool's next row");
     next.finish({ status: "done", report: "FIXED" });
     await w.registry.settled(id);
-    const said = l.door.inbox.take().map((d) => d.text);
+    const said = t.door.inbox.take().map((d) => d.text);
     assert.ok(said.at(-1)?.includes("FIXED") && !said.some((t) => t.includes("stopped on its provider")), said.join("\n"));
-    l.door.close();
+    t.door.close();
   });
 
-  // (fails before: yes — the lead read "failed (round 3's model call … failed: …)", its brief again and "(no report)",
-  // with no reading of the provider's words and no choices; a follow-up took a seat on zai, and so did the next launch)
-  test("a worker whose provider is out of its allowance, once it changed something: one line — the provider's words, not tried again, the pool's next model; its follow-up is refused, and the next launch takes zai-b", async () => {
-    const { w, held, l } = team();
-    const { id, r } = await running(w, l);
+  // (fails before: yes — a team's lead read "failed (round 3's model call … failed: …)", its brief again and "(no report)",
+  // with no reading of the provider's words and no choices; a follow-up took a seat on zai, and so did the next launch.
+  // The agent reads the same line since Teams went, the plan's p8)
+  test("a sub-agent whose provider is out of its allowance, once it changed something: one line — the provider's words, not tried again, the pool's next model; its follow-up is refused, and the next launch takes zai-b", async () => {
+    const { w, held, t } = agentOn();
+    const { id, r } = await launched(w, t);
     assert.equal(w.registry.get(id)?.model, "zai/glm-5.3-flash", "the pool's first row");
     held.set("zai", HELD);
     edits(w, id);
     r.finish({ status: "failed", report: "", error: "round 3's model call failed", failure: onProvider("out") });
     await w.registry.settled(id);
-    const [d] = l.door.inbox.take();
+    const [d] = t.door.inbox.take();
     assert.equal(
       d.text,
-      `[Filament: your builder ${id} ("Fix the parser") stopped on its provider, not on its task: zai says this account or its key has no balance or plan left to serve it — "${ZAI_OUT}" (HTTP 429). It was not tried again, and the pool skips zai for 15 min. What it changed so far is in your folder. You can launch its brief again as a new builder, which the pool puts on zai-b/glm-5.3-flash now; follow it up with worker once zai serves again, keeping its conversation; or leave it, and tell the developer.]`,
+      `[Filament: your background sub-agent ${id} ("Fix the parser") stopped on its provider, not on its task: zai says this account or its key has no balance or plan left to serve it — "${ZAI_OUT}" (HTTP 429). It was not tried again, and the pool skips zai for 15 min. What it changed so far is in your folder. You can launch its task again as a new sub-agent, which the pool puts on zai-b/glm-5.3-flash now; follow it up with agent once zai serves again, keeping its conversation; or leave it, and tell the developer.]`,
     );
-    const f = await l.tools.worker(l.call({ agent_id: id, prompt: "go on" }));
-    assert.deepEqual([f.ok, f.text], [false, `Nothing sent: builder ${id} runs on zai/glm-5.3-flash, and ${HELD}. Launch its brief again as a new builder, which the pool puts on zai-b/glm-5.3-flash now, or follow it up once it can run.`]);
-    const next = await running(w, l, 2);
+    await assert.rejects(t.call({ agent_id: id, prompt: "go on" }), { message: `sub-agent ${id} runs on zai/glm-5.3-flash, and ${HELD}. Launch its task again as a new sub-agent, which the pool puts on zai-b/glm-5.3-flash now, or follow it up once it can run.` });
+    const next = await launched(w, t, 2);
     assert.equal(w.registry.get(next.id)?.model, "zai-b/glm-5.3-flash", "the pool lends no seat on zai");
     next.r.finish({ status: "done", report: "FIXED" });
     await w.registry.settled(next.id);
-    l.door.close();
+    t.door.close();
   });
 
-  // (fails before: yes — the words named the pool's next model, though a new launch runs on its team's models first)
-  test("a worker whose team names its models: a new launch is said on the team's models, not the pool's (U13-D8)", async () => {
-    const { w, held, l } = team();
-    const own = { ...l, call: (/** @type {any} */ input) => ({ ...l.call(input), team: { ...TEAM, models: ["zai/glm-5.3-flash"] } }) };
-    const { id, r } = await running(w, own);
-    assert.equal(w.registry.get(id)?.model, "zai/glm-5.3-flash", "its team's model");
+  // (fails before: yes — the words named the pool's next model, though a new launch runs on its team's models first;
+  // this chat's own models for a card stand where a team's did since Teams went, the plan's p8)
+  test("a sub-agent whose chat names its card's models: a new launch is said on those models, not the pool's (U13-D8)", async () => {
+    const { w, held, t } = agentOn({ byCard: { builder: [{ model: "zai/glm-5.3-flash" }] } });
+    const { id, r } = await launched(w, t);
+    assert.equal(w.registry.get(id)?.model, "zai/glm-5.3-flash", "this chat's model for it");
     held.set("zai", HELD);
     r.finish({ status: "failed", report: "", error: "round 3's model call failed", failure: onProvider("out") });
     await w.registry.settled(id);
-    const [d] = l.door.inbox.take();
-    assert.match(d.text, /You can launch its brief again once one of its team's models \(zai\/glm-5\.3-flash\) can run/);
-    assert.doesNotMatch(d.text, /zai-b/, "the pool's row is not where its team's worker runs");
-    l.door.close();
+    const [d] = t.door.inbox.take();
+    assert.match(d.text, /You can launch its task again once this chat's models for it \(zai\/glm-5\.3-flash\) can run/);
+    assert.doesNotMatch(d.text, /zai-b/, "the pool's row is not where its card's sub-agent runs");
+    t.door.close();
   });
 
   // (fails before: yes)
   test("an account, a busy and a rate: each its own line — a wall's choices relaunch first, a busy's and a rate's follow up first", async () => {
     /** @param {"busy" | "rate" | "account"} kind @param {Parameters<typeof onProvider>[1]} o */
     const lineOf = async (kind, o) => {
-      const { w, held, l } = team();
-      const { id, r } = await running(w, l);
+      const { w, held, t } = agentOn();
+      const { id, r } = await launched(w, t);
       if (kind === "account") held.set("zai", "zai refuses this account or its key");
       edits(w, id);
       r.finish({ status: "failed", report: "", error: "round 3's model call failed", failure: onProvider(kind, o) });
       await w.registry.settled(id);
-      const [d] = l.door.inbox.take();
-      l.door.close();
+      const [d] = t.door.inbox.take();
+      t.door.close();
       return d.text.replace(id, "sa_1");
     };
     assert.equal(
       await lineOf("account", { said: "invalid x-api-key", status: 401 }),
-      `[Filament: your builder sa_1 ("Fix the parser") stopped on its provider, not on its task: zai refuses this account or its key — "invalid x-api-key" (HTTP 401). It was not tried again, and the pool skips zai until the developer fixes it in Settings. What it changed so far is in your folder. You can launch its brief again as a new builder, which the pool puts on zai-b/glm-5.3-flash now; follow it up with worker once zai serves again, keeping its conversation; or leave it, and tell the developer.]`,
+      `[Filament: your background sub-agent sa_1 ("Fix the parser") stopped on its provider, not on its task: zai refuses this account or its key — "invalid x-api-key" (HTTP 401). It was not tried again, and the pool skips zai until the developer fixes it in Settings. What it changed so far is in your folder. You can launch its task again as a new sub-agent, which the pool puts on zai-b/glm-5.3-flash now; follow it up with agent once zai serves again, keeping its conversation; or leave it, and tell the developer.]`,
     );
     assert.equal(
       await lineOf("busy", { said: "Overloaded", status: 529, tries: 10, began: 0, at: 140_000 }),
-      `[Filament: your builder sa_1 ("Fix the parser") stopped on its provider, not on its task: zai was busy or failing for everyone — "Overloaded" (HTTP 529) — through 10 tries over 2 min. What it changed so far is in your folder. You can follow it up with worker in a few minutes, keeping its conversation; launch its brief again as a new builder, which the pool puts on zai/glm-5.3-flash now; or leave it, and tell the developer.]`,
+      `[Filament: your background sub-agent sa_1 ("Fix the parser") stopped on its provider, not on its task: zai was busy or failing for everyone — "Overloaded" (HTTP 529) — through 10 tries over 2 min. What it changed so far is in your folder. You can follow it up with agent in a few minutes, keeping its conversation; launch its task again as a new sub-agent, which the pool puts on zai/glm-5.3-flash now; or leave it, and tell the developer.]`,
     );
     assert.equal(
       await lineOf("rate", { said: "Rate limit reached for requests", tries: 10, began: 0, at: 140_000 }),
-      `[Filament: your builder sa_1 ("Fix the parser") stopped on its provider, not on its task: zai limited this account's rate of calls — "Rate limit reached for requests" (HTTP 429) — through 10 tries over 2 min. What it changed so far is in your folder. You can follow it up with worker in a few minutes, keeping its conversation; launch its brief again as a new builder, which the pool puts on zai/glm-5.3-flash now; or leave it, and tell the developer.]`,
+      `[Filament: your background sub-agent sa_1 ("Fix the parser") stopped on its provider, not on its task: zai limited this account's rate of calls — "Rate limit reached for requests" (HTTP 429) — through 10 tries over 2 min. What it changed so far is in your folder. You can follow it up with agent in a few minutes, keeping its conversation; launch its task again as a new sub-agent, which the pool puts on zai/glm-5.3-flash now; or leave it, and tell the developer.]`,
     );
   });
 
   // (fails before: yes)
   test("where no row of the pool can run, the line says so; a run that failed any other way keeps its report", async () => {
-    const { w, held, l } = team();
-    const { id, r } = await running(w, l);
+    const { w, held, t } = agentOn();
+    const { id, r } = await launched(w, t);
     held.set("zai", HELD);
     held.set("zai-b", HELD.replace("zai ", "zai-b "));
     r.finish({ status: "failed", report: "", error: "round 3's model call failed", failure: onProvider("out") });
     await w.registry.settled(id);
-    const [d] = l.door.inbox.take();
-    assert.ok(d.text.endsWith("for 15 min. You can launch its brief again once a model of the pool can run (none can now); follow it up with worker once zai serves again, keeping its conversation; or leave it, and tell the developer.]"), d.text);
-    const f = await l.tools.worker(l.call({ agent_id: id, prompt: "go on" }));
-    assert.equal(f.text, `Nothing sent: builder ${id} runs on zai/glm-5.3-flash, and ${HELD}. Launch its brief again once a model of the pool can run (none can now), or follow it up once it can run.`);
+    const [d] = t.door.inbox.take();
+    assert.ok(d.text.endsWith("for 15 min. You can launch its task again once a model of the pool can run (none can now); follow it up with agent once zai serves again, keeping its conversation; or leave it, and tell the developer.]"), d.text);
+    await assert.rejects(t.call({ agent_id: id, prompt: "go on" }), { message: `sub-agent ${id} runs on zai/glm-5.3-flash, and ${HELD}. Launch its task again once a model of the pool can run (none can now), or follow it up once it can run.` });
     held.clear();
-    const other = await running(w, l, 2);
+    const other = await launched(w, t, 2);
     other.r.finish({ status: "failed", report: "", error: "Filament's time limit on the call cut it", failure: worded({ what: "round 2's model call", where: "glm-5.3-flash at zai", said: "Filament's time limit on the call cut it", code: null, status: null, tries: null, began: null, at: 2_000, streamed: null, kept: null, next: null }) });
     await w.registry.settled(other.id);
-    const [o] = l.door.inbox.take();
-    assert.ok(o.text.startsWith(`[Filament: your builder ${other.id} ("Fix the parser") failed`) && o.text.includes("You asked it:"), o.text);
-    l.door.close();
+    const [o] = t.door.inbox.take();
+    assert.ok(o.text.startsWith(`[Filament: your background sub-agent ${other.id} ("Fix the parser") failed`) && o.text.includes("You asked it:"), o.text);
+    t.door.close();
   });
 
   // (fails before: yes)
-  test("a builder in its own worktree: the line says where its work so far is, and that a follow-up keeps it", async () => {
+  test("a sub-agent in its own worktree: the line says where its work so far is, and that a follow-up keeps it", async () => {
     const dir = mkdtempSync(join(tmpdir(), "filament-walls-repo-"));
     made.push(dir);
     const git = (/** @type {string[]} */ ...a) => execFileSync("git", a, { cwd: dir, encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" } });
@@ -482,14 +485,14 @@ describe("the lead", () => {
         return { ok: true, status: 200, json: { content: [{ type: "text", text: "" }] }, id: "run-1", upstream: "zai", retryAfter: null, shouldRetry: null };
       },
     });
-    const l = leadOf(registry, dir);
-    const launched = await l.tools.agent(l.call(BRIEF));
-    assert.equal(launched.ok, true, launched.text);
-    const id = String(launched.agentId);
+    const door = registry.openTurn({ chainId: "c1", runId: "turn-1", cwd: dir, mode: "edit", model: "m-session", thinking: null, fork: null });
+    const out = await door.subagents.run({ id: "toolu_1", input: { description: "Fix the parser", prompt: "fix parse() for an empty file", run_in_background: true }, emit: () => {}, signal: null });
+    assert.equal(out.ok, true, out.text);
+    const id = String(/sa_[0-9a-f]{8}/.exec(out.text)?.[0]);
     await registry.settled(id);
-    const [d] = l.door.inbox.take();
-    assert.match(d.text, /It was not tried again, and the pool skips zai for 15 min\. Its work so far is in its worktree: 1 file \(\+2 −0\) — b\.txt\. You can launch its brief again as a new builder, which the pool puts on zai-b\/glm-5\.3-flash now; follow it up with worker once zai serves again, keeping its conversation and its worktree; or leave it, and tell the developer\.\]$/);
-    l.door.close();
+    const [d] = door.inbox.take();
+    assert.match(d.text, /It was not tried again, and the pool skips zai for 15 min\. Its work so far is in its worktree: 1 file \(\+2 −0\) — b\.txt\. You can launch its task again as a new sub-agent, which the pool puts on zai-b\/glm-5\.3-flash now; follow it up with agent once zai serves again, keeping its conversation and its worktree; or leave it, and tell the developer\.\]$/);
+    door.close();
   });
 
   // (fails before: yes)
@@ -518,7 +521,7 @@ describe("the lead", () => {
   // (fails before: no — kept: the line is a message, an append in a longer one's place; no prompt or tool changed, so a
   // session's cached prompt is the same bytes)
   test("no prompt and no tool changed by it: version 30 stayed — 31 since TG2-D53's attempts, 32 since E4's no-tools line, 33 since V2-1's check", () => {
-    assert.equal(PROMPT_VERSION, 140);
+    assert.equal(PROMPT_VERSION, 141);
   });
 });
 

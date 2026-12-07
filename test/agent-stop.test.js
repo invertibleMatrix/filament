@@ -5,7 +5,7 @@
 // is: no message is sent, its report so far comes as its report would, and the agent hears it "was stopped as you
 // asked". What a stop cannot carry is refused in words, as is a stop of what is not the agent's to stop: one Filament
 // started by itself, a flow's box. A graph task's sub-agent stopped this way sets its task aside, as the developer's Stop
-// does. Against a scripted registry (helpers/team.js `watched`), a coding agent's turn and Filament's MCP door over it,
+// does. Against a scripted registry (helpers/registry.js `watched`), a coding agent's turn and Filament's MCP door over it,
 // and the graph runner wired as server.js wires it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -16,12 +16,13 @@ import { createGraphRunner } from "../src/app/agent/graph-runner.js";
 import { PROMPT_VERSION, TOOL_TEXT } from "../src/app/agent/prompt.js";
 import { noSuchSubagent } from "../src/app/agent/subagents.js";
 import { AGENT_TOOL, agentToolFor, argSummary, coderAgentToolFor } from "../src/app/agent/tools.js";
+import { whoseStop } from "../src/core/relay-words.js";
 import * as tg from "../src/core/task-graph.js";
 import { cardOf } from "../src/core/tool-vocab.js";
 import { roundRows } from "../src/ui/harness/conversation/tools/render.js";
 import { alignEvents, callWords } from "../src/ui/harness/lib/labels.js";
 import { stubDocument } from "./helpers/dom-stub.js";
-import { watched } from "./helpers/team.js";
+import { watched } from "./helpers/registry.js";
 import { until } from "./helpers/wait.js";
 
 /** The `stop` field's words, on both agent tools. */
@@ -76,7 +77,7 @@ const others = async (w, n, spec) => {
 
 // (fails before: yes — neither tool had the field, nor either tool's text the sentence)
 test("both agent tools take stop after agent_id, in the same words; agent_id says so, and each tool's text says to stop one rather than ask it; version 122", () => {
-  assert.equal(PROMPT_VERSION, 140);
+  assert.equal(PROMPT_VERSION, 141);
   const loop = /** @type {any} */ (AGENT_TOOL.input_schema.properties);
   const coder = /** @type {any} */ (coderAgentToolFor({ asks: [] })).input_schema.properties;
   const machines = /** @type {any} */ (coderAgentToolFor({ asks: [], machines: true })).input_schema.properties;
@@ -315,7 +316,7 @@ test("a coding agent's stop over Filament's MCP door: the call goes to its turn'
   const notes = [];
   const turn = createLaunchTurn({ registry: w.registry, door, chainId: "c1", emit: () => {}, note: (text) => notes.push(text), mailbox: () => null, signal: new AbortController().signal, stopSignal: new AbortController().signal });
   const turns = createAgentTurns();
-  const tools = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => ({ apply: () => ({ ok: true, text: "solo" }) }), turns, subagents: () => ({ offer: () => ({ asks: [] }), asks: () => [] }), membersOf: () => null });
+  const tools = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => ({ apply: () => ({ ok: true, text: "solo" }) }), turns, subagents: () => ({ offer: () => ({ asks: [] }), asks: () => [] }) });
   const at = { chain: "c1", turn: null, graph: false, report: false, cwd: w.dir, upstream: "cli", launch: true };
   const off = turns.open("c1", turn);
   const launch = await tools.call("agent", { description: "Fix the parser", prompt: "fix parse() for an empty file", run_in_background: true }, at);
@@ -364,7 +365,7 @@ const graphOver = () => {
     },
     openGraphs: () => [...chains.values()].filter((c) => c.meta.graph && !c.meta.graph.closed).map((c) => ({ id: c.id, graph: structuredClone(c.meta.graph) })),
   };
-  graphs = createGraphRunner({ archive, registry: /** @type {any} */ ({ ...w.registry, tell: (/** @type {string} */ c, /** @type {any} */ d) => (told.push(d), w.registry.tell(c, d)) }), events: { publish: () => {} }, crew: () => "agent", log: () => {} });
+  graphs = createGraphRunner({ archive, registry: /** @type {any} */ ({ ...w.registry, tell: (/** @type {string} */ c, /** @type {any} */ d) => (told.push(d), w.registry.tell(c, d)) }), events: { publish: () => {} }, log: () => {} });
   /** @param {string} id @returns {any} */
   const task = (id) => chains.get("c1")?.meta.graph?.tasks.find((/** @type {any} */ x) => x.id === id);
   return { w, graphs, told, task, graph: () => chains.get("c1")?.meta.graph };
@@ -375,9 +376,9 @@ const graphOver = () => {
 test("a graph task's sub-agent stopped by the agent tool sets its task aside: it waits, stopped by the agent, kept so through a save and a load; the planner hears it stopped it, and its sub-agent goes on after its next tasks call", async () => {
   const { w, graphs, told, task, graph } = graphOver();
   const t = turnOf(w);
-  const add = graphs.apply("c1", { action: "add", goal: "Ship the parser", tasks: [{ id: "t1", name: "Map the parser", by: "explorer", goal: "Every caller of parse() is known", steps: ["Search for parse("], acceptance: "each caller is listed" }] }, { crew: "agent" });
+  const add = graphs.apply("c1", { action: "add", goal: "Ship the parser", tasks: [{ id: "t1", name: "Map the parser", by: "explorer", goal: "Every caller of parse() is known", steps: ["Search for parse("], acceptance: "each caller is listed" }] });
   assert.ok(add.ok, add.ok ? "" : add.error);
-  graphs.attach("c1", { runId: "turn-1", cwd: w.dir, mode: null, model: "m-main", thinking: null, team: null });
+  graphs.attach("c1", { runId: "turn-1", cwd: w.dir, mode: null, model: "m-main", thinking: null });
   await until(() => task("t1")?.state === "running" && !!task("t1").agent, "t1 to start");
   const agent = String(task("t1").agent);
   const r = await attached(w, agent, 1);
@@ -396,10 +397,10 @@ test("a graph task's sub-agent stopped by the agent tool sets its task aside: it
   const kept = JSON.parse(JSON.stringify(graph()));
   assert.equal(kept.tasks[0].stopped, "agent");
   assert.equal(tg.restartCut(kept, 9_000), null, "a restart cuts nothing of a task set aside");
-  assert.match(tg.showText(kept, "agent"), /\n- t1 "Map the parser" — stopped by the agent · by explorer\n/);
-  assert.equal(tg.endText(kept, "t1", { crew: "agent" }).split("\n")[0], heard.split("\n")[0]);
+  assert.match(tg.showText(kept), /\n- t1 "Map the parser" — stopped by the agent · by explorer\n/);
+  assert.equal(tg.endText(kept, "t1").split("\n")[0], heard.split("\n")[0]);
   // The agent's next tasks call lets it go: its own sub-agent goes on, told whose stop it was.
-  const shown = graphs.apply("c1", { action: "show" }, { crew: "agent" });
+  const shown = graphs.apply("c1", { action: "show" });
   assert.ok(shown.ok && shown.text.includes(`Filament started t1 again on its sub-agent ${agent}, in its own conversation.`), shown.ok ? shown.text : shown.error);
   const next = await attached(w, agent, 2);
   const words = JSON.stringify(next.body.messages.at(-1));
@@ -440,4 +441,16 @@ test("in the transcript a stop reads as a stop, never as a launch or a follow-up
   } finally {
     dom.restore();
   }
+});
+
+// (fails before: yes — a stop from Filament read as the developer's: a lead's dropped attempts (the D53 drive) said "the developer
+// stopped this turn", in the loop's seat and a coding agent's alike)
+test("whose stop a run's last words name: the developer's turn; the agent's or Filament's task, and an older run's team lead's", () => {
+  assert.deepEqual([undefined, "harness", "lead", "agent", "filament"].map((f) => whoseStop(f)), [
+    { who: "the developer", what: "turn" },
+    { who: "the developer", what: "turn" },
+    { who: "your team's lead", what: "task" },
+    { who: "the agent", what: "task" },
+    { who: "Filament", what: "task" },
+  ]);
 });

@@ -1,9 +1,9 @@
 // @ts-check
 // Where the main agent's thread tool is offered (app/agent/thread-tool.js; the owner's of 11-09 and 11-11, task th3):
-// to a harness chat's own agent on every engine, held by name as the team tool is — never in a team's own chat, to a
-// sub-agent, in a chat of another machine's agents (Full control or not), nor while the chat's `loop.tools.thread`
-// switch is off. A coding agent's session opens again when that switch flips, as it does for the team tool; and a call
-// of the loop's agent starts a linked chat whose first turn is its brief.
+// to a harness chat's own agent on every engine, held by name as the flow tool is — never to a sub-agent, in a chat of
+// another machine's agents (Full control or not), nor while the chat's `loop.tools.thread` switch is off. A coding
+// agent's session opens again when that switch flips; and a call of the loop's agent starts a linked chat whose first
+// turn is its brief. (A team's own chat went with Teams: none is made now, and one archived runs no turn.)
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -118,12 +118,12 @@ describe("the thread tool in a running Filament: the loop's agent", () => {
   });
 
   // (fails before: yes — the loop offered no thread tool to any chat's agent)
-  test("a harness chat's own agent is offered thread, beside the team tool", async () => {
+  test("a harness chat's own agent is offered thread, beside the flow tool", async () => {
     const id = await chat();
     await turn(id, "OFFER plain");
     const tools = offered("OFFER plain");
     assert.ok(tools.includes("thread"), tools.join(", "));
-    assert.ok(tools.includes("team"), "where the team tool is offered");
+    assert.ok(tools.includes("flow"), "where the flow tool is offered");
     // (fails before: yes — th-prompt: nothing said when a thread and when a sub-agent)
     assert.ok(callFor("OFFER plain").system.includes(PROMPT.threadOrAgent), "its prompt says when a thread, when a sub-agent");
   });
@@ -134,17 +134,8 @@ describe("the thread tool in a running Filament: the loop's agent", () => {
     await turn(id, "OFFER switched off");
     const tools = offered("OFFER switched off");
     assert.ok(!tools.includes("thread"), tools.join(", "));
-    assert.ok(tools.includes("team"), tools.join(", "));
+    assert.ok(tools.includes("flow"), tools.join(", "));
     assert.ok(!callFor("OFFER switched off").system.includes(PROMPT.threadOrAgent), "nor its rule");
-  });
-
-  // (fails before: no — a guard: the tool is new, so a team's chat could not have it; it fails once the gate leaves the kind out)
-  test("a team's own chat is not offered it", async () => {
-    const main = await chat();
-    const team = /** @type {any} */ (shim.app).sessions.create({ cwd: root, model: "m-1", kind: "team", beside: main, title: "BugHunters: a hunt" });
-    await turn(String(team.id), "OFFER team chat");
-    assert.ok(!offered("OFFER team chat").includes("thread"));
-    assert.ok(!callFor("OFFER team chat").system.includes(PROMPT.threadOrAgent));
   });
 
   // (fails before: no — a guard, as above: a sub-agent's set must leave it out)
@@ -516,7 +507,7 @@ describe("the thread tool in a running Filament: a coding agent's session", () =
     assert.equal(opened?.method, "session/new");
     const names = await listedAt(String(opened.mcpUrl));
     assert.ok(names.includes("thread"), names.join(", "));
-    assert.ok(names.includes("team"), "as the team tool is");
+    assert.ok(names.includes("flow"), "as the flow tool is");
     // (fails before: yes — th-prompt: a coding agent read nothing of when a thread and when a sub-agent)
     const rule = `<filament-context kind="threads">\n${PROMPT.threadOrAgent}\n</filament-context>`;
     assert.ok(prompts().at(-1)?.includes(rule), "the rule stands beside the tool, as the loop's prompt says it");
@@ -534,7 +525,7 @@ describe("the thread tool in a running Filament: a coding agent's session", () =
     assert.notEqual(reopened.mcpUrl, opened.mcpUrl, "at a new address, with its tools as they are now");
     const now = await listedAt(String(reopened.mcpUrl));
     assert.ok(!now.includes("thread"), now.join(", "));
-    assert.ok(now.includes("team"), now.join(", "));
+    assert.ok(now.includes("flow"), now.join(", "));
   });
 
   // (fails before: yes — no test started a thread from a coding agent's session; and a thread's agent was refused any
@@ -684,21 +675,21 @@ describe("the thread tool under Full control: another machine's agents' chat", (
   });
 
   // (fails before: no — a guard: the tool is new; it fails once its gate reads Full control's lifted fence as the person's chat)
-  test("their chat on Filament's own agent, running as the person's own here, is offered the team tool and never thread", async () => {
+  test("their chat on Filament's own agent, running as the person's own here, is offered the flow tool and never thread", async () => {
     await theirTurn("agent/m-1", "OFFER full control");
     const c = calls.findLast((x) => x.last.includes("OFFER full control"));
     assert.ok(c, "a call for their turn");
-    assert.ok(c.tools.includes("team"), `Full control lifts the fence the team tool keeps to: ${c.tools.join(", ")}`);
+    assert.ok(c.tools.includes("flow"), `Full control runs it as the person's own chat, with the flow tool: ${c.tools.join(", ")}`);
     assert.ok(!c.tools.includes("thread"), c.tools.join(", "));
   });
 
   // (fails before: no — a guard, as above, for a coding agent's session there)
-  test("their chat on a coding agent lists the team tool and never thread", async () => {
+  test("their chat on a coding agent lists the flow tool and never thread", async () => {
     await theirTurn("coder/fake-a", "hello");
     const opened = opensIn(sentTo).at(-1);
     assert.equal(opened?.method, "session/new");
     const names = await listedAt(String(opened.mcpUrl));
-    assert.ok(names.includes("team"), names.join(", "));
+    assert.ok(names.includes("flow"), names.join(", "));
     assert.ok(!names.includes("thread"), names.join(", "));
   });
 });

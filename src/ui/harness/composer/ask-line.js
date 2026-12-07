@@ -15,7 +15,7 @@
 import { h } from "../../lib/dom.js";
 import { fmt } from "../../lib/format.js";
 import { prettyModel } from "../lib/families.js";
-import { addressed, handedWords, listed, nearestCards, teamAddressed, teamUsesIn, usesIn } from "../lib/agent-cards.js";
+import { addressed, handedWords, listed, nearestCards, usesIn } from "../lib/agent-cards.js";
 
 /**
  * What the line says of the open session, as the app keeps it.
@@ -89,30 +89,26 @@ export function askLineWords(d, f) {
 }
 
 /**
- * The line's words for a draft to the main agent that names agents or teams with an `@` past its start (`usesIn`,
- * `teamUsesIn`; HarnessV4_OneAgent_Plan OA2): whom it names for the main agent to use, and that nothing starts at Send —
- * the main agent is told to use them when the work is ready for them.
- * @param {readonly { name: string }[]} agents @param {readonly { name: string }[]} teams
+ * The line's words for a draft to the main agent that names agents with an `@` past its start (`usesIn`;
+ * HarnessV4_OneAgent_Plan OA2): whom it names for the main agent to use, and that nothing starts at Send — the main
+ * agent is told to use them when the work is ready for them.
+ * @param {readonly { name: string }[]} agents
  * @returns {{ who: string, facts: string[] }}
  */
-export function useLineWords(agents, teams) {
-  return { who: listed([...agents.map((c) => c.name), ...teams.map((t) => `the ${t.name} team`)]), facts: ["nothing starts at Send"] };
+export function useLineWords(agents) {
+  return { who: listed(agents.map((c) => c.name)), facts: ["nothing starts at Send"] };
 }
 
 /**
- * @param {{ cards: () => import("../lib/agent-cards.js").AgentCard[], facts: () => AskFacts, onPick: (word: string, tag: string) => void, onChoice?: () => void, mk?: typeof h,
- *   teams?: () => { key: string, name: string }[], uses?: () => { key: string, name: string }[], whyNoBrief?: () => string | null }} o
+ * @param {{ cards: () => import("../lib/agent-cards.js").AgentCard[], facts: () => AskFacts, onPick: (word: string, tag: string) => void, onChoice?: () => void, mk?: typeof h }} o
  *   `onPick`: an agent chosen for a held draft's unknown word — the draft's word becomes that tag; `onChoice`: a
- *   choice was made on the line itself, which drew it again — the box takes the keyboard back, so Enter sends; `teams`:
- *   the teams a draft may start on the side by naming them; `uses`: the teams a message may name for the main agent to
- *   use past its start — every team, where no Brief can open (a new chat's first message), else `teams`; `whyNoBrief`:
- *   why no team's Brief opens from this chat now, in a sentence with no full stop, else null
+ *   choice was made on the line itself, which drew it again — the box takes the keyboard back, so Enter sends
  */
-export function createAskLine({ cards, facts, onPick, onChoice, mk = h, teams = () => [], uses = teams, whyNoBrief = () => null }) {
+export function createAskLine({ cards, facts, onPick, onChoice, mk = h }) {
   const el = mk("div", { class: "ask-line hidden", role: "status", "aria-live": "polite" });
   /**
-   * The draft held because its first word names no agent, or a word past its start names no agent and no team
-   * (`later`), and that word. @type {{ text: string, word: string, later: boolean } | null}
+   * The draft held because its first word names no agent, or a word past its start names none (`later`), and that
+   * word. @type {{ text: string, word: string, later: boolean } | null}
    */
   let held = null;
   /** The line's stop was pressed against: it is drawn stronger until the draft changes. */
@@ -133,15 +129,6 @@ export function createAskLine({ cards, facts, onPick, onChoice, mk = h, teams = 
     if (pressed && pressed !== draft) pressed = "";
     if (held) {
       el.className = "ask-line is-held";
-      // Its first word is a team's where no Brief opens (d-side, 11-12: the Library's foot copies `@bughunters` for a
-      // chat's box, and a chat not yet begun read it as an agent nobody is called): what it is and why not here.
-      const team = held.later ? null : uses().find((t) => String(t.key).toLowerCase() === held?.word.toLowerCase());
-      if (team) {
-        el.replaceChildren(
-          mk("span", { class: "ask-warn" }, `${team.name} is a team.`),
-          mk("span", { class: "ask-facts" }, ` ${whyNoBrief() || "Its Brief does not open here"}. Or press Enter again to send this to the main agent as written`));
-        return;
-      }
       el.replaceChildren(
         mk("span", { class: "ask-warn" }, `No agent is called @${held.word}`),
         mk("span", { class: "ask-facts" }, held.later ? " — pick one, or press Enter again to send it as written" : " — pick one, or press Enter again to send this to the main agent as written"),
@@ -151,36 +138,23 @@ export function createAskLine({ cards, facts, onPick, onChoice, mk = h, teams = 
         })));
       return;
     }
-    // A draft that opens with a team's name is the team's (U13-D13): Enter opens its Brief, and nothing starts before
-    // the Brief's Send.
-    const opens = teamAddressed(draft, teams());
-    if (opens) {
-      spread = "";
-      el.className = "ask-line is-team";
-      el.replaceChildren(
-        mk("span", { class: "ask-to" }, "To the "),
-        mk("b", { class: "ask-who ask-teams" }, opens.team.name),
-        mk("span", { class: "ask-facts" }, ` team · Enter opens its Brief with ${opens.ask ? "your words" : "nothing asked yet"} — on the side or in charge; nothing starts until you send it there`));
-      return;
-    }
-    const who = addressed(draft, cards(), teams());
+    const who = addressed(draft, cards());
     // The choice is the draft's one agent's: another agent, a second one or none, and it is not chosen.
     if (spread && (who.to.length !== 1 || who.to[0].tag !== spread)) spread = "";
     if (!who.to.length) {
-      // A draft to the main agent that names agents or teams with an `@` in its words (HarnessV4_OneAgent_Plan OA2):
-      // nothing starts at Send — the main agent is told to use them, and the line says whom before it goes.
-      const agents = usesIn(draft, cards(), uses());
-      const sides = teamUsesIn(draft, cards(), uses());
-      if (!agents.length && !sides.length) {
+      // A draft to the main agent that names agents with an `@` in its words (HarnessV4_OneAgent_Plan OA2): nothing
+      // starts at Send — the main agent is told to use them, and the line says whom before it goes.
+      const agents = usesIn(draft, cards());
+      if (!agents.length) {
         el.className = "ask-line hidden";
         el.replaceChildren();
         return;
       }
-      const u = useLineWords(agents, sides);
+      const u = useLineWords(agents);
       el.className = "ask-line is-use";
       el.replaceChildren(
         mk("span", { class: "ask-to", title: "Named with @: your agent gets your message and Filament's line telling it to use them when the work is ready; the turn says if it did not" }, "For your agent to use: "),
-        mk("b", { class: `ask-who${sides.length && !agents.length ? " ask-teams" : ""}` }, u.who),
+        mk("b", { class: "ask-who" }, u.who),
         mk("span", { class: "ask-facts" }, ` · ${u.facts.join(" · ")}`));
       return;
     }
@@ -208,20 +182,18 @@ export function createAskLine({ cards, facts, onPick, onChoice, mk = h, teams = 
     paint,
     /**
      * Whom the draft is for, why it does not go yet, and the models its one agent is asked on where one per model
-     * family is chosen (`models`, else null); `team`: the team it opens with, whose Brief Enter opens (U13-D13).
+     * family is chosen (`models`, else null).
      * @param {string} text @param {any[]} files
      */
     read(text, files) {
-      const draft = String(text || "").trim();
-      const team = teamAddressed(draft, teams());
-      const who = addressed(draft, cards(), teams());
-      const w = who.to.length && !team ? wordsOf(who, files) : null;
-      return { ...who, ...(team ? { to: [], team } : {}), stop: w ? w.stop : null, models: w ? w.models : null };
+      const who = addressed(String(text || "").trim(), cards());
+      const w = who.to.length ? wordsOf(who, files) : null;
+      return { ...who, stop: w ? w.stop : null, models: w ? w.models : null };
     },
     /** Enter was pressed against the line's stop: it shows stronger. @param {string} text */
     press(text) { pressed = String(text || "").trim(); },
     /**
-     * Hold a draft whose first word names no agent, or (`later`) a word past its start no agent and no team.
+     * Hold a draft whose first word names no agent, or (`later`) a word past its start none.
      * @param {string} text @param {string} word @param {{ later?: boolean }} [o]
      */
     hold(text, word, { later = false } = {}) { held = { text: String(text || "").trim(), word, later }; },

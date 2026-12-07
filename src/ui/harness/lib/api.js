@@ -207,9 +207,9 @@ export const viaHeader = (via) =>
  * whose, ahead of the words.
  * `carry`: the form a switch's fresh agent session carries the earlier turns in — the switch card's answer
  * (HarnessV4_Tasks A7).
- * `use`: the saved agents the message names with an `@` past its start (their tags), and `useTeams` the teams (their
- * keys) — HarnessV4_OneAgent_Plan OA2: nothing starts at Send; Filament tells the main agent to use them, ahead of the
- * words. The head says how many it named so (`use`).
+ * `use`: the saved agents the message names with an `@` past its start (their tags) — HarnessV4_OneAgent_Plan OA2:
+ * nothing starts at Send; Filament tells the main agent to use them, ahead of the words. The head says how many it
+ * named so (`use`).
  * `flow`: the words are a /flow's (OA3): Filament asks the main agent to design a flow from them, ahead of the words; the
  * head says it did (`flow`). `plan`: the message is a /plan: Filament asks the main agent to plan the work whole before
  * any of it starts; the head says so (`plan`). Parallelize tasks is the session's to read (the review of 11-09): the page
@@ -225,11 +225,11 @@ export const viaHeader = (via) =>
  * `take`: sent as the person acts in this tab, into the session on screen (lib/tab.js `takeNow`, read as the send goes): it
  * takes the session over. A queued send of a chat not shown takes nothing.
  * `card`: with a press (`allow`), the call the card pressed on waits on: the press answers that card or nothing.
- * @param {{ chainId: string, content: any, sendId?: string | null, permissions?: string | null, allow?: boolean | null, card?: string | null, modeSwitch?: boolean, settingsPatch?: any, load?: string | null, sendAsIs?: boolean, overrules?: any[], carry?: string | null, use?: string[], useTeams?: string[], flow?: boolean, plan?: boolean, thread?: boolean, continues?: number | null, via?: { row: string, by: string } | null, take?: boolean, signal: AbortSignal,
+ * @param {{ chainId: string, content: any, sendId?: string | null, permissions?: string | null, allow?: boolean | null, card?: string | null, modeSwitch?: boolean, settingsPatch?: any, load?: string | null, sendAsIs?: boolean, overrules?: any[], carry?: string | null, use?: string[], flow?: boolean, plan?: boolean, thread?: boolean, continues?: number | null, via?: { row: string, by: string } | null, take?: boolean, signal: AbortSignal,
  *   onHeaders?: (requestId: string | null, marks: { settingsHash: string | null, boundary: string | null, status: number, cardKind: string | null, runEvents: boolean, run: boolean, deliveries: number, asking: number, shellExits: number, shellWatch: number, shellWake: number, shellIdle: number, shellCancel: number, use: number, flow: boolean, plan: boolean, planCard: boolean, side: boolean, flowStarts: number, flowNews: number, rewindNote: boolean, goalHalt: boolean, turn: number | null }) => void,
  *   onEvent: (j: any, reply: any) => void, onRunEvent?: (e: any) => void }} o
  */
-export async function postTurn({ chainId, content, sendId = null, permissions = null, allow = null, card = null, modeSwitch = false, settingsPatch = null, load = null, sendAsIs = false, overrules = [], carry = null, use = [], useTeams = [], flow = false, plan = false, thread = false, continues = null, via = null, take = !!chainId && takeNow() === chainId, signal, onHeaders, onEvent, onRunEvent }) {
+export async function postTurn({ chainId, content, sendId = null, permissions = null, allow = null, card = null, modeSwitch = false, settingsPatch = null, load = null, sendAsIs = false, overrules = [], carry = null, use = [], flow = false, plan = false, thread = false, continues = null, via = null, take = !!chainId && takeNow() === chainId, signal, onHeaders, onEvent, onRunEvent }) {
   const res = await fetch(`/api/sessions/${encodeURIComponent(chainId)}/turns`, {
     method: "POST",
     // When the page sent it: the record holds the gap to the route's own stamp (BUG-19, F3 item 17).
@@ -249,7 +249,6 @@ export async function postTurn({ chainId, content, sendId = null, permissions = 
       ...(overrules.length ? { overrules } : {}),
       ...(carry ? { carry } : {}),
       ...(use.length ? { use } : {}),
-      ...(useTeams.length ? { useTeams } : {}),
       ...(flow ? { flow: true } : {}),
       ...(plan ? { plan: true } : {}),
       ...(thread ? { by: "thread" } : {}),

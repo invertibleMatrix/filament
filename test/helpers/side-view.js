@@ -4,7 +4,7 @@
 // the page's own document — the menu, the thread part, the model picker, the attachments and the pool's chip — each
 // keeping what it was told.
 import { fakeH, fakeDrawIn } from "./fake-dom.js";
-import { poolChips } from "./team-view.js";
+import { poolChips } from "./views-io.js";
 
 /** The clock the recording SideIO reads. */
 export const NOW = 1_800_000_000_000;

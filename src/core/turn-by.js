@@ -29,9 +29,9 @@
  *   Filament's own, or a coding agent's: the turn starts by itself, asks nothing, and is refused to another machine's
  *   agents and in their chat once their device lets them in no more.
  *   `woken`: the chat's work stretch goes on with it (sessions/stretch.js) — what its agent waited on came (a command's
- *   end, a report, a team's result), a goal's round, or a cut turn going on.
+ *   end, a report, a flow's end), a goal's round, or a cut turn going on.
  *   `line`: its message is Filament's line, written by the turn whatever the input's `content` says: no block waits to
- *   open it (a hunt's range waits for a team's first message).
+ *   open it.
  *   `opens`: the first message of a chat Filament made for it, taken only while that chat has no turn.
  *   `input`: a turn's input may name it; a coding agent's own turn never comes through one.
  *   `flag`: the boolean an older caller named it by, still read as this kind.
@@ -58,8 +58,9 @@ export const TURN_BY = Object.freeze({
   switch: kind({ person: false, woken: true, line: true, opens: false, input: true, flag: null, what: "the turn that goes on where the chat moved" }),
   // A sync from the project's Space, which the person ran (core/space.js).
   sync: kind({ person: false, woken: false, line: false, opens: false, input: true, flag: "sync", what: "the sync" }),
-  // A team's or a flow's result reaching the main agent, or the turn a flow started In place opens (core/beside.js).
-  beside: kind({ person: false, woken: true, line: false, opens: false, input: true, flag: "beside", what: "the team's result" }),
+  // A flow's end reaching the main agent, or the turn a flow started In place opens (core/flow.js); a team's result on
+  // turns from before Teams became orchestrators.
+  beside: kind({ person: false, woken: true, line: false, opens: false, input: true, flag: "beside", what: "the flow's word" }),
   // A flow's line to its team box: go on, or sent back from its gate (app/flow-runner.js).
   flow: kind({ person: false, woken: false, line: false, opens: false, input: true, flag: "byFilament", what: "the flow's line" }),
   // A thread's brief, its starter's agent's words (core/threads.js).
@@ -72,8 +73,9 @@ export const TURN_BY = Object.freeze({
   routine: kind({ person: false, woken: false, line: false, opens: true, input: true, flag: null, what: "the routine's run" }),
   // An app's ask from a Space, in the chat made for it (app/space-asks.js; `meta.ask`).
   ask: kind({ person: false, woken: false, line: false, opens: true, input: true, flag: null, what: "the ask's run" }),
-  // A team's opening, its lead's first message in the team's own chat beside (app/teams-beside.js).
-  team: kind({ person: false, woken: false, line: false, opens: true, input: true, flag: null, what: "the team's opening" }),
+  // A team's opening, its lead's first message in the team's own chat beside, on turns from before Teams became
+  // orchestrators: read, never begun.
+  team: kind({ person: false, woken: false, line: false, opens: true, input: false, flag: null, what: "the team's opening" }),
   // A turn a coding agent began by itself (`meta.own`, HarnessV3-ACP AC3-9).
   agent: kind({ person: false, woken: true, line: false, opens: false, input: false, flag: null, what: "the agent's own turn" }),
 });

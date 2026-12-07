@@ -1,11 +1,11 @@
 // @ts-check
-// HarnessV3-TaskGraph-v2 TG2-D44 (§13): a team's brief grants what its task needs. Its `check` — the commands that
-// prove the task done — and its `may_run` — the others it needs — let a worker in its own worktree run a command they
-// cover without anyone's answer: the yes is said once, with the brief, where the task is decided. A grant covers its
+// HarnessV3-TaskGraph-v2 TG2-D44 (§13): a launch grants what its task needs. The agent tool's `check` — the commands
+// that prove the task done — and the commands a card lets its agent run (AG-267) let a worker in its own worktree run a
+// command they cover without anyone's answer: the yes is said once, at the launch, where the task is decided. A grant covers its
 // command as written or followed by more words; never an install, a step that cannot be undone, a redirect or a
 // substitution, nor a command that reaches the developer's folder; and a deny rule, an ask rule, read-only and the
 // fence still win over it. A worker that shares the developer's folder has none, and its launch says so. Cases 10 to
-// 15 of §13.7.
+// 15 of §13.7; a team's brief, which also took may_run and read_first, went with Teams (the plan's p8).
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -13,16 +13,13 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { createSubagentRegistry } from "../src/app/agent/subagents.js";
-import { checkBrief, inputRefusal, briefText } from "../src/app/agent/team-tools.js";
-import { grantFor } from "../src/app/agent/grants.js";
+import { checkCommandsProblem, grantFor } from "../src/app/agent/grants.js";
 import { runAgentTurn } from "../src/app/agent/loop.js";
-import { toolSetFor, TEAM_AGENT_TOOL } from "../src/app/agent/tools.js";
+import { toolSetFor } from "../src/app/agent/tools.js";
 import { climbsOut, createAgentPermits, namesOutside } from "../src/app/agent-permits.js";
 import { readOnlyCommand } from "../src/adapters/tools/read-only-commands.js";
 import { SHELL } from "../src/adapters/tools/shell.js";
 import { safeEnv } from "../src/adapters/tools/hands.js";
-import { BRIEF, leadOf } from "./helpers/team.js";
-import { MEMBERS } from "./helpers/roster.js";
 import { until } from "./helpers/wait.js";
 
 /** @type {string[]} */
@@ -64,13 +61,13 @@ const places = () => {
 };
 
 /**
- * A team's registry over `dir`, whose host serves each worker's run at once — what it was sent and what `hostOf` gave
+ * A registry over `dir`, whose host serves each worker's run at once — what it was sent and what `hostOf` gave
  * it are kept — and finishes it with "Done.", and whose check of a worker's report passes (worker-check.test.js runs
  * it). `worktree`: the session's `subagents.worktree`; `rules`: its `loop.rules`; `threads`: where the session keeps
  * its sub-agents' threads, which a registry made again over the same store — a restart — gives back.
  * @param {string} dir @param {{ worktree?: boolean, rules?: any[], threads?: Map<string, any[]> | null }} [o]
  */
-const teamOn = (dir, { worktree = true, rules = [], threads = null } = {}) => {
+const agentOn = (dir, { worktree = true, rules = [], threads = null } = {}) => {
   /** @type {{ body: any, host: any }[]} */
   const posts = [];
   /** @type {ReturnType<typeof createSubagentRegistry>} */
@@ -104,7 +101,22 @@ const teamOn = (dir, { worktree = true, rules = [], threads = null } = {}) => {
       return { ok: true, status: 200, json: { content: [{ type: "text", text: "Done." }] }, id: runId, upstream: "m", retryAfter: null, shouldRetry: null };
     },
   });
-  return { registry, posts, lead: leadOf(registry, dir) };
+  let turns = 0;
+  /**
+   * The main agent's launch of a worker through its agent tool, in a turn of its own, in the background.
+   * @param {Record<string, any>} input @returns {Promise<any>}
+   */
+  const launch = async (input) => {
+    const door = registry.openTurn({ chainId: "c1", runId: `turn-${++turns}`, cwd: dir, mode: "edit", model: "m-session", thinking: null, fork: null });
+    try {
+      return await door.subagents.run({ id: `toolu_${turns}`, input: { description: "Fix the parser", prompt: "parse() accepts an empty file", run_in_background: true, ...input }, emit: () => {}, signal: null });
+    } finally {
+      door.close();
+    }
+  };
+  /** The id of the worker the last launch started. */
+  const newest = () => String(registry.list("c1").at(-1)?.id);
+  return { registry, posts, launch, newest };
 };
 /** The texts of a worker's first message. @param {any} body @returns {string[]} */
 const opened = (body) => body.messages[0].content.map((/** @type {any} */ b) => String(b.text));
@@ -114,77 +126,55 @@ const opened = (body) => body.messages[0].content.map((/** @type {any} */ b) => 
  */
 const WORK = { timeoutMs: 60_000 };
 
-const GRANTED = { ...BRIEF, check: ["npm test"], may_run: ["npx tsc --noEmit"] };
+const CHECKED = { check: ["npm test"] };
 
-// ---- case 10: the fields' refusals at launch ----------------------------------------------------------------------
+// ---- case 10: the check's refusals at launch ----------------------------------------------------------------------
 
-// (fails before: yes — a brief had no check and no may_run: the fields were unknown and nothing was refused)
-test("the brief's check and may_run are refused in words at launch: more than five checks, an install, a step that cannot be undone, a bare program name, a redirect, a part that hides a failure, two commands in one grant", () => {
-  const no = (/** @type {any} */ fields, role = "builder") => checkBrief({ ...BRIEF, role, ...fields }, MEMBERS);
-  assert.equal(no({ check: ["a 1", "a 2", "a 3", "a 4", "a 5", "a 6"] }), "check must be one to five commands, the ones that prove the task done");
-  assert.equal(no({ check: "npm test" }), "check must be one to five commands, the ones that prove the task done");
-  assert.equal(no({ check: ["npm test", " "] }), "check must be one to five commands, the ones that prove the task done");
-  assert.equal(no({ may_run: "npx tsc" }), "may_run must be a list of non-empty strings");
-  assert.equal(no({ read_first: [""] }), "read_first must be a list of non-empty strings");
-  assert.equal(no({ check: ["npm install"] }), "check's `npm install` installs packages, and a worker's worktree uses your folder's installed ones: leave it out — what the task needs installed, the developer installs");
-  for (const install of ["npm i left-pad", "npm --prefix sub ci", "pnpm add zod", "yarn", "yarn add zod", "pip install -r requirements.txt", "python -m pip install requests", "uv sync", "poetry add httpx", "cargo add serde", "go get example.com/x", "bundle", "composer require x/y", "sudo apt-get install jq", "brew install jq"])
-    assert.match(String(no({ may_run: [install] })), /installs packages, and a worker's worktree uses your folder's installed ones/, install);
-  assert.equal(no({ may_run: ["git push"] }), "may_run's `git push` is a step that cannot be undone (a push): leave it out — such a step never runs without a yes");
-  assert.equal(no({ check: ["rm -rf dist && npm test"] }), "check's `rm -rf dist && npm test` is a step that cannot be undone (a recursive delete): leave it out — such a step never runs without a yes");
-  assert.equal(no({ may_run: ["node"] }), "may_run's `node` is a bare program name, which would let the worker run anything with it: name the command and its first words, as `npm test` or `node --test`");
-  assert.equal(no({ may_run: ["npm test > out.txt"] }), "may_run's `npm test > out.txt` redirects or substitutes, which no grant covers: name the command alone");
-  assert.equal(no({ check: ["node --test $(ls test)"] }), "check's `node --test $(ls test)` redirects or substitutes, which no grant covers: name the command alone");
-  assert.equal(no({ check: ["npm test | tail -20"] }), "check's `npm test | tail -20` joins its parts with |, where a part can fail and the check still pass: join parts with && alone, or give each command its own entry — Filament shows the end of a check's output itself");
-  assert.match(String(no({ check: ["npm test || true"] })), /^check's `npm test \|\| true` joins its parts with \|\|, /);
-  assert.match(String(no({ check: ["npm run build; npm test"] })), /^check's `npm run build; npm test` joins its parts with ;, /);
-  assert.equal(no({ may_run: ["npm test && npm run lint"] }), "may_run's `npm test && npm run lint` is more than one command: give each its own entry");
-  // What is fine: a check of one word, parts joined by &&, harmless redirects, and an empty list, which is none.
-  assert.equal(no({ check: ["pytest"], may_run: ["npx tsc", "npm run lint 2>&1"] }), null);
-  assert.equal(no({ check: ["cd packages/api && npm test 2>&1"] }), null);
-  assert.equal(no({ check: [], may_run: [] }), null);
-  assert.equal(no({ read_first: ["src/parse.js", "test/"] }), null);
+// (fails before: yes — a brief had no check: the field was unknown and nothing was refused)
+test("a launch's check is refused in words: an install, a step that cannot be undone, a redirect, a part that hides a failure", () => {
+  const no = checkCommandsProblem;
+  assert.equal(no(["npm install"]), "check's `npm install` installs packages, and a worker's worktree uses your folder's installed ones: leave it out — what the task needs installed, the developer installs");
+  for (const install of ["npm i left-pad", "npm --prefix sub ci", "pnpm add zod", "yarn", "yarn add zod", "pip install -r requirements.txt", "python -m pip install requests", "uv sync", "poetry add httpx", "cargo add serde", "go get example.com/x"])
+    assert.match(String(no([install])), /installs packages, and a worker's worktree uses your folder's installed ones/, install);
+  assert.equal(no(["rm -rf dist && npm test"]), "check's `rm -rf dist && npm test` is a step that cannot be undone (a recursive delete): leave it out — such a step never runs without a yes");
+  assert.equal(no(["git push"]), "check's `git push` is a step that cannot be undone (a push): leave it out — such a step never runs without a yes");
+  assert.equal(no(["npm test > out.txt"]), "check's `npm test > out.txt` redirects or substitutes, which no grant covers: name the command alone");
+  assert.equal(no(["node --test $(ls test)"]), "check's `node --test $(ls test)` redirects or substitutes, which no grant covers: name the command alone");
+  assert.match(String(no(["npm test | tail -20"])), /^check's `npm test \| tail -20` joins its parts with \|, where a part can fail and the check still pass: join parts with && alone, or give each command its own entry/);
+  assert.match(String(no(["npm test || true"])), /^check's `npm test \|\| true` joins its parts with \|\|, /);
+  assert.match(String(no(["npm run build; npm test"])), /^check's `npm run build; npm test` joins its parts with ;, /);
+  // What is fine: a check of one word, parts joined by &&, harmless redirects.
+  assert.equal(no(["pytest", "cd packages/api && npm test 2>&1"]), null);
+  // A launch reads each as the agent tool's error, nothing launched (agent-worker-check.test.js).
 });
 
-// (fails before: yes — the Phase 1 drive's lead wrote may_run entries as words about commands, `node --test (its own
-// test file)` and `git diff, git status, git log`: launched, they covered nothing its workers typed, and those asked)
+// (fails before: yes — the Phase 1 drive's lead wrote grants as words about commands, `node --test (its own test file)`
+// and `git diff, git status, git log`: launched, they covered nothing its workers typed, and those asked)
 test("an entry that is no command as a shell reads it — words in parentheses, a list of commands — is refused, in words that say how to write it", () => {
-  const no = (/** @type {any} */ fields) => checkBrief({ ...BRIEF, role: "builder", ...fields }, MEMBERS);
-  assert.equal(no({ may_run: ["node --test (its own test file)"] }), "may_run's `node --test (its own test file)` is no command as a shell runs it — a parenthesis there starts a subshell: write the command itself, as the worker types it (`npm test`, `node --test test/parse.test.js`)");
-  assert.match(String(no({ check: ["npm test && node check.js (the slow one)"] })), /^check's `npm test && node check\.js \(the slow one\)` is no command as a shell runs it — /);
-  assert.equal(no({ may_run: ["git diff, git status, git log"] }), "may_run's `git diff, git status, git log` is a list of commands: give each its own entry, as the worker types it");
+  const no = checkCommandsProblem;
+  assert.equal(no(["node --test (its own test file)"]), "check's `node --test (its own test file)` is no command as a shell runs it — a parenthesis there starts a subshell: write the command itself, as the worker types it (`npm test`, `node --test test/parse.test.js`)");
+  assert.match(String(no(["npm test && node check.js (the slow one)"])), /^check's `npm test && node check\.js \(the slow one\)` is no command as a shell runs it — /);
+  assert.equal(no(["git diff, git status, git log"]), "check's `git diff, git status, git log` is a list of commands: give each its own entry, as the worker types it");
   // Quoted or escaped, a parenthesis or a comma is the command's own; a comma with no blank after it joins one word.
-  assert.equal(no({ may_run: ['node -e "console.log(1, 2)"', "git log --format='%h, %s'", "echo \\(x\\)", "node --test a.test.js,b.test.js"] }), null);
-});
-
-// (fails before: yes — the fields were unknown, so any member took them)
-test("check and may_run are refused for a member that only reads, and check for one whose work is not kept — which may_run alone suits", () => {
-  const SANDBOX = [...MEMBERS, { ...MEMBERS[1], tag: "sandbox", name: "Sandbox", may: /** @type {const} */ ("copy"), place: null }];
-  assert.equal(checkBrief({ ...BRIEF, role: "scout", may_run: ["npm test"] }, MEMBERS), "check and may_run are for a worker that runs commands in its own worktree, and scout changes nothing");
-  assert.equal(checkBrief({ ...BRIEF, role: "reviewer", check: ["npm test"] }, MEMBERS), "check and may_run are for a worker that runs commands in its own worktree, and reviewer changes nothing");
-  assert.equal(checkBrief({ ...BRIEF, role: "sandbox", check: ["npm test"] }, SANDBOX), "check is for a worker whose change is kept, and sandbox works in its own copy, where nothing it changes is kept: give its commands in may_run");
-  assert.equal(checkBrief({ ...BRIEF, role: "sandbox", may_run: ["npm test"] }, SANDBOX), null);
-  assert.equal(checkBrief({ ...BRIEF, role: "scout", check: [], may_run: [] }, MEMBERS), null, "empty lists grant nothing, so they ask nothing of the member");
-  // The lead reads the refusal as a launch that did not happen.
-  assert.deepEqual(inputRefusal("agent", { ...BRIEF, role: "scout", may_run: ["npm test"] }, { members: MEMBERS })?.text, "Not launched: check and may_run are for a worker that runs commands in its own worktree, and scout changes nothing.");
+  assert.equal(no(['node -e "console.log(1, 2)"', "git log --format='%h, %s'", "echo \\(x\\)", "node --test a.test.js,b.test.js"]), null);
 });
 
 // (fails before: yes — nothing read a grant against the session's folder or its rules)
-test("at launch, a grant that names your folder is refused, and so is one a deny rule refuses or an ask rule asks about: a brief lifts no rule", async () => {
+test("at launch, a check that names your folder is refused, and so is one a deny rule refuses or an ask rule asks about: a launch lifts no rule", async () => {
   const dir = plainFolder();
   const rules = [
     { tool: "bash", pattern: "npm run deploy*", verdict: "deny" },
     { tool: "bash", pattern: "npm run e2e*", verdict: "ask" },
   ];
-  const { lead } = teamOn(dir, { worktree: false, rules });
-  const named = await lead.tools.agent(lead.call({ ...BRIEF, check: [`node ${fwd(dir)}/check.js`] }));
-  assert.equal(named.ok, false);
-  assert.equal(named.text, `Not launched: check's \`node ${fwd(dir)}/check.js\` names your folder (${dir}): the worker runs it in its own worktree, where the same files are at the same paths — use paths relative to the folder.`);
-  const denied = await lead.tools.agent(lead.call({ ...BRIEF, may_run: ["npm run deploy -- --prod"] }));
-  assert.equal(denied.text, "Not launched: may_run's `npm run deploy -- --prod` is refused by this session's rule bash(npm run deploy*) deny: leave it out.");
-  const asks = await lead.tools.agent(lead.call({ ...BRIEF, check: ["npm run e2e"] }));
-  assert.equal(asks.text, "Not launched: check's `npm run e2e` asks first by this session's rule bash(npm run e2e*) ask, which a brief does not lift: leave it out.");
+  const t = agentOn(dir, { worktree: false, rules });
+  /** @param {string[]} check @param {string} why */
+  const refused = (check, why) => assert.rejects(t.launch({ check }), (/** @type {any} */ e) => (assert.equal(e.message, why), true));
+  await refused([`node ${fwd(dir)}/check.js`], `check's \`node ${fwd(dir)}/check.js\` names your folder (${dir}): the worker runs it in its own worktree, where the same files are at the same paths — use paths relative to the folder`);
+  await refused(["npm run deploy -- --prod"], "check's `npm run deploy -- --prod` is refused by this session's rule bash(npm run deploy*) deny: leave it out");
+  await refused(["npm run e2e"], "check's `npm run e2e` asks first by this session's rule bash(npm run e2e*) ask, which a check does not lift: leave it out");
+  assert.deepEqual(t.registry.list("c1"), [], "nothing launched");
   // A path inside a folder that only begins the same is another folder's, and a relative path is the worktree's.
-  const fine = await lead.tools.agent(lead.call({ ...BRIEF, check: ["node test/check.js"], may_run: [`node ${fwd(dir)}-other/x.js`] }));
+  const fine = await t.launch({ check: ["node test/check.js", `node ${fwd(dir)}-other/x.js`] });
   assert.equal(fine.ok, true, fine.text);
 });
 
@@ -387,44 +377,41 @@ test("a coding agent's worker: the switch runs a granted command and says so; th
 // ---- cases 14 and 15: who gets grants, and what the worker reads --------------------------------------------------
 
 // (fails before: yes — the launch said nothing of grants, and the worker read nothing of them)
-test("a worker in its own worktree: the launch names what it may run and its check, the worker reads Filament's note and a brief with Read first and Check, and its host carries the grants", async () => {
+test("a worker in its own worktree: the launch names what it may run and its check, the worker reads Filament's note, and its host carries the grants", async () => {
   const dir = repo();
-  const { registry, posts, lead } = teamOn(dir);
-  const r = await lead.tools.agent(lead.call({ ...GRANTED, read_first: ["parse.js"], dont_touch: ["README.md"] }));
+  const t = agentOn(dir);
+  const r = await t.launch(CHECKED);
   assert.equal(r.ok, true, r.text);
-  assert.match(r.text, /^Launched builder sa_[0-9a-f]{8} \("Fix the parser"\) in the background\. It may run without asking, in its worktree: `npm test`, `npx tsc --noEmit`; Filament runs its check — `npm test` — once it reports\. Keep working: /);
-  await until(() => posts.length >= 1, "the worker's run", WORK);
-  const texts = opened(posts[0].body);
+  assert.match(r.text, /in the background\. It may run without asking, in its worktree: `npm test`; Filament runs its check — `npm test` — once it reports\./);
+  await until(() => t.posts.length >= 1, "the worker's run", WORK);
+  const texts = opened(t.posts[0].body);
   assert.ok(
-    texts.includes("[Filament: your lead's brief lets you run these commands in your worktree without waiting for anyone's answer — each as written, or followed by more words: `npm test`, `npx tsc --noEmit`. Anything else follows the session's mode and the developer's rules, as it would without these. When you report, Filament runs your check — `npm test` — in your worktree before your lead hears of it; if it fails, its output comes back to you.]"),
+    texts.includes("[Filament: the agent that launched you lets you run these commands in your worktree without waiting for anyone's answer — each as written, or followed by more words: `npm test`. Anything else follows the session's mode and the developer's rules, as it would without these. When you report, Filament runs your check — `npm test` — in your worktree before the agent hears of it; if it fails, its output comes back to you.]"),
     texts.join("\n---\n"),
   );
-  assert.equal(texts.at(-1), "Your task: Fix the parser\n\nGoal: parse() accepts an empty file\n\nRead first, before you plan:\n- parse.js\n\nSteps:\n1. Return [] for an empty input\n\nAcceptance check: the parser's tests pass\n\nCheck:\n- npm test\n\nDo not touch:\n- README.md");
-  assert.ok(texts.indexOf(texts.find((t) => t.startsWith("[Filament: your lead's brief")) || "") > texts.indexOf(texts.find((t) => t.startsWith("[Filament: you work in your own git worktree")) || ""), "after the worktree's note");
-  assert.deepEqual(posts[0].host.grants, { check: ["npm test"], mayRun: ["npx tsc --noEmit"] });
-  assert.ok(posts[0].host.workdir);
-  await until(() => registry.get(String(r.agentId))?.status === "done", "its report", WORK);
+  assert.ok(texts.indexOf(texts.find((x) => x.startsWith("[Filament: the agent that launched you lets you run")) || "") > texts.indexOf(texts.find((x) => x.startsWith("[Filament: you work in your own git worktree")) || ""), "after the worktree's note");
+  assert.deepEqual(t.posts[0].host.grants, { check: ["npm test"], mayRun: [] });
+  assert.ok(t.posts[0].host.workdir);
+  await until(() => t.registry.get(t.newest())?.status === "done", "its report", WORK);
 });
 
 // (fails before: yes — the launch claimed nothing, and nothing kept a worker in your folder from what a grant would let it run)
 test("a worker that shares your folder has no grants: its launch says so, it reads no grant, and its host carries none — in a folder that is no repository, the worker reads none either", async () => {
-  const shared = teamOn(plainFolder(), { worktree: false });
-  const r = await shared.lead.tools.agent(shared.lead.call(GRANTED));
+  const shared = agentOn(plainFolder(), { worktree: false });
+  const r = await shared.launch(CHECKED);
   assert.equal(r.ok, true, r.text);
-  assert.match(r.text, /in the background\. Its brief's check and may_run do nothing here: it works in your folder, not a worktree of its own, so its commands ask as any do, and Filament runs no check\. Keep working: /);
+  assert.match(r.text, /in the background\. Its check does nothing here: it works in your folder, not a worktree of its own, so its commands ask as any do, and Filament runs no check\./);
   await until(() => shared.posts.length >= 1, "the worker's run");
-  assert.equal(opened(shared.posts[0].body).some((t) => t.includes("your lead's brief lets you run")), false);
+  assert.equal(opened(shared.posts[0].body).some((x) => x.includes("lets you run these commands")), false);
   assert.equal(shared.posts[0].host.grants, null);
-  const onlyMayRun = await shared.lead.tools.agent(shared.lead.call({ ...BRIEF, may_run: ["npx tsc"] }));
-  assert.match(onlyMayRun.text, /in the background\. Its brief's may_run does nothing here: it works in your folder, not a worktree of its own, so its commands ask as any do\. Keep working: /);
   // Worktrees on, but there is no repository to make one of: the worker shares the folder after all.
-  const none = teamOn(plainFolder());
-  const n = await none.lead.tools.agent(none.lead.call(GRANTED));
+  const none = agentOn(plainFolder());
+  const n = await none.launch(CHECKED);
   assert.equal(n.ok, true, n.text);
   await until(() => none.posts.length >= 1, "the worker's run");
   assert.equal(none.posts[0].host.workdir, null);
   assert.equal(none.posts[0].host.grants, null);
-  assert.equal(opened(none.posts[0].body).some((t) => t.includes("your lead's brief lets you run")), false);
+  assert.equal(opened(none.posts[0].body).some((x) => x.includes("lets you run these commands")), false);
 });
 
 // (fails before: yes — a worker's thread kept nothing of its grants)
@@ -432,38 +419,18 @@ test("a worker's grants are kept with its thread: given back after a restart, it
   const dir = repo();
   /** @type {Map<string, any[]>} */
   const threads = new Map();
-  const before = teamOn(dir, { threads });
-  const r = await before.lead.tools.agent(before.lead.call(GRANTED));
-  const id = String(r.agentId);
+  const before = agentOn(dir, { threads });
+  const r = await before.launch(CHECKED);
+  assert.equal(r.ok, true, r.text);
+  const id = before.newest();
   await until(() => before.registry.get(id)?.status === "done", "its report", WORK);
-  assert.deepEqual(threads.get("c1")?.find((t) => t.id === id)?.grants, { check: ["npm test"], mayRun: ["npx tsc --noEmit"] });
+  assert.deepEqual(threads.get("c1")?.find((x) => x.id === id)?.grants, { check: ["npm test"], mayRun: [] });
   // Filament restarts: the same session's record, a registry made again.
-  const after = teamOn(dir, { threads });
+  const after = agentOn(dir, { threads });
   const again = after.registry.followUp(id, { prompt: "Also accept a file of blanks", chainId: "c1", by: "owner" });
   assert.equal(again.ok, true, again.ok ? "" : again.error);
   await until(() => after.posts.length >= 1, "its next run", WORK);
-  assert.ok(opened(after.posts[0].body).some((t) => t.startsWith("[Filament: your lead's brief lets you run these commands in your worktree")), opened(after.posts[0].body).join("\n---\n"));
-  assert.deepEqual(after.posts[0].host.grants, { check: ["npm test"], mayRun: ["npx tsc --noEmit"] });
+  assert.ok(opened(after.posts[0].body).some((x) => x.startsWith("[Filament: the agent that launched you lets you run these commands in your worktree")), opened(after.posts[0].body).join("\n---\n"));
+  assert.deepEqual(after.posts[0].host.grants, { check: ["npm test"], mayRun: [] });
   await until(() => after.registry.get(id)?.status === "done", "its second report", WORK);
-});
-
-// (fails before: yes — the brief had neither part)
-test("the brief: Read first after the goal, Check after the acceptance check, each left out when the brief gives none", () => {
-  assert.equal(briefText(BRIEF), "Your task: Fix the parser\n\nGoal: parse() accepts an empty file\n\nSteps:\n1. Return [] for an empty input\n\nAcceptance check: the parser's tests pass");
-  assert.equal(
-    briefText({ ...BRIEF, read_first: ["src/money.js", "test/money.test.js"], files: ["src/parse.js"], check: ["npm run build", "npm test"], may_run: ["npx tsc"] }),
-    "Your task: Fix the parser\n\nGoal: parse() accepts an empty file\n\nRead first, before you plan:\n- src/money.js\n- test/money.test.js\n\nFiles:\n- src/parse.js\n\nSteps:\n1. Return [] for an empty input\n\nAcceptance check: the parser's tests pass\n\nCheck:\n- npm run build\n- npm test",
-  );
-});
-
-// (fails before: yes — the agent tool had no such fields)
-test("the lead's agent tool has read_first, check and may_run, in the words §13.5 gives", () => {
-  const p = /** @type {any} */ (TEAM_AGENT_TOOL.input_schema.properties);
-  // plan_review since TG2-D50 (test/plan-review.test.js), attempts since TG2-D53 (test/attempts.test.js), the worker's
-  // model, provider, effort and list_models since HarnessV4_Tasks E23-D9 (test/subagent-lists.test.js).
-  assert.deepEqual(Object.keys(p), ["role", "description", "model", "provider", "effort", "goal", "read_first", "files", "steps", "acceptance", "check", "may_run", "dont_touch", "context", "plan_review", "attempts", "review", "list_models"]);
-  assert.equal(p.read_first.description, "The files or folders the worker reads before it plans, relative to the working folder: the code to imitate, the interfaces to keep.");
-  assert.equal(p.check.description, "One to five commands that prove the task done, as they run in the worker's folder (npm test, node test/money.test.js). The worker may run them without asking, and Filament runs them itself once it reports: a failing check goes back to the worker, twice at most, before you hear.");
-  assert.deepEqual([p.check.minItems, p.check.maxItems], [1, 5]);
-  assert.equal(p.may_run.description, "Other commands the worker may run in its own worktree without anyone's answer, each a command and its first words at least (npm run lint, npm run typecheck): the same followed by more words runs too. Never an install, nor a step that cannot be undone.");
 });

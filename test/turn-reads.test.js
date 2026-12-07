@@ -61,14 +61,6 @@ test("nothing comes onto a turn still open, another run's, or one with no id", (
   }
 });
 
-// (fails before: yes — the fold count did not exist; a turn whose row let its alignment go (timeline.js `letReadsGo`)
-// kept nothing the Team view counts)
-test("a turn whose row let its alignment go carries the folds counted of it, and nothing else of its run", () => {
-  const now = [{ turnId: "t1", runId: "r1", status: "done" }, { turnId: "t2", runId: "r2", status: "open" }];
-  withReadRuns(now, [{ turnId: "t1", runId: "r1", status: "done", aligned: null, foldsRead: 2 }, { turnId: "t2", runId: "r2", status: "done", foldsRead: 1 }]);
-  assert.deepEqual(now.map((t) => [/** @type {any} */ (t).foldsRead, /** @type {any} */ (t).aligned, /** @type {any} */ (t).alignCache]), [[2, undefined, undefined], [undefined, undefined, undefined]], "an open turn reads its run again");
-});
-
 // A log aligned while its turn ran, or by a follow that never reached the run's end, is not the whole of it: the turn
 // made anew reads it again.
 test("an alignment that does not hold its whole log does not come", () => {

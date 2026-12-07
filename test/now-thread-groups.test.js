@@ -93,14 +93,14 @@ test("a lead with two threads, one working and one asking, is one group under Ne
 test("a lead resting on its threads says how many it waits on after its count, and nothing more of them; what else it waits for after that; its age from its stretch's start", async () => {
   const since = Date.now() - 31 * 60_000;
   /** @type {Map<string, any>} */
-  const stretches = new Map([["lead", { since, waits: { commands: 0, agents: 0, tasks: 0, teams: 0, checks: 0, threads: 2 } }]]);
+  const stretches = new Map([["lead", { since, waits: { commands: 0, agents: 0, tasks: 0, results: 0, checks: 0, threads: 2 } }]]);
   /** @type {Map<string, any[]>} */
   const commands = new Map();
   const { now } = await leadNow({ stretches: () => stretches, commands: () => commands });
   const lead = () => every(now.el, "now-row").find((r) => r.attrs["data-chain"] === "lead");
   assert.deepEqual(textOf(lead()).split("|").slice(0, 4), ["Ship remote access v2", "llmshim", "2 threads · waits on 2", "31m"]);
   assert.deepEqual(every(now.el, "now-thread").map((l) => l.attrs["data-chain"]), ["th2", "th1"], "its threads under it, as ever");
-  stretches.set("lead", { since, waits: { commands: 1, agents: 0, tasks: 0, teams: 0, checks: 0, threads: 1 } });
+  stretches.set("lead", { since, waits: { commands: 1, agents: 0, tasks: 0, results: 0, checks: 0, threads: 1 } });
   commands.set("lead", [{ id: "bg_1", command: "npm test", cwd: "C:\\work", startedAt: since, agent: null, line: "", logPath: null }]);
   now.refresh();
   assert.equal(textOf(lead()).split("|")[2], "2 threads · waits on 1 · waiting for 1 command: npm test");

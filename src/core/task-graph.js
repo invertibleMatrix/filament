@@ -14,10 +14,11 @@
 // it, and the agent chooses what comes next. Each of those steps is a transition here, so the graph's state is set by
 // what Filament saw happen, never by a sub-agent's words alone.
 //
-// A team's lead plans on the graph too (G3): each of its tasks names a worker's role, and Filament starts that worker of
-// the team. Whoever leads starts a task by what it does — it writes, or it reads — so a graph outlives a change of who
-// leads. A writer's task may ask for a review: its change goes to a reviewer before it merges, and back to the same
-// worker with the changes asked, two rounds at most; then the lead decides, and `merge` takes a change as it stands.
+// The chat's own agent is the one that plans on the graph (G3-1). A graph kept from before Teams became orchestrators
+// may hold tasks a team's lead planned, each naming a worker's role: Filament starts each by what it does — a sub-agent
+// where it writes, an explorer where it reads (`runsAs`). A writer's task kept with a review has its change read by an
+// explorer before it merges, and back to the same worker with the changes asked, two rounds at most; then the agent
+// decides.
 //
 // A coding agent plans on it alone (`solo`, HarnessV3-ACP AC4-5): every task is its own, as G1's were — Filament starts
 // no sub-agent for a session that has no loop to run one.
@@ -34,7 +35,7 @@
 // each distinct command runs once more on the folder as it stands.
 //
 // A worker's change merges, once applied (`applyAsked`), through the folder's check (HarnessV3-TaskGraph-v2 V2-2,
-// TG2-D2): Filament checks the folder with it as it does a lead's apply (TG2-D55), and a merge that broke a command that
+// TG2-D2): Filament checks the folder with it, as TG2-D55 first checked a lead's apply, and a merge that broke a command that
 // passed without it is undone — the
 // task waits, merging, step `back`, until its worker takes the output back (`gate`), twice at most; then it fails, and
 // whoever plans decides. The task keeps the newest verdict (`gate`).
@@ -63,11 +64,9 @@
 // they all are (`settleSteps`; the runner's every keep rolls it up, `rollUp`), and what needs it waits for them all.
 // Its words fold: the step a line with how many are done, its open sub-tasks under it, its done ones counted. `find`
 // looks through the tasks' own words, and what is kept behind them, for the lines that hold every word given.
-import { builderOf, doesWords, isShippedRoster, memberOf, reviewerOf, scoutOf, writes as editsFiles } from "./roster.js";
 import { globToRegExp } from "./path-glob.js";
 import { aOrAn, cut, durationWords, listed, squash } from "./text.js";
 import { SUBAGENT_EFFORTS } from "./schema.js";
-import { isList } from "./lists.js";
 import { unnoticed } from "./notices.js";
 
 /** A graph's backstop: the most tasks it holds, done and dropped ones included. */
@@ -80,10 +79,6 @@ export const MAX_TASKS = 400;
  * never Filament by itself).
  */
 export const TASK_ACTIONS = Object.freeze(["add", "start", "pause", "done", "change", "drop", "close", "show", "keep", "read", "find", "offer", "parallel"]);
-/** The agent's when it reads along with its graph's sub-agents (HarnessV3-TaskGraph-v2 TG2-D20): a line to the one at work. */
-export const READS_ACTIONS = Object.freeze([...TASK_ACTIONS, "note"]);
-/** A team's lead's: the agent's but pause — a lead does no task itself — and its word over a change that fell short (G3-4). */
-export const LEAD_ACTIONS = Object.freeze([...TASK_ACTIONS.filter((a) => a !== "pause" && a !== "offer" && a !== "parallel"), "merge"]);
 /** How deep a plan goes (the owner's plan mode of 11-06): the offer's card and `/plan light|deep` choose one. */
 export const PLAN_DEPTHS = Object.freeze(/** @type {const} */ (["light", "standard", "deep"]));
 /** Who does a task, in the agent's words (G2-1): itself, a writing sub-agent in its own worktree, or an explorer that only reads. */
@@ -100,8 +95,8 @@ const RED_RUN_LINES = 20;
 const RED_RUN_CHARS = 2000;
 /** A command task's fields, and a worker's, which a command task never takes (V2-3). */
 const COMMAND_FIELDS = Object.freeze(["name", "needs", "run", "items"]);
-const WORKER_FIELDS = Object.freeze(["writes", "goal", "steps", "acceptance", "check", "review"]);
-/** How many times a reviewer reads a task's change before the lead decides (G3-3). */
+const WORKER_FIELDS = Object.freeze(["writes", "goal", "steps", "acceptance", "check"]);
+/** How many times a reviewer reads a task's change before whoever plans decides (G3-3). */
 export const REVIEW_ROUNDS = 2;
 /** How many times the folder's check sends a task's change back to its worker before whoever plans decides (V2-2): the registry's `CHECK_RETURNS`. */
 const GATE_RETURNS = 2;
@@ -124,8 +119,6 @@ export const CHECK_COMMANDS = 5;
 /** The lines of a red check's output a task keeps, and the close's verdict says of each red one. */
 const RED_LINES = 40;
 const CLOSE_RED_LINES = 20;
-/** A lead's: the agent's, and whether a reviewer reads its change before it merges (G3-3). */
-const LEAD_FIELDS = Object.freeze([...WORK_FIELDS, "review", "run", "items", "thread", "found_by"]);
 const ID = /^[a-z][a-z0-9_-]{0,23}$/i;
 /**
  * How long each text the agent or a sub-agent writes for the graph may run (G2-13): kept whole up to it, and refused past
@@ -177,7 +170,7 @@ const KEEP_CALLS = 30;
  * @typedef {object} Gate  what Filament's check of the folder found as a task's change merged (V2-2, TG2-D2): it passed;
  *   the folder was red already, so the merge stands (`red`); the merge broke a command and was undone — the change sent
  *   back to its worker (`back.n`), or not: twice already, or why it could not go; the undo would not come through
- *   cleanly, so it stands red (`stuck`); it stands red for a lead's reason; or not checked, and why (`words`). Each
+ *   cleanly, so it stands red (`stuck`); it stands red for its planner's reason; or not checked, and why (`words`). Each
  *   command with its exit after the merge — and before it, where it ran there — the one the merge broke, the end of a
  *   red one's output, and the commands a rule of the session's kept from running, in sentences
  * @property {"passed" | "red" | "undone" | "stuck" | "reason" | "not"} kind
@@ -220,11 +213,9 @@ const KEEP_CALLS = 30;
  * @property {string} fresh
  * @property {string | null} tell
  */
-/** @typedef {string} TaskBy  who does a task: `you`, `sub-agent` or `explorer` in the agent's words, or the tag of a member of the team that leads */
-/** @typedef {import("./roster.js").Member} Member */
 /**
- * @typedef {"agent" | readonly Member[]} Crew  who plans the graph now: the agent, in its own words, or a team's lead —
- *   then its team's members, whose tags its tasks name (G3; HarnessV4_Tasks E15 step 6)
+ * @typedef {string} TaskBy  who does a task: `you`, `sub-agent` or `explorer` in the agent's words, or `command` (V2-3);
+ *   a graph kept from before Teams became orchestrators may name the tag of a team's member, kept as it was (`runsAs`)
  */
 /**
  * @typedef {object} TaskReport  what a sub-agent's `report` gave (G2-4)
@@ -352,8 +343,8 @@ const KEEP_CALLS = 30;
  *   (HarnessV4_Tasks B11), or the agent's with its agent tool (ag-stop): it starts again with the planner's next
  *   tasks call, or the developer's own start of it from the page
  * @property {number} spentUsd  what its sub-agents spent
- * @property {TaskBy | null} ranAs  what its newest sub-agent ran as (G3-2): the agent's sub-agent or explorer, or the
- *   team's role — as whoever led when it started
+ * @property {TaskBy | null} ranAs  what its newest sub-agent ran as (G3-2): the agent's sub-agent or explorer — or, on a
+ *   graph kept from before Teams became orchestrators, the team's role its lead started it as
  * @property {boolean} review  a reviewer reads its change before it merges (G3-3)
  * @property {Review[]} reviews  this try's reviews, round by round
  * @property {string | null} reviewer  the reviewer of this try's change: the same one reads every round
@@ -363,8 +354,9 @@ const KEEP_CALLS = 30;
  *   or the developer's (`yours`, the owner's of 11-02); with none, an apply of it runs
  * @property {string} overruled  the reason its change goes in as it stood (G3-4), "" for none
  * @property {"lead" | "planner"} [overruledBy]  who asked its change in as it stood, applying it (`applyAsked`) — a
- *   failed task's, or one with a reason: a team's lead, or the planner, whose asked change then stands whatever the
- *   folder's check finds. Missing on a lead's `merge`, whose reason `overruled` is, and where none asked
+ *   failed task's, or one with a reason: the planner, whose asked change then stands whatever the folder's check finds.
+ *   "lead" on a graph kept from before Teams became orchestrators: a team's lead's, which goes by its reason. Missing
+ *   where none asked, and on a lead's `merge` from then, whose reason `overruled` is
  * @property {Gate | null} [gate]  what Filament's check of the folder found as its change merged, the newest (V2-2); null
  *   before one ran, and for a try that has not merged yet — missing in a graph kept before V2-2
  * @property {string[]} [run]  a command task's commands, in order, as its planner gave them — `{item}` and a `! ` in them
@@ -625,11 +617,6 @@ const KEEP_CALLS = 30;
  *  registry's word, which knows the session's rules (V2-1) */
 /** @typedef {{ ok: false, error: string }} Refusal */
 /**
- * @typedef {{ id: string, agent: string, review: boolean, text: string }} NoteOrder  a line the planner sends to whoever
- *   works on a task now (`note`): the task, the sub-agent at work on it — its reviewer while one reads (`review`) — and
- *   the words, as written
- */
-/**
  * @typedef {object} NotesAsk  a keep or a read of what is kept behind a task (HarnessV4_TaskNotes_Plan E33), checked —
  *   the runner keeps or reads it, nothing in the graph changes: the task, or null for the graph itself; a note's title
  *   and text; the files to copy in, by their paths; a picture to keep, by its name; what to forget — or a find of words
@@ -645,7 +632,7 @@ const KEEP_CALLS = 30;
  * @property {number} from  a read's: where in a long note or text file its part starts, a character's place
  * @property {string[]} [words]  a find's: the words each line found holds, lower-cased
  */
-/** @typedef {{ ok: true, graph: Graph | null, text: string, changed: boolean, note?: NoteOrder, notes?: NotesAsk, offer?: PlanOffer }} Applied */
+/** @typedef {{ ok: true, graph: Graph | null, text: string, changed: boolean, notes?: NotesAsk, offer?: PlanOffer }} Applied */
 /** @typedef {{ depth: "light" | "standard" | "deep", side: boolean }} PlanOffer  a plan offered on a card under the reply (11-06): the depth and the side by side the agent suggests */
 
 /** @param {string} error @returns {Refusal} */
@@ -788,22 +775,19 @@ const yours = (t) => t.state === "merging" && t.step === "yours";
 const claimed = (t) => !!t.side && (t.side.pending || t.state === "running");
 /** Whether the folder's check undid the task's merge, and its change waits to go back to its worker (V2-2). @param {Task} t */
 const goesBack = (t) => t.state === "merging" && t.step === "back";
-/** Whether a team's lead plans: the crew is its team's members. @param {Crew} crew @returns {crew is readonly Member[]} */
-const led = (crew) => isList(crew);
 /**
  * Whether a task's work changes files that are kept (G3-2): another's task that names the files it writes — a task
  * given to one that changes nothing names none (`readFields`). @param {{ by: TaskBy, writes: readonly string[] }} t
  */
 const changes = (t) => t.by !== "you" && t.writes.length > 0;
 /**
- * Whether whoever a task names changes files: a member of the team that leads by its card, the agent's sub-agent, and
- * never its explorer — and a task that keeps another planner's word for who does it, as the task stood.
- * @param {TaskBy} by @param {Crew} crew @param {Partial<Task>} base
+ * Whether whoever a task names changes files: the agent's sub-agent, and never its explorer — and a task that keeps a
+ * team's lead's word for who does it, from a graph kept from before Teams became orchestrators, as the task stood.
+ * @param {TaskBy} by @param {Partial<Task>} base
  */
-const writesAs = (by, crew, base) => {
+const writesAs = (by, base) => {
   if (by === "you") return false;
-  const m = led(crew) ? memberOf(crew, by) : null;
-  return m ? editsFiles(m) : by === "sub-agent" ? true : by === "explorer" ? false : base.by === by && (base.writes?.length ?? 0) > 0;
+  return by === "sub-agent" ? true : by === "explorer" ? false : base.by === by && (base.writes?.length ?? 0) > 0;
 };
 /** @param {number} n @param {string} one */
 const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
@@ -815,11 +799,9 @@ const atATime = (n) => (n === 1 ? "one at a time" : `${n} at a time`);
 /** A worker's task in words: whose it is. @param {TaskBy} by */
 const whose = (by) => `${aOrAn(by)}'s task`;
 /**
- * How a lead is told to hand a task on: "a role" under the four members that ship, in the words written for them
- * (AG-171), "to a worker" under any other team. @param {Crew} crew
+ * What ran a task, as its words name it (G3-2): the agent's sub-agent — an explorer is one — or, on a graph kept from
+ * before Teams became orchestrators, the team's role. @param {TaskBy | null} as
  */
-const handWord = (crew) => (led(crew) && !isShippedRoster(crew) ? "to a worker" : "a role");
-/** What ran a task, as its words name it (G3-2): the agent's sub-agent — an explorer is one — or the team's role. @param {TaskBy | null} as */
 const workerWord = (as) => (!as || TASK_BY.includes(as) ? "sub-agent" : as);
 /** @param {string} s */
 const capital = (s) => `${s[0].toUpperCase()}${s.slice(1)}`;
@@ -1027,14 +1009,14 @@ function threadClashes(graph, ids) {
   return problems;
 }
 
-/** What an add or a change says of the threads it gave (E28): who closes each, and when. "" where none. @param {readonly Task[]} tasks @param {Crew} crew */
-function threadWords(tasks, crew) {
+/** What an add or a change says of the threads it gave (E28): who closes each, and when. "" where none. @param {readonly Task[]} tasks */
+function threadWords(tasks) {
   return tasks
     .filter((t) => t.thread && !t.thread.end)
     .map((t) => {
       const th = /** @type {TaskThread} */ (t.thread);
       return th.own
-        ? ` ${t.id} finishes memory's thread ${th.id}, which is the ${led(crew) ? "developer" : "user"}'s own: once it is done, memory asks them to close it.`
+        ? ` ${t.id} finishes memory's thread ${th.id}, which is the user's own: once it is done, memory asks them to close it.`
         : ` ${t.id} finishes memory's thread ${th.id}: once it is done, Filament closes the thread with its summary.`;
     })
     .join("");
@@ -1130,22 +1112,22 @@ const outside = (p) => /^([\\/~]|[a-z]:)/i.test(p) || p.replace(/\\/g, "/").spli
  * replaces base's, and the whole is checked — every problem, each in words naming the task (§8 item 1 of
  * HarnessV3-FailurePoints: a lead resent a long add once a problem, three times). A task a sub-agent does needs a brief:
  * its goal, its steps and its acceptance check, and a writing one the files it writes (G2-2). Who does it is said in
- * the words of whoever plans now (`crew`): the agent's, itself by default, or a lead's, always a member of its team
- * (G3-1); a task keeps the words it was given, whoever plans it later (G3-2). Only a change that is kept is reviewed,
- * and only where a member of the team reviews. Only the fields its
+ * the agent's words, itself by default (G3-1); a task keeps the words it was given — a team's lead's, on a graph kept
+ * from before Teams became orchestrators — until a change gives others (G3-2). A review a task was given stays only
+ * while its change is kept. Only the fields its
  * planner may give (`known`) are read: another key is no field — unknownField says so — and brings no rule of its own.
  * A check (V2-1) is one to five commands, for a task whose change is kept — the planner's own, or a worker's that
  * changes files; each command the call gives is vetted (`vet`: the session's rules and a brief's rule, TG2-D44).
- * @param {string} id @param {Record<string, any>} input @param {Partial<Task>} base @param {Crew} crew
+ * @param {string} id @param {Record<string, any>} input @param {Partial<Task>} base
  * @param {readonly string[]} known @param {Vet} vet
  * @returns {Pick<Task, "name" | "needs" | "writes" | "acceptance" | "check" | "by" | "goal" | "steps" | "review"> | string[]}
  */
-function readFields(id, input, base, crew, known, vet) {
+function readFields(id, input, base, known, vet) {
   /** The input's value for a field its planner may give. @param {string} key @returns {any} */
   const given = (key) => (known.includes(key) ? input[key] : undefined);
   /** @param {string} key @returns {any} */
   const pick = (key) => (given(key) !== undefined ? given(key) : /** @type {Record<string, any>} */ (base)[key]);
-  const words = [...(led(crew) ? crew.map((m) => m.tag) : TASK_BY), COMMAND];
+  const words = [...TASK_BY, COMMAND];
   // A command task is no worker's (V2-3): read apart, its own fields alone.
   if (known.includes("by") && pick("by") === COMMAND) return commandFields(id, given, pick, vet);
   /** @type {string[]} */
@@ -1183,27 +1165,17 @@ function readFields(id, input, base, crew, known, vet) {
   const whoWords = `${words.filter((w) => w !== COMMAND).join(", ")} — or command, for a task Filament runs itself`;
   if (unknownBy) wrong("by", `by is who does the task — ${whoWords}`);
   /** @type {TaskBy | null} */
-  const by = unknownBy ? null : (pick("by") ?? (led(crew) ? null : "you"));
-  if (by === null && !unknownBy)
-    wrong("by", `by is required: ${led(crew) && !isShippedRoster(crew) ? "the worker of your team that does the task, by its tag" : "the role of the worker that does the task"} — ${whoWords}`);
+  const by = unknownBy ? null : (pick("by") ?? "you");
   // Run and items are a command task's alone (V2-3).
   if (COMMAND_FIELDS.slice(2).some((k) => meant(given(k)))) problems.push(`${id}: run and items are a command task's — give it by: command, or leave them out`);
-  const writer = by !== null && writesAs(by, crew, base);
-  const member = by !== null && led(crew) ? memberOf(crew, by) : null;
+  const writer = by !== null && writesAs(by, base);
   const goal = pick("goal");
   if (goal !== undefined && goal !== null && typeof goal !== "string") wrong("goal", "goal is text: what must be true when the task is done");
   const steps = pick("steps");
   if (steps !== undefined && steps !== null && (!Array.isArray(steps) || steps.some((s) => !text(s)))) wrong("steps", "steps is a list of what to do, in order — one step per item");
   else if (Array.isArray(steps) && steps.length > MAX_STEPS) wrong("steps", `steps holds at most ${MAX_STEPS} — make them fewer and larger`);
   // A task given to a reader, or kept by the agent, leaves its review behind: it makes no change apart to read.
-  const reviewer = led(crew) ? reviewerOf(crew) : null;
-  const review = given("review") !== undefined ? given("review") : !!base.review && writer && (!led(crew) || !!reviewer);
-  if (typeof review !== "boolean") wrong("review", "review is true or false: whether a reviewer reads its change before it merges");
-  else if (review && led(crew) && !reviewer) wrong("review", "review needs a worker that reviews, and your team has none: leave review out");
-  else if (review && by !== null && !writer) {
-    const ws = led(crew) ? crew.filter(editsFiles).map((m) => `${aOrAn(m.tag)}'s`) : [];
-    wrong("review", `review is ${ws.length ? ws.join(" or ") : "for a task that changes files"}: ${reviewer ? aOrAn(reviewer.tag) : "a reviewer"} reads the change it makes before it merges`);
-  }
+  const review = !!base.review && writer;
   const check = pick("check");
   /** @type {string[]} */
   let commands = [];
@@ -1218,7 +1190,7 @@ function readFields(id, input, base, crew, known, vet) {
     bad.add("check");
   }
   if (commands.length && by !== null && by !== "you" && !writer)
-    wrong("check", `check is for a task whose change is kept — your own, or one that changes files — and ${aOrAn(by)} ${member ? doesWords(member) : "changes nothing"}: its report is what is read`);
+    wrong("check", `check is for a task whose change is kept — your own, or one that changes files — and ${aOrAn(by)} changes nothing: its report is what is read`);
   // Only a check the call gives is vetted: one it keeps was, when it came.
   const vetted = !bad.has("check") && commands.length && given("check") !== undefined ? vet(commands) : null;
   if (vetted) wrong("check", vetted);
@@ -1231,7 +1203,7 @@ function readFields(id, input, base, crew, known, vet) {
     by: /** @type {TaskBy} */ (by),
     goal: bad.has("goal") ? "" : text(goal),
     steps: !bad.has("steps") && Array.isArray(steps) ? steps.map((s) => text(s)) : [],
-    review: review === true,
+    review,
   };
   for (const long of [over(`${id}: name`, fields.name, LIMIT.name), over(`${id}: goal`, fields.goal, LIMIT.taskGoal), ...fields.steps.map((s, k) => over(`${id}: step ${k + 1}`, s, LIMIT.step)), over(`${id}: acceptance`, fields.acceptance, LIMIT.acceptance)])
     if (long) problems.push(long);
@@ -1240,11 +1212,7 @@ function readFields(id, input, base, crew, known, vet) {
     if (!fields.steps.length && !bad.has("steps")) problems.push(`${id}: ${whose(by)} needs steps: what to do, in order`);
     if (!fields.acceptance && !bad.has("acceptance")) problems.push(`${id}: ${whose(by)} needs acceptance: the check that proves it done`);
     if (writer && !fields.writes.length && !bad.has("writes")) problems.push(`${id}: ${whose(by)} needs writes: the files it changes, so tasks that run at once stay apart`);
-    if (!writer && fields.writes.length) {
-      const other = led(crew) ? builderOf(crew) : null;
-      const to = !led(crew) ? "give the task to a sub-agent to change files" : other ? `give the task to ${aOrAn(other.tag)} to change files` : "no worker of your team changes files";
-      problems.push(`${id}: ${aOrAn(by)} ${member ? doesWords(member) : "changes nothing"}, so it names no writes — ${to}`);
-    }
+    if (!writer && fields.writes.length) problems.push(`${id}: ${aOrAn(by)} changes nothing, so it names no writes — give the task to a sub-agent to change files`);
   }
   return problems.length ? problems : fields;
 }
@@ -1504,7 +1472,7 @@ function loopOf(graph) {
  */
 /**
  * Whether a task's work is done in a copy of its own (g1, the owner's of 11-09): a writing worker's — the agent's
- * sub-agent, a team's member that changes files — in its own worktree, unless the session's sub-agents share its folder;
+ * sub-agent that changes files — in its own worktree, unless the session's sub-agents share its folder;
  * one of the developer's side run in its copy, never in their folder; and a task of the planner's own a coding agent's
  * helper took in its own copy. Anything else is done in the folder. A worker launched already says where (`workspace`,
  * 11-09): that, in place of the guess.
@@ -1646,9 +1614,9 @@ function meetGroups(ms) {
 /**
  * Where tasks meet over their files, in a line (g1): the merge points — whichever lands second merges three-way at its
  * apply — and those that write in the one folder at once, grouped (`meetGroups`), `most` groups at most — the rest
- * counted. "" for none. @param {readonly Meeting[]} ms @param {Crew} crew @param {{ most?: number }} [o]
+ * counted. "" for none. @param {readonly Meeting[]} ms @param {{ most?: number }} [o]
  */
-function meetsWords(ms, crew, { most = Infinity } = {}) {
+function meetsWords(ms, { most = Infinity } = {}) {
   const groups = meetGroups(ms);
   const merge = groups.filter((g) => g.as === "merge");
   const folder = groups.filter((g) => g.as === "folder");
@@ -1659,7 +1627,7 @@ function meetsWords(ms, crew, { most = Infinity } = {}) {
   const said = (g) => `${listedIds(g.ids)} ${g.maybe ? "may " : ""}${g.ids.length === 2 ? "both" : "all"} write ${fewFiles(g.files)}`;
   return [
     shownMerge.length ? `${shownMerge.map(said).join("; ")}: whichever ${shownMerge.length === 1 && shownMerge[0].ids.length === 2 ? "" : "of each two "}lands second merges three-way at its apply.` : "",
-    shownFolder.length ? `${shownFolder.map(said).join("; ")}, in ${folderOf(crew)} at once: one may write over the other's edits — have one need the other, or work one in its own copy.` : "",
+    shownFolder.length ? `${shownFolder.map(said).join("; ")}, in your folder at once: one may write over the other's edits — have one need the other, or work one in its own copy.` : "",
     rest > 0 ? `And ${rest} more ${rest === 1 ? "group" : "groups"} of tasks that meet over files: tasks show names ${rest === 1 ? "it" : "them"}.` : "",
   ].filter(Boolean).join(" ");
 }
@@ -1674,9 +1642,9 @@ const meetKey = (m) => `${m.a.id}+${m.b.id}${m.as === "folder" ? "!" : ""}`;
  * `told`'s mark while its two tasks meet: one that meets no more goes from it — a mark that kept every pair ever said
  * only grew, and two tasks that met again were not said to (the review of 67038d835). Its line, with the newline
  * before it, or "".
- * @param {Graph} next  the graph the call made, its mark set in place @param {Crew} crew @param {Sharing} o
+ * @param {Graph} next  the graph the call made, its mark set in place @param {Sharing} o
  */
-function meetsOnce(next, crew, o) {
+function meetsOnce(next, o) {
   const ms = meetings(next, o);
   const told = next.told || [];
   const was = told.find((m) => m.startsWith("meets:"));
@@ -1691,7 +1659,7 @@ function meetsOnce(next, crew, o) {
   const files = new Set(fresh.flatMap((m) => m.files));
   // The new ones first, so a cap never leaves them out (the review of d81fdac5e).
   const old = ms.filter((m) => !fresh.includes(m) && m.files.some((f) => files.has(f)));
-  return `\n${meetsWords([...fresh, ...old], crew, { most: MEETS_MOST })}`;
+  return `\n${meetsWords([...fresh, ...old], { most: MEETS_MOST })}`;
 }
 
 /**
@@ -1879,16 +1847,15 @@ const keptTitles = (c) => {
 
 /**
  * A task in a line: its id and name, how it stands, what it keeps, who does it, the hunt that found it, its needs and
- * its files. Under a lead (`crew`), a task the agent kept for itself says it waits to be handed on (G3-2).
- * A step with sub-tasks (`kids`, 11-06) stands as they do. `back`: the words come back after a compaction (11-09), so
- * the line names what is kept behind it by title, and the turns it was added and changed in.
- * @param {Task} t @param {Map<string, Task>} byId @param {Crew} crew @param {Kept | null} [kept] @param {Map<string, Task[]> | null} [kids] @param {boolean} [back]
+ * its files. A step with sub-tasks (`kids`, 11-06) stands as they do. `back`: the words come back after a compaction
+ * (11-09), so the line names what is kept behind it by title, and the turns it was added and changed in.
+ * @param {Task} t @param {Map<string, Task>} byId @param {Kept | null} [kept] @param {Map<string, Task[]> | null} [kids] @param {boolean} [back]
  */
-function taskLine(t, byId, crew, kept = null, kids = null, back = false) {
+function taskLine(t, byId, kept = null, kids = null, back = false) {
   // A step with sub-tasks stands as they do (11-06): it does no work of its own.
   const ks = kids?.get(t.id);
   // Where its worker works, as its launch chose (11-09).
-  const where = t.workspace && t.state === "running" && t.by !== "you" && t.by !== COMMAND ? `, ${workspaceWords(t.workspace, crew)}` : "";
+  const where = t.workspace && t.state === "running" && t.by !== "you" && t.by !== COMMAND ? `, ${workspaceWords(t.workspace)}` : "";
   const parts = [`${t.id} "${t.name}" — ${ks && isOpen(t) ? stepStanding(t, ks) : standing(t, byId)}${where}${t.blocked && isOpen(t) ? ", blocked" : ""}`];
   // Reopened (11-09): the round it is on; and a merged change the folder holds uncommitted.
   if ((t.round ?? 1) > 1) parts.push(`round ${t.round}`);
@@ -1896,9 +1863,8 @@ function taskLine(t, byId, crew, kept = null, kids = null, back = false) {
   // What is kept behind it (E33, TN-D6): marked, never read out — the planner reads one when it needs it.
   if (kept?.[t.id]) parts.push(`keeps ${back ? keptTitles(kept[t.id]) : keptWords(kept[t.id])}`);
   if (t.by !== "you") parts.push(`by ${t.by}${t.review ? ", with review" : ""}`);
-  else if (led(crew) && isOpen(t) && !ks) parts.push(`the agent's own: give it ${handWord(crew)}, or drop it`);
   // An item of the agent's checklist (V2-5), and one it marked blocked.
-  if (t.checklist) parts.push(`from ${led(crew) ? "the agent's" : "your"} checklist`);
+  if (t.checklist) parts.push("from your checklist");
   if (t.thread) parts.push(`finishes memory's thread ${t.thread.id}`);
   if (t.foundBy) parts.push(foundSaid(t.foundBy));
   if (t.needs.length) parts.push(`needs ${t.needs.join(", ")}`);
@@ -1908,8 +1874,8 @@ function taskLine(t, byId, crew, kept = null, kids = null, back = false) {
   return parts.join(" · ");
 }
 
-/** Where a worker works, as its launch chose (11-09), in the words of whoever plans. @param {NonNullable<Task["workspace"]>} ws @param {Crew} crew */
-const workspaceWords = (ws, crew) => (ws === "folder" ? `in ${folderOf(crew)}` : `in a ${ws} of its own`);
+/** Where a worker works, as its launch chose (11-09), in the planner's words. @param {NonNullable<Task["workspace"]>} ws */
+const workspaceWords = (ws) => (ws === "folder" ? "in your folder" : `in a ${ws} of its own`);
 
 /**
  * How the work stands in a line: done of all, what runs, is in review, merges, failed or was stopped, and what is ready
@@ -2125,40 +2091,37 @@ function reviewLines(r) {
 }
 
 /**
- * Who does a task, in the words of whoever plans now (G3-2): the agent's for a sub-agent or an explorer, the team's
- * for a member — and, for a task planned in the other's words, who does it now.
- * @param {Task} t @param {Crew} crew
+ * Who does a task, in the agent's words (G3-2): a sub-agent or an explorer — and, for a task a team's lead planned on a
+ * graph kept from before Teams became orchestrators, who does it now.
+ * @param {Task} t
  */
-function byWords(t, crew) {
+function byWords(t) {
   const by = t.by;
-  const as = runsAs(t, crew);
-  if (as === null) return `${aOrAn(by)} as another planner named it (no worker of your team can take it: give it to one with tasks change, or drop it)`;
-  if (as !== by) return `${aOrAn(by)} as ${led(crew) ? "the agent" : "a team's lead"} planned it (${aOrAn(as)}${led(crew) ? " of your team" : ""} does it under you)`;
-  if (!led(crew)) return by === "explorer" ? "an explorer, a sub-agent that changes nothing" : "a sub-agent";
-  const m = memberOf(crew, by);
-  return `${aOrAn(by)} of your team${m && !editsFiles(m) ? `, which ${doesWords(m)}` : ""}`;
+  const as = runsAs(t);
+  if (as !== by) return `${aOrAn(by)} as a team's lead planned it (${aOrAn(as)} does it under you)`;
+  return by === "explorer" ? "an explorer, a sub-agent that changes nothing" : "a sub-agent";
 }
 
 /**
- * The whole graph as whoever plans it reads it (`crew`): the goal, every task in a line, what is ready and what waits
+ * The whole graph as its planner reads it: the goal, every task in a line, what is ready and what waits
  * on what, and the critical path still to go — and, where `kept` says so, what is kept behind the graph and its tasks
  * (E33), marked. `back`: it comes back after a compaction (11-09) — what is kept is named by title, and each task's line
  * says the turns it was added and changed in, for the recall tool to bring their words back. `shared`: the caller's live
  * word on where the session's sub-agents work, else the graph's own (`sharingOf`).
- * @param {Graph} graph @param {Crew} crew @param {Kept | null} [kept] @param {{ back?: boolean, shared?: boolean }} [o]
+ * @param {Graph} graph @param {Kept | null} [kept] @param {{ back?: boolean, shared?: boolean }} [o]
  */
-export function showText(graph, crew, kept = null, { back = false, shared } = {}) {
+export function showText(graph, kept = null, { back = false, shared } = {}) {
   const byId = indexOf(graph);
   const dropped = graph.tasks.filter((t) => t.state === "dropped").length;
-  const lines = [`The task graph — ${graph.goal || (led(crew) ? "the agent's checklist" : "your checklist")}`];
+  const lines = [`The task graph — ${graph.goal || "your checklist"}`];
   lines.push(graph.closed ? `Closed: ${graph.closed.reason} (${graph.tasks.filter((t) => t.state === "done").length} done${dropped ? `, ${dropped} dropped` : ""}).` : `${progressLine(graph)}${dropped ? ` · ${dropped} dropped` : ""}.`);
-  if (!graph.closed && graph.held) lines.push(`Held since the developer's stop: Filament starts no ${led(crew) ? "worker" : "sub-agent"}'s task until your next tasks call.`);
-  if (!graph.closed && graph.planning) lines.push(planWaitsWords(crew));
+  if (!graph.closed && graph.held) lines.push("Held since the developer's stop: Filament starts no sub-agent's task until your next tasks call.");
+  if (!graph.closed && graph.planning) lines.push(PLAN_WAITS);
   // The agent's suggestion, while its card stands (the review of ef73c2a9d): its tasks wait for the person's answer.
   const card = sideOfferOf(graph);
   if (card) lines.push(`A card in the chat suggests ${andWords(card.ids)} to the person: leave them until they Accept or Ignore it.`);
   const spent = spentOf(graph);
-  if (spent > 0) lines.push(`Its ${led(crew) ? "workers" : "sub-agents"} spent ${usd(spent)}.`);
+  if (spent > 0) lines.push(`Its sub-agents spent ${usd(spent)}.`);
   if (kept?.[""]) lines.push(`Kept behind the graph itself: ${back ? keptTitles(kept[""]) : keptWords(kept[""])}.`);
   // A step's sub-tasks under it (11-06): its open ones a line each, its done and dropped ones counted.
   const kids = kidsOf(graph);
@@ -2167,12 +2130,12 @@ export function showText(graph, crew, kept = null, { back = false, shared } = {}
   for (const t of graph.tasks) if (t.under && byId.has(t.under)) under.set(t.under, (under.get(t.under) || []).concat(t));
   for (const t of graph.tasks) {
     if (t.under && byId.has(t.under)) continue;
-    lines.push(`- ${taskLine(t, byId, crew, kept, kids, back)}`);
+    lines.push(`- ${taskLine(t, byId, kept, kids, back)}`);
     const ks = under.get(t.id) || [];
     const done = ks.filter((k) => k.state === "done").map((k) => k.id);
     const dropped = ks.filter((k) => k.state === "dropped").map((k) => k.id);
     if (done.length) lines.push(`  - done: ${fewIds(done)}`);
-    for (const k of ks) if (k.state !== "done" && k.state !== "dropped") lines.push(`  - ${taskLine(k, byId, crew, kept, null, back)}`);
+    for (const k of ks) if (k.state !== "done" && k.state !== "dropped") lines.push(`  - ${taskLine(k, byId, kept, null, back)}`);
     if (dropped.length) lines.push(`  - dropped: ${fewIds(dropped)}`);
   }
   if (!graph.closed) {
@@ -2181,7 +2144,7 @@ export function showText(graph, crew, kept = null, { back = false, shared } = {}
     const path = criticalPath(graph);
     if (path.length > 1) lines.push(`Critical path still to go: ${path.join(" → ")}.`);
     // Where tasks meet over their files (g1): a show says it whenever it holds.
-    const meets = meetsWords(meetings(graph, { shared }), crew);
+    const meets = meetsWords(meetings(graph, { shared }));
     if (meets) lines.push(meets);
   }
   if (graph.tasks.length) lines.push("A task whole: tasks show with its id.");
@@ -2192,22 +2155,19 @@ export function showText(graph, crew, kept = null, { back = false, shared } = {}
 
 /**
  * One task whole: its line, who does it and its brief, what it needs and how those stand, what needs it, its
- * acceptance, its sub-agent's report and its reviews, and its outcome — in the words of whoever plans now (`crew`).
- * `reads`: the agent reads along with its graph's sub-agents, and is told who works on the task now.
+ * acceptance, its sub-agent's report and its reviews, and its outcome — in its planner's words.
  * `kept`: what is kept behind each task (E33), its line marking it.
- * @param {Graph} graph @param {string} id @param {Crew} crew @param {boolean} [reads] @param {Kept | null} [kept]
+ * @param {Graph} graph @param {string} id @param {Kept | null} [kept]
  */
-function taskText(graph, id, crew, reads = false, kept = null) {
+function taskText(graph, id, kept = null) {
   const byId = indexOf(graph);
   const t = byId.get(String(id).trim().toLowerCase());
   if (!t) return null;
-  const lines = [taskLine(t, byId, crew, kept)];
+  const lines = [taskLine(t, byId, kept)];
   if (kept?.[t.id]) lines.push(`Kept behind it: ${keptWords(kept[t.id])} — tasks read with id ${t.id} lists them`);
-  const working = reads ? atWork(t) : null;
-  if (working) lines.push(`At work now: ${t.state === "review" ? "its reviewer" : "sub-agent"} ${working} — tasks note with this id reaches it at its next step`);
-  if (t.by === COMMAND) lines.push(...commandLines(t, crew));
-  else if (t.by !== "you") lines.push(`By: ${byWords(t, crew)} — Filament starts it once its needs are done`);
-  if (t.review) lines.push(`Review: ${led(crew) ? `${aOrAn(reviewerOf(crew)?.tag ?? "reviewer")} of your team` : "an explorer"} reads its change before it merges, ${REVIEW_ROUNDS} rounds at most`);
+  if (t.by === COMMAND) lines.push(...commandLines(t));
+  else if (t.by !== "you") lines.push(`By: ${byWords(t)} — Filament starts it once its needs are done`);
+  if (t.review) lines.push(`Review: an explorer reads its change before it merges, ${REVIEW_ROUNDS} rounds at most`);
   if (t.goal) lines.push(`Goal: ${t.goal}`);
   if (t.steps.length) lines.push(`Steps:\n${t.steps.map((s, n) => `${n + 1}. ${s}`).join("\n")}`);
   if (t.needs.length) lines.push(`Needs: ${t.needs.map((n) => `${n} (${/** @type {Task} */ (byId.get(n)).state})`).join(", ")}`);
@@ -2220,23 +2180,23 @@ function taskText(graph, id, crew, reads = false, kept = null) {
   if (after.length) lines.push(`Needed by: ${after.join(", ")}`);
   if (t.writes.length) lines.push(`Writes: ${t.writes.join(", ")}`);
   if (t.acceptance) lines.push(`Acceptance: ${t.acceptance}`);
-  if (t.thread) lines.push(`Memory's thread: ${t.thread.id} "${t.thread.text}" — ${threadSaid(t.thread, crew)}`);
+  if (t.thread) lines.push(`Memory's thread: ${t.thread.id} "${t.thread.text}" — ${threadSaid(t.thread)}`);
   // The hunt whose finding it takes up (11-02): the Hunter's id, to ask it more.
   if (t.foundBy) lines.push(`Found by: ${t.foundBy.name}'s hunt on ${t.foundBy.task}${byId.get(t.foundBy.task) ? ` "${/** @type {Task} */ (byId.get(t.foundBy.task)).name}"` : ""} — ${t.foundBy.agent}, whose report named what it found`);
   if (checkOf(t).length) lines.push(`Check: ${inOrder(checkOf(t))}${t.checkBy === "worker" ? ` — named by its ${workerWord(t.ranAs)}` : ""}`);
   lines.push(...verdictLines(t));
-  if (t.note) lines.push(`Your note for its ${led(crew) ? "worker" : "sub-agent"}: ${t.note}`);
+  if (t.note) lines.push(`Your note for its sub-agent: ${t.note}`);
   if (t.report) lines.push(`${capital(workerWord(t.ranAs))} ${t.agent}${t.report.status ? ` reported ${t.report.status}` : " gave no report"}:`, ...attemptLines(t.report));
   for (const r of t.reviews) lines.push(...reviewLines(r));
   if (t.merged) lines.push(`Merged: ${plural(t.merged.files, "file")} (+${t.merged.added} −${t.merged.removed})`);
   if (t.uncommitted?.length) lines.push(`Applied, not committed: ${listed(t.uncommitted)} ${t.uncommitted.length === 1 ? "is" : "are"} uncommitted in the folder.`);
-  lines.push(...gateLines(t, crew));
+  lines.push(...gateLines(t));
   if (t.overruled || t.overruledBy) lines.push(`${t.state === "merging" ? "Merging" : "Merged"} ${asItStood(t)}`);
   if (t.state === "done" && t.by === "you") lines.push(`Done: ${t.summary}`);
   if (t.evidence) lines.push(`Evidence: ${t.evidence}`);
   if (t.changed?.length) lines.push(`Changed while it ran: ${pathsWords(t.changed)}${t.changedMore ? ` — the first ${CHANGED_KEPT} by path of more than ${CHANGED_KEPT}` : ""}`);
   if (t.state === "dropped") lines.push(`Dropped: ${t.why}`);
-  if (t.state === "failed") lines.push(`Failed: ${whyFor(t, crew)}${t.failures && t.failures.times > 1 ? ` — the same way ${t.failures.times} times in a row` : ""}`);
+  if (t.state === "failed") lines.push(`Failed: ${t.why}${t.failures && t.failures.times > 1 ? ` — the same way ${t.failures.times} times in a row` : ""}`);
   if (t.unreviewed) lines.push(`Not reviewed: ${t.unreviewed}`);
   if (t.earlier?.done) lines.push(`Round ${t.earlier.done.round}, done${t.earlier.agent ? ` by ${workerWord(t.earlier.ranAs)} ${t.earlier.agent}` : ""}: ${t.earlier.done.summary}`);
   else if (t.earlier) {
@@ -2247,12 +2207,11 @@ function taskText(graph, id, crew, reads = false, kept = null) {
   return lines.join("\n");
 }
 
-/** How a task's thread stands, in a show's words (E28). @param {TaskThread} th @param {Crew} crew */
-function threadSaid(th, crew) {
-  const user = led(crew) ? "the developer" : "the user";
-  if (!th.end) return th.own ? `${user}'s own: once the task is done, memory asks them to close it` : "Filament closes it with the task's summary once the task is done";
+/** How a task's thread stands, in a show's words (E28). @param {TaskThread} th */
+function threadSaid(th) {
+  if (!th.end) return th.own ? "the user's own: once the task is done, memory asks them to close it" : "Filament closes it with the task's summary once the task is done";
   if (th.end.how === "closed") return "closed when the task was done";
-  if (th.end.how === "asked") return `${user}'s own: memory asked them to close it`;
+  if (th.end.how === "asked") return "the user's own: memory asked them to close it";
   if (th.end.how === "already") return "it was closed already when the task was done";
   return `not closed: ${th.end.words}`;
 }
@@ -2260,12 +2219,12 @@ function threadSaid(th, crew) {
 /**
  * What a show of a command task says (V2-3): who runs it, its run and items, its runs — as they go, as the developer's
  * stop left them, or as they ended — each run that did not pass, and the end of the output each kept.
- * @param {Task} t @param {Crew} crew @returns {string[]}
+ * @param {Task} t @returns {string[]}
  */
-function commandLines(t, crew) {
+function commandLines(t) {
   const items = t.items || [];
   const lines = [
-    `By: Filament itself, no model: it runs the commands ${items.length ? `once for each item, in copies of ${folderOf(crew)}` : `in a copy of ${folderOf(crew)}`}, once its needs are done`,
+    `By: Filament itself, no model: it runs the commands ${items.length ? "once for each item, in copies of your folder" : "in a copy of your folder"}, once its needs are done`,
     `Run: ${inOrder(t.run || [])}`,
   ];
   if (items.length) lines.push(`Items: ${items.length} — ${items.slice(0, 20).join(", ")}${items.length > 20 ? `, and ${items.length - 20} more` : ""}`);
@@ -2299,12 +2258,12 @@ function verdictLines(t) {
 
 /**
  * What a task's show says of Filament's check of the folder as its change merged (V2-2): the newest verdict, and the end
- * of a red command's output. @param {Task} t @param {Crew} crew @returns {string[]}
+ * of a red command's output. @param {Task} t @returns {string[]}
  */
-function gateLines(t, crew) {
+function gateLines(t) {
   const g = t.gate ?? null;
   if (!g) return [];
-  const folder = folderOf(crew);
+  const folder = "your folder";
   const said = g.kind === "undone" ? undoneSaid(t, g, folder) : gateSaid(g, folder, "its change", !stoodBare(t));
   return [`Folder: ${sentence(said)}`, ...(g.output ? [`The end of its output:\n${g.output}`] : [])];
 }
@@ -2320,12 +2279,6 @@ function undoneSaid(t, g, folder) {
   const where = "n" in back ? `it went back to its ${worker} ${t.agent} (the ${nth(back.n)} time of ${GATE_RETURNS})` : "twice" in back ? `it went back to its ${worker} twice already` : `it could not go back to its ${worker} (${back.why})`;
   return `Filament undid its merge: ${brokeSaid(b, folder)}; ${where}`;
 }
-/**
- * Why a task failed, in the words of whoever plans now: one the folder's check failed was said to the agent, and a lead
- * reads of the folder, not its own (V2-2). @param {Task} t @param {Crew} crew
- */
-const whyFor = (t, crew) => (led(crew) && t.failures?.cause === "gate" ? t.why.replaceAll("your folder", "the folder") : t.why);
-
 /** The words for a graph a call cannot edit: none yet, or closed. @param {Graph | null} graph */
 const noGraph = (graph) => (graph ? `the graph is closed (${graph.closed?.reason}) — tasks add starts a new one, with its goal` : "there is no graph yet — tasks add starts one, with its goal");
 
@@ -2581,11 +2534,11 @@ function runningChanged(t, was, byId) {
  * `turn`, the chat's turn the call came in, kept on each task it adds or gives a need (11-09); `kept`, what is kept
  * behind the graph — {} where nothing is, null where Filament keeps no notes —, so an add of three or more says once to
  * keep the design behind it; `personAt`, when the person last wrote (`afterText`).
- * @param {Graph | null} graph @param {Record<string, any>} i @param {number} at @param {readonly string[]} fields @param {Crew} crew
+ * @param {Graph | null} graph @param {Record<string, any>} i @param {number} at @param {readonly string[]} fields
  * @param {Vet} vet @param {ThreadOf} threadOf @param {FoundOf} foundOf @param {{ shared?: boolean, neededBy?: boolean, turn?: number | null, kept?: Kept | null, personAt?: number | null }} [o]
  * @returns {Applied | Refusal}
  */
-function add(graph, i, at, fields, crew, vet, threadOf, foundOf, { shared, neededBy = true, turn = null, kept = null, personAt = null } = {}) {
+function add(graph, i, at, fields, vet, threadOf, foundOf, { shared, neededBy = true, turn = null, kept = null, personAt = null } = {}) {
   const open = graph && !graph.closed ? graph : null;
   const goal = text(i.goal);
   if (!open && !goal) return shaped("add", `add ${graph ? "starts a new graph, since this one is closed" : "starts the graph"}, so it needs goal: what the work is for, in a sentence`);
@@ -2629,7 +2582,7 @@ function add(graph, i, at, fields, crew, vet, threadOf, foundOf, { shared, neede
     const nb = neededBy ? readNeededBy(id, needed) : { ids: [] };
     if ("error" in nb) problems.push(nb.error);
     else if (nb.ids.length) wants.set(id, nb.ids);
-    const fieldsOf = readFields(id, input, {}, crew, fields, vet);
+    const fieldsOf = readFields(id, input, {}, fields, vet);
     const th = readThread(id, input, {}, fields, threadOf);
     if ("error" in th) problems.push(th.error);
     // A hunt's finding needs the task the hunt was fired from: the line on the Plan.
@@ -2693,12 +2646,12 @@ function add(graph, i, at, fields, crew, vet, threadOf, foundOf, { shared, neede
   const line = next.told?.includes("line") ? null : straightLine(next);
   if (line) next.told = [...(next.told || []), "line"];
   // A plan of steps with sub-tasks (11-06) is no checklist, however its steps line up.
-  const after = line ? ` ${lineWords(line, crew, next.tasks.some((t) => t.under))}` : path.length > 1 ? ` Critical path still to go: ${path.join(" → ")}.` : "";
+  const after = line ? ` ${lineWords(line, next.tasks.some((t) => t.under))}` : path.length > 1 ? ` Critical path still to go: ${path.join(" → ")}.` : "";
   // A plan of three or more with nothing kept behind it (11-09): its design lives in the conversation alone until a
   // compaction takes it — said once a graph, where notes can be kept.
   const design = kept && !kept[""] && added.length >= 3 && !next.told?.includes("design");
   if (design) next.told = [...(next.told || []), "design"];
-  return { ok: true, graph: next, text: `Added ${added.map((t) => t.id).join(", ")}.${neededSaid.join("")}${under}${namesItsCheck(added, crew)}${runsWords(added, crew)}${threadWords(added, crew)}${foundWords(added)}${unprovenWords(added)} ${afterText(next, personAt)}${after}${meetsOnce(next, crew, { shared })}${design ? DESIGN_WORDS : ""}`, changed: true };
+  return { ok: true, graph: next, text: `Added ${added.map((t) => t.id).join(", ")}.${neededSaid.join("")}${under}${namesItsCheck(added)}${runsWords(added)}${threadWords(added)}${foundWords(added)}${unprovenWords(added)} ${afterText(next, personAt)}${after}${meetsOnce(next, { shared })}${design ? DESIGN_WORDS : ""}`, changed: true };
 }
 
 /** What an add of a plan with nothing kept behind it says once a graph (11-09). */
@@ -2714,12 +2667,12 @@ const PROPOSE_FIELDS = Object.freeze(["name", "needs", "writes", "acceptance"]);
  * closed, starts with `goal`; an open one keeps the agent's own. The graph after it, or the refusal's words, the graph
  * left as it was.
  * `turn`: the chat's turn the person's message came in (11-09), kept on each task.
- * @param {Graph | null} graph @param {{ goal?: string, tasks: unknown[] }} input @param {{ at: number, crew: Crew, turn?: number | null }} o
+ * @param {Graph | null} graph @param {{ goal?: string, tasks: unknown[] }} input @param {{ at: number, turn?: number | null }} o
  * @returns {Applied | Refusal}
  */
-export function proposeTasks(graph, { goal = "", tasks }, { at, crew, turn = null }) {
+export function proposeTasks(graph, { goal = "", tasks }, { at, turn = null }) {
   const open = !!graph && !graph.closed;
-  const r = add(graph, { action: "add", goal: open ? "" : goal, tasks }, at, PROPOSE_FIELDS, crew, () => null, noThreads, noHunts, { neededBy: false, turn });
+  const r = add(graph, { action: "add", goal: open ? "" : goal, tasks }, at, PROPOSE_FIELDS, () => null, noThreads, noHunts, { neededBy: false, turn });
   if (!r.ok || !r.graph) return r;
   const had = new Set((graph && !graph.closed ? graph.tasks : []).map((t) => t.id));
   for (const t of r.graph.tasks) if (!had.has(t.id)) t.proposed = { from: "steer", at };
@@ -2751,9 +2704,9 @@ function straightLine(graph) {
   return line.length === open.length ? line : null;
 }
 
-/** What an add says of a straight line it left (E41 P2 case 14): real needs, or the checklist — which a lead has none of. @param {string[]} line @param {Crew} crew */
-const lineWords = (line, crew, steps = false) =>
-  `${line.length > 6 ? `${line.slice(0, 3).join(" → ")} → … → ${line.at(-1)} (${line.length} tasks)` : line.join(" → ")} is one straight line. Give a task only the needs it truly waits on: tasks that don't wait on each other can then run side by side.${led(crew) || steps ? "" : " If the work is a straight list, your checklist keeps it with less."}`;
+/** What an add says of a straight line it left (E41 P2 case 14): real needs, or the checklist — but to a plan of steps (`steps`, 11-06), which is no checklist. @param {string[]} line */
+const lineWords = (line, steps = false) =>
+  `${line.length > 6 ? `${line.slice(0, 3).join(" → ")} → … → ${line.at(-1)} (${line.length} tasks)` : line.join(" → ")} is one straight line. Give a task only the needs it truly waits on: tasks that don't wait on each other can then run side by side.${steps ? "" : " If the work is a straight list, your checklist keeps it with less."}`;
 
 /**
  * What an add says of the tasks of the planner's own it added that change files and say nothing that shows them done
@@ -2830,9 +2783,9 @@ const sideWords = (ids, solo, on = false, bare = []) => {
 /**
  * The loop's line in its graph's section while Parallelize tasks is on (the owner's of 11-09: "turning that on is
  * considered to be a consent"; "do in parallel if you think those are trully independent tasks"): the agent starts the
- * tasks that can run at once on sub-agents itself, and no card asks the person. Its main agent's alone — never a lead's,
- * whose workers' tasks Filament starts, nor a sub-agent's. One fixed sentence says where they edit both ways (the owner's
- * of 11-09, D5): the prompt is the same bytes whatever folder the chat's sub-agents work in.
+ * tasks that can run at once on sub-agents itself, and no card asks the person. Its main agent's alone — never a
+ * sub-agent's. One fixed sentence says where they edit both ways (the owner's of 11-09, D5): the prompt is the same
+ * bytes whatever folder the chat's sub-agents work in.
  */
 export const PARALLEL_CONSENT =
   "- Parallelize tasks is on: the person turned it on, and that is their consent. When tasks of your graph can run at once — truly independent: none needs another's work — give them to sub-agents yourself, now, without asking: by: sub-agent, each with its goal, steps and acceptance, and Filament starts them side by side. Each works in its own worktree, so they may share a file — unless the chat's sub-agents work in its folder: then tasks that share a file stay in order. Tasks that need each other stay in order.";
@@ -2845,12 +2798,11 @@ const sideSaid = (graph) => {
   return new Set(was ? was.slice(5).split(",").filter(Boolean) : []);
 };
 /**
- * The set a call's answer says may run side by side (`withSide`), or none: never a lead's, and only where one of them
- * was never said so. A done reads it before it writes its own words, so it names none of them a second time.
- * @param {Graph} graph @param {Crew} crew @param {boolean} [on] @param {Sharing} [o] @param {HelperAtWork} [helping] @returns {string[]}
+ * The set a call's answer says may run side by side (`withSide`), or none: only where one of them was never said so. A
+ * done reads it before it writes its own words, so it names none of them a second time.
+ * @param {Graph} graph @param {boolean} [on] @param {Sharing} [o] @param {HelperAtWork} [helping] @returns {string[]}
  */
-function sideToSay(graph, crew, on = false, o = {}, helping = helpersWork) {
-  if (led(crew)) return [];
+function sideToSay(graph, on = false, o = {}, helping = helpersWork) {
   // Never the tasks the person ignored on a card: those stay the agent's own (the hunt of side-card) — unless Parallelize
   // tasks is on, their consent since.
   const ids = sideBySide(graph, ignoredOf(graph, on), o, helping);
@@ -2861,16 +2813,16 @@ function sideToSay(graph, crew, on = false, o = {}, helping = helpersWork) {
 /**
  * A call's answer after it changed the graph (E41 P3 case 16): where its ready tasks of the planner's own can now run
  * side by side, and one of them was never said so, it says the set — each task once in the graph's life (FabeleHelper's
- * of 11-10: a set said again as each start or end changed it was noise; the standing block says it as it stands). A
- * lead's tasks are its workers', which Filament starts: never said to it. No card offers the set unless the agent
- * suggests it (`parallel`, the owner's of 11-10). `on`: Parallelize tasks is on, and the words say to run them now. `o`:
- * whether the session's sub-agents share its folder (`sideBySide`). `helping`: whether a helper is at work now.
- * @param {Applied} r @param {Crew} crew @param {boolean} solo @param {boolean} [on] @param {Sharing} [o] @param {HelperAtWork} [helping]
+ * of 11-10: a set said again as each start or end changed it was noise; the standing block says it as it stands). No
+ * card offers the set unless the agent suggests it (`parallel`, the owner's of 11-10). `on`: Parallelize tasks is on,
+ * and the words say to run them now. `o`: whether the session's sub-agents share its folder (`sideBySide`). `helping`:
+ * whether a helper is at work now.
+ * @param {Applied} r @param {boolean} solo @param {boolean} [on] @param {Sharing} [o] @param {HelperAtWork} [helping]
  * @returns {Applied}
  */
-function withSide(r, crew, solo, on = false, o = {}, helping = helpersWork) {
+function withSide(r, solo, on = false, o = {}, helping = helpersWork) {
   if (!r.changed || !r.graph) return r;
-  const ids = sideToSay(r.graph, crew, on, o, helping);
+  const ids = sideToSay(r.graph, on, o, helping);
   if (!ids.length) return r;
   const said = sideSaid(r.graph);
   const graph = { ...r.graph, told: [...(r.graph.told || []).filter((m) => !m.startsWith("side:")), sideMark([...said, ...ids.filter((id) => !said.has(id))])] };
@@ -3175,23 +3127,22 @@ const claimedWords = (t) =>
 /**
  * The developer's side run (the Designer's of 10-27, built 10-28): the tasks they picked on the Plan page go to
  * sub-agents of their own — each on the model they chose, in its own copy or their folder, a change in its copy waiting
- * there for its apply as every worker's does (the owner's of 11-02) — all or none. Each must be the planner's own and ready; a team's lead's graph has
- * workers for that. Two in their folder at once may not write one file (g1): writes are a forecast elsewhere. The brief they edited stands, else the task's own — its name the
+ * there for its apply as every worker's does (the owner's of 11-02) — all or none. Each must be the planner's own and ready.
+ * Two in their folder at once may not write one file (g1): writes are a forecast elsewhere. The brief they edited stands, else the task's own — its name the
  * goal where it has none. Each task keeps the claim (`side`), pending until its launch (`launched`). `card`: the
  * side-by-side card's Accept, by the card's `at` — it starts its own tasks while that card stands, else nothing
  * (`cardGone`): one pressed hours after it was drawn starts only what it still offers. `shared`: the session's sub-agents
  * share its folder, the live word (`sharingOf`). `helping`: whether a helper is at work now — a ready task one works
  * on is refused, as a second sub-agent would start on it (the review of 67038d835).
- * @param {Graph | null} graph @param {readonly SidePick[]} picks @param {{ at: number, crew: Crew, starts: "now" | "turn", card?: number, shared?: boolean, helping?: HelperAtWork }} o
+ * @param {Graph | null} graph @param {readonly SidePick[]} picks @param {{ at: number, starts: "now" | "turn", card?: number, shared?: boolean, helping?: HelperAtWork }} o
  * @returns {{ ok: true, graph: Graph } | { ok: false, error: string, gone?: true }}  `gone`: the card named stands no more
  */
-export function sideRun(graph, picks, { at, crew, starts, card, shared, helping = helpersWork }) {
+export function sideRun(graph, picks, { at, starts, card, shared, helping = helpersWork }) {
   if (card !== undefined) {
     const gone = cardGone(graph, card);
     if (gone) return { ok: false, error: gone, gone: true };
   }
   if (!graph || graph.closed) return { ok: false, error: "this chat has no open task graph" };
-  if (led(crew)) return { ok: false, error: "a team's lead plans this graph: its workers take its tasks" };
   if (!picks.length) return { ok: false, error: "no task is picked" };
   if (card !== undefined) {
     const other = picks.filter((p) => !graph.offer?.ids.includes(p.id)).map((p) => p.id);
@@ -3307,18 +3258,16 @@ const waitsApply = (t) => t.by !== "you" && (yours(t) || (t.state === "failed" &
 const UNMERGED_WAYS =
   "It waits in its worker's copy: apply it again once the files it overlaps in the folder are as its change needs them, or the developer resolves it from Changes — their choice for each file that overlaps theirs, or Send back to rebase, which redoes it on the folder as it is now and gives it back to its worker.";
 /**
- * How whoever plans applies a worker's change that waits (the owner's of 11-02): the agent's — a coding agent's too —
- * through its agent tool, a team's lead through its worker tool. @param {Crew} crew @param {string} agent
+ * How the planner applies a worker's change that waits (the owner's of 11-02): the agent — a coding agent too — through
+ * its agent tool. @param {string} agent
  */
-const applyWords = (crew, agent) => `${led(crew) ? "worker" : "agent"} with agent_id "${agent}" and apply_changes: true`;
+const applyWords = (agent) => `agent with agent_id "${agent}" and apply_changes: true`;
 /**
  * The ways on a change whose merge overlapped the folder's edits (the owner's of 11-09): its apply again with
- * `overlap` — a lead's takes send_back alone, as its applies are checked. @param {Crew} crew @param {string} agent
+ * `overlap`. @param {string} agent
  */
-const overlapWays = (crew, agent) =>
-  led(crew)
-    ? `Apply it with overlap — worker with agent_id "${agent}", apply_changes: true and overlap: "send_back" has its worker redo it on the folder as it stands.`
-    : `Apply it with overlap — agent with agent_id "${agent}", apply_changes: true and overlap: "markers" writes it all, git's conflict markers in the files that overlap for you to resolve; "mine" keeps your folder's version of those, its change to them set aside; "send_back" has its sub-agent redo it on your folder as it stands.`;
+const overlapWays = (agent) =>
+  `Apply it with overlap — agent with agent_id "${agent}", apply_changes: true and overlap: "markers" writes it all, git's conflict markers in the files that overlap for you to resolve; "mine" keeps your folder's version of those, its change to them set aside; "send_back" has its sub-agent redo it on your folder as it stands.`;
 
 /**
  * Whether `agent`'s change waits for an apply in the graph (the owner's of 11-02): ready in its copy, or one that did not
@@ -3376,8 +3325,8 @@ export function markRefusal(graph, agent) {
 }
 
 /**
- * Whose word a change went in on as it stood, with its reason where one was given: "on the agent's word: …", "on the
- * lead's word". @param {Task} t
+ * Whose word a change went in on as it stood, with its reason where one was given: "on the agent's word: …" — or, on a
+ * graph kept from before Teams became orchestrators, "on the lead's word". @param {Task} t
  */
 const asItStood = (t) => `as it stood, on ${t.overruledBy === "planner" ? "the agent's" : "the lead's"} word${t.overruled ? `: ${t.overruled}` : ""}`;
 /** Its planner asked its change in as it stood, giving no reason. @param {Task} t */
@@ -3389,18 +3338,17 @@ const unruled = (t) => {
 };
 
 /**
- * The main agent — or a team's lead — applies the change of `agent`'s task (the owner's of 11-02): one ready in its copy,
- * one that did not merge and is tried again, or a failed one's that waits in its copy — merged as it stands, on the
- * word of `by`, who applied it (G3-4) — merges now: the graph's merge, the folder checked with it (V2-2), and its end
- * told with the check's verdict. `reason`: why a change whose check failed goes in all the same. A failed one's, or one
- * with a reason, is asked in as it stood (`overruledBy`). One whose merge runs already is that merge. Null where no
- * task of the graph's waits on `agent`'s change — its apply is no graph's; a refusal, in words, where its task holds
- * that worker for another step.
- * @param {Graph} graph @param {string} agent @param {{ reason?: string | null, by?: "lead" | "planner" }} [o]
+ * The main agent applies the change of `agent`'s task (the owner's of 11-02): one ready in its copy, one that did not
+ * merge and is tried again, or a failed one's that waits in its copy — merged as it stands, on the planner's word
+ * (G3-4) — merges now: the graph's merge, the folder checked with it (V2-2), and its end told with the check's verdict.
+ * `reason`: why a change whose check failed goes in all the same. A failed one's, or one with a reason, is asked in as
+ * it stood (`overruledBy`). One whose merge runs already is that merge. Null where no task of the graph's waits on
+ * `agent`'s change — its apply is no graph's; a refusal, in words, where its task holds that worker for another step.
+ * @param {Graph} graph @param {string} agent @param {{ reason?: string | null }} [o]
  * @returns {{ ok: true, id: string, graph: Graph } | { ok: false, error: string } | null}  `graph` the one given where it
  *   merges already
  */
-export function applyAsked(graph, agent, { reason = null, by = "planner" } = {}) {
+export function applyAsked(graph, agent, { reason = null } = {}) {
   const t = graph.tasks.find((x) => x.agent === agent && x.by !== "you" && (x.state === "running" || x.state === "review" || x.state === "merging" || x.state === "failed"));
   const failed = !!t && t.state === "failed" && !unmerged(t);
   if (!t || (failed && !t.report?.files.length)) return null;
@@ -3411,7 +3359,7 @@ export function applyAsked(graph, agent, { reason = null, by = "planner" } = {})
   const w = /** @type {NonNullable<ReturnType<typeof withTask>>} */ (withTask(graph, t.id));
   Object.assign(w.t, { state: "merging", step: null, why: "", endedAt: null });
   unruled(w.t);
-  if (reason || failed) Object.assign(w.t, { overruled: reason ? cut(squash(reason), LIMIT.reason) : "", overruledBy: by });
+  if (reason || failed) Object.assign(w.t, { overruled: reason ? cut(squash(reason), LIMIT.reason) : "", overruledBy: "planner" });
   return { ok: true, id: t.id, graph: w.next };
 }
 
@@ -3421,9 +3369,9 @@ export function applyAsked(graph, agent, { reason = null, by = "planner" } = {})
  * for the developer's Apply, and the role it ran as takes it still. Its worker's own state — Filament holds it, its model
  * runs — is the runner's to ask. `merge`: its merge running now overlapped the folder's edits (the owner's of 11-09),
  * and it goes back from that merge — by itself twice at most, or as its planner asked (`asked`).
- * @param {Graph} graph @param {string} agent @param {string} id @param {Crew} crew @param {MergeBack | null} [merge]
+ * @param {Graph} graph @param {string} agent @param {string} id @param {MergeBack | null} [merge]
  */
-export function rebaseRefusal(graph, agent, id, crew, merge = null) {
+export function rebaseRefusal(graph, agent, id, merge = null) {
   const t = graph.tasks.find((x) => x.id === id);
   if (!t || t.agent !== agent) return `task ${id} is no longer ${agent}'s`;
   if (goesBack(t)) return `task ${id}'s change goes back to its ${workerWord(t.ranAs)} already: the folder's check undid its merge`;
@@ -3432,8 +3380,7 @@ export function rebaseRefusal(graph, agent, id, crew, merge = null) {
   } else if (t.state === "merging" && !yours(t)) return `task ${id}'s change is merging into your folder now — wait for its end`;
   if (!merge && !unmerged(t) && !yours(t)) return `task ${id} is no longer one whose change waits for you`;
   if (merge && !merge.asked && (t.rebases ?? 0) >= MERGE_RETURNS) return MERGED_TWICE;
-  const as = runsAs(t, crew);
-  if (as === null) return `no worker of the team that leads now takes task ${id}`;
+  const as = runsAs(t);
   if (as !== t.ranAs) return `task ${id} goes to ${aOrAn(as)} now, and ${agent} is ${aOrAn(/** @type {TaskBy} */ (t.ranAs))}`;
   return null;
 }
@@ -3491,31 +3438,30 @@ export function sentToRebase(graph, agent, note, merge = null) {
 /**
  * What an add says of the writing tasks of workers it added with no check (HarnessV3-TaskGraph-v2 TG2-D63): their
  * workers' reports name the commands that prove them done, which Filament runs as their check — "" where none.
- * @param {readonly Task[]} added @param {Crew} crew
+ * @param {readonly Task[]} added
  */
-function namesItsCheck(added, crew) {
+function namesItsCheck(added) {
   const ids = added.filter((t) => changes(t) && !checkOf(t).length).map((t) => t.id);
-  const worker = led(crew) ? "worker" : "sub-agent";
   if (!ids.length) return "";
   return ids.length === 1
-    ? ` ${ids[0]} has no check: its ${worker} names the commands that prove it done in its report, and Filament runs them as its check.`
-    : ` ${ids.join(", ")} have no check: their ${worker}s name the commands that prove them done in their reports, and Filament runs them as their check.`;
+    ? ` ${ids[0]} has no check: its sub-agent names the commands that prove it done in its report, and Filament runs them as its check.`
+    : ` ${ids.join(", ")} have no check: their sub-agents name the commands that prove them done in their reports, and Filament runs them as their check.`;
 }
 
 /**
  * What an add says of the command tasks it added (V2-3): what Filament runs, how often and where — no model — and what
  * its end says. "" where none.
- * @param {readonly Task[]} added @param {Crew} crew
+ * @param {readonly Task[]} added
  */
-function runsWords(added, crew) {
+function runsWords(added) {
   return added
     .filter((t) => t.by === COMMAND)
     .map((t) => {
       const items = t.items || [];
       const run = inOrder(t.run || []);
       return items.length
-        ? ` ${t.id} is a command task: Filament runs ${run} once for each of its ${plural(items.length, "item")}, in copies of ${folderOf(crew)}, as many at once as there is room for — no model — and its end says which runs did not pass.`
-        : ` ${t.id} is a command task: Filament runs ${run} in a copy of ${folderOf(crew)} — no model — and its end says whether it passed.`;
+        ? ` ${t.id} is a command task: Filament runs ${run} once for each of its ${plural(items.length, "item")}, in copies of your folder, as many at once as there is room for — no model — and its end says which runs did not pass.`
+        : ` ${t.id} is a command task: Filament runs ${run} in a copy of your folder — no model — and its end says whether it passed.`;
     })
     .join("");
 }
@@ -3530,10 +3476,10 @@ function notReady(t, byId, verb) {
  * Why a task can't start now, or null: a failed sub-agent's task always may — it is sent back — and so may one whose
  * change is ready and not applied: its worker goes on with it. A done one reopens as its next round (11-09), but a
  * step, whose sub-tasks do its work. @param {Task | undefined} t
- * @param {string} id @param {Map<string, Task>} byId @param {Crew} crew @param {Map<string, Task[]>} [kids] a step's
- *   sub-tasks (11-06): a step does no work of its own
+ * @param {string} id @param {Map<string, Task>} byId @param {Map<string, Task[]>} [kids] a step's sub-tasks (11-06): a
+ *   step does no work of its own
  */
-function cannotStart(t, id, byId, crew, kids = new Map()) {
+function cannotStart(t, id, byId, kids = new Map()) {
   if (!t) return `${id} is no task in the graph`;
   if (t.state === "dropped") return `${id} was dropped (${t.why})`;
   if (claimed(t)) return claimedWords(t);
@@ -3547,13 +3493,10 @@ function cannotStart(t, id, byId, crew, kids = new Map()) {
     if (t.state === "failed" || t.state === "done" || (t.state === "waiting" && (t.stopped || t.result?.cut))) return null;
     return t.state === "waiting" ? `${id} is a command task: Filament runs it by itself once its needs are done` : `${id} is ${stateWord(t)} already`;
   }
-  // A task another planner's words name, which no worker of the team that leads now can take.
-  if (t.by !== "you" && runsAs(t, crew) === null) return `${id} is ${whose(t.by)}, and no worker of your team ${changes(t) ? "changes files" : "does a task that changes none"} — give it to a worker (tasks change with by), or drop it`;
   if (t.by !== "you" && (t.state === "failed" || t.state === "done" || yours(t))) return null;
   // One the developer stopped, or one its last worker is to go on with: a start says who takes it (HarnessV4_Tasks B4).
   if (t.by !== "you" && t.state === "waiting" && (t.stopped || t.resume)) return null;
   if (t.by !== "you" && t.state === "waiting") return `${id} is ${whose(t.by)}: Filament starts it by itself once its needs are done`;
-  if (led(crew) && t.by === "you") return `${id} is the agent's own task, and a lead does no work itself — give it ${handWord(crew)} (tasks change with by), and Filament starts its worker`;
   // A paused task starts again as a waiting one does (E36 case 4): once its needs — those given while it was paused too — are done.
   if (t.state !== "waiting" && t.state !== "failed" && t.state !== "paused" && t.state !== "done") return `${id} is ${stateWord(t)} already`;
   return notReady(t, byId, "start");
@@ -3588,15 +3531,15 @@ const READY_BACK = "its change was ready, and its planner sent it back before ap
  * Why a ready task can't be sent back, or null: its change waits in its worker's copy, so it goes back to that worker
  * or nowhere — a new one, asked `fresh` or because that one can't go on, would start from the folder without it, and
  * the change would stay in a copy the graph no longer names. Its change stays ready.
- * @param {Task | undefined} t @param {{ fresh: boolean, crew: Crew, resumable: Resumable }} o
+ * @param {Task | undefined} t @param {{ fresh: boolean, resumable: Resumable }} o
  */
-function readyStays(t, { fresh, crew, resumable }) {
+function readyStays(t, { fresh, resumable }) {
   if (!t || t.by === "you" || !yours(t)) return null;
   const agent = String(t.agent);
-  const { resume, why } = goesOn(t, agent, { fresh, crew, resumable });
+  const { resume, why } = goesOn(t, agent, { fresh, resumable });
   if (resume) return null;
   const cant = fresh ? `fresh would give the task to a new ${workerWord(t.ranAs)} from the folder as it stands, without it` : `its ${workerWord(t.ranAs)} ${agent} can't take it back — ${why}`;
-  return `${t.id}'s change is ready in ${agent}'s copy, and ${cant}: apply it (${applyWords(crew, agent)}), or drop it and add the task again`;
+  return `${t.id}'s change is ready in ${agent}'s copy, and ${cant}: apply it (${applyWords(agent)}), or drop it and add the task again`;
 }
 
 /**
@@ -3604,14 +3547,12 @@ function readyStays(t, { fresh, crew, resumable }) {
  * (HarnessV3-FailurePoints §6 items 2–4; HarnessV4_Tasks B4): its last worker, in its own conversation, unless a new
  * one is asked (`fresh`), its try left none to go on from (`last` null), the task goes to another role now, or
  * `resumable` says why not. `why`: why a new worker takes it though none was asked.
- * @param {Task} t @param {string | null} last @param {{ fresh: boolean, crew: Crew, resumable: Resumable }} o
+ * @param {Task} t @param {string | null} last @param {{ fresh: boolean, resumable: Resumable }} o
  * @returns {{ resume: string | null, why: string | null }}
  */
-function goesOn(t, last, { fresh, crew, resumable }) {
+function goesOn(t, last, { fresh, resumable }) {
   if (fresh || !last) return { resume: null, why: null };
-  const as = runsAs(t, crew);
-  // No member of the team that leads now can take it: its start says so (`cannotStart`, the runner's launch).
-  if (as === null) return { resume: null, why: null };
+  const as = runsAs(t);
   // Its change did not merge (the Hunter's of 10-28): its worktree holds the folder as it was, so its last worker going
   // on there makes a change that meets the same overlap. The developer's Send back to rebase, in Changes, is the one
   // that redoes it on the folder first.
@@ -3628,25 +3569,24 @@ function goesOn(t, last, { fresh, crew, resumable }) {
  * task now goes to another role, or `resumable` says why — a new one takes it, the earlier try, its reviews and the
  * note in its brief (§6 items 3–4); the words say which, and why. One the developer stopped, or one that waits for
  * its last worker, is started again the same way (HarnessV4_Tasks B4): the call says who takes it, and a stopped one
- * is let go. A lead does no work itself (G3-1): the agent's own task is no lead's to start. Every problem of the call
- * is said at once (§8 item 1). A done task reopens as its next round (11-09): the planner's own runs again, its span
- * opening anew; a worker's goes back to its last worker, in its own conversation, with the note — a new one with
+ * is let go. Every problem of the call is said at once (§8 item 1). A done task reopens as its next round (11-09): the
+ * planner's own runs again, its span opening anew; a worker's goes back to its last worker, in its own conversation, with the note — a new one with
  * `fresh` — as a failed one's does; and what waits on it waits for its new round, one of the planner's own the same call
  * starts too (the review of g3), said so. A failed one sent back is a new try: its merge's send-backs count afresh (the
  * hunt on g2). Its tasks entries each may carry a
  * note of its own, the call's note going to those that carry none.
  * `helping`: whether a helper is at work now (`HelperAtWork`). `personAt`: when the person last wrote (`afterText`).
- * @param {Graph} graph @param {Record<string, any>} i @param {number} at @param {Crew} crew @param {Resumable} resumable
+ * @param {Graph} graph @param {Record<string, any>} i @param {number} at @param {Resumable} resumable
  * @param {HelperAtWork} [helping] @param {number | null} [personAt] @returns {Applied | Refusal}
  */
-function start(graph, i, at, crew, resumable, helping = helpersWork, personAt = null) {
+function start(graph, i, at, resumable, helping = helpersWork, personAt = null) {
   const entries = entriesOf(i, "start");
   if (typeof entries === "string") return shaped("start", entries);
   const ids = entries.map((e) => e.id);
   const next = structuredClone(graph);
   const byId = indexOf(next);
   const kids = kidsOf(next);
-  const problems = ids.flatMap((id) => cannotStart(byId.get(id), id, byId, crew, kids) || readyStays(byId.get(id), { fresh: i.fresh === true, crew, resumable }) || []);
+  const problems = ids.flatMap((id) => cannotStart(byId.get(id), id, byId, kids) || readyStays(byId.get(id), { fresh: i.fresh === true, resumable }) || []);
   const callNote = text(i.note);
   /** Each task's note: its entry's own, else the call's. */
   const notes = new Map(entries.map((e) => [e.id, text(e.note) || callNote]));
@@ -3723,7 +3663,7 @@ function start(graph, i, at, crew, resumable, helping = helpersWork, personAt = 
     // Its try ran (a refused launch, or a restart's cut while it ran, left none to go on from), on the role the task
     // goes to now. One set aside already has its try in `earlier`: the worker named to go on, else the one stopped.
     const last = again.has(id) ? t.resume || t.earlier?.agent || null : t.report && t.agent ? t.agent : null;
-    const { resume, why } = goesOn(t, last, { fresh: i.fresh === true, crew, resumable });
+    const { resume, why } = goesOn(t, last, { fresh: i.fresh === true, resumable });
     if (why) wont.set(id, why);
     // The try the next one builds on is this failure's — or a ready change's its planner sent back before its apply — or,
     // when this one left no record (it never ran, or a restart cut it as it ran), the try before it, which did; a
@@ -3734,7 +3674,6 @@ function start(graph, i, at, crew, resumable, helping = helpersWork, personAt = 
     Object.assign(t, { state: "waiting", stopped: false, earlier, report: null, why: "", note: again.has(id) && !note ? t.note : note, resume, startedAt: null, endedAt: null, reviews: [], reviewer: null, step: null });
     unruled(t);
   }
-  const worker = led(crew) ? "worker" : "sub-agent";
   const when = "once its needs are done and a slot is free";
   /** @param {readonly string[]} of */
   const brief = (of) => `with the earlier try${of.some((id) => notes.get(id)) ? " and your note" : ""} in its brief`;
@@ -3754,12 +3693,12 @@ function start(graph, i, at, crew, resumable, helping = helpersWork, personAt = 
             ? `${head}: yours, and it waits: ${heldWords(id)}.`
             : `${head}: yours, so you do it now — its done record is kept as the round before.`
           : t.by === COMMAND
-            ? `${head}: Filament runs ${t.items?.length ? "every item" : "it"} again on ${folderOf(crew)} as it stands, once its needs are done and there is room.`
+            ? `${head}: Filament runs ${t.items?.length ? "every item" : "it"} again on your folder as it stands, once its needs are done and there is room.`
             : t.resume
               ? `${head}: ${workerWord(t.ranAs)} ${t.resume} goes on with it ${when}, in its own conversation — what it did is there${note ? ", and it reads your note" : ""}.`
               : wont.has(id)
-                ? `${head}: ${t.earlier?.agent} can't go on with it — ${wont.get(id)} — so a new ${worker} takes it ${when}, with the earlier rounds${note ? " and your note" : ""} in its brief.`
-                : `${head}: a new ${worker} takes it ${when}, with the earlier rounds${note ? " and your note" : ""} in its brief.`;
+                ? `${head}: ${t.earlier?.agent} can't go on with it — ${wont.get(id)} — so a new sub-agent takes it ${when}, with the earlier rounds${note ? " and your note" : ""} in its brief.`
+                : `${head}: a new sub-agent takes it ${when}, with the earlier rounds${note ? " and your note" : ""} in its brief.`;
       const waits = waitsAgain.get(id) || [];
       return `${how}${waits.length ? ` ${andWords(waits)} ${waits.length === 1 ? "waits" : "wait"} again, for ${id}'s new round${changes(t) ? " and its apply" : ""}.` : ""}`;
     }),
@@ -3774,7 +3713,7 @@ function start(graph, i, at, crew, resumable, helping = helpersWork, personAt = 
     // Two of its own at work at once (the owner's of 11-10: two spinners read as two things being done) — one begun, one
     // started again from its checkpoint, or one reopened beside the one it is on (Fable52's of 11-10).
     ...(begun.length || resumed.some((id) => !held.has(id)) || [...reopened.keys()].some((id) => byId.get(id)?.by === "you" && !held.has(id)) ? [atOnceWords(next, "tasks", helping)].filter(Boolean) : []),
-    ...runs.filter((id) => !reopened.has(id)).map((id) => `${again.has(id) ? `Started ${id} again` : `Set ${id} to run again`}: Filament runs ${byId.get(id)?.items?.length ? "every item" : "it"} again on ${folderOf(crew)} as it stands, once its needs are done and there is room.`),
+    ...runs.filter((id) => !reopened.has(id)).map((id) => `${again.has(id) ? `Started ${id} again` : `Set ${id} to run again`}: Filament runs ${byId.get(id)?.items?.length ? "every item" : "it"} again on your folder as it stands, once its needs are done and there is room.`),
     ...sent.flatMap((id) => {
       const t = /** @type {Task} */ (byId.get(id));
       if (t.by === COMMAND || reopened.has(id)) return [];
@@ -3784,9 +3723,9 @@ function start(graph, i, at, crew, resumable, helping = helpersWork, personAt = 
       const reads = again.has(id) ? (note ? ", and it reads your note" : "") : `, and it reads ${what}${note ? " and your note" : ""}`;
       if (t.resume) return [`${said([id])}: ${workerWord(t.ranAs)} ${t.resume} goes on with it ${when}, in its own conversation — what it did is there${reads}.`];
       const why = wont.get(id);
-      return why ? [`${said([id])}: ${t.earlier?.agent} can't go on with it — ${why} — so a new ${worker} takes it ${when}, ${brief([id])}.`] : [];
+      return why ? [`${said([id])}: ${t.earlier?.agent} can't go on with it — ${why} — so a new sub-agent takes it ${when}, ${brief([id])}.`] : [];
     }),
-    ...[anew.filter((id) => !again.has(id)), anew.filter((id) => again.has(id))].filter((of) => of.length).map((of) => `${said(of)}: a new ${worker} takes ${of.length === 1 ? "it" : "each"} ${when}, ${brief(of)}.`),
+    ...[anew.filter((id) => !again.has(id)), anew.filter((id) => again.has(id))].filter((of) => of.length).map((of) => `${said(of)}: a new sub-agent takes ${of.length === 1 ? "it" : "each"} ${when}, ${brief(of)}.`),
   ];
   // A sub-task begun sets its step under way (11-06) — and one reopened, the step it had made done.
   settleSteps(next, at);
@@ -3795,16 +3734,16 @@ function start(graph, i, at, crew, resumable, helping = helpersWork, personAt = 
 
 /**
  * A task done, with what was done: a running one, or a waiting one whose needs are done. A sub-agent's task is ended
- * by its report, never by this call; a lead may mark one of the agent's own done that it found done (G3-2). `fields`:
- * what a change of its planner's takes, which its refusal's ways keep to. `helping`: whether a helper is at work now.
+ * by its report, never by this call (G3-2). `fields`: what a change of its planner's takes, which its refusal's ways
+ * keep to. `helping`: whether a helper is at work now.
  * `personAt`: when the person last wrote (`afterText`). `side`: its answer goes on to say what may run side by side
  * (`withSide`) — whether Parallelize tasks is on, and whether the session's sub-agents share its folder; null where it
  * says none, a planning turn's.
- * @param {Graph} graph @param {Record<string, any>} i @param {number} at @param {Crew} crew @param {readonly string[]} fields
+ * @param {Graph} graph @param {Record<string, any>} i @param {number} at @param {readonly string[]} fields
  * @param {HelperAtWork} [helping] @param {{ personAt?: number | null, side?: { on: boolean, shared?: boolean } | null }} [o]
  * @returns {Applied | Refusal}
  */
-function done(graph, i, at, crew, fields, helping = helpersWork, { personAt = null, side = null } = {}) {
+function done(graph, i, at, fields, helping = helpersWork, { personAt = null, side = null } = {}) {
   const entries = entriesOf(i, "done");
   if (typeof entries === "string") return shaped("done", "done needs id: the task that is done, with its summary");
   // Several in one call go as tasks entries, each with its own summary (11-09): ids share none.
@@ -3831,7 +3770,7 @@ function done(graph, i, at, crew, fields, helping = helpersWork, { personAt = nu
   /** @type {string[]} */
   const ended = [];
   for (const a of asked) {
-    const r = markDone(next, a.id, a.summary, a.evidence, at, crew, fields);
+    const r = markDone(next, a.id, a.summary, a.evidence, at, fields);
     if ("error" in r) {
       if (!many) return refused(r.call ? `${r.error}\nThe call: ${r.call}` : r.error);
       problems.push(r.error);
@@ -3846,16 +3785,15 @@ function done(graph, i, at, crew, fields, helping = helpersWork, { personAt = nu
   const heads = [
     ...(plain.length ? [`Done: ${plain.join(", ")}.`] : []),
     ...marked.filter((m) => m.kind === "taken").map((m) => `Taken as done: ${m.id} — ${m.reds} of its ${plural(/** @type {number} */ (m.of), "run")} did not pass, kept in its table.`),
-    ...marked.filter((m) => m.kind === "checking").map((m) => checkingWords(m.id, /** @type {string[]} */ (m.check), crew)),
+    ...marked.filter((m) => m.kind === "checking").map((m) => checkingWords(m.id, /** @type {string[]} */ (m.check))),
   ];
   // Each task the done leaves ready is named once, in the place that says the most of it (the review of 67038d835: one
   // answer named the task that comes next up to four times): the set that may run side by side, said after these words
   // (`withSide`), names its tasks and what to do with them; what comes next of the planner's own says its name; what the
   // done made ready, that it did; and the line of how the work stands, the ready ones none of those named.
-  const named = new Set(side ? sideToSay(next, crew, side.on, { shared: side.shared }, helping) : []);
-  // A lead does no work itself: nothing of its own comes next.
+  const named = new Set(side ? sideToSay(next, side.on, { shared: side.shared }, helping) : []);
   const after = { ended: [...marked.map((m) => m.id), ...ended], freed: now };
-  const coming = led(crew) ? null : nextOwn(next, helping, after);
+  const coming = nextOwn(next, helping, after);
   const then = coming && !named.has(coming.id) ? nextWords(next, "tasks", helping, after) : "";
   if (coming) named.add(coming.id);
   const fresh = now.filter((id) => !named.has(id));
@@ -3887,10 +3825,10 @@ function ownWay(t, fields) {
  * One task of a done marked, in place (`done`): done, being checked, or — a failed command task — taken as done, with the
  * steps it made done; or why not, in words, with the call to copy where one helps.
  * @param {Graph} next @param {string} id @param {string} summary @param {unknown} given  its evidence, as the call gave it
- * @param {number} at @param {Crew} crew @param {readonly string[]} fields  what a change of the planner's takes
+ * @param {number} at @param {readonly string[]} fields  what a change of the planner's takes
  * @returns {{ kind: "done" | "checking" | "taken", ended: string[], check?: string[], reds?: number, of?: number } | { error: string, call?: string }}
  */
-function markDone(next, id, summary, given, at, crew, fields) {
+function markDone(next, id, summary, given, at, fields) {
   const byId = indexOf(next);
   const t = byId.get(id);
   if (!t) return { error: `${id} is no task in the graph` };
@@ -3898,7 +3836,7 @@ function markDone(next, id, summary, given, at, crew, fields) {
   if (t.state === "checking") return { error: `${id} is being checked now — its verdict reaches you as a message` };
   if (t.state === "dropped") return { error: `${id} was dropped (${t.why}) — add a new task for that work` };
   if (t.by === COMMAND) return takenAsDone(next, t, summary, at);
-  if (t.by !== "you") return { error: led(crew) ? `${id} is ${whose(t.by)}: its worker's report ends it` : `${id} is ${whose(t.by)}: its report ends it — ${ownWay(t, fields)}` };
+  if (t.by !== "you") return { error: `${id} is ${whose(t.by)}: its report ends it — ${ownWay(t, fields)}` };
   // A step is done once its sub-tasks are (11-06): never by a call of its own.
   const open = (kidsOf(next).get(id) || []).filter((k) => k.state !== "done");
   if (open.length) return { error: `${id} is a step whose sub-tasks are still open — ${fewIds(open.map((k) => `${k.id} (${stateWord(k)})`), 5)}: it is done once they are. Mark each done, or drop those that go` };
@@ -3964,9 +3902,9 @@ function pause(graph, i, at, personAt = null) {
 /**
  * What a done of a task with a check says (V2-1): Filament checks it now, and when it is done — its verdict comes either
  * way, and wakes the chat where no turn runs (the owner's of 11-06), so nothing waits for it.
- * @param {string} id @param {readonly string[]} check @param {Crew} crew
+ * @param {string} id @param {readonly string[]} check
  */
-const checkingWords = (id, check, crew) => `Checking ${id}: Filament runs its check in a copy of ${folderOf(crew)} now (${inOrder(check)}); it is done once that passes. Its verdict reaches you either way, and wakes this chat if your turn has ended: go on with what does not need it.`;
+const checkingWords = (id, check) => `Checking ${id}: Filament runs its check in a copy of your folder now (${inOrder(check)}); it is done once that passes. Its verdict reaches you either way, and wakes this chat if your turn has ended: go on with what does not need it.`;
 
 /**
  * A failed command task taken as done (HarnessV3-TaskGraph-v2 TG2-D73): the runs that did not pass are what it was run
@@ -3990,19 +3928,17 @@ function takenAsDone(next, t, summary, at) {
  * Change tasks that are not finished: a waiting or failed task any field, a running one of the agent's own too — its
  * needs, and it runs on; who does it, and it waits for its worker (g1, the owner's of 11-09), the answer saying which. A
  * sub-agent's task changes only while no sub-agent holds it. A goal given restates the
- * graph's. Under a lead nobody runs the agent's own task, even one it left running (G3-2): the lead may change all of
- * it, and given to a member it waits for its worker. A hunt's finding given to a task makes it need the task the hunt
- * was fired from; given in another
+ * graph's. A hunt's finding given to a task makes it need the task the hunt was fired from; given in another
  * hunt's place, it takes the place of the need that hunt added, never one the planner named, unless the call names the
  * task's needs (`foundNeeds`). "" takes the mark away and leaves its needs as they stand. needed_by is an add's (g1).
  * `o`: whether the session's sub-agents share its folder (`shared`), which the merge points' words weigh, as an add's;
  * the chat's turn the call came in (`turn`), kept on each task it changed (11-09); when the person last wrote
  * (`personAt`, `afterText`).
- * @param {Graph} graph @param {Record<string, any>} i @param {readonly string[]} fields @param {Crew} crew @param {Vet} vet
+ * @param {Graph} graph @param {Record<string, any>} i @param {readonly string[]} fields @param {Vet} vet
  * @param {ThreadOf} threadOf @param {FoundOf} foundOf @param {number} at @param {{ shared?: boolean, turn?: number | null, personAt?: number | null }} [o]
  * @returns {Applied | Refusal}
  */
-function change(graph, i, fields, crew, vet, threadOf, foundOf, at, { shared, turn = null, personAt = null } = {}) {
+function change(graph, i, fields, vet, threadOf, foundOf, at, { shared, turn = null, personAt = null } = {}) {
   const goal = text(i.goal);
   const longGoal = over("goal", goal, LIMIT.goal);
   if (longGoal) return refused(longGoal);
@@ -4061,7 +3997,7 @@ function change(graph, i, fields, crew, vet, threadOf, foundOf, at, { shared, tu
     }
     // The planner's own task that runs may change its needs and who does it too (g1): said in the answer.
     const was = t.state === "running" && t.by === "you" ? { needs: [...t.needs], by: t.by } : null;
-    const fieldsOf = readFields(id, input, t, crew, fields, vet);
+    const fieldsOf = readFields(id, input, t, fields, vet);
     const th = readThread(id, input, t, fields, threadOf);
     if ("error" in th) problems.push(th.error);
     const fo = readFound(id, input, t, fields, foundOf, graph);
@@ -4074,7 +4010,7 @@ function change(graph, i, fields, crew, vet, threadOf, foundOf, at, { shared, tu
     }
     if (problems.length > mark || "error" in th || "error" in fo || "error" in un) continue;
     // A task sent back to its last worker, given to another role now, goes to a new worker of that role.
-    if (t.resume && runsAs(fieldsOf, crew) !== t.ranAs) {
+    if (t.resume && runsAs(fieldsOf) !== t.ranAs) {
       t.resume = null;
       anew.push(id);
     }
@@ -4116,12 +4052,11 @@ function change(graph, i, fields, crew, vet, threadOf, foundOf, at, { shared, tu
   // A sub-task moved out of its step may leave the step's others all done (11-06).
   const ended = settleSteps(next, at);
   const what = [...(changed.length ? [changed.join(", ")] : []), ...(goal ? ["the goal"] : [])].join(" and ");
-  const worker = led(crew) ? "worker" : "sub-agent";
   // The threads this change gave anew: said as an add says them.
   const newThreads = changed.map((id) => /** @type {Task} */ (byId.get(id))).filter((t) => t.thread && graph.tasks.find((o) => o.id === t.id)?.thread?.id !== t.thread.id);
   // And the hunts' findings it gave anew.
   const newFound = changed.map((id) => /** @type {Task} */ (byId.get(id))).filter((t) => t.foundBy && graph.tasks.find((o) => o.id === t.id)?.foundBy?.agent !== t.foundBy.agent);
-  return { ok: true, graph: next, text: `Changed ${what}.${heard.join("")}${stepsDoneWords(ended)}${freedWords(graph, next)}${threadWords(newThreads, crew)}${foundWords(newFound, graph.tasks)}${anew.length ? ` ${anew.join(", ")} ${anew.length === 1 ? "goes" : "go"} to a new ${worker} now, of the role ${anew.length === 1 ? "it names" : "each names"}: the last one can't go on with ${anew.length === 1 ? "it" : "them"}.` : ""} ${afterText(next, personAt)}${meetsOnce(next, crew, { shared })}`, changed: true };
+  return { ok: true, graph: next, text: `Changed ${what}.${heard.join("")}${stepsDoneWords(ended)}${freedWords(graph, next)}${threadWords(newThreads)}${foundWords(newFound, graph.tasks)}${anew.length ? ` ${anew.join(", ")} ${anew.length === 1 ? "goes" : "go"} to a new sub-agent now, of the role ${anew.length === 1 ? "it names" : "each names"}: the last one can't go on with ${anew.length === 1 ? "it" : "them"}.` : ""} ${afterText(next, personAt)}${meetsOnce(next, { shared })}`, changed: true };
 }
 
 /**
@@ -4191,9 +4126,9 @@ function drop(graph, i, at, personAt = null) {
 /**
  * Close the graph with its outcome: what is still open is dropped with it, and the next add starts another. Its done
  * tasks' checks run once more on the folder as it stands (the runner's, V2-1), which the words say.
- * @param {Graph} graph @param {Record<string, any>} i @param {number} at @param {Crew} crew @returns {Applied | Refusal}
+ * @param {Graph} graph @param {Record<string, any>} i @param {number} at @returns {Applied | Refusal}
  */
-function close(graph, i, at, crew) {
+function close(graph, i, at) {
   // A close that names a task meant that task, most likely (the Hunter on E40): it ends the whole graph, so it is
   // refused with the done of the task it named.
   const ids = readIds(i, "close");
@@ -4204,7 +4139,7 @@ function close(graph, i, at, crew) {
   if (longReason) return refused(longReason);
   const merging = graph.tasks.find((t) => t.state === "merging" && !goesBack(t));
   // A ready change is never done without its apply: the planner applies it or lets it go first.
-  if (merging && yours(merging)) return refused(`${merging.id}'s change is ready and waits for its apply — apply it (${applyWords(crew, String(merging.agent))}), or drop it, then close the graph`);
+  if (merging && yours(merging)) return refused(`${merging.id}'s change is ready and waits for its apply — apply it (${applyWords(String(merging.agent))}), or drop it, then close the graph`);
   if (merging) return refused(`${merging.id} is merging into the folder — close the graph once it is done`);
   const next = structuredClone(graph);
   const open = next.tasks.filter(isOpen);
@@ -4215,17 +4150,14 @@ function close(graph, i, at, crew) {
   // A plan that waited for the person's go waits no more once it is closed (the review of the words rework).
   next.planning = null;
   const doneN = next.tasks.filter((t) => t.state === "done").length;
-  return { ok: true, graph: next, text: `Closed the graph: ${doneN} done${open.length ? `, ${open.length} still open dropped with it` : ""}.${closeRunsWords(next, crew)}`, changed: true };
+  return { ok: true, graph: next, text: `Closed the graph: ${doneN} done${open.length ? `, ${open.length} still open dropped with it` : ""}.${closeRunsWords(next)}`, changed: true };
 }
 
-/** What a close says of its checks (V2-1): each distinct one runs once more, and is told — "" where none. @param {Graph} closed @param {Crew} crew */
-function closeRunsWords(closed, crew) {
+/** What a close says of its checks (V2-1): each distinct one runs once more, and is told — "" where none. @param {Graph} closed */
+function closeRunsWords(closed) {
   const runs = closeRuns(closed);
-  return runs.length ? ` Filament runs their checks once more on ${folderOf(crew)} as it stands — ${runs.map((r) => q(r.command)).join(", ")} — and you hear what comes.` : "";
+  return runs.length ? ` Filament runs their checks once more on your folder as it stands — ${runs.map((r) => q(r.command)).join(", ")} — and you hear what comes.` : "";
 }
-
-/** The developer's folder, in the words of whoever plans (`crew`). @param {Crew} crew */
-const folderOf = (crew) => (led(crew) ? "the folder" : "your folder");
 
 /**
  * The checks a closed graph's run takes (V2-1): each distinct command of its done tasks' checks, in the order the tasks
@@ -4270,89 +4202,18 @@ export function closeChecked(graph, o, at) {
 /**
  * What the planner hears of the close's run (V2-1): every check passed; or each command with its tasks and how it ran,
  * and the end of each red one's output; or why it did not run — and the end of a flaky one's first run's output.
- * @param {Graph} graph @param {Crew} crew
+ * @param {Graph} graph
  */
-export function closeChecksText(graph, crew) {
+export function closeChecksText(graph) {
   const c = graph.closed?.checks;
   if (!c) return "";
   if (!c.ran) return `[Filament: Filament did not run the graph's checks after its close: ${c.words}.]`;
   const each = c.runs.map((r) => `${q(r.command)} (${r.tasks.join(", ")})${runWords(r).slice(q(r.command).length)}`).join("; ");
   const reds = c.runs.filter((r) => r.exit !== 0);
   const firsts = c.runs.filter((r) => r.exit === 0 && r.output).map((r) => `\nThe end of ${q(r.command)}'s first run's output:\n${r.output}`).join("");
-  if (!reds.length) return `[Filament: after the graph's close, its checks passed on ${folderOf(crew)} as it stands: ${each}.${firsts}]`;
+  if (!reds.length) return `[Filament: after the graph's close, its checks passed on your folder as it stands: ${each}.${firsts}]`;
   const outputs = reds.filter((r) => r.output).map((r) => `\nThe end of ${q(r.command)}'s output:\n${r.output}`).join("");
-  return `[Filament: after the graph's close, Filament ran its checks on ${folderOf(crew)} as it stands: ${each}. A check that passed when its task was done and fails now was broken by later work.${outputs}${firsts}]`;
-}
-
-/**
- * The lead's word over a change that fell short (G3-4): a failed task whose worker's change waits in its worktree
- * merges as it stands, and is done, the lead's reason riding its summary. `personAt`: when the person last wrote
- * (`afterText`).
- * @param {Graph} graph @param {Record<string, any>} i @param {number | null} [personAt] @returns {Applied | Refusal}
- */
-function merge(graph, i, personAt = null) {
-  const ids = readIds(i, "merge");
-  if (typeof ids === "string") return shaped("merge", "merge needs id: the failed task whose change goes into the folder as it stands, with your reason", i);
-  if (ids.length > 1) return shaped("merge", "merge takes one task at a time, each with its own reason — call it once a task", i);
-  const id = ids[0];
-  const reason = text(i.reason);
-  if (!reason) return shaped("merge", "merge needs reason: why its change goes in as it stands", i);
-  const longReason = over("reason", reason, LIMIT.reason);
-  if (longReason) return refused(longReason);
-  const next = structuredClone(graph);
-  const t = indexOf(next).get(id);
-  if (!t) return refused(`${id} is no task in the graph`);
-  if (yours(t)) return refused(`${id}'s change is ready and waits for its apply — merge takes a failed task's change; apply this one: worker with agent_id "${t.agent}" and apply_changes: true`);
-  if (t.state !== "failed") return refused(`${id} is ${stateWord(t)} — merge takes a failed task whose change waits in its worker's worktree`);
-  if (!changes(t) || !t.report?.files.length) return refused(`${id} left no change waiting to merge — send it back, re-plan around it, or drop it`);
-  // Its change met the folder and did not come in (the Hunter's of 10-28): a merge as it stands meets the same lines.
-  if (unmerged(t)) return refused(`${id}'s change did not merge with the folder as it is — a merge as it stands meets the same overlap. ${UNMERGED_WAYS}`);
-  Object.assign(t, { state: "merging", why: "", overruled: reason, overruledBy: "lead", endedAt: null });
-  return { ok: true, graph: next, text: `Merging ${id}'s change as it stands, on your word. ${afterText(next, personAt)}`, changed: true };
-}
-
-/** Why nobody works on a task now, and what its planner can do instead of a note. @param {Task} t */
-function nobodyWhy(t) {
-  if (t.by === "you") return "it is your own task";
-  if (t.by === COMMAND) return "it is a command task: Filament runs its commands, and no model reads a note";
-  if (t.state === "waiting") return t.stopped ? "it was stopped — tasks start with its id and a note sends it on" : "it has not started — put what you want into the task itself with tasks change, and its sub-agent starts with it";
-  if (t.state === "review") return t.step === "asked" ? "its review asked for changes, which go to its sub-agent next — send your note once it runs again" : "its change waits for its review — if the task falls short once that ends, send it back with a note";
-  if (goesBack(t)) return "the folder's check undid its merge, and its change goes back to its sub-agent next — send your note once it runs again";
-  if (yours(t)) return `its sub-agent has ended, and its change is ready and waits for its apply — apply it (agent with agent_id "${t.agent}" and apply_changes: true), or send it back with a note: tasks start with its id and note`;
-  if (t.state === "merging") return "its sub-agent has ended, and its change is merging";
-  if (t.state === "failed") return "it failed — send it back with a note: tasks start with its id and note";
-  if (t.state === "done") return "it is done — plan what is missing as a new task";
-  return `it is ${stateWord(t)}`;
-}
-
-/**
- * A line to whoever works on a task now (HarnessV3-TaskGraph-v2 TG2-D20): its sub-agent while it runs, its reviewer
- * while one reads its change. The graph does not change — the runner sends the line, which is read at that sub-agent's
- * next step — and its words go as written, whatever their length. Refused in words when nobody works on the task now,
- * with what can be done instead.
- * @param {Graph} graph @param {Record<string, any>} i
- * @returns {Applied | Refusal}
- */
-function note(graph, i) {
-  const ids = readIds(i, "note");
-  if (typeof ids === "string" || ids.length > 1) return shaped("note", "note needs id: the one task whose sub-agent reads your note", i);
-  const words = typeof i.note === "string" ? i.note.trim() : "";
-  if (!words) return shaped("note", "note needs note: your line to the sub-agent working on the task — what to do instead, and why", i);
-  const t = indexOf(graph).get(ids[0]);
-  if (!t) return refused(`${ids[0]} is no task in the graph`);
-  const agent = atWork(t);
-  if (!agent) return refused(`nobody works on ${t.id} now: ${nobodyWhy(t)}`);
-  return { ok: true, graph, text: "", changed: false, note: { id: t.id, agent, review: t.state === "review", text: words } };
-}
-
-/**
- * The sub-agent whose change a show of one task reads while its work goes on (TG2-D33): its worker's, while it runs or
- * its change is in review. Null for any other task, and for the planner's own.
- * @param {Graph | null} graph @param {unknown} id
- */
-export function changeOf(graph, id) {
-  const t = graph ? indexOf(graph).get(String(id ?? "").trim().toLowerCase()) : null;
-  return t && t.by !== "you" && t.agent && (t.state === "running" || t.state === "review") ? t.agent : null;
+  return `[Filament: after the graph's close, Filament ran its checks on your folder as it stands: ${each}. A check that passed when its task was done and fails now was broken by later work.${outputs}${firsts}]`;
 }
 
 /** An action said another way → the action (HarnessV4_TaskGraphEasy_Plan E40 case 2): each word one reading. */
@@ -4379,15 +4240,15 @@ const ONE_TASK = Object.freeze(["done", "pause", "show", "keep", "read", "find"]
  * needs by another word; done's summary, drop's and close's reason given under another field. What it read loosely is
  * said (`said`), so the answer can teach the right form (TG-D2); anything that could mean two things is left as it
  * came, for the action to refuse in words (TG-D1).
- * @param {unknown} input @param {{ crew: Crew, solo?: boolean, reads?: boolean }} o
+ * @param {unknown} input @param {{ solo?: boolean }} [o]
  * @returns {{ input: unknown, said: string[] }}
  */
-export function asMeant(input, { crew, solo = false, reads = false }) {
+export function asMeant(input, { solo = false } = {}) {
   /** @type {string[]} */
   const said = [];
   if (!input || typeof input !== "object" || Array.isArray(input)) return { input, said };
   const i = /** @type {Record<string, any>} */ ({ ...input });
-  const actions = led(crew) ? LEAD_ACTIONS : reads && !solo ? READS_ACTIONS : TASK_ACTIONS;
+  const actions = TASK_ACTIONS;
   if (typeof i.action === "string") {
     const a = i.action.trim().toLowerCase().replace(/[\s-]+/g, "_");
     // "end" with a task named is that task's done; alone, the graph's close (the Hunter on E40): ending one task never
@@ -4524,8 +4385,6 @@ export const TASK_CALLS = Object.freeze({
   find: '{"action":"find","words":"retry backoff"}',
   offer: '{"action":"offer","depth":"standard","side_by_side":false}',
   parallel: '{"action":"parallel","ids":["t3","t4"]}',
-  note: '{"action":"note","id":"t2","note":"what to do instead, and why"}',
-  merge: '{"action":"merge","id":"t2","reason":"why it goes in as it stands"}',
 });
 
 /**
@@ -4554,13 +4413,12 @@ const shaped = (action, error, i = null) => refused(TASK_CALLS[action] ? `${erro
 
 /**
  * One tasks call against the session's graph (null before its first add) → the graph after it and the words the
- * planner reads, or the refusal — the graph left as it was. `at` stamps what the call starts, ends or adds. `crew` says
- * who plans now: the agent, in its own words, or a team's lead, whose tasks name a worker's role and who has `merge`
- * (G3). `solo`: the agent is a coding agent, whose tasks are all its own (HarnessV3-ACP AC4-5). `resumable`: the
- * registry's word on whether a failed task's last worker can go on with it, sent back (HarnessV3-FailurePoints §6
- * item 4) — by default it can. `reads`: the agent reads along with its graph's sub-agents (HarnessV3-TaskGraph-v2
- * TG2-D20): it has `note`, and a show of one task says who works on it now — never a lead's, which reaches a task's
- * worker with its worker tool, nor a coding agent's, whose tasks are all its own.
+ * planner reads, or the refusal — the graph left as it was. `at` stamps what the call starts, ends or adds. The chat's
+ * own agent plans, in its own words (G3-1). `solo`: the agent is a coding agent, whose tasks are all its own
+ * (HarnessV3-ACP AC4-5). `resumable`: the registry's word on whether a failed task's last worker can go on with it,
+ * sent back (HarnessV3-FailurePoints §6 item 4) — by default it can. `reads`: the agent reads along with its graph's
+ * sub-agents (HarnessV3-TaskGraph-v2 TG2-D20): it has `note`, and a show of one task says who works on it now — never
+ * a coding agent's, whose tasks are all its own.
  * `vet`: why a check's commands cannot be (V2-1) — the registry's word on the session's rules; by default none.
  * `threadOf`: memory's word on the thread a task names (E28) — by default, memory is not there. `foundOf`: the
  * registry's word on the Hunter a task's found_by names (11-02) — by default, none runs.
@@ -4573,7 +4431,7 @@ const shaped = (action, error, i = null) => refused(TASK_CALLS[action] ? `${erro
  * works in a copy of its own, and two that write one file at once meet there (g1) — missing, the graph's own word
  * (`sharingOf`). `turn`: the chat's turn the call came in (11-09), kept on each task an add or a change touches; `kept`
  * on an add says whether anything is kept behind the graph, so a plan's add says once to keep its design.
- * @param {Graph | null} graph @param {unknown} input @param {{ at: number, crew: Crew, solo?: boolean, resumable?: Resumable, reads?: boolean, vet?: Vet, threadOf?: ThreadOf, foundOf?: FoundOf, kept?: Kept | null, parallel?: boolean, planning?: boolean, shared?: boolean, turn?: number | null, helping?: HelperAtWork, personAt?: number | null, model?: string | null }} o
+ * @param {Graph | null} graph @param {unknown} input @param {{ at: number, solo?: boolean, resumable?: Resumable, vet?: Vet, threadOf?: ThreadOf, foundOf?: FoundOf, kept?: Kept | null, parallel?: boolean, planning?: boolean, shared?: boolean, turn?: number | null, helping?: HelperAtWork, personAt?: number | null, model?: string | null }} o
  * `personAt`: when the person last wrote, which the answer that makes every task done weighs (`withEnd`). `model`: the
  * turn's model, else the chat's, by which a card the agent suggests answers itself (`suggestSide`).
  * @returns {Applied | Refusal}
@@ -4590,9 +4448,8 @@ function tasksCall(graph, input, o) {
   if (o.planning && i.action === "start") return refused(PLANNING_START);
   if (o.planning && i.action === "offer") return refused("you are planning already: this turn is the plan the person chose — make it, and end your reply with its summary");
   // A suggestion to run tasks at once (the owner's of 11-10): never while the plan waits for its Approve, and never under
-  // the person's consent — Parallelize tasks on —, where the agent starts them itself. A lead has no such action, and
-  // hears that (`applyCall`): these words are the agent's, of sub-agents a lead does not start.
-  const suggests = i.action === "parallel" && !led(o.crew);
+  // the person's consent — Parallelize tasks on —, where the agent starts them itself.
+  const suggests = i.action === "parallel";
   if (o.planning && suggests) return refused("the plan waits for the person's Approve: suggest nothing to start in this turn — once it goes, suggest the tasks that can run at once");
   if (o.parallel && suggests) return refused(`Parallelize tasks is on — the person's consent: no card asks them. Start the tasks that can run at once yourself, now: ${o.solo ? "Filament's agent tool, one each, the task in task" : "by: sub-agent, each with goal, steps and acceptance"}`);
   // A start in a later turn is the planner's go — the person said it in their words: the hold is let go first, and a
@@ -4615,14 +4472,14 @@ function tasksCall(graph, input, o) {
     // The go stands though the start itself was refused (the review of the words rework): its words say why. What can
     // run side by side is said with it: `withSide` marks each task said once (the review of d81fdac5e).
     if (!r.ok) return { ok: true, graph: lift, text: `${freed} The start itself was refused: ${r.error}`, changed: true };
-    const s = withSide(r, o.crew, o.solo ?? false, o.parallel ?? false, { shared: o.shared }, o.helping);
+    const s = withSide(r, o.solo ?? false, o.parallel ?? false, { shared: o.shared }, o.helping);
     return { ...s, text: `${freed} ${s.text}`, changed: true };
   }
   const r = applyCall(graph, input, o);
   if (!r.ok) return r;
   // A planning turn hears nothing of starting its tasks side by side (the review of c9eb95f24): the set is said once the
   // plan goes, where it is of use. A suggestion's answer says its card alone: the set it marks as said.
-  const sided = o.planning ? r : withSide(r, o.crew, o.solo ?? false, o.parallel ?? false, { shared: o.shared }, o.helping);
+  const sided = o.planning ? r : withSide(r, o.solo ?? false, o.parallel ?? false, { shared: o.shared }, o.helping);
   const out = i.action === "parallel" ? { ...sided, text: r.text } : sided;
   // What a planning turn changed waits for the person's Approve — and a card that stood goes: the agent judged it of the
   // plan before, and suggests again once the plan goes (the review of ef73c2a9d).
@@ -4643,25 +4500,23 @@ const PLANNING_START = "the plan waits for the person's Approve: start none of i
 /** The graph with its plan's hold let go — the person's Approve, or the planner's go (11-06) — or null where none held it. @param {Graph | null | undefined} graph */
 export const planGo = (graph) => (graph?.planning ? { ...structuredClone(graph), planning: null } : null);
 
-/** What a graph's words say of a plan that waits for the person's Approve (11-06). @param {Crew} crew */
-const planWaitsWords = (crew) => `The plan waits for the developer's go: Filament starts none of its ${led(crew) ? "workers'" : "sub-agents'"} tasks until they approve it, in their own words, and you then start a task — one of theirs too, which Filament starts.`;
+/** What a graph's words say of a plan that waits for the person's Approve (11-06). */
+const PLAN_WAITS = "The plan waits for the developer's go: Filament starts none of its sub-agents' tasks until they approve it, in their own words, and you then start a task — one of theirs too, which Filament starts.";
 
 /**
  * One tasks call, its action's own answer (`applyTasks`).
- * @param {Graph | null} graph @param {unknown} input @param {{ at: number, crew: Crew, solo?: boolean, resumable?: Resumable, reads?: boolean, vet?: Vet, threadOf?: ThreadOf, foundOf?: FoundOf, kept?: Kept | null, parallel?: boolean, planning?: boolean, shared?: boolean, turn?: number | null, helping?: HelperAtWork, personAt?: number | null, model?: string | null }} o
+ * @param {Graph | null} graph @param {unknown} input @param {{ at: number, solo?: boolean, resumable?: Resumable, vet?: Vet, threadOf?: ThreadOf, foundOf?: FoundOf, kept?: Kept | null, parallel?: boolean, planning?: boolean, shared?: boolean, turn?: number | null, helping?: HelperAtWork, personAt?: number | null, model?: string | null }} o
  * @returns {Applied | Refusal}
  */
-function applyCall(graph, input, { at, crew, solo = false, resumable = () => null, reads = false, vet = () => null, threadOf = noThreads, foundOf = noHunts, kept = null, parallel = false, planning = false, shared, turn = null, helping = helpersWork, personAt = null, model = null }) {
+function applyCall(graph, input, { at, solo = false, resumable = () => null, vet = () => null, threadOf = noThreads, foundOf = noHunts, kept = null, parallel = false, planning = false, shared, turn = null, helping = helpersWork, personAt = null, model = null }) {
   const i = /** @type {Record<string, any>} */ (input && typeof input === "object" && !Array.isArray(input) ? input : {});
-  const noting = reads && !led(crew) && !solo;
-  const actions = led(crew) ? LEAD_ACTIONS : noting ? READS_ACTIONS : TASK_ACTIONS;
-  if (!actions.includes(i.action)) return refused(`action must be one of ${actions.join(", ")}\n${TASK_CALLS.show} reads the graph; ${TASK_CALLS.add} starts one.`);
-  const fields = led(crew) ? LEAD_FIELDS : solo ? SOLO_FIELDS : FIELDS;
-  if (i.action === "add") return add(graph, i, at, fields, crew, vet, threadOf, foundOf, { shared, turn, kept, personAt });
+  if (!TASK_ACTIONS.includes(i.action)) return refused(`action must be one of ${TASK_ACTIONS.join(", ")}\n${TASK_CALLS.show} reads the graph; ${TASK_CALLS.add} starts one.`);
+  const fields = solo ? SOLO_FIELDS : FIELDS;
+  if (i.action === "add") return add(graph, i, at, fields, vet, threadOf, foundOf, { shared, turn, kept, personAt });
   if (i.action === "show") {
     if (!graph) return { ok: true, graph, text: "No graph yet: tasks add starts one, with its goal.", changed: false };
-    if (i.id === undefined || i.id === null || i.id === "") return { ok: true, graph, text: showText(graph, crew, kept, { shared }), changed: false };
-    const one = taskText(graph, String(i.id), crew, noting, kept);
+    if (i.id === undefined || i.id === null || i.id === "") return { ok: true, graph, text: showText(graph, kept, { shared }), changed: false };
+    const one = taskText(graph, String(i.id), kept);
     return one === null ? refused(`${text(String(i.id))} is no task in the graph`) : { ok: true, graph, text: one, changed: false };
   }
   // What is kept behind a task (E33): checked here, kept or read by the runner; the graph is as it was. A find (11-06)
@@ -4689,14 +4544,12 @@ function applyCall(graph, input, { at, crew, solo = false, resumable = () => nul
     const byId = indexOf(s.graph);
     return { ok: true, graph: s.graph, text: suggestedWords(s.ids, s.ids.filter((id) => !byId.get(id)?.writes.length)), changed: true };
   }
-  if (i.action === "start") return start(graph, i, at, crew, resumable, helping, personAt);
+  if (i.action === "start") return start(graph, i, at, resumable, helping, personAt);
   if (i.action === "pause") return pause(graph, i, at, personAt);
-  if (i.action === "done") return done(graph, i, at, crew, fields, helping, { personAt, side: planning ? null : { on: parallel, shared } });
-  if (i.action === "change") return change(graph, i, fields, crew, vet, threadOf, foundOf, at, { shared, turn, personAt });
+  if (i.action === "done") return done(graph, i, at, fields, helping, { personAt, side: planning ? null : { on: parallel, shared } });
+  if (i.action === "change") return change(graph, i, fields, vet, threadOf, foundOf, at, { shared, turn, personAt });
   if (i.action === "drop") return drop(graph, i, at, personAt);
-  if (i.action === "merge") return merge(graph, i, personAt);
-  if (i.action === "note") return note(graph, i);
-  return close(graph, i, at, crew);
+  return close(graph, i, at);
 }
 
 /** What a task's summary says when its checklist item ended it (V2-5): no line on what was done came with it. */
@@ -4815,7 +4668,7 @@ export function stepsTask(graph, id, helping = helpersWork) {
 }
 /**
  * What a checklist that names its task is told where the list was not recorded: why, as `stepsTask` says it — or, left
- * out, that its checklist is on no graph (a team's lead's), so there is none to name. @param {string} [why]
+ * out, that its checklist is on no graph (a sub-agent's, say), so there is none to name. @param {string} [why]
  */
 export const stepsRefused = (why = "task names one of your own tasks at work on your task graph, and this checklist is on none: leave task out.") => `Not recorded: ${why}`;
 
@@ -4896,7 +4749,7 @@ function tickWords(next, list, said, gone, { fresh, turn, byId }) {
  * In a planning turn (`planning`, 11-06) an item ticked as doing starts nothing, and a graph it changed waits for the
  * person's Approve, as a tasks call's does. `turn`: the chat's turn the call came in (11-09), kept on each task it adds, as
  * an add's is (the review of g3). `solo`: a coding agent's list, whose tasks tool gives no task to a sub-agent.
- * @param {Graph | null} graph @param {readonly { text: string, status: string }[]} items @param {{ at: number, crew: Crew, solo?: boolean, planning?: boolean, turn?: number | null, helping?: HelperAtWork, personAt?: number | null, task?: unknown }} o
+ * @param {Graph | null} graph @param {readonly { text: string, status: string }[]} items @param {{ at: number, solo?: boolean, planning?: boolean, turn?: number | null, helping?: HelperAtWork, personAt?: number | null, task?: unknown }} o
  * `personAt`: when the person last wrote, which a tick that makes every task done weighs (`withEnd`).
  * Its items' statuses are remembered on their tasks (`item`), and a status moves its task only as it changes: a list
  * sent again whose item still says done ticks nothing a red check opened again (11-10). `remembered`: those alone
@@ -4904,7 +4757,7 @@ function tickWords(next, list, said, gone, { fresh, turn, byId }) {
  * now (`TickParts`) —, `text` the same in that order.
  * @returns {{ ok: true, graph: Graph | null, text: string, parts?: TickParts, changed: boolean, closed: Graph | null, remembered?: true }}
  */
-export function applyPlan(graph, items, { at, crew, solo = false, planning = false, turn = null, helping = helpersWork, personAt = null, task = null }) {
+export function applyPlan(graph, items, { at, solo = false, planning = false, turn = null, helping = helpersWork, personAt = null, task = null }) {
   /** The items, each text once — the first of one given twice — and none with no text. */
   const list = [];
   /** Each item's words whole, by what it is matched by: two that differ only past a name's length are one item, said. @type {Map<string, string>} */
@@ -5155,13 +5008,13 @@ export function applyPlan(graph, items, { at, crew, solo = false, planning = fal
   ];
   if (!fresh && !said.ids.length && !moves.length && !changed) return none;
   const head = closing
-    ? `Every task of your last task graph is done, and your checklist names none of them: Filament closed it (every task done).${closeRunsWords(/** @type {Graph} */ (closed), crew)} Your checklist starts a new one: ${idsWords(said.ids)}.`
+    ? `Every task of your last task graph is done, and your checklist names none of them: Filament closed it (every task done).${closeRunsWords(/** @type {Graph} */ (closed))} Your checklist starts a new one: ${idsWords(said.ids)}.`
     : fresh
       ? `Your checklist starts ${graph ? "a new task graph" : "your task graph"}: ${idsWords(said.ids)}.`
       : `On your task graph${said.ids.length ? ` as ${idsWords(said.ids)}` : ""}${moves.length ? ` — ${moves.join("; ")}` : ""}.`;
   const answer = [
     head,
-    ...said.checking.map((id) => checkingWords(id, checkOf(/** @type {Task} */ (byId.get(id))), crew)),
+    ...said.checking.map((id) => checkingWords(id, checkOf(/** @type {Task} */ (byId.get(id))))),
     ...notes,
     ...[...needed].map(([id, n]) => `${id} left your checklist, but ${n.by} ${n.under ? "is a sub-task of it" : "needs it"}: it stays.`),
     ...owned.filter((t) => t.by !== "you").map((t) => `${t.id} left your checklist; it is ${othersWords(t)}, and stays.`),
@@ -5178,7 +5031,7 @@ export function applyPlan(graph, items, { at, crew, solo = false, planning = fal
     atOnce: began ? atOnceWords(next, "checklist", helping) : "",
     // A tick that ended one (11-10): what comes next of its own, by name.
     next:
-      !led(crew) && (said.done.length || said.checking.length || ended.length)
+      said.done.length || said.checking.length || ended.length
         ? nextWords(next, "checklist", helping, { ended: [...said.done, ...said.checking, ...ended], freed: ((had) => ready(next).filter((t) => !had.has(t.id)).map((t) => t.id))(new Set(open ? ready(open).map((t) => t.id) : [])) })
         : "",
     now: afterText(next, personAt),
@@ -5218,18 +5071,14 @@ export const agentsAtWork = (graph, { side = true } = {}) => graph.tasks.flatMap
 export const holdsAgent = (graph, agent) => !!graph && graph.tasks.some((t) => isOpen(t) && (t.agent === agent || t.reviewer === agent || t.earlier?.agent === agent));
 
 /**
- * What runs a task under whoever leads now (G3-2): under the agent, a sub-agent for a task that changes files and an
- * explorer for one that reads; under a team's lead, the member the task names — and for a task another planner's
- * words name, the team's builder where it changes files (else its first member that does) and its explorer where it
- * reads (roster.js `scoutOf`). Null: no member of the team can take it.
- * @param {{ by: TaskBy, writes: readonly string[] }} t @param {Crew} crew @returns {TaskBy | null}
+ * What runs a task (G3-2): the one it names in the agent's words — and for a task that names a team's role, on a graph
+ * kept from before Teams became orchestrators, a sub-agent where it changes files and an explorer where it reads.
+ * @param {{ by: TaskBy, writes: readonly string[] }} t @returns {TaskBy}
  */
-export function runsAs(t, crew) {
+export function runsAs(t) {
   if (t.by === "you") return "you";
   if (t.by === COMMAND) return COMMAND;
-  if (!led(crew)) return TASK_BY.includes(t.by) ? t.by : changes(t) ? "sub-agent" : "explorer";
-  if (memberOf(crew, t.by)) return t.by;
-  return (changes(t) ? builderOf(crew) : scoutOf(crew))?.tag ?? null;
+  return TASK_BY.includes(t.by) ? t.by : changes(t) ? "sub-agent" : "explorer";
 }
 
 /**
@@ -5281,7 +5130,7 @@ const withTask = (graph, id) => {
 };
 
 /**
- * A sub-agent took the task (G2-3), as `as` — the sub-agent or the team's role whoever leads starts it as (G3-2): it
+ * A sub-agent took the task (G2-3), as `as` — the sub-agent or the explorer it runs as (`runsAs`, G3-2): it
  * runs, where its launch said it works (`workspace`, 11-09): in the folder, a worktree or a patch of its own — none kept
  * for a launch that said none, or a worker that writes nothing. Null when the task is not one Filament may start now.
  * @param {Graph} graph @param {string} id @param {string} agent @param {number} at @param {TaskBy} as
@@ -5431,7 +5280,7 @@ export function resumeRefused(graph, id, why, at) {
 }
 
 /**
- * Filament could not start the task's sub-agent, the one whoever leads starts it as (`as`): it fails, in the launch's
+ * Filament could not start the task's sub-agent, the one it runs as (`as`): it fails, in the launch's
  * words (G2-6).
  * @param {Graph} graph @param {string} id @param {string} why @param {number} at @param {TaskBy} as
  */
@@ -5633,7 +5482,7 @@ function reviewFailure(end) {
  * A task's reviewer ended (G3-3): its round is kept with the task. The change is ready — it waits in its copy for its
  * apply (the owner's of 11-02) — when the review finds it does what the task asks; changes asked go back to its
  * sub-agent while rounds are left, and at the last round the task
- * fails and whoever plans decides — as when the review could not be made. A change made in the folder itself is done
+ * fails and the planner decides — as when the review could not be made. A change made in the folder itself is done
  * once met: there is nothing to merge (HarnessV3-FailurePoints §8 item 2). The developer's stop — or its lead's own, or
  * the agent's — puts the review back, held until the next tasks call, for the reviewer that read a round already. Null
  * for an end that is no longer the task's.
@@ -5689,7 +5538,7 @@ export function startedText(graph, ids) {
 
 /**
  * A task's change is in the folder (G2-5): it is done — on the word of whoever asked it in as it stood, its summary says,
- * the lead's or the agent's (G3-4) — with what Filament's check of the folder found as it merged (V2-2): null where none
+ * the agent's, or a lead's on a graph kept from before Teams became orchestrators (G3-4) — with what Filament's check of the folder found as it merged (V2-2): null where none
  * ran. `marked`, `kept`: the files its planner's overlap brought in with git's conflict markers, for it to resolve, and
  * those it kept as the folder had them (the owner's of 11-09) — its summary names them, and its box.
  * @param {Graph} graph @param {string} id @param {readonly { path: string, added: number, removed: number }[]} files @param {number} at
@@ -5736,7 +5585,7 @@ export function gateUndone(graph, id, gate, at) {
   if (!w || w.t.state !== "merging" || goesBack(w.t) || !gate.broke || !gate.back) return null;
   const { next, t } = w;
   const back = gate.back;
-  // The lead's word was for the change as it stood: one sent back comes again as new work.
+  // The planner's word was for the change as it stood: one sent back comes again as new work.
   t.gate = gate;
   unruled(t);
   if ("n" in back) {
@@ -5939,33 +5788,33 @@ export function restartCut(graph, at) {
 export const hold = (graph, at) => ({ ...structuredClone(graph), held: { at } });
 
 /**
- * The agent's tasks call lets go of the developer's stop that holds the graph, and of each task the developer, its
- * lead or the agent itself stopped: its last worker goes on with it where it can, as a failed task's does, sent back
+ * The agent's tasks call lets go of the developer's stop that holds the graph, and of each task the developer or the
+ * agent itself stopped: its last worker goes on with it where it can, as a failed task's does, sent back
  * (HarnessV4_Tasks B4), and a new one takes it where it can't; a stopped review starts again. The graph itself when
  * nothing was held.
- * @param {Graph | null} graph @param {{ crew: Crew, resumable: Resumable }} o
+ * @param {Graph | null} graph @param {{ resumable: Resumable }} o
  */
-export function release(graph, { crew, resumable }) {
+export function release(graph, { resumable }) {
   if (!graph || (!graph.held && !graph.tasks.some((t) => t.stopped))) return graph;
   const next = structuredClone(graph);
   next.held = null;
   for (const t of next.tasks) {
     if (!t.stopped) continue;
     t.stopped = false;
-    if (t.state === "waiting") t.resume = goesOn(t, t.earlier?.agent || null, { fresh: false, crew, resumable }).resume;
+    if (t.state === "waiting") t.resume = goesOn(t, t.earlier?.agent || null, { fresh: false, resumable }).resume;
   }
   return next;
 }
 
 /**
- * How a task's sub-agent reports, as its brief ends (G2-4), in the words of whoever planned the work (`crew`). A writing
- * task with no check asks for the commands that prove it done, in checked: they become its check (TG2-D63).
- * @param {Task} t @param {Crew} crew
+ * How a task's sub-agent reports, as its brief ends (G2-4). A writing task with no check asks for the commands that
+ * prove it done, in checked: they become its check (TG2-D63).
+ * @param {Task} t
  */
-const reportAsk = (t, crew) =>
+const reportAsk = (t) =>
   !changes(t)
-    ? `When you have the answer — or cannot get it — call report once, then end: status done (the goal is met and the check passes), blocked (something outside your task stops you; say what in left) or failed; did: what you found, whole — ${led(crew) ? "your lead" : "the agent"} reads your report, not your work; met: whether the acceptance check passed, and evidence: the check you ran and what it showed; left: what is left, if anything.`
-    : `When the task is done — or you cannot finish it — call report once, then end: status done (the goal is met and the check passes), blocked (something outside your task stops you; say what in left) or failed; did: what you did; met: whether the acceptance check passed, and evidence: the check you ran and what it showed; left: what is left, if anything. Filament records the files you changed and the commands you ran; when you report done with the check passed, ${t.review ? "a reviewer reads your change, and it goes into the project once it does what the task asks" : "your change goes into the project"}.${checkOf(t).length ? "" : ` Your task has no check: in checked, name the commands that prove it done — the tests you ran, each exactly as you ran it. Filament runs them again in your worktree before ${led(crew) ? "your lead" : "the agent"} hears your report, sends the task back to you if one fails, and keeps them as your task's check, guarding the project after your change goes in. Leave checked out only where no command can check your change.`}`;
+    ? `When you have the answer — or cannot get it — call report once, then end: status done (the goal is met and the check passes), blocked (something outside your task stops you; say what in left) or failed; did: what you found, whole — the agent reads your report, not your work; met: whether the acceptance check passed, and evidence: the check you ran and what it showed; left: what is left, if anything.`
+    : `When the task is done — or you cannot finish it — call report once, then end: status done (the goal is met and the check passes), blocked (something outside your task stops you; say what in left) or failed; did: what you did; met: whether the acceptance check passed, and evidence: the check you ran and what it showed; left: what is left, if anything. Filament records the files you changed and the commands you ran; when you report done with the check passed, ${t.review ? "a reviewer reads your change, and it goes into the project once it does what the task asks" : "your change goes into the project"}.${checkOf(t).length ? "" : ` Your task has no check: in checked, name the commands that prove it done — the tests you ran, each exactly as you ran it. Filament runs them again in your worktree before the agent hears your report, sends the task back to you if one fails, and keeps them as your task's check, guarding the project after your change goes in. Leave checked out only where no command can check your change.`}`;
 
 /**
  * The try before a new worker's, as its brief says it (HarnessV3-FailurePoints §6 item 3): how it ended, what it
@@ -5997,17 +5846,12 @@ function earlierText(earlier, reads) {
 }
 
 /**
- * A task's work order: its goal, its files — or that it changes nothing, or, for a member that works in its own copy
- * of the project, that nothing it changes there is kept — its steps and its check.
- * @param {Task} t @param {Crew} crew @returns {string[]}
+ * A task's work order: its goal, its files — or that it changes nothing — its steps and its check.
+ * @param {Task} t @returns {string[]}
  */
-const orderOf = (t, crew) => [
+const orderOf = (t) => [
   `Goal: ${t.goal}`,
-  changes(t)
-    ? `Files — change these alone:\n${t.writes.map((w) => `- ${w}`).join("\n")}`
-    : led(crew) && memberOf(crew, runsAs(t, crew))?.may === "copy"
-      ? "You work in your own copy of the project: change and run there what the task needs. Nothing of it is kept, so your report is what stays."
-      : "You change nothing: read, search, and run only what reads.",
+  changes(t) ? `Files — change these alone:\n${t.writes.map((w) => `- ${w}`).join("\n")}` : "You change nothing: read, search, and run only what reads.",
   `Steps:\n${t.steps.map((s, n) => `${n + 1}. ${s}`).join("\n")}`,
   `Acceptance check: ${t.acceptance}`,
   ...(checkOf(t).length ? [`Its check — the commands that prove it done: ${inOrder(checkOf(t))}`] : []),
@@ -6016,10 +5860,10 @@ const orderOf = (t, crew) => [
 /**
  * The task a sub-agent does, as Filament writes it from the graph (G2-2): the work, the task, its files, its steps and
  * its check; what the tasks it needs reported; a send-back's earlier try, what its review asked, and the planner's
- * note; and how to report — in the words of whoever planned the work (`crew`, G3-6).
- * @param {Graph} graph @param {string} id @param {Crew} crew
+ * note; and how to report (G3-6).
+ * @param {Graph} graph @param {string} id
  */
-export function briefText(graph, id, crew) {
+export function briefText(graph, id) {
   const byId = indexOf(graph);
   const t = /** @type {Task} */ (byId.get(id));
   // A sub-task builds on its step's needs too (11-06).
@@ -6030,17 +5874,16 @@ export function briefText(graph, id, crew) {
     return `- ${n.id} "${n.name}": ${n.summary.replace(/\n/g, "\n  ")}${files.length ? `\n  Its change, merged: ${files.join(", ")}${n.report && n.report.files.length > 8 ? `, and ${n.report.files.length - 8} more` : ""}` : ""}`;
   };
   const merged = needs.some((n) => n.merged);
-  const team = led(crew);
   return [
-    `You do one task of a larger piece of work, which ${team ? "your team's lead" : "the agent you work for"} planned as a task graph. Work on this task alone.`,
+    "You do one task of a larger piece of work, which the agent you work for planned as a task graph. Work on this task alone.",
     // A graph its checklist started has no goal until one is given (V2-5).
     graph.goal ? `The work: ${graph.goal}` : "",
     `Your task: ${t.id} — ${t.name}`,
-    ...orderOf(t, crew),
+    ...orderOf(t),
     needs.length ? `What the tasks yours builds on reported${merged ? " — their changes are in the project you start from" : ""}:\n${needs.map(needLine).join("\n")}` : "",
     t.earlier ? earlierText(t.earlier, !changes(t)) : "",
-    t.note ? `${team ? "Your lead's" : "The agent's"} note for you: ${t.note}` : "",
-    reportAsk(t, crew),
+    t.note ? `The agent's note for you: ${t.note}` : "",
+    reportAsk(t),
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -6051,11 +5894,10 @@ export function briefText(graph, id, crew) {
  * started again after the developer's stop (HarnessV4_Tasks B4), in the conversation it has — its finished rounds,
  * what it read, its worktree: how its try ended, what its reviewer asked, the planner's note, the task as it stands
  * now (the planner may have changed it since), and how to report.
- * @param {Graph} graph @param {string} id @param {Crew} crew
+ * @param {Graph} graph @param {string} id
  */
-export function resumeText(graph, id, crew) {
+export function resumeText(graph, id) {
   const t = /** @type {Task} */ (indexOf(graph).get(id));
-  const team = led(crew);
   const earlier = /** @type {NonNullable<Task["earlier"]>} */ (t.earlier);
   const a = earlier.report;
   const asked = earlier.reviews.filter((r) => r.status === "done" && !r.met && r.left);
@@ -6073,42 +5915,42 @@ export function resumeText(graph, id, crew) {
           ? " What you changed in the folder is there as you left it."
           : "";
   const ended = earlier.done
-    ? `${team ? "your lead" : "the agent"} reopened task ${t.id}, which you had done (${cut(squash(earlier.done.summary), 300)}), for round ${t.round ?? 2}. The task is yours again`
+    ? `the agent reopened task ${t.id}, which you had done (${cut(squash(earlier.done.summary), 300)}), for round ${t.round ?? 2}. The task is yours again`
     : earlier.stopped
       ? `${earlier.stopped === "lead" ? "your lead" : earlier.stopped === "agent" ? "the agent" : "the developer"} stopped you on task ${t.id}. The task is yours again`
       : earlier.rebased
-        ? `${earlier.sentBy === "filament" ? "Filament" : earlier.sentBy ? (team ? "your lead" : "the agent") : "the developer"} sent your change on task ${t.id} back to ${earlier.sentBy ? "redo on the folder as it stands" : "rebase"}${earlier.why ? ` (${earlier.why})` : ""}. The task is yours again`
-        : `your try at task ${t.id} ended: ${sentence(earlier.why)}. ${team ? "Your lead" : "The agent"} sent the task back to you`;
+        ? `${earlier.sentBy === "filament" ? "Filament" : earlier.sentBy ? "the agent" : "the developer"} sent your change on task ${t.id} back to ${earlier.sentBy ? "redo on the folder as it stands" : "rebase"}${earlier.why ? ` (${earlier.why})` : ""}. The task is yours again`
+        : `your try at task ${t.id} ended: ${sentence(earlier.why)}. The agent sent the task back to you`;
   return [
     `[Filament: ${ended}: go on from where you stopped — your work so far is above.${where}`,
     ...(asked.length ? [`Your reviewer asked for changes:\n${asked.map((r) => `- round ${r.round}: ${r.left}`).join("\n")}`] : []),
     // Sent back to rebase, the note is Filament's own: what its copy holds now.
-    ...(t.note ? [`${earlier.rebased ? "Filament's" : team ? "Your lead's" : "The agent's"} note for you: ${t.note}`] : []),
+    ...(t.note ? [`${earlier.rebased ? "Filament's" : "The agent's"} note for you: ${t.note}`] : []),
     `Your task as it stands now: ${t.id} — ${t.name}`,
-    ...orderOf(t, crew),
-    `${reportAsk(t, crew)}]`,
+    ...orderOf(t),
+    `${reportAsk(t)}]`,
   ].join("\n\n");
 }
 
 /**
  * How a reviewer reports its round (G3-3): met, or each change the task's sub-agent is to make — which it makes and
- * the reviewer reads again, or, at the last round, which go to whoever planned the work.
- * @param {Task} t @param {Crew} crew
+ * the reviewer reads again, or, at the last round, which go to the agent that planned the work.
+ * @param {Task} t
  */
-const reviewAsk = (t, crew) => {
-  const after = t.reviews.length + 1 < REVIEW_ROUNDS ? `its ${workerWord(t.ranAs)} makes them, and you read the change again` : `this is the last round: what you ask goes to ${led(crew) ? "your lead" : "the agent"}, who decides`;
+const reviewAsk = (t) => {
+  const after = t.reviews.length + 1 < REVIEW_ROUNDS ? `its ${workerWord(t.ranAs)} makes them, and you read the change again` : "this is the last round: what you ask goes to the agent, who decides";
   return `When you have read it — or cannot — call report once, then end: status done when you could review it, blocked or failed when you could not (say why in left); did: what you checked; met: true when the change does what the task asks and its check holds, false when it needs changes; evidence: what you read and ran, and what it showed; left: when met is false, each change it needs, one per line — ${after}.`;
 };
 
 /**
  * The brief of a task's reviewer, round one (G3-3): its change rides ahead of it, the registry's review opening; the
  * brief says what the task asked, what its sub-agent reported, and how to report the review.
- * @param {Graph} graph @param {string} id @param {Crew} crew
+ * @param {Graph} graph @param {string} id
  */
-export function reviewBrief(graph, id, crew) {
+export function reviewBrief(graph, id) {
   const t = /** @type {Task} */ (indexOf(graph).get(id));
   return [
-    `You review one task's change, in a larger piece of work which ${led(crew) ? "your team's lead" : "the agent you work for"} planned as a task graph: its ${workerWord(t.ranAs)}, ${t.agent}, made the change above ${t.report?.inFolder ? "in the folder you work in" : "in its own worktree"} and reported the task done. Read the change against the task, and judge whether it does what the task asks. You change nothing: read, search, and run only what reads.`,
+    `You review one task's change, in a larger piece of work which the agent you work for planned as a task graph: its ${workerWord(t.ranAs)}, ${t.agent}, made the change above ${t.report?.inFolder ? "in the folder you work in" : "in its own worktree"} and reported the task done. Read the change against the task, and judge whether it does what the task asks. You change nothing: read, search, and run only what reads.`,
     ...(graph.goal ? [`The work: ${graph.goal}`] : []),
     `The task: ${t.id} — ${t.name}`,
     `Goal: ${t.goal}`,
@@ -6116,7 +5958,7 @@ export function reviewBrief(graph, id, crew) {
     `Steps:\n${t.steps.map((s, n) => `${n + 1}. ${s}`).join("\n")}`,
     `Acceptance check: ${t.acceptance}`,
     `What ${t.agent} reported:\n${attemptLines(/** @type {Attempt} */ (t.report)).join("\n")}`,
-    reviewAsk(t, crew),
+    reviewAsk(t),
   ].join("\n\n");
 }
 
@@ -6124,15 +5966,15 @@ export function reviewBrief(graph, id, crew) {
  * What a task's reviewer reads in the rounds after the first (G3-3), in the conversation it has: its sub-agent made the
  * changes asked and reported again, its change whole as it stands now (`change`, the registry's block), and the report
  * to give.
- * @param {Graph} graph @param {string} id @param {string} change @param {Crew} crew
+ * @param {Graph} graph @param {string} id @param {string} change
  */
-export function reviewAgainText(graph, id, change, crew) {
+export function reviewAgainText(graph, id, change) {
   const t = /** @type {Task} */ (indexOf(graph).get(id));
   return [
     `[Filament: ${t.agent} made the changes you asked for task ${t.id} and reported it done again — round ${t.reviews.length + 1} of ${REVIEW_ROUNDS}. Its change, whole as it stands now:`,
     change,
     `What ${t.agent} reported:\n${attemptLines(/** @type {Attempt} */ (t.report)).join("\n")}`,
-    `${reviewAsk(t, crew)}]`,
+    `${reviewAsk(t)}]`,
   ].join("\n\n");
 }
 
@@ -6156,11 +5998,11 @@ export function fixText(graph, id) {
 /**
  * What a task's worker reads when the folder's check sends its change back (V2-2; TG2-D55's note, in a task's words), in
  * the conversation it has: the command and why it is its change's, that the merge was undone and its worktree holds the
- * folder with its change in it, what to do, who decides after the second time — the agent, or its lead (`crew`) — and
- * the output. "" for a task not sent back.
- * @param {Graph} graph @param {string} id @param {Crew} crew
+ * folder with its change in it, what to do, who decides after the second time — the agent — and the output. "" for a
+ * task not sent back.
+ * @param {Graph} graph @param {string} id
  */
-export function gateBackText(graph, id, crew) {
+export function gateBackText(graph, id) {
   const t = indexOf(graph).get(id);
   const g = t?.gate ?? null;
   const b = g?.broke ?? null;
@@ -6168,7 +6010,7 @@ export function gateBackText(graph, id, crew) {
   const what = b.own
     ? `your task's check ${q(b.command)} passed in your worktree, and fails with the rest of the folder${redBefore(b) ? ", and without your change too" : ""}`
     : `${q(b.command)} passes without your change and fails with it`;
-  return `[Filament: your change for task ${t.id} went into the developer's folder, and the folder's check failed with it: ${what}. The merge was undone. Your worktree now holds the developer's folder with your change in it, so the command fails here as it did there; Filament runs it with your task's check when you report. Make your change pass with the rest of the folder, never by weakening the check, run it yourself, and call report again. This is the ${nth(g.back.n)} time Filament sent your task back for the folder's check; after the second, ${led(crew) ? "your lead" : "the agent"} decides.\n\n$ ${b.command}\n${b.exit === null ? "it ended without an exit code" : `exit ${b.exit}`} after ${durationWords(b.ms)} — the end of its output:\n${g.output || "(no output)"}]`;
+  return `[Filament: your change for task ${t.id} went into the developer's folder, and the folder's check failed with it: ${what}. The merge was undone. Your worktree now holds the developer's folder with your change in it, so the command fails here as it did there; Filament runs it with your task's check when you report. Make your change pass with the rest of the folder, never by weakening the check, run it yourself, and call report again. This is the ${nth(g.back.n)} time Filament sent your task back for the folder's check; after the second, the agent decides.\n\n$ ${b.command}\n${b.exit === null ? "it ended without an exit code" : `exit ${b.exit}`} after ${durationWords(b.ms)} — the end of its output:\n${g.output || "(no output)"}]`;
 }
 
 /** What a report that reads answers (G2-4): the sub-agent's run is to end now — its report goes where its brief said. */
@@ -6224,20 +6066,12 @@ const choices = (solo) =>
   `Your choices: send it back — tasks start with its id and a note: its sub-agent goes on where it stopped, in its own conversation, or with fresh: true a new one starts from your folder as it stands; ${takeOnWords(solo)}re-plan around it — change, add or drop tasks; or drop it.`;
 
 /**
- * A lead's choices for a task that failed (G3-4), in the words its message ends with: send it back, merge its change as
- * it stands when one waits, re-plan around it, or drop it.
- * @param {boolean} waits
- */
-const leadChoices = (waits) =>
-  `Your choices: send it back — tasks start with its id and a note: its worker goes on where it stopped, in its own conversation, or with fresh: true a new one starts from the folder as it stands; ${waits ? "merge its change as it stands — tasks merge with its id and your reason; " : ""}re-plan around it — change, add or drop tasks; or drop it.`;
-
-/**
  * The planner's choices for a task whose change did not merge (the Hunter's of 10-28): its worker can't go on from the
  * folder as it was, nor its change merge as it stands — the developer resolves it, or a new worker starts.
- * @param {boolean} team @param {boolean} solo
+ * @param {boolean} solo
  */
-const unmergedChoices = (team, solo) =>
-  `Your choices: leave it to the developer — you hear when it is in ${team ? "the" : "your"} folder, or when its ${team ? "worker" : "sub-agent"} goes on with it; start it again — tasks start with its id and a note: a new ${team ? "worker" : "sub-agent"} starts from the folder as it stands, the earlier try in its brief; ${team ? "" : takeOnWords(solo)}re-plan around it — change, add or drop tasks; or drop it.`;
+const unmergedChoices = (solo) =>
+  `Your choices: leave it to the developer — you hear when it is in your folder, or when its sub-agent goes on with it; start it again — tasks start with its id and a note: a new sub-agent starts from the folder as it stands, the earlier try in its brief; ${takeOnWords(solo)}re-plan around it — change, add or drop tasks; or drop it.`;
 
 /**
  * What the end of a merge says that the session's record would not take after `tries` tries: the graph still shows the
@@ -6247,29 +6081,28 @@ const unrecordedLine = (id, tries) =>
   `Filament could not write this into the session's record after ${tries} tries, so the graph still shows ${id} merging, and what needs it waits: no turn waits on it, and Filament writes it with the graph's next change — a tasks call of yours that changes the graph, or an apply. A Filament restart before then fails ${id} as cut.`;
 
 /**
- * The message whoever plans hears as a task's work ends (G2-7, G3-6): done — merged, with nothing to merge, or merged
- * as it stood on the lead's word — failed with the planner's choices, or stopped by the developer or the planner
+ * The message the planner hears as a task's work ends (G2-7, G3-6): done — merged, with nothing to merge, or merged
+ * as it stood on the planner's word — failed with the planner's choices, or stopped by the developer or the planner
  * itself ("you"), a review included;
- * each with what its sub-agent reported, its reviews, and how the work stands. `crew`: who plans now — the agent, or a
- * team's lead. `now`: false, and how the work stands is left out — an end the planner reads later, beside one that says it.
+ * each with what its sub-agent reported, its reviews, and how the work stands. `now`: false, and how the work stands is
+ * left out — an end the planner reads later, beside one that says it.
  * `unrecorded`: the end of a merge the session's record would not take after so many tries — said in its place.
  * `solo`: a coding agent plans, whose change takes no by — its choices say so. `personAt`: when the person last wrote,
  * which the words of a graph come to all done weigh (`nowWords`).
- * @param {Graph} graph @param {string} id @param {{ crew: Crew, now?: boolean, unrecorded?: number, solo?: boolean, personAt?: number | null }} o
+ * @param {Graph} graph @param {string} id @param {{ now?: boolean, unrecorded?: number, solo?: boolean, personAt?: number | null }} [o]
  */
-export function endText(graph, id, { crew, now = true, unrecorded = 0, solo = false, personAt = null }) {
+export function endText(graph, id, { now = true, unrecorded = 0, solo = false, personAt = null } = {}) {
   const t = /** @type {Task} */ (indexOf(graph).get(id));
   // The planner's own task's end is its check's verdict (V2-1).
   if (t.by === "you") return checkText(graph, t, personAt);
-  if (t.by === COMMAND) return commandText(graph, t, { crew, now, personAt });
+  if (t.by === COMMAND) return commandText(graph, t, { now, personAt });
   const standing = now ? [nowWords(graph, personAt)] : unrecorded ? [unrecordedLine(id, unrecorded)] : [];
-  const team = led(crew);
   const head = `task ${t.id} "${t.name}"`;
   const stopped = t.state === "waiting" && t.stopped;
   const tried = stopped ? t.earlier?.report || null : t.report;
   const agent = stopped ? t.earlier?.agent : t.agent;
   const who = `${workerWord(stopped ? (t.earlier?.ranAs ?? null) : t.ranAs)} ${agent}`;
-  const folder = team ? "the folder" : "your folder";
+  const folder = "your folder";
   const g = stopped ? null : (t.gate ?? null);
   // The folder's check undid its merge, and its change goes back to its worker (V2-2): what broke, where it went, and
   // that the fix is its worker's — a planner that fixed it too in the folder meanwhile made the merge after it collide
@@ -6290,7 +6123,7 @@ export function endText(graph, id, { crew, now = true, unrecorded = 0, solo = fa
     const said = goesOn
       ? `[Filament: ${head} did not merge: ${e.why.replace(" in the folder ", ` in ${folder} `)}. ${e.sentBy === "planner" ? "It went back to redo on the folder, as you asked" : `Filament sent it back to redo on the folder, ${t.rebases ?? 1} of ${MERGE_RETURNS}`}: ${was} goes on with it in its own conversation, its copy holding ${folder} as it stands with its change brought onto it.`
       : `[Filament: ${head} was ${redoWords(t)}, and a Filament restart came before ${was} went on with it: a new ${workerWord(e.ranAs)} takes it from ${folder} as it stands, the earlier try in its brief.`;
-    return `${[`${said} Nothing of it was written into ${folder}.${needed} Its change waits for ${team ? "the" : "your"} apply again once it reports.`, ...standing].join("\n")}]`;
+    return `${[`${said} Nothing of it was written into ${folder}.${needed} Its change waits for your apply again once it reports.`, ...standing].join("\n")}]`;
   }
   const lines = tried ? attemptLines(tried) : [];
   const v = stopped ? null : (t.verdict ?? null);
@@ -6298,13 +6131,11 @@ export function endText(graph, id, { crew, now = true, unrecorded = 0, solo = fa
   if (g?.output && t.state === "failed" && t.failures?.cause === "gate") lines.push(`The end of the output:\n${g.output}`);
   if (passedOf(v) && tried?.met === false && t.state === "done") lines.push("Its report said the check had not passed; Filament's run of it passed.");
   for (const r of stopped ? t.earlier?.reviews || [] : t.reviews) lines.push(...reviewLines(r));
-  const waits = changes(t) && !!tried?.files.length && !unmerged(t);
   if (tried && t.state !== "done" && t.state !== "review" && !yours(t)) {
     // One that did not merge can't be applied or merged as it stands (the Hunter's of 10-28): the developer's to resolve.
-    if (tried.files.length && unmerged(t)) lines.push(UNMERGED_WAYS, ...(t.overlapped ? [overlapWays(crew, String(agent))] : []));
-    else if (tried.files.length && !team) lines.push(`Its change is not in your folder: it waits in sub-agent ${agent}'s own worktree — call agent with agent_id "${agent}" and apply_changes: true to apply it as it is.`);
-    else if (tried.files.length) lines.push(stopped ? `Its change waits in ${who}'s own worktree, where it goes on with it: a new worker would start from the folder as it stands, without it.` : `Its change is not in the folder: it waits in ${who}'s own worktree — tasks merge takes it as it stands.`);
-    else if (tried.inFolder && tried.wrote) lines.push(team ? "It worked in the folder itself, so what it changed is there already — have it checked before you go on." : "It worked in your folder, so what it changed is there already — check it before you go on.");
+    if (tried.files.length && unmerged(t)) lines.push(UNMERGED_WAYS, ...(t.overlapped ? [overlapWays(String(agent))] : []));
+    else if (tried.files.length) lines.push(`Its change is not in your folder: it waits in sub-agent ${agent}'s own worktree — call agent with agent_id "${agent}" and apply_changes: true to apply it as it is.`);
+    else if (tried.inFolder && tried.wrote) lines.push("It worked in your folder, so what it changed is there already — check it before you go on.");
   }
   /** @type {string} */
   let opening;
@@ -6321,22 +6152,22 @@ export function endText(graph, id, { crew, now = true, unrecorded = 0, solo = fa
     opening = `[Filament: ${head} is done: ${who} ${doneWords(t, v, `${t.reviews.length ? ", its reviewer found the change does what the task asks" : ""}${how}`)}.${gated}`;
     if (t.unreviewed) lines.push(`Its review did not run: ${t.unreviewed} — check its change in ${folder} before you go on.`);
   } else if (yours(t)) {
-    // Ready (the owner's of 11-02): its change waits for whoever plans to apply it — or the developer — and what needs it
+    // Ready (the owner's of 11-02): its change waits for the planner to apply it — or the developer — and what needs it
     // waits for that apply.
     const after = graph.tasks.filter((x) => x.needs.includes(t.id) && isOpen(x)).map((x) => x.id);
     // A sub-task's step is done once it is applied (11-06): what needs the step waits for that apply too.
     const viaStep = t.under ? graph.tasks.filter((x) => x.needs.includes(/** @type {string} */ (t.under)) && isOpen(x)).map((x) => x.id) : [];
     const needed = `${after.length ? ` ${listed(after)} ${after.length === 1 ? "needs it, and waits" : "need it, and wait"} for its apply.` : ""}${viaStep.length ? ` ${listed(viaStep)} ${viaStep.length === 1 ? "needs" : "need"} its step ${t.under}, which waits for its apply too.` : ""}`;
-    opening = `[Filament: ${head} is ready: ${who} ${doneWords(t, v, t.reviews.length ? ", its reviewer found the change does what the task asks" : "")}. Its change waits in ${agent}'s own copy, not in ${folder} yet: apply it when you choose — ${applyWords(crew, String(agent))}. The call answers once the change is in ${folder}; Filament then checks ${folder} with it, undoes it if it breaks the check, and its verdict reaches you as a message.${needed} To have its ${workerWord(t.ranAs)} change it first, send it back with a note: tasks start with its id and note. The developer may apply it themselves instead.`;
+    opening = `[Filament: ${head} is ready: ${who} ${doneWords(t, v, t.reviews.length ? ", its reviewer found the change does what the task asks" : "")}. Its change waits in ${agent}'s own copy, not in ${folder} yet: apply it when you choose — ${applyWords(String(agent))}. The call answers once the change is in ${folder}; Filament then checks ${folder} with it, undoes it if it breaks the check, and its verdict reaches you as a message.${needed} To have its ${workerWord(t.ranAs)} change it first, send it back with a note: tasks start with its id and note. The developer may apply it themselves instead.`;
   } else if (t.state === "review") {
     opening = `[Filament: ${t.stopped === "lead" || t.stopped === "agent" ? "you" : "the developer"} stopped the review of ${head}, round ${t.reviews.length + 1} of ${REVIEW_ROUNDS}. The review waits: Filament starts it again after your next tasks call.`;
   } else if (stopped) {
-    opening = `[Filament: ${t.stopped === "lead" || t.stopped === "agent" ? "you" : "the developer"} stopped ${who} on ${head}. The task waits again: after your next tasks call ${agent} goes on with it where it stopped, in its own conversation — or a new ${team ? "worker" : "sub-agent"} takes it, with what this one did in its brief: tasks start with its id and fresh: true.`;
+    opening = `[Filament: ${t.stopped === "lead" || t.stopped === "agent" ? "you" : "the developer"} stopped ${who} on ${head}. The task waits again: after your next tasks call ${agent} goes on with it where it stopped, in its own conversation — or a new sub-agent takes it, with what this one did in its brief: tasks start with its id and fresh: true.`;
   } else {
-    opening = `[Filament: ${head} failed: ${sentence(whyFor(t, crew))}.`;
+    opening = `[Filament: ${head} failed: ${sentence(t.why)}.`;
     if (t.failures && t.failures.times > 1) lines.unshift(`${t.id} failed the same way ${t.failures.times} times in a row.`);
     const p = tried?.provider ?? null;
-    lines.push(p ? providerChoices(p, workerWord(t.ranAs), !!tried?.files.length) : unmerged(t) ? unmergedChoices(team, solo) : team ? leadChoices(waits) : choices(solo));
+    lines.push(p ? providerChoices(p, workerWord(t.ranAs), !!tried?.files.length) : unmerged(t) ? unmergedChoices(solo) : choices(solo));
   }
   const step = stepEndWords(graph, t);
   if (step) lines.push(step.trim());
@@ -6344,12 +6175,12 @@ export function endText(graph, id, { crew, now = true, unrecorded = 0, solo = fa
 }
 
 /**
- * What whoever plans hears as a command task's runs end (V2-3): done, with how many ran on how many lanes; failed, with
+ * What the planner hears as a command task's runs end (V2-3): done, with how many ran on how many lanes; failed, with
  * each run that did not pass, the end of the first one's output and the planner's choices; or stopped by the developer,
  * with what ran so far. `now`: false, and how the work stands is left out (`endText`).
- * @param {Graph} graph @param {Task} t @param {{ crew: Crew, now: boolean, personAt?: number | null }} o
+ * @param {Graph} graph @param {Task} t @param {{ now: boolean, personAt?: number | null }} o
  */
-function commandText(graph, t, { crew, now: standing, personAt = null }) {
+function commandText(graph, t, { now: standing, personAt = null }) {
   const head = `task ${t.id} "${t.name}"`;
   const now = standing ? `\n${nowWords(graph, personAt)}` : "";
   const r = t.result ?? null;
@@ -6368,7 +6199,7 @@ function commandText(graph, t, { crew, now: standing, personAt = null }) {
   if (r && items.length && reds.length) lines.push(`Did not pass:\n${reds.slice(0, 20).map((x) => `- ${x.item}: ${runSaid(x)}`).join("\n")}${reds.length > 20 ? `\n- and ${reds.length - 20} more: tasks show ${t.id} lists them` : ""}`);
   const first = reds.find((x) => x.output);
   if (first) lines.push(`The end of ${first.item === null ? "its" : `${first.item}'s`} output:\n${first.output}`);
-  lines.push(`Your choices: ${reds.length && r && r.runs.length === r.of ? `take it as done — tasks done with its id and a summary — when ${items.length ? "the runs that did not pass are what you ran it to find (the mutants that survived, say)" : "its failing is what you ran it to find"}: the tasks that need it start; ` : ""}run it again — tasks start with its id, and Filament runs ${items.length ? "every item" : "it"} again on ${folderOf(crew)} as it stands; change its run${items.length ? " or items — tasks change (the items that did not pass, say)" : " — tasks change"}, then start it; re-plan around it — change, add or drop tasks; or drop it.`);
+  lines.push(`Your choices: ${reds.length && r && r.runs.length === r.of ? `take it as done — tasks done with its id and a summary — when ${items.length ? "the runs that did not pass are what you ran it to find (the mutants that survived, say)" : "its failing is what you ran it to find"}: the tasks that need it start; ` : ""}run it again — tasks start with its id, and Filament runs ${items.length ? "every item" : "it"} again on your folder as it stands; change its run${items.length ? " or items — tasks change (the items that did not pass, say)" : " — tasks change"}, then start it; re-plan around it — change, add or drop tasks; or drop it.`);
   return `${lines.join("\n")}${now}]`;
 }
 
@@ -6916,16 +6747,16 @@ export function checkpointKept(graph, id) {
 }
 
 /**
- * The graph as it comes back after a summary (`sessions/reattach.js`), in the words of whoever plans it (`crew`): whole
- * while it has open tasks, else null — what is kept behind it marked (`kept`, E33: case 9) — and, where the runner
+ * The graph as it comes back after a summary (`sessions/reattach.js`), in its planner's words: whole while it has open
+ * tasks, else null — what is kept behind it marked (`kept`, E33: case 9) — and, where the runner
  * read them (`where`, E41 P1 case 3), where the planner stands, each running and paused task's newest checkpoint in it.
  * A graph left open with all done comes back as its `where` alone, the ask to weigh the work and close it, where the
  * caller hands the graph back to its own planner (`done`: a compaction, a switch) — never to one reading another's chat.
- * @param {Graph | null | undefined} graph @param {Crew} crew @param {Kept | null} [kept] @param {string | null} [where]
+ * @param {Graph | null | undefined} graph @param {Kept | null} [kept] @param {string | null} [where]
  * @param {{ done?: boolean }} [o]
  */
-export const openGraphText = (graph, crew, kept = null, where = null, { done = false } = {}) =>
-  !graph || graph.closed ? null : graph.tasks.some(isOpen) ? [showText(graph, crew, kept, { back: true }), where].filter(Boolean).join("\n\n") : done && allDone(graph) ? where || null : null;
+export const openGraphText = (graph, kept = null, where = null, { done = false } = {}) =>
+  !graph || graph.closed ? null : graph.tasks.some(isOpen) ? [showText(graph, kept, { back: true }), where].filter(Boolean).join("\n\n") : done && allDone(graph) ? where || null : null;
 
 /**
  * Whether the graph has a task still open: what a plan's absence is read by (loop.js `unplannedAt`). One being checked
@@ -6959,7 +6790,7 @@ const WHERE_LIST = 5;
 
 /**
  * Where the planner stands (HarnessV4_TaskGraphPlus_Plan E41 P1, cases 1–4): the graph's goal and how far it is; each
- * task at work, and each paused one, with its newest checkpoint; each failed one, which waits on whoever plans; what is
+ * task at work, and each paused one, with its newest checkpoint; each failed one, which waits on the planner; what is
  * ready next and what waits on what — a hunt's finding saying which hunt found it (11-02). The planner's working memory,
  * handed back at each turn's start and after a compaction without its asking. `checkpoints`: the words of each task's newest checkpoint, by id, as the runner read
  * them; `room`: how much of each it gives (`WHERE_ROOM`); `parallel`: Parallelize tasks is on; `shared`: the session's sub-agents share
@@ -6969,10 +6800,10 @@ const WHERE_LIST = 5;
  * wrote since (`personAt`) — and after a compaction again (`again`), whoever heard it, as the summary may have lost it
  * (FabeleHelper's of 11-10). Null while nothing is open, or that was said.
  * @param {Graph | null | undefined} graph
- * @param {{ crew: Crew, checkpoints?: Readonly<Record<string, string>> | null, room?: number, parallel?: boolean, shared?: boolean, helping?: HelperAtWork, personAt?: number | null, again?: boolean }} o
+ * @param {{ checkpoints?: Readonly<Record<string, string>> | null, room?: number, parallel?: boolean, shared?: boolean, helping?: HelperAtWork, personAt?: number | null, again?: boolean }} [o]
  * @returns {string | null}
  */
-export function whereText(graph, { crew, checkpoints = null, room = WHERE_ROOM.turn, parallel = false, shared = false, helping = helpersWork, personAt = null, again = false }) {
+export function whereText(graph, { checkpoints = null, room = WHERE_ROOM.turn, parallel = false, shared = false, helping = helpersWork, personAt = null, again = false } = {}) {
   if (!graph || graph.closed) return null;
   if (allDone(graph)) return !again && (graph.told || []).includes(END_HEARD) ? null : leftOpenText(graph, personAt);
   if (!graph.tasks.some((t) => isOpen(t) || t.state === "checking")) return null;
@@ -7018,14 +6849,14 @@ export function whereText(graph, { crew, checkpoints = null, room = WHERE_ROOM.t
   const r = ready(graph);
   if (r.length) lines.push(`- Ready next: ${few(r)}`);
   // Those of its own that can run at once (E41 P3 case 17): said whenever it holds, as the block says how things stand.
-  const side = led(crew) ? [] : sideBySide(graph, ignoredOf(graph, parallel), { shared }, helping);
+  const side = sideBySide(graph, ignoredOf(graph, parallel), { shared }, helping);
   if (side.length) lines.push(`- Side by side now: ${side.join(", ")}`);
   const b = blocked(graph);
   if (b.length) lines.push(`- Waiting: ${b.slice(0, WHERE_LIST).map((x) => `${x.id} on ${x.on.map((o) => o.id).join(", ")}`).join("; ")}${b.length > WHERE_LIST ? `; and ${b.length - WHERE_LIST} more` : ""}`);
   // Only the planner's own task is started by its planner: a worker's, a sub-agent's or a command task Filament starts
-  // once its needs are done and a slot is free — and a lead's tasks are its workers'.
-  if (graph.planning) lines.push(`- ${planWaitsWords(crew)}`);
-  else if (!at.length && !graph.tasks.some((t) => t.state === "paused")) lines.push(led(crew) ? "- Nothing is at work now." : `- Nothing is running${r.some((t) => t.by === "you") ? ": start what is ready, or re-plan" : ""}.`);
+  // once its needs are done and a slot is free.
+  if (graph.planning) lines.push(`- ${PLAN_WAITS}`);
+  else if (!at.length && !graph.tasks.some((t) => t.state === "paused")) lines.push(`- Nothing is running${r.some((t) => t.by === "you") ? ": start what is ready, or re-plan" : ""}.`);
   lines.push("tasks show reads the whole graph.]");
   return lines.join("\n");
 }

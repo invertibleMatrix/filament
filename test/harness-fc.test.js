@@ -71,7 +71,6 @@ const ctxOf = (view, over = {}) => ({
   dryRun: () => {},
   subagents: { rows: () => [], models: () => [], sessionModel: () => "m", cache: () => ({ state: "none", running: false, leftMs: 0, ttlMs: 0, tokens: 0, model: null }) },
   memory: { confirm: async () => ({ ok: true }), correct: async () => ({ ok: true }), forget: async () => ({ ok: true }), answer: async () => ({ ok: true }) },
-  team: { open: () => {}, back: () => {}, wait: () => null },
   accounts: { session: () => null, check: async () => {}, useResetCredit: async () => null, rows: () => [], signIn: () => {}, switchTo: () => {}, manage: () => {} },
   ...over,
 });

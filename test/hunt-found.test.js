@@ -14,7 +14,7 @@ import { applyTasks, graphView, showText, whereText } from "../src/core/task-gra
 import { createGraphRunner } from "../src/app/agent/graph-runner.js";
 import { createSubagentRegistry, noSuchSubagent } from "../src/app/agent/subagents.js";
 import { createAgentCardStore } from "../src/services/agent-cards.js";
-import { CODER_TASKS_TOOL, LEAD_TASKS_TOOL, TASKS_READS_TOOL, TASKS_TOOL } from "../src/app/agent/tools.js";
+import { CODER_TASKS_TOOL, TASKS_TOOL } from "../src/app/agent/tools.js";
 import { drawGraph, huntBrief } from "../src/ui/harness/views/task-graph.js";
 import { FOLD, lineLook } from "../src/ui/harness/lib/graph-lanes.js";
 import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
@@ -39,12 +39,12 @@ const foundOf = (agent) =>
       ? { error: 'sa_9 is Builder\'s run "Look around", sent from no task on the Plan — found_by names a bug hunt sent from one' }
       : { error: `no sub-agent ${agent} in this session` };
 /** A tasks call with the registry's word. @param {any} graph @param {any} input @param {any} [o] @returns {any} */
-const apply = (graph, input, o = {}) => applyTasks(graph, input, { at: T0 + 500_000, crew: "agent", foundOf, ...o });
+const apply = (graph, input, o = {}) => applyTasks(graph, input, { at: T0 + 500_000, foundOf, ...o });
 /** The graph begun at T0: t1 done, t2 waiting on it. */
 function hunted() {
-  let g = ok(applyTasks(null, { action: "add", goal: "Ship the parser", tasks: [{ id: "t1", name: "Lexer" }, { id: "t2", name: "Parser", needs: ["t1"] }] }, { at: T0, crew: "agent" })).graph;
-  g = ok(applyTasks(g, { action: "start", ids: ["t1"] }, { at: T0 + 1000, crew: "agent" })).graph;
-  return ok(applyTasks(g, { action: "done", id: "t1", summary: "Lexer with 40 tests" }, { at: T0 + 2000, crew: "agent" })).graph;
+  let g = ok(applyTasks(null, { action: "add", goal: "Ship the parser", tasks: [{ id: "t1", name: "Lexer" }, { id: "t2", name: "Parser", needs: ["t1"] }] }, { at: T0 })).graph;
+  g = ok(applyTasks(g, { action: "start", ids: ["t1"] }, { at: T0 + 1000 })).graph;
+  return ok(applyTasks(g, { action: "done", id: "t1", summary: "Lexer with 40 tests" }, { at: T0 + 2000 })).graph;
 }
 
 describe("found_by on the graph", () => {
@@ -61,7 +61,7 @@ describe("found_by on the graph", () => {
     assert.deepEqual(task(both.graph, "t3").needs, ["t2", "t1"]);
     // Kept with the graph as plain JSON: a restart reads it back.
     assert.deepEqual(task(JSON.parse(JSON.stringify(r.graph)), "t3").foundBy, t3.foundBy);
-    // A coding agent's tasks and a lead's take it too.
+    // A coding agent's tasks take it too.
     assert.deepEqual(task(ok(apply(hunted(), { action: "add", tasks: [{ id: "t3", name: "Fix", found_by: "sa_1" }] }, { solo: true })).graph, "t3").needs, ["t1"]);
   });
 
@@ -78,7 +78,7 @@ describe("found_by on the graph", () => {
     // One refused, the call is: nothing of it goes on.
     no(apply(g, { action: "add", tasks: [{ id: "t3", name: "Fix", found_by: "sa_1" }, { id: "t4", name: "And", found_by: "sa_9" }] }), /^Nothing of this call changed: t4: sa_9 is Builder's run/);
     // With no registry to say, none is named.
-    no(applyTasks(g, { action: "add", tasks: [{ id: "t3", name: "Fix", found_by: "sa_1" }] }, { at: T0, crew: "agent" }), "t3: Filament runs no bug hunts here, so found_by can name none");
+    no(applyTasks(g, { action: "add", tasks: [{ id: "t3", name: "Fix", found_by: "sa_1" }] }, { at: T0 }), "t3: Filament runs no bug hunts here, so found_by can name none");
   });
 
   test("change: a task takes a finding — and needs its task — while it waits; \"\" takes the mark away, its needs as they stand; a running one of the agent's own takes it too, and runs on", () => {
@@ -103,18 +103,18 @@ describe("found_by on the graph", () => {
   // (fails before: yes — nothing the agent read of its graph said which hunt found a task)
   test("read back: its line in tasks show says which hunt found it, the task whole names the hunt and its task, and so does where you are", () => {
     const g = ok(apply(hunted(), { action: "add", tasks: [{ id: "t3", name: "Fix the off-by-one", found_by: "sa_1" }] })).graph;
-    assert.match(showText(g, "agent"), /\n- t3 "Fix the off-by-one" — ready · found by Hunter's hunt on t1 · needs t1\n/);
+    assert.match(showText(g), /\n- t3 "Fix the off-by-one" — ready · found by Hunter's hunt on t1 · needs t1\n/);
     const whole = ok(apply(g, { action: "show", id: "t3" })).text;
     assert.match(whole, /^t3 "Fix the off-by-one" — ready · found by Hunter's hunt on t1 · needs t1\n/);
     assert.match(whole, /\nFound by: Hunter's hunt on t1 "Lexer" — sa_1, whose report named what it found$/);
-    assert.match(String(whereText(g, { crew: "agent" })), /\n- Ready next: t2 "Parser", t3 "Fix the off-by-one" \(found by Hunter's hunt on t1\)\n/);
+    assert.match(String(whereText(g)), /\n- Ready next: t2 "Parser", t3 "Fix the off-by-one" \(found by Hunter's hunt on t1\)\n/);
     const started = ok(apply(g, { action: "start", ids: ["t3"] })).graph;
-    assert.match(String(whereText(started, { crew: "agent" })), /\n- On it: t3 "Fix the off-by-one" — running, since [^\n]* · found by Hunter's hunt on t1\n/);
+    assert.match(String(whereText(started)), /\n- On it: t3 "Fix the off-by-one" — running, since [^\n]* · found by Hunter's hunt on t1\n/);
   });
 
   // (fails before: yes — the tasks tools had no found_by)
   test("every tasks tool takes found_by: the Hunter's id its report gives", () => {
-    for (const tool of [TASKS_TOOL, TASKS_READS_TOOL, LEAD_TASKS_TOOL, CODER_TASKS_TOOL]) {
+    for (const tool of [TASKS_TOOL, CODER_TASKS_TOOL]) {
       const p = /** @type {any} */ (tool.input_schema.properties.tasks.items.properties).found_by;
       assert.equal(p?.type, "string", tool.description.slice(0, 40));
       assert.match(p.description, /^The bug hunt whose finding this task takes up, by the id its report gives \(sa_4ff20533\): the task then needs the task the hunt was sent from, and the Plan page marks it as that hunt's finding\./);
@@ -175,7 +175,7 @@ describe("the hunt and the graph, wired", () => {
       },
     });
     let at = T0;
-    runner = createGraphRunner({ archive, registry: /** @type {any} */ (registry), events: { publish: () => {} }, crew: () => "agent", log: () => {}, now: () => (at += 1000) });
+    runner = createGraphRunner({ archive, registry: /** @type {any} */ (registry), events: { publish: () => {} }, log: () => {}, now: () => (at += 1000) });
     return { registry, runner };
   }
   /** A Hunter fired from t1 as the Plan's Hunt bugs fires it. @param {any} registry @param {Record<string, any>} [more] */
@@ -189,9 +189,9 @@ describe("the hunt and the graph, wired", () => {
     /** @type {Map<string, any>} */
     const chains = new Map([["c1", { id: "c1", meta: {} }]]);
     const { registry, runner } = wired(threads, chains);
-    ok(runner.apply("c1", { action: "add", goal: "Ship the parser", tasks: [{ id: "t1", name: "Lexer" }, { id: "t2", name: "Parser", needs: ["t1"] }] }, { crew: "agent" }));
-    ok(runner.apply("c1", { action: "start", ids: ["t1"] }, { crew: "agent" }));
-    ok(runner.apply("c1", { action: "done", id: "t1", summary: "Lexer with 40 tests" }, { crew: "agent" }));
+    ok(runner.apply("c1", { action: "add", goal: "Ship the parser", tasks: [{ id: "t1", name: "Lexer" }, { id: "t2", name: "Parser", needs: ["t1"] }] }));
+    ok(runner.apply("c1", { action: "start", ids: ["t1"] }));
+    ok(runner.apply("c1", { action: "done", id: "t1", summary: "Lexer with 40 tests" }));
     const begun = chains.get("c1").meta.graph.startedAt;
     // A task the graph does not hold fires no Hunter.
     assert.deepEqual(fire(registry, { hunts: "t9" }), { ok: false, error: "hunts names t9, and this chat's task graph holds no task of that id" });
@@ -206,18 +206,18 @@ describe("the hunt and the graph, wired", () => {
     assert.ok(q.text.endsWith(`Weigh it against your own work and don't redo what it covered. To ask it more in the same context, call agent with agent_id "${r.id}".\n\nSent from task t1 "Lexer" of your task graph. A task for a finding that holds: tasks add with found_by "${r.id}" — it hangs off t1 on the Plan, marked as this hunt's finding.]`), q.text.slice(-400));
     assert.deepEqual(threads.get("c1")?.find((t) => t.id === r.id)?.hunted, { name: "Lexer", graph: begun }, "its record keeps the task");
     // The agent files the finding.
-    const added = ok(runner.apply("c1", { action: "add", tasks: [{ id: "t3", name: "Fix the off-by-one in lex.js", found_by: r.id }] }, { crew: "agent" }));
+    const added = ok(runner.apply("c1", { action: "add", tasks: [{ id: "t3", name: "Fix the off-by-one in lex.js", found_by: r.id }] }));
     assert.match(added.text, new RegExp(`t3 takes up what Reviewer ${r.id} found on t1: it needs t1, and the Plan marks it as that hunt's finding\\.`));
     assert.deepEqual(task(chains.get("c1").meta.graph, "t3").foundBy, { agent: r.id, name: "Reviewer", task: "t1", added: true });
     // Anything else is no hunt: said what it is.
     const helper = /** @type {any} */ (registry.launch({ origin: "owner", chainId: "c1", prompt: "Look around", description: "Look around", deliver: true, model: "m-other" }));
     await helper.done;
-    no(runner.apply("c1", { action: "add", tasks: [{ id: "t4", name: "Fix", found_by: helper.id }] }, { crew: "agent" }), `t4: ${helper.id} is Builder's run "Look around", sent from no task on the Plan — found_by names a bug hunt sent from one`);
-    no(runner.apply("c1", { action: "add", tasks: [{ id: "t4", name: "Fix", found_by: "sa_00000000" }] }, { crew: "agent" }), `t4: ${noSuchSubagent("sa_00000000")} — found_by names a bug hunt sent from a task on the Plan, by the id its report gives`);
+    no(runner.apply("c1", { action: "add", tasks: [{ id: "t4", name: "Fix", found_by: helper.id }] }), `t4: ${helper.id} is Builder's run "Look around", sent from no task on the Plan — found_by names a bug hunt sent from one`);
+    no(runner.apply("c1", { action: "add", tasks: [{ id: "t4", name: "Fix", found_by: "sa_00000000" }] }), `t4: ${noSuchSubagent("sa_00000000")} — found_by names a bug hunt sent from a task on the Plan, by the id its report gives`);
     // Filament restarts: the hunt's record and the graph are read back, and a second finding hangs off t1 as the first did.
     const after = wired(threads, chains);
-    assert.match(ok(after.runner.apply("c1", { action: "show", id: "t3" }, { crew: "agent" })).text, new RegExp(`\\nFound by: Reviewer's hunt on t1 "Lexer" — ${r.id}, whose report named what it found`));
-    ok(after.runner.apply("c1", { action: "add", tasks: [{ id: "t4", name: "Guard the empty input", found_by: r.id }] }, { crew: "agent" }));
+    assert.match(ok(after.runner.apply("c1", { action: "show", id: "t3" })).text, new RegExp(`\\nFound by: Reviewer's hunt on t1 "Lexer" — ${r.id}, whose report named what it found`));
+    ok(after.runner.apply("c1", { action: "add", tasks: [{ id: "t4", name: "Guard the empty input", found_by: r.id }] }));
     assert.deepEqual(task(chains.get("c1").meta.graph, "t4").needs, ["t1"]);
   });
 });
@@ -274,10 +274,10 @@ describe("the Plan", () => {
   // (fails before: yes — its line out of the folded steps' row was dotted, and a key said so; the redesign of 11-05: a
   // line means "needs" and nothing else)
   test("a finding that needs more than the task it was fired from stands on its own: its tooltip says which hunt, its lines as any line", () => {
-    let g = ok(applyTasks(null, { action: "add", goal: "Ship the parser", tasks: [{ id: "t1", name: "Lexer" }, { id: "t2", name: "Parser", needs: ["t1"] }, { id: "t3", name: "Printer", needs: ["t2"] }] }, { at: T0, crew: "agent" })).graph;
+    let g = ok(applyTasks(null, { action: "add", goal: "Ship the parser", tasks: [{ id: "t1", name: "Lexer" }, { id: "t2", name: "Parser", needs: ["t1"] }, { id: "t3", name: "Printer", needs: ["t2"] }] }, { at: T0 })).graph;
     for (const [n, id] of ["t1", "t2", "t3"].entries()) {
-      g = ok(applyTasks(g, { action: "start", ids: [id] }, { at: T0 + 1000 + n * 2000, crew: "agent" })).graph;
-      g = ok(applyTasks(g, { action: "done", id, summary: `${id} done` }, { at: T0 + 2000 + n * 2000, crew: "agent" })).graph;
+      g = ok(applyTasks(g, { action: "start", ids: [id] }, { at: T0 + 1000 + n * 2000 })).graph;
+      g = ok(applyTasks(g, { action: "done", id, summary: `${id} done` }, { at: T0 + 2000 + n * 2000 })).graph;
     }
     g = ok(apply(g, { action: "add", tasks: [{ id: "t4", name: "Fix the off-by-one", needs: ["t3"], found_by: "sa_1" }] })).graph;
     const el = drawGraph(graphView(g), { h: fakeH, now: T0 + 600_000, autoPick: false }).el;
@@ -300,10 +300,10 @@ describe("found_by, the Hunter's review of 11-02", () => {
     agent === "sa_2" ? { agent, name: "Hunter", task: "t2", graph: T0 } : agent === "sa_3" ? { agent, name: "Hunter", task: "t1", graph: T0 } : foundOf(agent);
   /** t1 and t2 done, the graph begun at T0. */
   function bothDone() {
-    let g = ok(applyTasks(null, { action: "add", goal: "Ship the parser", tasks: [{ id: "t1", name: "Lexer" }, { id: "t2", name: "Parser", needs: ["t1"] }] }, { at: T0, crew: "agent" })).graph;
+    let g = ok(applyTasks(null, { action: "add", goal: "Ship the parser", tasks: [{ id: "t1", name: "Lexer" }, { id: "t2", name: "Parser", needs: ["t1"] }] }, { at: T0 })).graph;
     for (const [n, id] of ["t1", "t2"].entries()) {
-      g = ok(applyTasks(g, { action: "start", ids: [id] }, { at: T0 + 1000 + n * 2000, crew: "agent" })).graph;
-      g = ok(applyTasks(g, { action: "done", id, summary: `${id} done` }, { at: T0 + 2000 + n * 2000, crew: "agent" })).graph;
+      g = ok(applyTasks(g, { action: "start", ids: [id] }, { at: T0 + 1000 + n * 2000 })).graph;
+      g = ok(applyTasks(g, { action: "done", id, summary: `${id} done` }, { at: T0 + 2000 + n * 2000 })).graph;
     }
     return g;
   }
@@ -391,12 +391,12 @@ describe("a hunt fired from a task not done", () => {
       openGraphs: () => [],
     };
     const registry = { huntOf: foundOf, resumable: () => null, checkProblem: () => null, runProblem: () => null };
-    let g = ok(applyTasks(null, { action: "add", goal: "Ship the parser", tasks: [{ id: "t1", name: "Lexer" }, { id: "t2", name: "Parser", needs: ["t1"] }, { id: "t3", name: "Printer" }, { id: "t4", name: "Docs" }] }, { at: T0, crew: "agent" })).graph;
-    g = ok(applyTasks(g, { action: "start", ids: ["t1", "t3"] }, { at: T0 + 1000, crew: "agent" })).graph;
-    g = ok(applyTasks(g, { action: "done", id: "t1", summary: "Lexer with 40 tests" }, { at: T0 + 2000, crew: "agent" })).graph;
-    g = ok(applyTasks(g, { action: "drop", ids: ["t4"], reason: "Not needed" }, { at: T0 + 3000, crew: "agent" })).graph;
+    let g = ok(applyTasks(null, { action: "add", goal: "Ship the parser", tasks: [{ id: "t1", name: "Lexer" }, { id: "t2", name: "Parser", needs: ["t1"] }, { id: "t3", name: "Printer" }, { id: "t4", name: "Docs" }] }, { at: T0 })).graph;
+    g = ok(applyTasks(g, { action: "start", ids: ["t1", "t3"] }, { at: T0 + 1000 })).graph;
+    g = ok(applyTasks(g, { action: "done", id: "t1", summary: "Lexer with 40 tests" }, { at: T0 + 2000 })).graph;
+    g = ok(applyTasks(g, { action: "drop", ids: ["t4"], reason: "Not needed" }, { at: T0 + 3000 })).graph;
     /** @type {any} */ (chains.get("c1")).meta.graph = g;
-    const runner = createGraphRunner({ archive, registry: /** @type {any} */ (registry), events: { publish: () => {} }, crew: () => "agent", log: () => {}, now: () => T0 + 10_000 });
+    const runner = createGraphRunner({ archive, registry: /** @type {any} */ (registry), events: { publish: () => {} }, log: () => {}, now: () => T0 + 10_000 });
     assert.deepEqual(runner.huntedTask("c1", "t1"), { name: "Lexer", graph: T0 });
     assert.deepEqual(runner.huntedTask("c1", "t2"), { error: "hunts names t2, which is waiting — a bug hunt looks at what a done task did" });
     assert.deepEqual(runner.huntedTask("c1", "t3"), { error: "hunts names t3, which is running — a bug hunt looks at what a done task did" });

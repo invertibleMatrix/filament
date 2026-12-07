@@ -1,16 +1,15 @@
 // @ts-check
-// A flow's runner (HarnessV4_Flow_Plan F3; HarnessV4_OneAgent_Plan OA3): the person's agents and teams in steps beside
-// a chat. The main agent drafts one with its flow tool once the person asks with `/flow` (`asked`, `draftBy`), and
+// A flow's runner (HarnessV4_Flow_Plan F3; HarnessV4_OneAgent_Plan OA3): the person's agents and orchestrators in steps
+// beside a chat. The main agent drafts one with its flow tool once the person asks with `/flow` (`asked`, `draftBy`), and
 // changes the draft it drew while it stands (`editBy`); the person drafts one by hand or from a saved flow, changes any
 // draft, and Start is theirs alone (L26: Filament never runs a flow the person did not start). Start runs the first
 // step's boxes and tells the main agent the flow as it stands (OA-D8); a step starts once every box of the step before it
 // is done or skipped; each box is handed the person's words and the results of the boxes it needs (core/flow.js
 // `boxAsk`). An agent box is a sub-agent of the person's (`origin: "flow"`) at its card's level, or reads only where
-// drawn so: it takes their seats and waits for one where none is free; its end is its launch's `done`. A team box is a
-// team fired beside the chat (`by: "flow"`): its end is read off its chat as teams beside say it changed — the reply its
-// lead ended on, kept (FL-D18). The person's review asks them as its step starts: Go on, Send back to a box it needs,
+// drawn so: it takes their seats and waits for one where none is free; its end is its launch's `done`. An orchestrator box
+// leads a linked thread chat: its end is read off that chat — the reply it ended on, kept (FL-D18). The person's review asks them as its step starts: Go on, Send back to a box it needs,
 // Stop. A gate's "not yet" — or no verdict — holds the flow and asks the person: Send back to a box it needs (a
-// follow-up, else a fresh start, or a new turn in a team's chat), Go on anyway, Stop. A box that fails or is stopped
+// follow-up, else a fresh start, or a new turn in an orchestrator's chat), Go on anyway, Stop. A box that fails or is stopped
 // holds it too: Retry, Skip, Stop. After a restart nothing goes on by itself (FL-D19): a running flow says "Stopped by a
 // restart", with Go on. At the end one message reaches the main agent where the person left that on, kept with the flow
 // until it went (FL-D11). Each change is said on the `turns` topic (`{ type: "flow", chainId, id, state }`), which the
@@ -24,8 +23,9 @@
 // the person's or the agent's — is kept on it (`acts`).
 import { randomUUID } from "node:crypto";
 import { possessive } from "../core/text.js";
-import { TEAMS_OFF_WHY } from "../core/teams-on.js";
-import { BOX_WORDS, FLOW_GO_ON, FLOW_LIMITS, REVIEW_NAME, backAsk, boxAsk, boxOf, boxesOf, brokenNeeds, checkFlow, driveNotice, endEnvelope, endMessage, endsAsking, flowLine, flowOf, flowText, lineOf, live, newsMark, newsOf, noteAct, ownName, passed, restartNotice, reviewResult, rosterWords, seatsOf, startNotice, stepAt, verdictOf, writes } from "../core/flow.js";
+import { THREAD_LIMITS } from "../core/threads.js";
+import { ADDED_FOLDERS_MAX, namesMode } from "../services/session-settings.js";
+import { BOX_WORDS, FLOW_GO_ON, FLOW_LIMITS, REVIEW_NAME, backAsk, boxAsk, boxOf, boxesOf, brokenNeeds, chatRunOf, checkFlow, driveNotice, endEnvelope, endMessage, endsAsking, flowLine, flowOf, flowText, goesOnIn, isMetaBox, lineOf, live, newsMark, newsOf, noteAct, ownName, passed, restartNotice, reviewResult, rosterWords, seatsOf, startNotice, stepAt, verdictOf, writes } from "../core/flow.js";
 
 /** @param {number} status @param {string} message */
 const refused = (status, message) => Object.assign(new Error(message), { status });
@@ -33,7 +33,7 @@ const refused = (status, message) => Object.assign(new Error(message), { status 
 const clean = (s) => String(s ?? "").replace(/\r\n?/g, "\n").trim();
 /** How much of a box's result a flow's card carries; Open reads it whole. */
 const CARD_RESULT = 4000;
-/** What a team box that is gone on with after a restart, a stop or a failure is told (core/flow.js FLOW_GO_ON). */
+/** What an orchestrator box that is gone on with after a restart, a stop or a failure is told (core/flow.js FLOW_GO_ON). */
 export const GO_ON_LINE = FLOW_GO_ON;
 /** How many of a chat's flows the flow tool's read says. */
 const READ_FLOWS = 5;
@@ -53,7 +53,7 @@ const READ_FLOWS = 5;
 const PERSON = Object.freeze({ by: "person" });
 
 /** A flow's steps as an edit or a saved flow takes them: each box's own fields, none of its run. @param {Pick<Flow, "steps">} flow */
-export const stepsInput = (flow) => flow.steps.map((s) => ({ why: s.why, boxes: s.boxes.map((b) => ({ id: b.id, kind: b.kind, agent: b.agent, words: b.words, needs: [...b.needs], gate: b.gate, readOnly: b.readOnly, model: b.model, ...(b.effort ? { effort: b.effort } : {}), sees: b.sees })) }));
+export const stepsInput = (flow) => flow.steps.map((s) => ({ why: s.why, boxes: s.boxes.map((b) => ({ id: b.id, kind: b.kind, agent: b.agent, ...(b.meta ? { meta: true } : {}), words: b.words, needs: [...b.needs], gate: b.gate, readOnly: b.readOnly, model: b.model, ...(b.effort ? { effort: b.effort } : {}), sees: b.sees, ...(b.team ? { team: b.team } : {}) })) }));
 
 /**
  * The main agent's steps, sent whole, keep what the person picked for each box it names again (the owner's of 11-05):
@@ -83,26 +83,39 @@ export const keepPicks = (steps, sent, was) => {
 const NO_REVIEW_BACK = "a review is not sent back: it has no run of its own — send back a box it needs that works";
 
 /**
- * @param {{ store: import("../services/flow-store.js").FlowStore, archive: () => any, registry: () => any, besides: () => any,
- *   sessions: { besideFacts: (id: string) => any, leadFacts?: (id: string) => { usd: number } },
+ * @typedef {{ own: (cwd: string, name: string) => Promise<{ ok: true, name: string, branch: string, folder: string, cwd: string, main: string, place: string, commit: string } | { ok: false, outside?: string, error?: string }>,
+ *   bring?: (made: { place: string, folder: string, commit: string }) => Promise<{ ok: true, files: string[], stays: string[] } | { ok: false, error: string }>,
+ *   takeBack: (made: { main: string, folder: string, branch: string }) => Promise<string | null>,
+ *   template?: (chatId: string, made: { place: string, folder: string }) => void, untemplate?: (chatId: string, why: string) => Promise<void>,
+ *   here?: (folder: string) => boolean }} FlowPlaces
+ */
+
+/**
+ * @param {{ store: import("../services/flow-store.js").FlowStore, archive: () => any, registry: () => any,
+ *   results?: () => import("./result-delivery.js").ResultDelivery | null,
+ *   sessions: { create?: (args: any) => any, launchInfo?: (id: string) => any, settingsOf?: (id: string) => any,
+ *     besideFacts: (id: string) => any, spentOf?: (id: string) => number,
+ *     recordFor?: (id: string, o: { model: string, box: string }) => Promise<string | null>, cancelTurn?: (id: string) => unknown },
  *   roster: () => Roster, postTurn: (chainId: string, body: Record<string, unknown>) => Promise<{ status: number, body: any }>,
  *   events: { publish: (topic: string, msg: any) => void, subscribe?: (topic: string, fn: (msg: any) => void) => () => void },
+ *   places?: FlowPlaces | null, remove?: ((chainId: string) => Promise<unknown>) | null,
+ *   chatEffortOf?: ((model: string, wanted: string, asked: boolean) => { name: string, effort: string | null }) | null,
+ *   modeOf?: ((model: string) => string | null) | null, upstreamOf?: ((model: string) => string | null) | null,
  *   alert?: (text: string, key: string) => void, log?: (level: string, msg: string) => void, now?: () => number, newId?: () => string,
  *   saved?: import("../services/saved-flows.js").SavedFlows | null, here?: (folder: string) => boolean,
- *   uncommittedOf?: ((chainId: string) => Promise<import("../adapters/git/places.js").LeftBehind>) | null, teamsOn?: () => boolean }} o
- *   `registry`: the sub-agents' registry; `besides`: teams beside a chat (app/teams-beside.js); `postTurn`: a turn
- *   through the route a message takes, into a team box's own chat; `alert`: the alerts every page shows; `saved`: the
- *   person's saved flows (F6); `here`: whether a folder is still there — the flow's worktree, before a box works in it;
- *   `uncommittedOf`: how many uncommitted files a worktree made from a chat's folder leaves there (`count` null where
- *   none is made), or that git could not tell; `teamsOn`: Settings › Experimental's Teams switch (core/teams-on.js) —
- *   off, a flow drawn, drafted, changed or started takes no team box that has not started, and the roster the page and
- *   the main agent read for a new box holds no team; `roster` stays whole for the flows that run
+ *   uncommittedOf?: ((chainId: string) => Promise<import("../adapters/git/places.js").LeftBehind>) | null }} o
+ *   `registry`: the sub-agents' registry; `results`: the end message on to the main agent (app/result-delivery.js); `postTurn`:
+ *   a turn through the route a message takes, into an orchestrator box's linked thread chat; `places`: creates and manages
+ *   the flow's own git worktree for writing orchestrator boxes; `remove`: deletes a chat on failed start or flow removal;
+ *   `alert`: the alerts every page shows; `saved`: the person's saved flows (F6); `here`: whether a folder is still there
+ *   — the flow's worktree, before a box works in it; `uncommittedOf`: how many uncommitted files a worktree made from a
+ *   chat's folder leaves there (`count` null where none is made), or that git could not tell
  */
-export function createFlowRunner({ store, archive, registry, besides, sessions, roster, postTurn, events, alert = () => {}, log = () => {}, now = Date.now, newId = () => `fl-${randomUUID().slice(0, 8)}`, saved = null, here = () => true, uncommittedOf = null, teamsOn = () => true }) {
+export function createFlowRunner({ store, archive, registry, results = () => null, sessions, roster, postTurn, events, places = null, remove = null, chatEffortOf = null, modeOf = null, upstreamOf = null, alert = () => {}, log = () => {}, now = Date.now, newId = () => `fl-${randomUUID().slice(0, 8)}`, saved = null, here = () => true, uncommittedOf = null }) {
   /** The sub-agents running a flow's box, by id. @type {Map<string, BoxRef>} */
   const subs = new Map();
-  /** The team chats running a flow's box, by id. @type {Map<string, BoxRef>} */
-  const teamChats = new Map();
+  /** The linked thread (or legacy team) chats running a flow's orchestrator box, by chat id. @type {Map<string, BoxRef>} */
+  const boxChats = new Map();
   /** The flows whose end message waits for its chat's turn to end now. @type {Set<string>} */
   const endWaits = new Set();
   /** The holds and questions already alerted, so each alerts once. @type {Set<string>} */
@@ -119,6 +132,9 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
    * @type {Map<string, Promise<void>>}
    */
   const placing = new Map();
+  /** Debounce timers for `chatLook` triggered by worker subagent events (avoids twice-a-second archive reads). @type {Map<string, ReturnType<typeof setTimeout>>} */
+  const lookTimers = new Map();
+  const LOOK_DEBOUNCE_MS = 2000;
   let closedDown = false;
 
   /**
@@ -372,9 +388,195 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
     );
   }
 
+  /** Whether a box runs as an Orchestrator in a linked thread chat rather than as a single worker sub-agent. @param {FlowBox} box */
+  const isMeta = (box) => isMetaBox(box, roster());
+
   /**
-   * Start a box: its sub-agent launched, its team fired, or the person asked for their review. A launch that cannot
-   * start fails the box in its words.
+   * Main chat's safety limits copied onto an orchestrator flow box's linked thread chat, so a box never widens what the
+   * main chat may do. @param {string} mainId
+   */
+  const askingOf = (mainId) => {
+    const eff = sessions.settingsOf?.(mainId)?.effective || {};
+    const loop = eff.loop || {};
+    const rules = Array.isArray(loop.rules) ? loop.rules.filter((/** @type {any} */ r) => r?.lead !== true) : loop.rules;
+    const privacy = eff.privacy || {};
+    const kept = {
+      ...(privacy.bashDeny != null ? { bashDeny: privacy.bashDeny } : {}),
+      ...(privacy.learn != null ? { learn: privacy.learn } : {}),
+      ...(privacy.index != null ? { index: privacy.index } : {}),
+      ...(privacy.redact != null ? { redact: privacy.redact } : {}),
+    };
+    // Mirror threads.js depth guard: a flow box started inside a chat already at depth >= THREAD_LIMITS.depth - 1
+    // cannot start child threads, so turn `loop.tools.thread` off alongside `flow: false`.
+    let depth = 0;
+    try {
+      const a = archive();
+      let cur = mainId;
+      const seen = new Set([cur]);
+      while (depth < THREAD_LIMITS.depth + 2) {
+        const up = a.threadsOf?.(cur)?.from ?? null;
+        if (!up || seen.has(String(up))) break;
+        seen.add(String(up));
+        cur = String(up);
+        depth += 1;
+      }
+    } catch {}
+    const deepest = depth + 1 >= THREAD_LIMITS.depth;
+    return {
+      loop: {
+        ...(loop.permissions != null ? { permissions: loop.permissions } : {}),
+        ...(rules != null ? { rules } : {}),
+        ...(loop.secondLook != null ? { secondLook: loop.secondLook } : {}),
+        ...(Array.isArray(loop.addedFolders) ? { addedFolders: loop.addedFolders.slice(0, ADDED_FOLDERS_MAX) } : {}),
+        // A flow box's own orchestrator chat never draws nested flows (and turns off `thread` at max thread depth).
+        tools: { ...(loop.tools && typeof loop.tools === "object" ? loop.tools : {}), flow: false, ...(deepest ? { thread: false } : {}) },
+      },
+      ...(Object.keys(kept).length ? { privacy: kept } : {}),
+    };
+  };
+
+  /**
+   * Start an orchestrator box as a linked thread chat (`thread: flow.chainId`), making or reusing the flow's git
+   * worktree when editing, and posting its hand-off + task as `by: "flow"`.
+   * @param {{ flow: Flow, box: FlowBox, step: number }} cur @param {{ ask: string, handoff: string }} a @param {string} extra
+   * @returns {Promise<{ id: string, place: import("../core/flow.js").BoxPlace | null }>}
+   */
+  async function startMetaBox(cur, a, extra) {
+    const { flow, box } = cur;
+    const r = roster();
+    const card = r.cards.find((c) => c.tag === box.agent) || null;
+    if (!sessions.create) throw refused(500, "sessions.create is not wired for orchestrator flow boxes");
+    const info = sessions.launchInfo?.(flow.chainId) || {};
+    const own = String(info.full || info.model || "");
+    const prefer = own ? (upstreamOf?.(own) ?? null) : null;
+    let model = own;
+    /** @type {string | null} */
+    let cardEffort = null;
+    if (box.model) {
+      if (registry()?.modelChoice) {
+        const c = await registry().modelChoice(box.model, null, prefer);
+        if (!c?.model) throw refused(400, `${box.model} cannot run now (${c?.why || "unavailable"}): pick another model for ${box.name}`);
+        model = String(c.model);
+      } else model = box.model;
+      if (model !== own && namesMode(model)) throw refused(400, `name ${box.name}'s model alone: its coding agent's mode (${model}) is not named`);
+      const routed = model === own ? null : (modeOf?.(model) ?? null);
+      if (routed) throw refused(400, `${model} sets its coding agent's mode (${routed}) by its route: pick another model for ${box.name}`);
+    } else if (Array.isArray(card?.models) && card.models.length) {
+      for (const raw of card.models) {
+        if (!raw || (raw !== own && namesMode(raw))) continue;
+        const c = registry()?.modelChoice ? await registry().modelChoice(raw, null, prefer) : { model: raw };
+        if (!c?.model) continue;
+        const picked = String(c.model);
+        if (picked !== own && (namesMode(picked) || modeOf?.(picked))) continue;
+        model = picked;
+        cardEffort = typeof card.efforts?.[raw] === "string" && card.efforts[raw] ? card.efforts[raw] : null;
+        break;
+      }
+    }
+    if (!model) throw refused(400, `the main chat has no model, and ${box.name} names none: pick a model for this box`);
+    const namedEffort = box.effort || cardEffort || null;
+    const inherited = namedEffort ? null : (registry()?.mainEffort?.(flow.chainId, model) || { level: "model", asked: false });
+    const effortLevel = namedEffort || inherited?.level || "model";
+    const lead =
+      effortLevel !== "model" && chatEffortOf
+        ? chatEffortOf(model, effortLevel, !!namedEffort || !!inherited?.asked)
+        : { name: model, effort: effortLevel !== "model" ? effortLevel : null };
+    const asking = askingOf(flow.chainId);
+    // An explicit Reads-only toggle holds the box to reading; a read-only orchestrator preset (like Bug Hunter) keeps
+    // main chat's permissions in settings so its runtime preserves Full-access read scope (`readsAs`).
+    const loop = box.readOnly ? { ...asking.loop, permissions: "read-only" } : asking.loop;
+    const settings = {
+      ...asking,
+      loop,
+      model: { meta: card?.tag || box.agent, ...(lead.effort ? { effort: lead.effort } : {}) },
+    };
+    const isWriter = writes(box, r);
+    /** @type {import("../core/flow.js").BoxPlace | null} */
+    let place = null;
+    /** @type {{ name: string, branch: string, folder: string, cwd: string, main: string, place: string, commit: string } | null} */
+    let made = null;
+    const letGo = async () => {
+      if (!made || !places) return;
+      const stays = await places.takeBack(made).catch((/** @type {any} */ e) => String(e?.message || e));
+      log(stays ? "warn" : "info", `flows: the worktree ${made.folder} taken back${stays ? `; ${stays}` : ""}`);
+    };
+    if (flow.place?.kind === "worktree") {
+      const checkHere = places?.here || here;
+      if (!checkHere(String(flow.place.cwd || "")))
+        throw refused(409, `its flow's worktree ${String(flow.place.folder || flow.place.cwd || "")} is gone: put it back, or start the flow again`);
+      place = { kind: "worktree", name: String(flow.place.name || ""), branch: String(flow.place.branch || ""), folder: String(flow.place.folder || ""), cwd: String(flow.place.cwd || "") };
+    } else if (!flow.place && isWriter && places) {
+      const got = await places.own(String(info.cwd || ""), ownName(flow));
+      if (got.ok) {
+        made = got;
+        place = { kind: "worktree", name: got.name, branch: got.branch, folder: got.folder, cwd: got.cwd };
+        log("info", `flows: the worktree ${got.folder} made on branch ${got.branch} for ${box.name}'s flow box`);
+        if (flow.bring === true) {
+          const copied = places.bring
+            ? await places.bring(got).catch((/** @type {any} */ e) => ({ ok: /** @type {const} */ (false), error: String(e?.message || e) }))
+            : { ok: /** @type {const} */ (false), error: "Filament cannot copy files into it here" };
+          if (!copied.ok) {
+            await letGo();
+            throw Object.assign(refused(409, `your uncommitted edits could not be brought into its worktree: ${copied.error}`), { bring: true });
+          }
+          place.brought = { files: copied.files.length, stays: copied.stays };
+          log("info", `flows: ${copied.files.length} uncommitted file${copied.files.length === 1 ? "" : "s"} of ${got.place} copied into ${got.folder}${copied.stays.length ? `; ${copied.stays.length} not plain files stayed` : ""}`);
+        }
+      } else if (got.outside) place = { kind: "folder", folder: String(info.cwd || ""), why: got.outside };
+      else throw refused(409, `its worktree could not be made: ${got.error || "git said no more"}`);
+    }
+    const cwd = place?.kind === "worktree" ? place.cwd : String(info.cwd || "");
+    const record = box.sees === "words" || !sessions.recordFor ? null : await sessions.recordFor(flow.chainId, { model: lead.name, box: box.name });
+    /** @type {{ id: string }} */
+    let chat;
+    try {
+      chat = sessions.create({
+        cwd,
+        model: lead.name,
+        title: `${box.name}: ${lineOf(a.ask.replace(/^Your part:\s*/, "").split(/\n\s*\n/)[0], 80)}`,
+        settings,
+        thread: flow.chainId,
+      });
+    } catch (e) {
+      await letGo();
+      throw e;
+    }
+    if (made) places?.template?.(chat.id, made);
+    /** The box's chat let go, and its worktree's hold, where its start goes no further. @param {string} why */
+    const undo = async (why) => {
+      if (made) await Promise.resolve(places?.untemplate?.(chat.id, why)).catch(() => {});
+      if (remove) await remove(chat.id).catch((/** @type {any} */ e) => log("warn", `flows: the chat of a box that could not start stays (${e?.message || e})`));
+      await letGo();
+    };
+    try {
+      // Its mark: the flow's box it is, which a restart holds for the person's Go on (resume-cut.js `heldAtRestart`) —
+      // and `readOnlyMeta` on a read-only orchestrator's box that shares the starter's folder, so it fails closed even if
+      // its card is later deleted or edited to `may: "edit"`. A chat whose mark could not be kept does not start.
+      archive().mergeMeta(chat.id, { flowBox: { id: flow.id, box: box.id, ...(place ? { place } : {}) }, ...(!isWriter ? { readOnlyMeta: true } : {}) });
+    } catch (/** @type {any} */ e) {
+      await undo(`its ${box.name} box's mark could not be kept`);
+      throw refused(500, `${box.name} could not start: its chat's mark could not be kept (${e?.message || e})`);
+    }
+    const handoff = extra ? `${a.handoff}\n\n${extra}` : a.handoff;
+    const content = [...(record ? [{ type: "text", text: record }] : []), ...(handoff ? [{ type: "text", text: handoff }] : []), { type: "text", text: a.ask }];
+    /** @type {{ status: number, body: any }} */
+    let res;
+    try {
+      res = await postTurn(chat.id, { by: "flow", content });
+    } catch (/** @type {any} */ e) {
+      res = { status: 502, body: { error: String(e?.message || e) } };
+    }
+    if (res.status < 200 || res.status >= 300) {
+      await undo(`its ${box.name} box could not start`);
+      throw refused(res.status >= 400 && res.status < 500 ? res.status : 502, `${box.name} could not start: ${String(res.body?.error || `HTTP ${res.status}`)}`);
+    }
+    log("info", `flows: ${box.name} (${card?.tag || box.agent}) started as linked thread ${chat.id} for flow ${flow.id}`);
+    return { id: chat.id, place };
+  }
+
+  /**
+   * Start a box: its sub-agent launched, its orchestrator thread started, or the person asked for their review. A launch
+   * that cannot start fails the box in its words.
    * @param {Flow} flow @param {FlowBox} box @param {number} at  its step @param {string} [extra]  words after its ask
    */
   function startBox(flow, box, at, extra = "") {
@@ -382,6 +584,8 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
     Object.assign(box, { error: null, startedAt: now(), endedAt: null, result: null, verdict: null, run: null });
     delete (/** @type {any} */ (box).after);
     delete (/** @type {any} */ (box).stopping);
+    // A line it owed the chat it ran in goes with that chat: a fresh start has its own ask.
+    delete (/** @type {any} */ (box).owed);
     delete box.place;
     delete box.failedOn;
     if (box.kind === "review") {
@@ -389,45 +593,44 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
       alertOnce(`${flow.id}:review:${box.id}:${box.startedAt}`, `Your review in your flow "${flow.title}"`);
       return;
     }
+    const meta = isMeta(box);
+    if (meta) box.meta = true;
     const a = boxAsk(flow, box, at);
-    if (box.kind === "team") {
+    if (meta) {
       box.state = "working";
       const ref = { chainId: flow.chainId, fid: flow.id, bid: box.id };
-      // The flow's worktree (OA5): its first box that writes makes it from the main chat's folder; every box after works
-      // there. One that writes while another's fire still makes it waits for that fire, so no second one is made.
+      // The flow's worktree (OA5): its first writing orchestrator box makes it from the main chat's folder; every box
+      // after works there. One that writes while another start still makes it waits so no second worktree is made.
       const ahead = placing.get(flow.id) || null;
       const makes = !flow.place && writes(box, roster());
       const run = Promise.resolve(ahead)
         .then(() => {
           const cur = find(ref);
           if (!cur) return null;
-          // Skipped, stopped, or its flow stopped, while it waited for that fire: it never starts.
+          // Skipped, stopped, or its flow stopped, while it waited for that start: it never starts.
           if (cur.box.state !== "working") return null;
           if (cur.flow.state === "stopped" || /** @type {any} */ (cur.box).stopping) {
-            boxEnds(cur.flow, cur.box, "stopped", "it was stopped before its lead started");
+            boxEnds(cur.flow, cur.box, "stopped", "it was stopped before it started");
             return null;
           }
-          const place = cur.flow.place;
-          // The worktree it makes is given the folder's uncommitted files where the person asked (Bring my uncommitted edits).
-          const own = { name: ownName(cur.flow), ...(cur.flow.bring ? { bring: true } : {}) };
-          return besides().fire(flow.chainId, { team: box.agent, ask: a.ask, handoff: extra ? `${a.handoff}\n\n${extra}` : a.handoff, by: "flow", flow: { id: flow.id, box: box.id }, readOnly: box.readOnly, verify: false, notify: false, ...(box.model ? { model: box.model } : {}), ...(box.effort ? { effort: box.effort } : {}), ...(box.sees === "words" ? { reads: "words" } : {}), ...(place?.kind === "worktree" ? { own: { use: place } } : !place && writes(cur.box, roster()) ? { own } : {}) });
+          return startMetaBox(cur, a, extra);
         })
         .then((row) => {
           if (!row) return;
           const now_ = find(ref);
           if (!now_ || now_.box.run) return;
-          now_.box.run = { team: row.id };
+          now_.box.run = { thread: row.id };
           const place = row.place || now_.flow.place || null;
           if (row.place && !now_.flow.place) now_.flow.place = row.place;
           if (place && writes(now_.box, roster())) now_.box.place = place;
-          teamChats.set(row.id, ref);
+          boxChats.set(row.id, ref);
           save(now_.flow);
-          // Stopped, or skipped, while its lead started — the flow, or the box itself: it stops at once.
+          // Stopped, or skipped, while it started — the flow, or the box itself: it stops at once.
           if (now_.flow.state === "stopped" || now_.box.state !== "working" || /** @type {any} */ (now_.box).stopping) {
             delete (/** @type {any} */ (now_.box).stopping);
             return stopRun(now_.box);
           }
-          teamLook(row.id);
+          chatLook(row.id);
         })
         .catch((e) => {
           const now_ = find(ref);
@@ -512,60 +715,76 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
   }
 
   /**
-   * A team box's chat looked at: at work, asking the person, done with the reply its lead ended on (a reply that ends
-   * on a question asks the person, FL-D18), or stopped. A box past its end does not change with its chat's later turns.
-   * @param {string} teamId
+   * Read an orchestrator (or legacy team) box chat's live state from its session facts and running sub-agents.
+   * @param {string} chatId
+   * @returns {{ state: "working" | "asking" | "done" | "stopped", f: any } | null}
    */
-  function teamLook(teamId) {
+  function chatState(chatId) {
+    /** @type {any} */
+    let f = null;
+    try {
+      f = sessions.besideFacts(chatId);
+    } catch {
+      return null;
+    }
+    if (!f) return null;
+    const workers = (/** @type {any[]} */ (registry()?.list?.(chatId) || [])).filter((s) => s.status === "running").length;
+    const state = f.asking ? "asking" : f.busy || workers > 0 ? "working" : f.last?.final ? "done" : "stopped";
+    return { state, f };
+  }
+
+  /**
+   * An orchestrator (or legacy team) box's chat looked at: at work, asking the person, done with the reply it ended on
+   * (a reply that ends on a question asks the person, FL-D18), or stopped. A box past its end does not change with its
+   * chat's later turns.
+   * @param {string} chatId
+   */
+  function chatLook(chatId) {
     if (closedDown) return;
-    const ref = teamChats.get(teamId);
+    const ref = boxChats.get(chatId);
     const at = ref ? find(ref) : null;
-    if (!ref || !at || at.box.run?.team !== teamId) {
-      teamChats.delete(teamId);
+    if (!ref || !at || chatRunOf(at.box) !== chatId) {
+      boxChats.delete(chatId);
       return;
     }
     const { flow, box } = at;
     if (!live(box) && box.state !== "waits") return;
-    const row = besides().row(teamId);
-    if (!row) return;
-    /** @type {any} */
-    let f = null;
-    try {
-      f = sessions.besideFacts(teamId);
-    } catch {}
+    const cur = chatState(chatId);
+    if (!cur) return;
+    const { state, f } = cur;
     const key = `${flow.id}:${box.id}:${box.sentBack}`;
-    // A line it owes its chat, refused while its lead's question waited (`lineTo`), goes once the chat lets go of the
+    // A line it owes its chat, refused while its question waited (`lineTo`), goes once the chat lets go of the
     // answer's turn: the reply that turn ended on answers the person, not the flow.
     const owed = /** @type {any} */ (box).owed;
-    if (owed && row.state !== "working" && row.state !== "asking") {
+    if (owed && state !== "working" && state !== "asking") {
       delete (/** @type {any} */ (box).owed);
-      /** @type {any} */ (box).after = turnOf(teamId);
+      /** @type {any} */ (box).after = turnOf(chatId);
       Object.assign(box, { state: "working", error: null });
       save(flow);
-      return lineTo(ref, teamId, owed.text, owed.fails || "it could not go on");
+      return lineTo(ref, chatId, owed.text, owed.fails || "it could not go on");
     }
     // Sent back or gone on with: what its chat ended on before is no answer to that — its next turn is.
-    if (row.state !== "working" && row.state !== "asking" && (Number(f?.last?.n) || 0) <= (Number(/** @type {any} */ (box).after) || 0)) return;
-    if (row.state === "working") {
+    if (state !== "working" && state !== "asking" && (Number(f?.last?.n) || 0) <= (Number(/** @type {any} */ (box).after) || 0)) return;
+    if (state === "working") {
       if (box.state === "working") return;
       box.state = "working";
       box.error = null;
       return save(flow);
     }
-    if (row.state === "asking") {
+    if (state === "asking") {
       if (box.state === "asking") return;
       box.state = "asking";
-      box.error = "its lead asks you a question: open its chat to answer";
+      box.error = "it asks you a question: open its chat to answer";
       save(flow);
       return alertOnce(`${key}:ask`, `${box.name} asks you, in your flow "${flow.title}"`);
     }
     const text = String(f?.last?.text || "");
-    if (row.state === "done") {
-      box.usd = usdOf(teamId, box.usd);
+    if (state === "done") {
+      box.usd = usdOf(chatId, box.usd);
       if (endsAsking(text) && !(/** @type {any} */ (box).handOn)) {
         if (box.state === "asking" && box.result?.n === f?.last?.n) return;
         box.state = "asking";
-        box.error = "its lead's reply ends on a question: answer it in its chat, or hand the reply on anyway";
+        box.error = "its reply ends on a question: answer it in its chat, or hand the reply on anyway";
         box.result = { text, n: Number(f?.last?.n) || 0, at: now() };
         save(flow);
         return alertOnce(`${key}:q${f?.last?.n}`, `${box.name} ends on a question, in your flow "${flow.title}"`);
@@ -576,28 +795,28 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
       box.endedAt = now();
       const drew = Array.isArray(f?.last?.drew) ? f.last.drew : [];
       box.result = { text, n: Number(f?.last?.n) || 0, at: now(), ...(drew.length ? { drew: drew.map((/** @type {any} */ d) => ({ title: String(d.title || ""), bytes: Number(d.bytes) || 0 })) } : {}) };
-      teamChats.delete(teamId);
+      boxChats.delete(chatId);
       save(flow);
       return advance(flow);
     }
-    teamChats.delete(teamId);
-    box.usd = usdOf(teamId, box.usd);
-    if (f?.last?.cut) return boxEnds(flow, box, "cut", "a restart cut its lead's turn off");
-    if (f?.last?.failed) return boxEnds(flow, box, "failed", "its lead's turn failed: open its chat to see why");
-    return boxEnds(flow, box, "stopped", "its lead's turn stopped before a reply");
+    boxChats.delete(chatId);
+    box.usd = usdOf(chatId, box.usd);
+    if (f?.last?.cut) return boxEnds(flow, box, "cut", "a restart cut its turn off");
+    if (f?.last?.failed) return boxEnds(flow, box, "failed", "its turn failed: open its chat to see why");
+    return boxEnds(flow, box, "stopped", "its turn stopped before a reply");
   }
-  /** A team chat's newest turn's number, 0 where it has none. @param {string} teamId */
-  const turnOf = (teamId) => {
+  /** A chat's newest turn's number, 0 where it has none. @param {string} chatId */
+  const turnOf = (chatId) => {
     try {
-      return Number(sessions.besideFacts(teamId)?.last?.n) || 0;
+      return Number(sessions.besideFacts(chatId)?.last?.n) || 0;
     } catch {
       return 0;
     }
   };
-  /** What a team chat has spent, else what was known. @param {string} teamId @param {number} had */
-  const usdOf = (teamId, had) => {
+  /** What a chat has spent, else what was known. @param {string} chatId @param {number} had */
+  const usdOf = (chatId, had) => {
     try {
-      return Math.round((Number(sessions.leadFacts?.(teamId)?.usd) || had) * 1e6) / 1e6;
+      return Math.round((Number(sessions.spentOf?.(chatId)) || had) * 1e6) / 1e6;
     } catch {
       return had;
     }
@@ -666,7 +885,9 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
     };
     endWaits.add(flow.id);
     try {
-      const how = await besides().deliverOwn(flow.chainId, {
+      const delivery = results();
+      if (!delivery) throw new Error("no result delivery: a flow's end needs it (app/result-delivery.js)");
+      const how = await delivery.deliver(flow.chainId, {
         id: flow.id,
         text: flow.end.text,
         envelope: endEnvelope(flow),
@@ -695,19 +916,20 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
 
   /**
    * A box sent back from a gate or the person's review (§4.5): a follow-up in its own exchange while the registry holds
-   * it, else a fresh start with its ask and what sent it back; a team box, a new turn in its chat — its changes stay.
+   * it, else a fresh start with its ask and what sent it back; an orchestrator box, a new turn in its linked thread
+   * chat — its changes stay. One that ran in an older flow's team chat, kept to read, starts afresh (`goesOnIn`).
    * @param {Flow} flow @param {FlowBox} box @param {number} at @param {{ gate: string, review?: boolean, answer: string, line: string, by?: "person" | "agent" }} o
    */
   function sendBack(flow, box, at, o) {
     const text = backAsk(box, o);
     Object.assign(box, { error: null, startedAt: now(), endedAt: null, state: "working" });
     delete (/** @type {any} */ (box).handOn);
-    if (box.kind === "team") {
-      const id = box.run?.team;
+    if (isMeta(box) || chatRunOf(box)) {
+      const id = goesOnIn(box);
       if (!id) return startBox(flow, box, at, text);
       const ref = { chainId: flow.chainId, fid: flow.id, bid: box.id };
       /** @type {any} */ (box).after = turnOf(id);
-      teamChats.set(id, ref);
+      boxChats.set(id, ref);
       lineTo(ref, id, text, "it could not be sent back");
       return;
     }
@@ -725,15 +947,20 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
   }
 
   /**
-   * A box that stopped, failed or was cut goes again: an agent box starts afresh; a team box's chat goes on with the
-   * flow's line to go on — the person's press, which its chat draws as the flow's. A turn a restart cut kept its work
-   * (cut-turns.js), so the lead goes on from where it was cut; Filament's own resume would say it went on by itself.
+   * A box that stopped, failed or was cut goes again: a worker agent box starts afresh; an orchestrator box's linked
+   * thread chat goes on with the flow's line to go on — the person's press, which its chat draws as the flow's. A turn
+   * a restart cut kept its work (cut-turns.js), so the orchestrator goes on from where it was cut; Filament's own
+   * resume would say it went on by itself. One that ran in an older flow's team chat, kept to read, starts afresh
+   * (`goesOnIn`), with the line it still owed that chat where one sent it back.
    * @param {Flow} flow @param {FlowBox} box @param {number} at
    */
   function again(flow, box, at) {
-    const id = box.kind === "team" ? box.run?.team : null;
-    if (!id) return startBox(flow, box, at);
-    // Its chat works in the flow's worktree: one no longer there fails it in words, before its lead is asked (OA5-B7).
+    const id = goesOnIn(box);
+    if (!id) {
+      const owed = /** @type {any} */ (box).owed;
+      return startBox(flow, box, at, owed && owed.text !== GO_ON_LINE ? owed.text : "");
+    }
+    // Its chat works in the flow's worktree: one no longer there fails it in words, before it is asked (OA5-B7).
     const gone = goneWords(flow);
     if (gone) {
       Object.assign(box, { state: "failed", error: `it could not go on: ${gone}`, endedAt: now() });
@@ -743,7 +970,7 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
     Object.assign(box, { error: null, endedAt: null, state: "working" });
     delete (/** @type {any} */ (box).handOn);
     /** @type {any} */ (box).after = turnOf(id);
-    teamChats.set(id, ref);
+    boxChats.set(id, ref);
     // A line it still owed its chat — what sent it back, cut by a restart while a question waited — goes in place of the
     // line to go on: it says what to do again.
     const owed = /** @type {any} */ (box).owed;
@@ -752,29 +979,21 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
   }
 
   /**
-   * Filament's own turn into a team box's chat — what sent it back, or its line to go on. It goes past a switch's card
-   * nobody is there to answer (the review of fd62160df: a team chat whose model changed failed the box), as a wake does —
-   * never as the person's Send as it is (the owner's of 11-09). A chat whose lead's question waits for the person refuses
-   * it, which would answer that question (`byFilament: "asking"`, the review of 54f63529f): the box waits with its
-   * chat, its line kept (`owed`), and the line goes once the chat lets go of the answer's turn (`teamLook`) — as a
-   * team's result waits out the main chat's question (teams-beside.js). So does a chat a turn holds (its refusal names
-   * the `holder`, as teams beside read it) — the person's, typed in it meanwhile, or its agent's own: the box stays at
-   * work, and the line goes once that turn ends, never into it (the hunt of 11-09: the box failed, its line lost). Any
-   * other refusal fails the box, in its words.
-   * @param {{ chainId: string, fid: string, bid: string }} ref @param {string} id  the team chat @param {string} text
+   * Filament's own turn into an orchestrator box's chat — what sent it back, or its line to go on.
+   * @param {{ chainId: string, fid: string, bid: string }} ref @param {string} id  the box's chat @param {string} text
    * @param {string} fails  what a refusal fails the box with, ahead of its words
    */
   function lineTo(ref, id, text, fails) {
     void postTurn(id, { content: [{ type: "text", text }], by: "flow" })
       .then((r) => {
-        if (r.status >= 200 && r.status < 300) return teamLook(id);
+        if (r.status >= 200 && r.status < 300) return chatLook(id);
         const now_ = find(ref);
         if (!now_) return;
         if (r.status === 409 && r.body?.byFilament === "asking") {
           const { flow, box } = now_;
           /** @type {any} */ (box).owed = { text, fails };
           box.state = "asking";
-          box.error = "its lead asks you a question: open its chat to answer — what the flow sent it goes once you have";
+          box.error = "it asks you a question: open its chat to answer — what the flow sent it goes once you have";
           save(flow);
           return alertOnce(`${flow.id}:${box.id}:${box.sentBack}:ask`, `${box.name} asks you, in your flow "${flow.title}"`);
         }
@@ -782,7 +1001,7 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
           /** @type {any} */ (now_.box).owed = { text, fails };
           save(now_.flow);
           // Looked at once now: a turn that ended while the refusal came back said so before the line was kept.
-          return teamLook(id);
+          return chatLook(id);
         }
         boxEnds(now_.flow, now_.box, "failed", `${fails}: ${String(r.body?.error || `HTTP ${r.status}`)}`);
       })
@@ -793,14 +1012,25 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
   }
 
   /**
-   * A team box Filament stopped while its lead started (`reconcile`): the chat its fire made, found by its flow and box,
-   * is its run again — Go on goes on in it — and the worktree that fire made is the flow's, so no second one is made.
-   * A chat with no turn yet gives only its place: the box starts afresh there.
+   * An orchestrator (or legacy team) box Filament stopped while it started (`reconcile`): the chat its start made, found
+   * by its flow and box, is its run again — Go on goes on in it — and the worktree that start made is the flow's, so no
+   * second one is made. A chat with no turn yet gives only its place: the box starts afresh there. So does an older
+   * flow's team chat, kept to read (`goesOnIn`): its card still opens it.
    * @param {Flow} flow @param {FlowBox} box
    */
   function adopt(flow, box) {
     try {
       const a = archive();
+      for (const id of a.threadsOf?.(flow.chainId)?.started || []) {
+        const fb = a.metaOf ? a.metaOf(id, ["flowBox"])?.flowBox : a.getChain(id)?.meta?.flowBox;
+        if (!fb || fb.id !== flow.id || fb.box !== box.id) continue;
+        const place = fb.place && typeof fb.place === "object" ? fb.place : null;
+        if (place && !flow.place) flow.place = place;
+        if (place && writes(box, roster())) box.place = place;
+        if (turnOf(id) > 0) box.run = { thread: id };
+        log("info", `flows: ${box.name} of the flow ${flow.id}, cut while it started, has its chat ${id} again${place?.kind === "worktree" ? ` and the worktree ${place.folder}` : ""}`);
+        return;
+      }
       for (const id of a.besideOf?.(flow.chainId) || []) {
         const b = a.metaOf ? a.metaOf(id, ["beside"])?.beside : a.getChain(id)?.meta?.beside;
         if (!b || b.flow?.id !== flow.id || b.flow?.box !== box.id) continue;
@@ -808,11 +1038,11 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
         if (place && !flow.place) flow.place = place;
         if (place && writes(box, roster())) box.place = place;
         if (turnOf(id) > 0) box.run = { team: id };
-        log("info", `flows: ${box.name} of the flow ${flow.id}, cut while its lead started, has its chat ${id} again${place?.kind === "worktree" ? ` and the worktree ${place.folder}` : ""}`);
+        log("info", `flows: ${box.name} of the flow ${flow.id}, cut while it started, has its chat ${id} again${place?.kind === "worktree" ? ` and the worktree ${place.folder}` : ""}`);
         return;
       }
     } catch (/** @type {any} */ e) {
-      log("warn", `flows: the chat of ${box.name}, cut while its lead started, was not found again (${e?.message || e})`);
+      log("warn", `flows: the chat of ${box.name}, cut while it started, was not found again (${e?.message || e})`);
     }
   }
 
@@ -820,7 +1050,13 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
   function stopRun(box) {
     try {
       if (box.run?.sub) registry().stop(box.run.sub);
-      else if (box.run?.team) besides().stop(box.run.team);
+      else if (chatRunOf(box)) {
+        // An orchestrator box's chat, or the team chat an older flow's box ran in: its turn stops, and its workers.
+        const id = /** @type {string} */ (chatRunOf(box));
+        sessions.cancelTurn?.(id);
+        for (const s of /** @type {any[]} */ (registry()?.list?.(id) || [])) if (s.status === "running") registry().stop(s.id);
+        queueMicrotask(() => chatLook(id));
+      }
     } catch (/** @type {any} */ e) {
       log("warn", `flows: a box's run could not be stopped (${e?.message || e})`);
     }
@@ -838,29 +1074,34 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
     try {
       teamChat = (archive().chainHead ? archive().chainHead(flow.chainId) : archive().getChain(flow.chainId))?.kind === "team";
     } catch {}
-    const usd = boxesOf(flow).reduce((n, x) => n + (x.box.run?.team && live(x.box) ? usdOf(x.box.run.team, x.box.usd) : x.box.usd), 0);
+    const usd = boxesOf(flow).reduce((n, x) => {
+      const cid = chatRunOf(x.box);
+      return n + (cid && live(x.box) ? usdOf(cid, x.box.usd) : x.box.usd);
+    }, 0);
     const broken = brokenNeeds(flow);
     return {
       ...flow,
       line: flowLine(flow),
       at: stepAt(flow),
       problem: flow.state === "draft" ? checkFlow(flow, r, { teamChat }) : null,
-      seats: seatsOf(flow),
+      seats: seatsOf(flow, r),
       usd: Math.round(usd * 1e6) / 1e6,
       end: flow.end ? { ...flow.end, text: flow.end.text.slice(0, CARD_RESULT), waits: endWaits.has(flow.id), lost: !flow.end.sent && !flow.end.missed && !endWaits.has(flow.id) } : null,
       steps: flow.steps.map((s) => ({
         why: s.why,
         boxes: s.boxes.map((b) => {
           const sub = b.run?.sub ? registry().get(b.run.sub) : null;
+          const cid = chatRunOf(b);
           const text = String(b.result?.text || "");
           return {
             ...b,
+            ...(isMetaBox(b, r) ? { meta: true } : {}),
             words_: BOX_WORDS[b.state],
             writes: writes(b, r),
             needsOf: b.needs.map((n) => ({ id: n, name: boxOf(flow, n)?.box.name || n })),
             broken: broken.get(b.id) || [],
             waiting: b.state === "seat" ? String(sub?.waiting?.words || "a free seat") : null,
-            usd: b.run?.team && live(b) ? usdOf(b.run.team, b.usd) : b.usd,
+            usd: cid && live(b) ? usdOf(cid, b.usd) : b.usd,
             result: b.result ? { ...b.result, text: text.slice(0, CARD_RESULT), more: text.length > CARD_RESULT, chars: text.length } : null,
             past: b.past.map((p) => ({ ...p, text: p.text.slice(0, CARD_RESULT) })),
           };
@@ -871,15 +1112,8 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
 
   /** @param {string} chainId */
   const teamChatOf = (chainId) => chatOf(chainId).kind === "team";
-  /**
-   * Why a draft the person draws or changes is refused while Settings › Experimental's Teams switch is off: its first
-   * team box, in words; null while teams are on, or with none. A draft's boxes have not started.
-   * @param {Pick<Flow, "steps">} flow
-   */
-  const teamDrawnOff = (flow) => {
-    const team = teamsOn() ? null : boxesOf(flow).find((x) => x.box.kind === "team");
-    return team ? `${team.box.name || "a box"} (step ${team.step + 1}) is a team, and ${TEAMS_OFF_WHY}: draw the flow with the person's agents, or turn teams on` : null;
-  };
+  /** @param {string} chainId */
+  const flowBoxChatOf = (chainId) => !!chatOf(chainId).meta?.flowBox;
 
   /**
    * The person's review decided (OA-D10): `on` — they go on, their line its result; `back` — a box it needs goes again
@@ -914,14 +1148,16 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
     return view(flow);
   }
 
-  // A team box's chat changed (teams beside say each change), and a box's sub-agent moved (it may have its seat now).
+  // An orchestrator box's linked thread chat changed (`turn` / `ask` / sub-agent events, or legacy `beside`), and a
+  // worker box's sub-agent moved (it may have its seat now).
   const offs = [
     events.subscribe?.("turns", (msg) => {
-      if (msg?.type === "beside" && teamChats.has(String(msg.id))) {
+      const chatId = msg?.type === "beside" ? String(msg.id || "") : (msg?.type === "turn" || msg?.type === "ask") ? String(msg.chainId || "") : "";
+      if (chatId && boxChats.has(chatId)) {
         try {
-          teamLook(String(msg.id));
+          chatLook(chatId);
         } catch (/** @type {any} */ e) {
-          log("warn", `flows: a team box could not be looked at (${e?.message || e})`);
+          log("warn", `flows: an orchestrator box could not be looked at (${e?.message || e})`);
         }
       }
       // A chat's turn let go of it: the flow it drove In place follows how it ended (OA4).
@@ -937,9 +1173,26 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
       const id = String(msg?.id || "");
       const ref = id ? subs.get(id) : null;
       const at = ref ? find(ref) : null;
-      if (!at || at.box.state !== "seat" || registry().get(id)?.waiting) return;
-      at.box.state = "working";
-      save(at.flow);
+      if (at && at.box.state === "seat" && !registry().get(id)?.waiting) {
+        at.box.state = "working";
+        save(at.flow);
+      }
+      const chain = String(msg?.chainId || "");
+      if (chain && boxChats.has(chain) && msg?.type !== "subagent-progress" && msg?.type !== "progress") {
+        if (!lookTimers.has(chain)) {
+          const t = setTimeout(() => {
+            lookTimers.delete(chain);
+            if (closedDown || !boxChats.has(chain)) return;
+            try {
+              chatLook(chain);
+            } catch (/** @type {any} */ e) {
+              log("warn", `flows: an orchestrator box could not be looked at after a worker moved (${e?.message || e})`);
+            }
+          }, LOOK_DEBOUNCE_MS);
+          if (typeof t?.unref === "function") t.unref();
+          lookTimers.set(chain, t);
+        }
+      }
     }),
   ];
 
@@ -971,9 +1224,9 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
     /** @param {string} chainId @param {string} id */
     get: (chainId, id) => view(flowIn(chainId, id)),
     /**
-     * How many uncommitted files a draft's worktree would leave in the chat's folder (OA5): its first team box that
+     * How many uncommitted files a draft's worktree would leave in the chat's folder (OA5): its first box that
      * writes starts a branch from the folder's last commit, so they stay there unless the person brings them.
-     * `uncommitted` null where there is nothing to say — no draft of the chat has a team box that writes, so git is not
+     * `uncommitted` null where there is nothing to say — no draft of the chat has a box that writes, so git is not
      * asked, or no worktree would be made; with `error`, why git could not tell, which the card says so the person may
      * ask again, or start knowing it is not known.
      * @param {string} chainId @returns {Promise<{ uncommitted: number | null, error?: string }>}
@@ -998,10 +1251,10 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
       return { id: at.box.id, name: at.box.name, state: at.box.state, result: at.box.result, past: at.box.past, verdict: at.box.verdict, run: at.box.run };
     },
     /**
-     * The person's agents and teams a flow's box may be, as the line ahead of a /flow message names them: no team while
-     * teams are off. @returns {Roster}
+     * The person's worker agents and orchestrators a flow's box may be, as the line ahead of a /flow message names them.
+     * @returns {Roster}
      */
-    roster: () => (teamsOn() ? roster() : { ...roster(), teams: [] }),
+    roster: () => roster(),
     /**
      * Whether the person's newest message asks the main agent for a flow (`/flow`, OA-D6): its words are the flow's, and
      * the main agent may draft one until their next message. The sessions service says it at each message of theirs.
@@ -1017,10 +1270,9 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
      */
     create(chainId, input, { drawn = "hand" } = {}) {
       if (teamChatOf(chainId)) throw refused(400, "a team's own chat draws no flow: draw it in its main chat");
+      if (flowBoxChatOf(chainId)) throw refused(400, "a flow box's own chat draws no flow: draw it in its main chat");
       const flow = flowOf(input, roster(), { id: newId(), chainId, at: now(), drawn });
       if (!flow.goal) throw refused(400, "say what the flow is for: its words head every box's ask");
-      const off = teamDrawnOff(flow);
-      if (off) throw refused(400, off);
       save(flow);
       return view(flow);
     },
@@ -1033,6 +1285,7 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
      */
     draftBy(chainId, input) {
       if (teamChatOf(chainId)) throw refused(400, "a team's own chat draws no flow: its main chat does");
+      if (flowBoxChatOf(chainId)) throw refused(400, "a flow box's own chat draws no flow: its main chat does");
       const ask = askOf(chainId);
       if (!ask) throw refused(409, "a flow is drawn only when the person asks for one with /flow, or presses Run as a flow: do the work as you would — where their message lays out steps in order, offer the button (action offer)");
       const r = roster();
@@ -1041,7 +1294,7 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
       const flow = flowOf({ title: input?.title, goal: ask.goal, steps: input?.steps, tell: keep ? keep.tell : true, bring: keep?.bring === true }, r, { id: keep?.id || newId(), chainId, at: keep?.at || now(), drawn: "agent" });
       // A second draft in the same ask keeps what the person picked on the first's boxes it names again.
       if (keep) keepPicks(flow.steps, input?.steps, keep);
-      const problem = checkFlow(flow, r, { teams: teamsOn() });
+      const problem = checkFlow(flow, r);
       if (problem) throw refused(400, problem);
       save(flow);
       archive().mergeMeta(chainId, { flowAsk: { ...ask, drafted: flow.id } });
@@ -1074,7 +1327,7 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
       const r = roster();
       const next = flowOf({ title: input?.title ?? flow.title, goal: flow.goal, steps: Array.isArray(input?.steps) ? input.steps : stepsInput(flow), tell: flow.tell }, r, { id: flow.id, chainId, at: flow.at, drawn: "agent" });
       if (Array.isArray(input?.steps)) keepPicks(next.steps, input.steps, flow);
-      const problem = checkFlow(next, r, { teams: teamsOn() });
+      const problem = checkFlow(next, r);
       if (problem) throw refused(400, problem);
       Object.assign(flow, { steps: next.steps, title: next.title });
       save(flow);
@@ -1082,7 +1335,7 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
     },
     /**
      * The chat's flows in words, the newest first, as the main agent's flow tool reads them: whether it may draft now,
-     * each flow, and the person's agents and teams.
+     * each flow, and the person's worker agents and orchestrators.
      * @param {string} chainId
      */
     read(chainId) {
@@ -1096,7 +1349,7 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
           ? flows.map((f) => `${flowText(f, r)}${f.drawn === "agent" && f.state === "draft" ? "\n(a draft of yours: you may change it until the person starts it)" : ""}${f.drives && (drivenLive(f) || f.state === "cut") ? '\n(you drive it in place: actions "box", "edit" and "stop" act on it)' : ""}`).join("\n\n")
           : "No flow stands in this chat.",
         "",
-        rosterWords(teamsOn() ? r : { ...r, teams: [] }, { teams: teamsOn() }),
+        rosterWords(r),
       ].join("\n");
     },
     /**
@@ -1120,11 +1373,11 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
       if (Array.isArray(input?.steps)) {
         if (flow.state === "draft") {
           const next = flowOf({ ...input, goal: input.goal ?? flow.goal, title: input.title ?? flow.title }, roster(), { id: flow.id, chainId, at: flow.at, drawn: flow.drawn });
-          const off = teamDrawnOff(next);
-          if (off) throw refused(400, off);
           Object.assign(flow, { steps: next.steps, goal: next.goal, title: next.title });
         } else {
-          const from = Math.max(0, stepAt(flow)) + 1;
+          // Every step passed while the flow holds (its driver's hold lets its boxes end, never the flow): all of them started.
+          const at = stepAt(flow);
+          const from = at < 0 ? flow.steps.length : at + 1;
           const kept = flow.steps.slice(0, from);
           // The steps whole, as the tool and the page send them: those that started first, each with its boxes. A list of
           // the steps to come alone would be read as no step to come at all (the hunt of 10-23).
@@ -1135,7 +1388,7 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
           const next = flowOf({ goal: flow.goal, steps: input.steps.slice(from) }, roster(), { id: flow.id, chainId, at: flow.at, taken: new Set(boxesOf({ steps: kept }).map((x) => x.box.id)), before }).steps;
           if (who.by === "agent") keepPicks(next, input.steps.slice(from), flow);
           const steps = [...kept, ...next];
-          const problem = checkFlow({ ...flow, steps }, roster(), { teams: teamsOn() });
+          const problem = checkFlow({ ...flow, steps }, roster(), { from });
           if (problem) throw refused(400, problem);
           flow.steps = steps;
           did(flow, who, "changed the steps to come");
@@ -1156,7 +1409,7 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
     start(chainId, id) {
       const flow = flowIn(chainId, id);
       if (flow.state !== "draft") throw refused(409, "the flow has started already");
-      const problem = checkFlow(flow, roster(), { teamChat: teamChatOf(chainId), teams: teamsOn() });
+      const problem = checkFlow(flow, roster(), { teamChat: teamChatOf(chainId) });
       if (problem) throw refused(400, problem);
       flow.state = "running";
       flow.startedAt = now();
@@ -1180,7 +1433,7 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
     async startInPlace(chainId, id) {
       const flow = flowIn(chainId, id);
       if (flow.state !== "draft") throw refused(409, "the flow has started already");
-      const problem = checkFlow(flow, roster(), { teamChat: teamChatOf(chainId), teams: teamsOn() });
+      const problem = checkFlow(flow, roster(), { teamChat: teamChatOf(chainId) });
       if (problem) throw refused(400, problem);
       /** @type {any} */
       let f = null;
@@ -1329,8 +1582,8 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
         if (box.kind === "review") throw refused(409, "your review has no run to stop: go on, send back, or stop the flow");
         if (!live(box)) throw refused(409, `${box.name} is not at work`);
         did(flow, who, `stopped ${box.name}`);
-        // A team box whose lead still starts has no run to stop yet: it stops once it has, or never starts.
-        if (box.kind === "team" && !box.run) /** @type {any} */ (box).stopping = true;
+        // An orchestrator box still starting has no run to stop yet: it stops once it has, or never starts.
+        if (isMeta(box) && !box.run) /** @type {any} */ (box).stopping = true;
         save(flow);
         stopRun(box);
         return view(flow);
@@ -1340,9 +1593,11 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
         did(flow, who, `skipped ${box.name}`);
         if (live(box)) {
           /** @type {any} */ (box).skipping = true;
+          const cid = chatRunOf(box);
+          if (cid) boxChats.delete(cid);
           save(flow);
           stopRun(box);
-          if (box.kind !== "agent" || !box.run) boxEnds(flow, box, "skipped", "");
+          if (!box.run?.sub) boxEnds(flow, box, "skipped", "");
           return view(flow);
         }
         Object.assign(box, { state: "skipped", error: null, endedAt: now() });
@@ -1364,22 +1619,24 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
         return view(flow);
       }
       if (act === "hand-on") {
-        if (box.kind !== "team" || box.state !== "asking" || !box.result) throw refused(409, `${box.name} has no reply to hand on`);
+        if ((!isMeta(box) && !chatRunOf(box)) || box.state !== "asking" || !box.result) throw refused(409, `${box.name} has no reply to hand on`);
         /** @type {any} */ (box).handOn = true;
         Object.assign(box, { state: "done", error: null, endedAt: now() });
         did(flow, who, `handed on ${box.name}'s reply, question and all`);
-        if (box.run?.team) teamChats.delete(box.run.team);
+        const cid = chatRunOf(box);
+        if (cid) boxChats.delete(cid);
         save(flow);
         advance(flow);
         return view(flow);
       }
       if (act === "take") {
-        if (box.kind !== "team" || box.state !== "done" || !box.run?.team) throw refused(409, `${box.name} is no team box that is done`);
+        const cid = chatRunOf(box);
+        if ((!isMeta(box) && !cid) || box.state !== "done" || !cid) throw refused(409, `${box.name} is no orchestrator box that is done`);
         if (flow.steps.slice(step + 1).some((s) => s.boxes.some((b) => b.state !== "waits"))) throw refused(409, "the step after it has started: it was handed the reply it ended on");
         /** @type {any} */
         let f = null;
         try {
-          f = sessions.besideFacts(box.run.team);
+          f = sessions.besideFacts(cid);
         } catch {
           throw refused(409, `${possessive(box.name)} chat is gone: it has no reply to hand on`);
         }
@@ -1404,7 +1661,7 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
       return view(flow);
     },
     /**
-     * Go on with a flow a restart stopped (FL-D19): its team boxes go on from where they were cut, its cut agent boxes
+     * Go on with a flow a restart stopped (FL-D19): its orchestrator boxes go on from where they were cut, its cut agent boxes
      * start again; done boxes stay done. The person's one press.
      * @param {string} chainId @param {string} id
      */
@@ -1461,15 +1718,34 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
     },
     /**
      * A flow deleted from the Agents tab (the owner's ask of 10-23): taken off the chat's list as Remove takes it, and
-     * what it ran with it — its boxes' threads, each run they had, and its teams' chats. Its worktree and branch stay:
+     * what it ran with it — its boxes' threads, each run they had, and its boxes' chats. Its worktree and branch stay:
      * nothing of them is deleted. Refused, as Remove is, until it ended. A thread or a chat that will not go stays, and
-     * the log says why. → how many threads and team chats went.
-     * @param {string} chainId @param {string} id @returns {Promise<{ ok: true, threads: number, teams: number }>}
+     * the log says why. → how many threads and box chats went.
+     * @param {string} chainId @param {string} id @returns {Promise<{ ok: true, threads: number, chats: number }>}
      */
     async removeAll(chainId, id) {
       const flow = flowIn(chainId, id);
       const subIds = [...new Set(boxesOf(flow).flatMap((x) => [x.box.run?.sub, ...(x.box.ran || [])]).filter((s) => typeof s === "string"))];
-      const chats = /** @type {any[]} */ (besides()?.list(chainId) || []).filter((r) => r.flow?.id === id).map((r) => String(r.id));
+      const boxThreadIds = new Set(boxesOf(flow).map((x) => x.box.run?.thread).filter((s) => typeof s === "string"));
+      try {
+        const a = archive();
+        for (const tid of a.threadsOf?.(chainId)?.started || []) {
+          const fb = a.metaOf ? a.metaOf(tid, ["flowBox"])?.flowBox : a.getChain(tid)?.meta?.flowBox;
+          if (fb?.id === id) boxThreadIds.add(String(tid));
+        }
+        // An older flow's team box (before teams became orchestrators): its chat beside the main chat, marked with it.
+        for (const tid of a.besideOf?.(chainId) || []) {
+          const b = a.metaOf ? a.metaOf(tid, ["beside"])?.beside : a.getChain(tid)?.meta?.beside;
+          if (b?.flow?.id === id) boxThreadIds.add(String(tid));
+        }
+      } catch {}
+      for (const tid of boxThreadIds) {
+        try {
+          if (sessions.besideFacts(tid)?.busy) throw refused(409, "an orchestrator chat of this flow is at work: stop it first");
+        } catch (/** @type {any} */ e) {
+          if (e?.status === 409) throw e;
+        }
+      }
       api.remove(chainId, id);
       let threads = 0;
       for (const sub of subIds) {
@@ -1477,17 +1753,18 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
         if (out?.ok) threads += 1;
         else if (out && out.status !== 404) log("warn", `flows: ${id}'s thread ${sub} stays (${out.error})`);
       }
-      let teams = 0;
-      for (const chat of chats) {
+      let chats = 0;
+      for (const tid of boxThreadIds) {
+        if (!remove) continue;
         try {
-          await besides().drop(chat, { flow: true });
-          teams += 1;
+          await remove(tid);
+          chats += 1;
         } catch (/** @type {any} */ e) {
-          log("warn", `flows: ${id}'s team chat ${chat} stays (${e?.message || e})`);
+          log("warn", `flows: ${id}'s orchestrator chat ${tid} stays (${e?.message || e})`);
         }
       }
-      log("info", `flows: ${id} deleted from ${chainId}, with ${threads} threads and ${teams} team chats`);
-      return { ok: true, threads, teams };
+      log("info", `flows: ${id} deleted from ${chainId}, with ${threads} sub-agent threads and ${chats} box chats`);
+      return { ok: true, threads, chats };
     },
     /**
      * A drawn flow kept to start again (F6): its steps and boxes — each box's needs, each step's why — without its words.
@@ -1525,7 +1802,7 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
             if (live(box) && box.kind !== "review") {
               Object.assign(box, { state: "cut", error: "Filament restarted while it worked", endedAt: now() });
               cut.push(box.name);
-              if (box.kind === "team" && !box.run) adopt(flow, box);
+              if (isMeta(box) && !box.run) adopt(flow, box);
             }
           if (!cut.length && (flow.state === "holds" || boxesOf(flow).some((x) => x.box.kind === "review" && x.box.state === "asking"))) {
             if (flow.drives) tellRestart(flow, []);
@@ -1572,6 +1849,8 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
     /** Filament stops: nothing more is heard, and no flow moves on. */
     close() {
       closedDown = true;
+      for (const t of lookTimers.values()) clearTimeout(t);
+      lookTimers.clear();
       for (const off of offs) off?.();
     },
   };

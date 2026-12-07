@@ -5,7 +5,7 @@
 // its start nor stopped for size (HarnessV3-Launch LD-D6), and what waits for the session's next turn waits for one a
 // model reads. `/status`, `/cost` and `/help` are not here: which chat answers them hangs on the route, so each caller
 // reads them as it can (parseStatusCommand).
-import { parseCompactCommand, parseGoalCommand, parseSettingsCommand, parseTeamCommand, parseGraphCommand, parseAutofitCommand, parseSubagentCommand } from "./parse.js";
+import { parseCompactCommand, parseGoalCommand, parseSettingsCommand, parseGraphCommand, parseAutofitCommand, parseSubagentCommand } from "./parse.js";
 import { memCommandHead } from "./mem.js";
 
 /**
@@ -15,7 +15,6 @@ import { memCommandHead } from "./mem.js";
  *   | { kind: "goal", cmd: NonNullable<ReturnType<typeof parseGoalCommand>> }
  *   | { kind: "subagent", cmd: NonNullable<ReturnType<typeof parseSubagentCommand>> }
  *   | { kind: "settings", cmd: NonNullable<ReturnType<typeof parseSettingsCommand>> }
- *   | { kind: "team", cmd: NonNullable<ReturnType<typeof parseTeamCommand>> }
  *   | { kind: "graph", cmd: NonNullable<ReturnType<typeof parseGraphCommand>> }} ChatCommand
  */
 
@@ -43,8 +42,6 @@ export function chatCommandOf(text, { memory, situated }) {
   if (subagent) return { kind: "subagent", cmd: subagent };
   const settings = parseSettingsCommand(text);
   if (settings) return { kind: "settings", cmd: settings };
-  const team = parseTeamCommand(text);
-  if (team) return { kind: "team", cmd: team };
   const graph = parseGraphCommand(text);
   if (graph) return { kind: "graph", cmd: graph };
   return null;

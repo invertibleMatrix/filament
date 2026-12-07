@@ -16,17 +16,15 @@ import { taskFolders } from "../src/adapters/git/changes.js";
 import { createGraphNotes } from "../src/app/agent/graph-notes.js";
 import { createGraphRunner } from "../src/app/agent/graph-runner.js";
 import { PROMPT, PROMPT_VERSION, TOOL_TEXT } from "../src/app/agent/prompt.js";
-import { CODER_TASKS_TOOL, LEAD_TASKS_TOOL, TASKS_TOOL } from "../src/app/agent/tools.js";
+import { CODER_TASKS_TOOL, TASKS_TOOL } from "../src/app/agent/tools.js";
 import { CODER_GRAPH_TEXT } from "../src/app/agent-context.js";
 import { applyPlan, applyTasks, changedText, checkpointKept, restartCut, showText, spanClosed, spanOpened, turnBegun, whereText } from "../src/core/task-graph.js";
 import { createTaskNotes } from "../src/services/task-notes.js";
-import { MEMBERS as LED } from "./helpers/roster.js";
 import { until } from "./helpers/wait.js";
 
 const T0 = Date.UTC(2026, 9, 25, 14, 0);
-const AGENT = { crew: /** @type {const} */ ("agent") };
 /** @param {number} [at] */
-const at = (at = T0) => ({ at, crew: /** @type {const} */ ("agent") });
+const at = (at = T0) => ({ at });
 /** @param {any} r @returns {any} */
 const ok = (r) => (assert.ok(r.ok, JSON.stringify(r)), r);
 /** @param {any} r @returns {string} */
@@ -139,14 +137,12 @@ describe("a done proves its done-when (cases 9–10)", () => {
 
   // (fails before: yes — the tools said nothing of evidence)
   test("every planner's tool has evidence on done, in its field and its words; the graph's words say it; version 48", () => {
-    for (const tool of [TASKS_TOOL, CODER_TASKS_TOOL, LEAD_TASKS_TOOL]) assert.match(String(/** @type {any} */ (tool.input_schema.properties).evidence?.description), /^done: what shows its acceptance holds/, tool.description.slice(0, 40));
-    // A lead's actions are said at its action field (version 140, x96).
-    for (const words of [TOOL_TEXT.tasks, TOOL_TEXT.tasksReads, TOOL_TEXT.leadActions]) assert.ok(words.includes("and evidence where the task has acceptance and no check: what shows that holds"), words.slice(0, 60));
-    assert.equal(/** @type {any} */ (LEAD_TASKS_TOOL.input_schema.properties.action).description, TOOL_TEXT.leadActions);
+    for (const tool of [TASKS_TOOL, CODER_TASKS_TOOL]) assert.match(String(/** @type {any} */ (tool.input_schema.properties).evidence?.description), /^done: what shows its acceptance holds/, tool.description.slice(0, 40));
+    assert.ok(TOOL_TEXT.tasks.includes("and evidence where the task has acceptance and no check: what shows that holds"), TOOL_TEXT.tasks.slice(0, 60));
     // A coding agent's actions are said at its action field (the owner's tool plan of 11-08).
     assert.ok(String(/** @type {any} */ (CODER_TASKS_TOOL.input_schema.properties.action).description).includes("done: a finished task, with summary, and evidence where it has acceptance and no check."));
     assert.ok(PROMPT.graph.includes("with evidence where it has acceptance and no check") && CODER_GRAPH_TEXT.includes("with evidence where it has acceptance and no check"));
-    assert.equal(PROMPT_VERSION, 140);
+    assert.equal(PROMPT_VERSION, 141);
   });
 });
 
@@ -165,7 +161,7 @@ describe("an add that leaves a straight line, and a writer with no done-when (ca
   });
 
   // (fails before: no — held: any other shape says what it said)
-  test("two tasks, a fork, a task beside the line: no line; a long one is cut; a lead hears no checklist", () => {
+  test("two tasks, a fork, a task beside the line: no line; a long one is cut", () => {
     assert.ok(!ok(applyTasks(null, { action: "add", goal: "G", tasks: [{ id: "t1", name: "A" }, { id: "t2", name: "B", needs: ["t1"] }] }, at())).text.includes("straight line"));
     const fork = ok(applyTasks(null, { action: "add", goal: "G", tasks: [{ id: "t1", name: "A" }, { id: "t2", name: "B", needs: ["t1"] }, { id: "t3", name: "C", needs: ["t1"] }] }, at()));
     assert.ok(!fork.text.includes("straight line") && !fork.graph.told, fork.text);
@@ -173,9 +169,6 @@ describe("an add that leaves a straight line, and a writer with no done-when (ca
     assert.ok(!beside.text.includes("straight line"), beside.text);
     const long = ok(applyTasks(null, { action: "add", goal: "G", tasks: Array.from({ length: 7 }, (_, k) => ({ id: `t${k + 1}`, name: `S${k + 1}`, ...(k ? { needs: [`t${k}`] } : {}) })) }, at()));
     assert.ok(long.text.includes(" t1 → t2 → t3 → … → t7 (7 tasks) is one straight line."), long.text);
-    const BRIEF = { goal: "Done", steps: ["Do it"], acceptance: "it passes" };
-    const lead = ok(applyTasks(null, { action: "add", goal: "G", tasks: [{ id: "t1", name: "A", by: "scout", ...BRIEF }, { id: "t2", name: "B", needs: ["t1"], by: "builder", writes: ["a.js"], ...BRIEF }, { id: "t3", name: "C", needs: ["t2"], by: "builder", writes: ["b.js"], ...BRIEF }] }, { at: T0, crew: LED }));
-    assert.ok(lead.text.endsWith(LINE), lead.text);
   });
 
   // (fails before: yes — a task that wrote files and said nothing that shows it done was taken in silence)
@@ -200,9 +193,9 @@ describe("where you are says a task gone a few turns with no checkpoint (case 13
     const g = walk([ADD, { action: "start", ids: ["t1"] }]);
     const two = turns(g, 2);
     assert.equal(taskOf(two, "t1").quiet, 2);
-    assert.ok(!String(whereText(two, AGENT)).includes("turns with no checkpoint"));
+    assert.ok(!String(whereText(two)).includes("turns with no checkpoint"));
     const three = turns(g, 3);
-    const where = String(whereText(three, AGENT));
+    const where = String(whereText(three));
     assert.ok(where.includes(`- On it: t1 "Find the bug" — running, since`), where);
     assert.ok(where.includes(`\n${QUIET}\n`), where);
     assert.equal("quiet" in taskOf(three, "s1"), false, "a sub-agent's task is its sub-agent's");
@@ -212,23 +205,23 @@ describe("where you are says a task gone a few turns with no checkpoint (case 13
     const paused = ok(applyTasks(three, { action: "pause", id: "t1", checkpoint: "where it stands" }, at(T0 + 9 * 60_000))).graph;
     assert.equal(taskOf(paused, "t1").quiet, undefined);
     const back = turns(ok(applyTasks(paused, { action: "start", ids: ["t1"] }, at(T0 + 10 * 60_000))).graph, 3);
-    assert.ok(String(whereText(back, AGENT)).includes("  t1 has run 3 turns since its last checkpoint — keep one"), "since the one it has");
+    assert.ok(String(whereText(back)).includes("  t1 has run 3 turns since its last checkpoint — keep one"), "since the one it has");
     assert.equal(turnBegun(walk([ADD])), null, "nothing of the agent's own runs");
   });
 
   // (fails before: yes — the runner had no turn's begin)
   test("the runner: each begin counts, kept with the session; a keep behind the task counts afresh", () => {
     const r = rig();
-    ok(r.runner.apply("c1", ADD, AGENT));
-    ok(r.runner.apply("c1", { action: "start", ids: ["t1"] }, AGENT));
-    r.runner.begin("c1", "agent");
-    r.runner.begin("c1", "agent");
-    const third = String(r.runner.begin("c1", "agent"));
+    ok(r.runner.apply("c1", ADD));
+    ok(r.runner.apply("c1", { action: "start", ids: ["t1"] }));
+    r.runner.begin("c1");
+    r.runner.begin("c1");
+    const third = String(r.runner.begin("c1"));
     assert.ok(third.includes(QUIET), third);
     assert.equal(taskOf(r.graph(), "t1").quiet, 3, "kept");
-    ok(r.runner.apply("c1", { action: "keep", id: "t1", title: "Where it stands", text: "Read parse.js to line 80." }, AGENT));
+    ok(r.runner.apply("c1", { action: "keep", id: "t1", title: "Where it stands", text: "Read parse.js to line 80." }));
     assert.equal(taskOf(r.graph(), "t1").quiet, undefined);
-    assert.ok(!String(r.runner.where("c1", "agent")).includes("no checkpoint"));
+    assert.ok(!String(r.runner.where("c1")).includes("no checkpoint"));
   });
 });
 
@@ -252,7 +245,7 @@ describe("what the folder changed while a task ran, from git (case 11)", () => {
     const dir = repo();
     const refsBefore = git(dir, "for-each-ref");
     const r = rig({ folders: taskFolders });
-    const o = { ...AGENT, cwd: dir };
+    const o = { cwd: dir };
     ok(r.runner.apply("c1", { action: "add", goal: "Fix the parser", tasks: [{ id: "t1", name: "Fix it", writes: ["src/a.js"], acceptance: "a.js parses" }] }, o));
     const started = ok(r.runner.apply("c1", { action: "start", ids: ["t1"] }, o));
     assert.equal(started.more, undefined, "a start says nothing more");
@@ -280,7 +273,7 @@ describe("what the folder changed while a task ran, from git (case 11)", () => {
     commitAt(other, T0 - 86_400_000, "upstream.js", "upstream, a day before the task");
     commitAt(other, T0 + 1_800_000, "meanwhile.js", "upstream, as the task ran");
     const r = rig({ folders: taskFolders });
-    const o = { ...AGENT, cwd: dir };
+    const o = { cwd: dir };
     ok(r.runner.apply("c1", { action: "add", goal: "G", tasks: [{ id: "t1", name: "Fix it", writes: ["src/a.js"], acceptance: "a.js parses" }] }, o));
     ok(r.runner.apply("c1", { action: "start", ids: ["t1"] }, o));
     await until(() => taskOf(r.graph(), "t1").base, "t1's base snapshotted");
@@ -310,7 +303,7 @@ describe("what the folder changed while a task ran, from git (case 11)", () => {
       git(dir, "checkout", "-qb", "feature");
       const other = worktreeOn(dir, main);
       const r = rig({ folders: taskFolders });
-      const o = { ...AGENT, cwd: dir };
+      const o = { cwd: dir };
       ok(r.runner.apply("c1", { action: "add", goal: "G", tasks: [{ id: "t1", name: "Fix it", writes: ["src/a.js"], acceptance: "a.js parses" }] }, o));
       ok(r.runner.apply("c1", { action: "start", ids: ["t1"] }, o));
       await until(() => taskOf(r.graph(), "t1").base, "t1's base snapshotted");
@@ -371,7 +364,7 @@ describe("what the folder changed while a task ran, from git (case 11)", () => {
     git(other, "add", "-A");
     dated(other, T0 + 1_800_000, "commit", "-qm", "upstream, as the task ran");
     const r = rig({ folders: taskFolders });
-    const o = { ...AGENT, cwd: dir };
+    const o = { cwd: dir };
     ok(r.runner.apply("c1", { action: "add", goal: "G", tasks: [{ id: "t1", name: "Fix it", writes: ["src/a.js"], acceptance: "a.js parses" }] }, o));
     ok(r.runner.apply("c1", { action: "start", ids: ["t1"] }, o));
     await until(() => taskOf(r.graph(), "t1").base, "t1's base snapshotted");
@@ -400,7 +393,7 @@ describe("what the folder changed while a task ran, from git (case 11)", () => {
     git(other, "add", "-A");
     dated(other, T0 + 1_800_000, "commit", "-qm", "upstream, as the task ran: thirty files under src");
     const r = rig({ folders: taskFolders });
-    const o = { ...AGENT, cwd: dir };
+    const o = { cwd: dir };
     ok(r.runner.apply("c1", { action: "add", goal: "G", tasks: [{ id: "t1", name: "Fix it", writes: ["src/**"], acceptance: "a.js parses" }] }, o));
     ok(r.runner.apply("c1", { action: "start", ids: ["t1"] }, o));
     await until(() => taskOf(r.graph(), "t1").base, "t1's base snapshotted");
@@ -437,7 +430,7 @@ describe("what the folder changed while a task ran, from git (case 11)", () => {
     commitAt(dir, T0 - 86_400_000, "before.js", "the branch's tip, a day before the task");
     const first = git(dir, "rev-parse", "HEAD");
     const r = rig({ folders: taskFolders });
-    const o = { ...AGENT, cwd: dir };
+    const o = { cwd: dir };
     ok(r.runner.apply("c1", { action: "add", goal: "G", tasks: [{ id: "t1", name: "Fix it", writes: ["src/a.js"], acceptance: "a.js parses" }] }, o));
     ok(r.runner.apply("c1", { action: "start", ids: ["t1"] }, o));
     await until(() => taskOf(r.graph(), "t1").base, "t1's base snapshotted");
@@ -462,7 +455,7 @@ describe("what the folder changed while a task ran, from git (case 11)", () => {
       git(dir, "checkout", "-qb", "feature");
       const other = worktreeOn(dir, main);
       const r = rig({ folders: taskFolders });
-      const o = { ...AGENT, cwd: dir };
+      const o = { cwd: dir };
       ok(r.runner.apply("c1", { action: "add", goal: "G", tasks: [{ id: "t1", name: "Fix it", writes: ["src/a.js"], acceptance: "a.js parses" }] }, o));
       ok(r.runner.apply("c1", { action: "start", ids: ["t1"] }, o));
       await until(() => taskOf(r.graph(), "t1").base, "t1's base snapshotted");
@@ -499,7 +492,7 @@ describe("what the folder changed while a task ran, from git (case 11)", () => {
     commitAt(dir, T0 - 86_400_000, "tip.js", "the branch's tip, a day before the task");
     const first = git(dir, "rev-parse", "HEAD");
     const r = rig({ folders: taskFolders });
-    const o = { ...AGENT, cwd: dir };
+    const o = { cwd: dir };
     ok(r.runner.apply("c1", { action: "add", goal: "G", tasks: [{ id: "t1", name: "Fix it", writes: ["src/a.js"], acceptance: "a.js parses" }] }, o));
     ok(r.runner.apply("c1", { action: "start", ids: ["t1"] }, o));
     await until(() => taskOf(r.graph(), "t1").base, "t1's base snapshotted");
@@ -523,7 +516,7 @@ describe("what the folder changed while a task ran, from git (case 11)", () => {
     git(dir, "checkout", "-qb", "feature");
     const other = worktreeOn(dir, main);
     const r = rig({ folders: taskFolders });
-    const o = { ...AGENT, cwd: dir };
+    const o = { cwd: dir };
     ok(r.runner.apply("c1", { action: "add", goal: "G", tasks: [{ id: "t1", name: "Fix it", writes: ["src/a.js"], acceptance: "a.js parses" }] }, o));
     ok(r.runner.apply("c1", { action: "start", ids: ["t1"] }, o));
     await until(() => taskOf(r.graph(), "t1").base, "t1's base snapshotted");
@@ -548,7 +541,7 @@ describe("what the folder changed while a task ran, from git (case 11)", () => {
     git(dir, "checkout", "-q", "--detach");
     const other = worktreeOn(dir, main);
     const r = rig({ folders: taskFolders });
-    const o = { ...AGENT, cwd: dir };
+    const o = { cwd: dir };
     ok(r.runner.apply("c1", { action: "add", goal: "G", tasks: [{ id: "t1", name: "Fix it", writes: ["src/a.js"], acceptance: "a.js parses" }] }, o));
     ok(r.runner.apply("c1", { action: "start", ids: ["t1"] }, o));
     await until(() => taskOf(r.graph(), "t1").base, "t1's base snapshotted");
@@ -572,7 +565,7 @@ describe("what the folder changed while a task ran, from git (case 11)", () => {
     git(origin, "clone", "-q", origin, dir);
     const first = git(dir, "rev-parse", "HEAD");
     const r = rig({ folders: taskFolders });
-    const o = { ...AGENT, cwd: dir };
+    const o = { cwd: dir };
     ok(r.runner.apply("c1", { action: "add", goal: "G", tasks: [{ id: "t1", name: "Fix it", writes: ["src/a.js"], acceptance: "a.js parses" }] }, o));
     ok(r.runner.apply("c1", { action: "start", ids: ["t1"] }, o));
     await until(() => taskOf(r.graph(), "t1").base, "t1's base snapshotted");
@@ -597,7 +590,7 @@ describe("what the folder changed while a task ran, from git (case 11)", () => {
     const folder = worktreeOn(dir, "feature");
     const first = git(folder, "rev-parse", "HEAD");
     const r = rig({ folders: taskFolders });
-    const o = { ...AGENT, cwd: folder };
+    const o = { cwd: folder };
     ok(r.runner.apply("c1", { action: "add", goal: "G", tasks: [{ id: "t1", name: "Fix it", writes: ["src/a.js"], acceptance: "a.js parses" }] }, o));
     ok(r.runner.apply("c1", { action: "start", ids: ["t1"] }, o));
     await until(() => taskOf(r.graph(), "t1").base, "t1's base snapshotted");
@@ -635,7 +628,7 @@ describe("what the folder changed while a task ran, from git (case 11)", () => {
   test("a pause closes its span and a start opens another: what changed while it was paused is not its", async () => {
     const dir = repo();
     const r = rig({ folders: taskFolders });
-    const o = { ...AGENT, cwd: dir };
+    const o = { cwd: dir };
     ok(r.runner.apply("c1", { action: "add", goal: "G", tasks: [{ id: "t2", name: "B", writes: ["b*.js"], acceptance: "b loads" }] }, o));
     ok(r.runner.apply("c1", { action: "start", ids: ["t2"] }, o));
     await until(() => taskOf(r.graph(), "t2").base, "t2's base snapshotted");
@@ -660,7 +653,7 @@ describe("what the folder changed while a task ran, from git (case 11)", () => {
     const read = counted();
     const check = gated();
     const r = rig({ folders: read.folders, checks: check.wait });
-    const o = { ...AGENT, cwd: dir };
+    const o = { cwd: dir };
     ok(r.runner.apply("c1", { action: "add", goal: "G", tasks: [{ id: "t1", name: "Fix it", writes: ["a*.js"], check: ["npm test"] }] }, o));
     ok(r.runner.apply("c1", { action: "start", ids: ["t1"] }, o));
     await until(() => taskOf(r.graph(), "t1").base, "t1's base snapshotted");
@@ -704,7 +697,7 @@ describe("what the folder changed while a task ran, from git (case 11)", () => {
     const read = counted();
     const check = gated();
     const r = rig({ folders: read.folders, checks: check.wait });
-    const o = { ...AGENT, cwd: dir };
+    const o = { cwd: dir };
     ok(r.runner.apply("c1", { action: "add", goal: "G", tasks: [{ id: "t1", name: "Fix it", writes: ["a*.js"], check: ["npm test"] }] }, o));
     ok(r.runner.apply("c1", { action: "start", ids: ["t1"] }, o));
     await until(() => taskOf(r.graph(), "t1").base, "t1's base snapshotted");
@@ -729,7 +722,7 @@ describe("what the folder changed while a task ran, from git (case 11)", () => {
   test("a step runs as its sub-tasks do: no span of its own, and its last sub-task's done says only its own", async () => {
     const dir = repo();
     const r = rig({ folders: taskFolders });
-    const o = { ...AGENT, cwd: dir };
+    const o = { cwd: dir };
     ok(r.runner.apply("c1", { action: "add", goal: "G", tasks: [{ id: "s", name: "Step", writes: ["src/**"] }, { id: "k", name: "K", under: "s", writes: ["k.js"], acceptance: "k loads" }] }, o));
     ok(r.runner.apply("c1", { action: "start", ids: ["k"] }, o));
     await until(() => taskOf(r.graph(), "k").base, "k's base snapshotted");
@@ -746,7 +739,7 @@ describe("what the folder changed while a task ran, from git (case 11)", () => {
   test("a step freed by dropping its sub-tasks is the planner's own again: its start opens a span, its done says what changed", async () => {
     const dir = repo();
     const r = rig({ folders: taskFolders });
-    const o = { ...AGENT, cwd: dir };
+    const o = { cwd: dir };
     ok(r.runner.apply("c1", { action: "add", goal: "G", tasks: [{ id: "s", name: "Step", writes: ["s.js"] }, { id: "k", name: "K", under: "s" }] }, o));
     ok(r.runner.apply("c1", { action: "drop", ids: ["k"], reason: "s does it whole" }, o));
     ok(r.runner.apply("c1", { action: "start", ids: ["s"] }, o));
@@ -760,7 +753,7 @@ describe("what the folder changed while a task ran, from git (case 11)", () => {
   test("a running task of the planner's own that takes sub-tasks closes its span, what changed so far kept on it", async () => {
     const dir = repo();
     const r = rig({ folders: taskFolders });
-    const o = { ...AGENT, cwd: dir };
+    const o = { cwd: dir };
     ok(r.runner.apply("c1", { action: "add", goal: "G", tasks: [{ id: "t", name: "T" }] }, o));
     ok(r.runner.apply("c1", { action: "start", ids: ["t"] }, o));
     await until(() => taskOf(r.graph(), "t").base, "t's base snapshotted");
@@ -774,7 +767,7 @@ describe("what the folder changed while a task ran, from git (case 11)", () => {
   test("a folder that is no repository: nothing kept, nothing said; a runner that reads no folders, none at all", async () => {
     const dir = tempDir("plain");
     const r = rig({ folders: taskFolders });
-    const o = { ...AGENT, cwd: dir };
+    const o = { cwd: dir };
     ok(r.runner.apply("c1", { action: "add", goal: "G", tasks: [{ id: "t1", name: "A", writes: ["a.js"], acceptance: "a loads" }] }, o));
     ok(r.runner.apply("c1", { action: "start", ids: ["t1"] }, o));
     writeFileSync(join(dir, "a.js"), "1\n");
@@ -819,12 +812,12 @@ function rig({ folders = null, checks = null } = {}) {
     },
     openGraphs: () => [],
   };
-  const runner = createGraphRunner({ archive, registry: /** @type {any} */ (registry), events: { publish: () => {} }, crew: () => "agent", log: () => {}, now: () => T0, notes, folders });
+  const runner = createGraphRunner({ archive, registry: /** @type {any} */ (registry), events: { publish: () => {} }, log: () => {}, now: () => T0, notes, folders });
   return { runner, graph: () => chains.get("c1").meta.graph };
 }
 
 // The whole graph's words name nothing new of these: what changed is one task's, read with show and an id.
 test("the whole graph's words are as they were", () => {
   const g = walk([{ action: "add", goal: "G", tasks: [{ id: "t1", name: "A" }] }, { action: "start", ids: ["t1"] }]);
-  assert.ok(!showText(turnBegun(g) || g, "agent").includes("quiet"));
+  assert.ok(!showText(turnBegun(g) || g).includes("quiet"));
 });

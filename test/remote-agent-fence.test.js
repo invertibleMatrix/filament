@@ -372,8 +372,9 @@ describe("another machine's agents' fence", () => {
   });
 
   // (fails before: yes — a fork or a team's chat of theirs carried no device and the team's ran with memory on; a chat
-  // that names theirs its parent made its folder one of the person's)
-  test("a chat made from another machine's agents' chat is theirs: a fork, a team's chat beside it, one naming it its parent — memory off, and never one of the person's folders", async () => {
+  // that names theirs its parent made its folder one of the person's. A thread its agent starts stands where a team's
+  // chat stood, since Teams went: the plan's p8)
+  test("a chat made from another machine's agents' chat is theirs: a fork, a thread it starts, one naming it its parent — memory off, and never one of the person's folders", async () => {
     const archive = /** @type {any} */ (there.app).memory.archive;
     const forked = await there.api(`${S(theirs)}/fork`, { method: "POST", body: { atTurn: 1 } });
     const f = await forked.json();
@@ -381,14 +382,14 @@ describe("another machine's agents' fence", () => {
     assert.equal(archive.metaOf(String(f.chainId), ["agentDevice"])?.agentDevice, deviceId, "the fork is theirs");
     const beside = join(base, "beside");
     mkdirSync(beside, { recursive: true });
-    const team = /** @type {any} */ (there.app).sessions.create({ cwd: beside, model: "m-1", kind: "team", beside: theirs, settings: { engine: { mode: "team", team: "builders" } } });
-    assert.equal(archive.metaOf(team.id, ["agentDevice"])?.agentDevice, deviceId, "the team's chat is theirs");
+    const thread = /** @type {any} */ (there.app).sessions.create({ cwd: beside, model: "m-1", thread: theirs });
+    assert.equal(archive.metaOf(thread.id, ["agentDevice"])?.agentDevice, deviceId, "the thread is theirs");
     // (fails before: yes — the chat kept the device alone, and a device minted again took the caller's name with it)
     const from = archive.metaOf(String(theirs), ["agentFrom"])?.agentFrom;
     assert.equal(typeof from === "string" && from.length > 0, true, "their chat keeps the name of the machine whose agents they are");
-    for (const id of [String(f.chainId), team.id]) assert.equal(archive.metaOf(id, ["agentFrom"])?.agentFrom, from, "and a chat made from it keeps it too");
-    const t = await settingsOf(team.id);
-    assert.deepEqual([t.flat["memory.enabled"], t.flat["memory.tools"]], [false, false], "the team's chat runs with memory off");
+    for (const id of [String(f.chainId), thread.id]) assert.equal(archive.metaOf(id, ["agentFrom"])?.agentFrom, from, "and a chat made from it keeps it too");
+    const t = await settingsOf(thread.id);
+    assert.deepEqual([t.flat["memory.enabled"], t.flat["memory.tools"]], [false, false], "the thread runs with memory off");
     // One whose own meta says nothing — a chat that names theirs its parent — counts none of its folders as the person's.
     const kid = join(base, "kid");
     mkdirSync(kid, { recursive: true });

@@ -16,7 +16,7 @@ import { h } from "../../lib/dom.js";
 import { dialog, menu } from "../lib/ui.js";
 import { api as apiDefault } from "../lib/api.js";
 import { kids } from "../widgets/kit.js";
-import { listWords } from "../lib/team.js";
+import { listWords } from "../lib/agent-words.js";
 import { leaf } from "../lib/apply-words.js";
 import { createModelSelect } from "../composer/model.js";
 import { prettyModel } from "../lib/families.js";

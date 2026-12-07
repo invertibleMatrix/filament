@@ -384,7 +384,7 @@ describe("the left bar's desk (sidebar.js, pinned in the source)", () => {
     assert.match(bar, /onConfigMoved\(\(\) => \{\n\s+if \(\[\.\.\.hiddenMachines\(\)\]\.sort\(\)\.join\(" "\) !== hiddenDrawn\) hiddenMoved\(\);/);
     assert.doesNotMatch(bar, /machinesHidden/, "no list of its own");
     const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
-    assert.equal(app.match(/teamsSwitched\(\);\s*configMoved\(\);/g)?.length, 2, "each read of /api/state tells what hears the configuration");
+    assert.equal(app.match(/state\.config = st\.config \|\| \{\};[\s\S]{0,120}?configMoved\(\);/g)?.length, 2, "each read of /api/state tells what hears the configuration");
     // (fails before: yes — x98's second read: Auto counted a machine left out as idle, and named it nowhere) Run on reads
     // every machine, whatever the bar shows; Ctrl+K searches those it lists.
     assert.match(app, /return new Map\(sidebar\.deskEvery\(\)\.map\(\(m\) => \[m\.id, m\.rows\.works\.length\]\)\);/);

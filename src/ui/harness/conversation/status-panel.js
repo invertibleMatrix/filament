@@ -19,8 +19,8 @@
 // absent, never faked. The agent's tasks are the ones Claude runs beside its work — its sub-agents, its shells — while
 // they run, a turn or none (HarnessV4_Tasks U1; lib/agent-tasks.js): the chat looks idle while a background one works
 // on, and this is where it shows. The session's sub-agents stay listed after they end (the registry keeps them), so
-// the panel is where a finished one's conversation is opened again. A team's workers are the Team tab's: neither
-// lists them nor opens over the conversation as one starts (HarnessV3-Views V3).
+// the panel is where a finished one's conversation is opened again: a worker of a team, before teams became
+// orchestrators, among them.
 //
 // Each press of either that acts on the chat — a Stop, Run in background, Cancel, Don't try again, the goal's — carries
 // `data-writes`, which a view-only device's page hides (harness.css); a window that follows the chat has them all, its
@@ -34,7 +34,7 @@ import { rowWords, statusWord, statusTone, tookOf } from "../lib/subagents.js";
 import { agentTaskRows, agentTasksWord } from "../lib/agent-tasks.js";
 import { commandRows, commandsWord } from "../lib/commands.js";
 import { DROP_AGAIN_TITLE, cancelTitle, comeBackClock, comeBackFact, comeBackIn, comeBackRow, comeBackTitle, comeBackWord, idleWakeFact, idleWakeRow, wakeAgainClock, wakeAgainFact, wakeAgainLeft, wakeAgainTitle, wakeAgainWhen } from "../lib/come-back.js";
-import { yourAsk } from "../lib/team.js";
+import { yourAsk } from "../lib/agent-words.js";
 import { agentFailure } from "../lib/now.js";
 import { failureSeen } from "../lib/failures-seen.js";
 import { agoShort } from "../../lib/format.js";
@@ -103,8 +103,8 @@ const counted = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
  * for its agent to apply (`waits`) — as the registry's `openWork` says them to the agent — and those that failed or were
  * cut off whose thread you have not opened since (`failed`, lib/now.js `agentFailure`, as Now says one; the agent is told
  * of those since its chat's newest summary, a cut of its own). Never the person's own kept aside, a graph task's, one
- * that started by itself, or a team's worker, whom the Agents tab's team shows. Those at work, the agent's own tasks and
- * the commands have their own sections.
+ * that started by itself, or a worker of a team, whose work was its lead's (before teams became orchestrators). Those
+ * at work, the agent's own tasks and the commands have their own sections.
  * @param {readonly any[]} rows  the chat's sub-agents, as the page lists them @param {(r: any) => boolean} [seen]
  * @returns {{ row: any, fact: string, tone: "warn" | "error", kind: "waits" | "failed" }[]}
  */
@@ -527,9 +527,6 @@ function agentTasksSection(cb, a) {
     rows.length > shown.length ? h("div", { class: "sp-more" }, `${rows.length - shown.length} more`) : null);
 }
 
-/** The model as the sections read it: a team's workers are the Team tab's (HarnessV3-Views V3). @param {StatusModel | null | undefined} m @returns {StatusModel} */
-const withoutWorkers = (m) => ({ ...(m || {}), subagents: (m?.subagents || []).filter((/** @type {any} */ r) => !r.team) });
-
 /**
  * The status capsule under the message box (proposal_ux §4.2): the chat's state in words (`capsuleWords`), hidden
  * while nothing runs or waits, and while the status floats over the chat instead (Appearance). A press opens its
@@ -551,7 +548,7 @@ export function createStatusCapsule(cb) {
 
   /** The popover's sections: the floating panel's, the agents at work alone, the changes as Changes. */
   const sections = () => {
-    const m = withoutWorkers(model);
+    const m = model;
     const git = gitRows(m.git);
     const running = (m.subagents || []).filter((r) => r.status === "running");
     const open = stillOpenRows(m.subagents || []);
@@ -603,7 +600,7 @@ export function createStatusCapsule(cb) {
     /** @param {StatusModel} m */
     set(m) {
       model = m || {};
-      const rows = withoutWorkers(model).subagents || [];
+      const rows = model.subagents || [];
       const running = rows.filter((r) => r.status === "running");
       const w = capsuleWords({
         turn: model.turn || null,
@@ -763,7 +760,7 @@ export function createStatusPanel(cb) {
     el,
     /** @param {StatusModel} m */
     set(m) {
-      model = withoutWorkers(m);
+      model = m || {};
       const running = (model.subagents || []).filter((/** @type {any} */ r) => r.status === "running").length + (model.agentTasks?.tasks.length || 0) + (model.commands?.length || 0);
       if (mode === "auto" && (model.goal || running > subRunning)) { if (!expanded) autoOpened = true; expanded = true; }
       else if (mode === "auto" && autoOpened && !running && subRunning > 0) { expanded = false; autoOpened = false; }

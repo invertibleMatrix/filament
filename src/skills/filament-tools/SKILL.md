@@ -43,12 +43,12 @@ description: The hands Filament gives an agent — its loop's tools and what cod
 | `secret` | `for` (provider, agent, app), `id`, `name`, `why`: a card for a key no model sees; a coding agent's also `ask` to keep waiting |
 | `skill` | `name`, `action` (load, list, read, find) |
 
-Then Filament's own: `plan` (the checklist), `tasks`, `agent`, `wait`, `envelope`, `thread`, `team`, `flow`, `space`,
+Then Filament's own: `plan` (the checklist), `tasks`, `agent`, `wait`, `envelope`, `thread`, `flow`, `space`,
 `artifact`, `visual_guide`, `show_visual`, `browser`, `come_back`, `run_check`, `filament_recall`, memory's tools.
 A `thread` started in the chat's folder works on a branch of its own (`thread/<title>`, a git worktree beside the
 folder from its last commit), unless it may only read, its folder is named, or no worktree can be made; with
 `machine`, in a copy of the folder on that machine. Agents and plans: skill **filament-agents**; threads:
-**filament-threads**; teams: **filament-teams**; memory: **filament-memory**; the Space: **filament-spaces**.
+**filament-threads**; orchestrators: **filament-orchestrators**; memory: **filament-memory**; the Space: **filament-spaces**.
 
 ## The shell, the environment, the fence
 
@@ -71,7 +71,7 @@ folder from its last commit), unless it may only read, its folder is named, or n
 - A key the agent needs (a provider's, a coding agent's sign-in, a Space app's secret): `secret` puts up a card where
   the person types it; it goes where it belongs and no model, chat or log sees it, the agent reading only whether it
   is kept and works. One card a chat; a coding agent may not ask for its own sign-in. Switch: **Ask for secrets**
-  (`secret` in `loop.tools`); a sub-agent, a team's lead and another machine's agents have none.
+  (`secret` in `loop.tools`); a sub-agent and another machine's agents have none.
 
 ## Background commands
 
@@ -91,7 +91,7 @@ folder from its last commit), unless it may only read, its folder is named, or n
 
 `come_back`: `seconds` (60 to 86,400), `note`, or `cancel`. One per chat; a new one replaces it. The capsule says
 **Comes back** with **Cancel**. Stop drops it; a restart keeps it (one due meanwhile arrives late and says so). The
-chat's **Come back later** switch (`loop.tools`, `{"come_back": false}`). A sub-agent, a lead and another machine's agents have
+chat's **Come back later** switch (`loop.tools`, `{"come_back": false}`). A sub-agent and another machine's agents have
 none.
 
 ## Files, images, PDFs

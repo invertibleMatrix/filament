@@ -3,8 +3,8 @@
 // key's own tests are x-sec-press-key.test.js's). Any program on this computer reaches the admin API with no secret, and
 // while the desktop app holds a key a press is its window's alone: yet a chat, a project or your defaults took a hook,
 // an MCP server, a plugin or a language server from any caller, the config a coding agent's program and a listener
-// opened to the network, and the rows that open a terminal, test or write an MCP server, switch a plugin on or name a
-// team's check answered whoever called. Each is refused without the key, in words, and nothing is written or started;
+// opened to the network, and the rows that open a terminal, test or write an MCP server or switch a plugin on answered
+// whoever called. Each is refused without the key, in words, and nothing is written or started;
 // with the key — the page's every write carries it — each answers as it did; what only removes, switches off or closes
 // needs none; and with no key held — a plain browser, a server, the CLI — everything is as it was. Through a real
 // Filament, a fake provider and a stand-in for node-pty.
@@ -282,9 +282,8 @@ describe("what starts a program is a press, on one Filament", () => {
     assert.match(String(older.json?.error), /^Filament 0\.0\.1 isn't newer than this one/);
   });
 
-  // (fails before: yes — each row answered any caller: a team's check was named with no key — the first, a Duplicate
-  // with a check, answered 200 —, a chat was filed under another project, a plugin switched on)
-  test("a connector added, a plugin switched on, the Cursor SDK installed, a reset credit spent, a chat filed under another project and a team's check named are presses; a plugin off, a team without a check and an agent's install from the catalogue are not", async () => {
+  // (fails before: yes — each row answered any caller: a chat was filed under another project, a plugin switched on)
+  test("a connector added, a plugin switched on, the Cursor SDK installed, a reset credit spent and a chat filed under another project are presses; a plugin off and an agent's install from the catalogue are not", async () => {
     refused(await call("/api/plugins/connectors/add", { method: "POST", body: { from: "nowhere", name: "planted", place: "all" } }), "a connector added");
     refused(await call("/api/plugins/installed/tool%40market/on", { method: "POST", body: { place: "all", on: true } }), "a plugin switched on");
     refused(await call("/api/plugins/installed/tool%40market/on", { method: "POST", body: { place: "all", on: true, hooks: true } }), "a plugin's hooks switched on");
@@ -314,63 +313,36 @@ describe("what starts a program is a press, on one Filament", () => {
     const moved = await call(`/api/memory/sessions/${encodeURIComponent(id)}/move`, { method: "POST", headers: PRESS, body: { project: there } });
     assert.equal(moved.status, 200, moved.text);
     assert.equal((await call(`${S(id)}/settings`)).json.projectId, there, "with the key it is filed there");
-
-    // A team's check is a command every worker of it runs unasked, and Filament runs itself.
-    const check = async (/** @type {string} */ key) => (await call("/api/teams")).json.saved.find((/** @type {any} */ t) => t.key === key)?.check ?? null;
-    const teams = async () => (await call("/api/teams")).json.saved.length;
-    const count = await teams();
-    refused(await call("/api/teams", { method: "POST", body: { from: "builders", name: "Planted", check: "node -e 0" } }), "a Duplicate with a check");
-    assert.equal(await teams(), count, "no team was made");
-    const dup = await call("/api/teams", { method: "POST", body: { from: "builders", name: "Mine" } });
-    assert.equal(dup.status, 200, `a Duplicate with none needs no key: ${dup.text}`);
-    const key = String(dup.json.team.key);
-    refused(await call(`/api/teams/${key}`, { method: "PUT", body: { check: "node -e 0" } }), "a team's check named");
-    assert.equal(await check(key), null, "its check is as it was");
-    assert.equal((await call(`/api/teams/${key}`, { method: "PUT", body: { name: "Mine too", check: null } })).status, 200, "another field, and no check");
-    const yes = await call(`/api/teams/${key}`, { method: "PUT", headers: PRESS, body: { check: "node -e 0" } });
-    assert.equal(yes.status, 200, yes.text);
-    assert.equal(await check(key), "node -e 0");
-    assert.equal((await call(`/api/teams/${key}`, { method: "PUT", body: { check: null } })).status, 200, "a check taken away with no key");
-    assert.equal((await call(`/api/teams/${key}`, { method: "DELETE" })).status, 200, "deleted with no key");
   });
 
   // Whom a chat's main agent may start by itself is the person's to say: a saved agent runs the commands its card names
-  // unasked, and a team that builds changes files. r-doors' builder found the two lists written with no key and left
-  // them for the owner; they are the same kind of setting as a rule or a mode — what the agent does unasked.
+  // unasked. r-doors' builder found the list written with no key and left it for the owner; it is the same kind of
+  // setting as a rule or a mode — what the agent does unasked.
   // (fails before: yes — every one of these answered 200 with no key, and the name was listed)
-  test("whom a chat's main agent may start by itself is a press where a name is added — a saved agent it may ask, a team it may send —, by their own rows, the config's fields, the config whole and a chat's settings; the same list again, a name taken out and a list emptied need none", async () => {
-    const lists = async () => {
-      const s = (await call("/api/state")).json.config.agentLoop.subagents || {};
-      return [s.ask ?? null, s.teams ?? null];
-    };
-    assert.equal((await call("/api/agents", { method: "POST", body: { tag: "asked", name: "Asked", goodFor: "trying the press", may: "copy" } })).status, 200);
-    const was = await lists();
+  test("whom a chat's main agent may start by itself is a press where a name is added — a saved agent it may ask —, by its own row, the config's field, the config whole and a chat's settings; the same list again, a name taken out and a list emptied need none", async () => {
+    const list = async () => (await call("/api/state")).json.config.agentLoop.subagents?.ask ?? null;
+    for (const tag of ["asked", "other"]) assert.equal((await call("/api/agents", { method: "POST", body: { tag, name: tag, goodFor: "trying the press", may: "copy" } })).status, 200);
+    const was = await list();
     refused(await call("/api/subagents/ask", { method: "PUT", body: { tags: ["asked"] } }), "a saved agent the main agent may ask, by its row");
-    refused(await call("/api/subagents/teams", { method: "PUT", body: { teams: ["bughunters", "builders"] } }), "a team the main agent may send, by its row");
     refused(await call("/api/config/fields", { method: "PATCH", body: { set: { "agentLoop.subagents.ask": ["asked"] } } }), "a saved agent, by the config's field");
-    refused(await call("/api/config/fields", { method: "PATCH", body: { set: { "agentLoop.subagents.teams": ["builders"] } } }), "a team, by the config's field");
     const whole = structuredClone((await call("/api/state")).json.config);
-    whole.agentLoop.subagents = { ...whole.agentLoop.subagents, ask: ["asked"], teams: ["bughunters", "builders"] };
-    refused(await call("/api/config", { method: "PUT", body: whole }), "both, by the config whole");
+    whole.agentLoop.subagents = { ...whole.agentLoop.subagents, ask: ["asked"] };
+    refused(await call("/api/config", { method: "PUT", body: whole }), "by the config whole");
     const id = await create();
     refused(await call(`${S(id)}/settings`, { method: "PATCH", body: { patch: { "subagents.ask": ["asked"] } } }), "a chat's own list of agents");
-    refused(await call(`${S(id)}/settings`, { method: "PATCH", body: { patch: { subagents: { teams: ["builders"] } } } }), "a chat's own list of teams");
-    assert.deepEqual(await lists(), was, "nothing was listed");
-    assert.deepEqual([(await flat(id))["subagents.ask"], (await flat(id))["subagents.teams"]], [[], ["bughunters"]], "nor for the chat");
+    assert.deepEqual(await list(), was, "nothing was listed");
+    assert.deepEqual((await flat(id))["subagents.ask"], [], "nor for the chat");
     // With the key, as from the page.
-    const asked = await call("/api/subagents/ask", { method: "PUT", headers: PRESS, body: { tags: ["asked"] } });
+    const asked = await call("/api/subagents/ask", { method: "PUT", headers: PRESS, body: { tags: ["asked", "other"] } });
     assert.equal(asked.status, 200, asked.text);
-    const sent = await call("/api/subagents/teams", { method: "PUT", headers: PRESS, body: { teams: ["bughunters", "builders"] } });
-    assert.equal(sent.status, 200, sent.text);
-    assert.deepEqual(await lists(), [["asked"], ["bughunters", "builders"]]);
+    assert.deepEqual(await list(), ["asked", "other"]);
     // What lets the agent start no more than it could needs no key.
-    assert.equal((await call("/api/subagents/ask", { method: "PUT", body: { tags: ["asked"] } })).status, 200, "the same list again");
-    assert.equal((await call("/api/subagents/teams", { method: "PUT", body: { teams: ["builders"] } })).status, 200, "a team taken out");
-    assert.equal((await call("/api/config/fields", { method: "PATCH", body: { set: { "agentLoop.subagents.teams": [] } } })).status, 200, "the teams emptied, by the config's field");
-    assert.equal((await call("/api/subagents/ask", { method: "PUT", body: { tags: [] } })).status, 200, "the agents emptied");
-    assert.equal((await call(`${S(id)}/settings`, { method: "PATCH", body: { patch: { "subagents.ask": [], "subagents.teams": [] } } })).status, 200, "a chat's own lists emptied");
-    assert.equal((await call(`${S(id)}/settings`, { method: "PATCH", body: { unset: ["subagents.ask", "subagents.teams"] } })).status, 200, "and taken back to the layer below");
-    assert.deepEqual(await lists(), [[], []]);
+    assert.equal((await call("/api/subagents/ask", { method: "PUT", body: { tags: ["asked", "other"] } })).status, 200, "the same list again");
+    assert.equal((await call("/api/subagents/ask", { method: "PUT", body: { tags: ["asked"] } })).status, 200, "a name taken out");
+    assert.equal((await call("/api/config/fields", { method: "PATCH", body: { set: { "agentLoop.subagents.ask": [] } } })).status, 200, "the agents emptied, by the config's field");
+    assert.equal((await call(`${S(id)}/settings`, { method: "PATCH", body: { patch: { "subagents.ask": [] } } })).status, 200, "a chat's own list emptied");
+    assert.equal((await call(`${S(id)}/settings`, { method: "PATCH", body: { unset: ["subagents.ask"] } })).status, 200, "and taken back to the layer below");
+    assert.deepEqual(await list(), []);
   });
 
   // (fails before: yes — a program on this computer opened a terminal in the person's project with no key, typed into

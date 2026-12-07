@@ -1,8 +1,7 @@
 // @ts-check
-// What a task graph's page, a team chat's card and a parked copy's row are read from, made cheap without changing an
-// answer: the notes kept behind a graph's tasks (read off disk once, kept as the store writes them), a team chat looked
-// at again as its workers move (the chat's head, then the chat once), and whose a parked copy still is (each file read
-// again once it changed).
+// What a task graph's page and a parked copy's row are read from, made cheap without changing an answer: the notes
+// kept behind a graph's tasks (read off disk once, kept as the store writes them), and whose a parked copy still is
+// (each file read again once it changed).
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import fs, { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -10,7 +9,6 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { createTaskNotes } from "../src/services/task-notes.js";
-import { createTeamsBeside } from "../src/app/teams-beside.js";
 import { copyHeldBy } from "../src/adapters/git/worktree.js";
 
 const root = mkdtempSync(join(tmpdir(), "filament-graph-beside-reads-"));
@@ -124,47 +122,6 @@ test("a keep while its index cannot be read keeps nothing, in words, and every n
   assert.equal(createTaskNotes({ dir }).note("c1", T0, "t1", "Plan")?.text, "hello", "the first note's words stay its own");
   assert.ok(s.keepNote("c1", T0, "t1", { title: "More", text: "abc", by: "agent" }).ok, "kept once its index reads");
   assert.deepEqual(createTaskNotes({ dir }).list("c1", T0, "t1").notes.map((n) => n.title), ["Plan", "More"]);
-});
-
-// (fails before: yes — every event of every chat's agents read that chat whole to know whether it was a team's, and a
-// team chat's look read it whole twice)
-test("a chat whose agents moved is known a team's by its head; a team chat's look reads it once", async () => {
-  /** @type {Map<string, any>} */
-  const chains = new Map([
-    ["c1", { id: "c1", kind: "interactive", model: "m", title: "main", meta: {} }],
-    ["t1", { id: "t1", kind: "team", model: "m", title: "hunt", meta: { beside: { team: "bug-hunter", name: "Bug Hunter", ask: "find bugs", firedBy: "you", at: 1 } } }],
-  ]);
-  /** @type {Record<string, number>} */
-  const whole = {};
-  /** @type {Record<string, number>} */
-  const heads = {};
-  /** @type {((msg: any) => void) | null} */
-  let heard = null;
-  /** @type {any[]} */
-  const said = [];
-  createTeamsBeside({
-    archive: () => ({
-      getChain: (/** @type {string} */ id) => ((whole[id] = (whole[id] || 0) + 1), chains.get(id) || null),
-      chainHead: (/** @type {string} */ id) => ((heads[id] = (heads[id] || 0) + 1), chains.has(id) ? { id, key: id, project_id: null, model: "m", kind: chains.get(id).kind, turns: 0, native: true } : null),
-      mergeMeta: () => {},
-      mainOf: (/** @type {string} */ id) => (id === "t1" ? "c1" : null),
-      besideOf: () => [],
-    }),
-    sessions: { besideFacts: () => ({ busy: true, asking: false, turns: 1, last: null }) },
-    teams: /** @type {any} */ ({ find: () => ({ key: "bug-hunter", name: "Bug Hunter" }), list: () => [] }),
-    registry: () => ({ list: () => [] }),
-    postTurn: async () => ({ status: 200, body: null }),
-    reach: { busy: () => false, post: async () => ({ status: 200, body: null }), steer: () => ({ ok: true }) },
-    remove: async () => {},
-    events: /** @type {any} */ ({ publish: (/** @type {string} */ _t, /** @type {any} */ m) => said.push(m), subscribe: (/** @type {string} */ topic, /** @type {any} */ fn) => (topic === "subagents" && (heard = fn), () => {}) }),
-  });
-  assert.ok(heard);
-  /** @type {any} */ (heard)({ type: "subagent-progress", chainId: "c1", id: "sa_1" });
-  /** @type {any} */ (heard)({ type: "subagent-progress", chainId: "t1", id: "sa_2" });
-  await new Promise((r) => setTimeout(r, 300));
-  assert.deepEqual([whole.c1 || 0, heads.c1], [0, 1], "a chat of no team's: its head alone");
-  assert.deepEqual([whole.t1, heads.t1], [1, 1], "a team's: its head, then the chat once for its card");
-  assert.deepEqual(said.map((m) => [m.main, m.id, m.what]), [["c1", "t1", "state"]], "its card is said, as ever");
 });
 
 // (fails before: yes — every poll of the chat's agents read each parked copy's `.git` file and its record, and resolved

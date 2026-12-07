@@ -444,7 +444,7 @@ export function loadConfig(dataDir, { agents = [] } = {}) {
     const cfg = defaultConfig({ agents });
     cfg.server.port = defaultPort(dataDir);
     saveConfig(dataDir, cfg);
-    return { config: cfg, created: true, file };
+    return { config: cfg, created: true, file, retired: { teams: false } };
   }
   let raw;
   const text = readFileSync(file, "utf8");
@@ -489,7 +489,10 @@ export function loadConfig(dataDir, { agents = [] } = {}) {
         raw.server.inboundKeys.some((k) => holdsCredential(k) && !String(k).startsWith("enc:v1:")));
   } catch {}
   if (mustSave || (encrypt && plainSecret)) saveConfig(dataDir, config);
-  return { config, created: false, file, secretProblems: opened.problems, unreadable: opened.unreadable };
+  // What the file said of a switch the schema no longer has, read before the schema drops it (`normalizeConfig`): Teams'
+  // led chats only with `experimental.teams` on, so the move to orchestrators (app/teams-moved.js) moves those alone.
+  const retired = { teams: raw?.experimental?.teams === true };
+  return { config, created: false, file, secretProblems: opened.problems, unreadable: opened.unreadable, retired };
 }
 
 /** The config as stored on disk, or null where there is none or it does not read. @param {string} file */
@@ -510,6 +513,13 @@ function keyIfAny(dataDir) {
   }
 }
 
+/**
+ * Switches the schema no longer has whose word a start still reads from the file (`loadConfig`'s `retired`), as
+ * `[group, key]`: written back at every save as the file holds them, so a move that reads one (app/teams-moved.js,
+ * Teams' switch) reads it on the start that tries again — and an older Filament reads it as it was.
+ */
+const RETIRED_KEPT = Object.freeze([["experimental", "teams"]]);
+
 /** @param {string} dataDir @param {any} cfg @param {{ forget?: string[] }} [o] */
 export function saveConfig(dataDir, cfg, { forget = [] } = {}) {
   mkdirSync(dataDir, { recursive: true });
@@ -519,7 +529,9 @@ export function saveConfig(dataDir, cfg, { forget = [] } = {}) {
   const key = encrypt ? loadKey(dataDir) : keyIfAny(dataDir);
   // What the file holds sealed that this key cannot open stays as it is (`keepUnreadable`): a secret.key missing or
   // another's costs no secret (the bug hunt of 10-30, SEC-1). One the person removed (`forget`) goes.
-  const sparse = sparseConfig(keepUnreadable(cfg, storedConfig(file), key, { forget }));
+  const stored = storedConfig(file);
+  const sparse = sparseConfig(keepUnreadable(cfg, stored, key, { forget }));
+  for (const [group, k] of RETIRED_KEPT) if (stored?.[group]?.[k] !== undefined) sparse[group] = { ...sparse[group], [k]: stored[group][k] };
   // Cursor's SDK's switch turned off is written beside an account on it, though off is its default: left out, the next
   // read would take it as never set, and count it on (`loadConfig`).
   if (cfg?.experimental?.cursorSdk === false && runsCursorSdk(cfg)) sparse.experimental = { ...sparse.experimental, cursorSdk: false };
@@ -816,7 +828,7 @@ export function createConfigStore({ dataDir, agents = [], overrides = {} }) {
   };
   return {
     dataDir,
-    loaded: { created: !!loaded.created, file: loaded.file, secretProblems: loaded.secretProblems || [] },
+    loaded: { created: !!loaded.created, file: loaded.file, secretProblems: loaded.secretProblems || [], retired: loaded.retired || { teams: false } },
     get: () => current,
     set,
     reload: () => {

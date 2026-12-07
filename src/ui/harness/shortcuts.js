@@ -52,7 +52,6 @@ export const SHORTCUTS = [
   { id: "view-chat", label: "Show Chat", combo: "Alt+1", scope: "global" },
   { id: "view-overview", label: "Show Overview", combo: "Alt+2", scope: "global" },
   { id: "view-side", label: "Show Agents", combo: "Alt+3", scope: "global" },
-  { id: "view-team", label: "Show Team", combo: "Alt+4", scope: "global" },
   { id: "view-plan", label: "Show Plan", combo: "Alt+5", scope: "global" },
   { id: "task-prev", label: "Previous Chat", combo: "Ctrl+Shift+[", scope: "global" },
   { id: "task-next", label: "Next Chat", combo: "Ctrl+Shift+]", scope: "global" },

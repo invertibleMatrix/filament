@@ -1,18 +1,16 @@
 // @ts-check
 // What Flow changes in what exists (HarnessV4_Flow_Plan F2; HarnessV4_OneAgent_Plan OA3): the registry takes a flow's
 // box (`origin: "flow"`) — it waits for a seat where none is free (FL-D20), and its report goes to its flow, never
-// aside — and a flow's start's notice for the main agent (OA-D8); teams beside takes a flow's fire — its hand-off a
-// part of its own past the Brief's 4,000, a box's own Reads only, no mark in the main chat; and a flow's worktree
-// (HarnessV4_OneAgent_Plan OA5): made by its first box that writes, used by those after it, outside git the folder, taken
-// back where its chat does not start — and sends a message of Filament's own to the main agent, kept by whoever sends it.
+// aside — and a flow's start's notice for the main agent (OA-D8); and a flow's end goes to the main agent as a message of
+// Filament's own (app/result-delivery.js), kept by whoever sends it. An orchestrator box's chat and its worktree are
+// flow-runner.test.js's.
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
 import { createSubagentRegistry } from "../src/app/agent/subagents.js";
 import { createAgentCardStore } from "../src/services/agent-cards.js";
 import { saveOwnCards } from "./helpers/flow-cards.js";
-import { createTeamsBeside } from "../src/app/teams-beside.js";
-import { SHIPPED_TEAMS } from "../src/services/teams.js";
+import { createResultDelivery } from "../src/app/result-delivery.js";
 
 const root = tmpdir();
 const NOW = Date.UTC(2026, 9, 22, 9, 0, 0);
@@ -126,234 +124,56 @@ describe("the registry takes a flow's box (F2)", () => {
 });
 
 /**
- * Teams beside over a fake archive and sessions: chats made, their meta merged, turns posted, marks kept; `places`, where
- * a flow's worktree is made (OA5); `refuse`, a lead's turn refused at its start.
- * @param {{ busy?: boolean, steers?: boolean, places?: any, refuse?: boolean }} [o]
+ * A result delivery over a fake chat: `busy`, its turn holds the chat; `steers`, that turn takes words. What was steered
+ * into the turn and what went as a turn of its own are seen.
+ * @param {{ busy?: boolean, steers?: boolean }} [o]
  */
-function besideWorld({ busy = false, steers = false, places = null, refuse = false } = {}) {
-  /** @type {Map<string, any>} */
-  const chains = new Map([["c1", { id: "c1", kind: "harness", meta: {} }]]);
+function deliveryWorld({ busy = false, steers = false } = {}) {
   const w = {
-    chains,
-    /** @type {{ chain: string, body: any }[]} */ posted: [],
-    /** @type {any[]} */ marks: [],
-    /** @type {any[]} */ said: [],
     /** @type {{ chain: string, text: string }[]} */ steered: [],
     /** @type {{ chain: string, text: string }[]} */ sent: [],
     busy,
     steers,
-    /** @type {Record<string, any>} */ facts: {},
-    /** @type {string[]} */ removed: [],
-    /** @type {ReturnType<typeof createTeamsBeside>} */ beside: /** @type {any} */ (null),
+    /** @type {ReturnType<typeof createResultDelivery>} */ results: /** @type {any} */ (null),
   };
-  let n = 0;
-  const archive = {
-    getChain: (/** @type {string} */ id) => chains.get(id) || null,
-    // As the archive reads a head and writes keys: none for a chat it does not hold.
-    chainHead: (/** @type {string} */ id) => (chains.has(id) ? { id, kind: chains.get(id).kind || "interactive" } : null),
-    mergeMeta: (/** @type {string} */ id, /** @type {any} */ patch) => (chains.has(id) ? Object.assign(chains.get(id).meta, patch) : null),
-    mainOf: (/** @type {string} */ id) => chains.get(id)?.beside || null,
-    besideOf: (/** @type {string} */ main) => [...chains.values()].filter((c) => c.beside === main).map((c) => c.id),
+  /** @type {import("../src/app/result-delivery.js").ResultReach} */
+  const reach = {
+    busy: () => w.busy,
+    post: async (chain, text) => {
+      w.sent.push({ chain, text });
+      return { status: 200, body: null };
+    },
+    steer: (chain, text) => {
+      if (!w.steers) return { ok: false, error: "no" };
+      w.steered.push({ chain, text });
+      return { ok: true };
+    },
   };
-  const teamsList = Object.entries(SHIPPED_TEAMS).map(([key, t]) => ({ key, name: t.name, readOnly: /** @type {any} */ (t).readOnly === true, models: [], leadModels: [], leadModel: null, lead: { tag: t.lead, name: t.name }, most: null, fired: { notify: false, verify: false } }));
-  w.beside = createTeamsBeside({
-    archive: () => archive,
-    sessions: {
-      launchInfo: () => ({ cwd: root, model: "m-1", full: "m-1" }),
-      settingsOf: () => ({ effective: { subagents: {} }, sources: {} }),
-      recordFor: async () => "<main-chat title=\"x\" turns=\"1\">the record</main-chat>",
-      create: (/** @type {any} */ o) => {
-        const id = `t${++n}`;
-        chains.set(id, { id, kind: "team", beside: o.beside, model: o.model, title: o.title, settings: o.settings, cwd: o.cwd, meta: {} });
-        return { id };
-      },
-      besideFacts: (/** @type {string} */ id) => w.facts[id] || { busy: true, asking: false, turns: 1, last: null },
-      teamMark: (/** @type {string} */ main, /** @type {any} */ m) => {
-        w.marks.push({ main, ...m });
-        return { ...m, afterTurn: 1 };
-      },
-      cancelTurn: () => false,
-    },
-    teams: /** @type {any} */ ({ find: (/** @type {unknown} */ k) => teamsList.find((t) => t.key === String(k ?? "")) || null, list: () => teamsList }),
-    registry: () => ({ list: () => [], modelChoice: async (/** @type {string} */ name) => ({ model: name, why: "" }), cardModels: () => [] }),
-    postTurn: async (chain, body) => {
-      w.posted.push({ chain, body });
-      return refuse ? { status: 409, body: { error: "its model is gone" } } : { status: 200, body: null };
-    },
-    reach: {
-      busy: () => w.busy,
-      post: async (chain, text) => {
-        w.sent.push({ chain, text });
-        return { status: 200, body: null };
-      },
-      steer: (chain, text) => {
-        if (!w.steers) return { ok: false, error: "no" };
-        w.steered.push({ chain, text });
-        return { ok: true };
-      },
-    },
-    remove: async (/** @type {string} */ id) => {
-      w.removed.push(id);
-    },
-    events: { publish: (_topic, msg) => w.said.push(msg) },
-    now: () => NOW,
-    settleMs: 0,
-    places,
-  });
+  w.results = createResultDelivery({ sessions: {}, registry: () => null, reach, settleMs: 0 });
   return w;
 }
 
-describe("teams beside make a flow's worktree (OA5)", () => {
-  /** Where the fakes make worktrees, and what was asked of them. */
-  const placesOf = (/** @type {any} */ answer) => {
-    const p = {
-      /** @type {any[]} */ asked: [],
-      /** @type {any[]} */ back: [],
-      /** @type {any[]} */ copied: [],
-      /** What was done, in its order, as a fire that cannot start undoes it. @type {string[]} */ order: [],
-      here: (/** @type {string} */ f) => f !== "H:/gone",
-      own: async (/** @type {string} */ cwd, /** @type {string} */ name) => {
-        p.asked.push([cwd, name]);
-        return typeof answer === "function" ? answer(name) : answer;
-      },
-      takeBack: async (/** @type {any} */ made) => {
-        p.back.push(made.folder);
-        p.order.push("taken back");
-        return null;
-      },
-      template: (/** @type {string} */ chat, /** @type {any} */ made) => p.copied.push([chat, made.folder]),
-      untemplate: async (/** @type {string} */ chat, /** @type {string} */ why) => {
-        p.order.push(`the copy into ${chat} stopped: ${why}`);
-      },
-    };
-    return p;
-  };
-  /** @param {string} name */
-  const made = (name) => ({ ok: true, name, branch: name, folder: `H:/filament-${name}`, cwd: `H:/filament-${name}/src`, main: "H:/filament", place: "H:/filament", commit: "abc" });
-  const FIRE = { team: "builders", ask: "Your part: Build it.", by: "flow", flow: { id: "f1", box: "build" } };
-
-  test("its first box that writes: made from the main chat's folder, its chat working in it, the template copied in, its place on its card", async () => {
-    const places = placesOf(made);
-    const w = besideWorld({ places });
-    const row = await w.beside.fire("c1", { ...FIRE, own: { name: "flow-a-lexer" } });
-    assert.deepEqual(places.asked, [[root, "flow-a-lexer"]]);
-    assert.equal(w.chains.get(row.id).cwd, "H:/filament-flow-a-lexer/src", "its chat works in the worktree, never in the main chat's folder");
-    assert.deepEqual(places.copied, [[row.id, "H:/filament-flow-a-lexer"]]);
-    const place = { kind: "worktree", name: "flow-a-lexer", branch: "flow-a-lexer", folder: "H:/filament-flow-a-lexer", cwd: "H:/filament-flow-a-lexer/src" };
-    assert.deepEqual(row.place, place);
-    assert.deepEqual(w.chains.get(row.id).meta.beside.place, place, "kept with it");
-  });
-
-  test("a box after it works in that one; one that is gone refuses in words; none is asked of a fire that is not a flow's, nor of one that reads only", async () => {
-    const places = placesOf(made);
-    const w = besideWorld({ places });
-    const use = { kind: "worktree", name: "flow-a-lexer", branch: "flow-a-lexer", folder: "H:/filament-flow-a-lexer", cwd: "H:/filament-flow-a-lexer" };
-    const row = await w.beside.fire("c1", { ...FIRE, team: "bughunters", own: { use } });
-    assert.equal(w.chains.get(row.id).cwd, use.cwd);
-    assert.deepEqual(row.place, use);
-    assert.deepEqual([places.asked.length, places.copied.length], [0, 0], "nothing made, nothing copied");
-    await assert.rejects(w.beside.fire("c1", { ...FIRE, own: { use: { ...use, folder: "H:/gone", cwd: "H:/gone" } } }), /its flow's worktree H:\/gone is gone: put it back, or start the flow again/);
-    await w.beside.fire("c1", { ...FIRE, readOnly: true, own: { name: "flow-x" } });
-    await w.beside.fire("c1", { team: "builders", ask: "Build it.", own: { name: "flow-x" } });
-    assert.equal(places.asked.length, 0);
-  });
-
-  test("outside git it works in the folder and says why; a worktree git will not make refuses the fire; one whose lead cannot start goes back", async () => {
-    const outside = besideWorld({ places: placesOf({ ok: false, outside: "it is not in a git repository" }) });
-    const row = await outside.beside.fire("c1", { ...FIRE, own: { name: "flow-a-lexer" } });
-    assert.equal(outside.chains.get(row.id).cwd, root);
-    assert.deepEqual(row.place, { kind: "folder", folder: root, why: "it is not in a git repository" });
-    const refused = besideWorld({ places: placesOf({ ok: false, error: "the folder H:/filament-flow-a-lexer is not empty" }) });
-    await assert.rejects(refused.beside.fire("c1", { ...FIRE, own: { name: "flow-a-lexer" } }), /its worktree could not be made: the folder H:\/filament-flow-a-lexer is not empty/);
-    assert.equal(refused.posted.length, 0, "no chat, no turn");
-    const places = placesOf(made);
-    const cut = besideWorld({ places, refuse: true });
-    await assert.rejects(cut.beside.fire("c1", { ...FIRE, own: { name: "flow-a-lexer" } }), /lead could not start: its model is gone/);
-    assert.deepEqual([cut.removed.length, places.back], [1, ["H:/filament-flow-a-lexer"]], "its chat and its worktree both go");
-    // (fails before: yes — the flows hunt of 10-23: the template's copy went on writing the folder back as it was taken)
-    assert.deepEqual(places.order, ["the copy into t1 stopped: its team's lead could not start", "taken back"], "its copy ends first");
-  });
-});
-
-describe("teams beside take a flow's box (F2)", () => {
-  // (fails before: yes — a fire had no hand-off part: the results had to fit in the 4,000 a Brief's words take, and
-  // every fire left its mark in the main chat)
-  test("a flow's fire: the hand-off a part of its own between the record and the ask, no mark, its flow kept, its card the person's", async () => {
-    const w = besideWorld();
-    const handoff = `[Filament: you are one box of a flow]\n\n${"R".repeat(50_000)}`;
-    const row = await w.beside.fire("c1", { team: "builders", ask: "Your part: Build it.", by: "flow", flow: { id: "f1", box: "b4" }, handoff });
-    assert.equal(w.posted.length, 1);
-    const content = w.posted[0].body.content;
-    assert.deepEqual(content.map((/** @type {any} */ b) => b.text.slice(0, 20)), ["<main-chat title=\"x\"", "[Filament: you are o", "Your part: Build it."]);
-    assert.equal(content[1].text.length, handoff.length, "the results whole");
-    assert.deepEqual(w.marks, [], "no fired mark in the main chat");
-    assert.deepEqual(row.flow, { id: "f1", box: "b4" });
-    assert.equal(row.firedBy, "you");
-    assert.equal(row.readOnly, false);
-    assert.equal(w.said.at(-1).what, "fired");
-  });
-
-  // (fails before: yes — a box drawn Reads only ran a writing team writing)
-  test("a box drawn Reads only runs its team read-only; a team that reads only stays so", async () => {
-    const w = besideWorld();
-    const row = await w.beside.fire("c1", { team: "builders", ask: "Your part: an architecture.", by: "flow", flow: { id: "f1", box: "b2" }, readOnly: true, reads: "words" });
-    assert.equal(row.readOnly, true);
-    assert.equal(w.chains.get(row.id).settings.loop?.permissions, "read-only");
-    assert.deepEqual(w.posted[0].body.content.map((/** @type {any} */ b) => b.text.slice(0, 10)), ["Your part:"], "reads the words alone: no record");
-  });
-
-  test("a hand-off is a flow's alone, and a flow's send names its flow", async () => {
-    const w = besideWorld();
-    await assert.rejects(w.beside.fire("c1", { team: "builders", ask: "x", handoff: "results" }), /a hand-off rides with a flow's box alone/);
-    await assert.rejects(w.beside.fire("c1", { team: "builders", ask: "x", by: "flow" }), /: a flow's send names its flow and its box$/);
-    assert.equal(w.posted.length, 0);
-  });
-
-  // (fails before: yes — a flow's team box ended with a result mark in the main chat)
-  test("a flow's team box that ends: its state said, no result mark, no switch acts", async () => {
-    const w = besideWorld();
-    const row = await w.beside.fire("c1", { team: "bughunters", ask: "Your part: hunt.", by: "flow", flow: { id: "f1", box: "b5" } });
-    w.facts[row.id] = { busy: false, asking: false, turns: 1, last: { n: 1, final: true, text: "Findings: none", cut: false, endedAt: NOW } };
-    w.said.length = 0;
-    w.beside.released(row.id);
-    assert.deepEqual(w.said.map((m) => m.what), ["state"]);
-    assert.deepEqual(w.marks, []);
-    assert.equal(w.beside.row(row.id)?.state, "done");
-  });
-});
-
 describe("a message of Filament's own to the main agent (F2: the flow's end)", () => {
   test("into the running turn where it takes words; else a turn of its own", async () => {
-    const steering = besideWorld({ busy: true, steers: true });
-    assert.equal(await steering.beside.deliverOwn("c1", { id: "f1", text: "the end", sent: () => {} }), "steered");
+    const steering = deliveryWorld({ busy: true, steers: true });
+    assert.equal(await steering.results.deliver("c1", { id: "f1", text: "the end", sent: () => {} }), "steered");
     assert.deepEqual(steering.steered, [{ chain: "c1", text: "the end" }]);
-    const free = besideWorld();
-    assert.equal(await free.beside.deliverOwn("c1", { id: "f1", text: "the end", sent: () => {} }), "sent");
+    const free = deliveryWorld();
+    assert.equal(await free.results.deliver("c1", { id: "f1", text: "the end", sent: () => {} }), "sent");
     assert.deepEqual(free.sent, [{ chain: "c1", text: "the end" }]);
   });
-  // (fails before: yes — a waiting message noted its going on the team chat its id named: a flow's id names none, so
-  // the flow never heard it went)
+  // (fails before: yes — a waiting message noted its going on the chat its id named: a flow's id names none, so the
+  // flow never heard it went)
   test("held while a turn holds the chat, sent once it ends — and whoever sent it hears so", async () => {
-    const w = besideWorld({ busy: true, steers: false });
+    const w = deliveryWorld({ busy: true, steers: false });
     /** @type {any[]} */
     const heard = [];
-    assert.equal(await w.beside.deliverOwn("c1", { id: "f1", text: "the end", sent: (how, why) => heard.push([how, why]) }), "waits");
+    assert.equal(await w.results.deliver("c1", { id: "f1", text: "the end", sent: (how, why) => heard.push([how, why]) }), "waits");
     assert.deepEqual(w.sent, []);
     w.busy = false;
-    w.beside.released("c1");
+    w.results.released("c1");
     await settled();
     assert.deepEqual(w.sent, [{ chain: "c1", text: "the end" }]);
     assert.deepEqual(heard, [["sent", undefined]]);
   });
-});
-
-// (fails before: yes — the bug round of 10-23: the teams a message named lived in Filament's memory alone, so after a
-// restart its agent could no longer start the one its person named)
-test("the teams a message names are kept on its chat: after a restart its agent may still start one", () => {
-  const w = besideWorld();
-  assert.deepEqual(w.beside.heard("c1", "then send BugHunters over the lexer"), ["bughunters"]);
-  assert.deepEqual(w.chains.get("c1").meta.heardTeams, ["bughunters"]);
-  const again = besideWorld();
-  again.chains.get("c1").meta.heardTeams = ["bughunters"];
-  assert.ok(again.beside.agentMay("c1").includes("bughunters"), "read back from the chat");
 });

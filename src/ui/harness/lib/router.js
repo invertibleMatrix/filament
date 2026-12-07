@@ -6,7 +6,7 @@
 // leads it to the open chat's Overview and the sheet that holds what the tab held (proposal_ux R1) —,
 // `#/control-room/<runId>` the maximised control room, `#/artifacts` the Artifacts page
 // (HarnessV4_Artifacts_Plan AF-D10), `#/artifacts/<name>` an artifact's full view (AF-D36), and `#/library/<page>` a
-// page of the Library — Agents and teams, Skills, Memory (proposal_ux §4.15, phase 7), Plugins & Connectors —,
+// page of the Library — Agents, Skills, Memory (proposal_ux §4.15, phase 7), Plugins & Connectors —,
 // Memory's with the workspace it opens on (`#/library/memory/<scope>`), Plugins & Connectors' with the plugin whose
 // sheet it opens (`#/library/plugins/<id>`, a connector's row's Open) and `#/library/connectors` at its connectors part
 // (Connectors' own page until the owner's of 11-09), Skills' with the skill whose page it opens
@@ -17,7 +17,11 @@
 import { isArtifactName } from "./artifacts.js";
 
 /** A session's views, Chat first: the one its bare address shows; then in the tabs' order (proposal_ux D4). */
-export const VIEWS = Object.freeze(["chat", "overview", "side", "team", "plan"]);
+export const VIEWS = Object.freeze(["chat", "overview", "side", "plan"]);
+/** A view an older address names, by the view it is now: the Teams view's is the Agents tab's (Teams became orchestrators: the plan's p8). */
+const MOVED_VIEWS = Object.freeze(/** @type {Record<string, string>} */ ({ team: "side" }));
+/** The view an address names: one moved, where it went; one the page does not know, Chat. @param {string | undefined} v */
+const viewNamed = (v) => (v && Object.hasOwn(MOVED_VIEWS, v) ? MOVED_VIEWS[v] : v && VIEWS.includes(v) ? v : "chat");
 /** The Library's own pages, in the left bar's order (Artifacts, between Plugins & Connectors and Accounts & limits, keeps `#/artifacts`). */
 export const LIBRARY_PAGES = Object.freeze(["agents", "skills", "memory", "plugins", "accounts"]);
 /**
@@ -36,8 +40,8 @@ const SCOPED = Object.freeze(["memory", "plugins", "skills"]);
 export const libraryPage = (page) => (page && Object.hasOwn(LIBRARY_PARTS, page) ? LIBRARY_PARTS[page] : page);
 
 /**
- * Where a Settings page the Library took over now is (proposal_ux §4.15): Agents — with its teams in sight from
- * `settings/teams` —, Skills (the search finds it there), and MCP servers, the Library's Connectors since the owner's word of 10-26
+ * Where a Settings page the Library took over now is (proposal_ux §4.15): Agents — `settings/teams` too, Teams having
+ * become orchestrators there —, Skills (the search finds it there), and MCP servers, the Library's Connectors since the owner's word of 10-26
  * (Plugins & Connectors' connectors part since the owner's of 11-09: `libraryPage`). Memory
  * stays in Settings for its engine and what new chats do; its browser is the Library's. Null for any other section.
  * @param {string} section
@@ -45,7 +49,7 @@ export const libraryPage = (page) => (page && Object.hasOwn(LIBRARY_PARTS, page)
  */
 export function libraryOf(section) {
   if (section === "saved-agents") return { page: "agents", start: null };
-  if (section === "teams") return { page: "agents", start: "groups" };
+  if (section === "teams") return { page: "agents", start: null };
   if (section === "skills") return { page: "skills", start: null };
   if (section === "mcp-servers") return { page: "connectors", start: null };
   return null;
@@ -106,7 +110,7 @@ export function parseRoute(hash) {
   const path = raw.replace(/^\//, "");
   if (!path) return { kind: "home" };
   const parts = path.split("/").filter(Boolean);
-  if (parts[0] === "task" && parts[1]) return { kind: "task", id: decoded(parts[1]), view: VIEWS.includes(parts[2]) ? parts[2] : "chat" };
+  if (parts[0] === "task" && parts[1]) return { kind: "task", id: decoded(parts[1]), view: viewNamed(parts[2]) };
   if (parts[0] === "settings") return { kind: "settings", section: parts[1] ? decoded(parts[1]) : "general" };
   if (parts[0] === "context") return { kind: "context", tab: parts[1] ? decoded(parts[1]) : "map" };
   if (parts[0] === "control-room" && parts[1]) return { kind: "control-room", id: decoded(parts[1]) };

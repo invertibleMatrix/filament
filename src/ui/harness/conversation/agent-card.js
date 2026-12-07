@@ -66,11 +66,9 @@ export function reachedAgent(row, exchange) {
 }
 
 /**
- * What a running agent is doing, in a line: a worker's question to its lead is its lead's (HarnessV3-TaskGraph-v2
- * TG2-D49), and so is its plan (TG2-D50). @param {import("../lib/subagents.js").SubagentProgress | null | undefined} p
+ * What a running agent is doing, in a line. @param {import("../lib/subagents.js").SubagentProgress | null | undefined} p
  */
 export function liveLine(p) {
-  if (p?.asking?.to === "lead") return `${p.asking.plan ? "Sent its lead its plan" : "Asks its lead"}: ${p.asking.question}`;
   if (p?.asking) return `Waits for your answer: ${p.asking.question || p.asking.tool}`;
   if (p?.tool) return `${p.tool.name}${p.tool.args ? ` ${p.tool.args}` : ""}`;
   const said = String(p?.words || "").trim().split("\n").filter(Boolean).at(-1);
@@ -145,6 +143,7 @@ export function askedState(s, { running, listed, row }) {
     // Its calls an ended turn's read left apart count as made (labels.js `fillCalls`).
     const made = s.apart && !s.apart.filled ? Number(s.apart.calls) || 0 : calls.length;
     const own = now && !callNamedIn(now) ? `${now.card?.title || now.name}${now.card?.subject ? ` ${now.card.subject}` : ""}` : made ? "Thinking…" : "Starting…";
+    // A worker's question to its lead, or its plan, is an older Filament's record's alone (lib/labels.js).
     return { ...base, live: s.asking ? (s.asking.to === "lead" ? (s.asking.plan ? "Sent its lead its plan" : "Asks its lead") : "Waits for your answer") : row?.progress ? liveLine(row.progress) : own };
   }
   if (s.status === "cut") return { ...base, phase: "lost", status: "lost", lost: "was cut off: Filament stopped while it worked" };

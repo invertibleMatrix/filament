@@ -83,7 +83,6 @@ import { addedFoldersOf, createAgentLoopTurn, exposedWords, folderVerdict, loopC
 import { judgedOutside, permissionMode } from "./app/agent/tools.js";
 import { createLspPool } from "./adapters/lsp/pool.js";
 import { agentKey, agentTitle } from "./core/catalogues.js";
-import { leadingTeams, teamsOn } from "./core/teams-on.js";
 import { forksOf, forkHeldBack, heldBack, leftBehind, ownWorktree, readWorktree, takeBack, worktreesOf } from "./adapters/git/places.js";
 import { bringUncommitted } from "./adapters/git/carry.js";
 import { taskFolders } from "./adapters/git/changes.js";
@@ -115,18 +114,18 @@ import { writeWhole } from "./adapters/agents/whole-file.js";
 import * as qoder from "./adapters/providers/qoder.js";
 import { HealthBoard, ConcurrencyGate } from "./services/health.js";
 import { MemoryService } from "./services/memory/index.js";
-import { createTeamStore } from "./services/teams.js";
+import { keepTeamsBefore, moveTeamCards, moveTeamChats, movedTeams, teamsNotice } from "./app/teams-moved.js";
 import { createArtifactStore } from "./services/artifacts.js";
 import { SPACE_PRUNE_EVERY_MS, createSpaceStore } from "./services/spaces.js";
 import { createSpaceFiles } from "./services/space-files.js";
 import { createSpaceMachines } from "./services/space-machines.js";
 import { NO_PROJECT_ID, normalizeCwd } from "./core/project-id.js";
-import { createAgentCardStore, teamClashes } from "./services/agent-cards.js";
+import { createAgentCardStore } from "./services/agent-cards.js";
 import { takesHttpMcp } from "./adapters/agents/acp/profile.js";
 import { acpSessionSwitches, relayHere, toolsetMode } from "./adapters/agents/acp/toolset.js";
 import { switchesAtStart } from "./adapters/agents/acp/own-agents.js";
 import { cardRunsProblem, checkCommandsProblem } from "./app/agent/grants.js";
-import { agentTeamsOf, graphCrew, resolveChainSettings, teamMembersOf } from "./services/session-settings.js";
+import { resolveChainSettings, sessionMetaOf, withMetaBacking } from "./services/session-settings.js";
 import { sidecar } from "./adapters/sidecar/index.js";
 import { createAgentTools } from "./app/agent-tools.js";
 import { agentSkillFolders, skillsForAgent } from "./app/agent/skills.js";
@@ -153,7 +152,7 @@ import { createResultStore } from "./app/result-store.js";
 import { createSignInStore } from "./services/mcp-sign-ins.js";
 import { createProviders } from "./app/providers.js";
 import { LEFT_OPEN, TURN_RUNS, keepCutTurns } from "./app/sessions/cut-turns.js";
-import { FLOW_WAITS, TEAM_WAITS, noteRunningAtStop, resumePlan, resumeCutTurns, stoppedTurns, takeRunningAtStop } from "./app/sessions/resume-cut.js";
+import { heldAtRestart, noteRunningAtStop, resumePlan, resumeCutTurns, stoppedTurns, takeRunningAtStop } from "./app/sessions/resume-cut.js";
 import { createModelCache } from "./app/models.js";
 import { modelsThatAnswer } from "./app/readiness.js";
 import { createFinish, createLeftSpend } from "./app/finish.js";
@@ -213,7 +212,7 @@ import { accountWords, ownAuthorization } from "./core/oauth.js";
 import { runActionCommand, runCommand as runSourceCommand } from "./adapters/tools/source-command.js";
 import { allowedFolderSoon } from "./http/admin/folder.js";
 import { fewAtOnce } from "./core/at-once.js";
-import { createTeamsBeside } from "./app/teams-beside.js";
+import { createResultDelivery } from "./app/result-delivery.js";
 import { createThreads } from "./app/threads.js";
 import { createRemoteThreads } from "./app/remote-threads.js";
 import { createThreadArchive } from "./app/thread-archive.js";
@@ -221,7 +220,7 @@ import { createLetters } from "./app/letters.js";
 import { createFlowRunner } from "./app/flow-runner.js";
 import { createFlowStore } from "./services/flow-store.js";
 import { createSavedFlows } from "./services/saved-flows.js";
-import { FILAMENT } from "./app/agent/looks.js";
+import { FILAMENT } from "./core/relay-words.js";
 import { createWorktreeCopies } from "./app/sessions/copies.js";
 import { captureEnvironment, cachedCapture, clockOf, cliCommand } from "./app/agent/environment.js";
 import { initTokenCalib, disposeTokenCalib } from "./services/token-calib.js";
@@ -230,6 +229,7 @@ import { teamsSpendOf, usageOf } from "./services/spend.js";
 import { readBody, checkInboundAuth, loopbackTrusted, readsEverySession } from "./http/guards.js";
 import { createTelemetry, officialBuild, takeInstallChoice } from "./services/telemetry.js";
 import { changeFields } from "./app/config-fields.js";
+import { PAST_TEAM_WORDS } from "./core/legacy-teams.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 export const VERSION = JSON.parse(readFileSync(join(__dirname, "..", "package.json"), "utf8")).version;
@@ -246,7 +246,7 @@ const pathKey = (p) => (process.platform === "win32" ? resolve(p).toLowerCase() 
  * @typedef {{ port?: number, host?: string, terminalSpawn?: any, importHome?: string, spaceMachinesMs?: number,
  *   holdWriters?: boolean, cursorSdkLoader?: any, signInOf?: any, registryFetch?: any, agentCheck?: any,
  *   agentTested?: () => import("./adapters/agents/tested.js").TestedSet, stillOpenNow?: () => number,
- *   callClock?: any, findChrome?: () => string, chromeSpawn?: any, heartbeatMs?: number, unwatchedCallMs?: number, environment?: any,
+ *   callClock?: any, findChrome?: () => string, chromeSpawn?: any, heartbeatMs?: number, unwatchedCallMs?: number, bgTaskIdleMs?: number, environment?: any,
  *   today?: any, wakeClock?: any, idleWakeMinuteMs?: number | ((chat: string) => number), wakeAgainMs?: number[], owedStaggerMs?: number, firewall?: any,
  *   requestMs?: number, agentHookHeldMs?: number, lanHost?: string, tailnet?: any, owedHoldMs?: number, [key: string]: any }} AppOverrides
  */
@@ -324,6 +324,14 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       }
     }
   };
+  // Teams became orchestrators (the plan's p8): what Teams left is read and kept once, before the card store is made
+  // (app/teams-moved.js). The move itself follows once the cards and the archive stand; a failure is said, and the next
+  // start goes on where this one stopped, from the same files.
+  try {
+    keepTeamsBefore({ dataDir, teamsOn: config.loaded.retired.teams, defaults: config.get().sessions?.defaults });
+  } catch (/** @type {any} */ e) {
+    log("warn", `teams moved: what Teams left could not be read (${e?.message || e}): the next start tries again`);
+  }
   // A loop slow short of a stall is said in the server's log: its p99 delay past 100 ms, at most a line a minute.
   const loopHealth = watchLoopHealth({ log });
   // This machine's id and name, as another Filament that adds it knows it (/.well-known/filament, /api/state).
@@ -421,28 +429,14 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   config.onChange((c) => bridge.profiles.retain(c.upstreams || []));
   // Long-term memory: Filament's own archive plus Mnemosyne as a child process (docs/memory-architecture.md).
   // The saved agents (HarnessV4_Tasks E15): one store, read by the admin routes and by every launch that names a card.
-  // A card a team uses stays (step 6): the teams say which.
-  /** @type {import("./services/teams.js").TeamStore | null} */
-  let teamsOfCards = null;
   /** The plugins installed, made further down: their agents are cards too (HarnessV4_SpacesPlugins_Plan B3). @type {{ agents: () => any[] } | null} */
   let pluginsOfCards = null;
-  // An agent and a team never share a name (HarnessV4_OneAgent_Plan OA1): the teams say which names they hold.
   const agentCards = createAgentCardStore({
     dataDir,
     log,
-    usedBy: (tag) => teamsOfCards?.holds(tag) ?? null,
     runsProblem: cardRunsProblem,
-    teamNamed: (name) => teamsOfCards?.names().find((t) => t.name.toLowerCase() === name.trim().toLowerCase())?.name ?? null,
-    teamKeyed: (tag) => teamsOfCards?.names().find((t) => t.key === tag)?.name ?? null,
-    memberNamed: (tag) => teamsOfCards?.memberNamed(tag) ?? null,
     plugins: () => pluginsOfCards?.agents() ?? [],
   });
-  // The teams (HarnessV3-AtHome P2), each a group of those cards: one store, read by the engine, `/team`, the sessions
-  // service and the admin routes. A team's check is judged as a task graph's is.
-  const teams = createTeamStore({ dataDir, cards: agentCards, log, checkProblem: (c) => checkCommandsProblem([c]) });
-  teamsOfCards = teams;
-  // An agents file written by hand is read before the teams: where it meets them, the log says which to rename.
-  for (const line of teamClashes(agentCards.list(), teams.list())) log("warn", `agents: ${line}`);
   // The artifacts (HarnessV4_Artifacts_Plan E18): pages agents make, kept in the data folder with their versions —
   // published by the agent's tool on both engines, answered on their own addresses by the front door's fence. Each
   // version kept is said on the events stream (`artifacts`), which every page open on it follows (AF-D37), and so is
@@ -505,6 +499,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // up to its repository would hold the server's thread as long as the share; that folder stands in its own project,
     // as written, unkept, and is walked once its share answers.
     mayAsk: (/** @type {string} */ folder) => !shareKeptOut(config.get(), folder) && !folderHung(folder),
+    agentCards,
+    modelProblem: (/** @type {string} */ m) => subagentModelProblem(m),
     ...(overrides.importHome ? { home: overrides.importHome } : {}),
   });
   // What Filament keeps whole of the chats' tool answers where an agent's program, or the native loop, takes a head of
@@ -593,11 +589,19 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     }
   };
   /**
-   * The teams a chat's settings may name to lead it, its task graph's crew and its lead's workers read from them: none
-   * while Settings › Experimental's Teams switch is off, but in a team's own chat (core/teams-on.js `leadingTeams`).
-   * @param {string} chainId
+   * Whether the flow a box's chat is marked with goes on — running, holding, or cut by a stop — in the chat it is a
+   * thread of (resume-cut.js `heldAtRestart`). One that ended, or went, holds its box's chat no more.
+   * @param {string} chainId @param {{ id: string, box: string }} mark
    */
-  const ledBy = (chainId) => leadingTeams(config.get(), chainHeadOf(chainId)?.kind === "team", teams);
+  const flowGoesOn = (chainId, mark) => {
+    const main = memory?.archive?.threadsOf(String(chainId))?.from;
+    if (!main || !flowRunner) return false;
+    try {
+      return ["running", "holds", "cut"].includes(flowRunner.get(main, String(mark.id))?.state);
+    } catch {
+      return false;
+    }
+  };
   /** @type {import("./app/agent/space.js").SpaceDeps & Required<Pick<import("./app/agent/space.js").SpaceDeps, "apart" | "cwdOf">>} */
   const space = {
     store: spaceStore,
@@ -783,56 +787,6 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   });
   // A draft being sent is not an agent's to discard (HarnessV4_AgentsSpace_Plan AS2), as on the page.
   space.sending = (project, row) => spaceDrafts.sending(project, row);
-  // The teams beside the chats, as the main agent's `team` tool reaches them (team_v2_plan §5.5): a fire as the main
-  // agent's, read at each call — the runner is built further down, with the route a turn takes. A harness chat fires
-  // them, a forked one too; a team's own chat does not.
-  /** @type {import("./app/agent/beside-tool.js").BesideDeps} */
-  const beside = {
-    fire: (chainId, input) => {
-      if (!besides) throw Object.assign(new Error("teams beside a chat need Filament's archive"), { status: 409 });
-      // The models it runs on, as the fire card picks them, where the agent names any (the owner's of 10-30).
-      return besides.fire(chainId, {
-        team: input.team, ask: input.ask, by: "agent",
-        model: input.model, provider: input.provider, effort: input.effort,
-        workers: input.workersModel, workersProvider: input.workersProvider, workersEffort: input.workersEffort,
-        range: input.range,
-        // Fired from a turn held to reading (agent/beside-tool.js): its chat reads only.
-        ...(input.readOnly === true ? { readOnly: true } : {}),
-      });
-    },
-    // A line for the lead of a team at work, into its running turn as a steer goes (the owner's of 10-30).
-    note: async (chainId, input) => {
-      if (!besides) throw Object.assign(new Error("teams beside a chat need Filament's archive"), { status: 409 });
-      return besides.noteLead(chainId, input.team, input.note);
-    },
-    list: (chainId) => besides?.list(chainId) || [],
-    // Where a team's lead is now, read off its running turn — status asks it of a team at work alone.
-    lead: (teamId) => deps.sessions?.leadFacts?.(teamId) || null,
-    // Each team with whether the chat lets its main agent fire it by itself (U13-D9) — or the developer's newest message
-    // names it (HarnessV4_OneAgent_Plan OA2) — as the runner's fire reads it.
-    teams: (chainId) => {
-      /** @type {string[]} */
-      let may = [];
-      try {
-        may = besides ? besides.agentMay(chainId) : agentTeamsOf(deps.sessions ? deps.sessions.effectiveOf(chainId) : null, (k) => teams.find(k)?.key ?? null);
-      } catch {}
-      return teams.list().map((t) => ({ key: t.key, name: t.name, line: t.line, mine: may.includes(t.key) }));
-    },
-    fires: (chainId) => {
-      const kind = chainHeadOf(chainId)?.kind;
-      return kind === "interactive" || kind === "fork";
-    },
-    // Settings › Experimental's Teams switch (core/teams-on.js): off, no chat's agent has the team tool. `fires` stays
-    // the chat's kind alone: the flow tool reads it too.
-    teamsOn: () => teamsOn(config.get()),
-    on: (chainId) => {
-      try {
-        return !deps.sessions || deps.sessions.effectiveOf(chainId)?.loop?.tools?.team !== false;
-      } catch {
-        return true;
-      }
-    },
-  };
   // The threads (app/threads.js; the owner's of 11-09 and 11-11), as the main agent's `thread` tool reaches them: a
   // linked chat it starts. The runner is built further down, with the sessions and the route a turn takes, so it is read
   // at each call. A harness chat starts them, a forked one too; a team's own chat does not.
@@ -890,8 +844,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   const crafterChats = createCrafterChats({ store: () => skillStore, library: () => skillLibrary, archive: () => memory.archive, sessions: () => sessions, log });
   // The flows beside the chats, as the main agent's `flow` tool reaches them (HarnessV4_OneAgent_Plan OA3): a draft
   // after the person's /flow, an edit of a draft of its own, a read, the offer of Run as a flow under its reply (OA6) —
-  // never a start. The runner and the sessions are built further down, so they are read at each call. A chat that fires
-  // teams beside it draws flows; a team's own does not.
+  // never a start. The runner and the sessions are built further down, so they are read at each call. A harness chat
+  // draws flows, a forked one too; a flow box's own chat does not, nor a team's an older Filament made.
   /** @param {string} what */
   const noFlows = (what) => Object.assign(new Error(`${what} needs Filament's archive`), { status: 409 });
   /** @type {import("./app/agent/flow-tool.js").FlowDeps} */
@@ -917,7 +871,13 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       const id = deps.sessions.offerFlowInTurn(chainId);
       events.publish("turns", { type: "flow-offer", chainId: id });
     },
-    fires: (chainId) => beside.fires(chainId),
+    roster: () => (flowRunner ? flowRunner.roster() : { cards: [] }),
+    fires: (chainId) => {
+      const kind = chainHeadOf(chainId)?.kind;
+      if (kind !== "interactive" && kind !== "fork") return false;
+      const fb = memory.archive?.metaOf ? memory.archive.metaOf(chainId, ["flowBox"])?.flowBox : memory.archive?.getChain?.(chainId)?.meta?.flowBox;
+      return !fb;
+    },
     on: (chainId) => {
       try {
         return !deps.sessions || deps.sessions.effectiveOf(chainId)?.loop?.tools?.flow !== false;
@@ -935,18 +895,31 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // What they read of a chat's settings is a knob or two, at every tool round, every poll of its agents and every end
   // of a graph's task: the document in force (`resolveChainSettings`), never the Settings page's whole answer
   // (`settingsOf`). Null where the archive holds no such chat.
-  const effectiveOf = (/** @type {string} */ chainId) => (memory.archive ? (resolveChainSettings(memory.archive, config.get(), chainId)?.effective ?? null) : null);
+  const effectiveOf = (/** @type {string} */ chainId) => {
+    if (!memory.archive) return null;
+    const resolved = resolveChainSettings(memory.archive, config.get(), chainId);
+    return resolved ? withMetaBacking(resolved, { agentCards, modelProblem: subagentModelProblem }).effective : null;
+  };
   /**
    * Parallelize tasks for a chat (the owner's of 11-09 and 11-16): the chat's own switch where it has one (its card's
    * Always accept in this chat, `subagents.parallelize`), else Settings › Experimental's for every chat. Read at each call.
    * @param {string | null | undefined} chainId
    */
   const parallelFor = (chainId) => {
-    let own = null;
+    let eff = null;
     try {
-      own = chainId ? effectiveOf(String(chainId))?.subagents?.parallelize ?? null : null;
+      eff = chainId ? effectiveOf(String(chainId)) : null;
     } catch {}
-    return own == null ? config.get().experimental?.parallelizeTasks === true : own === true;
+    const own = eff?.subagents?.parallelize ?? null;
+    if (own != null) return own === true;
+    const tag = sessionMetaOf(eff);
+    // Another machine's agents' chat never gains parallel-writer auto-consent through `model.meta`: only the person's
+    // own local pick of an orchestrator enables `workers.parallelize`.
+    if (tag && (!chainId || agentDeviceOf(String(chainId)) === null)) {
+      const card = agentCards.find(tag);
+      if (card?.meta && card.workers?.parallelize === true) return true;
+    }
+    return config.get().experimental?.parallelizeTasks === true;
   };
   // Parallelize tasks off for the chat: a sub-agent its agent launches that may change files waits on a card for the
   // person's yes (app/agent/held-launch.js, the owner's of 11-14). `overrides.holdWriters` false lets a test's launches
@@ -979,12 +952,10 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     turns: agentTurns,
     subagents: () => deps.subagents ?? null,
     machines,
-    membersOf: (chainId) => (deps.sessions ? teamMembersOf(deps.sessions.effectiveOf(chainId), ledBy(chainId)) : null),
     artifacts: artifactStore,
     port: selfPort,
     maxBytes: () => config.get().server.maxBodyBytes,
     space,
-    beside,
     thread,
     flow: flowTool,
     craft: crafterChats.tool,
@@ -1048,6 +1019,13 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // What a chat's privacy settings redact from every answer of Filament's to its agent (k15, TL-16); it throws where
     // they cannot be read, and the call is refused.
     redactOf: (chainId) => deps.sessions?.redactorFor(chainId) ?? null,
+    metaToolsOff: (chainId) => {
+      const eff = effectiveOf(chainId);
+      const tag = sessionMetaOf(eff);
+      if (!tag) return null;
+      const card = agentCards.find(tag);
+      return card?.meta && card.toolsOff?.length ? { name: card.name, toolsOff: card.toolsOff } : null;
+    },
   });
   bridge.agentTools = agentTools;
   // What Filament's own hands answer an agent outside the MCP door goes through its chat's redaction (p19).
@@ -1442,11 +1420,11 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
    */
   let spaceNews = null;
   /**
-   * The teams beside a chat (team_v2_plan §5.3), built below with the route a turn takes: a team chat's turn that ends
-   * may bring its result, and a result that waits for its main chat goes as that chat's turn lets go.
-   * @type {import("./app/teams-beside.js").TeamsBeside | null}
+   * A result handed on to a main chat's agent (app/result-delivery.js), built below with the route a turn takes: one
+   * that waits for its main chat goes as that chat's turn lets go.
+   * @type {import("./app/result-delivery.js").ResultDelivery | null}
    */
-  let besides = null;
+  let handOn = null;
   /**
    * The flows beside a chat (HarnessV4_Flow_Plan F3; HarnessV4_OneAgent_Plan OA3), built below with the route a turn
    * takes: the main agent's flow tool and the sessions service's /flow reach it.
@@ -1525,7 +1503,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     if (!chainId) return;
     if (!holder) spaceSync?.released(chainId);
     if (!holder) spaceNews?.ended(chainId);
-    if (!holder) besides?.released(chainId);
+    if (!holder) handOn?.released(chainId);
     if (!holder) routines?.released(chainId);
     // A guidance turn in it is over, and a watcher's guidance that waited for it goes.
     if (!holder) guidance?.released(chainId);
@@ -2097,6 +2075,13 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // account and load the place picked for them in its Connectors.
   const plugins = createPlugins({ dataDir, sources: pluginSources, log, mcpLayers: (where) => mcpServers?.layersAt(where) ?? [], spaceOf: (id) => memory.spaceOf(id) });
   pluginsOfCards = plugins;
+  // Your teams onto orchestrator cards, once (app/teams-moved.js): now that the plugins' agents reach the card store, as
+  // a team may name one of them.
+  try {
+    moveTeamCards({ dataDir, cards: agentCards, log });
+  } catch (/** @type {any} */ e) {
+    log("warn", `teams moved: your teams could not move onto orchestrators (${e?.message || e}): the next start tries again`);
+  }
   // Your skills (HarnessV4_Skills_Plan S1-6): found on this computer, added from a folder or a git address, made here,
   // and Filament's own; those on at a chat's place join its settings after the plugins'.
   const skillStore = createSkillStore({ dataDir, shippedDir: join(__dirname, "skills"), log });
@@ -2144,10 +2129,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     runs,
     liveWords,
     memory,
-    teams,
+    agentCards,
     artifacts: artifactStore,
     space,
-    beside,
     thread,
     flow: flowTool,
     craft: crafterChats.tool,
@@ -2182,6 +2166,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     agentHeartbeatMs: Math.max(1000, Number(overrides.heartbeatMs) || 15000),
     // How long an MCP call in a turn nobody watches may go silent (core/call-clock.js): a test's own, where it gives one.
     ...(Number(overrides.unwatchedCallMs) > 0 ? { unwatchedCallMs: Number(overrides.unwatchedCallMs) } : {}),
+    // How long an ACP agent sitting idle on an earlier-round backgrounded call waits before waking directly (acp-turn.js).
+    ...(Number(overrides.bgTaskIdleMs) > 0 ? { bgTaskIdleMs: Number(overrides.bgTaskIdleMs) } : {}),
     // The loop's Environment section (HarnessV3-SystemPrompt SP-D7): this machine, read behind a short per-folder cache,
     // with Filament's own address as the config states it, an IPv6 host in brackets, and its command line with its data
     // folder where that is not the one the command finds by itself — or the fixed one a test hands in.
@@ -2336,9 +2322,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     forkSession: (chainId, args) => forkSession({ memory }, chainId, args),
     sessionTurns,
     subagents,
-    // The teams a developer's message names past its start start beside it (the owner's list of 10-19), by the runner
-    // made below.
-    besides: () => besides,
+    // A result handed on to a chat's agent that waits for its turn to end (app/result-delivery.js, made below): its work
+    // stretch goes on while one does.
+    results: () => handOn,
     // A message that asks the main agent for a flow (`/flow`, HarnessV4_OneAgent_Plan OA3): the runner made below says
     // what it may draft, and the person's agents and teams the line ahead of its words names.
     flows: () => flowRunner,
@@ -2347,7 +2333,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     graphKept: (chainId) => graphs.kept(chainId),
     // Where its planner stands after that graph, the running and paused tasks' checkpoints in it (E41 P1); `starting`, as
     // the turn starting now says it (a switch's handover).
-    graphWhere: (chainId, crew, o) => graphs.where(chainId, crew, { back: true, starting: !!o?.starting }),
+    graphWhere: (chainId, o) => graphs.where(chainId, { back: true, starting: !!o?.starting }),
     // What is still open in a chat, last in that block, and what its main agent heard of it once a summary lands.
     stillOpen,
     // The side-by-side card (Phase 5): its agent suggests it (the owner's of 11-10), kept with the graph by the runner
@@ -2375,8 +2361,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // The New Task board weighs the reader model by the loop's own refusal rule (HarnessV3-NewTask NT-D6), and the
     // Environment section by the loop's own capture (HarnessV3-SystemPrompt SP-D7).
     modelProblem: (name) => plainModelProblem(config.get(), name, destinationFor)?.why || null,
+    backingModelProblem: subagentModelProblem,
     environment: deps.environment,
-    teams,
+    agentCards,
     // A coding agent's session makes room with the agent writing Filament's summary of it (HarnessV3-ACP AC5-4).
     agentSelf: createAgentSelf({ config, destination: destinationFor }),
     agentTasks: (chainId) => agentTasks.get(chainId) || [],
@@ -2565,7 +2552,6 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     },
     registry: subagents,
     events,
-    crew: (chainId) => graphCrew(sessions.effectiveOf(chainId), ledBy(chainId)),
     log,
     // Memory's open threads a task finishes (HarnessV4_GraphThreads E28): read as the call is, closed at its done.
     threads: memoryThreads(memory),
@@ -2602,10 +2588,10 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     sendLetter: (chainId, input, o) => letters.send(chainId, input, o),
     card: (tag) => agentCards.find(tag),
     cards: () => agentCards.list(),
-    teamNames: () => teams.list().map((t) => t.name),
     settings: effectiveOf,
     // Where a chat's setting comes from: an agent's launch keeps to the list the person set (the owner's of 11-19).
     settingFrom: (chainId, path) => (memory.archive ? (resolveChainSettings(memory.archive, config.get(), chainId)?.sources?.[path] ?? null) : null),
+    readOnlyMeta: (chainId) => !!(memory.archive?.metaOf?.(chainId, ["readOnlyMeta"])?.readOnlyMeta),
     session: (chainId) => (memory?.archive ? sessions.launchInfo(chainId) : null),
     view: (chainId, strategy, o) => (memory?.archive?.hasChain(chainId) ? sessions.contextView(chainId, strategy, o) : Promise.resolve(null)),
     // Asked whether the archive holds the chat or not: what is uncommitted and a range need git alone.
@@ -2622,8 +2608,6 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // the turn that launched it; the learner reads it there.
     reported: ({ chainId, launchedBy, agentId, agentType, model, sentModel, task, report, calls }) =>
       memory.observe({ type: "subagent.report", chain: chainId, turn: memory.archive?.turnOfRequest(chainId, launchedBy) ?? null, id: agentId, agentType, model, sentModel, task, report, calls }),
-    // A team's lead said a worker's reported work fell short (M7-D50): how models did counts that task as corrected.
-    corrected: ({ chainId, request }) => memory.correctWorker({ chainId, request }),
     modelProblem: subagentModelProblem,
     modelFacts: subagentModelFacts,
     agentOf: (name) => agentSessionOf(config.get(), name),
@@ -2633,6 +2617,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     effortOf: (model, wanted, asked) => effortOfModel(model, wanted, { cfg: config.get(), families: modelBook.now()?.families || [] }, { asked }),
     modelList: async (ask, seats) => modelListOf(ask, choiceBook(await modelBook.fresh()), { seats }),
     mark: (chainId, m) => (memory?.archive?.hasChain(chainId) ? sessions.subagentMark(chainId, m) : null),
+    // A team's own chat of an older Filament is kept to read: no work starts there, nor a report goes into it.
+    keptToRead: (chainId) => (chainRow(chainId)?.kind === "team" ? PAST_TEAM_WORDS : null),
     // Parallelize tasks off: a sub-agent the chat's agent launches that may change files waits on a card for the person's
     // yes (held-launch.js, the owner's of 11-14).
     holdsWriters: holdsWritersNow,
@@ -2695,24 +2681,43 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
         return null;
       }
     },
-    // The pictures drawn in the chats of the teams beside a chat — on their turns, by their leads and their crews, or
-    // kept on the team's chat — that the chat's agent opens by name as it opens its helpers' (HarnessV4_DesignPass_Plan,
-    // case 13). Read off the turns' rows: no turn's body is opened.
+    // The pictures drawn in the chats beside a chat — its flows' boxes an orchestrator runs, each a thread of the chat
+    // marked with its box (flow-runner.js), and the teams an older Filament ran beside it — on their turns, or kept on
+    // their chat, that the chat's agent opens by name as it opens its helpers' (HarnessV4_DesignPass_Plan, case 13), as
+    // a flow's end names them. Read off the turns' rows: no turn's body is opened.
     besidePictures: (chainId) => {
       const a = memory?.archive;
       if (!a?.hasChain(chainId)) return [];
-      return a.besideOf(chainId).flatMap((/** @type {string} */ id) => {
-        const team = a.metaOf(id, ["beside", "visuals"]);
-        const b = team?.beside && typeof team.beside === "object" ? team.beside : null;
-        if (!b) return [];
-        const by = `the ${String(b.name || b.team || "team")} team beside this chat`;
-        const task = String(b.ask || "");
-        /** @param {any} v @param {any} where */
-        const one = (v, where, at) => (v?.id ? [{ chain: id, d: { id: String(v.id), title: String(v.title || ""), bytes: Number(v.bytes) || 0, ...where }, by, task, at: Number(v.at) || Number(at) || 0 }] : []);
-        return [
-          ...a.getTurns(id).flatMap((/** @type {any} */ t) => (Array.isArray(t.meta?.visuals) ? t.meta.visuals : []).flatMap((/** @type {any} */ v) => one(v, { turn: Number(t.n) }, t.started_at))),
-          ...(Array.isArray(team?.visuals) ? team.visuals : []).flatMap((/** @type {any} */ v) => one(v, { session: true }, 0)),
-        ];
+      /** Each flow's boxes, read once a lookup (`flowRunner.get` draws a flow whole): null where the flow is gone. @type {Map<string, any[] | null>} */
+      const flows = new Map();
+      /** A flow's box by its chat's mark, its name and its words: null where the flow is gone. @param {any} mark */
+      const boxOf = (mark) => {
+        const id = String(mark.id);
+        if (!flows.has(id)) {
+          try {
+            flows.set(id, flowRunner?.get(chainId, id)?.steps.flatMap((s) => s.boxes) ?? null);
+          } catch {
+            flows.set(id, null);
+          }
+        }
+        return flows.get(id)?.find((x) => x.id === mark.box) || null;
+      };
+      return [...a.besideOf(chainId), ...a.threadsOf(chainId).started].flatMap((/** @type {string} */ id) => {
+        const kept = a.metaOf(id, ["beside", "flowBox", "visuals"]);
+        const b = kept?.beside && typeof kept.beside === "object" ? kept.beside : null;
+        const mark = !b && kept?.flowBox && typeof kept.flowBox === "object" ? kept.flowBox : null;
+        if (!b && !mark) return [];
+        // What it drew first: who drew it, and for what, only for a chat that drew any.
+        /** @type {{ v: any, where: any, at: any }[]} */
+        const drawn = [
+          ...a.getTurns(id).flatMap((/** @type {any} */ t) => (Array.isArray(t.meta?.visuals) ? t.meta.visuals : []).map((/** @type {any} */ v) => ({ v, where: { turn: Number(t.n) }, at: t.started_at }))),
+          ...(Array.isArray(kept?.visuals) ? kept.visuals : []).map((/** @type {any} */ v) => ({ v, where: { session: true }, at: 0 })),
+        ].filter((x) => x.v?.id);
+        if (!drawn.length) return [];
+        const box = mark ? boxOf(mark) : null;
+        const by = b ? `the ${String(b.name || b.team || "team")} team beside this chat` : `${box?.name || "a box"} in this chat's flow`;
+        const task = String(b ? b.ask || "" : box?.words || "");
+        return drawn.map(({ v, where, at }) => ({ chain: id, d: { id: String(v.id), title: String(v.title || ""), bytes: Number(v.bytes) || 0, ...where }, by, task, at: Number(v.at) || Number(at) || 0 }));
       });
     },
     // Each exchange's end frees a slot a graph's task may wait for, and a graph task's end moves its task on.
@@ -3027,17 +3032,17 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   const liveSkip = (chainId) => (sessions.stoppedNow(chainId) ? "the person stopped its newest turn" : sessions.notByItself(chainId));
   /**
    * Why the start does not go on with a chat it gave something back to (sessions/owed-wakes.js), or null — the rules of
-   * the start alone, which weigh what a restart gives back and nothing that comes later: a team beside a chat and a
-   * flow's team box go on only on the person's word (resume-cut.js `resumePlan`), the person turned off going on after
+   * the start alone, which weigh what a restart gives back and nothing that comes later: a chat a team had beside
+   * another and a flow's orchestrator box go on only on the person's word (resume-cut.js `resumePlan`), the person turned off going on after
    * a restart, or left the chat over a day ago. What they hold of a chat is what the start gave back to it
    * (`heldAtStart`).
    * @param {string} chainId
    */
   const startSkip = (chainId) => {
-    // A team's chat keeps what any chat does — its lead's commands, its come-back, its workers' reports — and its
-    // card says it stopped, with Resume…: woken for them, it went on by itself.
-    const chain = chainKeys(chainId, ["beside"]);
-    if (chain?.kind === "team") return chain.meta.beside?.flow ? FLOW_WAITS : TEAM_WAITS;
+    // A flow's box, and a chat a team had beside another, keep what any chat does — a come-back, a sub-agent's report —:
+    // woken for them, it would go on by itself.
+    const held = heldAtRestart(chainKeys(chainId, ["beside", "flowBox"]), flowGoesOn, chainId);
+    if (held) return held;
     // The person turned off going on after a restart: nothing starts by itself then (FabeleHelper's of 11-10).
     if (config.get().sessions?.resumeAfterRestart === false) return "Go on after a restart is off";
     // A chat the person left over a day ago (owed-wakes.js `staleWords`): measured from their own message — where the
@@ -3261,7 +3266,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     folderOk: (folder) => folderVerdict(config.get(), folder),
     modeOf: (model) => agentModeOf(config.get(), model),
     upstreamOf: (model) => upstreamOfModel(config.get(), model),
-    // A thread's own worktree (the owner's design of 11-30), made as a flow's team box's is, its project's template
+    // A thread's own worktree (the owner's design of 11-30), made as a flow's orchestrator box's is, its project's template
     // copied in.
     places: {
       own: (cwd, name) => ownWorktree(cwd, name, { refuse: (x) => newFolderRefusal(config.get(), x, { from: cwd }) }),
@@ -3270,6 +3275,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       untemplate: (chatId, why) => copies.stop(chatId, why),
     },
     remote: remoteThreads,
+    agentCards: () => agentCards,
+    parallelFor,
     log,
   });
   // A thread archived with its lead or alone, brought back, or detached (app/thread-archive.js; the owner's design of
@@ -3304,35 +3311,13 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     untemplate: (chatId, why) => copies.stop(chatId, why),
     log,
   });
-  // Teams beside a chat (team_v2_plan §5.3, §5.4): each a chat of its own whose lead starts from the main chat's record;
-  // a result reaches the main agent the way a sync does, on the person's word or their switch.
-  besides = createTeamsBeside({
-    archive: () => {
-      if (!memory.archive) throw new Error(`no archive: teams beside a chat need it. ${memory.archiveWhy()}`);
-      return memory.archive;
-    },
+  // A result handed on to a main chat's agent by what worked beside it — a flow's end message: into its running turn, or
+  // a turn of Filament's own once the chat is free.
+  handOn = createResultDelivery({
     sessions,
-    teams,
     registry: () => subagents,
-    postTurn: postOwnTurn,
     reach: { busy: chatBusy, post: (chainId, text) => postOwnTurn(chainId, { content: [{ type: "text", text }], by: "beside" }), steer: chatSteer },
-    remove: (chainId) => memory.deleteSession(chainId),
-    events,
     log,
-    chatEffortOf: (model, wanted, asked) => chatEffortOf(model, wanted, { cfg: config.get(), families: modelBook.now()?.families || [] }, { asked }),
-    modeOf: (model) => agentModeOf(config.get(), model),
-    // A flow's team box that writes, in a git worktree of its own (HarnessV4_OneAgent_Plan OA5): made as a chat's Works in
-    // makes one, under the folders Filament may work in, its project's template copied in — and, where the flow asks,
-    // the uncommitted files of the place it was made from.
-    places: {
-      own: (cwd, name) => ownWorktree(cwd, name, { refuse: (x) => newFolderRefusal(config.get(), x, { from: cwd }) }),
-      bring: (made) => bringUncommitted(made.place, made.folder, made.commit),
-      takeBack,
-      template: (chatId, made) => copies.start(chatId, { from: made.place, to: made.folder, paths: sessions.worktreeTemplate(made.place).copy }),
-      untemplate: (chatId, why) => copies.stop(chatId, why),
-      here: (folder) => !!folder && existsSync(folder),
-    },
-    teamsOn: () => teamsOn(config.get()),
   });
   /**
    * A project the archive no longer knows (HarnessV4_SpacesPlugins_Plan A5): its Space's routines and watches are paused,
@@ -3368,7 +3353,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       const goal = memory.goalFor?.(chain);
       const graph = memory.archive?.getChain?.(chain)?.meta?.graph || null;
       const live = goal && (goal.status === "active" || goal.status === "proposed") ? `The chat's goal (${goal.status}): ${goal.slice || goal.text}` : "";
-      return [live, graph ? showText(graph, graphCrew(sessions.effectiveOf(chain), ledBy(chain))) : ""].filter(Boolean).join("\n\n");
+      return [live, graph ? showText(graph) : ""].filter(Boolean).join("\n\n");
     },
     patchOf: (chain, n, o) => sessions.turnPatch(chain, n, o),
     commitsOf: async (place, from, to) => {
@@ -3391,11 +3376,16 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   };
   /**
    * Why a chat never takes a turn of a watcher's — its wake, its guidance —, or null: archived, the person put it away;
-   * a client's own session, whose client owns its turns, so Filament starts none there. @param {string} chain
+   * a client's own session, whose client owns its turns, so Filament starts none there; a team's own chat of an older
+   * Filament, kept to read (core/legacy-teams.js `PAST_TEAM_WORDS`). @param {string} chain
    */
   const unwakeable = (chain) => {
-    const meta = chainRow(chain)?.meta;
-    return meta?.archived ? "it is archived" : meta && !meta.native ? "it is another client's own session, where Filament starts no turn" : null;
+    const row = chainRow(chain);
+    const meta = row?.meta;
+    return meta?.archived ? "it is archived"
+      : row?.kind === "team" ? "it is a team's own chat, kept to read since Teams became orchestrators"
+      : meta && !meta.native ? "it is another client's own session, where Filament starts no turn"
+      : null;
   };
   routines = createRoutines({
     spaces: spaceStore,
@@ -3655,22 +3645,35 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // steps, designed by the main agent after /flow or drawn by hand, each box handed the results of the boxes it needs;
   // kept in Filament's data folder, a file a chat. A flow a restart cut waits for the person's Go on (FL-D19); its holds
   // come to find them as alerts.
-  const savedFlows = createSavedFlows({ dataDir, log });
+  // A box an older Filament kept as a team's runs the orchestrator that team moved onto (app/teams-moved.js).
+  const savedFlows = createSavedFlows({ dataDir, log, movedTeams: () => movedTeams(dataDir, log) });
   const flows = createFlowRunner({
-    store: createFlowStore({ dir: dataDir ? join(dataDir, "flows") : null, log }),
+    store: createFlowStore({ dir: dataDir ? join(dataDir, "flows") : null, log, movedTeams: () => movedTeams(dataDir, log) }),
     archive: () => {
       if (!memory.archive) throw Object.assign(new Error(`no archive: flows need it. ${memory.archiveWhy()}`), { status: 409 });
       return memory.archive;
     },
     registry: () => subagents,
-    besides: () => besides,
+    results: () => handOn,
     sessions,
     roster: () => ({
-      // A team's own Lead is its team's (OA-D4): never a box by itself.
-      cards: agentCards.list().filter((c) => !c.partOf).map((c) => ({ tag: c.tag, name: c.name, goodFor: c.goodFor, may: c.may })),
-      teams: teams.list().map((t) => ({ key: t.key, name: t.name, line: t.line, readOnly: t.readOnly === true })),
+      // Worker agents and orchestrators both join Flows; a box naming a team runs the orchestrator it moved onto.
+      cards: agentCards.list().map((c) => ({ tag: c.tag, name: c.name, goodFor: c.goodFor, may: c.may, meta: !!c.meta, models: c.models, efforts: c.efforts })),
+      moved: movedTeams(dataDir, log),
     }),
     postTurn: postOwnTurn,
+    places: {
+      own: (cwd, name) => ownWorktree(cwd, name, { refuse: (x) => newFolderRefusal(config.get(), x, { from: cwd }) }),
+      bring: (made) => bringUncommitted(made.place, made.folder, made.commit),
+      takeBack,
+      template: (chatId, made) => copies.start(chatId, { from: made.place, to: made.folder, paths: sessions.worktreeTemplate(made.place).copy }),
+      untemplate: (chatId, why) => copies.stop(chatId, why),
+      here: (folder) => !!folder && existsSync(folder),
+    },
+    remove: (chainId) => memory.deleteSession(chainId),
+    chatEffortOf: (model, wanted, asked) => chatEffortOf(model, wanted, { cfg: config.get(), families: modelBook.now()?.families || [] }, { asked }),
+    modeOf: (model) => agentModeOf(config.get(), model),
+    upstreamOf: (model) => upstreamOfModel(config.get(), model),
     events,
     alert: (text, key) => pushAlert("flow", text, key),
     log,
@@ -3681,7 +3684,6 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       const cwd = sessions.launchInfo(chainId)?.cwd;
       return cwd ? leftBehind(cwd) : { ok: true, count: null };
     },
-    teamsOn: () => teamsOn(config.get()),
   });
   flowRunner = flows;
   /** The open under way, until it ends: a stop waits for it before it closes memory. @type {Promise<boolean> | null} */
@@ -3710,6 +3712,23 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     } catch (/** @type {any} */ e) {
       log("warn", `memory: could not start: ${e.message}`);
     }
+    // Each chat a team led runs as the orchestrator that team became, once, and the left bar's card says what moved
+    // (app/teams-moved.js, `ui.notices.teamsMoved`).
+    if (memory.archive)
+      try {
+        moveTeamChats({ dataDir, archive: memory.archive, patch: (id, patch) => memory.patchSessionSettings(id, { patch }, { via: "teams became orchestrators" }), log });
+        teamsNotice({
+          dataDir,
+          hand: (lines) => {
+            const next = structuredClone(config.get());
+            next.ui = { ...next.ui, notices: { ...next.ui?.notices, teamsMoved: lines } };
+            config.set(next);
+            config.save();
+          },
+        });
+      } catch (/** @type {any} */ e) {
+        log("warn", `teams moved: the chats teams led could not move onto orchestrators (${e?.message || e}): the next start tries again`);
+      }
     // A Space whose project was deleted before its Space went with it (A5): what runs by itself there is paused once the
     // archive is open to say which projects are known, and before the watches are armed, so nothing fires where nobody
     // sees it — the routines start later, after this (found by the Hunter on A5: the watches looked first).
@@ -3930,7 +3949,6 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     dryRun: (input) => dryRunWith(config.get, wireApiFor, input),
     sessions,
     copies,
-    teams,
     agentCards,
     artifacts: artifactStore,
     artifactFeeds,
@@ -3947,7 +3965,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     webhookWatch: posting,
     spaceAsks,
     secondLook,
-    besides,
+    results: handOn,
     letters,
     threadArchive,
     // A chat's threads as `filament threads` reads and starts them (http/admin/sessions.js): the thread tool's own way
@@ -4320,7 +4338,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       // go on stay among the start's turns, which a stop's note holds (`noteAtStop`), until their resume is answered
       // other than by a stop's drain, or fails other than under a stop: one the drain refused, the stop cut, or not
       // answered yet, goes on at the next start. The others' marks say why they wait.
-      const plan = resumePlan({ archive: memory?.archive ?? null, kept: keptAtStart, on: config.get().sessions?.resumeAfterRestart !== false, notByItself: (chainId) => sessions.notByItself(chainId) });
+      const plan = resumePlan({ archive: memory?.archive ?? null, kept: keptAtStart, on: config.get().sessions?.resumeAfterRestart !== false, notByItself: (chainId) => sessions.notByItself(chainId), flowGoesOn });
       /** @param {(chainId: string) => boolean} out */
       const letGo = (out) => {
         for (let i = keptAtStart.length - 1; i >= 0; i--) if (out(keptAtStart[i].chainId)) keptAtStart.splice(i, 1);
@@ -4629,8 +4647,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           stopKeepingComeBacks();
           owedKeeper.stop();
           idleWake.dispose();
-          // The teams beside a chat look at no card past here: the archive closes below.
-          besides?.close();
+          handOn?.close();
           // So do the commands another machine's agents run here (http/admin/exec.js), stopped now rather than as their
           // streams close below, which no wait would follow.
           const othersEnded = Promise.all([...atStop].map((fn) => fn().catch(() => {})));
