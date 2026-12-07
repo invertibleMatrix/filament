@@ -6,7 +6,7 @@
 [Download](https://filamentdev.com/download) · [Features](https://filamentdev.com/features) ·
 [Guide](https://filamentdev.com/guide) · [Changelog](https://filamentdev.com/changelog)
 
-#Discord community
+**Discord community**
 https://discord.gg/bQd8kPxpE
 
 Filament is an open-source agent harness for developers: a desktop app for Windows, macOS and Linux, and a server for
@@ -196,5 +196,5 @@ so please give a changed version you share a name of its own. The official build
 
 Third-party code included in Filament keeps its own licence: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-#Discord community
+**Discord community**
 https://discord.gg/bQd8kPxpE
