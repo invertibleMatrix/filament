@@ -121,7 +121,7 @@ const HISTORY_VERB = { fold: "folded", summary: "summarized", own: "compacted by
 /**
  * A history row's label: its turns and how the compaction made room. One a coding agent made of its own context in the
  * middle of a turn (`detail.during`) says that turn and whose it was; a summary Filament wrote for its copy of the chat
- * alone (`detail.copy`, HarnessV4_Tasks C29) says so; a fold that kept a turn's newest rounds (`detail.rounds`) says
+ * alone (`detail.copy`, HarnessV4_Tasks C29) says so; an older fold that kept a turn's newest rounds (`detail.rounds`) says
  * which turns it folded whole and whose earlier rounds, as the transcript's row does (`compactionWords`).
  * @param {{ fromTurn: number, toTurn: number, method: string, detail?: { during?: number, by?: string, copy?: string, rounds?: number[], foldedTo?: number } | null }} c
  */
@@ -330,17 +330,6 @@ function agentWays(plan, a, agentName, now) {
  */
 
 /**
- * The turns a fold keeps whose earlier rounds it folds (the plan's `fold.rounds`), after the fold's note: "· turn 13
- * keeps its last 3 rounds whole". Empty where it keeps every turn whole. @param {any} fold
- */
-export function keptRounds(fold) {
-  const r = Array.isArray(fold?.rounds) ? fold.rounds : [];
-  if (!r.length) return "";
-  const keeps = Number(r[0].keeps) || 3;
-  return r.length === 1 ? ` · turn ${r[0].n} keeps its last ${keeps} rounds whole` : ` · turns ${r.map((x) => x.n).join(", ")} keep their last ${keeps} rounds whole`;
-}
-
-/**
  * The choices of the card that asks before a message is sent (HarnessV4_Tasks C26, U3-6; the owner's rules of 10-31): a
  * coding agent's own ways first, where it has them, then the three kinds — one summary by the same model (in an
  * agent's session, the agent writing it is its own way), by the side model, and the fold, offered wherever it frees room:
@@ -388,7 +377,7 @@ export function askChoices({ plan, agent, agentName, now, chosen = null, changed
     const words = roomWords(id, { agent: who });
     const folds = id === "fold" || est?.reads === "instant";
     const figures = off ? { after: "", cost: "", pace: "" } : { after: afterWords(est, a, plan.now), cost: costWords(id, est, { model: true }), pace: paceWords(est) || (folds ? "instant" : "") };
-    const note = off ? "" : id === "fold" ? `Leaves ${tok(Number(fold.earlier) || 0)} of the earlier turns${over ? `, over your ${tok(Number(plan.instantTokens))} instant line` : ""}${keptRounds(fold)}` : readsWords(est);
+    const note = off ? "" : id === "fold" ? `Leaves ${tok(Number(fold.earlier) || 0)} of the earlier turns${over ? `, over your ${tok(Number(plan.instantTokens))} instant line` : ""}` : readsWords(est);
     return {
       id, label: words?.name || id, sub: off ? why : [figures.after, figures.cost, paceWords(est)].filter(Boolean).join(" · "),
       recommended: false, disabled: off, title: off ? why.replace(/^./, (c) => c.toUpperCase()) : words?.line || "",
@@ -466,17 +455,14 @@ export function compactionParts(ctx, io = {}) {
     const v = knob("writer", null);
     return v === "session" || v === "model" ? v : null;
   };
-  const keepWhole = () => Math.max(0, Math.min(10, Math.round(Number(knob("keepWhole", 1)) || 0)));
   /** The instant line (`context.compaction.instantTokens`): what an instant fold may leave of the earlier turns; 0, never. */
   const instantTokens = () => {
     const v = Math.round(Number(knob("instantTokens", 20_000)));
     return Number.isFinite(v) && v >= 0 ? v : 20_000;
   };
-  /** A method's name with this session's number in it: "Instant fold, newest 1 whole". @param {string | null | undefined} id */
-  const nameOf = (id) => methodName(id, { keepWhole: keepWhole() });
   /** A way in the card's plain words (proposal_ux §4.12: "Instant fold"); the method's own name where the card has
    *  none. @param {string | null | undefined} id */
-  const plainOf = (id) => roomWords(String(id ?? ""))?.name || nameOf(id);
+  const plainOf = (id) => roomWords(String(id ?? ""))?.name || methodName(id);
   const namedModel = () => String(knob("model", "") || "");
   /** The kind in force, as the card names it: the one the session chose (`sessionKind`), else the rule's — a model
    *  named writes, a side model, else the same model. */
@@ -508,7 +494,7 @@ export function compactionParts(ctx, io = {}) {
       const off = !!plan && !est?.possible;
       const plain = roomWords(id);
       const line = plain?.line || methodOf(id).line;
-      const name = plain?.name || nameOf(id);
+      const name = plain?.name || methodName(id);
       // What a fold leaves of the earlier turns, the figure the instant line counts.
       const earlier = id === "fold" && est?.earlier != null
         ? ` · leaves ${tok(Number(est.earlier))} of the earlier turns${est.instant === false && est.instantWhy ? Number(plan?.instantTokens) > 0 ? ", over the instant line: the card offers it, never recommends it" : ", the instant fold off: the card does not offer it" : ""}`
@@ -532,25 +518,6 @@ export function compactionParts(ctx, io = {}) {
           est && !off ? m("span", { class: "inst-view-bar inst-method-bar" }, m("span", { style: `width:${Math.max(3, Math.min(100, (est.after / scale) * 100))}%` })) : null));
     };
     return m("div", { class: "inst-group", role: "radiogroup", "aria-label": "How compaction makes room" }, ...METHODS.map((x) => methodRow(x.id)));
-  };
-
-  /**
-   * The method's own control, under its list: how many of the newest turns an instant fold keeps whole. One summary has
-   * none.
-   * @param {typeof h} m
-   */
-  const methodControl = (m) => {
-    if (method() !== "fold") return null;
-    return group(m, row(m, {
-      label: "Keep whole",
-      sub: "The newest finished turns, as they are: a long one keeps its last 3 rounds whole",
-      trailing: segmented(m, {
-        options: [0, 1, 2, 3].map((n) => ({ id: String(n), label: String(n) })),
-        value: () => String(keepWhole()),
-        ariaLabel: "The newest finished turns kept whole",
-        onChange: (id) => { if (Number(id) !== keepWhole()) ctx.write({ patch: { context: { compaction: { keepWhole: Number(id) } } } }); },
-      }).el,
-    }));
   };
 
   /** The instant line's choices, in tokens: off, then the steps a person reaches for; the session's own where it is none of them. */
@@ -737,7 +704,7 @@ export function compactionParts(ctx, io = {}) {
 
   return {
     knob, percent, mode, asksCold, asksChanged, isClient, isAgent, agentName, chosenWay, follows, wayName, wayWords, wayThumb, clientName,
-    method, writerChoice, keepWhole, instantTokens, nameOf, plainOf, namedModel, kind, window, heldFig, held, planOf,
-    methodList, methodControl, instantRow, waysGroup, writerSection, historyRows, wayLine,
+    method, writerChoice, instantTokens, plainOf, namedModel, kind, window, heldFig, held, planOf,
+    methodList, instantRow, waysGroup, writerSection, historyRows, wayLine,
   };
 }

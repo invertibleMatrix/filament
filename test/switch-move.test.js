@@ -95,11 +95,14 @@ describe("a move to another engine, provider or account while the turn runs", ()
     const r = await shim.api(`${at}/settings`, { method: "PATCH", body: { patch: { model: { name } } } });
     assert.equal(r.status, 200, await r.clone().text());
   };
-  /** The person's answer to the change that stands: step, with `carry`. @param {string} at @param {string | null} carry */
-  const step = async (at, carry) => {
+  /**
+   * The person's answer to the change that stands: step, with `carry`, and the side model picked on the card.
+   * @param {string} at @param {string | null} carry @param {string | null} [sideModel]
+   */
+  const step = async (at, carry, sideModel = null) => {
     const now = await (await shim.api(`${at}/switch`)).json();
     assert.ok(now.switch?.pending, `a change waits: ${JSON.stringify(now)}`);
-    const r = await shim.api(`${at}/switch`, { method: "POST", body: { when: "step", id: now.switch.pending.id, ...(carry ? { carry } : {}) } });
+    const r = await shim.api(`${at}/switch`, { method: "POST", body: { when: "step", id: now.switch.pending.id, ...(carry ? { carry } : {}), ...(sideModel ? { sideModel } : {}) } });
     assert.equal(r.status, 200, await r.clone().text());
     return (await r.json()).switch;
   };
@@ -225,7 +228,7 @@ describe("a move to another engine, provider or account while the turn runs", ()
       // The summary is being written: a page that was not listening as the turn ended reads where the chat goes.
       await writing;
       const owed = (await (await shim.api(`${at}/switch`)).json()).switch;
-      assert.deepEqual(owed, { on: null, takes: null, pending: null, moving: null, owed: { id: owed?.owed?.id, name: "agent/brain-model", carry: "side", at: owed?.owed?.at } });
+      assert.deepEqual(owed, { on: null, takes: null, pending: null, moving: null, owed: { id: owed?.owed?.id, name: "agent/brain-model", carry: "side", loop: true, at: owed?.owed?.at } });
       assert.ok(Number(owed.owed.at) > 0 && Number(owed.owed.at) <= Date.now(), "since when, on the clock a holder's since is on");
       // A message the person sends now waits for the turn that goes on, and meets it.
       const meanwhile = shim.api(`${at}/turns`, { method: "POST", body: { content: "and then this", stream: false } });
@@ -249,6 +252,119 @@ describe("a move to another engine, provider or account while the turn runs", ()
     const asked = toBrain.slice(before);
     assert.ok(asked.length >= 1 && sentText(asked[0]).includes("SIDE-SUMMARY"), "the loop starts from the summary");
     assert.ok(!sentText(asked[0]).includes("words ".repeat(50)), "the long message is under it");
+  });
+
+  // (fails before: yes — the owner's of 12-07: a side model picked on the card for this once was no answer the switch
+  // took, and the summary was the chat's side model's or none)
+  test("into Filament's loop with a side model picked on the card: that model writes the summary, this once, and the chat's settings stay", async () => {
+    rmSync(gate, { force: true });
+    const { at, id } = await newChat("ag/fake-big");
+    writeFileSync(gate, "");
+    const first = await shim.api(`${at}/turns`, { method: "POST", body: { content: `one ${"words ".repeat(3000)}`, stream: false } });
+    assert.equal(first.status, 200, await first.clone().text());
+    rmSync(gate, { force: true });
+    brain = (b) => anthropicReply("done on brain-model", { model: b.model });
+    const sideBefore = up.received.filter((c) => c.body?.model === "brain-side").length;
+    const going = shim.api(`${at}/turns`, { method: "POST", body: { content: "~steps", stream: false } });
+    try {
+      await until(async () => (await (await shim.api(`${at}/switch`)).json()).switch?.on?.upstream === "ag", "the agent's turn running");
+      await setModel(at, "agent/brain-model");
+      const bad = await shim.api(`${at}/switch`, { method: "POST", body: { when: "step", carry: "send", sideModel: "brain-side" } });
+      assert.deepEqual([bad.status, (await bad.json()).error], [400, "sideModel goes with carry side: it names who writes that summary"]);
+      // (fails before: yes — the review of 12-07: a carry that was no word was read as one, ["fold"] as fold)
+      const list = await shim.api(`${at}/switch`, { method: "POST", body: { when: "step", carry: ["fold"] } });
+      assert.deepEqual([list.status, (await list.json()).error], [400, "carry names what the move carries: a word"]);
+      const sw = await step(at, "side", "brain-side");
+      assert.deepEqual([sw.pending.carry, sw.pending.sideModel], ["side", "brain-side"]);
+    } finally {
+      writeFileSync(gate, "");
+    }
+    const r = await going;
+    assert.equal(r.status, 200, await r.clone().text());
+    const all = await finished(id, 3);
+    assert.deepEqual([all[2].meta?.by, all[2].meta?.facts?.upstream], ["switch", "agent-loop"]);
+    assert.equal(up.received.filter((c) => c.body?.model === "brain-side").length, sideBefore + 1, "the model picked wrote it");
+    const rows = /** @type {any} */ (shim.app.memory.archive).compactionsWithText(id);
+    assert.deepEqual(rows.map((/** @type {any} */ c) => [c.method, c.detail?.model]), [["summary", "brain-side"]]);
+    const settings = await (await shim.api(`${at}/settings`)).json();
+    assert.equal(settings.effective?.context?.compaction?.model ?? null, null, "for this once: nothing is saved to the chat");
+  });
+
+  // (fails before: yes — the review of 12-07: a pick of the model switched to was taken, then left out unsaid at the
+  // move, as the chat's own side model is where it would be the handoff's writer)
+  test("into Filament's loop with the model switched to picked as the side summary's writer: it writes it, as picked", async () => {
+    rmSync(gate, { force: true });
+    const { at, id } = await newChat("ag/fake-big");
+    writeFileSync(gate, "");
+    const first = await shim.api(`${at}/turns`, { method: "POST", body: { content: `one ${"words ".repeat(3000)}`, stream: false } });
+    assert.equal(first.status, 200, await first.clone().text());
+    rmSync(gate, { force: true });
+    brain = (b) => anthropicReply("done on brain-model", { model: b.model });
+    const going = shim.api(`${at}/turns`, { method: "POST", body: { content: "~steps", stream: false } });
+    try {
+      await until(async () => (await (await shim.api(`${at}/switch`)).json()).switch?.on?.upstream === "ag", "the agent's turn running");
+      await setModel(at, "agent/brain-model");
+      const none = await shim.api(`${at}/switch`, { method: "POST", body: { when: "step", carry: "side", sideModel: "no-such-model" } });
+      assert.deepEqual([none.status, (await none.json()).error], [400, 'sideModel: no route reaches "no-such-model"']);
+      const sw = await step(at, "side", "brain-model");
+      assert.deepEqual([sw.pending.carry, sw.pending.sideModel], ["side", "brain-model"]);
+    } finally {
+      writeFileSync(gate, "");
+    }
+    const r = await going;
+    assert.equal(r.status, 200, await r.clone().text());
+    await finished(id, 3);
+    const rows = /** @type {any} */ (shim.app.memory.archive).compactionsWithText(id);
+    assert.deepEqual(rows.map((/** @type {any} */ c) => [c.method, c.detail?.model]), [["summary", "brain-model"]], "the summary the person picked, written");
+  });
+
+  // (fails before: yes — the owner's of 12-07: a move into the loop offered no instant fold)
+  test("into Filament's loop with the instant fold: the copy is folded first with no model call, and the turn that goes on reads it so", async () => {
+    const { at, id } = await newChat("agent/brain-model");
+    let n = 0;
+    brain = async (b) => {
+      n++;
+      if (n <= 2) return anthropicReply("", { model: b.model, stop: "tool_use", blocks: [toolUse(`f${n}`, "read", { path: `big${n}.txt` })] });
+      return anthropicReply("done on brain-model", { model: b.model });
+    };
+    const read = await shim.api(`${at}/turns`, { method: "POST", body: { content: "read the big files", stream: false } });
+    assert.equal(read.status, 200, await read.clone().text());
+    rmSync(gate, { force: true });
+    await setModel(at, "ag/fake-big");
+    const asked = up.received.length;
+    const going = shim.api(`${at}/turns`, { method: "POST", body: { content: "~steps", stream: false, carry: "plain" } });
+    try {
+      await until(async () => (await (await shim.api(`${at}/switch`)).json()).switch?.on?.upstream === "ag", "the agent's turn running");
+      await setModel(at, "agent/brain-model");
+      // (fails before: yes — the review of 12-07: offered with the instant fold switched off, which the compaction card keeps off)
+      /** The move's weights once the turn has handed over what it holds, the question asked of them. */
+      const weighed = async () => {
+        /** @type {any} */
+        let w = null;
+        await until(async () => (w = (await (await shim.api(`${at}/switch/weights`)).json()).weights)?.running === true && !!w.question, "the turn's weights");
+        return w;
+      };
+      const off = await shim.api(`${at}/settings`, { method: "PATCH", body: { patch: { context: { compaction: { instantTokens: 0 } } } } });
+      assert.equal(off.status, 200, await off.clone().text());
+      assert.equal((await weighed()).question.fold ?? null, null, "the instant fold switched off is not offered");
+      const on = await shim.api(`${at}/settings`, { method: "PATCH", body: { patch: { context: { compaction: { instantTokens: 20000 } } } } });
+      assert.equal(on.status, 200, await on.clone().text());
+      const fold = (await weighed()).question.fold;
+      assert.ok(Number(fold?.after) > 0, `the fold is offered, with what it leaves: ${JSON.stringify(fold)}`);
+      await step(at, "fold");
+    } finally {
+      writeFileSync(gate, "");
+    }
+    const r = await going;
+    assert.equal(r.status, 200, await r.clone().text());
+    const all = await finished(id, 3);
+    assert.deepEqual(all[1].meta?.moved, { to: "agent/brain-model", carry: "fold" });
+    assert.deepEqual([all[2].meta?.by, all[2].meta?.facts?.upstream], ["switch", "agent-loop"]);
+    const rows = /** @type {any} */ (shim.app.memory.archive).compactionsWithText(id);
+    assert.deepEqual(rows.map((/** @type {any} */ c) => [c.method, c.detail?.how]), [["fold", "local"]]);
+    assert.equal(up.received.slice(asked).filter((c) => !(c.body?.tools || []).length && c.body?.model !== "brain-model").length, 0, "no model wrote anything for it");
+    const last = toBrain.at(-1);
+    assert.ok(!sentText(last).includes("BIG-1 z z z"), "the read's result is folded to its line");
   });
 
   /**

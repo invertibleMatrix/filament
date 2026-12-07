@@ -824,7 +824,22 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
           kept.set(tag, { raw: c, name: typeof c?.name === "string" && c.name.trim() ? c.name.trim().slice(0, NAME_MAX) : tag, why: keptWhy(tag, c, e) });
         }
       // Second pass once every saved card is loaded: prune any stale or recursive worker reference (meta) from
-      // hand-edited orchestrators so recursion cannot sneak in across JSON key order.
+      // hand-edited orchestrators so recursion cannot sneak in across JSON key order; and, from every card, a model that
+      // names an orchestrator (`@<tag>` of one loaded after it), which a save refuses (the review of 12-07).
+      /** @param {string} m */
+      const metaRef = (m) => isMetaModelRef(m, byTag);
+      for (const [tag, c] of saved) {
+        const models = c.models.filter((m) => !metaRef(m));
+        const wModels = c.workers ? c.workers.models.filter((m) => !metaRef(m)) : null;
+        const byCard = c.workers ? Object.fromEntries(Object.entries(c.workers.byCard).map(([t, rows]) => [t, rows.filter((r) => !metaRef(r.model))]).filter(([, rows]) => rows.length)) : null;
+        const gone = [...c.models, ...(c.workers?.models || []), ...Object.values(c.workers?.byCard || {}).flat().map((r) => r.model)].filter(metaRef);
+        if (gone.length) {
+          const keep = (/** @type {Record<string, string> | undefined} */ e, /** @type {string[]} */ list) => Object.fromEntries(Object.entries(e || {}).filter(([m]) => list.includes(m)));
+          const workers = c.workers && wModels && byCard ? { ...c.workers, models: wModels, efforts: keep(c.workers.efforts, wModels), byCard } : c.workers;
+          saved.set(tag, withModel({ ...c, models, efforts: keep(c.efforts, models), workers }));
+          log("warn", `agents: pruned ${[...new Set(gone)].map((m) => `\`${m}\``).join(", ")} from \`@${tag}\`'s models: an orchestrator is no model`);
+        }
+      }
       for (const [tag, c] of saved) {
         if (!c.meta || !c.workers) continue;
         let w = c.workers;
@@ -954,9 +969,9 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
    * back as it ships (`model: null` its models), and `reset: true` puts back every one first; a field set to what the
    * card ships with is as it ships. A field set anew keeps the hash of what the card ships as now (`was`): Filament's
    * later words for it are then told apart. A card with nothing of its own left drops out of the file. Checked as a whole
-   * as yours are. @param {string} tag @param {any} input
+   * as yours are. `dry`: the card it would make, nothing saved. @param {string} tag @param {any} input @param {boolean} [dry]
    */
-  const setShipped = (tag, input) => {
+  const setShipped = (tag, input, dry = false) => {
     const base = /** @type {AgentCard} */ (shippedCard(tag));
     const { reset, ...given } = input;
     if (reset !== undefined && reset !== true) throw refused(400, "reset is true, or left out: true puts every field back as the agent ships.");
@@ -994,6 +1009,7 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
     for (const k of SHIPPED_SETS) if (cur[k] !== undefined) was[k] ??= hashOf(/** @type {any} */ (base)[k]);
     const card = dressed(base, cur);
     whole(card);
+    if (dry) return copyOf(card);
     const next = new Map(over);
     if (SHIPPED_SETS.some((k) => cur[k] !== undefined)) next.set(tag, { ...cur, was });
     else next.delete(tag);
@@ -1061,10 +1077,11 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
     },
     /**
      * Save a new card, or a copy of one (`from`, a card's tag): the source's fields under the new tag, with what the
-     * input says on top. A copy needs its own tag: a tag is what you type, so Filament invents none.
-     * @param {any} input
+     * input says on top. A copy needs its own tag: a tag is what you type, so Filament invents none. `dry`: the card it
+     * would make, checked as the save checks it, nothing saved (the press a save asks for weighs it: http/admin/agents.js).
+     * @param {any} input @param {{ dry?: boolean }} [o]
      */
-    create(input) {
+    create(input, { dry = false } = {}) {
       const src = input?.from !== undefined ? find(input.from) : null;
       if (input?.from !== undefined && !src) throw refused(404, `There is no agent \`${String(input.from)}\` to copy.`);
       const f = fieldsOf(input || {}, runsProblem, ["from"], { selfTag: cardTag(input?.tag) || "", lookup: byTag, workersBase: src?.workers ?? null });
@@ -1107,16 +1124,18 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
       };
       card.model = card.models[0] ?? null;
       whole(card);
+      if (dry) return copyOf(card);
       // A card kept under its tag gives way to it.
       commit(new Map([...saved, [card.tag, card]]), over, keptBut(card.tag));
       return copyOf(card);
     },
     /**
-     * Edit a card you saved: each field only when given. Its tag stays — records name it so.
-     * @param {string} tag @param {any} input
+     * Edit a card you saved: each field only when given. Its tag stays — records name it so. `dry`: the card it would
+     * make, checked as the save checks it, nothing saved.
+     * @param {string} tag @param {any} input @param {{ dry?: boolean }} [o]
      */
-    update(tag, input) {
-      if (Object.hasOwn(SHIPPED_CARDS, String(tag ?? ""))) return setShipped(String(tag), input || {});
+    update(tag, input, { dry = false } = {}) {
+      if (Object.hasOwn(SHIPPED_CARDS, String(tag ?? ""))) return setShipped(String(tag), input || {}, dry);
       const cur = yours(tag, "edited");
       const f = fieldsOf(input || {}, runsProblem, [], { selfTag: cur.tag, lookup: byTag, workersBase: cur.workers });
       if (f.tag !== undefined && f.tag !== cur.tag) throw refused(400, `An agent's tag does not change (\`@${cur.tag}\`): make a copy under the new tag, and delete this one.`);
@@ -1135,6 +1154,7 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
       /** @type {AgentCard} */
       const card = withModel({ ...cur, ...rest, meta: nextMeta, updatedAt: now() });
       whole(card);
+      if (dry) return copyOf(card);
       commit(new Map([...saved, [card.tag, card]]));
       return copyOf(card);
     },

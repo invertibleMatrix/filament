@@ -64,7 +64,8 @@ describe("Orchestrator model picker, chip, and mid-chat helpers", () => {
     const f1 = orchestratorFacts(ORCHESTRATORS[0]);
     assert.deepEqual(f1.map((x) => x.text), ["Claude Opus 4.6 · High +1", "Parallel workers", "Workers: Claude Sonnet 4.6"]);
     const f2 = orchestratorFacts(ORCHESTRATORS[1]);
-    assert.deepEqual(f2.map((x) => x.text), ["Current model", "Read-only", "Parallel workers"]);
+    // One that only reads runs no parallel editing workers, its switch on or not (the review of 12-07).
+    assert.deepEqual(f2.map((x) => x.text), ["Current model", "Read-only"]);
   });
 
   test("chipLabelOf formats <Orchestrator> · <Backing> when active, else backing alone", () => {

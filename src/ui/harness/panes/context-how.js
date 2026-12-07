@@ -6,7 +6,7 @@
 // (the cold cache: Ask me, or Send as it is); How it makes room — the way (the card's first choice), who writes
 // Filament's summaries — the same model or a side model; Other agents' results — sealed or whole while the agent works
 // (HarnessV4_Envelopes_Plan EN5); History — the newest compactions, Undo on the newest; and ▸ Advanced, the numbers
-// behind the names: newest whole, the instant line, the tool results of the turns sent whole. It draws
+// behind the names: the instant line, the tool results of the turns sent whole. It draws
 // the variant of who holds the conversation (UX-2): a coding agent keeps its own history and compacts it itself, and
 // its Advanced holds a fresh start, Filament's copy and Filament's methods on that copy (UX-9); a client compacts by
 // itself, its own model writing the summary (UX-10). A row's ▾ opens its list under it, one at a time, and what is
@@ -501,7 +501,6 @@ export function howSection(ctx, io = {}) {
         m("div", { class: "inst-how-sub" }, "Compact on Filament's copy instead"),
         note(m, `Filament keeps its own copy of this chat. A fresh ${who.replace(/^The /, "")} session starts from it: after Filament's copy makes room, a fresh start, or a switch to another agent. These are how the copy makes room when you compact on it; kept in step in the background, it gets one summary of all but its newest turn.`),
         P.methodList(m, plan, pv === undefined ? null : pv),
-        P.methodControl(m),
         group(m, P.instantRow(m, plan)),
         id === "summary" ? P.writerSection(m, plan, { waiting: pv === undefined }) : null,
       ],
@@ -546,8 +545,8 @@ export function howSection(ctx, io = {}) {
           from === "session" ? m("button", { class: "inst-link", type: "button", title: "Send them as they came back, Filament's default", onclick: () => ctx.write({ unset: ["context.results"] }) }, "The default") : null,
         ]))),
       segmented(m, { options: RESULTS, value: () => results, ariaLabel: "How tool results of finished turns are sent", onChange: (v) => { if (v !== results) ctx.write({ patch: { context: { results: v } } }); } }).el);
-    // Making room: the method's own number, and the instant line (the owner's rules of 10-31).
-    const full = kids([P.methodControl(m), group(m, P.instantRow(m, plan))]);
+    // Making room: the instant line (the owner's rules of 10-31).
+    const full = kids([group(m, P.instantRow(m, plan))]);
     return [
       section(m, "Every turn", group(m, resultsRow)),
       full.length ? section(m, "Making room", ...full) : null,
@@ -558,18 +557,13 @@ export function howSection(ctx, io = {}) {
    *  their names, then the finer knobs. @param {any[]} rows */
   const advancedHint = (rows) => {
     const v = variant();
-    const id = P.method();
     const named = rows.length
       ? v === "agent" ? ["a fresh start", "Filament's copy", "Filament's methods on it"]
         : v === "defaults" ? ["a coding agent's fresh start and copy"]
           : []
       : [];
-    const knobs = v === "agent" ? [] : [
-      id === "fold" ? "newest whole" : "",
-      "the instant line",
-      "tool results",
-    ];
-    return [...named, ...knobs].filter(Boolean).join(" · ");
+    const knobs = v === "agent" ? [] : ["the instant line", "tool results"];
+    return [...named, ...knobs].join(" · ");
   };
 
   /** ▸ Advanced, what every request carries: the variant's rows (`rows`), then — but in a coding agent's session, whose

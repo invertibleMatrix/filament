@@ -41,7 +41,7 @@ export const LAUNCH_GONE = "Filament's agent tool is gone from this session for 
  * The agent's turn, over the door its harness turn opened in the registry.
  * @param {{
  *   registry: import("./agent/subagents.js").SubagentRegistry,
- *   door: { subagents: import("./agent/subagents.js").Subagents, inbox: import("./agent/subagents.js").Inbox, close: () => any },
+ *   door: { subagents: import("./agent/subagents.js").Subagents, inbox: import("./agent/subagents.js").Inbox, close: (o?: { stopped?: boolean }) => any },
  *   chainId: string,
  *   emit: (evt: any) => void,
  *   note: (text: string) => void,

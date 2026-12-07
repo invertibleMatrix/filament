@@ -197,13 +197,15 @@ const ASK_IDS = new WeakMap();
  * the turn out for a reason of its own, or its situate or prepare failed (stages/situate.js `turnMemState`) — so its own
  * agent's pictures are kept on the session `chain` names while it runs. `spaceOn`: the chat's project has a Space, made
  * and switched on, now (the owner's of 11-08, h3), whose coming or going opens the session again with its tool. `space`:
- * false where a sub-agent's card goes without the Space (SA2).
+ * false where a sub-agent's card goes without the Space (SA2). `cardOff`: the loop's tools the card in force goes without
+ * as it stands now (the chat's orchestrator's, a sub-agent's own), whose calls are refused as they come
+ * (core/tools-off.js `CardOff`).
  * @typedef {{ chain: string | null, turn: string | null, graph: boolean, report?: boolean, confined?: boolean, leftOut?: boolean, memoryWorks?: boolean, rowless?: boolean, visuals?: boolean, artifacts?: boolean, spaceOn?: boolean, space?: false, model?: string, by?: { id: string, exchange: number, name?: string },
  *   callOf?: (name: string) => Promise<{ id: string, round: number } | null>, callIsOwn?: (name: string) => Promise<boolean | null>,
  *   served?: (name: string, input: unknown) => void,
  *   hookAnswer?:(event: string, payload: any, o?: HookHold) => Promise<object>, askAnswer?: (payload: any, o?: HookHold) => Promise<{ text: string, why: string, how?: "vetoed" | "refused" } | null>,
  *   none?: boolean, mcp?: readonly ChatServer[], dirs?: readonly string[],
- *   redact?: ((text: string) => string) | null, door?: string }} ToolsAt  `redact`: the chat's redaction as the turn read its settings
+ *   redact?: ((text: string) => string) | null, door?: string, cardOff?: () => import("../../core/tools-off.js").CardOff | null }} ToolsAt  `redact`: the chat's redaction as the turn read its settings
  *   at its start (k15), which Filament's answers fall back on where the settings cannot be read now. `door`: the chat's
  *   name at Filament's MCP door, which its servers are given under (http/mcp-connector.js): a server's question in the
  *   middle of a call reaches the chat's turn at work by it (`TurnBridge.askOn`)
@@ -306,9 +308,12 @@ const ASK_IDS = new WeakMap();
  * `moveIfAsked`, the owner's of 12-05): `prompt`, its bridge sends a model and an effort with each prompt in the same
  * session (Codex's `turn/start`), so the prompt running is cancelled at a quiet step and the turn goes on with its next;
  * `step`, its bridge follows the change at the agent's next step itself, within the prompt's run (the run's `follow`,
- * `FollowHook`: acp/room-step.js); none, the agent's next turn takes it.
+ * `FollowHook`: acp/room-step.js); none, the agent's next turn takes it. `release`: the turn lets go of its prompts out
+ * at the agent, which only the agent's own background commands hold past its answer, as ended, the session holding them
+ * open behind it (Antigravity's: a later prompt takes such a one over, and a cancel would end the command; acp/bridge.js
+ * `#letGoOf`); `why` goes on the record, false where none was out.
  * @typedef {import("../../core/media.js").SteerImage} SteerImage
- * @typedef {{ at: "live" | "next" | "queued" | "none", send: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean | "after">, interrupt?: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean>, images?: boolean, vetoes?: true, hooks?: true, hookMost?: HookMost, atStop?: true, beforeModel?: true, endsUnhooked?: true, hookAfterEnd?: true, shellPatches?: true, rewrites?: true, prompts?: true, fork?: SteerFork, heard?: (text: string) => void, follows?: "prompt" | "step" }} Steer
+ * @typedef {{ at: "live" | "next" | "queued" | "none", send: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean | "after">, interrupt?: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean>, images?: boolean, vetoes?: true, hooks?: true, hookMost?: HookMost, atStop?: true, beforeModel?: true, endsUnhooked?: true, hookAfterEnd?: true, shellPatches?: true, rewrites?: true, prompts?: true, fork?: SteerFork, heard?: (text: string) => void, follows?: "prompt" | "step", release?: (why: string) => boolean }} Steer
  */
 /**
  * A change of the chat's model or effort that a bridge follows at its agent's next step, inside the running turn (the

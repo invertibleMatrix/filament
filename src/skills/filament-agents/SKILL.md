@@ -82,7 +82,9 @@ tool's `builder` and `reviewer`. Two orchestrators ship beside them: **Orchestra
    **Edits in its own copy, you apply**. A copy's card may list **Runs without asking**: one command a line (`npm
    test`), run unasked only in its own copy; never an install, a step that cannot be undone or a bare program name.
 5. **Its tools**: Shell, The browser, Web, Your connectors, Visuals and artifacts, The Space, each on until switched
-   off. A switch only takes a tool away; writing files is May do's.
+   off. A switch only takes a tool away; writing files is May do's. On a coding agent it holds for the agent's own
+   shell and web calls too, each refused as the agent asks to make it, its session left as it is; a call it asks
+   nobody about (Codex's hosted web search, the Cursor SDK's own web tools) only hears the card's words.
 6. **Model**: up to six, *first* then each *then*, each at an effort (*The main agent's* until one is picked). None:
    *Same as the main agent, unless this chat sets its own*. A model that cannot run now is said under it; it saves
    anyway and the next runs meanwhile.

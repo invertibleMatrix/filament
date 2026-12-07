@@ -1884,6 +1884,19 @@ describe("through the app", () => {
     await pick(agent, "m-1");
     const fromAgent = await ask(agent, "two");
     assert.equal(fromAgent.status, 200, JSON.stringify(fromAgent.body));
+
+    // (fails before: yes — the review of 12-07: the fold was weighed against the agent's turn as it ran, though the loop
+    // is sent that turn folded already — a call of the agent's crosses as one line —, so the card offered a fold that freed
+    // nothing of what goes) From one whose turn read a big file: the loop reads it folded, and nothing is asked.
+    const reader = await open("own/fake-a");
+    await say(reader, "one ~reads 40000");
+    await pick(reader, "m-1");
+    const mark = sent().length;
+    const fromReader = await ask(reader, "two");
+    assert.equal(fromReader.status, 200, JSON.stringify(fromReader.body));
+    const went = JSON.stringify(sent().slice(mark).map((b) => b.messages));
+    assert.match(went, /\[Filament folded this turn: 2 tool calls shown one line each/, "the loop was sent the agent's turn folded");
+    assert.doesNotMatch(went, /lorem ipsum/, "none of the read's result went");
   });
 
   // (fails before: yes — the review of 11-03: the loop marked the list heard as its first request was written, so a

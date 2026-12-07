@@ -62,7 +62,7 @@ describe("featureBoard — pure", () => {
       activity: { compactions: { total: 2, byKind: { plain: 2 } }, toolLegs: 0, trim: { count: 0 } },
       memory: { briefing: true, briefingItems: 5, injections: { total: 4, used: 2 }, items: { total: 7 } },
     };
-    const settings = { effective: { model: { name: "brain-x" }, memory: { enabled: true }, context: { compaction: { method: "fold", keepWhole: 2 }, results: "pointer" }, loop: { permissions: "edit", rules: [] }, hooks: [], fork: { transcript: "ditto", settings: "inherit" } }, sources: { "context.compaction.method": "session", "context.results": "session", "memory.enabled": "global" }, hash: "h123" };
+    const settings = { effective: { model: { name: "brain-x" }, memory: { enabled: true }, context: { compaction: { method: "fold" }, results: "pointer" }, loop: { permissions: "edit", rules: [] }, hooks: [], fork: { transcript: "ditto", settings: "inherit" } }, sources: { "context.compaction.method": "session", "context.results": "session", "memory.enabled": "global" }, hash: "h123" };
     const b = featureBoard({ cfg, records, archive, session: { id: "s1", truth, settings } });
     /** @type {Record<string, any>} */
     const by = Object.fromEntries(b.features.map((f) => [f.id, f]));
@@ -71,7 +71,7 @@ describe("featureBoard — pure", () => {
     const unrouted = featureBoard({ cfg, records, archive, session: { id: "s0", truth: { ...truth, identity: { models: ["gone-model"], forks: 0 } }, settings: { ...settings, effective: { ...settings.effective, model: { name: "gone-model" } } } } });
     assert.deepEqual(unrouted.features.find((x) => x.id === "translation")?.session, { on: null, state: "no route for this session's model" });
     assert.equal(by.memory.session.on, true); assert.match(by.memory.session.detail, /briefing of 5 items · 4 injections \(2 used\) · 7 items learned/);
-    assert.equal(by.compaction.session.state, "Instant fold, newest 2 whole", "the way it makes room, by its name"); assert.match(by.compaction.session.detail, /2 compactions \(2 plain\)/);
+    assert.equal(by.compaction.session.state, "Instant fold", "the way it makes room, by its name"); assert.match(by.compaction.session.detail, /2 compactions \(2 plain\)/);
     assert.equal(by["session-config"].session.state, "2 settings chosen for this session"); // "setting", not "knob", since LD-D10
     assert.match(by["session-config"].session.detail, /document h123/);
     assert.deepEqual(by.loop.session, { on: false, state: "a plain model (no hands)" });
@@ -216,7 +216,7 @@ describe("replay-compare — end to end", () => {
   // (fails before: yes — HarnessV4_Tasks C26: the copy's first turn was answered 409 with the question a person
   // answers, and the replay ended in error)
   test("a replay whose copy is past its line makes room by the copy's method and finishes: nobody is at the page to answer a question, and the copy still asks a person", async () => {
-    const id = await create({ context: { compaction: { model: "brain-model", method: "summary", keepWhole: 0 } } });
+    const id = await create({ context: { compaction: { model: "brain-model", method: "summary" } } });
     await turn(id, `first: read this report. ${"lorem ipsum dolor ".repeat(8000)}`);
     for (const text of ["second: refine it", "third: summarise"]) await turn(id, text);
     // The line drawn under what turn 1 weighs (~24,000 tokens, beside the loop's own part): the copy forked after it
@@ -265,13 +265,13 @@ describe("replay-compare — end to end", () => {
   });
 
   test("the board over the live app: every row has a number, the open session's column is filled", async () => {
-    const id = await create({ context: { compaction: { method: "fold", keepWhole: 2 } } });
+    const id = await create({ context: { compaction: { method: "fold" } } });
     await turn(id, "a turn for the board");
     const board = await (await shim.api(`/api/features?session=${encodeURIComponent(id)}`)).json();
     assert.equal(board.session, id); assert.equal(board.features.length, 6);
     assert.ok(board.features.every((f) => typeof f.count.value === "number"), "every feature has a number next to it");
     const by = Object.fromEntries(board.features.map((f) => [f.id, f]));
-    assert.equal(by.compaction.session.state, "Instant fold, newest 2 whole"); assert.equal(by.translation.session.on, false);
+    assert.equal(by.compaction.session.state, "Instant fold"); assert.equal(by.translation.session.on, false);
     assert.equal(by.memory.session.state, "on", "a new chat keeps memory on (HarnessV3-AtHome AH-D8)");
     assert.match(by["session-config"].session.state, /^[0-9]+ settings? chosen for this session$/, by["session-config"].session.state);
     assert.ok(by.fork.count.value >= 2, "the forks the replays made are counted");

@@ -226,7 +226,9 @@
  *   rulesAsk?: ((calls: { name: string, input: any }[]) => string | null) | null,
  *   callOf?: ((name: string) => Promise<{ id: string, round: number } | null>) | null, callIsOwn?: ((name: string) => Promise<boolean | null>) | null,
  *   tell?: ((text: string) => void) | null, patienceMs?: number, emit?: ((ev: any) => void) | null, redact?: ((text: string) => string) | null, weighs?: boolean,
- *   signal?: AbortSignal | null, fenced?: boolean, results?: string | null, resultBytes?: number | null, env?: Record<string, string> | null }} AgentToolCtx  `signal`: aborted once the call should stop — its turn ended or was stopped, or the agent let go of it;
+ *   signal?: AbortSignal | null, fenced?: boolean, results?: string | null, resultBytes?: number | null, env?: Record<string, string> | null,
+ *   cardOff?: (() => import("./tools-off.js").CardOff | null) | null }} AgentToolCtx  `signal`: aborted once the call should stop — its turn ended or was stopped, or the agent let go of it;
+ *   `cardOff`: what the card in force goes without as the call comes (a sub-agent's own, else the chat's orchestrator's);
  *   `env`: what a command it starts is given over the hands' environment (a worker's worktree and the developer's folder);
  *   `run`: the running turn's run in the run log, which every turn has, a row of memory's (`turn`) or not;
  *   `results`: the conversation's key, the one Filament keeps its tools' answers whole under (app/result-store.js, s6

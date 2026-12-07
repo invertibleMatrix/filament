@@ -134,15 +134,15 @@ describe("Phase 2B: the command replies", () => {
   test("/settings: the default, section and exact-name forms", () => {
     const chain = chainOf("h:cmd-4");
     settingsSetReply(svc, chain, { verb: "set", name: "turnTokens", valueText: "400", raw: "" });
-    settingsSetReply(svc, chain, { verb: "set", name: "keepWhole", valueText: "9", raw: "" });
+    settingsSetReply(svc, chain, { verb: "set", name: "instantTokens", valueText: "9", raw: "" });
     const def = settingsListReply(svc, chain, { arg: "" });
     assert.match(def.text, /\*\*\/settings — this session \(\w+\)\*\*/);
     assert.match(def.text, /`memory\.turnTokens` = 400 · this session/);
-    assert.match(def.text, /^`context\.compaction\.keepWhole` = 9 · this session$/m);
+    assert.match(def.text, /^`context\.compaction\.instantTokens` = 9 · this session$/m);
     assert.ok(!def.text.includes("`memory.briefing`"), "default form leaves the built-in defaults out");
     const section = settingsListReply(svc, chain, { arg: "memory." });
     assert.match(section.text, /`memory\.turnTokens` = 400 · this session/);
-    assert.ok(!section.text.includes("context.compaction.keepWhole"));
+    assert.ok(!section.text.includes("context.compaction.instantTokens"));
     const one = settingsListReply(svc, chain, { arg: "turnTokens" });
     assert.match(one.text, /`memory\.turnTokens` — Base token budget of the per-turn block/);
     assert.match(one.text, /- form: a whole number of at least 0/);
@@ -282,8 +282,8 @@ describe("Phase 2B: the commands in a harness chat, through the real pipeline", 
       assert.match(status, /- model name: `brain-model` → route `agent:brain-model` → \*\*m\*\* \(anthropic\) receives `brain-model`/);
       assert.match(status, /- what Filament changes on this request: /);
       assert.match(status, /- upstream health: ok · failover off · no backups on this route/, "off until switched on (the owner's of 11-09)");
-      assert.match(await turn("/set context.compaction.keepWhole 7"), /context\.compaction\.keepWhole/);
-      assert.equal(flatten(shim.app.memory.archive.chainSettings(id))["context.compaction.keepWhole"], 7, "/set wrote the session's own layer");
+      assert.match(await turn("/set context.compaction.instantTokens 7"), /context\.compaction\.instantTokens/);
+      assert.equal(flatten(shim.app.memory.archive.chainSettings(id))["context.compaction.instantTokens"], 7, "/set wrote the session's own layer");
       assert.equal(up.received.length, 0, "no command reached the model");
     } finally {
       await close();

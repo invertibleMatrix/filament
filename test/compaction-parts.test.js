@@ -21,7 +21,7 @@ import { readFileSync } from "node:fs";
 /** The compactor's plan as the preview carries it (`compaction`): a 200K window, 120K now, the same model's cache warm
  *  with room for a fork; a fold leaves 18K of the earlier turns, under the instant line. */
 const PLAN = Object.freeze({
-  native: true, now: 120_000, window: 200_000, line: 170_000, mode: "auto", method: "summary", writer: null, keepWhole: 1, instantTokens: 20_000, recommended: "session", fromTurn: 1, turns: 12,
+  native: true, now: 120_000, window: 200_000, line: 170_000, mode: "auto", method: "summary", writer: null, instantTokens: 20_000, recommended: "session", fromTurn: 1, turns: 12,
   methods: {
     fold: { after: 96_000, exact: true, turns: 11, earlier: 18_000, calls: 0, cost: 0, possible: true, instant: true },
     summary: { after: 9_000, exact: false, headTurns: 12, transcriptTokens: 90_000, summaryTokens: 5400, reads: "fork", slices: 1, sliceBudget: 88_000, model: "claude-opus-5-5", fork: true, cost: 0.29, possible: true },
@@ -225,17 +225,16 @@ test("the methods' list: one summary and the instant fold, ≈ for a stand-in, t
 });
 
 // (fails before: yes — the instant line had no control: it is a setting, default 20K, the owner's rules of 10-31)
-test("each method's own control, under Advanced: keep whole on fold; the instant line beside either; the writer only where a summary is written", async () => {
+// (fails before: yes — the owner's of 12-07: Keep whole went with the turns a fold kept whole)
+test("each method's own control, under Advanced: the instant line beside either, no Keep whole on fold; the writer only where a summary is written", async () => {
   const fold = world({ flat: { "context.compaction.method": "fold" } });
   let el = fold.how();
   await settle();
   button(el, "Advanced").dispatch("click");
   let adv = find(el, "inst-how-advanced");
-  assert.ok(textOf(adv).includes("Keep whole"), textOf(adv));
+  assert.ok(!textOf(adv).includes("Keep whole"), textOf(adv));
   assert.ok(textOf(adv).includes("Instant fold up to|What a fold may leave of the earlier turns, for the card to offer it · A fold now leaves 18K of them"), textOf(adv));
   assert.equal(rowOf(el, "writer"), null, "a fold has no writer");
-  buttonsOf(adv).find((b) => textOf(b) === "2").dispatch("click");
-  assert.equal(fold.did.at(-1), 'write {"patch":{"context":{"compaction":{"keepWhole":2}}}}');
   const instantSeg = (/** @type {any} */ a) => findAll(a, "inst-seg").find((x) => x.attrs["aria-label"] === "The most an instant fold may leave of the earlier turns");
   assert.deepEqual(buttonsOf(instantSeg(adv)).map((b) => textOf(b)), ["Off", "10K", "20K", "40K"]);
   buttonsOf(adv).find((b) => textOf(b) === "40K").dispatch("click");
@@ -245,7 +244,6 @@ test("each method's own control, under Advanced: keep whole on fold; the instant
   await settle();
   button(el, "Advanced").dispatch("click");
   adv = find(el, "inst-how-advanced");
-  assert.ok(!textOf(adv).includes("Keep whole"), "one summary keeps nothing whole");
   assert.deepEqual(buttonsOf(instantSeg(adv)).map((b) => textOf(b)), ["Off", "10K", "15K", "20K", "40K"], "the session's own line among the steps");
   buttonsOf(adv).find((b) => textOf(b) === "Off").dispatch("click");
   assert.equal(summary.did.at(-1), 'write {"patch":{"context":{"compaction":{"instantTokens":0}}}}');

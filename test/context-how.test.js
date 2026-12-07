@@ -18,7 +18,7 @@ import { fakeH, fakeDrawIn, textOf, buttonsOf } from "./helpers/fake-dom.js";
 /** The compactor's plan as the preview carries it: a 200K window, 120K now, the same model's cache warm; a fold leaves
  *  18K of the earlier turns, under the instant line. */
 const PLAN = Object.freeze({
-  native: true, now: 120_000, window: 200_000, line: 170_000, mode: "auto", method: "summary", writer: null, keepWhole: 1, instantTokens: 20_000, recommended: "session",
+  native: true, now: 120_000, window: 200_000, line: 170_000, mode: "auto", method: "summary", writer: null, instantTokens: 20_000, recommended: "session",
   methods: {
     fold: { after: 96_000, exact: true, turns: 11, earlier: 18_000, calls: 0, cost: 0, possible: true, instant: true },
     summary: { after: 9_000, exact: false, slices: 1, reads: "fork", model: "claude-opus-5-5", fork: true, cost: 0.29, possible: true },
@@ -216,7 +216,7 @@ test("Summaries written by: while the method writes a summary — the writer and
   await settle();
   assert.equal(rowOf(fold.s.el, "writer"), null, "a fold calls no model: no writer row");
   advanced(fold);
-  assert.ok(textOf(fold.s.el).includes("Keep whole|The newest finished turns, as they are"), "a fold's own number instead");
+  assert.ok(!textOf(fold.s.el).includes("Keep whole"), "a fold keeps no turn whole: no number of its own");
 });
 
 // (fails before: yes — the writer's list said three things that are not so: pressing the writer it showed wrote it as
@@ -284,14 +284,15 @@ test("Advanced: the numbers behind the names — the method's own, the instant l
   buttonsOf(line).find((b) => textOf(b) === "10K").dispatch("click");
   assert.equal(w.did.at(-1), 'write {"patch":{"context":{"compaction":{"instantTokens":10000}}}}');
   assert.ok(button(w.s.el, "Advanced").attrs["aria-expanded"] === "true", "Advanced stays open while it is drawn again");
-  // A fold keeps its newest turns whole; a chosen tool-result policy offers Filament's default back.
+  // A fold has the instant line alone (the owner's of 12-07); a chosen tool-result policy offers Filament's default back.
   const other = world({ flat: { "context.compaction.method": "fold", "context.results": "pointer" }, sources: { "context.results": "session" } });
   await settle();
-  assert.equal(button(other.s.el, "Advanced").attrs.title, "Holds newest whole · the instant line · tool results", "a fold");
+  assert.equal(button(other.s.el, "Advanced").attrs.title, "Holds the instant line · tool results", "a fold");
   button(other.s.el, "Advanced").dispatch("click");
   const adv2 = find(other.s.el, "inst-how-advanced");
   const t2 = textOf(adv2);
-  for (const bit of ["Keep whole", "Instant fold up to", "Pointers, chosen before · |Chosen for this session · |The default"]) assert.ok(t2.includes(bit), `${bit} in ${t2}`);
+  for (const bit of ["Instant fold up to", "Pointers, chosen before · |Chosen for this session · |The default"]) assert.ok(t2.includes(bit), `${bit} in ${t2}`);
+  assert.ok(!t2.includes("Keep whole"), t2);
   button(adv2, "The default").dispatch("click");
   assert.equal(other.did.at(-1), 'write {"unset":["context.results"]}');
 });
@@ -422,7 +423,7 @@ test("Settings › How earlier turns are kept (U3-8): the same section over your
   const face = textOf(s.el);
   for (const bit of ["How earlier turns reach the model, where a chat has not chosen its own", "Your line|where room is made|70%|↳ Your default", "Then|a message past the line|Ask me", "Back after a break",
     "The way|in the chats Filament runs itself|Instant fold", "A coding agent's way|in a coding agent's chat|Suggested", "Advanced|what every request carries"]) assert.ok(face.includes(bit), `${bit} on the face: ${face}`);
-  assert.equal(button(s.el, "Advanced").attrs.title, "Holds a coding agent's fresh start and copy · newest whole · the instant line · tool results");
+  assert.equal(button(s.el, "Advanced").attrs.title, "Holds a coding agent's fresh start and copy · the instant line · tool results");
   advanced({ s });
   const text = textOf(s.el);
   for (const bit of ["Tool results", "From the dashboard's rules", "In a coding agent's chat", "A fresh start", "carries earlier turns as", "Whole"])

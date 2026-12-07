@@ -12,8 +12,7 @@ import { loadSkills, skillsSections } from "./skills.js";
 /**
  * The system prompt a loop turn sends, and the parts it is made of. `doc` null (a fork, which runs on the main agent's
  * furniture as it was sent, or a request riding no document) reads no instruction file and no skill. A sub-agent
- * (`host`) never carries the operator's overlay; a team's worker (its `team`) gets its role's
- * prompt. `environment` is the session's frozen capture (null
+ * (`host`) never carries the operator's overlay. `environment` is the session's frozen capture (null
  * leaves the section out); `model` and `window` are the turn's, named in it. `graph`: the session's task graph is on
  * (HarnessV3-TaskGraph), and the prompt has its section; a sub-agent doing one of its tasks (its host's `task`) — or
  * reviewing one's change — is told how its report ends it. `withoutMcp` is the same text without the sentence naming

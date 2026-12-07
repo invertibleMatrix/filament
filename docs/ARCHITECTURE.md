@@ -35,17 +35,16 @@ ends the run. Two stages are factories because they own a turn handler built onc
 `dispatch(agentTurn)`.
 
 ```
-parseAndAuthenticate → situate → chatCommand → engine → route → composed → memoryPrepare
+parseAndAuthenticate → situate → chatCommand → route → composed → memoryPrepare
 → handed → agent → view → autofit → withheld → dispatch
 ```
 
 - **parseAndAuthenticate** — the inbound key, the JSON body, the model name, the route.
 - **situate** — client, project, session (memory); the view commands' context.
-- **chatCommand** — `@mem …`, `/compact` (in a chat Filament runs), `/goal`, `/set`, `/team`, `/graph`, `/status`, `/cost`, `/help` answered
-  locally; the request stops here. Each command's answer is one module under `app/commands/`.
-- **engine** — a harness session's engine (`engine.mode`, and `engine.team` for a team): its turn goes to a team's
-  lead on the agent loop, or on the coding agent the name reaches; an outside client's request goes to the model it
-  names, and Filament's own calls, housekeeping and compaction requests are left alone.
+- **chatCommand** — `@mem …`, `/compact` (in a chat Filament runs), `/goal`, `/set`, `/subagent`, `/graph`, `/status`, `/cost`, `/help`
+  answered locally; the request stops here. Each command's answer is one module under `app/commands/`. A harness
+  turn's engine is the name it sends (`app/engine.js`): the agent loop on a model's, a coding agent's own turn on one
+  of its; an orchestrator (`model.meta`) is no engine of its own, but words and a backing model over one of those.
 - **route** — the failover order (health-sorted), the request record, the client's abort signal.
 - **composed** — a native session's turn (`pre.api === "session"`, HarnessV2 §9): the composer's report becomes the record's
   view stamp here, because an `agent/<model>` turn is answered before the view stage.
@@ -84,10 +83,10 @@ is there, and no row runs past 500 characters.
 | ---- | --- | ----- |
 | root | [root.md](architecture/root.md) | `src/server.js`, the composition root; the other files at the top of `src/`; `cli/` |
 | core | [core.md](architecture/core.md) | `src/core/`: the pure functions — wire formats and translation, turns, the fold, tokens, text, routing, shaping, the task graph |
-| services | [services.md](architecture/services.md) | `src/services/`: config, records, the op log, events, health, usage, teams, the memory stack |
+| services | [services.md](architecture/services.md) | `src/services/`: config, records, the op log, events, health, usage, agent cards, the memory stack |
 | adapters | [adapters.md](architecture/adapters.md) | `src/adapters/`: HTTP providers, the coding agents (ACP, which Claude Code speaks; Codex; the Cursor SDK), the memory sidecar, git, the terminal, the tool hands |
 | app | [app.md](architecture/app.md) | `src/app/`'s own files, the request pipeline (`pipeline/`), the chat commands (`commands/`) and the browser (`browser/`) |
-| the agent | [app-agent.md](architecture/app-agent.md) | `src/app/agent/`: the agent loop, its tools, sub-agents, teams, the Space |
+| the agent | [app-agent.md](architecture/app-agent.md) | `src/app/agent/`: the agent loop, its tools, sub-agents, orchestrators, the Space |
 | sessions | [app-sessions.md](architecture/app-sessions.md) | `src/app/sessions/`: the harness's chats — the sessions service, their turns, compaction, what waits on what |
 | http | [http.md](architecture/http.md) | `src/http/`: the router and guards, static files and docs, SSE, the front door, MCP inbound, the admin API by area |
 | console | [ui.md](architecture/ui.md) | `src/ui/` beside the harness: the console's shell and pages, the shared kit `ui/lib/`, its widgets, artifacts, the tray card |

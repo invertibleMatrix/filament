@@ -4906,6 +4906,169 @@ const AGY = {
       drop(cwd);
     }
   },
+
+  // Offline: what agy does with a command of its own that it put in the background (a task) while that command runs past
+  // its model's answer (t-agy-bg-end): whether its prompt stays open on it, whether the command's end calls its model
+  // again, whether a prompt sent meanwhile takes the held one over, whether a cancel or its process's end ends the
+  // command, and whether the command reads an input agy keeps open. Each command waits for its `go-<tag>` file, so the
+  // probe says when it ends; its model is the stand-in for Gemini's API (`agyOnStandIn`).
+  /** @returns {Promise<Record<string, Trait>>} */
+  async agyBgTask(agent) {
+    const win = process.platform === "win32";
+    const BG = `const fs=require("fs"),path=require("path");const tag=process.argv[2];const at=(n)=>path.join(__dirname,n+"-"+tag);fs.writeFileSync(at("started"),String(process.pid));process.stdin.on("end",()=>fs.writeFileSync(at("stdin-end"),"1"));process.stdin.on("error",()=>{});process.stdin.resume();const t=setInterval(()=>{if(fs.existsSync(at("go"))){clearInterval(t);console.log("PROBE-BG-OUTPUT-"+tag);fs.writeFileSync(at("ended"),"1");process.exit(0);}},100);setTimeout(()=>process.exit(3),180000);`;
+    const cwd = workFolder({ "README.md": "probe\n", "bg.cjs": BG }, "filament-parity-PROBE-FOLDER-");
+    const has = (/** @type {string} */ name) => existsSync(join(cwd, name));
+    /** Whether the command of `tag` runs now; null where it never started. @param {string} tag */
+    const alive = (tag) => {
+      if (!has(`started-${tag}`)) return null;
+      try {
+        process.kill(Number(readFileSync(join(cwd, `started-${tag}`), "utf8")), 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    // Its model: a prompt tagged `bg…` runs the command of its tag, which goes to the background; the call's answer and
+    // any other prompt are answered in words; anything after (the command's end, as agy tells it) is a wake.
+    const stand = await geminiStandIn((body) => {
+      if (!geminiSystemOf(body).includes("<user_information>")) return [{ text: "PROBE-TITLE" }];
+      const contents = Array.isArray(body.contents) ? body.contents : [];
+      const tag = JSON.stringify(contents).match(/PROBE-CALL-(\w+)/g)?.pop()?.slice("PROBE-CALL-".length) || "";
+      const last = JSON.stringify(contents.at(-1) || {});
+      if (last.includes("PROBE-CALL-") && tag.startsWith("bg")) {
+        const decl = geminiDeclOf(body, "run_command");
+        if (!decl) throw new Error("agy offered its model no run_command");
+        const node = win ? `& '${process.execPath}' bg.cjs ${tag}` : `'${process.execPath}' bg.cjs ${tag}`;
+        return [{ functionCall: { name: "run_command", args: argsFor(decl, [[/command/i, node], [/cwd|dir/i, cwd], [/safe/i, true], [/wait/i, 500]]) } }];
+      }
+      if (last.includes("PROBE-CALL-")) return [{ text: `PROBE-ANSWER-${tag}` }];
+      if ((contents.at(-1)?.parts || []).some((/** @type {any} */ p) => p?.functionResponse) && !last.includes("PROBE-BG-OUTPUT")) return [{ text: `PROBE-ANSWER-${tag}` }];
+      return [{ text: `PROBE-WOKE-${tag}` }];
+    });
+    /** @type {string[]} */
+    const homes = [];
+    /** Waits for `ok` to hold, `ms` at most; whether it did. @param {() => boolean} ok @param {number} ms */
+    const until = async (ok, ms) => {
+      const end = Date.now() + ms;
+      while (!ok() && Date.now() < end) await new Promise((r) => setTimeout(r, 100));
+      return ok();
+    };
+    /** A prompt's outcome as it comes: its stop reason or its error, and when. @param {Promise<any>} p */
+    const outcome = (p) => {
+      /** @type {{ at: number | null, answer?: any, error?: string }} */
+      const o = { at: null };
+      p.then(
+        (a) => Object.assign(o, { at: Date.now(), answer: { stopReason: a?.stopReason } }),
+        (e) => Object.assign(o, { at: Date.now(), error: String(e?.message || e).slice(0, 200) }),
+      );
+      return o;
+    };
+    /** One session on the stand-in: its updates, each with when it came, and whether its model said `words`. */
+    const session = async () => {
+      /** @type {any[]} */
+      const updates = [];
+      const s = await agyOnStandIn({ ...agent, mode: "default" }, stand.base, homes, { cwd, onPermission: () => ALLOW, onUpdate: (u) => updates.push({ ...u, at: Date.now() }), promptMs: 600_000 });
+      const said = (/** @type {string} */ words) => updates.some((u) => u.sessionUpdate === "agent_message_chunk" && String(u.content?.text || "").includes(words));
+      return { s, updates, said };
+    };
+    /** What updates said of the session's calls from `from` on: each call's id and status. @param {any[]} updates @param {number} from */
+    const callsAfter = (updates, from) =>
+      updates.filter((u) => u.at >= from && (u.sessionUpdate === "tool_call" || u.sessionUpdate === "tool_call_update")).map((u) => `${u.toolCallId}:${u.status ?? "-"}`);
+    /** An update, in a few words. @param {any} u */
+    const brief = (u) => `${u.sessionUpdate}${u.status ? `:${u.status}` : ""}${u.content?.text ? `:${String(u.content.text).slice(0, 40)}` : ""}`;
+    const HOLD_MS = 8000;
+    const requestsWith = (/** @type {string} */ words) => stand.requests.filter((r) => JSON.stringify(r.contents || []).includes(words)).length;
+    try {
+      // A. The command runs past its answer, then ends.
+      const a = await session();
+      /** @type {any} */
+      let A;
+      try {
+        const first = outcome(a.s.prompt("PROBE-CALL-bgA"));
+        const answered = await until(() => a.said("PROBE-ANSWER-bgA") || first.at != null, 60_000);
+        await until(() => first.at != null, HOLD_MS);
+        const heldAfterAnswer = first.at == null;
+        const stdinOpen = has("started-bgA") ? !has("stdin-end-bgA") : null;
+        // The kind its command's call says: what Filament knows a background command by (app/acp-turn.js `bgCalls`).
+        const kind = a.updates.find((u) => u.sessionUpdate === "tool_call")?.kind ?? null;
+        const goAt = Date.now();
+        writeFileSync(join(cwd, "go-bgA"), "");
+        await until(() => first.at != null, 30_000);
+        await until(() => a.said("PROBE-WOKE-bgA"), 3000);
+        A = { answered, heldAfterAnswer, stdinOpen, kind, ended: has("ended-bgA"), first, woke: a.said("PROBE-WOKE-bgA"), outputRead: requestsWith("PROBE-BG-OUTPUT-bgA"), calls: callsAfter(a.updates, goAt), endedMsAfterGo: first.at ? first.at - goAt : null };
+      } finally {
+        await a.s.close();
+      }
+      // B. A prompt sent while the held one waits on its command; the command ends after the second prompt's answer.
+      const b = await session();
+      /** @type {any} */
+      let B;
+      try {
+        const first = outcome(b.s.prompt("PROBE-CALL-bgB"));
+        await until(() => b.said("PROBE-ANSWER-bgB") || first.at != null, 60_000);
+        await until(() => first.at != null, 3000);
+        const heldBefore = first.at == null;
+        const sentAt = Date.now();
+        const second = outcome(b.s.prompt("PROBE-CALL-next"));
+        await until(() => first.at != null && second.at != null, 30_000);
+        const runningAfter = alive("bgB");
+        const goAt = Date.now();
+        const before = b.updates.length;
+        writeFileSync(join(cwd, "go-bgB"), "");
+        await until(() => has("ended-bgB"), 10_000);
+        await until(() => b.said("PROBE-WOKE-"), HOLD_MS);
+        await new Promise((r) => setTimeout(r, 2000));
+        B = { heldBefore, first, second, firstEndedMsAfterSend: first.at ? first.at - sentAt : null, nextAnswered: b.said("PROBE-ANSWER-next"), runningAfter, ended: has("ended-bgB"), laterUpdates: b.updates.slice(before).map(brief), outputRead: requestsWith("PROBE-BG-OUTPUT-bgB"), calls: callsAfter(b.updates, goAt) };
+      } finally {
+        await b.s.close();
+      }
+      // C. A cancel while the held prompt waits on its command.
+      const c = await session();
+      /** @type {any} */
+      let C;
+      try {
+        const first = outcome(c.s.prompt("PROBE-CALL-bgC"));
+        await until(() => c.said("PROBE-ANSWER-bgC") || first.at != null, 60_000);
+        await until(() => first.at != null, 3000);
+        const heldBefore = first.at == null;
+        const sentAt = Date.now();
+        /** @type {AcpProcess} */ (c.s.proc).notify("session/cancel", { sessionId: c.s.sessionId });
+        await until(() => first.at != null, 15_000);
+        await new Promise((r) => setTimeout(r, 2000));
+        const runningAfter = alive("bgC");
+        writeFileSync(join(cwd, "go-bgC"), "");
+        await until(() => has("ended-bgC"), 5000);
+        C = { heldBefore, first, endedMsAfterCancel: first.at ? first.at - sentAt : null, runningAfter, endedOnGo: has("ended-bgC") };
+      } finally {
+        await c.s.close();
+      }
+      // D. Its process ended (the session closed) with a command in the background.
+      const d = await session();
+      try {
+        const first = outcome(d.s.prompt("PROBE-CALL-bgD"));
+        await until(() => d.said("PROBE-ANSWER-bgD") || first.at != null, 60_000);
+      } finally {
+        await d.s.close();
+      }
+      await new Promise((r) => setTimeout(r, 2000));
+      const outlives = alive("bgD");
+      if (outlives) writeFileSync(join(cwd, "go-bgD"), "");
+      return {
+        "turn.bgHoldsPrompt": { value: A.answered ? A.heldAfterAnswer : null, probe: "agyBgTask", seen: `its model answered with its command in the background: ${A.heldAfterAnswer ? `its prompt still open ${HOLD_MS / 1000} s after` : `its prompt ended (${JSON.stringify(A.first)})`}` },
+        "turn.bgEndWakesModel": { value: A.answered ? A.woke : null, probe: "agyBgTask", seen: `the command ended${A.ended ? "" : " (it never said so)"}: its model ${A.woke ? "was" : "was not"} called again, ${A.outputRead} request(s) holding the command's output; its prompt ${A.first.at ? `ended ${A.endedMsAfterGo} ms after (${JSON.stringify(A.first.answer ?? A.first.error)})` : "still open"}; calls said after: ${A.calls.join(", ") || "none"}` },
+        "run.backgroundKind": { value: A.kind, probe: "agyBgTask", seen: `its run_command's call, which went to the background, said its kind ${JSON.stringify(A.kind)}` },
+        "run.stdinOpen": { value: A.stdinOpen, probe: "agyBgTask", seen: A.stdinOpen == null ? "the command never started" : A.stdinOpen ? "the command's input stayed open while it ran" : "the command's input ended at once" },
+        "turn.bgTakenOver": { value: B.heldBefore ? { firstEnds: B.first.at != null ? (B.first.answer?.stopReason ?? "error") : null, nextAnswered: B.nextAnswered, commandRuns: B.runningAfter } : null, probe: "agyBgTask", seen: `a prompt sent while the first waited on its command: the first ${B.first.at ? `ended ${B.firstEndedMsAfterSend} ms after (${JSON.stringify(B.first.answer ?? B.first.error)})` : "never ended"}, the second ${B.second.at ? `ended (${JSON.stringify(B.second.answer ?? B.second.error)})` : "never ended"}; the command ${B.runningAfter ? "still ran" : "no longer ran"}` },
+        "turn.bgEndAfterTakeOver": { value: B.heldBefore && B.second.at != null ? { ended: B.ended, outputRead: B.outputRead > 0, updates: B.laterUpdates.length } : null, probe: "agyBgTask", seen: `the command ended once the second prompt had: ${B.laterUpdates.length} update(s) with no prompt open (${B.laterUpdates.join(", ").slice(0, 300) || "none"}); ${B.outputRead} request(s) holding its output; calls said after: ${B.calls.join(", ") || "none"}` },
+        "turn.bgCancel": { value: C.heldBefore ? { promptEnds: C.first.at != null ? (C.first.answer?.stopReason ?? "error") : null, commandRuns: C.runningAfter } : null, probe: "agyBgTask", seen: `a cancel while its prompt waited on its command: the prompt ${C.first.at ? `ended ${C.endedMsAfterCancel} ms after (${JSON.stringify(C.first.answer ?? C.first.error)})` : "never ended"}; the command ${C.runningAfter ? `still ran${C.endedOnGo ? ", and ended on its own" : ""}` : "was ended"}` },
+        "turn.bgOutlivesClose": { value: outlives, probe: "agyBgTask", seen: `agy's process ended with a command of its in the background: the command ${outlives ? "still ran" : outlives === false ? "was ended" : "never started"}` },
+      };
+    } finally {
+      stand.close();
+      for (const home of homes) drop(home);
+      drop(cwd);
+    }
+  },
 };
 
 /**

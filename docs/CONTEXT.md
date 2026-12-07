@@ -10,7 +10,7 @@ What Filament does to a conversation: how earlier turns reach the model, what ha
 
 A conversation is held by one of three. What Filament can do to it follows from that, so every page and every reply draws the variant of the holder.
 
-| | Filament's loop, or a team | A coding agent over ACP | An outside client |
+| | Filament's loop | A coding agent over ACP | An outside client |
 |---|---|---|---|
 | Who composes each request | Filament, from its archive | the agent, from its own session | the client, from its own transcript |
 | What each request carries | the finished turns whole, from the newest compaction on | the agent's own history: Filament's copy only starts a fresh agent session, and follows the agent's own compaction (see D) | the client's history as it came: Filament reshapes none of it |
@@ -44,7 +44,7 @@ One idea has one name wherever it is said: the page, a command's reply, a settin
 |---|---|---|
 | Same model | `method: summary`, `writer: session` | the session's own model writes one summary of every finished turn since the last summary, reading its warm prompt cache when it can: the kind to pick while the cache is warm |
 | Side model | `method: summary`, `writer: model` | a side model (`context.compaction.model`, else memory's model where one is set) writes that summary: the kind to pick once the cache is cold |
-| Instant fold | `method: fold` | every finished turn but the newest `context.compaction.keepWhole` (1) folds; each it keeps that ran more than three rounds folds its earlier rounds and keeps its last three whole, as the loop folds a turn of its own at the line. No model call. |
+| Instant fold | `method: fold` | every finished turn folds, the newest too: your words, one line per tool call, and the reply. No model call. |
 
 `context.compaction.method` is `summary` (the default) or `fold`; `context.compaction.writer` is `session` or `model`, and unset it is the named `context.compaction.model` where there is one, else the session's own model. A coding agent's model can be named as the writer too. The agent then reads the transcript in a session of its own: opened for the one call in a folder of Filament's, read-only, with none of Filament's tools, and closed after it. It runs on the agent's plan, with the agent's own prompt on top of each call, and the card says "in a session of its own". The chat's own agent stands in for no writer nobody named.
 
@@ -52,7 +52,7 @@ One idea has one name wherever it is said: the page, a command's reply, a settin
 
 **The instant line** (`context.compaction.instantTokens`, 20,000; 0 never): the most an instant fold may leave of the earlier turns — the finished turns as the fold leaves them and the summary before them, never the system prompt or the tools. The card offers Instant fold at the line or under, and lists it otherwise with its count and why; the ring's popover shows the fold's count any time. A session whose method is fold folds at its compaction line whatever the fold leaves.
 
-The kinds and their settings (`context.compaction.method`, `writer`, `model`, `keepWhole`, `instantTokens`) belong to the chats the harness holds: none reaches an outside client, which compacts by itself (§7).
+The kinds and their settings (`context.compaction.method`, `writer`, `model`, `instantTokens`) belong to the chats the harness holds: none reaches an outside client, which compacts by itself (§7).
 
 **Send it as it is** is not a compaction: the message goes unchanged, and pays for the full re-read once. It is offered where the message could go so — a cold cache, a lost session, a message you held — never where the message does not fit.
 
@@ -133,7 +133,7 @@ Every setting above resolves through the same layers, the last one that names it
 3. the project's settings;
 4. the session's own. What the Start board changes for a new chat is written into the session when it starts, so it wins there.
 
-Your defaults reach the sessions the harness holds: Filament's own loop, a team, a coding agent's chat. An outside client's chat skips layer 2's first half and stays on the dashboard's rules: what Settings › Context says of the harness's chats never reshapes a client's requests.
+Your defaults reach the sessions the harness holds: Filament's own loop's and a coding agent's chats, an orchestrator's among them. An outside client's chat skips layer 2's first half and stays on the dashboard's rules: what Settings › Context says of the harness's chats never reshapes a client's requests.
 
 A default reaches every such chat that has not chosen its own, old chats too, from its next request. Settings › Context draws the same rows as a chat's Context tab, says under each row where its value comes from (*Your default*, with Reset, or *From the dashboard's rules*).
 

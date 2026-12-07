@@ -21,7 +21,7 @@ test("the page's copy is the server's: the same tables, word for word, below eac
   const body = (/** @type {string} */ f) => readFileSync(new URL(f, import.meta.url), "utf8").replace(/^(\/\/.*\r?\n)+/, "");
   assert.equal(body("../src/ui/lib/context-words.js"), body("../src/core/context-words.js"));
   assert.deepEqual(Object.keys(page).sort(), Object.keys(server).sort());
-  for (const k of ["METHODS", "NAME_DEFAULTS", "WAYS", "SUBAGENT_VIEW_WORDS", "FORK_TRANSCRIPT_WORDS", "CARRY_WORDS", "CARRY_LABEL", "FORMS", "ROOM_WORDS"]) assert.deepEqual(/** @type {any} */ (page)[k], /** @type {any} */ (server)[k], k);
+  for (const k of ["METHODS", "WAYS", "SUBAGENT_VIEW_WORDS", "FORK_TRANSCRIPT_WORDS", "CARRY_WORDS", "CARRY_LABEL", "FORMS", "ROOM_WORDS"]) assert.deepEqual(/** @type {any} */ (page)[k], /** @type {any} */ (server)[k], k);
 });
 
 test("every stored value has its words: the methods, the ways, a sub-agent's views, a fork's carries, the forms", () => {
@@ -46,10 +46,9 @@ test("the words, as UX-4 lays them out", () => {
   // model, and an instant fold; the tail, the target, Least lossy and Newest turns only go)
   assert.deepEqual(names(METHODS), ["One summary", "Instant fold"]);
   assert.ok(!("AUTO" in server) && !("NEWEST" in server) && !("ONCE_METHODS" in server));
-  // The methods, each with its number from the session's knobs.
+  // The methods by their names: an instant fold keeps no turn whole, so it has no number (the owner's of 12-07).
   assert.equal(methodName("summary"), "One summary");
-  assert.equal(methodName("fold", { keepWhole: 2 }), "Instant fold, newest 2 whole");
-  assert.deepEqual([methodName("fold", { keepWhole: 0 }), methodName("fold")], ["Instant fold", "Instant fold, newest 1 whole"], "a knob not given takes its shipped default");
+  assert.equal(methodName("fold"), "Instant fold");
   assert.deepEqual(["trim", "auto", "newest", "digest"].map((id) => methodName(id)), ["One summary", "One summary", "One summary", "One summary"], "a method no layer holds any more reads as the default's");
   // An agent session's ways, with the agent's name.
   assert.deepEqual(["own", "self", "ours", "suggested"].map((w) => wayName(w, "Claude Code")), ["Claude Code's own compaction", "Claude Code writes a summary", "Filament's copy", "Suggested"]);

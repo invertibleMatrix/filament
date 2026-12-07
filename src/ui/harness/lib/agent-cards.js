@@ -47,6 +47,13 @@ const CARD_ICONS = Object.freeze({
  * @param {{ tag?: string, from?: string | null, meta?: boolean } | null | undefined} c
  */
 export const cardIcon = (c) => CARD_ICONS[String(c?.tag || "")] || CARD_ICONS[String(c?.from || "")] || (c?.meta ? "crown" : "bot");
+/**
+ * Whether a card runs file-editing workers side by side with no card to accept: an orchestrator that may change files,
+ * its parallel workers on; one that only reads runs none, whatever its switch says. The page's copy of
+ * core/meta-words.js `parallelWriters`, which test/orchestrator-runtime.test.js holds equal.
+ * @param {{ meta?: boolean, may?: string, workers?: { parallelize?: boolean } | null } | null | undefined} card
+ */
+export const parallelWriters = (card) => card?.meta === true && card.may !== "read" && card.workers?.parallelize === true;
 /** Each shipped agent's tile tone in the Library, a system colour's name (proposal_ux mock-library). @type {Readonly<Record<string, string>>} */
 const CARD_TONES = Object.freeze({
   builder: "orange", reviewer: "indigo",

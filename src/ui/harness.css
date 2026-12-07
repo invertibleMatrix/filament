@@ -1934,11 +1934,14 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
 .ax-title { font-weight: 600; }
 .ax-detail { font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
 .ax-q { display: flex; flex-direction: column; gap: 8px; }
-.ax-q-text { display: flex; align-items: baseline; gap: 8px; font-size: var(--text-ui-base); line-height: 1.5; }
+.ax-q-text { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: var(--text-ui-base); line-height: 1.5; }
+/* The question beside its chip, on a line of its own under a chip too long to leave it room: neither ever runs off the
+   card, whatever its agent writes there (the owner's of 12-07: Antigravity's whole question in the chip). */
+.ax-prompt { flex: 1 1 16em; min-width: 0; overflow-wrap: anywhere; }
 /* What an MCP server asks the chat's model to write (g-sampling): its messages as it wrote them, a long one scrolled. */
 .ax-written { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow-y: auto; }
 .ax-chip {
-  flex: none; padding: 1px 7px; border-radius: 999px; background: var(--color-hover);
+  flex: 0 1 auto; min-width: 0; max-width: 100%; overflow-wrap: anywhere; padding: 1px 7px; border-radius: 10px; background: var(--color-hover);
   font-size: var(--text-ui-sm); font-weight: 600; color: var(--color-foreground-subtle);
 }
 .ax-key {

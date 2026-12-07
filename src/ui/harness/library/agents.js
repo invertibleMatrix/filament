@@ -32,7 +32,7 @@ import { confirmDialog } from "../lib/ui.js";
 import { prettyModel } from "../lib/families.js";
 import { keepingFocus } from "../lib/keep-focus.js";
 import { createModelSelect } from "../composer/model.js";
-import { cardIcon, cardTone, listed, seesWords, askAfter, usedByWords, toolsOffWords, CHANGE_WORDS, COPY_HOLDS, MAY_WORDS, NO_WORDS, ORCHESTRATOR_MAY_WORDS, RUNS_HINT, TOOL_WORDS } from "../lib/agent-cards.js";
+import { cardIcon, cardTone, parallelWriters, listed, seesWords, askAfter, usedByWords, toolsOffWords, CHANGE_WORDS, COPY_HOLDS, MAY_WORDS, NO_WORDS, ORCHESTRATOR_MAY_WORDS, RUNS_HINT, TOOL_WORDS } from "../lib/agent-cards.js";
 import { effortChip } from "../lib/effort-chip.js";
 import { SUBAGENT_VIEW_WORDS } from "../../lib/context-words.js";
 import { effortsIn, modelList } from "./model-list.js";
@@ -218,14 +218,17 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
   /** A per-worker override's rows in words. @param {readonly { model: string, effort?: string }[]} rows */
   const byCardRowWords = (rows) =>
     rows.map((r) => `${r.model ? prettyModel(r.model) : "Same as backing model"}${r.effort ? ` (${r.effort})` : ""}`).join(", then ");
-  /** Full summary of an orchestrator's worker delegation settings. @param {any} w */
-  const workerSummaryWords = (w) => {
+  /**
+   * Full summary of an orchestrator's worker delegation settings; one that only reads (`may`) runs no parallel editing
+   * workers, its switch on or not (lib/agent-cards.js `parallelWriters`). @param {any} w @param {string} may
+   */
+  const workerSummaryWords = (w, may) => {
     const norm = normalizeWorkers(w);
     const parts = [workerModelsWords(norm)];
     const overrides = Object.entries(norm.byCard);
     if (overrides.length) parts.push(`overrides: ${overrides.map(([t, rows]) => `${nameOf(t)} → ${byCardRowWords(rows)}`).join("; ")}`);
     parts.push(norm.ask === null ? "uses chat's worker list" : norm.ask.length ? `may use ${listed(norm.ask.map(nameOf))}` : "Builder and Reviewer only");
-    parts.push(norm.parallelize ? "parallel edits on" : "asks before parallel edits");
+    parts.push(may === "read" ? "edits nothing" : norm.parallelize ? "parallel edits on" : "asks before parallel edits");
     return parts.join(" · ");
   };
   /** Where a card's first model cannot run now and another of its list can: that one, and those passed. @param {any} c */
@@ -336,8 +339,8 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
             : chip("layers", "Chat's model", "", NO_BACKING),
         wfb ? chip("users", `Workers: ${prettyModel(wfb.model)} for now`, "is-warn", `${prettyModel(wfb.passed[0]?.model || "")} cannot run now`)
           : w.models.length ? chip("users", `Workers: ${prettyModel(w.models[0])}${w.models.length > 1 ? `, +${w.models.length - 1}` : ""}`, "", workerModelsWords(w))
-            : overrideCount ? chip("users", `${overrideCount} worker override${overrideCount === 1 ? "" : "s"}`, "", workerSummaryWords(w)) : null,
-        w.parallelize ? chip("zap", "Parallel workers", "", "Runs parallel file-editing workers without a confirmation card") : null,
+            : overrideCount ? chip("users", `${overrideCount} worker override${overrideCount === 1 ? "" : "s"}`, "", workerSummaryWords(w, c.may)) : null,
+        parallelWriters(c) ? chip("zap", "Parallel workers", "", "Runs parallel file-editing workers without a confirmation card") : null,
         c.toolsOff?.length ? chip("circleSlash", toolsOffWords(c.toolsOff), "", `It goes without ${listed(toolNames(c.toolsOff))}: switched off on its card`) : null);
     }
     const view = String(c.sees?.view || "none");
@@ -422,7 +425,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
           fact("Backing model", backingModelWords(c),
             modelsOf(c).length > 1 ? m("span", { class: "aset-hint" }, " — the next takes over where one cannot run, has no room or fails") : null,
             yours("models")),
-          fact("Workers", workerSummaryWords(c.workers), yours("workers")),
+          fact("Workers", workerSummaryWords(c.workers, c.may), yours("workers")),
           fact("Used in", "Model picker › Orchestrators — leads a chat or a thread, and delegates to workers"),
           c.from ? m("div", { class: "tset-d-foot" }, m("span", { class: "tset-from" }, `A copy of ${nameOf(c.from)}`)) : null,
           m("div", { class: "lib-acts lib-card-more" }, copy, del, back))
@@ -1051,6 +1054,9 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
     /** The levels, and what goes with one that changes anything, as `may` stands. */
     function paintLevel() {
       for (const [id, r] of levels) r.checked = id === may;
+      // One that only reads runs no editing workers: its switch rests, kept for when it may change files again.
+      parallelIn.disabled = isMeta && may === "read";
+      parallelIn.title = parallelIn.disabled ? "A read-only orchestrator runs no file-editing workers" : "";
       holds.toggleAttribute("hidden", isMeta || may === "read");
       runsBox.toggleAttribute("hidden", isMeta || may === "read");
       paintTools();
@@ -1142,7 +1148,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
           : k === "sees" ? seesWords(s)
             : k === "mayRun" ? (s.length ? s.join(" · ") : "none")
               : k === "toolsOff" ? (s.length ? `Without ${listed(toolNames(s))}` : "Every tool its level gives")
-                : k === "workers" ? workerSummaryWords(s)
+                : k === "workers" ? workerSummaryWords(s, /** @type {any} */ (fieldOf(ships, "may")))
                   : s || NO_WORDS;
     }
     /** A field of a shipped card put back in the editor as it ships; Save keeps it so. The keys go to its control. @param {string} k */
@@ -1286,7 +1292,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
             movedAt("workers"),
           ], "Chat-level worker overrides on the Agents tab still win over these defaults.", mineAt("workers")),
           part(m, "Its tools", [...tools.map((t) => t.row), movedAt("toolsOff")],
-            "A switch takes a tool away, never gives one: where a chat switches one off, it is off there too. On Claude Code, Codex and Cursor these reach the tools Filament hands them.",
+            "A switch takes a tool away, never gives one: where a chat switches one off, it is off there too. On a coding agent these reach the tools Filament hands it, and its own shell and web calls it asks before making.",
             mineAt("toolsOff")),
           shipped ? part(m, "", [formRow(m, { label: "As it ships", sub: plain ? "Nothing of it is changed" : `What you changed of it — ${changedWords(c)} — put back` }, resetAll)]) : null,
         ]
@@ -1303,7 +1309,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
           part(m, "How it thinks", [m("div", { class: "ed-row is-wide" }, thinksIn, thinksCount), movedAt("thinks")], thinksHint, mineAt("thinks")),
           part(m, "May do", [m("div", { class: "ed-row is-wide" }, levelList, holds, raised), movedAt("may"), runsBox], "Whoever asks it. One ask may lower it, never raise it.", mineAt("may")),
           part(m, "Its tools", [...tools.map((t) => t.row), movedAt("toolsOff")],
-            "A switch takes a tool away, never gives one: where a chat switches one off, it is off there too. Writing files is its level's — May do. On Claude Code, Codex and Cursor these reach the tools Filament hands them; their own tools follow its level.",
+            "A switch takes a tool away, never gives one: where a chat switches one off, it is off there too. Writing files is its level's — May do. On a coding agent these reach the tools Filament hands it, and its own shell and web calls it asks before making.",
             mineAt("toolsOff")),
           part(m, "Model", [m("div", { class: "ed-row is-wide" }, list.el), movedAt("models")], m("span", {}, modelHint, MODELS_HINT), mineAt("models")),
           part(m, "Sees", [

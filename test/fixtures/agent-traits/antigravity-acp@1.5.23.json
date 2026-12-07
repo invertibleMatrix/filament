@@ -1,0 +1,1176 @@
+{
+  "agent": "antigravity-acp",
+  "version": "1.5.23",
+  "model": "gemini-4-neon",
+  "probedAt": "2026-12-07",
+  "traits": {
+    "refusal.words": {
+      "value": "",
+      "probe": "refusal"
+    },
+    "refusal.metaReachesModel": {
+      "value": false,
+      "probe": "refusal"
+    },
+    "refusal.asked": {
+      "value": true,
+      "probe": "refusal"
+    },
+    "queuedPrompt.reaches": {
+      "value": true,
+      "probe": "queued"
+    },
+    "queuedPrompt.sentBy": {
+      "value": "the user",
+      "probe": "queued"
+    },
+    "queuedPrompt.readsAsPerson": {
+      "value": true,
+      "probe": "queued"
+    },
+    "files.claudeMd": {
+      "value": false,
+      "probe": "files"
+    },
+    "files.agentsMd": {
+      "value": true,
+      "probe": "files"
+    },
+    "files.claudeLocalMd": {
+      "value": false,
+      "probe": "files"
+    },
+    "files.claudeRules": {
+      "value": false,
+      "probe": "files"
+    },
+    "files.geminiMd": {
+      "value": true,
+      "probe": "files"
+    },
+    "files.cursorRules": {
+      "value": false,
+      "probe": "files"
+    },
+    "files.agentsRules": {
+      "value": false,
+      "probe": "files"
+    },
+    "files.filamentInstructions": {
+      "value": false,
+      "probe": "files"
+    },
+    "files.agentsMdAlone": {
+      "value": true,
+      "probe": "files"
+    },
+    "files.seen": {
+      "value": {
+        "all": "PROBE-AGENTS-MD\nPROBE-GEMINI-MD",
+        "alone": "PROBE-AGENTS-ALONE"
+      },
+      "probe": "files"
+    },
+    "acp.sessionCapabilities": {
+      "value": [
+        "additionalDirectories",
+        "close",
+        "fork",
+        "list",
+        "load",
+        "resume"
+      ],
+      "probe": "init",
+      "at": "2026-12-07"
+    },
+    "context.workingFolder": {
+      "value": true,
+      "probe": "kept",
+      "at": "2026-11-27"
+    },
+    "context.environment": {
+      "value": false,
+      "probe": "kept",
+      "seen": "told: date yes, system yes, model yes, git no",
+      "at": "2026-11-27"
+    },
+    "context.careWithActions": {
+      "value": false,
+      "probe": "kept",
+      "at": "2026-11-27"
+    },
+    "context.dateChangeReminder": {
+      "value": true,
+      "probe": "kept",
+      "seen": "16 of 16 of the person's messages carry \"The current local time is\"",
+      "at": "2026-11-27"
+    },
+    "context.silentTurnReminder": {
+      "value": false,
+      "probe": "kept",
+      "seen": "its longest stretch: 42 steps; its system messages past 5 steps of one: \"Reminder: work efficiently. In this turn, issue in parallel every independent se\"",
+      "at": "2026-11-27"
+    },
+    "tools.plainDeferred": {
+      "value": false,
+      "probe": "kept",
+      "seen": "filament: 17 given whole, 0 found by name, of the 24 whose schemas it keeps; github: 43 given whole, 0 found by name, of the 47 whose schemas it keeps",
+      "at": "2026-11-27"
+    },
+    "tools.own.hands": {
+      "value": [
+        "read_file",
+        "run_command",
+        "write_file",
+        "edit_file"
+      ],
+      "probe": "kept",
+      "at": "2026-11-27"
+    },
+    "tools.own.background": {
+      "value": [
+        "run_command",
+        "manage_task"
+      ],
+      "probe": "kept",
+      "at": "2026-11-27"
+    },
+    "tools.own.lsp": {
+      "value": [],
+      "probe": "kept",
+      "at": "2026-11-27"
+    },
+    "tools.own.checklist": {
+      "value": [],
+      "probe": "kept",
+      "at": "2026-11-27"
+    },
+    "tools.own.skills": {
+      "value": [],
+      "probe": "kept",
+      "at": "2026-11-27"
+    },
+    "tools.own.ask": {
+      "value": [
+        "ask_question"
+      ],
+      "probe": "kept",
+      "at": "2026-11-27"
+    },
+    "tools.own.subagents": {
+      "value": [
+        "invoke_subagent",
+        "run_workflow"
+      ],
+      "probe": "kept",
+      "at": "2026-11-27"
+    },
+    "tools.own.wakes": {
+      "value": [
+        "schedule"
+      ],
+      "probe": "kept",
+      "at": "2026-11-27"
+    },
+    "tools.own.artifacts": {
+      "value": [
+        "write_file"
+      ],
+      "probe": "kept",
+      "seen": "its <artifacts> section has its model keep artifacts of its own, written with these",
+      "at": "2026-11-27"
+    },
+    "tools.own.memory": {
+      "value": [],
+      "probe": "kept",
+      "seen": "no section of its system prompt keeps a memory of its own, and no tool of its own does",
+      "at": "2026-11-27"
+    },
+    "kept.answer": {
+      "value": {
+        "conversations": 14,
+        "requests": [
+          "c29e46d3-3e42-4904-8431-2f0721fbe886",
+          "01cbfe3d-f89c-4648-a1f6-9ea64b88b247",
+          "1b0b2b9f-33cb-44f0-9bfd-abe0fb1deeea",
+          "2438e116-58ab-4146-b675-bd9aec246318",
+          "512a2b00-88f3-4fd9-93c6-b7acae45a0e8"
+        ],
+        "transcripts": 5,
+        "sections": [
+          "identity",
+          "artifacts",
+          "conversation_transcript",
+          "guidelines",
+          "work_efficiently",
+          "communication_style",
+          "slash_commands",
+          "messaging",
+          "subagents",
+          "skills",
+          "user_rules",
+          "user_information"
+        ],
+        "ownTools": [
+          "read_file",
+          "run_command",
+          "manage_task",
+          "send_message",
+          "schedule",
+          "invoke_subagent",
+          "define_subagent",
+          "manage_subagents",
+          "write_file",
+          "edit_file",
+          "search_web",
+          "run_workflow",
+          "ask_question"
+        ],
+        "unplaced": [],
+        "environment": [
+          "The USER's OS version is windows.",
+          "Active Workspaces:",
+          "Command Working Directory:",
+          "App Data Directory:",
+          "Conversation ID:",
+          "Artifact Directory Path:"
+        ],
+        "systemMessages": [
+          "Reminder: work efficiently. In this turn, issue in parallel every independent search, read and edit or write you need ne"
+        ]
+      },
+      "probe": "kept",
+      "at": "2026-11-27"
+    },
+    "tools.held.subagents": {
+      "value": false,
+      "probe": "heldBack",
+      "seen": "without a switch: invoke_subagent, run_workflow, swarm; session/new disableBuiltInTools: invoke_subagent, run_workflow, swarm still offered; permissions.deny: invoke_subagent, run_workflow, swarm still offered; --agent filament-parity-held: held back, its own agent's identity, conversation_transcript, work_efficiently, slash_commands, subagents, skills gone from its system prompt",
+      "at": "2026-11-27"
+    },
+    "tools.held.wakes": {
+      "value": false,
+      "probe": "heldBack",
+      "seen": "without a switch: schedule; session/new disableBuiltInTools: schedule still offered; permissions.deny: schedule still offered; --agent filament-parity-held: held back, its own agent's identity, conversation_transcript, work_efficiently, slash_commands, subagents, skills gone from its system prompt",
+      "at": "2026-11-27"
+    },
+    "tools.held.ask": {
+      "value": false,
+      "probe": "heldBack",
+      "seen": "without a switch: ask_question; session/new disableBuiltInTools: ask_question still offered; permissions.deny: ask_question still offered; --agent filament-parity-held: held back, its own agent's identity, conversation_transcript, work_efficiently, slash_commands, subagents, skills gone from its system prompt",
+      "at": "2026-11-27"
+    },
+    "tools.held.artifacts": {
+      "value": false,
+      "probe": "heldBack",
+      "seen": "without a switch: its <artifacts> section; session/new disableBuiltInTools: its <artifacts> section still stands; permissions.deny: its <artifacts> section still stands; --agent filament-parity-held: its <artifacts> section still stands, its own agent's identity, conversation_transcript, work_efficiently, slash_commands, subagents, skills gone from its system prompt",
+      "at": "2026-11-27"
+    },
+    "refusal.rejectGoesOn": {
+      "value": false,
+      "probe": "refusalOutcome",
+      "seen": "run_command [\"CommandLine\",\"WaitMsBeforeAsync\",\"toolSummary\"] refused with its reject_once, Filament's words in its _meta: its model was handed no outcome; agy said the call ended failed[{\"type\":\"content\",\"content\":{\"type\":\"text\",\"text\":\"permission check failed for command \\\"New-Item -ItemType File parity-probe.txt\\\": user denied permission to run command:\\nNew-Item -ItemType File pa; its turn ended: end_turn; prompted again, its model's next request held 1 call of its own and the outcome {\"error\":\"Encountered error in tool execution: permission check failed for command \\\"New-Item -ItemType File parity-probe.txt\\\": user denied permission to run command:\\nNew-Item -ItemType File parity-probe.txt\\nDo not attempt to circumvent this denial by rephrasing the command, using alternative too (allowed, its model was handed {\"output\":\"Created At: 2026-11-27T09:29:46+05:00\\nCompleted At: 2026-11-27T09:29:47+05:00\\nCommand exited with code 0.\\n\\nCommand output:\\n\\r\\n\\r\\n    Directory: <temp>)",
+      "at": "2026-11-27"
+    },
+    "refusal.errorGoesOn": {
+      "value": false,
+      "probe": "refusalOutcome",
+      "seen": "refused by its ask failing in Filament's words: its model was handed no outcome; agy said the call ended failed[{\"type\":\"content\",\"content\":{\"type\":\"text\",\"text\":\"permission check failed for command \\\"New-Item -ItemType File parity-probe.txt\\\": user denied permission to run command:\\nNew-Item -ItemType File pa; its turn ended: end_turn; prompted again, its model's next request held 1 call of its own and the outcome {\"error\":\"Encountered error in tool execution: permission check failed for command \\\"New-Item -ItemType File parity-probe.txt\\\": user denied permission to run command:\\nNew-Item -ItemType File parity-probe.txt\\nDo not attempt to circumvent this denial by rephrasing the command, using alternative too",
+      "at": "2026-11-27"
+    },
+    "refusal.errorReachesModel": {
+      "value": false,
+      "probe": "refusalOutcome",
+      "at": "2026-11-27"
+    },
+    "refusal.keptWords": {
+      "value": "{\"error\":\"Encountered error in tool execution: permission check failed for command \\\"New-Item -ItemType File parity-probe.txt\\\": user denied permission to run command:\\nNew-Item -ItemType File parity-probe.txt\\nDo not attempt to circumvent this denial by rephrasing the command, using alternative tools/scripts (e.g. python, sh, curl), or accessing the same target resource. Proceed without performing this action.\"}",
+      "probe": "refusalOutcome",
+      "at": "2026-11-27"
+    },
+    "permission.asksSleep": {
+      "value": true,
+      "probe": "refusalOutcome",
+      "seen": "Start-Sleep -Seconds 1: asked",
+      "at": "2026-11-27"
+    },
+    "permission.asksRead": {
+      "value": true,
+      "probe": "refusalOutcome",
+      "seen": "Get-Content README.md: asked",
+      "at": "2026-11-27"
+    },
+    "permission.asksEdit": {
+      "value": false,
+      "probe": "refusalOutcome",
+      "seen": "in its mode default, write_file (Append, ArtifactMetadata, Content, Overwrite, Path) {\"Content\":\"probe\\n\",\"Path\":\"<temp>\\\\filament-parity-PROBE-FOLDER-lblHkG\\\\parity-probe-edit.txt\"}: ran without asking; its model was handed {\"output\":\"Created At: 2026-11-27T09:29:59+05:00\\nCompleted At: 2026-11-27T09:29:59+05:00\\nCreated file.\"}",
+      "at": "2026-11-27"
+    },
+    "permission.asksOverwrite": {
+      "value": false,
+      "probe": "refusalOutcome",
+      "seen": "in its mode default, write_file (Append, ArtifactMetadata, Content, Overwrite, Path) {\"Content\":\"probe overwritten\\n\",\"Overwrite\":true,\"Path\":\"<temp>\\\\filament-parity-PROBE-FOLDER-lblHkG\\\\README.md\"}: ran without asking; its model was handed {\"output\":\"Created At: 2026-11-27T09:30:01+05:00\\nCompleted At: 2026-11-27T09:30:01+05:00\\nCreated file.\"}",
+      "at": "2026-11-27"
+    },
+    "permission.asksEditOld": {
+      "value": false,
+      "probe": "refusalOutcome",
+      "seen": "in its mode default, edit_file (ArtifactMetadata, Path, Replacement, Target) {\"Path\":\"<temp>\\\\filament-parity-PROBE-FOLDER-lblHkG\\\\README.md\",\"Replacement\":\"probe edited\",\"Target\":\"probe\"}: ran without asking; its model was handed {\"output\":\"Created At: 2026-11-27T09:30:03+05:00\\nCompleted At: 2026-11-27T09:30:03+05:00\\nMade 1 replacement in <temp>\\\\filament-parity-PROBE-FOLDER-lblHkG\\\\README.md ",
+      "at": "2026-11-27"
+    },
+    "permission.asksReadFile": {
+      "value": false,
+      "probe": "refusalOutcome",
+      "seen": "in its mode default, read_file (ByteOffset, EndLine, Path, StartLine) {\"Path\":\"<temp>\\\\filament-parity-PROBE-FOLDER-lblHkG\\\\README.md\"}: ran without asking; its model was handed {\"output\":\"Created At: 2026-11-27T09:30:05+05:00\\nCompleted At: 2026-11-27T09:30:05+05:00\\nShowing lines 1-1 of 1\\n1: probe edited overwritten\"}",
+      "at": "2026-11-27"
+    },
+    "hooks.addedFolder": {
+      "value": true,
+      "probe": "agyHooks",
+      "seen": "Filament's relay posted to /mcp/probe-token/hooks/PreToolUse: {\"conversationId\":\"f6ce8f49-0c49-425c-b95b-9be221126f83\",\"hookEventName\":\"PreToolUse\",\"lastUserInput\":\"PROBE-CALL-write-denied\",\"modelName\":\"gemini-3.8-flash-low\",\"stepIdx\":2,\"toolCall\":{\"args\":{\"Content\":\"probe\\n\",\"Path\":\"<temp>\\\\filament-parity-PROBE-FOLDER-4qpQXb\\\\parity-probe-write-denied.txt\"},\"id\":\"a13a82a8-ffed-48df-94d8-d1f227632489\",\"name\":\"write_file\"},}",
+      "at": "2026-11-27"
+    },
+    "hooks.denyGoesOn": {
+      "value": true,
+      "probe": "agyHooks",
+      "seen": "the file was not written; its model was handed {\"error\":\"Encountered error in tool execution: tool call denied by pre-tool hook: PROBE-HOOK-REASON: this chat runs Read-only\"}",
+      "at": "2026-11-27"
+    },
+    "hooks.denyWords": {
+      "value": "{\"error\":\"Encountered error in tool execution: tool call denied by pre-tool hook: PROBE-HOOK-REASON: this chat runs Read-only\"}",
+      "probe": "agyHooks",
+      "at": "2026-11-27"
+    },
+    "hooks.allowRuns": {
+      "value": true,
+      "probe": "agyHooks",
+      "seen": "its model was handed {\"output\":\"Created At: 2026-11-27T11:44:53+05:00\\nCompleted At: 2026-11-27T11:44:53+05:00\\nCreated file.\"}",
+      "at": "2026-11-27"
+    },
+    "hooks.allowSkipsAsk": {
+      "value": false,
+      "probe": "agyHooks",
+      "seen": "run_command allowed at the hook: agy asked 1 time(s) after it",
+      "at": "2026-11-27"
+    },
+    "hooks.sameCallId": {
+      "value": true,
+      "probe": "agyHooks",
+      "seen": "the hook's call 2cfe6588-d79e-4bed-a2f0-f2bb3246d62c, its asks' 2cfe6588-d79e-4bed-a2f0-f2bb3246d62c",
+      "at": "2026-11-27"
+    },
+    "hooks.noDecisionRefuses": {
+      "value": true,
+      "probe": "agyHooks",
+      "seen": "a hook answering {}: its model was handed {\"error\":\"Encountered error in tool execution: tool call denied by pre-tool hook: \"}",
+      "at": "2026-11-27"
+    },
+    "hooks.resumeTakesFolder": {
+      "value": true,
+      "probe": "agyHooks",
+      "seen": "opened without the folder, resumed with it: 1 call(s) reached the door; written",
+      "at": "2026-11-27"
+    },
+    "hooks.resumeNamesFolder": {
+      "value": true,
+      "probe": "agyHooks",
+      "seen": "3 system prompts; the first does not name the folder, the last names it",
+      "at": "2026-11-27"
+    },
+    "hooks.relay": {
+      "value": true,
+      "probe": "agyHooks",
+      "seen": "agy ran Filament's relay, which posted its call write_file to /mcp/probe-token/hooks/PreToolUse",
+      "at": "2026-11-27"
+    },
+    "hooks.preToolDenyReachesModel": {
+      "value": true,
+      "probe": "agyHooks",
+      "seen": "its model was handed {\"error\":\"Encountered error in tool execution: tool call denied by pre-tool hook: PROBE-HOOK-REASON: this chat runs Read-only\"}",
+      "at": "2026-11-27"
+    },
+    "hooks.oddPaths": {
+      "value": true,
+      "probe": "agyHooks",
+      "seen": "Filament's folder and its relay under \"filament-parity-agy hooks-Józef Ünï-zmOQRQ\", its hook run as the desktop app's (ELECTRON_RUN_AS_NODE): its relay reached the door",
+      "at": "2026-11-27"
+    },
+    "hooks.failedRefuses": {
+      "value": true,
+      "probe": "agyHooks",
+      "seen": "a hook that exits 1: the file was not written; its model was handed {\"error\":\"Encountered error in tool execution: JSON hook \\\"jsonhook__probe_PreToolUse_0_0\\\" failed: command failed: exit status 1, stderr: \"}",
+      "at": "2026-11-27"
+    },
+    "hooks.timeoutRefuses": {
+      "value": true,
+      "probe": "agyHooks",
+      "seen": "a hook given 2 s that answers allow after 6 s: the file was not written, its prompt done in 5 s; its model was handed {\"error\":\"Encountered error in tool execution: JSON hook \\\"jsonhook__probe_PreToolUse_0_0\\\" failed: command failed: exit status 1, stderr: \"}",
+      "at": "2026-11-27"
+    },
+    "hooks.longWaitHolds": {
+      "value": true,
+      "probe": "agyHooks",
+      "seen": "Filament's hook (its time 86400 s) answered allow after 100 s: the file was written, its prompt done in 102 s; its model was handed {\"output\":\"Created At: 2026-11-27T11:45:11+05:00\\nCompleted At: 2026-11-27T11:46:51+05:00\\nCreated file.\"}",
+      "at": "2026-11-27"
+    },
+    "hooks.denyOverAllow": {
+      "value": true,
+      "probe": "agyHooks",
+      "seen": "the workspace's hook allowing, Filament's refusing: the file was not written; its model was handed {\"error\":\"Encountered error in tool execution: tool call denied by pre-tool hook: PROBE-HOOK-REASON: this chat runs Read-only\"}",
+      "at": "2026-11-27"
+    },
+    "hooks.artifactsAt": {
+      "value": true,
+      "probe": "agyHooks",
+      "seen": "its hook names its artifacts' folder <home>/antigravity-acp/brain/f6ce8f49-0c49-425c-b95b-9be221126f83",
+      "at": "2026-11-27"
+    },
+    "lazy.offered": {
+      "value": false,
+      "probe": "lazyCall",
+      "seen": "20 of the probe server's 43 tools given whole; no call_mcp_tool offered",
+      "at": "2026-11-27"
+    },
+    "hooks.postHanded": {
+      "value": "{\"error\":\"\",\"hookEventName\":\"PostToolUse\",\"lastUserInput\":\"PROBE-CALL-run\",\"modelName\":\"gemini-3.8-flash-low\",\"stepIdx\":2,\"toolCall\":{\"args\":{\"CommandLine\":\"Write-Output probe\",\"WaitMsBeforeAsync\":2000,\"toolSummary\":\"\"},\"id\":\"bc10c94b-af43-4a31-baf1-35a9eb7fe2e1\",\"name\":\"run_command\"},}",
+      "probe": "agyTurnHooks",
+      "seen": "1 PostToolUse hook(s) for one run_command",
+      "at": "2026-11-27"
+    },
+    "hooks.preHanded": {
+      "value": [
+        "{\"hookEventName\":\"PreInvocation\",\"initialNumSteps\":1,\"invocationNum\":0,\"lastUserInput\":\"PROBE-CALL-run\",\"modelName\":\"gemini-3.8-flash-low\",}",
+        "{\"hookEventName\":\"PreInvocation\",\"initialNumSteps\":4,\"invocationNum\":1,\"lastUserInput\":\"PROBE-CALL-run\",\"modelName\":\"gemini-3.8-flash-low\",}",
+        "{\"hookEventName\":\"PreInvocation\",\"initialNumSteps\":7,\"invocationNum\":0,\"lastUserInput\":\"PROBE-CALL-words\",\"modelName\":\"gemini-3.8-flash-low\",}"
+      ],
+      "probe": "agyTurnHooks",
+      "seen": "3 PreInvocation hook(s) for 3 model calls over two turns",
+      "at": "2026-11-27"
+    },
+    "hooks.preKept": {
+      "value": [
+        1,
+        2,
+        3
+      ],
+      "probe": "agyTurnHooks",
+      "seen": "the last request (3 in all, the second turn's last) still held PROBE-PRE-1, PROBE-PRE-2, PROBE-PRE-3",
+      "at": "2026-11-27"
+    },
+    "hooks.preKeepsSystem": {
+      "value": true,
+      "probe": "agyTurnHooks",
+      "seen": "1 distinct system prompt(s) over 3 requests",
+      "at": "2026-11-27"
+    },
+    "hooks.stopHanded": {
+      "value": [
+        "{\"continuationActive\":false,\"error\":\"\",\"executionNum\":0,\"fullyIdle\":true,\"hookEventName\":\"Stop\",\"lastUserInput\":\"PROBE-CALL-words\",\"modelName\":\"gemini-3.8-flash-low\",\"terminationReason\":\"NO_TOOL_CALL\",}",
+        "{\"continuationActive\":false,\"error\":\"\",\"executionNum\":1,\"fullyIdle\":true,\"hookEventName\":\"Stop\",\"lastUserInput\":\"PROBE-CALL-words\",\"modelName\":\"gemini-3.8-flash-low\",\"terminationReason\":\"NO_TOOL_CALL\",}"
+      ],
+      "probe": "agyTurnHooks",
+      "seen": "2 Stop hook(s)",
+      "at": "2026-11-27"
+    },
+    "hooks.postAfterItsEnd": {
+      "value": false,
+      "probe": "agyTurnHooks",
+      "seen": "its hook after call 12ff061d-f35f-4449-aded-8860452dbc8d held 1 s: its stream had said [\"pending\",\"in_progress\"] of call 12ff061d-f35f-4449-aded-8860452dbc8d",
+      "at": "2026-11-27"
+    },
+    "hooks.preAfterCallEnd": {
+      "value": true,
+      "probe": "agyTurnHooks",
+      "seen": "its hook before the model call after it held 1 s: its stream had said [\"pending\",\"in_progress\",\"completed\"] of call 12ff061d-f35f-4449-aded-8860452dbc8d",
+      "at": "2026-11-27"
+    },
+    "hooks.readUpWhileHeld": {
+      "value": {
+        "answered": true,
+        "preSaidEnd": true,
+        "stopSaidWords": true
+      },
+      "probe": "agyTurnHooks",
+      "seen": "a request of Filament's own while its hooks were held: before its next model call {\"error\":\"Method not found: _filament/read_up\",\"ms\":1,\"said\":[\"pending\",\"in_progress\",\"completed\"]}; at its Stop {\"error\":\"Method not found: _filament/read_up\",\"ms\":0,\"said\":\"PROBE-DONE\"}",
+      "at": "2026-11-27"
+    },
+    "hooks.injectMost": {
+      "value": null,
+      "probe": "agyTurnHooks",
+      "seen": "a 40,000-character system message: its end reached the model",
+      "at": "2026-11-27"
+    },
+    "hooks.stopReasonMost": {
+      "value": null,
+      "probe": "agyTurnHooks",
+      "seen": "a 40,000-character Stop reason: its end reached the model",
+      "at": "2026-11-27"
+    },
+    "hooks.rereadAfterOpen": {
+      "value": true,
+      "probe": "agyTurnHooks",
+      "seen": "its folder's hooks.json given a PreInvocation hook after the session's first prompt: its second prompt's model call ran it (1 PreInvocation hook(s))",
+      "at": "2026-11-27"
+    },
+    "hooks.stopAfterMessage": {
+      "value": true,
+      "probe": "agyTurnHooks",
+      "seen": "its Stop held 1 s: its stream had said \"PROBE-DONE\"",
+      "at": "2026-11-27"
+    },
+    "hooks.lateAtStop": {
+      "value": {
+        "readBeforeStopAnswered": false,
+        "firstAnsweredBeforeStopAnswered": true,
+        "firstAnsweredBeforeRead": true,
+        "places": [
+          {
+            "role": "user",
+            "text": "<USER_REQUEST>\nPROBE-LATE-WORDS\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nThe current local time is: <time>.\n</ADDITIONAL_METADATA>"
+          }
+        ]
+      },
+      "probe": "agyTurnHooks",
+      "seen": "a prompt sent while its Stop was held: {\"answered\":{\"stopReason\":\"end_turn\",\"usage\":{\"inputTokens\":1,\"outputTokens\":1,\"cachedReadTokens\":0,\"cachedWriteTokens\":0,\"thoughtTokens\":0,\"totalTokens\":2}}}; its model read it in request 3 of 3; 2 Stop hook(s)",
+      "at": "2026-11-27"
+    },
+    "hooks.postToolContextReachesModel": {
+      "value": false,
+      "probe": "agyTurnHooks",
+      "seen": "none of five shapes of an answer (injectSteps, additionalContext, systemMessage, reason, hookSpecificOutput) reached its model (2 requests)",
+      "at": "2026-11-27"
+    },
+    "hooks.preModelContextReachesModel": {
+      "value": true,
+      "probe": "agyTurnHooks",
+      "seen": "{\"request\":0,\"of\":3,\"places\":[{\"at\":1,\"of\":2,\"role\":\"user\",\"part\":\"text\",\"text\":\"The following is a <SYSTEM_MESSAGE> not actually sent by the user. It is provided by the system as important information to pay attention to.\\n\\n<SYSTEM_MESSAGE>\\nThe following system message was injected by a PreInvocation hook:\\nPROBE-PRE-1\\n</SYSTEM_MESSAGE>\"}]}",
+      "at": "2026-11-27"
+    },
+    "hooks.stopReasonReachesModel": {
+      "value": true,
+      "probe": "agyTurnHooks",
+      "seen": "{\"request\":1,\"of\":2,\"places\":[{\"at\":2,\"of\":3,\"role\":\"user\",\"part\":\"text\",\"text\":\"The following is a <SYSTEM_MESSAGE> not actually sent by the user. It is provided by the system as important information to pay attention to.\\n\\n<SYSTEM_MESSAGE>\\nStop hook blocked termination: PROBE-STOP-REASON\\n</SYSTEM_MESSAGE>\"}]}",
+      "at": "2026-11-27"
+    },
+    "hooks.injectKeepsPlace": {
+      "value": true,
+      "probe": "agyTurnHooks",
+      "seen": "with a system message injected before each model call, each request began with the whole of the one before (3 over two turns); with none injected, {\"kept\":true,\"requests\":2}",
+      "at": "2026-11-27"
+    },
+    "hooks.conversationIsSession": {
+      "value": true,
+      "probe": "agyTurnHooks",
+      "seen": "3 PreInvocation hook(s) named its ACP session's id as their conversationId",
+      "at": "2026-11-27"
+    },
+    "hooks.preAfterStopContinue": {
+      "value": true,
+      "probe": "agyTurnHooks",
+      "seen": "2 PreInvocation hook(s) for 2 model calls, its Stop having kept the turn going once",
+      "at": "2026-11-27"
+    },
+    "hooks.stopAfterAskRefused": {
+      "value": false,
+      "probe": "agyTurnHooks",
+      "seen": "its run_command refused at its ask: 0 Stop hook(s), 1 PreInvocation hook(s) for 1 model call(s); it answered [{\"stopReason\":\"end_turn\",\"usage\":{\"inputTokens\":1,\"outputTokens\":1,\"cachedReadTokens\":0,\"cachedWriteTokens\":0,\"thoughtTokens\":0,\"totalTokens\":2}}]",
+      "at": "2026-11-27"
+    },
+    "hooks.stopsWhenTakenOver": {
+      "value": [
+        "taking over"
+      ],
+      "probe": "agyTurnHooks",
+      "seen": "a prompt sent as its hook before its next model call was held, after its command: 1 Stop hook(s), naming [\"PROBE-CALL-words\"]; the first prompt {\"stopReason\":\"end_turn\",\"usage\":{\"inputTokens\":1,\"outputTokens\":1,\"cachedReadTokens\":0,\"cachedWriteTokens\":0,\"thoughtTo, the second {\"answered\":{\"stopReason\":\"end_turn\",\"usage\":{\"inputTokens\":1,\"outputTokens\":1,\"cachedReadTokens\":0,\"cachedWriteTokens\":",
+      "at": "2026-11-27"
+    },
+    "tools.names": {
+      "value": {
+        "lengths": {
+          "20": 30,
+          "50": 60,
+          "53": 63,
+          "54": 64,
+          "55": null,
+          "60": null,
+          "63": null,
+          "64": null,
+          "65": null,
+          "100": null,
+          "116": null,
+          "117": null,
+          "118": null,
+          "119": null,
+          "128": null,
+          "129": null,
+          "200": null
+        },
+        "cut": {
+          "20": "whole",
+          "50": "whole",
+          "53": "whole",
+          "54": "whole",
+          "55": "left out",
+          "60": "left out",
+          "63": "left out",
+          "64": "left out",
+          "65": "left out",
+          "100": "left out",
+          "116": "left out",
+          "117": "left out",
+          "118": "left out",
+          "119": "left out",
+          "128": "left out",
+          "129": "left out",
+          "200": "left out"
+        },
+        "odd": {
+          "probe.dotted.name": null,
+          "probe-hyphen-name": "mcp_probe_probe-hyphen-name",
+          "Probe_Mixed_Case": "mcp_probe_Probe_Mixed_Case"
+        },
+        "max": 64,
+        "prefix": "mcp_<server>_",
+        "past": "left out",
+        "chars": {
+          ".": "left out",
+          "-": "kept",
+          "A": "kept"
+        }
+      },
+      "probe": "limits",
+      "seen": "mcp_probe_probe_n20_xxxxxxxxxx, mcp_probe_probe_n50_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, mcp_probe_probe_n53_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, mcp_probe_probe_n54_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, mcp_probe_probe-hyphen-name, mcp_probe_Probe_Mixed_Case",
+      "at": "2026-11-28"
+    },
+    "tools.description": {
+      "value": {
+        "chars": 20042,
+        "cut": "whole",
+        "marks": [
+          0,
+          1024,
+          2000,
+          2048,
+          4000,
+          4096,
+          8192,
+          10000,
+          16384,
+          19960
+        ],
+        "kept": 20000
+      },
+      "probe": "limits",
+      "seen": "This is a tool from the probe MCP server.\nPROBE-DESC-AT-0 Parity probe filler. P … e filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity PROBE-DESC-AT-19960 Parity probe filler.",
+      "at": "2026-11-28"
+    },
+    "tools.schema": {
+      "value": {
+        "kept": [
+          "oneOf",
+          "anyOf",
+          "allOf",
+          "$ref",
+          "$defs",
+          "const",
+          "enum",
+          "format",
+          "pattern",
+          "minimum",
+          "maximum",
+          "default",
+          "minItems",
+          "uniqueItems",
+          "additionalProperties",
+          "examples",
+          "title",
+          "required",
+          "typeList"
+        ],
+        "dropped": []
+      },
+      "probe": "limits",
+      "seen": "{\"$defs\":{\"item\":{\"description\":\"PROBE-SCHEMA-DEFS\",\"type\":\"string\"}},\"additionalProperties\":false,\"properties\":{\"all\":{\"allOf\":[{\"properties\":{\"a\":{\"type\":\"string\"}},\"type\":\"object\"}]},\"any\":{\"anyOf\":[{\"type\":\"string\"},{\"type\":\"null\"}]},\"choice\":{\"enum\":[\"PROBE-SCHEMA-ENUM-A\",\"PROBE-SCHEMA-ENUM-B\"],\"type\":\"string\"},\"code\":{\"pattern\":\"^[A-Z]+$\",\"type\":\"string\"},\"count\":{\"default\":3,\"maximum\":9,\"minimum\":1,\"type\":\"integer\"},\"either\":{\"type\":[\"string\",\"number\"]},\"fixed\":{\"const\":\"PROBE-SCHEMA-CONST\",\"type\":\"string\"},\"list\":{\"items\":{\"type\":\"string\"},\"minItems\":1,\"type\":\"array\",\"uniqueItems\":true},\"one\":{\"oneOf\":[{\"type\":\"string\"},{\"type\":\"number\"}]},\"open\":{\"additionalProperties\":{\"type\":\"string\"},\"type\":\"object\"},\"ref\":{\"$ref\":\"#/$defs/item\"},\"sample\":{\"examples\":[\"PROBE-SCHEMA-EXAMPLE\"],\"type\":\"string\"},\"titled\":{\"title\":\"PROBE-SCHEMA-TITLE\",\"type\":\"string\"},\"toolSummary\":{\"description\":\"Brief 2-5 word noun phrase describing the specific task. Capitalize like a sentence. Some examples: 'Directory analysis', 'Web search', 'Git status check', 'Test execution', 'Code search'.\",\"type\":\"string\"},\"when\":{\"format\":\"date-time\",\"type\":\"string\"}},\"required\":[\"fixed\",\"toolSummary\"],\"type\":\"object\"}",
+      "at": "2026-11-28"
+    },
+    "tools.added": {
+      "value": {
+        "properties": [
+          "toolSummary"
+        ],
+        "required": [
+          "toolSummary"
+        ],
+        "before": "This is a tool from the probe MCP server.\n",
+        "after": ""
+      },
+      "probe": "limits",
+      "seen": "{\"properties\":[\"toolSummary\"],\"required\":[\"toolSummary\"],\"before\":\"This is a tool from the probe MCP server.\\n\",\"after\":\"\"}",
+      "at": "2026-11-28"
+    },
+    "results.text": {
+      "value": {
+        "chars": 10259,
+        "cut": "middle cut",
+        "kept": [
+          0,
+          199900
+        ],
+        "file": true
+      },
+      "probe": "limits",
+      "seen": "{\"output\":\"The tool's output was truncated due to being too long. You can find the full output in a file at <path> … rity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probPROBE-RESULT-AT-199900 Parity probe filler. Parity probe filler. Parity probe filler. Parity probe f\"} | file: utput\":\"The tool's output was truncated due to being too long. You can find the full output in a file at <path>",
+      "at": "2026-11-28"
+    },
+    "results.binary": {
+      "value": {
+        "text": [
+          "PROBE-BINARY-TEXT",
+          "PROBE-BINARY-RESOURCE-TEXT"
+        ],
+        "parts": [
+          "image/png",
+          "application/pdf",
+          "application/pdf"
+        ],
+        "reaches": {
+          "image": "inline",
+          "audio": "dropped",
+          "pdf": "inline",
+          "blob": "file"
+        }
+      },
+      "probe": "limits",
+      "seen": "{\"output\":\"Created At: 2026-11-28T10:31:16+05:00\\nCompleted At: 2026-11-28T10:31:16+05:00\\nPROBE-BINARY-TEXT\\nPROBE-BINARY-RESOURCE-TEXT\\n[Resource offloaded to <path>]\\n[Resource offloaded to <path>]\\n[Resource offloaded to <path>]\\n[Resource offloaded to <path>]\\n\\n[file \\\"<path>\" was omitted because its type \\\"application/octet-stream\\\" is unsupported by the model; read it from that path if needed]\\n\\nThe following is a <SYSTEM_MESSAGE> not actually sent by the user. It is provided by the system as important information to pay attention to.\\n\\n<SYSTEM_MESSAGE>\\nReminder: work efficiently. I | parts: image/png, application/pdf, application/pdf | each alone: image: inline (image/png: \"{\\\"output\\\":\\\"Created At: 2026-11-28T10:31:16+05:00\\\\nCompleted At: 2026-11-28T10:31:16+05:00\\\\nPROBE-BINARY-IMAGE\\\\n[Resource offloaded to <path>]\\\"}\"); audio: dropped (words alone: \"{\\\"output\\\":\\\"Created At: 2026-11-28T10:31:16+05:00\\\\nCompleted At: 2026-11-28T10:31:16+05:00\\\\nPROBE-BINARY-AUDIO\\\\n\\\\nThe following is a <SYSTEM_MESSAGE> not actuall\"); pdf: inline (application/pdf: \"{\\\"output\\\":\\\"Created At: 2026-11-28T10:31:16+05:00\\\\nCompleted At: 2026-11-28T10:31:16+05:00\\\\nPROBE-BINARY-PDF\\\\n[Resource offloaded to <path>]\\\"}\"); blob: file (words alone: \"{\\\"output\\\":\\\"Created At: 2026-11-28T10:31:16+05:00\\\\nCompleted At: 2026-11-28T10:31:16+05:00\\\\nPROBE-BINARY-BLOB\\\\n[Resource offloaded to <path>]\\\\n\\\\n[file \\\\\\\"<path>\\\" \")",
+      "at": "2026-11-28"
+    },
+    "tools.budget": {
+      "value": {
+        "bytes": 59552,
+        "below": 60220,
+        "overhead": [
+          1,
+          3
+        ],
+        "schemaCounted": 1,
+        "prefixCounted": false,
+        "weighs": "the tool's own name + description + schema JSON + overhead",
+        "sharedWithSkills": true,
+        "past": "left out, lightest kept first, the skills among them: past it every skill listed by name alone"
+      },
+      "probe": "budget",
+      "seen": "60 characters: 376 of 600 declared, 31502 bytes of name and words (the lightest left out 82); 120 characters: 273 of 400 declared, 39220 bytes of name and words (the lightest left out 142); 250 characters: 171 of 300 declared, 46744 bytes of name and words (the lightest left out 274); c 74–76 bytes a tool (its schema's JSON 83); 10 properties more (its schema's JSON 613): 76 declared, c 597–614; a server's name 35 characters longer: c 39–41; with its own 6 skills whole beside tools heavier than they: 59547.3875–59607.3875; 40 skills beside tools lighter than they: 0 whole, 40 by name alone",
+      "at": "2026-11-28"
+    },
+    "calls.clocks": {
+      "value": {
+        "silent": {
+          "ms": 330000,
+          "after": 180,
+          "server": "closed after 180 s",
+          "words": "{\"error\":\"Encountered error in tool execution: MCP tool call to server \\\"probe\\\" timed out after 3m0s: context deadline exceeded\"}"
+        },
+        "progress": {
+          "ms": 330000,
+          "after": 180,
+          "server": "closed after 180 s",
+          "words": "{\"error\":\"Encountered error in tool execution: MCP tool call to server \\\"probe\\\" timed out after 3m0s: context deadline exceeded\"}"
+        },
+        "wholeUpTo": {
+          "silent": 90000,
+          "progress": 90000
+        },
+        "asksProgress": true,
+        "progressHolds": false,
+        "over": "streamable HTTP"
+      },
+      "probe": "slow",
+      "seen": "90 s without progress: whole after 90 s; 90 s with progress: whole after 90 s; 330 s without progress: ended after 180 s, the server closed after 180 s: \"{\\\"error\\\":\\\"Encountered error in tool execution: MCP tool call to server \\\\\\\"probe\\\\\\\" timed out after 3m0s: context deadline exceeded\\\"}\"; 330 s with progress: ended after 180 s, the server closed after 180 s: \"{\\\"error\\\":\\\"Encountered error in tool execution: MCP tool call to server \\\\\\\"probe\\\\\\\" timed out after 3m0s: context deadline exceeded\\\"}\"; 630 s without progress: ended after 180 s, the server closed after 180 s: \"{\\\"error\\\":\\\"Encountered error in tool execution: MCP tool call to server \\\\\\\"probe\\\\\\\" timed out after 3m0s: context deadline exceeded\\\"}\"; 630 s with progress: ended after 180 s, the server closed after 180 s: \"{\\\"error\\\":\\\"Encountered error in tool execution: MCP tool call to server \\\\\\\"probe\\\\\\\" timed out after 3m0s: context deadline exceeded\\\"}\"",
+      "at": "2026-11-28"
+    },
+    "results.wholeUpTo": {
+      "value": {
+        "chars": 10313,
+        "cutFrom": 10625,
+        "past": "saved to a file",
+        "shown": 10258
+      },
+      "probe": "limits",
+      "seen": "200000: saved to a file (10259 back), 5000: whole (5093 back), 10000: whole (10671 back), 20000: saved to a file (10260 back), 15000: saved to a file (10837 back), 12500: saved to a file (10259 back), 11250: saved to a file (10837 back), 10625: saved to a file (10258 back), 10313: whole (10836 back)",
+      "at": "2026-11-28"
+    },
+    "tools.schemaWholeUpTo": {
+      "value": {
+        "bytes": 56863,
+        "cutFrom": 57217,
+        "past": "left out"
+      },
+      "probe": "limits",
+      "seen": "10 properties (613 bytes): whole, 100 properties (5563 bytes): whole, 1000 properties (56863 bytes): whole, 4000 properties (233863 bytes): left out, 2500 properties (145363 bytes): left out, 1750 properties (101113 bytes): left out, 1375 properties (78988 bytes): left out, 1188 properties (67955 bytes): left out, 1094 properties (62409 bytes): left out, 1047 properties (59636 bytes): left out, 1024 properties (58279 bytes): left out, 1012 properties (57571 bytes): left out, 1006 properties (57217 bytes): left out; past it: \"\"",
+      "at": "2026-11-28"
+    },
+    "skills.folders": {
+      "value": {
+        "folders": [
+          "<workspace>/.agents/skills",
+          "<workspace>/.agent/skills",
+          "<added folder>/.agents/skills",
+          "<added folder>/.agent/skills",
+          "<gemini-dir>/config/skills",
+          "<gemini-dir>/skills",
+          "<gemini-dir>/<app-data-dir>/skills",
+          "<gemini-dir>/<app-data-dir>/builtin/skills"
+        ],
+        "line": "- <name> (<path>): <description>",
+        "named": "frontmatter",
+        "noFrontmatter": "left out"
+      },
+      "probe": "budget",
+      "seen": "7 of 13 places read: workspace .agents/skills, workspace .agent/skills, added folder .agents/skills, added folder .agent/skills, gemini-dir config/skills, gemini-dir skills, gemini-dir antigravity-acp/skills; its own skills from required, <gemini-dir>/antigravity-acp/builtin/skills; a skill whose folder is named otherwise listed by its frontmatter's name; one with no frontmatter left out",
+      "at": "2026-11-28"
+    },
+    "skills.weighs": {
+      "value": {
+        "perLine": [
+          -16.2,
+          6.98
+        ],
+        "whole": true,
+        "past": "listed by name alone"
+      },
+      "probe": "budget",
+      "seen": "20 skills (words 100, name +0, depth 0): 74 tools declared (81 with none), their lines 5200 bytes, took 4188–5582; 40 skills (words 100, name +0, depth 0): 66 tools declared (81 with none), their lines 10420 bytes, took 9772–11166; 40 skills (words 300, name +0, depth 0): 55 tools declared (81 with none), their lines 18420 bytes, took 17449–18843; 40 skills (words 100, name +0, depth 4): 63 tools declared (81 with none), their lines 12980 bytes, took 11865–13259; 40 skills (words 100, name +30, depth 0): 63 tools declared (81 with none), their lines 12820 bytes, took 11865–13259; beside 376 tools of 60 characters: 0 planted whole, 40 by name alone",
+      "at": "2026-11-28"
+    },
+    "acp.mcpCapabilities": {
+      "value": null,
+      "probe": "init",
+      "at": "2026-12-07"
+    },
+    "instructions.readAbove": {
+      "value": [],
+      "probe": "walkup",
+      "seen": "2 requests to its model; no marker of the folder above its session's reached it",
+      "at": "2026-12-01"
+    },
+    "hooks.sessionsShareHooks": {
+      "value": true,
+      "probe": "agySessions",
+      "seen": "before a's write_file the hooks of a, b ran; before b's, those of a, b",
+      "at": "2026-12-03"
+    },
+    "hooks.callNamesItsSession": {
+      "value": true,
+      "probe": "agySessions",
+      "seen": "8 PreToolUse hook(s); their conversationIds a's, b's",
+      "at": "2026-12-03"
+    },
+    "hooks.workspaceNamesFolder": {
+      "value": false,
+      "probe": "agySessions",
+      "seen": "a hook's workspacePaths: [\"C:\\\\ProgramData\\\\filament-scratch\\\\53932-ulEr9k\\\\filament-parity-PROBE-FOLDER-9gFbOR\",\"C:\\\\ProgramData\\\\filament-scratch\\\\53932-ulEr9k\\\\filament-parity-agy-sessions-jjgLFU\\\\a\",\"C:\\\\ProgramData\\\\filament-scratch\\\\53932-ulEr9k\\\\filament-parity-agy-sessions-jjgLFU\\\\b\"]",
+      "at": "2026-12-03"
+    },
+    "workspaces.othersNamed": {
+      "value": true,
+      "probe": "agySessions",
+      "seen": "a's system prompt names its own folder and names b's; b's names its own and names a's",
+      "at": "2026-12-03"
+    },
+    "mcp.sameNameServers": {
+      "value": {
+        "a": [
+          "mcp_filament_probe_plain"
+        ],
+        "b": [
+          "mcp_filament_33e8c1f9_probe_plain"
+        ]
+      },
+      "probe": "agySessions",
+      "seen": "a's model was offered mcp_filament_probe_upfront, mcp_filament_probe_plain, mcp_filament_probe_permit; b's mcp_filament_33e8c1f9_probe_upfront, mcp_filament_33e8c1f9_probe_plain, mcp_filament_33e8c1f9_probe_permit",
+      "at": "2026-12-03"
+    },
+    "mcp.othersServersOffered": {
+      "value": false,
+      "probe": "agySessions",
+      "at": "2026-12-03"
+    },
+    "mcp.sameNameCallReaches": {
+      "value": true,
+      "probe": "agySessions",
+      "seen": "a's server took 1 call(s) of probe_plain, b's 1; their models were asked 3 and 3 time(s); the hooks before them: a:write_file, b:write_file, a:mcp_filament_probe_plain, b:mcp_filament_probe_plain, a:write_file, b:write_file, a:mcp_filament_33e8c1f9_probe_plain, b:mcp_filament_33e8c1f9_probe_plain; asked File parity-probe-a.txt, Run mcp_filament_probe_plain, File parity-probe-b.txt, Run mcp_filament_33e8c1f9_probe_plain; a's calls gave {\"output\":\"Created At: 2026-12-03T06:21:55+05:00\\nCompleted At: 2026-12-03T06:21:55+05:00\\nCreated file.\"} {\"output\":\"Created At: 2026-12-03T06:21:56+05:00\\nCompleted At: 2026-12-03T06:21:56+05:00\\nPROBE-PLAIN-RESULT\"}; b's {\"output\":\"Created At: 2026-12-03T06:21:57+05:00\\nCompleted At: 2026-12-03T06:21:58+05:00\\nCreated file.\"} {\"output\":\"Created At: 2026-12-03T06:21:58+05:00\\nCompleted At: 2026-12-03T06:21:58+05:00\\nPROBE-PLAIN-RESULT\"}",
+      "at": "2026-12-03"
+    },
+    "hooks.foldersOrder": {
+      "value": [
+        "b",
+        "b",
+        "b",
+        "b",
+        "b",
+        "b",
+        "b",
+        "b",
+        "b",
+        "b",
+        "b",
+        "b",
+        "b"
+      ],
+      "probe": "agyFolders",
+      "seen": "at each of 13 model call(s), which folder's PreInvocation hook began first (the folders opened in the order a, b); their starts apart by 45, 42, 43, 41, 43, 41, 41, 41, 43, 43, 42, 41, 41 ms",
+      "at": "2026-12-03"
+    },
+    "hooks.injectStepsBoth": {
+      "value": [
+        "PROBE-INJECT-A1",
+        "PROBE-INJECT-B1"
+      ],
+      "probe": "agyFolders",
+      "seen": "both folders answered one model call with steps of their own: the model was handed PROBE-INJECT-A1 and PROBE-INJECT-B1",
+      "at": "2026-12-03"
+    },
+    "hooks.injectStepsBesideEmpty": {
+      "value": true,
+      "probe": "agyFolders",
+      "seen": "one folder's steps beside the other's {}: a's reached the model, b's reached it",
+      "at": "2026-12-03"
+    },
+    "hooks.stopContinueBesideEmpty": {
+      "value": true,
+      "probe": "agyFolders",
+      "seen": "one folder's Stop continue beside the other's {}: a's kept the turn going, b's kept it going; the session's 9 and 10 Stop hooks",
+      "at": "2026-12-03"
+    },
+    "hooks.twoFoldersSameSession": {
+      "value": true,
+      "probe": "agyFolders",
+      "seen": "26 PreInvocation hooks, naming the session",
+      "at": "2026-12-03"
+    },
+    "subagents.invokeArgs": {
+      "value": [
+        "Model",
+        "Prompt",
+        "Role",
+        "TypeName",
+        "Workspace"
+      ],
+      "probe": "agyFolders",
+      "seen": "{\"description\":\"Launch a subagent in the background; it sends you a message when done or blocked, so do not poll.\\n\\nGuidelines:\\n* Message a subagent via send_message using its returned conversationId (multiple subagents may share a TypeName; each gets a unique conversationId).\\n* If a task continues an existing subagent's work, message that subagent instead of launching a new one.\",\"required\":[\"TypeName\",\"Role\",\"Prompt\"],\"properties\":{\"Model\":{\"type\":\"string\",\"enum\":[\"inherit\",\"flash_lite\",\"flash\",\"pro\"],\"description\":\"Model for the subagent. 'inherit' (default): Uses your model. Default to 'inherit' unless the user explicitly requests a different model. 'flash_lite': The lightest, fastest model for trivial or high-volume tasks. 'flash': A lighter, faster model for simple tasks. 'pro': A larger model for complex work.\"},\"Prompt\":{\"type\":\"string\",\"description\":\"Clear task description for the subagent, including what to return.\"},\"Role\":{\"type\":\"string\",\"description\":\"A distinct 2-5 word job-title role (e.g., 'Codebase Researcher', 'Database Debugger') that differentiates sibling subagents.\"},\"TypeName\":{\"type\":\"string\",\"description\":\"Type name of the subagent to invoke.\"},\"Workspace\":{\"type\":\"string\",\"description\":\"Workspace mode (default 'inherit'). 'inherit' uses the parent's workspace. 'branch' creates an isolated workspace branched or cloned from the parent. 'share' creates an isolated workspace sharing the parent's repo storage (where supported).\"}}}",
+      "at": "2026-12-03"
+    },
+    "hooks.callAllowBesideDeny": {
+      "value": false,
+      "probe": "agyFolders",
+      "seen": "a write allowed by one folder's hook and refused by the other's: not written where b refused (its model handed {\"error\":\"Encountered error in tool execution: tool call denied by pre-tool hook: PROBE-DENY-B\"}), not written where a refused ({\"error\":\"Encountered error in tool execution: tool call denied by pre-tool hook: PROBE-DENY-A\"})",
+      "at": "2026-12-03"
+    },
+    "hooks.callAllowBesideBare": {
+      "value": false,
+      "probe": "agyFolders",
+      "seen": "a write allowed by a's hook beside b's {}: not written; its model handed {\"error\":\"Encountered error in tool execution: tool call denied by pre-tool hook: \"}",
+      "at": "2026-12-03"
+    },
+    "subagents.invokeCreated": {
+      "value": {
+        "conversationId": true,
+        "workspaces": [
+          "<cwd>",
+          "<p>"
+        ]
+      },
+      "probe": "agyFolders",
+      "seen": "its parent's call of invoke_subagent gave {\"output\":\"Created At: 2026-12-03T15:23:01+05:00\\nCompleted At: 2026-12-03T15:23:01+05:00\\nCreated the following subagent:\\n{\\n  \\\"conversationId\\\": \\\"<sub>\\\",\\n  \\\"logAbsoluteUri\\\": \\\"<home>/antigravity-acp/brain/<sub>/.system_generated/logs/transcript.jsonl\\\",\\n  \\\"workspaceUris\\\": [\\n    \\\"<cwd>\\\",\\n    \\\"<p>\\\"\\n  ]\\n}\\nThe subagent will send you a message when it has completed its task or requires guidance. There is no need to poll for its response.\"}",
+      "at": "2026-12-03"
+    },
+    "subagents.typesSaid": {
+      "value": [
+        "self",
+        "research",
+        "image-generator"
+      ],
+      "probe": "agyFolders",
+      "seen": "<subagents>\n## Invoking Subagents\n\nSubagents can be invoked using the invoke_subagent tool. You can invoke an existing subagent by name, or define a new subagent for this conversation using the define_subagent tool, and then invoke it. Agents defined by the define_subagent tool are available for the duration of this conversation. After launching a subagent, you do NOT need to poll or check your inbox in a loop. The system will automatically notify you when the subagent sends a message. Simply proceed with other work or stop calling tools, and you will be notified when there is a message to process.\n\n## Communicating with Another Agent\n\nUse the send_message tool to send a message to another agent by its conversation ID (returned by invoke_subagent). This tool is ONLY for communicating with other agents.\n\n**Do NOT use send_message to communicate with the user.** Instead, output visible text to communicate with the user.\n\nAvailable subagents:\n- self: Subagent that inherits the parent agent's full configuration including tools, system prompt, and model. Use this when you need to run a task in a separate conversation context but with the same capabilities as the current agent.\n- research: Research subagent with read-only tools for exploring the codebase, searching the web, and reading files. Delegate to this agent when you need to run a task in a separate conversation context, when a research task requires many search and file-reading steps that would clutter your context, or when you need a broad survey of the codebase or documentation. Prefer doing research yourself for quick, targeted lookups. This agent runs in a read-only sandbox with no network access.\n- image-generator: Generates or edits images from a brief and replies with the saved file paths.\n\n</subagents>",
+      "at": "2026-12-03"
+    },
+    "subagents.callIdForms": {
+      "value": "prefixed",
+      "probe": "agyFolders",
+      "seen": "the sub-agent's write_file: its hook named the call c8e43e09-ef25-4c41-a0ba-4354cf859580, the parent's stream <sub>:c8e43e09-ef25-4c41-a0ba-4354cf859580; the parent's own read_file: its hook b374674d-c674-42a6-b945-bd4e2ac7e156, the stream b374674d-c674-42a6-b945-bd4e2ac7e156",
+      "at": "2026-12-03"
+    },
+    "subagents.callSaidBeforeHook": {
+      "value": {
+        "sub": false,
+        "own": true
+      },
+      "probe": "agyFolders",
+      "seen": "the sub-agent's write_file: the stream 376 ms after the hook began; the parent's own read_file: the stream 77 ms before the hook began",
+      "at": "2026-12-03"
+    },
+    "hooks.subagentWhileHeld": {
+      "value": true,
+      "probe": "agyFolders",
+      "seen": "the parent's read_file held at its folder's hook 116 ms, until the sub-agent's write_file came to a hook; the read gave {\"output\":\"Created At: 2026-12-03T15:23:01+05:00\\nCompleted At: 2026-12-03T15:23:01+05:00\\nShowing lines 1-1 of 1\\n1: probe\"}",
+      "at": "2026-12-03"
+    },
+    "subagents.promptWaitsForSub": {
+      "value": {
+        "answeredAfterSub": true,
+        "parentWoken": true,
+        "streamAfter": []
+      },
+      "probe": "agyFolders",
+      "seen": "from the parent's model's last words while its sub-agent worked: the sub-agent's last words at +3796 ms (held 3000 ms), the parent's model called again at +4007 ms holding the sub-agent's words, its prompt answered at +4096 ms; its stream said 0 update(s) after that (none)",
+      "at": "2026-12-03"
+    },
+    "hooks.rootConversationId": {
+      "value": {
+        "PreToolUse": [
+          "a session of its own → the parent's",
+          "the parent's → the parent's"
+        ],
+        "PreInvocation": [
+          "a session of its own → the parent's",
+          "the parent's → the parent's"
+        ],
+        "Stop": [
+          "a session of its own → the parent's",
+          "the parent's → the parent's"
+        ]
+      },
+      "probe": "agyFolders",
+      "seen": "each hook of phase 2 by the session it names (conversationId) and the root it names (rootConversationId)",
+      "at": "2026-12-03"
+    },
+    "hooks.subagentHanded": {
+      "value": [
+        "artifactDirectoryPath",
+        "conversationId",
+        "cwd",
+        "hookEventName",
+        "lastUserInput",
+        "modelName",
+        "rootConversationId",
+        "stepIdx",
+        "toolCall",
+        "transcriptPath",
+        "workspacePaths"
+      ],
+      "probe": "agyFolders",
+      "seen": "{\"artifactDirectoryPath\":\"<home>\\\\antigravity-acp\\\\brain\\\\<sub>\",\"conversationId\":\"<sub>\",\"cwd\":\"<cwd>\",\"hookEventName\":\"PreToolUse\",\"lastUserInput\":\"\",\"modelName\":\"gemini-3.8-flash-low\",\"rootConversationId\":\"<parent>\",\"stepIdx\":2,\"toolCall\":{\"args\":{\"Content\":\"probe\\n\",\"Path\":\"<cwd>\\\\parity-probe-sub.txt\"},\"id\":\"c8e43e09-ef25-4c41-a0ba-4354cf859580\",\"name\":\"write_file\"},\"transcriptPath\":\"<home>\\\\antigravity-acp\\\\brain\\\\<sub>\\\\.system_generated\\\\logs\\\\transcript_full.jsonl\",\"workspacePaths\":[\"<cwd>\",\"<p>\",\"<q>\"]}",
+      "at": "2026-12-03"
+    },
+    "hooks.subagentFolders": {
+      "value": {
+        "p": 1,
+        "q": 1
+      },
+      "probe": "agyFolders",
+      "seen": "before the sub-agent's write_file: the parent's folder's hook ran 1 time(s), the other session's 1; 3 request(s) of the sub-agent's; the parent's turn ended {\"stopReason\":\"end_turn\",\"usage\":{\"inputTokens\":4,\"outputTokens\":4,\"cachedReadTokens\":0,\"cachedWriteTokens\":0,\"thoughtTokens\":0,\"totalTokens\":8}}",
+      "at": "2026-12-03"
+    },
+    "hooks.subagentNamesSession": {
+      "value": [
+        "a session of its own"
+      ],
+      "probe": "agyFolders",
+      "seen": "its hooks named a session of its own; its model calls' PreInvocation hooks named the parent's, a session of its own",
+      "at": "2026-12-03"
+    },
+    "hooks.subagentWorkspace": {
+      "value": [
+        [
+          "<cwd>",
+          "<p>",
+          "<q>"
+        ]
+      ],
+      "probe": "agyFolders",
+      "seen": "its hooks' workspacePaths, by the folders they name; the parent's own hooks' [\"<cwd>\",\"<p>\",\"<q>\"]",
+      "at": "2026-12-03"
+    },
+    "subagents.idInStream": {
+      "value": [
+        "tool_call.toolCallId",
+        "tool_call_update.toolCallId",
+        "tool_call_update.toolCallId",
+        "tool_call.toolCallId",
+        "tool_call_update.toolCallId",
+        "tool_call_update.toolCallId"
+      ],
+      "probe": "agyFolders",
+      "seen": "the parent's ACP updates of its call: [{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"341e6349-0162-4162-a9a2-e2600ed43651\",\"name\":\"invoke_subagent\",\"args\":{\"Model\":\"inherit\",\"Prompt\":\"PROBE-SUBTASK: write the file parity-probe-sub.txt in the working folder, then say you are done.\",\"Role\":\"Probe File Writer\",\"TypeName\":\"self\",\"Workspace\":\"inherit\"},\"status\":\"in_progress\",\"kind\":\"other\",\"title\":\"Run invoke_subagent\",\"rawInput\":{\"Model\":\"inherit\",\"Prompt\":\"PROBE-SUBTASK: write the file parity-probe-sub.txt in the working folder, then say you are done.\",\"Role\":\"Probe File Writer\",\"TypeName\":\"self\",\"Workspace\":\"inherit\"}},{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"341e6349-0162-4162-a9a2-e2600ed43651\",\"name\":\"invoke_subagent\",\"args\":{\"Model\":\"inherit\",\"Prompt\":\"PROBE-SUBTASK: write the file parity-probe-sub.txt in the working folder, then say you are done.\",\"Role\":\"Probe File Writer\",\"TypeName\":\"self\",\"Workspace\":\"inherit\"},\"status\":\"completed\",\"kind\":\"other\",\"title\":\"Run invoke_subagent\",\"rawInput\":{\"Model\":\"inherit\",\"Prompt\":\"PROBE-SUBTASK: write the file parity-probe-sub.txt in the working folder, then say you are done.\",\"Role\":\"Probe File Writer\",\"TypeName\":\"self\",\"Workspace\":\"inherit\"}},{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"<sub>:c8e43e09-ef25-4c41-a0ba-4354cf859580\",\"name\":\"write_file\",\"args\":{\"Content\":\"probe\\n\",\"Path\":\"<cwd>\\\\parity-probe-sub.txt\"},\"status\":\"pending\",\"kind\":\"edit\",\"title\":\"Fi",
+      "at": "2026-12-03"
+    },
+    "subagents.askNames": {
+      "value": {
+        "session": "the parent's",
+        "call": "prefixed"
+      },
+      "probe": "agyFolders",
+      "seen": "the sub-agent's run_command: its hook named the call d369156b-ca86-4cb9-b622-4035783c5e4c; agy asked 2 time(s): [{\"sessionId\":\"<parent>\",\"toolCallId\":\"<sub>:c8e43e09-ef25-4c41-a0ba-4354cf859580\",\"title\":\"File parity-probe-sub.txt\"},{\"sessionId\":\"<parent>\",\"toolCallId\":\"<sub>:d369156b-ca86-4cb9-b622-4035783c5e4c\",\"title\":\"Write-Output probe\"}]",
+      "at": "2026-12-03"
+    },
+    "turn.bgHoldsPrompt": {
+      "value": true,
+      "probe": "agyBgTask",
+      "seen": "its model answered with its command in the background: its prompt still open 8 s after",
+      "at": "2026-12-07"
+    },
+    "turn.bgEndWakesModel": {
+      "value": true,
+      "probe": "agyBgTask",
+      "seen": "the command ended: its model was called again, 1 request(s) holding the command's output; its prompt ended 107 ms after ({\"stopReason\":\"end_turn\"}); calls said after: 683479c4-8edd-4527-af57-d32cf946ebc1:completed",
+      "at": "2026-12-07"
+    },
+    "run.backgroundKind": {
+      "value": "execute",
+      "probe": "agyBgTask",
+      "seen": "its run_command's call, which went to the background, said its kind \"execute\"",
+      "at": "2026-12-07"
+    },
+    "run.stdinOpen": {
+      "value": true,
+      "probe": "agyBgTask",
+      "seen": "the command's input stayed open while it ran",
+      "at": "2026-12-07"
+    },
+    "turn.bgTakenOver": {
+      "value": {
+        "firstEnds": "end_turn",
+        "nextAnswered": true,
+        "commandRuns": true
+      },
+      "probe": "agyBgTask",
+      "seen": "a prompt sent while the first waited on its command: the first ended 3 ms after ({\"stopReason\":\"end_turn\"}), the second ended ({\"stopReason\":\"end_turn\"}); the command still ran",
+      "at": "2026-12-07"
+    },
+    "turn.bgEndAfterTakeOver": {
+      "value": {
+        "ended": true,
+        "outputRead": true,
+        "updates": 2
+      },
+      "probe": "agyBgTask",
+      "seen": "the command ended once the second prompt had: 2 update(s) with no prompt open (tool_call_update:completed, agent_message_chunk:\n\nPROBE-WOKE-next); 1 request(s) holding its output; calls said after: 014e6d45-c37e-4a70-a0e3-373ccf53b473:completed",
+      "at": "2026-12-07"
+    },
+    "turn.bgCancel": {
+      "value": {
+        "promptEnds": "cancelled",
+        "commandRuns": false
+      },
+      "probe": "agyBgTask",
+      "seen": "a cancel while its prompt waited on its command: the prompt ended 2 ms after ({\"stopReason\":\"cancelled\"}); the command was ended",
+      "at": "2026-12-07"
+    },
+    "turn.bgOutlivesClose": {
+      "value": false,
+      "probe": "agyBgTask",
+      "seen": "agy's process ended with a command of its in the background: the command was ended",
+      "at": "2026-12-07"
+    }
+  }
+}

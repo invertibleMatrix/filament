@@ -66,6 +66,53 @@ test("Claude's question whose Other field comes unmarked: the field beside its q
   assert.deepEqual(lone.questions.map((q) => q.id), ["name", "name_custom", "region_custom"]);
 });
 
+/**
+ * Antigravity's form for its questions, as it reached Filament on 12-06 (runs/mxbct7v1-f79a19cd.jsonl): each question a
+ * field titled with the whole question and no description, its Other a field beside it, `q1` → `q1_other`.
+ * @param {{ question: string, options: string[] }[]} questions
+ */
+const agyForm = (questions) => {
+  /** @type {Record<string, any>} */
+  const properties = {};
+  questions.forEach((q, i) => {
+    properties[`q${i + 1}`] = { type: "string", title: q.question, enum: q.options };
+    properties[`q${i + 1}_other`] = { type: "string", title: "Other", description: `Optional free-form answer to: ${q.question}` };
+  });
+  return { mode: "form", message: `The agent has ${questions.length} questions.`, requestedSchema: { type: "object", properties } };
+};
+
+// (fails before: yes — the owner's of 12-07: after a choice and Next, it asked for words as a step of its own, "5 of 6"
+// for three questions, and each question was drawn twice, as its header chip and again beside it, the chip running
+// off the card)
+test("Antigravity's questions: each Other joins its question, and a title that only says the question again is no header", () => {
+  const f = /** @type {import("../src/adapters/agents/asks.js").AskForm} */ (fromElicitation(agyForm([
+    { question: "Should we keep read-along supervision?", options: ["Keep it", "Remove it"] },
+    { question: "What should the tab be named?", options: ["Agents", "Orchestrators"] },
+  ]), { agent: "Antigravity" }));
+  assert.deepEqual(f.questions.map((q) => [q.id, q.header, q.prompt, q.words, q.other]), [
+    ["q1", "", "Should we keep read-along supervision?", "text", "q1_other"],
+    ["q2", "", "What should the tab be named?", "text", "q2_other"],
+  ]);
+  const a = { outcome: /** @type {const} */ ("answered"), answers: { q1: { chosen: ["Keep it"] }, q2: { chosen: [], words: "Leads" } } };
+  assert.deepEqual(toElicitation(f, a), { action: "accept", content: { q1: "Keep it", q2_other: "Leads" } });
+  assert.deepEqual(answerWords(f, a), ["Should we keep read-along supervision? Keep it", "What should the tab be named? Leads"], "said by its question where it has no header");
+});
+
+// (fails before: yes — the review of 12-07: with its Other joined, Antigravity's one question read the form's words,
+// which count its questions, as the question, and put the question itself in the header chip)
+test("Antigravity's one question: its field's title asks it, the form's words stay the card's", () => {
+  const f = /** @type {import("../src/adapters/agents/asks.js").AskForm} */ (fromElicitation(agyForm([{ question: "Which database?", options: ["SQLite", "Postgres"] }]), { agent: "Antigravity" }));
+  assert.deepEqual([f.title, f.questions.length], ["The agent has 1 questions.", 1]);
+  assert.deepEqual([f.questions[0].header, f.questions[0].prompt, f.questions[0].other], ["", "Which database?", "q1_other"]);
+});
+
+// (fails before: yes — the review of 12-07: a required field named like an Other was joined to the question beside it,
+// and the form went back without it)
+test("a field the form requires is never joined as an Other: it is asked as a question of its own", () => {
+  const f = /** @type {import("../src/adapters/agents/asks.js").AskForm} */ (fromElicitation({ mode: "form", message: "Deploy", requestedSchema: { type: "object", required: ["region", "region_other"], properties: { region: { type: "string", enum: ["us", "eu"] }, region_other: { type: "string", title: "Backup region" } } } }));
+  assert.deepEqual(f.questions.map((q) => [q.id, q.other, q.required]), [["region", null, true], ["region_other", null, true]]);
+});
+
 test("Claude's question: its choices, and the words beside them in the field that takes them", () => {
   const f = fromElicitation(claudeForm([{ question: "Which database?", header: "Database", options: [{ label: "Postgres", description: "the usual" }, { label: "SQLite" }] }]), { agent: "Claude" });
   assert.equal(typeof f, "object");

@@ -151,6 +151,14 @@ describe("filament set while a chat's turn runs", () => {
       [["set", "model.effort", "high", "--defaults", "--now"], /^filament set: --now switches the turn running in one chat: with --chat <id>/],
       [["set", "loop.permissions", "ask", "--chat", id, "--now"], /^filament set: --now switches a running turn's model or effort: model\.name, model\.effort/],
       [["set", "model.effort", "high", "--chat", id, "--now", "--carry"], /^filament set: --carry names what a move to another engine carries/],
+      // (fails before: yes — the owner's of 12-07: no side model could be named for a side summary)
+      [["set", "model.name", "ag/fake-big", "--chat", id, "--now", "--carry", "plain", "--side-model", "brain-other"], /^filament set: --side-model goes with --carry side/],
+      [["set", "model.name", "ag/fake-big", "--chat", id, "--now", "--carry", "side", "--side-model"], /^filament set: --side-model names the model that writes the summary/],
+      // (fails before: yes — the review of 12-07: an empty value, an unset shell variable's, was read as none given, and the
+      // switch went on with the chat's side model; a blank one wrote the setting, then failed)
+      [["set", "model.name", "ag/fake-big", "--chat", id, "--now", "--carry", "side", "--side-model", ""], /^filament set: --side-model names the model that writes the summary/],
+      [["set", "model.name", "ag/fake-big", "--chat", id, "--now", "--carry", "side", "--side-model", "  "], /^filament set: --side-model names the model that writes the summary/],
+      [["set", "model.name", "ag/fake-big", "--chat", id, "--now", "--carry", ""], /^filament set: --carry names what a move to another engine carries/],
     ])) {
       const r = await run(argv);
       assert.equal(r.code, EXIT.usage, `${argv.join(" ")}: ${r.text}`);
@@ -163,6 +171,12 @@ describe("filament set while a chat's turn runs", () => {
       const r = await run(["set", "model.name", "ag/fake-big", "--chat", id, "--now", "--carry", "send"]);
       assert.notEqual(r.code, EXIT.ok);
       assert.match(r.err.join("\n"), /into a coding agent, carry is one of words, fold, fold\+2, plain, handoff, side/);
+      // (fails before: yes — no --side-model) A side model named for a side summary goes with the answer, this once.
+      const side = await run(["set", "model.name", "ag/fake-big", "--chat", id, "--now", "--carry", "side", "--side-model", "brain-other"]);
+      assert.equal(side.code, EXIT.ok, side.text);
+      assert.match(side.out.join("\n"), /carrying side written by brain-other\.$/);
+      const p = (await switchOf(id))?.pending;
+      assert.deepEqual([p?.carry, p?.sideModel], ["side", "brain-other"]);
       // Back on the loop, so the turn's end moves nothing.
       assert.equal((await run(["set", "model.name", "agent/brain-model", "--chat", id])).code, EXIT.ok);
     });

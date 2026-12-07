@@ -293,6 +293,39 @@ function drawsWork(u) {
 }
 
 /**
+ * A prompt a turn let go of while the agent's own background commands held it open (`release` in `#runTurn`), kept on
+ * the conversation (`held`) for as long as anything of it is owed, then gone (bridge `#heldDone`), and with the session
+ * (`#forgetBetween`): its process ended, the chat let go of the session or lost it — the commands end with it (the
+ * probe's `turn.bgOutlivesClose`). Runtime alone: the sessions file keeps none of it.
+ * `answer`: the answer of the newest such prompt, settled as it came (`ok` false for one that failed), owed to the turn
+ * of the agent's own that goes on in it (`#listenTurn`) — null once a turn took it, a prompt of the chat's took the
+ * session over (the probe's `turn.bgTakenOver`: its end is that turn's), or it came with nothing of the agent's own to
+ * show. `open`: how many such prompts are still open at the agent. `calls`: the calls still running that a turn let go
+ * of, by id → its words; `ended`: those that ended since with no turn reading the session, which the agent's own turn
+ * names (`#askOwn`).
+ * @typedef {{ answer: Promise<{ ok: true, value: any } | { ok: false, error: unknown }> | null, open: number,
+ *   calls: Map<string, string>, ended: OwnTask[] }} HeldPrompt
+ */
+
+/**
+ * How a cycle the agent went on with in a prompt a turn let go of ends (`#listenTurn`, `HeldPrompt`): with that prompt's
+ * answer, its failure, or the turn's stop.
+ * @param {NonNullable<HeldPrompt["answer"]>} answer @param {AbortSignal | null} signal
+ * @returns {Promise<{ how: "answered", value: any } | { how: "failed", error: unknown } | { how: "stopped" }>}
+ */
+function heldEnd(answer, signal) {
+  if (signal?.aborted) return Promise.resolve({ how: "stopped" });
+  return new Promise((resolve) => {
+    const stop = () => resolve({ how: "stopped" });
+    signal?.addEventListener("abort", stop, { once: true });
+    void answer.then((a) => {
+      signal?.removeEventListener("abort", stop);
+      resolve(a.ok ? { how: "answered", value: a.value } : { how: "failed", error: a.error });
+    });
+  });
+}
+
+/**
  * What a plan the agent proposes through a permission request says (HarnessV3-ACP AC3-3): the words the agent put with
  * its call. The session's switch answers every other permission in a harness session (AC3-2).
  * @param {any} tc  the permission's tool call
@@ -1120,6 +1153,100 @@ export class AcpBridge extends TurnBridge {
         (e) => (settled(), reject(e)),
       );
     });
+  }
+  /**
+   * A prompt's answer, or the turn's let-go of it (`releasers`, `release` in `#runTurn`): answered as ended (`end_turn`)
+   * while the agent holds it open on its own background commands, the session then holding it (`#letGoOf`) until its
+   * answer comes after all. `answered`: the turn's count of its prompts out, told it is no longer out.
+   * @param {Promise<any>} answer @param {any} conv @param {Set<() => void>} releasers @param {() => void} answered
+   * @returns {Promise<any>}
+   */
+  #orReleased(answer, conv, releasers, answered) {
+    return new Promise((resolve, reject) => {
+      const free = () => {
+        releasers.delete(free);
+        answered();
+        this.#letGoOf(conv, answer);
+        resolve({ stopReason: "end_turn", released: true });
+      };
+      releasers.add(free);
+      answer.then(
+        (v) => releasers.delete(free) && resolve(v),
+        (e) => releasers.delete(free) && reject(e),
+      );
+    });
+  }
+  /**
+   * A call a turn let go of with its prompt (`HeldPrompt`'s `calls`) that the agent says ended: where no turn reads the
+   * session, the task its own turn names (`ended`, `#askOwn`), as Claude's names the background task it answers; a turn
+   * that reads it shows its end already. @param {string} sid @param {any} u
+   */
+  #heldTask(sid, u) {
+    if (u.status !== "completed" && u.status !== "failed") return;
+    const id = String(u.toolCallId || "");
+    const read = this.#listeners.has(sid);
+    for (const c of this.convs.values()) {
+      const held = /** @type {HeldPrompt | undefined} */ (c.held);
+      if (c.sessionId !== sid || !held?.calls.has(id)) continue;
+      if (!read) held.ended.push({ id, status: String(u.status), summary: held.calls.get(id) || "" });
+      held.calls.delete(id);
+      this.#heldDone(c);
+    }
+  }
+  /**
+   * The conversation's `HeldPrompt`, made where it has none. @param {any} conv @returns {HeldPrompt}
+   */
+  #heldOf(conv) {
+    return (conv.held ||= { answer: null, open: 0, calls: new Map(), ended: [] });
+  }
+  /**
+   * A prompt a turn let go of (`#orReleased`), still open at the agent: the session holds it (`HeldPrompt`) until its
+   * answer comes. Meanwhile the agent goes on in it by itself when its command ends (the probe's `turn.bgEndWakesModel`):
+   * what it says draws a turn of its own (`#toTurn`), which ends with that answer (`#listenTurn`). The chat's next prompt
+   * takes it over (`turn.bgTakenOver`), its answer then that turn's. What the agent says the prompt spent no turn of the
+   * prompt's booked (the turn that let it go had not its answer): kept for the chat (`#unshown`), it is booked with the
+   * chat's next turn, the agent's own turn first where it shows the rest of that prompt. Its answer settles before
+   * that turn reads it: the agent's own turn ends on it (`heldEnd`) after this has kept it.
+   * @param {any} conv @param {Promise<any>} answer
+   */
+  #letGoOf(conv, answer) {
+    const held = this.#heldOf(conv);
+    held.open++;
+    const settled = answer.then(
+      (value) => /** @type {const} */ ({ ok: true, value }),
+      (error) => /** @type {const} */ ({ ok: false, error }),
+    );
+    held.answer = settled;
+    void settled.then((a) => {
+      held.open = Math.max(0, held.open - 1);
+      if (a.ok && conv.chain) this.#keepHeldSpent(conv, a.value);
+      // Nothing of the agent's own came with it to show (a turn read what it said, or nothing came): no turn ends on it.
+      const h = this.#between.get(conv.sessionId);
+      if (held.answer === settled && !h?.items.some((p) => p.draws)) held.answer = null;
+      this.#heldDone(conv);
+    });
+  }
+  /**
+   * What the agent says a prompt a turn let go of spent, by its answer: kept for the chat as what it spent between turns
+   * (`#unshown`), so the chat's next turn books it (`#bookUnshown`). @param {any} conv @param {any} answer
+   */
+  #keepHeldSpent(conv, answer) {
+    const spent = turnUsage([answer], [], readProfile(this.procs.get(conv.procKey)?.initResult));
+    if (!spent.usage) return;
+    /** @type {any} */
+    const facts = { usage: spent.usage, ...(spent.modelUsage ? { modelUsage: spent.modelUsage } : {}) };
+    const before = this.#unshown.get(conv.chain);
+    const kept = before ? addSpent(before, facts) : facts;
+    // Said so where it is booked: a prompt's spend, not a cycle no turn showed (`ownCycle`, where one is kept beside it).
+    if (before && !before.letGo) kept.ownCycle = true;
+    kept.letGo = true;
+    this.#unshown.set(conv.chain, kept);
+    this.convs.save();
+  }
+  /** The conversation's `HeldPrompt` let go of once nothing of it is owed. @param {any} conv */
+  #heldDone(conv) {
+    const held = /** @type {HeldPrompt | undefined} */ (conv.held);
+    if (held && !held.answer && !held.open && !held.calls.size && !held.ended.length) delete conv.held;
   }
   /**
    * A harness chat idle past its limit (`idleStep`, HarnessV4_Tasks C25): the process that holds its session open lets
@@ -3040,6 +3167,7 @@ export class AcpBridge extends TurnBridge {
       this.#keptBy(p).calls.add(id);
     }
     this.convs.absorbUpdate(sid, u, { replay: this.#replaying.has(sid) });
+    if (u.sessionUpdate === "tool_call_update") this.#heldTask(sid, u);
     if (u.sessionUpdate === "current_mode_update") this.#modeMoved(sid, String(u.currentModeId || u.modeId || ""));
     // A loaded session's replay is its history, no turn's (`#reattach`).
     if (this.#replaying.has(sid)) this.#replaying.set(sid, Date.now());
@@ -3110,7 +3238,14 @@ export class AcpBridge extends TurnBridge {
     const from = root === sessionId ? null : { subagent: sessionId };
     const read = this.#listeners.get(root);
     if (read && !this.#pastOwn(root, starts)) return void fn(read, from);
-    const draws = (asks && !this.#writing.has(root)) || (work && !from && !!this.#cycles.get(root)?.running);
+    // The agent's own work draws its own turn while a cycle of its own runs: Claude's, as its raw messages say it, and the
+    // one an agent goes on with in a prompt a turn let go of (`HeldPrompt`), as its command ended. Only where something
+    // ends that turn: Claude's cycle its result, that prompt its answer — what an agent says with neither (the chat's
+    // next prompt took the held one over) waits for the chat's next turn.
+    const chat = this.#chatOf(root);
+    const heldAnswer = !!chat?.held?.answer;
+    const endable = heldAnswer || !!(chat?.procKey && readProfile(this.procs.get(chat.procKey)?.initResult).rawMessages);
+    const draws = (asks && endable && !this.#writing.has(root)) || (work && !from && (!!this.#cycles.get(root)?.running || heldAnswer));
     if (!this.#hold(root, { read: (r) => fn(r, from), starts, ends, draws }) && work)
       this.log("debug", `[acp] ${String(root).slice(0, 8)}: the agent worked between turns; no harness chat shows this session's own turns`);
   }
@@ -3365,14 +3500,18 @@ export class AcpBridge extends TurnBridge {
   }
   /**
    * The harness chat a session's turns ran in (AC3-9), while its agent runs and marks its cycles in its raw messages
-   * (Claude's adapter): the chat that shows the agent's own turns. Null for any other session.
+   * (Claude's adapter), or holds a prompt a turn let go of (`HeldPrompt`), in which it goes on by itself, or a call of
+   * one that still runs or just ended: what it says of that call with no prompt open — the chat's next prompt took the
+   * held one over (the probe's `turn.bgEndAfterTakeOver`) — waits for the chat's next turn. A session that holds what
+   * it said for a turn stays the chat's until a turn takes it or it goes (`#between`), so an own turn asked again
+   * (`ownAgain`) or declined finds its chat. The chat that shows the agent's own turns. Null for any other session.
    * @param {string} sessionId
    */
   #chatOf(sessionId) {
     for (const c of this.convs.values()) {
       if (c.sessionId !== sessionId || !c.chain || !c.procKey) continue;
       const p = this.procs.get(c.procKey);
-      if (p && !p.exited && readProfile(p.initResult).rawMessages) return c;
+      if (p && !p.exited && (readProfile(p.initResult).rawMessages || c.held || this.#between.has(sessionId))) return c;
     }
     return null;
   }
@@ -3398,13 +3537,19 @@ export class AcpBridge extends TurnBridge {
   /**
    * Ask the server for the agent's own turn (`onOwnCycle`, AC3-9), naming the background tasks the cycle reads — the
    * same ones again when it asks again for the same pieces. Without the hook, the pieces wait for the chat's next turn.
-   * @param {string} sessionId @param {{ asked: boolean, tasks: OwnTask[] | null }} h
+   * @param {string} sessionId @param {{ items: HeldPiece[], asked: boolean, tasks: OwnTask[] | null }} h
    */
   #askOwn(sessionId, h) {
     const conv = this.#chatOf(sessionId);
     if (!conv || !this.onOwnCycle) return;
+    // An agent that marks no cycles of its own, whose held prompt a turn took meanwhile: nothing would end a turn of its
+    // own, and what its session said waits for the chat's next turn.
+    if (!readProfile(this.procs.get(conv.procKey)?.initResult).rawMessages && !conv.held?.answer) {
+      for (const p of h.items) p.draws = false;
+      return;
+    }
     h.asked = true;
-    h.tasks ||= this.#cycles.get(sessionId)?.reads.splice(0) || [];
+    h.tasks ||= this.#cycles.get(sessionId)?.reads.splice(0) || /** @type {OwnTask[]} */ (conv.held?.ended.splice(0) || []);
     try {
       this.onOwnCycle({ upstreamId: conv.upstreamId, sessionId, chain: conv.chain, model: conv.chainModel, tasks: h.tasks });
     } catch (/** @type {any} */ e) {
@@ -3492,6 +3637,10 @@ export class AcpBridge extends TurnBridge {
     for (const [sid, c] of this.#cycles) {
       if ((c.chain || this.#chatOf(sid)?.chain) !== chain) continue;
       if (this.#between.get(sid)?.items.some((p) => p.draws) || c.unread.length || (c.running && !this.#listeners.has(sid))) return true;
+    }
+    // An agent that went on in a prompt a turn let go of (`HeldPrompt`), whose work its session holds for its own turn.
+    for (const [sid, h] of this.#between) {
+      if (h.items.some((p) => p.draws) && [...this.convs.values()].some((c) => c.sessionId === sid && c.chain === chain)) return true;
     }
     return false;
   }
@@ -3639,7 +3788,9 @@ export class AcpBridge extends TurnBridge {
     const facts = conv.chain ? this.#heldSpend(conv, proc) : null;
     if (!facts) return;
     const before = this.#unshown.get(conv.chain);
-    this.#unshown.set(conv.chain, before ? addSpent(before, facts) : facts);
+    const kept = before ? addSpent(before, facts) : facts;
+    if (kept.letGo) kept.ownCycle = true;
+    this.#unshown.set(conv.chain, kept);
     this.convs.save();
   }
   /**
@@ -3654,7 +3805,11 @@ export class AcpBridge extends TurnBridge {
     const took = this.#takeUnshown(chain);
     if (!took) return Promise.resolve();
     addSpent(out, took.spent);
-    notes.push(`acp: what ${agentTitle(upstream)} spent in a cycle of its own between turns, which no turn showed, is booked with this turn`);
+    notes.push(
+      took.spent.letGo
+        ? `acp: what ${agentTitle(upstream)} said a prompt spent as it ended, past the turn that let it go with its own background commands running${took.spent.ownCycle ? ", and in a cycle of its own between turns, which no turn showed," : ""} is booked with this turn`
+        : `acp: what ${agentTitle(upstream)} spent in a cycle of its own between turns, which no turn showed, is booked with this turn`,
+    );
     return took.written;
   }
   /**
@@ -3751,6 +3906,9 @@ export class AcpBridge extends TurnBridge {
       if (shows) this.#keepUnshown(shows, proc);
     }
     this.#dropHeld(sessionId);
+    // A prompt a turn let go of, and its commands, end with the session (`HeldPrompt`).
+    for (const c of this.convs.values()) if (c.sessionId === sessionId) delete c.held;
+    if (chat?.sessionId === sessionId) delete chat.held;
     // Its tasks end with it: the chat that showed them hears so.
     const c = this.#cycles.get(sessionId);
     if (c?.tasks.size) {
@@ -3874,7 +4032,10 @@ export class AcpBridge extends TurnBridge {
    *   asker?: import("../turn-bridge.js").Asker | null, permits?: any, place?: number | null, asks?: { n: number } | null, toolsAt?: ToolsAtGiven | null }} opts
    */
   listen(opts) {
-    const entry = [...this.convs.entries()].find(([, c]) => c.sessionId === opts.sessionId && c.upstreamId === opts.upstream.id && c.chain);
+    // The chat that shows the session's own turns (`#chatOf`), where two chats hold the session (each resumed it).
+    const shows = this.#chatOf(opts.sessionId);
+    const ours = (/** @type {any} */ c) => c.sessionId === opts.sessionId && c.upstreamId === opts.upstream.id && c.chain;
+    const entry = [...this.convs.entries()].find(([, c]) => c === shows && ours(c)) || [...this.convs.entries()].find(([, c]) => ours(c));
     if (!entry) return Promise.reject(Object.assign(new Error(`${agentTitle(opts.upstream)}'s session is no harness chat's now`), { code: "ACP_OWN_GONE" }));
     const [convKey, conv] = entry;
     const acp = opts.upstream.acp || {};
@@ -6401,6 +6562,11 @@ export class AcpBridge extends TurnBridge {
     /** The agent is told to cancel the session's turn. */
     const cancel = () => {
       cancelSent = true;
+      // The agent's cancel ends the commands its session runs on (the probe's `turn.bgCancel`): none will say its end.
+      if (conv.held) {
+        conv.held.calls.clear();
+        this.#heldDone(conv);
+      }
       try {
         proc.notify("session/cancel", { sessionId: conv.sessionId });
       } catch {}
@@ -6422,10 +6588,15 @@ export class AcpBridge extends TurnBridge {
     const onAbort = () => {
       cancelSent = true;
       stopped ||= { seen: this.#startedAtStop(proc, turn, out.tools) };
-      return stopped.seen.then(() => void (ended || cancel()));
+      return stopped.seen.then(() => void (ended || letGoOf || cancel()));
     };
     turn.cancel = onAbort;
     const profile = readProfile(proc.initResult, confirmedOf(upstream));
+    /**
+     * Whether the turn let go of the prompts it had out (`release`) and has sent none since: a stop then cancels
+     * nothing, since a cancel would end the commands the agent runs on in its session (the probe's `turn.bgCancel`).
+     */
+    let letGoOf = false;
     // The person's words queued at the agent while it works (HarnessV3-FailurePoints §7.2), where it declares prompt
     // queueing and Filament reads its raw messages, whose echo of the words says it took them.
     // A prompt the adapter failed over calls left unanswered, though the agent had ended its turn, is answered as
@@ -6444,28 +6615,53 @@ export class AcpBridge extends TurnBridge {
      * task after one was answered (`andFollowup`).
      */
     let ownOut = 0;
+    /**
+     * The let-go of each of the turn's prompts still out at the agent (`release`), where a prompt sent later takes a
+     * held one over (`promptSteers`: agy, the probe's `turn.bgTakenOver`). Its program holds a prompt open past its
+     * model's answer while a command it put in the background runs (`turn.bgHoldsPrompt`), and a cancel would end that
+     * command (`turn.bgCancel`): the turn ends with the answer it has, the prompt left open behind it (`HeldPrompt`, `#letGoOf`).
+     * @type {Set<() => void>}
+     */
+    const releasers = new Set();
     /** @param {any[]} prompt @param {boolean} [own]  one of the turn's own prompts */
     const prompted = (prompt, own = false) => {
       let open = own;
       if (own) ownOut++;
+      // A prompt that goes out is the turn's again, and takes over one it let go of (the probe's `turn.bgTakenOver`):
+      // that prompt's answer is this turn's to wait past, no turn of the agent's own ends on it.
+      letGoOf = false;
+      if (conv.held) conv.held.answer = null;
       const answered = () => {
         if (open) ownOut--;
         open = false;
       };
-      return this.#orLetGo(
-        proc
-          .request("session/prompt", { sessionId: conv.sessionId, prompt }, 0, null, null, (a) => {
-            answered();
-            if (a && typeof a === "object") heardBy.set(a, reader.resultsHeard());
-          })
-          .catch((e) => {
-            answered();
-            return openEnd.answer(e);
-          }),
-        force,
-        conv,
-        upstream,
-      );
+      const answer = proc
+        .request("session/prompt", { sessionId: conv.sessionId, prompt }, 0, null, null, (a) => {
+          answered();
+          if (a && typeof a === "object") heardBy.set(a, reader.resultsHeard());
+        })
+        .catch((e) => {
+          answered();
+          return openEnd.answer(e);
+        });
+      return this.#orLetGo(profile.promptSteers ? this.#orReleased(answer, conv, releasers, answered) : answer, force, conv, upstream);
+    };
+    /**
+     * The turn lets go of the prompts it has out at the agent, which only the agent's own background commands hold past
+     * its answer (app/acp-turn.js `armBgIdle`, the owner's of 12-07: "it should be like any other agent like this claude
+     * code where i don't have to press any button"): each is answered as ended (`end_turn`), and the turn goes on to its
+     * end as after any; `why` is its record's. False where none was out.
+     * @param {string} why
+     */
+    const release = (why) => {
+      if (!releasers.size || cancelSent) return false;
+      // The calls still running, with those an earlier turn let run on: what its own turn names as each ends (`#heldTask`).
+      const held = this.#heldOf(conv);
+      for (const t of out.tools) if (t.status !== "completed" && t.status !== "failed") held.calls.set(String(t.id), String(t.title || t.kind || ""));
+      letGoOf = true;
+      for (const free of [...releasers]) free();
+      notes.push(`acp: ${why}`);
+      return true;
     };
     const queued = queuesWords(profile) ? createQueued((text, images) => prompted(steerPrompt(text, images))) : null;
     /**
@@ -6777,6 +6973,7 @@ export class AcpBridge extends TurnBridge {
         ...held.steer,
         ...(forks ? { fork: { can: () => this.#forkable(turn), weigh: (/** @type {string} */ prompt, /** @type {AbortSignal} */ signal) => this.#weighFork(turn, upstream, prompt, signal) } } : {}),
         ...(follows ? { follows: /** @type {const} */ ("step") } : {}),
+        ...(profile.promptSteers ? { release } : {}),
       };
       // Words that take the turn over go as a prompt of their own, which agy's model reads as the person's: Filament's
       // own go at the end of its next tool answer instead (`prompts`, checkpoint.js "tool-answer"). An agent with no way
@@ -6800,8 +6997,13 @@ export class AcpBridge extends TurnBridge {
         out.stopReason = "cancelled";
         return out;
       }
-      // What the session said while no turn read it comes first: a cycle the agent began by itself (AC3-9).
+      // What the session said while no turn read it comes first: a cycle the agent began by itself (AC3-9), the end of a
+      // call a turn let go of among it, which no turn of its own names now.
       this.#takeHeld(conv.sessionId, reader, turn);
+      if (conv.held) {
+        conv.held.ended = [];
+        this.#heldDone(conv);
+      }
       heldAt = resultsAt = reader.resultsHeard();
       // A prompt's whole answer: the prompt's, then Claude's answer to a background task that ended while it ran. A
       // stop that cuts that answer stops the turn.
@@ -7269,6 +7471,12 @@ export class AcpBridge extends TurnBridge {
       await took?.written;
       throw Object.assign(new Error(`${agentTitle(upstream)}'s session closed before its own turn could show it`), { code: "ACP_OWN_GONE", ...(took ? { facts: took.spent } : {}) });
     }
+    // An agent that marks no cycles of its own goes on only in a prompt a turn let go of (`HeldPrompt`), which ends its
+    // turn: one the chat's prompt took over meanwhile ends none, and what the session said waits for the chat's next turn.
+    if (!readProfile(proc.initResult).rawMessages && !conv.held?.answer) {
+      for (const p of this.#between.get(conv.sessionId)?.items || []) p.draws = false;
+      throw Object.assign(new Error(`${agentTitle(upstream)} goes on in no prompt now: what it said waits for the chat's next turn`), { code: "ACP_OWN_GONE" });
+    }
     const notes = [],
       structured = [];
     // What the session's last turn had in force: no prompt goes out to change it.
@@ -7324,7 +7532,12 @@ export class AcpBridge extends TurnBridge {
       turn.proc = proc;
       turn.notes = notes;
       turn.structured = structured;
-      turn.rawMessages = true;
+      // A cycle Claude began, as its raw messages mark it, ends with its result; one an agent went on with in a prompt a
+      // turn let go of (`HeldPrompt`) ends with that prompt's answer (`heldAnswer`), taken by this turn alone.
+      const raw = !!readProfile(proc.initResult).rawMessages;
+      const heldAnswer = raw ? null : conv.held?.answer || null;
+      if (heldAnswer && conv.held) conv.held.answer = null;
+      turn.rawMessages = raw;
       turn.cancel = onAbort;
       out.account = this.#accountRecord(upstream.id);
       // The words it takes are the cycle's, the user turn the chat's history holds for it (counted as seen below). Words
@@ -7341,7 +7554,7 @@ export class AcpBridge extends TurnBridge {
       turn.turnHooks = held.agy;
       /** @type {import("../turn-bridge.js").Steer} */
       const steer = queued ? { at: "queued", send: countTaken(conv, at, takes), ...held.steer } : { at: "none", send: noWayIn, ...held.steer };
-      onEvent({ type: "session", sessionId: conv.sessionId, cwd: conv.cwd, rawMessages: true, facts: out, steer, ownCommands: ownCommands(conv) });
+      onEvent({ type: "session", sessionId: conv.sessionId, cwd: conv.cwd, rawMessages: raw, facts: out, steer, ownCommands: ownCommands(conv) });
       // From here the turn reads the session, what it held first: nothing the agent says comes in between.
       this.turns.set(conv.sessionId, turn);
       this.#listeners.set(conv.sessionId, reader);
@@ -7360,9 +7573,16 @@ export class AcpBridge extends TurnBridge {
       const exit = proc.ending("its own turn");
       let how;
       try {
-        how = await Promise.race([reader.ownEnd(signal), exit.gone]);
+        const ending = heldAnswer
+          ? heldEnd(heldAnswer, signal).then((e) => {
+              if (e.how === "failed") throw e.error;
+              return e.how;
+            })
+          : reader.ownEnd(signal);
+        how = await Promise.race([ending, exit.gone]);
       } finally {
         exit.unhook();
+        if (conv.held) this.#heldDone(conv);
       }
       // The person's words queued meanwhile: the turn reads on until each is answered. Those it took after the cycle
       // ended ran cycles of their own, which spent apart from it; taken into it, they share its result. Words it never
@@ -7373,8 +7593,9 @@ export class AcpBridge extends TurnBridge {
       if (how === "idle" && reader.cycled()) notes.push(`acp: ${agentTitle(upstream)} went idle before its cycle's result; the turn ended without it`);
       const met = reader.apiError();
       if (met) notes.push(`acp: Claude met an API error during this turn: ${met}`);
-      // What the cycle spent, by its result — its tokens and the models that counted them — and what the words taken
-      // after it spent, by their answers.
+      // What the cycle spent, by its result — its tokens and the models that counted them —, and what the words taken
+      // after it spent, by their answers. The prompt it went on in said what that prompt spent as it ended, kept for the
+      // chat (`#letGoOf`): booked below with what else no turn showed.
       const own = reader.ownSpend();
       const { usage, modelUsage } = turnUsage(taken.filter((t) => t.took === "after").map((t) => t.answer), own ? [own] : [], readProfile(proc.initResult, confirmedOf(upstream)));
       if (usage) out.usage = usage;

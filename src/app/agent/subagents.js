@@ -1548,6 +1548,10 @@ const heldKept = (v) => (Number(v?.tokens) > 0 ? { held: { tokens: Number(v.toke
  * @property {((evt: any) => void) | null} emit  an event on the turn's timeline, at the round it is in
  * @property {(() => number) | null} round  the round the loop is in
  * @property {boolean} closed
+ * @property {boolean} stopped  it closed on the person's stop, or a hang-up: its workers start nothing more for it
+ *   (`goingOnUnder`); a pause or a move to another engine closes it with no stop
+ * @property {LiveTurn[]} halves  the turn's halves before its pauses, each closed: a stop of the turn is theirs too, which
+ *   the workers they launched read
  * @property {Set<(what?: string) => void>} wake  a waiting loop's arrival hooks: called when a delivery lands in
  *   `inbox` — with what it is where that is no report: "told", "notice", "letter", or what a graph's word is about
  *   (`cameOf`)
@@ -1647,8 +1651,8 @@ const heldKept = (v) => (Number(v?.tokens) > 0 ? { held: { tokens: Number(v.toke
  */
 
 /**
- * @typedef {{ own: string[], runs: string[] }} TurnSoFar  what a pause hands its resume: the background launches the turn
- *   made, and its runs
+ * @typedef {{ own: string[], runs: string[], halves?: LiveTurn[] }} TurnSoFar  what a pause hands its resume: the background
+ *   launches the turn made, its runs, and its halves before (`LiveTurn.halves`)
  */
 
 /**
@@ -2088,16 +2092,15 @@ const overlapTail = (a) => {
 };
 /**
  * The ways on an apply refused where its change overlapped edits in the folder, as its refusal names them: the ones it
- * takes (`takes`), with `tool` — and, for the session's agent, its change brought in by hand and marked as applied,
- * where it is no task graph's (`graph`).
- * @param {string} target @param {readonly Overlap[]} takes @param {"agent" | "worker"} tool @param {boolean} [graph]
+ * takes (`takes`) — and its change brought in by hand and marked as applied, where it is no task graph's (`graph`).
+ * @param {string} target @param {readonly Overlap[]} takes @param {boolean} [graph]
  */
-const overlapWays = (target, takes, tool, graph = false) => {
-  if (!takes.includes("markers")) return ` To go on, call ${tool} again with agent_id "${target}", apply_changes: true and overlap: "send_back": it redoes its change on your folder as it stands, and reports again.`;
+const overlapWays = (target, takes, graph = false) => {
+  if (!takes.includes("markers")) return ` To go on, call agent again with agent_id "${target}", apply_changes: true and overlap: "send_back": it redoes its change on your folder as it stands, and reports again.`;
   // A task graph's change is no mark's: the graph reads it as merged once it is applied. A copy's on another machine
   // takes no send_back (THERE_OVERLAPS).
   const back = takes.includes("send_back") ? `; "send_back" has it redo its change on your folder as it stands` : "";
-  return ` To go on, call ${tool} again with agent_id "${target}", apply_changes: true and overlap: "markers" applies it all, those files with git's conflict markers for you to resolve; "mine" applies the rest and keeps your version of those files, its change to them set aside${back}.${tool === "agent" && !graph ? ` Or bring its change in by hand, then call agent with agent_id "${target}" and mark_applied: true.` : ""}`;
+  return ` To go on, call agent again with agent_id "${target}", apply_changes: true and overlap: "markers" applies it all, those files with git's conflict markers for you to resolve; "mine" applies the rest and keeps your version of those files, its change to them set aside${back}.${!graph ? ` Or bring its change in by hand, then call agent with agent_id "${target}" and mark_applied: true.` : ""}`;
 };
 /**
  * What came of sending a refused apply's change back to rebase (`sentBack`): a task graph's (`graph`, 11-09) said as
@@ -2121,11 +2124,11 @@ const withWrites = (w) => (w ? { writes: w } : {});
  * the apply was undone, or would not be; no check ran; it still runs; or the apply waits behind the check of the one
  * before it. `over`: the lead's reason, in the record's words, which end its line. Where the agent's `overlap` met
  * files its change overlapped, the answer names them (`overlapTail`); a refusal where it overlapped edits in the folder
- * names the ways on it takes, with `tool` (`overlapWays`), or what came of sending it back (`sentBack`): a task graph's
+ * names the ways on it takes (`overlapWays`), or what came of sending it back (`sentBack`): a task graph's
  * merge sends it back by itself (11-09), and its words say which time.
- * @param {string} target @param {ApplyResult} a @param {{ over?: string | null, tool?: "agent" | "worker", overlap?: Overlap | null }} [o] @returns {ToolResult}
+ * @param {string} target @param {ApplyResult} a @param {{ over?: string | null, overlap?: Overlap | null }} [o] @returns {ToolResult}
  */
-export function appliedResult(target, a, { over = null, tool = "agent" } = {}) {
+export function appliedResult(target, a, { over = null } = {}) {
   const c = a.check || null;
   const none = { spentUsd: 0, toolCalls: 0, roundIds: [] };
   if (c?.kind === "waiting") return { ok: true, text: waitingText(target, c.behind, !!c.writing), ...none, wrote: false, note: `agent: sub-agent ${target}'s changes wait to be applied${c.behind ? `, behind ${c.writing ? "the apply" : "the folder's check"} of ${c.behind}'s` : ""}` };
@@ -2148,7 +2151,7 @@ export function appliedResult(target, a, { over = null, tool = "agent" } = {}) {
   // Where its change overlapped edits in the folder — a file a write would not take stops it too, with no kind.
   const overlapped = !!a.conflicts?.some((x) => x.kind);
   const on = !overlapped ? "" : a.sentBack ? sentBackLine(target, a.sentBack, !!a.graph) : "";
-  const ways = !overlapped || a.sentBack?.ok || !a.takes?.length ? "" : overlapWays(target, a.takes, tool, !!a.graph);
+  const ways = !overlapped || a.sentBack?.ok || !a.takes?.length ? "" : overlapWays(target, a.takes, !!a.graph);
   return { ok: false, text: `Nothing applied: ${a.error}. Your folder is as it was.${on}${ways}`, ...none, wrote: false, note: `agent: sub-agent ${target}'s changes not applied${a.sentBack?.ok ? ", sent back to rebase" : ""} (${clip(a.error, 120)})` };
 }
 
@@ -3649,6 +3652,21 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     return t && !t.closed ? t : null;
   };
   /**
+   * The turn a worker's work goes on under where it starts anew (a red check's return, its list's next model): the
+   * turn that launched it while it runs; once it closed, that same turn gone on after its pause (`turnKey`), as a held
+   * launch's start finds it, else none, what it brings then going as a worker's with no turn (`delivery`). Null where
+   * nothing more starts: the person stopped that turn, or it hung up. A pause or a move to another engine is no stop
+   * (the review of 12-07: a worker's check went back to it no more once its turn moved or paused).
+   * @param {string} chainId @param {LaunchParent | null} parent @returns {{ parent: LaunchParent | null } | null}
+   */
+  const goingOnUnder = (chainId, parent) => {
+    if (!parent?.live.closed) return { parent };
+    if (parent.live.stopped) return null;
+    const now_ = liveTurnOf(chainId);
+    if (!now_ || turnKey(now_) !== turnKey(parent.live)) return { parent: null };
+    return { parent: { live: now_, toolUseId: parent.toolUseId, emit: (/** @type {any} */ e) => now_.emit?.({ ...e, round: now_.round?.() ?? 0 }), signal: null, stopSignal: null } };
+  };
+  /**
    * What a fork starts from: the request of the turn launching it, as it stands (the agent's own launch), else the
    * session's running turn's, else its last turn's newest request while Filament keeps it — the provider's cache
    * lifetime. Refused in words when there is none. `tokens`: what the fork carries, weighed as a graph task's fork is
@@ -4325,7 +4343,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * it says it checked its work and Filament saw no command run after its last change, what Filament saw (TG2-D45).
    * @param {Subagent} sa @param {Outcome} o
    */
-  const checkedText = (sa, o) => [o.check ? checkWords(o.check, { tool: "agent" }) : "", o.unchecked ? `Filament saw: it ${o.unchecked}.` : ""].filter(Boolean).map((s) => `\n\n${s}`).join("");
+  const checkedText = (sa, o) => [o.check ? checkWords(o.check) : "", o.unchecked ? `Filament saw: it ${o.unchecked}.` : ""].filter(Boolean).map((s) => `\n\n${s}`).join("");
   /** Whether a session's agent can open a picture by its name: Filament reads them back, and its envelope tool is on. @param {string} chainId */
   const picturesOpen = (chainId) => !!ctx?.visualCode && (settingsOf(chainId).doc?.loop?.tools || {}).envelope !== false;
   /**
@@ -5335,7 +5353,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       // told — its report is not delivered, and the launching turn still waits on the same promise.
       const failed = checked ? failedRun(checked) : null;
       const n = (bounce?.n ?? 0) + 1;
-      if (failed && checked?.ran && n <= CHECK_RETURNS && !stopping && !abort.signal.aborted && !parent?.live.closed) {
+      const under = failed ? goingOnUnder(sa.chainId, parent) : null;
+      if (failed && checked?.ran && n <= CHECK_RETURNS && !stopping && !abort.signal.aborted && under) {
         const back = await reopenWork(sa).then(
           () => true,
           (/** @type {any} */ e) => void log("warn", `sub-agent ${sa.id}: Filament's check failed, and it could not go back to work (${e?.message || e})`),
@@ -5350,7 +5369,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
           const bounceDetached = run.detached;
           run.onDetach = null;
           // Once moved to the background (via Detach or withinMs), never re-hook the parent turn's signals (BUG-12).
-          const bounceParent = parent && sa.background ? { ...parent, signal: null, stopSignal: null } : parent;
+          const bounceParent = under.parent && sa.background ? { ...under.parent, signal: null, stopSignal: null } : under.parent;
           return await exchange(sa, async () => withUserText(sa.convo, text), { prompt: text, description: ex.description, by, parent: bounceParent, bounce: { command: failed.command, n }, onDetach: bounceDetach, detached: bounceDetached });
         }
       }
@@ -5572,6 +5591,14 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const c = ctx?.card?.(tag);
     return !c?.meta || c.may === "read";
   };
+  /**
+   * Whether a sub-agent changes no file, whatever it is asked: its level reads (`may`), which every exchange of it here
+   * runs read-only under (`fixed` in its run), and its chat there too (`remote.fixed`); or the mode its runs are fixed to,
+   * here or there, reads. A follow-up of one under a chat held to reading, and a switch into an orchestrator that only
+   * reads, go by it (the review of 12-07: one launched before the switch, or there, read only but was taken for a writer).
+   * @param {Subagent} sa
+   */
+  const readsOnly = (sa) => sa.may === "read" || (sa.remote ? sa.remote.fixed === "read-only" : sa.mode === "read-only");
   /** Whether a pool row list is Filament's bare default (the chat's model alone, no effort). @param {unknown} rows */
   const isBarePool = (rows) => Array.isArray(rows) && rows.length === 1 && !poolName(rows[0]?.model) && !rows[0]?.effort;
   /**
@@ -5733,8 +5760,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * The row of its list a sub-agent goes on to where its provider fails it now (the owner's priority list of 10-19, every
    * list since their plan of 11-05), or null: the first it was not failed on in this exchange that can run and has room
    * — in the list it took its seat from. None for a fork, one of
-   * several launched at once (TG2-D53), one cut by a restart, nor while Filament stops or the turn that launched it has
-   * closed. A coding agent's turn takes Filament's loop's place, and the other way round, only where it works in no
+   * several launched at once (TG2-D53), one cut by a restart, nor while Filament stops or the person stopped the turn
+   * that launched it (`goingOnUnder`). A coding agent's turn takes Filament's loop's place, and the other way round, only where it works in no
    * worktree: the note that tells a coding agent where its copy is was written, or left out, with its message.
    * `movesOn` and a run's host (`rateMovesOn`) both ask it (the review of e5e7a75a0): a 429 on its first call goes
    * untried only where a row will take the run.
@@ -5742,7 +5769,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    */
   const nextRow = (sa) => {
     const m = sa.models;
-    if (!m || sa.fork || sa.cutByRestart || stopping || sa.run?.parent?.live.closed) return null;
+    if (!m || sa.fork || sa.cutByRestart || stopping || (sa.run && !goingOnUnder(sa.chainId, sa.run.parent))) return null;
     const at = sa.exchanges.length - 1;
     const seats = seatsOfList(sa.chainId, m.main || null, listIn(sa.chainId, sa.list));
     const acp = sa.engine === "acp";
@@ -5771,6 +5798,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     if (signal.aborted) return null;
     const row = nextRow(sa);
     if (!row) return null;
+    // Its turn gone on after a pause, or gone, takes what the next try says (`goingOnUnder`).
+    if (run.parent?.live.closed) run.parent = goingOnUnder(sa.chainId, run.parent)?.parent ?? null;
     const next = row.model;
     const at = sa.exchanges.length - 1;
     const said = providerOf(sa, /** @type {any} */ ({ ok: false, failure: fin.failure, stoppedBy: null }));
@@ -6619,11 +6648,17 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    */
   function launchRemote(spec) {
     const chainId = String(spec.chainId || "");
+    const kept = keptWhy(chainId);
+    if (kept) return { ok: false, error: kept };
     const parent = spec.parent || null;
     const prompt = String(spec.prompt || "").trim();
     if (!prompt) return { ok: false, error: "a sub-agent needs a task — the whole of it, since it sees nothing of your conversation" };
     const card = cardOf(spec.worker);
     if (!card) return { ok: false, error: `there is no worker \`${spec.worker}\` — ${AGENTS_PAGE} lists them` };
+    // It reads only where its kind reads, its turn was held to reading, or the chat's orchestrator reads only as it
+    // starts (`readOnlyMetaOf`, as `launch` clamps one here): a switch to Bug Hunter, its card changed or gone since
+    // the turn opened, or a held card accepted after the switch, holds it to reading there too (the review of 12-07).
+    const may = card.may === "read" || spec.mode === "read-only" || readOnlyMetaOf(chainId) ? "read" : card.may;
     const handed = changeSource(spec.changes);
     if (!handed.ok) return { ok: false, error: handed.error };
     const effort = spec.effort ? String(spec.effort).trim().toLowerCase() : null;
@@ -6635,7 +6670,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       id: newId(),
       chainId,
       origin: "agent",
-      may: card.may,
+      may,
       asked: false,
       engine: "loop",
       team: null,
@@ -6688,8 +6723,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       folderUndone: null,
       folderBacks: 0,
       run: null,
-      // A kind that reads runs read-only there as here; else the launching turn's own mode, where it fixed one.
-      remote: { machine: { ...p.machine }, cwd: p.cwd, ...(spec.folder ? { from: spec.folder } : {}), chat: null, model, effort, fixed: card.may === "read" ? "read-only" : spec.mode || null, prefer: spec.prefer ?? null },
+      // One that reads runs read-only there as here; else the launching turn's own mode, where it fixed one.
+      remote: { machine: { ...p.machine }, cwd: p.cwd, ...(spec.folder ? { from: spec.folder } : {}), chat: null, model, effort, fixed: may === "read" ? "read-only" : spec.mode || null, prefer: spec.prefer ?? null },
     };
     subs.set(sa.id, sa);
     /** Where it runs: its copy's place once made, kept for a first message composed again (the swarm's review of 11-10). */
@@ -8868,16 +8903,17 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
      *   its text is redacted, the person's pictures of this turn, its folders (attach.js); none where the turn takes none.
      *   `opens`: whether its agent opens envelopes now (`LiveTurn.opens`), so
      *   by default; what it says last is the chat's word on letters while no turn runs
-     * @returns {{ subagents: Subagents, inbox: Inbox, close: (o?: { paused?: boolean }) => TurnSoFar }}  `close` gives the
+     * @returns {{ subagents: Subagents, inbox: Inbox, close: (o?: { paused?: boolean, stopped?: boolean }) => TurnSoFar }}  `close` gives the
      *   turn's own background launches and its runs, which a pause hands to its resume; `paused`: it lets go on a pause,
-     *   whose resume reads what its workers ask meanwhile (HarnessV3-TaskGraph-v2 TG2-D58)
+     *   whose resume reads what its workers ask meanwhile (HarnessV3-TaskGraph-v2 TG2-D58); `stopped`: the person stopped
+     *   it, or it hung up (`LiveTurn.stopped`)
      */
     openTurn({ chainId, runId, cwd, mode, readsAs = undefined, model, thinking, runsNow = null, fork, cache = null, emit = null, round = null, owes = null, before = null, opens = null, attach: attachFrom = null }) {
       /** The model and thinking the turn runs on now: what a launch now runs on. */
       const onNow = () => runsNow?.() || { model, thinking };
       const c = chainState(chainId);
       /** @type {LiveTurn} */
-      const live = { runId, runs: new Set([...(before?.runs || []), runId]), inbox: c.queue.splice(0), own: new Set(before?.own || []), fork, cache, emit, round, closed: false, wake: new Set(), shown: new Set(), opens: opens || (() => true) };
+      const live = { runId, runs: new Set([...(before?.runs || []), runId]), inbox: c.queue.splice(0), own: new Set(before?.own || []), fork, cache, emit, round, closed: false, stopped: false, halves: [...(before?.halves || [])], wake: new Set(), shown: new Set(), opens: opens || (() => true) };
       c.turn = live;
       // A turn going on after its pause: its card's clock starts over (held-launch.js `pause`).
       if (before) holds.pause(chainId, turnKey(live), false);
@@ -9092,7 +9128,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
             // owner's of 11-09): its run goes on, and its report comes as it would have.
             const busy = followed ? subs.get(followed) : null;
             if (busy && busy.chainId === chainId && busy.status === "running") {
-              if (readOnlyNow && (busy.may !== "read" || busy.mode !== "read-only")) {
+              if (readOnlyNow && !readsOnly(busy)) {
                 throw new Error(`sub-agent ${busy.id} edits files and this session is read-only: launch a read-only sub-agent instead`);
               }
               // One helper on one task at a time: a message read while it works stays with the task it holds, still open.
@@ -9116,7 +9152,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
             if (followed && readOnlyNow) {
               recall(chainId);
               const prev = subs.get(followed);
-              if (prev && prev.chainId === chainId && (prev.may !== "read" || prev.mode !== "read-only")) {
+              if (prev && prev.chainId === chainId && !readsOnly(prev)) {
                 throw new Error(`sub-agent ${prev.id} edits files and this session is read-only: launch a read-only sub-agent instead`);
               }
             }
@@ -9420,7 +9456,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
                     live.wake.add(w);
                   }),
         },
-        close({ paused = false } = {}) {
+        close({ paused = false, stopped = false } = {}) {
           // The newest request, read before the turn lets go: Enhance forks it while the provider may still cache it.
           const warm = live.cache?.() || null;
           // A turn that ends all the same — a stop, a hang-up — ends the folder's checks still running (TG2-D55); a pause's
@@ -9430,6 +9466,9 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
           if (!paused) holds.stop(chainId, turnKey(live));
           else holds.pause(chainId, turnKey(live), true);
           live.closed = true;
+          live.stopped = stopped;
+          // A stop of the turn gone on after a pause is its halves' before, whose workers read it there.
+          if (stopped) for (const half of live.halves) half.stopped = true;
           // Its batches go with it, a pause's too: a launch of one still to come takes a snapshot of its own.
           for (const name of batchesOpened.splice(0)) endBatch(name, { now: true });
           batchNow = null;
@@ -9473,7 +9512,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
           events.publish("subagents", { type: "subagent-cache", chainId });
           // Its chat was deleted while it ran: what the registry kept for it goes with the turn.
           if (!paused && !c.turn && goneChats.has(chainId)) dropChat(chainId);
-          return { own: [...live.own], runs: [...live.runs] };
+          // A pause hands its resume its halves, this one among them: a stop of the turn gone on is theirs too.
+          return { own: [...live.own], runs: [...live.runs], ...(paused ? { halves: [...live.halves, live] } : {}) };
         },
       };
     },
@@ -9506,8 +9546,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
      * reads Filament's inbox now: its sender reaches the chat its own way. `sealed`: the session takes results sealed
      * (EN-D8). `back`: the turn ended before it read it — its sender sends it as a turn of its own.
      * @param {string} chainId
-     * @param {{ id: string, text: string, description: string, sender: string, subject: string, via?: "team" | "flow" | null, back?: (() => void) | null }} r
-     *   `via`: a team's or a flow's, which the page's card opens (EN5)
+     * @param {{ id: string, text: string, description: string, sender: string, subject: string, via?: "flow" | null, back?: (() => void) | null }} r
+     *   `via`: a flow's, which the page's card opens (EN5)
      * @returns {{ ok: boolean, sealed: boolean }}
      */
     hand(chainId, { id, text, description, sender, subject, via = null, back = null }) {
@@ -9516,7 +9556,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       const c = chainState(chain);
       const handed = `${id}#${++handedSeq}`;
       if (back) c.backs.set(handed, back);
-      enqueue(chain, { text: String(text), from: String(id), description: String(description), kind: "result", seal: true, subject: String(subject), sender: String(sender), ...(via === "team" || via === "flow" ? { via } : {}), handed, spends: [], wrote: false });
+      enqueue(chain, { text: String(text), from: String(id), description: String(description), kind: "result", seal: true, subject: String(subject), sender: String(sender), ...(via === "flow" ? { via } : {}), handed, spends: [], wrote: false });
       // An agent that opens no envelopes takes it whole; one whose turn does not know yet is taken as one that does.
       return { ok: true, sealed: sealsOn(chain) && c.turn?.opens() !== false };
     },
@@ -9898,10 +9938,10 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     overrule,
     usesOf,
     usedSince,
-    /** Running writing sub-agents (`may !== "read"`) on `chainId`: guards switching a chat into a read-only orchestrator. @param {string} chainId */
+    /** Running writing sub-agents (`readsOnly` not) on `chainId`: guards switching a chat into a read-only orchestrator. @param {string} chainId */
     runningWriters: (chainId) =>
       [...subs.values()]
-        .filter((s) => s.chainId === String(chainId || "") && s.status === "running" && s.may !== "read")
+        .filter((s) => s.chainId === String(chainId || "") && s.status === "running" && !readsOnly(s))
         .map((s) => ({ id: s.id, name: s.card?.name || s.card?.tag || s.id, tag: s.card?.tag || "" })),
     /** The models whose provider refused a request that carried pictures, each with what it said (AG-20). */
     refusedPictures: () => [...pictureRefusals].map(([model, said]) => ({ model, said })),

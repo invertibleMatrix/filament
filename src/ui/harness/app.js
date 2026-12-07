@@ -2149,25 +2149,35 @@ async function compactAndSend(chat, turn, choice, once, carry) {
   }
 }
 /**
- * A switch's handoff (the owner's of 11-08): the model that answered the chat's last turn writes its summary first —
- * Filament's by the loop's model, from its cache while it is warm; a coding agent's in its own session (the compaction
- * `by: "last"`) —, or the side model writes Filament's summary of its copy (`side`, the owner's of 11-27: the compaction
- * `once: { writer: "model" }`), then the refused message goes past the card, the side switched to starting from the
- * summary. While it is written the turn says so (`makingRoom`), as Compact and send's does; one that could not be
- * written answers the words of why, and the card asks again.
- * @param {any} chat @param {any} turn @param {import("./conversation/interaction.js").Handoff} handoff
+ * What a switch's card makes room by before its message goes, by the way chosen on it: the handoff (the owner's of
+ * 11-08) — the model that answered the chat's last turn writes its summary first, Filament's by the loop's model from
+ * its cache while it is warm, a coding agent's in its own session (the compaction `by: "last"`) —; the side model's
+ * summary of Filament's copy (`side`, the owner's of 11-27: the compaction `once: { writer: "model" }`), by the side
+ * model picked on the card for this once where one was (`sideModel`, the owner's of 12-07); or into Filament's loop the
+ * instant fold, with no model call (`fold`, the owner's of 12-07).
+ * @param {import("./conversation/interaction.js").Handoff | { way: "fold" }} first @param {string | null} [sideModel]
+ * @returns {{ method?: "summary" | "fold", way?: "self", once?: { writer: "model" | "session", model?: string }, by?: "last" }}
+ */
+function switchRoom(first, sideModel = null) {
+  if (first.way === "fold") return { method: "fold" };
+  if (first.way === "side") return { method: "summary", once: { writer: "model", ...(sideModel ? { model: sideModel } : {}) } };
+  return { ...(first.way === "summary" ? { method: "summary", once: { writer: "session" } } : { way: "self" }), by: "last" };
+}
+/**
+ * A switch's way first (`switchRoom`), then the refused message past the card, the side switched to starting from what
+ * it made. While it is made the turn says so (`makingRoom`), as Compact and send's does; one that could not be made
+ * answers the words of why, and the card asks again.
+ * @param {any} chat @param {any} turn @param {ReturnType<typeof switchRoom>} room
  * @returns {Promise<boolean | string>}
  */
-async function handoffAndSend(chat, turn, handoff) {
+async function roomAndSend(chat, turn, room) {
   if (turnRunsIn(chat) || !chat.chainId) return false;
   turn.makingRoom = Date.now();
   sidebar.refreshNow();
   /** @type {boolean | string} */
   let made = false;
   try {
-    made = handoff.way === "side"
-      ? await compactNow(chat, { method: "summary", once: { writer: "model" }, sending: true })
-      : await compactNow(chat, { ...(handoff.way === "summary" ? { method: "summary", once: { writer: "session" } } : { way: handoff.way }), by: "last", sending: true });
+    made = await compactNow(chat, { ...room, sending: true });
   } finally {
     if (made !== true) {
       turn.makingRoom = 0;
@@ -2862,12 +2872,14 @@ const transcript = createTimeline(shell.convFrame, {
   onCompact: (chat, turn, choice, once, carry) => compactAndSend(chat, turn, choice, once, carry),
   // A switch's card (HarnessV4_Tasks A7): the form chosen on it goes with the refused message again, and the fresh
   // session carries the turns in it; a send refused gives the card back with why (`sendAsked`). Into a model Filament
-  // calls, Send as it is sends it past the card; on either, the handoff has the model that answered last write its
-  // summary first (`handoffAndSend`, the owner's of 11-08).
-  onSwitch: (chat, turn, form, ask) => {
+  // calls, Send as it is sends it past the card, and the instant fold folds the copy first; on either, the handoff has
+  // the model that answered last write its summary first, or the side model, the one picked on the card where one was
+  // (`roomAndSend`, the owner's of 11-08 and 12-07).
+  onSwitch: (chat, turn, form, ask, o) => {
     if (turnRunsIn(chat)) return false;
-    if (form === "handoff" && ask?.switch?.handoff) return handoffAndSend(chat, turn, ask.switch.handoff);
-    if (form === "side" && ask?.switch?.side) return handoffAndSend(chat, turn, ask.switch.side);
+    if (form === "handoff" && ask?.switch?.handoff) return roomAndSend(chat, turn, switchRoom(ask.switch.handoff));
+    if (form === "side" && ask?.switch?.side) return roomAndSend(chat, turn, switchRoom(ask.switch.side, o?.sideModel ?? null));
+    if (form === "fold" && ask?.switch?.loop && ask.switch.fold) return roomAndSend(chat, turn, switchRoom({ way: "fold" }));
     if (form === "send") return sendAsked(chat, turn, { sendAsIs: true });
     return sendAsked(chat, turn, { carry: form });
   },
@@ -2912,11 +2924,7 @@ const transcript = createTimeline(shell.convFrame, {
     };
   },
   // The card's writer for this once: any model, a coding agent's among them, each under its own source.
-  writerPicker: (onPick) => {
-    const sel = createModelSelect({ onChange: onPick });
-    sel.setModels(state.models || []);
-    return { el: sel.el, set: (name) => sel.set(name) };
-  },
+  writerPicker: writerPickerFor,
   // Send as it is sends the words again past the cold question. The card's way to stop being asked switches off the
   // question it asked — a cold cache's (`context.compaction.resumeQuestion`), what the chat sends ahead changed
   // (`context.compaction.changeQuestion`), or a message that does not fit, which then makes room by itself
@@ -5922,14 +5930,14 @@ function switchHeard(chat, msg) {
     sw.on = null;
     sw.takes = null;
     sw.pending = null;
-    if (msg.moves) sw.move = { name: String(msg.moves.name || ""), carry: was?.carry ?? null, phase: was?.phase === "free" ? "free" : "owed", ended: true };
+    if (msg.moves) sw.move = { name: String(msg.moves.name || ""), carry: was?.carry ?? null, ...(was?.sideModel ? { sideModel: was.sideModel } : {}), ...(was?.loop ? { loop: true } : {}), phase: was?.phase === "free" ? "free" : "owed", ended: true };
     else if (was && !was.ended) {
       sw.move = null;
       moveNotMade(chat, `The chat did not move to ${prettyModel(was.name)}: its turn was stopped or failed before it moved`);
     }
   } else {
     // A move said at its step: the turn that goes on after a move taken may itself move again.
-    if (msg.moving && (!sw.move || sw.move.phase === "taken")) sw.move = { name: String(msg.moving.name || ""), carry: msg.moving.carry ?? null, phase: "moving" };
+    if (msg.moving && (!sw.move || sw.move.phase === "taken")) sw.move = { name: String(msg.moving.name || ""), carry: msg.moving.carry ?? null, ...(msg.moving.sideModel ? { sideModel: String(msg.moving.sideModel) } : {}), ...(msg.moving.loop ? { loop: true } : {}), phase: "moving" };
     // A move a read says is owed: where the page's own words had it further on, it stays there. Else it stands by who
     // holds the chat as the page heard it: nothing, free; a turn of the harness's that took the chat since the move was
     // owed (`at`), the one that goes on there, which no other takes it before; another, the moved turn letting go.
@@ -5938,7 +5946,7 @@ function switchHeard(chat, msg) {
       const h = state.holders.get(String(chat.chainId));
       const goesOn = !!h && h.window === "harness" && !h.own && Number(h.since) >= Number(msg.owed.at);
       if (m && m.phase !== "moving") m.ended = true;
-      else sw.move = { name: String(msg.owed.name || ""), carry: msg.owed.carry ?? null, phase: !h ? "free" : goesOn ? "taken" : "owed", ended: true };
+      else sw.move = { name: String(msg.owed.name || ""), carry: msg.owed.carry ?? null, ...(msg.owed.sideModel ? { sideModel: String(msg.owed.sideModel) } : {}), ...(msg.owed.loop ? { loop: true } : {}), phase: !h ? "free" : goesOn ? "taken" : "owed", ended: true };
     }
     sw.on = msg.on || null;
     sw.takes = Array.isArray(msg.takes) ? msg.takes : null;
@@ -5995,6 +6003,16 @@ async function readSwitch(chat, { gap = false } = {}) {
 }
 
 /**
+ * A card's side model for this once (the compaction card's, a switch's): any model, a coding agent's among them, each
+ * under its own source. @param {(name: string) => void} onPick
+ */
+function writerPickerFor(onPick) {
+  const sel = createModelSelect({ onChange: onPick });
+  sel.setModels(state.models || []);
+  return { el: sel.el, set: (/** @type {string} */ name) => sel.set(name), lock: (/** @type {string | null} */ why) => sel.setLocked(why) };
+}
+
+/**
  * The card for a chat's switch (interaction.js `switchNowCard`), from its `switching`: none on a view-only device's
  * page, which answers nothing. The card on screen stays as drawn until the page hears more of the switch or the move's
  * phase moves; each card drawn reads its figures (`switchWeightsOf`), as the turn stands then. When the next step comes
@@ -6015,7 +6033,8 @@ function switchNowOf(chat) {
   sw.card = switchNowCard(sw, {
     weights: () => switchWeightsOf(chat, id),
     waits: () => switchWaitsOf(chat),
-    onAnswer: (when, carry) => answerSwitchNow(chat, id, when, carry),
+    onAnswer: (when, carry, sideModel) => answerSwitchNow(chat, id, when, carry, sideModel),
+    writerPicker: writerPickerFor,
     kept: sw.kept,
   });
   sw.cardFor = drawnFor;
@@ -6047,16 +6066,18 @@ function switchWaitsOf(chat) {
 
 /**
  * The person's answer on the card (POST /sessions/:id/switch): the turn follows the change at its next step, carrying
- * `carry` on a move, or it waits for its next turn. → true once the server took it (the feed draws the card again in
- * every tab of the chat), else the words of why, for the card to say.
+ * `carry` on a move (a side model's summary by `sideModel`, the one picked on the card), or it waits for its next
+ * turn. → true once the server took it (the feed draws the card again in every tab of the chat), else the words of
+ * why, for the card to say.
  * @param {any} chat @param {number | null} id @param {"step" | "next"} when @param {string | null} carry
+ * @param {string | null} [sideModel]
  * @returns {Promise<true | string>}
  */
-async function answerSwitchNow(chat, id, when, carry) {
+async function answerSwitchNow(chat, id, when, carry, sideModel = null) {
   if (viewOnlyPage()) return VIEW_ONLY_WORDS;
   if (chatOf(state.currentId) === chat && followsStill()) return readOnlyWords();
   try {
-    const r = await api(`/sessions/${encodeURIComponent(String(chat.chainId))}/switch`, { method: "POST", body: { when, ...(id != null ? { id } : {}), ...(carry ? { carry } : {}) } });
+    const r = await api(`/sessions/${encodeURIComponent(String(chat.chainId))}/switch`, { method: "POST", body: { when, ...(id != null ? { id } : {}), ...(carry ? { carry } : {}), ...(sideModel ? { sideModel } : {}) } });
     switchHeard(chat, { on: r?.switch?.on || null, takes: r?.switch?.takes ?? null, pending: r?.switch?.pending || null });
     return true;
   } catch (e) {

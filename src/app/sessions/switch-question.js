@@ -12,7 +12,8 @@
 // Where the model that answered last can write a summary first (`handoff`), the card offers it: from its cache while it
 // is warm, for the new one to start from — only where that summary would leave the chat smaller (the owner's of 11-09).
 // The side model (`context.compaction.model`, else memory's) can write one too, from Filament's copy (`side`): the way
-// on where the login that answered last can write none, its plan's limit reached (the owner's of 11-27).
+// on where the login that answered last can write none, its plan's limit reached (the owner's of 11-27). Into the loop,
+// Filament can fold its copy first too, with no model call (`fold`, the owner's of 12-07).
 import { CARRY_FORMS } from "../../services/session-settings.js";
 
 /**
@@ -22,6 +23,13 @@ import { CARRY_FORMS } from "../../services/session-settings.js";
  * was sent (null where nothing says, and for the side model, which reads the copy afresh).
  * @typedef {{ way: "summary" | "self" | "side", by: string,
  *   cache: { state: "warm" | "cold" | "none", idleMs: number, ttlMs: number, leftMs: number } | null }} Handoff
+ */
+
+/**
+ * The instant fold a switch into Filament's loop can make first: Filament's copy folded, every turn to your words, one
+ * line per tool call and the reply, with no model call. `after` what the copy weighs then, `now` what it weighs as it
+ * stands, on the same measure, `turns` how many it folds.
+ * @typedef {{ after: number, turns: number, now: number }} FoldFirst
  */
 
 /**
@@ -38,15 +46,17 @@ import { CARRY_FORMS } from "../../services/session-settings.js";
  * `window`/`usable`: the window of the side switched to and the session's line in it; `own`: what that agent's own
  * prompt and tools take, as a turn of it measured last — the card weighs each form with it. `handoff`: what the model
  * that answered last can write first, or null — none where its summary would leave the chat no smaller; `side`: what
- * the side model can write first, from Filament's copy, or null, on the same terms.
+ * the side model can write first, from Filament's copy, or null, on the same terms; `fold`: into the loop, the instant
+ * fold Filament can make first, or null where it would leave the chat no smaller.
  * `loop`: the side switched to is a model Filament calls, which reads the copy as composed — no form to choose —,
  * `held` what that weighs, `fromAgent` where a coding agent answered last, `answeredBefore` where the model switched to
- * answered an earlier turn of the chat (what it cached then may still be warm); asked only where a handoff can be
- * written, `suggested` is then "send", or "handoff" where the copy does not fit under the line. `handed`: from a coding
+ * answered an earlier turn of the chat (what it cached then may still be warm); asked only where a handoff, the side
+ * model's summary or the instant fold can be made first, `suggested` is then "send", or "handoff" where the copy does
+ * not fit under the line (the side model's summary where no handoff is listed). `handed`: from a coding
  * agent, what the handover will carry (`handedOf`), read from the handover itself.
  * @typedef {{ from: SwitchSide, to: SwitchSide, account: boolean, sameModel: boolean, resumes: boolean, compacted: boolean,
  *   suggested: string, session: string, window: number | null, usable: number | null, own: number | null,
- *   handoff?: Handoff | null, side?: Handoff | null, loop?: boolean, fromAgent?: boolean, answeredBefore?: boolean, held?: number | null, handed?: Handed[] }} SwitchQuestion
+ *   handoff?: Handoff | null, side?: Handoff | null, fold?: FoldFirst | null, loop?: boolean, fromAgent?: boolean, answeredBefore?: boolean, held?: number | null, handed?: Handed[] }} SwitchQuestion
  */
 
 /**
@@ -102,7 +112,8 @@ export function switchWords(q) {
   const h = q.handoff;
   const s = q.side;
   const handoff = (h ? ` ${h.by} can write a summary of it first${h.cache?.state === "warm" ? ", from its cache while it is still warm" : ""}, for ${to} to start from.` : "")
-    + (s ? h ? ` Or ${s.by}, the side model, can write it from Filament's copy.` : ` ${s.by}, the side model, can write a summary of it first from Filament's copy, for ${to} to start from.` : "");
+    + (s ? h ? ` Or ${s.by}, the side model, can write it from Filament's copy.` : ` ${s.by}, the side model, can write a summary of it first from Filament's copy, for ${to} to start from.` : "")
+    + (q.fold ? h || s ? ` Or Filament can fold its copy first, every tool call to one line, with no model call.` : ` Filament can fold its copy first, every tool call to one line, with no model call, for ${to} to start from.` : "");
   if (q.loop) {
     // Filament's loop builds its instructions and tools for the model; a model it calls without its loop takes none, and
     // a coding agent's calls reach it with their results, in whatever form its request carries them.
@@ -176,10 +187,11 @@ export const switchedInTurnLine = (moved, interrupted) =>
 
 /**
  * What a move into Filament's loop carries, as its switch's card offers it (`SwitchQuestion` with `loop`): the chat's
- * copy as composed for the loop (`send`), or a summary written first, by the side the turn ran on from what it holds
- * (`handoff`) or by the session's side model (`side`). A move into a coding agent carries AGENT_CARRIES instead.
+ * copy as composed for the loop (`send`), a summary written first, by the side the turn ran on from what it holds
+ * (`handoff`) or by the session's side model (`side`), or the copy folded first, with no model call (`fold`). A move
+ * into a coding agent carries AGENT_CARRIES instead, whose own `fold` is a form its fresh session carries the chat in.
  */
-export const LOOP_CARRIES = Object.freeze(["send", "handoff", "side"]);
+export const LOOP_CARRIES = Object.freeze(["send", "handoff", "side", "fold"]);
 
 /**
  * What a move into a coding agent carries, as its switch's card offers it (`SwitchQuestion` without `loop`): one of the

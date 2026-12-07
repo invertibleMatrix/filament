@@ -11,10 +11,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FAKE_ACP_AGENT, copyFakeAcp, startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
-import { META_BLOCK, META_GONE_TEXT, META_GONE_WORDS, metaContextText, metaHeardIn, metaPatchProblem, metaToSay } from "../src/core/meta-words.js";
+import { META_BLOCK, META_GONE_TEXT, META_GONE_WORDS, metaContextText, metaHeardIn, metaPatchProblem, metaToSay, parallelWriters } from "../src/core/meta-words.js";
+import { parallelWriters as pageParallelWriters } from "../src/ui/harness/lib/agent-cards.js";
+import { cardOffTools } from "../src/app/agent/tools.js";
+import { callsCardOff, cardOffWords, handCardOff, toolCardOff } from "../src/core/tools-off.js";
+import { filamentCalls } from "../src/core/plugin-hooks.js";
+import { createAgentTools } from "../src/app/agent-tools.js";
+import { createAgentTurns } from "../src/app/agent-inbox.js";
 import { workerModel } from "../src/core/worker-model.js";
 import { SHIPPED_CARDS } from "../src/services/agent-cards.js";
-import { asksLess, resolveSettings, withMetaBacking } from "../src/services/session-settings.js";
+import { asksLess, derivedFor, resolveSettings, withMetaBacking } from "../src/services/session-settings.js";
 
 const toolUse = (/** @type {string} */ id, /** @type {string} */ name, /** @type {any} */ input) => ({ type: "tool_use", id, name, input });
 const reply = (/** @type {any[]} */ blocks, stop = "end_turn") => anthropicReply("", { model: "brain-a", stop, blocks, usage: { input_tokens: 30, output_tokens: 7 } });
@@ -40,6 +46,23 @@ const programNamed = (root, name) => {
 };
 
 describe("core/meta-words and 6-step worker-model precedence", () => {
+  // (fails before: yes — the review of 12-07: a read-only orchestrator with its parallel workers' switch on, as Bug
+  // Hunter ships, counted as running parallel editing workers everywhere but its standing words)
+  test("only an orchestrator that may change files runs parallel writers, and the page reads it as the server does", () => {
+    assert.equal(parallelWriters(SHIPPED_CARDS.orchestrator), true);
+    assert.equal(SHIPPED_CARDS.bughunter.workers?.parallelize, true, "Bug Hunter ships its switch on");
+    assert.equal(parallelWriters(SHIPPED_CARDS.bughunter), false, "it only reads: it runs none");
+    assert.equal(parallelWriters({ ...SHIPPED_CARDS.bughunter, may: "edit" }), true, "let change files, its switch counts");
+    assert.equal(parallelWriters(SHIPPED_CARDS.builder), false);
+    for (const meta of [true, false, undefined])
+      for (const may of ["read", "copy", "edit", undefined])
+        for (const workers of [null, undefined, {}, { parallelize: true }, { parallelize: false }]) {
+          const card = { meta, may, workers };
+          assert.equal(pageParallelWriters(card), parallelWriters(card), JSON.stringify(card));
+        }
+    assert.equal(pageParallelWriters(null), parallelWriters(null));
+  });
+
   test("metaContextText formats static orchestrator instructions with no em dashes or double hyphens", () => {
     const orch = metaContextText(SHIPPED_CARDS.orchestrator);
     assert.ok(orch.startsWith(`<filament-context kind="${META_BLOCK}">\n`), orch);
@@ -108,6 +131,31 @@ describe("core/meta-words and 6-step worker-model precedence", () => {
     assert.equal(r3.sources["model.name"], "session");
     assert.equal(r3.sources["model.effort"], "orchestrator");
     assert.notEqual(r3.hash, pinnedModel.hash);
+  });
+
+  // (fails before: yes — the review of 12-07: what is derived from the chat's model was worked out before its
+  // orchestrator's backing model went in, so the first turn on that model was composed with the one before's)
+  test("the backing model an orchestrator puts in has what is derived from a model derived again for it, from what was chosen", () => {
+    const card = { meta: true, tag: "deep", name: "Deep", models: ["claude-opus-4-6"] };
+    const agentCards = { find: (/** @type {string} */ t) => (t === "deep" ? card : null) };
+    const cfg = { upstreams: [], routes: [] };
+    const chosen = resolveSettings({ global: { model: { thinking: { budget: 16000 } } }, session: { model: { meta: "deep" } } });
+    // The chat ran on a model that keeps no thinking, or on none yet: nothing derived.
+    for (const before of ["gpt-5", null]) {
+      const derived = derivedFor(chosen, cfg, { model: before });
+      assert.equal(derived.flat["model.thinking.keepInHistory"] === true, false, String(before));
+      const backed = withMetaBacking(derived, { agentCards, cfg });
+      assert.equal(backed.effective.model.name, "claude-opus-4-6");
+      assert.equal(backed.effective.model.thinking.keepInHistory, true, `derived for the backing model, from ${before}`);
+      assert.deepEqual(backed.derived.map((/** @type {any} */ d) => d.path), ["model.thinking.keepInHistory"]);
+      assert.equal(backed.sources["model.thinking.keepInHistory"], chosen.sources["model.thinking.keepInHistory"], "a derivation is no choice");
+    }
+    // From a model that keeps it to one that does not: what was derived goes with it.
+    const fromOpus = derivedFor(chosen, cfg, { model: "claude-opus-4-6" });
+    assert.equal(fromOpus.flat["model.thinking.keepInHistory"], true);
+    const toGpt = withMetaBacking(fromOpus, { agentCards: { find: () => ({ ...card, models: ["gpt-5"] }) }, cfg });
+    assert.equal(toGpt.effective.model.thinking.keepInHistory === true, false);
+    assert.deepEqual(toGpt.derived, []);
   });
 
   test("asksLess guards both setting and unsetting model.meta, and metaPatchProblem validates cards and running writers", () => {
@@ -442,6 +490,51 @@ describe("Orchestrator runtime end-to-end on Filament's native loop", () => {
     assert.match(roRefusals[2], /read-only/i);
   });
 
+  // (fails before: yes — the review of 12-07: a Reviewer launched before the switch, which reads only but whose mode is
+  // its turn's, was taken for a writer by the follow-up's guard under Bug Hunter, and refused)
+  test("a reviewer launched before a switch to an orchestrator that only reads is no writer: the switch goes, and a follow-up to it does", async () => {
+    const made = await createSession({ model: "agent/brain-a", settings: { loop: { permissions: "auto" } } });
+    assert.equal(made.status, 200, await made.clone().text());
+    const { id } = await made.json();
+    const gate = { release: () => {} };
+    /** @type {string[]} */
+    const results = [];
+    let mainCalls = 0;
+    const subStarted = new Promise((r) => {
+      brain = async (call) => {
+        if (isSubCall(call)) {
+          r(call);
+          await new Promise((res) => { gate.release = () => res(undefined); });
+          return said("Reviewed.");
+        }
+        mainCalls++;
+        if (mainCalls === 1) return reply([toolUse("r1", "agent", { subagent_type: "reviewer", description: "look over", prompt: "Look over the code", run_in_background: true })], "tool_use");
+        return said("Main done.");
+      };
+    });
+    const turnPromise = runTurn(id, "Launch a background reviewer");
+    await subStarted;
+    const sw = await patchSession(id, { model: { meta: "bughunter" } });
+    assert.equal(sw.status, 200, await sw.clone().text());
+    const subsRes = await (await shim.api(`/api/sessions/${encodeURIComponent(id)}/subagents`)).json();
+    const reviewerId = subsRes.subagents?.[0]?.id;
+    assert.ok(reviewerId, "the reviewer recorded");
+    let step = 0;
+    const hunting = (/** @type {any} */ call) => {
+      if (isSubCall(call)) return said("Reviewed again.");
+      step++;
+      if (step === 1) return reply([toolUse("fu1", "agent", { agent_id: reviewerId, prompt: "Look again", description: "look again" })], "tool_use");
+      for (const b of Array.isArray(call.body.messages.at(-1)?.content) ? call.body.messages.at(-1).content : []) if (b?.type === "tool_result") results.push(String(b.content));
+      return said("Hunted.");
+    };
+    gate.release();
+    await turnPromise;
+    brain = hunting;
+    await runTurn(id, "Follow the reviewer up");
+    assert.equal(results.length, 1, results.join(" | "));
+    assert.equal(/edits files and this session is read-only/.test(results[0]), false, results[0]);
+  });
+
   test("live 6-step worker-model precedence and workers.ask: meta.byCard (including live backing ''), meta.workers, chat session pool override, chat byCard override", async () => {
     // Create a custom read-only worker (`auditor`) with its own card model so we verify meta.workers beats card.models
     // and workers.ask allows asking it without touching chat-level subagents.ask.
@@ -664,5 +757,60 @@ describe("Orchestrator runtime end-to-end on ACP coding agent", () => {
     await turn((await twin.json()).id, "~hooked mcp__cc__Read");
     const own = calls().filter((c) => c.method === "hook").slice(at).find((h) => h.event === "PreToolUse");
     assert.ok(own && !/Not run: Quiet/.test(String(own.answer)), `the agent's own tool runs: ${own?.answer}`);
+  });
+
+  // (fails before: yes — the review of 12-07: an orchestrator's shell and web switches reached Filament's own tools alone,
+  // and a coding agent's own Bash, PowerShell or WebFetch under them ran, the card's words its only hold)
+  test("an orchestrator that goes without the shell and the web refuses the agent's own shell and web calls before them, and lets its other tools run", async () => {
+    const mk = await shim.api("/api/agents", { method: "POST", body: { meta: true, tag: "dry-acp", name: "Dry", goodFor: "leads with no shell or web", thinks: "Lead.", may: "edit", toolsOff: ["shell", "web"] } });
+    assert.equal(mk.status, 200, await mk.clone().text());
+    const made = await shim.api("/api/sessions", { method: "POST", body: { cwd: projDir, model: "cc/sonnet", preset: "plain", settings: { model: { meta: "dry-acp" } } } });
+    assert.equal(made.status, 200, await made.clone().text());
+    const { id } = await made.json();
+    const before = calls().filter((c) => c.method === "hook").length;
+    for (const words of ["~hooked", "~hooked PowerShell", "~hooked WebFetch", "~hooked WebSearch", "~hooked mcp__ide__getDiagnostics"]) await turn(id, words);
+    const pre = calls().filter((c) => c.method === "hook").slice(before).filter((h) => h.event === "PreToolUse");
+    assert.equal(pre.length, 5, JSON.stringify(pre));
+    const refused = /Not run: Dry goes without this tool; the developer switched it off on its card\. Carry on without it\./;
+    for (const [i, tool] of ["Bash", "PowerShell", "WebFetch", "WebSearch"].entries()) assert.match(String(pre[i].answer), refused, `${tool} is refused in the card's words`);
+    assert.ok(!refused.test(String(pre[4].answer)), `a tool of no switch the card turned off runs: ${pre[4].answer}`);
+  });
+
+  // (fails before: yes — the review of 12-07: Filament's own hands, as a coding agent's session is given them, went by the
+  // person's switches alone)
+  test("Filament's own hands a card goes without are known by its switches", () => {
+    const off = { tools: cardOffTools(["shell"]), words: cardOffWords("Dry") };
+    assert.deepEqual(["Bash", "Read", "Write", "Edit", "Glob", "Grep"].filter((n) => handCardOff(off, n)), ["Bash"]);
+    assert.equal(handCardOff(null, "Bash"), false);
+    assert.equal(handCardOff({ tools: cardOffTools(["web"]), words: "" }, "Bash"), false);
+  });
+
+  // (fails before: yes — the reviewer's read of the fix: a patch Codex applies through its shell was refused as a shell
+  // command where the card went without the shell, though writing files is the card's level's)
+  test("a coding agent's own call is judged as the loop's calls it does the work of; a patch through its shell as its edits", () => {
+    const off = { tools: cardOffTools(["shell", "web"]), words: cardOffWords("Dry") };
+    const cwd = tmpdir();
+    const patch = "apply_patch <<'EOF'\n*** Begin Patch\n*** Add File: new.txt\n+new\n*** End Patch\nEOF";
+    assert.equal(callsCardOff(off, filamentCalls("Bash", { command: "npm test" }, cwd, { shellPatches: true })), true, "a command");
+    assert.equal(callsCardOff(off, filamentCalls("Bash", { command: patch }, cwd, { shellPatches: true })), false, "a patch through the shell: its edits");
+    assert.equal(callsCardOff(off, filamentCalls("Bash", { command: patch }, cwd)), true, "an agent that applies no patch through its shell: a command");
+    for (const [tool, input] of [["PowerShell", { command: "dir" }], ["WebFetch", { url: "https://x" }], ["WebSearch", { query: "x" }]]) assert.equal(callsCardOff(off, filamentCalls(String(tool), input, cwd)), true, String(tool));
+    assert.equal(callsCardOff(off, filamentCalls("Read", { file_path: "a" }, cwd)), false);
+    assert.equal(callsCardOff(null, filamentCalls("Bash", { command: "npm test" }, cwd)), false);
+  });
+
+  // (fails before: yes — the reviewer's read of the fix: Filament's own background_command and run_check went by an
+  // orchestrator's card alone, read where no sub-agent called, so a coding-agent worker whose card goes without the
+  // shell ran both)
+  test("Filament's own tools a card in force goes without are refused at the call, a sub-agent's card too", async () => {
+    const off = { tools: cardOffTools(["shell"]), words: cardOffWords("Dry") };
+    assert.deepEqual(["background_command", "run_check", "agent", "tasks"].filter((n) => toolCardOff(off, n)), ["background_command", "run_check"]);
+    const tools = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: createAgentTurns(), subagents: () => /** @type {any} */ ({ offer: () => ({ asks: [] }) }) });
+    const ctx = /** @type {any} */ ({ cwd: tmpdir(), upstream: "claude-code", chain: "c1", turn: null, graph: false, launch: false, by: { id: "sa_00000001", exchange: 0 }, cardOff: () => off });
+    for (const name of ["background_command", "run_check"]) {
+      const r = await tools.call(name, { command: "npm test" }, ctx);
+      assert.equal(r.isError, true, name);
+      assert.equal(r.text, cardOffWords("Dry"), name);
+    }
   });
 });

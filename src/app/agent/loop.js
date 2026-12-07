@@ -2019,7 +2019,6 @@ async function loopTurn(a, ctl) {
    * @param {any} c  the loop's compaction config @param {"line" | "overflow" | "manual"} door
    */
   const foldWork = async (c, door) => {
-    // As many as a fold keeps of a finished turn (KEEP_ROUNDS).
     let done = await compactWork(c?.self ? 0 : KEEP_ROUNDS, c, door);
     if (done === "little" && !c?.self) done = await compactWork(1, c, door);
     if (done === "compacted" || done === "empty") tellAfterSummary();

@@ -2291,7 +2291,7 @@ export function sessionRoutes(a) {
       guard(async (r) => {
         const b = await r.json();
         if (!b || typeof b !== "object") return sendJson(r.res, 400, { error: 'a JSON object is required: { when: "step" | "next", carry?, id? }' });
-        return sendJson(r.res, 200, { ok: true, switch: native().answerSwitch(String(r.params.id || ""), { when: b.when, carry: b.carry ?? null, id: b.id ?? null }) });
+        return sendJson(r.res, 200, { ok: true, switch: native().answerSwitch(String(r.params.id || ""), { when: b.when, carry: b.carry ?? null, sideModel: b.sideModel ?? null, id: b.id ?? null }) });
       }),
     ],
     // What the change waiting for an answer weighs, the running turn counted as finished where it stands (switch-question.js

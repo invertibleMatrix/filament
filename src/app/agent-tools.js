@@ -42,6 +42,7 @@ import { CODER_LSP_TOOL, LSP, runLsp } from "./agent/lsp-tool.js";
 import { TAIL_HEAD, tailOf } from "./agent/tool-tail.js";
 import { lspSubject } from "../core/tool-vocab.js";
 import { SETTINGS_UNREAD } from "../core/redact.js";
+import { toolCardOff } from "../core/tools-off.js";
 import { CRAFT_OFF, CRAFT_TOOL, craftAtOf, craftCall } from "./agent/craft-tool.js";
 import { dismissAnswer, dismisses, otherThanDismiss, writesLetter } from "./agent/envelopes.js";
 import { browserArgWords } from "../core/browser.js";
@@ -292,7 +293,7 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
    */
   const threadAt = (ctx) => (ctx.thread ? threadAtOf(thread, ctx.chain) : null);
   /**
-   * Where a call to draw a flow stands, or null where the chat draws none: as for the team tool (OA3). @param {AgentToolCtx} ctx
+   * Where a call to draw a flow stands, or null where the chat draws none: as for the thread tool (OA3). @param {AgentToolCtx} ctx
    */
   const flowAt = (ctx) => (ctx.flow ? flowAtOf(flow, ctx.chain) : null);
   /**
@@ -440,6 +441,10 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
           (off.includes("shell") && name === BACKGROUND_DEF.name);
         if (blocked) return { text: `Not run: ${metaOff.name || "this orchestrator"} goes without this tool; the developer switched it off on its card. Carry on without it.`, isError: true };
       }
+      // A turn's card in force, a sub-agent's own among them, as the call comes (core/tools-off.js `toolCardOff`): its
+      // background commands and its check are its shell's (the review of 12-07).
+      const cardOff = ctx.cardOff?.() ?? null;
+      if (toolCardOff(cardOff, name)) return { text: String(cardOff?.words), isError: true };
       if (isRecallTool(name)) {
         // A pointer reads back what Filament kept whole for the session (s6 g-results) before the chat's record, a part at
         // a time within what the agent's program hands its model whole.

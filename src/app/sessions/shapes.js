@@ -14,10 +14,10 @@ import { lazyOver } from "../../core/lazy.js";
 import { estimateTokens } from "../../core/tokens.js";
 import { callsMade } from "../../core/messages.js";
 import { kindOfName, pathsWritten } from "../../core/tool-vocab.js";
-import { KEEP_ROUNDS, SHAPE_RANK } from "../../services/session-settings.js";
+import { SHAPE_RANK } from "../../services/session-settings.js";
 
 export { VIEW_VERSION };
-/** The shapes a turn renders at. `rounds` only a fold's mark gives (its `cutAfter`, `roundsCut`): no form plans it. */
+/** The shapes a turn renders at. `rounds` only an older fold's mark gives (its `cutAfter`): no form plans it. */
 export const SHAPES = Object.freeze(["raw", "rounds", "fold"]);
 /** Only these tools' results are cleared by the loop's overflow recovery. */
 export const COMPACTABLE_TOOLS = Object.freeze(["read", "bash", "powershell", "grep", "glob", "web_fetch", "web_search", "edit", "write", "apply_patch"]);
@@ -417,23 +417,7 @@ export function renderTurn(t, kind, view = {}) {
 }
 
 /**
- * Where a fold that keeps a turn cuts it (the `rounds` shape): after the last call of the round before its newest
- * `keep` — a round is a reply of the model's in the work that calls a tool — so those rounds and the reply that closed
- * the turn go as they ran. Null where the turn has `keep` rounds or fewer, cannot go raw (`trajectoryProblem`), or
- * paused or answers a pause: those two join only raw (compose.js `assemble`, V6-11).
- * @param {TurnBody} t @param {number} [keep]
- * @returns {{ cutAfter: string, folded: number } | null}  `folded`: how many rounds fold
- */
-export function roundsCut(t, keep = KEEP_ROUNDS) {
-  if (t.meta?.notice?.kind || t.meta?.resumes || trajectoryProblem(t)) return null;
-  const rounds = (t.work || []).filter((m) => m?.role === "assistant" && Array.isArray(m.content) && m.content.some((/** @type {any} */ b) => b?.type === "tool_use"));
-  if (rounds.length <= keep) return null;
-  const last = rounds[rounds.length - keep - 1].content.filter((/** @type {any} */ b) => b?.type === "tool_use").at(-1);
-  return last?.id ? { cutAfter: String(last.id), folded: rounds.length - keep } : null;
-}
-
-/**
- * A kept turn under its fold's mark (`rounds`): the person's message, then the rounds up to the mark's call as a fold
+ * A turn an older fold kept, under its mark (`rounds`; a fold now folds every turn whole): the person's message, then the rounds up to the mark's call as a fold
  * renders them (`foldGroup`, byte for byte its lines) opening the reply of the first round kept, then the rest of the
  * work and the final as they ran — their thinking left out whatever the session keeps, since what it was bound to is
  * folded (the provider refuses it bound to another conversation). No message is added: the turn holds as many of the

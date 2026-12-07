@@ -2293,7 +2293,8 @@ describe("a message that waits for a running turn", () => {
   // said nothing. Retry asks the card's question too since the review of c2ee8d232: a message waiting on its row)
   test("Retry and a switch's answer while this chat's turn runs say to do it once the turn ends, and answer that nothing went", () => {
     assert.match(APP_SRC, /onRetry: \(chat, turn\) => \{\s+if \(viewOnlyPage\(\)\) \{\s+toast\(VIEW_ONLY_WORDS, "err"\);\s+return false;\s+\}\s+if \(chat\.live\) \{\s+toast\("This chat's turn is still running — Retry once it ends\."\);\s+return false;\s+\}\s+if \(turnRunsIn\(chat\)\) return false;\s+return sendAsked\(chat, turn\);/);
-    assert.match(APP_SRC, /onSwitch: \(chat, turn, form, ask\) => \{\s+if \(turnRunsIn\(chat\)\) return false;/);
+    // The card's answer carries the side model picked on it (`o`, the owner's of 12-07); the guard stands first.
+    assert.match(APP_SRC, /onSwitch: \(chat, turn, form, ask, o\) => \{\s+if \(turnRunsIn\(chat\)\) return false;/);
   });
 
   // (fails before: yes — the review of a2e843221: words Filament wrote — a task's carry-on, Resume's "continue", a switch's

@@ -80,7 +80,7 @@ import { PATCH_HANDS, instructionsOver, patchHand } from "../../adapters/tools/p
 import { serverFor } from "../../adapters/lsp/servers.js";
 import { fileURLToPath } from "node:url";
 import { LOOP_TOOL_NAMES, mcpServerProblem, requestDocument, resolveChainSettings, resultCapOf, sessionMetaOf } from "../../services/session-settings.js";
-import { metaContextText } from "../../core/meta-words.js";
+import { metaContextText, parallelWriters } from "../../core/meta-words.js";
 import { createMcpPool, isMcpTool, specKey, spaceNames, McpError, MCP_FAILED_WAIT_MS, MCP_TOOL_PREFIX } from "../../adapters/tools/mcp-client.js";
 import { fitAnswer } from "../../core/result-fit.js";
 import { callServes, tellRoots, turnHandlers } from "./mcp-asks.js";
@@ -262,8 +262,7 @@ const TURN_META = Object.freeze(["hooksStarted", "hooksSaid", "mcpSeen", "moves"
 
 /**
  * @typedef {object} AgentTurnArgs
- * @property {{ model: string, team?: string }} agent  what the model name resolved to: the backing model, and the key of
- *   the team whose lead the loop is (engine.team)
+ * @property {{ model: string }} agent  what the model name resolved to: the backing model
  * @property {"anthropic" | "openai"} format
  * @property {any} body
  * @property {any} rec
@@ -1567,7 +1566,7 @@ export function createAgentLoopTurn(deps) {
     // orchestrator chat gets `parallelOn` in its system prompt while mid-chat orchestrator switches never mutate the
     // system prompt bytes (keeping the prompt cache warm).
     const keptMetaParallel = instrChain && Number(chainMeta.metaParallel?.head) === compactionHead && typeof chainMeta.metaParallel?.on === "boolean" ? chainMeta.metaParallel.on : null;
-    const metaParallel = host || forked ? false : keptMetaParallel !== null ? keptMetaParallel : activeMeta?.workers?.parallelize === true;
+    const metaParallel = host || forked ? false : keptMetaParallel !== null ? keptMetaParallel : parallelWriters(activeMeta);
     if (instrChain && keptMetaParallel === null) archiveOf.mergeMeta(instrChain, { metaParallel: { head: compactionHead, on: metaParallel } });
     // What the prompt is written from, kept: a switch to another model the turn takes writes it again for that model.
     const sysInput = { cfg, doc: forked ? null : instrDoc, root, readerModel, off, web, mcp: mcpLine, host, requestSystem: sysText, environment: envSaid, model: promptModel, window: loopWindow, graph: graphOn, asks: asks.length > 0, noTools: wordsOnly, added: wordsOnly ? [] : added.folders, browser: browserOn, skillSet: forked ? null : skillsBase, hooksSaid: startSaid, instructionsKept, metaParallel };
@@ -3012,7 +3011,8 @@ export function createAgentLoopTurn(deps) {
       // A turn that ended for a move to another engine goes on there at once: nothing it leaves is idle.
       if (graphTurn && !host && out?.status === "done" && out.notice?.kind !== "moved") graphTurn.graphs.turnEnded(graphTurn.chainId, { commands: runningShellsOf(shellOwner.session).length > 0, comeBack: !!comeBackOf(graphTurn.chainId) });
       // A pause's resume reads what the turn's workers ask meanwhile (HarnessV3-TaskGraph-v2 TG2-D58).
-      turnSoFar = door?.close({ paused: !!out?.pause && !host }) || null;
+      // A stop of the person's, or a hang-up, ends what its workers would start anew for it (`stopped`).
+      turnSoFar = door?.close({ paused: !!out?.pause && !host, stopped: !!(runs ? runs.mailbox(rec.id) : null)?.stopSignal?.aborted || !!clientAbort?.signal.aborted }) || null;
       // What the turn's first request took of the shells' ends, where no request of the turn came back whole
       // (`startTook`): it waits untold again. A sub-agent's goes on to the session's main agent as its run leaves, with
       // what came since. The main agent's own is handed back once it has left, so it waits for its next turn and wakes

@@ -1093,15 +1093,39 @@ function factSegments(turn) {
 }
 
 /**
- * The footer under a finished reply (its action row): Copy, Fork, Retry and Details with the time and the
+ * How a turn's work folds stand, for its footer's Collapse: `shown` where the turn has work in a fold, `open` while any
+ * of its folds is.
+ * @typedef {{ shown: boolean, open: boolean }} FoldLook
+ */
+
+/**
+ * The footer's Collapse said as the turn's folds stand (the owner's of 12-07: "add a button to collapse the turn,
+ * currently to collapse the turn we need to go to the top and press Worked for x time line"): Collapse while any fold of
+ * its work is open, Expand once every one is closed, hidden where the turn has no work to fold.
+ * @param {any} b  the button @param {FoldLook} look
+ */
+export function foldActLook(b, look) {
+  b.classList.toggle("hidden", !look.shown);
+  const open = look.open ? "true" : "false";
+  if (b.getAttribute("aria-expanded") === open) return;
+  const title = look.open ? "Collapse the turn's work" : "Expand the turn's work";
+  b.setAttribute("aria-expanded", open);
+  b.setAttribute("title", title);
+  b.setAttribute("aria-label", title);
+  setHtml(b, ICONS[look.open ? "chevronsDownUp" : "chevronsUpDown"]);
+}
+
+/**
+ * The footer under a finished reply (its action row): Copy, Fork, Retry, Details and Collapse with the time and the
  * short facts, shown while the pointer is on the turn — the latest turn keeps it. What must never hide stays in a
  * status line above it: a cut or failed reply, a window that did not fit, a stop, the waiting queue's ways out.
  * `asked`: the turn was stopped to ask before its message was sent (interaction.js's card), which is no failure — the
  * flag's words, what the message waits for (`askFlag`). A turn its watchers read has their chip at the row's far end,
  * beside the actions and never among them, so it shows with no pointer on the turn (`reviewedChip`).
  * @param {any} turn
- * @param {{ onCopy: (e: MouseEvent) => void, onFork: () => void, onRetry: () => void, onWatchRun: () => void, onExplain?: () => void, onReviewed?: () => void }} cb
- *   `onReviewed`: a guided Reviewed chip's press
+ * @param {{ onCopy: (e: MouseEvent) => void, onFork: () => void, onRetry: () => void, onWatchRun: () => void, onExplain?: () => void, onReviewed?: () => void, onFold?: () => void, folded?: () => FoldLook }} cb
+ *   `onReviewed`: a guided Reviewed chip's press; `onFold`: Collapse's press, which closes the turn's work or opens it,
+ *   said as `folded` says the folds stand now (`foldActLook`, which the timeline says again as they move)
  * @param {string | false} [asked]
  */
 export function footerEl(turn, cb, asked = false) {
@@ -1112,7 +1136,7 @@ export function footerEl(turn, cb, asked = false) {
   const when = messageTimeLabel(turn.endedAt || turn.startedAt);
   const explain = turn.requestId && cb.onExplain ? cb.onExplain : null;
   // The shape this turn takes in later requests (HarnessV2 §6.6): the one a compaction left it in, or the fork it came with.
-  // A turn a fold kept (`rounds`) went on with its newest rounds whole and the earlier folded.
+  // A turn an older fold kept (`rounds`) went on with its newest rounds whole and the earlier folded.
   const shape = turn.history && turn.shape && turn.shape !== "raw" ? { text: `${turn.shape === "fold" ? "folded" : turn.shape === "rounds" ? "earlier rounds folded" : turn.shape} by a compaction` } : null;
   // Each kept by its key: a footer drawn again over the one on the page keeps each button that stands (timeline.js `over`).
   // `writes`: its press acts on the chat, which a view-only device's page offers none of (harness.css `data-writes`).
@@ -1143,6 +1167,9 @@ export function footerEl(turn, cb, asked = false) {
   // `unsent`): no Fork, and Retry sends it after all. None has a reply to copy. A turn that failed has no answer to fork at (`forkable`); one
   // running is forked once it ends.
   const waiting = turn.status === "waiting";
+  // Collapse reads and changes nothing of the chat's: a view-only device's page keeps it.
+  const fold = cb.onFold ? act("fold", "Collapse the turn's work", "chevronsDownUp", cb.onFold, false, "a-fold") : null;
+  if (fold) foldActLook(fold, cb.folded?.() ?? { shown: true, open: true });
   const actions = h("div", { class: "a-actions" },
     unsent(turn) ? null : act("copy", "Copy", "copy", cb.onCopy),
     // Fork and Retry each write: a view-only device's page hides them (harness.css `data-writes`).
@@ -1153,6 +1180,7 @@ export function footerEl(turn, cb, asked = false) {
     // never does (r-doors, 11-12: this Retry sent each as the person's message).
     turn.watched || turn.opening || turn.own || turn.brief || waiting ? null : act("retry", "Retry — sends the same text as a new turn; the earlier reply stays", "rotateCcw", cb.onRetry, false, "a-retry", true),
     details,
+    fold,
     when || meta.length
       ? h("span", { class: "a-meta" }, ...[when ? h("span", {}, when) : null, engineTag(turn.engine), ...meta.map((s) => h("span", { title: s.title }, s.text))].filter(Boolean))
       : null);

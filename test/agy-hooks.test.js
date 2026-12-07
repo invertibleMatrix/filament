@@ -1229,18 +1229,169 @@ describe("Antigravity idle on an earlier-round backgrounded command wakes for re
   };
   /** @param {string} runId */
   const runEvents = async (runId) => (await (await shim.api(`/api/runs/${encodeURIComponent(runId)}/events?since=0&limit=5000`)).json()).events;
+  /** The notes on a turn's record, once written. @param {string} runId @returns {Promise<string[]>} */
+  const notesOf = async (runId) => {
+    const rec = await until(async () => {
+      const r = await shim.record(runId);
+      return r?.acp?.run ? r : null;
+    }, "the turn's record");
+    return [...(rec.changes || []), ...(rec.priorChanges || [])].map(String);
+  };
+  /** @param {string} id */
+  const transcript = async (id) => (await shim.api(`/api/sessions/${encodeURIComponent(id)}/transcript`)).json();
+  /** The chat once it holds `n` finished turns and none runs. @param {string} id @param {number} n */
+  const settled = (id, n) =>
+    until(async () => {
+      const t = await transcript(id);
+      return t.turns.length >= n && t.turns.every((/** @type {any} */ x) => x.final) && !t.live ? t : null;
+    }, `${n} finished turns`, { timeoutMs: 30_000 });
+  /** The words of a turn's final. @param {any} t */
+  const finalSaid = (t) => (t.final?.content || []).filter((/** @type {any} */ b) => b.type === "text").map((/** @type {any} */ b) => b.text).join("");
+
+  // (fails before: yes — the chat's turn stood under Working while the command ran, forever for a command that never ends
+  // (thread "Review last commit work" of 12-07: an `rg` waiting on the input agy keeps open), where Claude Code's turn ends
+  // with its answer and its background command runs on)
+  test("a chat's turn ends with Antigravity's answer while its background command runs on, and the next message takes its held prompt over", async () => {
+    const id = await session();
+    const t = await turn(id, "~agybg");
+    assert.match(await within(t.said, 5000, "the turn's end with its answer"), /waiting silently/);
+    const states = (await runEvents(t.runId)).filter((/** @type {any} */ e) => e.type === "turn-state").map((/** @type {any} */ e) => e.to);
+    assert.equal(states.includes("waiting"), false, `never shown waiting on its own command: ${JSON.stringify(states)}`);
+    assert.equal(states.at(-1), "done", JSON.stringify(states));
+    assert.ok((await notesOf(t.runId)).some((n) => /ended with its answer while Antigravity's background command “rg foo src\/” runs on in its session/.test(n)), "the record says what runs on");
+    const seenFrom = lines(logs.seen).length;
+    const next = await turn(id, "carry on");
+    assert.match(await within(next.said, 5000, "the next message"), /heard:carry on/);
+    const sent = lines(logs.seen).slice(seenFrom).filter((l) => l.what === "prompt");
+    assert.deepEqual(sent.map((l) => l.running), [true], "the next message went into the same session, taking the held prompt over");
+  });
+
+  // (fails before: yes — the command's end and what agy's model said of it were no turn's: the bridge held between turns
+  // only what Claude's raw messages mark, so agy's words were let go of)
+  test("what Antigravity says as its background command ends, its turn let go of, comes as a turn of its own that names the command", async () => {
+    const id = await session();
+    const t = await turn(id, "~agybg ~bgend 1500");
+    assert.match(await within(t.said, 5000, "the turn's end with its answer"), /waiting silently/);
+    const tr = await settled(id, 2);
+    const own = tr.turns[1];
+    assert.deepEqual(own.own, { agent: "Antigravity", tasks: [{ id: "call_bg1", status: "completed", summary: "rg foo src/" }] });
+    assert.match(finalSaid(own), /bg done: rg foo src\//);
+    assert.equal(tr.turns.length, 2, "one turn for the command's end");
+  });
+
+  // (fails before: yes — agy's words with no prompt open were let go of: the chat's next prompt had taken the held one
+  // over, the command still running, and it ended after that turn)
+  test("a background command that ends after the next message took its turn over is shown with the chat's next turn", async () => {
+    const id = await session();
+    const t = await turn(id, "~agybg ~bgend 1500");
+    await within(t.said, 5000, "the turn's end with its answer");
+    const two = await turn(id, "meanwhile");
+    assert.match(await within(two.said, 5000, "the message that took the held prompt over"), /heard:meanwhile/);
+    await new Promise((r) => setTimeout(r, 2000));
+    assert.equal((await transcript(id)).turns.length, 2, "no turn of its own: no prompt of its is open to end one");
+    const three = await turn(id, "and now");
+    assert.match(await within(three.said, 5000, "the chat's next turn"), /bg done: rg foo src\/.*and now/s);
+  });
+
+  /** The record of the chat's second turn, once it ended. @param {string} id */
+  const ownRecord = (id) =>
+    until(async () => {
+      const tr = await transcript(id);
+      const rid = tr.live ? null : tr.turns[1]?.requestIds?.at(-1);
+      const rec = rid ? await shim.record(rid) : null;
+      return rec?.acp?.run ? rec : null;
+    }, "the turn of its own's record", { timeoutMs: 30_000 });
+
+  // (fails before: yes — the review of 12-07: a failure of the held prompt read as its answer, and the turn of its own
+  // ended done, the agent's words of what failed lost)
+  test("Antigravity's held prompt failing after its command ended fails the turn of its own, in its words", async () => {
+    const id = await session();
+    const t = await turn(id, "~agybg ~bgend 1500 ~bgfail");
+    await within(t.said, 5000, "the turn's end with its answer");
+    const rec = await ownRecord(id);
+    assert.equal(rec.status, "error", JSON.stringify([rec.status, rec.error]));
+    assert.match(String(rec.error), /quota/i);
+  });
+
+  // (fails before: yes — the review of 12-07: the turn of its own read agy's session as Claude's, whose calls wait for
+  // the raw messages agy never sends: a call agy made there was drawn only as it ended, never as it started)
+  test("a call Antigravity makes in the turn of its own is shown as it starts", async () => {
+    const id = await session();
+    const t = await turn(id, "~agybg ~bgend 1500 ~bgcall");
+    await within(t.said, 5000, "the turn's end with its answer");
+    const tr = await settled(id, 2);
+    const evs = await runEvents(tr.turns[1].requestIds.at(-1));
+    const of = (/** @type {string} */ type) => evs.find((/** @type {any} */ e) => e.type === type && /notes\.txt|call_wake1/.test(JSON.stringify(e)));
+    const [start, end] = [of("tool-start"), of("tool-end")];
+    assert.ok(start && end, JSON.stringify(evs.map((/** @type {any} */ e) => e.type)));
+    assert.ok(end.ts - start.ts >= 300, `drawn as it started, 400 ms before its end: ${end.ts - start.ts} ms`);
+  });
+
+  // (fails before: yes — the review of 12-07: what agy said the held prompt spent came as the next message took it
+  // over, and no turn booked it)
+  test("what Antigravity says a prompt it held spent is booked with the chat's next turn", async () => {
+    const id = await session();
+    const t = await turn(id, "~agybg");
+    await within(t.said, 5000, "the turn's end with its answer");
+    const next = await turn(id, "carry on");
+    await within(next.said, 5000, "the next message");
+    assert.ok(
+      (await notesOf(next.runId)).some((n) => /said a prompt spent as it ended, past the turn that let it go with its own background commands running/.test(n)),
+      "the next turn booked it, and said so",
+    );
+  });
+
+  // (fails before: yes — the review of 12-07: an agent's own command waits queued for the turn's end, and was counted as
+  // words on their way to it: the turn never let go, and stood waiting on the command for good)
+  test("an agent's own command typed while Antigravity's turn runs waits for its end, and the turn still ends with its answer", async () => {
+    const id = await session();
+    const t = await turn(id, "~agybg");
+    await until(async () => (await runEvents(t.runId)).some((/** @type {any} */ e) => e.type === "held" && Number(e.tokens) === 15000) || null, "its model call's end");
+    const s = await shim.api(`/api/runs/${encodeURIComponent(t.runId)}/steer`, { method: "POST", body: { kind: "note", text: "/review", from: "chat" } });
+    assert.equal(s.status, 200, await s.clone().text());
+    assert.match(await within(t.said, 5000, "the turn's end with its answer"), /waiting silently/);
+  });
+
+  // (fails before: yes — the review of 12-07: the turn of its own was asked while the chat's turn still waited on its
+  // sub-agent; once that turn was stopped the held prompt had ended, and the ask again found no chat: agy's words were
+  // lost, and the chat stood under Working)
+  test("what Antigravity says as its command ends while the chat's turn waits on its sub-agent comes as a turn of its own once that turn ends", async () => {
+    subStarted = false;
+    subGate.release = null;
+    const id = await session();
+    const call = JSON.stringify({ description: "Slow review", prompt: "Inspect changes.", subagent_type: "reviewer", model: "sub/claude-sub", run_in_background: true });
+    const t = await turn(id, `~agybg ~bgend 2000 ~call agent ${call}`);
+    try {
+      await until(() => (subStarted ? true : null), "the sub-agent to start");
+      await until(async () => (await runEvents(t.runId)).find((/** @type {any} */ e) => e.type === "turn-state" && e.to === "waiting") || null, "the turn waiting on its sub-agent", { timeoutMs: 4000 });
+      // The command ends and agy says its words while the chat's turn still runs.
+      await new Promise((r) => setTimeout(r, scaledMs(2500)));
+      const stop = await shim.api(`/api/sessions/${encodeURIComponent(id)}/stop`, { method: "POST", body: {} });
+      assert.equal(stop.status, 200, await stop.clone().text());
+      await within(t.said, 5000, "the stopped turn");
+      const tr = await until(async () => {
+        const x = await transcript(id);
+        return x.turns[1]?.own && x.turns[1].final && !x.live ? x : null;
+      }, "the turn of its own", { timeoutMs: 15_000 });
+      assert.match(finalSaid(tr.turns[1]), /bg done: rg foo src\//);
+    } finally {
+      releaseSub();
+    }
+  });
 
   // (fails before: yes — Antigravity stayed in planning forever while waiting on its earlier backgrounded command, and
   // the Reviewer's completion parked in hookWords waiting for a PreInvocation/Stop hook that never fired)
-  test("a sub-agent finishing after Antigravity goes idle on an earlier-round backgrounded command wakes it via takeOver, with waiting shown honestly", async () => {
+  test("a sub-agent finishing after Antigravity goes idle on an earlier-round backgrounded command wakes it via takeOver, the turn waiting on its sub-agent, not the command", async () => {
     subStarted = false;
     subGate.release = null;
     const id = await session();
     const call = JSON.stringify({ description: "Strict review", prompt: "Inspect changes.", subagent_type: "reviewer", model: "sub/claude-sub", run_in_background: true });
     const t = await turn(id, `~agybg ~call agent ${call}`);
     await until(() => (subStarted ? true : null), "the sub-agent to start");
-    const waiting = await until(async () => (await runEvents(t.runId)).find((/** @type {any} */ e) => e.type === "turn-state" && e.to === "waiting") || null, "the turn to report waiting on the background command", { timeoutMs: 4000 });
-    assert.match(String(waiting.why), /Antigravity's background command “rg foo src\/” to end/);
+    // The command holds the turn no more: its prompt is let go of with the answer, and the turn waits for what it owes —
+    // its sub-agent's report — as after any answer.
+    const waiting = await until(async () => (await runEvents(t.runId)).find((/** @type {any} */ e) => e.type === "turn-state" && e.to === "waiting") || null, "the turn to report waiting on its sub-agent", { timeoutMs: 4000 });
+    assert.match(String(waiting.why), /its sub-agent “Strict review” to report/);
     releaseSub();
     const said = await within(t.said, 5000, "sub-agent wake");
     assert.match(said, /heard:.*Strict review/s);
@@ -1278,14 +1429,13 @@ describe("Antigravity idle on an earlier-round backgrounded command wakes for re
   // (fails before: yes — a developer steer sent while Antigravity sat idle waited forever in C34 holds(); a Filament
   // note parked in hookWords also wedged forever, and when sent as a prompt it must carry FILAMENT_HEAD)
   test("developer steers and Filament notes sent before or after bgTaskIdleMs wake Antigravity, with Filament notes framed under FILAMENT_HEAD", async () => {
-    // Case A: developer steer sent AFTER waiting begins.
+    // Case A: nothing on its way as it goes idle: the turn ends with its answer, and the developer's words are the
+    // chat's next message, which takes the held prompt over.
     const idA = await session();
     const tA = await turn(idA, "~agybg");
-    await until(async () => (await runEvents(tA.runId)).some((/** @type {any} */ e) => e.type === "turn-state" && e.to === "waiting") || null, "turn A waiting", { timeoutMs: 4000 });
-    const sA = await shim.api(`/api/runs/${encodeURIComponent(tA.runId)}/steer`, { method: "POST", body: { kind: "note", text: "why are u stuck", from: "chat" } });
-    assert.equal(sA.status, 200, await sA.clone().text());
-    const saidA = await within(tA.said, 5000, "developer steer after waiting");
-    assert.match(saidA, /heard:why are u stuck/);
+    await within(tA.said, 5000, "turn A's end with its answer");
+    const tA2 = await turn(idA, "why are u stuck");
+    assert.match(await within(tA2.said, 5000, "the next message"), /heard:why are u stuck/);
 
     // Case B: developer steer sent BEFORE bgTaskIdleMs (held in C34 holds) is released once idle timer fires.
     const idB = await session();
@@ -1311,32 +1461,32 @@ describe("Antigravity idle on an earlier-round backgrounded command wakes for re
   // (fails before: yes — trailing text after usage_update cleared the timer without re-arming, and a second idle wait
   // after a wake or a refused takeover left the turn wedged)
   test("trailing text after usage, a second idle wait after a wake, and a refused takeover all keep the idle wake working", async () => {
-    // Trailing text after usage_update re-arms cleanly.
+    // Trailing text after usage_update re-arms cleanly: the turn ends with all it said.
     const idT = await session();
     const tT = await turn(idT, "~agybg ~aftertext 80");
-    await until(async () => (await runEvents(tT.runId)).some((/** @type {any} */ e) => e.type === "turn-state" && e.to === "waiting") || null, "waiting after trailing text", { timeoutMs: 4000 });
-    const sT = await shim.api(`/api/runs/${encodeURIComponent(tT.runId)}/steer`, { method: "POST", body: { kind: "note", text: "after trail", from: "chat" } });
-    assert.equal(sT.status, 200, await sT.clone().text());
-    assert.match(await within(tT.said, 5000, "wake after trailing text"), /heard:after trail/);
+    assert.match(await within(tT.said, 5000, "the turn's end after trailing text"), /waiting silently.*still waiting/s);
 
-    // Second idle wait after first wake (`~again`).
+    // Second idle wait after a wake (`~again`): the developer's words, sent before it went idle, wake it there; idle
+    // again with nothing on its way, the turn ends with its answer.
     const id2 = await session();
     const t2 = await turn(id2, "~agybg");
-    await until(async () => (await runEvents(t2.runId)).some((/** @type {any} */ e) => e.type === "turn-state" && e.to === "waiting") || null, "first waiting", { timeoutMs: 4000 });
+    await until(async () => (await runEvents(t2.runId)).some((/** @type {any} */ e) => e.type === "held" && Number(e.tokens) === 15000) || null, "the silent round's usage_update");
     await shim.api(`/api/runs/${encodeURIComponent(t2.runId)}/steer`, { method: "POST", body: { kind: "note", text: "first ~again", from: "chat" } });
-    await until(async () => (await runEvents(t2.runId)).filter((/** @type {any} */ e) => e.type === "turn-state" && e.to === "waiting").length >= 2 || null, "second waiting after first wake", { timeoutMs: 4000 });
-    await shim.api(`/api/runs/${encodeURIComponent(t2.runId)}/steer`, { method: "POST", body: { kind: "note", text: "second wrap up", from: "chat" } });
-    const said2 = await within(t2.said, 5000, "second wake");
-    assert.match(said2, /heard:first ~again.*heard:second wrap up/s);
+    const said2 = await within(t2.said, 5000, "the turn's end after its second idle wait");
+    assert.match(said2, /heard:first ~again/);
+    const states2 = (await runEvents(t2.runId)).filter((/** @type {any} */ e) => e.type === "turn-state").map((/** @type {any} */ e) => e.to);
+    assert.equal(states2.at(-1), "done", JSON.stringify(states2));
 
     // Refused takeover (`~agyrefuse`) does not clear waiting or bgWait: a sub-agent report finishing after still wakes it.
+    // The words go before it goes idle, so it waits for them there and takes them over its held prompt; sent once the
+    // turn let go of that prompt, they would be its next prompt of their own.
     subStarted = false;
     subGate.release = null;
     const idR = await session();
     const call = JSON.stringify({ description: "After refusal", prompt: "Inspect.", subagent_type: "reviewer", model: "sub/claude-sub", run_in_background: true });
     const tR = await turn(idR, `~agybg ~call agent ${call}`);
     await until(() => (subStarted ? true : null), "sub-agent for refusal test");
-    await until(async () => (await runEvents(tR.runId)).some((/** @type {any} */ e) => e.type === "turn-state" && e.to === "waiting") || null, "waiting before refusal", { timeoutMs: 4000 });
+    await until(async () => (await runEvents(tR.runId)).some((/** @type {any} */ e) => e.type === "held" && Number(e.tokens) === 15000) || null, "the silent round's usage_update");
     await shim.api(`/api/runs/${encodeURIComponent(tR.runId)}/steer`, { method: "POST", body: { kind: "note", text: "~agyrefuse", from: "chat" } });
     await until(() => lines(logs.calls).some((c) => c.method === "agy refused") || null, "agy refusal logged");
     const statesBefore = (await runEvents(tR.runId)).filter((/** @type {any} */ e) => e.type === "turn-state").map((/** @type {any} */ e) => e.to);

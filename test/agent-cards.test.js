@@ -667,6 +667,18 @@ describe("orchestrators (meta models)", () => {
       refuses(() => reloaded.create({ tag: "stale-ghost", name: "Ghost Orch", goodFor: "x", meta: true }), 400, /Hand Orch \(`@hand-orch`\) lists `@stale-ghost` as a worker/);
       reloaded.remove("stale-ghost");
       assert.deepEqual(reloaded.find("hand-orch")?.workers?.ask, ["reviewer"], "deleting held card prunes dangling worker ref");
+      // (fails before: yes — the review of 12-07: a model naming an orchestrator loaded after the card that names it,
+      // `@late-orch`, passed the first pass and stayed among its models, which a save refuses)
+      const withRefs = JSON.parse(readFileSync(join(dir, AGENT_CARDS_FILE), "utf8"));
+      withRefs.agents["aa-worker"] = { name: "AA", goodFor: "x", thinks: "", may: "read", models: ["@late-orch", "m-1"], efforts: { "@late-orch": "high", "m-1": "low" }, sees: { view: "none", running: false, changes: null }, mayRun: [] };
+      withRefs.agents["aa-orch"] = { name: "AA Orch", goodFor: "x", thinks: "", may: "edit", models: ["@late-orch"], sees: { view: "none", running: false, changes: null }, mayRun: [], meta: true, workers: { models: ["@late-orch", "m-2"], efforts: { "m-2": "low" }, byCard: { reviewer: [{ model: "@late-orch" }], "aa-worker": [{ model: "@late-orch" }, { model: "m-3" }] }, ask: null, parallelize: false } };
+      writeFileSync(join(dir, AGENT_CARDS_FILE), JSON.stringify(withRefs));
+      warns.length = 0;
+      const pruned = createAgentCardStore({ dataDir: dir, log: (l, m) => l === "warn" && warns.push(m) });
+      assert.deepEqual([pruned.find("aa-worker")?.models, pruned.find("aa-worker")?.efforts, pruned.find("aa-worker")?.model], [["m-1"], { "m-1": "low" }, "m-1"]);
+      const orch = pruned.find("aa-orch");
+      assert.deepEqual([orch?.models, orch?.workers?.models, orch?.workers?.byCard], [[], ["m-2"], { "aa-worker": [{ model: "m-3" }] }]);
+      assert.ok(warns.some((w) => w.includes("`@late-orch`") && w.includes("@aa-orch")), warns.join("\n"));
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

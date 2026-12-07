@@ -751,7 +751,7 @@ describe("Library › Agents", () => {
     const tools = all(ed, (x) => x.tag === "section" && x.attrs?.["aria-label"] === "Its tools")[0];
     const lines = () => every(tools, "ed-row-sub").map(textOf).slice(0, 2);
     assert.deepEqual(lines(), [TOOL_WORDS.shell.read, TOOL_WORDS.browser.read], "it only reads: its shell runs only the commands that read (SA-D10)");
-    assert.equal(textOf(one(tools, "ed-part-foot")), "A switch takes a tool away, never gives one: where a chat switches one off, it is off there too. Writing files is its level's — May do. On Claude Code, Codex and Cursor these reach the tools Filament hands them; their own tools follow its level.");
+    assert.equal(textOf(one(tools, "ed-part-foot")), "A switch takes a tool away, never gives one: where a chat switches one off, it is off there too. Writing files is its level's — May do. On a coding agent these reach the tools Filament hands it, and its own shell and web calls it asks before making.");
     press(levelsOf(ed)[2], true);
     assert.deepEqual(lines(), [TOOL_WORDS.shell.line, TOOL_WORDS.browser.line]);
     press(levelsOf(ed)[0], true);
@@ -1049,7 +1049,8 @@ describe("Library › Agents: Orchestrators", () => {
     assert.deepEqual(tagsIn(orchs), ["orchestrator", "bughunter"]);
     assert.deepEqual([cardIcon({ tag: "orchestrator", meta: true }), cardTone({ tag: "orchestrator", meta: true }), cardIcon({ tag: "bughunter", meta: true }), cardTone({ tag: "bughunter", meta: true }), cardIcon({ tag: "custom-lead", meta: true }), cardTone({ tag: "custom-lead", meta: true })], ["crown", "purple", "bug", "teal", "crown", "purple"]);
     assert.deepEqual(chipsOf(orchs, "orchestrator"), ["Follows chat mode", "Chat's model", "Parallel workers"]);
-    assert.deepEqual(chipsOf(orchs, "bughunter"), ["Reads only", "Chat's model", "Parallel workers"]);
+    // One that only reads runs no parallel editing workers, its switch on or not (the review of 12-07).
+    assert.deepEqual(chipsOf(orchs, "bughunter"), ["Reads only", "Chat's model"]);
     assert.equal(textOf(footOf(orchs, "orchestrator")), "In model picker|Edit");
     assert.equal(all(footOf(orchs, "orchestrator"), (x) => x.tag === "input" && x.attrs?.type === "checkbox").length, 0, "no ask checkbox on orchestrators");
     const facts = factsOf(p.body, "orchestrator");

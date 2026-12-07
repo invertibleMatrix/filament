@@ -6,11 +6,11 @@
 //
 // A press is a call that answers what the person is asked; that leaves an agent able to do more unasked from then on —
 // a mode, a rule, an Always allow (made on its page or by the chat's `@mem` words), a folder — a Space of your own's
-// reach among them —, a command a saved agent runs unasked, a saved agent or a team the main agent may start by
-// itself, such a team made to change files, a way back into a service —; that runs unasked what acts with what the
+// reach among them —, a command a saved agent runs unasked, a saved agent the main agent may start by itself, an
+// orchestrator's workers made to change files side by side, a way back into a service —; that runs unasked what acts with what the
 // person granted — a routine switched on, a dashboard's button, an archived project brought back —; that starts a
 // program as the person, or names one Filament starts by itself from then on — a terminal, a hook, an MCP server, a
-// plugin switched on, a team's check (r-doors, 11-12), an upstream tested that is not one kept as it is kept —; that
+// plugin switched on (r-doors, 11-12), an upstream tested that is not one kept as it is kept —; that
 // sends a key Filament keeps to an address it did not go to (s-rows, 11-12: a provider's address moved, a test of one
 // under another address); that hands out or replaces what guards the door — the keys, a
 // pairing, a device's grants —; or that puts state in place which may hold any of these — a backup restored, the
@@ -31,7 +31,7 @@ import { MODE_HEADER } from "../../services/house.js";
 
 /**
  * Why a row is no press, in a few words each. `reads`: it changes nothing an agent runs by. `chat`: a message, a turn,
- * a sub-agent or a team started, a chat's own state — the chat's mode and rules judge every call made then. `narrows`:
+ * a sub-agent or a thread started, a chat's own state — the chat's mode and rules judge every call made then. `narrows`:
  * it stops, removes, pauses or signs out. `agent`: another machine's agents call it, and their fence and this machine's
  * rules judge it. `setting`: a setting, a sign-in or a job that leaves every ask as it was. `words`: text or a page
  * kept, which allows no call. `own`: it starts what a program on this computer starts by itself as the person, and
@@ -115,8 +115,8 @@ const bringsBack = (b) => b?.archived === false;
  * What starts a program as the person, or names one Filament starts by itself, is a press too (r-doors, 11-12; the
  * settings rows weigh a hook, an MCP server, a plugin and a language server with the rest, `asksLess`): a terminal
  * opened, typed into, or its stream's ticket; an MCP server tested, brought in from another app, written or switched
- * on (`startsServer`); a connector added, a plugin switched on; the Cursor SDK installed into Filament's own process;
- * a team's check named. So is what takes more than the person gave: a chat filed under another project, whose rules,
+ * on (`startsServer`); a connector added, a plugin switched on; the Cursor SDK installed into Filament's own process.
+ * So is what takes more than the person gave: a chat filed under another project, whose rules,
  * folders, hooks and servers it takes for its own project's; a Codex account's reset credit spent. One switched off,
  * removed, or picked an account for is no press.
  * And what a second read found answering with no press (s-rows, 11-12), each weighed where its row finds what is kept:

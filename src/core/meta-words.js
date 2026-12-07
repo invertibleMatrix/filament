@@ -12,6 +12,16 @@ export const META_BLOCK = "orchestrator";
 /** Words spoken when a chat leaves an orchestrator preset and returns to a plain model. */
 export const META_GONE_WORDS = "This chat no longer runs as an orchestrator preset: carry on as a regular chat assistant.";
 
+/**
+ * Whether a card runs file-editing workers side by side with no card to accept: an orchestrator that may change files,
+ * its parallel workers on. One that only reads runs none, whatever its `workers.parallelize` says (the review of 12-07):
+ * the switch stays for when it may change files again, which then takes the person's press, as turning it on does
+ * (http/admin/agents.js). The page's copy is ui/harness/lib/agent-cards.js `parallelWriters`, which
+ * test/orchestrator-runtime.test.js holds equal.
+ * @param {{ meta?: boolean, may?: string, workers?: { parallelize?: boolean } | null } | null | undefined} card
+ */
+export const parallelWriters = (card) => card?.meta === true && card.may !== "read" && card.workers?.parallelize === true;
+
 /** @param {string} words */
 const asContext = (words) => `<filament-context kind="${META_BLOCK}">\n${words}\n</filament-context>`;
 
@@ -38,7 +48,7 @@ export function metaContextText(card) {
   if (card.may === "read") {
     lines.push("This orchestrator only reads: Filament holds your tools and sub-agents to reading, so change no file and end by reporting your findings.");
   }
-  if (card.workers?.parallelize === true && card.may !== "read") {
+  if (parallelWriters(card)) {
     lines.push("Parallel workers are enabled for this orchestrator: you may launch independent file-editing sub-agents side by side without waiting for a confirmation card (unless this chat turns parallel workers off).");
   }
   const off = Array.isArray(card.toolsOff) ? card.toolsOff.map((g) => String(g || "").trim()).filter(Boolean) : [];

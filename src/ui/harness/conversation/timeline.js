@@ -30,7 +30,7 @@ import { nextFrame } from "../lib/weak-frame.js";
 import { createStreamPace } from "../lib/stream-pace.js";
 import { ICONS } from "../lib/icons.js";
 import { copyText } from "../lib/clipboard.js";
-import { userRow, ownRow, resumedRow, unansweredRow, movedOnRow, goalRoundRow, wokeRow, syncRow, teamResultRow, watchedRow, guidedRow, guideCard, reviewedChip, flowSaidRow, briefRow, deliveredEl, unusedEl, flowOfferEl, planOfferEl, planReadyEl, useEl, flowEl, parallelEl, planEl, markNamed, workFold, afterFold, tallyBetween, footerEl, treeCard, TREE_ROWS, outsideLine, shimNote, commandAnswer } from "./turn.js";
+import { userRow, ownRow, resumedRow, unansweredRow, movedOnRow, goalRoundRow, wokeRow, syncRow, teamResultRow, watchedRow, guidedRow, guideCard, reviewedChip, flowSaidRow, briefRow, deliveredEl, unusedEl, flowOfferEl, planOfferEl, planReadyEl, useEl, flowEl, parallelEl, planEl, markNamed, workFold, afterFold, tallyBetween, footerEl, foldActLook, treeCard, TREE_ROWS, outsideLine, shimNote, commandAnswer } from "./turn.js";
 import { takeWork, heldWords, endedCompactions, composedCompactions, isOwnDuring, ownRowOf, unsent, newestOnRecord, turnNumbered, cardStands } from "./history.js";
 import { overruleMark } from "../composer/overrule-line.js";
 import { compactingRow } from "./compacting.js";
@@ -195,9 +195,29 @@ function showCopies(v) {
   }
   for (const box of v.heardBoxes?.values() || []) box.classList.toggle("hidden", ![...box.childNodes].some((/** @type {any} */ el) => el.classList?.contains("is-shown")));
   // The pictures' strip under the work hides once every fold of the turn is open: the cards show each picture then.
-  const folds = [v.fold?.el, ...(v.parts || []).map((/** @type {any} */ p) => p?.el)].filter((f) => f && f.parentNode === v.group);
+  const folds = turnFolds(v);
   v.group?.classList.toggle("folds-open", folds.length > 0 && folds.every((f) => f.open));
+  paintFoldAct(v);
 }
+
+/** A turn's folds of its work laid out in its row: its work's own, then each after a line (`afterFold`). @param {any} v */
+const turnFolds = (v) => [v.fold?.el, ...(v.parts || []).map((/** @type {any} */ p) => p?.el)].filter((f) => f && f.parentNode === v.group);
+
+/**
+ * How the turn's folds stand for its footer's Collapse (turn.js `foldActLook`): shown where its work's fold is laid out
+ * with work in it, neither hidden (no work) nor bare (a stop before any). @param {any} v @returns {import("./turn.js").FoldLook}
+ */
+const foldLook = (v) => {
+  const el = v?.fold?.el;
+  const folds = v ? turnFolds(v) : [];
+  return { shown: !!el && folds.includes(el) && !el.classList.contains("hidden") && !el.classList.contains("bare"), open: folds.some((f) => f.open) };
+};
+
+/** The footer's Collapse said again as the turn's folds now stand: asked at each lay-out and each toggle (`showCopies`). @param {any} v */
+const paintFoldAct = (v) => {
+  const b = v.foot?.querySelector?.('[data-key="fold"]');
+  if (b) foldActLook(b, foldLook(v));
+};
 
 /** A text block's DOM: markdown through the cache; only the open tail re-draws while it streams. Exported for its test. */
 export function blockEl(block) {
@@ -979,7 +999,7 @@ function pausePointer(turn, words, onGo) {
  *   onSummonedSend?: (chat: any) => unknown, onSummonedDismiss?: (chat: any) => void, onTakeBack?: (chat: any, turn: any) => boolean,
  *   switchNow?: (chat: any) => HTMLElement | null,
  *   onSteerBack?: (turn: any, steer: any, edit: boolean) => void,
- *   onSwitch?: (chat: any, turn: any, form: string, ask: import("./interaction.js").Ask) => unknown,
+ *   onSwitch?: (chat: any, turn: any, form: string, ask: import("./interaction.js").Ask, o: { sideModel: string | null }) => unknown,
  *   onUndoCompaction?: (chat: any, b: any) => void,
  *   onRewind?: (chat: any, turn: any, o?: { what?: string }) => void, onUndoRewind?: (chat: any) => void,
  *   onShowRewound?: (chat: any, line: string) => void, onRewindFiles?: (chat: any) => void,
@@ -1181,7 +1201,8 @@ export function createTimeline(host, cb) {
     const kept = keptOf(turn);
     return ask.kind === "switched" ? switchCard(turn.error, ask, {
       options: cb.switchOptions ? () => cb.switchOptions?.(c, ask) ?? Promise.resolve(null) : undefined,
-      onSwitch: cb.onSwitch ? (form) => cb.onSwitch?.(c, turn, form, ask) : undefined,
+      onSwitch: cb.onSwitch ? (form, o) => cb.onSwitch?.(c, turn, form, ask, o) : undefined,
+      writerPicker: cb.writerPicker,
       onDismiss: notNow,
       kept: (kept.switch ??= {}),
     }) : askCard(ask.kind === "refused" ? failed : turn.error, ask, {
@@ -2426,7 +2447,27 @@ export function createTimeline(host, cb) {
       onWatchRun: () => cb.onWatchRun(c),
       ...(cb.onExplain ? { onExplain: () => cb.onExplain?.(c, turn) } : {}),
       onReviewed: () => toGuidance(turn),
+      // A turn drawn as a card has no fold of its work to close.
+      ...(view.get(turn)?.fold ? { onFold: () => foldTurn(turn), folded: () => foldLook(view.get(turn)) } : {}),
     };
+  }
+
+  /**
+   * The footer's Collapse pressed (turn.js `foldActLook`): every fold of the turn's work closes, or, every one closed,
+   * opens, held so as a press on its header holds it. The footer stays where it stood on the screen: the work that
+   * folds away above it takes the page with it, not the place the person reads at. @param {any} turn
+   */
+  function foldTurn(turn) {
+    const v = view.get(turn);
+    const look = foldLook(v);
+    if (!look.shown) return;
+    const foot = v.foot;
+    const was = foot ? foot.getBoundingClientRect().top : 0;
+    turn.foldHeld = true;
+    turn.foldOpen = !look.open;
+    for (const f of turnFolds(v)) f.open = !look.open;
+    if (foot) scroller.scrollTop += foot.getBoundingClientRect().top - was;
+    showCopies(v);
   }
 
   /**

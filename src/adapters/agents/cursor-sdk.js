@@ -23,6 +23,7 @@ import { modelLabels, planVariant, resolveMode } from "./acp/negotiate.js";
 import { MODE_ALIASES } from "./acp/configure.js";
 import { flattenMessages } from "../../core/wire/flatten.js";
 import { SETTINGS_UNREAD } from "../../core/redact.js";
+import { handCardOff } from "../../core/tools-off.js";
 import { composePrompt, countTaken, told } from "./acp/prompt.js";
 import { ARTIFACT_TOOL_NAME, ENVELOPES_TOOL, GRAPH_TOOL, LAUNCH_TOOL, SERVED_ASK_TOOL, SKILLS_TOOL, THREAD_TOOL_NAME, agentCompacted, contextUpdate, givenNote, givenRecord, givenSays, givenTools, promptFor, said, standingFor, stateOf } from "./context.js";
 import { compactionOf, earlierTriesOf, moveFor, seenOf } from "./compactions.js";
@@ -2094,7 +2095,7 @@ export class CursorSdkBridge extends TurnBridge {
       const held = /** @type {import("./acp/bridge.js").BridgeTurn | undefined} */ (this.turns.get(/** @type {string} */ (turn.sessionId)));
       const now = held || turn;
       const live = now.done ? null : now;
-      return { cwd, upstream: upstream.id, chain: now.toolsAt?.chain ?? null, turn: live?.toolsAt?.turn ?? null, ...(live?.toolsAt?.run ? { run: String(live.toolsAt.run) } : {}), graph: !!now.toolsAt?.graph, report: !!now.toolsAt?.report, launch: !!now.toolsAt?.launch, held: !!now.toolsAt?.launch, ...(!held || now.toolsAt?.confined ? { confined: true } : {}), ...(now.toolsAt?.leftOut ? { leftOut: true } : {}), ...(now.toolsAt?.rowless ? { rowless: true } : {}), visuals: !!now.toolsAt?.visuals, artifacts: !!now.toolsAt?.artifacts, thread: !!now.toolsAt?.thread, flow: !!now.toolsAt?.flow, browser: !!now.toolsAt?.browser, skills: !!now.toolsAt?.skills, ...(now.toolsAt?.ask ? { ask: true } : {}), tell: live?.toolsAt?.tell ?? null, ...(now.toolsAt?.space === false ? { space: false } : {}), model: String(now.toolsAt?.model || ""), dirs: now.toolsAt?.dirs || [], by: now.toolsAt?.by ?? null, callOf: live?.toolsAt?.callOf ?? null, callIsOwn: live?.toolsAt?.callIsOwn ?? null, emit: live ? live.sayer() : null, permit: (calls, what, o) => this.permitCalls(live, upstream, calls, what, o), judgeNow: (calls) => this.judgeNow(live, calls), modeNow: () => this.modeNow(live), askPerson: (form, o) => this.askPerson(live, form, o), rulesAsk: (calls) => this.rulesAsk(live, calls), signal: live?.over.signal ?? null, ...(live?.toolsAt?.agentsChat === true ? { fenced: true } : {}) };
+      return { cwd, upstream: upstream.id, chain: now.toolsAt?.chain ?? null, turn: live?.toolsAt?.turn ?? null, ...(live?.toolsAt?.run ? { run: String(live.toolsAt.run) } : {}), graph: !!now.toolsAt?.graph, report: !!now.toolsAt?.report, launch: !!now.toolsAt?.launch, held: !!now.toolsAt?.launch, ...(!held || now.toolsAt?.confined ? { confined: true } : {}), ...(now.toolsAt?.leftOut ? { leftOut: true } : {}), ...(now.toolsAt?.rowless ? { rowless: true } : {}), visuals: !!now.toolsAt?.visuals, artifacts: !!now.toolsAt?.artifacts, thread: !!now.toolsAt?.thread, flow: !!now.toolsAt?.flow, browser: !!now.toolsAt?.browser, skills: !!now.toolsAt?.skills, ...(now.toolsAt?.ask ? { ask: true } : {}), tell: live?.toolsAt?.tell ?? null, ...(now.toolsAt?.space === false ? { space: false } : {}), model: String(now.toolsAt?.model || ""), dirs: now.toolsAt?.dirs || [], by: now.toolsAt?.by ?? null, callOf: live?.toolsAt?.callOf ?? null, callIsOwn: live?.toolsAt?.callIsOwn ?? null, emit: live ? live.sayer() : null, permit: (calls, what, o) => this.permitCalls(live, upstream, calls, what, o), judgeNow: (calls) => this.judgeNow(live, calls), modeNow: () => this.modeNow(live), askPerson: (form, o) => this.askPerson(live, form, o), rulesAsk: (calls) => this.rulesAsk(live, calls), signal: live?.over.signal ?? null, ...(live?.toolsAt?.agentsChat === true ? { fenced: true } : {}), ...(live?.toolsAt?.cardOff ? { cardOff: live.toolsAt.cardOff } : {}) };
     };
     /** @param {string} text */
     const failed = (text) => ({ content: [{ type: "text", text }], isError: true });
@@ -2161,6 +2162,9 @@ export class CursorSdkBridge extends TurnBridge {
         {
           ...t,
           execute: async (/** @type {any} */ a) => {
+            // One the card in force goes without (its `toolsOff`, core/tools-off.js `CardOff`): refused as it comes.
+            const off = !turn.done ? (turn.toolsAt?.cardOff?.() ?? null) : null;
+            if (handCardOff(off, name)) return { content: [{ type: "text", text: String(off?.words) }], isError: true };
             /** @type {((text: string) => string) | null} */
             let clean;
             try {

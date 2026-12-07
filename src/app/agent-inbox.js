@@ -37,8 +37,9 @@ export const heldFor = (patienceMs) => Math.max(1_000, patienceMs - PATIENCE_MAR
  *   does)
  * @property {() => Promise<void> | null} waiting  while the agent waits on its wait tool, its end: what lands goes there
  * @property {() => number} spentUsd  what the sub-agents whose reports the agent got spent
- * @property {() => void} close  the turn is over: its door closes — the reports it never took wait on the session, and
- *   so do the words it took and never heard (HarnessV4_Tasks B12), said so on the record
+ * @property {(o?: { stopped?: boolean }) => void} close  the turn is over: its door closes — the reports it never took wait on the session, and
+ *   so do the words it took and never heard (HarnessV4_Tasks B12), said so on the record; `stopped`: the person stopped it,
+ *   or it hung up (subagents.js `LiveTurn.stopped`)
  * @property {(sent?: Promise<boolean> | null) => string | null} [remind]  the turn would end with envelopes still sealed:
  *   the words that say so, once a turn (EN-D5) — null after, with none, and for an agent that cannot open one. `sent`:
  *   whether the answer that carries them reached the agent (a hook's, k3) — said then, else they may be said again
@@ -83,7 +84,7 @@ export const heldFor = (patienceMs) => Math.max(1_000, patienceMs - PATIENCE_MAR
 
 /**
  * @param {{
- *   door: { inbox: import("./agent/subagents.js").Inbox, close: () => any },
+ *   door: { inbox: import("./agent/subagents.js").Inbox, close: (o?: { stopped?: boolean }) => any },
  *   emit: (evt: any) => void,
  *   note: (text: string) => void,
  *   mailbox: () => import("../services/runs.js").Mailbox | null,
@@ -380,7 +381,7 @@ export function createAgentInbox({ door, emit, note, mailbox, reach, handOver = 
       else said();
       return r;
     },
-    close() {
+    close({ stopped = false } = {}) {
       // Words taken for the agent that its turn ended before it heard are the session's again: its next turn hears
       // them, as it does a report that never was taken (HarnessV4_Tasks B12) — but words on how things stood, which
       // that turn would read out of date.
@@ -389,7 +390,7 @@ export function createAgentInbox({ door, emit, note, mailbox, reach, handOver = 
       const dropped = unheard.length - back.length;
       offShown?.();
       door.inbox.back(back);
-      door.close();
+      door.close({ stopped });
       if (back.length) note(`agent: ${back.length} message${back.length === 1 ? "" : "s"} from Filament never reached ${reader} — its turn ended first — and wait${back.length === 1 ? "s" : ""} for the session's next turn`);
       if (dropped) note(`agent: ${dropped} message${dropped === 1 ? "" : "s"} from Filament on how things stood never reached ${reader} — its turn ended first — and ${dropped === 1 ? "is" : "are"} dropped: by its next turn ${dropped === 1 ? "it" : "they"} would be out of date`);
       ring();

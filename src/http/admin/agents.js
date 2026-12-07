@@ -20,6 +20,7 @@ import { namesMore } from "../../services/session-settings.js";
 import { pressRefused } from "../guards.js";
 import { lendsWords, poolProblem } from "../../core/pool.js";
 import { AGENTS_PAGE } from "../../core/folded-cards.js";
+import { parallelWriters } from "../../core/meta-words.js";
 
 /** What a new agent's body is, or a copy's. */
 const NEW_BODY = "a JSON object is required: { tag, name, goodFor, thinks?, may? (read | copy | edit), models? [first choice first], sees?, mayRun? [commands], toolsOff? [tools it goes without], meta?, workers? }, or { from, tag, … } to copy an agent";
@@ -227,21 +228,16 @@ export function agentCardRoutes(a) {
         const b = await objectBody(r);
         if (!b) return sendJson(r.res, 400, { error: NEW_BODY });
         // Creating or copying an agent that grants unasked commands (`mayRun`), names worker agents to ask
-        // (`workers.ask`), or enables parallel file-editing workers (`workers.parallelize: true`) is a press.
+        // (`workers.ask`), or runs parallel file-editing workers (core/meta-words.js `parallelWriters`: one that only
+        // reads runs none, its switch on or not) is a press. The card weighed is the one the save would make.
         const hasRuns = (/** @type {unknown} */ v) => Array.isArray(v) && v.some((c) => String(c ?? "").trim());
         const source = b.from !== undefined ? cards.find(b.from) : null;
-        const nextMeta = typeof b.meta === "boolean" ? b.meta : source?.meta === true;
-        const w = b.workers && typeof b.workers === "object" && !Array.isArray(b.workers) ? b.workers : null;
-        // A copy's workers start from its source's, what the input leaves out kept (agent-cards.js `create`); `null`
-        // starts them at the defaults.
-        const inherited = b.workers !== null && nextMeta ? source?.workers : null;
-        const nextAsk = w?.ask !== undefined ? w.ask : (inherited?.ask ?? null);
-        const nextPar = w?.parallelize !== undefined ? w.parallelize : inherited?.parallelize === true;
+        const next = cards.create(b, { dry: true });
         const needsPress =
           hasRuns(b.mayRun) ||
           (b.mayRun === undefined && hasRuns(source?.mayRun)) ||
-          (nextAsk != null && namesMore(nextAsk, [])) ||
-          (nextPar !== undefined && nextPar !== false);
+          (next.meta && next.workers?.ask != null && namesMore(next.workers.ask, [])) ||
+          parallelWriters(next);
         const unpressed = needsPress ? pressRefused(r.req) : null;
         if (unpressed) return sendJson(r.res, 403, { error: unpressed, press: true });
         const card = cards.create(b);
@@ -260,20 +256,18 @@ export function agentCardRoutes(a) {
         const cur = cards.find(tag);
         const base = shippedCard(tag);
         const hasRuns = (/** @type {unknown} */ v) => Array.isArray(v) && v.some((c) => String(c ?? "").trim());
-        const w = b.workers && typeof b.workers === "object" && !Array.isArray(b.workers) ? b.workers : null;
-        const resetWorkers = b.reset === true || b.workers === null;
-        // An orchestrator of the person's whose workers are put back starts them at the defaults (agent-cards.js `update`).
-        const nextMeta = typeof b.meta === "boolean" ? b.meta : cur?.meta === true;
-        const baseW = resetWorkers ? (base ? base.workers : nextMeta ? { ask: null, parallelize: false } : null) : cur?.workers;
-        const nextAsk = w?.ask !== undefined ? w.ask : baseW?.ask;
-        const nextPar = w?.parallelize !== undefined ? w.parallelize : baseW?.parallelize;
+        // The card the save would make, weighed against the one that stands: a field put back, reset or left out is
+        // what the save makes of it (agent-cards.js `update`).
+        const next = cards.update(tag, b, { dry: true });
+        const nextAsk = next.meta ? (next.workers?.ask ?? null) : null;
         const needsPress =
           hasRuns(b.mayRun) ||
           ((b.reset === true || b.mayRun === null) && hasRuns(base?.mayRun) && !hasRuns(cur?.mayRun)) ||
           (nextAsk != null && namesMore(nextAsk, cur?.workers?.ask ?? [])) ||
           // Back to the chat's own list from a list of its own: what it may use by itself may grow with it.
-          (nextMeta && nextAsk === null && cur?.meta === true && Array.isArray(cur?.workers?.ask)) ||
-          (nextPar !== undefined && nextPar !== false && cur?.workers?.parallelize !== true);
+          (next.meta && nextAsk === null && cur?.meta === true && Array.isArray(cur?.workers?.ask)) ||
+          // Its parallel file-editing workers on, by their switch or by a card that only read being let change files.
+          (parallelWriters(next) && !parallelWriters(cur));
         const unpressed = needsPress ? pressRefused(r.req) : null;
         if (unpressed) return sendJson(r.res, 403, { error: unpressed, press: true });
         const card = cards.update(tag, b);

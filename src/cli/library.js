@@ -8,6 +8,7 @@
 import { CliError, EXIT } from "./client.js";
 import { askYes, readAll } from "./ask.js";
 import { flagValue } from "./flows.js";
+import { parallelWriters } from "../core/meta-words.js";
 
 export const AGENTS_USAGE = "library agents [list | show <tag> | add <tag> | edit <tag> | remove <tag> | use <tag> on|off]";
 
@@ -112,7 +113,7 @@ const PICK_WORDS = "pick it in the model picker's Orchestrators tab, or: filamen
 
 /**
  * The card fields the flags give: --name, --good-for, --thinks, --may, --models, --sees, --may-run, --tools-off (each
- * of the last two `none` for none); an orchestrator's --orchestrator, and its workers' --workers-models, --ask (tags,
+ * of --models and the last two `none` for none: --models none runs it on the chat's model); an orchestrator's --orchestrator, and its workers' --workers-models, --ask (tags,
  * `none`, or `default`: the chat's list) and --parallel on|off, over the piped body's workers.
  * `sees` keeps what the card sees of the running turn and the changes: the piped body's, else the card's.
  * @param {any} r @param {any} [card] @param {any} [piped]  what --json-stdin handed in
@@ -121,14 +122,14 @@ function cardFields(r, card, piped) {
   /** @type {Record<string, any>} */
   const out = {};
   /** What each flag that takes words takes, as its usage error says it. @type {Record<string, string>} */
-  const TAKES = { name: "a name", "good-for": "one line", thinks: "how it thinks", may: "read, copy or edit", models: "models, first choice first", sees: "none, folded or window", "may-run": "commands, or none", "tools-off": "tool groups, or none", "workers-models": "models, first choice first, or none", ask: "tags, none, or default", parallel: "on or off" };
+  const TAKES = { name: "a name", "good-for": "one line", thinks: "how it thinks", may: "read, copy or edit", models: "models, first choice first, or none", sees: "none, folded or window", "may-run": "commands, or none", "tools-off": "tool groups, or none", "workers-models": "models, first choice first, or none", ask: "tags, none, or default", parallel: "on or off" };
   for (const [n, takes] of Object.entries(TAKES)) wordsOf(r, n, takes);
   const f = (/** @type {string} */ n) => flagValue(r.flags, n);
   if (f("name")) out.name = f("name");
   if (f("good-for")) out.goodFor = f("good-for");
   if (f("thinks")) out.thinks = f("thinks");
   if (f("may")) out.may = f("may");
-  if (f("models")) out.models = listOf(f("models"));
+  if (f("models")) out.models = f("models").trim() === "none" ? [] : listOf(f("models"));
   if (f("sees")) out.sees = { ...(card?.sees || {}), ...(piped?.sees || {}), view: f("sees") };
   if (f("may-run")) out.mayRun = f("may-run").trim() === "none" ? [] : f("may-run").trim().startsWith("[") ? listOf(f("may-run")) : [f("may-run").trim()];
   if (f("tools-off")) out.toolsOff = f("tools-off").trim() === "none" ? [] : listOf(f("tools-off"));
@@ -181,7 +182,7 @@ function orchestratorLines(c, all) {
     `  workers run on: ${workersWords(c)}${workersProblem ? ` — cannot run now: ${workersProblem}` : ""}`,
     ...(byCard.length ? [`  each worker: ${byCard.join("; ")}`] : []),
     `  workers it may ask: ${ask}`,
-    `  workers that change files run side by side: ${w.parallelize ? "yes, with no card to accept" : "each on the chat's card first"}`,
+    `  workers that change files run side by side: ${parallelWriters(c) ? "yes, with no card to accept" : c.may === "read" ? "none: it only reads" : "each on the chat's card first"}`,
     `  goes without: ${(c.toolsOff || []).length ? c.toolsOff.join(", ") : "nothing"}`,
     ...(c.thinks ? ["  how it leads:", ...String(c.thinks).split("\n").map((l) => `    ${l}`)] : []),
   ];
@@ -209,7 +210,7 @@ export async function runAgents(client, r) {
     const leads = every.filter(isOrchestrator);
     const use = (/** @type {any} */ c) => ((all.always || []).includes(c.tag) ? "always" : (all.ask || []).includes(c.tag) ? "may use" : "");
     const rows = cards.map((c) => [`@${c.tag}`, c.name, c.may, modelsWords(c), whoseWords(c), use(c)]);
-    const leadRows = leads.map((c) => [`@${c.tag}`, c.name, c.may, modelsWords(c), workersWords(c), c.workers?.parallelize ? "yes" : "no", whoseWords(c)]);
+    const leadRows = leads.map((c) => [`@${c.tag}`, c.name, c.may, modelsWords(c), workersWords(c), parallelWriters(c) ? "yes" : "no", whoseWords(c)]);
     const held = (all.held || []).map((/** @type {any} */ h) => `  @${h.tag}: ${h.why || "cannot be used now"}`);
     return {
       lines: [

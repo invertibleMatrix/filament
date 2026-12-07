@@ -152,11 +152,14 @@ A model or level picked while an agent's turn runs is asked on the card over the
   follows (*model, effort*), as it said at its last start, else *next turn*.
 - **Another engine or account** (another agent, Filament's loop, another login, another `model.window`): every agent's
   turn ends at its next step (none of its own background agents at work, never at the call that proposes a plan), and
-  Filament starts the next turn there carrying what the card chose (`words`, `fold`, `fold+2`, `plain`, or a summary
-  first: `handoff`, `side`). What is sent meanwhile waits; a Stop wins; a turn ending first moves nothing.
+  Filament starts the next turn there carrying what the card chose (into an agent: `words`, `fold`, `fold+2`, `plain`;
+  into Filament's loop: `send` as it is, or `fold`, every tool call folded to one line with no model call; either way,
+  or a summary first: `handoff`, `side`). A `side` summary's writer is the side model, or one picked on the card for
+  this switch alone. What is sent meanwhile waits; a Stop wins; a turn ending first moves nothing.
 - After it: the footer, the record and memory's outcome name the model the turn ended on, and agents it launches
   after the switch run on that model. Codex counts no usage by model, so its footer names the one it ended on.
-- From a shell: `filament set model.name <model> --chat <id> --now`, with `--carry <form>` for a move; without
+- From a shell: `filament set model.name <model> --chat <id> --now`, with `--carry <form>` for a move (and
+  `--side-model <model>` with `--carry side`, the summary's writer this once); without
   `--now` the running turn goes on as it is, and its next turn takes the change. `--now` answers its own change alone:
   one waiting that also moves a setting the command did not set is refused, the setting written, for the card.
 
@@ -167,6 +170,11 @@ Filament adds reaches every agent, not its own loop alone. Where the chat has Fi
 sub-agents are off (Claude Code, Codex, Cursor's SDK, Qoder, Copilot CLI) or refused at the call (Grok Build);
 Cursor's CLI and Antigravity are only asked in words. A tool an agent's own list does not show is reached through
 Filament's `mcp` tool (skill **filament-tools**).
+
+Antigravity's own background commands (a `run_command` past its wait) hold agy's turn open until they end. Once its
+answer is in and only such commands still run, Filament ends the chat's turn with that answer, as Claude Code's ends,
+and never cancels it (agy's cancel ends the command). When one ends, what Antigravity says comes as a turn of its own,
+*Antigravity · a background task ended*; a message sent meanwhile takes the turn over in the same session.
 
 ## Why an agent's turn failed
 

@@ -1,9 +1,9 @@
 // @ts-check
 // What Teams left behind when they became orchestrators (agent cards with `meta: true`), read as orchestrators: the
-// team keys an old session, flow or file names and the orchestrator that does that work now; the settings a chat no
-// longer has (`RETIRED_KNOBS`), which a stored layer keeps unread and the settings hash keeps counting at their last
-// defaults, so no chat reads as changed for their going; and how a team's saved fields and a team-led chat's layer map
-// onto an orchestrator card and `model.meta` (app/teams-moved.js runs it once at start). Pure.
+// team keys an old session, flow or file names and the orchestrator that does that work now; and how a team's saved
+// fields and a team-led chat's layer map onto an orchestrator card and `model.meta` (app/teams-moved.js runs it once at
+// start). The settings a chat no longer has for their going are core/retired-knobs.js's. Pure.
+import { SUBAGENT_EFFORTS } from "./schema.js";
 
 /** The team keys an old session, flow box or file may name, shipped and folded, by the orchestrator doing their work. */
 export const LEGACY_TEAM_TO_META = Object.freeze(/** @type {Readonly<Record<string, string>>} */ ({
@@ -78,24 +78,6 @@ export function boxFromTeam(b, moved) {
   if (moved) delete b.team;
 }
 
-/**
- * The chat settings Teams and their read-along had, each at its last default. A stored layer keeps them unread
- * (services/session-settings.js `readLayer` skips a path no knob names, and a write keeps the rest of a layer as it is);
- * `settingsHash` counts each at that default, so every chat's hash stands as it stood before they went.
- */
-export const RETIRED_KNOBS = Object.freeze(/** @type {Readonly<Record<string, unknown>>} */ ({
-  "engine.mode": "model",
-  "engine.team": null,
-  "engine.teamWorkers": null,
-  "engine.teamEffort": null,
-  "engine.supervise": true,
-  "engine.agentTeams.notifyWhenDone": null,
-  "engine.agentTeams.verifyFirst": null,
-  "engine.lookSeconds": 300,
-  "subagents.byTeam": null,
-  "subagents.teams": Object.freeze(["bughunters"]),
-}));
-
 /** The loop's tool switches (`loop.tools`) whose tool is gone: an older Filament's chat, or its thread's keeps, may name one off. */
 export const RETIRED_TOOLS = Object.freeze(["team"]);
 
@@ -105,18 +87,21 @@ export const RETIRED_TOOLS = Object.freeze(["team"]);
  */
 export const PAST_TEAM_WORDS = "this chat was a team's own, and Teams became orchestrators: it is kept to read and runs no turn. Write in the chat it worked for, where an orchestrator can lead (the model picker's Orchestrators tab)";
 
-/** Why a retired setting is refused when written, in words. */
-export const RETIRED_WORDS = "Teams became orchestrators: `model.meta` names the one a chat runs as (Library › Agents)";
-
-/** The retired setting a path is, or is part of (`subagents.byTeam.builders.workers`), or null. @param {string} path */
-export const retiredOf = (path) => Object.keys(RETIRED_KNOBS).find((r) => path === r || path.startsWith(`${r}.`)) ?? null;
-
 /** @typedef {{ model: string, effort?: string }} PoolRow */
 
 /** @param {unknown} v @returns {Record<string, any>} */
 const objOf = (v) => (v && typeof v === "object" && !Array.isArray(v) ? /** @type {Record<string, any>} */ (v) : {});
 /** @param {unknown} v @returns {string} */
 const strOf = (v) => (typeof v === "string" ? v.trim() : "");
+/**
+ * An effort a card or a chat's list takes (`SUBAGENT_EFFORTS`), else "": a word Teams kept that is no level, which a
+ * card's save refuses whole, is dropped alone (the review of 12-07: one such word lost a team's whole card).
+ * @param {unknown} v @returns {string}
+ */
+const effortOf = (v) => {
+  const e = strOf(v);
+  return SUBAGENT_EFFORTS.includes(e) ? e : "";
+};
 
 /**
  * The worker rows a team-led chat kept, as a chat's own list: what a Brief picked for it (`engine.teamWorkers` at
@@ -130,13 +115,13 @@ const strOf = (v) => (typeof v === "string" ? v.trim() : "");
 function poolOf(layer, key) {
   const engine = objOf(layer.engine);
   const model = strOf(engine.teamWorkers);
-  const effort = strOf(engine.teamEffort);
+  const effort = effortOf(engine.teamEffort);
   if (model) return { rows: [{ model, ...(effort ? { effort } : {}) }], dropped: false };
   const rows = objOf(objOf(objOf(layer.subagents).byTeam)[key]).workers;
   const out = (Array.isArray(rows) ? rows : [])
     .filter((r) => r && typeof r === "object" && typeof r.model === "string")
     .map((r) => {
-      const e = effort || (typeof r.effort === "string" ? r.effort : "");
+      const e = effort || effortOf(r.effort);
       return { model: String(r.model), ...(e ? { effort: e } : {}) };
     });
   return out.length ? { rows: out, dropped: false } : { rows: null, dropped: !!effort };
@@ -181,8 +166,16 @@ const LEAD_HEAD = "How this team's lead ran it, in its own words:";
 
 /** @param {unknown} v @returns {string[]} */
 const namesOf = (v) => (Array.isArray(v) ? [...new Set(v.map(strOf).filter(Boolean))] : []);
-/** The efforts kept for the models named. @param {unknown} v @param {readonly string[]} models @returns {Record<string, string>} */
-const effortsFor = (v, models) => Object.fromEntries(Object.entries(objOf(v)).filter(([m, e]) => models.includes(m) && typeof e === "string" && e));
+/**
+ * The efforts kept for the models named, each a level a card takes (`effortOf`); `dropped`: the models whose word was
+ * none. @param {unknown} v @param {readonly string[]} models @returns {{ efforts: Record<string, string>, dropped: string[] }}
+ */
+export const effortsFor = (v, models) => {
+  const named = Object.entries(objOf(v)).filter(([m, e]) => models.includes(m) && strOf(e));
+  return { efforts: Object.fromEntries(named.filter(([, e]) => effortOf(e)).map(([m, e]) => [m, effortOf(e)])), dropped: named.filter(([, e]) => !effortOf(e)).map(([m]) => m) };
+};
+/** The words that say efforts were dropped for being no level. @param {string} whose @param {string[]} models */
+export const effortsLost = (whose, models) => (models.length ? [`${whose} effort on ${models.join(", ")}: no level Filament knows`] : []);
 
 /**
  * The orchestrator card a saved team becomes, as a card store's `create` takes it, and what of the team it cannot hold,
@@ -223,7 +216,9 @@ export function cardFromTeam(team, { tag, lead, base = null, isWorker, tagIn = p
     }
     if (!ask.includes(t)) ask.push(t);
     const model = strOf(objOf(m).model);
-    const effort = strOf(objOf(m).effort);
+    const said = strOf(objOf(m).effort);
+    const effort = effortOf(said);
+    if (said && !effort) lost.push(`${seat || `@${t}`}'s effort \`${said}\`: no level Filament knows`);
     // A seat's effort with no model names no model: a row of the chat's own would put that worker on it.
     if (model && !byCard[t]) byCard[t] = [{ model, ...(effort ? { effort } : {}) }];
     else if (model) lost.push(`${seat || `@${t}`}'s own model: one orchestrator runs every @${t} on one list`);
@@ -241,6 +236,9 @@ export function cardFromTeam(team, { tag, lead, base = null, isWorker, tagIn = p
     if (words.length > LIMITS.thinks) lost.push(`its lead's words past ${LIMITS.thinks} characters`);
   }
   if (check) lost.push("its check's leave to run without asking: give the command in the agent tool's check");
+  const leadKept = effortsFor(leadEfforts, leadModels);
+  const workersKept = effortsFor(team.efforts, workerModels);
+  lost.push(...effortsLost("its lead's", leadKept.dropped), ...effortsLost("its workers'", workersKept.dropped));
   const input = {
     tag,
     name,
@@ -249,10 +247,10 @@ export function cardFromTeam(team, { tag, lead, base = null, isWorker, tagIn = p
     thinks,
     may: readOnly ? "read" : "edit",
     models: leadModels,
-    efforts: effortsFor(leadEfforts, leadModels),
+    efforts: leadKept.efforts,
     ...(lead?.toolsOff?.length ? { toolsOff: [...lead.toolsOff] } : {}),
     ...(!readOnly && lead?.mayRun?.length ? { mayRun: [...lead.mayRun] } : {}),
-    workers: { models: workerModels, efforts: effortsFor(team.efforts, workerModels), byCard, ask: ask.length ? ask : null, parallelize: true },
+    workers: { models: workerModels, efforts: workersKept.efforts, byCard, ask: ask.length ? ask : null, parallelize: true },
   };
   return { input, lost };
 }

@@ -217,6 +217,93 @@ describe("the card over the running turn", () => {
     assert.deepEqual(said.at(-1), ["next", null]);
   });
 
+  // (fails before: yes — the owner's of 12-07: a move into the loop offered no instant fold, nor a side model picked for
+  // the side model's summary, as the compaction card has it)
+  test("a move into the loop: the instant fold among its ways, the side model picked goes with a side summary's answer, and the answered card says each", async () => {
+    /** @type {any[]} */
+    const said = [];
+    /** @type {(name: string) => void} */
+    let pick = () => {};
+    const fromAgent = { ...ON, upstream: "cc", agent: true };
+    const INTO_LOOP = { ...ENGINE, name: "zai/glm-5.3", to: MODEL.to };
+    const w = { ...W_ENGINE, forms: null, question: { ...W_ENGINE.question, loop: true, suggested: "send", held: 84_000, to: { upstream: "zai", name: "glm-5.3", model: "glm-5.3" }, fold: { after: 9_000, turns: 3 } } };
+    /** @type {any} */
+    const kept = {};
+    const picker = (/** @type {(name: string) => void} */ onPick) => ((pick = onPick), { el: /** @type {any} */ (document.createElement("span")), set: () => {} });
+    const el = /** @type {any} */ (switchNowCard({ on: fromAgent, pending: INTO_LOOP, move: null }, { weights: async () => /** @type {any} */ (w), onAnswer: (when, carry, sideModel) => (said.push([when, carry, sideModel]), true), writerPicker: picker, kept }));
+    await tick();
+    await tick();
+    assert.deepEqual(formsOf(el).map(([n]) => n), ["Send as it is", "Summary by Claude Opus 5.5 first", "Summary by Haiku first", "Instant fold first"]);
+    const once = el.querySelector(".ix-ask-once");
+    assert.equal(once.classList.contains("hidden"), false, "the side model's row stands while its summary is listed");
+    pick("zai/glm-5.3");
+    assert.equal(formsOf(el)[2][0], `Summary by ${prettyModel("zai/glm-5.3")} first`, "the pick names the side's summary");
+    el.querySelector(".ix-ask-carry").querySelectorAll(".ix-choice")[2].dispatch("click");
+    actOf(el, "Move at its next step").dispatch("click");
+    assert.deepEqual(said, [["step", "side", "zai/glm-5.3"]]);
+
+    const fold = /** @type {any} */ (switchNowCard({ on: fromAgent, pending: INTO_LOOP, move: null }, { weights: async () => /** @type {any} */ (w), onAnswer: (when, carry, sideModel) => (said.push([when, carry, sideModel]), true), writerPicker: picker, kept: {} }));
+    await tick();
+    await tick();
+    fold.querySelector(".ix-ask-carry").querySelectorAll(".ix-choice")[3].dispatch("click");
+    actOf(fold, "Move at its next step").dispatch("click");
+    assert.deepEqual(said.at(-1), ["step", "fold", null], "a fold goes with no side model");
+
+    // Answered: what the next turn starts from, in the card's words.
+    const sideSaid = /** @type {any} */ (switchNowCard({ on: fromAgent, pending: { ...INTO_LOOP, follows: true, carry: "side", sideModel: "zai/glm-5.3" }, move: null }, {}));
+    assert.match(wordsOf(sideSaid)[1], new RegExp(`carrying a summary by ${prettyModel("zai/glm-5.3")}\\.$`));
+    const foldSaid = /** @type {any} */ (switchNowCard({ on: fromAgent, pending: { ...INTO_LOOP, follows: true, carry: "fold" }, move: null }, {}));
+    assert.match(wordsOf(foldSaid)[1], /carrying the chat folded first, with no model call\.$/);
+    const owed = /** @type {any} */ (switchNowCard({ on: null, pending: null, move: { name: "zai/glm-5.3", carry: "fold", loop: true, phase: "owed" } }, {}));
+    assert.match(wordsOf(owed)[1], /once its copy is folded: what you send now waits for that turn\.$/);
+    // Into a coding agent, a fold is the form its fresh session carries.
+    const agentFold = /** @type {any} */ (switchNowCard({ on: ON, pending: { ...ENGINE, follows: true, carry: "fold" }, move: null }, {}));
+    assert.match(wordsOf(agentFold)[1], new RegExp(`carrying ${FOLDED}\\.$`));
+  });
+
+  // (fails before: yes — the review of 12-07: the chip read "Choose a model" while a side model stood, a pick while the
+  // answer went moved the chip alone, and Try again and Change sent the chat's side model in place of the one named)
+  test("a move's side model picker names who writes from the start, is held while the answer goes, and Try again and Change keep the model the answer named", async () => {
+    /** @type {any[]} */
+    const said = [];
+    /** @type {string[]} */
+    const sets = [];
+    /** @type {(string | null)[]} */
+    const locks = [];
+    const picker = () => ({ el: /** @type {any} */ (document.createElement("span")), set: (/** @type {string} */ n) => void sets.push(n), lock: (/** @type {string | null} */ why) => void locks.push(why) });
+    const fromAgent = { ...ON, upstream: "cc", agent: true };
+    const INTO_LOOP = { ...ENGINE, name: "zai/glm-5.3", to: MODEL.to };
+    const w = { ...W_ENGINE, forms: null, question: { ...W_ENGINE.question, loop: true, suggested: "send", held: 84_000, to: { upstream: "zai", name: "glm-5.3", model: "glm-5.3" } } };
+    /** @type {(went: unknown) => void} */
+    let gives = () => {};
+    const onAnswer = (/** @type {any} */ when, /** @type {any} */ carry, /** @type {any} */ sideModel) => (said.push([when, carry, sideModel]), new Promise((r) => (gives = r)));
+    const el = /** @type {any} */ (switchNowCard({ on: fromAgent, pending: INTO_LOOP, move: null }, { weights: async () => /** @type {any} */ (w), onAnswer, writerPicker: picker, kept: {} }));
+    await tick();
+    await tick();
+    assert.equal(sets.at(-1), "Haiku", "the chat's side model, named from the start");
+    el.querySelector(".ix-ask-carry").querySelectorAll(".ix-choice")[2].dispatch("click");
+    actOf(el, "Move at its next step").dispatch("click");
+    assert.deepEqual([said.at(-1), typeof locks.at(-1)], [["step", "side", null], "string"], "held while the answer goes");
+    gives("the turn ended first");
+    await tick();
+    await tick();
+    assert.equal(locks.at(-1), null, "the card given back: the picker is free again");
+
+    // Answered from a shell with a side model of its own: Try again sends that one, not the chat's.
+    const cannot = /** @type {any} */ (switchNowCard({ on: fromAgent, pending: { ...INTO_LOOP, follows: true, carry: "side", sideModel: "brain-other", cannot: "its engine took no change" }, move: null }, { weights: async () => /** @type {any} */ (w), onAnswer, writerPicker: picker, kept: {} }));
+    actOf(cannot, "Try at its next step again").dispatch("click");
+    assert.deepEqual(said.at(-1), ["step", "side", "brain-other"]);
+    // Change opens on the answer that stands: its way, and the side model it named.
+    const answered = /** @type {any} */ (switchNowCard({ on: fromAgent, pending: { ...INTO_LOOP, follows: true, carry: "side", sideModel: "brain-other" }, move: null }, { weights: async () => /** @type {any} */ (w), onAnswer, writerPicker: picker, kept: {} }));
+    await tick();
+    await tick();
+    actOf(answered, "Change").dispatch("click");
+    assert.deepEqual(formsOf(answered)[2], [`Summary by ${prettyModel("brain-other")} first`, "true"]);
+    assert.equal(sets.at(-1), "brain-other");
+    actOf(answered, "Move at its next step").dispatch("click");
+    assert.deepEqual(said.at(-1), ["step", "side", "brain-other"]);
+  });
+
   // (fails before: yes — the card named each model by the id the move's question sends, where the model card makes it
   // readable: "while this turn runs on claude-sonnet-5-5-low", "Summary by claude-sonnet-5-5-low first", "How glm-5.3 starts")
   test("a move's sides as the server's question names them: each model as the pickers name it, a coding agent by its login's title", async () => {

@@ -92,3 +92,59 @@ test("a finished turn's fold opened by hand stays open when the chat is drawn ag
   tl.render(chat);
   assert.equal(fold().open, false, "closed again by hand, drawn again closed");
 });
+
+/** The footer's Collapse, as drawn now. */
+const collapse = () => host.querySelector('button[data-key="fold"]');
+/** What Collapse says and whether it shows. @param {any} b */
+const said = (b) => [b.getAttribute("title"), b.getAttribute("aria-expanded"), b.classList.contains("hidden")];
+
+// (fails before: yes — the owner's of 12-07: a turn closed only from its "Worked for…" line, far above a long turn's foot)
+test("the footer's Collapse closes the turn's work from its foot, says Expand once closed, and holds it as a click on the header does", () => {
+  const { turn, chat } = running();
+  turn.status = "done";
+  turn.blocks = [{ type: "text", text: "Ran it." }];
+  chat.live = null;
+  tl.render(chat);
+  fold().open = true;
+  turn.foldOpen = true;
+  tl.render(chat);
+  assert.deepEqual(said(collapse()), ["Collapse the turn's work", "true", false], "open work: Collapse");
+  collapse().dispatch("click");
+  assert.equal(fold().open, false, "pressed: the work folds away");
+  assert.deepEqual([turn.foldHeld, turn.foldOpen], [true, false], "held as the reader left it");
+  assert.deepEqual(said(collapse()), ["Expand the turn's work", "false", false], "closed: Expand");
+  tl.render(chat);
+  assert.equal(fold().open, false, "the chat drawn again: still closed");
+  collapse().dispatch("click");
+  assert.deepEqual([fold().open, turn.foldOpen, said(collapse())[0]], [true, true, "Collapse the turn's work"], "pressed again: open");
+  clickHeader();
+  assert.equal(fold().open, false);
+  tl.render(chat);
+  assert.equal(said(collapse())[0], "Expand the turn's work", "closed from its header, the footer says so once drawn again");
+});
+
+// (fails before: no — a guard: a turn that did no work has nothing for Collapse to fold)
+test("a turn that did no work shows no Collapse", () => {
+  const turn = /** @type {any} */ ({ n: 1, status: "done", past: false, blocks: [{ type: "text", text: "Hello." }], steers: [], segments: [], startedAt: Date.now() - 1000, endedAt: Date.now() });
+  turn.aligned = alignEvents([{ type: "round-start", round: 1, blocksBefore: 0 }]);
+  tl.render({ turns: [turn], live: null });
+  const b = collapse();
+  assert.ok(!b || b.classList.contains("hidden"), "no work: no Collapse shown");
+});
+
+// (fails before: yes — no Collapse; the page kept no place for a press at a long turn's foot)
+test("Collapse keeps the footer where it stood on the screen: the work folded away above it takes the page with it", () => {
+  const { turn, chat } = running();
+  turn.status = "done";
+  turn.blocks = [{ type: "text", text: "Ran it." }];
+  turn.foldOpen = true;
+  chat.live = null;
+  tl.render(chat);
+  const scroller = host.querySelector(".transcript");
+  scroller.scrollTop = 5000;
+  // The footer's place on the screen: 600 down while the work stands open above it, 200 once it folded away.
+  const foot = collapse().closest(".a-foot");
+  foot.getBoundingClientRect = () => ({ top: fold().open ? 600 : 200, left: 0, right: 0, bottom: 0, width: 0, height: 0 });
+  collapse().dispatch("click");
+  assert.deepEqual([fold().open, scroller.scrollTop], [false, 4600], "the page moves up as far as the work above went");
+});

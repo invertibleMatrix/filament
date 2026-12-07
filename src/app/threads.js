@@ -16,6 +16,7 @@ import { dirname, isAbsolute, resolve } from "node:path";
 import { commonOf } from "../adapters/git/worktree-records.js";
 import { normalizeCwd } from "../core/project-id.js";
 import { SUBAGENT_EFFORTS } from "../core/schema.js";
+import { parallelWriters } from "../core/meta-words.js";
 import { headChars } from "../core/text.js";
 import { inNotice, unnoticed } from "../core/notices.js";
 import { THREAD_LIMITS, briefBlock, briefProblem, threadBranch } from "../core/threads.js";
@@ -824,7 +825,7 @@ export function createThreads(deps) {
         // An agent-started orchestrator thread never grants itself parallel writing sub-agents when its starter chat
         // does not have parallelize consent (`parallelFor(starter.id)` false).
         const starterParallel = deps.parallelFor ? deps.parallelFor(starter.id) : (deps.sessions.settingsOf(starter.id)?.effective?.subagents?.parallelize === true);
-        const holdParallel = metaCard?.workers?.parallelize === true && !starterParallel;
+        const holdParallel = parallelWriters(metaCard) && !starterParallel;
         const modelSettings = { ...(lead.effort ? { effort: lead.effort } : {}), ...(metaCard ? { meta: metaCard.tag } : {}) };
         const settings = { ...asking, loop, ...(holdParallel ? { subagents: { parallelize: false } } : {}), ...(Object.keys(modelSettings).length ? { model: modelSettings } : {}) };
         // Its own branch (the owner's design of 11-30: two threads editing the same files is the real risk): one its

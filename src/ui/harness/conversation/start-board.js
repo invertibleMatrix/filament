@@ -310,7 +310,7 @@ export function headWords(d, o) {
     value: `At ${percent}% · ${flat["context.compaction.mode"] === "auto" ? "by itself" : "ask me"}`,
     sub: coder
       ? agentWayWords(flat["context.compaction.agent"], who)
-      : roomWords(method)?.name || methodName(method, { keepWhole: flat["context.compaction.keepWhole"] }),
+      : roomWords(method)?.name || methodName(method),
   };
 
   // A coding agent's: those its own program reads first, then those Filament gives it — the loop's set between them.
@@ -911,8 +911,6 @@ export function createStartBoard(io, o = {}) {
     const coder = engine().kind === "agent";
     const method = String(flat("context.compaction.method") || "summary");
     const mt = methodOf(method);
-    /** A method's name with the task's number in it. @param {string} id */
-    const nameOf = (id) => methodName(id, { keepWhole: flat("context.compaction.keepWhole") });
     const asks = flat("context.compaction.mode") !== "auto";
     const percent = Number(flat("context.compaction.thresholdPercent")) || 85;
     const win = Number(d?.window?.tokens) || 0;
@@ -921,8 +919,8 @@ export function createStartBoard(io, o = {}) {
     const methodRow = row(mk, {
       label: "Makes room by",
       sub: `${mt.line}${mark("context.compaction.method") ? ` · ${mark("context.compaction.method")}` : ""}`,
-      value: nameOf(method),
-      onClick: () => openMenu(methods.map((x) => ({ type: "check", label: nameOf(x.id), desc: x.line, checked: x.id === method, onClick: () => choose("context.compaction.method", x.id) })), { anchor: methodRow, side: "bottom", align: "end", width: 280 }),
+      value: methodName(method),
+      onClick: () => openMenu(methods.map((x) => ({ type: "check", label: methodName(x.id), desc: x.line, checked: x.id === method, onClick: () => choose("context.compaction.method", x.id) })), { anchor: methodRow, side: "bottom", align: "end", width: 280 }),
     });
     // A coding agent makes room its way (`context.compaction.agent`); Filament's methods are the loop's.
     const way = String(flat("context.compaction.agent") || "suggested");

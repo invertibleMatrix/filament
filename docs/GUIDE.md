@@ -5082,6 +5082,22 @@ not beside its next tool call, not in its run, not with the chat's next turn (Fi
 `machine` (and `cwd` there) runs it on another machine (*The tool's fields*, above). A coding agent that works as one
 of Filament's sub-agents gets it too. A command still running when Filament stops is stopped with it.
 
+**Antigravity's own background commands.** Antigravity's `run_command` puts a command that runs past its wait into
+the background of its session, and agy holds its turn open until that command ends: its prompt stays open past its
+answer, and the command's end calls its model again with the output (probed on agy 1.5.23, `scripts/parity-probe.mjs
+--only agyBgTask`). A command that never ends (one that waits on input nobody types) would hold the chat's turn for
+ever. In a harness chat, once Antigravity's answer is in and only such commands of its earlier steps still run, ten
+seconds after its last model call, Filament ends the chat's turn with that answer, as Claude Code's ends: words still
+on their way to it go first, and its sub-agents' reports come as after any turn's end. The command runs on in its
+session. When it ends, what Antigravity says of it comes as a turn of its own in the chat, headed *Antigravity · a
+background task ended*, the command under it; a failure of that prompt (a quota spent) fails that turn, in its words,
+and what Antigravity says the prompt spent is booked with the chat's next turn, whose record says so. A message you
+send meanwhile goes to the same session and takes its turn over; a command that ends after that is shown with the
+chat's next turn. A command of Antigravity's own you type meanwhile (`/review`) waits for the turn's end, as always,
+and holds nothing open. Filament never cancels such a turn, since
+agy's cancel ends the command with it; your Stop, while the turn runs, still does. A sub-agent on Antigravity waits
+for its commands as Filament's own sub-agent does, an hour at most from its first wait, then ends the same way.
+
 **Coming back later.** A chat's agent comes back to it by itself with `come_back`: it sets a time, a minute to a day
 out, and a note on what to check or do then (a deploy to settle, a CI run, a usage limit that resets). Once the time
 has passed, Filament starts a turn of the agent's in that chat with its note. Where a turn of the agent's still runs
@@ -6134,8 +6150,10 @@ but its screenshots are files in the temp folder, outside the project, which the
   either.
   Calls of one kind in a row fold
   into one row (Explore, Changes, Terminal), and so do calls of mixed kinds, in words: "Read 3 files and ran 2
-  commands". Each turn's footer has Copy, Fork, Retry and Details (the turn's numbers, what Filament did, Explain this
-  request), and at its far end a **Reviewed** chip where a watcher read the turn (Watchers). A turn Filament began
+  commands". Each turn's footer has Copy, Fork, Retry, Details (the turn's numbers, what Filament did, Explain this
+  request) and, where the turn did work, Collapse: it folds the turn's work away from its foot (Expand once folded),
+  the footer staying where it stood on the screen, with no climb to its *Worked for* line; and at its far end a
+  **Reviewed** chip where a watcher read the turn (Watchers). A turn Filament began
   for something else — a watcher's wake, a thread's brief, the first message of a routine's run or an app's ask —
   has no Retry there. A coding agent's turn
   that was counted under more than one model says so: its model reads "+1",
@@ -6936,9 +6954,12 @@ copy*: where it can, it starts your app in its copy, goes through it in the brow
   until you switch it off. A switch only takes a tool away: where a chat switches one off it stays off there, and
   writing files is the level's (**May do**). One that reads only keeps a shell that runs only the commands that read,
   and a browser that looks but never clicks or types. Switched off, a tool is left out of the agent's launch; an
-  agent that forks your agent's context is told it goes without it instead. On Claude Code, Codex and Cursor the
-  switches reach the tools Filament hands them; their own tools follow the level. The card's face says *Web off*, or
-  how many are off, and its whole **Goes without**.
+  agent that forks your agent's context is told it goes without it instead. On a coding agent (Claude Code, Codex,
+  Cursor, Antigravity and the rest) the switches reach the tools Filament hands it, and its own shell and web tools
+  too: each such call is refused as the agent asks to make it, its session left as it is. A call the agent asks
+  nobody about (Codex's hosted web search, the Cursor SDK's own web tools, a call an agent's own allow list runs) only
+  hears the card's words. A patch an agent applies through its shell is its edits, which the level judges. The card's face says *Web off*, or how many
+  are off, and its whole **Goes without**.
 
 They are the same agents whether the main agent is Filament's own or a coding agent (Claude Code, Codex, Cursor).
 
@@ -7388,7 +7409,8 @@ nothing):
 **Edit** changes one later. A shipped one is changed in place, all but its tag; each part changed shows **Put back**,
 and **Put back all** (its **As it ships** row) puts all back. **Make a copy** opens the editor on one of your own; **Delete** takes one of yours
 away after a sheet asks. Widening what it may ask by itself, or turning its parallel workers on, is your press while
-the desktop app runs.
+the desktop app runs. One that only reads runs no parallel workers, whatever its switch says (Bug Hunter ships it on, for
+when you let it change files): letting such a one change files with its switch on is that press too.
 
 From a shell, `filament library agents` lists the worker agents, then the orchestrators: what each may do, what it and
 its workers run on, whether its workers run side by side. `library agents show orchestrator` gives one whole;
@@ -8474,10 +8496,8 @@ the same page as Settings (a project holds none of these). A chat follows your d
     it works with Filament's own file tools (native or steering mode), a switch of Read, Write, Edit, Bash, Glob or Grep
     keeps Filament's from its list too: the agent is told it is not offered, and a call to it is refused.
 - **How it makes room**
-  - **The way** — *One summary* unless you choose *Instant fold* (every finished turn but the newest folds to your
-    words, the model's and one line per tool call, with no model call; the newest, where it ran more than three rounds,
-    folds its earlier rounds and keeps its last three whole, so a chat whose last summary stands right behind its
-    newest turn still has a fold to make). Its ▾ lists each with what it would leave now —
+  - **The way** — *One summary* unless you choose *Instant fold* (every finished turn, the newest too, folds to your
+    words, the model's and one line per tool call, with no model call). Its ▾ lists each with what it would leave now —
     a summary not yet written as an estimate, marked ≈; a fold, what it leaves of the earlier turns —, or why it
     cannot run. A way that would leave the chat no smaller than it is now says so, here and on the
     card: "no smaller than now". It is still offered. A coding agent's own prompt and tools are counted for that,
@@ -8495,9 +8515,7 @@ the same page as Settings (a project holds none of these). A chat follows your d
     a turn whose lines save 10K tokens or more is sent as lines: the change costs the cache one miss over that turn,
     which a smaller saving does not pay back, so a turn of small results goes as it ran. A chat that chose *Newest only*, *Pointers* or the line without an id before keeps sending as it did, said beside
     the row, until you pick one of the two; the fork dialog offers the same two, or the results as the chat sends them now.
-  - **Making room** — **Keep whole** (the newest finished turns a fold keeps as they are, under Instant fold: a long one
-    keeps its last three rounds whole) and
-    **Instant fold up to** (*Off*, 10K, 20K — the default —, 40K): the most a fold may leave of the earlier turns, the
+  - **Making room** — **Instant fold up to** (*Off*, 10K, 20K — the default —, 40K): the most a fold may leave of the earlier turns, the
     system prompt and tools not counted, for the card to offer it.
 
 **When your message would go past the line**, it waits in the chat, flagged *waits for room*, and a card above it asks
@@ -8822,14 +8840,15 @@ with what its rounds did. Codex reports no usage by model, so its footer names t
 
 **From a shell.** `filament set model.name <model> --chat <id>` on a chat whose turn runs says the switch it may follow
 and that the turn goes on as it runs; `--now` answers the card's step, and `--carry <form>` says what a move carries
-(into a coding agent `words`, `fold`, `fold+2` or `plain`; into Filament's loop `send`; either way `handoff` or `side`
-for a summary written first). `filament set model.effort high --chat <id> --now` switches the level. `--now` answers
+(into a coding agent `words`, `fold`, `fold+2` or `plain`; into Filament's loop `send`, or `fold` to fold the copy first
+with no model call; either way `handoff` or `side` for a summary written first, and `--side-model <model>` names who
+writes a `side` summary, this once). `filament set model.effort high --chat <id> --now` switches the level. `--now` answers
 the change its own write made, and nothing more: where the change waiting also moves a setting the command did not
 set (one changed on the page or by another command meanwhile), the setting is written, the step is refused, and the
 card answers it. Through the API, the settings write (`PATCH /api/sessions/<id>/settings`) answers with `switch`, the
 switch as that write left it;
 `GET /api/sessions/<id>/switch` reads the switch (with `takes`, the parts of a change of its own model or effort a
-coding agent's turn follows inside it, null on Filament's loop, which follows every change), `POST` with `{ "when": "step" | "next", "id": …, "carry": … }`
+coding agent's turn follows inside it, null on Filament's loop, which follows every change), `POST` with `{ "when": "step" | "next", "id": …, "carry": …, "sideModel": … }`
 answers it, and `GET /api/sessions/<id>/switch/weights` says what each way weighs.
 
 ### A client's chat, and two tabs

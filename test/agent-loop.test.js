@@ -2642,7 +2642,7 @@ describe("the agent loop on a native session (HarnessV2 Phase 2)", () => {
     writeFileSync(join(root, "recall.txt"), "the recall note: use spaces, two of them\n");
     const id = await create("plain");
     const settings = (change) => shim.api(`/api/sessions/${encodeURIComponent(id)}/settings`, { method: "PATCH", body: change });
-    await settings({ patch: { context: { compaction: { keepWhole: 0 } }, model: { thinking: { budget: 2048 } } } });
+    await settings({ patch: { model: { thinking: { budget: 2048 } } } });
     /** @type {string[][]} */
     const toolNames = [];
     /** @type {any[][]} */

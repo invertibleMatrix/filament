@@ -79,6 +79,10 @@ describe("filament library, against a running Filament", () => {
     await run(["library", "agents", "remove", "qa-copy", "--yes"]);
     await run(["library", "agents", "edit", "qa", "--may-run", "none"]);
     assert.deepEqual((await read("/agents")).saved.find((/** @type {any} */ c) => c.tag === "qa").mayRun, []);
+    // (fails before: yes — the review of 12-07: `--models none` saved a model named none)
+    assert.equal((await run(["library", "agents", "edit", "qa", "--models", "none"])).code, EXIT.ok);
+    assert.deepEqual((await read("/agents")).saved.find((/** @type {any} */ c) => c.tag === "qa").models, [], "none: the chat's model");
+    await run(["library", "agents", "edit", "qa", "--models", "brain-c"]);
     // (fails before: yes — the list was written back whole, a gone agent's tag with it, which the route refuses; the
     // second read of x81b)
     const on = await run(["library", "agents", "use", "qa", "on"]);

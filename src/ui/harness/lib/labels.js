@@ -1989,8 +1989,8 @@ export function compactionWords(b, { here = false } = {}) {
     return `${span} compacted into one summary for Filament's copy alone (${why}): ${who}'s own session goes on as it is`;
   }
   if (b.method === "fold") {
-    // The turns a fold kept whose earlier rounds it folded (`detail.rounds`), and the newest it folded whole
-    // (`detail.foldedTo`; none where it folded only rounds).
+    // The turns an older fold kept whose earlier rounds it folded (`detail.rounds`), and the newest it folded whole
+    // (`detail.foldedTo`; none where it folded only rounds). A fold now folds every turn whole.
     const kept = (Array.isArray(b.detail?.rounds) ? b.detail.rounds : []).map(Number).filter((n) => n > 0);
     if (!kept.length) return `${span} folded`;
     const rounds = `the earlier rounds of turn${kept.length === 1 ? "" : "s"} ${kept.length === 1 ? kept[0] : `${kept.slice(0, -1).join(", ")} and ${kept[kept.length - 1]}`}`;

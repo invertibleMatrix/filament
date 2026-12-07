@@ -18,7 +18,7 @@ import { ICONS } from "../lib/icons.js";
 import { popover } from "../lib/ui.js";
 import { VENDORS, familyName, prettyModel, windowWords, locate, levelWords, pickable } from "../lib/families.js";
 import { makerGlyph, makerNamed, makerOf } from "../lib/makers.js";
-import { cardIcon, cardTone, tagOf } from "../lib/agent-cards.js";
+import { cardIcon, cardTone, parallelWriters, tagOf } from "../lib/agent-cards.js";
 import { CONNECT_URL, CONSOLE_WINDOW } from "../lib/catalogue.js";
 import { fullestOf, gaugeOf, glanceOf, offered, readsAs, summaryWords } from "../../lib/accounts.js";
 import { sourceNames } from "../../lib/providers.js";
@@ -254,7 +254,7 @@ export function orchestratorFacts(card, families = []) {
   if (card?.may === "read") {
     out.push({ text: "Read-only", icon: "eye", tone: "read", title: "Changes no files; keeps your permission mode's read scope" });
   }
-  if (card?.workers?.parallelize === true) {
+  if (parallelWriters(card)) {
     out.push({ text: "Parallel workers", icon: "zap", tone: "fast", title: "Runs parallel workers automatically" });
   }
   const workerModels = Array.isArray(card?.workers?.models) ? card.workers.models.filter(Boolean).map(String) : [];
@@ -379,7 +379,7 @@ export function createModelSelect(cb = {}) {
   const orchHaystack = (c) => [
     c.tag, c.name, c.goodFor || "", "orchestrator", "orchestrators",
     c.may === "read" ? "read-only read only" : "",
-    c.workers?.parallelize ? "parallel" : "",
+    parallelWriters(c) ? "parallel" : "",
     ...(Array.isArray(c.models) ? c.models.map((/** @type {string} */ m) => `${m} ${prettyModel(shownName(m))}`) : []),
     ...(Array.isArray(c.workers?.models) ? c.workers.models.map((/** @type {string} */ m) => `${m} ${prettyModel(shownName(m))}`) : []),
   ].join(" ").toLowerCase();

@@ -24,7 +24,8 @@ import { loopbackHost } from "./config/store.js";
 import { ACCOUNT_RE, MAIN_ACCOUNT } from "../core/oauth.js";
 import { EXTENSION_RE } from "../core/plugin-parts.js";
 import { CARD_WAIT_MAX_MINUTES, CARD_WAIT_MINUTES } from "../core/card-wait.js";
-import { RETIRED_KNOBS, RETIRED_TOOLS, RETIRED_WORDS, retiredOf } from "../core/legacy-teams.js";
+import { RETIRED_TOOLS } from "../core/legacy-teams.js";
+import { RETIRED_KNOBS, retiredOf, retiredWords } from "../core/retired-knobs.js";
 
 /** The phase of HarnessV2 that is built; knobs with a later phase are declared, stored and inert. */
 export const BUILT_PHASE = 5;
@@ -280,9 +281,8 @@ export const KNOBS = {
   "context.compaction.model": K("string", null, 2, "The side model: it writes every compaction summary of this session where context.compaction.writer is not session — the harness's compaction at turn start, Compact now, a fork's brief, the agent loop's fold at the compaction line, and /autofit. Null = each path's own default — the session's model for the harness, the loop and /autofit. On agent runs the mid-turn fold waits on this call — name a fast model when the session's model is slow. A coding agent's model can be named too: the agent reads the transcript in a session of its own, opened for the call in a folder of Filament's and closed after it, read-only and with none of Filament's tools, on its plan and with its own prompt on top of each call.", { nullable: true, scope: "mode", reach: "filament" }),
   "context.compaction.thresholdPercent": K("int", 85, 2, "Percent of the model's window at which compaction runs: 85 compacts once the request reaches 85% of the window. The reply's room is guaranteed separately (max_tokens is clamped to what remains), so the percentage you set is the percentage you get. In a harness chat on a coding agent, /autocompact <tokens> sets it for the session, kept as a whole percent of the window (400k of a 1,000,000 window is 40), and a session opened from then on is handed it as its agent's own point.", { min: 10, max: 100, scope: "mode", reach: "filament" }),
   "context.compaction.mode": K("enum", "ask", 4, "What a message you send does when it would go past the line (context.compaction.thresholdPercent of the window; in a coding agent's session, of the agent's window against what the agent last said it holds, or against Filament's copy where the message starts a fresh agent session). ask (the default): it stops first and asks — every way to make room with what it leaves and what it costs, and nothing is compacted until you choose one. auto: Filament makes room by itself there, by context.compaction.method (a coding agent's session: context.compaction.agent), and sends. A turn that is already running never stops to ask, whichever this says: Filament's own loop folds its oldest rounds into one summary at the line so a long turn keeps running inside the window, and a coding agent compacts its own session. A message that answers a waiting question, permission or proposal goes on in its turn the same way.", { options: ["auto", "ask"], scope: "mode", reach: "filament" }),
-  "context.compaction.method": K("enum", "summary", 5, "How compaction makes room at the line, each value with its name. summary (One summary, the default): every finished turn since the last summary becomes one summary, written by the same model or a side model (context.compaction.writer). fold (Instant fold): every finished turn but the newest context.compaction.keepWhole folds to your words, one line per tool call and the reply — local, no model call.", { options: [...COMPACTION_METHODS], scope: "mode", reach: "filament" }),
+  "context.compaction.method": K("enum", "summary", 5, "How compaction makes room at the line, each value with its name. summary (One summary, the default): every finished turn since the last summary becomes one summary, written by the same model or a side model (context.compaction.writer). fold (Instant fold): every finished turn folds to your words, one line per tool call and the reply, the newest too — local, no model call.", { options: [...COMPACTION_METHODS], scope: "mode", reach: "filament" }),
   "context.compaction.instantTokens": K("int", INSTANT_TOKENS, 5, "How small an instant fold must leave the earlier turns, in tokens: the finished turns as it leaves them and the summary before them, never the system prompt or the tools. The way that asks before a message offers Instant fold at this or less, and a side model's summary of turns too big for one call of its window whole is that fold instead where the fold leaves this or less, with no model call. A session whose method is fold folds at its line whatever it leaves. 0: never instant.", { min: 0, max: 1_000_000, scope: "mode", reach: "filament" }),
-  "context.compaction.keepWhole": K("int", 1, 5, "The newest finished turns a fold compaction keeps: each whole, or of a turn of more than three rounds, its newest three rounds whole and the earlier folded.", { min: 0, max: 10, scope: "mode", reach: "filament" }),
   "context.compaction.agent": K("enum", "suggested", 5, "How a coding agent's session makes room, at its line and on Compact now. Its line is context.compaction.thresholdPercent of the agent's window, against what the agent last said its context holds — the agent composes its own context, and Filament's copy only seeds a fresh agent session. Each value with its name: suggested (Suggested, the default): own where the agent has a compaction of its own now; else self while the agent's cache is warm (its last turn ended within the hour) and the agent can write the summary; else ours. own (the agent's own compaction): the agent's own compaction (Claude Code's /compact, Codex's) in its live session, which goes on in it; on Compact now forked first where it can, so Undo brings the session from before back (else Undo starts a fresh session from Filament's copy); /compact typed in the harness is one too; if it fails, ours, and the note says why. self (the agent writes a summary): the agent writes Filament's summary from its warm session — in a fork where it can make one, read-only; if it fails, ours, and the note says why. ours (Filament's copy): Filament's methods on its copy (context.compaction.method), the summary written by context.compaction.model, else memory's model — a coding agent's among them, in a session of its own, never in the chat's — and fold, which calls no model, when there is neither. self and ours start a fresh agent session from the compaction. A way the agent does not have gives way to the suggestion. In the middle of a turn only the agent itself can make room, its own way whatever this says: Claude Code is handed the line as its auto-compact window (the line plus the 33,000 tokens it keeps free, within the 100,000 to 1,000,000 it takes — so it acts at the line, and no lower than 67,000) and compacts by itself when a turn crosses it; a session whose agent has named no window yet is handed it from its second turn. Other agents compact at their own point.", { options: [...COMPACTION_AGENT_WAYS], scope: "mode", reach: "filament" }),
   "context.compaction.resumeQuestion": K("bool", true, 5, "A message you send after the session's prompt cache has gone cold asks first, where the same model or agent goes on in it and the message could go as it is: Send as it is, or make room first. Going on pays for all the session holds again at the full price, and the question says what will read it, how much, and how long it sat idle. Cold is the cache's own life since the last turn ended: for a model Filament calls, five minutes or one hour by its route's cache rule (a model whose replies read and wrote no cache has none to lose, and never asks); for a coding agent one hour, the longest any provider keeps a cache — Filament sees nothing of an agent's cache, so it asks only once it is cold for sure. It also asks where a coding agent's bridge keeps no session of the chat any more, so the message would start a new one from Filament's copy. Off (the question's Don't ask again): it never asks for this; a message past the line still asks under context.compaction.mode ask.", { scope: "mode", reach: "filament" }),
   "context.compaction.changeQuestion": K("bool", true, 5, "A message you send after what the chat sends ahead of its history changed asks first: Filament updated its words or tools, an MCP server connected, removed or changed, a tool, skill, web hand or the browser switched. The question says what changed. In Filament's loop every request sends them as they are now, so going on writes the whole history to the provider's cache again at a write's price — compacting first (Instant fold, or a side model's summary) leaves less to write; asked only while the cache is warm, since a cold one is written whole anyway (the cold question then says what changed). A coding agent's session that goes on can keep what it already loaded in its old form: compacting starts a fresh agent session from the compaction, which reads it all anew, and the transcript stays one; Send as it is goes on in the session as it is. Off: it never asks for this.", { scope: "mode", reach: "filament" }),
@@ -378,13 +378,13 @@ export const RESULTS_BY_FORM = Object.freeze({
 });
 
 /**
- * The shapes in the one direction a compaction moves a turn: further from raw is a higher rank. `rounds` is a turn a
- * fold kept, its earlier rounds folded and its newest `KEEP_ROUNDS` whole (shapes.js `roundsCut`). Never stored: a
- * mark keeps its shape's name.
+ * The shapes in the one direction a compaction moves a turn: further from raw is a higher rank. `rounds` is a turn an
+ * older fold kept, its earlier rounds folded and its newest three whole (shapes.js `roundsOf`); a fold now folds every
+ * turn whole. Never stored: a mark keeps its shape's name.
  */
 export const SHAPE_RANK = Object.freeze({ raw: 0, rounds: 1, fold: 2 });
 
-/** The rounds of a long turn a fold keeps whole, its newest: as many as the loop keeps of its own at the line (loop.js `foldWork`). */
+/** The rounds of its own a running turn keeps whole, its newest, as it compacts its work at the line (loop.js `foldWork`). */
 export const KEEP_ROUNDS = 3;
 
 /**
@@ -567,7 +567,7 @@ export function mcpEntryProblem(m) {
  */
 export function problemWith(path, v) {
   const k = knobOf(path);
-  if (!k) return retiredOf(path) ? `"${path}" is retired: ${RETIRED_WORDS}` : `unknown setting "${path}"`;
+  if (!k) return retiredWords(path) ?? `unknown setting "${path}"`;
   if (v === null) return k.nullable || k.default === null ? null : `"${path}" cannot be null`;
   switch (k.type) {
     case "string": return typeof v === "string" ? null : `"${path}" must be a string`;
@@ -697,7 +697,7 @@ export function valueProblems(path, v) {
 }
 
 /**
- * A layer document without the settings that are retired (core/legacy-teams.js `RETIRED_KNOBS`), as a new chat's input
+ * A layer document without the settings that are retired (core/retired-knobs.js `RETIRED_KNOBS`), as a new chat's input
  * takes it: a draft saved or replayed from before they went still starts, without them. A write that names one is
  * refused in words (`problemWith`). Nested, as `unflatten` gives it.
  * @param {any} doc
@@ -1343,9 +1343,9 @@ export function resolveSettings({ global = {}, space = {}, project = {}, session
 export function settingsHash(flat) {
   const parts = [];
   for (const path of [...Object.keys(KNOBS), ...Object.keys(RETIRED_KNOBS).filter((p) => !knobOf(p))].sort()) {
-    // A retired knob counts at its last default (core/legacy-teams.js): a chat that never set it hashes as it did.
+    // A retired knob counts at its last default (core/retired-knobs.js): a chat that never set it hashes as it did.
     if (!knobOf(path)) {
-      const was = RETIRED_KNOBS[path];
+      const was = RETIRED_KNOBS[path].was;
       if (was !== null) parts.push(`${path}=${JSON.stringify(was)}`);
       continue;
     }
@@ -1378,7 +1378,7 @@ export function settingsHash(flat) {
 export function applyPatch(layer, { patch = {}, unset = [] } = {}, { at, beneath = null } = {}) {
   const cur = flatten(layer);
   const { flat: add, errors } = validateLayer(patch, at ? { at } : {});
-  for (const u of unset) if (!knobOf(u)) errors.push(retiredOf(u) ? `"${u}" is retired: ${RETIRED_WORDS}` : `unknown setting "${u}"`);
+  for (const u of unset) if (!knobOf(u)) errors.push(retiredWords(u) ?? `unknown setting "${u}"`);
   // A page sees an MCP server's credentials as the placeholder and sends it back unchanged: the layer's own value
   // stands for it (HarnessV4_Settings_Plan HS-D8), then the one of the server it replaces beneath. The patch's own key
   // alone (`flatten`'s keys are its own). A language server's likewise.
@@ -1557,10 +1557,13 @@ export function resolveChainSettings(archive, cfg, chainId) {
  *   `card.models[0]`. Marks overridden fields as `source: "orchestrator"` and recomputes `hash`.
  * @template {Resolved} T
  * @param {T} resolved
- * @param {{ agentCards?: { find: (tag: string) => any } | null, modelProblem?: ((model: string) => string | null | undefined) | null, stickyModel?: string | null }} [o]
+ * `cfg`: where given, a document derived for the chat's model (`derivedFor`) is derived again for the backing model put
+ * in, from what was chosen (the review of 12-07: the first turn on it was composed with the derivations of the model
+ * the chat had before).
+ * @param {{ agentCards?: { find: (tag: string) => any } | null, modelProblem?: ((model: string) => string | null | undefined) | null, stickyModel?: string | null, cfg?: any }} [o]
  * @returns {T}
  */
-export function withMetaBacking(resolved, { agentCards = null, modelProblem = null, stickyModel = null } = {}) {
+export function withMetaBacking(resolved, { agentCards = null, modelProblem = null, stickyModel = null, cfg = null } = {}) {
   if (!resolved || !agentCards) return resolved;
   const tag = sessionMetaOf(resolved.effective);
   if (!tag) return resolved;
@@ -1592,6 +1595,12 @@ export function withMetaBacking(resolved, { agentCards = null, modelProblem = nu
     "model.name": /** @type {const} */ ("orchestrator"),
     ...(cardEffort !== undefined ? { "model.effort": /** @type {const} */ ("orchestrator") } : {}),
   };
+  const chosen = cfg ? chosenOf.get(resolved) : undefined;
+  if (chosen) {
+    const backed = { ...chosen.flat, "model.name": picked, ...(effort !== undefined ? { "model.effort": effort } : {}) };
+    const again = derivedFor({ ...chosen, effective: unflatten(backed), flat: backed, sources }, cfg, { model: picked });
+    return { ...resolved, effective: again.effective, flat: again.flat, sources, derived: again.derived, hash: settingsHash(again.flat) };
+  }
   return { ...resolved, effective, flat, sources, hash: settingsHash(flat) };
 }
 
@@ -1661,8 +1670,18 @@ export function derivedFor(resolved, cfg, { model = null } = {}) {
     windowTokens: name ? sessionWindowFor(cfg, name, resolved.effective?.model?.window).tokens || 0 : 0,
   };
   const dep = deriveDeps(resolved, facts);
-  return { ...resolved, effective: dep.effective, flat: dep.flat, derived: dep.derived };
+  const out = { ...resolved, effective: dep.effective, flat: dep.flat, derived: dep.derived };
+  chosenOf.set(out, resolved);
+  return out;
 }
+
+/**
+ * The chosen document each derived one was derived from (`derivedFor`): a model put in after the derivation (an
+ * orchestrator's backing model, `withMetaBacking`) has it derived again for that model. Kept beside the document, never
+ * in it: the settings' answer says the document alone.
+ * @type {WeakMap<object, Resolved>}
+ */
+const chosenOf = new WeakMap();
 
 // ---- values typed in chat (D10) ---------------------------------------------------------------------------------
 // One grammar for `/set`, `/unset` and `/settings`, as two pure functions: parse turns what a person typed into a

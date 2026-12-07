@@ -13,6 +13,7 @@ import { createSelfUpdate } from "./cli/update.js";
 import { contextWindowForModel, findUpstream, aggregateModels, autoWireApi, wireApiKey } from "./core/routing.js";
 import { wireOwnVersion } from "./core/headers.js";
 import { priceCard } from "./core/pricing.js";
+import { parallelWriters } from "./core/meta-words.js";
 import { DRAIN_MS } from "./core/stop-limits.js";
 import { placeOfName } from "./core/model-caps.js";
 import { poolName } from "./core/pool.js";
@@ -898,7 +899,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   const effectiveOf = (/** @type {string} */ chainId) => {
     if (!memory.archive) return null;
     const resolved = resolveChainSettings(memory.archive, config.get(), chainId);
-    return resolved ? withMetaBacking(resolved, { agentCards, modelProblem: subagentModelProblem }).effective : null;
+    return resolved ? withMetaBacking(resolved, { agentCards, modelProblem: subagentModelProblem, cfg: config.get() }).effective : null;
   };
   /**
    * Parallelize tasks for a chat (the owner's of 11-09 and 11-16): the chat's own switch where it has one (its card's
@@ -916,8 +917,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // Another machine's agents' chat never gains parallel-writer auto-consent through `model.meta`: only the person's
     // own local pick of an orchestrator enables `workers.parallelize`.
     if (tag && (!chainId || agentDeviceOf(String(chainId)) === null)) {
-      const card = agentCards.find(tag);
-      if (card?.meta && card.workers?.parallelize === true) return true;
+      if (parallelWriters(agentCards.find(tag))) return true;
     }
     return config.get().experimental?.parallelizeTasks === true;
   };

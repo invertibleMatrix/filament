@@ -20,7 +20,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { LEGACY_LEADS, LEGACY_LEAD_TO_META, LEGACY_TEAM_TO_META, cardFromTeam, chatMove, plainKey } from "../core/legacy-teams.js";
+import { LEGACY_LEADS, LEGACY_LEAD_TO_META, LEGACY_TEAM_TO_META, cardFromTeam, chatMove, effortsFor, effortsLost, plainKey } from "../core/legacy-teams.js";
 import { cardTag, savedTag } from "../services/agent-cards.js";
 import { flatten, unflatten } from "../services/session-settings.js";
 
@@ -366,10 +366,19 @@ export function moveTeamCards({ dataDir, cards, log = () => {} }) {
       /** @type {Record<string, any>} */
       const update = {};
       const same = (/** @type {readonly string[]} */ a, /** @type {readonly string[]} */ b) => a.length === b.length && a.every((m, i) => m === b[i]);
+      // Its efforts each a level a card takes: a word that is none is dropped alone, said, and its models go on.
+      const leadKept = effortsFor(leadEfforts, lead);
+      const workersKept = effortsFor(team.efforts, workerModels);
       // A list it names already is its own, said, unless it is this one (a start cut after its update).
-      if (lead.length && !card.models?.length) Object.assign(update, { models: lead, ...(leadEfforts ? { efforts: leadEfforts } : {}) });
+      if (lead.length && !card.models?.length) {
+        Object.assign(update, { models: lead, efforts: leadKept.efforts });
+        for (const l of effortsLost("its lead's", leadKept.dropped)) say(`Not moved: ${SHIPPED_NAMES[key]}: ${l}`, "warn");
+      }
       else if (lead.length && !same(card.models, lead)) say(`Not moved: ${SHIPPED_NAMES[key]}' lead models: ${card.name} names models of its own`, "warn");
-      if (workerModels.length && !card.workers?.models?.length) update.workers = { ...card.workers, models: workerModels, efforts: Object.fromEntries(Object.entries(objOf(team.efforts)).filter(([m]) => workerModels.includes(m))) };
+      if (workerModels.length && !card.workers?.models?.length) {
+        update.workers = { ...card.workers, models: workerModels, efforts: workersKept.efforts };
+        for (const l of effortsLost("its workers'", workersKept.dropped)) say(`Not moved: ${SHIPPED_NAMES[key]}: ${l}`, "warn");
+      }
       else if (workerModels.length && !same(card.workers?.models || [], workerModels)) say(`Not moved: ${SHIPPED_NAMES[key]}' workers' models: ${card.name} names its workers' models already`, "warn");
       if (Object.keys(update).length)
         try {

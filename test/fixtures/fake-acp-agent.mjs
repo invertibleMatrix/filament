@@ -1815,9 +1815,10 @@ async function handle(m) {
     // `~hooked`: Claude's turn POSTs the HTTP hooks its session's settings give (`settings.hooks`, the hook door), each
     // event's payload as Claude Code posts it — the prompt's, before and after one Bash call, the turn's end — and
     // FAKE_ACP_CALLS records each answer (`hook`: its event, status and body; `url: null` where the settings give none).
-    // `~hooked mcp__<server>__<tool>` names that tool in the hooks before and after the call in place of Bash.
+    // `~hooked mcp__<server>__<tool>` (or `WebFetch`, `WebSearch`, `PowerShell`) names that tool in the hooks before and
+    // after the call in place of Bash.
     if (/~hooked\b/i.test(text) && claude) {
-      const hookedTool = /~hooked\s+(mcp__\S+)/i.exec(text)?.[1] || "Bash";
+      const hookedTool = /~hooked\s+(mcp__\S+|WebFetch|WebSearch|PowerShell)/i.exec(text)?.[1] || "Bash";
       /** @param {string} event @param {any} payload */
       const hook = async (event, payload) => {
         const url = s.hooks?.[event]?.[0]?.hooks?.[0]?.url;
@@ -3179,12 +3180,17 @@ async function handle(m) {
     // or Stop fires, yet a `session/prompt` sent meanwhile takes over via `s.agyAt`). With `~call <tool> <json>`,
     // also calls a Filament MCP tool before going silent. With `~slowgen <ms>`, emits text and pauses `<ms>` before
     // `usage_update` + `write_file` (long tool-arg generation, never idle). With `~aftertext <ms>`, emits a trailing
-    // text chunk `<ms>` after `usage_update`.
+    // text chunk `<ms>` after `usage_update`. With `~bgend <ms>`, the command ends `<ms>` after going silent and its
+    // model is called again, as agy 1.5.23 does (the probe's `turn.bgEndWakesModel`, `turn.bgEndAfterTakeOver`): its
+    // words go on the held prompt, which then ends — or, where a prompt took that one over, with no prompt open. With
+    // `~bgid <name>`, the command's call is `call_<name>` (else `call_bg1`); with `~bgcall`, the model called again reads a
+    // file first, for 400 ms; with `~bgfail`, the held prompt fails once its model said its words (a quota spent).
     if (agySteers && /~agybg\b/i.test(text)) {
       s.agyBg = true;
       const cmd = { CommandLine: "rg foo src/", WaitMsBeforeAsync: 5000, toolSummary: "Search sources" };
+      const bgId = `call_${/~bgid\s+(\w+)/i.exec(text)?.[1] || "bg1"}`;
       notify(sessionId, { sessionUpdate: "usage_update", used: 12000, size: 1000000 });
-      notify(sessionId, { sessionUpdate: "tool_call", toolCallId: "call_bg1", name: "run_command", kind: "execute", title: "rg foo src/", status: "in_progress", rawInput: cmd });
+      notify(sessionId, { sessionUpdate: "tool_call", toolCallId: bgId, name: "run_command", kind: "execute", title: "rg foo src/", status: "in_progress", rawInput: cmd });
       const callMatch = /~call\s+(\S+)\s+(\{.*\})/.exec(text);
       if (callMatch) {
         await agyStepped();
@@ -3216,6 +3222,23 @@ async function handle(m) {
         setTimeout(() => {
           if (s.agyAt === m.id) agySays(sessionId, "still waiting… ");
         }, Number(afterText[1]));
+      }
+      const bgEnd = /~bgend\s+(\d+)/i.exec(text);
+      if (bgEnd) {
+        setTimeout(async () => {
+          const held = s.agyAt === m.id;
+          notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: bgId, status: "completed" });
+          if (/~bgcall\b/i.test(text)) {
+            notify(sessionId, { sessionUpdate: "tool_call", toolCallId: "call_wake1", name: "view_file", kind: "read", title: "Read notes.txt", status: "in_progress", rawInput: { AbsolutePath: "notes.txt" } });
+            await new Promise((r) => setTimeout(r, 400));
+            notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: "call_wake1", status: "completed" });
+          }
+          agySays(sessionId, `bg done: rg foo src/ (${bgId}) `);
+          if (!held) return;
+          s.agyAt = null;
+          if (/~bgfail\b/i.test(text)) write({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Internal error", data: { details: "RESOURCE_EXHAUSTED (code 429): Individual quota reached. Resets in 2h10m40s." } } });
+          else write({ jsonrpc: "2.0", id: m.id, result: { stopReason: "end_turn", usage: agySpent(300, 30) } });
+        }, Number(bgEnd[1]));
       }
       return;
     }

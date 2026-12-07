@@ -6,14 +6,15 @@
 // the page. The model new chats start on is the data folder's `ui.newChatModel`: `set model.name <model> --defaults`
 // keeps it there. A chat's model or effort changed while its turn runs is a switch that turn may follow (the owner's of
 // 12-05: "i should be able to switch models and efforts in a running turn"): `--now` answers it as the page's card does,
-// step (`POST /sessions/:id/switch`), with `--carry` for a move to another engine.
+// step (`POST /sessions/:id/switch`), with `--carry` for a move to another engine and `--side-model` for who writes a
+// `--carry side` summary, this once.
 import { isAbsolute, resolve } from "node:path";
 import { CliError, EXIT } from "./client.js";
 import { flagValue } from "./flows.js";
 import { KNOBS, formatKnobText, knobByName, parseKnobText, scopeOf } from "../services/session-settings.js";
 import { SWITCH_KNOBS } from "../app/sessions/switch-runs-on.js";
 
-export const SET_USAGE = "set <setting> <value> | set <setting> --unset — with --chat <id>, --project <folder | name | id> or --defaults; with --chat, --now [--carry <form>] switches a turn running there at its next step";
+export const SET_USAGE = "set <setting> <value> | set <setting> --unset — with --chat <id>, --project <folder | name | id> or --defaults; with --chat, --now [--carry <form> [--side-model <model>]] switches a turn running there at its next step";
 export const SHOW_USAGE = "settings show --chat <id> | --project <folder | name | id> | --defaults [<setting or prefix>] [--all]";
 
 /** A chat's own words for its commands, as the command line says them. @param {string} s */
@@ -93,9 +94,13 @@ export async function runSet(client, r) {
   if (!name || (!unset && !rest.length) || (unset && rest.length)) throw new CliError(`usage: filament ${SET_USAGE}`, EXIT.usage);
   const path = settingOf(name);
   const now = r.flags.now === true;
-  const carry = flagValue(r.flags, "carry");
-  if (r.flags.carry === true) throw new CliError("--carry names what a move to another engine carries: --carry <form>", EXIT.usage);
+  // A flag given with no value (`--carry "$UNSET"`) is refused before anything is written, never read as none given.
+  const carry = flagValue(r.flags, "carry").trim();
+  if ("carry" in r.flags && !carry) throw new CliError("--carry names what a move to another engine carries: --carry <form>", EXIT.usage);
   if (carry && !now) throw new CliError("--carry goes with --now: it says what the turn that goes on carries where a running turn moves to another engine", EXIT.usage);
+  const sideModel = flagValue(r.flags, "side-model").trim();
+  if ("side-model" in r.flags && !sideModel) throw new CliError("--side-model names the model that writes the summary: --side-model <model>", EXIT.usage);
+  if (sideModel && carry !== "side") throw new CliError("--side-model goes with --carry side: it names the side model that writes that summary, this once", EXIT.usage);
   if (now && !SWITCH_KNOBS.includes(path)) throw new CliError(`--now switches a running turn's model or effort: ${SWITCH_KNOBS.join(", ")}`, EXIT.usage);
   const place = await placeOf(client, r.flags, SET_USAGE);
   if (now && place.kind !== "chat") throw new CliError("--now switches the turn running in one chat: with --chat <id>", EXIT.usage);
@@ -123,7 +128,7 @@ export async function runSet(client, r) {
       ? [`${path} is no longer set for ${place.words} (it was ${shown(path, c.from)})${held !== undefined ? `: it follows the layers below again, ${shown(path, held)}` : ""}.`, place.takes]
       : [`${path} is ${shown(path, c.to)} for ${place.words} (it was ${shown(path, c.from)}).`, place.takes];
   // A turn running in the chat: the switch it may follow, answered step with --now, else said.
-  const sw = place.kind === "chat" && SWITCH_KNOBS.includes(path) ? await runningSwitch(client, String(flagValue(r.flags, "chat")), { now, carry: carry || null, path, wrote: done, said: lines[0] }) : null;
+  const sw = place.kind === "chat" && SWITCH_KNOBS.includes(path) ? await runningSwitch(client, String(flagValue(r.flags, "chat")), { now, carry: carry || null, sideModel: sideModel || null, path, wrote: done, said: lines[0] }) : null;
   return { lines: [...lines, ...(sw?.lines || [])], json: { place: place.kind, setting: path, changed: !!c, ...(c ? { from: c.from ?? null, to: c.to ?? null } : {}), ...(sw ? { switch: sw.json } : {}) } };
 }
 
@@ -131,6 +136,7 @@ export async function runSet(client, r) {
  * The switch a chat's running turn may follow, after its model or effort was written: as the write's own answer says it
  * (`wrote.switch`, read with the write, so no other client's change comes between), else as `GET /sessions/:id/switch`
  * says it. With `now`, answered step as the page's card answers it, carrying `carry` where it moves to another engine
+ * (a `side` summary written by `sideModel` where one is named)
  * (the server refuses a form that side does not take, in its words), and only where the change moves `path` alone (its
  * `set`): the change this command wrote, or the same value set again while it waits. One that also moves a setting this
  * command did not set is someone's to answer on the card, and is refused with `said`, the line of the write made; so is
@@ -138,10 +144,10 @@ export async function runSet(client, r) {
  * `id`). Without `now`, said, with how --now would switch it. Nothing where no turn runs and --now was not asked, or the
  * change is none to the turn.
  * @param {any} client @param {string} chat
- * @param {{ now: boolean, carry: string | null, path: string, wrote: any, said: string }} o
+ * @param {{ now: boolean, carry: string | null, sideModel: string | null, path: string, wrote: any, said: string }} o
  * @returns {Promise<{ lines: string[], json: any } | null>}
  */
-async function runningSwitch(client, chat, { now, carry, path, wrote, said }) {
+async function runningSwitch(client, chat, { now, carry, sideModel, path, wrote, said }) {
   const at = `/sessions/${encodeURIComponent(chat)}/switch`;
   const sw = (wrote && "switch" in wrote ? wrote.switch : (await client.get(at))?.switch) || null;
   const p = sw?.pending || null;
@@ -163,12 +169,12 @@ async function runningSwitch(client, chat, { now, carry, path, wrote, said }) {
   const others = Object.keys(p.set).filter((k) => k !== path);
   if (others.length) throw new CliError(`${notNow} the change waiting also moves ${others.join(", ")}, which this command did not set: answer it on the chat's card, or put ${others.join(" and ")} back to what the turn runs on first.`, EXIT.failed);
   /** @type {any} */
-  const answered = await client.post(at, { when: "step", id: p.id, ...(carry ? { carry } : {}) });
+  const answered = await client.post(at, { when: "step", id: p.id, ...(carry ? { carry } : {}), ...(sideModel ? { sideModel } : {}) });
   const q = answered?.switch?.pending || p;
   // A level alone keeps the turn's cache where its model takes one inside the conversation (core/effort-marks.js).
   const cache = q.kind === "effort" ? (q.cache === "keeps" ? ", its cache kept" : ", its cache written once more") : "";
   return {
-    lines: [moves ? `The running turn ends at its next step, and Filament starts the next turn on ${q.name}${q.carry ? `, carrying ${q.carry}` : ""}.` : `The running turn goes on on ${q.name} from its next step${cache}.`],
+    lines: [moves ? `The running turn ends at its next step, and Filament starts the next turn on ${q.name}${q.carry ? `, carrying ${q.carry}${q.sideModel ? ` written by ${q.sideModel}` : ""}` : ""}.` : `The running turn goes on on ${q.name} from its next step${cache}.`],
     json: { running: true, pending: q, answered: "step" },
   };
 }

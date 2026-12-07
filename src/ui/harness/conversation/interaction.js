@@ -285,8 +285,13 @@ export function inputBlock(turn, cb, { h: mk = h } = {}) {
  * @typedef {{ chosen?: string | null, picked?: boolean, model?: string | null, carry?: string | null, shown?: boolean,
  *   work?: AskWork, going?: Promise<unknown> }} AskKept  the way chosen and whether the person picked it, the side model and
  *   the form picked, More ways open; `work`, its Compact and send running; `going`, another answer on its way
- * @typedef {{ chosen?: string | null, picked?: boolean, weighing?: Promise<SwitchOptions | null>, going?: Promise<unknown> | true }} SwitchKept
- *   the form chosen and whether the person picked it, the forms' weighing, Switch and send on its way
+ * @typedef {{ chosen?: string | null, picked?: boolean, model?: string | null, weighing?: Promise<SwitchOptions | null>, going?: Promise<unknown> | true }} SwitchKept
+ */
+/**
+ * A switch's side model picker (the page's `writerPickerFor`): its chip, what it names, and held while an answer is on
+ * its way (`lock`, its reason; null lets it go), so the chip never names a model the answer did not send.
+ * @typedef {{ el: HTMLElement, set: (name: string) => void, lock?: (why: string | null) => void }} WriterPicker
+ *   the form chosen and whether the person picked it, the side model picked, the forms' weighing, Switch and send on its way
  * @typedef {{ plan?: { depth?: string }, banner?: BannerKept, ask?: AskKept, switch?: SwitchKept }} CardKept
  */
 
@@ -381,14 +386,16 @@ export function errorBanner(message, cb = {}) {
  * (`context.carry`); `window`/`usable` the new side's window and line; `own` what that agent's own prompt and tools
  * take, where a turn measured it. `handoff`: what the model that answered last can write first — Filament's summary by
  * the loop's model (`summary`), or written by a coding agent in its session (`self`) —, by whom, and its cache's clock;
- * `side`: what the side model can write first, Filament's summary of its copy (`side`, the owner's of 11-27).
+ * `side`: what the side model can write first, Filament's summary of its copy (`side`, the owner's of 11-27); `fold`:
+ * into the loop, the instant fold Filament can make of its copy first, what it leaves and how many turns it folds.
  * `loop`: the new side is a model Filament calls, which reads the copy as composed (`held` its weight), so the card
  * offers Send as it is and the handoff, `suggested` naming one ("send", "handoff"); `fromAgent` where a coding agent
  * answered last.
  * @typedef {{ way: "summary" | "self" | "side", by: string, cache: { state: "warm" | "cold" | "none", idleMs: number, ttlMs: number, leftMs: number } | null }} Handoff
  * @typedef {{ from: { upstream: string, name: string, model: string | null }, to: { upstream: string, name: string, model: string | null },
  *   account: boolean, sameModel: boolean, resumes?: boolean, compacted: boolean, suggested: string, session: string,
- *   window: number | null, usable: number | null, own: number | null, handoff?: Handoff | null, side?: Handoff | null, loop?: boolean,
+ *   window: number | null, usable: number | null, own: number | null, handoff?: Handoff | null, side?: Handoff | null,
+ *   fold?: { after: number, turns: number } | null, loop?: boolean,
  *   fromAgent?: boolean, answeredBefore?: boolean, held?: number | null }} SwitchAsk
  */
 
@@ -1067,7 +1074,8 @@ export function carryChoices(pv, ask) {
  * Where the model that answered last can write a summary first (`handoff`; the owner's of 11-08), it is listed after
  * the forms, chosen first where no form fits; the side model's (`side`; the owner's of 11-27) after it, chosen first
  * there where no handoff is listed. Into a model Filament calls (`loop`) there is no form to choose: Send as it is, the
- * copy as composed with what it weighs, and the handoffs — the one the server suggests chosen first.
+ * copy as composed with what it weighs, the handoffs — the one the server suggests chosen first — and the instant fold
+ * (`fold`, the owner's of 12-07), with no model call.
  * @param {any} pv  the session's compose preview @param {SwitchAsk} q
  * @returns {SwitchOptions}
  */
@@ -1090,6 +1098,7 @@ export function switchChoices(pv, q) {
         },
         ...(q.handoff ? [handoffChoice(q, !!handoff)] : []),
         ...(q.side ? [sideChoice(q, side)] : []),
+        ...(q.fold ? [foldChoice(q)] : []),
       ],
       suggest: "send",
     };
@@ -1153,6 +1162,60 @@ function sideChoice(q, first) {
 }
 
 /**
+ * The instant fold as a switch into Filament's loop lists it (the owner's of 12-07: on the switch's card "the instant
+ * fold should be available same as" on the compaction card): Filament folds its copy first, every tool call to one
+ * line, with no model call, and the model switched to starts from it.
+ * @param {SwitchAsk} q
+ * @returns {SwitchChoice}
+ */
+function foldChoice(q) {
+  const f = /** @type {{ after: number, turns: number }} */ (q.fold);
+  return {
+    id: "fold",
+    label: "Instant fold first",
+    sub: `≈${fmt.n(f.after)} tokens after · your words and the answers stay, each tool call one line · no model call`,
+    recommended: false,
+    disabled: false,
+    title: `Filament folds its copy, ${f.turns === 1 ? "1 turn" : `${f.turns} turns`} to your words, one line per tool call and the reply; then the message goes`,
+  };
+}
+
+/** Why a switch card's side model picker is held: the answer it named is on its way. */
+const ON_ITS_WAY = "Your answer is on its way: the side model it names goes with it";
+
+/**
+ * A switch's ways with the side model picked on its card for this once (the owner's of 12-07: the card's side model
+ * picker, as the compaction card has it): the side summary's row names that model.
+ * @param {SwitchChoice[]} ways @param {SwitchAsk} q @param {string | null | undefined} pick
+ * @returns {SwitchChoice[]}
+ */
+export function withSidePick(ways, q, pick) {
+  if (!pick) return ways;
+  const by = prettyModel(pick);
+  return ways.map((o) => (o.id === "side"
+    ? { ...o, label: `Summary by ${by} first`, sub: `the side model picked here reads Filament's copy · ${toNamed(q)} starts from the summary`, title: `${by}, the side model picked here, writes Filament's summary of its copy; then the message goes` }
+    : o));
+}
+
+/**
+ * The side model row of a switch's card, for this switch only: the picker, and the way it writes for. Shown while the
+ * side model's summary is listed; a pick names that row's writer (`withSidePick`), and nothing is saved to the chat.
+ * @param {WriterPicker | null} picker
+ */
+function sidePickRow(picker) {
+  const forWay = h("span", { class: "ix-ask-hint" });
+  const el = h("div", { class: "ix-ask-once hidden", title: "For this switch only: nothing is saved to the chat's settings" },
+    h("div", { class: "ix-ask-head" }, h("span", { class: "ix-ask-lead" }, "For this switch only"), h("span", { class: "ix-ask-hint" }, "nothing is saved to the chat's settings")),
+    h("label", { class: "ix-ask-field" }, "Side model", picker ? picker.el : null, forWay));
+  /** Shown where the side's row is listed, naming it. @param {SwitchChoice | undefined} side */
+  const show = (side) => {
+    el.classList.toggle("hidden", !picker || !side);
+    forWay.textContent = side ? `for “${side.label}”` : "";
+  };
+  return { el, show };
+}
+
+/**
  * The handoff as a switch's card lists it (the owner's of 11-08): the model that answered last writes a summary of the
  * chat first — from its cache while it is warm —, and the side switched to starts from it.
  * @param {SwitchAsk} q @param {boolean} first
@@ -1181,15 +1244,30 @@ function handoffChoice(q, first) {
  * chosen, and Dismiss — the message goes back to the box, with its files (the page's `onTakeBack`). Switch and send is
  * held until the forms are weighed, reading "Weighing…" meanwhile: the server suggests Whole on an account switch
  * without weighing it, and only the weighing says whether it fits the new window (the hunt of 11-09) — where the
- * weighing fails, the server's stands.
+ * weighing fails, the server's stands. Where the side model's summary is listed, the side model that writes it for this
+ * switch only (`writerPicker`, the owner's of 12-07), sent with the answer: nothing is written to the chat.
  * @param {string} message @param {Ask} ask
- * @param {{ options?: () => Promise<SwitchOptions | null>, onSwitch?: (form: string) => unknown, onDismiss?: () => void, kept?: SwitchKept }} [cb]
+ * @param {{ options?: () => Promise<SwitchOptions | null>, onSwitch?: (form: string, o: { sideModel: string | null }) => unknown, onDismiss?: () => void,
+ *   writerPicker?: (onPick: (name: string) => void) => WriterPicker | null, kept?: SwitchKept }} [cb]
  *   an answer that is false, or resolves false or to the words of why it could not go, gives the card back; `kept`, the
- *   form picked, the forms' weighing and an answer on its way, kept on the turn (`CardKept`): a card drawn again weighs
- *   nothing again, nor sends twice
+ *   form picked, the side model picked, the forms' weighing and an answer on its way, kept on the turn (`CardKept`): a
+ *   card drawn again weighs nothing again, nor sends twice
  */
 export function switchCard(message, ask, cb = {}) {
   const kept = cb.kept || {};
+  const q = /** @type {SwitchAsk} */ (ask.switch);
+  /** The side model picked here, for this switch only. */
+  const picker = cb.writerPicker
+    ? cb.writerPicker((name) => {
+        if (!name || name === kept.model || spent) return;
+        kept.model = name;
+        paint();
+      })
+    : null;
+  // The chip names who writes from the start: the model picked, else the chat's side model (the review of 12-07: it
+  // read "Choose a model" while a side model stood).
+  if (picker) picker.set(kept.model || q?.side?.by || "");
+  const sideRow = sidePickRow(picker);
   /** Until the forms are weighed, the one the server suggests. @type {string | null} */
   let chosen = (kept.picked && kept.chosen) || ask.switch?.suggested || null;
   let spent = false;
@@ -1205,6 +1283,7 @@ export function switchCard(message, ask, cb = {}) {
     if (went !== false && typeof went !== "string") return;
     spent = false;
     delete kept.going;
+    picker?.lock?.(null);
     go.disabled = !weighed || !cb.onSwitch;
     if (dismiss) dismiss.disabled = false;
     note.textContent = typeof went === "string" ? went : "";
@@ -1222,8 +1301,9 @@ export function switchCard(message, ask, cb = {}) {
     spent = true;
     go.disabled = true;
     if (dismiss) dismiss.disabled = true;
+    picker?.lock?.(ON_ITS_WAY);
     note.classList.add("hidden");
-    const went = cb.onSwitch?.(chosen);
+    const went = cb.onSwitch?.(chosen, { sideModel: chosen === "side" ? kept.model ?? null : null });
     kept.going = went instanceof Promise ? went : true;
     follow(went);
   } }, weighed ? "Switch and send" : "Weighing…");
@@ -1234,7 +1314,9 @@ export function switchCard(message, ask, cb = {}) {
   const dismiss = cb.onDismiss ? h("button", { class: "ghost sm", type: "button", title: "Close the card: your message goes back to the box", onclick: () => { if (!spent) cb.onDismiss?.(); } }, "Dismiss") : null;
   const waysEl = choiceGroup({ class: "ix-choices ix-ask-ways", "aria-label": "What the new session carries" });
   const paint = () => {
-    drawChoices(waysEl, ways.map((o) => h("button", {
+    const shown = q ? withSidePick(ways, q, kept.model) : ways;
+    sideRow.show(shown.find((o) => o.id === "side"));
+    drawChoices(waysEl, shown.map((o) => h("button", {
       class: `ix-choice${o.id === chosen ? " is-on" : ""}`,
       type: "button",
       role: "radio",
@@ -1273,6 +1355,7 @@ export function switchCard(message, ask, cb = {}) {
     spent = true;
     go.disabled = true;
     if (dismiss) dismiss.disabled = true;
+    picker?.lock?.(ON_ITS_WAY);
     follow(kept.going);
   }
   const facts = askFacts(ask);
@@ -1282,6 +1365,7 @@ export function switchCard(message, ask, cb = {}) {
     facts.length ? h("div", { class: "ix-ask-facts" }, ...facts.map((f) => h("span", { class: "ix-ask-fact" }, f))) : null,
     cb.options ? h("span", { class: "ix-ask-lead" }, ask.switch?.loop ? `How ${toNamed(ask.switch)} starts` : ask.switch?.resumes ? "The turns it missed go as" : "The new session carries the turns as") : null,
     cb.options ? waysEl : null,
+    cb.options ? sideRow.el : null,
     h("span", { class: "ix-error-acts" }, go, dismiss));
 }
 
@@ -1303,7 +1387,7 @@ export function switchCard(message, ask, cb = {}) {
  * carries, `cannot` why the turn said it could not follow it, `stays` why the turn's engine follows no such change
  * inside a turn, as it said at the turn's start (its next turn runs on it).
  * @typedef {{ id: number, kind: "effort" | "model" | "engine", changed: string[], cache: "keeps" | "rewrites" | "cold",
- *   account: boolean, name: string, to: RunsOnView, problem: string | null, follows: boolean | null, carry: string | null,
+ *   account: boolean, name: string, to: RunsOnView, problem: string | null, follows: boolean | null, carry: string | null, sideModel?: string | null,
  *   cannot: string | null, stays?: string | null }} PendingSwitchView
  */
 
@@ -1315,7 +1399,7 @@ export function switchCard(message, ask, cb = {}) {
  * `taken` while the turn Filament starts there runs, and `ending` while the page reads how that turn ended; `ended` once
  * the turn's end said it owes the move. What the person sends meanwhile waits for that turn (app.js `movingBetween`).
  * @typedef {{ on: (RunsOnView & { name: string }) | null, takes?: string[] | null, pending: PendingSwitchView | null,
- *   move: { name: string, carry: string | null, phase: "moving" | "owed" | "free" | "taken" | "ending", ended?: boolean } | null }} SwitchState
+ *   move: { name: string, carry: string | null, sideModel?: string | null, loop?: boolean, phase: "moving" | "owed" | "free" | "taken" | "ending", ended?: boolean } | null }} SwitchState
  */
 
 /**
@@ -1454,21 +1538,24 @@ export function switchWaitsWords(now, kind, to) {
 }
 
 /**
- * A carry as the card names it once chosen: a form by its name, a summary by who writes it, the copy as it stands.
- * @param {string | null} carry @param {SwitchWeightsView | null} w
+ * A carry as the card names it once chosen: a form by its name, a summary by who writes it (the side model picked on
+ * the card, `sideModel`, where one was), the copy as it stands, or into Filament's loop (`loop`) the copy folded first.
+ * @param {string | null} carry @param {SwitchWeightsView | null} w @param {{ sideModel?: string | null, loop?: boolean }} [o]
  */
-const carrySaid = (carry, w) => {
+const carrySaid = (carry, w, { sideModel = null, loop = false } = {}) => {
   if (!carry) return "";
   if (carry === "send") return "the chat as it stands";
+  if (carry === "fold" && loop) return "the chat folded first, with no model call";
   if (carry === "handoff") return w?.question?.handoff ? `a summary by ${writerNamed(w.question.handoff)}` : "a summary by the model that answered last";
-  if (carry === "side") return w?.question?.side ? `a summary by ${writerNamed(w.question.side)}` : "a summary by the side model";
+  if (carry === "side") return sideModel ? `a summary by ${prettyModel(sideModel)}` : w?.question?.side ? `a summary by ${writerNamed(w.question.side)}` : "a summary by the side model";
   return CARRY_WORDS.find((x) => x.id === carry)?.name || carry;
 };
 
 /**
- * What the card keeps between its draws for the change it asks about: the answer picked and the carry, whether the
+ * What the card keeps between its draws for the change it asks about: the answer picked, the carry and the side model
+ * picked for a summary by the side model, whether the
  * person picked them, an answer on its way, and whether a turn's answered card was opened to change the answer.
- * @typedef {{ when?: "step" | "next", carry?: string | null, picked?: boolean, carryPicked?: boolean, going?: Promise<unknown>, open?: boolean }} SwitchNowKept
+ * @typedef {{ when?: "step" | "next", carry?: string | null, model?: string | null, picked?: boolean, carryPicked?: boolean, going?: Promise<unknown>, open?: boolean }} SwitchNowKept
  */
 
 /**
@@ -1481,10 +1568,12 @@ const carrySaid = (carry, w) => {
  * unanswered change waits for the next turn, as From its next turn does. Answered, it says what will happen, with the
  * way to change the answer; a turn that could not follow it says why, with Try again; one whose engine follows no such
  * change inside a turn (`stays`) says so, asking nothing; a move under way says where the chat goes, and that what is
- * sent meanwhile waits for its turn. None while nothing waits.
+ * sent meanwhile waits for its turn. None while nothing waits. Where a move lists the side model's summary, the side
+ * model that writes it for this once (`writerPicker`, the owner's of 12-07) goes with the answer.
  * @param {SwitchState} sw
  * @param {{ weights?: () => Promise<SwitchWeightsView | null>, waits?: () => SwitchWaits | null,
- *   onAnswer?: (when: "step" | "next", carry: string | null) => unknown, kept?: SwitchNowKept }} [cb]
+ *   onAnswer?: (when: "step" | "next", carry: string | null, sideModel: string | null) => unknown,
+ *   writerPicker?: (onPick: (name: string) => void) => WriterPicker | null, kept?: SwitchNowKept }} [cb]
  *   `onAnswer`: an answer that is false, or resolves false or to the words of why it could not go, gives the card back
  *   with them; `kept`: what the card keeps for the change between its draws
  * @returns {HTMLElement | null}
@@ -1504,7 +1593,15 @@ export function switchNowCard(sw, cb = {}) {
   const formsEl = choiceGroup({ class: "ix-choices", "aria-label": "What the next turn carries" });
   const formsLead = h("span", { class: "ix-ask-lead" });
   const weighing = h("span", { class: "ix-ask-hint" }, "Weighing what each way carries…");
-  const carryEl = h("div", { class: "ix-ask-carry hidden" }, formsLead, formsEl, weighing);
+  const picker = cb.writerPicker
+    ? cb.writerPicker((name) => {
+        if (!name || name === kept.model || spent) return;
+        kept.model = name;
+        paint();
+      })
+    : null;
+  const sideRow = sidePickRow(picker);
+  const carryEl = h("div", { class: "ix-ask-carry hidden" }, formsLead, formsEl, weighing, sideRow.el);
   const facts = h("div", { class: "ix-ask-facts" });
   /** @type {HTMLButtonElement[]} */
   const answers = [];
@@ -1519,6 +1616,7 @@ export function switchNowCard(sw, cb = {}) {
   const back = (went) => {
     spent = false;
     for (const b of answers) b.disabled = false;
+    picker?.lock?.(null);
     note.textContent = typeof went === "string" ? went : "";
     note.classList.toggle("hidden", !note.textContent);
     paint();
@@ -1535,14 +1633,19 @@ export function switchNowCard(sw, cb = {}) {
       if (went === false || typeof went === "string") back(went);
       else if (held) back(null);
     });
-  /** An answer: each answer waits while it is on its way. @param {"step" | "next"} when @param {string | null} carry */
-  const answer = (when, carry) => {
+  /**
+   * An answer: each answer waits while it is on its way. `sideModel`: who writes a side summary, the model picked here
+   * unless the answer names its own (Try again sends the one that stands).
+   * @param {"step" | "next"} when @param {string | null} carry @param {string | null} [sideModel]
+   */
+  const answer = (when, carry, sideModel = carry === "side" ? kept.model ?? null : null) => {
     if (spent || !cb.onAnswer) return;
     spent = true;
     for (const b of answers) b.disabled = true;
+    picker?.lock?.(ON_ITS_WAY);
     note.classList.add("hidden");
     kept.open = false;
-    kept.going = Promise.resolve(cb.onAnswer(when, carry));
+    kept.going = Promise.resolve(cb.onAnswer(when, carry, carry === "side" ? sideModel : null));
     follow(kept.going, false);
   };
   /** The asked face: whether the card asks now — an unanswered change, or an answered one opened to change. */
@@ -1563,11 +1666,15 @@ export function switchNowCard(sw, cb = {}) {
     answer(whenNow(), whenNow() === "step" && engine ? carryNow() : null);
   });
   /** The way to change an answer given, or to try one the turn could not follow again. */
+  // The face that asks again opens on the answer that stands: its carry and the side model it named (the review of 12-07:
+  // answered from a shell or another page, Change and Try again sent the chat's side model in place of the one named).
   const change = button("ghost sm", "Change", "Answer again", () => {
+    if (!kept.carryPicked && p?.carry) Object.assign(kept, { carry: p.carry, carryPicked: true });
+    if (!kept.model && p?.sideModel) kept.model = p.sideModel;
     kept.open = true;
     paint();
   });
-  const again = button("ghost sm", "Try at its next step again", "The turn weighs it again at its next step: what kept it may be gone", () => answer("step", p?.carry ?? null));
+  const again = button("ghost sm", "Try at its next step again", "The turn weighs it again at its next step: what kept it may be gone", () => answer("step", p?.carry ?? null, p?.sideModel ?? null));
   const instead = button("ghost sm", "Wait for its next turn", "This turn finishes as it runs now; its next turn runs on the change", () => answer("next", null));
   const paintWaits = () => {
     const show = !!p && !move && !p.problem && !p.cannot && !p.stays && (asking() ? whenNow() === "step" : p.follows === true);
@@ -1576,14 +1683,16 @@ export function switchNowCard(sw, cb = {}) {
   };
   const paint = () => {
     const { from, to } = switchSides(sw, w);
+    // Into Filament's loop, where a fold is the copy folded first, not a form a coding agent's session carries.
+    const intoLoop = move ? !!move.loop : w?.question ? !!w.question.loop : !!p && !p.to?.agent;
     for (const b of [act, change, again, instead]) b.classList.add("hidden");
     waysEl.classList.add("hidden");
     carryEl.classList.add("hidden");
     if (move) {
       title.textContent = `Moving to ${to}`;
       msg.textContent = move.phase === "moving"
-        ? `This turn ends at this step, and Filament starts the next turn on ${to}${move.carry ? `, carrying ${carrySaid(move.carry, w)}` : ""}.`
-        : `This turn ended where you moved the chat. Filament starts the next turn on ${to}${move.carry === "handoff" || move.carry === "side" ? " once its summary is written" : ""}: what you send now waits for that turn.`;
+        ? `This turn ends at this step, and Filament starts the next turn on ${to}${move.carry ? `, carrying ${carrySaid(move.carry, w, { sideModel: move.sideModel, loop: intoLoop })}` : ""}.`
+        : `This turn ended where you moved the chat. Filament starts the next turn on ${to}${move.carry === "handoff" || move.carry === "side" ? " once its summary is written" : move.carry === "fold" && intoLoop ? " once its copy is folded" : ""}: what you send now waits for that turn.`;
     } else if (p && p.stays) {
       title.textContent = "It switches at the next turn";
       msg.textContent = `You changed ${switchedWhat(sw.on, p)}. ${p.stays.replace(/\.$/, "")}: your next message runs on it.`;
@@ -1619,8 +1728,12 @@ export function switchNowCard(sw, cb = {}) {
       if (carries) {
         const opts = moveChoices(w);
         const pick = carryNow();
+        const ways = w?.question ? withSidePick(opts?.ways || [], w.question, kept.model) : opts?.ways || [];
+        sideRow.show(ways.find((o) => o.id === "side"));
+        // The chip names who writes: the model picked, else the chat's side model, once the weighing names it.
+        picker?.set(kept.model || w?.question?.side?.by || "");
         formsLead.textContent = w?.question?.loop ? `How ${to} starts` : w?.question?.resumes ? "The turns it missed go as" : `${to}'s new session carries the chat as`;
-        drawChoices(formsEl, (opts?.ways || []).map((o) => h("button", {
+        drawChoices(formsEl, ways.map((o) => h("button", {
           class: `ix-choice${o.id === pick ? " is-on" : ""}`,
           type: "button",
           role: "radio",
@@ -1645,7 +1758,7 @@ export function switchNowCard(sw, cb = {}) {
     } else if (p && p.follows === true) {
       title.textContent = engine ? `Moving to ${to} at its next step` : "Switching at its next step";
       msg.textContent = engine
-        ? `This turn ends at its next step, and Filament starts the next turn on ${to}${p.carry ? `, carrying ${carrySaid(p.carry, w)}` : ""}.`
+        ? `This turn ends at its next step, and Filament starts the next turn on ${to}${p.carry ? `, carrying ${carrySaid(p.carry, w, { sideModel: p.sideModel, loop: intoLoop })}` : ""}.`
         : `You changed ${switchedWhat(sw.on, p)}: the turn follows from its next step.`;
       instead.classList.remove("hidden");
       change.classList.remove("hidden");

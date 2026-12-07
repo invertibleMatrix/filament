@@ -509,7 +509,8 @@ test("MT-20 names a mid-task fork out of reach where the agent's program declare
   const mt20 = CONTRACT.find((i) => i.id === "MT-20");
   assert.ok(mt20);
   const probe = midturnProbes(/** @type {any} */ ({}))["MT-20"];
-  const agy = traitsOf("antigravity-acp");
+  // agy 1.5.22's record: its program declares no session fork, which 1.5.23's does (probed 12-07).
+  const agy = traitsOf("antigravity-acp", "1.5.22");
   const said = [{ step: "mt-20", boundary: /** @type {const} */ ("prompt"), text: "Read the docs folder too." }];
   assert.deepEqual(judge(mt20, probe, said, { agent: "antigravity", record: agy }), {
     result: "not met",

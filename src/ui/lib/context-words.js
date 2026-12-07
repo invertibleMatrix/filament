@@ -6,35 +6,19 @@
 
 /** @typedef {{ readonly id: string, readonly name: string, readonly line: string }} Named */
 
-/** A count as a knob gives it: a whole number from 0, else the fallback. @param {unknown} v @param {number} d */
-const count = (v, d) => (v == null || v === "" || !Number.isFinite(Number(v)) ? d : Math.max(0, Math.round(Number(v))));
-
 /**
  * Compaction's methods (`context.compaction.method`): one summary, by the same model or a side model
- * (`context.compaction.writer`), or an instant fold. `verb` heads a sentence ("Folds at 85%"); `name` is the method's
- * own, its number left out (`methodName` puts it in).
+ * (`context.compaction.writer`), or an instant fold. `verb` heads a sentence ("Folds at 85%").
  */
 export const METHODS = Object.freeze([
   Object.freeze({ id: "summary", name: "One summary", verb: "Summarizes", line: "Every finished turn since the last summary becomes one summary." }),
-  Object.freeze({ id: "fold", name: "Instant fold", verb: "Folds", line: "Finished turns fold to your words, one line per tool call, and the reply; the newest keep their last three rounds whole. No model call." }),
+  Object.freeze({ id: "fold", name: "Instant fold", verb: "Folds", line: "Every finished turn folds to your words, one line per tool call, and the reply. No model call." }),
 ]);
 /** A method's words by id; any other value reads as the default's, one summary. @param {string | null | undefined} id */
 export const methodOf = (id) => METHODS.find((x) => x.id === id) || METHODS[0];
 
-/** What a method's number falls back on: the shipped `keepWhole`. */
-export const NAME_DEFAULTS = Object.freeze({ keepWhole: 1 });
-
-/**
- * A method's name with its number, from the session's knobs: "Instant fold, newest 1 whole"
- * (`context.compaction.keepWhole`), "One summary". A knob not given takes its default.
- * @param {string | null | undefined} id
- * @param {{ keepWhole?: number | null }} [knobs]
- */
-export function methodName(id, knobs = {}) {
-  const keep = count(knobs.keepWhole, NAME_DEFAULTS.keepWhole);
-  if (id === "fold") return keep ? `Instant fold, newest ${keep} whole` : "Instant fold";
-  return "One summary";
-}
+/** A method's name: "Instant fold", else "One summary". @param {string | null | undefined} id */
+export const methodName = (id) => (id === "fold" ? "Instant fold" : "One summary");
 
 /**
  * The ways a coding agent's session makes room (`context.compaction.agent`). `{agent}` in a name is the agent's own:
@@ -64,7 +48,7 @@ export const ROOM_WORDS = Object.freeze({
   "way:self": Object.freeze({ name: "{agent} writes the summary", line: "It summarizes from its warm session, read-only, then starts fresh from the summary.", main: false }),
   same: Object.freeze({ name: "Same model", line: "The chat's own model writes one summary of everything, from its warm cache while it lasts.", main: true }),
   side: Object.freeze({ name: "Side model", line: "A side model writes one summary of everything; turns too big for it whole go with their tool calls folded.", main: true }),
-  fold: Object.freeze({ name: "Instant fold", line: "Your words and the answers stay; each tool call becomes one line, the newest turn's last three rounds kept whole. No summary, no model call.", main: true }),
+  fold: Object.freeze({ name: "Instant fold", line: "Your words and the answers stay; every tool call becomes one line, the newest turn's too. No summary, no model call.", main: true }),
 });
 
 /**
@@ -114,7 +98,7 @@ export const CARRY_WORDS = Object.freeze([
 /** The forms a finished turn takes (app/sessions/shapes.js), in SHAPE_RANK's order: `rounds` a fold's mark alone gives. @type {readonly Named[]} */
 export const FORMS = Object.freeze([
   Object.freeze({ id: "raw", name: "Whole", line: "the whole turn goes to the model exactly as it happened" }),
-  Object.freeze({ id: "rounds", name: "Partly folded", line: "a fold kept it: the earlier rounds become one line per tool call, the last three go exactly as they happened" }),
+  Object.freeze({ id: "rounds", name: "Partly folded", line: "an older fold kept it: the earlier rounds become one line per tool call, the last three go exactly as they happened" }),
   Object.freeze({ id: "fold", name: "Folded", line: "your message and the answer stay; the work between becomes one line per tool call" }),
 ]);
 

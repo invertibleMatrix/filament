@@ -907,6 +907,66 @@ describe("the card a switch asks with", () => {
     assert.deepEqual(did, ["handoff", "send"], "before its ways come, the server's suggestion: Send as it is");
   });
 
+  // (fails before: yes — the owner's of 12-07: a switch's card had no instant fold, nor the side model picker the
+  // compaction card has: "in that card the instant fold should be available same as this one and also the side model
+  // picker should be available")
+  test("a switch into the loop lists the instant fold after the summaries; the side model picked on the card names the side's summary and goes with its answer", async () => {
+    const LOOP = Object.freeze({
+      from: { upstream: "anthropic", name: "claude-opus-5-5", model: "claude-opus-5-5" }, to: { upstream: "agent-loop", name: "sonnet", model: "sonnet" },
+      account: false, sameModel: false, resumes: false, loop: true, compacted: false, suggested: "send", session: "words",
+      window: 200_000, usable: 170_000, own: null, held: 42_000,
+      handoff: { way: "summary", by: "claude-opus-5-5", cache: null }, side: { way: "side", by: "glm-flash", cache: null }, fold: { after: 9_000, turns: 3 },
+    });
+    const loop = switchChoices(null, /** @type {any} */ (LOOP));
+    assert.deepEqual(rowsOf(loop).at(-1), ["fold", "Instant fold first", "≈9,000 tokens after · your words and the answers stay, each tool call one line · no model call", false]);
+    assert.equal(loop.ways.at(-1)?.title, "Filament folds its copy, 3 turns to your words, one line per tool call and the reply; then the message goes");
+    assert.deepEqual(switchChoices(null, /** @type {any} */ ({ ...LOOP, fold: null })).ways.map((w) => w.id), ["send", "handoff", "side"], "none where a fold frees nothing");
+    // An agent's card: its Folded form is the fold, and nothing more is listed.
+    assert.ok(!switchChoices(SWEEP, /** @type {any} */ ({ ...SWITCH, fold: { after: 1, turns: 1 } })).ways.some((w) => w.label === "Instant fold first"));
+
+    /** @type {any[]} */
+    const did = [];
+    const { p, make } = pickerOf();
+    /** @type {any} */
+    const kept = {};
+    const ask = /** @type {any} */ (askOf({ switchQuestion: LOOP }, null));
+    const el = /** @type {any} */ (switchCard("q", ask, { options: async () => switchChoices(null, ask.switch), onSwitch: (form, o) => did.push([form, o.sideModel]), writerPicker: make, kept }));
+    await tick();
+    const names = () => el.querySelectorAll(".ix-choice").map((/** @type {any} */ r) => r.querySelector("b").textContent);
+    assert.deepEqual(names(), ["Send as it is", "Summary by Claude Opus 5.5 first", "Summary by GLM Flash first", "Instant fold first"]);
+    const once = el.querySelector(".ix-ask-once");
+    assert.equal(once.classList.contains("hidden"), false, "the side model's row stands while its summary is listed");
+    assert.match(once.textContent, /For this switch only.*nothing is saved to the chat's settings.*Side model.*for “Summary by GLM Flash first”/);
+    // (fails before: yes — the review of 12-07: the chip read "Choose a model" while the chat's side model stood)
+    assert.deepEqual(p.set, ["glm-flash"], "the chip names who writes from the start");
+    p.pick("zai/glm-5.3");
+    assert.equal(names()[2], "Summary by GLM-5.3 first", "the pick names the side's summary");
+    assert.equal(kept.model, "zai/glm-5.3", "kept for a card drawn again");
+    el.querySelectorAll(".ix-choice")[2].dispatch("click");
+    answers(el)[0].dispatch("click");
+    assert.deepEqual(did, [["side", "zai/glm-5.3"]]);
+    // Drawn again from what its turn keeps: the pick stands on the picker.
+    switchCard("q", ask, { options: async () => switchChoices(null, ask.switch), onSwitch: () => {}, writerPicker: make, kept: { model: "zai/glm-5.3" } });
+    assert.deepEqual(p.set, ["glm-flash", "zai/glm-5.3"]);
+    // The fold picked goes with no side model; with no side's summary listed, no picker either.
+    const fold = /** @type {any} */ (switchCard("q", ask, { options: async () => switchChoices(null, { ...ask.switch, side: null }), onSwitch: (form, o) => did.push([form, o.sideModel]), writerPicker: make, kept: {} }));
+    await tick();
+    assert.equal(fold.querySelector(".ix-ask-once").classList.contains("hidden"), true);
+    fold.querySelectorAll(".ix-choice").at(-1).dispatch("click");
+    answers(fold)[0].dispatch("click");
+    assert.deepEqual(did.at(-1), ["fold", null]);
+  });
+
+  // (fails before: yes — the owner's of 12-07: a switch's card made room by a summary alone, by the chat's side model)
+  test("a switch's way first, as the page asks the server for it: the fold with no writer, the side model picked for this once", () => {
+    const { switchRoom } = lift(["switchRoom"], {});
+    assert.deepEqual(switchRoom({ way: "fold" }), { method: "fold" });
+    assert.deepEqual(switchRoom({ way: "side", by: "glm-flash", cache: null }, "zai/glm-5.3"), { method: "summary", once: { writer: "model", model: "zai/glm-5.3" } });
+    assert.deepEqual(switchRoom({ way: "side", by: "glm-flash", cache: null }), { method: "summary", once: { writer: "model" } }, "none picked: the chat's side model");
+    assert.deepEqual(switchRoom({ way: "summary", by: "opus", cache: null }, "zai/glm-5.3"), { method: "summary", once: { writer: "session" }, by: "last" }, "a pick names the side's writer alone");
+    assert.deepEqual(switchRoom({ way: "self", by: "Claude Code", cache: null }), { way: "self", by: "last" });
+  });
+
   // (fails before: yes — the review of a2e843221: a failed turn's Retry the page could not send, its chat's turn still
   // running, spent the banner: Retry disabled for good)
   test("a failure's Retry the page could not send leaves the banner's Retry; one that went spends it", () => {
@@ -1030,14 +1090,14 @@ describe("the card a switch asks with", () => {
 
   test("the page draws it on a switch's stopped turn, weighs its forms by the session's one preview, and sends the words again with the form chosen", () => {
     const timeline = readFileSync("src/ui/harness/conversation/timeline.js", "utf8");
-    assert.match(timeline, /const askShim = \(c, turn, ask, failed, dismiss\) => \{\s+const notNow = [^\n]+\n\s+const kept = keptOf\(turn\);\n\s+return ask\.kind === "switched" \? switchCard\(turn\.error, ask, \{\s+options: cb\.switchOptions \? \(\) => cb\.switchOptions\?\.\(c, ask\) \?\? Promise\.resolve\(null\) : undefined,\s+onSwitch: cb\.onSwitch \? \(form\) => cb\.onSwitch\?\.\(c, turn, form, ask\) : undefined,/);
+    assert.match(timeline, /const askShim = \(c, turn, ask, failed, dismiss\) => \{\s+const notNow = [^\n]+\n\s+const kept = keptOf\(turn\);\n\s+return ask\.kind === "switched" \? switchCard\(turn\.error, ask, \{\s+options: cb\.switchOptions \? \(\) => cb\.switchOptions\?\.\(c, ask\) \?\? Promise\.resolve\(null\) : undefined,\s+onSwitch: cb\.onSwitch \? \(form, o\) => cb\.onSwitch\?\.\(c, turn, form, ask, o\) : undefined,\s+writerPicker: cb\.writerPicker,/);
     assert.match(timeline, /onCompact: cb\.onCompact \? \(choice, once, carry\) => cb\.onCompact\?\.\(c, turn, choice, once, ask\.kind === "lost" \? carry \?\? null : ask\.carry \?\? null\) : undefined,/);
     const app = readFileSync("src/ui/harness/app.js", "utf8");
-    assert.match(app, /onSwitch: \(chat, turn, form, ask\) => \{\s+if \(turnRunsIn\(chat\)\) return false;\s+if \(form === "handoff" && ask\?\.switch\?\.handoff\) return handoffAndSend\(chat, turn, ask\.switch\.handoff\);\s+if \(form === "side" && ask\?\.switch\?\.side\) return handoffAndSend\(chat, turn, ask\.switch\.side\);\s+if \(form === "send"\) return sendAsked\(chat, turn, \{ sendAsIs: true \}\);\s+return sendAsked\(chat, turn, \{ carry: form \}\);/);
+    assert.match(app, /onSwitch: \(chat, turn, form, ask, o\) => \{\s+if \(turnRunsIn\(chat\)\) return false;\s+if \(form === "handoff" && ask\?\.switch\?\.handoff\) return roomAndSend\(chat, turn, switchRoom\(ask\.switch\.handoff\)\);\s+if \(form === "side" && ask\?\.switch\?\.side\) return roomAndSend\(chat, turn, switchRoom\(ask\.switch\.side, o\?\.sideModel \?\? null\)\);\s+if \(form === "fold" && ask\?\.switch\?\.loop && ask\.switch\.fold\) return roomAndSend\(chat, turn, switchRoom\(\{ way: "fold" \}\)\);\s+if \(form === "send"\) return sendAsked\(chat, turn, \{ sendAsIs: true \}\);\s+return sendAsked\(chat, turn, \{ carry: form \}\);/);
     assert.match(app, /switchOptions: async \(chat, ask\) => \{\s+const s = ask\.switch;\s+if \(sessionChat\(\) !== chat \|\| !chat\.chainId \|\| ask\.kind !== "switched" \|\| !s\) return null;\s+if \(s\.loop\) return switchChoices\(null, s\);\s+return composePreview\(\)\.then\(\(pv\) => switchChoices\(pv, s\)/, "its forms, apart from the card's ways");
     // The handoff: the compaction as the model that answered last — or by the side model, on Filament's copy (the owner's
     // of 11-27) —, then the message past the card.
-    assert.match(app, /async function handoffAndSend\(chat, turn, handoff\) \{[^]*?made = handoff\.way === "side"\s+\? await compactNow\(chat, \{ method: "summary", once: \{ writer: "model" \}, sending: true \}\)\s+: await compactNow\(chat, \{ \.\.\.\(handoff\.way === "summary" \? \{ method: "summary", once: \{ writer: "session" \} \} : \{ way: handoff\.way \}\), by: "last", sending: true \}\);[^]*?return await sendAsked\(chat, turn, \{ sendAsIs: true \}\);/);
+    assert.match(app, /async function roomAndSend\(chat, turn, room\) \{[^]*?made = await compactNow\(chat, \{ \.\.\.room, sending: true \}\);[^]*?return await sendAsked\(chat, turn, \{ sendAsIs: true \}\);/);
     assert.match(app, /\.\.\.\(onceTurnEnds \? \{ onceTurnEnds: true \} : \{\}\), \.\.\.\(by \? \{ by \} : \{\}\), \.\.\.\(sending \? \{ sending: true \} : \{\}\) \} \}\);/, "the compaction asks the server as the model that answered last, its message to follow");
     assert.match(app, /overrules = \[\], carry = null, replaces = null, chat: away = null, goes = null, went = null, boxed = false, ours = false, fresh = false, via = null, brief = null, continues = null, why = noRefusal\(\) \} = \{\}\) \{/);
     assert.match(app, /overrules: overrulesSent\(overrules\),\s+carry,/);
@@ -1054,7 +1114,7 @@ describe("the card a switch asks with", () => {
     const sends = [];
     const written = { compaction: {}, boundary: { id: 9, afterTurn: 4 } };
     const covered = Object.assign(new Error("nothing to compact: every completed turn is already under the summary of turns 1–4"), { status: 409, body: { error: "nothing to compact: every completed turn is already under the summary of turns 1–4", covered: true } });
-    const { handoffAndSend } = lift(["handoffAndSend", "compactNow", "compactAsk?", "roomMade?", "roomNotMade?", "compactingBetween?"], {
+    const { roomAndSend, switchRoom } = lift(["roomAndSend", "switchRoom", "compactNow", "compactAsk?", "roomMade?", "roomNotMade?", "compactingBetween?"], {
       state: { currentId: "c1" },
       chatOf: () => null,
       turnRunsIn: () => false,
@@ -1070,8 +1130,8 @@ describe("the card a switch asks with", () => {
     const chat = { id: "c1", chainId: "s-c1", turns: [] };
     const turn = {};
     const handoff = { way: "summary", by: "m-1", cache: null };
-    assert.equal(await handoffAndSend(chat, turn, handoff), "Another tab writes this session", "written, its send refused: the card comes back");
-    assert.equal(await handoffAndSend(chat, turn, handoff), true, "pressed again: the message goes on from the summary that stands");
+    assert.equal(await roomAndSend(chat, turn, switchRoom(handoff)), "Another tab writes this session", "written, its send refused: the card comes back");
+    assert.equal(await roomAndSend(chat, turn, switchRoom(handoff)), true, "pressed again: the message goes on from the summary that stands");
     assert.deepEqual(sends, [{ sendAsIs: true }, { sendAsIs: true }]);
     assert.deepEqual(asked.map((b) => b.by), ["last", "last"]);
   });

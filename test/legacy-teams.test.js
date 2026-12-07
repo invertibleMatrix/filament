@@ -10,7 +10,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { removeDirs } from "./helpers/wait.js";
-import { LEGACY_TEAM_TO_META, RETIRED_KNOBS, cardFromTeam, chatMove, legacyTeamAgent, plainKey, retiredOf } from "../src/core/legacy-teams.js";
+import { LEGACY_TEAM_TO_META, cardFromTeam, chatMove, legacyTeamAgent, plainKey } from "../src/core/legacy-teams.js";
+import { RETIRED_KNOBS, retiredOf } from "../src/core/retired-knobs.js";
 import { TEAMS_MOVED_FILE, keepTeamsBefore, moveTeamCards, moveTeamChats, movedTeams, tagFor, teamsNotice } from "../src/app/teams-moved.js";
 import { SHIPPED_CARDS, cardTag, createAgentCardStore } from "../src/services/agent-cards.js";
 import { createSavedFlows } from "../src/services/saved-flows.js";
@@ -44,7 +45,7 @@ describe("what a team key, a retired setting and a team-led chat are now", () =>
     assert.equal(retiredOf("subagents.pool"), null);
     assert.equal(retiredOf("engine.modes"), null, "a prefix is a whole part");
     // While a knob stands, its default is the one the hash counts once it goes: the hash never moves for its going.
-    for (const [path, was] of Object.entries(RETIRED_KNOBS)) if (KNOBS[path]) assert.deepEqual(KNOBS[path].default, was, path);
+    for (const [path, r] of Object.entries(RETIRED_KNOBS)) if (KNOBS[path]) assert.deepEqual(KNOBS[path].default, r.was, path);
   });
 
   const tags = (/** @type {string} */ key) => ({ builders: "orchestrator", bughunters: "bughunter", mine: "mine" })[key] ?? null;
@@ -142,6 +143,32 @@ describe("a team's fields as an orchestrator card", () => {
     assert.deepEqual(input.workers.byCard, {});
     assert.deepEqual(input.workers.ask, ["reviewer", "acme:security"]);
     assert.match(lost.join("\n"), /Hard's effort: a worker's row names a model, and it named none/);
+  });
+
+  // (fails before: yes — the review of 12-07: a word Teams kept as an effort that is no level went into the card, whose
+  // save refuses it whole, and the team was lost; a chat's rows took it too)
+  test("an effort that is no level is dropped alone, said, and the card a store takes", () => {
+    const { input, lost } = cardFromTeam(
+      {
+        name: "Odd",
+        leadModels: ["m-l", "m-k"],
+        leadEfforts: { "m-l": "turbo", "m-k": "high" },
+        models: ["m-w"],
+        efforts: { "m-w": "fast" },
+        members: [{ tag: "builder", name: "Fixer", model: "m-a", effort: "ludicrous" }],
+      },
+      { tag: "odd", lead: { goodFor: "x", thinks: "y" }, isWorker: () => true },
+    );
+    assert.deepEqual(input.efforts, { "m-k": "high" });
+    assert.deepEqual([input.workers.efforts, input.workers.byCard], [{}, { builder: [{ model: "m-a" }] }]);
+    assert.match(lost.join("\n"), /its lead's effort on m-l: no level Filament knows/);
+    assert.match(lost.join("\n"), /its workers' effort on m-w: no level Filament knows/);
+    assert.match(lost.join("\n"), /Fixer's effort `ludicrous`: no level Filament knows/);
+    const cards = createAgentCardStore({ dataDir: scratch() });
+    assert.equal(cards.create(input).tag, "odd");
+    const at = (/** @type {any} */ layer) => chatMove(layer, { kind: "harness", teamsOn: true, tagOf: () => "odd" });
+    assert.deepEqual(at({ engine: { mode: "team", team: "odd", teamWorkers: "glm-5", teamEffort: "warp" } }), { patch: { model: { meta: "odd" }, subagents: { pool: [{ model: "glm-5" }] } } });
+    assert.deepEqual(at({ engine: { mode: "team", team: "odd" }, subagents: { byTeam: { odd: { workers: [{ model: "a", effort: "nope" }] } } } }), { patch: { model: { meta: "odd" }, subagents: { pool: [{ model: "a" }] } } });
   });
 });
 
@@ -347,6 +374,22 @@ describe("a move cut halfway, and tags a card cannot take", () => {
     const cards = createAgentCardStore({ dataDir });
     moveTeamCards({ dataDir, cards });
     assert.deepEqual([cards.find("mine")?.models, cards.find("mine")?.efforts], [["m-set"], { "m-set": "high" }]);
+  });
+
+  // (fails before: yes — the review of 12-07: an effort that is no level beside a shipped team's models failed the
+  // card's update, and its models were lost with it)
+  test("a shipped team's models move onto its orchestrator with an effort that is no level dropped, said", () => {
+    const dataDir = scratch();
+    writeFileSync(join(dataDir, "teams.json"), JSON.stringify({ version: 2, teams: {}, shipped: { builders: { leadModels: ["m-lead"], leadEfforts: { "m-lead": "turbo" }, models: ["m-w"], efforts: { "m-w": "fast" } } } }));
+    writeFileSync(join(dataDir, "agents.json"), JSON.stringify({ version: 1, agents: {} }));
+    keepTeamsBefore({ dataDir, teamsOn: false });
+    const cards = createAgentCardStore({ dataDir });
+    const moved = moveTeamCards({ dataDir, cards });
+    const card = cards.find("orchestrator");
+    assert.deepEqual([card?.models, card?.efforts, card?.workers?.models, card?.workers?.efforts], [["m-lead"], {}, ["m-w"], {}]);
+    const said = JSON.stringify(moved);
+    assert.match(said, /its lead's effort on m-lead: no level Filament knows/);
+    assert.match(said, /its workers' effort on m-w: no level Filament knows/);
   });
 
   // (fails before: yes — the review of p8a: a shipped team's entry holding its shipped name and lead, from a file Teams

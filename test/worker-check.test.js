@@ -294,6 +294,78 @@ test("a red check goes back to the worker with its output, in Filament's words, 
   assert.deepEqual(t.registry.get(id)?.exchanges.map((x) => [x.delivery, x.bounce ?? 0]), [["back", 0], ["auto", 1]]);
 });
 
+// (fails before: yes — the review of 12-07: a red check went back to its worker only while the turn that launched it was
+// open, so a turn closed by a move to another engine, or a pause, took the first red run's report as the last; a stop of
+// the person's still ends it there)
+test("a red check goes back to its worker after its turn closed for a move or a pause, never after the person's stop", async () => {
+  for (const how of ["moved", "paused", "stopped"]) {
+    const dir = repo();
+    const t = agentOn(dir);
+    const first = deferred();
+    t.runs.push(async ({ host }) => {
+      await first.promise;
+      writeFileSync(join(host.workdir, "parse.js"), FIXED);
+      return { status: "done", report: "Fixed." };
+    }, fixes("Fixed for real."));
+    t.checks.push(() => ({ exit: 1, output: RED, stopped: false }), () => ({ exit: 0, output: "PASS", stopped: false }));
+    const id = await launch(t, CHECKED);
+    await until(() => t.posts.length === 1, "the worker to start");
+    t.door.close({ paused: how === "paused", stopped: how === "stopped" });
+    first.resolve();
+    await until(() => t.registry.get(id)?.status !== "running", `the worker to end (${how})`, { timeoutMs: 60_000 });
+    assert.equal(t.posts.length, how === "stopped" ? 1 : 2, `${how}: sent back ${how === "stopped" ? "never" : "once"}`);
+    assert.deepEqual(t.registry.get(id)?.exchanges.map((/** @type {any} */ x) => x.delivery), how === "stopped" ? ["auto"] : ["back", "auto"], how);
+  }
+});
+
+// (fails before: yes — the reviewer's read of the fix: a stop of the turn a pause's resume opened was that turn's alone,
+// and the worker its half before launched still went back to work, the person's Stop or not)
+test("a red check does not go back after the person stopped the turn its pause's resume opened", async () => {
+  const dir = repo();
+  const t = agentOn(dir);
+  const first = deferred();
+  t.runs.push(async ({ host }) => {
+    await first.promise;
+    writeFileSync(join(host.workdir, "parse.js"), FIXED);
+    return { status: "done", report: "Fixed." };
+  }, fixes("Fixed for real."));
+  t.checks.push(() => ({ exit: 1, output: RED, stopped: false }), () => ({ exit: 0, output: "PASS", stopped: false }));
+  const id = await launch(t, CHECKED);
+  await until(() => t.posts.length === 1, "the worker to start");
+  const soFar = t.door.close({ paused: true });
+  const resumed = t.registry.openTurn({ chainId: "c1", runId: "turn-2", cwd: dir, mode: null, model: "m-session", thinking: null, fork: null, before: soFar });
+  resumed.close({ stopped: true });
+  first.resolve();
+  await until(() => t.registry.get(id)?.status !== "running", "the worker to end", { timeoutMs: 60_000 });
+  assert.equal(t.posts.length, 1, "never sent back");
+});
+
+// (fails before: yes — the same review: after a pause it was never sent back; now it is, under the turn its resume
+// opened, which owes and hears its report)
+test("a red check's return after a pause runs under the turn its resume opened", async () => {
+  const dir = repo();
+  const t = agentOn(dir);
+  const first = deferred();
+  t.runs.push(async ({ host }) => {
+    await first.promise;
+    writeFileSync(join(host.workdir, "parse.js"), FIXED);
+    return { status: "done", report: "Fixed." };
+  }, fixes("Fixed for real."));
+  t.checks.push(() => ({ exit: 1, output: RED, stopped: false }), () => ({ exit: 0, output: "PASS", stopped: false }));
+  const id = await launch(t, CHECKED);
+  await until(() => t.posts.length === 1, "the worker to start");
+  const soFar = t.door.close({ paused: true });
+  assert.deepEqual(soFar.own, [id], "its resume owes the worker");
+  const resumed = t.registry.openTurn({ chainId: "c1", runId: "turn-2", cwd: dir, mode: null, model: "m-session", thinking: null, fork: null, before: soFar });
+  const owed = resumed.inbox.owed();
+  first.resolve();
+  await until(() => t.registry.get(id)?.status !== "running", "the worker to end", { timeoutMs: 60_000 });
+  assert.equal(t.posts.length, 2, "sent back once");
+  await owed;
+  assert.equal(resumed.inbox.take().filter((/** @type {any} */ d) => d.kind === "report").length, 1, "the resumed turn hears the report");
+  resumed.close();
+});
+
 // ---- case 18: red three times ---------------------------------------------------------------------------------------
 
 // (fails before: yes — the same; and an apply took any change, whatever Filament had seen of it)

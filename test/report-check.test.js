@@ -17,7 +17,7 @@ import { createGraphRunner } from "../src/app/agent/graph-runner.js";
 import { createSubagentRegistry } from "../src/app/agent/subagents.js";
 import { createAgentTools } from "../src/app/agent-tools.js";
 import { runAgentTurn } from "../src/app/agent/loop.js";
-import { bounceText } from "../src/app/agent/check.js";
+import { bounceText, checkWords, undoneText } from "../src/app/agent/check.js";
 import { cardRunsProblem, checkCommandsProblem } from "../src/app/agent/grants.js";
 import { REPORT_TOOL, TASKS_TOOL, CODER_TASKS_TOOL, SUBAGENT_OFF, loopToolArgs } from "../src/app/agent/tools.js";
 import { PROMPT_VERSION, TOOL_TEXT } from "../src/app/agent/prompt.js";
@@ -57,6 +57,20 @@ const merged = (graph, id) => /** @type {any} */ (tg.taskMerged(graph, id, FILES
 // ---- case 17: the shape ---------------------------------------------------------------------------------------------
 
 // (fails before: yes — checked was no field of the report: it was dropped unread)
+// (fails before: yes — the review of 12-07: an apply undone, or a check red after two returns, told the agent to follow up
+// with `worker`, a tool that went with Teams)
+test("an apply undone and a check red after its returns name the agent tool, the one its lead has", () => {
+  const run = (/** @type {number} */ exit) => ({ command: "npm test", exit, ms: 1000, output: exit ? "FAIL" : "ok", stopped: false });
+  const broke = { command: "npm test", after: run(1), before: run(0), own: false };
+  for (const back of [{ twice: /** @type {const} */ (true) }, { why: "its worktree is gone" }]) {
+    const text = undoneText("sa_00000001", { kind: "undone", runs: [broke], ruled: [], broke, back });
+    assert.match(text, /Follow it up with agent; apply it anyway with reason/, text);
+    assert.equal(/\bworker;/.test(text), false, text);
+  }
+  const red = checkWords({ ran: true, commands: ["npm test"], runs: [run(1)], bounces: 2, stopped: false });
+  assert.match(red, /Apply it only with a reason \(agent with apply_changes and reason\)/, red);
+});
+
 test("the report reads checked: one to five one-line commands, trimmed — anything else refuses the report in words; none, or an empty list, is no field", () => {
   assert.deepEqual(ok(tg.readReport(REPORT)).report, REPORT, "no checked: the report as before");
   assert.deepEqual(ok(tg.readReport({ ...REPORT, checked: [] })).report, REPORT, "an empty list names none");

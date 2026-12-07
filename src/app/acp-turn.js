@@ -86,7 +86,8 @@ import { createLaunchTurn } from "./agent-launch.js";
 import { BACKGROUND_COMMAND, COMMANDS_HELD_MS, attendCommands, commandsStillRun } from "./agent/commands.js";
 import { createLoopHooks, describeHook, hookContext, hookEvent, hookLabel, hookRefusal, hooksFor, postToolNote, preToolRefusal, preToolRepatch, preToolRewrite, preToolUncarried, preToolUnpatched, recordHookRuns, startSaidOf, startedMeta, turnEndSaid, withheldWords } from "./agent/hooks.js";
 import { CODEX_PATCH, callRewritten, claudeCall, filamentCalls, filamentResult, hooksSeeCall, patchRewritten } from "../core/plugin-hooks.js";
-import { CODER_CHECKLIST_TOOL, CODER_TASKS_TOOL, CODER_UNPLANNED_LINE, changesWhatFailed, keepsAgentsMachine, launchKey, plainSleepSeconds, SLEEP_REFUSAL, SLEEP_REFUSAL_REASON, SLEEP_REFUSE_SECONDS } from "./agent/tools.js";
+import { CODER_CHECKLIST_TOOL, CODER_TASKS_TOOL, CODER_UNPLANNED_LINE, changesWhatFailed, keepsAgentsMachine, launchKey, plainSleepSeconds, SLEEP_REFUSAL, SLEEP_REFUSAL_REASON, SLEEP_REFUSE_SECONDS, cardOffTools } from "./agent/tools.js";
+import { callsCardOff, cardOffWords } from "../core/tools-off.js";
 import { LATE_OBJECTION, objectedWords, objectionPictures } from "../core/refusal-words.js";
 import { FILAMENT, FILAMENT_HEAD, relayedWords, whoseStop } from "../core/relay-words.js";
 import { OPEN_BLOCK, RECALL_AFTER, WAITS_AGAIN, bodyWithDismiss, withDismiss } from "./agent/still-open.js";
@@ -1040,8 +1041,9 @@ export function createAcpTurn(deps) {
     // there too in a turn memory keeps no row of (`rowless`: one it leaves out for a reason of its own, or whose situate
     // or prepare failed) — while the session's switch (loop.tools.show_visual) is on.
     // A sub-agent goes without what its card switched off (HarnessV4_ShippedAgents_Plan SA2): Filament's tools it is
-    // handed, and the chat's MCP servers. Its own built-in tools are its agent's, and follow its level. An active
-    // orchestrator's `toolsOff` is enforced at call time in agent-tools.js so mid-chat switches never reopen the session.
+    // handed, and the chat's MCP servers; its own shell and web calls are refused as it asks to make them (`cardOffNow`,
+    // read at each call). An active orchestrator's `toolsOff` is enforced at each call the same way, never by the tools
+    // its session lists, so a switch of orchestrator mid-chat never reopens the session.
     const cardOff = new Set(host?.card?.toolsOff || []);
     const visuals = !!mem?.sit?.composed && !ownCall && (!!toolsTurn || (!!memChain && (!!host || !!mem?.rowless))) && mem?.sit?.settings?.loop?.tools?.show_visual !== false && !cardOff.has("visuals");
     // It makes artifacts (HarnessV4_Artifacts_Plan AF-D3) in a harness chat, as the loop's agent does — its own agent
@@ -1097,7 +1099,24 @@ export function createAcpTurn(deps) {
      * The words that refuse a call of the chat's MCP servers while the chat's orchestrator goes without MCP (its card's
      * `toolsOff`), else null: Filament's own server and the agent's own stay.
      */
-    const mcpOffWords = !host && activeMeta?.toolsOff?.includes("mcp") ? `Not run: ${activeMeta.name} goes without this tool; the developer switched it off on its card. Carry on without it.` : null;
+    const mcpOffWords = !host && activeMeta?.toolsOff?.includes("mcp") ? cardOffWords(activeMeta.name) : null;
+    /**
+     * What the card in force goes without of the loop's tools at each call, its shell and its web among them: a
+     * sub-agent's own card (`toolsOff`), else the chat's orchestrator as the chat names it now, as agent-tools.js reads it
+     * (server.js `metaToolsOff`): a switch of orchestrator mid-turn holds from the next call on every path. The agent's
+     * own calls that do one's work (`filamentCalls`: Bash and PowerShell the shell, WebFetch and WebSearch the web) are
+     * refused at its ask before them (`preCallOwn`), and Filament's hands and tools at their call (`toolsAt.cardOff`): its
+     * session keeps its tools, and its cache (the owner's of 12-07). A call its agent asks nobody about (Codex's hosted
+     * web search, the Cursor SDK's own web tools) reads only the card's words.
+     * @returns {import("../core/tools-off.js").CardOff | null}
+     */
+    const cardOffNow = () => {
+      const tag = host || ownCall ? null : sessionMetaOf(sessionMode({ config, archive: /** @type {any} */ (memory)?.archive || null, chain: memChain, sit: mem?.sit, header: null }).docNow());
+      const meta = tag ? deps.agentCards?.find(tag) || null : null;
+      const card = host ? host.card : meta?.meta ? meta : null;
+      const tools = cardOffTools(card?.toolsOff);
+      return tools.length ? { tools, words: cardOffWords(String(card?.name || "")) } : null;
+    };
     /**
      * The heads of the tool names of the chat's servers (`mcp__<name>__`) a hook before a call refuses while its
      * orchestrator goes without MCP: those the chat lists alone, never the agent's own (its config's, its program's
@@ -1240,6 +1259,11 @@ export function createAcpTurn(deps) {
       // one that comes another way.
       if (mcpOffWords && mcpOffHeads.some((h) => tool.startsWith(h)))
         return { text: mcpOffWords, why: `${activeMeta?.name}'s card, which switches MCP off`, how: /** @type {const} */ ("refused") };
+      // One of the agent's own that does the work of a tool the card goes without, its shell's or its web's: so too
+      // (`callsCardOff`: a patch Codex applies through its shell is judged as its edits).
+      const off = cardOffNow();
+      if (off && callsCardOff(off, filamentCalls(tool, input, workCwd, { shellPatches: !!steerNow?.shellPatches })))
+        return { text: off.words, why: "the card in force, which switches it off", how: /** @type {const} */ ("refused") };
       if (call && (objection || run.mailbox?.list((m) => m.kind === "veto").length)) {
         // The vetoes that wait as this hook comes are its own, before the wait below: the turn may reach its end meanwhile.
         const waiting = (run.mailbox?.list((m) => m.kind === "veto") || []).map((m) => m.id).filter((id) => !vetoesHooked.has(id));
@@ -1836,6 +1860,7 @@ export function createAcpTurn(deps) {
       // (acp/toolset.js), and the standing context asks it of every agent (`commitTrailer` above).
       ...(commitTrailer ? { trailer: true } : {}),
       ...(switchedOff.length ? { off: switchedOff } : {}),
+      cardOff: cardOffNow,
       ...(chatRedact ? { redact: chatRedact } : {}),
       model: String(body.model || ""),
       mcp: chatServers,
@@ -2787,6 +2812,10 @@ export function createAcpTurn(deps) {
     };
     const clearBgWait = () => {
       clearBgIdle();
+      if (bgLetGoTimer) {
+        clearTimeout(bgLetGoTimer);
+        bgLetGoTimer = null;
+      }
       if (bgWait) {
         bgWait = false;
         tasksWait = false;
@@ -2825,12 +2854,68 @@ export function createAcpTurn(deps) {
       for (const c of ownCalls.values()) if (!(c.round < cur)) return false;
       return true;
     };
+    /** What still runs of the agent's own background commands, as the record says it once its turn let go of them. */
+    const bgRunsOn = () => {
+      const bg = bgCalls();
+      if (bg.length === 1) return `${agentName}'s background command${bg[0].label ? ` “${bg[0].label}”` : ""} runs on`;
+      return `${agentName}'s ${bg.length} background commands run on`;
+    };
+    /**
+     * Words still on their way to the agent within the turn: the run's queued notes, the person's and Filament's, and
+     * those parked for its next hook or tool answer (`onTasksWait`). They go first: the turn ends only once it is idle.
+     */
+    const wordsOwed = () => wordsGoing > 0 || onTasksWait.size > 0 || (!handedBack && (run.mailbox?.list(owedNote) || []).length > 0);
+    /** Filament's reports going to the agent now (`pumpReports`), each until its prompt is sent: words on their way too. */
+    let wordsGoing = 0;
+    /**
+     * A note on its way to the agent within the turn (`deliver`): one the way in took, waiting to be taken, or words the
+     * way in takes now — not a command of the agent's own, held for the turn's end, nor one with pictures where the way
+     * in takes none, which goes as the next message, as every note does once the agent handed one back (`handedBack`).
+     * @param {import("../services/runs.js").SteerMessage} m
+     */
+    const owedNote = (m) => m.kind === "note" && heldNotes.get(m.id) !== m.text && (atAgent.has(m.id) || (takesNote(steerNow, m) && !(m.images?.length && !steerNow?.images)));
+    /** Whether the turn can let go of nothing now, nor wait idle: it ends or stops, asks the person, or its agent compacts. */
+    const bgBlocked = () => !!(runStatus || forced || stopCtl.signal.aborted || clientAbort.signal.aborted || openAsks > 0 || compacting);
+    /**
+     * The chat's turn ends with the agent's answer while only its own background commands run, as any agent's does (the
+     * owner's of 12-07: "it should be like any other agent like this claude code where i don't have to press any
+     * button"): where its bridge lets go of a prompt they hold (`release`, Antigravity's), the turn goes on to its end as
+     * after any, what it owes first — its sub-agents' reports among them (`owed`) —, and the command runs on in its session,
+     * what the agent says at its end coming as a turn of its own (acp/bridge.js `#letGoOf`). A sub-agent's run waits for
+     * its commands as for its others (`COMMANDS_HELD_MS`, from its first wait), then lets go the same way.
+     * @returns {boolean}  whether the turn let go
+     */
+    const letBgGo = () => {
+      const steer = steerNow;
+      if (!steer?.release || wordsOwed()) return false;
+      const why = `${agentName}'s turn ended with its answer while ${bgRunsOn()} in its session: what it says as ${bgCalls().length === 1 ? "it ends" : "they end"} comes as a turn of its own`;
+      if (!steer.release(why)) return false;
+      clearBgWait();
+      return true;
+    };
+    /**
+     * The let-go's next look while the turn waits idle on its agent's commands (`armBgIdle`), where its bridge lets go:
+     * a chat's turn looks again each `bgTaskIdleMs` — words on their way went, or were taken back —, a sub-agent's once
+     * its wait's bound comes (`COMMANDS_HELD_MS`), then the same way. Ended with the wait (`clearBgWait`).
+     * @type {ReturnType<typeof setTimeout> | null}
+     */
+    let bgLetGoTimer = null;
+    /** @param {number} ms */
+    const letGoLater = (ms) => {
+      bgLetGoTimer = setTimeout(() => {
+        bgLetGoTimer = null;
+        if (!bgWait) return;
+        if (bgBlocked() || !hasBgOnly() || !letBgGo()) letGoLater(bgTaskIdleMs);
+      }, ms);
+      bgLetGoTimer.unref?.();
+    };
     const armBgIdle = () => {
       clearBgIdle();
-      if (runStatus || forced || stopCtl.signal.aborted || clientAbort.signal.aborted || openAsks > 0 || compacting || tasksWait || !steerNow || !hasBgOnly()) return;
+      if (bgBlocked() || tasksWait || !steerNow || !hasBgOnly()) return;
       bgIdleTimer = setTimeout(() => {
         bgIdleTimer = null;
-        if (runStatus || forced || stopCtl.signal.aborted || clientAbort.signal.aborted || openAsks > 0 || compacting || tasksWait || !steerNow || !hasBgOnly()) return;
+        if (bgBlocked() || tasksWait || !steerNow || !hasBgOnly()) return;
+        if (chatTurn && letBgGo()) return;
         const why = bgWaitWhy();
         bgWait = true;
         tasksWait = true;
@@ -2839,6 +2924,10 @@ export function createAcpTurn(deps) {
         for (const m of run.mailbox?.list((x) => x.kind === "note") || []) due.add(m.id);
         letHeldGo();
         signalTasksWait();
+        if (steerNow.release && (chatTurn || host)) {
+          if (!chatTurn) tasksUntil ??= Date.now() + COMMANDS_HELD_MS;
+          letGoLater(chatTurn ? bgTaskIdleMs : Math.max(0, /** @type {number} */ (tasksUntil) - Date.now()));
+        }
       }, bgTaskIdleMs);
       bgIdleTimer.unref?.();
     };
@@ -5498,7 +5587,11 @@ export function createAcpTurn(deps) {
         // Queued at the agent, the reports are read where it took them, at its echo.
         const unplaced = steer.at === "queued" ? place(text, (after) => run.agent?.steered(text, [], !!after)) : () => true;
         // Filament's words, said as Filament's where they wait for the agent's next step (the nudge map of 11-10).
-        const took = await steer.send(text, text, [], "filament").catch(() => false);
+        wordsGoing++;
+        const took = await steer
+          .send(text, text, [], "filament")
+          .catch(() => false)
+          .finally(() => void wordsGoing--);
         if (!took) {
           unplaced();
           lt.unheard();
@@ -5576,7 +5669,8 @@ export function createAcpTurn(deps) {
       shellsHere = { session: chainId, agent: null };
       doorShut = () => {
         off?.();
-        lt.close();
+        // A stop of the person's, or a hang-up, ends what its workers would start anew for it (`stopped`).
+        lt.close({ stopped: stopCtl.signal.aborted || !!run.mailbox?.stopSignal?.aborted || clientAbort.signal.aborted });
         shellsHere = null;
         leaveShells();
       };

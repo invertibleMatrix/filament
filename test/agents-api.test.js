@@ -249,6 +249,16 @@ describe("/api/agents", () => {
         assert.equal((await pressCall("PUT", "/agents/p-part", { workers: null }, false)).status, 403, "its workers put back: back to the chat's list");
         assert.equal((await pressCall("PUT", "/agents/p-part", { meta: false, workers: null }, false)).status, 200, "a worker agent again");
         assert.equal((await pressCall("DELETE", "/agents/p-part", undefined, false)).status, 200);
+        // (fails before: yes — the review of 12-07: Bug Hunter, which only reads and ships its parallel workers' switch
+        // on, was let change files unpressed, its editing workers then starting with no card; and a copy of it, which
+        // runs none, asked a press)
+        assert.equal((await pressCall("PUT", "/agents/bughunter", { may: "edit" }, false)).status, 403, "let change files with its parallel workers on");
+        assert.equal((await pressCall("PUT", "/agents/bughunter", { may: "edit", workers: { parallelize: false } }, false)).status, 200, "its parallel workers off: no press");
+        assert.equal((await pressCall("PUT", "/agents/bughunter", { reset: true }, false)).status, 200, "back to reading: no press");
+        assert.equal((await pressCall("POST", "/agents", { tag: "p-hunt", name: "P Hunt", from: "bughunter" }, false)).status, 200, "a copy that only reads runs no parallel writers");
+        assert.equal((await pressCall("PUT", "/agents/p-hunt", { may: "edit" }, false)).status, 403);
+        assert.equal((await pressCall("PUT", "/agents/p-hunt", { may: "edit" }, true)).status, 200);
+        assert.equal((await pressCall("DELETE", "/agents/p-hunt", undefined, false)).status, 200);
       } finally {
         setPressKey(null);
       }
@@ -256,6 +266,7 @@ describe("/api/agents", () => {
       await call("PUT", "/subagents/ask", { tags: [] });
     } finally {
       await call("PUT", "/agents/orchestrator", { reset: true });
+      await call("PUT", "/agents/bughunter", { reset: true });
     }
   });
 });

@@ -53,7 +53,8 @@ description: Orchestrators in Filament, a chat or thread run as one that plans, 
   launches to reading (they need no worktree); it neither applies nor follows up a writer launched before. A card
   changed or deleted mid-turn keeps that turn reading.
 - **Run parallel file-editing workers** on: its editing workers start without the card that asks (Parallelize tasks);
-  a chat's own `subagents.parallelize` (the Agents tab, the card's **Always accept in this chat**) is over it.
+  a chat's own `subagents.parallelize` (the Agents tab, the card's **Always accept in this chat**) is over it. One that
+  only reads runs none, whatever the switch says: the switch rests until it may change files.
 - **Worker agents it may use**: the saved worker agents it may launch by itself with `saved_agent`: the chat's list
   (**Your agent may use**), none, or the ones named.
 - **Worker checks**: `check` on the `agent` tool, one to five commands run in a worker's copy as it reports; a red one
@@ -91,7 +92,7 @@ Library › **Agents** › **New orchestrator…** (beside **New agent…**; sav
 **Change one**: its **Edit**. A shipped one is changed in place, all but its tag; each part changed shows **Put
 back**, and **Put back all** (its **As it ships** row) puts all back. **Make a copy** opens the editor on one of your own; **Delete** takes one of
 yours away after a sheet asks. Widening what it may ask by itself, or turning its parallel workers on, is the person's
-press while the desktop app runs.
+press while the desktop app runs; so is letting one that only reads change files while its switch is on.
 
 **From a shell**: `filament library agents` lists the worker agents, then the orchestrators (what each may do, what it
 and its workers run on, whether its workers run side by side); `library agents show orchestrator` gives one whole.

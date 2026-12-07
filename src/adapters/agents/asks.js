@@ -71,10 +71,13 @@ import { unansweredText, unansweredWhy, waitedWords } from "../../core/card-wait
 /** Claude's adapter marks the field that takes the person's own words beside a question's choices with this key. */
 const OTHER_KEY = "_askUserQuestionCustomAnswer";
 /**
- * The end of that field's name, after its question's (`question_0` → `question_0_custom`): since 0.93.0 the adapter
- * marks the field for a JetBrains AIR client alone, so a form of Filament's is read by the field's place.
+ * The end of that field's name, after its question's, as each agent names it, and where the agent says its question:
+ * Claude's adapter `question_0` → `question_0_custom` (since 0.93.0 it marks the field for a JetBrains AIR client alone,
+ * so a form of Filament's is read by the field's place), its field's title a header and a lone question in the form's
+ * message; Antigravity `q1` → `q1_other`, unmarked, each question in its field's title and the form's message counting
+ * them ("The agent has 3 questions."), so the message asks no lone question of its own (`titleAsks`).
  */
-const OTHER_SUFFIX = "_custom";
+const OTHER_NAMINGS = Object.freeze([Object.freeze({ suffix: "_custom", titleAsks: false }), Object.freeze({ suffix: "_other", titleAsks: true })]);
 /** Claude's adapter carries an option's preview in its enum option's `_meta` under this key (claude-agent-acp 0.93.0). */
 const PREVIEW_KEY = "_claude/askUserQuestionOption";
 /** The longest title, question or choice kept, in characters. */
@@ -170,7 +173,12 @@ function previewsKept(questions) {
  * A question with nothing set: the readers fill what their agent gives.
  * @param {string} id @param {Partial<AskQuestion>} q @returns {AskQuestion}
  */
-const question = (id, q) => ({ id, header: "", prompt: "", choices: [], several: false, words: "", wants: "string", other: null, required: false, preset: [], presetWords: "", ...q });
+const question = (id, q) => {
+  /** @type {AskQuestion} */
+  const made = { id, header: "", prompt: "", choices: [], several: false, words: "", wants: "string", other: null, required: false, preset: [], presetWords: "", ...q };
+  // A header that only says its question again is none: Antigravity titles each field with its whole question.
+  return made.header === made.prompt ? { ...made, header: "" } : made;
+};
 
 /**
  * A form with nothing set but its kind and who asks.
@@ -258,20 +266,27 @@ export function fromElicitation(params, { agent = "" } = {}) {
     const m = f?._meta?.[OTHER_KEY];
     if (m?.isCustomAnswer && typeof m.questionId === "string" && m.questionId !== k && props[m.questionId]) others.set(m.questionId, k);
   }
-  // Unmarked (the owner's of 10-30: it was a step of its own after Next): a field of words alone named for a field
-  // beside it that has choices, `question_0_custom` beside `question_0`, as the adapter names them.
+  // Unmarked (the owner's of 10-30, and of 12-07 for Antigravity's: it was a step of its own after Next): a field of
+  // words alone named for a field beside it that has choices, `question_0_custom` beside `question_0`, as its agent
+  // names them (`OTHER_NAMINGS`). An Other is optional: a field the form requires is a question of its own (the
+  // review of 12-07: a server's required `region_other` beside `region` went unasked).
   const choosing = (/** @type {any} */ f) => enumChoices(f?.type === "array" ? f.items : f).length > 0;
+  /** The questions whose field's title asks them, by their Other's naming. @type {Set<string>} */
+  const titled = new Set();
   for (const [k, f] of Object.entries(props)) {
-    const of = k.endsWith(OTHER_SUFFIX) ? k.slice(0, -OTHER_SUFFIX.length) : "";
-    if (!of || others.has(of) || [...others.values()].includes(k) || f?.type !== "string" || choosing(f) || !choosing(props[of])) continue;
+    const naming = OTHER_NAMINGS.find((n) => k.endsWith(n.suffix));
+    const of = naming ? k.slice(0, -naming.suffix.length) : "";
+    if (!naming || !of || required.has(k) || others.has(of) || [...others.values()].includes(k) || f?.type !== "string" || choosing(f) || !choosing(props[of])) continue;
     others.set(of, k);
+    if (naming.titleAsks) titled.add(of);
   }
   const words = new Set(others.values());
   const asked = Object.keys(props).filter((k) => !words.has(k));
   /** @type {AskQuestion[]} */
   const questions = [];
   for (const k of asked) {
-    const q = fieldQuestion(k, props[k], required.has(k), asked.length === 1 ? title : "");
+    // The form's words stand for its only question, unless its agent says the question in the field's own title.
+    const q = fieldQuestion(k, props[k], required.has(k), asked.length === 1 && !titled.has(k) ? title : "");
     if (typeof q === "string") return q;
     const other = others.get(k);
     if (other) Object.assign(q, { other, words: q.words || "text" });

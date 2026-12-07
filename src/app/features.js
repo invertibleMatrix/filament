@@ -122,7 +122,7 @@ export function featureBoard({ cfg, records, archive = null, session = null }) {
       what: "The window kept in bounds: a session's turns go whole until its compaction line, then make room its own way; /autofit fits a session on command. A client's own compaction goes to its model — nothing rewrites a request between a client and its provider.",
       switch: { on: true, key: "(always on)", value: "Always on in a chat Filament runs · /compact and /autofit on command" },
       session: session
-        ? { on: true, state: `${methodName(eff?.context?.compaction?.method || "summary", { keepWhole: eff?.context?.compaction?.keepWhole })}${eff?.context?.compaction?.mode === "auto" ? " · makes room by itself" : ""}`, detail: `${comp.total || 0} compaction${comp.total === 1 ? "" : "s"}${comp.total ? ` (${Object.entries(comp.byKind || {}).map(([k, n]) => `${n} ${k}`).join(", ")})` : ""}` }
+        ? { on: true, state: `${methodName(eff?.context?.compaction?.method || "summary")}${eff?.context?.compaction?.mode === "auto" ? " · makes room by itself" : ""}`, detail: `${comp.total || 0} compaction${comp.total === 1 ? "" : "s"}${comp.total ? ` (${Object.entries(comp.byKind || {}).map(([k, n]) => `${n} ${k}`).join(", ")})` : ""}` }
         : null,
       count: counts
         ? { value: num(counts.compactions), what: `compaction summaries archived${chainCounts ? ` (${Object.entries(chainCounts.compactionsByKind).map(([k, n]) => `${n} ${k}`).join(", ") || "none"})` : ""}`, source: "archive" }

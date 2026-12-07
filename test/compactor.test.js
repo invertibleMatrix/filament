@@ -186,17 +186,19 @@ test("compose: marked turns render at their mark under Whole and are reported as
 
 // ---- the plan: every way weighed, nothing written -----------------------------------------------------------------
 
-test("plan: fold and summary weighed by composing each; keepWhole keeps the newest; the fold says what it leaves of the earlier turns", async () => {
+// (fails before: yes — the owner's of 12-07: "the instant fold should not keep last three turns as full. every tool call
+// should just be folded out"; the newest turn was kept whole)
+test("plan: fold and summary weighed by composing each; the fold folds every turn, the newest too; it says what it leaves of the earlier turns", async () => {
   const turns = turnsOf(5);
   const doc = settingsFor({});
   const r = rig({ turns });
   const p = await r.compactor.plan({ chain: CHAIN, doc, turns, compactions: [], sessionModel: "m", window: 20000, measure: measureFor(doc, 20000) });
   assert.equal(p.method, "summary", "the default method is one summary");
-  assert.deepEqual([p.keepWhole, p.instantTokens], [1, 20000]);
-  assert.equal(p.methods.fold.turns, 4, "turns 1–4: turn 5 kept whole");
+  assert.equal(p.instantTokens, 20000);
+  assert.equal(p.methods.fold.turns, 5, "turns 1–5: none kept whole");
   assert.ok(p.methods.fold.after < p.now && p.methods.fold.possible, `${p.methods.fold.after} of ${p.now}`);
   assert.equal(p.methods.fold.calls, 0);
-  const folded = await measureFor(doc, 20000)({ turns: turns.map((t) => (t.n < 5 ? { ...t, meta: { compacted: { shape: "fold", id: 0, at: 0 } } } : t)), compactions: [] });
+  const folded = await measureFor(doc, 20000)({ turns: turns.map((t) => ({ ...t, meta: { compacted: { shape: "fold", id: 0, at: 0 } } })), compactions: [] });
   assert.equal(p.methods.fold.earlier, folded.earlier, "what the fold leaves of the earlier turns, as the composer weighs them");
   assert.ok(p.methods.fold.earlier < p.methods.fold.after, "the earlier turns alone: no system prompt, no new message");
   assert.equal(p.methods.summary.headTurns, 5); assert.equal(p.methods.summary.model, "m", "no writer chosen: the session's model");
@@ -254,10 +256,10 @@ test("plan, the preview's figures: the line and the settings, the summary's size
 test("plan: a mark that renders no smaller than the turns already go frees nothing, and says so", async () => {
   // Turns of words alone: a fold of one is its own words.
   const turns = turnsOf(4).map((t) => ({ ...t, work: [] }));
-  const doc = settingsFor({ context: { compaction: { keepWhole: 2 } } });
+  const doc = settingsFor({});
   const r = rig({ turns });
   const p = await r.compactor.plan({ chain: CHAIN, doc, turns, compactions: [], sessionModel: "m", window: 20000, measure: measureFor(doc, 20000) });
-  assert.equal(p.methods.fold.turns, 2, "turns 1–2 would be marked…");
+  assert.equal(p.methods.fold.turns, 4, "turns 1–4 would be marked…");
   assert.equal(p.methods.fold.possible, false, "…but a turn of words alone folds to the same words");
   assert.match(p.methods.fold.why, /folding frees nothing/);
   const out = await runWith(r, { doc, turns, method: "fold" });
@@ -267,26 +269,27 @@ test("plan: a mark that renders no smaller than the turns already go frees nothi
 
 // ---- the local methods ----------------------------------------------------------------------------------------------
 
-test("run fold: the older turns marked fold in one row with no text; no model; the next request composes them folded", async () => {
+// (fails before: yes — the owner's of 12-07: the newest turn was kept whole, and a second fold found its last rounds)
+test("run fold: every turn marked fold in one row with no text, the newest too; no model; the next request composes them folded", async () => {
   const turns = turnsOf(4);
   const doc = settingsFor({});
   const r = rig({ turns });
   const before = (await measureFor(doc, 20000)({ turns, compactions: [] })).sent;
   const out = await runWith(r, { doc, turns, method: "fold", trigger: "line" });
   assert.equal(out.ok, true);
-  assert.deepEqual({ method: out.method, kind: out.kind, fromTurn: out.fromTurn, toTurn: out.toTurn, chars: out.chars, how: out.how }, { method: "fold", kind: "plain", fromTurn: 1, toTurn: 3, chars: 0, how: "local" });
+  assert.deepEqual({ method: out.method, kind: out.kind, fromTurn: out.fromTurn, toTurn: out.toTurn, chars: out.chars, how: out.how }, { method: "fold", kind: "plain", fromTurn: 1, toTurn: 4, chars: 0, how: "local" });
   assert.equal(r.calls.length, 0, "a fold calls no model");
   assert.deepEqual(r.rows.map((x) => ({ summaryText: x.summaryText, method: x.method, kind: x.kind })), [{ summaryText: null, method: "fold", kind: "plain" }]);
-  assert.deepEqual(turns.map((t) => compactedShapeOf(t)), ["fold", "fold", "fold", null], "the newest turn kept whole");
+  assert.deepEqual(turns.map((t) => compactedShapeOf(t)), ["fold", "fold", "fold", "fold"], "the newest turn folded too");
   const after = (await measureFor(doc, 20000)({ turns, compactions: [] })).sent;
   assert.ok(after < before / 2, `${before} → ${after}`);
   assert.equal(out.after, after, "the preview's figure is the composition's own");
-  assert.match(out.note, /turns 1–3 folded at the compaction line/);
+  assert.match(out.note, /turns 1–4 folded at the compaction line/);
   assert.equal(r.recorded[0][0], "compaction");
   // A second fold has nothing left to do.
   const again = await runWith(r, { doc, turns, method: "fold" });
   assert.deepEqual({ ok: again.ok, status: again.status }, { ok: false, status: 409 });
-  assert.match(again.error, /nothing left to fold: every older turn is folded or under the summary, and the newest turn has nothing to fold before its last 3 rounds/);
+  assert.match(again.error, /every turn is folded already/);
 });
 
 // ---- the summaries: who writes them, and how ------------------------------------------------------------------------
@@ -748,9 +751,9 @@ test("an agent's summary that fails, comes back empty or is stopped writes nothi
 // person tired of could only be stopped with the turn: the filament-agent plan's D6)
 test("a turn's summary gives way to fold: one that fails, comes back empty or is let go; let go without the fallback, or with nothing to fold, nothing is written", async () => {
   const doc = settingsFor({});
-  /** @param {(a: any) => Promise<string>} answer @param {any} [o] @param {any} [d] */
-  const runAt = async (answer, o = {}, d = doc) => {
-    const turns = turnsOf(3);
+  /** @param {(a: any) => Promise<string>} answer @param {any} [o] @param {any[]} [turns] */
+  const runAt = async (answer, o = {}, turns = turnsOf(3)) => {
+    const d = doc;
     const r = rig({ turns, answer });
     const out = /** @type {any} */ (await r.compactor.run({ chain: CHAIN, doc: d, turns, compactions: [], sessionModel: "m", window: 20000, measure: measureFor(d, 20000), trigger: "line", method: "summary", ...o }));
     return { out, r, rows: r.rows.map((x) => [x.method, x.summaryText, x.fromTurn, x.toTurn]) };
@@ -760,8 +763,8 @@ test("a turn's summary gives way to fold: one that fails, comes back empty or is
   };
   const failed = await runAt(down, { fallback: true });
   assert.deepEqual([failed.out.ok, failed.out.method, failed.out.how, failed.out.model], [true, "fold", "local", null]);
-  assert.match(failed.out.note, /^compaction: turns 1–2 folded at the compaction line \(the compaction model \(m\) failed: the model is down, so folding made the room; it calls no model\) — /);
-  assert.deepEqual(failed.rows, [["fold", null, 1, 2]], "the fold's row, no summary's");
+  assert.match(failed.out.note, /^compaction: turns 1–3 folded at the compaction line \(the compaction model \(m\) failed: the model is down, so folding made the room; it calls no model\) — /);
+  assert.deepEqual(failed.rows, [["fold", null, 1, 3]], "the fold's row, no summary's");
   assert.equal(failed.r.calls.length, 1, "the summary was asked once, then fold asked nothing");
 
   const without = await runAt(down);
@@ -781,23 +784,23 @@ test("a turn's summary gives way to fold: one that fails, comes back empty or is
   const letGo = await runAt(waitsFor(skip), { fallback: true, skip: skip.signal });
   assert.ok(letGo.r.calls[0].signal?.aborted, "the writer was stopped");
   assert.deepEqual([letGo.out.ok, letGo.out.method], [true, "fold"]);
-  assert.match(letGo.out.note, /^compaction: turns 1–2 folded at the compaction line \(you sent it on without the summary; folding calls no model\) — /);
+  assert.match(letGo.out.note, /^compaction: turns 1–3 folded at the compaction line \(you sent it on without the summary; folding calls no model\) — /);
   // A writer that ends early with what it has (a slice pass) is no summary the person waited for.
   skip = new AbortController();
   const ref = skip;
   const partial = await runAt(async () => (ref.abort(), "PART OF IT"), { fallback: true, skip: skip.signal });
-  assert.deepEqual(partial.rows, [["fold", null, 1, 2]], "fold, not the part");
+  assert.deepEqual(partial.rows, [["fold", null, 1, 3]], "fold, not the part");
 
   // An agent's session goes on as it is (no fallback): nothing is written.
   skip = new AbortController();
   const agent = await runAt(waitsFor(skip), { skip: skip.signal });
   assert.deepEqual([agent.out.ok, agent.out.status, agent.out.error, agent.rows], [false, 409, "sent on without the summary", []]);
-  // Every turn kept whole: fold has nothing to make room with, and the failure stands.
-  const whole = settingsFor({ context: { compaction: { keepWhole: 5 } } });
-  const none = await runAt(down, { fallback: true }, whole);
+  // Turns of words alone: a fold of one is its own words, so fold has nothing to make room with, and the failure stands.
+  const whole = () => turnsOf(3).map((t) => ({ ...t, work: [] }));
+  const none = await runAt(down, { fallback: true }, whole());
   assert.deepEqual([none.out.ok, none.out.status, none.out.error, none.rows], [false, 502, "the compaction model (m) failed: the model is down", []]);
   skip = new AbortController();
-  const noneLetGo = await runAt(waitsFor(skip), { fallback: true, skip: skip.signal }, whole);
+  const noneLetGo = await runAt(waitsFor(skip), { fallback: true, skip: skip.signal }, whole());
   assert.equal(noneLetGo.out.status, 409);
   assert.match(noneLetGo.out.error, /^sent on without the summary, and fold has no room to make: /);
   // The turn's own stop is a stop, whatever else was asked.
@@ -1109,8 +1112,9 @@ test("each compaction written starts its learning run through memory, named by i
 });
 
 test("the settings read with their defaults and bounds; a summary's size is guessed from the session's own past summaries", () => {
-  assert.deepEqual(compactionSettingsOf(null), { method: "summary", keepWhole: 1, writer: null, instantTokens: 20000, agent: "suggested", resumeQuestion: true, changeQuestion: true, follow: true });
-  assert.deepEqual(compactionSettingsOf({ context: { compaction: { method: "fold", keepWhole: 99, writer: "model", instantTokens: -5, agent: "own", resumeQuestion: false, changeQuestion: false, follow: false } } }), { method: "fold", keepWhole: 10, writer: "model", instantTokens: 0, agent: "own", resumeQuestion: false, changeQuestion: false, follow: false });
+  assert.deepEqual(compactionSettingsOf(null), { method: "summary", writer: null, instantTokens: 20000, agent: "suggested", resumeQuestion: true, changeQuestion: true, follow: true });
+  // A retired keepWhole an older layer keeps is read as nothing (core/retired-knobs.js).
+  assert.deepEqual(compactionSettingsOf({ context: { compaction: { method: "fold", keepWhole: 99, writer: "model", instantTokens: -5, agent: "own", resumeQuestion: false, changeQuestion: false, follow: false } } }), { method: "fold", writer: "model", instantTokens: 0, agent: "own", resumeQuestion: false, changeQuestion: false, follow: false });
   // Values no layer holds any more read as their defaults, with no conversion (the owner's rules of 10-31).
   const gone = compactionSettingsOf({ context: { compaction: { method: "trim", writer: "auto", target: 30 } } });
   assert.deepEqual([gone.method, gone.writer, "target" in gone, "tailPercent" in gone], ["summary", null, false, false]);
@@ -1169,15 +1173,16 @@ test("too big whole for the side model: the tool calls fold first, and folded tu
   assert.deepEqual([p.methods.summary.reads, p.methods.summary.calls, p.methods.summary.cost, p.methods.summary.after], ["instant", 0, 0, p.methods.fold.after], "the plan says the fold's figures");
   assert.deepEqual([out.ok, out.method, out.how, out.model], [true, "fold", "local", null]);
   assert.equal(r.calls.length, 0, "no model called");
-  assert.deepEqual(r.rows.map((x) => [x.method, x.summaryText, x.fromTurn, x.toTurn]), [["fold", null, 1, 3]], "the fold's row: turns 1–3, the newest kept whole");
-  assert.match(out.note, /^compaction: turns 1–3 folded on request \(the side model's reading: the turns, their tool calls folded, leave ≈[\d,]+ tokens, within the 20,000 of an instant fold, so no model call\) — /);
+  assert.deepEqual(r.rows.map((x) => [x.method, x.summaryText, x.fromTurn, x.toTurn]), [["fold", null, 1, 4]], "the fold's row: turns 1–4, the newest too");
+  assert.match(out.note, /^compaction: turns 1–4 folded on request \(the side model's reading: the turns, their tool calls folded, leave ≈[\d,]+ tokens, within the 20,000 of an instant fold, so no model call\) — /);
 });
 
 // (fails before: yes — the side model read the turns whole, every result in its transcript)
 test("over the instant line, the side model summarizes the folded copy in one call where it fits", async () => {
-  const { p, out, r, read } = await sideRun({ budget: 1000, instant: 1000 });
+  // The fold leaves ≈300 tokens of these earlier turns, the newest folded too: the line stands under it.
+  const { p, out, r, read } = await sideRun({ budget: 1000, instant: 200 });
   assert.equal(p.methods.fold.instant, false);
-  assert.match(p.methods.fold.instantWhy, /^it leaves ≈[\d,]+ tokens of the earlier turns, over the 1,000 an instant fold may leave$/);
+  assert.match(p.methods.fold.instantWhy, /^it leaves ≈[\d,]+ tokens of the earlier turns, over the 200 an instant fold may leave$/);
   assert.equal(p.methods.fold.possible, true, "a fold still runs where it is asked for by name: the line is the offer's");
   assert.deepEqual([p.methods.summary.reads, p.methods.summary.slices], ["folded", 1]);
   assert.ok(p.methods.summary.transcriptTokens < 1000, `the folded copy: ${p.methods.summary.transcriptTokens}`);
@@ -1192,7 +1197,7 @@ test("over the instant line, the side model summarizes the folded copy in one ca
 test("still too big folded: the side model's last resort is slices, of the folded copy", async () => {
   /** @type {any[]} */
   const sliced = [];
-  const { p, out } = await sideRun({ budget: 200, instant: 1000, sliceSummarize: async (/** @type {any} */ o) => (sliced.push(o), { text: "SLICED", calls: 2 }) });
+  const { p, out } = await sideRun({ budget: 200, instant: 200, sliceSummarize: async (/** @type {any} */ o) => (sliced.push(o), { text: "SLICED", calls: 2 }) });
   assert.equal(p.methods.summary.reads, "slices");
   assert.ok(p.methods.summary.slices > 1, String(p.methods.summary.slices));
   assert.deepEqual([out.ok, out.how], [true, "slices"]);
@@ -1237,7 +1242,7 @@ test("a summary refused for want of a model names the instant fold, which needs 
   const r = rig({ turns, summarizer: "" });
   const out = /** @type {any} */ (await runWith(r, { doc, turns, method: "summary" }));
   assert.deepEqual([out.ok, out.status], [false, 400]);
-  assert.match(out.error, /^summary: no side model to summarize with: .* — Instant fold, newest 1 whole makes room with no model call$/);
+  assert.match(out.error, /^summary: no side model to summarize with: .* — Instant fold makes room with no model call$/);
 });
 
 // ---- the stored side: the head, the row's method, the words ----------------------------------------------------------

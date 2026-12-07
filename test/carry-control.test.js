@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
-import { CARRY_LABEL, CARRY_WORDS, FORK_TRANSCRIPT_WORDS, FORMS, SUBAGENT_VIEW_WORDS, methodName } from "../src/ui/lib/context-words.js";
+import { CARRY_LABEL, CARRY_WORDS, FORK_TRANSCRIPT_WORDS, FORMS, SUBAGENT_VIEW_WORDS } from "../src/ui/lib/context-words.js";
 import { KNOBS, CARRY_FORMS } from "../src/services/session-settings.js";
 
 const read = (/** @type {string} */ p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
@@ -18,12 +18,10 @@ test("the words: one label, and a fresh agent session's forms named as a turn's 
   assert.deepEqual(CARRY_WORDS.map((x) => x.id), [...CARRY_FORMS]);
   assert.deepEqual(CARRY_WORDS.map((x) => x.id), KNOBS["context.carry"].options);
   assert.deepEqual(CARRY_WORDS.map((x) => x.name), ["Words", "Folded", "Folded, newest 2 whole", "Whole"]);
-  // One idea, one name: the names a turn's forms, a sub-agent's launch and a fork say, the newest kept whole as the
-  // instant fold says it (the owner's rules of 10-31: the fold compaction is the Instant fold). Words is this start's own
-  // form (HarnessV4_Tasks C28): no other flow carries a chat that way.
+  // One idea, one name: the names a turn's forms, a sub-agent's launch and a fork say. Words is this start's own form
+  // (HarnessV4_Tasks C28): no other flow carries a chat that way.
   const said = new Set([...FORMS, ...SUBAGENT_VIEW_WORDS, ...FORK_TRANSCRIPT_WORDS].map((x) => x.name));
   for (const x of CARRY_WORDS) if (x.id !== "words") assert.ok(said.has(x.name.replace(/, newest \d+ whole$/, "")), `${x.name} is a name another flow says`);
-  assert.ok(methodName("fold", { keepWhole: 2 }).endsWith(", newest 2 whole") && String(CARRY_WORDS.find((x) => x.id === "fold+2")?.name).endsWith(", newest 2 whole"));
   assert.ok(!said.has("Words"));
 });
 

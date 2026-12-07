@@ -702,7 +702,7 @@ test("a cut turn that takes long to go on holds the other chats' wakes for the h
     // Chat x's second turn ran as Filament went down: what a crash leaves of it, its row still running and its run's
     // log open (as test/resume-cut.test.js makes one). Its session is past its line — 10% of the window, and its first
     // message is longer —, so the turn Filament sends it to go on writes a summary first.
-    const made = await r.shim.api("/api/sessions", { method: "POST", body: { cwd: r.root, model: "m-1", preset: "plain", settings: { context: { compaction: { mode: "auto", thresholdPercent: 10, method: "summary", keepWhole: 0 } } } } });
+    const made = await r.shim.api("/api/sessions", { method: "POST", body: { cwd: r.root, model: "m-1", preset: "plain", settings: { context: { compaction: { mode: "auto", thresholdPercent: 10, method: "summary" } } } } });
     assert.equal(made.status, 200, await made.clone().text());
     const x = String((await made.json()).id);
     const one = await r.shim.api(`/api/sessions/${x}/turns`, { method: "POST", body: { content: `hello ${"words ".repeat(15000)}`, stream: false } });

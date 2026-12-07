@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { runAgentTurn, STILL_RUNNING } from "../src/app/agent/loop.js";
 import { toolSetFor } from "../src/app/agent/tools.js";
-import { movedLine } from "../src/app/sessions/switch-question.js";
+import { movedLine, switchWords } from "../src/app/sessions/switch-question.js";
 import { startApp, fakeUpstream, anthropicReply, FAKE_ACP_AGENT, TEST_ENVIRONMENT } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
 
@@ -219,7 +219,8 @@ describe("through the app: what a switch made while the turn runs weighs", () =>
         return now?.running && now.held === 50000 ? now : null;
       }, "the agent's first step and its count");
       assert.deepEqual([w.kind, w.cache, w.fits, w.writer, w.forms], ["engine", "cold", null, null, null]);
-      const { handoff, side, held, handed, ...q } = w.question;
+      const { handoff, side, fold, held, handed, ...q } = w.question;
+      assert.equal(fold, null, "no finished turn to fold yet: no instant fold offered");
       assert.deepEqual(q, {
         from: { upstream: "ag", name: "ag", model: "fake-big" },
         to: { upstream: "agent-loop", name: "brain-model", model: "brain-model" },
@@ -292,4 +293,16 @@ describe("through the app: what a switch made while the turn runs weighs", () =>
 // an agent, where a turn's closing notes are in parentheses)
 test("movedLine: the words a turn that moved ends on name where it went, a closing note as a stop's is", () => {
   assert.equal(movedLine("ag"), "(Filament: the chat moved to ag here, while this turn ran: ag goes on from this point in the next turn.)");
+});
+
+// (fails before: yes — the review of 12-07: a question into the loop with the instant fold alone, no summary listed
+// before it, said "Or Filament can fold…" after nothing)
+test("switchWords into the loop: the instant fold said as the one way first where it stands alone, and as another after a summary", () => {
+  /** @type {any} */
+  const q = { from: { name: "Codex" }, to: { name: "brain", upstream: "agent-loop" }, account: false, sameModel: false, resumes: false, compacted: false, suggested: "send", session: "words", window: null, usable: null, own: null, loop: true, fromAgent: false, answeredBefore: true, handoff: null, side: null, fold: { after: 1200, turns: 3 } };
+  const alone = switchWords(q);
+  assert.match(alone, / Filament can fold its copy first, every tool call to one line, with no model call, for brain to start from\.$/);
+  assert.doesNotMatch(alone, /Or Filament/);
+  const after = switchWords({ ...q, side: { way: "side", by: "brain-side", cache: null } });
+  assert.match(after, /brain-side, the side model, can write a summary of it first from Filament's copy, for brain to start from\. Or Filament can fold its copy first, every tool call to one line, with no model call\.$/);
 });

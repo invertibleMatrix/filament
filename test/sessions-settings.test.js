@@ -3,10 +3,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   KNOBS, BUILT_PHASE, RESULTS_BY_FORM, LOOP_TOOL_NAMES, flatten, unflatten, validateLayer, resolveSettings, settingsHash,
-  applyPatch, asksLess, globalLayer, resolveChainSettings, ruleProblem, hookProblem, mcpServerProblem, sessionMetaOf,
+  applyPatch, asksLess, globalLayer, resolveChainSettings, ruleProblem, hookProblem, mcpServerProblem, sessionMetaOf, readLayer,
 } from "../src/services/session-settings.js";
 import { shortHash } from "../src/core/hash.js";
-import { RETIRED_KNOBS } from "../src/core/legacy-teams.js";
+import { RETIRED_KNOBS } from "../src/core/retired-knobs.js";
 
 test("every knob has a phase, a doc and a default that passes its own check", () => {
   for (const [path, k] of Object.entries(KNOBS)) {
@@ -133,7 +133,7 @@ test("the skills Filament turns on move no chat's hash while on; one turned off 
   // (core/legacy-teams.js).
   const before = (/** @type {Record<string, any>} */ flat) => {
     const live = Object.keys(KNOBS).filter((p) => !p.startsWith("display.") && KNOBS[p].turns !== false && KNOBS[p].phase <= BUILT_PHASE && !(flat[p] == null && KNOBS[p].default === null)).map((p) => [p, `${p}=${JSON.stringify(flat[p] ?? null)}`]);
-    const retired = Object.entries(RETIRED_KNOBS).filter(([, v]) => v !== null).map(([p, v]) => [p, `${p}=${JSON.stringify(v)}`]);
+    const retired = Object.entries(RETIRED_KNOBS).filter(([, r]) => r.was !== null).map(([p, r]) => [p, `${p}=${JSON.stringify(r.was)}`]);
     return shortHash([...live, ...retired].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, line]) => line).join("\n"), 16);
   };
   const base = resolveSettings({ session: { context: { results: "status" } } });
@@ -146,6 +146,21 @@ test("the skills Filament turns on move no chat's hash while on; one turned off 
   assert.deepEqual(off.flat["skills.on"], []);
   assert.notEqual(off.hash, base.hash, "turned off, it moves");
   assert.equal(resolveSettings({ session: { context: { results: "status" }, skills: { on: [{ name: "filament-skill" }] } } }).hash, base.hash, "named on where it is on anyway, it does not");
+});
+
+// (fails before: yes — the owner's of 12-07: Instant fold keeps no turn whole, so the knob that kept the newest whole goes)
+test("context.compaction.keepWhole is retired: a stored one is read as nothing, a write is refused in its own words, and no chat's hash moves for its going", () => {
+  const path = "context.compaction.keepWhole";
+  assert.equal(KNOBS[path], undefined);
+  assert.deepEqual(readLayer({ context: { compaction: { keepWhole: 3, method: "fold" } } }, "session"), { "context.compaction.method": "fold" });
+  const words = `"${path}" is retired: Instant fold folds every finished turn, the newest too, and keeps none whole`;
+  assert.deepEqual(validateLayer({ context: { compaction: { keepWhole: 2 } } }).errors, [words]);
+  assert.deepEqual(applyPatch({}, { unset: [path] }).errors, [words]);
+  assert.match(validateLayer({ engine: { mode: "team" } }).errors[0], /^"engine\.mode" is retired: Teams became orchestrators/, "each says why it went");
+  // Counted at its last default, 1: a chat that never set it hashes as it did, and one that set it does not move again.
+  const base = resolveSettings({ session: { context: { results: "status" } } });
+  assert.equal(base.hash, resolveSettings({ session: { context: { results: "status", compaction: { keepWhole: 3 } } } }).hash);
+  assert.equal(RETIRED_KNOBS[path].was, 1);
 });
 
 test("applyPatch sets, unsets (inherit again), reports changes with liveness, refuses bad patches whole", () => {

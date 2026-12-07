@@ -196,11 +196,11 @@ describe("Step 5 on the live app: an outside client's session", () => {
     await zc(sid, [person("warm up")]);
     const set = (/** @type {string} */ text) => zc(sid, [person("warm up"), said("MODEL ANSWER"), person(text)]);
     const mark = up.received.length;
-    assert.equal((await set("/set context.compaction.keepWhole 3")).text, "MODEL ANSWER");
+    assert.equal((await set("/set context.compaction.instantTokens 3")).text, "MODEL ANSWER");
     await setFor(sid, { patch: { model: { meta: "orchestrator" } } });
-    assert.equal((await set("/set context.compaction.keepWhole 2")).text, "MODEL ANSWER", "an orchestrator its session names leads nothing here");
-    assert.deepEqual(since(mark).map((c) => JSON.stringify(c.body.messages.at(-1)).includes("/set context.compaction.keepWhole")), [true, true], "each went to the model as typed");
-    assert.equal(flatten(/** @type {any} */ (shim.app.memory.archive).chainSettings(chainOf(sid)))["context.compaction.keepWhole"], undefined, "and wrote nothing");
+    assert.equal((await set("/set context.compaction.instantTokens 2")).text, "MODEL ANSWER", "an orchestrator its session names leads nothing here");
+    assert.deepEqual(since(mark).map((c) => JSON.stringify(c.body.messages.at(-1)).includes("/set context.compaction.instantTokens")), [true, true], "each went to the model as typed");
+    assert.equal(flatten(/** @type {any} */ (shim.app.memory.archive).chainSettings(chainOf(sid)))["context.compaction.instantTokens"], undefined, "and wrote nothing");
   });
 });
 

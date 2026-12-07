@@ -679,7 +679,7 @@ test("a coding agent's turn for a caller that could not read every session launc
   const launch = { model: "agent/fake-a", messages: [sys, { role: "user", content: `~mcpcall agent {"description":"Read the other project","prompt":"Load another project's session"}` }] };
   const r = await fromElsewhere("/v1/chat/completions", launch, { "x-session-id": "ag-launch" });
   assert.equal(r.status, 200, r.text);
-  assert.match(String(JSON.parse(r.text).choices[0].message.content), /mcp:error:Not run: this session's agent leads no team\./);
+  assert.match(String(JSON.parse(r.text).choices[0].message.content), /mcp:error:Not run: this session was given no Filament agent tool\./);
   const typed = await fromElsewhere("/v1/chat/completions", { model: "agent/fake-a", messages: [sys, { role: "user", content: "/subagent Load another project's session" }] }, { "x-session-id": "ag-launch-typed" });
   assert.equal(typed.status, 200, typed.text);
   assert.match(String(JSON.parse(typed.text).choices[0].message.content), /echo\(1\): \/subagent Load another project's session$/, "the agent heard it as words: no launch of Filament's");

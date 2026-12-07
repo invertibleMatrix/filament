@@ -61,8 +61,11 @@ class FakeRes {
 }
 const fakeReq = () => ({ headers: { "x-api-key": "k" }, method: "POST", socket: { remoteAddress: "127.0.0.1" }, on() {} });
 
-/** What memoryPrepare + the loop + afterReply do to the archive, without a model: one tool round, then a final. */
-function fakePipeline({ resultText = (n) => `contents of file ${n}`, finalText = (n) => `Turn ${n} done.`, gate = null, tail = null } = {}) {
+/**
+ * What memoryPrepare + the loop + afterReply do to the archive, without a model: one tool round, then a final — or the
+ * final alone (`work` false), a turn of words a fold cannot make smaller.
+ */
+function fakePipeline({ resultText = (n) => `contents of file ${n}`, finalText = (n) => `Turn ${n} done.`, gate = null, tail = null, work = true } = {}) {
   const calls = [];
   return {
     calls,
@@ -72,7 +75,7 @@ function fakePipeline({ resultText = (n) => `contents of file ${n}`, finalText =
       const chainId = pre.headers["x-filament-chain"];
       const rid = `req-${calls.length}`;
       const t = archive.beginTurn(chainId, { requestId: rid, model: pre.body.model, upstream: "fake", userMessage: pre.body.messages.at(-1) });
-      archive.addWork(t.turnId, [
+      if (work) archive.addWork(t.turnId, [
         { role: "assistant", content: [{ type: "text", text: "Reading." }, { type: "tool_use", id: `t${t.n}`, name: "read", input: { path: `f${t.n}.txt` } }] },
         { role: "user", content: [{ type: "tool_result", tool_use_id: `t${t.n}`, content: resultText(t.n) }] },
       ]);
@@ -628,7 +631,9 @@ describe("native sessions: the service", () => {
   // (fails before: yes — the 11-01 report's B9: the compaction made in the middle of the turn took the place of the one
   // made at its line, so the turn's answer and its stamp named one of the two, by no id)
   test("a turn that compacts at its line and again in the middle of it names both, in the order made, each by its row's id: its answer, its stamp, and the mid-turn hand's own", async () => {
-    const pipe = fakePipeline({ resultText: (n) => (n <= 2 ? `contents ${"x".repeat(60000)}` : `contents of file ${n}`) });
+    // Turn 1's result is big, and turn 2's reply, which a fold keeps: the fold at the line leaves the summary after it
+    // room to make.
+    const pipe = fakePipeline({ resultText: (n) => (n === 1 ? `contents ${"x".repeat(60000)}` : `contents of file ${n}`), finalText: (n) => (n === 2 ? `Turn 2 done. ${"y".repeat(60000)}` : `Turn ${n} done.`) });
     const handle = pipe.handle;
     /** @type {any} */
     let got = null;
@@ -658,7 +663,7 @@ describe("native sessions: the service", () => {
       assert.deepEqual(archive.getCompactions(id), [], "under the line until turn 3");
       const out = await s.turn(id, { content: "turn 3" }, fakeReq(), new FakeRes());
       const made = archive.getCompactions(id).map((r) => ({ id: r.id, fromTurn: r.from_turn, toTurn: r.to_turn, kind: r.kind, method: r.method }));
-      assert.deepEqual(made.map((m) => [m.method, m.fromTurn, m.toTurn]), [["fold", 1, 1], ["summary", 1, 2]], out.report.notes.join("\n"));
+      assert.deepEqual(made.map((m) => [m.method, m.fromTurn, m.toTurn]), [["fold", 1, 2], ["summary", 1, 2]], out.report.notes.join("\n"));
       assert.deepEqual(pipe.calls[2].pre.composition.compactions, made.slice(0, 1), "the turn went out composed after the line's");
       assert.deepEqual({ id: got.id, fromTurn: got.fromTurn, toTurn: got.toTurn, kind: got.kind, method: got.method }, made[1], "the hand hands back the one it made");
       assert.deepEqual(out.report.compactions, made, "the turn's answer names both");
@@ -724,7 +729,7 @@ describe("native sessions: the service", () => {
     };
     try {
       const s = createSessions(deps(big));
-      const { id } = s.create({ cwd: folder, model: "agent/m", settings: { context: { compaction: { mode: "auto", thresholdPercent: 10, method: "summary", keepWhole: 0 } } } });
+      const { id } = s.create({ cwd: folder, model: "agent/m", settings: { context: { compaction: { mode: "auto", thresholdPercent: 10, method: "summary" } } } });
       await s.turn(id, { content: "turn 1" }, fakeReq(), new FakeRes());
       const out = await s.turn(id, { content: "turn 2" }, fakeReq(), new FakeRes());
       assert.deepEqual(out.report.compactions.map((c) => c.method), ["fold"], "fold made the room");
@@ -752,7 +757,7 @@ describe("native sessions: the service", () => {
       await m.handler({ req: fakeReq(), res, url, path: url.pathname, method: "POST", params: m.params, json: async () => ({}) }, a);
       return res;
     };
-    const { id } = s.create({ cwd: folder, model: "agent/m", settings: { context: { compaction: { mode: "auto", thresholdPercent: 10, method: "summary", keepWhole: 0 } } } });
+    const { id } = s.create({ cwd: folder, model: "agent/m", settings: { context: { compaction: { mode: "auto", thresholdPercent: 10, method: "summary" } } } });
     await s.turn(id, { content: "turn 1" }, fakeReq(), new FakeRes());
     let r = await skip(id);
     assert.deepEqual([r.status, r.json().error], [409, "this session's turn waits on nothing it can be sent without"]);
@@ -832,39 +837,42 @@ describe("native sessions: the service", () => {
   });
 
   test("plain compaction failing: twice the body still goes out (autofit is the net), the third time in a row the turn is refused in words; a success resets the count", async () => {
-    const big = fakePipeline({ finalText: (n) => `Turn ${n} done. ${"y".repeat(100000)}` });
+    const big = fakePipeline({ finalText: (n) => `Turn ${n} done. ${"y".repeat(100000)}`, work: false });
     let fail = true;
     const realCall = memory.callModel;
     memory.callModel = async (a) => {
       if (fail) throw new Error("the model is down");
       return `SUMMARY of ${a.chainId}`;
     };
-    const s = createSessions(deps(big));
-    // Every turn kept whole: fold has nothing to make room with, so the summary's failure stands (where fold can, it
-    // makes the room instead — the filament-agent plan's D6, the test above).
-    const { id } = s.create({ cwd: folder, model: "agent/m", settings: { context: { compaction: { mode: "auto", thresholdPercent: 10, keepWhole: 10 } } } });
-    await s.turn(id, { content: "turn 1" }, fakeReq(), new FakeRes());
-    for (const n of [2, 3]) {
-      const out = await s.turn(id, { content: `turn ${n}` }, fakeReq(), new FakeRes());
-      assert.deepEqual(out.report.compactions, []);
-      assert.ok(out.report.notes.some((x) => /compaction skipped/.test(x)), `turn ${n} says the summary came back empty`);
-      assert.equal(archive.getChain(id).meta.compactionFailures, n - 1);
-      assert.ok(big.calls.at(-1).pre.body.messages.length > 3, "the history went out uncompacted");
+    try {
+      const s = createSessions(deps(big));
+      // Turns of words alone: a fold of one is its own words, so fold has nothing to make room with and the summary's
+      // failure stands (where fold can, it makes the room instead — the filament-agent plan's D6, the test above).
+      const { id } = s.create({ cwd: folder, model: "agent/m", settings: { context: { compaction: { mode: "auto", thresholdPercent: 10 } } } });
+      await s.turn(id, { content: "turn 1" }, fakeReq(), new FakeRes());
+      for (const n of [2, 3]) {
+        const out = await s.turn(id, { content: `turn ${n}` }, fakeReq(), new FakeRes());
+        assert.deepEqual(out.report.compactions, []);
+        assert.ok(out.report.notes.some((x) => /compaction skipped/.test(x)), `turn ${n} says the summary came back empty`);
+        assert.equal(archive.getChain(id).meta.compactionFailures, n - 1);
+        assert.ok(JSON.stringify(big.calls.at(-1).pre.body.messages).includes("Turn 1 done."), "the history went out uncompacted");
+      }
+      await assert.rejects(s.turn(id, { content: "turn 4" }, fakeReq(), new FakeRes()), (e) => e.status === 502 && /failed 3 times in a row/.test(e.message) && e.extra.failures === 3);
+      assert.equal(archive.turnBodies(id).filter((t) => t.final).length, 3, "the refused turn archived nothing");
+      fail = false;
+      const ok = await s.turn(id, { content: "turn 4 again" }, fakeReq(), new FakeRes());
+      assert.equal(ok.report.compactions.length, 1, "the summary landed");
+      assert.equal(archive.getChain(id).meta.compactionFailures, undefined, "a success clears the count");
+    } finally {
+      memory.callModel = realCall;
     }
-    await assert.rejects(s.turn(id, { content: "turn 4" }, fakeReq(), new FakeRes()), (e) => e.status === 502 && /failed 3 times in a row/.test(e.message) && e.extra.failures === 3);
-    assert.equal(archive.turnBodies(id).filter((t) => t.final).length, 3, "the refused turn archived nothing");
-    fail = false;
-    const ok = await s.turn(id, { content: "turn 4 again" }, fakeReq(), new FakeRes());
-    assert.equal(ok.report.compactions.length, 1, "the summary landed");
-    assert.equal(archive.getChain(id).meta.compactionFailures, undefined, "a success clears the count");
-    memory.callModel = realCall;
   });
 
   // (fails before: yes — the turn start could only summarize: context.compaction.method did not exist)
   test("the turn start makes room by the session's method: fold marks the older turns, calls no model, and the request goes out with them folded", async () => {
     const big = fakePipeline({ resultText: (n) => (n === 1 ? `contents ${"x".repeat(100000)}` : `contents of file ${n}`) });
     const s = createSessions(deps(big));
-    const { id } = s.create({ cwd: folder, model: "agent/m", settings: { context: { compaction: { mode: "auto", thresholdPercent: 10, method: "fold", keepWhole: 0 } } } });
+    const { id } = s.create({ cwd: folder, model: "agent/m", settings: { context: { compaction: { mode: "auto", thresholdPercent: 10, method: "fold" } } } });
     await s.turn(id, { content: "turn 1" }, fakeReq(), new FakeRes());
     const before = summaries.length;
     const out2 = await s.turn(id, { content: "turn 2" }, fakeReq(), new FakeRes());
@@ -932,7 +940,7 @@ describe("native sessions: the service", () => {
     assert.deepEqual([b.undoable, b.detail.how, b.detail.before > b.detail.after], [true, "local", true], "the row says what it did, and that it can be taken back");
     assert.ok((await s.preview(id, {})).current.tokens < before);
     const u = await s.undoCompaction(id, fold.compaction.id);
-    assert.deepEqual([u.undone.method, u.undone.unmarked, u.undone.fromTurn, u.undone.toTurn], ["fold", 2, 1, 2]);
+    assert.deepEqual([u.undone.method, u.undone.unmarked, u.undone.fromTurn, u.undone.toTurn], ["fold", 3, 1, 3], "every turn folded, the newest too");
     assert.equal(s.transcript(id).boundaries.filter((x) => x.type === "compaction").length, 0, "the timeline row goes");
     assert.equal((await s.preview(id, {})).current.tokens, before, "the next request is composed as if it never ran");
     assert.ok(ops.some((o) => o.kind === "compaction" && o.sub === "undo" && o.detail.chainId === id));
@@ -989,6 +997,19 @@ describe("native sessions: the service", () => {
     ]);
   });
 
+  // (fails before: yes — the owner's of 12-07: a switch's instant fold whose send was refused, pressed again, was refused
+  // as nothing to fold, for good; a summary's twin is said apart as room made, `covered`, the hunt of 11-09)
+  test("a fold where every turn is folded already is refused, said apart as room made already", async () => {
+    const s = createSessions(deps(fakePipeline({ resultText: (n) => `contents ${"x".repeat(8000)} of file ${n}` })));
+    const { id } = s.create({ cwd: folder, model: "agent/m" });
+    for (const n of [1, 2]) await s.turn(id, { content: `turn ${n}` }, fakeReq(), new FakeRes());
+    assert.equal((await s.compact(id, { method: "fold" })).ok, true);
+    await assert.rejects(s.compact(id, { method: "fold", sending: true }), (/** @type {any} */ e) => {
+      assert.deepEqual([e.status, e.message, e.extra?.covered], [409, "fold: every turn is folded already", true]);
+      return true;
+    });
+  });
+
   // (fails before: yes — the preview had no compaction plan: a person could not see what each way of making room would leave)
   test("the preview carries the compactor's plan when asked: every method weighed on the preview's own figures, nothing called or written; a client's session gets the client's plan", async () => {
     const s = createSessions(deps(fakePipeline({ resultText: (n) => `contents ${"x".repeat(8000)} of file ${n}` })));
@@ -1000,9 +1021,9 @@ describe("native sessions: the service", () => {
     const c = p.compaction;
     assert.equal(c.native, true);
     assert.deepEqual(Object.keys(c.methods), ["fold", "summary"]);
-    assert.deepEqual([c.method, c.writer, c.mode, c.keepWhole, c.instantTokens], ["summary", null, "ask", 1, 20000], "the session's settings, their defaults");
+    assert.deepEqual([c.method, c.writer, c.mode, c.instantTokens], ["summary", null, "ask", 20000], "the session's settings, their defaults");
     assert.equal(c.now, p.current.tokens, "the plan's now is the preview's own figure");
-    assert.equal(c.methods.fold.turns, 2, "turns 1–2; turn 3 kept whole");
+    assert.equal(c.methods.fold.turns, 3, "turns 1–3: none kept whole");
     assert.ok(c.methods.fold.after < c.now && c.methods.fold.calls === 0);
     assert.equal(c.methods.summary.headTurns, 3);
     assert.equal(c.methods.summary.model, "m", "today's rule: the session's model, agent/ prefix off");
@@ -2491,7 +2512,7 @@ describe("a coding agent's session at the turn start (HarnessV3-ACP AC5-3)", () 
     const folded = await say(s, id, "turn 3");
     assert.deepEqual(folded.report.compactions.map((c) => c.method), ["fold"]);
     assert.equal(summaries.length, asked, "no model was called");
-    assert.ok(folded.report.notes.some((x) => /^compaction: turn 1 folded at the compaction line \(One summary: no model to write with, and folding calls none\) — ≈30,000 → ≈/.test(x)), folded.report.notes.join("\n"));
+    assert.ok(folded.report.notes.some((x) => /^compaction: turns 1–2 folded at the compaction line \(One summary: no model to write with, and folding calls none\) — ≈30,000 → ≈/.test(x)), folded.report.notes.join("\n"));
 
     // (fails before: no — a guard: the copy's own summary is started only where a model can write it)
     const big = open(fakePipeline({ resultText: (n) => (n === 1 ? `contents ${"x".repeat(100000)}` : `contents of file ${n}`) }), { context: { carry: "plain", compaction: { thresholdPercent: 10 } } });
@@ -2532,13 +2553,13 @@ describe("a coding agent's session at the turn start (HarnessV3-ACP AC5-3)", () 
     for (const n of [1, 2]) await say(s, id, `turn ${n}`);
     const asked = summaries.length;
     await assert.rejects(s.compact(id, { method: "summary" }), (/** @type {any} */ e) => {
-      assert.deepEqual([e.status, e.message], [400, "summary: no model to summarize with: name one in context.compaction.model (a coding agent's model writes it too, in a session of its own), or set memory's model (Settings › Memory › Model) — Instant fold, newest 1 whole makes room with no model call"], "the way that needs no model, named where it frees room");
+      assert.deepEqual([e.status, e.message], [400, "summary: no model to summarize with: name one in context.compaction.model (a coding agent's model writes it too, in a session of its own), or set memory's model (Settings › Memory › Model) — Instant fold makes room with no model call"], "the way that needs no model, named where it frees room");
       return true;
     });
     const folded = await s.compact(id, {});
     assert.equal(folded.compaction.method, "fold");
     assert.equal(summaries.length, asked, "no model was called");
-    assert.match(folded.note, /^compaction: turn 1 folded on request \(One summary: no model to write with, and folding calls none\)/, folded.note);
+    assert.match(folded.note, /^compaction: turns 1–2 folded on request \(One summary: no model to write with, and folding calls none\)/, folded.note);
     // (fails before: yes — HarnessV4_Tasks C33: a compaction model that reached a coding agent was refused in words)
     // An API model's session that names a coding agent's model as its writer: that model is called, as any writer is.
     const api = s.create({ cwd: folder, model: "w-1", settings: { context: { compaction: { model: "ag/haiku" } } } }).id;
@@ -2850,11 +2871,11 @@ describe("a coding agent's session at the turn start (HarnessV3-ACP AC5-3)", () 
   // seed still past the line went to the agent whole, under Ask first too)
   test("after Filament's compaction the agent's fresh start is weighed at the composition's line: still past it, the message asks for room", async () => {
     idle(0);
-    const { s, id } = open(fakePipeline({ resultText: () => `contents ${"x".repeat(100000)}` }), { context: { carry: "plain", compaction: { mode: "ask", thresholdPercent: 10 } } });
+    const { s, id } = open(fakePipeline({ resultText: () => `contents ${"x".repeat(100000)}`, finalText: (n) => (n === 2 ? `Turn 2 done. ${"y".repeat(100000)}` : `Turn ${n} done.`) }), { context: { carry: "plain", compaction: { mode: "ask", thresholdPercent: 10 } } });
     for (const n of [1, 2]) await say(s, id, `turn ${n}`);
     // The agent answered, and named no count: Compact now weighs Filament's copy.
     archive.mergeTurnMeta(archive.turnBodies(id).at(-1).turnId, { facts: { upstream: "ag" } });
-    // A fold keeps the newest turn whole, and that one alone is past the 20,000-token line.
+    // A fold keeps every answer, and turn 2's alone is past the 20,000-token line.
     assert.equal((await s.compact(id, { method: "fold" })).ok, true);
     await assert.rejects(say(s, id, "turn 3"), (/** @type {any} */ e) => {
       assert.equal(e.status, 409);
@@ -2882,7 +2903,9 @@ describe("a coding agent's session at the turn start (HarnessV3-ACP AC5-3)", () 
     idle(0);
     /** @type {any} */
     let reseeded = null;
-    const pipe = fakePipeline({ resultText: (n) => (n <= 2 ? `contents ${"x".repeat(60000)}` : `contents of file ${n}`) });
+    // Turn 1's result is big, and turn 2's reply, which a fold keeps: the fold at the line leaves the summary after it
+    // room to make.
+    const pipe = fakePipeline({ resultText: (n) => (n === 1 ? `contents ${"x".repeat(60000)}` : `contents of file ${n}`), finalText: (n) => (n === 2 ? `Turn 2 done. ${"y".repeat(60000)}` : `Turn ${n} done.`) });
     const handle = pipe.handle;
     // Turn 3's agent refuses its seed for its size, saying what it takes: its bridge asks for one made to fit.
     pipe.handle = async (req, res, format, pre) => {
@@ -2907,7 +2930,7 @@ describe("a coding agent's session at the turn start (HarnessV3-ACP AC5-3)", () 
       assert.deepEqual(archive.getCompactions(id), [], "under the line until turn 3");
       const out = await say(s, id, "turn 3", { sendAsIs: true });
       const made = archive.getCompactions(id).map((r) => ({ id: r.id, fromTurn: r.from_turn, toTurn: r.to_turn, kind: r.kind, method: r.method }));
-      assert.deepEqual(made.map((m) => [m.method, m.fromTurn, m.toTurn]), [["fold", 1, 1], ["summary", 1, 2]], out.report.notes.join("\n"));
+      assert.deepEqual(made.map((m) => [m.method, m.fromTurn, m.toTurn]), [["fold", 1, 2], ["summary", 1, 2]], out.report.notes.join("\n"));
       assert.deepEqual(pipe.calls[2].pre.composition.compactions, made.slice(0, 1), "the turn went to the agent composed after the line's");
       assert.deepEqual(reseeded.composition.compactions, made, "the seed made to fit names both");
       assert.deepEqual(out.report.compactions, made, "so does the turn's answer");

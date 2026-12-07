@@ -58,9 +58,9 @@ const endOf = (text, n) => {
  * What the lead's report says of Filament's check, after the worker's words: it passed, with the end of its output and
  * how often it went back first; it failed after going back, with the output and what an apply needs; a stop cut it;
  * or why it did not run.
- * @param {CheckOutcome} c @param {{ tool?: "agent" | "worker" }} [o]
+ * @param {CheckOutcome} c
  */
-export function checkWords(c, { tool = "worker" } = {}) {
+export function checkWords(c) {
   if (!c.ran) return c.words;
   const runs = runsWords(c);
   if (c.stopped) return `Filament was running its check when it was stopped: ${runs}, so its change is unchecked.`;
@@ -69,7 +69,7 @@ export function checkWords(c, { tool = "worker" } = {}) {
     return `Filament ran its check after it reported: ${runs}${back}.${endOf(String(c.runs.at(-1)?.output), GREEN_LINES)}`;
   }
   const back = c.bounces === 1 ? ", the second run — it went back to the worker once, with the output" : c.bounces > 1 ? ", the third run — it went back to the worker twice, with the output each time" : "";
-  return `Filament ran its check after it reported: ${runs}${back}.${endOf(String(failedRun(c)?.output), RED_LINES)}\n\nApply it only with a reason (${tool} with apply_changes and reason), or follow up on it.`;
+  return `Filament ran its check after it reported: ${runs}${back}.${endOf(String(failedRun(c)?.output), RED_LINES)}\n\nApply it only with a reason (agent with apply_changes and reason), or follow up on it.`;
 }
 
 /**
@@ -193,7 +193,7 @@ const exitWords = (r) => (r.exit === null ? "no exit code" : `exit ${r.exit}`);
 /** The commands of a check that failed with the change. @param {readonly FolderRun[]} runs */
 const redOf = (runs) => runs.filter((r) => r.after.exit !== 0);
 /** What the lead can do with a change that waits after an undo. */
-const AFTER_UNDO = "Follow it up with worker; apply it anyway with reason, why it goes in though the folder's check fails; or leave it, and tell the developer.";
+const AFTER_UNDO = "Follow it up with agent; apply it anyway with reason, why it goes in though the folder's check fails; or leave it, and tell the developer.";
 
 /**
  * The commands of the folder's check a rule of the session's keeps Filament from running — a deny refuses one, and an

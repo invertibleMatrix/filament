@@ -134,7 +134,7 @@ describe("/cost in a harness chat", () => {
   // (fails before: yes — the /set's record was a request of brain-model with 0 tokens, so the model's line read 2)
   test("Filament's own answers count as requests through Filament, never as a model's", async () => {
     const id = await session("brain-model");
-    assert.match(await say(id, "/set context.compaction.keepWhole 4"), /context\.compaction\.keepWhole/);
+    assert.match(await say(id, "/set context.compaction.instantTokens 4"), /context\.compaction\.instantTokens/);
     await say(id, "hi");
     const text = await say(id, "/cost");
     assert.match(text, /\(2 requests through Filament, 1 of them answered by Filament itself\)/, text.slice(0, 200));

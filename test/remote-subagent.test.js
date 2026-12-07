@@ -1512,6 +1512,25 @@ describe("a sub-agent on another machine", () => {
     assert.equal(its.effective?.loop?.permissions, "read-only");
   });
 
+  // (fails before: yes — the review of 12-07: a launch there took the turn's opening mode and its kind's own level, so a
+  // builder launched after the chat switched to an orchestrator that only reads ran in that turn's mode there)
+  test("a builder launched there after the chat switched to an orchestrator that only reads runs read-only there, as here", async () => {
+    const patch = (/** @type {any} */ body) => two.here.api(`/api/sessions/${encodeURIComponent(chainId)}/settings`, { method: "PATCH", body });
+    const sw = await patch({ patch: { model: { meta: "bughunter" } } });
+    assert.equal(sw.status, 200, await sw.clone().text());
+    try {
+      // In the person's clone there, named: a copy of its own would be one more than that machine keeps for this suite's launches.
+      const res = await call({ machine: "Workstation", cwd: thereMain, description: "Built after the switch", prompt: "Look around.", model: MODEL, run_in_background: false }, { mode: "auto" });
+      assert.equal(res.ok, true, res.text);
+      const sa = registry.list(chainId).find((/** @type {any} */ s) => s.description === "Built after the switch");
+      const its = await (await two.there.api(`/api/sessions/${encodeURIComponent(String(sa?.remote?.chat))}/settings`)).json();
+      assert.equal(its.effective?.loop?.permissions, "read-only");
+    } finally {
+      const back = await patch({ unset: ["model.meta"] });
+      assert.equal(back.status, 200, await back.clone().text());
+    }
+  });
+
   // (fails before: yes — POST /sessions/:id/stop and GET /models were no rows another machine's agents reached)
   test("the rows a sub-agent there needs answer the agents' device with its grant on, of its own chats alone; the house key alone is refused there", async () => {
     const pinned = pinnedFetch(two.there.lan.fingerprint);
