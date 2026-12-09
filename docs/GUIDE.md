@@ -1407,8 +1407,10 @@ the first group has room again, and is held as any spent plan is. A turn that fa
 (agy says so as an error, or, as it does now, as the turn's one reply, *⚠ Individual quota reached. … Resets in
 86h36m34s.*, with no call made: either fails the turn, and a sub-agent on agy goes on to its list's next model)
 holds that group's models alone: a route tries agy last for them until the group has room, a turn of one of them
-succeeds, or Reset or a change to its settings lets it go. With every group spent the turn holds all of agy until the
-first group has room, and the failing model's group until its own has. Where agy's report left a group out, the
+succeeds, or Reset or a change to its settings lets it go. While it holds, a sub-agent's list passes over those
+models to its next row, a relaunch is never offered on them, no summary is written there, and a chat on one of them
+is woken only once the group has room, a routine's run there skipped until then. With every group spent the turn
+holds all of agy until the first group has room, and the failing model's group until its own has. Where agy's report left a group out, the
 account is not called spent: that group's models may still have room. Where agy's own report finds no Google sign-in,
 its card says so in the place of the windows it showed before.
 

@@ -1132,6 +1132,12 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   });
   const concurrency = new ConcurrencyGate();
   wireHealthOps(health, ops);
+  /**
+   * The hold that keeps an upstream from serving the model it is sent now: the whole provider held, else a hold of some of
+   * its models apart that bounds that one (an agent whose plan meters its model groups apart). What `walledUntil` reads.
+   * @param {string} id @param {string} model
+   */
+  const wallFor = (id, model) => health.wallOf(id, Date.now(), model);
   // A provider held as one that cannot serve this account (HarnessV3-TaskGraph-v2 TG2-D54) is let go by a fix: a change
   // of its upstream in Settings — its key, address or type, or switching it on — and, for a coding agent, its own word:
   // its plan's windows saying none is spent lift an out, and its saying it is signed in as another login than the one it
@@ -1920,7 +1926,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   /** @param {string} name @returns {string | null} */
   const subagentModelProblem = (name) => {
     const cfg = config.get();
-    const walled = () => walledProblem(cfg, name, (id) => health.wallOf(id));
+    const walled = () => walledProblem(cfg, name, wallFor);
     return agentSessionOf(cfg, name) ? walled() : plainModelProblem(cfg, name, destinationFor)?.why || upstreamsOffProblem(cfg, name) || walled();
   };
   // What a row of a session's pool needs of its model (HarnessV4_Tasks E15 step 8): why it cannot run an agent, how
@@ -2364,7 +2370,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     backingModelProblem: subagentModelProblem,
     // A model whose every upstream the health board holds as a wall (an allowance spent, an account refused): it writes
     // no summary now, a switch's handoff among them (the owner's of 12-07).
-    walled: (name) => walledProblem(config.get(), name, (id) => health.wallOf(id)),
+    walled: (name) => walledProblem(config.get(), name, wallFor),
     environment: deps.environment,
     agentCards,
     // A coding agent's session makes room with the agent writing Filament's summary of it (HarnessV3-ACP AC5-4).
@@ -2925,7 +2931,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     const name = String(sessions.effectiveOf(chainId)?.model?.name || memory.archive?.chainHead(String(chainId))?.model || "").trim();
     const inner = parseAgentModel(name)?.model || name;
     if (!inner) return null;
-    const wall = walledUntil(cfg, inner, (id) => health.wallOf(id));
+    const wall = walledUntil(cfg, inner, wallFor);
     if (wall) return wall;
     const stop = planStopOf(cfg, inner);
     // A plan spent with no time to be free again said waits as any failure's tries do.
@@ -3064,7 +3070,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     const name = String(sessions.effectiveOf(chainId)?.model?.name || memory.archive?.chainHead(String(chainId))?.model || "").trim();
     const inner = parseAgentModel(name)?.model || name;
     if (!inner) return null;
-    const walled = walledProblem(cfg, inner, (id) => health.wallOf(id));
+    const walled = walledProblem(cfg, inner, wallFor);
     if (walled) return `its account is out of quota (${walled})`;
     const stop = planStopOf(cfg, inner);
     return stop ? `its account is out of quota: ${stop.words}${stop.freeAt ? ` until ${new Date(stop.freeAt).toTimeString().slice(0, 5)}` : ""}` : null;

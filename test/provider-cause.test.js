@@ -13,6 +13,7 @@ import { NEAR_WAIT_S, OUT_HOLD_MS, WALLS, causeWords, holdWords, isWall, provide
 import { agentCause, classifyFailure, saysPlanRefused, saysSignedOut } from "../src/adapters/agents/acp/failures.js";
 import { causeOf, transient } from "../src/core/retry.js";
 import { walledProblem, walledUntil } from "../src/app/engine.js";
+import { HealthBoard } from "../src/services/health.js";
 import { errorWordsOf } from "../src/app/pipeline/dispatch/verdict.js";
 import { wallPill } from "../src/ui/pages/home.js";
 
@@ -215,6 +216,30 @@ test("a model whose every upstream is held cannot run an agent, in the first one
   held.add("zai-b");
   assert.equal(walledProblem(cfg, "both/glm-5.3-flash", wallOf, NOW), words);
   assert.equal(walledProblem(cfg, "nowhere/x", wallOf, NOW), null, "a name with no route is another check's");
+});
+
+// (fails before: yes — a model group an agent's plan meters apart, held as its quota ran out, read as one that could
+// run: a sub-agent's relaunch was offered on it, and its list's next row skipped for it)
+test("a model whose group its agent holds apart cannot run, by the name each upstream is sent; the agent's other models and another upstream's still can", () => {
+  const cfg = {
+    upstreams: [{ id: "agy" }, { id: "agy-b" }],
+    routes: [
+      { match: "antigravity/*", upstream: "agy", upstreamModel: "{1}", enabled: true },
+      { match: "pair/*", upstream: "agy", upstreamModel: "{1}", enabled: true, fallbacks: [{ upstream: "agy-b", upstreamModel: "claude-sonnet-4-6" }] },
+    ],
+    rules: { resilience: { failover: true } },
+  };
+  const health = new HealthBoard();
+  health.noteWall("agy", { kind: "out", said: "Individual quota reached", resets: NOW + 3_600_000, models: ["gemini-*"] }, NOW);
+  /** As the server reads it: the hold that bounds the model each upstream is sent. @param {string} id @param {string} model */
+  const wallFor = (id, model) => health.wallOf(id, NOW, model);
+  const held = walledUntil(cfg, "antigravity/gemini-4-neon", wallFor, NOW);
+  assert.equal(held?.until, NOW + 3_600_000, "until agy's own word");
+  assert.match(String(held?.why), /^agy cannot serve gemini-\* now/);
+  assert.equal(walledProblem(cfg, "antigravity/claude-sonnet-4-6", wallFor, NOW), null, "its other group's models still run");
+  assert.equal(walledProblem(cfg, "pair/gemini-4-neon", wallFor, NOW), null, "its backup is sent a model no hold bounds");
+  health.noteWall("agy-b", { kind: "out", said: "Individual quota reached", resets: NOW + 7_200_000, models: ["claude-*"] }, NOW);
+  assert.equal(walledUntil(cfg, "pair/gemini-4-neon", wallFor, NOW)?.until, NOW + 3_600_000, "each upstream held for what it is sent");
 });
 
 // (fails before: yes — t-wake-wall: nothing said until when a held model stays held, so a wake into it was tried again

@@ -140,7 +140,7 @@ export function upstreamsOffProblem(cfg, name) {
  * health board's), and the words are the first one's hold. A route with one that serves still runs: the failover
  * order puts the held ones last.
  * @param {any} cfg @param {string} name
- * @param {(id: string) => import("../core/provider-cause.js").Wall | null} wallOf
+ * @param {(id: string, model: string) => import("../core/provider-cause.js").Wall | null} wallOf
  * @param {number} [now]
  * @returns {string | null}
  */
@@ -152,18 +152,23 @@ export function walledProblem(cfg, name, wallOf, now = Date.now()) {
  * Until when `name` cannot run because every upstream its route tries that is switched on is held as a wall
  * (`walledProblem`'s), with the first one's words — or null, where one serves. `until`: the first moment one of them
  * lifts by itself, an out's reset or the end of its hold; null where each refuses the account, which holds until it is
- * fixed.
+ * fixed. `wallOf` is told the model each upstream is sent (a backup's own template, else the route's), which a hold of
+ * some of its models apart (an agent's plan that meters them apart, health.js `wallOf`) may bound.
  * @param {any} cfg @param {string} name
- * @param {(id: string) => import("../core/provider-cause.js").Wall | null} wallOf
+ * @param {(id: string, model: string) => import("../core/provider-cause.js").Wall | null} wallOf
  * @param {number} [now]
  * @returns {{ until: number | null, why: string } | null}
  */
 export function walledUntil(cfg, name, wallOf, now = Date.now()) {
-  const route = findRoute(cfg, parseModelSuffix(name, cfg.rules).base) || findRoute(cfg, name);
+  const base = parseModelSuffix(name, cfg.rules).base;
+  const route = findRoute(cfg, base) || findRoute(cfg, name);
   if (!route) return null;
   const backups = cfg.rules?.resilience?.failover === true && Array.isArray(route.fallbacks) ? route.fallbacks : [];
-  const ids = [...new Set([route.upstream, ...backups.map((/** @type {any} */ f) => (typeof f === "string" ? f : f?.upstream))].filter(Boolean).map(String))].filter((id) => findUpstream(cfg, id));
-  const walls = ids.map((id) => wallOf(id));
+  /** Each place the route tries, with the template its model is sent there by (core/model-choice.js's reading). */
+  const places = [route, ...backups.map((/** @type {any} */ f) => (typeof f === "string" ? { upstream: f } : f))].filter((c) => c?.upstream);
+  const ids = [...new Set(places.map((c) => String(c.upstream)))].filter((id) => findUpstream(cfg, id));
+  const sentTo = (/** @type {string} */ id) => renderUpstreamModel(places.find((c) => String(c.upstream) === id)?.upstreamModel ?? route.upstreamModel, base, route.captures || []);
+  const walls = ids.map((id) => wallOf(id, sentTo(id)));
   const first = walls[0];
   if (!ids.length || !first || !walls.every(Boolean)) return null;
   const lifts = walls.map((w) => w?.until).filter((u) => typeof u === "number");
