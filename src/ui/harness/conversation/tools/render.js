@@ -610,7 +610,8 @@ function subagentRow(t, base, o) {
   const paint = paintsBoth(drew, made);
   paint();
   followStore(drew.line, paint);
-  return placed(h("div", { class: "sub-drew", "data-agent": agent, "data-self": "" }, row, drew.line, drew.box, made.line));
+  // `data-helper`: the exchange its lines speak of, which a turn's Made chip brings into view (timeline.js `toMade`).
+  return placed(h("div", { class: "sub-drew", "data-agent": agent, "data-helper": agent, "data-self": "" }, row, drew.line, drew.box, made.line));
 }
 
 /**

@@ -145,8 +145,9 @@ export const ARTIFACT_TOOL = Object.freeze({
  * `who` null: the developer's own publish (Import app…), which no read of a session's precedes.
  * @typedef {{ who: string | null, by: Omit<import("../../services/artifacts.js").Maker, "call">, within: readonly string[], port: number, maxBytes: number,
  *   pinned?: import("../../services/web-pins.js").Pinned | null }} ArtifactAt
- * @typedef {{ type: "artifact", name: string, v: number, title: string, address: string }} ArtifactEvent  the live event a
- *   publish is said by, which the page follows (step 2)
+ * @typedef {{ type: "artifact", name: string, v: number, title: string, icon: string, kind: string, address: string }} ArtifactEvent  the live
+ *   event a publish is said by, which the page follows (step 2): its mark and its type (`kind`: page, doc, slides,
+ *   dashboard, design, app) too, which a turn's Made chip lists it by before its card has read its record
  */
 
 /**
@@ -409,7 +410,7 @@ function publish(given, at, store, call) {
   return {
     ok: true,
     text: `Published ${r.artifact.title} v${r.version.v} at ${address} (${count === 1 ? "" : `${count} files, `}${sizeWords(bytes)}). The developer sees it in the chat and can open it; you are told only that it was published.${notes.length ? ` ${notes.join(" ")}` : ""}`,
-    event: { type: "artifact", name: r.artifact.name, v: r.version.v, title: r.artifact.title, address },
+    event: { type: "artifact", name: r.artifact.name, v: r.version.v, title: r.artifact.title, icon: r.artifact.icon, kind: r.artifact.type, address },
   };
 }
 

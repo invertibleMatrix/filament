@@ -917,7 +917,8 @@ describe("the tool, in words the agent acts on", () => {
     const address = "http://expense-tracker-k3f9.art.localhost:4321/";
     const bytes = Buffer.byteLength(PAGE) + Buffer.byteLength(APP);
     assert.equal(r.text, `Published Expense tracker v1 at ${address} (2 files, ${bytes} bytes). The developer sees it in the chat and can open it; you are told only that it was published.`);
-    assert.deepEqual(r.event, { type: "artifact", name: "expense-tracker-k3f9", v: 1, title: "Expense tracker", address });
+    // Its mark and type too, which a turn's Made chip names it by while it runs (changed with the owner's of 12-08: the Made chip).
+    assert.deepEqual(r.event, { type: "artifact", name: "expense-tracker-k3f9", v: 1, title: "Expense tracker", icon: "money", kind: "page", address });
     const read = /** @type {any} */ (artifactCall({ action: "read", id: "expense-tracker-k3f9" }, atOf({ port: 4321 }), store)).text;
     assert.equal(read, [
       "Expense tracker — expense-tracker-k3f9, a page, version 1 of 1 (the newest), made by m-1 in this session at 2027-01-15 08:00 UTC.",
@@ -1151,7 +1152,8 @@ describe("the loop publishes", () => {
     assert.ok(stale.content.startsWith("Error: Not published: Theirs is at version 1, made by m-1 in another session") && stale.content.includes("<p>IN_THEIRS</p>"), "the model is handed it whole, to build on");
     assert.deepEqual([bad.is_error, bad.content], [true, "Error: Not published: a new artifact needs a title — two to four words, sentence case, such as Expense tracker."]);
     const start = events.find((e) => e.type === "tool-start" && e.id === "p1");
-    assert.deepEqual(events.filter((e) => e.type === "artifact"), [{ type: "artifact", name: "spend-zzzz", v: 1, title: "Spend", address: "http://spend-zzzz.art.localhost:20300/", round: start.round, id: "p1" }]);
+    // Its mark and type said with it (changed with the owner's of 12-08: the Made chip).
+    assert.deepEqual(events.filter((e) => e.type === "artifact"), [{ type: "artifact", name: "spend-zzzz", v: 1, title: "Spend", icon: "page", kind: "page", address: "http://spend-zzzz.art.localhost:20300/", round: start.round, id: "p1" }]);
     assert.deepEqual(events.filter((e) => e.type === "tool-start").map((e) => e.args), ["guide page", "publish Spend", "publish theirs-k3f9", "publish"]);
   });
 
@@ -1188,14 +1190,15 @@ describe("a coding agent's artifact tool (agent-tools.js)", () => {
     const r = await tools.call("artifact", { action: "publish", title: "Spend", html: PAGE }, on);
     assert.match(r.text, /^Published Spend v1 at http:\/\/spend-k3f9\.art\.localhost:4321\/ /);
     assert.deepEqual(asked, ["artifact"]);
-    assert.deepEqual(said, [{ type: "artifact", name: "spend-k3f9", v: 1, title: "Spend", address: "http://spend-k3f9.art.localhost:4321/", id: "toolu_9", round: 3 }]);
+    // Its mark and type said with it (changed with the owner's of 12-08: the Made chip).
+    assert.deepEqual(said, [{ type: "artifact", name: "spend-k3f9", v: 1, title: "Spend", icon: "page", kind: "page", address: "http://spend-k3f9.art.localhost:4321/", id: "toolu_9", round: 3 }]);
     assert.deepEqual(store.get("spend-k3f9")?.versions[0].by, { chain: "c1", model: "gpt-x", folder: "/p", helper: null, call: "toolu_9" }, "the version names the call");
     // A helper of the session reads for itself, and its version names it.
     const helper = { ...on, by: { id: "sa_2", exchange: 0 }, callOf: null };
     assert.match((await tools.call("artifact", { action: "publish", id: "spend-k3f9", html: "<p>2</p>" }, helper)).text, /^Not published: Spend is at version 1, made by gpt-x in this session/);
     said.length = 0;
     assert.match((await tools.call("artifact", { action: "publish", id: "spend-k3f9", html: "<p>2</p>" }, helper)).text, /^Published Spend v2 /);
-    assert.deepEqual(said, [{ type: "artifact", name: "spend-k3f9", v: 2, title: "Spend", address: "http://spend-k3f9.art.localhost:4321/" }], "no call of the agent's found: no id or round");
+    assert.deepEqual(said, [{ type: "artifact", name: "spend-k3f9", v: 2, title: "Spend", icon: "page", kind: "page", address: "http://spend-k3f9.art.localhost:4321/" }], "no call of the agent's found: no id or round");
     assert.deepEqual(store.get("spend-k3f9")?.versions[1].by, { chain: "c1", model: "gpt-x", folder: "/p", helper: "sa_2", exchange: 0, call: null }, "and its exchange (AFC-100)");
     assert.deepEqual(await tools.call("artifact", { action: "publish", title: "", html: PAGE }, on), { text: "Not published: a new artifact needs a title — two to four words, sentence case, such as Expense tracker.", isError: true });
   });

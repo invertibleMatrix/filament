@@ -39,6 +39,7 @@ import { letterCard, startCard, threadsWaitRow } from "./thread-cards.js";
 import { openChatThere, opensThere } from "../lib/chat-open.js";
 import { cardKey, cardsInWork, leftAfter } from "../lib/thread-letters.js";
 import { createLiveLine } from "./live-line.js";
+import { madeItems, paintMadeChip } from "./made-chip.js";
 import { memoryNoteEl } from "./cards.js";
 import { filesRewoundRow, rewoundRow } from "./rewound.js";
 import { followStore, subagentMarkRow } from "./subagent-marks.js";
@@ -1052,7 +1053,8 @@ export function createTimeline(host, cb) {
   });
   // After the last turn, where the eye is: the live line under the running turn (proposal_ux §4.3), and the Compacting
   // row's place while a compaction runs (HarnessV4_Tasks U3-5).
-  const liveLine = createLiveLine();
+  // Its Made chip lists what the running turn made so far, as its lay-out last read it (`paintMade`).
+  const liveLine = createLiveLine({ made: (turn) => view.get(turn)?.madeItems || [], onMade: (turn, item) => toMade(turn, item) });
   const compactSlot = h("div", { class: "transcript-compacting" });
   // …and, once the turn is over, what its work still runs on (waiting-on.js): the chat is not done.
   const waitSlot = h("div", { class: "transcript-waiting" });
@@ -1512,8 +1514,89 @@ export function createTimeline(host, cb) {
     showCopies(v);
     // The memory note sits above the reply (§7): "Related memories — here:" and the recall rows come first.
     placeChildren(v.final, [v.memoryNote || null, live ? null : steers, ...lead.map((s) => s.el), ...pictures.map((s) => s.el), ...asked.map((/** @type {any} */ s) => s.el), ...earlier.map((s) => s.el), lastText ? lastText.el : null, ...after.map((s) => s.el), v.notices, v.orders, live ? steers : null, live && turn.liveLost ? lostNote(v) : null, (turn.paused || turn.waiting?.length) && v.pointer ? v.pointer : null, v.tree, v.shim, v.unused || null, v.offer || null, closing ? closing.el : null, v.foot].filter(Boolean));
+    paintMade(turn, v);
     if (follow) followSoon();
   }
+
+  /** A turn's calls that launched or asked a helper: its run's, else the archived work read so far. @param {any} turn
+   *  @returns {any[]} */
+  const helperCalls = (turn) =>
+    (turn.aligned ? [...turn.aligned.byRound.values()].flatMap((/** @type {any} */ c) => [...c.tools.values()]) : (turn.held?.parts || []).flatMap((/** @type {any} */ p) => p.tools || []))
+      .filter((/** @type {any} */ t) => t?.sub?.agentId);
+
+  /**
+   * What the turn made (made-chip.js), said by the Made chip at its footer's far end and, while it runs, the live line's;
+   * a chip drawn after reads it as it is. Read anew only where it may have moved: its pictures and artifacts come into
+   * its segments only as they are laid anew, a new list each time (`placeCards`, `archiveCards`), while words that stream
+   * join the list that stands; and what its helpers drew and published is the sub-agents' store's, heard while its row
+   * stands (`followStore`). A lay-out for words as they stream reads nothing again.
+   * @param {any} turn @param {any} v
+   */
+  function paintMade(turn, v) {
+    if (v.madeFrom === turn.segments) return;
+    v.madeFrom = turn.segments;
+    const helpers = helperCalls(turn);
+    if (helpers.length && !v.madeHeard) {
+      v.madeHeard = true;
+      followStore(v.root, () => {
+        v.madeFrom = null;
+        paintMade(turn, v);
+      });
+    }
+    const items = madeItems(turn.segments, helpers);
+    v.madeItems = items;
+    const key = items.map((x) => `${x.key}\u0000${x.title}`).join("\u0001");
+    if (key === v.madeKey) return;
+    v.madeKey = key;
+    const chip = v.foot?.querySelector(".made-chip");
+    if (chip) paintMadeChip(chip, items);
+    if (chat?.live?.turn === turn) paintLive();
+  }
+
+  /**
+   * One thing picked from a Made chip's list: an artifact opens beside the chat; a picture comes into view, lit as a
+   * turn jumped to is, a helper's on the card that launched or asked the helper. Each fold closed over it opens: the
+   * turn's work, closed by hand while it runs, held open as the footer's Collapse holds it; a row of calls as a press
+   * on its header opens it.
+   * @param {any} turn @param {import("./made-chip.js").MadeItem} item
+   */
+  function toMade(turn, item) {
+    if (item.kind === "artifact") return void cb.onOpenArtifact?.(item.name);
+    const v = view.get(turn);
+    const agent = item.agent;
+    // Its card as the turn stands drawn now (a turn drawn anew, at its end, drew its cards anew): the agent's own by its
+    // call's id (`pictureOf`); a helper's, the card its exchange stands on, under its launch or a saved agent's
+    // (`data-helper`).
+    const el = !v ? null : agent ? [...v.root.querySelectorAll("[data-helper]")].find((x) => x.getAttribute("data-helper") === agent) : v.pictures.get(item.id)?.el;
+    if (!v || !el?.isConnected) return void cb.onToast?.(agent ? "The card of the agent that drew it is not in the chat now." : "That picture is not in the chat now.");
+    // A card that left the chat (hidden, or gone by itself once its answer reached the main agent) comes back, this one.
+    if (agent && el.classList.contains("hidden")) {
+      const at = agent.lastIndexOf(":");
+      chipActions.cardClosed?.open?.(agent.slice(0, at), Number(agent.slice(at + 1)));
+      if (el.classList.contains("hidden")) return void cb.onToast?.("The card of the agent that drew it is hidden: the chat's menu shows hidden agent cards.");
+    }
+    const works = new Set([v.fold?.el, ...(v.parts || []).map((/** @type {any} */ p) => p?.el)].filter(Boolean));
+    let work = false;
+    for (let d = /** @type {any} */ (el.parentNode)?.closest?.("details"); d && v.root.contains(d); d = d.parentNode?.closest?.("details")) {
+      if (d.open) continue;
+      d.open = true;
+      if (!works.has(d)) continue;
+      work = true;
+      turn.foldHeld = true;
+      if (d === v.fold?.el) turn.foldOpen = true;
+    }
+    if (work) v.toggled();
+    if (chat) chat.following = false;
+    el.scrollIntoView({ block: "center", behavior: "smooth" });
+    // Picked again while lit, its light starts over: put back in the same frame, the class would not play it again.
+    clearTimeout(madeLit.get(el));
+    el.classList.remove("made-lit");
+    void (/** @type {HTMLElement} */ (el)).offsetWidth;
+    el.classList.add("made-lit");
+    madeLit.set(el, setTimeout(() => el.classList.remove("made-lit"), 1200));
+  }
+  /** The light on each card a Made chip's pick brought into view, by the card: its timer. @type {WeakMap<Element, any>} */
+  const madeLit = new WeakMap();
 
   /**
    * A settled turn's lines where its coding agent compacted its own context, between the folds of its work (foldParts,
@@ -2488,6 +2571,9 @@ export function createTimeline(host, cb) {
       onReviewed: () => toGuidance(turn),
       // A turn drawn as a card has no fold of its work to close.
       ...(view.get(turn)?.fold ? { onFold: () => foldTurn(turn), folded: () => foldLook(view.get(turn)) } : {}),
+      // What it made, as its lay-out last read it (`paintMade`), and one picked from the Made chip's list.
+      made: () => view.get(turn)?.madeItems || [],
+      onMade: (item) => toMade(turn, item),
     };
   }
 
@@ -2551,16 +2637,16 @@ export function createTimeline(host, cb) {
     // One the run said is kept on the session — the agent's in a turn memory keeps no row of (one it leaves out for a
     // reason of its own, or failed) — is read from there.
     pic.show({ chain, n: Number.isInteger(n) && n > 0 ? n : null, session: k.session === true, title: k.title });
-    return { kind: "visual", id: k.id, el: pic.el };
+    return { kind: "visual", id: k.id, el: pic.el, title: k.title };
   }
 
   /** A page the agent published, as a segment: its card made once on the turn's view, by the call that published it
-   *  (HarnessV4_Artifacts_Plan AF-D34). @param {any} v
+   *  (HarnessV4_Artifacts_Plan AF-D34), with what the turn's Made chip names it by. @param {any} v
    *  @param {{ id: string, name: string, v: number, title: string, icon?: string, type?: string }} k */
   function artifactSegment(v, k) {
     let card = v.made.get(k.id);
     if (!card) v.made.set(k.id, (card = artifactCard(k, { onOpen: (name) => cb.onOpenArtifact?.(name) })));
-    return { kind: "artifact", id: k.id, el: card.el };
+    return { kind: "artifact", id: k.id, el: card.el, name: k.name, title: k.title, icon: k.icon, type: k.type };
   }
 
   /** A round's visuals as segments (HarnessV4_Visuals_Plan E16): the ones kept, in the order drawn, then any its model
@@ -2573,7 +2659,7 @@ export function createTimeline(host, cb) {
       ...[...(cell.writing?.values() || [])].map((/** @type {any} */ w) => {
         const pic = pictureOf(v, w.id, w.title);
         pic.writing(w);
-        return { kind: "visual", id: w.id, el: pic.el };
+        return { kind: "visual", id: w.id, el: pic.el, title: w.title };
       }),
       ...(cell.artifacts || []).map((/** @type {any} */ k) => artifactSegment(v, k)),
     ].map((s) => ({ ...s, round: cell.round }));

@@ -788,9 +788,10 @@ function createAlignment() {
         break;
       }
       // A version of a page the agent published (HarnessV4_Artifacts_Plan E18, AF-D34): its card stands where its
-      // round's calls are, as a visual's does, one for each call that published.
+      // round's calls are, as a visual's does, one for each call that published; its mark and type, where its run says
+      // them, name it in the turn's Made chip.
       case "artifact":
-        if (!c.artifacts.some((/** @type {any} */ x) => x.id === String(e.id))) c.artifacts.push({ id: String(e.id || ""), name: String(e.name || ""), v: Number(e.v) || 0, title: String(e.title || "") });
+        if (!c.artifacts.some((/** @type {any} */ x) => x.id === String(e.id))) c.artifacts.push({ id: String(e.id || ""), name: String(e.name || ""), v: Number(e.v) || 0, title: String(e.title || ""), ...(e.icon ? { icon: String(e.icon) } : {}), ...(e.kind ? { type: String(e.kind) } : {}) });
         break;
       // A routine or a watcher the agent proposed or changed (the owner's of 11-12): kept on its call, whose row draws the
       // card that switches it on; the first said for each call.

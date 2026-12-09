@@ -134,6 +134,18 @@ export function createClosedCards(store) {
       for (let i = 0; i < row.exchanges.length; i++) if (holds(i) && closeOnce(chat, row.id, i)) left = true;
       return left;
     },
+    /**
+     * One closed card comes back, as the chat menu brings them all: a turn's Made chip picked what its agent drew. It
+     * never leaves by itself again (`closeOnce`). Whether it was closed.
+     * @param {string | null | undefined} chat @param {string} id @param {number} exchange
+     */
+    reopenOne(chat, id, exchange) {
+      const keys = chat ? load().get(chat) : null;
+      if (!chat || !keys?.delete(keyOf(id, exchange))) return false;
+      if (!keys.size) load().delete(chat);
+      save();
+      return true;
+    },
     /** The chat's closed cards come back; how many did. @param {string | null | undefined} chat */
     reopen(chat) {
       if (!chat) return 0;

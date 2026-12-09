@@ -6161,7 +6161,12 @@ but its screenshots are files in the temp folder, outside the project, which the
   finished turns' rows fall by kind, as above. Each turn's footer has Copy, Fork, Retry, Details (the turn's numbers, what Filament did, Explain this
   request) and, where the turn did work, Collapse: it folds the turn's work away from its foot (Expand once folded),
   the footer staying where it stood on the screen, with no climb to its *Worked for* line; and at its far end a
-  **Reviewed** chip where a watcher read the turn (Watchers). A turn Filament began
+  **Reviewed** chip where a watcher read the turn (Watchers). Before it, a turn that made artifacts or pictures has a
+  **Made** chip, *Made 2*: pressed, it lists them, its agent's and its helpers', an artifact published again once;
+  picking one opens an artifact beside the chat, or brings a picture into view, lit, opening the work you had closed
+  over it; a helper's picture brings the helper's card into view, back in the chat if it had left it. Both chips show
+  with no pointer on the turn, so a chat you come back to says what its last turn made.
+  A turn Filament began
   for something else — a watcher's wake, a thread's brief, the first message of a routine's run or an app's ask —
   has no Retry there. A coding agent's turn
   that was counted under more than one model says so: its model reads "+1",
@@ -6257,7 +6262,9 @@ but its screenshots are files in the temp folder, outside the project, which the
   the one place the turn's clock ticks,
   and for a coding agent *· the turn reached Claude Code 17m ago* once its run says your message got there; before
   that, the step it is on ("starting Claude Code"). It turns orange, *Waiting · for your answer*, while the turn asks
-  you.
+  you. What the turn has made so far is a **Made** chip at the line's end, the footer's own: each artifact and
+  picture stands where it was made and goes up the page with the work, and a press lists them. Nothing is added to
+  the transcript, which streams as it does.
   The chat's name in the header opens its menu (Pin, Rename, Archive, Copy path, Copy chat path, Copy session ID,
   Reload session, Move to a worktree…, Fork…, Watch this chat…); a double-click renames it.
 - **Overview** (Alt+2, or the dashboard icon under the box) is everything about the chat on one page, in three

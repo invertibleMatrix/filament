@@ -428,7 +428,8 @@ describe("what a page keeps and asks, in the harness (step 5, AF-D7, AF-D8)", ()
     assert.match(card, /drew\.line,\s+drew\.box,\s+made\.line,/, "under the asked agent's card");
     assert.match(card, /drew\.paint\(\);\s+made\.paint\(\);/);
     const render = read("src/ui/harness/conversation/tools/render.js");
-    assert.match(render, /return placed\(h\("div", \{ class: "sub-drew", "data-agent": agent, "data-self": "" \}, row, drew\.line, drew\.box, made\.line\)\);/, "under a helper's row");
+    // Its exchange marked too, which a turn's Made chip brings into view (changed with the owner's of 12-08: the Made chip).
+    assert.match(render, /return placed\(h\("div", \{ class: "sub-drew", "data-agent": agent, "data-helper": agent, "data-self": "" \}, row, drew\.line, drew\.box, made\.line\)\);/, "under a helper's row");
     assert.match(render, /return !!chipActions\.drewOf\?\.\(id, exchange\)\?\.drew\.length \|\| !!chipActions\.madeOf\?\.\(id, exchange\)\?\.length;/, "no page behind Worked for");
     const app = read("src/ui/harness/app.js");
     assert.match(app, /chipActions\.madeOf = \(id, exchange\) => madeIn\(subagentStore\.row\(id\), chatOf\(state\.currentId\) \|\| \{\}, id, exchange\);/);

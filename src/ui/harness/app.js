@@ -4023,6 +4023,10 @@ chipActions.cardClosed = {
     const holds = (/** @type {number} */ i) => { const m = chipActions.cardMarks?.(row.id, i) || {}; return !!(m.dispatch || m.arrival); };
     if (closedCards.closeThread(chatOf(state.currentId)?.chainId, row, holds)) subagentStore.touch();
   },
+  // A turn's Made chip picked a picture its agent drew: that one card comes back, each card painting again as it hears.
+  open: (id, exchange) => {
+    if (closedCards.reopenOne(chatOf(state.currentId)?.chainId, id, exchange)) subagentStore.touch();
+  },
 };
 
 /**

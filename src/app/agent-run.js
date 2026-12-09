@@ -1596,7 +1596,7 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
           // A version of an artifact the agent published with Filament's tool (HarnessV4_Artifacts_Plan E18), kept
           // already: said in the round of the call it came in — the open one where that is not known.
           if (!round) openRound(null);
-          publish({ type: "artifact", round: Number.isInteger(ev.round) ? ev.round : round, ...(ev.id ? { id: String(ev.id) } : {}), name: String(ev.name || ""), v: Number(ev.v) || 0, title: String(ev.title || ""), address: String(ev.address || "") });
+          publish({ type: "artifact", round: Number.isInteger(ev.round) ? ev.round : round, ...(ev.id ? { id: String(ev.id) } : {}), name: String(ev.name || ""), v: Number(ev.v) || 0, title: String(ev.title || ""), ...(ev.icon ? { icon: String(ev.icon) } : {}), ...(ev.kind ? { kind: String(ev.kind) } : {}), address: String(ev.address || "") });
           return;
         case "routine":
           // A routine or a watcher the agent proposed or changed with Filament's space tool (the owner's of 11-12): said

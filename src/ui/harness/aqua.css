@@ -1164,6 +1164,26 @@ button.boundary-row:focus-visible .boundary-label { outline: 2px solid color-mix
 .a-reviewed.is-guided:hover { background: color-mix(in oklab, var(--color-sys-teal) 10%, transparent); }
 .a-reviewed-ic { display: inline-flex; }
 .a-reviewed-ic svg { width: 12px; height: 12px; }
+/* What a turn made, folded (conversation/made-chip.js): "Made 2" in the same quiet outline, at the footer's far end
+   before the Reviewed chip and at the live line's end, a press listing each artifact and picture. What it picks comes
+   into view lit with a ring that fades. */
+.made-chip { display: inline-flex; align-items: center; gap: 4px; flex: none; height: 20px; padding: 0 5px 0 7px; background: none; font: inherit; font-size: var(--text-ui-sm); color: var(--aq-label-2); border: 1px solid var(--aq-hairline); border-radius: 10px; white-space: nowrap; cursor: pointer; }
+.made-chip:hover { background: var(--aq-control-hover); color: var(--aq-label); }
+.made-chip:active { background: var(--aq-control-press); }
+.made-chip-ic, .made-chip-chev { display: inline-flex; }
+.made-chip-ic { color: var(--color-sys-purple-text); }
+.made-chip-chev { color: var(--aq-label-3); }
+.made-chip svg { width: 12px; height: 12px; }
+.a-row > .made-chip { margin-left: auto; }
+.a-row > .made-chip:not(.hidden) ~ .a-reviewed { margin-left: 0; }
+.turn-live > .made-chip { margin-left: 6px; }
+.made-lit { animation: made-lit 1200ms var(--ease); }
+@keyframes made-lit {
+  0%, 40% { box-shadow: 0 0 0 3px color-mix(in oklab, var(--aq-accent) 45%, transparent); }
+  100% { box-shadow: 0 0 0 3px transparent; }
+}
+[data-motion="reduced"] .made-lit { animation: none; }
+@media (prefers-reduced-motion: reduce) { .made-lit { animation: none; } }
 /* The side-by-side card (Phase 5, conversation/side-offer.js): the tasks that can run at once, Accept and Ignore. */
 .boundary-row.is-side { justify-content: stretch; }
 .so-card { display: flex; align-items: flex-start; gap: 10px; width: 100%; max-width: 680px; margin: 0 auto; padding: 10px 12px; border: 1px solid var(--aq-hairline); border-radius: 12px; background: var(--aq-card); color: var(--aq-label); }

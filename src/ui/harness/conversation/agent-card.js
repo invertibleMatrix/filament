@@ -321,7 +321,9 @@ function frame({ id, exchange, name, tag, who, question, pictures = [], files = 
   const made = madePart(id, exchange);
   const asked = h("div", { class: "ask-card-q" }, h("span", { class: "ask-card-you" }, who), h("span", { class: "ask-card-question" }, question), withPictures, withChange);
   const line = h("div", { class: "ask-card-line" }, lead, h("b", { class: "ask-card-name" }, said), first, facts, side);
-  const row = h("div", { class: "ask-card", "data-agent": id, "data-tag": tag, "data-self": "", style: `--card-tone: var(--color-sys-${tone})` },
+  // `data-helper`: the exchange its Drew and Made lines speak of, which a turn's Made chip brings into view (timeline.js
+  // `toMade`), as a helper's card under its launch says it.
+  const row = h("div", { class: "ask-card", "data-agent": id, "data-helper": `${id}:${exchange}`, "data-tag": tag, "data-self": "", style: `--card-tone: var(--color-sys-${tone})` },
     asked,
     line,
     passed,

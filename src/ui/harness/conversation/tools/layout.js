@@ -119,7 +119,7 @@ export function rowWords(o) {
  *   cardOpen: { get: (id: string, exchange: number) => boolean, set: (id: string, exchange: number, open: boolean) => void } | null,
  *   cardClosed: { has: (id: string, exchange: number) => boolean, close: (id: string, exchange: number) => void,
  *     standing?: (row: HTMLElement, id: string, exchange: number, on: boolean) => void, handedOn?: (id: string, exchange: number) => boolean,
- *     openedThread?: (row: import("../../lib/subagents.js").SubagentRow) => void } | null,
+ *     openedThread?: (row: import("../../lib/subagents.js").SubagentRow) => void, open?: (id: string, exchange: number) => void } | null,
  *   stopSubagent: ((id: string) => void) | null,
  *   askAgain: ((id: string, tag: string, question: string) => void) | null,
  *   outsideClient: (() => string | null) | null,

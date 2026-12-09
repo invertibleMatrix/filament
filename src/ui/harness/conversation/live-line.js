@@ -3,13 +3,18 @@
 // reading results, or the step before its request (compacting first, starting the agent) —, its round and its time,
 // and for a coding agent when the turn reached it (the run's "sent"): the owner's 10-09 "no way for me to know" whether
 // a turn reached the agent. It sits after the last turn, where the eye is while the work streams; the fold's header
-// over the work says the same in its own words. The clocks tick on the fold's shared timer (turn.js `ticking`).
+// over the work says the same in its own words. The clocks tick on the fold's shared timer (turn.js `ticking`). What
+// the turn made so far is its Made chip at the line's end (made-chip.js), so a page that went up the page is a press
+// away.
 import { h } from "../../lib/dom.js";
 import { ICONS } from "../lib/icons.js";
 import { formatWorkedFor, turnPhaseWords, waitingWords } from "../lib/labels.js";
 import { agoShort } from "../../lib/format.js";
 import { TURN_STATES } from "../lib/overview.js";
 import { ticking } from "./turn.js";
+import { madeChip, paintMadeChip } from "./made-chip.js";
+
+/** @typedef {import("./made-chip.js").MadeItem} MadeItem */
 
 /**
  * What the line says of a running turn: whether it waits for you, the state in the loop's words — a wait, what it
@@ -42,17 +47,26 @@ const reachedWords = (ms) => {
 
 /**
  * The line: painted in place from the turn as it moves, its clocks ticking between the run's events; `clear` takes it
- * away once the turn ends.
+ * away once the turn ends. `made`: what a turn made so far, which its Made chip says and lists; `onMade`: one of them
+ * picked from that list, for the turn the line said as the list opened.
+ * @param {{ made?: (turn: any) => MadeItem[], onMade?: (turn: any, item: MadeItem) => void }} [o]
  * @returns {{ el: HTMLElement, paint: (turn: any, coder: string) => void, clear: () => void }}
  */
-export function createLiveLine() {
+export function createLiveLine({ made = () => [], onMade = () => {} } = {}) {
+  /** The running turn the line says, null once cleared. @type {any} */
+  let shown = null;
   const lead = h("b", { class: "turn-live-lead" });
   const state = h("span", { class: "turn-live-state" });
   const round = h("span", { class: "turn-live-round" });
   const took = h("span", { class: "turn-live-took" });
   const reached = h("span", { class: "turn-live-reached" });
+  // A list opened picks for the turn it was opened on, though that turn ends or another is said while it is open.
+  const chip = madeChip(() => {
+    const turn = shown;
+    return { items: turn ? made(turn) : [], pick: (item) => onMade(turn, item) };
+  });
   const el = h("div", { class: "turn-live hidden", role: "status" },
-    h("span", { class: "turn-live-spin", "aria-hidden": "true", html: ICONS.loader }), lead, state, round, took, reached);
+    h("span", { class: "turn-live-spin", "aria-hidden": "true", html: ICONS.loader }), lead, state, round, took, reached, chip);
   /** The clocks' starts as last set: a clock is set again only when its start moves. */
   let tookFrom = 0;
   let sentFrom = 0;
@@ -60,6 +74,8 @@ export function createLiveLine() {
   return {
     el,
     paint(turn, coder) {
+      shown = turn;
+      paintMadeChip(chip, made(turn));
       const s = liveLineOf(turn);
       el.classList.remove("hidden");
       el.classList.toggle("is-asks", s.asks);
@@ -86,6 +102,8 @@ export function createLiveLine() {
     // words were the turn's before — another chat's "the turn reached Claude Code 7m ago", frozen, under a turn
     // Filament's loop ran (the owner's of 11-02).
     clear() {
+      shown = null;
+      paintMadeChip(chip, []);
       el.classList.add("hidden");
       tookFrom = 0;
       sentFrom = 0;
