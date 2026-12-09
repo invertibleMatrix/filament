@@ -196,3 +196,15 @@ test("switchRow and slider: the switch reports its new state; the slider fills t
   s.dispatch("change", { target: s });
   assert.deepEqual(wrote, [70]);
 });
+
+// (fails before: yes — the owner's of 12-09: Fold now read "Fold nov", its label cut by the offer's words beside it)
+test("the context popover's buttons keep their labels whole: in each row a button shares, it never shrinks below them", () => {
+  const css = read("src/ui/harness/instruments.css");
+  // `.inst-btn` shares its row (flex 1 1 0, min-width 0): a row where it stands beside words gives it its own width.
+  assert.match(css, /\.inst-btn \{[^}]*flex: 1 1 0; min-width: 0;/);
+  for (const row of ["inst-actions", "inst-fold-offer"]) {
+    const rule = new RegExp(`\\.inst-context \\.${row} > \\.inst-btn \\{ flex: (none|0 0 auto); \\}`);
+    assert.match(css, rule, `${row}: its buttons keep their width`);
+  }
+  assert.match(css, /\.inst-context \.inst-fold-text \{ flex: 1 1 auto; min-width: 0; \}/, "the offer's words wrap beside Fold now");
+});

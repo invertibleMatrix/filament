@@ -551,6 +551,9 @@ label.inst-set-row { cursor: pointer; }
 /* The instant fold's offer (the owner's rules of 10-31): its count in a line, Fold now beside it where it is offered. */
 .inst-context .inst-fold-offer { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--inst-label-2); }
 .inst-context .inst-fold-offer.hidden { display: none; }
+/* Fold now keeps its label whole, as the actions row's buttons do: its count's words wrap beside it. */
+.inst-context .inst-fold-offer > .inst-btn { flex: none; }
+.inst-context .inst-fold-text { flex: 1 1 auto; min-width: 0; }
 .inst-context .inst-actions > .inst-btn { flex: 0 0 auto; }
 .inst-context .inst-actions > .inst-link { flex: none; }
 .inst-btn-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
