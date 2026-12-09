@@ -135,6 +135,20 @@ export function failureLine(f) {
   return more ? `${head} ${more}` : head;
 }
 
+/**
+ * A reply its model's provider declined (`stop_reason: "refusal"`): the category and the explanation its provider gave
+ * (`stop_details`), each null where it gave none; null for any other reply. Read from the reply whole, a stream's as
+ * wire/anthropic-fold.js gathers it.
+ * @param {any} reply @returns {{ category: string | null, explanation: string | null } | null}
+ */
+export const declinedOf = (reply) =>
+  reply?.stop_reason === "refusal"
+    ? { category: typeof reply.stop_details?.category === "string" ? reply.stop_details.category : null, explanation: typeof reply.stop_details?.explanation === "string" ? reply.stop_details.explanation : null }
+    : null;
+
+/** A declined reply in words. @param {{ category: string | null, explanation: string | null }} d */
+export const declinedSaid = (d) => `the model's provider declined to answer${d.category ? ` (${d.category})` : ""}${d.explanation ? `: ${d.explanation}` : ""}`;
+
 /** A failure as it is made, its words on it: every door that carries the shape carries them. @param {Failure} f @returns {Failure} */
 export const worded = (f) => ({ ...f, ...failureParts(f) });
 

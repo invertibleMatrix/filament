@@ -3625,7 +3625,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         textOfMessage(newest.user).trim().endsWith(textOfMessage({ content }).trim()) && !newest.meta?.answers && !newest.meta?.resumes &&
         !!newest.meta?.engine && typeof newest.meta?.facts?.agentSession !== "boolean" && !(triedOn && isAgentUpstream(triedOn)) && !!newest.model && sameModel(cfg, String(newest.model), model) && adaptForCompose([newest], eff, chain, [], { loop: true })[0] === newest &&
         !conversationProblem([newest.user, ...(newest.work || [])], "user") &&
-        !newest.meta?.compacted && !compactions.some((k) => Number(k.to_turn) >= newest.n) && !rewindOf(chain)?.note;
+        !newest.meta?.compacted && !compactions.some((k) => Number(k.to_turn) >= newest.n) && !rewindOf(chain)?.note &&
+        // Not one its provider refused: sent again as it ran, the same work is refused again. Its message goes anew,
+        // the try left out (`modelTurnsOf`).
+        !refusedTurn(newest);
       /** The turns this send composes: the try a turn goes on with is its own work, no turn of its history. @param {any[]} turns */
       const historyOf = (turns) => (goingOn ? turns.filter((t) => t.turnId !== newest.turnId) : turns);
       // A coding agent's session (HarnessV3-ACP AC5-3): the agent composes its own context and compacts it itself, and

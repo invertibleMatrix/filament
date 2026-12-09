@@ -76,7 +76,7 @@ import { RETRY_TRIES, causeOf, withRetries } from "../../core/retry.js";
 import { isFinal } from "../../core/provider-cause.js";
 import { REPORT_ASK, REPORT_IN, idleAtEndLine, readReport, stepsRefused } from "../../core/task-graph.js";
 import { headChars } from "../../core/text.js";
-import { failureLine, keptRounds, saidOf, worded } from "../../core/failure.js";
+import { declinedOf, declinedSaid, failureLine, keptRounds, saidOf, worded } from "../../core/failure.js";
 import { changedSecond, driftChanged, driftKept, failedAgain, failingLine, listMoved, listStale, newDriftState, outsideLine, staleListLine } from "../../core/drift.js";
 import { PIN_STOPPED } from "../../core/web-pins.js";
 import { WATCHER, guideBlocks, isGuideBlock } from "../../core/watchers.js";
@@ -4011,6 +4011,12 @@ async function loopTurn(a, ctl) {
     // A reply cut at its ceiling (HarnessV3-TaskGraph-v2 TG2-D62) goes on by itself, as Claude Code's does: what was
     // finished stays and its calls run, the model hears what was cut, and the reply says where. A cut whose round ran
     // nothing, straight after another such cut, ends the turn: the model did not fit its next step in one reply.
+    // A reply its provider declined (`stop_reason: "refusal"`) fails the turn in words that say so, and why where the
+    // provider said: what streamed stays the reply, as a failed call's does. The turn's record keeps the refusal, so
+    // later turns leave it out (sessions/shapes.js `refusedTurn`) and a Retry sends its message again rather than
+    // going on into the same refusal.
+    const declined = declinedOf(j);
+    if (declined) return failedRound({ said: declinedSaid(declined), code: "refusal", upstream: r.upstream ?? null, sent: r.sent ?? null });
     let cutSaid = "";
     if (j.stop_reason === "max_tokens") {
       const c = cutReply(j.content);

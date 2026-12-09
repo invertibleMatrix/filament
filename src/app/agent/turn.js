@@ -106,6 +106,7 @@ import { copiesRootOf } from "../../services/copies.js";
 import { unreachedNotice } from "../mcp-reach.js";
 import { secretCall } from "../secret-asks.js";
 import { SECRET } from "./secret-tool.js";
+import { declinedOf, declinedSaid } from "../../core/failure.js";
 
 /** @typedef {import("../deps.js").AppDeps} AppDeps */
 /** The loop's agent as the chat's MCP servers panel and page name it (s6 g-ui). */
@@ -2124,6 +2125,9 @@ export function createAgentLoopTurn(deps) {
           });
           const j = r2.json;
           if (!r2.ok) throw new Error(j?.error?.message || `the reader failed (HTTP ${r2.status})`);
+          // A reply its provider declined is no answer, whatever it streamed first.
+          const declined = declinedOf(j);
+          if (declined) throw new Error(`the reader failed: ${declinedSaid(declined)}`);
           const text = (j?.content || []).filter((b) => b?.type === "text").map((b) => b.text).join("").trim();
           return { text: `[read by ${readerModel}, ${files.length} file${files.length === 1 ? "" : "s"}]\n${text || "(the reader returned no text)"}`, requestId: r2.id };
         }
@@ -2621,6 +2625,9 @@ export function createAgentLoopTurn(deps) {
       }
       const r = got.r;
       if (!r.ok) return { error: `${got.tooLong ? `${got.tooLong} — ` : ""}${r.json?.error?.message || `HTTP ${r.status}`}${got.tries > 1 ? ` (after ${got.tries} tries)` : ""}` };
+      // A summary its provider declined to write is none: what it streamed first must not stand in for the rounds.
+      const declined = declinedOf(r.json);
+      if (declined) return { error: declinedSaid(declined) };
       const content = Array.isArray(r.json?.content) ? r.json.content : [];
       if (content.some((/** @type {any} */ b) => b?.type === "tool_use")) return { error: "the fork called a tool instead of writing the summary" };
       return { text: summaryOfReply(content.filter((/** @type {any} */ b) => b?.type === "text").map((/** @type {any} */ b) => String(b.text || "")).join("\n")) };
@@ -3059,6 +3066,9 @@ export function createAgentLoopTurn(deps) {
     const listed = t.roundIds.map((id) => usage.byId.get(id)?.listCost).filter((v) => typeof v === "number");
     const listUsd = listed.length ? Math.round(listed.reduce((n, v) => n + v, 0) * 1e6) / 1e6 : null;
     rec.agent = { ...rec.agent, status: out.status, ...(out.stoppedBy ? { stoppedBy: out.stoppedBy } : {}), ...(out.forced ? { forced: true } : {}), ...(out.failure ? { failure: out.failure } : {}), rounds: t.rounds, toolCalls: t.toolCalls, learnedRuns: t.learnedRuns, spentUsd: Math.round(t.spentUsd * 1e6) / 1e6, ...(listUsd != null ? { listUsd } : {}), ...(capped ? { cappedResults: capped } : {}), ...(recalls ? { recalls } : {}), ...(t.denied ? { denied: t.denied } : {}), ...(t.ruleRuns ? { ruleRuns: t.ruleRuns } : {}), ...(rules.length ? { rules: rules.length } : {}) };
+    // A turn its provider refused says so as its stop, which the turn's facts take from its newest record: later turns
+    // leave it out, and a Retry sends its message again (sessions/shapes.js `refusedTurn`).
+    if (out.failure?.code === "refusal") rec.stopReason = "refusal";
     // The folders' instruction files told as the agent worked there (explain.js names them).
     if (out.foldersTold?.length) rec.agent.instructions = { ...rec.agent.instructions, told: out.foldersTold };
     // The pipe's estimate is the turn's END state, not its start: whatever the loop last measured (furniture

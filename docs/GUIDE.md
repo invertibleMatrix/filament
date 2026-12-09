@@ -2834,7 +2834,10 @@ computer too, where `server.loopbackTrust` is `token`: memory's tools, briefing,
   failed try's steps folded with its own. While it runs, its steps go on under the failed try's, headed *Retried: the
   turn above goes on from its last finished round* in place of your message, the try's error and footer put away. What came for the agent meanwhile — a sub-agent's report, a command's end —
   reaches it at the turn's next step. Where the try no longer stands as it ran — the chat was compacted over it, its
-  files were undone, or the chat moved to another model — Retry sends the message again after it. A message you type
+  files were undone, or the chat moved to another model — Retry sends the message again after it. So it does after a
+  reply the model itself declined (a refusal, `stop_reason: "refusal"`): the turn fails saying so, with the provider's
+  reason where it gave one, Retry does not go on into the same refusal, and later turns leave the declined reply out;
+  Filament's own calls for memory and compaction say *declined* and fall back as they do on any failure. A message you type
   yourself goes after the failed turn, with Filament's line on the failure between them; a coding agent's failed turn
   is sent again as its message, the agent holding its own session.
 - **The agent that launched it hears it in one line.** When a sub-agent's run ends on its provider, the agent that

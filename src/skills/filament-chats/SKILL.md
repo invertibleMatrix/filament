@@ -131,9 +131,9 @@ each conversation: its archive is the transcript, and every request is built fro
   loop, a level keeps the whole cache on Opus 5.5, Sonnet 5.5 and Fable 5.2 at Anthropic's API
   (`rules.effort.inPlaceModels`), in a turn or between turns. Shell: `filament set model.name <model> --chat <id> --now`. Each agent: skill
   **filament-coding-agents**.
-- A turn runs until the model ends it, the person stops it, or a call fails: no round cap and no clock. **Retry** under
-  a failed turn of Filament's own loop goes on from its last finished round (its message is not sent again, no call
-  runs again); a coding agent's failed turn is sent again as its message.
+- A turn runs until the model ends it, the person stops it, or a call fails: no round cap, no clock. **Retry** under a
+  failed turn of Filament's own loop goes on from its last finished round, nothing sent or run twice; a coding agent's,
+  or one the model declined (a refusal, failed with its reason), is sent again as its message.
 - The rail at the frame's left edge (a chat of two turns or more): one dot per message of the person's, a preview on
   hover, a press scrolls there; twenty dots show at most, then it scrolls.
 

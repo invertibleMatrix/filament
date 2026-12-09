@@ -701,6 +701,12 @@ test("forkCall fits the reply to what the window leaves; too little room, or a t
   d3.close();
   assert.deepEqual(await r2.forkCall("c1", "SUMMARIZE", { textOnly: true }), { ok: false, error: "the fork called a tool instead of answering" });
   assert.equal(/** @type {any} */ (await r2.forkCall("c1", "REWRITE")).text, "Let me look first.", "without it the words stand, as Enhance has always had them");
+  // (fails before: yes — the harness article audit of 12-10: a reply its provider declined was the summary, what it
+  // streamed before the refusal standing in for the conversation)
+  const declined = { ...reply([{ type: "text", text: "I can't help with" }], "fork-3"), json: { content: [{ type: "text", text: "I can't help with" }], stop_reason: "refusal", stop_details: { category: "cyber", explanation: "exploit code" }, usage: { input_tokens: 40, output_tokens: 5 } } };
+  const { registry: r3 } = scripted(async () => ({ report: "x" }), {}, { now: () => clock, house: () => declined });
+  openDoor(r3, { cache: () => ({ body: { model: "m", max_tokens: 64_000, system: "SYS", tools: [], messages: [{ role: "user", content: "go" }, { role: "assistant", content: [{ type: "text", text: "Done." }] }] }, headers: FORK_HEADERS, sentAt: clock - 1000, ttlMs: 300_000, cached: true, tokens: 100 }) }).close();
+  for (const how of [{ textOnly: true }, {}]) assert.deepEqual(await r3.forkCall("c1", "SUMMARIZE", how), { ok: false, error: "the model's provider declined to answer (cyber): exploit code" }, JSON.stringify(how));
   // Enhance's call, no window named: the kept request as it was.
   await registry.forkCall("c1", "REWRITE");
   assert.equal(posts.at(-1).body.max_tokens, 64_000);

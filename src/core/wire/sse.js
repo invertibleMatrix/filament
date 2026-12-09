@@ -430,7 +430,7 @@ export function jsonToSse(format, json) {
     });
     s += ev("message_delta", {
       type: "message_delta",
-      delta: { stop_reason: json.stop_reason || "end_turn", stop_sequence: json.stop_sequence ?? null },
+      delta: { stop_reason: json.stop_reason || "end_turn", stop_sequence: json.stop_sequence ?? null, ...(json.stop_details ? { stop_details: json.stop_details } : {}) },
       usage: json.usage || {},
     });
     s += ev("message_stop", { type: "message_stop" });

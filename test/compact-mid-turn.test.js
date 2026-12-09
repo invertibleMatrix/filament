@@ -43,9 +43,10 @@ describe("the compact steer", () => {
 });
 
 // Cold, the session's writer summarizes the transcript; warm, the loop's own model forks its conversation from the
-// provider's cache — and that fork is told the developer asked, never that the turn "reached the compaction line".
-for (const warm of [false, true])
-describe(`Compact during a running agent turn (${warm ? "warm: the fork" : "cold: the transcript"})`, () => {
+// provider's cache — and that fork is told the developer asked, never that the turn "reached the compaction line". A
+// fork its provider declines to write (the harness article audit of 12-10) is no summary: the transcript's takes over.
+for (const [warm, declines] of /** @type {const} */ ([[false, false], [true, false], [true, true]]))
+describe(`Compact during a running agent turn (${!warm ? "cold: the transcript" : declines ? "warm, its fork declined: the transcript" : "warm: the fork"})`, () => {
   /** @param {any[]} blocks @param {string} [stop] */
   const answer = (blocks, stop = "end_turn") =>
     anthropicReply("", { model: "brain-model", stop, blocks, usage: { input_tokens: 30, output_tokens: 7, ...(warm ? { cache_read_input_tokens: 4, cache_creation_input_tokens: 2 } : {}) } });
@@ -72,6 +73,7 @@ describe(`Compact during a running agent turn (${warm ? "warm: the fork" : "cold
       if (sysOf(b).includes("compaction summaries") || fork) {
         summarized++;
         if (fork) forkAsks.push(newest);
+        if (fork && declines) return answer([{ type: "text", text: "DECLINED-STUB" }], "refusal");
         return answer([{ type: "text", text: REPLY }]);
       }
       rounds.push(b);
@@ -104,7 +106,7 @@ describe(`Compact during a running agent turn (${warm ? "warm: the fork" : "cold
     const res = await shim.house(
       "/v1/messages",
       { model: "agent/brain-model", max_tokens: 400, stream: true, messages: [{ role: "user", content: "read a, b and c" }] },
-      { "x-filament-cwd": root, "x-session-id": `compact-mid-${warm ? "warm" : "cold"}` },
+      { "x-filament-cwd": root, "x-session-id": `compact-mid-${warm ? "warm" : "cold"}${declines ? "-declined" : ""}` },
     );
     assert.equal(res.status, 200);
     const runId = String(res.headers.get("x-filament-request-id"));
@@ -116,12 +118,14 @@ describe(`Compact during a running agent turn (${warm ? "warm: the fork" : "cold
     const raw = await body;
     const text = parseSse(raw).map((f) => f.data).filter((d) => d?.delta?.type === "text_delta").map((d) => d.delta.text).join("");
     assert.match(text, /Done\./, "the turn went on to its end");
-    assert.equal(summarized, 1, "one summary, written when round 4 began");
+    // (fails before: yes, declined — the stub the fork wrote before its refusal was the summary)
+    assert.equal(summarized, declines ? 2 : 1, declines ? "the fork, declined, then the transcript's, when round 4 began" : "one summary, written when round 4 began");
     assert.equal(rounds.length, 4);
     const r4 = JSON.stringify(rounds[3].messages);
     assert.ok(r4.includes("SUMMARY-OF-EARLIER-ROUNDS"), "round 4 carries the summary");
     // (fails before: yes — the writer's notes and tags rode into round 4 with the summary)
     assert.ok(!r4.includes("NOTES-ON-ROUNDS") && !r4.includes("<summary>"), "and not the notes the writer thought in");
+    assert.ok(!r4.includes("DECLINED-STUB"), "nor what a declined fork wrote");
     const results = rounds[3].messages.flatMap((/** @type {any} */ m) => (Array.isArray(m.content) ? m.content : [])).filter((/** @type {any} */ b) => b?.type === "tool_result");
     assert.deepEqual(results.map((/** @type {any} */ b) => b.tool_use_id), ["r3"], "rounds 1–2's results were folded into it");
     assert.ok(r4.includes("MARKER-C"), "the newest round stays whole");
@@ -153,7 +157,7 @@ describe(`Compact during a running agent turn (${warm ? "warm: the fork" : "cold
     if (warm) {
       assert.match(forkAsks[0], /^\[Filament: the developer asked to compact this turn now\. /);
       assert.doesNotMatch(forkAsks[0], /compaction line/);
-      assert.ok((rec.changes || []).some((c) => /on the developer's request, summarized by brain-model, from its warm cache/.test(c)), JSON.stringify(rec.changes));
+      assert.ok((rec.changes || []).some((c) => (declines ? /on the developer's request, summarized by brain-model(?!, from its warm cache)/ : /on the developer's request, summarized by brain-model, from its warm cache/).test(c)), JSON.stringify(rec.changes));
     }
     // (fails before: yes — the fork's record read as the developer's sub-agent; HarnessV3-FixRound decision 27)
     const forks = (await (await shim.api("/api/requests?limit=50&source=compaction")).json()).requests;

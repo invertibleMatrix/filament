@@ -37,6 +37,8 @@ export function createAnthropicFold() {
         if (msg) {
           msg.stop_reason = e.delta?.stop_reason ?? msg.stop_reason;
           msg.stop_sequence = e.delta?.stop_sequence ?? null;
+          // Why a provider declined, where it did (`stop_reason: "refusal"`): core/failure.js `declinedOf` reads it.
+          if (e.delta?.stop_details) msg.stop_details = e.delta.stop_details;
           msg.usage = { ...(msg.usage || {}), ...(e.usage || {}) };
           if (e.delta?.stop_reason) msg._complete = true;
         }

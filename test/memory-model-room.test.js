@@ -100,3 +100,14 @@ test("includeUsage: the call's billed usage; a count the route did not report st
     d.close();
   }
 });
+
+// (fails before: yes — the harness article audit of 12-10: a call its provider declined came back as an empty answer,
+// so a summary "came back empty" with no word of why)
+test("a call its provider declines fails in the provider's words, never as an empty answer", async () => {
+  const d = await door(() => ({ ...said("Not this"), stop_reason: "refusal", stop_details: { type: "refusal", category: "cyber", explanation: "No." } }));
+  try {
+    await assert.rejects(d.svc.callModel({ system: "s", user: "u", model: "roomy-model", purpose: "compact" }), /roomy-model: the model's provider declined to answer \(cyber\): No\./);
+  } finally {
+    d.close();
+  }
+});

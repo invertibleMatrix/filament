@@ -7,7 +7,8 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import http from "node:http";
 import { createAnthropicFold } from "../src/core/wire/anthropic-fold.js";
-import { sseToJson } from "../src/core/wire/sse.js";
+import { jsonToSse, sseToJson } from "../src/core/wire/sse.js";
+import { declinedOf, declinedSaid } from "../src/core/failure.js";
 import { createInternalCall } from "../src/app/internal-call.js";
 
 const sse = (/** @type {any} */ o) => `event: ${o.type}\ndata: ${JSON.stringify(o)}\n\n`;
@@ -159,4 +160,18 @@ test("an error inside a 200 stream is still the call's failure, at the status it
   } finally {
     await new Promise((r) => door.close(() => r(undefined)));
   }
+});
+
+// (fails before: yes — the harness article audit of 12-10: a declined reply's category and explanation were lost on the
+// way, so nothing could say why)
+test("a reply its provider declines keeps why, folded from its stream and streamed from a whole reply", () => {
+  const details = { type: "refusal", category: "cyber", explanation: "This request touches on exploit development." };
+  const events = [start, { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }, { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Not this" } }, { type: "content_block_stop", index: 0 }, { type: "message_delta", delta: { stop_reason: "refusal", stop_sequence: null, stop_details: details }, usage: { output_tokens: 2 } }, { type: "message_stop" }];
+  const { folded } = both(events);
+  assert.deepEqual(declinedOf(folded), { category: "cyber", explanation: details.explanation });
+  assert.equal(declinedSaid(/** @type {any} */ (declinedOf(folded))), "the model's provider declined to answer (cyber): This request touches on exploit development.");
+  assert.deepEqual(declinedOf(sseToJson("anthropic", jsonToSse("anthropic", folded))), declinedOf(folded), "a whole reply streamed to a client keeps it");
+  assert.equal(declinedOf({ stop_reason: "end_turn" }), null);
+  assert.deepEqual(declinedOf({ stop_reason: "refusal" }), { category: null, explanation: null }, "a refusal that says no more");
+  assert.equal(declinedSaid({ category: null, explanation: null }), "the model's provider declined to answer");
 });

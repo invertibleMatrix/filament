@@ -1629,6 +1629,29 @@ describe("the agent loop", () => {
     assert.ok(recs.filter((x) => x.agentOf === id && x.model === "brain-model").every((x) => x.source === "agent-tick"));
   });
 
+  // (fails before: yes — the harness article audit of 12-10: what a declined reader wrote before its refusal was its
+  // answer)
+  test("delegate_read: a reader its provider declined answers nothing; the call fails in the provider's words", async () => {
+    mkdirSync(join(root, "big"), { recursive: true });
+    writeFileSync(join(root, "big", "three.txt"), "plain words\n");
+    reader = (call) => anthropicReply("PARTIAL-STUB", { model: call.body.model, stop: "refusal", usage: { input_tokens: 90, output_tokens: 3 } });
+    let round = 0;
+    /** @type {any} */
+    let res = null;
+    brain = (call) => {
+      round++;
+      if (round === 1) return reply([toolUse("d2", "delegate_read", { paths: ["big/three.txt"], question: "what is it?" })], "tool_use");
+      res = lastResults(call.body.messages)[0];
+      return reply([{ type: "text", text: "Ok." }]);
+    };
+    up.reset();
+    const r = await ask({ messages: [{ role: "user", content: "read three" }] });
+    assert.equal(text((await r.json()).content), "Ok.");
+    assert.equal(res?.is_error, true, JSON.stringify(res));
+    assert.match(JSON.stringify(res.content), /the reader failed: the model's provider declined to answer/);
+    assert.ok(!JSON.stringify(res).includes("PARTIAL-STUB"), "nothing it wrote stands as its answer");
+  });
+
   // The permission answer's words were read for a yes here until the memory plan's a1 and a2: the press alone decides
   // now (permission-answers.test.js, worker-answer-field.test.js).
   test("the bash summary on the timeline carries no credential the command quoted", () => {

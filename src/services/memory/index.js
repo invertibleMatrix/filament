@@ -85,6 +85,7 @@ import { OUTCOME_DAYS, callsIn, didOf, outcomeTable } from "./outcomes.js";
 import { METRIC_DAYS } from "./metrics.js";
 import { createSseFold, droppedLines } from "../../core/wire/sse.js";
 import { callRoom, findRoute, findUpstream } from "../../core/routing.js";
+import { declinedOf, declinedSaid } from "../../core/failure.js";
 import { turnModelName } from "../../core/model-caps.js";
 import { agentKey } from "../../core/catalogues.js";
 import { isAgentUpstream } from "../../core/schema.js";
@@ -541,6 +542,9 @@ export class MemoryService {
     // The window memory's model cache knows, else the tables'.
     const cap = Number(maxTokens) > 0 ? Math.floor(Number(maxTokens)) : callRoom(this.getConfig(), mdl, estTokens(system) + estTokens(user), Number(this.windowFor?.(mdl)) || undefined);
     const { j, r } = await this.#ask({ system, user, mdl, cap, purpose, chainId, parentRequest, jobId, signal, background, effort });
+    // A reply its provider declined is no answer: it fails as an error answer does, in the provider's words.
+    const declined = declinedOf(j);
+    if (declined) throw new Error(`${mdl}: ${declinedSaid(declined)}`);
     const text = (j.content || [])
       .filter((/** @type {any} */ b) => b.type === "text")
       .map((/** @type {any} */ b) => b.text)

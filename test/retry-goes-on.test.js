@@ -85,6 +85,9 @@ describe("Retry of a failed loop turn", () => {
       // Build it: a command the chat's mode asks for, then the limit once, the answer.
       if (done.includes("toolu_bash")) return meets("bash") ? LIMIT() : say("BUILT");
       if (/^build it/m.test(said)) return use("toolu_bash", "bash", { command: `node -e "console.log('built')"` });
+      // Read a, then a reply its provider declines.
+      if (done.includes("toolu_ref")) return { status: 200, json: { ...say("Not this").json, stop_reason: "refusal", stop_details: { type: "refusal", category: "cyber", explanation: "This request touches on exploit development." } } };
+      if (/^read a, then refuse/m.test(said)) return read("toolu_ref", "a.txt");
       // Read a alone, the answer.
       if (done.includes("toolu_one")) return say("READ A");
       if (/^read both files/m.test(said)) return read("toolu_a", "a.txt");
@@ -172,6 +175,26 @@ describe("Retry of a failed loop turn", () => {
     const then = loopCalls(next)[0].body.messages;
     assert.deepEqual(unmarked(then.slice(0, asked.messages.length)), unmarked(asked.messages), "the next turn's history opens with the bytes the continued turn sent");
     assert.equal(textOf(then[asked.messages.length]), "READ BOTH");
+  });
+
+  // (fails before: yes — the harness article audit of 12-10: a reply its provider declined ended the turn done with no
+  // word of why, and a Retry of such a turn would go on into the same refusal)
+  test("a reply its provider declines fails the turn in its words; a Retry sends the message again, the try left out", async () => {
+    const words = "read a, then refuse";
+    const id = await newChat();
+    const r = await shim.api(`${at(id)}/turns`, { method: "POST", body: { content: words, stream: false } });
+    await r.text();
+    const row = await newestRow(id);
+    assert.ok(row?.failed, `the turn failed: ${JSON.stringify(row)}`);
+    assert.match(JSON.stringify(row.failed), /declined to answer \(cyber\): This request touches on exploit development\./);
+    const mark = up.received.length;
+    const again = await send(id, { content: words, continues: Number(row.n) });
+    // The message meets the same refusal: its turn fails again, as the first did.
+    assert.equal(again.status, 502, await again.clone().text());
+    assert.equal(again.headers.get("x-filament-goes-on"), null, "it goes on in no row");
+    const asked = loopCalls(mark)[0].body.messages;
+    assert.ok(!JSON.stringify(asked).includes("toolu_ref"), "the refused try's work is left out");
+    assert.equal(textOf(asked.at(-1)).includes(words), true, "the message is sent again");
   });
 
   test("a send that names another turn than the failed one goes as a message again after it", async () => {
