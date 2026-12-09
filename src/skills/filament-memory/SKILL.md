@@ -37,9 +37,9 @@ description: Filament's long-term memory — what it keeps (the archive, claims 
   `@mem inbox`). Each pass is undone with `@mem undo r<n>`.
 - Words from past sessions come as the one sentence of a turn that says what was searched for, or not at all: never a
   piece of a path, a link, a command or data.
-- Pitfalls and open threads (on a file or folder of the project, never the project's own folder) ride on the result
-  of the tool call they concern: in Filament's loop before the next
-  step; Claude Code hears them from Filament's hook after that call or the next, Codex at its next step, Cursor's CLI
+- Pitfalls and open threads (on a file or folder of the project, never the project's own folder) come with the tool
+  call they concern: in Filament's loop as its own words right after that round's results, never inside a result,
+  before the next step; Claude Code hears them from Filament's hook after that call or the next, Codex at its next step, Cursor's CLI
   and any agent that takes no words while it works at the end of Filament's next tool answer. A procedure comes whole
   with a message that names its goal.
 - The engine (local embeddings) installs offline into the data folder (about 650 MB); until it is ready, recall

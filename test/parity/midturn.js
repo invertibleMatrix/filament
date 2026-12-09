@@ -665,7 +665,7 @@ export const STEPS = {
 
 /** @param {Stage} stage @returns {Record<string, Probe>} */
 export const probes = (stage) => (void stage, {
-  "MT-01": { step: "mt-01", marker: ["(Filament: this work has more than one step — you changed a second file", "[Filament: this work has more than one step — you changed a second file"] },
+  "MT-01": { step: "mt-01", marker: "[Filament: this work has more than one step — you changed a second file" },
   "MT-02": { step: "mt-02", marker: "which no open task's writes name" },
   "MT-03": { step: "mt-03", marker: "failed a third time in a row, and nothing Filament saw changed between them" },
   "MT-04": { step: "mt-04", marker: MT04_WORDS },

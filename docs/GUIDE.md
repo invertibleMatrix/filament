@@ -3184,8 +3184,9 @@ each step. A request with tools of its own is never sent again: its tools are it
     stays as history (who, why, when, what replaced it) and can be brought back on Library › Memory, and a session that
     was shown the old value in the last 14 days hears once, at the top of its next message, that it was corrected.
 
-**At the moment of action.** What memory knows about a tool call rides on that call's result, before the model's next
-step, both for the harness's own agent and for any client Filament proxies (Claude Code, Codex, Cursor). A coding agent
+**At the moment of action.** What memory knows about a tool call comes with that call's result, before the model's next
+step, both for the harness's own agent and for any client Filament proxies (Claude Code, Codex, Cursor). The harness's
+own agent hears it right after its round's results, as Filament's words, never inside a result. A coding agent
 a chat runs hears it once the call has said what it runs or which file it touches — which Claude's does a moment after
 it announces the call —, in one message with anything else Filament says then: Claude Code from Filament's hook after
 that call or its next, beside the call's result, as Filament's words (queued at its next step where your Claude
@@ -7924,7 +7925,7 @@ to date as the work moves; a question answered straight needs none. A short job 
 the graph, which also keeps what the work must have to go on behind each task — a note, a file, a whole document — that
 a compaction never loses. A coding agent keeps the short job on Filament's checklist, whose items are tasks of its own on
 its graph — p1, p2, … — as Filament's own agent's are, each moved by its status, and its ticks answer as that agent's do. An agent whose turn changed a second file with neither a checklist nor a graph with open tasks is asked once,
-at its next step, to put the work's steps on one — Filament's own agent at the end of that edit's result, Claude Code
+at its next step, to put the work's steps on one — Filament's own agent right after that round's results, Claude Code
 from Filament's hook after its next call, another coding agent in its running turn as it takes its next step, judged
 again then: a todo list it wrote in between lets the ask go.
 So does a todo list of its own that an earlier turn left open, for as long as the same session of the agent goes on:

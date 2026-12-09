@@ -3561,7 +3561,7 @@ export function createAcpTurn(deps) {
       /** The drift block as it goes, in the loop's order: a stale list's line only while the list still stands still. */
       const driftNow = () => {
         staleWent = !!stale && drift.staleTold;
-        return [failing ? failingLine(failing, "coding") : "", ...strays.map((o) => outsideLine(o, "coding")), staleWent && stale ? staleListLine(stale, "coding") : ""].filter(Boolean).join("\n\n");
+        return [failing ? failingLine(failing) : "", ...strays.map((o) => outsideLine(o)), staleWent && stale ? staleListLine(stale) : ""].filter(Boolean).join("\n\n");
       };
       const drifted = driftNow();
       const memoryText = reminded.map((p) => p.line).join("\n\n");

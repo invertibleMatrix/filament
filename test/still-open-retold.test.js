@@ -1952,25 +1952,32 @@ describe("through the app", () => {
 
   // (fails before: yes — the gap of 11-11: with no compaction and no task ending, a sub-agent's change waited unapplied
   // an hour inside one long turn of the loop's, and no call's result named it)
-  test("Filament's loop: a change that waits a long while in one turn — the next call's result says the list, once", async () => {
+  test("Filament's loop: a change that waits a long while in one turn — the list follows the next call's result, once", async () => {
     const id = await open("m-1");
     await say(id, "one");
     const giveBack = waitingChange(id);
     try {
       const mark = sent().length;
       const { notes } = await say(id, "~longwait");
-      /** The turn's calls' results a request carries, each its words, in order. @param {any} b */
-      const resultsIn = (b) =>
+      /** The words of a result. @param {any} x */
+      const wordsOf = (x) => (typeof x.content === "string" ? x.content : (x.content || []).map((/** @type {any} */ y) => y?.text || "").join("\n"));
+      /**
+       * The turn's rounds a request carries, in order: each its call's result and what Filament said after the round's
+       * results, the message's text blocks. @param {any} b
+       */
+      const roundsIn = (b) =>
         (b?.messages || [])
-          .flatMap((/** @type {any} */ m) => (Array.isArray(m.content) ? m.content : []))
-          .filter((/** @type {any} */ x) => x?.type === "tool_result" && String(x.tool_use_id).startsWith("lw_"))
-          .map((/** @type {any} */ x) => (typeof x.content === "string" ? x.content : (x.content || []).map((/** @type {any} */ y) => y?.text || "").join("\n")));
+          .filter((/** @type {any} */ m) => Array.isArray(m.content) && m.content.some((/** @type {any} */ x) => x?.type === "tool_result" && String(x.tool_use_id).startsWith("lw_")))
+          .map((/** @type {any} */ m) => ({ result: m.content.filter((/** @type {any} */ x) => x?.type === "tool_result").map(wordsOf).join("\n"), said: m.content.filter((/** @type {any} */ x) => x?.type === "text").map((/** @type {any} */ x) => x.text).join("\n\n") }));
       const asks = sent().slice(mark).filter((b) => JSON.stringify(b.messages || []).includes("~longwait"));
-      const results = resultsIn(asks.find((b) => resultsIn(b).length === 3));
-      assert.equal(results.length, 3, "three calls, then its answer");
-      assert.ok(!results[0].includes(LONG_WAIT), "its first call: the turn had just begun");
-      assert.ok(results[1].includes(LONG_WAIT) && results[1].includes(LONG_LINE), results[1].slice(0, 1500));
-      assert.ok(!results[2].includes(LONG_WAIT), "said once");
+      const rounds = roundsIn(asks.find((b) => roundsIn(b).length === 3));
+      assert.equal(rounds.length, 3, "three calls, then its answer");
+      assert.ok(!rounds[0].said.includes(LONG_WAIT), "its first call: the turn had just begun");
+      // (changed with the owner's of 12-10: after the round's results in a block of its own, the result the tool's alone —
+      // the harness article audit)
+      assert.ok(rounds[1].said.includes(LONG_WAIT) && rounds[1].said.includes(LONG_LINE), rounds[1].said.slice(0, 1500));
+      assert.ok(!rounds.some((r) => r.result.includes(LONG_WAIT)), "no result holds it");
+      assert.ok(!rounds[2].said.includes(LONG_WAIT), "said once");
       assert.ok(!JSON.stringify(asks[0].messages).includes(LONG_WAIT), "nothing at the turn's start: it was due nowhere");
       assert.ok(notes.includes("agent: what is still open, said on glob's result — a sub-agent's change waited long in the turn with nothing said of it"), notes.join("\n"));
       assert.deepEqual(heard(id), { keys: ["agent:sa_long:waits"] }, "the chat keeps it heard");

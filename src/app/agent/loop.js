@@ -20,7 +20,7 @@ import { redactSecrets } from "../../core/redact.js";
 import { isMemoryTool, MEMORY_TOOLS_OFF } from "../memory-tools.js";
 import { ASK_TOOL, gate, ruled, isLoopTool, argSummary, shownCommand, shownChange, commandReason, readOnlyRefusal, unattendedAsk, NOBODY_ANSWERS, askOf, askText, plainSleepSeconds, stepsTaskOf, changesOrRuns, changesWhatFailed, ENVELOPE, FOREGROUND_SHELLS, SLEEP_REFUSAL, SLEEP_REFUSAL_REASON, SLEEP_REFUSE_SECONDS, WAIT_DEFAULT_SECONDS, WAIT_MAX_SECONDS } from "./tools.js";
 import { dismissAnswer, dismisses, envelopeAnswer, openedText, otherThanDismiss, pictureAnswer, sealedListText, sealedReminder, writesLetter } from "./envelopes.js";
-import { compose, READERS } from "./checkpoint.js";
+import { compose, READERS, textOf } from "./checkpoint.js";
 import { modeHeardIn, modeToSay } from "../../core/mode-words.js";
 import { metaHeardIn, metaToSay } from "../../core/meta-words.js";
 import { dateToSay } from "../../core/date-words.js";
@@ -972,8 +972,17 @@ async function loopTurn(a, ctl) {
     const unbound = unbindThinking(convo, 0);
     if (unbound) notes.push(`agent: the earlier turns were compacted since the failed try was sent — ${unboundWords(unbound)} of its replies left out`);
   }
-  /** The newest round's results so far (`runTools` fills it): what a Force stop keeps of the round. @type {any[]} */
+  /**
+   * The newest round's results so far (`runTools` fills it, a veto's round is set it whole): what a Force stop keeps of
+   * the round. Its text blocks are Filament's words at a call (`runOne`), said after the results.
+   * @type {any[]}
+   */
   let roundResults = [];
+  /**
+   * What the round said after its results so far, in the order it follows them (`saidAfter`): kept after them where its
+   * calls are answered on what the loop holds. @param {any[]} uses  the round's calls
+   */
+  const saidBeside = (uses) => saidAfter(uses.map((u) => String(u.id)), roundResults);
   /** The turn's work as the session keeps it: the conversation from where the turn's own work begins. */
   const keptWork = () => convo.slice(workFrom);
   /**
@@ -987,7 +996,7 @@ async function loopTurn(a, ctl) {
     const uses = last?.role === "assistant" && Array.isArray(last.content) ? last.content.filter((/** @type {any} */ b) => b?.type === "tool_use") : [];
     if (!uses.length) return work;
     const got = new Map(roundResults.map((r) => [r?.tool_use_id, r]));
-    return [...work, { role: "user", content: uses.map((/** @type {any} */ u) => got.get(u.id) || { type: "tool_result", tool_use_id: u.id, content: STILL_RUNNING }) }];
+    return [...work, { role: "user", content: [...uses.map((/** @type {any} */ u) => got.get(u.id) || { type: "tool_result", tool_use_id: u.id, content: STILL_RUNNING }), ...saidBeside(uses)] }];
   };
   a.expose?.(convo, () => round, () => weighNow(), workSoFar);
 
@@ -2701,17 +2710,23 @@ async function loopTurn(a, ctl) {
     if (moved) out += `\n\n${moved}`;
     if (widened) out += `\n\n${widened}`;
     // At the call (checkpoint.js "action", as a coding agent's at its next step): memory at the moment of action
-    // (HarnessV3-Memory M5-3, M5-5) — a pitfall the call walked into, or an open thread on a file it touched — rides on its
-    // result, after the hooks' notes, so the model reads it before its next step; then the unplanned line, last on the
-    // newest result, where the model reads it before its next step: the prompt and the messages before it keep the bytes
-    // the provider cached; then a command that failed again with nothing changed, or a file changed outside the writes.
-    // Ahead of them all, what is still open where a change waited long in the turn with nothing said of it, once, and the
-    // envelopes still sealed where one waited sealed so.
+    // (HarnessV3-Memory M5-3, M5-5) — a pitfall the call walked into, or an open thread on a file it touched —; then the
+    // unplanned line; then a command that failed again with nothing changed, or a file changed outside the writes. Ahead
+    // of them all, what is still open where a change waited long in the turn with nothing said of it, once, and the
+    // envelopes still sealed where one waited sealed so. They are Filament's words, never the tool's: a block of their own
+    // on the round's results (`roundResults`), which `inReplyOrder` keeps after every result, where the model reads them
+    // before its next step — the newest message, so the prompt and the messages before it keep the bytes the provider
+    // cached. Inside a result they were what a tool returned, which the prompt says is data and never orders, and which
+    // a model reads harness words in as a possible injection (the harness article audit of 12-10).
     const reminded = reminders && (isHandTool(u.name) || isWebTool(u.name) || isMcpTool(u.name)) ? reminders(u.name, input) : [];
-    const drifted = [failing ? failingLine(failing, "loop") : "", strayed ? outsideLine(strayed, "loop") : "", stale ? staleListLine(stale, "loop") : ""].filter(Boolean).join("\n\n");
+    const drifted = [failing ? failingLine(failing) : "", strayed ? outsideLine(strayed) : "", stale ? staleListLine(stale) : ""].filter(Boolean).join("\n\n");
     const waited = openWaited?.({ opens: checkpointReader.envelopes }) || null;
-    const atCall = compose("action", checkpointReader, { open: waited?.text || "", sealed: waited?.sealedText || "", memory: reminded.map((p) => p.line).join("\n\n"), unplanned: unplanned ? UNPLANNED_LINE : "", drift: drifted });
-    for (const b of atCall.blocks) out += `\n\n${b.text}`;
+    const atCall = textOf(compose("action", checkpointReader, { open: waited?.text || "", sealed: waited?.sealedText || "", memory: reminded.map((p) => p.line).join("\n\n"), unplanned: unplanned ? UNPLANNED_LINE : "", drift: drifted }).blocks);
+    if (atCall) {
+      const said = { type: "text", text: atCall };
+      SAID_AT.set(said, String(u.id));
+      roundResults.push(said);
+    }
     if (waited) {
       waited.heard();
       notes.push(`agent: ${waited.listed === false ? "the envelopes still sealed" : "what is still open"}, said on ${u.name}'s result — ${waited.why || "a sub-agent's change waited long in the turn with nothing said of it"}`);
@@ -3241,13 +3256,16 @@ async function loopTurn(a, ctl) {
     const got = new Map(roundResults.map((r) => [r?.tool_use_id, r]));
     convo.push({
       role: "user",
-      content: uses.map((u) => {
-        if (got.has(u.id)) return got.get(u.id);
-        const running = openCalls.get(String(u.id));
-        if (!running) return notRun([u])[0];
-        emit({ type: "tool-end", round, name: u.name, ok: false, ms: Date.now() - running.at, id: u.id, chars: 0, ...(stopped ? { stopped: true } : {}) });
-        return errResult(u.id, cutText);
-      }),
+      content: [
+        ...uses.map((u) => {
+          if (got.has(u.id)) return got.get(u.id);
+          const running = openCalls.get(String(u.id));
+          if (!running) return notRun([u])[0];
+          emit({ type: "tool-end", round, name: u.name, ok: false, ms: Date.now() - running.at, id: u.id, chars: 0, ...(stopped ? { stopped: true } : {}) });
+          return errResult(u.id, cutText);
+        }),
+        ...saidBeside(uses),
+      ],
     });
   };
   // A Force stop: the turn ends on what the loop holds, its open calls answered.
@@ -3322,6 +3340,7 @@ async function loopTurn(a, ctl) {
     const rest = pre.veto
       ? { results: [...results, ...vetoRound(toRun, pre.veto)], pause: null, question: "", stop: false }
       : await runTools(toRun, results, 0);
+    roundResults = rest.results;
     if (rest.stop) {
       await snapshotRound(rest.results, { final: true });
       convo.push({ role: "user", content: inReplyOrder(convo.at(-1), rest.results) });
@@ -4219,6 +4238,9 @@ async function loopTurn(a, ctl) {
     }
     heard = [...heard, ...pre.notes];
     const ran = pre.veto ? { results: [...told.answers, ...vetoRound(told.rest, pre.veto)], pause: null, question: "", stop: false } : await runTools(told.rest, told.answers, 0);
+    // A veto's round runs no tools: it is the newest round all the same, or a Force stop would answer this reply's calls
+    // from the round before and say that round's words again.
+    roundResults = ran.results;
     if (ran.stop) {
       await snapshotRound(ran.results, { final: true });
       convo.push({ role: "user", content: inReplyOrder(convo.at(-1), ran.results) });
@@ -4244,14 +4266,33 @@ async function loopTurn(a, ctl) {
 
 /**
  * A round's results in its reply's order: the sub-agents and the reads that ran side by side were answered as each
- * ended, and each result goes back to its call's place; what the boundary added after the results (a message, a
- * shell's exit) stays after them.
+ * ended, and each result goes back to its call's place; what Filament said at a call and what the boundary added after
+ * the results (a message, a shell's exit) stay after them (`saidAfter`).
  * @param {any} reply  the assistant message whose calls the results answer @param {any[]} results
  */
 function inReplyOrder(reply, results) {
-  const calls = reply.content.filter((/** @type {any} */ b) => b?.type === "tool_use").map((/** @type {any} */ b) => b.id);
+  const calls = reply.content.filter((/** @type {any} */ b) => b?.type === "tool_use").map((/** @type {any} */ b) => String(b.id));
   const answered = results.filter((r) => r?.type === "tool_result").sort((x, y) => calls.indexOf(x.tool_use_id) - calls.indexOf(y.tool_use_id));
-  return [...answered, ...results.filter((r) => r?.type !== "tool_result")];
+  return [...answered, ...saidAfter(calls, results)];
+}
+
+/**
+ * Filament's words at a call (`runOne`), each by the id of the call it came at: they follow the round's results in
+ * its calls' order, as the results do, whichever call ended first (`saidAfter`).
+ * @type {WeakMap<object, string>}
+ */
+const SAID_AT = new WeakMap();
+
+/**
+ * A round's blocks that are no result, in the order they follow its results: Filament's words at each call in the
+ * order of its calls (`SAID_AT`), where it said them inside each result before (the harness article audit of 12-10);
+ * then what the boundary added, in the order said.
+ * @param {string[]} calls  the round's call ids, in its reply's order @param {any[]} blocks
+ */
+function saidAfter(calls, blocks) {
+  const said = blocks.filter((r) => r?.type !== "tool_result");
+  const at = (/** @type {any} */ b) => calls.indexOf(String(SAID_AT.get(b)));
+  return [...said.filter((b) => SAID_AT.has(b)).sort((x, y) => at(x) - at(y)), ...said.filter((b) => !SAID_AT.has(b))];
 }
 
 /** @param {string} id @param {string} text */
@@ -4427,13 +4468,14 @@ const FAILED_CUT = "Not finished: the turn failed while this call ran; its resul
  */
 export const STILL_RUNNING = "(Still running when Filament read the turn's work: its result was not back yet.)";
 /**
- * Filament's line at the end of the result of the call that changed a turn's second file, where the agent keeps neither
+ * Filament's line after the results of the round whose call changed a turn's second file, where the agent keeps neither
  * a checklist nor a task graph (the owner's of 11-09). The prompt's rule asks for one before work of more than one step
  * (prompt.js plan, planOrGraph, planOnGraph), yet glm-5.3 and glm-5.3-flash planned nothing in 7 runs of 16 with it
- * (scripts/tool-text-eval.mjs, the steps probe of 11-08): said where the work shows it, on the newest result, so the
- * system prompt and every earlier message stay what the provider cached.
+ * (scripts/tool-text-eval.mjs, the steps probe of 11-08): said where the work shows it, in the newest message, so the
+ * system prompt and every earlier message stay what the provider cached. In Filament's brackets, as its words after the
+ * results are (`runOne`).
  */
-export const UNPLANNED_LINE = "(Filament: this work has more than one step — you changed a second file, and keep neither a checklist nor a task graph. Before you go on, put its steps on your checklist with the plan tool, or, where the work branches, on your task graph with the tasks tool.)";
+export const UNPLANNED_LINE = "[Filament: this work has more than one step — you changed a second file, and keep neither a checklist nor a task graph. Before you go on, put its steps on your checklist with the plan tool, or, where the work branches, on your task graph with the tasks tool.]";
 
 /**
  * Whether a conversation's words hold `s`: its messages' text, and the text of the results they carry.

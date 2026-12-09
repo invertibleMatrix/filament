@@ -117,7 +117,7 @@ describe("a coding agent hears the loop's mid-turn lines", () => {
     const id = await open();
     await say(id, "one");
     const from = mark();
-    const line = failingLine("npm test", "coding");
+    const line = failingLine("npm test");
     const notes = await (await begin(id, "~queue ~threefails")).end();
     assert.deepEqual(since(from), [line], "said once, with a hook");
     assert.deepEqual(hooked().slice(from.h), [line]);
@@ -143,7 +143,7 @@ describe("a coding agent hears the loop's mid-turn lines", () => {
       assert.ok(!notes.some((n) => n.includes("failed a third time")), `${between}: ${notes.join("\n")}`);
     }
     // The graph shown, or a sub-agent sent more words, changes nothing a command could pass by: the line goes.
-    const line = failingLine("npm test", "coding");
+    const line = failingLine("npm test");
     for (const between of [`tasks ${JSON.stringify({ action: "show" })}`, `agent ${JSON.stringify({ agent_id: "sa_1", prompt: "go on" })}`]) {
       const from = mark();
       await (await begin(id, `~queue ~threefails ~callbetween ${between}`)).end();
@@ -159,7 +159,7 @@ describe("a coding agent hears the loop's mid-turn lines", () => {
     assert.match(await say(id, `~mcpcall tasks ${JSON.stringify(lexer)}`), /Added t1\./);
     assert.match(await say(id, `~mcpcall tasks ${JSON.stringify({ action: "start", ids: ["t1"] })}`), /Started t1/);
     const from = mark();
-    const line = outsideLine({ path: "b.txt", tasks: [{ id: "t1", name: "Write the lexer", writes: ["a.txt"] }] }, "coding");
+    const line = outsideLine({ path: "b.txt", tasks: [{ id: "t1", name: "Write the lexer", writes: ["a.txt"] }] });
     const notes = await (await begin(id, "~queue ~twoedits")).end();
     assert.deepEqual(since(from), [line], "said once, and a.txt, within its writes, not at all");
     assert.deepEqual(hooked().slice(from.h), [line], "with a hook");
@@ -181,7 +181,7 @@ describe("a coding agent hears the loop's mid-turn lines", () => {
     // them: nothing is left to say it with.
     await say(id, "~twoedits");
     assert.deepEqual(since(from), [], "words queued at a turn with no step left would run as a prompt of their own");
-    const line = outsideLine({ path: "b.txt", tasks: [{ id: "t1", name: "Write the lexer", writes: ["a.txt"] }] }, "coding");
+    const line = outsideLine({ path: "b.txt", tasks: [{ id: "t1", name: "Write the lexer", writes: ["a.txt"] }] });
     const notes = await (await begin(id, "~queue ~twoedits")).end();
     assert.deepEqual(since(from), [line], "said once");
     assert.ok(notes.includes("acp: own changed b.txt outside every open task's writes while on t1 — Filament said so, with its next hook"), notes.join("\n"));
@@ -291,7 +291,7 @@ describe("a coding agent hears the loop's mid-turn lines", () => {
     assert.equal(hooked().slice(from.h)[0], stale[0], "with its first Stop hook, before the turn's other ends");
     assert.equal(edited.split(` stop:${stale[0]}`).length, 2, edited);
     assert.deepEqual(queued().slice(from.q), [], "never as the person's words");
-    const line = failingLine("npm test", "coding");
+    const line = failingLine("npm test");
     from = mark();
     const failed = await say(id, "~stophook ~threefails");
     assert.deepEqual(since(from).filter((w) => w === line), [line], since(from).join("\n----\n"));
@@ -641,7 +641,7 @@ describe("Cursor's SDK hears the drift lines", () => {
     const r = await shim.api("/api/sessions", { method: "POST", body: { cwd: projDir, model: "cursor/composer-2.5", preset: "plain" } });
     assert.equal(r.status, 200, await r.clone().text());
     const id = String((await r.json()).id);
-    const line = failingLine("npm test", "coding");
+    const line = failingLine("npm test");
     const res = await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content: "~threefails ~shell ~hang", stream: true, runEvents: true } });
     const runId = String(res.headers.get("x-filament-request-id"));
     const body = res.text();

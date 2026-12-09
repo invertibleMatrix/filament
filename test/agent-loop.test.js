@@ -2584,8 +2584,11 @@ describe("the agent loop on a native session (HarnessV2 Phase 2)", () => {
     const r2 = await turn(id, "yes", { allow: true });
     assert.equal(text(r2.json.content), "Both written.");
     assert.equal(seen.length, 3);
-    const second = lastResults(seen[2]).find((/** @type {any} */ b) => b.tool_use_id === "w2");
-    assert.ok(String(second?.content).endsWith(UNPLANNED_LINE), String(second?.content));
+    // (changed with the owner's of 12-10: Filament's line follows the round's results in a block of its own, never
+    // inside one — the harness article audit)
+    const said = seen[2].at(-1).content.filter((/** @type {any} */ b) => b?.type === "text").map((/** @type {any} */ b) => b.text);
+    assert.ok(said.includes(UNPLANNED_LINE), JSON.stringify(seen[2].at(-1).content));
+    assert.ok(!String(lastResults(seen[2]).find((/** @type {any} */ b) => b.tool_use_id === "w2")?.content).includes(UNPLANNED_LINE));
   });
 
   test("P3: the loop reads its knobs from the session document — tools switched off leave the set and the prompt, learned permissions can be off", async () => {

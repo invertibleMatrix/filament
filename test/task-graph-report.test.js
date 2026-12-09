@@ -15,7 +15,7 @@ import { SHIPPED_CARDS } from "../src/services/agent-cards.js";
 import { runAgentTurn } from "../src/app/agent/loop.js";
 import { REPORT_ASK, REPORT_IN, REPORT_STATUSES, TASK_BY } from "../src/core/task-graph.js";
 import { REPORT_NOT_YOURS } from "../src/app/agent/tools.js";
-import { asV54Prompt, asV42, asV79Tools, asV83WebSearch, asV98Tools } from "./helpers/words-then.js";
+import { asV54Prompt, asV42, asV79Tools, asV83WebSearch, asV98Tools, asV141Prompt } from "./helpers/words-then.js";
 
 const sha = (/** @type {string} */ s) => createHash("sha256").update(s).digest("hex");
 /** The hands differ by platform (powershell on Windows; bash's words): the loop's own tools are what G2 touches. */
@@ -91,7 +91,7 @@ describe("the report tool", () => {
 
   // (fails before: yes — PROMPT_VERSION was 15, and a task's sub-agent had a sub-agent's report line)
   test("a task's sub-agent's prompt: its report line in place of a sub-agent's, and nothing else moves; version 16, 17 since G3, 18 since FailurePoints step 5, 24 since the lead reads along, 25 since it answers a worker's call, 27 since a reading lead's worker asks it, 29 since every worker of a team asks it, 30 since a sub-agent whose agent reads along is told its thinking is its own, 31 since a lead may launch a brief as attempts, 32 since a model that takes no tools told why it has none (HarnessV4_Tasks E4), 33 since a task's check Filament runs itself (V2-1)", () => {
-    assert.equal(PROMPT_VERSION, 141);
+    assert.equal(PROMPT_VERSION, 142);
     for (const card of [SHIPPED_CARDS.builder, SHIPPED_CARDS.reviewer]) {
       const plain = systemPromptFor({ root: "/p", delegateRead: false, toolsOff: SUBAGENT_OFF, subagent: true, card });
       assert.equal(systemPromptFor({ root: "/p", delegateRead: false, toolsOff: SUBAGENT_OFF, subagent: true, card, task: "work" }), plain.replace(PROMPT.subagentReport, PROMPT.taskReport));
@@ -127,8 +127,10 @@ describe("the report tool", () => {
       [{ root: "/p", delegateRead: true, subagent: true, toolsOff: SUBAGENT_OFF, web: { fetch: true, search: false }, environment: "# Environment\nx" }, "c188a90e95abd93f828557c48fe0a04f1bdc992f84c00f1b0cbad5a97f42a019"],
     ];
     for (const [args, hash] of prompts) {
-      assert.equal(sha(asV42(asV54Prompt(systemPromptFor(/** @type {any} */ (args))))), hash, JSON.stringify(args));
-      assert.equal(sha(asV42(asV54Prompt(systemPromptFor({ .../** @type {any} */ (args), task: null })))), hash);
+      // Each without version 142's sentence on Filament's notes after the results (asV141Prompt, the harness article
+      // audit of 12-10, first of all).
+      assert.equal(sha(asV42(asV54Prompt(asV141Prompt(systemPromptFor(/** @type {any} */ (args)))))), hash, JSON.stringify(args));
+      assert.equal(sha(asV42(asV54Prompt(asV141Prompt(systemPromptFor({ .../** @type {any} */ (args), task: null }))))), hash);
     }
   });
 });

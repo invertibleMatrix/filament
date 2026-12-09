@@ -433,7 +433,7 @@ describe("each coding agent hears the loop's blocks, its own way in", () => {
     await say(id, "one");
     // An open task: its patches ask for no plan.
     plan(id, LEXER);
-    const line = failingLine("npm test", "coding");
+    const line = failingLine("npm test");
     const hooks = cxHooked().length;
     // No next call: the third run's own hook carries it, as the loop's rides that run's result.
     const failing = await say(id, "~steer ~threefails");
@@ -461,7 +461,7 @@ describe("each coding agent hears the loop's blocks, its own way in", () => {
   test("Codex's hook after its third failed run carries the line, though the run's end reaches Filament after the hook", async () => {
     const id = await open("cx/gpt-5.5");
     await say(id, "one");
-    const line = failingLine("npm test", "coding");
+    const line = failingLine("npm test");
     const from = lines(join(root, "cx-seen.jsonl")).length;
     /** Filament's answers to Codex's hooks in this turn that carried the line, by event. */
     const carried = () => lines(join(root, "cx-seen.jsonl")).slice(from).filter((s) => s.what === "hook" && String(s.text || "").includes(line)).map((s) => String(s.event));
@@ -633,7 +633,7 @@ describe("each coding agent hears each line a call's events are read for, as it 
   // (fails before: yes — the review of 11-11: Claude's edits, announced bare, were never judged, and Cursor's SDK's named
   // no file; Codex's and Cursor's CLI's held)
   test("a file changed outside every open task's writes, while a task of its own that named writes runs: each agent hears the line, once", async () => {
-    const line = outsideLine({ path: "b.txt", tasks: [{ id: "t1", name: "Write the lexer", writes: ["a.txt"] }] }, "coding");
+    const line = outsideLine({ path: "b.txt", tasks: [{ id: "t1", name: "Write the lexer", writes: ["a.txt"] }] });
     for (const who of WHO) {
       const id = await open(who);
       plan(id, { action: "add", goal: "Ship the lexer", tasks: [{ id: "t1", name: "Write the lexer", writes: ["a.txt"] }] });
@@ -649,7 +649,7 @@ describe("each coding agent hears each line a call's events are read for, as it 
   // (fails before: no — each agent's failed runs were counted; Cursor's CLI, which names no tool, and Cursor's SDK had no
   // test of theirs through the app, and Claude's fake now streams its runs as Claude does)
   test("the same command fails a third time in a row with nothing changed between: each agent hears the line, once", async () => {
-    const line = failingLine("npm test", "coding");
+    const line = failingLine("npm test");
     for (const who of WHO) {
       const id = await open(who);
       const { heard, notes } = await hears(who, id, "~threefails", line);

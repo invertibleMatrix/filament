@@ -482,6 +482,10 @@ export const userTextAt = (body, i) =>
 // their real memories). The developer's steers are relayed under their own head and stay theirs.
 const FILAMENT_TEXT = /^\s*\[Filament:/;
 export const isFilamentText = (text) => FILAMENT_TEXT.test(String(text ?? ""));
+// Memory's own reminder at a call (`reminders`' lines, "[memory i12 · user said] …"), which Filament's loop says after a
+// round's results in a block of their own: memory's words to the model, never the person's — read as theirs, a pitfall
+// memory recalled would come back as something the person said.
+const MEMORY_LINE = /^\s*\[memory [^\s\]]+ · /;
 /**
  * The person's own words in message `i`, as memory reads them (signals, the learner, recall's query): its text blocks
  * without Filament's own, memory blocks and a client's `<system-reminder>` blocks stripped — those address the client's
@@ -497,14 +501,15 @@ export const personTextAt = (body, i) => {
   return stripMemoryBlocks(textOfContent(parts.filter((b) => !(b && b.type === "text" && !b.text))));
 };
 /**
- * What of one text block is the person's: none of a block that opens with "[Filament:", which is Filament's whole. A
+ * What of one text block is the person's: none of a block that opens with "[Filament:", which is Filament's whole, nor
+ * of one that opens with memory's own reminder (`MEMORY_LINE`), which addresses the model as memory's blocks do. A
  * notice of Filament's may carry a body past its bracket — a background command's output, a team's result, a flow's
  * news — and nothing tells such a body from words the person typed under a notice they pasted, so neither is read as
  * theirs (the memory plan's d3; the tail was, and a command's output of "]" and a blank line, or a team's whole result,
  * became the person's words). Their own words come in a block of their own.
  * @param {string} text @returns {string}
  */
-const personPart = (text) => (isFilamentText(text) ? "" : text);
+const personPart = (text) => (isFilamentText(text) || MEMORY_LINE.test(text) ? "" : text);
 /**
  * A user message apart, for a reader that must know whose words it reads (the learner, HarnessV4_Tasks C12): `said`,
  * the person's own (`personTextAt`), and `rode`, Filament's own notices that came with them — the text blocks that open

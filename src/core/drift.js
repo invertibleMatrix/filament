@@ -1,7 +1,9 @@
 // @ts-check
 // The signs that an agent drifts from its work, said to it as it works (the owner's of 11-10: state signals only, no
 // step counter; FabeleHelper's ranked list of 11-10): read off what its calls did, never off its words, and each said
-// once. The same for Filament's loop and a coding agent (checkpoint.js "action"), in each one's brackets. Pure.
+// once. The same for Filament's loop and a coding agent (checkpoint.js "action"), as Filament's words in its brackets:
+// the loop's no longer ride inside a call's result, but follow the round's results, where memory tells a block that
+// opens "[Filament:" from the person's words (memory/brain.js `isFilamentText`; the harness article audit of 12-10). Pure.
 
 /** How many failed runs of the same command in a row, with nothing changed between, make it a sign. */
 export const FAILS_AGAIN = 3;
@@ -93,16 +95,13 @@ const shown = (command) => {
 };
 
 /**
- * The line for a command that failed again with nothing changed (`failedAgain`), in the reader's brackets: the loop's
- * on a call's result, a coding agent's as Filament's words to it. It says what Filament saw, and no more: a change it
- * has no sight of — a service that came up, a file another program wrote — may let the next run pass, so the words
- * promise no outcome (the review of 11-11).
- * @param {unknown} command @param {"loop" | "coding"} kind
+ * The line for a command that failed again with nothing changed (`failedAgain`). It says what Filament saw, and no
+ * more: a change it has no sight of — a service that came up, a file another program wrote — may let the next run pass,
+ * so the words promise no outcome (the review of 11-11).
+ * @param {unknown} command
  */
-export const failingLine = (command, kind) => {
-  const words = `Filament: \`${shown(command)}\` failed a third time in a row, and nothing Filament saw changed between them. Before you run it again, find the cause — read what it said, and the code it names — and where you cannot, say so to the person.`;
-  return kind === "loop" ? `(${words})` : `[${words}]`;
-};
+export const failingLine = (command) =>
+  `[Filament: \`${shown(command)}\` failed a third time in a row, and nothing Filament saw changed between them. Before you run it again, find the cause — read what it said, and the code it names — and where you cannot, say so to the person.]`;
 
 /**
  * Whether a change of the file `key` names is the turn's second: the moment the unplanned line is judged at, once a
@@ -147,14 +146,13 @@ export function listStale(state, key, path, open) {
 export const STALE_MARK = "Tick what is done, or clean the list";
 
 /**
- * The line for a checklist that stood still while files changed (`listStale`), in the reader's brackets: the files it
- * names, the first three, and how many of its items are still doing or pending.
- * @param {{ files: readonly string[], open: number }} o @param {"loop" | "coding"} kind
+ * The line for a checklist that stood still while files changed (`listStale`): the files it names, the first three, and
+ * how many of its items are still doing or pending.
+ * @param {{ files: readonly string[], open: number }} o
  */
-export const staleListLine = ({ files, open }, kind) => {
+export const staleListLine = ({ files, open }) => {
   const named = `${files.slice(0, 3).join(", ")}${files.length > 3 ? ` and ${files.length - 3} more` : ""}`;
-  const words = `Filament: your checklist has not moved while you changed ${files.length} files (${named}), and ${open} of its items ${open === 1 ? "is" : "are"} still doing or pending. ${STALE_MARK} where it no longer matches the work; where it does, go on.`;
-  return kind === "loop" ? `(${words})` : `[${words}]`;
+  return `[Filament: your checklist has not moved while you changed ${files.length} files (${named}), and ${open} of its items ${open === 1 ? "is" : "are"} still doing or pending. ${STALE_MARK} where it no longer matches the work; where it does, go on.]`;
 };
 
 /** A task's name as a line names it: its first 80 characters. @param {string} name */
@@ -162,12 +160,11 @@ const named = (name) => (name.length > 80 ? `${name.slice(0, 80)}…` : name);
 
 /**
  * The line for a file the agent changed outside every open task's writes, while tasks of its own that named writes run
- * (d-writes; graph-runner `outside`), in the reader's brackets: said once a task.
- * @param {{ path: string, tasks: readonly { id: string, name: string, writes: readonly string[] }[] }} o @param {"loop" | "coding"} kind
+ * (d-writes; graph-runner `outside`): said once a task.
+ * @param {{ path: string, tasks: readonly { id: string, name: string, writes: readonly string[] }[] }} o
  */
-export const outsideLine = ({ path, tasks }, kind) => {
+export const outsideLine = ({ path, tasks }) => {
   const one = tasks.length === 1;
   const on = tasks.map((t) => `${t.id} "${named(t.name)}", whose writes are ${t.writes.slice(0, 3).join(", ")}${t.writes.length > 3 ? ` and ${t.writes.length - 3} more` : ""}`).join("; ");
-  const words = `Filament: you changed ${path}, which no open task's writes name, while you are on ${on}. Where the work grew, name it in a task's writes or add a task for it (tasks change, tasks add); where it did not, go back to ${one ? `${tasks[0].id}'s` : "their"} own files.`;
-  return kind === "loop" ? `(${words})` : `[${words}]`;
+  return `[Filament: you changed ${path}, which no open task's writes name, while you are on ${on}. Where the work grew, name it in a task's writes or add a task for it (tasks change, tasks add); where it did not, go back to ${one ? `${tasks[0].id}'s` : "their"} own files.]`;
 };

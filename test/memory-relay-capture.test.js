@@ -112,6 +112,24 @@ test("a mid-turn delivery (tool results plus a report) gives memory no words of 
   assert.equal(sit.newest, "", "the report rode the loop's own message; the person said nothing there");
 });
 
+// (fails before: yes — the harness article audit of 12-10: Filament's loop says its words at a call after the round's
+// results, no longer inside one, and memory's own reminder there, "[memory …]", opens with no "[Filament:": memory read
+// it as the person's newest words, a pitfall it recalled coming back as something they said)
+test("a round's results with Filament's words after them — memory's reminder, the loop's lines — give memory no words of the person's", async () => {
+  const { personTextAt } = await import("../src/services/memory/brain.js");
+  const { UNPLANNED_LINE } = await import("../src/app/agent/loop.js");
+  const reminder = "[memory i7 · user said · ✓2] npm test here needs CLAUDECODE cleared first.";
+  for (const said of [reminder, `${reminder}\n\n${UNPLANNED_LINE}`, UNPLANNED_LINE]) {
+    const r = req([{ type: "tool_result", tool_use_id: "t1", content: "file body" }, text(said)], "C:\\relay4");
+    r.body.messages.splice(2, 0, { role: "assistant", content: [{ type: "tool_use", id: "t1", name: "read", input: {} }] });
+    r.body.messages.splice(2, 0, { role: "user", content: "read the file" });
+    assert.equal(svc.situate(r).newest, "", said);
+  }
+  const body = (/** @type {any} */ content) => ({ messages: [{ role: "user", content }] });
+  assert.equal(personTextAt(body([text("[memory e:k3x9 · inferred · open thread on src/a.js] Finish the port move."), text("and the tests?")]), 0), "and the tests?", "a thread's reminder too, the person's own block kept");
+  assert.equal(personTextAt(body([text("[memory is what I meant] keep it")]), 0), "[memory is what I meant] keep it", "words of the person's that open alike, with no reminder's mark, stay theirs");
+});
+
 test("personTextAt: Filament's relayed blocks out; the developer's relayed steer, plain strings and the rest stay", async () => {
   const { personTextAt } = await import("../src/services/memory/brain.js");
   assert.equal(typeof personTextAt, "function");

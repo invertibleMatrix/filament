@@ -26,8 +26,9 @@ test("the same command failing a third time in a row with nothing changed betwee
   failedAgain(t, "npm install", true);
   assert.equal(failedAgain(t, "npm test", true), false, "another command between, which may have changed a file");
   assert.equal(failedAgain(t, "", true), false, "no command");
-  assert.match(failingLine("npm test", "loop"), /^\(Filament: `npm test` failed a third time in a row, .*say so to the person\.\)$/);
-  assert.match(failingLine("npm test", "coding"), /^\[Filament: `npm test` failed a third time/);
+  // (changed with the owner's of 12-10: one form for both kinds of agent, Filament's brackets — the loop's follows the
+  // round's results, where memory tells "[Filament:" from the person's words; the harness article audit)
+  assert.match(failingLine("npm test"), /^\[Filament: `npm test` failed a third time in a row, .*say so to the person\.\]$/);
 });
 
 // (fails before: yes — the review of 11-11, d-fails: a run was counted by its command's words alone, so `npm test` failing
@@ -45,9 +46,10 @@ test("the same command failing in another folder is another run: three folders a
 // fail the same way" — what Filament cannot know: it sees its agent's calls, not a service that came up meanwhile)
 test("the failing line says what Filament saw, and promises no outcome", () => {
   const words = "Filament: `npm test` failed a third time in a row, and nothing Filament saw changed between them. Before you run it again, find the cause — read what it said, and the code it names — and where you cannot, say so to the person.";
-  assert.equal(failingLine("npm test", "loop"), `(${words})`);
-  assert.equal(failingLine("npm  test ", "coding"), `[${words}]`);
-  assert.doesNotMatch(failingLine("npm test", "coding"), /will fail|the same way|with nothing changed/);
+  // (changed with the owner's of 12-10: one form, Filament's brackets, for the loop as for a coding agent)
+  assert.equal(failingLine("npm test"), `[${words}]`);
+  assert.equal(failingLine("npm  test "), `[${words}]`);
+  assert.doesNotMatch(failingLine("npm test"), /will fail|the same way|with nothing changed/);
 });
 
 // (fails before: no — a refactor's guard, the review of 11-11: the loop and a coding agent's turn each wrote the count of
@@ -123,7 +125,12 @@ async function loopTurn({ calls, fails, graph = null, root = tmpdir(), tools = t
     const b = (Array.isArray(last?.content) ? last.content : []).find((/** @type {any} */ x) => x?.type === "tool_result");
     return typeof b?.content === "string" ? b.content : JSON.stringify(b?.content ?? "");
   };
-  return { out, sent, result };
+  /** What Filament said after the results the request `n` (1-based) carried: their message's text blocks. @param {number} n */
+  const said = (n) => {
+    const last = sent[n - 1]?.messages?.at(-1);
+    return (Array.isArray(last?.content) ? last.content : []).filter((/** @type {any} */ x) => x?.type === "text").map((/** @type {any} */ x) => x.text).join("\n\n");
+  };
+  return { out, sent, result, said };
 }
 
 // (fails before: yes — the owner's of 11-10, drift: the same failing command run again and again with nothing changed was
@@ -131,16 +138,19 @@ async function loopTurn({ calls, fails, graph = null, root = tmpdir(), tools = t
 test("the loop: the third failed run of the same command in a row, with only reads between, carries the line on its result, once", async () => {
   const test3 = ["bash", { command: "npm test" }];
   const look = ["read", { path: "src/a.js" }];
-  const { out, result } = await loopTurn({ calls: [[test3], [look], [test3], [test3], [test3]], fails: () => true });
+  const { out, result, said } = await loopTurn({ calls: [[test3], [look], [test3], [test3], [test3]], fails: () => true });
   assert.equal(out.status, "done", JSON.stringify(out.notes));
-  assert.ok(!result(4).includes("failed a third time"), result(4));
-  assert.ok(result(5).endsWith(failingLine("npm test", "loop")), result(5));
-  assert.ok(!result(6).includes("failed a third time"), "once");
+  assert.ok(!said(4).includes("failed a third time"), said(4));
+  assert.ok(said(5).endsWith(failingLine("npm test")), said(5));
+  // (changed with the owner's of 12-10: the line follows the round's results in a block of its own — the harness article
+  // audit; so do this file's other loop lines)
+  assert.ok(!result(5).includes("failed a third time"), "the command's result is its own");
+  assert.ok(!said(6).includes("failed a third time"), "once");
   assert.ok(out.notes.includes("agent: `npm test` failed a third time in a row, and nothing Filament saw changed between them — Filament said so on its result"), out.notes.join("\n"));
   // A write between, or another command, which may have changed a file: no sign.
   for (const between of [["write", { path: "fix.txt", content: "x" }], ["bash", { command: "npm install" }]]) {
     const changed = await loopTurn({ calls: [[test3], [test3], [between], [test3]], fails: (c) => c === "npm test" });
-    assert.ok(!changed.result(5).includes("failed a third time"), `${between[0]}: ${changed.result(5)}`);
+    assert.ok(!changed.said(5).includes("failed a third time"), `${between[0]}: ${changed.said(5)}`);
   }
 });
 
@@ -151,13 +161,13 @@ test("the loop: a sub-agent's change applied between two failed runs starts the 
   // The agent's tools with its graph: its apply of a sub-agent's change.
   const own = { tools: toolSetFor({ delegateRead: false, graph: true }), graph: { apply: () => ({ ok: false, error: "nothing here" }), open: () => null, hasOpen: () => true } };
   const apply = ["agent", { agent_id: "sa_1", apply_changes: true }];
-  const { sent, result } = await loopTurn({ calls: [[test3], [apply], [test3], [apply], [test3]], fails: () => true, ...own });
+  const { sent, said } = await loopTurn({ calls: [[test3], [apply], [test3], [apply], [test3]], fails: () => true, ...own });
   assert.ok(!JSON.stringify(sent).includes("not available here"), "the agent tool is offered");
-  assert.ok(!result(6).includes("failed a third time"), result(6));
+  assert.ok(!said(6).includes("failed a third time"), said(6));
   // A follow-up, or a mark that the change is in already, writes nothing: the count goes on.
   for (const between of [["agent", { agent_id: "sa_1", prompt: "go on" }], ["agent", { agent_id: "sa_1", mark_applied: true }]]) {
-    const { result } = await loopTurn({ calls: [[test3], [between], [test3], [between], [test3]], fails: () => true, ...own });
-    assert.ok(result(6).endsWith(failingLine("npm test", "loop")), `${JSON.stringify(between[1])}: ${result(6)}`);
+    const { said } = await loopTurn({ calls: [[test3], [between], [test3], [between], [test3]], fails: () => true, ...own });
+    assert.ok(said(6).endsWith(failingLine("npm test")), `${JSON.stringify(between[1])}: ${said(6)}`);
   }
 });
 
@@ -202,8 +212,8 @@ test("a file the planner changed outside every open task's writes, while its own
   assert.deepEqual(said, { path: "src/util.js", tasks: [{ id: "t1", name: "Write the lexer", writes: ["src/lexer.js", "test/lexer.test.js"] }] });
   assert.equal(r.runner.outside("c1", "src/more.js", folder), null, "once a task");
   assert.equal(
-    outsideLine(/** @type {any} */ (said), "loop"),
-    `(Filament: you changed src/util.js, which no open task's writes name, while you are on t1 "Write the lexer", whose writes are src/lexer.js, test/lexer.test.js. Where the work grew, name it in a task's writes or add a task for it (tasks change, tasks add); where it did not, go back to t1's own files.)`,
+    outsideLine(/** @type {any} */ (said)),
+    `[Filament: you changed src/util.js, which no open task's writes name, while you are on t1 "Write the lexer", whose writes are src/lexer.js, test/lexer.test.js. Where the work grew, name it in a task's writes or add a task for it (tasks change, tasks add); where it did not, go back to t1's own files.]`,
   );
   // A file a merge or an apply brought into its folder while it ran is no change of its own to judge.
   const g = r.graph();
@@ -220,11 +230,11 @@ test("the loop: a write outside every open task's writes carries the line on its
   r.apply({ action: "start", ids: ["t1"] });
   const graph = { apply: () => ({ ok: false, error: "x" }), open: () => null, hasOpen: () => true, outside: (/** @type {string} */ f, /** @type {string} */ d) => r.runner.outside("c1", f, d) };
   const write = (/** @type {string} */ path) => [["write", { path, content: "x" }]];
-  const { out, result } = await loopTurn({ calls: [write("src/lexer.js"), write("src/util.js"), write("src/more.js")], fails: () => false, graph, root });
-  assert.ok(!result(2).includes("no open task's writes"), result(2));
-  const line = outsideLine({ path: "src/util.js", tasks: [{ id: "t1", name: "Write the lexer", writes: ["src/lexer.js", "test/lexer.test.js"] }] }, "loop");
-  assert.ok(result(3).endsWith(line), result(3));
-  assert.ok(!result(4).includes("no open task's writes"), "once a task");
+  const { out, said } = await loopTurn({ calls: [write("src/lexer.js"), write("src/util.js"), write("src/more.js")], fails: () => false, graph, root });
+  assert.ok(!said(2).includes("no open task's writes"), said(2));
+  const line = outsideLine({ path: "src/util.js", tasks: [{ id: "t1", name: "Write the lexer", writes: ["src/lexer.js", "test/lexer.test.js"] }] });
+  assert.ok(said(3).endsWith(line), said(3));
+  assert.ok(!said(4).includes("no open task's writes"), "once a task");
   assert.ok(out.notes.includes("agent: write changed src/util.js outside every open task's writes while on t1 — Filament said so on its result"), out.notes.join("\n"));
 });
 
@@ -311,10 +321,10 @@ test("a checklist that stands still, work open on it, while three files change i
   assert.deepEqual(["a", "b", "c", "d"].map((k) => listStale(t, k, k, () => (asked++, 0))), [false, false, false, false]);
   assert.equal(asked, 2);
   assert.equal(
-    staleListLine({ files: ["a.txt", "b.txt", "c.txt", "d.txt"], open: 1 }, "loop"),
-    "(Filament: your checklist has not moved while you changed 4 files (a.txt, b.txt, c.txt and 1 more), and 1 of its items is still doing or pending. Tick what is done, or clean the list where it no longer matches the work; where it does, go on.)",
+    staleListLine({ files: ["a.txt", "b.txt", "c.txt", "d.txt"], open: 1 }),
+    "[Filament: your checklist has not moved while you changed 4 files (a.txt, b.txt, c.txt and 1 more), and 1 of its items is still doing or pending. Tick what is done, or clean the list where it no longer matches the work; where it does, go on.]",
   );
-  assert.match(staleListLine({ files: ["a", "b", "c"], open: 2 }, "coding"), /^\[Filament: .* 2 of its items are still doing or pending\..*\]$/);
+  assert.match(staleListLine({ files: ["a", "b", "c"], open: 2 }), /^\[Filament: .* 2 of its items are still doing or pending\..*\]$/);
 });
 
 // (fails before: yes — the same, on the loop)
@@ -325,9 +335,9 @@ test("the loop: a checklist left with work open while three files change carries
   const MARK = "your checklist has not moved";
   const stale = await loopTurn({ calls: [[plan(["doing", "pending", "pending"])], [w("a.txt")], [w("b.txt")], [w("c.txt")], [w("d.txt")]], fails: never });
   assert.equal(stale.out.status, "done", JSON.stringify(stale.out.notes));
-  assert.ok(!stale.result(4).includes(MARK), stale.result(4));
-  assert.ok(stale.result(5).endsWith(staleListLine({ files: ["a.txt", "b.txt", "c.txt"], open: 3 }, "loop")), stale.result(5));
-  assert.ok(!stale.result(6).includes(MARK), "once");
+  assert.ok(!stale.said(4).includes(MARK), stale.said(4));
+  assert.ok(stale.said(5).endsWith(staleListLine({ files: ["a.txt", "b.txt", "c.txt"], open: 3 })), stale.said(5));
+  assert.ok(!stale.said(6).includes(MARK), "once");
   assert.ok(stale.out.notes.includes("agent: the checklist stood still, 3 items open, while 3 files changed — Filament asked on write's result to tick or clean it"), stale.out.notes.join("\n"));
   // Kept current: each item ticked as its file is written.
   const kept = await loopTurn({ calls: [[plan(["doing", "pending", "pending"])], [w("a.txt")], [plan(["done", "doing", "pending"])], [w("b.txt")], [plan(["done", "done", "doing"])], [w("c.txt")], [w("d.txt")]], fails: never });
@@ -362,12 +372,12 @@ test("the loop, its checklist on the graph: a tick through the tasks tool, in an
   // "complete" is the graph's word for done: p1 ticks, the list moved, and three files after it the graph's two open
   // items are said, not the three the turn's copy still shows.
   const ticked = await loopTurn({ calls: [[plan(["doing", "pending", "pending"])], [w("a.txt")], [w("b.txt")], [["tasks", { action: "complete", id: "p1", summary: "a written" }]], [w("c.txt")], [w("d.txt")], [w("e.txt")]], fails: never, graph: onGraph(), tools });
-  for (const n of [2, 3, 4, 5, 6, 7]) assert.ok(!ticked.result(n).includes(MARK), `two files, then a tick: nothing yet — ${n}: ${ticked.result(n)}`);
+  for (const n of [2, 3, 4, 5, 6, 7]) assert.ok(!ticked.said(n).includes(MARK), `two files, then a tick: nothing yet — ${n}: ${ticked.said(n)}`);
   assert.ok(!ticked.result(5).startsWith("Error"), ticked.result(5));
-  assert.ok(ticked.result(8).endsWith(staleListLine({ files: ["c.txt", "d.txt", "e.txt"], open: 2 }, "loop")), ticked.result(8));
+  assert.ok(ticked.said(8).endsWith(staleListLine({ files: ["c.txt", "d.txt", "e.txt"], open: 2 })), ticked.said(8));
   // A call that only looks moves nothing.
   const looked = await loopTurn({ calls: [[plan(["doing", "pending"])], [w("a.txt")], [w("b.txt")], [["tasks", { action: "show" }]], [w("c.txt")]], fails: never, graph: onGraph(), tools });
-  assert.ok(looked.result(6).endsWith(staleListLine({ files: ["a.txt", "b.txt", "c.txt"], open: 2 }, "loop")), looked.result(6));
+  assert.ok(looked.said(6).endsWith(staleListLine({ files: ["a.txt", "b.txt", "c.txt"], open: 2 })), looked.said(6));
   // Every item ticked through the tasks tool: the graph holds none open, whatever the turn's copy says.
   const allTicked = await loopTurn({ calls: [[plan(["doing", "pending"])], [["tasks", { action: "done", id: "p1", summary: "a written" }]], [["tasks", { action: "finish", id: "p2", summary: "b written" }]], [w("a.txt")], [w("b.txt")], [w("c.txt")]], fails: never, graph: onGraph(), tools });
   assert.ok(!JSON.stringify(allTicked.sent).includes(MARK), allTicked.result(4));
@@ -377,9 +387,9 @@ test("the loop, its checklist on the graph: a tick through the tasks tool, in an
 // is told once — the line asks nothing where the list still matches the work)
 test("one item at work across three files is told once, and asked only to tick or clean where the list no longer matches", async () => {
   const one = await loopTurn({ calls: [[["plan", { items: [{ text: "Fix the parser", status: "doing" }] }]], ...["src/parser.js", "test/parser.test.js", "docs/parser.md", "src/lexer.js"].map((f) => [["write", { path: f, content: "x\n" }]])], fails: () => false });
-  assert.ok(one.result(5).endsWith(staleListLine({ files: ["src/parser.js", "test/parser.test.js", "docs/parser.md"], open: 1 }, "loop")), one.result(5));
-  assert.match(one.result(5), /where it does, go on\.\)$/);
-  assert.ok(!one.result(6).includes("your checklist has not moved"), "once");
+  assert.ok(one.said(5).endsWith(staleListLine({ files: ["src/parser.js", "test/parser.test.js", "docs/parser.md"], open: 1 })), one.said(5));
+  assert.match(one.said(5), /where it does, go on\.\]$/);
+  assert.ok(!one.said(6).includes("your checklist has not moved"), "once");
 });
 
 test("a drift watch kept as plain data goes on where it was: a paused turn's count, its commands told, and its told mark", () => {
