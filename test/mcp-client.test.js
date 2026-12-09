@@ -930,16 +930,27 @@ describe("MCP tools through the loop", () => {
     let round = 0;
     /** @type {any[]} */
     let results = [];
+    // What the first request got wrong, said by the test itself: thrown inside the upstream's script it reads as a
+    // failed call the loop tries again, whose second answer ends the turn with no tool called (12-10: the team tool's
+    // removal hid for three days behind a missing "May I call…").
+    /** @type {unknown} */
+    let firstWrong = null;
     brain = (call) => {
       round++;
       if (round === 1) {
         const names = call.body.tools.map((t) => t.name);
-        // Every tool on in a new chat (HarnessV4_AgentTools_Plan AT-D1): tasks beside plan, report after the loop's own
-        // (a task's fork carries it), the web's and the browser last of the loop's own, the servers' after them.
-        // No space tool: the project has no Space made (10-29).
-        assert.deepEqual(names.slice(0, 28 + PS.length), ["read", "write", "edit", "bash", "bash_background", "bash_output", "bash_kill", ...PS, "grep", "glob", "lsp", "ask", "plan", "tasks", "agent", "wait", "envelope", "visual_guide", "show_visual", "artifact", "team", "flow", "thread", "report", "web_fetch", "web_search", "browser", "come_back", "secret"]);
-        assert.deepEqual(names.slice(28 + PS.length), ["mcp__notes__echo", "mcp__notes__write_note", "mcp__notes__slow", "mcp__notes__fail", "mcp__notes__rich", "mcp__notes__odd_name_v2", "skill", "filament_recall"], "the skill tool after them: the Library holds the skill Filament ships (prompt version 54); the recall tool memory adds last");
-        assert.ok(sysTextOf(call.body).includes(`${PROMPT.mcp} notes (6 tools).`), String(call.body.system).slice(-400));
+        try {
+          // Every tool on in a new chat (HarnessV4_AgentTools_Plan AT-D1): tasks beside plan, report after the loop's
+          // own (a task's fork carries it), the web's and the browser last of the loop's own, the servers' after them.
+          // No space tool: the project has no Space made (10-29). No team tool (changed with the owner's of 12-06:
+          // Teams gave way to Orchestrators, which hand work out through the agent tool).
+          assert.deepEqual(names.slice(0, 27 + PS.length), ["read", "write", "edit", "bash", "bash_background", "bash_output", "bash_kill", ...PS, "grep", "glob", "lsp", "ask", "plan", "tasks", "agent", "wait", "envelope", "visual_guide", "show_visual", "artifact", "flow", "thread", "report", "web_fetch", "web_search", "browser", "come_back", "secret"]);
+          assert.deepEqual(names.slice(27 + PS.length), ["mcp__notes__echo", "mcp__notes__write_note", "mcp__notes__slow", "mcp__notes__fail", "mcp__notes__rich", "mcp__notes__odd_name_v2", "skill", "filament_recall"], "the skill tool after them: the Library holds the skill Filament ships (prompt version 54); the recall tool memory adds last");
+          assert.ok(sysTextOf(call.body).includes(`${PROMPT.mcp} notes (6 tools).`), String(call.body.system).slice(-400));
+        } catch (e) {
+          firstWrong = e;
+          throw e;
+        }
         return reply([toolUse("e1", "mcp__notes__echo", { text: "hello" }), toolUse("w1", "mcp__notes__write_note", { name: "from-mcp", text: "written by the server" })], "tool_use");
       }
       results = lastResults(call.body.messages);
@@ -947,6 +958,7 @@ describe("MCP tools through the loop", () => {
     };
     up.reset();
     const r1 = await turn(id, "use the notes server");
+    if (firstWrong) throw firstWrong;
     assert.match(text(r1.json.content), /May I call mcp__notes__write_note with `\{"name":"from-mcp","text":"written by the server"\}`\? Its server does not vouch for it as read-only/);
     assert.ok(!existsSync(join(root, "from-mcp.txt")), "nothing written while the question waits");
     const rec1 = await shim.record(r1.rid);
