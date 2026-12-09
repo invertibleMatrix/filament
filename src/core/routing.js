@@ -5,6 +5,7 @@ import { CURSOR_SDK_OFF, CURSOR_SDK_SWITCH, agentKey, cursorSdkHeld } from "./ca
 import { contextWindowFor, contextWindowWithSource, maxOutputFor, keepsThinkingInPricing, priceCard, billingFor } from "./pricing.js";
 import { mergeRules, parseModelSuffix } from "./shaping.js";
 import { DEFAULT_OUTPUT_TOKENS, fittedMaxTokens } from "./tokens.js";
+import { thinksUnasked } from "./model-traits.js";
 import { autoMaxTokensFieldAt, autoWireApiAt } from "./providers.js";
 
 /**
@@ -455,16 +456,29 @@ export function billingForModel(cfg, model) {
 // route's upstream card first, then the operator's table, then the built-ins. The keepInHistory derivation
 // (Step 6 §1.4) reads this: with thinking on, such a model's blocks are kept so the prefix stays byte-stable.
 export function modelKeepsThinking(cfg, model) {
-  if (!model || !cfg) return false;
+  const s = sentModelOf(cfg, model);
+  return !!s && keepsThinkingInPricing(s.sent, s.up?.pricing ?? null);
+}
+
+// Whether the model thinks when the request names no thinking (model-traits.js `thinksUnasked`): with it, a chat
+// with no thinking budget of its own still thinks, and the keepInHistory derivation counts it as thinking on.
+export function modelThinksUnasked(cfg, model) {
+  const s = sentModelOf(cfg, model);
+  return !!s && thinksUnasked(s.sent);
+}
+
+/**
+ * The name a model goes out under and its upstream, which the model tables key: with a route, the name the route
+ * sends (a renaming route must not hide what the model does, the same rule as the window and the output ceiling);
+ * with none (a chain that has never sent), the asked-for name. Null with no model or config.
+ * @param {any} cfg @param {unknown} model @returns {{ sent: string, up: any } | null}
+ */
+function sentModelOf(cfg, model) {
+  if (!model || !cfg) return null;
   const base = parseModelSuffix(String(model), cfg.rules).base;
   const r = findRoute(cfg, base) || findRoute(cfg, String(model));
-  // No route (a chain that has never sent): the operator's table and the built-ins still speak, by the asked-for
-  // name. With a route, the name actually sent is what the tables key (the same rule as the window and the
-  // output ceiling) — a renaming route must not hide the capability.
-  if (!r) return keepsThinkingInPricing(base, null);
-  const up = findUpstream(cfg, r.upstream);
-  const sent = renderUpstreamModel(r.upstreamModel, base, r.captures || []) || base;
-  return keepsThinkingInPricing(sent, up?.pricing);
+  if (!r) return { sent: base, up: null };
+  return { sent: renderUpstreamModel(r.upstreamModel, base, r.captures || []) || base, up: findUpstream(cfg, r.upstream) };
 }
 
 /**

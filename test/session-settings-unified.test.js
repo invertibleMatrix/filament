@@ -7,7 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Archive } from "../src/services/memory/archive.js";
 import { SessionPolicies } from "../src/services/memory/policy.js";
-import { applyPatch, chosenDocument, readLayer, resolveSettings } from "../src/services/session-settings.js";
+import { applyPatch, chosenDocument, derivedFor, readLayer, resolveSettings } from "../src/services/session-settings.js";
+import { thinksUnasked } from "../src/core/model-traits.js";
 import { situate } from "../src/app/pipeline/stages/situate.js";
 import { removeDirs } from "./helpers/wait.js";
 
@@ -104,4 +105,25 @@ test("with no archive, a session's settings and goal are refused in the service'
   const p = new SessionPolicies({ archive: () => null, archiveWhy: () => why, config: () => ({}), now: () => 0, enabled: () => true, summarizerModel: () => "" });
   for (const call of [() => p.patchSession("c1", { patch: {} }), () => p.setGoal("c1", "ship it")])
     assert.throws(call, (/** @type {any} */ e) => e.message === `no archive: ${why}`);
+});
+
+// The harness article audit of 12-10: a chat on a model that thinks with no budget asked for (Opus 5.5, Sonnet 5.5,
+// Fable) had its earlier turns' thinking stripped, and the provider's cache re-written from the turn before, every turn.
+describe("keepInHistory, derived where the model thinks and keeps its thinking", () => {
+  const cfg = { upstreams: [], routes: [] };
+  const kept = (/** @type {any} */ resolved, /** @type {string} */ model) => derivedFor(resolved, cfg, { model }).flat["model.thinking.keepInHistory"] === true;
+  // (fails before: yes — the derivation asked for a thinking budget, which these models never take)
+  test("a model that thinks unasked keeps it with no budget; one that thinks only when asked, with one", () => {
+    const none = resolveSettings({});
+    for (const m of ["claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2", "claude-opus-5", "claude-mythos-5-2", "claude-haiku-5-5"]) assert.equal(kept(none, m), true, m);
+    assert.equal(kept(resolveSettings({ global: { model: { thinking: { budget: 16000 } } } }), "claude-haiku-4-5"), false, "Haiku 4.5 keeps the last turn's thinking alone");
+    assert.equal(kept(none, "claude-opus-4-6"), false, "Opus 4.6 thinks only when asked");
+    assert.equal(kept(resolveSettings({ global: { model: { thinking: { budget: 16000 } } } }), "claude-opus-4-6"), true, "and keeps it when it is");
+    assert.equal(kept(none, "gpt-5"), false, "a model that keeps no thinking");
+    assert.equal(kept(resolveSettings({ session: { model: { thinking: { keepInHistory: false } } } }), "claude-opus-5-5"), false, "a choice wins");
+  });
+  test("which models think unasked, by the name they go out under", () => {
+    for (const m of ["claude-opus-5-5", "anthropic/claude-sonnet-5-5-20261001", "claude-fable-5-1", "claude-mythos-5-2", "claude-haiku-5-5"]) assert.equal(thinksUnasked(m), true, m);
+    for (const m of ["claude-opus-4-8", "claude-sonnet-4-6", "claude-haiku-4-5", "gpt-5", ""]) assert.equal(thinksUnasked(m), false, m);
+  });
 });

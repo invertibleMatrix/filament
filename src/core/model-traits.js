@@ -59,6 +59,15 @@ const rxOf = (pattern) => {
 export const traitName = (model) => (String(model || "").split("/").pop() || "").replace(/-\d{8}$/, "");
 
 /**
+ * The models that think when a request names no thinking (Anthropic's docs, December 2026): Fable and Mythos, Opus 5
+ * and newer, Sonnet 5 and newer, Haiku 5.5. Opus and Sonnet 4.6 to 4.8 think only when asked.
+ */
+const THINKS_UNASKED = /^claude-(fable|mythos|opus-5|sonnet-5|haiku-5)/i;
+
+/** Whether the model thinks with no thinking in the request. @param {unknown} model */
+export const thinksUnasked = (model) => THINKS_UNASKED.test(traitName(model));
+
+/**
  * The built-in traits of a model, or null when Filament knows nothing about it.
  * @param {unknown} model @returns {ModelTraits | null}
  */

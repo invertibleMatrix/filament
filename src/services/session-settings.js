@@ -14,7 +14,7 @@ import { editDistance } from "../core/text.js";
 import { TRIM_DEFAULTS } from "../core/trim.js";
 import { DEFAULT_POOL, byCardProblem, poolKept, poolProblem } from "../core/pool.js";
 import { SUBAGENT_EFFORTS, isAgentUpstream } from "../core/schema.js";
-import { modelKeepsThinking } from "../core/routing.js";
+import { modelKeepsThinking, modelThinksUnasked } from "../core/routing.js";
 import { sessionWindowFor, windowOptionsFor } from "../core/model-families.js";
 import { redactorOf } from "../core/redact.js";
 import { COPY_MAX, copyPathProblem } from "../core/worktree-copy.js";
@@ -252,7 +252,7 @@ export const KNOBS = {
   "model.window": K("int", null, 5, "The context window this session works in, in tokens, where the model offers more than one (its Upstreams page row's windows, else Filament's built-in knowledge): the compaction line and the Context meter measure against it. Null = the model's standard window; a window the model does not offer is ignored.", { nullable: true, min: 1000, scope: "mode", reach: "filament" }),
   "model.maxTokens": K("int", null, 2, "max_tokens on every request; null = the model's own maximum output when it is known (maxOutputTokens: its upstream's model card, the provider's list or its refusal of a larger request, or the built-ins), else 128,000.", { nullable: true, min: 1, scope: "mode", reach: "filament" }),
   "model.thinking.budget": K("int", null, 4, "Extended thinking on every request with this budget of tokens (1024 or more); null leaves the model's default.", { nullable: true, min: 0, scope: "mode", reach: "filament" }),
-  "model.thinking.keepInHistory": K("bool", false, 4, "Keep the model's thinking blocks in completed turns sent raw; off strips them (cheap only where the provider ignores earlier turns' thinking — see the derivation below). Derived on when thinking is on and the model keeps its thinking (Opus 4.5+, Sonnet 4.6+ — keepsThinking on its model card): stripping those blocks re-writes the whole history to the provider's cache every turn. An explicit choice always wins.", { scope: "mode", reach: "filament" }),
+  "model.thinking.keepInHistory": K("bool", false, 4, "Keep the model's thinking blocks in completed turns sent raw; off strips them (cheap only where the provider ignores earlier turns' thinking — see the derivation below). Derived on when thinking is on (a budget, or a model that thinks unasked: Opus 5+, Sonnet 5+, Fable, Mythos, Haiku 5.5) and the model keeps its thinking (Opus 4.5+, Sonnet 4.6+ — keepsThinking on its model card): stripping those blocks re-writes the whole history to the provider's cache every turn. An explicit choice always wins.", { scope: "mode", reach: "filament" }),
   // 5.2 loop
   "loop.permissions": K("enum", "edit", 2, "What the agent may do without asking: read-only, edit, ask or auto (agentLoop.permissions says what each runs). A command that only reads runs in every mode.", { options: ["read-only", "edit", "ask", "auto"], scope: "mode", reach: "filament" }),
   "loop.tools": K("json", null, 3, "Per-tool on/off: { read, write, edit, bash, bash_background, bash_output, bash_kill, powershell, grep, ask, plan, agent, delegate_read, glob, lsp, web_fetch, web_search, show_visual, artifact, space } (powershell is offered on Windows only). A tool set false is not offered to the model (the permission mode never leaves a tool out — it is enforced at the gate, so flipping it changes no request bytes). show_visual is the agent's visuals in the chat, with their guide (visual_guide), and its switch reaches a coding agent's visuals too. artifact is the agent's pages kept apart from the chat, in the Artifacts list; its switch reaches a coding agent's too. space is the project's Space — its board, logbook and claimed files — for a chat of a project; its switch reaches a coding agent's too. thread is the main agent's tool that starts a chat of its own linked to this one, briefed by it (never in another machine's agents' chat); its switch reaches a coding agent's too. come_back is a harness chat's own agent coming back to the chat later, by itself, with a note. secret is the same agent asking you for a key or an app's secret on a card that keeps it where it belongs, never shown to a model.", { nullable: true, options: [...LOOP_TOOL_NAMES], scope: "mode", reach: "filament" }),
@@ -1425,11 +1425,12 @@ function keptBeneath(beneath, knob) {
  * a stored layer is never rewritten (the hash stays the hash of what was chosen), and an explicit choice on any
  * layer always wins over the derivation. Each derived knob carries the words the surfaces show beside it.
  * @param {Resolved} resolved a resolveSettings result (the chosen document)
- * @param {{ keepsThinking?: boolean, windowTokens?: number }} facts  `keepsThinking`: the session's model keeps its
- *   thinking blocks in history; `windowTokens`: for the cost note's words.
+ * @param {{ keepsThinking?: boolean, thinksUnasked?: boolean, windowTokens?: number }} facts  `keepsThinking`: the
+ *   session's model keeps its thinking blocks in history; `thinksUnasked`: it thinks with no budget asked for;
+ *   `windowTokens`: for the cost note's words.
  * @returns {{ effective: any, flat: Record<string, any>, derived: DerivedKnob[] }}
  */
-export function deriveDeps(resolved, { keepsThinking = false, windowTokens = 0 } = {}) {
+export function deriveDeps(resolved, { keepsThinking = false, thinksUnasked = false, windowTokens = 0 } = {}) {
   const flat = { ...resolved.flat };
   /** @type {DerivedKnob[]} */
   const derived = [];
@@ -1439,9 +1440,9 @@ export function deriveDeps(resolved, { keepsThinking = false, windowTokens = 0 }
     resolved?.sources?.[path] != null && resolved.sources[path] !== "default" && resolved.flat?.[path] !== null;
   // keepInHistory: thinking on, on a model that keeps its thinking — the blocks are kept, because stripping them
   // re-writes the whole history to the provider's cache at every turn boundary. Off was the cheaper default only
-  // when the provider ignored earlier thinking anyway.
+  // when the provider ignored earlier thinking anyway. Thinking is on with a budget, or on a model that thinks unasked.
   if (
-    Number(flat["model.thinking.budget"]) >= 1024 && keepsThinking &&
+    (Number(flat["model.thinking.budget"]) >= 1024 || thinksUnasked) && keepsThinking &&
     !explicit("model.thinking.keepInHistory") && flat["model.thinking.keepInHistory"] !== true
   ) {
     derived.push({
@@ -1475,8 +1476,9 @@ function resolveCfgKey(cfg, native, model) {
   const defaults = native ? (cfg?.sessions?.defaults ?? null) : null;
   const name = model ? String(model) : "";
   const keeps = !!name && modelKeepsThinking(cfg, name);
+  const unasked = !!name && modelThinksUnasked(cfg, name);
   const win = name ? [sessionWindowFor(cfg, name, null).tokens, windowOptionsFor(cfg, name)] : null;
-  return JSON.stringify([g, defaults, keeps, win]);
+  return JSON.stringify([g, defaults, keeps, unasked, win]);
 }
 
 /**
@@ -1667,6 +1669,7 @@ export function derivedFor(resolved, cfg, { model = null } = {}) {
   const name = model ? String(model) : "";
   const facts = {
     keepsThinking: !!name && modelKeepsThinking(cfg, name),
+    thinksUnasked: !!name && modelThinksUnasked(cfg, name),
     windowTokens: name ? sessionWindowFor(cfg, name, resolved.effective?.model?.window).tokens || 0 : 0,
   };
   const dep = deriveDeps(resolved, facts);

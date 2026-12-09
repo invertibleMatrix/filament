@@ -1481,6 +1481,10 @@ export const PRICING_DEFAULTS = {
   "claude-sonnet-5": { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5, contextTokens: 200_000, keepsThinking: true },
   "claude-sonnet-4-6": { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75, contextTokens: 200_000, keepsThinking: true },
   "claude-haiku-4-5": { input: 1, output: 5, cacheRead: 0.1, cacheWrite: 1.25, contextTokens: 200_000 },
+  // Bare capability rows, no price: Mythos (5 to 5.2, and its Preview) and Haiku 5.5 keep earlier turns' thinking too,
+  // as Anthropic's prompt caching docs list the models that do (December 2026).
+  "claude-mythos": { keepsThinking: true },
+  "claude-haiku-5-5": { keepsThinking: true },
   // xAI (docs.x.ai, September 2026; prices for prompts under 200k tokens, the longer-prompt tier is double)
   "grok-4.6": { input: 2, output: 6, cacheRead: 0.5, cacheWrite: 0, contextTokens: 256_000 },
   "grok-4.5": { input: 2, output: 6, cacheRead: 0.3, cacheWrite: 0, contextTokens: 256_000 },
