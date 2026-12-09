@@ -361,7 +361,7 @@ const shell = createShell(must("app"), {
 });
 // A popped pane's window: the pane alone (panes.css `.pane-window`).
 if (POPPED) shell.root.classList.add("pane-window");
-const folderIn = /** @type {HTMLInputElement} */ (shell.folderIn);
+const folderIn = shell.folderIn;
 const folderLeaf = /** @type {HTMLElement} */ (shell.folderLeaf);
 const titleEl = /** @type {HTMLElement} */ (shell.titleEl);
 const headerModule = shell.header;
@@ -10116,15 +10116,12 @@ async function boot() {
   // A link to an artifact of this machine's, wherever it is pressed, opens under this page's pass where it needs one.
   passArtifactLinks(document);
   void artifactsPlaced();
-  // The header's folder field with its memory.
+  // The breadcrumb shows the selected folder, starting with the most recent one.
   const folders = recentFolders();
-  shell.foldersDatalist.replaceChildren(...folders.map((f) => h("option", { value: f })));
-  folderIn.setAttribute("list", "harness-folders");
   folderIn.value = folders[0] || "";
   const leafOf = (p) => (p || "").replace(/[\\/]+$/, "").split(/[\\/]/).pop() || p || "No folder";
   const drawLeaf = () => {
     folderLeaf.textContent = leafOf(folderIn.value.trim());
-    folderIn.title = folderIn.value.trim();
   };
   folderIn.addEventListener("input", drawLeaf);
   folderIn.addEventListener("change", () => { drawLeaf(); transcript.refreshFolder(); const c = chatOf(state.currentId); if (c) { c.gitAt = 0; refreshStatus(c); } });

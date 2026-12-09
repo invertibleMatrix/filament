@@ -52,7 +52,7 @@ export function createShell(root, cb = {}) {
   const dragStrip = h("div", { class: "drag-strip", "aria-hidden": "true" });
 
   const header = createHeader(cb.onHeader || {});
-  const { folderIn, folderLeaf, foldersDatalist, titleEl } = header;
+  const { folderIn, folderLeaf, titleEl } = header;
   if (chatOnly && cb.onFullPage) {
     const onFull = cb.onFullPage;
     const fullBtn = h("button", { class: "ghost icon hdr-full", type: "button", "aria-label": "Open full page", html: icon("maximize2"), onclick: () => onFull() });
@@ -211,7 +211,6 @@ export function createShell(root, cb = {}) {
     titleEl,
     folderIn,
     folderLeaf,
-    foldersDatalist,
     convFrame,
     dock,
     paneHost,

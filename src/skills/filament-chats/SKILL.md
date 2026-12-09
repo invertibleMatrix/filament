@@ -177,7 +177,7 @@ each conversation: its archive is the transcript, and every request is built fro
 
 ## Where a chat works
 
-- The header reads *folder › chat*; **Open in** offers editors, the file manager, Copy path.
+- Hover *folder* for its path. **Open in** lists editors, the file manager and Copy path.
 - The branch chip under the box (`⑂ main ↑2 ↓1`, `+N −N`) opens **Changes**; its card has **Open Changes** and **Move
   to a worktree…**.
 - **Changes**: uncommitted files by the agent that wrote them, then other changes; sub-agents' copies with **Apply**;

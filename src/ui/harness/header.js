@@ -1,6 +1,6 @@
 // @ts-check
 // The frame's header (proposal_ux §3.3, §4.2). On the left, the crumb: the project — the folder chip (its leaf, a
-// worktree's mark, a hover card with the path and the place; typing there sets a new chat's folder) › the chat's title,
+// worktree's mark, a hover card with the path and the place) › the chat's title,
 // whose press opens the chat menu (pin, rename, archive, copy, reload, move to a worktree, fork) and whose double-click
 // renames. The header reads where the chat works, and makes the one place chip — where the chat works, or where its agent
 // works now while that is elsewhere; its card says the rest: the chat's folder and branch, where the agent is now, the
@@ -55,27 +55,21 @@ export function createHeader(cb) {
   let pinnedKnown = null;
 
   // --- the crumb: the project's folder chip and its hover card ---
-  const folderIn = h("input", { id: "folder", type: "text", placeholder: "project folder", autocomplete: "off", spellcheck: "false" });
+  // Folder selection publishes to subscribers without making the breadcrumb a text field.
+  const folderIn = Object.assign(new EventTarget(), { value: "" });
   const folderLeaf = h("span", { id: "folder-leaf", class: "ws-leaf" }, "No folder");
-  const foldersDatalist = h("datalist", { id: "harness-folders" });
   const folderIc = h("span", { class: "ws-chip-ic", html: icon("folder") });
-  const chip = h("label", { class: "ws-chip", title: "The project's folder: the agent reads, writes and runs its commands here" },
-    folderIc,
-    folderLeaf,
-    folderIn,
-    foldersDatalist);
+  const chip = h("span", { class: "ws-chip" }, folderIc, folderLeaf);
   /** @type {any} */
   let hoverCard = null;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let hoverTimer;
-  /** The field is typed in: the hover card, which would take its first Escape, stays away meanwhile. */
-  let typing = false;
   const hideCard = () => {
     clearTimeout(hoverTimer);
     if (hoverCard) { hoverCard.close(); hoverCard = null; }
   };
   chip.addEventListener("pointerenter", () => {
-    if (hoverCard || typing) return;
+    if (hoverCard) return;
     hoverTimer = setTimeout(async () => {
       const cwd = folderIn.value.trim();
       if (!cwd) return;
@@ -86,35 +80,6 @@ export function createHeader(cb) {
     }, 300);
   });
   chip.addEventListener("pointerleave", hideCard);
-  // Enter keeps the folder typed and leaves the field; Escape puts back the one it held and leaves it (the owner's of
-  // 11-01): left, the field folds to its leaf, and in the sidebar's top row the chat's name shows again. Leaving it is
-  // what commits it, as a press elsewhere does; an IME's Enter is the IME's. What Escape puts back is the field's value
-  // as it took focus, or as the page set it since (a chat switched by its key: its events are the page's own, not the
-  // person's); a folder picked from the list commits at once, so the one put back is committed again.
-  let folderWas = "";
-  let committed = false;
-  folderIn.addEventListener("focus", () => {
-    folderWas = folderIn.value;
-    committed = false;
-    typing = true;
-    hideCard();
-  });
-  folderIn.addEventListener("blur", () => { typing = false; });
-  for (const type of ["input", "change"])
-    folderIn.addEventListener(type, (e) => {
-      if (!e.isTrusted) folderWas = folderIn.value;
-      else if (type === "change") committed = true;
-    });
-  folderIn.addEventListener("keydown", (e) => {
-    if ((e.key !== "Enter" && e.key !== "Escape") || e.isComposing) return;
-    e.preventDefault();
-    if (e.key === "Escape" && folderIn.value !== folderWas) {
-      folderIn.value = folderWas;
-      folderIn.dispatchEvent(new Event("input"));
-      if (committed) folderIn.dispatchEvent(new Event("change"));
-    }
-    folderIn.blur();
-  });
 
   // --- the title: a press opens the chat menu, a double-click renames ---
   const titleEl = h("span", { id: "chat-title", class: "c-title" }, WORDS.newChat);
@@ -672,7 +637,7 @@ export function createHeader(cb) {
     } else if (c && was && was !== c && was.cwd && folderIn.value.trim() === String(was.cwd).trim()) {
       // A chat whose folder is not known — an opened chat before its transcript comes, a session with none — never shows
       // the folder of the chat shown before: a send would read it as the folder chosen for this one (app.js
-      // `readySession`). What the chip holds otherwise, a folder typed or picked there, stays the chooser's.
+      // `readySession`). A folder picked in the chooser stays its own.
       folderIn.value = "";
       folderIn.dispatchEvent(new Event("input"));
     }
@@ -680,7 +645,7 @@ export function createHeader(cb) {
   }
 
   return {
-    el, folderIn, folderLeaf, foldersDatalist, titleEl, fromEl, setThreads, setThreadHead, setChat, setNow, refreshGit, gitMoved, placeOf, hideCard,
+    el, folderIn, folderLeaf, titleEl, fromEl, setThreads, setThreadHead, setChat, setNow, refreshGit, gitMoved, placeOf, hideCard,
     viewsSlot, statusSlot, paneSlot, layoutSlot, place, briefFoot,
     /**
      * Where the crumb stands (the owner's of 11-01: "when the side bar is open we move the git worktree related thing
@@ -688,7 +653,7 @@ export function createHeader(cb) {
      * show ... when side bar is opened we move the tabs to the left as well ... on macbook laptop we have this notch and
      * dynamic island in the center that will get in the way"): `away`, the sidebar's top row while the sidebar shows,
      * the tabs then at the header's left (`.crumb-away`); null, its own place before them. The one crumb moves, never a
-     * copy — its fields and the page's hold on them stay —, and what was open on it closes.
+     * copy, and what was open on it closes.
      * @param {HTMLElement | null} away
      */
     crumbIn(away) {

@@ -4655,10 +4655,9 @@ left bar does. The Space is kept in Filament's data folder, one file per project
 **Where a chat works.** The header, as tall as the sidebar's row, reads *folder › chat*: the chat's folder, then its
 name, which has the row's room before it is cut; then the tabs (Chat, Agents, Plan), and at the right the pane
 buttons — with panes docked beside the chat, those stand over the panes. While the sidebar shows, *folder › chat*
-stands in its top row instead, between Hide sidebar and Settings (typing a folder there, its field takes the row until
-you are done), and the tabs move to the header's left, clear of a MacBook's notch at the top of the screen; fold or
-hide the sidebar and both are back in the header. In the folder's field, **Enter** keeps the folder you typed and
-leaves the field, and **Esc** puts back the folder it held and leaves it; either way the chat's name shows again. **Open in** (`<>`) there is a menu: your
+stands in its top row instead, between Hide sidebar and Settings, and the tabs move to the header's left, clear of
+a MacBook's notch. Fold or hide the sidebar and both are back in the header. Hover over the folder name to see its
+path. Choose a folder for a new chat with **Works in** or **Open folder**. **Open in** (`<>`) there is a menu: your
 editors (VS Code, Cursor, JetBrains — the one you pick is ticked, and every open button on the page follows it), the
 chat's folder in **Explorer** (**Finder** on a Mac, the file manager elsewhere), and **Copy path**; with no folder
 chosen yet, each says to choose one first. Under the message box, after the Overview

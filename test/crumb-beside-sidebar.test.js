@@ -62,7 +62,7 @@ test("the sidebar shown: the crumb stands in its top row and the tabs at the hea
   assert.equal(shell.header.el.classList.contains("crumb-away"), false);
   shell.setSidebar(true);
   assert.equal(crumb().parentNode, slot, "shown: in the sidebar's top row");
-  assert.ok(slot.contains(shell.titleEl) && slot.contains(shell.folderIn), "the one crumb, its fields with it — never a copy");
+  assert.ok(slot.contains(shell.titleEl) && slot.contains(shell.folderLeaf), "the one crumb moves, with its title and folder name");
   // …and the linked chats' chip after them (thread-ui.test.js), then a thread's pills (thread-head.test.js), each hidden
   // in a chat no thread links.
   assert.deepEqual(left.children.map((/** @type {any} */ c) => c.className), ["c-mid", "c-thread hidden", "c-run hidden"], "the header's left holds the tabs");
@@ -116,14 +116,10 @@ test("the sidebar's top row: Hide, the room for the crumb, Settings; the page ha
 // (fails before: yes — the review of 11-01, then the drive: in the sidebar's row the folder chip, held near half the
 // row, laid its 180 px field out past its box, over the chat's name; and the tabs, alone at the header's left, lost
 // their words at the widths that made room for the crumb beside them)
-test("in the sidebar's row the folder's field takes the row while it is typed in; alone in the header, the tabs keep their words in the crumb's room", () => {
+test("the breadcrumb stays in the sidebar's row, and the header's tabs use the space it frees", () => {
   const css = readFileSync("src/ui/harness.css", "utf8");
   assert.match(css, /\.sess-top-crumb \{ position: relative; flex: 1 1 auto; min-width: 0; display: flex; align-items: center; \}/);
-  assert.match(css, /\.sess-top-crumb \.ws-chip:focus-within \{ position: absolute; inset: 0; max-width: none; z-index: 1; \}/, "laid over the row");
-  assert.match(css, /\.sess-top-crumb \.ws-chip:focus-within input \{ flex: 1 1 auto; width: auto; min-width: 0; \}/);
-  // (fails before: yes — the review's second read: hidden, the chat's name left the keys' order, and Tab went from the
-  // folder past the chat menu)
-  assert.doesNotMatch(css, /\.sess-top-crumb \.ws-chip:focus-within ~ \*/, "the chat's name stays under it, in the keys' order");
+  assert.doesNotMatch(css, /\.ws-chip:focus-within/, "the folder has no editing overlay");
   const views = readFileSync("src/ui/harness/views/views.css", "utf8");
   // Beside the crumb, as before — the rules as weighty as they were, so a tab popped out on top keeps its own padding.
   assert.match(views, /@container hdr-left \(max-width: 600px\) \{\n\s*:where\(\.c-bar:not\(\.crumb-away\)\) \.view-tab:not\(\.is-on\) \.view-tab-label \{ display: none; \}\n\s*:where\(\.c-bar:not\(\.crumb-away\)\) \.view-tab:not\(\.is-on\) \{ padding: 0 10px; \}\n\}/);
@@ -143,80 +139,20 @@ test("in the sidebar's row a thread's tag gives way to its name where the row is
   assert.doesNotMatch(css, /^\.c-thread-tag \{[^}]*display: none/m);
 });
 
-// (fails before: yes — the owner's leftover of 11-01: Enter kept the folder and stayed in the field, and Escape did
-// nothing, so in the sidebar's row the field stayed laid over the chat's name until a press somewhere else)
-test("the folder's field: Enter keeps what was typed and leaves it; Escape puts back the folder it held and leaves it", async () => {
-  const { shell } = await drawn();
-  const f = shell.folderIn;
-  /** @type {string[]} */
-  const did = [];
-  f.blur = () => void did.push("left");
-  f.dispatchEvent = (/** @type {Event} */ e) => void did.push(e.type);
-  const key = (/** @type {string} */ k, more = {}) => {
-    let stopped = false;
-    f.dispatch("keydown", { key: k, isComposing: false, preventDefault: () => { stopped = true; }, ...more });
-    return stopped;
-  };
-  f.value = "H:\\app";
-  f.dispatch("focus");
-  f.value = "H:\\app\\server";
-  assert.equal(key("Enter"), true);
-  assert.deepEqual([f.value, did], ["H:\\app\\server", ["left"]], "kept as typed: leaving it commits it, as a press elsewhere does");
-  did.length = 0;
-  f.dispatch("focus");
-  f.value = "H:\\elsewh";
-  assert.equal(key("Escape"), true);
-  assert.deepEqual([f.value, did], ["H:\\app\\server", ["input", "left"]], "the folder it held, its leaf drawn again");
-  did.length = 0;
-  f.dispatch("focus");
-  assert.equal(key("Escape"), true);
-  assert.deepEqual(did, ["left"], "nothing typed: it only leaves");
-  did.length = 0;
-  f.dispatch("focus");
-  f.value = "H:\\日本";
-  assert.deepEqual([key("Enter", { isComposing: true }), key("a"), key("Tab"), did], [false, false, false, []], "an IME's Enter, and any other key, are the field's own");
-  // (fails before: yes — the review of 11-01: a folder picked from the list commits at once, and Escape put the old one
-  // back in the field alone, the page left on the one picked; and a folder the page set while the field had focus — a
-  // chat switched by its key — was taken back to the one before)
-  did.length = 0;
-  f.value = "H:\\app";
-  f.dispatch("focus");
-  f.value = "H:\\lib";
-  f.dispatch("input", { isTrusted: true });
-  f.dispatch("change", { isTrusted: true });
-  key("Escape");
-  assert.deepEqual([f.value, did], ["H:\\app", ["input", "change", "left"]], "the folder it held, committed again");
-  did.length = 0;
-  f.dispatch("focus");
-  f.value = "H:\\other-chat";
-  f.dispatch("input", { isTrusted: false });
-  f.value = "H:\\typo";
-  key("Escape");
-  assert.deepEqual([f.value, did], ["H:\\other-chat", ["input", "left"]], "the page's own word on the field is what Escape puts back");
-});
-
-// (fails before: yes — the review of 11-01: the chip's hover card, open over the field as it was pressed, took the first
-// Escape for itself)
-test("the folder's field: its hover card goes as the field takes focus, and comes to no field typed in", async () => {
-  const { shell } = await drawn();
-  const f = shell.folderIn;
-  const chip = f.parentNode;
+// (fails before: yes — clicking the breadcrumb unfolded an editable field over the chat title)
+test("the folder breadcrumb only displays the folder, and its hover card still shows the path", async () => {
+  const { shell, crumb } = await drawn();
+  const chip = crumb().querySelector(".ws-chip");
   const card = () => doc.document.body.querySelector(".ws-card");
-  const after = () => new Promise((r) => setTimeout(r, 350));
-  f.value = "H:\\app";
+  shell.folderIn.value = "H:\\app";
+  assert.equal(chip.tagName.toLowerCase(), "span");
+  assert.equal(chip.querySelector("input"), null);
+  assert.equal(chip.querySelector("datalist"), null);
+  chip.dispatch("click");
+  assert.equal(card(), null, "clicking does not open an editor or a menu");
   chip.dispatch("pointerenter");
-  await after();
-  assert.ok(card(), "the pointer on the chip: its card");
-  f.dispatch("focus");
-  assert.equal(card(), null, "the field taken: the card goes");
+  await new Promise((r) => setTimeout(r, 350));
+  assert.equal(card()?.querySelector(".ws-path")?.textContent, "H:\\app");
   chip.dispatch("pointerleave");
-  chip.dispatch("pointerenter");
-  await after();
-  assert.equal(card(), null, "typed in: none comes");
-  f.dispatch("blur");
-  chip.dispatch("pointerleave");
-  chip.dispatch("pointerenter");
-  await after();
-  assert.ok(card(), "left: the card comes again");
-  chip.dispatch("pointerleave");
+  assert.equal(card(), null);
 });
