@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { ProfileStore, authenticateMethod, readProfile, takesHttpMcp } from "../src/adapters/agents/acp/profile.js";
 import { ACP_SCHEMA } from "../src/adapters/agents/acp/schema-pin.js";
 import { missingFields, missingNote } from "../src/adapters/agents/acp/schema.js";
-import { classifyFailure, contextFull, overflowSaid } from "../src/adapters/agents/acp/failures.js";
+import { agentCause, classifyFailure, contextFull, limitNotice, overflowSaid } from "../src/adapters/agents/acp/failures.js";
 import { supportsRows } from "../src/ui/lib/agent-profile.js";
 import { confirmedOf } from "../src/core/catalogues.js";
 import { versionFrom } from "../src/core/util.js";
@@ -439,6 +439,23 @@ describe("a failure's kind (AC0-3)", () => {
     // Claude Code's own compaction refilling the context names the window too: it compacted, and takes a prompt still.
     const thrash = "Autocompact is thrashing: the context refilled to the limit within 3 turns of the previous compact, 3 times in a row. A file being read or a tool output is likely too large for the context window.";
     assert.deepEqual([classifyFailure(new Error(thrash)).kind, contextFull(new Error(thrash))], ["overflow", false]);
+  });
+
+  // (fails before: yes — the owner's of 12-09: agy's notice of its quota said as its whole reply was an answer, and a
+  // sub-agent's list never went on to its next model)
+  test("an agent's notice of its limit, said as its whole reply, is the failure its error with the same words is; any other reply is none", () => {
+    const agy = "\n⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 86h36m34s.\n";
+    const e = /** @type {Error} */ (limitNotice(agy));
+    assert.equal(e?.message, "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 86h36m34s.");
+    const asError = Object.assign(new Error("Internal error"), { code: -32603, data: { details: `RESOURCE_EXHAUSTED (code 429): ${e.message}` } });
+    const now = Date.now();
+    assert.deepEqual([classifyFailure(e), classifyFailure(asError)].map((f) => f.kind), ["limit", "limit"], "a limit, as its error says it");
+    const [said, errored] = [agentCause(e), agentCause(asError)].map((c) => ({ kind: c?.kind, resets: Math.round(((c?.resets ?? 0) - now) / 60_000) }));
+    assert.deepEqual(said, errored);
+    assert.deepEqual(said, { kind: "out", resets: 86 * 60 + 37 }, "out until agy's own word");
+    assert.equal(limitNotice("⚠️ Rate limit reached for gemini-4-neon. Try again in 2m.")?.message, "Rate limit reached for gemini-4-neon. Try again in 2m.", "a rate's notice too");
+    for (const reply of ["Individual quota reached.", "⚠ The build failed: three tests are red.", "⚠ Quota reached.\nThen I read the README and found the bug.", "I checked: the quota reached its limit in the test, so the guard holds.", "", "⚠"])
+      assert.equal(limitNotice(reply), null, JSON.stringify(reply));
   });
 
   // (fails before: yes — every failure cooled the agent down, and none told the client what to do)

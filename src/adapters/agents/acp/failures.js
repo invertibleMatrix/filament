@@ -182,6 +182,22 @@ export function classifyFailure(e) {
   return { kind, ...WEIGHT[kind] };
 }
 
+/**
+ * An agent's own notice that its account's limit stops the turn, said as its whole reply where an error was due: agy
+ * 1.5's "⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 86h36m34s.",
+ * its prompt ended well with no call made (its run logs of 12-06 and 12-09). One line under the warning mark, of words
+ * a limit's or an allowance's spent; the reply of a turn that made a call, or thought, is never one. The error its words
+ * fail the turn as, read as agy's own error with them is (`classifyFailure`, `agentCause`), or null.
+ * @param {string} reply  the prompt's whole reply
+ * @returns {Error | null}
+ */
+export function limitNotice(reply) {
+  const words = /^⚠\uFE0F?\s*([^\n]{1,300})$/u.exec(String(reply || "").trim())?.[1].trim() || "";
+  if (!words) return null;
+  const e = Object.assign(new Error(words), { data: { details: words } });
+  return saysBalanceGone(words) || classifyFailure(e).kind === "limit" ? e : null;
+}
+
 /** The error kinds that say nobody is signed in: Claude's adapter's and Codex's. */
 const SIGNED_OUT_KINDS = new Set(["authentication_failed", "unauthorized"]);
 

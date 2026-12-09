@@ -2906,6 +2906,12 @@ async function handle(m) {
       return write({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Internal error: the model's server failed mid-turn", data: { errorKind: "server_error" } } });
     }
     if (/~mute\b/i.test(text)) return reply({ stopReason: "end_turn" }); // a turn that ends without a word
+    // `~agyquotasaid`: the prompt ends well, its one reply agy's notice of the quota used up, as agy says it now (its run
+    // logs of 12-06 and 12-09: one chunk, `end_turn`, no thought and no call).
+    if (agySteers && /~agyquotasaid\b/i.test(text)) {
+      agySays(sessionId, "\n⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 2h10m40s.\n");
+      return reply({ stopReason: "end_turn", usage: agySpent(200, 27) });
+    }
     notify(sessionId, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "thinking about it" } });
     notify(sessionId, { sessionUpdate: "tool_call", toolCallId: "t1", title: "Read File", kind: "read", status: "pending" });
     notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: "t1", title: `Read ${s.cwd}/README.md`, status: "completed", content: process.env.FAKE_ACP_CONFIG ? [{ type: "diff", path: "a.js", oldText: "one\ntwo\nthree", newText: "one\ntwo changed\nthree\nfour\nfive" }] : [] });

@@ -29,7 +29,7 @@ import { detectHousekeeping, makeTitle, makeSummary } from "./housekeeping.js";
 import { requestWasAborted } from "../services/health.js";
 import { callWaits } from "../services/call-waits.js";
 import { agentOwn, observeAgentStart, observeCountedModel } from "../services/token-calib.js";
-import { agentCause, classifyFailure, contextFull, saysPlanRefused, saysSignedOut, thrashWords } from "../adapters/agents/acp/failures.js";
+import { agentCause, classifyFailure, contextFull, limitNotice, saysPlanRefused, saysSignedOut, thrashWords } from "../adapters/agents/acp/failures.js";
 import { meteredWith, planStop } from "../core/agent-limits.js";
 import { isWall, saysBalanceGone, wallWords } from "../core/provider-cause.js";
 import { worded } from "../core/failure.js";
@@ -4662,6 +4662,8 @@ export function createAcpTurn(deps) {
       // and so does what else is put before the person in the chat, as the loop's ask and show_visual: a question, a plan
       // or a link to open (a permission is the switch's, not its), a picture.
       if (ev?.type === "text" && !ev.own && !ev.subagent && !ev.parentToolCallId && String(ev.text || "").trim()) quietSteps.said();
+      if (ev?.type === "text" && !ev.own && !ev.subagent && !ev.parentToolCallId) promptSaid.text += String(ev.text || "");
+      else if ((ev?.type === "thought" || ev?.type === "tool") && !ev.subagent && !ev.parentToolCallId) promptSaid.worked = true;
       // Its model at work again: the hooks after its calls before have run, those that never came among them (`hooksDue`).
       if ((ev?.type === "text" || ev?.type === "thought") && !ev.own && !ev.subagent && !ev.parentToolCallId) hooksDue.clear();
       if ((ev?.type === "ask" && ev.form?.kind !== "permission") || ev?.type === "visual") quietSteps.said();
@@ -4898,6 +4900,11 @@ export function createAcpTurn(deps) {
       : null;
     /** Whether a prompt was written to the agent (its bridge's `sent` step): the turn made a model call, or tried to. */
     let promptSent = false;
+    /**
+     * What the agent's own model said to the prompt written last, and whether it worked on it (a call, a thought): a
+     * reply that is its notice of a limit alone fails the prompt (`limitNotice`).
+     */
+    const promptSaid = { text: "", worked: false };
     /** Whether a prompt written to the agent has yet to reach it (`reachedNow`). */
     let reaching = false;
     /** Whether a prompt of the turn's reached the agent (`reachedNow`): what the first carried is the chat's to keep. */
@@ -6230,8 +6237,18 @@ export function createAcpTurn(deps) {
             // What the chat's copy says to dismiss is said only to an agent with the envelope tool (`dismissOk`).
             // A prompt that ended without failing reached the agent, whatever it said — but one a Force stop gave up on,
             // and one that failed, which leaves what it carried to be said again (`reachedNow`).
+            promptSaid.text = "";
+            promptSaid.worked = false;
             const p = orForced(bridge.run({ ...prompted, modelId, effort: effortSent, signal: AbortSignal.any([signal, step.signal]), tasksHeldMs, context: firstContext || laterContext, body: bodyWithDismiss(b, dismissOk), ...(ownTurns ? { ownTurns } : {}) })).then(
               (r) => {
+                // Its one reply the agent's notice that its account's limit stops it, its prompt ended well with no call
+                // made (agy 1.5's "⚠ Individual quota reached. … Resets in 86h36m34s.", the owner's of 12-09): the
+                // prompt failed, as the error agy says the same words in fails it, and what it carried is said again.
+                const notice = forced || promptSaid.worked || r?.tools?.length || r?.stopReason !== "end_turn" ? null : limitNotice(promptSaid.text);
+                if (notice) {
+                  reaching = false;
+                  throw notice;
+                }
                 if (!forced) reachedNow();
                 return r;
               },

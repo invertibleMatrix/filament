@@ -1404,6 +1404,8 @@ has its own): either window spent stops its group's models until the last spent 
 still have room. A window agy has never counted against shows no reset. Once every group is spent the account has
 none: it reads spent (red in Library › Accounts & limits, *every model group spent* in `filament agents limits`) until
 the first group has room again, and is held as any spent plan is. A turn that fails as its group's quota is spent
+(agy says so as an error, or, as it does now, as the turn's one reply, *⚠ Individual quota reached. … Resets in
+86h36m34s.*, with no call made: either fails the turn, and a sub-agent on agy goes on to its list's next model)
 holds that group's models alone: a route tries agy last for them until the group has room, a turn of one of them
 succeeds, or Reset or a change to its settings lets it go. With every group spent the turn holds all of agy until the
 first group has room, and the failing model's group until its own has. Where agy's report left a group out, the

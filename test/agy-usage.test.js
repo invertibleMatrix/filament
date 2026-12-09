@@ -922,12 +922,30 @@ describe("Antigravity's plan through the app (the fake agy, its own report)", ()
     }
   });
 
-  /** A turn on `model` that fails as agy says its plan's quota is used up. @param {string} model @param {string} chat */
-  const fail = async (model, chat) => {
-    const res = await shim.post("/v1/messages", { model, max_tokens: 100, system: `Working directory: ${projDir}`, messages: [{ role: "user", content: "~agyquota" }] }, { "x-session-id": chat });
+  /**
+   * A turn on `model` that fails as agy says its plan's quota is used up: as an error (`~agyquota`), or as its turn's one
+   * reply (`~agyquotasaid`). @param {string} model @param {string} chat @param {string} [how]
+   */
+  const fail = async (model, chat, how = "~agyquota") => {
+    const res = await shim.post("/v1/messages", { model, max_tokens: 100, system: `Working directory: ${projDir}`, messages: [{ role: "user", content: how }] }, { "x-session-id": chat });
     await res.text();
     assert.notEqual(res.status, 200);
   };
+
+  // (fails before: yes — the owner's of 12-09: agy says its quota used up as its turn's one reply now, "⚠ Individual
+  // quota reached. … Resets in 86h36m34s.", and the turn ended well: a sub-agent's report was that line, and its list's
+  // next model was never tried; a chat's answer was it, and nothing held the agent)
+  test("agy's notice of its quota said as its turn's one reply fails the turn as its error does: held until agy's own word", async () => {
+    // An Antigravity no other turn here ran on: what holds it is this turn's alone.
+    assert.equal((await healthOf("agykept"))?.wall ?? null, null);
+    const before = Date.now();
+    await fail("agykept/gemini-3.8-flash-high", "agy-usage-said", "~agyquotasaid");
+    const h = await healthOf("agykept");
+    // The whole agent where no group of its plan was read, else Gemini's models alone, as its error holds them.
+    const held = h?.wall || h?.apart?.[0];
+    assert.equal(held?.kind, "out");
+    assert.ok(held.until >= before + 7_840_000 && held.until <= Date.now() + 7_840_000, `until agy's own word: ${held.until - before}`);
+  });
 
   // (fails before: yes — the review of 12-03 (2): an allowance used up on a model its plan meters apart held nothing, so
   // a route kept sending that group's turns to agy until each failed)

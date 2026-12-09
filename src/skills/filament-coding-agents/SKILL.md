@@ -103,7 +103,8 @@ name and stays: `agents off <id>` turns it off.
   again with **Check now**. agy reports
   only this computer's main Google sign-in, so the Default account alone shows it; an added account says it gets none.
   Filament never reads agy's sign-in. A turn failing on its group's spent quota holds that group's models (tried last)
-  until the group has room. Once every group is spent the account reads spent, as a spent plan does, and agy is held
+  until the group has room; agy's notice of it said as the turn's one reply (*Individual quota reached. … Resets in
+  86h36m34s.*, no call made) fails the turn as its error does, so a sub-agent on agy goes on to its list's next model. Once every group is spent the account reads spent, as a spent plan does, and agy is held
   whole until the first one has room again. Modes: Default,
   Accept edits, Plan, Auto where the account offers it. A copy that changed under Filament (agy run by hand updates
   itself) is said on its card, with **Update** or **Put back**. Each Antigravity chat and sub-agent runs in an agy
