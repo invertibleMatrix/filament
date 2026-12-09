@@ -1332,6 +1332,7 @@
   background: var(--aq-panel-solid); }
 .tune-sheet .tune-preview { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 10px; background: color-mix(in oklab, var(--aq-accent) 12%, transparent); }
 .tune-sheet .tune-preview.stale { opacity: 0.6; }
+.tune-sheet .tune-preview:empty { display: none; }
 .tune-sheet .tune-preview-body { line-height: 1.5; } .tune-sheet .tune-offer { white-space: nowrap; }
 .tune-sheet .tune-errors { margin: 2px 0 0; padding-left: 18px; }
 .tune-sheet .tune-actions .zc-btn { min-width: 76px; height: 30px; padding: 0 14px; border-radius: 8px; font-weight: 550; }

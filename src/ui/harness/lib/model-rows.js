@@ -17,7 +17,7 @@ import { openTune } from "../../lib/model-tune.js";
 import { api } from "./api.js";
 import { ICONS } from "./icons.js";
 import { confirmDialog, dialog } from "./ui.js";
-import { refusedWords } from "./providers-state.js";
+import { providersState, refusedWords } from "./providers-state.js";
 import { chainWords } from "./model-backups.js";
 import { agentWindowWords } from "./labels.js";
 
@@ -172,6 +172,75 @@ const btn = (/** @type {typeof h} */ m, /** @type {string} */ label, /** @type {
   m("button", { class: `zc-btn zc-btn-v-${variant} zc-btn-s-sm${extra.class ? ` ${extra.class}` : ""}`, type: "button", onclick: onClick, ...(extra.title ? { title: extra.title } : {}), ...(extra.label ? { "aria-label": extra.label } : {}), ...(extra.disabled ? { disabled: "" } : {}) },
     extra.html ? m("span", { class: "zc-btn-ic", html: extra.html }) : null, label ? m("span", { class: "zc-btn-label" }, label) : null);
 
+/** @typedef {{ h?: typeof h, api?: typeof api, dialog?: typeof dialog, confirm?: typeof confirmDialog }} ModelRowsIO */
+
+/**
+ * The harness's face for the Tune sheet: a wide dialog that asks before edits Save has not taken go.
+ * @param {ModelRowsIO} [io]
+ * @returns {import("../../lib/model-tune.js").TuneKit}
+ */
+function tuneKit(io = {}) {
+  const m = io.h || h;
+  const openDialog = io.dialog || dialog;
+  const ask = io.confirm || confirmDialog;
+  return {
+    h: m,
+    applyLabel: "Save",
+    open: (title, box, g) => {
+      let asking = false;
+      const d = openDialog({
+        title,
+        body: box,
+        wide: true,
+        guard: () => {
+          if (!g.dirty()) return true;
+          if (!asking) {
+            asking = true;
+            const [q, ...rest] = g.discard.split("? ");
+            void ask({ title: `${q}?`, description: rest.join("? "), confirmLabel: "Discard", destructive: true }).then((yes) => {
+              asking = false;
+              if (yes) d.close(true);
+            });
+          }
+          return false;
+        },
+      });
+      return { close: (force) => d.close(!!force) };
+    },
+    button: (b) => btn(m, b.label, b.primary ? "default" : "outline", b.onClick || (() => {}), { title: b.title }),
+  };
+}
+
+/**
+ * Open the selected model's Pricing section over the chat.
+ * @param {{ model: string, models: any[], current: () => boolean, toast: (msg: string, kind?: string) => void, onSaved: () => void }} o
+ */
+export async function openModelPricing(o) {
+  const state = providersState(api);
+  const load = capsLoader(api, { model: o.model });
+  const [resolved] = await Promise.all([load(null), state.read()]);
+  if (!o.current()) return;
+  const u = resolved.upstream ? state.get(resolved.upstream) : null;
+  if (!u) return o.toast(resolved.error || state.failed() || `Could not find the provider for ${o.model}`, "err");
+  const { agent, byId, error } = await load(u);
+  if (!o.current()) return;
+  const entry = byId.get(o.model);
+  if (!entry?.caps) return o.toast(error || `Could not read prices for ${o.model}`, "err");
+  openTune({
+    u, x: entry, entry, load, agent, pricingOnly: true,
+    models: o.models.filter((m) => m.upstream === u.id && m.upstreamModel !== entry.upstreamModel),
+    onApply: async ({ key, row }) => {
+      try {
+        await state.patch(u.id, { pricingRow: { key, row } });
+      } catch (e) {
+        throw new Error(refusedWords(e, u.name || u.id));
+      }
+      o.toast(`${key} saved`);
+      o.onSaved();
+    },
+  }, tuneKit());
+}
+
 /**
  * One provider's models, or one coding agent's.
  * @param {{ state: ReturnType<typeof import("./providers-state.js").providersState>, id: string,
@@ -179,14 +248,12 @@ const btn = (/** @type {typeof h} */ m, /** @type {string} */ label, /** @type {
  *   backups?: ReturnType<typeof import("./model-backups.js").modelBackups> }} o
  *   `subscribe`: the events stream, for a provider's list found by a save's discovery (`models-discovered`); `backups`:
  *   every model's backups, on a provider's page (a coding agent's card has none)
- * @param {{ h?: typeof h, api?: (path: string, o?: any) => Promise<any>, dialog?: typeof dialog, confirm?: typeof confirmDialog }} [io]
+ * @param {ModelRowsIO} [io]
  * @returns {{ el: HTMLElement, paint: () => void }}
  */
 export function createModelRows(o, io = {}) {
   const m = io.h || h;
   const call = io.api || api;
-  const openDialog = io.dialog || dialog;
-  const ask = io.confirm || confirmDialog;
   const toast = o.onToast || (() => {});
   const now = o.now || Date.now;
   const loadCaps = capsLoader(call, { families: true });
@@ -272,36 +339,6 @@ export function createModelRows(o, io = {}) {
       return false;
     }
   }
-
-  /** The harness's face for the Tune sheet: a wide dialog that asks before edits Save has not taken go. */
-  const tuneKit = () => /** @type {import("../../lib/model-tune.js").TuneKit} */ ({
-    h: m,
-    applyLabel: "Save",
-    open: (title, box, g) => {
-      /** @type {any} */
-      let d = null;
-      let asking = false;
-      d = openDialog({
-        title,
-        body: box,
-        wide: true,
-        guard: () => {
-          if (!g.dirty()) return true;
-          if (!asking) {
-            asking = true;
-            const [q, ...rest] = g.discard.split("? ");
-            void ask({ title: `${q}?`, description: rest.join("? "), confirmLabel: "Discard", destructive: true }).then((yes) => {
-              asking = false;
-              if (yes) d.close(true);
-            });
-          }
-          return false;
-        },
-      });
-      return { close: (force) => d.close(!!force) };
-    },
-    button: (b) => btn(m, b.label, b.primary ? "default" : "outline", b.onClick || (() => {}), { title: b.title }),
-  });
 
   function paint() {
     const u = o.state.get(o.id);
@@ -447,7 +484,7 @@ export function createModelRows(o, io = {}) {
           }
           toast(`${key} saved; every model picker reads it again`);
         },
-      }, tuneKit());
+      }, tuneKit(io));
     };
 
     /** A model's backups as the view has them: a provider's model only, where a route takes it. @param {any} f */

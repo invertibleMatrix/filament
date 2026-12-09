@@ -8488,7 +8488,8 @@ The composer holds small **instruments**, each a live figure that opens a popove
   now** (its ↻ under Settings → Coding agents too) also asks the agent for its models again: a model released since
   shows in the picker, and the open chat's Context popover reads its window again, at once.
 - **Cache** (is the prompt cache warm, what it saved, what the next turn will read) and **Spend** (the session's
-  dollars, turn by turn). Where what the chat sends ahead of its history changed since its last turn — Filament
+  dollars, turn by turn). Spend's **Prices** button opens the selected model's Pricing section over the chat.
+  Where what the chat sends ahead of its history changed since its last turn — Filament
   updated, an MCP server connected, a tool switched — Cache's **Next turn** says so: in Filament's own chats the next
   request writes the whole prompt again, warm or not, and your next message asks first. **Memory** is a tile on Overview, not a pill: the strip's left holds where the chat works.
 
@@ -8497,9 +8498,9 @@ The gauges say what they are: *Context 6% 11K* in the typing row, *Cache 80% war
 Cache keeps its figure alone, its name in its tooltip. The typing row holds on one line, its chips never run into one
 another: short of room, they fold to their glyphs one by one — the permission first, then the plan's usage,
 Context (its ring), the model, the effort — and unfold the last folded first as room comes back; a folded chip's
-tooltip says it whole. The strip under the box holds one line the same way: short of room, the line counts by the
-branch go first, then Cache's *warm 4 min*, then the branch's name (its chip keeps its glyph, its tooltip the name);
-Speed's, Cache's and Spend's figures stay whole, and only past the last does the right side go under the left.
+tooltip says it whole. The strip under the box folds to icons from left to right: status, branch, Speed, Cache,
+then Spend. The branch’s line counts and Cache’s remaining time hide before those chips fold to icons. The right
+side wraps only if the icons still need more room.
 Cache counts down where something says how long the
 provider keeps the cache: a coding agent's own calls, or the lifetime chosen on its card. A coding agent's request
 that said none — one an earlier Filament recorded, an agent that reports none — has no countdown, and the pill shows

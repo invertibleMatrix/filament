@@ -119,6 +119,7 @@ import { WATCH_CHAT_WORDS, boxFilesOf, readTaskFiles, reproLane, reproduceWords 
 import { holdJump } from "./settings/search.js";
 import { startHourlySweep } from "./settings/general.js";
 import { openSetupSheet, OLD_TABS } from "./setup-sheet.js";
+import { openModelPricing } from "./lib/model-rows.js";
 import { createOverview } from "./views/overview.js";
 import { keyedRead, chatState } from "./lib/chat-reads.js";
 import { prefs } from "./prefs.js";
@@ -4432,6 +4433,20 @@ const widgetContext = {
   addLine: (line) => addLine(line),
   sessionRow: (id) => (state.sessions || []).find((/** @type {any} */ s) => s.id === id) || null,
   openPage: (page) => { window.open(`/ui/index.html#${page}`, "_blank", "noopener"); },
+  openModelPricing: () => {
+    const c = sessionChat();
+    const model = composer.modelName() || c?.model || "";
+    if (!c || !model) return;
+    if (viewOnlyPage()) return void toast(VIEW_ONLY_REFUSED, "err");
+    const at = location.hash;
+    void openModelPricing({
+      model,
+      models: state.models,
+      current: () => sessionChat() === c && location.hash === at && (composer.modelName() || c.model) === model,
+      toast,
+      onSaved: () => void refreshSessionDoc(c),
+    });
+  },
   memoryEngine: () => state.memoryEngine,
   toast: (msg, kind) => toast(msg, kind),
   // Compact now… (proposal_ux D6): the card that asks, with every way and what each leaves; a press never compacts.

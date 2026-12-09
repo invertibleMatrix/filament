@@ -11,13 +11,8 @@
 /** The folds, in the order they go: each a class on the row, `fold-<name>`. */
 export const FOLDS = Object.freeze(["mode", "usage", "context", "model", "effort"]);
 
-/**
- * The strip's folds under the box (the owner's of 12-08: "the token, the cache and spend chips are not on the same
- * line"): the line counts by the branch, which Changes says; the cache's time left, which its popover says; the
- * branch's name, its chip keeping its glyph and its tooltip. The meters' figures and the status stay whole; past the
- * last, the right group goes under the left (instruments.css says what each hides).
- */
-export const STRIP_FOLDS = Object.freeze(["diff", "more", "place"]);
+/** The strip folds to glyphs from left to right. The branch's diff and Cache's remaining time fold before their labels. */
+export const STRIP_FOLDS = Object.freeze(["status", "diff", "place", "speed", "more", "cache", "spend"]);
 
 /** The least time between two fits a folded row's changed words ask for. */
 export const AGAIN_MS = 400;

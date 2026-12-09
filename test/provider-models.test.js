@@ -111,6 +111,19 @@ describe("the core: a model that is not for chat", () => {
 });
 
 describe("the caps route's family table", () => {
+  // (fails before: yes — the caps route required the provider and only answered catalogue entries)
+  test("looks up prices for a chat's routed model even when the picker does not list it", async () => {
+    const model = "agent/zeta/zeta-5-mini-custom";
+    const post = (/** @type {any} */ body) => shim.api("/api/models/caps", { method: "POST", body });
+    const r = await post({ model });
+    assert.equal(r.status, 200);
+    const { upstream, models: [entry] } = await r.json();
+    assert.deepEqual([upstream, entry.id, entry.upstreamModel, entry.price.input, entry.price.output], ["zeta", model, "zeta-5-mini-custom", 0.5, 2]);
+    const preview = await (await post({ model, upstream: { id: "zeta", pricing: { "zeta-5-mini-custom": { input: 1, output: 3 } } } })).json();
+    assert.equal(preview.models[0].price.output, 3);
+    assert.equal((await post({ model, upstream: { id: "rt" } })).status, 409);
+  });
+
   // (fails before: yes — the route answered one card per name, the hidden ones left out, and no families)
   test("lists every name the upstream offers, the hidden one too, with each family's lead and each id's own name", () => {
     const ids = caps.families.flatMap((/** @type {any} */ f) => f.members.map((/** @type {any} */ m) => m.name)).sort();

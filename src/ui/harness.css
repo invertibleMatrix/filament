@@ -2043,7 +2043,8 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
    a rule between its two parts. Its popover draws the panel's sections, then Open Sub Agents › at its foot. Its slot
    is no box of its own: a hidden capsule leaves no gap in the strip. */
 .hdr-status { display: inline-flex; flex: 0 1 auto; min-width: 0; }
-.composer-strip .slot-status { display: contents; }
+.composer-strip .slot-status { display: none; }
+.composer-strip .slot-status:has(> .status-capsule:not(.hidden)) { display: inline-flex; flex: none; }
 .status-capsule {
   --sc-tone: var(--color-sys-blue);
   --sc-tone-text: var(--color-sys-blue-text);

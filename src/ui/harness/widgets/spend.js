@@ -148,9 +148,9 @@ export function spendWidget(ctx, io = {}) {
           ? row(m, { icon: "zap", iconColor: "var(--color-sys-green)", label: "Saved by the cache", sub: "Against sending every token as new input", value: m("span", { class: "inst-good" }, usd(Number(u?.savedUsd) || 0)) })
           : null),
       u?.unpriced
-        ? note(m, `${u.unpriced} request${u.unpriced === 1 ? " has" : "s have"} no price — set the model's price on the Upstreams page and it counts from then on.`, "warn")
+        ? note(m, `${u.unpriced} request${u.unpriced === 1 ? " has" : "s have"} no price. Any price you set applies to future requests.`, "warn")
         : null,
-      m("div", { class: "inst-foot" }, m("span", { class: "inst-foot-note" }, "Tracked, never capped"), link(m, "Prices", () => { close(); ctx.openPage("upstreams"); })));
+      m("div", { class: "inst-foot" }, m("span", { class: "inst-foot-note" }, "Tracked, never capped"), ctx.openModelPricing ? link(m, "Prices", () => { close(); ctx.openModelPricing?.(); }) : null));
   };
 
   /**
@@ -168,6 +168,7 @@ export function spendWidget(ctx, io = {}) {
   return {
     id: "spend",
     label: "Spend",
+    icon: "circleDollar",
     tileIcon: "circleDollar",
     width: 340,
     ledger: true,

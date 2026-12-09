@@ -8,6 +8,7 @@ import { heldGrant } from "../../services/devices.js";
 import { houseAuth } from "../../services/house.js";
 import { loopbackPost } from "../../services/loopback.js";
 import { parseModelSuffix } from "../../core/shaping.js";
+import { parseAgentModel } from "../../app/agent/turn.js";
 import { callRoom, findUpstream, aggregateModels, placeAgentRoute, turnOnAgentRoute, maxOutputForModel } from "../../core/routing.js";
 import { withAgentWords } from "../../app/model-book.js";
 import { modelsThatAnswer } from "../../app/readiness.js";
@@ -282,20 +283,27 @@ export function upstreamRoutes(a) {
           return sendJson(r.res, 400, { error: "invalid JSON" });
         }
         const draft = body?.upstream;
-        const id = String(draft?.id || body?.id || "");
         const base = await cfgForModels(false);
+        const model = typeof body?.model === "string" ? body.model.trim() : "";
+        const inner = parseAgentModel(model)?.model || model;
+        const target = model ? placeOfName(base, inner) : null;
+        if (model && !target?.up) return sendJson(r.res, 404, { error: `No provider serves ${model}` });
+        if (target?.up && draft?.id && draft.id !== target.up.id) return sendJson(r.res, 409, { error: `The provider for ${model} changed. Open Prices again.` });
+        const id = String(target?.up?.id || draft?.id || body?.id || "");
         const saved = (base.upstreams || []).find((/** @type {any} */ u) => u.id === id);
         if (!saved) return sendJson(r.res, 404, { error: `upstream "${id}" is not in the saved configuration` });
         const pricing = draft && typeof draft.pricing === "object" ? coerceLeaf(UPSTREAM.pricing, draft.pricing) : saved.pricing;
         const rules = draft && typeof draft.rules === "object" && draft.rules ? draft.rules : saved.rules;
         // The card's family table (Providers P2) lists every name the upstream offers, the hidden ones too: the page
         // ticks them from its own draft's hiddenModels, so the answer does not depend on them (and is cached without).
-        const listAll = body?.families === true;
+        const listAll = !target && body?.families === true;
         const up = { ...saved, pricing, rules, ...(listAll ? { hiddenModels: [] } : {}) };
         const cfgX = { ...base, upstreams: base.upstreams.map((/** @type {any} */ u) => (u.id === id ? up : u)) };
-        const rows = ((await aggregateModels(cfgX, { discover })).models || []).filter((/** @type {any} */ m) => m.upstream === id && m.source !== "effort-variant");
+        // The chat can name a model that is hidden or absent from the catalogue. Its route still determines its price.
+        const rows = target ? [{ id: model, upstreamModel: target.sent }]
+          : ((await aggregateModels(cfgX, { discover })).models || []).filter((/** @type {any} */ m) => m.upstream === id && m.source !== "effort-variant");
         const famOf = new Map();
-        const fams = buildFamilies(cfgX, rows);
+        const fams = target ? [] : buildFamilies(cfgX, rows);
         for (const f of fams) for (const m of f.members) famOf.set(m.id, f);
         const rowOf = new Map(rows.map((/** @type {any} */ m) => [m.id, m]));
         /** The member that speaks for a family: the one whose id spells no variant, else the first. @param {any} f */
@@ -320,7 +328,7 @@ export function upstreamRoutes(a) {
         const models = rows
           .filter((/** @type {any} */ m) => !want || want.has(m.id) || want.has(String(m.upstreamModel)))
           .map((/** @type {any} */ m) => {
-            const place = placeOfName(cfgX, m.id);
+            const place = placeOfName(cfgX, target ? inner : m.id);
             if (!place) return { id: m.id, upstreamModel: m.upstreamModel, caps: null, fallback: null, offer: null };
             const f = famOf.get(m.id);
             // The price as the server reads it — the built-in API rates included, which the page cannot know itself. An

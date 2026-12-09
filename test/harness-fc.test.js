@@ -268,7 +268,8 @@ test("the spend instrument is a view: the ledger's dollars, a column per turn, t
   const usage = { usd: 0.5, requests: 7, input: 90000, output: 4000, cacheRead: 600000, cacheWrite: 30000, savedUsd: 1.25, unpriced: 0, turns: 3, last: null };
   const price = { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 };
   const turns = [{ n: 1, facts: { costUsd: 0.1 } }, { n: 2, facts: { costUsd: 0.18 } }, { n: 3, facts: { costUsd: 0.22 } }];
-  const spec = (view) => spendWidget(ctxOf(view, { turns: () => turns }), { h: widgetH, drawIn: fakeDrawIn });
+  const opened = [];
+  const spec = (view) => spendWidget(ctxOf(view, { turns: () => turns, openPage: (page) => opened.push(page), openModelPricing: () => opened.push("model pricing") }), { h: widgetH, drawIn: fakeDrawIn });
   const plain = spec({ settings: { usage, price } });
   assert.equal(plain.state(), "$0.50");
   assert.equal(plain.covers, undefined, "a view covers no knobs");
@@ -282,8 +283,11 @@ test("the spend instrument is a view: the ledger's dollars, a column per turn, t
   assert.equal(Math.round(/** @type {any} */ (spendSplit({ ...usage, cacheWrite1h: 10000 }, price)).find((/** @type {any} */ p) => p.key === "write").usd * 1000) / 1000, 0.18, "an hour's writes at twice the input price, the rest at the card's");
   const off = spec({ settings: { usage: { ...usage, unpriced: 4 } } });
   const { pops: p2 } = openWidget(off);
-  assert.match(textOf(p2[0].body), /4 requests have no price — set the model's price on the Upstreams page/);
-  assert.ok(buttonsOf(p2[0].body).some((b) => textOf(b).startsWith("Prices")), "a link to the prices");
+  assert.match(textOf(p2[0].body), /4 requests have no price\. Any price you set applies to future requests/);
+  // (fails before: yes — Prices opened the Upstreams dashboard)
+  buttonsOf(p2[0].body).find((b) => textOf(b).startsWith("Prices")).dispatch("click");
+  assert.deepEqual(opened, ["model pricing"]);
+  assert.equal(p2[0].closed, true);
   const dormant = spec({ settings: { usage, budget: { spentUsd: 5.01, state: "hard" } } });
   assert.equal(dormant.state(), "$0.50", "a dormant ceiling in the budget document changes nothing here");
   assert.equal(dormant.tone?.(), "");

@@ -128,13 +128,18 @@
 .widget-pill .widget-more { display: none; }
 .widget-pill.is-named .widget-more:not(:empty) { display: inline; color: var(--inst-label-3); white-space: nowrap; }
 @container composer (max-width: 640px) { .composer-strip .widget-pill.is-named .widget-label { display: none; } }
-/* What each of the strip's folds hides (composer/bar-fit.js STRIP_FOLDS): the line counts by the branch, a gauge's
-   own word after its figure, the branch's name. Its chip has no aria-label: folded, the name leaves the eye alone. */
+/* Icon-only chips keep their tooltips and accessible names. The branch has no aria-label, so hide its name visually. */
+.composer-strip.fold-status .status-capsule { width: 26px; padding: 0; justify-content: center; }
+.composer-strip.fold-status .status-capsule :is(.sc-lead, .sc-rule, .sc-more) { display: none; }
 .composer-strip.fold-diff .c-diff, .composer-strip.fold-more .widget-pill.is-named .widget-more:not(:empty) { display: none; }
 .composer-strip.fold-place .place-chip .place-name {
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
 }
 .composer-strip.fold-place .place-chip :is(.place-ahead, .place-more) { display: none; }
+.composer-strip.fold-speed .widget-speed :is(.widget-label, .widget-value, .widget-more),
+.composer-strip.fold-cache .widget-cache :is(.widget-label, .widget-value, .widget-more),
+.composer-strip.fold-spend .widget-spend :is(.widget-label, .widget-value, .widget-more),
+.composer-strip:not(.fold-spend) .widget-spend .widget-ic { display: none; }
 .widget-pill .widget-ic { position: relative; color: var(--accent-text, currentColor); }
 .widget-pill .widget-ic svg { width: 14px; height: 14px; }
 .widget-pill .widget-value { color: inherit; max-width: 9rem; }

@@ -34,13 +34,13 @@ import {
  * A row is keyed by a name or a prefix and covers every model whose name starts with it, so the sheet names the other
  * models of the table (`o.models`) its row also speaks for — not the family's own variants, which it is meant to.
  * @param {{ u: any, x: any, entry: any, load: (u: any, names: string[]) => Promise<any>, agent: boolean,
- *   onApply: (r: { key: string, row: Record<string, any> | null }) => void | Promise<void>, models?: any[] }} o
+ *   onApply: (r: { key: string, row: Record<string, any> | null }) => void | Promise<void>, models?: any[], pricingOnly?: boolean }} o
  * @param {TuneKit} kit
  */
 export function openTune(o, kit) {
   const { h } = kit;
   const { u, x } = o;
-  const variants = o.entry?.offer?.kind === "variants" && !!o.entry?.offer?.familyKey;
+  const variants = !o.pricingOnly && o.entry?.offer?.kind === "variants" && !!o.entry?.offer?.familyKey;
   const want = variants ? String(o.entry.offer.familyKey) : String(x.upstreamModel || x.id);
   // The row that already belongs to this model, however it is spelled (grok-4.6 or grok-4-6): two spellings of one
   // key would be two rows fighting over the same models.
@@ -51,7 +51,7 @@ export function openTune(o, kit) {
   const covered = (o.models || []).filter((m) => !members.includes(m.id) && normPrice(m.upstreamModel || m.id).startsWith(normPrice(key))).map((m) => String(m.upstreamModel || m.id));
   const own = { ...((u.pricing || {})[key] || {}) };
   /** Every row field the sheet owns: what the model can do, then its prices. */
-  const SHEET = [...TUNE_FIELDS, ...PRICE_FIELDS, "billing"];
+  const SHEET = [...(o.pricingOnly ? [] : TUNE_FIELDS), ...PRICE_FIELDS, "billing"];
   /** @type {Record<string, any>} the sheet's pending fields: an absent one is Automatic */
   const pend = {};
   for (const f of SHEET) if (own[f] != null) pend[f] = structuredClone(own[f]);
@@ -580,10 +580,10 @@ export function openTune(o, kit) {
     if (entry?.caps?.tools?.available === false) absent.push("no tools (Filament's agent answers in words only)");
     const problems = [...errors, ...[...bad].map((b) => BAD[b] || b), ...(applyError ? [`Not kept: ${applyError}`] : [])];
     preview.replaceChildren(...[
-      h("div", { class: "tune-preview-head" }, h("b", {}, "The harness's model picker will offer"), h("span", { class: "muted small" }, " — requests are shaped by the same answer")),
+      !o.pricingOnly ? h("div", { class: "tune-preview-head" }, h("b", {}, "The harness's model picker will offer"), h("span", { class: "muted small" }, " — requests are shaped by the same answer")) : null,
       // Each offer holds together on a line of its own; the lines break between offers, never inside one.
-      h("div", { class: "tune-preview-body" }, ...(lines.length ? lines.flatMap((l, i) => [i ? " · " : "", h("span", { class: "tune-offer" }, l)]) : ["nothing to tune: the model is picked plain"])),
-      absent.length && lines.length ? h("div", { class: "muted small" }, `And ${absent.join(", ")}.`) : null,
+      !o.pricingOnly ? h("div", { class: "tune-preview-body" }, ...(lines.length ? lines.flatMap((l, i) => [i ? " · " : "", h("span", { class: "tune-offer" }, l)]) : ["nothing to tune: the model is picked plain"])) : null,
+      !o.pricingOnly && absent.length && lines.length ? h("div", { class: "muted small" }, `And ${absent.join(", ")}.`) : null,
       askError ? h("div", { class: "warn small" }, `The preview could not be asked (${askError}): what it shows is from before this change.`) : null,
       problems.length ? h("ul", { class: "err small tune-errors" }, ...problems.map((e) => h("li", {}, e))) : null,
     ].filter((n) => n !== null));
@@ -593,22 +593,16 @@ export function openTune(o, kit) {
   const paint = () => {
     live = [];
     box.replaceChildren(...[
-      h("p", { class: "muted small tune-intro" }, "What this model can do at ", h("b", {}, u.name || u.id), ". Each part is Automatic — the provider's own model list, the Rules page or Filament's built-in knowledge, whichever knows — until you set it here."),
+      o.pricingOnly ? h("p", { class: "muted small tune-intro" }, "Provider: ", h("b", {}, u.name || u.id)) : h("p", { class: "muted small tune-intro" }, "What this model can do at ", h("b", {}, u.name || u.id), ". Each part is Automatic — the provider's own model list, the Rules page or Filament's built-in knowledge, whichever knows — until you set it here."),
       variants ? h("p", { class: "small tune-intro" }, `These ids are one family (${entry?.offer?.family}): the sheet sets its base row “${key}”, which covers every id that starts with it.`) : null,
       covered.length ? h("p", { class: "small tune-intro tune-covers" }, h("b", {}, "Also covers "), covered.slice(0, 6).map((n, i) => [i ? ", " : "", h("code", {}, n)]).flat(), covered.length > 6 ? ` and ${covered.length - 6} more` : "", `: a row keyed “${key}” speaks for every model whose name starts with it, so what you set here applies to ${covered.length === 1 ? "it" : "them"} too — unless ${covered.length === 1 ? "its" : "their"} own row says otherwise (tune ${covered.length === 1 ? "it" : "one"} to give it one).`) : null,
-      reasoning(),
-      fast(),
-      flex(),
-      thinking(),
-      tools(),
-      windows(),
-      output(),
+      ...(o.pricingOnly ? [] : [reasoning(), fast(), flex(), thinking(), tools(), windows(), output()]),
       pricing(),
       h("div", { class: "tune-foot" }, preview,
         h("div", { class: "row tune-actions" }, applyBtn,
           kit.button({ label: "Cancel", onClick: () => shown.close() }),
           h("span", { class: "grow" }),
-          kit.button({ label: "All automatic", title: "Take every capability field off this row; its prices stay", onClick: () => { for (const f of TUNE_FIELDS) delete pend[f]; bad.clear(); changed(true); } }))),
+          o.pricingOnly ? null : kit.button({ label: "All automatic", title: "Take every capability field off this row; its prices stay", onClick: () => { for (const f of TUNE_FIELDS) delete pend[f]; bad.clear(); changed(true); } }))),
     ].filter((n) => n !== null));
     paintPreview();
   };
@@ -628,6 +622,6 @@ export function openTune(o, kit) {
   });
   paint();
   // Escape, ×, Cancel: edits Apply has not taken are asked about before they go.
-  const shown = kit.open(`Tune ${key}`, box, { dirty, discard: `Discard your changes to ${key}? Nothing is kept until you press ${applyLabel}.` });
+  const shown = kit.open(o.pricingOnly ? `Prices for ${x.upstreamModel}` : `Tune ${key}`, box, { dirty, discard: `Discard your changes to ${key}? Nothing is kept until you press ${applyLabel}.` });
   ask();
 }

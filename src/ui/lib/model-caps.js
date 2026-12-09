@@ -109,22 +109,23 @@ export const fmtPrice = (v) => (v == null || v === "" ? "–" : `$${Number(v) % 
  * rules travel — never its key. `clear()` after a Refresh list. `families`: the answer also lists the upstream's
  * families over every name it offers, the hidden ones too (a page ticks them from its own lists), and with no names
  * asked, a card for each family's lead.
- * @param {(path: string, o?: any) => Promise<any>} api @param {{ families?: boolean }} [opts]
+ * @param {(path: string, o?: any) => Promise<any>} api @param {{ families?: boolean, model?: string }} [opts]
  */
 export function capsLoader(api, opts = {}) {
   const families = opts.families === true;
-  /** @typedef {{ byId: Map<string, any>, errors: string[], agent: boolean, families: any[] | null, error?: string }} CapsAnswer */
+  /** @typedef {{ byId: Map<string, any>, errors: string[], agent: boolean, families: any[] | null, upstream?: string, error?: string }} CapsAnswer */
   /** @type {Map<string, Promise<CapsAnswer>>} */
   const cache = new Map();
   /** @param {any} u @param {string[]} [names] @returns {Promise<CapsAnswer>} */
   const load = (u, names) => {
-    const key = JSON.stringify([u.id, u.pricing || {}, u.rules || {}, names || null, families]);
+    const upstream = u ? { id: u.id, pricing: u.pricing || {}, rules: u.rules || {} } : undefined;
+    const key = JSON.stringify([upstream, names || null, families, opts.model]);
     const hit = cache.get(key);
     if (hit) return hit;
     if (cache.size > 40) cache.clear();
     /** @type {Promise<CapsAnswer>} */
-    const p = api("/models/caps", { method: "POST", body: { upstream: { id: u.id, pricing: u.pricing || {}, rules: u.rules || {} }, names, ...(families ? { families: true } : {}) } })
-      .then((/** @type {any} */ r) => ({ byId: new Map((r.models || []).map((/** @type {any} */ m) => [m.id, m])), errors: r.errors || [], agent: !!r.agent, families: Array.isArray(r.families) ? r.families : null }))
+    const p = api("/models/caps", { method: "POST", body: { upstream, names, ...(families ? { families: true } : {}), ...(opts.model ? { model: opts.model } : {}) } })
+      .then((/** @type {any} */ r) => ({ byId: new Map((r.models || []).map((/** @type {any} */ m) => [m.id, m])), errors: r.errors || [], agent: !!r.agent, families: Array.isArray(r.families) ? r.families : null, upstream: r.upstream }))
       .catch((/** @type {any} */ e) => ({ byId: /** @type {Map<string, any>} */ (new Map()), errors: /** @type {string[]} */ ([]), agent: false, families: null, error: String(e?.message || e) }));
     cache.set(key, p);
     return p;
