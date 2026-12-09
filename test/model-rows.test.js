@@ -7,7 +7,7 @@ import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  LIMIT, LIMIT_MOST, PING_SAYS, atWorkWords, createModelRows, dayBefore, familyUse, goneNames, heldWords, limitOf, pingWords, priceWords, tokWords, useWords,
+  LIMIT, LIMIT_MOST, NO_MODEL_PRICES, PING_SAYS, atWorkWords, createModelRows, dayBefore, familyUse, goneNames, heldWords, limitOf, openModelPricing, pingWords, priceWords, tokWords, useWords,
 } from "../src/ui/harness/lib/model-rows.js";
 import { providersState, refusedWords } from "../src/ui/harness/lib/providers-state.js";
 import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
@@ -487,6 +487,25 @@ describe("a Claude Code account's models from its API key", () => {
     assert.equal(textOf(line), keyNote);
     assert.deepEqual(String(line.attrs.class).split(/\s+/), ["mrows-why", "mrows-key"], "quiet: not an error's colour");
     assert.ok(famRow(el, "cc/sonnet"), "its own rows stand");
+  });
+});
+
+// Spend's Prices (the owner's of 12-09): the open chat's model's Pricing section over the chat.
+describe("Prices over a chat", () => {
+  // (fails before: yes — the sheet's loads went out for a model of no name, and failed with no word said)
+  test("with no model chosen, it says so and asks for nothing", async () => {
+    /** @type {[string, string | undefined][]} */
+    const toasts = [];
+    await openModelPricing({ model: "", models: [], current: () => true, toast: (msg, kind) => void toasts.push([msg, kind]), onSaved: () => {} });
+    assert.deepEqual(toasts, [[NO_MODEL_PRICES, undefined]]);
+  });
+  // (fails before: yes — a new chat, no session until its first message, stopped the press with no word said)
+  test("a new chat's model opens it: the page hands the open chat's, saved or not", () => {
+    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    const handler = app.match(/\n {2}openModelPricing: \(\) => \{\n([^]*?)\n {2}\},\n/)?.[1] || "";
+    assert.match(handler, /const c = chatOf\(state\.currentId\);/);
+    assert.match(handler, /current: \(\) => chatOf\(state\.currentId\) === c && location\.hash === at && modelOf\(\) === model,/);
+    assert.doesNotMatch(handler, /sessionChat\(\)|return;/, "no session needed, and no press that does nothing");
   });
 });
 

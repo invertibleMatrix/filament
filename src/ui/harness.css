@@ -2041,7 +2041,8 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
    blue while it works, orange while something waits for you, teal while a compaction makes room, red once a turn
    stopped on an error, grey while all there is is the come-back its agent set (the Designer's of 10-27), its dot still;
    a rule between its two parts. Its popover draws the panel's sections, then Open Sub Agents › at its foot. Its slot
-   is no box of its own: a hidden capsule leaves no gap in the strip. */
+   is drawn only while the capsule shows: a hidden capsule leaves no gap in the strip, and a shown one is a box of the
+   strip's own, which its fold measures (bar-fit.js `holds`). */
 .hdr-status { display: inline-flex; flex: 0 1 auto; min-width: 0; }
 .composer-strip .slot-status { display: none; }
 .composer-strip .slot-status:has(> .status-capsule:not(.hidden)) { display: inline-flex; flex: none; }

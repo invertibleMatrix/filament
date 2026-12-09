@@ -211,11 +211,15 @@ function tuneKit(io = {}) {
   };
 }
 
+/** What Prices says over a chat with no model chosen. */
+export const NO_MODEL_PRICES = "Pick a model first: Prices shows the chat's model's prices.";
+
 /**
- * Open the selected model's Pricing section over the chat.
+ * Open the selected model's Pricing section over the chat; with no model chosen, say so.
  * @param {{ model: string, models: any[], current: () => boolean, toast: (msg: string, kind?: string) => void, onSaved: () => void }} o
  */
 export async function openModelPricing(o) {
+  if (!o.model) return o.toast(NO_MODEL_PRICES);
   const state = providersState(api);
   const load = capsLoader(api, { model: o.model });
   const [resolved] = await Promise.all([load(null), state.read()]);

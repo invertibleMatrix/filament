@@ -187,8 +187,8 @@ byte from arrival; tokens/s after the first byte. Cost = tokens × the upstream'
 rates; a subscription costs $0 with its list price shown. See them in Traffic, Home, Usage, and `/status` and `/cost`
 in a chat.
 
-The **Spend** popover’s **Prices** button opens the selected model’s Pricing section over the chat.
-When the composer narrows, the status strip folds its chips to icons from left to right.
+The **Spend** popover's **Prices** button opens the chat's model's Pricing section over the chat, a new chat's too;
+with no model chosen, it says so. When the composer narrows, the status strip folds its chips to icons from the left.
 
 ## Common problems
 

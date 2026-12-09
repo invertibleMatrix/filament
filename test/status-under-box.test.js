@@ -33,7 +33,10 @@ test("the composer's strip begins with the status capsule's slot, which no widge
   assert.match(app, /\ncomposer\.status\.append\(statusCapsule\.el\);\n/);
   assert.doesNotMatch(app, /statusSlot\.append\(statusCapsule\.el\)/, "the header holds it no more");
   const css = readFileSync("src/ui/harness.css", "utf8");
-  assert.match(css, /\.composer-strip \.slot-status \{ display: contents; \}/, "a hidden capsule leaves no gap in the strip");
+  // Its slot drawn only while the capsule shows, then a box of its own, which the strip's fold measures (bar-fit.js
+  // `holds`: a slot drawn as `display: contents` has none) (changed with the owner's of 12-09: the strip folds to glyphs).
+  assert.match(css, /\.composer-strip \.slot-status \{ display: none; \}/, "a hidden capsule leaves no gap in the strip");
+  assert.match(css, /\.composer-strip \.slot-status:has\(> \.status-capsule:not\(\.hidden\)\) \{ display: inline-flex; flex: none; \}/, "a shown one stands as a part of the strip");
 });
 
 // (fails before: yes — the first place was "In the header", the default "header")

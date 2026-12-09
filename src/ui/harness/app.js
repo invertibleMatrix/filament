@@ -4433,18 +4433,19 @@ const widgetContext = {
   addLine: (line) => addLine(line),
   sessionRow: (id) => (state.sessions || []).find((/** @type {any} */ s) => s.id === id) || null,
   openPage: (page) => { window.open(`/ui/index.html#${page}`, "_blank", "noopener"); },
+  // The open chat's model, a new chat's too, which has one before its first message: the sheet needs no session.
   openModelPricing: () => {
-    const c = sessionChat();
-    const model = composer.modelName() || c?.model || "";
-    if (!c || !model) return;
     if (viewOnlyPage()) return void toast(VIEW_ONLY_REFUSED, "err");
+    const c = chatOf(state.currentId);
+    const modelOf = () => composer.modelName() || c?.model || "";
+    const model = modelOf();
     const at = location.hash;
     void openModelPricing({
       model,
       models: state.models,
-      current: () => sessionChat() === c && location.hash === at && (composer.modelName() || c.model) === model,
+      current: () => chatOf(state.currentId) === c && location.hash === at && modelOf() === model,
       toast,
-      onSaved: () => void refreshSessionDoc(c),
+      onSaved: () => void (c && refreshSessionDoc(c)),
     });
   },
   memoryEngine: () => state.memoryEngine,
