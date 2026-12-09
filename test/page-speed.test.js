@@ -190,8 +190,9 @@ test("what it keeps is bounded: the fence used longest ago goes first", async ()
 // (fails before: yes — layout() followed at once, ensureView measured each bubble, placeCards measured each output)
 test("the timeline lays the page out once a frame as it draws, and a turn off the screen is not laid out", () => {
   const tl = src("harness/conversation/timeline.js");
-  const layout = tl.slice(tl.indexOf("  function layout(turn, v) {"), tl.indexOf("   * A settled turn's lines where its coding agent compacted"));
-  assert.match(layout, /\n {4}followSoon\(\);\n {2}\}/, "a turn laid out follows at the next frame");
+  const layout = tl.slice(tl.indexOf("  function layout(turn, v, { follow = true } = {}) {"), tl.indexOf("   * A settled turn's lines where its coding agent compacted"));
+  // (a fold opened or closed lays its turn out without following: test/picture-in-place.test.js)
+  assert.match(layout, /\n {4}if \(follow\) followSoon\(\);\n {2}\}/, "a turn laid out follows at the next frame");
   assert.doesNotMatch(layout, /\bfollow\(\)/);
   assert.match(tl, /const followSoon = onceAFrame\(follow\);/);
   const view = tl.slice(tl.indexOf("  function ensureView(turn) {"), tl.indexOf("  /** @param {number} i the visible turn index */"));

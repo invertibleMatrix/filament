@@ -491,7 +491,7 @@ describe("under a turn's closed fold", () => {
 
   test("the timeline puts the strip right under the folds, scrolled to the newest, and hides it once every fold is open", () => {
     const timeline = readFileSync(new URL("../src/ui/harness/conversation/timeline.js", import.meta.url), "utf8");
-    assert.match(timeline, /paintShots\(turn, v\);\s+placeParts\(turn, v, parts, replies\);[^]{0,600}?showCopies\(v\);\s+\/\/ The memory note sits above the reply/, "every layout paints it, then places the folds after a compaction's line before it");
+    assert.match(timeline, /paintShots\(turn, v\);\s+const partsLaid = placeParts\(turn, v, parts, replies\);[^]{0,1600}?showCopies\(v\);\s+\/\/ The memory note sits above the reply/, "every layout paints it, then places the folds after a compaction's line before it");
     assert.match(timeline, /const pics = v\.fold && turn\.aligned \? turnPictures\(turn\.aligned\) : \[\];/);
     assert.match(timeline, /v\.final\.parentNode\?\.insertBefore\(v\.shots, v\.final\)/, "between the folds and the reply");
     assert.match(timeline, /v\.final\.parentNode\?\.insertBefore\(v\.shots, v\.final\);\s+shotsToNewest\(v\.shots\);/);

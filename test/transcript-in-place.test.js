@@ -133,14 +133,16 @@ test("a helper's card drawn again at each of its calls is the card that stood, i
     const open = first.querySelector(".subagent-open");
     const r1 = first.querySelector(".tool-children")?.children[0];
     assert.ok(row && open && r1, "the card, its Open conversation, its first call's row");
-    // Its next call, running: a row of its own beside the first.
+    // Its next call, running: in one row with the first, the row it will stand in once it ends (changed with the
+    // owner's of 12-08: it stood as a row of its own, then folded into a group as it ended — test/live-rows-steady.test.js).
     evs.push({ type: "subagent-tool-start", round: 1, parent: "a1", id: "c2", name: "bash", args: "npm test", card: { kind: "shell", title: "Run", subject: "npm test" } });
     const [again] = rows(evs, { drawn, live: true });
     assert.equal(again, first, "the card that stood");
     assert.equal(again.querySelector("details"), row, "its row");
     assert.equal(again.querySelector(".subagent-open"), open, "its Open conversation");
     const list = again.querySelector(".tool-children");
-    assert.deepEqual([list.children.length, list.children[0]], [2, r1], "its first call's row stands, the new one after it");
+    const calls = list.children[0]?.querySelector("[data-group]");
+    assert.deepEqual([list.children.length, calls?.children.length, calls?.children[0]], [1, 2, r1], "its first call's row stands, the new one after it, in one group");
     assert.match(String(row.querySelector("summary").textContent), /Run npm test/, "its line says the call it makes now");
     open.dispatch("click");
     assert.deepEqual(opened, ["sub-1"]);

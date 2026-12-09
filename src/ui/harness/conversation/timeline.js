@@ -11,7 +11,7 @@ import { mdChat } from "../lib/md-stream.js";
 import { tailOpen } from "../lib/stream.js";
 import { paintFences } from "../lib/highlighter.js";
 import { renderDiagrams } from "../lib/diagrams.js";
-import { alignEvents, toldWords, switchedWords, alignOnto, letGoOfLog, fillCalls, subsApart, leaveCallsApart, shellExitWords, shouldFollow, websiteCardsFrom, fileChangePaths, SELECTION_LIMITS, shimLineOf, liveWords, cardBoxes, mergedCell, foldSplit, recordsOnly, askedApart, cardAnchors, replyTextOf, compactionWords, compactionFacts, undoWords, endedStatus, turnRecord, steerWords, boxSteers, canTakeBack, roundCompactionWords, roundCompactingWords, turnPhaseWords, segmentsShown, splitNote, foldHeader, drawingStartsOver, pauseOf, settingsRowWords, askWaitWords, openTurnWords, lookWords, roundDrew, placeName, movedWords, copiedWords, steerFromWords, guideNoteWords, outsideGitWords, agentNoticeWords, ownCompacted, foldParts, wokeReplies, heardRounds, partSpans, partWords, foldSaysStopped, envelopeWords, envelopeOpenedWords, envelopeNoteWords, sentOnce } from "../lib/labels.js";
+import { alignEvents, toldWords, switchedWords, alignOnto, letGoOfLog, fillCalls, subsApart, leaveCallsApart, shellExitWords, shouldFollow, websiteCardsFrom, fileChangePaths, SELECTION_LIMITS, shimLineOf, liveWords, cardBoxes, mergedCell, foldSplit, picturesApart, isPicture, recordsOnly, askedApart, cardAnchors, replyTextOf, compactionWords, compactionFacts, undoWords, endedStatus, turnRecord, steerWords, boxSteers, canTakeBack, roundCompactionWords, roundCompactingWords, turnPhaseWords, segmentsShown, splitNote, foldHeader, drawingStartsOver, pauseOf, settingsRowWords, askWaitWords, openTurnWords, lookWords, roundDrew, placeName, movedWords, copiedWords, steerFromWords, guideNoteWords, outsideGitWords, agentNoticeWords, ownCompacted, foldParts, wokeReplies, heardRounds, partSpans, partWords, foldSaysStopped, envelopeWords, envelopeOpenedWords, envelopeNoteWords, sentOnce } from "../lib/labels.js";
 import { roundRows, askedRows, planCard, archivedRows, turnPictures, pictureStrip, keptRow, outputToEnd, revealCalls, foldCalls, subsShowing } from "./tools/render.js";
 import { pictureThumb, pictureUrl } from "../lib/picture-view.js";
 import { callsByLaunch, readCalls } from "../lib/run-calls.js";
@@ -129,13 +129,13 @@ const dismissOf = (turn, v) => () => {
   turn.shimDismissed = true;
 };
 
-/** Each fold's view, the one that drew it last: its toggle asks `showCopies` of that view and holds none itself — a
- *  listener closing over the view it was first heard for kept that view, and every row it drew, for the fold's life.
- *  @type {WeakMap<object, any>} */
+/** Each fold's view, the one that drew it last: its toggle asks that view's `toggled` (`showCopies`, or the turn laid
+ *  out again where its work holds a picture) and holds none itself — a listener closing over the view it was first heard
+ *  for kept that view, and every row it drew, for the fold's life. @type {WeakMap<object, any>} */
 const copiesOf = new WeakMap();
 const copiesToggled = (/** @type {Event} */ e) => {
   const v = copiesOf.get(/** @type {object} */ (e.currentTarget));
-  if (v) showCopies(v);
+  if (v) v.toggled ? v.toggled() : showCopies(v);
 };
 
 /** The pictures' strips watched for their first size (`shotsToNewest`), each with its watch. @type {Set<{ strip: HTMLElement, watch: ResizeObserver }>} */
@@ -1452,11 +1452,15 @@ export function createTimeline(host, cb) {
    *  between the work and the reply — they are the person's own words. So do the cards of the saved agents the main
    *  agent asked (HarnessV4_Tasks E15 step 3): the answer it weighed stands right over what it decided, with its
    *  Overrule. A team lead's order rows follow its words; a
-   *  pause's pointer to the dock sits under the newest work, outside the fold. A visual the agent drew never folds: it
-   *  stands between the work and the words that follow it (HarnessV4_Visuals_Plan VC-41), and nothing that stood above
-   *  it is ever placed below it, since its frame moved would draw again. Only nodes out of place move: a node put
-   *  back restarts its arrive animation, and card rebuilds re-lay the turn on every run event. */
-  function layout(turn, v) {
+   *  pause's pointer to the dock sits under the newest work, outside the fold. A visual the agent drew, or a page it
+   *  published, stands in the work where it was made while the fold over it is open, and under the work, over the
+   *  answer, while that fold is closed or holds no work (`picturesApart`): no fold hides it (HarnessV4_Visuals_Plan
+   *  VC-41), and it never comes down to the agent's newest words (the owner's of 12-08). It moves in the page as itself
+   *  (dom.js `moveIn`), so a visual's frame keeps its drawing. Only nodes out of place move: a node put back restarts
+   *  its arrive animation, and card rebuilds re-lay the turn on every run event. `follow`: false where a fold opened
+   *  or closed laid it out, which keeps the page where the reader has it.
+   *  @param {any} turn @param {any} v @param {{ follow?: boolean }} [o] */
+  function layout(turn, v, { follow = true } = {}) {
     // Laid out now: a lay-out asked for the next frame has nothing left to do, and the turns' places are read anew.
     layoutDue.delete(turn);
     turnTops = null;
@@ -1467,7 +1471,7 @@ export function createTimeline(host, cb) {
     // The closing note's copy is left out while the page says it (LD-D7: the question's card, the fold's "Stopped"); the
     // reply's own last words are then its answer. Its segment stays, so an answered question draws the copy again.
     const { asked, rest } = askedApart(segmentsShown(turn));
-    const { lastText, earlier, lead, pictures, fold, after, closing } = foldSplit(rest, { live, note: turn.note });
+    const { lastText, earlier, lead, fold, after, closing } = foldSplit(rest, { live, note: turn.note });
     // Settled, the work folds on either side of each line where its coding agent compacted its own context (foldParts,
     // the owner's words of 10-18), of each reply it ended its turn on before Filament woke it, and of each message the
     // person sent that it read while it worked (the owner's of 11-05); while the turn runs, every line stands in the work
@@ -1476,13 +1480,11 @@ export function createTimeline(host, cb) {
     const replies = settledSplit ? wokeReplies(turn.segments, turn.aligned.byRound) : null;
     const parts = live || !v.fold ? { before: [], head: fold, after: [] } : foldParts(fold, replies, settledSplit ? heardRounds(turn.aligned.byRound) : null);
     paintSteers(turn, v);
-    const wanted = parts.head.map((s) => s.el);
-    placeChildren(v.a, wanted);
     // A finished turn that did no work (a plain reply, a failed request) has nothing to fold: the header would be
     // a "Worked" over an empty box. It stays while the turn runs — the work may still arrive — and a stopped turn's
-    // stays bare, the page's one word of the stop (LD-D7).
+    // stays bare, the page's one word of the stop (LD-D7). A picture in the fold is no work of it.
     if (v.fold?.el) {
-      const head = foldHeader(turn, wanted.length);
+      const head = foldHeader(turn, parts.head.filter((s) => !isPicture(s)).length);
       v.fold.el.classList.toggle("hidden", head.hidden);
       v.fold.el.classList.toggle("bare", head.bare);
       if (head.bare) /** @type {HTMLDetailsElement} */ (v.fold.el).open = false;
@@ -1490,8 +1492,19 @@ export function createTimeline(host, cb) {
       // unless the developer has opened or closed it themselves.
       else if (live && !turn.foldHeld) /** @type {HTMLDetailsElement} */ (v.fold.el).open = true;
     }
+    // Its pictures stand in it while it is open, under the work while it is closed or holds no work; a turn drawn with
+    // no fold (a past card) shows its work whole.
+    const foldEl = /** @type {HTMLDetailsElement | undefined} */ (v.fold?.el);
+    const headLaid = picturesApart(parts.head, !foldEl || (foldEl.open && !foldEl.classList.contains("hidden")));
     paintShots(turn, v);
-    placeParts(turn, v, parts, replies);
+    const partsLaid = placeParts(turn, v, parts, replies);
+    const pictures = [...headLaid.out, ...partsLaid.out];
+    const folds = [{ a: v.a, inside: headLaid.inside }, ...partsLaid.folds];
+    // Each picture goes where it stands now first, as itself (`moveIn`): laid out one box after another, the box it
+    // leaves would take it off the page before the box it goes to had it, and a visual's frame would draw again.
+    for (const [into, segs] of [...folds.map((f) => /** @type {const} */ ([f.a, f.inside])), /** @type {const} */ ([v.final, [...lead, ...pictures, ...after]])])
+      for (const s of segs) if (isPicture(s) && s.el.parentNode !== into) moveIn(into, s.el);
+    for (const f of folds) placeChildren(f.a, f.inside.map((/** @type {any} */ s) => s.el));
     // The box under the work keeps the messages no split stands: those still waiting, and those beside a reply.
     const between = new Set(parts.after.filter((p) => p.heard != null).map((p) => Number(p.round)));
     placeChildren(v.steerBox, (v.steerEls || []).filter((/** @type {any} */ el) => !between.has(Number(el.dataset?.round ?? NaN))));
@@ -1499,7 +1512,7 @@ export function createTimeline(host, cb) {
     showCopies(v);
     // The memory note sits above the reply (§7): "Related memories — here:" and the recall rows come first.
     placeChildren(v.final, [v.memoryNote || null, live ? null : steers, ...lead.map((s) => s.el), ...pictures.map((s) => s.el), ...asked.map((/** @type {any} */ s) => s.el), ...earlier.map((s) => s.el), lastText ? lastText.el : null, ...after.map((s) => s.el), v.notices, v.orders, live ? steers : null, live && turn.liveLost ? lostNote(v) : null, (turn.paused || turn.waiting?.length) && v.pointer ? v.pointer : null, v.tree, v.shim, v.unused || null, v.offer || null, closing ? closing.el : null, v.foot].filter(Boolean));
-    followSoon();
+    if (follow) followSoon();
   }
 
   /**
@@ -1513,11 +1526,15 @@ export function createTimeline(host, cb) {
    * the turn runs there are no parts: its lines stand in the work. A message the person sent, read while the agent
    * worked, stands where the agent had it, between the folds: its copy (`is-inline`, paintSteers), out of the box above
    * the answer, which drew every message of a split turn below the work that came after it (the owner's of 11-05).
+   * A fold after a line holds its pictures as the turn's does (`picturesApart`): in their place while open, closed out of
+   * it. Each fold stands on the page before the caller fills it (`folds`), so what moves into it moves as itself.
    * @param {any} turn @param {any} v @param {{ before: any[], head: any[], after: { line: any, round?: number, heard?: number, with?: any[], segs: any[] }[] }} parts
    * @param {Map<any, number> | null} replies
+   * @returns {{ folds: { a: HTMLElement, inside: any[] }[], out: any[] }} each fold after a line with what it holds now,
+   *   and the pictures of those closed, in the order made, for under the work
    */
   function placeParts(turn, v, parts, replies) {
-    if (!v.fold || !v.group) return;
+    if (!v.fold || !v.group) return { folds: [], out: [] };
     /** @type {(ReturnType<typeof afterFold> | undefined)[]} */
     const made = (v.parts ||= []);
     const rounds = parts.after.map((p) => Number(p.round ?? p.line?.round) || 0);
@@ -1533,18 +1550,26 @@ export function createTimeline(host, cb) {
     };
     const above = parts.before.map((s) => replies?.get(s)).filter((r) => r != null).at(-1) ?? null;
     const spans = above != null || parts.after.some((p) => p.round != null) ? partSpans(turn, parts.after, turn.aligned?.byRound, above) : null;
+    // A part with work in it folds; one of pictures alone has nothing to fold, and they stand in view after its line.
+    const works = (/** @type {{ segs: any[] }} */ p) => p.segs.some((s) => !isPicture(s));
     // The stop's word goes to the last fold, which the stop ended.
-    const last = spans && foldSaysStopped(turn) ? parts.after.findLastIndex((p) => p.segs.length) : -2;
+    const last = spans && foldSaysStopped(turn) ? parts.after.findLastIndex(works) : -2;
     const tally = (/** @type {number} */ from, /** @type {number} */ to) => (turn.aligned ? tallyBetween(turn.aligned, from, to) : null);
     v.fold.part?.(spans ? { words: partWords(spans[0], last === -1), tally: tally(above ?? 0, rounds[0] ?? Infinity), stopped: last === -1 } : null);
+    /** @type {{ a: HTMLElement, inside: any[] }[]} */
+    const laid = [];
+    /** @type {any[]} */
+    const out = [];
     const folds = parts.after.map((p, i) => {
-      if (!p.segs.length) return null;
+      if (!works(p)) return null;
       const f = (made[i] ||= afterFold(turn, !!v.fold.el.open));
       f.count(tally(rounds[i], rounds[i + 1] ?? Infinity), spans ? partWords(spans[i + 1] ?? null, i === last) : null, p.heard != null ? "message" : p.round != null ? "reply" : null);
-      placeChildren(f.a, p.segs.map((s) => s.el));
+      const apart = picturesApart(p.segs, f.el.open);
+      laid.push({ a: f.a, inside: apart.inside });
+      out.push(...apart.out);
       return f.el;
     });
-    placeChildren(v.group, [v.sig, ...parts.before.map((s) => s.el), v.fold.el, ...parts.after.flatMap((p, i) => [lineOf(p), ...(p.with || []).map((s) => s.el), folds[i]]), v.shots, v.final].filter(Boolean));
+    placeChildren(v.group, [v.sig, ...parts.before.map((s) => s.el), v.fold.el, ...parts.after.flatMap((p, i) => [lineOf(p), ...(p.with || []).map((s) => s.el), ...(folds[i] ? [] : p.segs.map((s) => s.el)), folds[i]]), v.shots, v.final].filter(Boolean));
     // The rounds whose box stands in view beside a reply: their messages are never folded away.
     const beside = new Set([...parts.before, ...parts.after.flatMap((p) => p.with || [])].filter((s) => s.kind === "cards").map((s) => Number(s.round)));
     // Which fold holds a round's work: the work's own up to the first line, then each after it — none for a round whose
@@ -1554,6 +1579,7 @@ export function createTimeline(host, cb) {
       const i = rounds.filter((x) => r > x).length;
       return i === 0 ? v.fold.el : folds[i - 1] || null;
     };
+    return { folds: laid, out };
   }
 
   /**
@@ -1852,6 +1878,19 @@ export function createTimeline(host, cb) {
       // `made`: its artifacts' cards, by the call that published each.
       const v = { root: h("section", { class: "turn", ...(turn.n != null ? { "data-turn": String(turn.n) } : {}) }, before, userEl, group, after), userEl, a, final, fold, group, sig, steerBox, pointer: null, orders: null, ordersKey: "", foot: null, shim: null, tree: null, memoryNote: null, notices: null, noticesKey: "", blocks: new Map(), pictures: new Map(), made: new Map(), before, after, madeRow: rowMadeOf(turn), madeFold: foldMadeOf(turn) };
       if (fold) fold.body.append(a);
+      // One of its folds opened or closed: a turn whose work holds a picture is laid out again, the picture into the
+      // fold where it was made or out under the work (`picturesApart`); any other shows its copies (`showCopies`).
+      /** @type {any} */ (v).toggled = () => {
+        if (view.get(turn) === v && (turn.segments || []).some(isPicture)) layout(turn, v, { follow: false });
+        else showCopies(v);
+      };
+      // A press on a fold's header opens or closes it as the click ends, and the browser says so (`toggle`) a task
+      // later: laid out before the page next paints, no frame shows a picture hidden in a fold just closed, or a fold
+      // just opened without it.
+      group.addEventListener("click", (e) => {
+        const head = /** @type {Element | null} */ (e.target)?.closest?.("summary");
+        if (/** @type {Element | null} */ (head?.parentNode)?.classList?.contains("work-fold")) requestAnimationFrame(() => v.toggled());
+      });
       view.set(turn, v);
       turnTops = null;
       inner.append(v.root);
@@ -2455,7 +2494,8 @@ export function createTimeline(host, cb) {
   /**
    * The footer's Collapse pressed (turn.js `foldActLook`): every fold of the turn's work closes, or, every one closed,
    * opens, held so as a press on its header holds it. The footer stays where it stood on the screen: the work that
-   * folds away above it takes the page with it, not the place the person reads at. @param {any} turn
+   * folds away above it takes the page with it, not the place the person reads at. Its pictures move as the folds do
+   * (`toggled`) before the footer is measured. @param {any} turn
    */
   function foldTurn(turn) {
     const v = view.get(turn);
@@ -2466,8 +2506,8 @@ export function createTimeline(host, cb) {
     turn.foldHeld = true;
     turn.foldOpen = !look.open;
     for (const f of turnFolds(v)) f.open = !look.open;
+    v.toggled();
     if (foot) scroller.scrollTop += foot.getBoundingClientRect().top - was;
-    showCopies(v);
   }
 
   /**
@@ -2524,8 +2564,8 @@ export function createTimeline(host, cb) {
   }
 
   /** A round's visuals as segments (HarnessV4_Visuals_Plan E16): the ones kept, in the order drawn, then any its model
-   *  is still writing (VS-D11); then the pages it published (HarnessV4_Artifacts_Plan E18).
-   *  @param {any} turn @param {any} v @param {any} cell */
+   *  is still writing (VS-D11); then the pages it published (HarnessV4_Artifacts_Plan E18). Each names its round, which
+   *  foldParts keeps it with. @param {any} turn @param {any} v @param {any} cell */
   function visualSegments(turn, v, cell) {
     if (!cell) return [];
     return [
@@ -2536,7 +2576,7 @@ export function createTimeline(host, cb) {
         return { kind: "visual", id: w.id, el: pic.el };
       }),
       ...(cell.artifacts || []).map((/** @type {any} */ k) => artifactSegment(v, k)),
-    ];
+    ].map((s) => ({ ...s, round: cell.round }));
   }
 
   /** The reply's blocks the turn draws: a command answer's card carries the text (the reply header named the kind), so
@@ -3019,11 +3059,12 @@ export function createTimeline(host, cb) {
           }
         }
         // A finished turn's fold stayed open until this turn, a paused one's for its question: both fold now, the work
-        // after a compaction's line with them (afterFold), unless held by hand.
+        // after a compaction's line with them (afterFold), unless held by hand; its pictures stand under it (`toggled`).
         prev.foldLeftOpen = false;
         if (pv && !prev.foldHeld) {
           if (pv.fold?.el) /** @type {HTMLDetailsElement} */ (pv.fold.el).open = false;
           for (const p of pv.parts || []) if (p) p.el.open = false;
+          pv.toggled();
         }
       }
       const v = ensureView(turn);
@@ -3511,8 +3552,11 @@ export function createTimeline(host, cb) {
         const wasOpen = /** @type {HTMLDetailsElement} */ (v.fold.el).open;
         const next = workFold(turn);
         if (wasOpen) /** @type {HTMLDetailsElement} */ (next.el).open = true;
-        next.body.append(v.a);
-        v.fold.el.replaceWith(next.el);
+        // The settled fold stands on the page before the work goes into it, so the work moves as itself (`moveIn`): a
+        // visual in it keeps its drawing.
+        v.fold.el.after(next.el);
+        moveIn(next.body, v.a);
+        v.fold.el.remove();
         v.fold = next;
       }
       v.madeFold = foldMadeOf(turn);

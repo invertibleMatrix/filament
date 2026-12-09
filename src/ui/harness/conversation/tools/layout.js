@@ -17,17 +17,39 @@ const pressesPrompt = (show) => (/** @type {Event} */ e) => {
 };
 
 /**
- * `fit`: the kind is the row's whole label (a work run's sentence, an agent's own title for a call), cut short with an
- * ellipsis when the row is narrow; a verb otherwise never gives way. `after`: what stands after the row's words and is
- * never cut with them — a running command's seconds and its Run in background. `outcome`: how the call ended, as a
- * mark of its own (✓ and what it returned, ✗ and its exit code), where the host asks for it (render.js `outcomes`: an
- * agent's thread).
- * @param {{ icon: string, kind: string, running?: boolean, primary?: (string|HTMLElement)[], secondary?: string | (string|HTMLElement)[],
+ * A row's words and what it holds. `fit`: the kind is the row's whole label (a work run's sentence, an agent's own title
+ * for a call), cut short with an ellipsis when the row is narrow; a verb otherwise never gives way. `after`: what stands
+ * after the row's words and is never cut with them — a running command's seconds and its Run in background. `outcome`:
+ * how the call ended, as a mark of its own (✓ and what it returned, ✗ and its exit code), where the host asks for it
+ * (render.js `outcomes`: an agent's thread).
+ * @typedef {{ icon: string, kind: string, running?: boolean, primary?: (string|HTMLElement)[], secondary?: string | (string|HTMLElement)[],
  *   after?: (HTMLElement|null)[], status?: { word: string, title?: string, soft?: boolean }, source?: string, prompt?: () => void,
- *   body?: HTMLElement, open?: boolean, tone?: string, fit?: boolean, outcome?: { ok: boolean, word: string, title?: string } | null }} o
+ *   body?: HTMLElement, open?: boolean, tone?: string, fit?: boolean, outcome?: { ok: boolean, word: string, title?: string } | null }} RowParts
+ */
+/**
+ * A tool's row (`RowParts`), or one whose words were drawn already (`line`): they stand for everything before the
+ * chevron — a group whose call runs reads as that call's own row (render.js `roundRows`).
+ * @param {RowParts | { line: Node[], running?: boolean, body?: HTMLElement, open?: boolean, tone?: string }} o
  * @returns {HTMLElement}
  */
 export function toolRow(o) {
+  const summary = h("summary", {}, ...("line" in o ? o.line : rowWords(o)), o.body ? h("span", { class: "tool-chev", html: ICONS.chevronRight }) : null);
+
+  const tone = o.tone ? { "data-tone": o.tone } : {};
+  if (!o.body) return h("div", { class: `tool-row${o.running ? " running" : ""}`, ...tone }, summary);
+
+  const det = h("details", { class: `tool-row${o.running ? " running" : ""}`, ...tone, ...(o.open ? { open: "" } : {}) },
+    summary, o.body);
+  summary.addEventListener("keydown", (e) => {
+    if (e.target !== summary) return; // a button inside the row keeps its own Enter
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); det.open = !det.open; }
+  });
+  return det;
+}
+
+/** A row's words, before its chevron: its icon, kind, texts, what stands after them, how it ended, its status, its
+ *  source and its ⌘. @param {RowParts} o */
+export function rowWords(o) {
   const kind = h("span", { class: `tool-kind${o.fit ? " fit" : ""}${o.running ? " gradient" : ""}` }, o.kind);
   const primary = h("span", { class: "tool-primary" }, ...(o.primary || []));
   const secondary = o.secondary ? h("span", { class: "tool-secondary" }, o.secondary) : null;
@@ -46,29 +68,7 @@ export function toolRow(o) {
       onclick: pressesPrompt(o.prompt),
     }, "⌘")
     : null;
-
-  const summary = h("summary", {},
-    h("span", { class: "tool-ic", html: o.icon }),
-    kind,
-    primary,
-    secondary,
-    after,
-    outcome,
-    status,
-    source,
-    prompt,
-    o.body ? h("span", { class: "tool-chev", html: ICONS.chevronRight }) : null);
-
-  const tone = o.tone ? { "data-tone": o.tone } : {};
-  if (!o.body) return h("div", { class: `tool-row${o.running ? " running" : ""}`, ...tone }, summary);
-
-  const det = h("details", { class: `tool-row${o.running ? " running" : ""}`, ...tone, ...(o.open ? { open: "" } : {}) },
-    summary, o.body);
-  summary.addEventListener("keydown", (e) => {
-    if (e.target !== summary) return; // a button inside the row keeps its own Enter
-    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); det.open = !det.open; }
-  });
-  return det;
+  return [h("span", { class: "tool-ic", html: o.icon }), kind, primary, secondary, after, outcome, status, source, prompt];
 }
 
 /** Where a card's links go. The app points `open` at the side pane's code viewer, `readFile` at the files route (an

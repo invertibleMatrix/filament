@@ -722,13 +722,14 @@
 .a-think .think-word { color: var(--aq-label); font-weight: 600; }
 .a-think .a-think-body { margin: 8px 0 2px 9px; padding: 2px 0 2px 16px; border-left: 2px solid color-mix(in oklab, var(--color-sys-purple) 40%, transparent); color: var(--aq-label-2); line-height: 1.6; }
 
-/* A tool call: its family's glyph on a soft tile, the verb, the subject, the facts; a failure is a red capsule. */
+/* A tool call: its family's glyph on a soft tile, the verb, the subject, the facts; a failure is a red capsule. A group's
+   line that names its running call wears that call's family (render.js runningGroupRow). */
 .tool-row { --tool-tone: var(--color-sys-gray); --tool-tone-text: var(--color-sys-gray-text); }
-.tool-row[data-tone="explore"] { --tool-tone: var(--color-sys-blue); --tool-tone-text: var(--color-sys-blue-text); }
-.tool-row[data-tone="changes"] { --tool-tone: var(--color-sys-orange); --tool-tone-text: var(--color-sys-orange-text); }
-.tool-row[data-tone="terminal"] { --tool-tone: var(--color-sys-green); --tool-tone-text: var(--color-sys-green-text); }
-.tool-row[data-tone="memory"] { --tool-tone: var(--color-sys-pink); --tool-tone-text: var(--color-sys-pink-text); }
-.tool-row[data-tone="agent"] { --tool-tone: var(--color-sys-purple); --tool-tone-text: var(--color-sys-purple-text); }
+.tool-row[data-tone="explore"], .tool-line[data-tone="explore"] { --tool-tone: var(--color-sys-blue); --tool-tone-text: var(--color-sys-blue-text); }
+.tool-row[data-tone="changes"], .tool-line[data-tone="changes"] { --tool-tone: var(--color-sys-orange); --tool-tone-text: var(--color-sys-orange-text); }
+.tool-row[data-tone="terminal"], .tool-line[data-tone="terminal"] { --tool-tone: var(--color-sys-green); --tool-tone-text: var(--color-sys-green-text); }
+.tool-row[data-tone="memory"], .tool-line[data-tone="memory"] { --tool-tone: var(--color-sys-pink); --tool-tone-text: var(--color-sys-pink-text); }
+.tool-row[data-tone="agent"], .tool-line[data-tone="agent"] { --tool-tone: var(--color-sys-purple); --tool-tone-text: var(--color-sys-purple-text); }
 /* A work row (AC1-6): its sentence is its label (`fit`), set lighter than a verb. */
 .tool-row[data-tone="work"] .tool-kind { font-weight: 500; }
 /* Its header starts 4px left of the row, so its glyph lines up with the text beside it: it may be 4px wider than the

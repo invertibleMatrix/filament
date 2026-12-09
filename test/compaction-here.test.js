@@ -105,7 +105,8 @@ test("the timeline: the line out of its round's box, the folds around it, the ro
   assert.match(cards, /turn\.segments\.splice\(idx, 0, \.\.\.\(box \? \[\{ kind: "cards", round: rounds\[0\], last: rounds\.at\(-1\), el: box, \.\.\.\(records \? \{ records \} : \{\}\) \}\] : \[\]\), \.\.\.pics, \.\.\.here\);/, "right after its round's box");
   assert.match(cards, /if \(\(lines > 0\) !== !!v\.hereShown\) \{\n\s+v\.hereShown = lines > 0;\n\s+api_\.drawBoundaries\(turn\);/);
   assert.match(timeline, /const parts = live \|\| !v\.fold \? \{ before: \[\], head: fold, after: \[\] \} : foldParts\(fold, replies, /, "settled only: while it runs, the line stands in the work");
-  assert.match(timeline, /placeChildren\(v\.group, \[v\.sig, \.\.\.parts\.before\.map\(\(s\) => s\.el\), v\.fold\.el, \.\.\.parts\.after\.flatMap\(\(p, i\) => \[lineOf\(p\), \.\.\.\(p\.with \|\| \[\]\)\.map\(\(s\) => s\.el\), folds\[i\]\]\), v\.shots, v\.final\]\.filter\(Boolean\)\);/);
+  // (a part of pictures alone has no fold: they stand after its line, test/picture-in-place.test.js)
+  assert.match(timeline, /placeChildren\(v\.group, \[v\.sig, \.\.\.parts\.before\.map\(\(s\) => s\.el\), v\.fold\.el, \.\.\.parts\.after\.flatMap\(\(p, i\) => \[lineOf\(p\), \.\.\.\(p\.with \|\| \[\]\)\.map\(\(s\) => s\.el\), \.\.\.\(folds\[i\] \? \[\] : p\.segs\.map\(\(s\) => s\.el\)\), folds\[i\]\]\), v\.shots, v\.final\]\.filter\(Boolean\)\);/);
   // (changed with the owner's of 12-03 — fails before: yes, no card of the chat's threads left the rows after the turn
   // for its work)
   assert.match(timeline, /const after = \(turn\.boundariesAfter \|\| \[\]\)\s+\.filter\(\(\/\*\* @type \{any\} \*\/ b\) => !\(v\.hereShown && isOwnDuring\(b, turn\.n\)\) && !\(b\.type === "held" && v\.heldHere\?\.has\(b\.id\)\)\)\s+\.flatMap\(\(\/\*\* @type \{any\} \*\/ b\) => leftAfter\(b, v\.threadHere\)\);/);

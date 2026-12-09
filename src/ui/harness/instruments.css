@@ -96,10 +96,14 @@
 /* The strip under the composer: the Session door, how Filament treats this conversation on the left, what it costs
    on the right. The glyph is the label (its tooltip and the popover's title name it); the value stays quiet until
    the pointer comes near, the macOS menu-bar way. */
-/* The left group keeps its pills whole, and the right group stands apart at the right end: a column too narrow for
-   both sends the right one under the left, never over it. */
-.composer-strip { gap: 4px; flex-wrap: wrap; row-gap: 2px; }
-.composer-strip .session-extras { gap: 2px; flex: 1 1 auto; min-width: auto; }
+/* The left group keeps its pills whole, and the right group stands apart at the right end, on one line (the owner's of
+   12-08: "the token, the cache and spend chips are not on the same line"): short of room, the strip folds one part
+   more by the room it finds (composer/bar-fit.js STRIP_FOLDS), each part at its own width meanwhile; only past the last
+   fold does a column too narrow for both send the right one under the left, never over it. */
+.composer-strip { gap: 4px; flex-wrap: nowrap; row-gap: 2px; }
+.composer-strip.is-squeezed { flex-wrap: wrap; }
+.composer-strip:not(.is-squeezed) .status-capsule { flex-shrink: 0; }
+.composer-strip .session-extras { gap: 2px; flex: 1 0 auto; min-width: auto; }
 .composer-strip .widget-slot.slot-meters { margin-left: auto; padding-left: 10px; }
 .composer-strip .session-main { width: 26px; height: 26px; padding: 0; justify-content: center; border-radius: 8px; color: var(--inst-label-2); }
 .composer-strip .session-main .session-main-label { display: none; }
@@ -124,6 +128,13 @@
 .widget-pill .widget-more { display: none; }
 .widget-pill.is-named .widget-more:not(:empty) { display: inline; color: var(--inst-label-3); white-space: nowrap; }
 @container composer (max-width: 640px) { .composer-strip .widget-pill.is-named .widget-label { display: none; } }
+/* What each of the strip's folds hides (composer/bar-fit.js STRIP_FOLDS): the line counts by the branch, a gauge's
+   own word after its figure, the branch's name. Its chip has no aria-label: folded, the name leaves the eye alone. */
+.composer-strip.fold-diff .c-diff, .composer-strip.fold-more .widget-pill.is-named .widget-more:not(:empty) { display: none; }
+.composer-strip.fold-place .place-chip .place-name {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+.composer-strip.fold-place .place-chip :is(.place-ahead, .place-more) { display: none; }
 .widget-pill .widget-ic { position: relative; color: var(--accent-text, currentColor); }
 .widget-pill .widget-ic svg { width: 14px; height: 14px; }
 .widget-pill .widget-value { color: inherit; max-width: 9rem; }

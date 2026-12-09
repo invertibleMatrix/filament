@@ -50,17 +50,31 @@ test("a running command's card stays folded however long it runs, its seconds af
 
 // (fails before: yes — the long command's card the page opened stood alone at its end, out of its group, whoever
 // opened it)
+// (changed with the owner's of 12-08: a running command joins its group as it starts, so the one the person opens
+// stood alone, and stays alone, or stood in its group, and stays there — test/live-rows-steady.test.js)
 test("a long command that ends while its turn runs folds with the others; one the person opened stays open where it stands, its result in a box of the live one's height", () => {
   const events = [start("g1", 9000), end("g1", 200), start("g2", 8000), output("g2"), end("g2", 7000), start("g3", 500), end("g3", 100)];
   const live = rows(events, { live: true });
-  assert.equal(live.length, 1, "nobody opened it: the three fold into one group as they end");
+  assert.equal(live.length, 1, "nobody opened it: the three fold into one group");
   assert.match(live[0].textContent, /3 commands/);
-  const opened = [start("h1", 9000), end("h1", 200), start("h2", 8000), output("h2"), end("h2", 7000), start("h3", 500), end("h3", 100)];
-  press(rows(opened.slice(0, 4), { live: true })[1]);
-  const held = rows(opened, { live: true });
-  assert.equal(held.length, 3, "while the turn runs: the quick ones on each side and the opened one between, each alone");
-  assert.deepEqual(held.map((r) => r.open), [false, true, false], "the opened one open, its result where its output stood");
-  assert.ok(held[1].querySelector(".term-out.held"), "its result's box keeps the live box's height");
+  // Opened as it ran alone, the round's first call: it stays alone.
+  const alone = [start("h1", 9000), output("h1"), end("h1", 7000), start("h2", 500), end("h2", 100), start("h3", 300), end("h3", 100)];
+  press(rows(alone.slice(0, 2), { live: true })[0]);
+  const held = rows(alone, { live: true });
+  assert.equal(held.length, 2, "while the turn runs: the opened one alone, the quick ones after it in their group");
+  assert.deepEqual(held.map((r) => r.open), [true, false], "the opened one open, its result where its output stood");
+  assert.ok(held[0].querySelector(".term-out.held"), "its result's box keeps the live box's height");
+  // Opened in its group as it ran: it stays there.
+  const among = [start("k1", 9000), end("k1", 200), start("k2", 8000), output("k2"), end("k2", 7000), start("k3", 500), end("k3", 100)];
+  const [group] = rows(among.slice(0, 4), { live: true });
+  press(group);
+  press(group.querySelector(".tool-children").children[1]);
+  const kept = rows(among, { live: true });
+  assert.equal(kept.length, 1, "the group stands as it was, the next command in it too");
+  assert.equal(kept[0].open, true);
+  const k2 = kept[0].querySelector(".tool-children").children[1];
+  assert.equal(k2.open, true, "the opened one open in it");
+  assert.ok(k2.querySelector(".term-out.held"), "its result's box keeps the live box's height");
 });
 
 // (fails before: yes — past five seconds the page drew the card open, and a press on it was the only way to close it)

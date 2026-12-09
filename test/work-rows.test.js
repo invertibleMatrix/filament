@@ -108,11 +108,15 @@ describe("work rows (AC1-6)", () => {
   });
 
   // (fails before: yes — there were no work runs to keep these out of)
-  test("a running call, a sub-agent, a plan, a question, memory and Filament's own tools never join a work run", () => {
+  // (changed with the owner's of 12-08: a running call joins where it will stand once it ends, and one its run's end
+  // left running stays out — test/live-rows-steady.test.js)
+  test("a call its run left running, a sub-agent, a plan, a question, memory and Filament's own tools never join a work run", () => {
     const edit = call("edit", { path: "a.js", edits: [] });
     const run = call("bash", { command: "npm test" });
+    assert.deepEqual(groupRuns([edit, call("web_fetch", { url: "https://example.com" }, "running"), run]), [{ start: 0, length: 3, family: "work" }], "a running call joins");
     for (const odd of [
-      call("bash", { command: "npm start" }, "running"),
+      call("bash", { command: "npm start" }, "cut"),
+      call("bash", { command: "npm start" }, "unfollowed"),
       call("agent", { description: "look around", prompt: "look" }),
       call("plan", { items: [] }),
       call("ask", { question: "which?" }),

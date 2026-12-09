@@ -6,7 +6,7 @@
 import { h, morph, morphChildren, on, placeChildren, setHtml, standing } from "../../../lib/dom.js";
 import { prefs } from "../../prefs.js";
 import { ICONS } from "../../lib/icons.js";
-import { toolRow, fileChip, factsOf, statusOf, refusedWhy, chipActions } from "./layout.js";
+import { toolRow, rowWords, fileChip, factsOf, statusOf, refusedWhy, chipActions } from "./layout.js";
 import { endFromList } from "../../lib/subagents.js";
 import { guestId } from "../../lib/guest-thread.js";
 import { failureCard, failureWords } from "../../lib/failure.js";
@@ -178,6 +178,8 @@ function argsOf(t) {
 
 /** Open state remembered per tool id for the session — a rebuild mints fresh records, so the id is the key. */
 const openState = new Map();
+/** The calls whose card the person opened among a group's rows, by id: they stay in it (`heldOpen`). @type {Set<string>} */
+const openedInGroup = new Set();
 
 /**
  * The rows a caller drew last, kept where it keeps them (`o.drawn`: the timeline's, one per turn). A running turn's
@@ -1098,7 +1100,7 @@ const readsChange = (runId, target, round, call) => (/** @type {Element} */ row)
 function backgroundButton(runId, callId) {
   const key = `${runId}\n${callId}`;
   const busy = sending.has(key);
-  return h("button", {
+  const made = /** @type {HTMLButtonElement} */ (h("button", {
     class: "tool-bg", type: "button", "data-writes": "",
     title: "Send it to the background: it keeps running, the agent has its answer now and goes on, and it is told when the command ends",
     ...(busy ? { disabled: "" } : {}),
@@ -1107,20 +1109,32 @@ function backgroundButton(runId, callId) {
       e.preventDefault();
       e.stopPropagation();
       const btn = /** @type {HTMLButtonElement} */ (e.currentTarget);
-      sending.add(key);
       btn.disabled = true;
       btn.textContent = "Sending…";
+      // Another drawing of its button (a group's folded line, the card in it) may have sent it already: sent once.
+      const pressed = sending.get(key);
+      if (pressed) return void pressed.add(btn);
+      const mine = new Set([btn]);
+      sending.set(key, mine);
       void chipActions.toBackground?.(runId, callId).then((why) => {
         if (!why) return;
         sending.delete(key);
-        btn.disabled = false;
-        btn.textContent = "Run in background";
+        // Each as it stands on the page: a draw may have kept another element in its place (`standing`).
+        for (const b of mine) {
+          const at = standing(b);
+          at.disabled = false;
+          at.textContent = "Run in background";
+        }
       });
     },
-  }, busy ? "Sending…" : "Run in background");
+  }, busy ? "Sending…" : "Run in background"));
+  // Drawn while it is sent, it reads so, and a refusal gives it back with the one pressed.
+  if (busy) sending.get(key)?.add(made);
+  return made;
 }
-/** The commands sent to the background whose card has not ended, by run and call (`backgroundButton`). @type {Set<string>} */
-const sending = new Set();
+/** The commands sent to the background whose card has not ended, by run and call, with the buttons pressed or drawn for
+ *  each while it is sent (`backgroundButton`). @type {Map<string, Set<HTMLButtonElement>>} */
+const sending = new Map();
 
 /**
  * How long a running command runs before its folded row offers Run in background (the Designer's of 10-28, on the
@@ -1133,11 +1147,14 @@ const ranFor = (t) => (Number(t.at) > 0 ? Math.max(0, Date.now() - Number(t.at))
 /** A command the shell ran in the foreground: not one of the background shell's own calls. @param {any} t */
 const foreground = (t) => kindOfStub(t) === "shell" && !/^bash_(background|output|kill)$/.test(String(t.name || "").toLowerCase());
 /**
- * A finished command whose card the person opened, while its turn runs: it stays open where it stands, out of any
- * group, so its result lands in the box they were reading and nothing below it moves. It folds with the rest of the
- * work when the turn settles. The page opens no command's card by itself. @param {any} t @param {boolean} live
+ * A command whose card the person opened, while its turn runs: running or ended, it stays open where it stands, so its
+ * output and then its result land in the box they were reading and nothing below it moves — out of any group where it
+ * stood alone (a running call joins one, `groupRuns`), in its group where they opened it there (`openedInGroup`). Its
+ * turn's view keeps it where it stood once the turn settles (`boxRuns`); the chat opened again draws it with the rest
+ * of the work. The page opens no command's card by itself.
+ * @param {any} t @param {boolean} live
  */
-export const heldOpen = (t, live) => live && (t.state === "done" || t.state === "failed") && foreground(t) && openState.get(t.id) === true;
+export const heldOpen = (t, live) => live && (t.state === "running" || t.state === "done" || t.state === "failed") && foreground(t) && openState.get(t.id) === true;
 /**
  * A running command's Run in background shows once it has run OFFER_AFTER_MS — unless it ended first — though no event
  * of its own comes to draw it again then. @param {HTMLElement} btn @param {any} t
@@ -1382,8 +1399,8 @@ function stubOf(t, o = {}) {
   }
   if (k === "subagent" && name !== "delegate_read") return subagentRow(t, base, o);
   if (k === "image") return imageRow(t, base, o.turnAt?.there);
-  // A visual (HarnessV4_Visuals_Plan §5): one line each in the work — the picture itself stands in the answer. A drawing
-  // refused says why on its line (VC-50); the guide names the kinds it was read for.
+  // A visual (HarnessV4_Visuals_Plan §5): one line each in the work, the picture itself right after its round's box
+  // (timeline `placeCards`). A drawing refused says why on its line (VC-50); the guide names the kinds it was read for.
   if (k === "visual" || k === "visual-guide") {
     const refused = t.state === "failed" && t.preview ? line(String(t.preview)) : "";
     const guide = k === "visual-guide";
@@ -1672,7 +1689,12 @@ function openStub(t, o) {
     // kept by the row that stands — a twin of every row drawn again (the review of 11-17).
     on(det, "toggle", (/** @type {Event} */ e) => {
       const opened = /** @type {HTMLDetailsElement} */ (e.currentTarget);
-      if (pressed) openState.set(t.id, opened.open);
+      if (pressed) {
+        openState.set(t.id, opened.open);
+        // Opened among a group's rows, it stays in that group while its turn runs (`heldOpen`).
+        if (opened.open && opened.closest?.("[data-group]")) openedInGroup.add(t.id);
+        else openedInGroup.delete(t.id);
+      }
       pressed = false;
       if (cut) wholeResult(opened, t, o, cut);
       bodyToggled(opened);
@@ -1796,12 +1818,12 @@ function groupSummary(tools, family) {
 }
 
 /**
- * A call with no end of its own: one that runs, and one its run's end left running — cut off, or a background
- * sub-agent's that its turn follows no longer (lib/labels.js alignEvents, HarnessV4_Tasks U1). It never joins a group:
- * a running one streams alone, and the call a turn broke at is not folded under "ran 3 commands".
+ * A call its run's end left running — cut off, or a background sub-agent's that its turn follows no longer
+ * (lib/labels.js alignEvents, HarnessV4_Tasks U1). It never joins a group: the call a turn broke at is not folded under
+ * "ran 3 commands". A call that runs does join, the group it will stand in once it ends (`roundRows`).
  * @param {{ state?: string }} t
  */
-const endless = (t) => t.state === "running" || t.state === "cut" || t.state === "unfollowed";
+const leftRunning = (t) => t.state === "cut" || t.state === "unfollowed";
 
 /** A call that shows pictures (HarnessV4_Tasks U9): it never joins a group, which would fold them away. @param {any} t */
 const pictured = (t) => Array.isArray(t?.images) && t.images.length > 0;
@@ -1810,14 +1832,14 @@ const pictured = (t) => Array.isArray(t?.images) && t.images.length > 0;
 const OWN_TOOLS = new Set(["tasks", "report", "wait"]);
 
 /**
- * Whether a finished call may join a work row (AC1-6): a hand's call whose family groups, the web's, an MCP server's,
- * a tool Filament does not know. Never a call with no end (`endless`), one that shows pictures (`pictured`), a sub-agent,
- * a plan, a question, an image, memory
+ * Whether a call may join a work row (AC1-6): a hand's call whose family groups, the web's, an MCP server's, a tool
+ * Filament does not know. Never one its run's end left running (`leftRunning`), one that shows pictures (`pictured`), a
+ * sub-agent, a plan, a question, an image, memory
  * or Filament's own tools: each has a row that says what it is.
  * @param {any} t @param {(family: string) => boolean} on @param {(t: any) => boolean} [alone]
  */
 function joinsWork(t, on, alone = () => false) {
-  if (endless(t) || pictured(t) || alone(t)) return false;
+  if (leftRunning(t) || pictured(t) || alone(t)) return false;
   const family = familyOf(t);
   if (family) return on(family);
   const kind = kindOfStub(t);
@@ -1827,11 +1849,13 @@ function joinsWork(t, on, alone = () => false) {
 }
 
 /**
- * Where the groups fall in a box's calls. Pure: a family's run is consecutive completed stubs of one family, a group
- * at length 2. Between the family runs, two or more finished calls of mixed kinds make a work run (`family: "work"`,
- * AC1-6). A stub with no end (`endless`) never joins one — a running one streams alone until it ends — nor one that
- * shows pictures (`pictured`, HarnessV4_Tasks U9). `toggles` (explore/terminal/changes) turns
- * a family's grouping off, its calls' place in a work run too; without it every family groups.
+ * Where the groups fall in a box's calls. Pure: a family's run is consecutive stubs of one family, a group at length
+ * 2. Between the family runs, two or more calls of mixed kinds make a work run (`family: "work"`, AC1-6). A call that
+ * runs stands where it will once it ends, so a running round's rows never fold back as a call ends (the owner's of
+ * 12-08: "a flash of these tool calls and then the line would collapse into one"); one its run's end left running
+ * (`leftRunning`) never joins one, nor one that shows pictures (`pictured`, HarnessV4_Tasks U9). `toggles`
+ * (explore/terminal/changes) turns a family's grouping off, its calls' place in a work run too; without it every family
+ * groups.
  * `alone`: a call that stands alone besides those — a command whose card the person opened as it ran, while its turn
  * runs (`heldOpen`).
  * @param {{ name: string, state: string, card?: any }[]} tools
@@ -1841,7 +1865,7 @@ function joinsWork(t, on, alone = () => false) {
  */
 export function groupRuns(tools, toggles, alone = () => false) {
   const on = (/** @type {string} */ f) => !toggles || /** @type {Record<string, any>} */ (toggles)[f] !== false;
-  const apart = (/** @type {any} */ t) => endless(t) || pictured(t) || alone(t);
+  const apart = (/** @type {any} */ t) => leftRunning(t) || pictured(t) || alone(t);
   /** @type {{ start: number, length: number, family: string }[]} */
   const runs = [];
   let i = 0;
@@ -1960,8 +1984,8 @@ export function roundRows(cell, o = {}) {
   const rows = [];
   // The round's groups, found once (they were found again from each call on: a sub-agent's hundreds of calls made
   // every frame of its card quadratic, the performance Hunter's find of 10-25). The groups of what follows a group
-  // are the ones the whole finds there.
-  const groups = new Map(groupRuns(tools, toggles, o.live ? (t) => heldOpen(t, true) : undefined).map((g) => [g.start, g]));
+  // are the ones the whole finds there; where the turn's view keeps its rows, the rows the box had grow (`boxRuns`).
+  const groups = new Map(boxRuns(tools, toggles, o.live ? (t) => heldOpen(t, true) && !openedInGroup.has(t.id) : undefined, o).map((g) => [g.start, g]));
   let i = 0;
   while (i < tools.length) {
     const t = tools[i];
@@ -1974,23 +1998,34 @@ export function roundRows(cell, o = {}) {
       // The group's open state lives under its OWN key: sharing the first child's made opening the child stamp the
       // group (and a rebuild then reopened the group, which stamped the child — cards opening by themselves).
       const gk = `group:${run[0].id}`;
+      // The part of a row parted where a call must stand alone now, or a call left: open where the person had that
+      // row open, so the calls they were reading stay in view (`steadyRuns`).
+      const from = /** @type {{ from?: string }} */ (found).from;
+      if (from && openState.get(gk) === undefined && openState.get(`group:${from}`) === true) openState.set(gk, true);
       // A work run's row is its sentence: what its calls did, in words.
       const work = family === "work";
+      // A call of the group that runs, the newest where several do: the row names it while it runs (`runningGroupRow`).
+      const now = run.findLast((x) => x.state === "running") || null;
       /** The box of its rows this drawing made — empty: they are rows of their own, placed in the box that stands once
        *  the group is drawn (a drawing's box would take them off the page). @type {HTMLElement | null} */
       let box = null;
-      // Kept while its rows are the same drawings (`DrawnRows`, `drawingOf`): its line is drawn from their calls.
-      const group = keptRow(o.drawn, gk, `${family}|${kids.map(drawingOf).join(",")}`, () => {
-        const made = toolRow({
+      // Kept while its rows are the same drawings (`DrawnRows`, `drawingOf`): its line is drawn from their calls. While
+      // one runs, while each call stands as it did: a line of a command's output draws that command's row in the box,
+      // not the group's line again, which says nothing of it.
+      const sig = now ? `${family}|${run.map((x) => `${x.id}:${x.state}`).join(",")}|${optsSig(o)}` : `${family}|${kids.map(drawingOf).join(",")}`;
+      const group = keptRow(o.drawn, gk, sig, () => {
+        /** @type {import("./layout.js").RowParts} */
+        const parts = {
           icon: work ? ICONS.layers : family === "terminal" ? ICONS.terminal : family === "changes" ? ICONS.pencil : ICONS.search,
           kind: work ? workSentence(run) : family === "terminal" ? "Terminal" : family === "changes" ? "Changes" : "Explore",
           fit: work,
           tone: family || "explore",
           primary: work ? [] : [groupSummary(run, /** @type {any} */ (family))],
           status: failed ? { word: `${failed} failed`, title: "a call inside the group failed" } : undefined,
-          body: (box = h("div", { class: "tool-children", "data-placed": "" })),
+          body: (box = h("div", { class: "tool-children", "data-placed": "", "data-group": "" })),
           open: openState.get(gk) || false,
-        });
+        };
+        const made = now ? runningGroupRow(now, run.length - 1, parts, o) : toolRow(parts);
         on(made, "toggle", keepsOpen(gk));
         return made;
       });
@@ -2004,6 +2039,149 @@ export function roundRows(cell, o = {}) {
     }
   }
   return rows;
+}
+
+/**
+ * A group whose call runs (`groupRuns`): its sentence, the call counted as it will stand once it ends, until that call
+ * has run a moment (labels.js CALL_NAMED_AFTER_MS: a quick call never swaps the line's words in and out, the owner's of
+ * 11-04); then, folded, that call's own line, as its row reads standing alone — its words, its seconds, its Run in
+ * background —, how many more calls the row holds, and how many of them failed. Opened, its sentence over each of its
+ * calls, the running one among them. Once none of its calls runs, it is drawn again as the group's own row.
+ * @param {any} now  the call that runs @param {number} more @param {import("./layout.js").RowParts} parts  the group's own
+ * @param {any} o  `roundRows`' options
+ */
+function runningGroupRow(now, more, parts, o) {
+  // Drawn with no kept rows: a card that draws into the row that stands would hand that one back (`subagentRow`).
+  const own = stubOf(now, { ...o, drawn: null });
+  const words = [...(own.querySelector("summary")?.childNodes || [])].filter((n) => !(/** @type {any} */ (n).classList?.contains("tool-chev")));
+  // Its seconds and its Run in background are this call's: the next call's line draws its own, its clock and its wait
+  // for the button with it (`offerWhenLong`).
+  for (const n of words) if (/** @type {any} */ (n).classList?.contains("tool-after")) /** @type {any} */ (n).setAttribute("data-key", `after:${now.id}`);
+  const calls = `${more} more call${more === 1 ? "" : "s"}`;
+  const failed = parts.status ? [h("span", { class: "tool-status", title: parts.status.title || "" }, parts.status.word)] : [];
+  const row = toolRow({
+    line: [
+      h("span", { class: "tool-line is-sentence" }, ...rowWords({ ...parts, running: true })),
+      h("span", { class: "tool-line is-call", "data-call": String(now.id), "data-tone": own.getAttribute("data-tone") || "" },
+        ...words,
+        h("span", { class: "tool-status soft", title: `This row holds ${calls} besides the one that runs: open it for each` }, `+${more}`),
+        ...failed),
+    ],
+    running: true,
+    tone: parts.tone,
+    body: parts.body,
+    open: parts.open,
+  });
+  const wait = callNamedIn(now);
+  if (!wait) row.classList.add("is-naming");
+  // No event of its own may come to draw it again (a quiet command): named where the line on the page still waits for
+  // this call.
+  else globalThis.setTimeout?.(() => {
+    const at = standing(row);
+    if (at.querySelector(".tool-line.is-call")?.getAttribute("data-call") === String(now.id)) at.classList.add("is-naming");
+  }, wait);
+  return row;
+}
+
+/**
+ * Where a turn's calls stood when its view drew them last, by its kept rows (`DrawnRows`): each call's row by its id,
+ * whichever box holds it now, and the grouping switches they were laid under. What a box's rows grow from
+ * (`steadyRuns`), so a call leaving its box (a plan call its card took, a box parted by a note) moves no row.
+ * @typedef {{ ids: string[], family: string | null }} LaidRow
+ * @type {WeakMap<DrawnRows, { toggles: string, rows: Map<string, LaidRow> }>}
+ */
+const laidRows = new WeakMap();
+
+/**
+ * A box's groups. Where its turn's view keeps its rows, grown from the rows its calls stood in (`steadyRuns`), the turn
+ * running or ended: the rows the person watched stay the rows of its view, and only a view drawn anew (the chat opened
+ * again) or a grouping switch moved lays them out as `groupRuns` finds them.
+ * @param {any[]} tools @param {any} toggles @param {((t: any) => boolean) | undefined} alone @param {{ drawn?: DrawnRows | null }} o
+ */
+function boxRuns(tools, toggles, alone, o) {
+  if (!o.drawn || !tools.length) return groupRuns(tools, toggles, alone);
+  const switches = JSON.stringify(toggles || {});
+  let laid = laidRows.get(o.drawn);
+  if (!laid || laid.toggles !== switches) laidRows.set(o.drawn, (laid = { toggles: switches, rows: new Map() }));
+  const stood = laid.rows;
+  const was = [...new Set(tools.map((t) => stood.get(String(t.id))).filter((r) => !!r))];
+  const steady = steadyRuns(tools, toggles, alone, /** @type {LaidRow[]} */ (was));
+  for (const r of steady.rows) for (const id of r.ids) stood.set(id, r);
+  return steady.runs;
+}
+
+/**
+ * Where a box's groups fall, from the rows its calls stood in when drawn last (`was`): its rows only grow (the owner's
+ * of 12-08: a row folding back as a call ended snapped the transcript's tail). A row keeps its calls, less one that must
+ * stand alone now — it ended showing pictures, it was cut off, or the person opened its card where it stood alone
+ * (`alone`) —, which parts the row where it stood, and less one that left the box; a call new since joins the row
+ * before it where it would group with it, else starts a row of its own. No row is ever formed again from calls another
+ * row holds, so a row the person opened stays the row they opened. With none of its calls drawn before, or those drawn
+ * not in the order they were, the groups fall as `groupRuns` finds them. Pure.
+ * @param {any[]} tools @param {{ explore?: boolean, terminal?: boolean, changes?: boolean } | undefined} toggles
+ * @param {((t: any) => boolean) | undefined} alone @param {LaidRow[] | null} was  rows that may hold calls the box no longer does
+ * @returns {{ runs: { start: number, length: number, family: string, from?: string }[], rows: LaidRow[] }}
+ */
+export function steadyRuns(tools, toggles, alone = () => false, was = null) {
+  const on = (/** @type {string} */ f) => !toggles || /** @type {Record<string, any>} */ (toggles)[f] !== false;
+  const apart = (/** @type {any} */ t) => leftRunning(t) || pictured(t) || alone(t);
+  /** @type {Map<string, number>} */
+  const at = new Map(tools.map((t, i) => [String(t.id), i]));
+  /** The row each call stood in. @type {Map<string, LaidRow>} */
+  const stood = new Map();
+  for (const r of was || []) for (const id of r.ids) stood.set(id, r);
+  const known = tools.map((t) => String(t.id)).filter((id) => stood.has(id));
+  const before = (was || []).flatMap((r) => r.ids).filter((id) => at.has(id));
+  if (!known.length || known.some((id, i) => before[i] !== id)) {
+    const runs = groupRuns(tools, toggles, alone);
+    const starts = new Map(runs.map((r) => [r.start, r]));
+    /** @type {LaidRow[]} */
+    const rows = [];
+    for (let i = 0; i < tools.length;) {
+      const r = starts.get(i);
+      const n = r ? r.length : 1;
+      rows.push({ ids: tools.slice(i, i + n).map((t) => String(t.id)), family: r ? r.family : null });
+      i += n;
+    }
+    return { runs, rows };
+  }
+  /** Whether a call may stand in a row of `family`. @param {any} t @param {string} family */
+  const fits = (t, family) => (family === "work" ? joinsWork(t, on, alone) : familyOf(t) === family && on(family) && !apart(t));
+  /** The family a row and a call new since stand in together, or null where the call starts a row. @param {LaidRow} row @param {any} t */
+  const together = (row, t) => {
+    if (row.family) return fits(t, row.family) ? row.family : null;
+    const one = tools[/** @type {number} */ (at.get(row.ids[0]))];
+    const family = familyOf(t);
+    if (family && familyOf(one) === family && on(family) && !apart(one) && !apart(t)) return family;
+    return joinsWork(one, on, alone) && joinsWork(t, on, alone) ? "work" : null;
+  };
+  /** Each with the row it goes on from (`from`): a call drawn before takes its place in it. @type {(LaidRow & { from: LaidRow | null })[]} */
+  const rows = [];
+  for (const t of tools) {
+    const id = String(t.id);
+    const last = rows.at(-1);
+    const r = stood.get(id);
+    if (r) {
+      // It stays in the row it stood in, where it still fits there; one that must stand alone now parts the row.
+      const stays = !!r.family && fits(t, /** @type {string} */ (r.family));
+      if (stays && last?.from === r) last.ids.push(id);
+      else rows.push({ ids: [id], family: stays ? r.family : null, from: stays ? r : null });
+      continue;
+    }
+    const family = last ? together(last, t) : null;
+    if (last && family) {
+      last.ids.push(id);
+      last.family = family;
+    } else rows.push({ ids: [id], family: null, from: null });
+  }
+  const runs = rows
+    .filter((r) => r.ids.length > 1)
+    .map((r) => ({
+      start: /** @type {number} */ (at.get(r.ids[0])), length: r.ids.length, family: /** @type {string} */ (r.family),
+      // Part of a row that began with another call: the row it went on from, whose open state is its own (`roundRows`).
+      ...(r.from && r.from.ids[0] !== r.ids[0] ? { from: r.from.ids[0] } : {}),
+    }));
+  return { runs, rows: rows.map((r) => ({ ids: r.ids, family: r.ids.length > 1 ? r.family : null })) };
 }
 
 /**

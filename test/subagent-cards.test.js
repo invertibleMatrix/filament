@@ -437,10 +437,16 @@ describe("HarnessV4_Tasks U1: a sub-agent's card keeps its true state once its t
     const doc = stubDocument();
     try {
       /** @param {any} el */
-      const seen = (el) => [el.classList.contains("running"), el.querySelector(".tool-kind")?.textContent ?? null, el.querySelector(".tool-status")?.textContent ?? null];
+      const seen = (el) => {
+        // The line it shows: a running group's, once its call is named, is that call's own (harness.css `.tool-line`).
+        const line = el.classList.contains("is-naming") && !el.open ? el.querySelector(".tool-line.is-call") : el;
+        return [el.classList.contains("running"), line.querySelector(".tool-kind")?.textContent ?? null, line.querySelector(".tool-status")?.textContent ?? null];
+      };
       /** @param {any[]} evs */
       const rows = (evs) => roundRows(alignEvents(evs).byRound.get(1));
-      assert.deepEqual(rows(CUT).map(seen), [[false, "Read", null], [true, "Run", null], [true, "Agent", null]]);
+      // (changed with the owner's of 12-08: a running call joins the group it will stand in, the group reading as it,
+      // with how many more calls it holds, its start's time unknown here, so it is named at once — test/live-rows-steady.test.js)
+      assert.deepEqual(rows(CUT).map(seen), [[true, "Run", "+1"], [true, "Agent", null]]);
       const cut = rows(ENDED);
       assert.deepEqual(cut.map(seen), [[false, "Read", null], [false, "Run", "Cut off"], [false, "Agent", "Cut off"]], "nothing runs in a turn that ended, and the call it broke at is not folded into a group");
       assert.equal(cut[1].querySelector(".tool-status")?.getAttribute("title"), "Filament stopped while this call ran: its run ended without it, and its result was never recorded");

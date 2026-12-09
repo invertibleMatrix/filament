@@ -44,19 +44,22 @@ test("a call whose record holds keeps its row, its picture with it; one that cha
   try {
     const drawn = new Map();
     const first = roundRows(cellOf(events()), { drawn, runId: "run-1" });
-    assert.equal(first.length, 3, "the read, the two commands' group, the running command");
+    // (changed with the owner's of 12-08: the running command stood as a row of its own, then folded into the group
+    // as it ended, and the tail jumped a row; it is in the group as it runs — test/live-rows-steady.test.js)
+    assert.equal(first.length, 2, "the read, the commands' group with the running one in it");
+    assert.equal(first[1].querySelector(".tool-children")?.children.length, 3);
     const img = first[0].querySelector("img.tool-shot");
     assert.ok(img, "the read draws its picture");
     const again = roundRows(cellOf(events()), { drawn, runId: "run-1" });
-    assert.deepEqual(again.map((row, i) => row === first[i]), [true, true, true], "the same records: the same rows, the group too");
+    assert.deepEqual(again.map((row, i) => row === first[i]), [true, true], "the same records: the same rows, the group too");
     assert.equal(again[0].querySelector("img.tool-shot"), img, "the picture on the page stays: it neither loads nor takes its placeholder's shape again");
 
-    // The running command ends: its row is drawn again and joins the group, whose rows stay the ones on the page.
+    // The running command ends: its row is drawn again, and the group with it, in the rows on the page.
     mark(first[1]);
     const ended = roundRows(cellOf(events([{ type: "tool-end", id: "b3", ok: true, preview: "built", exitCode: 0, n: 9 }])), { drawn, runId: "run-1" });
     assert.equal(ended.length, 2);
     assert.equal(ended[0], first[0], "the read's row stays");
-    assert.deepEqual([ended[1], drawnSince(ended[1])], [first[1], true], "the group gained a row: drawn again, in the group that stood");
+    assert.deepEqual([ended[1], drawnSince(ended[1])], [first[1], true], "its call ended: drawn again, in the group that stood");
     assert.equal(ended[1].querySelector(".tool-children")?.children.length, 3);
   } finally {
     dom.restore();

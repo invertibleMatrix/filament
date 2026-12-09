@@ -3,8 +3,9 @@
 // visual — so a picture is never taken for part of the harness (VC-28) — with Save, Code and Copy (VS-D10), Save also
 // keeping it as an artifact (HarnessV4_Artifacts_Plan AFC-101); under it
 // the picture in its closed frame (VS-D3), "Drawing title…" while the agent writes it (VS-D11), and one line for what
-// failed in it, with Tell the agent (VS-D8). The frame never moves in the page once drawn: a frame moved draws again
-// from its start (the timeline keeps it in place, VC-41).
+// failed in it, with Tell the agent (VS-D8). The timeline moves it where it was drawn or under a closed fold (VC-41)
+// as itself where the page can (dom.js `moveIn`, `moveBefore`): a frame taken out and put back draws again from its
+// start, as it does where the page cannot.
 import { h, setHtml } from "../../lib/dom.js";
 import { api } from "../lib/api.js";
 import { ICONS } from "../lib/icons.js";

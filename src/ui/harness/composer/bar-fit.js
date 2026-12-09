@@ -5,10 +5,19 @@
 // next; while what it shows is wider than it, one pill more folds to its glyph, in that order, and as room comes back
 // they unfold, the last folded first. Nothing folds while it all fits. A folded pill keeps its name for a screen reader
 // and its tooltip whole (aqua.css says what each fold hides). Past the last fold, the widgets' part of the row gives
-// way (`is-squeezed`), so nothing covers Send.
+// way (`is-squeezed`), so nothing covers Send. The strip under the box folds the same way, with folds of its own
+// (`STRIP_FOLDS`).
 
 /** The folds, in the order they go: each a class on the row, `fold-<name>`. */
 export const FOLDS = Object.freeze(["mode", "usage", "context", "model", "effort"]);
+
+/**
+ * The strip's folds under the box (the owner's of 12-08: "the token, the cache and spend chips are not on the same
+ * line"): the line counts by the branch, which Changes says; the cache's time left, which its popover says; the
+ * branch's name, its chip keeping its glyph and its tooltip. The meters' figures and the status stay whole; past the
+ * last, the right group goes under the left (instruments.css says what each hides).
+ */
+export const STRIP_FOLDS = Object.freeze(["diff", "more", "place"]);
 
 /** The least time between two fits a folded row's changed words ask for. */
 export const AGAIN_MS = 400;
@@ -48,18 +57,20 @@ export function holds(bar) {
  * while a pill is folded, the words it hides move no size — Context's figure back down, a shorter model's name — so
  * the row's words changing fit it again, no more than once in `AGAIN_MS`: an unfold can wait, a reply's stream won't.
  * @param {any} bar  the row: its parts are the ones it holds now
- * @param {{ Observer?: any, Mutations?: any, frame?: (fn: () => void) => any, wait?: (fn: () => void, ms: number) => any }} [io]
+ * @param {{ Observer?: any, Mutations?: any, frame?: (fn: () => void) => any, wait?: (fn: () => void, ms: number) => any, folds?: readonly string[] }} [io]
  *   the ResizeObserver and MutationObserver to watch with, the frame and the timer to wait for: the page's by
- *   default; with no frame to wait for, a fit at once
+ *   default; with no frame to wait for, a fit at once. `folds`: the row's own, in their order (the typing row's,
+ *   `FOLDS`, by default)
  * @returns {{ fit: () => number, stop: () => void }}  `fit` folds it now and says how many folds it took
  */
 export function foldToFit(bar, io = {}) {
-  const set = (/** @type {number} */ n) => FOLDS.forEach((f, i) => bar.classList.toggle(`fold-${f}`, i < n));
+  const order = io.folds || FOLDS;
+  const set = (/** @type {number} */ n) => order.forEach((f, i) => bar.classList.toggle(`fold-${f}`, i < n));
   const fits = () => holds(bar);
   let folds = 0;
   const fit = () => {
     bar.classList.remove("is-squeezed");
-    const most = FOLDS.length;
+    const most = order.length;
     // Start from the current fold level so steady-state resizes/mutations check 1-2 layouts instead of all 7.
     let n;
     if (fits()) {

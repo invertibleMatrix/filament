@@ -25,7 +25,7 @@ import { createModelSelect, shownName } from "./model.js";
 import { createEffortControl, splitEffortLane, lastTuning } from "./effort.js";
 import { locate, tuningOf, planWrite, planReset, heldFlat, fitLevel, memberFor, familyName, prettyModel, levelWords } from "../lib/families.js";
 import { createAttachments } from "./attachments.js";
-import { foldToFit } from "./bar-fit.js";
+import { foldToFit, STRIP_FOLDS } from "./bar-fit.js";
 import { createQueue, queuedText, queuedFiles, queuedOverrules, queuedAnswer, queuedVia } from "./queue.js";
 import { createSlashPanel } from "./slash.js";
 import { createRichBox } from "./rich-box.js";
@@ -1321,6 +1321,7 @@ export function createComposer(host, cb) {
     queuePill,
     hintEl,
     metersSlot);
+  foldToFit(strip, { folds: STRIP_FOLDS });
   // What waits for the developer — the session's pause, a worker's question — stands over the box,
   // in whichever view shows (HarnessV3-Views V3); the app mounts the dock's decisions here.
   const asksSlot = h("div", { class: "composer-asks" });

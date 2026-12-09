@@ -19,7 +19,7 @@ import {
   ASK_MAX, FRAME_SCRIPT, HEIGHT_MAX, codeFence, failureLine, failureOf, failureWords, failuresShown, fileNameOf, frameDoc, frameHeight,
   framePolicy, htmlFile, libraryOf, linkOf, lookFrom, svgFile, writingWords,
 } from "../src/ui/harness/lib/visuals.js";
-import { alignEvents, cardBoxes, foldSplit, roundDrew } from "../src/ui/harness/lib/labels.js";
+import { alignEvents, cardBoxes, foldSplit, picturesApart, roundDrew } from "../src/ui/harness/lib/labels.js";
 import { roundRows } from "../src/ui/harness/conversation/tools/render.js";
 import { transcriptTurns } from "../src/ui/harness/conversation/history.js";
 import { WRITING_EVERY_MS, visualWriting, writingOf } from "../src/app/agent/visuals.js";
@@ -394,20 +394,20 @@ describe("where a visual stands in its turn (VC-41, VC-42)", () => {
   const answer = seg("answer");
   const names = (/** @type {any} */ split) => Object.fromEntries(Object.entries(split).map(([k, v]) => [k, Array.isArray(v) ? v.map((s) => s.name) : v?.name ?? null]));
 
-  test("it never folds, live or settled: one drawn before the answer stands between the work and it; one drawn after stays after it", () => {
+  // (the owner's of 12-08: drawn before the answer it stood between the work and the answer, so each time the agent
+  // spoke again it came down to its newest words; it now stands where it was drawn, test/picture-in-place.test.js)
+  test("it stands where it was drawn, live or settled: in the work before the answer, after it where drawn after; a closed fold never hides it", () => {
     for (const live of [true, false]) {
-      assert.deepEqual(names(foldSplit([cards, pic, answer, pic2, files], { live })), live
-        ? { lastText: "answer", earlier: [], lead: [], pictures: ["pic"], fold: ["cards"], after: ["pic2", "files"], closing: null }
-        : { lastText: "answer", earlier: [], lead: [], pictures: ["pic"], fold: ["cards"], after: ["pic2", "files"], closing: null }, live ? "live" : "settled");
-      assert.deepEqual(names(foldSplit([cards, pic, cards2], { live })).pictures, ["pic"], "more work after it folds above it; it does not move");
-      assert.deepEqual(names(foldSplit([words, pic, answer], { live })), { lastText: "answer", earlier: [], lead: ["words"], pictures: ["pic"], fold: [], after: [], closing: null }, "words alone stand above it, in the order said");
-      // The answer's words before a picture it drew stay where they were said: the picture ends them, so none moves.
-      assert.deepEqual(names(foldSplit([cards, words, pic, answer], { live })), { lastText: "answer", earlier: [], lead: [], pictures: ["pic"], fold: ["cards", "words"], after: [], closing: null }, "a picture between the words ends the answer's");
+      assert.deepEqual(names(foldSplit([cards, pic, answer, pic2, files], { live })), { lastText: "answer", earlier: [], lead: [], fold: ["cards", "pic"], after: ["pic2", "files"], closing: null }, live ? "live" : "settled");
+      assert.deepEqual(names(foldSplit([cards, pic, cards2], { live })).fold, ["cards", "pic", "cards2"], "more work after it follows it");
+      assert.deepEqual(names(foldSplit([words, pic, answer], { live })), { lastText: "answer", earlier: [], lead: ["words", "pic"], fold: [], after: [], closing: null }, "words and pictures alone stand above the answer, in the order said");
+      // The answer's words before a picture it drew stay where they were said: the picture ends them.
+      assert.deepEqual(names(foldSplit([cards, words, pic, answer], { live })), { lastText: "answer", earlier: [], lead: [], fold: ["cards", "words", "pic"], after: [], closing: null }, "a picture between the words ends the answer's");
     }
     const live = names(foldSplit([words, pic], { live: true }));
     assert.deepEqual([live.lastText, live.after], ["words", ["pic"]], "live, drawn after the newest words: under them");
     for (const segs of [[pic, cards, pic2], [cards, pic, words, cards2, pic2, answer], [think(), pic, think()]])
-      for (const live of [true, false]) assert.ok(!foldSplit(segs, { live }).fold.some((s) => s.kind === "visual"), "never in the fold");
+      for (const live of [true, false]) assert.ok(!picturesApart(foldSplit(segs, { live }).fold, false).inside.some((s) => s.kind === "visual"), "never in a closed fold");
   });
   function think() {
     return seg("think");

@@ -22,7 +22,7 @@ import { madeIn } from "../src/ui/harness/lib/subagents.js";
 import { PREF_DEFAULTS } from "../src/ui/harness/prefs.js";
 import { closedTabsOf, tabCanOpen } from "../src/ui/harness/panes/pane-data.js";
 import { isScreen, onScreen, parseRoute, routeFor } from "../src/ui/harness/lib/router.js";
-import { alignEvents, cardBoxes, foldSplit, roundDrew, websiteCardsFrom } from "../src/ui/harness/lib/labels.js";
+import { alignEvents, cardBoxes, foldSplit, picturesApart, roundDrew, websiteCardsFrom } from "../src/ui/harness/lib/labels.js";
 import { ASK_MAX, failureLine, failureWords } from "../src/ui/harness/lib/visuals.js";
 
 const read = (/** @type {string} */ p) => readFileSync(p, "utf8");
@@ -174,14 +174,17 @@ describe("where its card stands in the turn (AF-D34, AF-D38)", () => {
     assert.deepEqual(cardBoxes([text], made, [1, 2, 3], false), [[1, 2], [3]]);
   });
 
-  test("its card never folds with the work, live or settled: before the answer it stands between the work and the words; after them it stays after", () => {
+  // (the owner's of 12-08: it stood between the work and the answer, so it came down to the agent's newest words each
+  // time they folded; it now stands where it was made, test/picture-in-place.test.js)
+  test("its card stands where it was made, live or settled: before the answer in the work, out under it while the fold is closed; after the answer it stays after", () => {
     const seg = (/** @type {string} */ name, kind = "block") => (kind === "block" ? { kind, name, block: { type: "text", text: name } } : { kind, name });
-    const names = (/** @type {any} */ split) => Object.fromEntries(Object.entries(split).map(([k, v]) => [k, Array.isArray(v) ? v.map((s) => s.name) : v?.name ?? null]));
+    const names = (/** @type {any[]} */ list) => list.map((s) => s.name);
     const [cards, page, answer, page2] = [seg("cards", "cards"), seg("page", "artifact"), seg("answer"), seg("page2", "artifact")];
     for (const live of [true, false]) {
-      const split = names(foldSplit([cards, page, answer, page2], { live }));
-      assert.deepEqual([split.pictures, split.fold, split.lastText], [["page"], ["cards"], "answer"], String(live));
-      assert.ok(split.after.includes("page2"), String(live));
+      const split = foldSplit([cards, page, answer, page2], { live });
+      assert.deepEqual([names(split.fold), /** @type {any} */ (split.lastText)?.name], [["cards", "page"], "answer"], String(live));
+      assert.deepEqual(names(picturesApart(split.fold, false).out), ["page"], `${live}: never hidden by a closed fold`);
+      assert.ok(names(split.after).includes("page2"), String(live));
     }
   });
 

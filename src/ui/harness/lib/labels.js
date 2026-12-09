@@ -3363,16 +3363,19 @@ export const replyTextOf = (blocks, sep = "\n") =>
  * LD-D7: a question answered, a stop that quotes the developer) closes that reply: the words stand, whatever work the
  * fold holds, and the note stands under them. Settled, the note — the reply's last text, words before it or none — is
  * the turn's last word (`closing`): the page draws it under all the turn did, so an answered question sits right over
- * its answer (HarnessV3-Views V6-14). A visual the agent drew never folds, live or settled (HarnessV4_Visuals_Plan
- * VC-41, VC-42): its frame moved in the page would draw again from its start. One drawn before the last text stands
- * between the work and that text (`pictures`), in the order drawn; one drawn after it stays where it is, after it.
+ * its answer (HarnessV3-Views V6-14). A visual the agent drew, or a page it published, stands in the work where it was
+ * made, live or settled: as the agent goes on, the work and words after it follow it, and it never comes down to the
+ * newest words (the owner's of 12-08: the card "snaps back at the bottom" each time the words over it folded). The page
+ * takes it out of a fold that is closed (`picturesApart`), so no fold hides it (HarnessV4_Visuals_Plan VC-41, VC-42);
+ * words and pictures alone are no work, and stand above the last text in the order made. One drawn after the last text
+ * stays where it is, after it.
  * The answer is more than its last text where the fold holds work (`earlier`, answerBefore): the words right before it
  * with only thinking or the turn's own record-keeping between them (a plan ticked, the graph closed, a memory noted:
  * a box of `records`) stand with it, so a report an agent wrote before it ticked its plan and said its last line never
  * folds away as work (the owner's of 12-04).
  * @param {{ kind: string, block?: { type?: string, text?: string } }[]} segments
  * @param {{ live?: boolean, note?: { text?: string } | null }} [opts]
- * @returns {{ lastText: { kind: string, el?: any } | null, earlier: any[], lead: any[], pictures: any[], fold: any[], after: any[], closing: { kind: string, el?: any } | null }}
+ * @returns {{ lastText: { kind: string, el?: any } | null, earlier: any[], lead: any[], fold: any[], after: any[], closing: { kind: string, el?: any } | null }}
  */
 export function foldSplit(segments, { live = false, note = null } = {}) {
   const all = segments || [];
@@ -3390,16 +3393,25 @@ export function foldSplit(segments, { live = false, note = null } = {}) {
     const earlier = split.fold.length ? answerBefore(segs, at) : [];
     return { ...split, earlier, fold: earlier.length ? split.fold.filter((s) => !earlier.includes(s)) : split.fold };
   };
-  if (live) {
-    const before = at >= 0 ? segs.slice(0, at) : segs;
-    return { ...stand(before.filter((s) => !isPicture(s)), [...(closing ? [closing] : []), ...(at >= 0 ? segs.slice(at + 1) : [])]), pictures: before.filter(isPicture), closing: null };
-  }
+  if (live) return { ...stand(at >= 0 ? segs.slice(0, at) : segs, [...(closing ? [closing] : []), ...(at >= 0 ? segs.slice(at + 1) : [])]), closing: null };
   const rest = segs.filter((s) => s !== lastText);
   const later = new Set(at >= 0 ? segs.slice(at + 1) : []);
   // The website cards and the turn's files-changed summary (BUG-16) stay under the answer, never folded with the work;
   // so does a visual drawn after the answer's words.
   const outside = (/** @type {{ kind: string }} */ s) => s.kind === "web" || s.kind === "files" || (isPicture(s) && later.has(s));
-  return { ...stand(rest.filter((s) => !outside(s) && !isPicture(s)), rest.filter(outside)), pictures: rest.filter((s) => isPicture(s) && !later.has(s)), closing };
+  return { ...stand(rest.filter((s) => !outside(s)), rest.filter(outside)), closing };
+}
+
+/**
+ * A fold's segments as it stands (foldSplit, foldParts): open, all of them in the order they happened, each picture among
+ * the work around it; closed, its work alone, and its pictures out of it (`out`), in the order made, for the page to
+ * stand in view under the work: a visual the agent drew, or a page it published, never folds away (VC-41). Pure.
+ * @template {{ kind: string }} S
+ * @param {readonly S[]} segs @param {boolean} open
+ * @returns {{ inside: S[], out: S[] }}
+ */
+export function picturesApart(segs, open) {
+  return open ? { inside: [...segs], out: [] } : { inside: segs.filter((s) => !isPicture(s)), out: segs.filter(isPicture) };
 }
 
 /**
@@ -3480,7 +3492,9 @@ export const ownCompacted = (k) => !!k?.own && !k.result;
  * too after each box whose round read a message the person sent while it worked (`heard`): that part has no line of
  * its own (`line` null) — the page stands the message there, where the agent had it — and says its round and when
  * (`heard`). A turn of 1,125 rounds drew two messages read at rounds 50 and 100 right over its answer, after the work
- * of three hours and a report that came long after them (the owner's of 11-05). Pure.
+ * of three hours and a report that came long after them (the owner's of 11-05). A picture a box's round made (its
+ * `round`, right after the box, placeCards) stands with that box wherever the box goes — in the work before a message
+ * it read, beside a reply, above the fold —, never alone in a fold of its own. Pure.
  * @template {{ kind: string }} S
  * @param {readonly S[] | null | undefined} segments  the fold's, in order (foldSplit)
  * @param {Map<S, number> | null} [replies]  each reply's text segment, with its round (wokeReplies)
@@ -3496,21 +3510,39 @@ export function foldParts(segments, replies = null, heard = null) {
   const after = [];
   /** A reply just placed, whose round's own box joins it where it comes next. @type {{ round: number, into: S[] } | null} */
   let open = null;
+  /** The box placed last, where it went and the round that ends it: the pictures that round made join it. @type {{ into: S[], round: number } | null} */
+  let placed = null;
+  /** The split after a box whose round read a message, made once the pictures that round made stand with it. @type {{ line: null, round: number, heard: number, segs: S[] } | null} */
+  let read = null;
   for (const s of segments || []) {
     const box = /** @type {any} */ (s);
+    if (placed && isPicture(s) && Number(box.round) === placed.round) {
+      placed.into.push(s);
+      continue;
+    }
+    placed = null;
+    if (read) {
+      after.push(read);
+      read = null;
+    }
     if (open && s.kind === "cards" && box.round === open.round && (box.last ?? box.round) === open.round) {
       open.into.push(s);
+      placed = { into: open.into, round: open.round };
       open = null;
       continue;
     }
     open = null;
     const r = replies?.get(s);
     if (s.kind !== "compacted" && r == null) {
-      (after.at(-1)?.segs || head).push(s);
-      // A round that read a message ends its box (cardBoxes): the box's last.
-      const read = s.kind === "cards" ? Number(box.last ?? box.round) : NaN;
-      const at = heard?.get(read);
-      if (at != null) after.push({ line: null, round: read, heard: at, segs: [] });
+      const into = after.at(-1)?.segs || head;
+      into.push(s);
+      if (s.kind === "cards") {
+        // A round that read a message ends its box (cardBoxes): the box's last.
+        const round = Number(box.last ?? box.round);
+        placed = { into, round };
+        const at = heard?.get(round);
+        if (at != null) read = { line: null, round, heard: at, segs: [] };
+      }
     } else if (!head.length && !after.length) {
       before.push(s);
       if (r != null) open = { round: r, into: before };
@@ -3522,6 +3554,7 @@ export function foldParts(segments, replies = null, heard = null) {
       open = { round: r, into: beside };
     }
   }
+  if (read) after.push(read);
   return { before, head, after };
 }
 
@@ -3603,7 +3636,7 @@ export function partWords(ms, stopped = false) {
 }
 
 /** A visual the agent drew, or a page it published, among a turn's segments. @param {{ kind: string }} s */
-const isPicture = (s) => s.kind === "visual" || s.kind === "artifact";
+export const isPicture = (s) => s.kind === "visual" || s.kind === "artifact";
 
 /**
  * A settled turn's cards of the saved agents its main agent asked (`asked` segments, HarnessV4_Tasks E15 step 3) apart
@@ -3624,11 +3657,11 @@ function isTextSegment(s) {
 }
 
 /**
- * The split as it stands: a fold of words alone becomes the lead, standing above the last text.
+ * The split as it stands: a fold of words alone, or words and pictures, becomes the lead, standing above the last text.
  * @param {any} lastText @param {any[]} fold @param {any[]} after
  */
 function wordsStand(lastText, fold, after) {
-  const words = fold.every(isTextSegment);
+  const words = fold.every((s) => isTextSegment(s) || isPicture(s));
   return { lastText, lead: words ? fold : [], fold: words ? [] : fold, after };
 }
 

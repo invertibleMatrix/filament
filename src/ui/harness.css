@@ -2107,6 +2107,11 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
   animation: gradient-flow 4s steps(60) infinite;
 }
 .tool-primary { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A group whose call runs (render.js runningGroupRow): its sentence, or, folded and once the call has run a moment, the
+   call's own line; each line's parts stand in the row as its own would. */
+.tool-line { display: contents; }
+.tool-row.is-naming:not([open]) > summary > .tool-line.is-sentence,
+.tool-row:is(:not(.is-naming), [open]) > summary > .tool-line.is-call { display: none; }
 /* The live fold's state shimmers as a running call's verb does (AC1-6). */
 .work-state.gradient {
   background: linear-gradient(90deg, var(--animated-gradient-text-soft) 0%, var(--animated-gradient-text-soft) 34%, var(--animated-gradient-text-strong) 50%, var(--animated-gradient-text-soft) 66%, var(--animated-gradient-text-soft) 100%);

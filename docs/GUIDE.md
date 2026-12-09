@@ -6151,7 +6151,14 @@ but its screenshots are files in the temp folder, outside the project, which the
   either.
   Calls of one kind in a row fold
   into one row (Explore, Changes, Terminal), and so do calls of mixed kinds, in words: "Read 3 files and ran 2
-  commands". Each turn's footer has Copy, Fork, Retry, Details (the turn's numbers, what Filament did, Explain this
+  commands". A call joins its row as it starts, and the rows you watch only grow: a call that joins never reshuffles
+  the rows above it, and the turn's end lays none of them out anew. Once the call has run a moment, the folded row
+  reads as that call's own (its seconds, Run in background) with how many more calls it holds, "+2"; a quick call
+  never swaps the row's words, and opened, the row keeps saying what they all did over each call. Once it ends the row
+  says what they all did, so no row folds away under you as a call ends. A call that ends showing pictures steps out
+  of its row, and the calls after it stay in view, open where you had the row open. A command whose card you opened in
+  its row stays in that row; one you opened as it ran on its own stands on its own. Open the chat again and its
+  finished turns' rows fall by kind, as above. Each turn's footer has Copy, Fork, Retry, Details (the turn's numbers, what Filament did, Explain this
   request) and, where the turn did work, Collapse: it folds the turn's work away from its foot (Expand once folded),
   the footer staying where it stood on the screen, with no climb to its *Worked for* line; and at its far end a
   **Reviewed** chip where a watcher read the turn (Watchers). A turn Filament began
@@ -6607,6 +6614,14 @@ SDK takes them as tools of its own. They are offered only in a harness chat that
 picture has a turn to be kept on; an outside client is not offered them, since nothing there would show it. The
 **Visuals** switch on the Start board's Tools card turns both off for a task. For a diagram alone, a
 ```` ```mermaid ```` block in the answer costs less: the chat draws it by itself, offline.
+
+**Where it stands.** A picture stands in the turn where the agent drew it: the work and the words that come after it
+follow it, so it moves up the page as the turn goes on, while the turn runs and after it ends. While the fold over
+that work is open, it keeps its place there; once the fold is closed (by you, by the turn's **Collapse**, or as your
+next message starts a turn), it stands under the fold, above the answer, so a closed fold never hides it, and opened
+again it goes back to its place. In the desktop app, and in a browser that can move a frame as itself, its drawing
+never starts over as it moves; a browser that cannot draws it again. A drawing made after the answer's last words
+stays after them. An artifact's card in the chat stands the same way.
 
 The picture runs in a closed frame. It cannot reach Filament, the page around it, your files or the internet, except
 to load a library or a font from six hosts: cdnjs.cloudflare.com, cdn.jsdelivr.net, unpkg.com, esm.sh,
@@ -8474,7 +8489,10 @@ The gauges say what they are: *Context 6% 11K* in the typing row, *Cache 80% war
 Cache keeps its figure alone, its name in its tooltip. The typing row holds on one line, its chips never run into one
 another: short of room, they fold to their glyphs one by one — the permission first, then the plan's usage,
 Context (its ring), the model, the effort — and unfold the last folded first as room comes back; a folded chip's
-tooltip says it whole. Cache counts down where something says how long the
+tooltip says it whole. The strip under the box holds one line the same way: short of room, the line counts by the
+branch go first, then Cache's *warm 4 min*, then the branch's name (its chip keeps its glyph, its tooltip the name);
+Speed's, Cache's and Spend's figures stay whole, and only past the last does the right side go under the left.
+Cache counts down where something says how long the
 provider keeps the cache: a coding agent's own calls, or the lifetime chosen on its card. A coding agent's request
 that said none — one an earlier Filament recorded, an agent that reports none — has no countdown, and the pill shows
 its share alone; once that request is an hour old, the longest any provider keeps a cache, the pill dims to *gone
