@@ -39,6 +39,13 @@ test("forced tool_choice is rewritten to auto only on models that reject it", ()
   assert.equal(b.body.tool_choice.type, "tool");
   const c = shapeOpenAI({ body: { model: "claude-fable-5-1", messages: [], tool_choice: "required" }, rules, requested: parseModelSuffix("claude-fable-5-1", rules) });
   assert.equal(c.body.tool_choice, "auto");
+  // (fails before: yes — the harness article audit of 12-10: only Fable and Mythos 5.1 were named, so a forced tool
+  // reached Opus 5.5, Sonnet 5.5 and the 5.2 models and came back 400)
+  const forced = (/** @type {string} */ model) => shapeAnthropic({ body: { model, max_tokens: 10, messages: [], tool_choice: { type: "tool", name: "x" } }, rules, requested: parseModelSuffix(model, rules) }).body.tool_choice.type;
+  for (const m of ["claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2", "claude-mythos-5.2", "claude-mythos-5-1"]) assert.equal(forced(m), "auto", m);
+  for (const m of ["claude-sonnet-5", "claude-opus-4-8", "claude-haiku-5-5"]) assert.equal(forced(m), "tool", `${m} takes a forced tool`);
+  const d = shapeOpenAI({ body: { model: "claude-opus-5-5", messages: [], tool_choice: "required" }, rules, requested: parseModelSuffix("claude-opus-5-5", rules) });
+  assert.equal(d.body.tool_choice, "auto", "an OpenAI client's required, too");
 });
 
 let fake, app, shimPort, dataDir, modelsDown = false;

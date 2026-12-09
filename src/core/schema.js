@@ -42,6 +42,7 @@ export const FAMILIES = {
   fastMode: "claude-(opus-5([-.]5)?|fable-5[-.]2|mythos-5[-.]2)$",
   longWindow: "claude-(opus-4[-.]?[78]|opus-5|sonnet-5|fable-5[-.]1)",
   effortInPlace: "claude-(opus-5[-.]5|sonnet-5[-.]5|fable-5[-.]2)",
+  noForcedTool: "claude-((fable|mythos)-5[-.][12]|(opus|sonnet)-5[-.]5)",
 };
 
 // ---------------------------------------------------------------------------------------------------
@@ -407,12 +408,12 @@ export const RULES = group(
         "enum",
         "auto",
         "What to do with a forced `tool_choice` (`any` or a specific tool) on models that reject it.",
-        'Claude Fable 5.1 and Mythos 5.1 return 400 for forced tool choice. `auto` rewrites it to `{type:"auto"}` (the model still almost always calls the tool; add an instruction in the prompt if it must). `pass` forwards it unchanged.',
+        'Claude Fable and Mythos 5.1 and 5.2, Opus 5.5 and Sonnet 5.5 return 400 for forced tool choice. `auto` rewrites it to `{type:"auto"}` (the model still almost always calls the tool; add an instruction in the prompt if it must). `pass` forwards it unchanged.',
         { options: ["auto", "pass"] },
       ),
       forcedToolChoiceModels: p(
         "regex",
-        "claude-(fable|mythos)-5-1",
+        FAMILIES.noForcedTool,
         "Models that reject forced tool choice.",
         "Only these are rewritten.",
       ),
