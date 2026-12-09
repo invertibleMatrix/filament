@@ -7,7 +7,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { runningOn, endedOn, keptPageTurns } from "../src/ui/harness/conversation/history.js";
+import { runningOn, endedOn, keptPageTurns, mergedTurns } from "../src/ui/harness/conversation/history.js";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 
 // (fails before: yes — the review of 3f163c5b2: the server kept nothing of the page's send, so a send whose reply's head
@@ -64,6 +64,39 @@ test("runningOn: the session's running turn when it is this send's — this wind
   assert.equal(runningOn({ live: null }, page, turn), null, "no turn runs: it ended, or never started");
   assert.equal(runningOn(null, page, turn), null, "the session could not be read");
   assert.equal(runningOn({ live }, [...page, { n: 4 }], turn), null, "not the newest turn on the page");
+});
+
+// (fails before: yes — the owner's of 12-09: "it seem to have lost all that turn and rounds in between those turn and
+// re-sends the last message". The row a Retry went on in holds both tries; the page kept its newest try in the row's
+// place, the Retry's half alone, and let the failed try go)
+test("a Retry the session went on with in its failed try's row: while it runs the try stands above it; once it ended, the server's row replaces both", () => {
+  const row = () => ({ n: 3, requestIds: ["r1", "r2"], sends: ["s1", "s2"], boundaries: [], boundariesAfter: [] });
+  const tried = () => ({ n: 3, status: "error", requestId: "r1", sendId: "s1", wentOn: true, boundaries: [], boundariesAfter: [] });
+  /** @param {any} from @param {string} status */
+  const retry = (from, status) => ({ n: 3, status, requestId: "r2", sendId: "s2", goesOn: { from, went: true }, boundaries: [], boundariesAfter: [] });
+  const earlier = { n: 2, past: true, boundaries: [], boundariesAfter: [] };
+  const second = () => ({ n: 2, boundaries: [], boundariesAfter: [] });
+  // Running: the try stands for the row, drawn above the Retry's work; the server's copy is not drawn beside them.
+  let failed = tried();
+  let again = retry(failed, "streaming");
+  assert.deepEqual(keptPageTurns([earlier, failed, again], [second(), row()]), [failed, again]);
+  const named = (/** @type {any} */ t) => (t === failed ? "try" : t === again ? "retry" : "server");
+  assert.deepEqual(mergedTurns([earlier, failed, again], [second(), row()]).map(named), ["server", "try", "retry"]);
+  // Ended (done, or failed again): the server's row, whole, in place of both.
+  for (const status of ["done", "error"]) {
+    failed = tried();
+    again = retry(failed, status);
+    const server = row();
+    assert.deepEqual(keptPageTurns([earlier, failed, again], [second(), server]), [], status);
+    assert.equal(mergedTurns([earlier, failed, again], [second(), server]).at(-1), server, status);
+  }
+  // Its connection dropped and the page followed the turn as the server's (past): the try gives way to the server's row.
+  failed = tried();
+  assert.deepEqual(keptPageTurns([earlier, failed, { ...retry(failed, "streaming"), past: true }], [second(), row()]), []);
+  // A Retry that went as its message again is a turn of its own, after the try: both stay.
+  const alone = { n: 3, status: "error", requestId: "r1", sendId: "s1", boundaries: [], boundariesAfter: [] };
+  const sentAgain = { n: 4, status: "done", requestId: "r2", sendId: "s2", goesOn: { from: alone, went: false }, boundaries: [], boundariesAfter: [] };
+  assert.deepEqual(keptPageTurns([alone, sentAgain], [{ n: 3, requestIds: ["r1"] }, { n: 4, requestIds: ["r2"] }]), [alone, sentAgain]);
 });
 
 test("a dropped send whose turn ended meanwhile gives way to the server's copy; one the server never took stays", () => {

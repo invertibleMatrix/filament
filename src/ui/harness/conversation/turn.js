@@ -10,7 +10,7 @@ import { cacheSaid } from "../../lib/cache-facts.js";
 import { mdChat } from "../lib/md-stream.js";
 import { ICONS } from "../lib/icons.js";
 import { menu } from "../lib/ui.js";
-import { foldWords, messageTimeLabel, referenceChips, stopReasonText, factsLine, footerFacts, FACT_LABELS, turnPhaseWords, skipWaitWords, liveWords, placeName, RESUMED_WORDS, UNANSWERED_WORDS, movedOnWords, goalRoundWords, wokeWords, IDLE_TOLD, SYNCED_WORDS, TEAM_RESULT_WORDS, WATCHED_WORDS, GUIDED_WORDS, GUIDE_SUB_WORDS, reviewedWords, steerFromWords, BRIEF_WORDS, BRIEF_TIP, FLOW_END_WORDS, FLOW_DRIVE_WORDS, FLOW_ON_WORDS, FLOW_BACK_WORDS, outsideGitWords } from "../lib/labels.js";
+import { foldWords, messageTimeLabel, referenceChips, stopReasonText, factsLine, footerFacts, FACT_LABELS, turnPhaseWords, skipWaitWords, liveWords, placeName, RESUMED_WORDS, GONE_ON_WORDS, GONE_ON_TIP, UNANSWERED_WORDS, movedOnWords, goalRoundWords, wokeWords, IDLE_TOLD, SYNCED_WORDS, TEAM_RESULT_WORDS, WATCHED_WORDS, GUIDED_WORDS, GUIDE_SUB_WORDS, reviewedWords, steerFromWords, BRIEF_WORDS, BRIEF_TIP, FLOW_END_WORDS, FLOW_DRIVE_WORDS, FLOW_ON_WORDS, FLOW_BACK_WORDS, outsideGitWords } from "../lib/labels.js";
 import { PLAN_DEPTH_CHOICES, planReadyWords } from "../lib/plan-ask.js";
 import { cardEl } from "./cards.js";
 import { engineTag } from "./past-teams.js";
@@ -469,6 +469,13 @@ export function resumedRow() {
   return h("div", { class: "own-turn" },
     h("div", { class: "boundary-row is-own", title: "Filament restarted while the turn above ran; at its start it told the agent so and asked it to go on — no message from you began this turn" },
       h("span", { class: "boundary-label" }, h("span", { class: "boundary-ic", html: ICONS.rotateCcw }), RESUMED_WORDS)));
+}
+
+/** What heads a Retry that went on in its failed turn's row (timeline.js `goesOnSaid`): no message, the work above going on. */
+export function goneOnRow() {
+  return h("div", { class: "own-turn" },
+    h("div", { class: "boundary-row is-own", title: GONE_ON_TIP },
+      h("span", { class: "boundary-label" }, h("span", { class: "boundary-ic", html: ICONS.rotateCcw }), GONE_ON_WORDS)));
 }
 
 /**

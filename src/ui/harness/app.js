@@ -8329,6 +8329,11 @@ async function sendMessage(text, attachments, modifier, { allow = null, card = n
   // Where the send goes nowhere (a turn of the harness's own, a client's chat), the row comes back with its message: a
   // waiting row's own send is armed on its row again (`armWaiting`), any other row stands again as it was.
   const gaveWay = unasked && !goes ? replaces : null;
+  // A Retry of the chat's newest turn, failed in Filament's own loop (`continues`): the session may go on in that turn's
+  // row, where its message is not sent again, and its reply's head says whether it did (`goesOn`, timeline.js
+  // `goesOnSaid`). A coding agent's turn, or one that is not the newest, never goes on in its row.
+  const failedRow = Number.isInteger(continues) ? turnNumbered(chat.turns, continues) : null;
+  const goesOnFrom = failedRow?.status === "error" && newestOnRecord(chat.turns) === failedRow && !coderNameOf(chat) ? failedRow : null;
 
   const content = [];
   for (const a of attachments) content.push(attachmentBlock(a));
@@ -8374,6 +8379,8 @@ async function sendMessage(text, attachments, modifier, { allow = null, card = n
     ...(unasked ? { again: againMark(replaces) } : {}),
     // The failed turn it goes on from: a card that stops it keeps it, and the card's answer sends it again so (`sendAgain`).
     ...(Number.isInteger(continues) ? { continues } : {}),
+    // …and whether it went on in that turn's row, unsaid until its reply's head (`goesOnSaid`).
+    ...(goesOnFrom ? { goesOn: { from: goesOnFrom, went: null } } : {}),
   };
   // The next message goes out: a compaction before it answers this turn now, and can no longer be undone.
   for (const t of chat.turns)
@@ -8593,6 +8600,17 @@ async function sendMessage(text, attachments, modifier, { allow = null, card = n
         // The number the session gave the turn, where another tab's turn took the one this send guessed: the turn takes
         // it, and its end reads the turns the page does not hold.
         if (renumbered(chat.turns, turn, marks.turn)) chat.hydrateAfterSend = true;
+        // A Retry the session went on with in its failed turn's row (taken: an error's head says nothing went on): drawn
+        // as that row's work going on, the turn's number the row's, and its end reads the row whole, the try's work and
+        // its own under the message (history.js `pageCopies`); or as its message again.
+        if (turn.goesOn) {
+          const went = marks.status === 200 && marks.goesOn === turn.goesOn.from.n;
+          if (went) {
+            renumbered(chat.turns, turn, marks.goesOn);
+            chat.hydrateAfterSend = true;
+          }
+          transcript.goesOnSaid(turn, went);
+        }
         // The turn was taken: the session records the overrule with it, and the cards say so now.
         if (marks.status === 200) noteOverruled(chat, overrules, text);
         // Whom its words named with an `@` for the main agent to use (HarnessV4_OneAgent_Plan OA2): its row says so now.

@@ -30,7 +30,7 @@ import { nextFrame } from "../lib/weak-frame.js";
 import { createStreamPace } from "../lib/stream-pace.js";
 import { ICONS } from "../lib/icons.js";
 import { copyText } from "../lib/clipboard.js";
-import { userRow, ownRow, resumedRow, unansweredRow, movedOnRow, goalRoundRow, wokeRow, syncRow, teamResultRow, watchedRow, guidedRow, guideCard, reviewedChip, flowSaidRow, briefRow, deliveredEl, unusedEl, flowOfferEl, planOfferEl, planReadyEl, useEl, flowEl, parallelEl, planEl, markNamed, workFold, afterFold, tallyBetween, footerEl, foldActLook, treeCard, TREE_ROWS, outsideLine, shimNote, commandAnswer } from "./turn.js";
+import { userRow, ownRow, resumedRow, goneOnRow, unansweredRow, movedOnRow, goalRoundRow, wokeRow, syncRow, teamResultRow, watchedRow, guidedRow, guideCard, reviewedChip, flowSaidRow, briefRow, deliveredEl, unusedEl, flowOfferEl, planOfferEl, planReadyEl, useEl, flowEl, parallelEl, planEl, markNamed, workFold, afterFold, tallyBetween, footerEl, foldActLook, treeCard, TREE_ROWS, outsideLine, shimNote, commandAnswer } from "./turn.js";
 import { takeWork, heldWords, endedCompactions, composedCompactions, isOwnDuring, ownRowOf, unsent, newestOnRecord, turnNumbered, cardStands } from "./history.js";
 import { overruleMark } from "../composer/overrule-line.js";
 import { compactingRow } from "./compacting.js";
@@ -89,7 +89,7 @@ const LIVE = new Set(["streaming", "paused"]);
  * (`finish`). A turn of the page's own moves on them after it is drawn — numbered as it ends, sent from its waiting
  * row — and its row is then drawn anew. Each is compared as it is. @param {any} turn
  */
-const rowMadeOf = (turn) => [turn.n, turn.engine, unsent(turn), turn.past, turn.history, turn.userText, turn.userContent, turn.own, turn.resumed, turn.by, turn.goalRound, turn.woke, turn.synced, turn.teamResult, turn.flowSaid, turn.brief, turn.watched, turn.guided];
+const rowMadeOf = (turn) => [turn.n, turn.engine, unsent(turn), turn.past, turn.history, turn.userText, turn.userContent, turn.own, turn.resumed, turn.by, turn.goalRound, turn.woke, turn.synced, turn.teamResult, turn.flowSaid, turn.brief, turn.watched, turn.guided, turn.goesOn?.went];
 /** @param {any} turn */
 const foldMadeOf = (turn) => [turn.status, turn.stopped, turn.startedAt, turn.endedAt];
 /** @param {any[]} a @param {any[]} b */
@@ -1934,19 +1934,38 @@ export function createTimeline(host, cb) {
     }
   }
 
+  /**
+   * What heads a turn: the person's message, or what began it in its place. A turn its coding agent began by itself
+   * (HarnessV3-ACP AC3-9) has no message: its row says what began it. So does the one Filament sent to go on with a turn
+   * a restart cut off (HarnessV3-TaskGraph-v2 TG2-D83), and the one it started where the chat moved while the turn above
+   * ran (the owner's of 12-05). A Retry that names its failed turn (`goesOn`, app.js `sendMessage`) has nothing at its
+   * head until the session says where it went (`goesOnSaid`): on in that turn's row, its work going on under it, or as
+   * its message again.
+   * @param {any} turn
+   */
+  function userElOf(turn) {
+    // An earlier turn of a session (turn.history) is a real turn, read-only; a bare past card is not.
+    if (turn.past && !turn.history) return h("div");
+    if (turn.goesOn && turn.goesOn.went !== false) return turn.goesOn.went ? goneOnRow() : h("div", { class: "u-awaits" });
+    return turn.own ? ownRow(turn) : turn.resumed ? resumedRow() : turn.by === "unanswered" ? unansweredRow(turn) : turn.by === "switch" ? movedOnRow(turn) : turn.goalRound ? goalRoundRow(turn) : turn.woke ? wokeRow(turn) : turn.synced ? syncRow(turn) : turn.teamResult ? teamResultRow(turn) : turn.flowSaid ? flowSaidRow(turn) : turn.brief ? briefRow(turn, { onCopy: (e) => void copyText(turn.brief?.text || "", { what: "the brief", el: /** @type {Element} */ (e.currentTarget) }), foot: cb.briefFoot?.() ?? null }) : turn.watched ? watchedRow(turn) : turn.guided ? guidedRow(turn) : userRow(turn, {
+      onCopy: (e) => void copyText(turn.userText || "", { what: "your message", el: /** @type {Element} */ (e.currentTarget) }),
+      // A message on no record (a waiting row's) has nothing to rewind: it sends itself, or is cancelled.
+      onRewind: unsent(turn) ? undefined : () => cb.onRewind?.(chat, turn),
+    });
+  }
+
+  /**
+   * A failed turn whose Retry went on in its row (`goesOnSaid`): its work goes on under the Retry's head, so its banner
+   * and its footer stand down, Retry among them, until the turn's end reads the row whole again.
+   * @param {any} turn
+   */
+  const wentOn = (turn) => turn.wentOn === true;
+
   function ensureView(turn) {
     if (!view.has(turn)) {
       turn.startedAt ||= Date.now();
-      // An earlier turn of a session (turn.history) is a real turn, read-only; a bare past card is not.
       const card = turn.past && !turn.history;
-      // A turn its coding agent began by itself (HarnessV3-ACP AC3-9) has no message: its row says what began it. So
-      // does the one Filament sent to go on with a turn a restart cut off (HarnessV3-TaskGraph-v2 TG2-D83), and the one
-      // it started where the chat moved while the turn above ran (the owner's of 12-05).
-      const userEl = card ? h("div") : turn.own ? ownRow(turn) : turn.resumed ? resumedRow() : turn.by === "unanswered" ? unansweredRow(turn) : turn.by === "switch" ? movedOnRow(turn) : turn.goalRound ? goalRoundRow(turn) : turn.woke ? wokeRow(turn) : turn.synced ? syncRow(turn) : turn.teamResult ? teamResultRow(turn) : turn.flowSaid ? flowSaidRow(turn) : turn.brief ? briefRow(turn, { onCopy: (e) => void copyText(turn.brief?.text || "", { what: "the brief", el: /** @type {Element} */ (e.currentTarget) }), foot: cb.briefFoot?.() ?? null }) : turn.watched ? watchedRow(turn) : turn.guided ? guidedRow(turn) : userRow(turn, {
-        onCopy: (e) => void copyText(turn.userText || "", { what: "your message", el: /** @type {Element} */ (e.currentTarget) }),
-        // A message on no record (a waiting row's) has nothing to rewind: it sends itself, or is cancelled.
-        onRewind: unsent(turn) ? undefined : () => cb.onRewind?.(chat, turn),
-      });
+      const userEl = userElOf(turn);
       const a = h("div", { class: "a" });
       const final = h("div", { class: "a-final" });
       const steerBox = h("div", { class: "steers" });
@@ -2308,7 +2327,7 @@ export function createTimeline(host, cb) {
       v.offer = offerOf(c, turn);
       /** @type {string | false} */
       let asked = false;
-      if (turn.status === "error" && turn.error) {
+      if (turn.status === "error" && turn.error && !wentOn(turn)) {
         const w = bannerWords(turn, turn.errorDetail || "");
         const ask = askOf(turn.reply?.errorBody, turn.facts);
         asked = flagOf(turn, ask);
@@ -2320,7 +2339,7 @@ export function createTimeline(host, cb) {
               ? askShim(c, turn, ask, w.message, dismiss)
               : errorBanner(w.message, { detail: w.detail, failure: w.failure, onRetry: retryOf(c, turn), onSignIn: signInOf(turn), onDismiss: dismiss, kept: (keptOf(turn).banner ??= {}) });
       }
-      v.foot = footerEl(turn, footActs(c, turn, texts), asked);
+      v.foot = wentOn(turn) ? null : footerEl(turn, footActs(c, turn, texts), asked);
       if (turn.status !== "error") whenNear(v.root, () => attachTree(turn, c.chainId || turn.rec?.memory?.chain, turn.n ?? turn.rec?.memory?.turn));
     } else if (turn.status === "waiting") {
       // A message that waits for the chat (app.js `armWaiting`): its footer is its line, Cancel and Stop it and go first,
@@ -3028,6 +3047,31 @@ export function createTimeline(host, cb) {
       placeChildren(v.after, keptBoundaries((v.keptAfter ||= new Map()), after, false, made));
     },
 
+    /**
+     * The session's word on a Retry that names its failed turn (`goesOn`, app.js `sendMessage`), once: it went on in that
+     * turn's row (`went`), its head the row's work going on and the row's banner and footer standing down (`wentOn`), or
+     * it went as its message again, its head that message.
+     * @param {any} turn @param {boolean} went
+     */
+    goesOnSaid(turn, went) {
+      if (!turn.goesOn || turn.goesOn.went != null) return;
+      turn.goesOn.went = went;
+      const from = turn.goesOn.from;
+      if (went) from.wentOn = true;
+      const v = owned(turn) ? view.get(turn) : null;
+      if (v) {
+        const head = userElOf(turn);
+        v.userEl.replaceWith(head);
+        v.userEl = head;
+      }
+      const f = went && owned(from) ? view.get(from) : null;
+      if (f) {
+        f.shim = null;
+        f.foot = null;
+        layout(from, f, { follow: false });
+      }
+    },
+
     /** What rode ahead of the turn's message, said under it once the turn's head counts it (HarnessV3-Readiness
      *  RD1 c), whom it named with an `@` for the main agent to use (HarnessV4_OneAgent_Plan OA2), and a /flow's mark
      *  (OA3): each mark is swapped in place, in the row's order, so the bubble keeps whatever the developer did to it. */
@@ -3526,6 +3570,9 @@ export function createTimeline(host, cb) {
       const turn = live.turn;
       // The words the pace held back are drawn as the stream drew them, before the end reads what is drawn.
       live.pace?.flush();
+      // A Retry the session never said a word of (its send failed before its head came) went nowhere in a row: it stands
+      // as its message.
+      if (turn.goesOn && turn.goesOn.went == null) api_.goesOnSaid(turn, false);
       turn.status = status;
       turn.endedAt = Date.now();
       if (chat === live.chat) paintLive();

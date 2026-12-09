@@ -4290,6 +4290,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // A rewind's line rode with it: the page says word of your rewind at once. So does a goal's halt's.
       if (rewindNotes.length) res.setHeader("x-filament-rewind-note", "1");
       if (goalNotes.length) res.setHeader("x-filament-goal-halt", "1");
+      // A Retry that goes on in its failed turn's row (`goingOn`): the page draws it as that row's work going on, never as
+      // its message sent again.
+      if (goingOn) res.setHeader("x-filament-goes-on", String(newest.n));
       // A mode the turn names is fixed for its request; with none, the loop reads the session's at each call, so a
       // switch reaches a running turn and a resumed one (HarnessV3-AtHome AH-F1). `modeSwitch`: this message is the
       // permission switch answering a waiting call — said by a house header a client cannot send.

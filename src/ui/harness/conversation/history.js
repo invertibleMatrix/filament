@@ -134,7 +134,10 @@ function replyBlocks(work, final) {
  * The turns this page sent that a hydrate keeps as drawn: a turn on screen with its live blocks is the same turn as
  * the server's copy — except one whose reply the page gave up (`fromTranscript`, F3 decision 14: the run ended while
  * the reply stayed silent), which the server's copy replaces when the server has it, and an earlier try of a turn a
- * later one went on in (a Retry of a turn that failed), which that turn stands for.
+ * later one went on in (a Retry of a turn that failed), which that turn stands for. A Retry the session went on with in
+ * its failed try's row (`goesOn`, timeline.js `goesOnSaid`) holds the row's second half alone: while it runs, the try
+ * stands drawn above it for the row; once it has ended, the server's row replaces both, the try's work and the
+ * Retry's in one turn under its message.
  * @param {any[]} pageTurns  the chat's turns as drawn @param {any[]} serverTurns  `transcriptTurns` of the transcript
  */
 export function keptPageTurns(pageTurns, serverTurns) {
@@ -147,9 +150,16 @@ export function keptPageTurns(pageTurns, serverTurns) {
  * @param {any[]} pageTurns @param {any[]} serverTurns
  */
 function pageCopies(pageTurns, serverTurns) {
-  const { served, tried } = servedAs(pageTurns.filter((t) => !t.past && !unsent(t)), serverTurns);
-  return { kept: pageTurns.filter((t) => !t.past && !tried.has(t) && !(t.fromTranscript && served.has(t))), served };
+  // The tries a went-on Retry still runs in: each stands for its row while it does.
+  const goingOn = new Set(pageTurns.filter((t) => wentOnRuns(t) && !t.past).map((t) => t.goesOn.from));
+  const { served, tried } = servedAs(pageTurns.filter((t) => !t.past && !unsent(t) && !wentOnRuns(t)), serverTurns);
+  /** The server's row is the turn whole: the page's copy holds a part of it, or a reply it gave up. @param {any} t */
+  const partOf = (t) => t.fromTranscript || (t.goesOn?.went === true && !wentOnRuns(t)) || (t.wentOn === true && !goingOn.has(t));
+  return { kept: pageTurns.filter((t) => !t.past && !tried.has(t) && !(partOf(t) && served.has(t))), served };
 }
+
+/** Whether a turn is a Retry the session went on with in its failed try's row, and runs still. @param {any} t */
+const wentOnRuns = (t) => t.goesOn?.went === true && (t.status === "streaming" || t.status === "paused");
 
 /**
  * The server's turn each of the page's turns is: the one holding its request, where the page knows its request — the

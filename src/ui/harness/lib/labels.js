@@ -2213,6 +2213,10 @@ export function openTurnWords(turn, { kept = false } = {}) {
 
 /** The turn Filament sent to go on with one a restart cut off (TG2-D83), in its message's place. */
 export const RESUMED_WORDS = "Filament went on by itself — a restart cut off the turn above";
+/** A Retry that went on in its failed turn's row (the session's `goingOn`), in its message's place: the work above goes on. */
+export const GONE_ON_WORDS = "Retried: the turn above goes on from its last finished round";
+/** …and why its message is not shown again, on hover. */
+export const GONE_ON_TIP = "Retry went on with the turn above where it stopped: its message was not sent again, and the work it had done stays";
 /**
  * What began the turn Filament sent where nobody answered the permission card the turn above paused on in its wait
  * (core/card-wait.js, core/turn-by.js `unanswered`): Filament said no for the person, and the agent went on without it.

@@ -149,6 +149,7 @@ describe("Retry of a failed loop turn", () => {
     const mark = up.received.length;
     const r = await send(id, { content: words, continues: n });
     assert.equal(r.status, 200, await r.clone().text());
+    assert.equal(r.headers.get("x-filament-goes-on"), String(n), "its head says it went on in the failed turn's row");
     const calls = loopCalls(mark);
     assert.equal(calls.length, 1, "one request: the one that failed, asked again — no read done twice");
     const asked = calls[0].body;
@@ -179,6 +180,7 @@ describe("Retry of a failed loop turn", () => {
     const mark = up.received.length;
     const r = await send(id, { content: words, continues: n + 1 });
     assert.equal(r.status, 200, await r.clone().text());
+    assert.equal(r.headers.get("x-filament-goes-on"), null, "its head names no row it went on in");
     const asked = loopCalls(mark)[0].body;
     assert.ok(JSON.stringify(asked.messages).includes("[this turn failed"), "the try, with Filament's line on its failure");
     assert.equal(textOf(asked.messages.at(-1)).includes(words), true, "the message again, after it");

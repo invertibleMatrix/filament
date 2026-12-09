@@ -2831,7 +2831,8 @@ computer too, where `server.loopbackTrust` is `token`: memory's tools, briefing,
   on* on its limit card, to a model the loop runs) goes on from its last finished round: the request that failed is
   asked again with everything the turn had done, its message is not sent a second time, and no call it made runs again.
   It stays one turn in the chat, its work and its answer together, and makes room at its line as any turn does, the
-  failed try's steps folded with its own. What came for the agent meanwhile — a sub-agent's report, a command's end —
+  failed try's steps folded with its own. While it runs, its steps go on under the failed try's, headed *Retried: the
+  turn above goes on from its last finished round* in place of your message, the try's error and footer put away. What came for the agent meanwhile — a sub-agent's report, a command's end —
   reaches it at the turn's next step. Where the try no longer stands as it ran — the chat was compacted over it, its
   files were undone, or the chat moved to another model — Retry sends the message again after it. A message you type
   yourself goes after the failed turn, with Filament's line on the failure between them; a coding agent's failed turn
