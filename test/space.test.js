@@ -1981,6 +1981,31 @@ describe("the Space in a page", () => {
     assert.match(String(did.words.at(-1)?.[1]), /^“Supervisor”, a watcher of r's Space, failed \(woken by what it watches at 09:10\): the chat it wakes \(on main\) needs compacting before it can take a turn\. Find out why, and fix it — its words, what it watches, or what it needs; propose the watcher again where it changes: $/);
   });
 
+  // The harness article audit of 12-10: the agent of a routine's run reports a problem to Needs you (the store's
+  // `routineProblem`), its row kept however the run ends.
+  // (fails before: yes — it was said as a failure: under "its routines' failed runs", its Fix… saying "failed" with the
+  // row's whole line, "needs you:" and all)
+  test("a problem a routine's run reported: under what its routines reported, its Fix… saying it was reported, in its words", async () => {
+    const at = Date.now();
+    const needs = [{ id: "n9", kind: "routine", text: "“Morning brief” needs you: the deploy key expired: every push answers 401", why: "a routine of this Space, run at its time, 09:00", dashboard: "", title: "Morning brief",
+      routine: { id: "r1", chain: "run1", problem: true }, at, state: "open" }];
+    const spaceOf = () => ({ project: "p1", seq: 1, logMore: 0, names: {}, waiting: [], tasks: [], log: [], syncs: [], dashboards: [], gone: [], needs, runs: { head: "", pausedSince: null, routines: [], watches: [] } });
+    serve = (u, method) => {
+      if (u === "/api/git/places?cwd=%2Fr") return placesOf([MAIN]);
+      if (u === "/api/space/p1" && method === "GET") return spaceOf();
+      if (u === "/api/space/p1/procedures") return { procedures: [] };
+      return undefined;
+    };
+    for (const stop of stops.splice(0)) stop();
+    const { host, did } = mountSpace(lookOf({}));
+    await lanesDrawn(host);
+    await until(() => host.querySelector('.sp-need[data-need="n9"]'), "its row");
+    assert.equal(host.querySelector(".sp-needs-sec").querySelectorAll(".sp-sec-h .sp-quiet")[1].textContent, "what its routines reported");
+    const fix = host.querySelector('.sp-need[data-need="n9"]').querySelectorAll(".sp-need-acts button").find((/** @type {any} */ b) => b.textContent === "Fix…");
+    fix.dispatch("click");
+    assert.equal(String(did.words.at(-1)?.[1]), "“Morning brief”, a routine of r's Space, reported a problem (run at its time, 09:00): the deploy key expired: every push answers 401. Find out why, and fix it — its words, its time, or what it needs; propose the routine again where it changes: ");
+  });
+
   // The plan of 11-11, its w5: what a watcher that tells only the person heard is a row of Needs you — news, no failed
   // run: under "what its watchers heard", its chip Watchers, how many it heard and when, and neither Fix… nor Open (no
   // chat ran).

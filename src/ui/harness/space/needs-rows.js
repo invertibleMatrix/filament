@@ -160,10 +160,12 @@ export function needRows(o) {
     const watcher = told || !!n.routine?.watcher || !!o.watcher?.(n);
     const src = () => [h("span", { class: "sp-fed-src-ic", html: watcher ? ICONS.eye : ICONS.clock3 }), watcher ? "Watchers" : "Routines"];
     const srcTip = watcher ? "Open this Space's Watchers" : "Open this Space's Routines";
-    const head = `“${n.title}” failed: `;
+    // A problem its run reported is worded as its own, not as a failure (the store's `routineProblem`).
+    const problem = !!n.routine?.problem;
+    const head = `“${n.title}” ${problem ? "needs you" : "failed"}: `;
     const fixIt = () => {
       if (!p || !o.startWith) return;
-      o.startWith(p.cwd, routineFixWords({ title: n.title, why: n.text.startsWith(head) ? n.text.slice(head.length) : n.text, ran: n.why.replace(/^a (?:routine|watcher) of this Space, /, ""), watcher }, p.name));
+      o.startWith(p.cwd, routineFixWords({ title: n.title, why: n.text.startsWith(head) ? n.text.slice(head.length) : n.text, ran: n.why.replace(/^a (?:routine|watcher) of this Space, /, ""), watcher, problem }, p.name));
     };
     return h("div", { class: `sp-need is-out ${told ? "is-told" : "is-routine"}`, role: "listitem", "data-need": n.id, "data-key": `need:${n.id}` },
       h("span", { class: "sp-need-dot" }),

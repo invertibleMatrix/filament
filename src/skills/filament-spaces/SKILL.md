@@ -116,8 +116,8 @@ repository's Space on another machine comes in marked *another machine*.
 - A draft must name a connection the project's chats have, switched on. Its row: *Draft · …* with **Review & send…**
   (From, In, the message it answers, editable words) and **Discard**. **Send** calls the tool with exactly the
   person's words.
-- **Needs you** (in the Space): chats that ask, dashboards' rows, an agent's ask, drafts, failed routine runs, held
-  guidance. **Not now ▾**, **✓**, **Bring back**.
+- **Needs you** (in the Space): chats that ask, dashboards' rows, an agent's ask, drafts, failed routine runs and the
+  problems they report, held guidance. **Not now ▾**, **✓**, **Bring back**.
 - **Home**: once a Space keeps a dashboard or a row. Tabs **Today**, **Routines**, **Watchers**; sections Needs you,
   At a glance, Working. Only a draft's Send and held guidance's Send it send anything.
 
@@ -133,7 +133,10 @@ repository's Space on another machine comes in marked *another machine*.
 - The person's **Switch on…**; a change by its chat switches it off again. **Runs on** picks its model (the Space's
   model first). Rows: *now: running…*, *last: …*, **Fix…**; ⋯ Run now, What it does, Ask for a change…, Open its last
   run, Remove.
-- **Upkeep**: a failed run turns its row red with **Fix…** and is a row in Needs you; its next time is not moved. A time
+- **Upkeep**: a failed run turns its row red with **Fix…** and is a row in Needs you; its next time is not moved. A
+  run's agent reports a problem the person must deal with (a missing file, a credential that fails) with
+  `{"action":"needs","with":{"problem":"…"}}`: its routine's row in Needs you says *needs you:* and its words at once,
+  and stays however the run ends, until a later run ends well with nothing to report. Only a run's chat may. A time
   that comes while the last run still runs is skipped and said; one missed while Filament was off runs once at the start
   if it is today's. In an archived project a time is skipped (*skipped: its project was archived*). Resume makes up
   nothing.

@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   EVERY_MIN_MS,
+  PROBLEM_HOW,
   ROUTINE_LIMITS,
   WHEN_FORM,
   atWords,
@@ -186,6 +187,7 @@ describe("a routine's when, its times and its words (core)", () => {
       said: "",
       ran: "",
       why: "",
+      problem: false,
       skipped: "",
       next: "next: today 09:00",
       idle: "not now",
@@ -202,6 +204,17 @@ describe("a routine's when, its times and its words (core)", () => {
     assert.deepEqual([rowWords(done, { now }).last, rowWords(done, { now }).said], ["last: today 09:00 · done in 41 s", "3 PRs wait for you"]);
     const failed = routine({ writes: true, last: { at: at(MON, 9), chain: "", by: "you", state: "failed", ended: at(MON, 9), why: "GitHub · work: sign-in expired" } });
     assert.deepEqual([rowWords(failed, { now }).last, rowWords(failed, { now }).tone, rowWords(failed, { now }).may], ["last: today 09:00 (Run now) · failed: GitHub · work: sign-in expired", "bad", "in a lane of its own"]);
+    // A run that ended well but reported a problem (the harness article audit of 12-10) needs the person as a failure
+    // does, in its words; one that failed says its failure.
+    const problem = rowWords(routine({ last: { ...done.last, problem: "the deploy key expired" } }), { now });
+    assert.deepEqual(
+      [problem.last, problem.tone, problem.why, problem.problem, problem.said, problem.lastParts],
+      ["last: today 09:00 · needs you: the deploy key expired", "bad", "the deploy key expired", true, "3 PRs wait for you", { head: "last: today 09:00 · ", word: "needs you", tail: ": the deploy key expired", tone: "bad" }],
+    );
+    const stopped = rowWords(routine({ last: { at: at(MON, 9), chain: "c9", by: "time", state: "stopped", ended: at(MON, 9) + 60_000, problem: "the deploy key expired" } }), { now });
+    assert.deepEqual([stopped.last, stopped.tone, stopped.problem], ["last: today 09:00 · needs you: the deploy key expired", "bad", true], "a stop keeps its row in Needs you: its row says why");
+    const failedToo = rowWords(routine({ last: { ...failed.last, problem: "the deploy key expired" } }), { now });
+    assert.deepEqual([failedToo.last, failedToo.why, failedToo.problem], ["last: today 09:00 (Run now) · failed: GitHub · work: sign-in expired", "GitHub · work: sign-in expired", false]);
     const skipped = routine({ last: { at: at(MON, 8), chain: "c8", by: "time", state: "running" }, skipped: { at: at(MON, 9), why: "the 08:00 run was still under way" } });
     assert.equal(rowWords(skipped, { now: at(MON, 9, 1) }).skipped, "today 09:00 skipped: the 08:00 run was still under way");
     const missed = routine({ skipped: { at: at(-3, 9), why: "Filament was off", missed: true } });
@@ -248,13 +261,19 @@ describe("a routine's when, its times and its words (core)", () => {
     assert.deepEqual(said.filter((s) => !para.includes(s)), [], "each is in the guide, word for word");
   });
 
-  test("a run's words: what it is, why now, what it may do, then the routine's own; its chat's title; its branch; its first line", () => {
+  // (changed with the owner's of 12-10: a run's words end on how to report a problem to Needs you, PROBLEM_HOW — the
+  // harness article audit)
+  test("a run's words: what it is, why now, what it may do, how to report a problem, then the routine's own; its chat's title; its branch; its first line", () => {
     const r = routine();
     assert.equal(
       runWords(r, { project: "app", when: "weekdays at 09:00", by: "time" }),
-      "This is “Morning brief”, a routine of app's Space, run at its time (weekdays at 09:00): a chat of its own. You read only: change no file, and send nothing. What the person should see goes in your answer; anything that would go out is a draft (the space tool's draft), which only the person sends.\n\nRead the open PRs and CI; say what needs the person.",
+      `This is “Morning brief”, a routine of app's Space, run at its time (weekdays at 09:00): a chat of its own. You read only: change no file, and send nothing. What the person should see goes in your answer; anything that would go out is a draft (the space tool's draft), which only the person sends. ${PROBLEM_HOW}\n\nRead the open PRs and CI; say what needs the person.`,
     );
-    assert.match(runWords({ ...r, writes: true }, { project: "app", when: "x", by: "you" }), /^This is “Morning brief”, a routine of app's Space, run now, as the person pressed Run now: a chat of its own\. You work in a git worktree of your own, made for this run: what you change waits there for the person, as any lane's does\. Push, deploy and send nothing\.\n\n/);
+    assert.equal(
+      PROBLEM_HOW,
+      'If something keeps you from the work, or the person must deal with something you find (a missing file, a credential that fails, a tool that answers with errors), report it with the space tool: {"action":"needs","with":{"problem":"what, and what it kept you from, in a line or two"}}. It waits in their Needs you; your answer alone reaches only What happened.',
+    );
+    assert.match(runWords({ ...r, writes: true }, { project: "app", when: "x", by: "you" }), /^This is “Morning brief”, a routine of app's Space, run now, as the person pressed Run now: a chat of its own\. You work in a git worktree of your own, made for this run: what you change waits there for the person, as any lane's does\. Push, deploy and send nothing\. If something keeps you from the work/);
     assert.equal(runTitle("Morning brief", at(MON, 9)), "Morning brief · Mon 26 Oct");
     assert.equal(runBranch("Upkeep: deps & tests!", at(MON, 9)), "routine-upkeep-deps-tests-1026");
     assert.equal(runBranch("—", at(MON, 9)), "routine-run-1026");
@@ -394,6 +413,56 @@ describe("the store's routines", () => {
     assert.deepEqual([store.get("p1").routines[0].skipped, store.get("p1").routines[0].upTo], [{ at: at(7, 9), why: "Pause all was on" }, at(7, 9)]);
   });
 
+  // The harness article audit of 12-10: the agent of a run nobody watches had no way to tell the person of a problem but
+  // its answer, which reaches only What happened — and a run that ends with one ends well, its routine's row in Needs
+  // you taken away.
+  // (fails before: yes — there was no routineProblem, and a good end took its routine's row away whatever its run found)
+  test("a problem its run's agent reports: its row in Needs you at once, in its words, kept by the run's good end, a restart and a stop, gone once a later run ends well with none; a failure's words replace it; refused with no run under way", () => {
+    const clock = { at: at(MON, 9) };
+    const dir = fresh("problem");
+    const store = createSpaceStore({ dir, now: () => clock.at });
+    store.routinePropose("p1", FIELDS, { chain: "c1", byName: "Release", model: "m" });
+    store.routineOn("p1", "r1");
+    const none = { status: 409, message: "no run of a routine runs in this chat" };
+    assert.throws(() => store.routineProblem("p1", { chain: "run1", text: "x" }), none, "no run under way");
+    store.routineStarted("p1", "r1", { at: at(MON, 9), chain: "run1", by: "time" });
+    assert.throws(() => store.routineProblem("p1", { chain: "c1", text: "x" }), none, "only its run's own chat");
+    clock.at = at(MON, 9, 2);
+    store.routineProblem("p1", { chain: "run1", text: "the deploy key expired: every push answers 401" });
+    const rows = () => store.get("p1").needs.filter((n) => n.kind === "routine" && n.state === "open").map((n) => [n.text, n.why, n.title, n.routine]);
+    const reported = ["“Morning brief” needs you: the deploy key expired: every push answers 401", "a routine of this Space, run at its time, 09:00", "Morning brief", { id: "r1", chain: "run1", problem: true }];
+    assert.deepEqual(rows(), [reported], "at once, while the run goes on");
+    assert.deepEqual([store.get("p1").log.at(-1)?.by, store.get("p1").log.at(-1)?.text], [{ kind: "filament", chain: "run1" }, "“Morning brief” needs you (09:00): the deploy key expired: every push answers 401"]);
+    assert.equal(store.get("p1").routines[0].last?.problem, "the deploy key expired: every push answers 401");
+    store.routineProblem("p1", { chain: "run1", text: "and the staging host is gone" });
+    assert.deepEqual(rows().map((r) => r[0]), ["“Morning brief” needs you: and the staging host is gone"], "one row, the newest's words");
+    clock.at = at(MON, 9, 5);
+    store.routineEnded("p1", "r1", { at: at(MON, 9), chain: "run1", by: "time", state: "done", said: "Nothing deployed." });
+    assert.deepEqual([rows().length, rows()[0][0], store.get("p1").routines[0].last?.problem], [1, "“Morning brief” needs you: and the staging host is gone", "and the staging host is gone"], "its good end keeps the row, and the problem on its run");
+    assert.equal(store.get("p1").log.at(-1)?.text, "“Morning brief” ran (09:00, 5 min): Nothing deployed.");
+    assert.throws(() => store.routineProblem("p1", { chain: "run1", text: "x" }), none, "its run has ended");
+    // Read back from its file: the problem on its run and on its row, as kept.
+    const back = createSpaceStore({ dir, now: () => clock.at }).get("p1");
+    assert.deepEqual(
+      [back.routines[0].last?.problem, back.needs.filter((n) => n.kind === "routine").map((n) => n.routine)],
+      ["and the staging host is gone", [{ id: "r1", chain: "run1", problem: true }]],
+    );
+    // A stop is no end that went well: the row stays.
+    store.routineStarted("p1", "r1", { at: at(TUE, 9), chain: "run2", by: "time" });
+    store.routineProblem("p1", { chain: "run2", text: "the key still fails" });
+    store.routineEnded("p1", "r1", { at: at(TUE, 9), chain: "run2", by: "time", state: "stopped" });
+    assert.deepEqual(rows().map((r) => r[0]), ["“Morning brief” needs you: the key still fails"]);
+    // A failure says its own why in that row.
+    store.routineStarted("p1", "r1", { at: at(WED, 9), chain: "run3", by: "time" });
+    store.routineProblem("p1", { chain: "run3", text: "the key fails again" });
+    store.routineEnded("p1", "r1", { at: at(WED, 9), chain: "run3", by: "time", state: "failed", why: "it ran out of turns" });
+    assert.deepEqual(rows(), [["“Morning brief” failed: it ran out of turns", "a routine of this Space, run at its time, 09:00", "Morning brief", { id: "r1", chain: "run3" }]]);
+    // A later run that ends well with nothing to report takes it away, as ever.
+    store.routineStarted("p1", "r1", { at: at(THU, 9), chain: "run4", by: "time" });
+    store.routineEnded("p1", "r1", { at: at(THU, 9), chain: "run4", by: "time", state: "done", said: "Deployed." });
+    assert.deepEqual([rows(), store.get("p1").routines[0].last?.problem], [[], undefined]);
+  });
+
   test("kept in its file: read back as it was; one on with no moment is Proposed again; one that does not read is dropped; Pause all kept across a restart; at most 40", () => {
     const dir = fresh("store");
     /** @type {any[]} */
@@ -444,6 +513,28 @@ describe("the agents' space tool: routine", () => {
     assert.deepEqual(spaceCall({ action: "routine", id: "r1", when: "daily 08:00" }, { ...where, chain: "c2" }), { ok: false, error: "r1 is Release's routine: propose one of your own." });
     const read = spaceCall({ action: "read" }, where, at(MON, 8));
     assert.ok(read.ok && read.text.includes('- r1 "Morning brief" (yours), weekdays at 09:00, writes in a worktree of its own: proposed: it waits for the person\'s Switch on'), read.ok ? read.text : read.error);
+  });
+
+  // The harness article audit of 12-10: the agent of a routine's run reports a problem to the person's Needs you.
+  // (fails before: yes — needs took no problem)
+  test("needs with a problem: from a routine's run, its row in Needs you, told how it stands; refused in words in any other chat, empty or too long; the guide says it", () => {
+    const store = createSpaceStore({ dir: null, now: () => at(MON, 9, 2) });
+    store.routinePropose("p1", FIELDS, { chain: "c1", byName: "Release", model: "m" });
+    store.routineOn("p1", "r1");
+    store.routineStarted("p1", "r1", { at: at(MON, 9), chain: "run1", by: "time" });
+    const where = { store, project: "p1", chain: "run1", name: null, nameOf: String };
+    const call = (/** @type {any} */ w, chain = "run1") => spaceCall({ action: "needs", with: w }, { ...where, chain }, at(MON, 9, 2));
+    assert.deepEqual(call({ problem: "  the deploy key expired:\n every push answers 401 " }), {
+      ok: true,
+      text: "“Morning brief”'s row in the person's Needs you says it now, in your words, and so does What happened. Go on with what you still can, then end saying what you did and what you could not: the row stays however this run ends, until a later run ends well with nothing to report.",
+    });
+    assert.deepEqual(store.get("p1").needs.map((n) => [n.kind, n.text]), [["routine", "“Morning brief” needs you: the deploy key expired: every push answers 401"]]);
+    assert.deepEqual(call({ problem: "the key fails" }, "c1"), { ok: false, error: "Not reported: only a routine's run reports a problem to Needs you, and none runs in this chat. Say it in your answer: the person reads this chat." });
+    assert.deepEqual(call({ problem: " " }), { ok: false, error: 'Not reported: say what keeps you from the work, in a line or two: {"action":"needs","with":{"problem":"the deploy key expired: every push answers 401, so nothing was deployed"}}' });
+    assert.deepEqual(call({ problem: "x".repeat(401) }), { ok: false, error: 'Not reported: "problem" is 400 characters at most; this one is 401.' });
+    assert.equal(store.get("p1").needs.length, 1, "a refusal changes nothing");
+    const guide = /** @type {any} */ (spaceCall({ action: "guide", topic: "needs" }, where)).text;
+    assert.ok(guide.includes('- {"action":"needs","with":{"problem":"the deploy key expired: every push answers 401, so nothing was deployed"}}: from a routine\'s run, which nobody watches,'), guide);
   });
 
   // What every project chat's request pays (case 20): since E39 the door names routine in a few words, and its guide

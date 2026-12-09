@@ -61,14 +61,14 @@ export const DONE_SHOWN = 3;
  *   ended?: string, moved?: string }} Ask  an agent's ask for a press that is the person's (HarnessV4_AgentsSpace_Plan
  *   SA-D7): Keep, Switch on, Resume or Tell; who asked and why — a Tell's words —; how it ended
  * @typedef {{ id: string, kind: "watch" | "source" | "draft" | "check" | "routine" | "repro" | "ask" | "machine", text: string, why: string, dashboard: string, title: string, watch?: string,
- *   source?: string, draft?: Draft, check?: CheckRow, routine?: { id: string, chain: string, watcher?: boolean, unapproved?: boolean, told?: number, heard?: string, guide?: { id: string, to: string, from?: string, name: string, text: string } }, repro?: Repro, ask?: Ask,
+ *   source?: string, draft?: Draft, check?: CheckRow, routine?: { id: string, chain: string, watcher?: boolean, unapproved?: boolean, problem?: boolean, told?: number, heard?: string, guide?: { id: string, to: string, from?: string, name: string, text: string } }, repro?: Repro, ask?: Ask,
  *   machine?: { id: string, name: string, project: string, row: string, was: string, closed?: boolean, gone?: boolean }, outcome?: "sent" | "discarded", at: number,
  *   state: "open" | "later" | "done", until?: number, doneAt?: number,
  *   doneBy?: { chain: string, byName: string, line: string } }} NeedRow  a row of the project's Needs you that
  *   Filament keeps (S5a, SG-D10): what a kept dashboard's watch brought, its source that stopped on its failures, a draft
  *   (S5c), a check that says a button did not work (S5d), a routine's run that failed (S6) — or a watcher's guidance held for
  *   your Send it (`routine.guide`: its record, the chat it is for and its name, its words whole), or a watcher Filament
- *   switched off, what its program runs not being what was approved (`routine.unapproved`: no run failed) —, what an agent asked to
+ *   switched off, what its program runs not being what was approved (`routine.unapproved`: no run failed), or a problem its run reported (`routine.problem`) —, what an agent asked to
  *   reproduce a report found (S7), an agent's ask for a press (E42 SA-D7), or an open row of another machine's Space of the
  *   same repository (`machine`, sp-cross: Done dismisses it here; `closed`, put off or closed there; `gone`, its Space no
  *   longer read from there); put off until a moment (`later`), or done —
@@ -439,13 +439,14 @@ export const PAUSE_ALL_HOLDS = "no routine at its time, no dashboard's watch, no
 export const PAUSE_ALL_MEANWHILE = "A routine's times that come while paused are skipped and said; what a chat does, what moves in a folder and what a program posts then wakes no watcher, and a watcher's own program is stopped: Resume makes up none of it. A dashboard's watch and a watcher of a branch or a connection read again on Resume, and find what changed meanwhile.";
 
 /**
- * What a routine's Fix… puts in the Start's box (S6, case 8): the routine, when it ran and why it failed. A watcher is
- * said as one, with what it has in a time's place: what it watches.
- * @param {{ title: string, why: string, ran: string, watcher?: boolean }} o  `ran`: when it ran, in its row's words
+ * What a routine's Fix… puts in the Start's box (S6, case 8): the routine, when it ran and why it failed — or, where
+ * its run reported a problem (`problem`), what it reported. A watcher is said as one, with what it has in a time's
+ * place: what it watches.
+ * @param {{ title: string, why: string, ran: string, watcher?: boolean, problem?: boolean }} o  `ran`: when it ran, in its row's words
  * @param {string} place
  */
-export const routineFixWords = ({ title, why, ran, watcher = false }, place) =>
-  `“${title}”, a ${watcher ? "watcher" : "routine"} of ${place}'s Space, failed (${ran}): ${ended(why || "it gave no reason")} Find out why, and fix it — its words, ${watcher ? "what it watches" : "its time"}, or what it needs; propose the ${watcher ? "watcher" : "routine"} again where it changes: `;
+export const routineFixWords = ({ title, why, ran, watcher = false, problem = false }, place) =>
+  `“${title}”, a ${watcher ? "watcher" : "routine"} of ${place}'s Space, ${problem ? "reported a problem" : "failed"} (${ran}): ${ended(why || "it gave no reason")} Find out why, and fix it — its words, ${watcher ? "what it watches" : "its time"}, or what it needs; propose the ${watcher ? "watcher" : "routine"} again where it changes: `;
 
 /**
  * What a routine's Ask for a change… puts in the box of the chat that made it: the routine by its id, a watcher said

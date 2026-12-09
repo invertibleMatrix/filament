@@ -60,7 +60,9 @@ describe("a routine's acts, in words", () => {
     assert.match(mayWords({ writes: true, acts: [MOVE] }, { inPlace: true }), /^Writes in its Space's folder, which is no git repository: what it changes is there at once, with no lane to look at first; it acts through linear's update_issue without asking$/);
     const r = { title: "Triage", task: "Answer who tagged me.", writes: false, acts: [ARCHIVE] };
     const said = runWords(r, { project: "Work", when: "weekdays at 09:00", by: "time" });
-    assert.match(said, /You read only: change no file, and send nothing\. .* The person let this routine call these tools of its connections without asking, as its words need them: mcp__gmail__archive\. Nothing that sends to people: that is a draft\.\n\nAnswer who tagged me\.$/);
+    // (changed with the owner's of 12-10: how to report a problem, PROBLEM_HOW, follows what it may do — the harness
+    // article audit)
+    assert.match(said, /You read only: change no file, and send nothing\. .* The person let this routine call these tools of its connections without asking, as its words need them: mcp__gmail__archive\. Nothing that sends to people: that is a draft\. If something keeps you from the work, [^\n]*\n\nAnswer who tagged me\.$/);
     assert.ok(!runWords({ ...r, acts: [] }, { project: "Work", when: "", by: "you" }).includes("The person let this routine"));
     const here = runWords({ ...r, writes: true }, { project: "Notes", when: "", by: "you", inPlace: true });
     assert.match(here, /You work in this Space's own folder, which is no git repository: what you change is there at once, and nobody looks at it first\. Change only what the routine's words ask for\. Push, deploy and send nothing\. The person let/);

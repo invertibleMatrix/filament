@@ -130,6 +130,8 @@ export async function runSpace(client, r) {
         lines: [
           `${x.title} (${x.id}, ${stateOf(x)})`,
           `  when: ${x.words?.when || x.when || ""}`,
+          // Its last run as its row says it: done, failed, or a problem it reported, which needs the person.
+          ...(x.words?.last ? [`  ${x.words.last}`] : []),
           `  runs on: ${routineOn(x, true)}`,
         ],
         json: x,

@@ -17,7 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { GUIDES_PER_MESSAGE, GUIDE_HEAD, TRIGGER_KINDS, WAKE_HEAD, WATCH_WAKES_HOUR, triggerWords } from "../src/core/watchers.js";
-import { mayWords, routineFields, rowWords, runWords, wakeWords } from "../src/core/routines.js";
+import { PROBLEM_HOW, mayWords, routineFields, rowWords, runWords, wakeWords } from "../src/core/routines.js";
 import { readerNames } from "../src/core/space.js";
 import { clip } from "../src/core/text.js";
 import { createSpaceStore } from "../src/services/spaces.js";
@@ -561,13 +561,14 @@ describe("what a woken agent reads of guiding (core)", () => {
     }
   });
 
+  // (changed with the owner's of 12-10: how to report a problem, PROBLEM_HOW, follows — the harness article audit)
   test("a run's first message the same, after what it may do", () => {
     const base = { id: "r7", title: "Supervisor", task: "Say how it drifted.", writes: false, trigger: /** @type {any} */ ({ kind: "turn", chat: "c2", turns: "changed", every: 1 }) };
     const said = HOW("r7");
     const guides = runWords({ ...base, guides: true }, { ...o, by: "event" });
-    assert.ok(guides.startsWith(`This is “Supervisor”, a watcher of app's Space, woken as what it watches happened (after each turn): a chat of its own. You read only: change no file, and send nothing. What the person should see goes in your answer; anything that would go out is a draft (the space tool's draft), which only the person sends. ${said[0].toUpperCase()}${said.slice(1)}.\n\nSay how it drifted.`), guides);
+    assert.ok(guides.startsWith(`This is “Supervisor”, a watcher of app's Space, woken as what it watches happened (after each turn): a chat of its own. You read only: change no file, and send nothing. What the person should see goes in your answer; anything that would go out is a draft (the space tool's draft), which only the person sends. ${said[0].toUpperCase()}${said.slice(1)}. ${PROBLEM_HOW}\n\nSay how it drifted.`), guides);
     const none = runWords(base, { ...o, by: "event" });
-    assert.ok(none.includes("which only the person sends.\n\nSay how it drifted.") && !/guid/i.test(none), none);
+    assert.ok(none.includes(`which only the person sends. ${PROBLEM_HOW}\n\nSay how it drifted.`) && !/guid/i.test(none), none);
     assert.ok(!/guid/i.test(runWords({ title: "Morning brief", task: "Read CI.", writes: false }, { project: "app", when: "weekdays at 09:00", by: "time" })), "a routine at times");
   });
 });
@@ -592,6 +593,14 @@ describe("what Fix… starts a chat with, by kind (the page's words)", () => {
     assert.equal(
       routineFixWords({ title: "Morning brief", why: "GitHub: sign-in expired", ran: "today 09:00" }, "app"),
       "“Morning brief”, a routine of app's Space, failed (today 09:00): GitHub: sign-in expired. Find out why, and fix it — its words, its time, or what it needs; propose the routine again where it changes: ",
+    );
+  });
+
+  // (fails before: yes — a run's reported problem, the harness article audit of 12-10, was said as its failure)
+  test("a problem a run reported is said as reported, not as a failure", () => {
+    assert.equal(
+      routineFixWords({ title: "Morning brief", why: "the deploy key expired", ran: "today 09:00", problem: true }, "app"),
+      "“Morning brief”, a routine of app's Space, reported a problem (today 09:00): the deploy key expired. Find out why, and fix it — its words, its time, or what it needs; propose the routine again where it changes: ",
     );
   });
 });
@@ -842,7 +851,9 @@ describe("on a real Filament, Filament's own agent: it proposes the supervisor, 
     const now = () => spaces.get(project).routines.find((x) => x.id === r.id);
     await until(() => now()?.last?.state === "done" || null, "the watcher's run ended", { timeoutMs: 30_000 });
     const first = up.received.map((c) => textOf([...(c.body?.messages || [])].reverse().find((/** @type {any} */ m) => m.role === "user" && textOf(m).trim()))).find((t) => t.startsWith("This is “Supervisor”, a watcher of") && t.includes("RUN-GUIDE")) || "";
-    assert.ok(first.split("\n\n")[0].endsWith(`which only the person sends. To guide the chat it watches, which the person lets this watcher do, call the space tool with {"action":"routine","with":{"id":"${r.id}","guidance":"what, and why, in a few lines"}} — a review that finds nothing to say ends in one line and sends nothing.`), first);
+    // (changed with the owner's of 12-10: how to report a problem, PROBLEM_HOW, ends the paragraph — the harness article
+    // audit)
+    assert.ok(first.split("\n\n")[0].endsWith(`which only the person sends. To guide the chat it watches, which the person lets this watcher do, call the space tool with {"action":"routine","with":{"id":"${r.id}","guidance":"what, and why, in a few lines"}} — a review that finds nothing to say ends in one line and sends nothing. ${PROBLEM_HOW}`), first);
     assert.match(String(answered("rg1")), /^Sent to .+ as a turn of its own: the chat was at rest\.$/);
     await until(() => spaces.guidance(project).find((g) => g.to === y)?.state === "read" || null, "the guidance read by the chat it watches", { timeoutMs: 30_000 });
     assert.deepEqual(spaces.guidance(project).filter((g) => g.to === y).map((g) => [g.from, g.text, g.how]), [[run, DRIFT, "turn"]]);

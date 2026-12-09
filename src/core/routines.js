@@ -67,7 +67,9 @@ const WEEKENDS = [0, 6];
  * turn's number there while it runs: its end is read from that turn, never a later one of the person's; `quiet`, while
  * it runs: it carried an event of a chat whose words were its own alone, so its answer is never quoted. `woke`: when it
  * woke in the last hour, a run or a turn in its chat, for its cap (core/watchers.js `WATCH_WAKES_HOUR`). `turns`, while
- * it runs: the chats' turns its events were of, which its end keeps as reviews (services/spaces.js `routineEnded`).
+ * it runs: the chats' turns its events were of, which its end keeps as reviews (services/spaces.js `routineEnded`). A
+ * run's `problem`: what its agent reported needs the person (the space tool's needs, `problem`; the harness article audit
+ * of 12-10), in its words — kept through its end, so a run that ends well keeps its row in Needs you.
  * What a watcher may do goes by whom it wakes: a new chat, as a routine's run (`writes`, `acts`); the chat that
  * proposed it, a turn there held to reading — or, where it `writes`, working as that chat works —, on that chat's own
  * model, with no `acts`; only the person, nothing run. `guides`: it may write to the chat its trigger names.
@@ -85,7 +87,7 @@ const WEEKENDS = [0, 6];
  * @typedef {"time" | "you" | "agent" | "event"} RunBy
  * @typedef {{ at: number, chain: string, by: RunBy, startedBy?: { chain: string, byName: string },
  *   state: "running" | "done" | "failed" | "stopped", ended?: number, said?: string, why?: string, on?: string,
- *   instead?: string, events?: number, turn?: number, quiet?: boolean, turns?: { chain: string, turn: number }[] }} RoutineRun
+ *   instead?: string, events?: number, turn?: number, quiet?: boolean, turns?: { chain: string, turn: number }[], problem?: string }} RoutineRun
  */
 
 /**
@@ -340,8 +342,17 @@ const guideHow = (r) =>
     : "";
 
 /**
+ * How a run's agent tells the person of a problem (the harness article audit of 12-10: an unattended run needs a way to
+ * report one): its answer reaches only What happened, and a run that ends with one is done, its routine's row in Needs
+ * you taken away; a report waits there, in its words, through the run's end (services/spaces.js `routineProblem`).
+ */
+export const PROBLEM_HOW =
+  'If something keeps you from the work, or the person must deal with something you find (a missing file, a credential that fails, a tool that answers with errors), report it with the space tool: {"action":"needs","with":{"problem":"what, and what it kept you from, in a line or two"}}. It waits in their Needs you; your answer alone reaches only What happened.';
+
+/**
  * The first message of a routine's run: what it is, why it runs now, what it may do — a watcher's, the events that woke
- * it, quoted as data (`heard`) — then the routine's own words. `byName`: the chat whose agent pressed Run now.
+ * it, quoted as data (`heard`) —, how to report a problem (`PROBLEM_HOW`), then the routine's own words. `byName`: the
+ * chat whose agent pressed Run now.
  * `inPlace`: it writes in its Space's own folder, no git repository. `when`: its time, or what a watcher watches, in words.
  * `packet`: what Filament gathered for those events (app/watchers/packet.js), after them. A watcher that may guide is
  * told how (`guideHow`).
@@ -367,7 +378,7 @@ export function runWords(r, { project, when, by, byName = "", inPlace = false, h
   const head = r.trigger ? `a watcher of ${project}'s Space, ${by === "event" ? "woken" : "run"} ${why}` : `a routine of ${project}'s Space, run ${why}`;
   const how = guideHow(r);
   const guide = how ? ` ${how[0].toUpperCase()}${how.slice(1)}.` : "";
-  return `This is “${r.title}”, ${head}: a chat of its own. ${may}${through}${guide}\n\n${events ? `${events}\n\n` : ""}${packet ? `${packet}\n\n` : ""}${r.task}`;
+  return `This is “${r.title}”, ${head}: a chat of its own. ${may}${through}${guide} ${PROBLEM_HOW}\n\n${events ? `${events}\n\n` : ""}${packet ? `${packet}\n\n` : ""}${r.task}`;
 }
 
 /**
@@ -576,7 +587,8 @@ export const ARCHIVED_AGENT = "this project is archived: nothing in it starts by
 
 /**
  * A routine's row in words (screen 11), which the page draws as they come: when it runs and what it may do; its last
- * run — under way (`tone` works, or asks where its chat waits for the person), done, failed (bad) or stopped —; a
+ * run — under way (`tone` works, or asks where its chat waits for the person), done, failed (bad), done or stopped
+ * with a problem it reported, which needs the person as a failure does (bad, `why` its words, `problem`), or stopped —; a
  * time it skipped since; and its next time, or why it has none. `first`: the next time it would run once switched on,
  * for its sheet. A watcher's: what wakes it and whom, and the events that wait for its run; no time; its trouble
  * (`skipped`), where its tool fails or its branch cannot be read. Its parts apart too, for its row on the Watchers
@@ -604,6 +616,9 @@ export function rowWords(r, { now, pausedSince = null, live = null, inPlace = fa
   let tone = "";
   // A run its own model could not take, on the model for its Space's agents instead (the owner's of 11-04): said on it.
   const instead = run?.instead && run.on ? ` · on ${run.on.replace(" · ", " at ")} instead` : "";
+  // A run that ended well, or was stopped, but reported a problem needs the person all the same: said in its words, as
+  // a failure is — its row in Needs you stays (services/spaces.js `routineEnded`). A failure says its own why.
+  const problem = (run?.state === "done" || run?.state === "stopped") && run.problem ? run.problem : "";
   if (run?.state === "running") {
     tone = live?.asking ? "asks" : "works";
     const started = run.by === "agent" && run.startedBy ? ` · started by ${run.startedBy.byName}` : "";
@@ -614,9 +629,13 @@ export function rowWords(r, { now, pausedSince = null, live = null, inPlace = fa
     // A run that took no second says so in words: "0 s" reads as a fault.
     const took = run.ended ? ` in ${tookWords(run.ended - run.at)}` : "";
     const by = run.by === "you" ? " (Run now)" : run.by === "agent" ? ` (Run now by ${run.startedBy?.byName || "a chat"})` : "";
-    if (run.state === "failed") tone = "bad";
+    if (run.state === "failed" || problem) tone = "bad";
     const head = `last: ${atWords(run.at, now)}${by} · `;
-    stands = run.state === "done" ? { head, word: "done", tail: `${took}${instead}` } : run.state === "failed" ? { head, word: "failed", tail: `: ${run.why || "it gave no reason"}${instead}` } : { head, word: "stopped", tail: instead };
+    stands =
+      problem ? { head, word: "needs you", tail: `: ${problem}${instead}` }
+      : run.state === "done" ? { head, word: "done", tail: `${took}${instead}` }
+      : run.state === "failed" ? { head, word: "failed", tail: `: ${run.why || "it gave no reason"}${instead}` }
+      : { head, word: "stopped", tail: instead };
   }
   const last = stands ? `${stands.head}${stands.word}${stands.tail}` : "";
   const sk = r.skipped && (!run || r.skipped.at >= run.at) ? r.skipped : null;
@@ -685,7 +704,9 @@ export function rowWords(r, { now, pausedSince = null, live = null, inPlace = fa
     tone,
     said: run?.state === "done" ? run.said || "" : "",
     ran: run ? atWords(run.at, now) : "",
-    why: run?.state === "failed" ? run.why || "" : "",
+    why: run?.state === "failed" ? run.why || "" : problem,
+    // Its `why` is a problem its run reported, not a failure: a Fix… says so.
+    problem: !!problem,
     skipped,
     next,
     // On with nothing to say of what comes: a routine waits for no time now, a watcher listens.

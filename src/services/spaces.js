@@ -56,6 +56,14 @@ export const SPACE_DELETED = "This project's Space was deleted: the person bring
 /** A refusal with its HTTP status, which the routes answer in its words. @param {number} status @param {string} message */
 const refused = (status, message) => Object.assign(new Error(message), { status });
 
+/**
+ * A routine's own row in Needs you, of routine `id` — its run's failure, or a problem its run reported —: never the row
+ * of what a watcher that tells only the person heard, nor of a guidance held for them, which are theirs to close; nor
+ * the row of one Filament switched off, which its Switch on answers.
+ * @param {import("../core/space.js").NeedRow} n @param {string} id
+ */
+const runRowOf = (n, id) => n.kind === "routine" && n.routine?.id === id && !n.routine.told && !n.routine.guide && !n.routine.unapproved && n.state !== "done";
+
 /** The fields of a routine its chat proposes or changes (core/routines.js `routineFields`). */
 const ROUTINE_FIELDS = /** @type {const} */ (["title", "when", "task", "writes", "acts", "trigger", "wakes", "guides"]);
 
@@ -239,7 +247,7 @@ function shaped(raw) {
     // switched the watcher off itself (`watchUnapproved`).
     const g = n.routine?.guide;
     const guide = isObj(g) && typeof g.id === "string" && g.id && typeof g.to === "string" && g.to && typeof g.text === "string" && g.text ? { guide: { id: g.id, to: g.to, from: String(g.from ?? ""), name: String(g.name ?? ""), text: g.text.slice(0, GUIDE_CHARS) } } : {};
-    const routine = n.kind === "routine" && isObj(n.routine) && typeof n.routine.id === "string" && n.routine.id ? { id: n.routine.id, chain: String(n.routine.chain ?? ""), ...(n.routine.watcher === true ? { watcher: /** @type {const} */ (true) } : {}), ...started, ...told, ...guide, ...(n.routine.unapproved === true ? { unapproved: /** @type {const} */ (true) } : {}) } : null;
+    const routine = n.kind === "routine" && isObj(n.routine) && typeof n.routine.id === "string" && n.routine.id ? { id: n.routine.id, chain: String(n.routine.chain ?? ""), ...(n.routine.watcher === true ? { watcher: /** @type {const} */ (true) } : {}), ...started, ...told, ...guide, ...(n.routine.unapproved === true ? { unapproved: /** @type {const} */ (true) } : {}), ...(n.routine.problem === true ? { problem: /** @type {const} */ (true) } : {}) } : null;
     if (n.kind === "routine" && !routine) continue;
     // A repro's row keeps what the agent found, and its chat and folder (S7).
     const repro = n.kind === "repro" ? reproIn(n.repro) : null;
@@ -460,6 +468,8 @@ function routineIn(r) {
           ...(Number(x.ended) > 0 ? { ended: Number(x.ended) } : {}),
           ...(typeof x.said === "string" && x.said ? { said: x.said } : {}),
           ...(typeof x.why === "string" && x.why ? { why: x.why } : {}),
+          // A problem its agent reported while it ran (`routineProblem`).
+          ...(typeof x.problem === "string" && x.problem ? { problem: x.problem.slice(0, SPACE_LIMITS.line) } : {}),
           // The model it ran on, and why that was its Space's (the owner's of 11-04).
           ...(typeof x.on === "string" && x.on ? { on: x.on.slice(0, 240) } : {}),
           ...(typeof x.instead === "string" && x.instead ? { instead: x.instead.slice(0, SPACE_LIMITS.text) } : {}),
@@ -2711,9 +2721,38 @@ export function createSpaceStore({ dir, events = null, log = () => {}, now = Dat
     },
 
     /**
+     * A problem the agent of a routine's run under way reported (the space tool's needs, `problem`; the harness article
+     * audit of 12-10): kept on the run, a line in What happened, and its routine's row in Needs you in the agent's words
+     * at once — the row a failure's would be, the newest's words where one is open (S6-D10) —, which the run's good end
+     * keeps (`routineEnded`). Refused, 409, where no run of a routine runs in `chain`.
+     * @param {unknown} project @param {{ chain: string, text: string }} o
+     * @returns {import("../core/routines.js").Routine}
+     */
+    routineProblem(project, { chain, text }) {
+      const pid = idOf(project);
+      const running = read(pid).routines.find((x) => x.last?.state === "running" && !!chain && x.last.chain === chain);
+      if (!running) throw refused(409, "no run of a routine runs in this chat");
+      return change(pid, (doc, at) => {
+        const r = routineOf(doc, running.id);
+        const run = /** @type {import("../core/routines.js").RoutineRun} */ (r.last);
+        run.problem = text;
+        const clock = clockAt(run.at, run.at);
+        said(doc, at, `“${r.title}” needs you (${clock}): ${text}`, { kind: "filament", chain });
+        const startedBy = run.by === "agent" ? run.startedBy : undefined;
+        const routine = { id: r.id, chain, ...(r.trigger ? { watcher: /** @type {const} */ (true) } : {}), ...(startedBy ? { startedBy, clock } : {}), problem: /** @type {const} */ (true) };
+        const row = { text: `“${r.title}” needs you: ${text}`.slice(0, SPACE_LIMITS.text), why: routineWhy(run.by, clock, startedBy?.byName, !!r.trigger), title: r.title, routine, at };
+        const had = doc.needs.find((n) => runRowOf(n, r.id));
+        if (had) Object.assign(had, row);
+        else doc.needs.push({ id: `n${doc.seq}`, kind: "routine", dashboard: "", ...row, state: "open" });
+        return r;
+      });
+    },
+
+    /**
      * A routine's run ended, or could not start (`chain` ""): its row's last run, and a line in What happened — what it
      * said, or why it failed. A failure is one row in Needs you, the newest's words where one is open (S6-D10); a run
-     * that ends well again takes it away. A run that is no longer its newest is let be.
+     * that ends well again takes it away, unless it reported a problem (`routineProblem`), whose row it keeps. A run that
+     * is no longer its newest is let be.
      * @param {unknown} project @param {string} id
      * @param {{ at: number, chain: string, by: import("../core/routines.js").RunBy, startedBy?: { chain: string, byName: string },
      *   state: "done" | "failed" | "stopped", said?: string, why?: string }} run
@@ -2731,16 +2770,16 @@ export function createSpaceStore({ dir, events = null, log = () => {}, now = Dat
         const ranOn = run.chain && r.last?.chain === run.chain ? { ...(r.last.on ? { on: r.last.on } : {}), ...(r.last.instead ? { instead: r.last.instead } : {}), ...(r.last.events ? { events: r.last.events } : {}) } : {};
         // The turns it reviewed, from its start: kept below where it ends well.
         const reviewed = run.chain && r.last?.chain === run.chain ? r.last.turns || [] : [];
+        // A problem its agent reported while it ran (`routineProblem`): kept on it, and its row with it.
+        const problem = run.chain && r.last?.chain === run.chain ? r.last.problem || "" : "";
         /** @type {import("../core/routines.js").RoutineRun} */
-        const last = { at: run.at, chain: run.chain, by: run.by, ...(run.by === "agent" && startedBy ? { startedBy } : {}), state: run.state, ended: at, ...(run.said ? { said: run.said } : {}), ...(run.why ? { why: run.why } : {}), ...ranOn };
+        const last = { at: run.at, chain: run.chain, by: run.by, ...(run.by === "agent" && startedBy ? { startedBy } : {}), state: run.state, ended: at, ...(run.said ? { said: run.said } : {}), ...(run.why ? { why: run.why } : {}), ...ranOn, ...(problem ? { problem } : {}) };
         r.last = last;
         if (run.by === "time") r.upTo = Math.max(r.upTo ?? 0, run.at);
         const clock = clockAt(run.at, run.at);
         /** @type {SpaceAuthor} */
         const by = { kind: "filament", ...(run.chain ? { chain: run.chain } : {}) };
-        // Its failure's row: never a row of what a watcher that tells only the person heard, nor of a guidance held
-        // for them, which are theirs to close; nor the row of one Filament switched off, which its Switch on answers.
-        const mine = (/** @type {import("../core/space.js").NeedRow} */ n) => n.kind === "routine" && n.routine?.id === r.id && !n.routine.told && !n.routine.guide && !n.routine.unapproved && n.state !== "done";
+        const mine = (/** @type {import("../core/space.js").NeedRow} */ n) => runRowOf(n, r.id);
         if (run.state === "failed") {
           const why = run.why || "it gave no reason";
           said(doc, at, `“${r.title}” failed (${clock}): ${why}`, by);
@@ -2755,7 +2794,8 @@ export function createSpaceStore({ dir, events = null, log = () => {}, now = Dat
         } else if (run.state === "stopped") said(doc, at, `“${r.title}”'s run (${clock}) was stopped before it ended.`, by);
         else {
           said(doc, at, `“${r.title}” ran (${clock}, ${tookWords(at - run.at)}): ${run.said || "it said nothing"}`, by);
-          doc.needs = doc.needs.filter((n) => !mine(n));
+          // A run that reported a problem keeps its row, in its words: it needs the person however it ended.
+          if (!problem) doc.needs = doc.needs.filter((n) => !mine(n));
           // Each turn it reviewed, for the page: whether it wrote that turn's chat guidance while it ran.
           for (const t of reviewed)
             (doc.reviews ||= []).push({ chain: t.chain, turn: t.turn, watcher: r.id, title: r.title, at, guided: (doc.guidance || []).some((g) => g.watcher === r.id && g.to === t.chain && g.at >= run.at) });

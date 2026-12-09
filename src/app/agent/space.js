@@ -91,6 +91,7 @@ const SUPERVISOR_OF = SUPERVISOR.replace('"chat":"this"', '"chat":"<its id>"').r
 const CALLS = Object.freeze({
   needs: '{"action":"needs","with":{"id":"n7","done":"rolled back to 3f2a…91; the watch is quiet"}}',
   ask: '{"action":"needs","with":{"ask":"keep","dashboard":"deploys","why":"v3 reads the deploys of both regions"}}',
+  problem: '{"action":"needs","with":{"problem":"the deploy key expired: every push answers 401, so nothing was deployed"}}',
   dashboard: DASHBOARD_CALL,
   app: APP_CALL,
   lanes: '{"action":"lanes"}',
@@ -165,7 +166,7 @@ const GUIDE = Object.freeze({
   index: [
     "The Space's guide. The door's five — read, add, take, move, log — are enough for most work; the rest is here. {\"action\":\"guide\",\"topic\":\"<topic>\"} gives a topic whole.",
     "- board: the tasks and the logbook in full — reading since a moment, a task yours at once, parking one, a line on a task.",
-    "- needs: what waits for the person in Needs you, every row with its id — a row marked done once it is dealt with, and an ask for a press that is the person's.",
+    "- needs: what waits for the person in Needs you, every row with its id — a row marked done once it is dealt with, an ask for a press that is the person's, and a problem a routine's run reports.",
     "- dashboard: the dashboards — each one's rows, watches and buttons —, a source read again, one paused, a kept button pressed.",
     "- app: an app the person kept — how to use it, its rows, its actions, the tools it offers you —, an action or a tool run and its log.",
     "- lanes: where each of the project's chats works — its folder, its branch, working or idle, what it changed — and the Overlaps, a file two lanes change.",
@@ -201,12 +202,13 @@ const GUIDE = Object.freeze({
   ].join("\n"),
   needs: [
     "## needs — what waits for the person",
-    "Needs you is the person's list of what waits for them in this Space: what a dashboard's watch found, a source that stopped, a check that says a button did not work, a routine's run that failed, a repro, a draft. When you deal with one — asked to, or on your own —, mark it done with a line on what you did: the person sees your line in Done today, and can bring the row back.",
+    "Needs you is the person's list of what waits for them in this Space: what a dashboard's watch found, a source that stopped, a check that says a button did not work, a routine's run that failed or reported a problem, a repro, a draft. When you deal with one — asked to, or on your own —, mark it done with a line on what you did: the person sees your line in Done today, and can bring the row back.",
     '- {"action":"needs"}: every row with its id, what brought it, when, its words and why; those put off and those done of late apart.',
     `- ${CALLS.needs}: marks n7 done; "done" is your line on what you did, ${SPACE_LIMITS.line} characters at most. Only once it is dealt with: a row you could not fix stays, and putting one off is the person's.`,
     '- {"action":"needs","with":{"id":"n12","discard":true}}: discards a draft of yours that waits, or takes back an ask of yours. Another chat\'s is the person\'s to answer, or that chat\'s.',
     `- ${CALLS.ask}: asks the person for a press that is theirs, your reason under it (${ASK_LIMITS.why} characters at most): "keep" a dashboard's newest version; "on", Switch on a proposed routine ("routine":"r4"); "resume" a paused dashboard, routine, or Pause all ("all":true). Nothing happens until they press it; it goes by itself once pressed, anywhere, or once its thing moves on. Asking again for the same thing opens your old ask again.`,
     `- {"action":"needs","with":{"ask":"tell","chats":["Billing api","Docs"],"words":"the API returns 404 for a missing user now"}}: asks the person to tell those chats your words (${ASK_LIMITS.words} characters at most); they read them as yours once the person sends them. Putting back what was taken out is the person's, never asked.`,
+    `- ${CALLS.problem}: from a routine's run, which nobody watches, a problem the person must deal with (a missing file, a credential that fails, a tool that answers with errors), in a line or two (${SPACE_LIMITS.line} characters at most): its routine's row in their Needs you says it at once, and stays however the run ends, until a later run ends well with nothing to report. Your answer alone reaches only What happened. In any other chat, say it in your answer.`,
   ].join("\n"),
   board: [
     "## board — the tasks and the logbook",
@@ -501,13 +503,39 @@ function askCall(input, at) {
 }
 
 /**
+ * A problem the agent of a routine's run reports (the harness article audit of 12-10: an unattended run needs a way to
+ * report one — a missing file, a credential that fails, a tool that answers with errors): its routine's row in the
+ * person's Needs you, in its words, at once, which the run's good end keeps (services/spaces.js `routineProblem`). Only
+ * a run's: in any other chat the person reads its answer. Refused in words, "Not reported: …".
+ * @param {any} input @param {SpaceAt} at @returns {{ ok: true, text: string } | { ok: false, error: string }}
+ */
+function problemCall(input, at) {
+  const not = (/** @type {string} */ w) => no(`Not reported: ${w}`);
+  const text = lineOf(input.problem);
+  if (!text) return not(`say what keeps you from the work, in a line or two: ${CALLS.problem}`);
+  if (text.length > SPACE_LIMITS.line) return not(`"problem" is ${SPACE_LIMITS.line} characters at most; this one is ${text.length}.`);
+  try {
+    const r = at.store.routineProblem(at.project, { chain: at.chain, text });
+    return {
+      ok: true,
+      text: `“${r.title}”'s row in the person's Needs you says it now, in your words, and so does What happened. Go on with what you still can, then end saying what you did and what you could not: the row stays however this run ends, until a later run ends well with nothing to report.`,
+    };
+  } catch (/** @type {any} */ e) {
+    if (e?.status === 409) return not("only a routine's run reports a problem to Needs you, and none runs in this chat. Say it in your answer: the person reads this chat.");
+    if (Number.isInteger(e?.status)) return not(e.message);
+    throw e;
+  }
+}
+
+/**
  * `needs` (HarnessV4_AgentsSpace_Plan AS1–AS2): with no row named, every row of Needs you as the agent reads it; with
- * `done`, a row it dealt with marked done, its line kept; with `discard`, a draft of its own discarded. Refused in
- * words, "Not changed: …", the store's refusals too.
+ * `done`, a row it dealt with marked done, its line kept; with `discard`, a draft of its own discarded; with `problem`,
+ * a problem of a routine's run reported (`problemCall`). Refused in words, "Not changed: …", the store's refusals too.
  * @param {any} input @param {SpaceAt} at @param {number} now @returns {{ ok: true, text: string } | { ok: false, error: string }}
  */
 function needsCall(input, at, now) {
   if (input?.ask !== undefined) return askCall(input, at);
+  if (input?.problem !== undefined) return problemCall(input, at);
   const id = input?.id == null || input.id === "" ? null : String(input.id).trim();
   const asked = input?.done !== undefined || input?.discard !== undefined;
   if (!id) {

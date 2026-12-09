@@ -4250,7 +4250,14 @@ In its lane it comes after your own chats once it ended (Also here), leading onl
 Its row says *now: running since today 09:00* with **Open**, then *last: today 09:00 · done in 41 s*, the answer's first
 line and the next time; What happened says "“Morning brief” ran (09:00, 41 s): …". A run that fails turns its row's
 last line red with why and **Fix…** (the Start, the failure in its box), and is one row in Needs you, with **Fix…**
-and **Open**; its next time is neither moved nor retried. A time that comes while its last run still runs is skipped
+and **Open**; its next time is neither moved nor retried. Nobody watches a run, so its first message also tells its
+agent how to report a problem you must deal with — a missing file, a credential that fails, a tool that answers with
+errors —: the space tool's `{"action":"needs","with":{"problem":"…"}}`. The routine's row in Needs you says it at once,
+in its words (*“Morning brief” needs you: the deploy key expired: every push answers 401*), and so does What happened;
+its row in Routines says *last: today 09:00 · needs you: …* in red, and its **Fix…** says the run *reported a
+problem*. The row stays however the run ends, until a later run ends well with nothing to report; a run that fails says
+its failure there instead. Only a run's own chat may report one: any other chat says it in its answer, which you read.
+A time that comes while its last run still runs is skipped
 and said ("09:00 skipped: the 08:00 run was still under way"); one missed while Filament was off runs once at the start
 if it is today's, and is said otherwise. **Run now** runs one once, now. Its **⋯** has Pause or Resume, What it does,
 Ask for a change…, Open its last run and **Remove**, whose way back is Add to this Space… › Put back “…”. Under the

@@ -52,7 +52,7 @@ import { fitEffort, modelRow } from "./model-row.js";
  *   runsOn?: { model: string, effort: string, from: "routine" | "space" | "default" | "proposed" | "" },
  *   spaceOn?: { model: string, effort: string, from: "space" | "default" | "" },
  *   last: { at: number, chain: string, by: "time" | "you" | "agent" | "event", state: string, said?: string, why?: string } | null,
- *   words: { when: string, may: string, allowed: string, last: string, tone: string, said: string, ran: string, why: string,
+ *   words: { when: string, may: string, allowed: string, last: string, tone: string, said: string, ran: string, why: string, problem?: boolean,
  *     skipped: string, next: string, nextAt: number | null, first: string, idle: string, heard: string, reviewed?: string, told?: string,
  *     watches: Named | null, wakes: { label: string, parts: Named } | null, guides: Named | null,
  *     lastParts: { head: string, word: string, tail: string, tone: string } | null,

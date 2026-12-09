@@ -1764,6 +1764,8 @@ export function renderSpace(host, at, cb) {
     const ofWatcher = (/** @type {import("../lib/space-view.js").NeedRow} */ n) => !!n.routine?.watcher || !!(space?.runs?.routines || []).find((r) => r.id === n.routine?.id)?.trigger;
     const runs = failed.some((n) => !ofWatcher(n));
     const woken = failed.some(ofWatcher);
+    // A run that reported a problem (its row's `problem`) is said as what it reported, not as a failed run.
+    const ranBad = (/** @type {boolean} */ watcher, /** @type {boolean} */ problem) => failed.some((n) => ofWatcher(n) === watcher && !!n.routine?.problem === problem);
     const heard = g.open.some((n) => n.kind === "routine" && !!n.routine?.told);
     const repros = g.open.some((n) => n.kind === "repro");
     // A chat's ask for your press (E42 SA-D7) is its chats', as their live asks are.
@@ -1775,7 +1777,7 @@ export function renderSpace(host, at, cb) {
     const listed = (/** @type {string[]} */ a) => (a.length < 2 ? a.join("") : `${a.slice(0, -1).join(", ")} and ${a.at(-1)}`);
     const owners = [asks && !rows.length ? "its chats' asks" : "", found ? "its dashboards'" : "", runs ? "its routines'" : "", woken || heard || guides || off ? "its watchers'" : "", repros ? "its reproductions" : "", drafts ? "its drafts" : "", fed ? "its other machines'" : ""].filter(Boolean);
     const whose = `,${owners.length === 1 ? " and" : ""} ${listed(owners)}`;
-    const said = listed([asks ? "what its chats ask you to press" : "", found ? "what its dashboards found" : "", runs ? "its routines' failed runs" : "", woken ? "its watchers' failed runs" : "", heard ? "what its watchers heard" : "", guides ? "what its watchers would tell a chat" : "", off ? "the watchers Filament switched off" : "", repros ? "what its agents found reproducing a report" : "", drafts ? "its drafts" : "", fed ? `what is open on ${fedOn.length ? listed(fedOn) : "its other machines"}` : ""].filter(Boolean));
+    const said = listed([asks ? "what its chats ask you to press" : "", found ? "what its dashboards found" : "", ranBad(false, false) ? "its routines' failed runs" : "", ranBad(false, true) ? "what its routines reported" : "", ranBad(true, false) ? "its watchers' failed runs" : "", ranBad(true, true) ? "what its watchers reported" : "", heard ? "what its watchers heard" : "", guides ? "what its watchers would tell a chat" : "", off ? "the watchers Filament switched off" : "", repros ? "what its agents found reproducing a report" : "", drafts ? "its drafts" : "", fed ? `what is open on ${fedOn.length ? listed(fedOn) : "its other machines"}` : ""].filter(Boolean));
     needsWords.replaceChildren(!g.open.length ? `as Now has them, this ${space?.own ? "Space" : "project"}'s` : rows.length ? `its chats', as Now has them${whose}` : drafts && !found && !failed.length && !heard && !guides && !off && !asks && !fed ? "drafts its chats wrote, for you to send" : said);
     needsList.hidden = !count;
     // Drawn again only where a row or its words moved — the day too, for the foot's "done 14:02" and "until tomorrow

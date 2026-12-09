@@ -116,10 +116,10 @@ export function routinePresses(ctx, rows) {
     else toast(`“${r.title}” runs now, in a chat of its own`, "", { action: { label: "Open", title: "Its run's chat", onClick: () => ctx.openChat(chain) } });
   }
 
-  /** Fix…: the Start in the project's folder, the failure in its box. @param {RoutineRow} r */
+  /** Fix…: the Start in the project's folder, the failure — or the problem its run reported — in its box. @param {RoutineRow} r */
   function fix(r) {
     const p = ctx.place(r.project);
-    if (p && ctx.startWith) ctx.startWith(p.cwd, routineFixWords({ title: r.title, why: r.words.why, ran: r.words.ran, watcher: !!r.trigger }, p.name));
+    if (p && ctx.startWith) ctx.startWith(p.cwd, routineFixWords({ title: r.title, why: r.words.why, ran: r.words.ran, watcher: !!r.trigger, problem: !!r.words.problem }, p.name));
   }
 
   /** Taken out, on your word: its way back is said. @param {RoutineRow} r */

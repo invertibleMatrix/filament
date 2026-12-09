@@ -186,8 +186,10 @@ export const spaceFileName = (name) =>
  * itself —, `chain` "". Send it sends that one.
  * A watcher Filament switched off itself (the store's `watchUnapproved`) has a routine's row saying why: `unapproved`,
  * `chain` "" — no run's failure, and gone at its next Switch on.
+ * A run's agent that reported a problem (the store's `routineProblem`) has its routine's row in its words: `problem`,
+ * the row a failure's would be, which the run's good end keeps and a later run's takes away.
  * @typedef {{ id: string, to: string, from: string, name: string, text: string }} GuideRow
- * @typedef {{ id: string, chain: string, watcher?: true, startedBy?: { chain: string, byName: string }, clock?: string, told?: number, heard?: string, guide?: GuideRow, unapproved?: true }} RoutineRow
+ * @typedef {{ id: string, chain: string, watcher?: true, startedBy?: { chain: string, byName: string }, clock?: string, told?: number, heard?: string, guide?: GuideRow, unapproved?: true, problem?: true }} RoutineRow
  * @typedef {{ chain: string, byName: string, line: string }} DoneBy
  * @typedef {{ id: string, name: string, project: string, row: string, was: string, closed?: boolean, gone?: boolean, capped?: boolean }} MachineRow
  * @typedef {{ id: string, kind: "watch" | "source" | "draft" | "check" | "routine" | "repro" | "ask" | "machine", text: string, why: string, dashboard: string, title: string,

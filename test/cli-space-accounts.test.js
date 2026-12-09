@@ -192,6 +192,14 @@ describe("filament agents account and filament space, against a running Filament
     assert.equal(back.code, EXIT.ok, back.text);
     assert.equal(back.out[0], "Brief runs on other-model (this Space's).");
     assert.equal((await run(["space", "routine", "nope", "--project", project])).code, EXIT.usage);
+    // Its last run, as its row says it: a problem its run reported (the harness article audit of 12-10) too.
+    // (fails before: yes — the command said no run of it)
+    app.spaces.routineOn(project, id);
+    const ran = Date.now();
+    app.spaces.routineStarted(project, id, { at: ran, chain: "run1", by: "you" });
+    app.spaces.routineProblem(project, { chain: "run1", text: "the feed answers 401" });
+    app.spaces.routineEnded(project, id, { at: ran, chain: "run1", by: "you", state: "done", said: "Nothing read." });
+    assert.match((await run(["space", "routine", id, "--project", project])).out[0], /\n {2}when: daily at 08:00\n {2}last: [^\n]+ \(Run now\) · needs you: the feed answers 401\n {2}runs on: /);
     assert.equal((await run(["space", "set", "asks", "--unset"])).code, EXIT.ok);
   });
 });
