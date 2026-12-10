@@ -449,8 +449,10 @@ export async function runPlugins(client, r) {
   if (sub === "where") {
     /** @type {any} */
     const w = await client.get(`/plugins/installed/${enc(p)}/where`);
+    // Whether its hooks run at a place, for a plugin that has hooks Filament runs (`hooks`, their count), as the page's
+    // Where speaks of them.
     /** @type {[string, (s: any) => string][]} */
-    const cols = [["HOOKS", (s) => (!s.on ? "-" : s.hooks ? "run" : "off")]];
+    const cols = w.hooks === 0 ? [] : [["HOOKS", (s) => (!s.on ? "-" : s.hooks ? "run" : "off")]];
     return { lines: whereLines(w, p, { cols, one: "filament library plugins --chat <id> shows one" }), json: w };
   }
   /** @type {any} */

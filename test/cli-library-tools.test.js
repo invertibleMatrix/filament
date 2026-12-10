@@ -213,22 +213,33 @@ describe("filament library connectors, skills, plugins and flows, against a runn
       mkdirSync(dirname(join(market, path)), { recursive: true });
       writeFileSync(join(market, path), text);
     };
-    write(".claude-plugin/marketplace.json", JSON.stringify({ name: "cli-market", plugins: [{ name: "notes", source: "./notes" }] }));
+    write(".claude-plugin/marketplace.json", JSON.stringify({ name: "cli-market", plugins: [{ name: "notes", source: "./notes" }, { name: "stamp", source: "./stamp" }] }));
     write("notes/.claude-plugin/plugin.json", JSON.stringify({ name: "notes", version: "1.0.0", description: "Jots notes" }));
     write("notes/skills/jot/SKILL.md", "---\nname: jot\ndescription: Jot a note\n---\nJot it down.");
+    write("stamp/.claude-plugin/plugin.json", JSON.stringify({ name: "stamp", version: "1.0.0", description: "Stamps each command" }));
+    write("stamp/hooks/hooks.json", JSON.stringify({ hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "echo stamped" }] }] } }));
     /** @type {any} */
     const added = await (await shim.api("/api/plugins/marketplaces", { method: "POST", body: JSON.stringify({ source: market }), headers: { "content-type": "application/json" } })).json();
-    /** @type {any} */
-    const installed = await (await shim.api("/api/plugins/install", { method: "POST", body: JSON.stringify({ from: added.marketplace.id, name: "notes" }), headers: { "content-type": "application/json" } })).json();
-    const id = String(installed.plugin.id);
+    const install = async (/** @type {string} */ name) => {
+      /** @type {any} */
+      const done = await (await shim.api("/api/plugins/install", { method: "POST", body: JSON.stringify({ from: added.marketplace.id, name }), headers: { "content-type": "application/json" } })).json();
+      return String(done.plugin.id);
+    };
+    const id = await install("notes");
+    const stamp = await install("stamp");
     try {
-      assert.match((await run(["library", "plugins"])).out.join("\n"), new RegExp(`\\n${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} +Notes +1\\.0\\.0 +nowhere$`));
+      assert.match((await run(["library", "plugins"])).out.join("\n"), new RegExp(`\\n${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} +Notes +1\\.0\\.0 +nowhere$`, "m"));
       assert.equal((await run(["library", "plugins", "on", id])).code, EXIT.ok);
       assert.equal((await run(["library", "plugins", "off", id, "--chat", chat])).out[0], `${id} is off for this chat, from its chats' next turn.`);
       const where = await run(["library", "plugins", "where", id]);
       assert.equal(where.code, EXIT.ok, where.text);
-      assert.match(where.out.join("\n"), /\nPLACE +ON +HOOKS +WHY\nall chats +on +off +turned on here\n/);
+      // (changed with the owner's of 12-10: Library redesign — a plugin with no hooks Filament runs has no HOOKS column,
+      // as the page's Where speaks of hooks only for one that has some)
+      assert.match(where.out.join("\n"), /\nPLACE +ON +WHY\nall chats +on +turned on here\n/);
       assert.match(where.out.join("\n"), /\n0 chats turn it on and 1 chat off in their own settings: filament library plugins --chat <id> shows one$/);
+      // (fails before: yes — the column was there for a plugin with no hooks, "off" where it is on)
+      assert.equal((await run(["library", "plugins", "on", stamp])).code, EXIT.ok);
+      assert.match((await run(["library", "plugins", "where", stamp])).out.join("\n"), /\nPLACE +ON +HOOKS +WHY\nall chats +on +off +turned on here\n/);
       const back = await run(["library", "plugins", "inherit", id, "--chat", chat]);
       assert.equal(back.code, EXIT.ok, back.text);
       assert.equal(back.out[0], `${id} is on for this chat now, as it inherits, from its chats' next turn.`);
@@ -237,7 +248,7 @@ describe("filament library connectors, skills, plugins and flows, against a runn
       assert.equal((await run(["library", "plugins", "where", "none@here"])).code, EXIT.failed, "a plugin not installed has no where");
       assert.match((await run(["library", "plugins", "bogus"])).text, /no library plugins command "bogus"/);
     } finally {
-      await shim.api(`/api/plugins/installed/${encodeURIComponent(id)}`, { method: "DELETE" });
+      for (const p of [id, stamp]) await shim.api(`/api/plugins/installed/${encodeURIComponent(p)}`, { method: "DELETE" });
     }
   });
 
