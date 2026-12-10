@@ -59,8 +59,10 @@ skills: the skill **filament-tools**. A project's connectors in its Space: **fil
   **Forget…** drops one its server ended.
 - A server that lets no app register: Sign in asks for the client ID (and secret) made on its site, and shows the
   address to make it with. One that turns Filament down (Figma's online server): *Sign-in refused by …*, with its guide
-  where it names one, and the client ID route under *I made an app on …'s site…*. One that offers no sign-in takes a
-  key as its `Authorization` header in **Edit…**. Tokens stay sealed in `mcp-sign-ins.json`.
+  where it names one, and the client ID route under *I made an app on …'s site…*. A setup's sign-in step has that
+  route folded under its Sign in from the start (*… lets no app sign in by itself?*), with the return address; a
+  refusal opens it by itself. One that offers no sign-in takes a key as its `Authorization` header in **Edit…**.
+  Tokens stay sealed in `mcp-sign-ins.json`.
 - A second account: **Details** › **Sign in with another account…** keeps it (*work*); **Settings for ▾** picks the
   account for all chats, a Space or a project, from the next message; **Reset** goes back to the one it inherits. A
   plugin's connector too: its Details names the places that sign in as each account.

@@ -1107,6 +1107,29 @@ describe("signing in to a remote server (HS-7)", () => {
     assert.deepEqual([d.closed, t.opened], [true, [PAGE]]);
   });
 
+  // (fails before: yes — the owner's of 12-10, Product's mock 16: a setup's sign-in had no client to give, and a refusal
+  // opened a sheet of the list's over it)
+  test("a setup's sign-in: the return address the list was told; a client given goes with it; every refusal is handed back for its fold, one turned down after the row is read again", async () => {
+    const BACK = "http://127.0.0.1:20300/api/mcp-servers/sign-in/back";
+    const turned = Object.assign(new Error("linear: mcp.linear.app turned Filament down"), { status: 409, body: { needsClient: true, host: HOST, redirectUri: BACK, turnedDown: { said: "no", status: 403 } } });
+    const t = listWith({
+      answer: { ...listOf({ servers: [linearRow({ signIn: { state: "asks", host: HOST } })] }), signInBack: BACK },
+      reply: (p, m, b) => (p === "/mcp-servers/sign-in" && m === "POST" ? (b.clientId ? { id: "id4", url: PAGE, host: HOST } : turned) : undefined),
+    });
+    await flush();
+    button(t.el, "Add connector").dispatch("click");
+    const pick = t.picks.at(-1);
+    assert.equal(pick.backAt(), BACK);
+    const row = pick.rows()[0];
+    const reads = t.calls.filter((c) => c.path.startsWith("/mcp-servers?")).length;
+    await assert.rejects(pick.signIn(row, {}), (e) => /** @type {any} */ (e).body.turnedDown.said === "no");
+    assert.equal(t.dialogs.length, 0, "no sheet of the list's over the setup");
+    assert.equal(t.calls.filter((c) => c.path.startsWith("/mcp-servers?")).length, reads + 1, "the row read again: it says it was refused");
+    await pick.signIn(row, { clientId: "made", clientSecret: "s" });
+    assert.deepEqual(t.calls.filter((c) => c.path === "/mcp-servers/sign-in").at(-1)?.body, { scope: "all", name: "linear", clientId: "made", clientSecret: "s" });
+    assert.deepEqual(t.opened, [PAGE]);
+  });
+
   // (fails before: yes — no Sign in or Sign out anywhere)
   // (changed with the owner's of 12-10: Library redesign — ⋯'s Sign in and Sign out are the Details' Sign-in part, the
   // account with its state and the places that use it)

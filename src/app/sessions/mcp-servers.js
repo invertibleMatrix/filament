@@ -292,6 +292,9 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
       // The Space of your own whose connectors this project's chats get: a row from it says its name.
       ...(space ? { space: { id: space, name: ownName(space) || "its Space" } } : {}),
       servers: [...rows, ...waiting, ...off],
+      // Where a sign-in's page sends the browser back to, shown before any sign-in for an app made by hand on a service's
+      // site (Product's redesign of 12-10, 16).
+      ...(signIns ? { signInBack: signIns.backAt() } : {}),
       // A layer the chats do not read, why, and the place that holds it (`scope`): there the page offers to take out
       // what the chats cannot read (`tidy`), and the rest of its list is read again.
       unread: layers.filter((l) => l.unread.length).map((l) => ({ at: l.at, errors: l.unread, scope: holderOf(p, l.at) })),

@@ -532,6 +532,9 @@ describe("the admin rows (HC-142, HC-143, HC-150 to HC-152, HC-157)", () => {
       await call("PUT", "/mcp-servers/all/gh", { url: closed.url });
       const r = await call("POST", "/mcp-servers/sign-in", { scope: "all", name: "gh" });
       assert.deepEqual([r.status, r.body.needsClient, r.body.host, r.body.redirectUri], [409, true, new URL(closed.url).host, BACK]);
+      // (fails before: yes — Product's mock 16: the address to make a client with was told only by a refusal) The list
+      // says it before any sign-in, for a sign-in's fold.
+      assert.equal((await call("GET", "/mcp-servers?scope=all")).body.signInBack, BACK);
       const far = await call("POST", "/mcp-servers/sign-in", { scope: "all", name: "gh" }, "10.1.2.3");
       assert.equal(far.status, 400);
       assert.match(far.body.error, /^Sign in from a browser on Filament's computer/);

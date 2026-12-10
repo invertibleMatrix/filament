@@ -226,13 +226,16 @@ export const kindOf = (row) => ((row.installedIn || []).includes("Claude Code") 
 /**
  * The sheet, open: the catalogue, or with `finish` a plugin's setup alone, for a plugin added before.
  * @param {{ scope: string, at: string, label: string, place?: string, onToast?: (msg: string, kind?: string) => void, onManual: () => void, onImport?: () => void,
- *   rows: () => any[], refresh: () => Promise<void>, signIn: (row: any) => Promise<void>, cancelSignIn?: (row: any) => Promise<void>,
+ *   rows: () => any[], refresh: () => Promise<void>, signIn: (row: any, client?: { clientId?: string, clientSecret?: string }) => Promise<void>,
+ *   backAt?: () => string, open?: (url: string) => void, cancelSignIn?: (row: any) => Promise<void>,
  *   openAgain?: (row: any) => void, paste?: (row: any) => void, watch?: (fn: (rows: any[]) => void) => () => void, finish?: string, finishTitle?: string,
  *   start?: any, q?: string, movePlace?: (scope: string, q: string) => void, setUp?: (place: string, plugin: string, title: string) => void }} o
  *   `scope`: `all`, `project:<id>` — or, finishing, the chat its plugin is on for —; `at`: `global`, `project` or
  *   `session`; `label`: the place's name in a line ("" for the setup's own), and `place` as the header names it ("All
  *   chats"); `rows`, `signIn`, `cancelSignIn`, `openAgain`, `paste`, `watch`: the list's rows and its sign-in — it
- *   opens the server's page and follows it; a setup draws its waiting from the row each time the list draws;
+ *   opens the server's page and follows it, with the client made on its site where one is given, and throws back every
+ *   refusal for the setup to say; a setup draws its waiting from the row each time the list draws; `backAt`: the
+ *   address a sign-in's page sends the browser back to, which such a client is made with; `open`: a page opened;
  *   `finish`: a plugin's id, and its name; `start`: a catalogue row already picked (a suggested service's Add on the
  *   first visit), added at once as its own Add would — the list read behind it, where a refusal leaves the sheet; `q`:
  *   the search it opens on; `movePlace`: For ▾, another place picked — the page moves there and opens the catalogue
@@ -353,7 +356,8 @@ export function openConnectorPick(o, io = {}) {
      * blocked — handed to the list's row, which opens the page and follows it; the sheet waits, drawn from that row
      * each time the list draws — waiting with Open the page again, Paste the address… and Cancel, then signed in and
      * testing, then its tools — so one toast says it and nothing follows it twice. Cancel ends the sign-in and asks
-     * again; × leaves it waiting on its row.
+     * again; × leaves it waiting on its row. Under Sign in, an app made on its site, folded (16): Sign in takes its
+     * client once its ID is given, and a refusal opens the fold by itself, saying it — as a row refused before does.
      * @param {string[]} names @param {number} step  the sign-in's place on the strip
      */
     function signInStep(names, step) {
@@ -363,12 +367,17 @@ export function openConnectorPick(o, io = {}) {
       let waited = false;
       const hint = () => m("p", { class: "mcps-hint cpick-hint" }, ELSEWHERE_HINT);
       const finishLater = () => footOf(btn("Finish later", "outline", () => d.close()));
+      const error = m("p", { class: "mcps-error", role: "alert" });
+      const go = btn(`Sign in on ${host}`, "default", () => void signIn(), { class: "cpick-go" });
+      const own = ownClient(String(s.title), host);
       const ask = () => {
         stop();
         pressed = 0;
         waited = false;
         steps(names, step);
-        body.replaceChildren(strip, lead(setupWords(s, at, "sign-in")), m("div", { class: "cpick-acts" }, btn(`Sign in on ${host}`, "default", () => void signIn(), { class: "cpick-go" })), hint(), finishLater());
+        const kept = rowNow()?.signIn;
+        if (kept?.state === "refused") own.refused({ answer: String(kept.why || ""), docs: String(kept.docs || "") });
+        body.replaceChildren(strip, lead(setupWords(s, at, "sign-in")), m("div", { class: "cpick-acts" }, go), error, own.el, hint(), finishLater());
       };
       const rowNow = () => o.rows().find((r) => r.name === server.name) || null;
       /** @param {any} row */
@@ -406,12 +415,73 @@ export function openConnectorPick(o, io = {}) {
       async function signIn() {
         const row = rowNow();
         if (!row) return void toast(`${server.name} is not in the list yet: press Sign in on its row`, "err");
+        const client = own.client();
+        if (client === null) return void error.replaceChildren("Give the client ID its site showed");
+        error.replaceChildren();
+        go.setAttribute("disabled", "");
         pressed = now() - 2000;
         stop = o.watch ? o.watch((rows) => draw(rows.find((r) => r.name === server.name))) : () => {};
-        await o.signIn(row);
+        try {
+          await o.signIn(row, client);
+        } catch (e) {
+          stop();
+          stop = () => {};
+          pressed = 0;
+          const said = /** @type {any} */ (e)?.body;
+          if (said?.needsClient) own.refused({ ...(said.turnedDown ? { answer: String(said.turnedDown.said || `HTTP ${said.turnedDown.status}`) } : {}), docs: String(said.docs || "") });
+          else error.replaceChildren(errText(e));
+          return;
+        } finally {
+          go.removeAttribute("disabled");
+        }
         draw(rowNow());
       }
       ask();
+    }
+
+    /**
+     * An app made on the service's site (Product's redesign of 12-10, 16), folded under a sign-in for a service that lets
+     * no app sign in by itself: the address the browser comes back to, which the app is made with, and its client ID and
+     * secret. A refusal opens it by itself: one turned down with what the service answered and its guide (`answer`,
+     * `docs`), one that lets no app register with what to do.
+     * @param {string} who  the service, as the setup names it @param {string} site  its host
+     */
+    function ownClient(who, site) {
+      const field = (/** @type {Record<string, any>} */ attrs) => m("input", { class: "zc-input mcps-input mcps-mono", type: "text", spellcheck: "false", autocomplete: "off", ...attrs });
+      const back = String(o.backAt?.() || "");
+      const id = /** @type {HTMLInputElement} */ (field({ placeholder: "from the app's page", "aria-label": "Client ID" }));
+      const secret = /** @type {HTMLInputElement} */ (field({ type: "password", placeholder: "only where it gave one", "aria-label": "Client secret" }));
+      const said = m("div", { class: "cpick-said" });
+      const quiet = m("p", { class: "mcps-hint" }, "When the service refuses Filament, this opens by itself, with what it said and a link to its guide.");
+      const row = (/** @type {string} */ k, /** @type {any[]} */ ...v) => m("div", { class: "mcps-field" }, m("span", { class: "mcps-k" }, k), m("div", { class: "mcps-v" }, ...v));
+      const el = m("details", { class: "mcps-fold cpick-own" },
+        m("summary", {}, `${site} lets no app sign in by itself? Use an app you made there`),
+        said,
+        m("div", { class: "mcps-fields" },
+          back ? row("Return address", field({ readonly: "", value: back, "aria-label": "Return address" }), m("span", { class: "mcps-hint" }, `Give it to the app you make on ${site}'s site.`)) : null,
+          row("Client ID", id),
+          row("Client secret", secret, m("span", { class: "mcps-hint cpick-sealed" }, m("span", { class: "cpick-sealed-ic", "aria-hidden": "true", html: ICONS.lock }), "Kept sealed with the sign-in, never shown again."))),
+        quiet);
+      return {
+        el,
+        /** The client to sign in with: none where no ID is given, null for a secret with no ID. @returns {{ clientId?: string, clientSecret?: string } | null} */
+        client() {
+          const clientId = String(id.value || "").trim();
+          const clientSecret = String(secret.value || "").trim();
+          if (!clientId) return clientSecret ? null : {};
+          return { clientId, ...(clientSecret ? { clientSecret } : {}) };
+        },
+        /** A refusal, said at the fold's top, the fold opened on it. @param {{ answer?: string, docs?: string }} r */
+        refused(r) {
+          said.replaceChildren(r.answer !== undefined
+            ? note("bad", m("b", {}, `${who} may let only apps it has approved sign in.`), r.answer ? ` ${who} answered: “${r.answer}”` : null,
+              ...(r.docs && o.open ? [m("div", { class: "cpick-acts" }, btn(`Open ${who}'s guide`, "outline", () => o.open?.(String(r.docs))))] : []))
+            : note("wait", `${site} lets no app register itself. Make an app on its site (an OAuth app) with this return address, then give its client ID.`));
+          quiet.setAttribute("hidden", "");
+          el.setAttribute("open", "");
+          id.focus?.();
+        },
+      };
     }
 
     /** It runs on this computer: Test when you like. */

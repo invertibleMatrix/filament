@@ -25,6 +25,13 @@ import {
 import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
 
 const flush = async () => { for (let i = 0; i < 6; i++) await new Promise((r) => setImmediate(r)); };
+/** Linear's sign-in step's fold (Product's mock 16), folded, as its words read. */
+const OWN_CLIENT = [
+  "mcp.linear.app lets no app sign in by itself? Use an app you made there",
+  "Return address", "Give it to the app you make on mcp.linear.app's site.",
+  "Client ID", "Client secret", "Kept sealed with the sign-in, never shown again.",
+  "When the service refuses Filament, this opens by itself, with what it said and a link to its guide.",
+].join("|");
 /** @type {string[]} */
 const made = [];
 const tmp = (/** @type {string} */ tag) => {
@@ -413,7 +420,8 @@ describe("where a plugin is on, for Finish setup…", () => {
 describe("the sheet on the fake DOM", () => {
   /**
    * The sheet with a recording server, dialog and menu.
-   * @param {{ answer?: any, reply?: (path: string, method: string, body: any) => any, at?: string, finish?: string, rows?: any[], start?: any, move?: boolean, setUp?: boolean, q?: string }} [o]
+   * @param {{ answer?: any, reply?: (path: string, method: string, body: any) => any, at?: string, finish?: string, rows?: any[], start?: any, move?: boolean, setUp?: boolean, q?: string,
+   *   refuse?: (client: any) => Error | undefined }} [o]  `refuse`: the list's sign-in throws back what it answers
    */
   const sheetWith = (o = {}) => {
     /** @type {{ path: string, method: string, body: any }[]} */
@@ -430,6 +438,10 @@ describe("the sheet on the fake DOM", () => {
     const sheets = [];
     /** @type {any[]} */
     const signIns = [];
+    /** The client each sign-in was handed, and the pages opened. @type {any[]} */
+    const clients = [];
+    /** @type {string[]} */
+    const opened = [];
     /** @type {any[]} */
     const pasted = [];
     /** @type {{ items: any[], opts: any }[]} */
@@ -452,7 +464,14 @@ describe("the sheet on the fake DOM", () => {
     };
     openConnectorPick(
       { scope: o.at === "project" ? "project:p1" : "all", at: o.at || "global", label: o.at === "project" ? "Work" : "all chats", onToast: (m, k) => toasts.push([m, k]), onManual: () => { manual++; }, onImport: () => { imports++; },
-        rows: () => o.rows || [], refresh: async () => { refreshed++; }, signIn: async (row) => { signIns.push(row); }, cancelSignIn: async (row) => { cancelled.push(row); }, paste: (row) => { pasted.push(row); },
+        rows: () => o.rows || [], refresh: async () => { refreshed++; }, cancelSignIn: async (row) => { cancelled.push(row); }, paste: (row) => { pasted.push(row); },
+        signIn: async (row, client) => {
+          signIns.push(row);
+          clients.push(client);
+          const no = o.refuse?.(client);
+          if (no) throw no;
+        },
+        backAt: () => "http://127.0.0.1:20300/api/mcp-servers/sign-in/back", open: (url) => void opened.push(url),
         watch: (fn) => { watchers.add(fn); return () => void watchers.delete(fn); }, ...(o.finish ? { finish: o.finish, finishTitle: "GitHub" } : {}), ...(o.start ? { start: o.start } : {}), ...(o.q ? { q: o.q } : {}),
         ...(o.move ? { movePlace: (scope, q) => void moves.push([scope, q]) } : {}), ...(o.setUp ? { setUp: (place, plugin, title) => void setUps.push([place, plugin, title]) } : {}) },
       /** @type {any} */ ({ h: fakeH, api, dialog: (/** @type {any} */ x) => { const rec = { ...x, closed: false, close() { rec.closed = true; } }; dialogs.push(rec); return rec; }, menu: (/** @type {any[]} */ items, /** @type {any} */ opts) => void menus.push({ items, opts }),
@@ -460,7 +479,7 @@ describe("the sheet on the fake DOM", () => {
     );
     /** The list draws its rows: the sheet hears them. @param {any[]} rows */
     const draw = (rows) => { for (const fn of [...watchers]) fn(rows); };
-    return { calls, dialogs, toasts, sheets, signIns, cancelled, pasted, menus, moves, setUps, watchers, draw, timers, body: () => dialogs[0].body, top: () => dialogs.at(-1).body, manual: () => manual, imports: () => imports, refreshed: () => refreshed };
+    return { calls, dialogs, toasts, sheets, signIns, clients, opened, cancelled, pasted, menus, moves, setUps, watchers, draw, timers, body: () => dialogs[0].body, top: () => dialogs.at(-1).body, manual: () => manual, imports: () => imports, refreshed: () => refreshed };
   };
   const button = (/** @type {any} */ el, /** @type {string} */ words) => {
     const b = buttonsOf(el).find((x) => textOf(x) === words);
@@ -699,10 +718,12 @@ describe("the sheet on the fake DOM", () => {
     await flush();
     button(asks.body(), "Add").dispatch("click");
     await flush();
-    assert.equal(textOf(asks.top()), `Added|›|2. Sign in|›|3. Tested|Sign in on mcp.linear.app so its tools can reach your account. Filament signs in once, for every chat that has Linear.|Sign in on mcp.linear.app|${ELSEWHERE_HINT}|Finish later`);
+    // (changed with the owner's of 12-10: mock 16's fold for an app made on the service's site stands under Sign in)
+    assert.equal(textOf(asks.top()), `Added|›|2. Sign in|›|3. Tested|Sign in on mcp.linear.app so its tools can reach your account. Filament signs in once, for every chat that has Linear.|Sign in on mcp.linear.app|${OWN_CLIENT}|${ELSEWHERE_HINT}|Finish later`);
     button(asks.top(), "Sign in on mcp.linear.app").dispatch("click");
     await flush();
     assert.deepEqual(asks.signIns, [row], "its own press, handed to the list: it opens the page and follows it");
+    assert.deepEqual(asks.clients, [{}], "no client of its own: Filament registers itself");
     // (fails before: yes, found by the Designer — the sheet said "Finish signing in on …'s page" to a person the page
     // had just told to come back, and the toast that said it was done fired in a hidden tab)
     assert.equal(asks.watchers.size, 1, "the sheet hears the list's rows; it follows nothing itself");
@@ -726,7 +747,76 @@ describe("the sheet on the fake DOM", () => {
     button(again.top(), "Cancel").dispatch("click");
     await flush();
     assert.deepEqual(again.cancelled.map((r) => r.name), ["linear"]);
-    assert.match(textOf(again.top()), /\|Sign in on mcp\.linear\.app\|[^|]+\|Finish later$/);
+    assert.ok(textOf(again.top()).endsWith(`|Sign in on mcp.linear.app|${OWN_CLIENT}|${ELSEWHERE_HINT}|Finish later`), "asked again");
+  });
+
+  // (fails before: yes — the owner's of 12-10, Product's mock 16: an app made on a service's site was asked for only after
+  // a refusal, in a sheet over the setup, and its return address was shown nowhere before)
+  test("Sign in's fold: the return address before any sign-in; a client ID given goes with Sign in; a refusal opens it by itself, saying it; a row refused before opens it at once", async () => {
+    const row = { name: "linear", plugin: "linear@official" };
+    const asking = (/** @type {any} */ o = {}) => sheetWith({ rows: [row], answer: listAnswer([crow()]), reply: (p) => (p === "/plugins/connectors/add" ? linearSetup : p === "/mcp-servers/test" ? { ok: false, signIn: true } : undefined), ...o });
+    const refusal = (/** @type {any} */ body) => Object.assign(new Error("linear: refused"), { body });
+    const opening = async (/** @type {any} */ s) => {
+      await flush();
+      button(s.body(), "Add").dispatch("click");
+      await flush();
+      return s.top().querySelector("cpick-own");
+    };
+    const s = asking();
+    const fold = await opening(s);
+    assert.equal(fold.tag, "details");
+    assert.equal("open" in fold.attrs, false, "folded until it is needed");
+    const [back, id, secret] = inputsOf(fold);
+    assert.deepEqual([back.value, "readonly" in back.attrs, back.attrs["aria-label"]], ["http://127.0.0.1:20300/api/mcp-servers/sign-in/back", true, "Return address"]);
+    // A secret with no ID is not a client: said, nothing starts.
+    secret.value = "s3";
+    button(s.top(), "Sign in on mcp.linear.app").dispatch("click");
+    await flush();
+    assert.deepEqual([s.signIns.length, textOf(s.top().querySelector("mcps-error"))], [0, "Give the client ID its site showed"]);
+    id.value = " cid ";
+    button(s.top(), "Sign in on mcp.linear.app").dispatch("click");
+    await flush();
+    assert.deepEqual(s.clients, [{ clientId: "cid", clientSecret: "s3" }], "the app made on its site goes with Sign in");
+
+    // One that lets no app register: the fold opens with what to do, the ID's field focused; nothing waits.
+    const needs = asking({ refuse: (/** @type {any} */ c) => (c.clientId ? undefined : refusal({ needsClient: true, host: "mcp.linear.app", redirectUri: "x" })) });
+    const nf = await opening(needs);
+    button(needs.top(), "Sign in on mcp.linear.app").dispatch("click");
+    await flush();
+    assert.equal("open" in nf.attrs, true, "opened by itself");
+    assert.equal(textOf(nf.querySelector("cpick-said")), "mcp.linear.app lets no app register itself. Make an app on its site (an OAuth app) with this return address, then give its client ID.");
+    assert.equal(inputsOf(nf)[1].focused, true);
+    const quiet = nf.kids.at(-1);
+    assert.deepEqual([textOf(quiet), "hidden" in quiet.attrs], [OWN_CLIENT.split("|").at(-1), true], "its quiet line gives way to what was said");
+    assert.equal(needs.watchers.size, 0, "a refusal leaves nothing waiting");
+    needs.draw([{ ...row, signIn: { state: "waiting", page: "p" } }]);
+    assert.match(textOf(needs.top()), /Sign in on mcp\.linear\.app so its tools/, "a row drawn after it is not taken for its wait");
+    inputsOf(nf)[1].value = "made";
+    button(needs.top(), "Sign in on mcp.linear.app").dispatch("click");
+    await flush();
+    assert.deepEqual(needs.clients, [{}, { clientId: "made" }]);
+    assert.equal(textOf(needs.top().querySelector("mcps-error")), "", "it went through");
+
+    // One that turns Filament down: what it answered, and its guide.
+    const turned = asking({ refuse: () => refusal({ needsClient: true, host: "mcp.linear.app", turnedDown: { said: "Only approved clients", status: 403 }, docs: "https://linear.app/docs/mcp" }) });
+    const tf = await opening(turned);
+    button(turned.top(), "Sign in on mcp.linear.app").dispatch("click");
+    await flush();
+    assert.equal(textOf(tf.querySelector("cpick-said")), "Linear may let only apps it has approved sign in.| Linear answered: “Only approved clients”|Open Linear's guide");
+    button(tf, "Open Linear's guide").dispatch("click");
+    assert.deepEqual(turned.opened, ["https://linear.app/docs/mcp"]);
+    // Any other refusal is said under Sign in, the fold left shut.
+    const other = asking({ refuse: () => refusal({ none: true }) });
+    const of = await opening(other);
+    button(other.top(), "Sign in on mcp.linear.app").dispatch("click");
+    await flush();
+    assert.deepEqual([textOf(other.top().querySelector("mcps-error")), "open" in of.attrs], ["linear: refused", false]);
+
+    // A row its service refused before: the fold opens as the step does, with what it answered.
+    const kept = asking({ rows: [{ ...row, signIn: { state: "refused", host: "mcp.linear.app", why: "HTTP 403" } }] });
+    const kf = await opening(kept);
+    assert.equal("open" in kf.attrs, true);
+    assert.equal(textOf(kf.querySelector("cpick-said")), "Linear may let only apps it has approved sign in.| Linear answered: “HTTP 403”");
   });
 
   // (fails before: yes — Product's redesign of 12-10: a suggested service's Add on the first visit had no sheet to start in)

@@ -91,6 +91,7 @@ async function setup(o = {}) {
   const signIns = /** @type {any} */ ({
     stateOf: () => null,
     start: (/** @type {any} */ o) => { started.push(o); return { id: "s1", page: "https://login.example.test" }; },
+    backAt: () => "http://127.0.0.1:20300/api/mcp-servers/sign-in/back",
   });
   servers = createMcpServers({
     sessions, memory, config, home: "/home/me", signIns,

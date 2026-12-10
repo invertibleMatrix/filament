@@ -5677,7 +5677,10 @@ tools can reach your account", **Later** and **Sign in**.
 - **How Filament signs in.** It finds the server's sign-in from its metadata and registers itself there, as Claude
   Desktop and Cursor do.
 - **A server that lets no app register.** Sign in asks for the client ID, and the secret if there is one, that you made
-  on the server's site. The sheet shows the address to make it with.
+  on the server's site. The sheet shows the address to make it with. Finishing a connector's setup, its sign-in step
+  has this folded under **Sign in on …** from the start — *… lets no app sign in by itself? Use an app you made
+  there*: the return address, the client ID and the secret, which Sign in takes once the ID is given. A refusal opens
+  it by itself, saying what the service answered, with its guide where it names one.
 - **A server that turns Filament down.** Some services let only the apps they approved sign in: Figma's online server
   answers Filament's registration with 403. Sign in then says *Figma does not let Filament sign in*, with its own words
   (or its status), **Open Figma's guide** where its metadata names one — Figma's says how its desktop app's server

@@ -437,5 +437,11 @@ export function createMcpSignIns({ store, selfBase, fetchImpl = fetch, now = Dat
     return { list: out, words };
   }
 
-  return { start, back, status, cancel, stateOf, look, signOut, signOutEvery, answered, auth, forAgent };
+  /**
+   * The address a server's page sends the browser back to, which an app made by hand on a service's site is made with:
+   * a sign-in's sheet shows it before anything starts (Product's redesign of 12-10, 16).
+   */
+  const backAt = redirectUri;
+
+  return { start, back, status, cancel, stateOf, look, signOut, signOutEvery, answered, auth, forAgent, backAt };
 }

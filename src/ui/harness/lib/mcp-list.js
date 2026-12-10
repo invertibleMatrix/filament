@@ -702,13 +702,16 @@ export function createMcpList(o, io = {}) {
    * (HC-156, the owner's remote Filament of 11-06), the first says where its page sends the browser back, before
    * anything opens; a sign-in started from there, or whose page sends the browser anywhere but this page's Filament,
    * takes the address it lands on, pasted — its page opened by the person's press in that sheet: one opened once the
-   * server has answered is a popup a browser blocks (the hunt of p4-signins). `account`: another account to sign in as
-   * (S4b), which this place uses once it is done; else the one it uses. `sheet`: a sheet started it, which says a
-   * refusal itself. `pick: false`: an account kept at the address signed in again, which this place does not pick (a
-   * connector's Details, on an account another place uses).
-   * @param {any} row @param {{ clientId?: string, clientSecret?: string }} [client] @param {string} [account] @param {boolean} [sheet] @param {boolean} [pick]
+   * server has answered is a popup a browser blocks (the hunt of p4-signins). `client`: the client made on its site.
+   * `account`: another account to sign in as (S4b), which this place uses once it is done; else the one it uses.
+   * `sheet`: a sheet started it, which says a refusal itself. `pick: false`: an account kept at the address signed in
+   * again, which this place does not pick (a connector's Details, on an account another place uses). `folds`: the sheet
+   * that started it holds the client's fold (Product's redesign of 12-10, 16), so every refusal is its to say — one that
+   * asks for the client or turns Filament down too, opening that fold, its row read again first.
+   * @param {any} row
+   * @param {{ client?: { clientId?: string, clientSecret?: string }, account?: string, sheet?: boolean, pick?: boolean, folds?: boolean }} [how]
    */
-  async function signIn(row, client = {}, account = "", sheet = false, pick = true) {
+  async function signIn(row, { client = {}, account = "", sheet = false, pick = true, folds = false } = {}) {
     try {
       const st = await call("/mcp-servers/sign-in", { method: "POST", body: { scope: o.scope, name: row.name, ...client, ...(account ? { account } : {}), ...(pick ? {} : { pick: false }), ...(elsewhere ? { paste: true } : {}) } });
       const pasted = elsewhere || !comesBackHere(st.url, here());
@@ -721,6 +724,10 @@ export function createMcpList(o, io = {}) {
       if (body?.elsewhere && !elsewhere) {
         elsewhere = { machine: String(body.machine || "") };
         return farSheet(row, client, account);
+      }
+      if (folds) {
+        if (body?.turnedDown) await refresh();
+        throw e;
       }
       if (body?.turnedDown && !client.clientId) {
         turnedDownSheet(row, body, account);
@@ -758,7 +765,7 @@ export function createMcpList(o, io = {}) {
       go.setAttribute("disabled", "");
       error.replaceChildren("");
       try {
-        await signIn(row, {}, account);
+        await signIn(row, { account });
         d.close();
       } catch (e) {
         error.replaceChildren(errText(e));
@@ -784,7 +791,7 @@ export function createMcpList(o, io = {}) {
       go.setAttribute("disabled", "");
       error.replaceChildren("");
       try {
-        await signIn(row, { clientId, clientSecret: String(secret.value || "").trim() }, account);
+        await signIn(row, { client: { clientId, clientSecret: String(secret.value || "").trim() }, account });
         close();
       } catch (e) {
         error.replaceChildren(errText(e));
@@ -870,7 +877,7 @@ export function createMcpList(o, io = {}) {
       go.setAttribute("disabled", "");
       error.replaceChildren("");
       try {
-        await signIn(row, client, account, true);
+        await signIn(row, { client, account, sheet: true });
         d.close();
       } catch (e) {
         error.replaceChildren(errText(e));
@@ -1022,7 +1029,8 @@ export function createMcpList(o, io = {}) {
     (io.pick || openConnectorPick)({
       scope: place, at: placeAt, label: place === o.scope ? label() : "", ...(place === o.scope ? { place: placeName() } : {}),
       onToast: toast, onManual: () => openSheet(null), ...(o.imports ? { onImport: () => void openImport() } : {}), rows: () => data?.servers || [], refresh,
-      signIn: (row) => signIn(row), cancelSignIn: (row) => cancelSignIn(row), openAgain: (row) => openPage(String(row.signIn?.page || "")),
+      signIn: (row, client = {}) => signIn(row, { client, folds: true }), backAt: () => String(data?.signInBack || ""), open: openPage,
+      cancelSignIn: (row) => cancelSignIn(row), openAgain: (row) => openPage(String(row.signIn?.page || "")),
       paste: (row) => pasteSheet(row, { id: String(row.signIn?.id || ""), url: String(row.signIn?.page || ""), host: row.signIn?.host }),
       watch: (fn) => { watchers.add(fn); return () => void watchers.delete(fn); },
       ...(waiting ? { finish: String(waiting.plugin), finishTitle: String(waiting.pluginTitle || waiting.plugin) } : {}),
@@ -1152,7 +1160,7 @@ export function createMcpList(o, io = {}) {
         openPlugin: (id) => openPlugin(id),
         finish: (r) => addConnector(r),
         // A sign-in as another account than this place's throws its refusal to its caller: said here.
-        signIn: (r, account = "", pick = true) => signIn(r, {}, account, false, pick).catch(refused),
+        signIn: (r, account = "", pick = true) => signIn(r, { account, pick }).catch(refused),
         signOut: (r, account, forget) => signOut(r, account, forget),
         another: (r) => anotherAccount(r),
         cancel: (r) => void cancelSignIn(r),

@@ -1034,6 +1034,12 @@
 .cpick-acts .zc-btn.cpick-go { height: 36px; padding: 0 18px; font-size: var(--text-ui-base); font-weight: 600; }
 .cpick-hint { margin: 0; }
 .cpick-req { color: var(--color-sys-red-text); }
+/* Under a sign-in (16): an app made on the service's site, folded; a refusal said at its top opens it. */
+.cpick-said:empty { display: none; }
+.cpick-said .cpick-acts { margin-top: 6px; }
+.cpick-sealed { display: inline-flex; align-items: center; gap: 4px; }
+.cpick-sealed-ic { display: inline-flex; }
+.cpick-sealed-ic svg { width: 12px; height: 12px; }
 /* A connector's name opens its Details (lib/mcp-details.js, Product's redesign of 12-10): a button that reads as its name. */
 button.mcps-name { padding: 0; border: 0; background: none; font: inherit; font-size: var(--text-ui-base); font-weight: 600; color: var(--aq-label); text-align: left; cursor: pointer; }
 button.mcps-name:hover { color: var(--aq-accent); text-decoration: underline; text-underline-offset: 3px; }
