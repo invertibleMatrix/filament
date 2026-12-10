@@ -18,7 +18,7 @@
 //   steps, a listing inside its script among them, and asks of its listing and its search with no path the switch could
 //   read; 1.0.96 asks of each (both probed offline);
 // - where Filament has nothing to say — no turn of the chat running, a fault of its own, an address no conversation
-//   holds — `ask`, as before: Grok's prompt, which no turn then answers but with a refusal.
+//   holds — `ask`: Grok's own prompt, which no turn then answers but with a refusal.
 // A hook that fails, or outlives its time, leaves the call to Grok's own rules, as Grok runs them (both versions): its
 // time is the person's to answer a card in (turn-bridge.js `hookTimeoutS`), and Filament's door answers before it ends.
 import { createHash, createHmac } from "node:crypto";

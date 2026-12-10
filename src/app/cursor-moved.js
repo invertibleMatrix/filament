@@ -216,7 +216,7 @@ export function cursorConfigMoved(cfg) {
     nextRoutes.splice(star >= 0 ? star : nextRoutes.length, 0, fresh);
   } else if (on && ownRoute.enabled === false) nextRoutes[routes.indexOf(ownRoute)] = { ...nextRoutes[routes.indexOf(ownRoute)], enabled: true };
   // Ahead of the routes kept for Cursor's names, so the first route to it, which an account added beside it copies and
-  // the pages read its prefix from, is its own: it takes no name of theirs, so their names resolve as before.
+  // the pages read its prefix from, is its own: it takes no name of theirs, so their names resolve by the kept routes.
   const ownAt = nextRoutes.findIndex((/** @type {any} */ r) => r.upstream === TO && r.listed !== false && r.match === `${to}/*`);
   const keptAt = nextRoutes.findIndex((/** @type {any} */ r) => r.upstream === TO && r.listed === false);
   if (ownAt > keptAt && keptAt >= 0) nextRoutes.splice(keptAt, 0, ...nextRoutes.splice(ownAt, 1));
