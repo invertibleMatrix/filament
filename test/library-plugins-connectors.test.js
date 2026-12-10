@@ -7,6 +7,7 @@
 import { test, describe, mock } from "node:test";
 import assert from "node:assert/strict";
 import { stubDocument, stubFocus } from "./helpers/dom-stub.js";
+import { mockTimers } from "./helpers/clock.js";
 import { LIBRARY_PAGES, libraryOf, parseRoute, routeFor } from "../src/ui/harness/lib/router.js";
 
 const flush = async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r)); };
@@ -492,7 +493,7 @@ describe("Get plugins (Product's redesign of 12-10, mock 20)", () => {
     ];
     let asked = 0;
     shop = { found: FOUND, page: () => { const plugins = answers[Math.min(asked++, answers.length - 1)]; return { market: { id: "directory" }, total: 3, reading: plugins.filter((p) => p.reading).length, plugins }; } };
-    mock.timers.enable({ apis: ["setTimeout"] });
+    mockTimers(mock.timers, { apis: ["setTimeout"] });
     const v = await libraryAt("#/library/get-plugins");
     try {
       const lib = v.lib();
@@ -879,7 +880,7 @@ describe("the left bar", () => {
       await flush();
       const countOf = (/** @type {string} */ label) => allOf(allOf(host, "lib-row").find((r) => allOf(r, "lib-label")[0].textContent === label), "lib-count")[0].textContent;
       assert.deepEqual([countOf("Memory"), countOf("Artifacts")], ["5", "1"]);
-      mock.timers.enable({ apis: ["setTimeout"] });
+      mockTimers(mock.timers, { apis: ["setTimeout"] });
       /** What the feed says, heard by the page. @param {any} msg */
       const say = async (msg) => {
         for (const f of feeds) f.onmessage?.({ data: JSON.stringify(msg) });
