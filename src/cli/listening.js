@@ -197,6 +197,16 @@ export async function holderOf(pid, row = {}, { fresh = false } = {}) {
 export const holderRuns = async (pid, row = {}) => (await holderOf(pid, row)) !== "gone";
 
 /**
+ * Whether a Filament holds the data folder's start lock now — one starting there, or running —: its holder runs
+ * (`holderRuns`). A lock whose holder is gone is held by no one: the next start takes it over.
+ * @param {string} dataDir
+ */
+export async function startLockHeld(dataDir) {
+  const row = lockOf(join(dataDir, START_LOCK));
+  return !!row && (await holderRuns(row.pid, row));
+}
+
+/**
  * Take the data folder's start lock for this process, before anything in the folder is opened: a second Filament on one
  * folder raced the first on its files while the first opened memory, before either listened (`takeLock`).
  * @param {string} dataDir

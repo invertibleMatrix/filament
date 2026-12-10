@@ -18,6 +18,8 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { isCheckout, resolveDataDir } from "../src/services/config/paths.js";
 import { attachWatch, followPort, foundAt, hostOf, portOf, refusedWords } from "./lib/start.js";
+import { createTakeover, takesOver } from "./lib/takeover.js";
+import { startLockHeld } from "../src/cli/listening.js";
 import { createSupervisor } from "./lib/supervisor.js";
 import { askedByPerson, isPress, mayGrant, openedByOwn, ownerSessionGoes, ownerSessionUrls, routeOf, serverArgs, serverEnv } from "./lib/policy.js";
 import { keepPlace, placeOf, readPlaces } from "./lib/window-state.js";
@@ -183,7 +185,9 @@ async function run() {
   /** The app started this Filament, and stops it on Quit; else it attached to one already running (NA-D7), or to one
    * that took the port after its own ended. */
   let owned = found.kind === "start";
-  log.line(found.kind === "attach" ? `attached to Filament ${found.version} on port ${port} (its data folder: ${found.dataDir})` : `starting Filament on port ${port}, data folder ${dataDir}`);
+  /** What started the Filament the app attached to, as its state says (the JetBrains plugin's `plugin`); null where the app runs its own. */
+  let attachedBy = found.kind === "attach" ? found.supervisor : null;
+  log.line(found.kind === "attach" ? `attached to Filament ${found.version} on port ${port} (its data folder: ${found.dataDir}${attachedBy ? `, run by ${attachedBy}` : ""})` : `starting Filament on port ${port}, data folder ${dataDir}`);
   let quitting = false;
   let settings = readSettings(settingsFile);
 
@@ -1218,9 +1222,11 @@ async function run() {
     const taken = state === "taken" ? f.found : undefined;
     if (taken?.kind === "attach") {
       owned = false;
+      attachedBy = taken.supervisor;
       silentSince = null;
       gone = false;
-      log.line(`attached to Filament ${taken.version} on port ${port} (its data folder: ${taken.dataDir})`);
+      log.line(`attached to Filament ${taken.version} on port ${port} (its data folder: ${taken.dataDir}${attachedBy ? `, run by ${attachedBy}` : ""})`);
+      if (takesOver(taken, app.getVersion())) takeover ??= newTakeover();
     }
     paintTray();
     cardMoved();
@@ -1328,7 +1334,7 @@ async function run() {
         onChange: (s) => {
           paintTray();
           tellUpdate();
-          if (!owned) return;
+          if (!updatesHere()) return;
           if (s.phase === "available" && s.received === 0 && !updateSaid.has(`a${s.version}`)) (updateSaid.add(`a${s.version}`), say(updateOutNote(s.version, s.kind)));
           if (s.phase === "ready" && !updateSaid.has(`r${s.version}`)) (updateSaid.add(`r${s.version}`), say(updateNote(s.version, s.kind)));
         },
@@ -1337,8 +1343,14 @@ async function run() {
   // Squirrel.Mac says its errors as an event, which throws in the app where nothing listens: one after readySquirrel
   // gave up (its download cut at the time limit) is logged.
   if (updater && updateKind === "mac") autoUpdater.on("error", (/** @type {any} */ e) => log.line(`updates: Squirrel.Mac: ${e?.message || e}`));
+  /**
+   * Whether the app's own update is offered and installed here: where it runs its own Filament, or is attached to the
+   * JetBrains plugin's — a server build in a folder of its own, which the app's installer leaves running — that is newer
+   * than the app, which it takes over once the update has put the app at that version (lib/takeover.js).
+   */
+  const updatesHere = () => owned || attachedBy === "plugin";
   /** The update as the harness's notice and the tray show it: none where the app runs another's Filament, or offers none. */
-  const updateView = () => (updater && owned && updater.state.phase !== "none" ? updater.state : null);
+  const updateView = () => (updater && updatesHere() && updater.state.phase !== "none" ? updater.state : null);
   /** Every harness window hears where the update stands (harness-preload.cjs `filamentApp.onUpdate`). */
   function tellUpdate() {
     const v = updateView();
@@ -1359,7 +1371,7 @@ async function run() {
    */
   function installUpdate(restart) {
     const u = updater?.ready;
-    if (!u || !owned) return false;
+    if (!u || !updatesHere()) return false;
     if (!existsSync(u.file)) return (log.line(`updates: Filament ${u.version}'s download is gone from ${u.file}: nothing installs, and asked again it is fetched again`), false);
     if (u.kind === "mac") {
       log.line(`updates: Filament ${u.version} installs as the app goes${restart ? ", then starts" : ""} (Squirrel.Mac)`);
@@ -1394,7 +1406,7 @@ async function run() {
    */
   async function getUpdate() {
     const u = updater?.available;
-    if (!u || !owned) return;
+    if (!u || !updatesHere()) return;
     const store = STORE_PAGES[u.kind];
     if (store || u.kind === "page") return void shell.openExternal(store || u.page).catch(() => {});
     if (u.kind === "mac" && !app.isInApplicationsFolder()) {
@@ -1423,7 +1435,7 @@ async function run() {
   const restartToUpdate = () => (restarting ||= restartNow().finally(() => (restarting = null)));
   async function restartNow() {
     const u = updater?.ready;
-    if (!u || !owned) return;
+    if (!u || !updatesHere()) return;
     if (u.kind === "appimage" || u.kind === "deb") {
       if (!(await stopAsked())) return;
       const r = u.kind === "appimage" ? (process.env.APPIMAGE ? replaceAppImage(u.file, process.env.APPIMAGE) : { ok: /** @type {const} */ (false), why: "this app was not started from an AppImage" }) : await installDeb(u.file, u.sha512);
@@ -1453,6 +1465,27 @@ async function run() {
   /** Attached: since when that Filament gives no answer, and whether it gives none now. @type {number | null} */
   let silentSince = null;
   let gone = false;
+  /**
+   * The JetBrains plugin's Filament the app takes over (lib/takeover.js): asked to stop once idle at the looks, the app's
+   * own started once it has ended; null where the app runs its own, or is attached to another's.
+   * @type {ReturnType<typeof createTakeover> | null}
+   */
+  let takeover = null;
+  const newTakeover = () =>
+    createTakeover({
+      ask,
+      ended: async () => (await foundAt(port, { host, dataDir })).kind === "start" && !(await startLockHeld(dataDir)),
+      start: () => {
+        takeover = null;
+        owned = true;
+        attachedBy = null;
+        silentSince = null;
+        gone = false;
+        sup.start();
+      },
+      log: (line) => log.line(line),
+    });
+  if (takesOver(found, app.getVersion())) takeover = newTakeover();
   /** How many of the harness's chats wait on you (the watch below), for the tooltip. */
   let needsCount = 0;
   /** Each machine as the watch last saw it, This computer first: the tray's rows and the popover's counts. @type {import("./lib/tray.js").MachineRow[]} */
@@ -1671,6 +1704,8 @@ async function run() {
       const said = await ask("/api/alerts").then((r) => (r.ok ? r.json() : null), () => null);
       if (said) say(alertNote(said.alerts, seen, startedAt, quiet));
       if (owned) return;
+      // The JetBrains plugin's Filament, taken over: once it has ended, the app's own runs.
+      if (takeover && (await takeover.step()) === "started") return;
       const w = attachWatch(silentSince, said !== null, Date.now());
       silentSince = w.silentSince;
       if (w.gone !== gone) {
@@ -1692,6 +1727,8 @@ async function run() {
       } else if (f.kind === "attach") {
         silentSince = null;
         gone = false;
+        attachedBy = f.supervisor;
+        if (takesOver(f, app.getVersion())) takeover ??= newTakeover();
         paintTray();
         cardMoved();
       } else silentSince = Date.now();
@@ -2120,7 +2157,7 @@ async function run() {
     }
     // The tray's Quit installs an update that waits; a --quit launch (the installer's own ask) or a logoff does not —
     // but a Mac's: Squirrel.Mac, handed the update once it was checked, installs it however the app ends.
-    if (id === "quit") return quit({ update: owned && settings.updates ? "quiet" : null });
+    if (id === "quit") return quit({ update: updatesHere() && settings.updates ? "quiet" : null });
   }
   // Settings › General's Notifications in the harness's window (the design pass of 10-24, UX8): the tray's own check,
   // read — and set, where the page names a choice — from Filament's page there alone. The answer is the app's choice.
@@ -2194,7 +2231,7 @@ async function run() {
   ipcMain.handle("filament:update-check", async (e) => {
     if (!paneOf(e)) return null;
     if (!updater) return { result: "checkout" };
-    if (!owned) return { result: "attached" };
+    if (!updatesHere()) return { result: "attached" };
     return updater.look(true);
   });
   ipcMain.handle("filament:notify", (e, want) => {
@@ -2303,6 +2340,8 @@ async function run() {
   launched = (argv) => {
     if (argv.includes("--quit")) return void quit();
     if (argv.includes("--card")) return void openCard();
+    // A launch that asks for no window (the JetBrains plugin's, a login item's) while the app runs: it runs already.
+    if (argv.includes("--hidden")) return void log.line("a hidden launch while the app runs: nothing to open");
     const had = windows.get("harness");
     const found = !!had && !had.isDestroyed();
     const w = openWindow("harness", "", { launch: true });
