@@ -222,12 +222,16 @@ describe("the loopback door, on a Filament served on the tailnet", () => {
     assert.equal((await grants())?.models, false);
     const me = await call("/api/remote/me", { headers: { cookie: full.cookie } });
     assert.deepEqual([me.json?.who, me.json?.device?.scope, me.json?.desk?.includes("tunnel-device")], ["device", "full", true], "through the tunnel, its device");
+    const open = (await call("/api/remote/pair")).json?.pending?.length;
     const code = await call("/api/remote/pair", { method: "POST", headers: { cookie: full.cookie }, body: { scope: "view" } });
     assert.equal(code.status, 403, "through the tunnel, the device is that machine's, not this computer");
     assert.equal(code.json?.press, undefined, code.text);
     const there = await call("/api/remote/pair", { method: "POST", headers: full.far, body: { scope: "view" } });
     assert.equal(there.status, 403, "from another machine, a pairing starts on the machine it pairs with");
     assert.equal(there.json?.press, undefined, there.text);
+    // (fails before: yes — the bug hunt of 12-10: refused in words, the code was opened all the same, as sendJson said
+    // nothing of having answered and the row went on)
+    assert.equal((await call("/api/remote/pair")).json?.pending?.length, open, "and no code is open");
     await call("/api/remote/pair", { method: "DELETE" });
   });
 

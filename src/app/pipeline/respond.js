@@ -15,13 +15,17 @@ const COMPRESS_MIN_BYTES = 16_384;
 /**
  * A JSON reply. A no-op once the response has ended: some helper already answered (the JSON body parser's 400).
  * Compresses large payloads (>= 16 KB) with fast level-1 gzip when the client advertises `Accept-Encoding: gzip`.
+ * → true: the request is answered, so a refusal that returns it stops its row, as `refuse(r) || act(r)` and
+ * `const no = refuse(r); if (no) return no;` read it (the bug hunt of 12-10: it said nothing, and a row refused in
+ * words went on and acted — a pairing opened, a chat's servers written).
  * @param {ServerResponse} res
  * @param {number} status
  * @param {unknown} obj
  * @param {Record<string, string | string[]>} [extra]  headers beside content-type and content-length (a list: one line each, as Set-Cookie takes)
+ * @returns {true}
  */
 export function sendJson(res, status, obj, extra = {}) {
-  if (res.writableEnded || res.destroyed) return;
+  if (res.writableEnded || res.destroyed) return true;
   const body = JSON.stringify(obj);
   const rawLen = Buffer.byteLength(body);
   const req = /** @type {any} */ (res).req;
@@ -40,7 +44,7 @@ export function sendJson(res, status, obj, extra = {}) {
         "content-length": gz.length,
       });
       res.end(gz);
-      return;
+      return true;
     }
   }
   res.writeHead(status, {
@@ -49,6 +53,7 @@ export function sendJson(res, status, obj, extra = {}) {
     ...extra,
   });
   res.end(body);
+  return true;
 }
 
 /**

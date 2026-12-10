@@ -259,10 +259,10 @@ export async function serveStatic(res, pathname, port, { stranger = "", req = nu
   const stamped = STAMPED.exec(pathname);
   const plain = stamped ? `/ui${pathname.slice(stamped[0].length)}` : pathname;
   const rel = plain === "/" || plain === "/ui" ? "/index.html" : plain.replace(/^\/ui(?=\/|$)/, "");
-  if (rel.includes("..")) return sendJson(res, 400, { error: "bad path" });
+  if (rel.includes("..")) return void sendJson(res, 400, { error: "bad path" });
   const file = join(UI_DIR, rel);
   const read = readCached(file, pathname, true);
-  if (!("entry" in read)) return sendJson(res, read.status, { error: read.error });
+  if (!("entry" in read)) return void sendJson(res, read.status, { error: read.error });
   const { entry } = read;
   const ext = extname(read.real).toLowerCase();
   if (stranger && !ANYONES.has(ext) && !isPairPage(read.real)) {

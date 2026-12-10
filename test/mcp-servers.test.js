@@ -517,10 +517,14 @@ describe("one place's list, through the admin rows", () => {
     const close = sessionWriters.connect("tab-a");
     sessionWriters.open("tab-a", chat.id);
     try {
+      // (fails before: yes — the bug hunt of 12-10: the refusal was answered and the write made all the same, as
+      // sendJson said nothing of having answered and the row went on)
+      const was = structuredClone(archive.chainSettings(chat.id));
       let r = await call("PUT", `/mcp-servers/${enc(chatScope)}/github`, { enabled: false }, { "x-filament-tab": "tab-b" });
       assert.deepEqual([r.status, r.body.readOnly], [409, true]);
       r = await call("DELETE", `/mcp-servers/${enc(chatScope)}`, undefined, { "x-filament-tab": "tab-b" });
       assert.equal(r.status, 409);
+      assert.deepEqual(archive.chainSettings(chat.id), was, "nothing written");
       r = await call("PUT", `/mcp-servers/all/github`, { enabled: true }, { "x-filament-tab": "tab-b" });
       assert.equal(r.status, 200);
       r = await call("PUT", `/mcp-servers/${enc(chatScope)}/github`, { enabled: false }, { "x-filament-tab": "tab-a" });
