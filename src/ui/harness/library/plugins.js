@@ -87,7 +87,9 @@ export function renderPlugins(body, cb = {}) {
       const list = /** @type {any[]} */ (r?.plugins || []);
       installedEl.replaceChildren(...(list.length
         ? list.map((p) => {
-            const on = (p.on || []).filter((/** @type {any} */ w) => w.on).map((/** @type {any} */ w) => w.label);
+            // The places on, then the chats that turned it on themselves (the bug hunt of 12-10: on in chats alone read "On nowhere yet").
+            const chats = Number(p.chats?.on) || 0;
+            const on = [...(p.on || []).filter((/** @type {any} */ w) => w.on).map((/** @type {any} */ w) => w.label), ...(chats ? [`${chats} chat${chats === 1 ? "" : "s"}`] : [])];
             return h("button", { class: "plg-row", type: "button", "data-plugin": p.id, onclick: () => open({ id: p.id }) },
               h("span", { class: "plg-row-words" },
                 h("b", { class: "plg-row-name" }, p.title || p.name, p.version ? h("span", { class: "sp-quiet plg-version" }, ` ${p.version}`) : null),

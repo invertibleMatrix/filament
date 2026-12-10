@@ -131,6 +131,7 @@ GET /api/plugins/installed/*
 GET /api/plugins/installed/*/on
 GET /api/plugins/installed/*/values
 GET /api/plugins/sources
+GET /api/plugins/where
 GET /api/projects/*/settings
 GET /api/prompts
 GET /api/providers

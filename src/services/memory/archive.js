@@ -4432,6 +4432,20 @@ export class Archive {
       });
   }
   /**
+   * Every project, last seen first, with its own settings layer as stored (its credentials left sealed, as
+   * `chainLayers` gives a chain's) and whether the harness archived it, without `projects`' counts: what lists every
+   * place a setting is kept at reads in one query (plugin-places.js `grid`).
+   * @returns {{ id: string, cwd: string, name: string, archived: boolean, settings: Record<string, any> }[]}
+   */
+  projectLayers() {
+    return this.#q("SELECT id, cwd, name, settings_json FROM projects ORDER BY last_seen DESC")
+      .all()
+      .map((/** @type {any} */ r) => {
+        const settings = parseJson(r.settings_json, null) || {};
+        return { id: String(r.id), cwd: String(r.cwd || ""), name: String(r.name || ""), archived: !!settings.display?.archived, settings };
+      });
+  }
+  /**
    * A project row for a folder under the one id rule — created on first sight, touched after. The caller validates
    * the folder (the archive does not look at the disk); `name` defaults to the folder's last segment.
    * @param {string} cwd @param {{ name?: string | null }} [o]

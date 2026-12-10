@@ -118,16 +118,30 @@ export function pluginRoutes(a) {
 
     // Installed (B2): each with what it holds and an update that waits; install one a source lists, at its commit;
     // Check for updates; Update; Uninstall (`?data=1` its data folder too); its values per place.
-    // Each with where it is on (B5): your defaults and each project that names it.
+    // Each with where it is on (B5): your defaults, each Space and each project that say so, its hooks as they run
+    // there, and how many chats turn it on or off themselves.
     [
       "GET",
       "/plugins/installed",
       guard((r) => {
-        const on = places?.everywhere() || {};
-        return sendJson(r.res, 200, { plugins: inst().list().map((p) => ({ ...p, on: on[p.id] || [] })) });
+        const { on, chats } = places?.everywhere() || { on: {}, chats: {} };
+        return sendJson(r.res, 200, { plugins: inst().list().map((p) => ({ ...p, on: on[p.id] || [], chats: chats[p.id] || { on: 0, off: 0 } })) });
       }),
     ],
-    ["GET", "/plugins/installed/:id", guard((r) => sendJson(r.res, 200, { ...inst().get(pluginId(r)), on: places?.everywhere()[pluginId(r)] || [] }))],
+    [
+      "GET",
+      "/plugins/installed/:id",
+      guard((r) => {
+        const { on, chats } = places?.everywhere() || { on: {}, chats: {} };
+        return sendJson(r.res, 200, { ...inst().get(pluginId(r)), on: on[pluginId(r)] || [], chats: chats[pluginId(r)] || { on: 0, off: 0 } });
+      }),
+    ],
+    // Where every plugin stands at every place, for the Where popover: the places (your defaults, each Space and each
+    // project) and each plugin's state at each, its hooks as they run there, and its chats' own switches.
+    ["GET", "/plugins/where", guard((r) => {
+      if (!places) throw refused(503, "plugins are not wired in this Filament");
+      return sendJson(r.res, 200, places.where());
+    })],
     // What a plugin holds before it is installed, for the install sheet: fetched, read, let go (B5).
     [
       "POST",
@@ -138,12 +152,13 @@ export function pluginRoutes(a) {
         return sendJson(r.res, 200, await inst().preview({ from: b.from, name: b.name }));
       }),
     ],
-    // Turned on or off at a place — `all`, `project:<id>`, `chat:<id>` —, its hooks switched there (B3, B5).
+    // Turned on or off at a place — `all`, `project:<id>`, `chat:<id>` —, its hooks switched there (B3, B5); `on: null`
+    // takes the place's own word back, to what it inherits.
     [
       "POST",
       "/plugins/installed/:id/on",
       guard(async (r) => {
-        const b = await objectBody(r, "{ place, on, hooks? }");
+        const b = await objectBody(r, "{ place, on, hooks? }: on true, false, or null for what it inherits");
         const id = pluginId(r);
         inst().get(id);
         if (!places) throw refused(503, "plugins are not wired in this Filament");

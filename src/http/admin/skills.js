@@ -84,9 +84,10 @@ export function skillRoutes(a) {
    * @param {string} place
    */
   const pluginSkills = (place) => {
-    const list = a.plugins?.list?.() || [];
+    const list = (a.plugins?.list?.() || []).filter((/** @type {any} */ p) => p.parts.skills.length || p.parts.commands.length);
+    // Where each is on, every layer read once for all of them.
+    const where = list.length ? a.pluginPlaces?.everywhere().on || {} : {};
     return list
-      .filter((/** @type {any} */ p) => p.parts.skills.length || p.parts.commands.length)
       .map((/** @type {any} */ p) => ({
         id: p.id,
         name: p.name,
@@ -95,7 +96,7 @@ export function skillRoutes(a) {
         skills: p.parts.skills.map((/** @type {string} */ s) => (p.root ? pluginSkillName(join(p.root, ...s.split("/"), "SKILL.md"), p.name) : `${p.name}:${s.split("/").at(-1)}`)),
         commands: p.parts.commands.map((/** @type {string} */ c) => `${p.name}:${String(c.split("/").at(-1)).replace(/\.md$/i, "")}`),
         on: !!a.pluginPlaces?.at(p.id, place)?.on,
-        places: (a.pluginPlaces?.everywhere()[p.id] || []).filter((/** @type {any} */ x) => x.on).map((/** @type {any} */ x) => x.label),
+        places: (where[p.id] || []).filter((/** @type {any} */ x) => x.on).map((/** @type {any} */ x) => x.label),
       }));
   };
   /** A skill's line in an agent's instructions, in tokens: what it costs every request where it is on. @param {{ name: string, description: string }} s */

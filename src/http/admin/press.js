@@ -650,6 +650,7 @@ export const PRESS_TABLE = [
   ["DELETE /plugins/marketplaces/:id", NARROWS],
   ["GET /plugins/installed", READS],
   ["GET /plugins/installed/:id", READS],
+  ["GET /plugins/where", READS],
   ["POST /plugins/preview", READS],
   ["POST /plugins/installed/:id/on", body((b) => b?.on !== false)],
   ["GET /plugins/installed/:id/on", READS],

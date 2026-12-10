@@ -268,6 +268,7 @@ export function pluginSheet({ from = "", name = "", id = "", place = "", onDone,
     const hooks = runnableHooks(v.parts.hooks);
     const asks = v.parts.asks || [];
     const on = /** @type {any[]} */ (v.on || []);
+    const chatsOn = Number(v.chats?.on) || 0;
     const where = on.length
       ? h("ul", { class: "plg-where" }, ...on.map((w) => h("li", { class: "plg-where-row" },
           // A row's head: its place's words, capitalized ("All chats", "This chat").
@@ -276,7 +277,7 @@ export function pluginSheet({ from = "", name = "", id = "", place = "", onDone,
           h("span", { class: "sb-sp" }),
           ...(hooks.length && w.on ? [h("button", { class: "ghost sm", type: "button", onclick: () => turn(w.place, true, !w.hooks) }, w.hooks ? "Stop its hooks" : "Run its hooks")] : []),
           h("button", { class: "ghost sm", type: "button", onclick: () => turn(w.place, !w.on, false) }, w.on ? "Turn off" : "Turn on"))))
-      : h("p", { class: "sp-quiet" }, "On nowhere yet: it brings nothing to any chat.");
+      : h("p", { class: "sp-quiet" }, chatsOn ? `On only in ${chatsOn} chat${chatsOn === 1 ? "" : "s"} that turned it on in ${chatsOn === 1 ? "its" : "their"} own settings.` : "On nowhere yet: it brings nothing to any chat.");
     const valuesHead = h("h4", { class: "sdb-keep-h" }, "Values");
     const valuesHost = h("div", {});
     let values = valueFields(asks);

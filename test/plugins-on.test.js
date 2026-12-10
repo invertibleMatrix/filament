@@ -98,6 +98,7 @@ describe("where a plugin is on (places)", () => {
       projectSettings: (/** @type {string} */ id) => st.projects[id],
       chainSettings: (/** @type {string} */ id) => st.chats[id],
       projects: () => Object.keys(st.projects).map((id) => ({ id, name: "work-folder" })),
+      projectLayers: () => Object.keys(st.projects).map((id) => ({ id, name: "work-folder", cwd: "/w/work", archived: false, settings: st.projects[id] })),
     };
     const places = createPluginPlaces({ sessions, memory: { archive }, config: { get: () => ({ sessions: { defaults: st.defaults } }) }, ownName: (id) => (id === "p1" ? "Work" : null) });
     return { st, places };
@@ -171,16 +172,17 @@ describe("where a plugin is on (places)", () => {
     // Off where it was never on: nothing to write.
     places.turn("b@m", { place: "project:p1", on: false });
     assert.deepEqual(st.projects.p1["plugins.on"], [{ id: "a@m", hooks: true }]);
-    assert.deepEqual(places.everywhere(), { "a@m": [{ place: "all", label: "all chats", on: true, hooks: false }, { place: "project:p1", label: "Work", on: true, hooks: true }] });
+    // (changed with the bug hunt of 12-10: where it is on comes with the chats that turn it on or off themselves)
+    assert.deepEqual(places.everywhere(), { on: { "a@m": [{ place: "all", label: "all chats", on: true, hooks: false }, { place: "project:p1", label: "Work", on: true, hooks: true }] }, chats: {} });
     // Refused in words.
     assert.throws(() => places.turn("a@m", { place: "everywhere", on: true }), { status: 400, message: "say the place: all, project:<id> or chat:<id>" });
     assert.throws(() => places.turn("a@m", { place: "project:nope", on: true }), { status: 404, message: "There is no such project." });
     assert.throws(() => places.turn("a@m", { place: "chat:nope", on: true }), { status: 404, message: "There is no such chat." });
-    assert.throws(() => places.turn("a@m", { place: "all", on: "yes" }), { status: 400, message: "say on: true or false" });
+    assert.throws(() => places.turn("a@m", { place: "all", on: "yes" }), { status: 400, message: "say on: true, false, or null for what it inherits" });
     // Uninstalled: off your defaults and every project; a chat's own switch stays the chat's.
     places.forget("a@m");
     assert.deepEqual(["plugins.on" in st.defaults, "plugins.on" in st.projects.p1], [false, false]);
-    assert.deepEqual(places.everywhere(), {});
+    assert.deepEqual(places.everywhere(), { on: {}, chats: {} });
   });
 });
 
