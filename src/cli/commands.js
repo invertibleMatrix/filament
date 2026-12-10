@@ -1098,7 +1098,10 @@ export const COMMANDS = [
       }
       /** @type {any} */
       const done = await client.post("/shutdown", r.flags.force === true ? {} : { ifIdle: true });
-      r.out(done?.note || "Filament is stopping.");
+      // The JetBrains plugin starts its Filament again whenever it ends while its IDE is open (its FilamentSetup):
+      // said, rather than a stop that comes straight back.
+      const plugin = client.state?.supervisor === "plugin" ? " Your JetBrains IDE's Filament plugin starts it again while the IDE is open: close the IDE to keep it stopped." : "";
+      r.out(`${done?.note || "Filament is stopping."}${plugin}`);
     },
   },
   {

@@ -47,6 +47,15 @@ java {
     targetCompatibility = JavaVersion.VERSION_25
 }
 
+// The installers of Filament's server build, carried in the plugin (FilamentSetup): a computer runs the script this
+// plugin was built and checked with, never one fetched as it runs. Each checks what it downloads by its release's SHA-512.
+tasks.processResources {
+    from(rootProject.file("../scripts")) {
+        include("install.ps1", "install.sh")
+        into("installer")
+    }
+}
+
 intellijPlatform {
     buildSearchableOptions = false
     instrumentCode = false

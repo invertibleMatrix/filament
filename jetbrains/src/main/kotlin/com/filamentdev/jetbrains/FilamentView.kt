@@ -43,10 +43,12 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.swing.BoxLayout
 import javax.swing.JButton
 import javax.swing.JComponent
 import javax.swing.JPanel
+import javax.swing.JProgressBar
 import javax.swing.SwingConstants
 
 /**
@@ -120,14 +122,58 @@ class FilamentView(private val project: Project, private var route: String, pare
         ApplicationManager.getApplication().invokeLater({ if (!disposed) connect() }, ModalityState.any())
     }
 
-    /** Finds the server off the UI thread, then shows its page, or the panel that says it is not running. */
+    /** What this page hears of its latest bring-up (`connect`): one it asked for before goes unheard. */
+    @Volatile private var hears: ((FilamentSetup.Step) -> Unit)? = null
+
+    /**
+     * Brings Filament up (FilamentSetup: found, started or installed, its version one the page works with), the panel
+     * saying each step, then shows its page.
+     */
     fun connect() {
         if (!JBCefApp.isSupported()) {
             show(status("This IDE runs without its embedded browser (JCEF), which Filament's page needs."))
             return
         }
         show(status("Looking for Filament…"))
-        ApplicationManager.getApplication().executeOnPooledThread { open(FilamentServer.find()) }
+        lateinit var hear: (FilamentSetup.Step) -> Unit
+        // Its end heard, the bring-up says nothing more to this page: no step of it shows over the page.
+        val ended = AtomicBoolean(false)
+        hear = { step ->
+            if (!disposed && hears === hear && (step !is FilamentSetup.Step.Doing || !ended.get())) {
+                if (step !is FilamentSetup.Step.Doing) ended.set(true)
+                when (step) {
+                    // A thread of its own: the page's own requests never hold the bring-up, nor another page.
+                    is FilamentSetup.Step.Up -> ApplicationManager.getApplication().executeOnPooledThread { if (!disposed && hears === hear) open(step.running) }
+                    else -> ApplicationManager.getApplication().invokeLater({ if (!disposed && hears === hear) shown(step) }, ModalityState.any())
+                }
+            }
+        }
+        hears = hear
+        FilamentSetup.bringUp(hear)
+    }
+
+    /** A bring-up's step that is no page, said in the panel. */
+    private fun shown(step: FilamentSetup.Step) {
+        val ide = ApplicationNamesInfo.getInstance().productName
+        val again = JButton("Try again").apply { addActionListener { connect() } }
+        when (step) {
+            is FilamentSetup.Step.Doing -> show(status(step.words, JProgressBar().apply { isIndeterminate = true }))
+            is FilamentSetup.Step.Failed -> show(status(step.words, again))
+            is FilamentSetup.Step.Old -> {
+                val v = step.running.version
+                if (step.app) show(status(
+                    "This Filament app is $v, and Filament's page in $ide needs ${FilamentSetup.NEEDS} or newer. Update the app " +
+                        "(Settings › About › Updates › Check now): the page opens here once it has.",
+                    JPanel(FlowLayout(FlowLayout.CENTER, JBUI.scale(8), 0)).apply {
+                        isOpaque = false
+                        add(JButton("Open the Filament app").apply { addActionListener { FilamentServer.openApp() } })
+                        add(again)
+                    },
+                ))
+                else show(status("This Filament is $v, and its page in $ide needs ${FilamentSetup.NEEDS} or newer: update it (filament update), then try again.", again))
+            }
+            is FilamentSetup.Step.Up -> {}
+        }
     }
 
     /**
@@ -388,34 +434,12 @@ class FilamentView(private val project: Project, private var route: String, pare
         }
     }
 
+    /**
+     * Filament went while its page showed — the app quit, maybe on purpose —: started again on the person's word alone
+     * (`connect`), as one that starts by itself meanwhile is followed (`follow`).
+     */
     private fun notRunning() {
-        val canStart = FilamentServer.starter() != null
-        val words = if (canStart) "Filament isn't running on this computer." else "Filament isn't installed on this computer, or isn't running."
-        val buttons = JPanel(FlowLayout(FlowLayout.CENTER, JBUI.scale(8), 0)).apply { isOpaque = false }
-        if (canStart) buttons.add(JButton("Start Filament").apply {
-            addActionListener {
-                isEnabled = false
-                if (FilamentServer.start()) waitForStart() else show(status("Filament could not be started: see filament-start.log in the IDE's log folder."))
-            }
-        })
-        buttons.add(JButton("Try again").apply { addActionListener { connect() } })
-        if (!canStart) buttons.add(JButton("Get Filament").apply { addActionListener { BrowserUtil.browse("https://filamentdev.com") } })
-        show(status(words, buttons))
-    }
-
-    /** After a start: looks for the server each second, for up to two minutes (a first start can take over a minute). */
-    private fun waitForStart() {
-        show(status("Starting Filament…"))
-        ApplicationManager.getApplication().executeOnPooledThread {
-            var running: FilamentServer.Running? = null
-            for (i in 0 until 120) {
-                if (disposed) return@executeOnPooledThread
-                running = FilamentServer.find()
-                if (running != null) break
-                Thread.sleep(1000)
-            }
-            open(running)
-        }
+        show(status("Filament isn't running on this computer.", JButton("Start Filament").apply { addActionListener { connect() } }))
     }
 
     /** Moves this page to `route`, an address under the server. */

@@ -8,14 +8,17 @@ import com.intellij.openapi.actionSystem.DefaultActionGroup
 import com.intellij.openapi.actionSystem.ToggleAction
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.ModalityState
+import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.fileEditor.FileEditorManagerEvent
 import com.intellij.openapi.fileEditor.FileEditorManagerListener
+import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.openapi.project.DumbAware
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Key
 import com.intellij.openapi.wm.ToolWindow
 import com.intellij.openapi.wm.ToolWindowFactory
 import com.intellij.openapi.wm.ToolWindowManager
+import com.intellij.openapi.wm.ex.ToolWindowManagerListener
 import com.intellij.ui.BadgeIconSupplier
 import com.intellij.ui.content.ContentFactory
 
@@ -63,6 +66,24 @@ class FilamentToolWindowFactory : ToolWindowFactory, DumbAware {
             val folder = FilamentHost.folderOf(project) ?: return FilamentTabs.HOME
             return FilamentTabs.HOME + "new/" + FilamentHost.encode(folder)
         }
+    }
+}
+
+/**
+ * One Filament at a time, the other way (the owner's of 12-11: the right bar's icon "opens the filament again even if
+ * it is opened in full"): the tool window shown while the full page is in front of an editor goes again, and the full
+ * page takes the focus — Filament is in sight already. With the full page behind a file, the tool window shows Filament
+ * beside it.
+ */
+class FilamentToolWindowListener(private val project: Project) : ToolWindowManagerListener {
+    override fun toolWindowShown(toolWindow: ToolWindow) {
+        if (toolWindow.id != "Filament") return
+        val full = FileEditorManager.getInstance(project).selectedFiles.filterIsInstance<FilamentFile>().firstOrNull { it.full } ?: return
+        ApplicationManager.getApplication().invokeLater({
+            if (project.isDisposed) return@invokeLater
+            FilamentToolWindowFactory.hide(project)
+            OpenFileDescriptor(project, full).navigate(true)
+        }, ModalityState.nonModal())
     }
 }
 

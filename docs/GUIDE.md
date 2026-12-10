@@ -2487,9 +2487,16 @@ own device.
 
 The plugin in `jetbrains/` (IntelliJ IDEA, Rider, PyCharm, WebStorm, GoLand, CLion, PhpStorm, RubyMine; 2026.3 or
 newer) shows the Filament that runs on this computer in the IDE's embedded browser (JCEF), so the IDE, the desktop app
-and a browser share its chats and running turns. It installs and runs no Filament of its own: where none answers, its
-panel offers **Start Filament** — the installed app, hidden, or the server build's `filament start` — or **Get
-Filament**, and follows `listening.json` to the page once one answers, or to a new address after a restart. Build it
+and a browser share its chats and running turns. Nothing else is to install: where no Filament answers, the plugin
+starts the installed one (the desktop app, hidden, or else the server build), and where none is installed, it installs
+the server build with the `install.ps1` / `install.sh` it carries (each checks its download by the release's SHA-512; no
+administrator, the PATH left as it is) and starts it, the panel and the IDE's background tasks saying each step. That
+server build is the plugin's own (`FILAMENT_SUPERVISOR=plugin`): started again whenever it ends while the IDE is open,
+updated as a newer release comes out (`filament update`, then a restart once no turn runs), and asked for no usage
+statistics until you answer the IDE's question (a fresh data folder starts with them off). Install the desktop app later
+and it takes that Filament over, same chats and all (`desktop/lib/takeover.js`); the plugin then removes the server
+build it installed. A Filament older than the plugin needs (`FilamentSetup.NEEDS`) is never shown half-working: the
+plugin's own is updated, and the app's panel says to update the app. Build it
 with `./gradlew buildPlugin` in `jetbrains/` (`-Pfilament.localIde=<an installed IDE's folder>` builds against that IDE,
 nothing downloaded) and install the zip from `build/distributions` with Settings › Plugins › ⚙ › Install Plugin from
 Disk; `verifyPlugin` runs JetBrains' Plugin Verifier, and the **JetBrains plugin** workflow runs it for each IDE.
@@ -2498,6 +2505,8 @@ Disk; `verifyPlugin` runs JetBrains' Plugin Verifier, and the **JetBrains plugin
   page at a time with Back, new chats in that folder — a worktree's too, which still joins its project's Space and
   memory. Its icon wears a badge while something there needs you. **Open Full View** (its title bar, or Tools › Open
   Filament in Editor) opens the whole Filament in an editor tab on the same chat; typing in either takes the chat over.
+  One shows at a time: the tool window hides as the full tab comes forward, and its icon, pressed while the full tab is
+  in front, brings that tab to the focus rather than a second Filament.
 - **Signing in.** Where no app holds its key, the IDE asks Filament for a one-time code with the owner key, as `filament
   open` does, and its page claims it at Filament's own name. While the app runs, a browser on this computer answers no
   ask, so the IDE asks the app: the app's window shows **Allow <IDE>?** at its sidebar's foot with three numbers (and a

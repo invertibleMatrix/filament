@@ -121,9 +121,10 @@ the table above.
 ## In a JetBrains IDE
 
 - The Filament plugin (IntelliJ IDEA, Rider, PyCharm, WebStorm and the rest, 2026.3 or newer) shows the Filament that
-  runs on this computer: the IDE, the app and a browser share its chats and running turns. It installs nothing: with
-  no Filament running its panel offers **Start Filament** (the installed app, hidden) or **Get Filament**, and opens
-  Filament's page once it answers.
+  runs on this computer: the IDE, the app and a browser share its chats and running turns. Nothing else is to install:
+  it starts the installed Filament (the app, hidden), or installs Filament's server build and runs it behind the IDE,
+  updated as new releases come out; usage statistics stay off until the IDE's question is answered. Installing the app
+  later takes that Filament over with every chat, and the plugin removes its server build.
 - The **Filament** tool window (right) is a narrow Filament on the IDE window's folder: its chats only, a new chat in
   that folder (a worktree's too, in its project's Space and memory). **Open Full View** (its title bar, or Tools ›
   Open Filament in Editor) opens the whole Filament in an editor tab on the same chat. Its icon wears a badge while

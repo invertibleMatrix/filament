@@ -8,6 +8,7 @@ import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.util.SystemInfo
 import com.intellij.ui.jcef.JBCefApp
 import com.intellij.ui.jcef.JBCefBrowserBase
+import com.intellij.util.EnvironmentUtil
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -20,8 +21,9 @@ import java.util.concurrent.TimeUnit
 
 /**
  * The Filament on this computer: where its data folder is, whether a server listens there, and the installed program
- * that starts one. The plugin never runs a server of its own: it shows the one the desktop app, a service or
- * `filament start` runs, so every IDE window, the app and a browser share its chats and running turns.
+ * that starts one. The plugin shows the one that runs — the desktop app's, a service's, `filament start`'s, or the
+ * server build it installed and started itself (FilamentSetup) —, so every IDE window, the app and a browser share
+ * its chats and running turns.
  */
 object FilamentServer {
     private val LOG = logger<FilamentServer>()
@@ -329,46 +331,78 @@ object FilamentServer {
     }
 
     /**
-     * How to start the installed Filament without a window, or null where none is installed — or the development one is
-     * shown, which its checkout starts.
+     * Where Filament's server build is installed, as install.ps1 and install.sh install it: %LOCALAPPDATA%\filament on
+     * Windows, $XDG_DATA_HOME/filament (~/.local/share/filament) elsewhere; each version a folder there, `current` the one
+     * that runs.
      */
-    fun starter(): List<String>? {
-        if (development) return null
+    fun serverBase(): Path {
         val home = System.getProperty("user.home")
-        if (SystemInfo.isWindows) {
-            val local = System.getenv("LOCALAPPDATA") ?: Path.of(home, "AppData", "Local").toString()
-            val app = Path.of(local, "Programs", "filament", "Filament.exe")
-            if (Files.isRegularFile(app)) return listOf(app.toString(), "--hidden")
-            val server = Path.of(local, "filament", "current", "bin", "filament.cmd")
-            if (Files.isRegularFile(server)) return listOf("cmd.exe", "/c", server.toString(), "start")
-            return null
-        }
-        if (SystemInfo.isMac) {
-            for (app in listOf(Path.of("/Applications/Filament.app"), Path.of(home, "Applications", "Filament.app"))) {
-                if (Files.isDirectory(app)) return listOf("open", "-g", "-a", app.toString(), "--args", "--hidden")
-            }
-        }
-        val dataHome = System.getenv("XDG_DATA_HOME")?.takeIf { it.isNotBlank() } ?: Path.of(home, ".local", "share").toString()
-        val server = Path.of(dataHome, "filament", "current", "bin", "filament")
-        return if (Files.isRegularFile(server)) listOf(server.toString(), "start") else null
+        if (SystemInfo.isWindows) return Path.of(System.getenv("LOCALAPPDATA") ?: Path.of(home, "AppData", "Local").toString(), "filament")
+        return Path.of(System.getenv("XDG_DATA_HOME")?.takeIf { it.isNotBlank() } ?: Path.of(home, ".local", "share").toString(), "filament")
     }
+
+    /** The installed server build's launcher (bin/filament, or filament.cmd on Windows), or null where none is installed. */
+    fun serverLauncher(): Path? =
+        serverBase().resolve("current").resolve("bin").resolve(if (SystemInfo.isWindows) "filament.cmd" else "filament").takeIf { Files.isRegularFile(it) }
+
+    /** The version `current` points at, from its build-info.json (scripts/dist-server.mjs MARKER); null where none is installed. */
+    fun serverVersion(): String? = try {
+        JsonParser.parseString(Files.readString(serverBase().resolve("current").resolve("build-info.json"))).asJsonObject
+            .get("version")?.takeIf { it.isJsonPrimitive }?.asString
+    } catch (e: Exception) {
+        null
+    }
+
+    /**
+     * The server build's command line run with `args`, as its launcher runs it (scripts/dist-server.mjs LAUNCHER): its own
+     * Node on bin/filament.js — never through cmd.exe, whose quoting breaks a path with a space or a parenthesis in it.
+     */
+    fun serverCommand(vararg args: String): List<String>? {
+        serverLauncher() ?: return null
+        val current = serverBase().resolve("current")
+        val node = current.resolve(if (SystemInfo.isWindows) Path.of("node", "node.exe") else Path.of("node", "bin", "node"))
+        val script = current.resolve("bin").resolve("filament.js")
+        if (!Files.isRegularFile(node) || !Files.isRegularFile(script)) return null
+        return listOf(node.toString(), script.toString(), *args)
+    }
+
+    /**
+     * The environment a program the plugin runs for Filament starts with: on macOS and Linux the person's login shell's
+     * (an IDE opened from the Dock or a launcher has a bare PATH, where no coding agent installed with Homebrew or npm is
+     * found), as the app's and a service's Filament have theirs.
+     */
+    fun environment(): Map<String, String> = if (SystemInfo.isWindows) System.getenv() else EnvironmentUtil.getEnvironmentMap()
+
+    /** How to start the desktop app without a window, or null where it is not installed. */
+    fun appStarter(): List<String>? {
+        val app = appPath() ?: return null
+        return if (SystemInfo.isMac) listOf("open", "-g", "-a", app.toString(), "--args", "--hidden") else listOf(app.toString(), "--hidden")
+    }
+
+    /**
+     * How to start the installed Filament without a window, or null where none is installed — or the development one is
+     * shown, which its checkout starts: the desktop app where it is installed, else the server build.
+     */
+    fun starter(): List<String>? = if (development) null else appStarter() ?: serverCommand("start")
 
     /**
      * How to open the desktop app's window, or null where it is not installed: a second launch shows the window of the one
      * that runs (desktop/main.js `launched`).
      */
     fun appOpener(): List<String>? {
+        val app = appPath() ?: return null
+        return if (SystemInfo.isMac) listOf("open", "-a", app.toString()) else listOf(app.toString())
+    }
+
+    /** Where the desktop app is installed: its program, or on a Mac its bundle; null where it is not. */
+    fun appPath(): Path? {
         val home = System.getProperty("user.home")
         if (SystemInfo.isWindows) {
             val local = System.getenv("LOCALAPPDATA") ?: Path.of(home, "AppData", "Local").toString()
-            return Path.of(local, "Programs", "filament", "Filament.exe").takeIf { Files.isRegularFile(it) }?.let { listOf(it.toString()) }
+            return Path.of(local, "Programs", "filament", "Filament.exe").takeIf { Files.isRegularFile(it) }
         }
-        if (SystemInfo.isMac) {
-            return listOf(Path.of("/Applications/Filament.app"), Path.of(home, "Applications", "Filament.app"))
-                .firstOrNull { Files.isDirectory(it) }?.let { listOf("open", "-a", it.toString()) }
-        }
-        return listOf(Path.of("/usr/bin/filament-desktop"), Path.of("/opt/Filament/filament-desktop"))
-            .firstOrNull { Files.isExecutable(it) }?.let { listOf(it.toString()) }
+        if (SystemInfo.isMac) return listOf(Path.of("/Applications/Filament.app"), Path.of(home, "Applications", "Filament.app")).firstOrNull { Files.isDirectory(it) }
+        return listOf(Path.of("/usr/bin/filament-desktop"), Path.of("/opt/Filament/filament-desktop")).firstOrNull { Files.isExecutable(it) }
     }
 
     /** Opens the desktop app's window; false where it is not installed or did not start. */
@@ -383,16 +417,51 @@ object FilamentServer {
         }
     }
 
-    /** Starts the installed Filament, its output in the IDE's log folder; false where it could not. */
-    fun start(): Boolean {
-        val command = starter() ?: return false
-        return try {
-            val log = Path.of(com.intellij.openapi.application.PathManager.getLogPath(), "filament-start.log").toFile()
-            ProcessBuilder(command).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(log)).start()
-            true
-        } catch (e: Exception) {
-            LOG.warn("Could not start Filament: ${command.joinToString(" ")}", e)
-            false
+    /** Where what a start of Filament prints goes: the IDE's log folder. */
+    val startLog: Path get() = Path.of(com.intellij.openapi.application.PathManager.getLogPath(), "filament-start.log")
+
+    /**
+     * Starts the installed Filament, its output in the IDE's log folder (`startLog`): the desktop app where it is
+     * installed; else the server build, as the plugin's own (FILAMENT_SUPERVISOR=plugin: the plugin starts it again
+     * when it ends, src/cli/commands.js `restart`), on the data folder the plugin reads, cut loose from the IDE (nohup)
+     * so it outlives it. The process started, or null where none could be.
+     */
+    fun start(): Process? {
+        if (development) return null
+        appStarter()?.let { return launch(it, emptyMap()) }
+        val command = serverCommand("start", "--data-dir", dataDir().toString()) ?: return null
+        return launch(if (SystemInfo.isWindows) command else listOf("nohup") + command, mapOf("FILAMENT_SUPERVISOR" to "plugin"))
+    }
+
+    private fun launch(command: List<String>, env: Map<String, String>): Process? = try {
+        Files.createDirectories(startLog.parent)
+        val vars = environment() + env
+        ProcessBuilder(command).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(startLog.toFile()))
+            .apply { environment().run { clear(); putAll(vars) } }
+            .start()
+    } catch (e: Exception) {
+        LOG.warn("Could not start Filament: ${command.joinToString(" ")}", e)
+        null
+    }
+
+    /** What starts Filament again once it stops (GET /api/state `supervisor`): "desktop", "plugin", a service's, or null. */
+    fun supervisor(running: Running): String? =
+        call(running, "GET", "/api/state", null)?.get("supervisor")?.takeIf { it.isJsonPrimitive }?.asString
+
+    /** Turns Filament's usage statistics on or off (`telemetry.enabled`, Settings › Data and privacy); false where it did not take it. */
+    fun setTelemetry(running: Running, on: Boolean): Boolean =
+        call(running, "PATCH", "/api/config/fields", JsonObject().apply { add("set", JsonObject().apply { addProperty("telemetry.enabled", on) }) }) != null
+
+    /** How an ask to stop once idle went: stopping, held by what runs on it (409), or no answer — gone, maybe. */
+    enum class Stop { STOPPING, BUSY, NO_ANSWER }
+
+    /** Asks Filament to stop once nothing runs on it (POST /api/shutdown `ifIdle`, as Settings › About's Restart). */
+    fun stopIfIdle(running: Running): Stop {
+        val a = exchange(running, "POST", "/api/shutdown", JsonObject().apply { addProperty("ifIdle", true) }) ?: return Stop.NO_ANSWER
+        return when (a.status) {
+            200 -> Stop.STOPPING
+            409 -> Stop.BUSY
+            else -> Stop.NO_ANSWER
         }
     }
 }

@@ -5,8 +5,9 @@
     <description><![CDATA[
     <p>Filament inside your IDE: its chats, agents, plans and changes, beside your code in a tool window and in full in
     an editor tab.</p>
-    <p>The plugin shows the Filament that runs on this computer, so the IDE, the Filament app and your browser share the
-    same chats and running turns.</p>
+    <p>Nothing else to install: where Filament isn't on this computer, the plugin installs it and runs it behind your IDE,
+    and keeps it up to date. The IDE, the Filament app and your browser share the same chats and running turns, and
+    installing the Filament app later takes over from the plugin's with nothing lost.</p>
     ]]></description>
 
     <depends>com.intellij.modules.platform</depends>
@@ -21,7 +22,15 @@
                     factoryClass="com.filamentdev.jetbrains.FilamentToolWindowFactory"/>
         <fileEditorProvider implementation="com.filamentdev.jetbrains.FilamentEditorProvider"/>
         <notificationGroup id="Filament" displayType="STICKY_BALLOON"/>
+        <!-- Filament installed, started and kept up to date behind the IDE (FilamentSetup). -->
+        <postStartupActivity implementation="com.filamentdev.jetbrains.FilamentStartup"/>
     </extensions>
+
+    <projectListeners>
+        <!-- The right bar's icon brings the full page forward where it is in front, never a second Filament. -->
+        <listener class="com.filamentdev.jetbrains.FilamentToolWindowListener"
+                  topic="com.intellij.openapi.wm.ex.ToolWindowManagerListener"/>
+    </projectListeners>
 
     <actions>
         <action id="Filament.OpenFullView" class="com.filamentdev.jetbrains.OpenFullViewAction"
