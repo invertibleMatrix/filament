@@ -1970,9 +1970,6 @@ export const CONFIG_SCHEMA = group("Filament configuration.", {
       teamsMoved: p("array", [], "What moving your teams to orchestrators said.", "Teams became orchestrators in Library › Agents: the update that did it lists here what moved (each team of yours an orchestrator, the chats teams led on their orchestrators) and what could not, and the left bar's card shows it until its Don't show again empties the list. Empty: no card.", {
         itemType: "string",
       }),
-      cursorMoved: p("array", [], "What moving Cursor onto Grok Build / Cursor said.", "Cursor's CLI was retired for Grok Build / Cursor, which signs in with your Cursor account: the update that did it lists here what moved (your Cursor connection, the chats, projects and agents that named a Cursor model) and what could not, and the left bar's card shows it until its Don't show again empties the list. Empty: no card.", {
-        itemType: "string",
-      }),
     }),
     coach: group("The first-run tips: small bubbles beside a control each, shown once (src/ui/harness/coach/coach.json lists them).", {
       seen: p("array", [], "The tips seen, by their ids.", "A tip seen — Got it, Next, a click on its control, Esc, or Skip tips for all of them — never shows again. Empty: each shows the first time its moment comes. The tips' own file can show them all again after each restart (`replayOnRestart`).", {
@@ -1990,6 +1987,14 @@ export const CONFIG_SCHEMA = group("Filament configuration.", {
         false,
         "A star was asked for.",
         "Off: once Filament has been used in five different hours — an hour of a day with a model call in it, as Usage counts them —, the sidebar asks once for a star on GitHub, never on a view-only device. Star on GitHub, which opens the repository in your browser, or Not now turns this on, and it never asks again.",
+      ),
+    }),
+    community: group("The ask to join Filament's community on Discord, at the left bar's foot (src/http/admin/community.js).", {
+      card: p(
+        "boolean",
+        true,
+        "The left bar's card that asks you to join Filament's Discord.",
+        "On: a card at the left bar's foot asks you to join Filament's community on Discord, never on a view-only device. Its invite is read from Filament's public repository (src/community.json on its main branch) at most every six hours while the card shows, so a new one reaches you without an update; where GitHub can't be reached, the one this release came with. Join, which opens the invite in your browser, or Don't show again turns this off. Off: no card, and nothing is read from GitHub for it.",
       ),
     }),
   }),

@@ -708,6 +708,9 @@ export const PRESS_TABLE = [
   // star.js
   ["GET /star", READS],
   ["POST /star/seen", SETTING],
+  // community.js
+  ["GET /community", READS],
+  ["POST /community/seen", SETTING],
   // owner.js: the call proves the owner key itself.
   ["POST /owner/session", PROOF],
   // keys-copy.js: your providers' keys, open, for the app to hand another machine — a key Filament keeps, sent where it

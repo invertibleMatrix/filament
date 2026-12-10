@@ -143,6 +143,13 @@ that data folder (`ui.welcome.card`), in the app, every browser and every window
 ui.welcome.card true` brings it back. It never shows where the tour cannot open: a view-only device, a pane in its own
 window, or another machine's chat shown alone.
 
+Below it, **Join the community** asks you to meet other Filament users on Discord, with **Join Discord**, which opens
+the invite in your browser, and **Don't show again**; either lets the card go for that data folder
+(`ui.community.card`), and `filament settings set ui.community.card true` brings it back. Its invite is read from
+`src/community.json` on Filament's public repository at most every six hours while the card shows, so a new one
+reaches you without an update; where GitHub can't be reached, the one your release came with. Never on a view-only
+device.
+
 ### Command line
 
 The installed app puts `filament` on your PATH (its `bin` folder: a terminal opened after the install finds it; the

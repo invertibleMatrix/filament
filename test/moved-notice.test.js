@@ -46,30 +46,18 @@ test("the card says what moved, three lines and how many more; Open leaves it th
   }
 });
 
-// (fails before: yes — the card said Teams' move alone, so Cursor's had none)
-test("Cursor's move has a card of its own, which opens Settings › Coding agents", async () => {
-  const doc = stubDocument();
-  try {
-    const { movedNotice, MOVED_NOTICES } = await import("../src/ui/harness/lib/moved-notice.js");
-    assert.deepEqual(MOVED_NOTICES.map((k) => k.key), ["teamsMoved", "cursorMoved"]);
-    const kind = /** @type {import("../src/ui/harness/lib/moved-notice.js").MovedKind} */ (MOVED_NOTICES.find((k) => k.key === "cursorMoved"));
-    const said = ["Cursor's CLI is Grok Build / Cursor now: your Cursor connection moved there"];
-    const card = movedNotice({ kind, lines: () => said, open: () => {}, letGo: () => {} });
-    const el = /** @type {any} */ (card.el);
-    assert.equal(el.textContent, `Cursor became Grok Build / Cursor${said.join("")}OpenDon't show again`);
-    assert.equal(el.querySelector(".upd-go").getAttribute("aria-label"), "Open Settings › Coding agents");
-  } finally {
-    doc.restore();
-  }
+// The owner's of 12-11: Cursor becoming Grok Build / Cursor has no card; its move says what moved in the log.
+test("the cards the left bar can say: Teams' move alone, which opens Library › Agents", async () => {
+  const { MOVED_NOTICES } = await import("../src/ui/harness/lib/moved-notice.js");
+  assert.deepEqual(MOVED_NOTICES.map((k) => [k.key, k.route]), [["teamsMoved", "#/library/agents"]]);
 });
 
-test("the lines are the configuration's: none before it is read, none once let go, each kind its own", async () => {
+test("the lines are the configuration's: none before it is read, none once let go", async () => {
   const { movedLines } = await import("../src/ui/harness/lib/moved-notice.js");
   assert.deepEqual(movedLines(undefined, "teamsMoved"), []);
   assert.deepEqual(movedLines({}, "teamsMoved"), [], "the page's copy before it is read: no card, so one let go never shows for a moment");
   assert.deepEqual(movedLines({ ui: { notices: { teamsMoved: ["a", "", "b"] } } }, "teamsMoved"), ["a", "b"]);
   assert.deepEqual(movedLines({ ui: { notices: { teamsMoved: [] } } }, "teamsMoved"), [], "Don't show again: no card");
-  assert.deepEqual(movedLines({ ui: { notices: { teamsMoved: ["a"], cursorMoved: ["c"] } } }, "cursorMoved"), ["c"]);
 });
 
 // (fails before: yes — p8e's review: a view-only device's page showed the card, and its Don't show again was refused)
@@ -80,10 +68,11 @@ test("the page shows them where the tour's card shows: not popped out, not a cha
 });
 
 test("the data folder keeps Don't show again: each kind's lines emptied through the harness's own fields", async () => {
+  const { MOVED_NOTICES } = await import("../src/ui/harness/lib/moved-notice.js");
   const shim = await startApp({});
   try {
     const st = await (await shim.api("/api/state")).json();
-    for (const key of ["teamsMoved", "cursorMoved"]) {
+    for (const key of MOVED_NOTICES.map((k) => k.key)) {
       assert.deepEqual(st.config?.ui?.notices?.[key], [], `a data folder nothing moved in: no ${key} lines`);
       const w = await shim.api("/api/config/fields", { method: "PATCH", body: { set: { [`ui.notices.${key}`]: [] } } });
       assert.equal(w.status, 200, await w.clone().text());

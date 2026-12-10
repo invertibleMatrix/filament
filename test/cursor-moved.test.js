@@ -11,7 +11,7 @@ import { CURSOR_SDK, KNOWN_AGENTS, agentRoute, agentUpstream, catalogueUpstream 
 import { findRoute } from "../src/core/routing.js";
 import { prefixRouteOf } from "../src/core/providers.js";
 import { planVariant } from "../src/adapters/agents/acp/negotiate.js";
-import { CURSOR_MOVED_FILE, cursorConfigMoved, cursorMovedOf, cursorNotice, grokModelOf, layerChange, moveCursorCards, moveCursorChats, moveCursorConfig, movedName } from "../src/app/cursor-moved.js";
+import { CURSOR_MOVED_FILE, cursorConfigMoved, cursorMovedOf, grokModelOf, layerChange, moveCursorCards, moveCursorChats, moveCursorConfig, movedName } from "../src/app/cursor-moved.js";
 import { normalizeConfig, withCurrentNames, withoutRetiredAgents } from "../src/services/config/store.js";
 import { startApp } from "./helpers/app.js";
 import { scratchDir } from "./helpers/scratch.js";
@@ -193,18 +193,14 @@ test("a settings layer's write is what renaming changed alone: a renamed key's o
   assert.ok(c.unset.some((k) => k.includes("cursor/x")), JSON.stringify(c.unset));
 });
 
-test("the move runs once, its chats and projects and cards after it, and the card is handed its lines once", () => {
+// The owner's of 12-11: what moved is said in the log and kept in the record; no card at the left bar's foot says it.
+test("the move runs once, its chats and projects and cards after it, and the record keeps what each said", () => {
   const dataDir = scratchDir("filament-cursor-moved-");
   let cfg = settings();
   const store = { get: () => cfg, set: (/** @type {any} */ c) => void (cfg = c), save: () => {} };
-  /** @type {string[]} */
-  let handed = [];
-  const hand = (/** @type {string[]} */ lines) => void (handed = [...handed, ...lines]);
-  assert.equal(cursorNotice({ dataDir, hand }), null, "nothing moved yet: no card");
   const first = moveCursorConfig({ dataDir, config: store });
   assert.deepEqual([first.config, first.ids, first.prefixes], [true, ["cursor"], ["cursor"]]);
   assert.equal(cfg.upstreams.some((/** @type {any} */ u) => u.id === "cursor"), false);
-  assert.equal(cursorNotice({ dataDir, hand }), null, "the card waits for the chats");
   // The chats' and projects' own settings, each changed setting alone.
   /** @type {any[]} */
   const writes = [];
@@ -223,9 +219,9 @@ test("the move runs once, its chats and projects and cards after it, and the car
     patchProject: (id, change) => (writes.push(["project", id, change.patch.model.name]), {}),
   });
   assert.deepEqual(writes, [["chat", "c1", "grok-build/grok-4.6-medium"], ["chat", "c2", "grok-build/composer-2.5"], ["project", "p1", "grok-build/auto"]]);
-  const early = cursorNotice({ dataDir, hand });
-  assert.ok(early && early.length, "handed once the settings and the chats moved");
-  // Library › Agents' cards at a later start, a refusal said: their lines are handed then, below the first.
+  const early = cursorMovedOf(dataDir).said.length;
+  assert.ok(early > 0, "the settings and the chats said what moved");
+  // Library › Agents' cards at a later start, a refusal said: their lines follow the first.
   /** @type {any[]} */
   const updated = [];
   moveCursorCards({
@@ -244,14 +240,12 @@ test("the move runs once, its chats and projects and cards after it, and the car
     },
   });
   assert.deepEqual(updated, [["a", { models: ["grok-build/composer-2.5"] }]]);
-  const later = cursorNotice({ dataDir, hand });
-  assert.deepEqual(later, ["An agent card's Cursor models are Grok Build / Cursor's now", "Not moved: C's models: no such effort"]);
-  const all = handed.join("\n");
+  const said = cursorMovedOf(dataDir).said;
+  assert.deepEqual(said.slice(early), ["An agent card's Cursor models are Grok Build / Cursor's now", "Not moved: C's models: no such effort"]);
+  const all = said.join("\n");
   assert.match(all, /Cursor's CLI is Grok Build \/ Cursor now/);
   assert.match(all, /2 chats on Cursor run on Grok Build \/ Cursor now/);
   assert.match(all, /A project's model is Grok Build \/ Cursor's now/);
-  assert.equal(handed.length, cursorMovedOf(dataDir).said.length, "each line once");
-  assert.equal(cursorNotice({ dataDir, hand }), null, "nothing more to hand");
   // A connection to Cursor's CLI made by hand after the move stays as made.
   cfg = settings();
   moveCursorConfig({ dataDir, config: store });
@@ -318,7 +312,7 @@ test("a connection still named Grok Build takes Grok Build / Cursor's name; an a
 });
 
 // (fails before: yes — a start kept Cursor's CLI connected, and said nothing)
-test("a start moves Cursor's connection onto Grok Build / Cursor and hands the left bar its lines", async () => {
+test("a start moves Cursor's connection onto Grok Build / Cursor and keeps what it said", async () => {
   const dataDir = scratchDir("filament-cursor-moved-start-");
   // Programs of the agents' names that are not there: nothing of either starts, the person's own least of all.
   const nowhere = join(dataDir, "nowhere");
@@ -342,17 +336,11 @@ test("a start moves Cursor's connection onto Grok Build / Cursor and hands the l
     assert.ok(!ups.includes("cursor") && ups.includes("grok-build"), ups.join(", "));
     assert.equal(st.config.upstreams.find((/** @type {any} */ u) => u.id === "grok-build").enabled, true);
     assert.equal(st.config.ui.newChatModel, "grok-build/composer-2.5");
-    assert.match((st.config.ui.notices.cursorMoved || []).join("\n"), /Cursor's CLI is Grok Build \/ Cursor now/);
     const record = JSON.parse(readFileSync(join(dataDir, CURSOR_MOVED_FILE), "utf8"));
-    assert.equal(record.handed, record.said.length);
+    assert.match(record.said.join("\n"), /Cursor's CLI is Grok Build \/ Cursor now/);
+    // The owner's of 12-11: no card at the left bar's foot says it.
+    assert.equal(st.config.ui.notices?.cursorMoved, undefined);
   } finally {
     await first.stop();
-  }
-  // Don't show again, then a second start: nothing moves again, and the card stays let go.
-  const second = await startApp({ dataDir, cursorMoved: false, configure: (cfg) => void (cfg.ui = { ...cfg.ui, notices: { ...cfg.ui?.notices, cursorMoved: [] } }) });
-  try {
-    assert.deepEqual((await (await second.api("/api/state")).json()).config?.ui?.notices?.cursorMoved, [], "handed once");
-  } finally {
-    await second.stop();
   }
 });

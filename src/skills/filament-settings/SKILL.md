@@ -204,6 +204,9 @@ outside it, is refused), the Prompts page (`agentLoop.systemPrompt`), Rules, Rou
 - **"Compact earlier."** Context › **Your line**, or that chat's context ring.
 - **"Bring back the welcome tour's card."** The left bar's card stays until its **Don't show again**:
   `filament settings set ui.welcome.card true` brings it back. `/welcome` opens the tour itself.
+- **"Bring back the Discord card."** / **"Where is Filament's Discord?"** The left bar's **Join the community** card
+  opens the invite and goes with **Join Discord** or **Don't show again**; `filament settings set ui.community.card true`
+  brings it back. The invite is the one in `src/community.json` on the public repository's main branch.
 - **"Let sub-agents run longer before they compact."** Library › Agents › **Sub-agents compact by**, or
   `filament settings set agentLoop.subagents.lineMost 600000` (0: no ceiling). A chat's line never moves a sub-agent's;
   one already running keeps the line it started with.

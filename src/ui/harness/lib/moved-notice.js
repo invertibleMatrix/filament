@@ -2,22 +2,23 @@
 // The cards at the sidebar's foot that each say once what an update moved: the update's and the tour's kind of card,
 // one for each kind `MOVED_NOTICES` lists, shown while its `ui.notices.<key>` holds lines — what the move handed it
 // (app/teams-moved.js `teamsNotice`: each team of yours now an orchestrator in Library › Agents, the chats teams led on
-// their orchestrators; app/cursor-moved.js `cursorNotice`: your Cursor connection, chats and agents on Grok Build /
-// Cursor; and what could not move), read from the page's copy of the configuration. Its button opens the page the move
-// names and leaves the card where it is; Don't show again empties its lines for the data folder.
+// their orchestrators, and what could not move), read from the page's copy of the configuration. Its button opens the
+// page the move names and leaves the card where it is; Don't show again empties its lines for the data folder. (Cursor
+// becoming Grok Build / Cursor says what it moved in the log alone: the owner's of 12-11.)
 import { h, setHtml } from "../../lib/dom.js";
 import { ICONS } from "./icons.js";
+import { routeFor } from "./router.js";
 import { AGENTS_PAGE } from "../../lib/agents-page.js";
 
 /**
- * @typedef {{ key: "teamsMoved" | "cursorMoved", title: string, icon: string, page: string, stays: string }} MovedKind
- *   `key`: its lines' field under `ui.notices`; `page`: the page its Open opens; `stays`: Don't show again's hint
+ * @typedef {{ key: "teamsMoved", title: string, icon: string, page: string, route: string, stays: string }} MovedKind
+ *   `key`: its lines' field under `ui.notices`; `page`: the page its Open opens, and `route` its address; `stays`:
+ *   Don't show again's hint
  */
 
 /** @type {readonly MovedKind[]} the moves the left bar can say, in the order their cards stand */
 export const MOVED_NOTICES = Object.freeze([
-  { key: "teamsMoved", title: "Teams became orchestrators", icon: "crown", page: AGENTS_PAGE, stays: `Your orchestrators stay in ${AGENTS_PAGE}` },
-  { key: "cursorMoved", title: "Cursor became Grok Build / Cursor", icon: "terminal", page: "Settings › Coding agents", stays: "Grok Build / Cursor stays in Settings › Coding agents" },
+  { key: "teamsMoved", title: "Teams became orchestrators", icon: "crown", page: AGENTS_PAGE, route: routeFor("library", { page: "agents" }), stays: `Your orchestrators stay in ${AGENTS_PAGE}` },
 ]);
 
 /** How many of its lines a card shows before saying how many more. */

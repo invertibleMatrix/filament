@@ -117,8 +117,9 @@ import * as qoder from "./adapters/providers/qoder.js";
 import { HealthBoard, ConcurrencyGate } from "./services/health.js";
 import { MemoryService } from "./services/memory/index.js";
 import { keepTeamsBefore, moveTeamCards, moveTeamChats, movedTeams, teamsNotice } from "./app/teams-moved.js";
-import { cursorNotice, moveCursorCards, moveCursorChats, moveCursorConfig } from "./app/cursor-moved.js";
+import { moveCursorCards, moveCursorChats, moveCursorConfig } from "./app/cursor-moved.js";
 import { createArtifactStore } from "./services/artifacts.js";
+import { createCommunity } from "./services/community.js";
 import { SPACE_PRUNE_EVERY_MS, createSpaceStore } from "./services/spaces.js";
 import { createSpaceFiles } from "./services/space-files.js";
 import { createSpaceMachines } from "./services/space-machines.js";
@@ -3757,8 +3758,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       } catch (/** @type {any} */ e) {
         log("warn", `teams moved: the chats teams led could not move onto orchestrators (${e?.message || e}): the next start tries again`);
       }
-    // The chats and projects that named a Cursor model, by Grok Build / Cursor's names, once, and the left bar's card
-    // says what moved (app/cursor-moved.js, `ui.notices.cursorMoved`).
+    // The chats and projects that named a Cursor model, by Grok Build / Cursor's names, once; the log says what moved
+    // (app/cursor-moved.js).
     if (memory.archive)
       try {
         const via = { via: "Cursor became Grok Build / Cursor" };
@@ -3769,16 +3770,6 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           patch: (id, change) => memory.patchSessionSettings(id, change, via),
           patchProject: (id, change) => memory.patchProjectSettings(id, change),
           log,
-        });
-        // Lines a later start adds go below those the card still shows; let go, the card shows the new ones alone.
-        cursorNotice({
-          dataDir,
-          hand: (lines) => {
-            const next = structuredClone(config.get());
-            next.ui = { ...next.ui, notices: { ...next.ui?.notices, cursorMoved: [...(next.ui?.notices?.cursorMoved || []), ...lines] } };
-            config.set(next);
-            config.save();
-          },
         });
       } catch (/** @type {any} */ e) {
         log("warn", `cursor moved: the chats on Cursor could not move onto Grok Build / Cursor (${e?.message || e}): the next start tries again`);
@@ -4052,6 +4043,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     skillPlaces,
     skillLibrary,
     crafterChats,
+    // Filament's community links for the left bar's card, read from the public repository (services/community.js); a
+    // test hands in a stand-in for GitHub (`communityFetch`).
+    community: createCommunity({ fetch: overrides.communityFetch || globalThis.fetch }),
     connectorCatalogue,
     subagentModelProblem,
     subagentModelFacts,

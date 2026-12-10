@@ -442,12 +442,18 @@ export const TEST_ENVIRONMENT = async (root) => ({
   project: null,
 });
 
+/** GitHub, as a test's Filament reaches it: never (services/community.js reads its shipped links). */
+const noGitHub = async () => {
+  throw new Error("a test's Filament reaches no GitHub");
+};
+
 /**
  * A running Filament in a temp data dir. `configure(cfg, { dataDir })` edits the default config before it is written;
  * pass `memory: true` for the archive + the fake engine (no real model, no network); without it memory is off. `dataDir` reuses a dir an
  * earlier instance left behind (a restart test); `keep` makes `stop()` leave the dir for that next instance.
  * `environment` is the capture the loop and the New Task board use: the fixed TEST_ENVIRONMENT by default, null for
- * the machine's real one. `overrides`: more of the app's own (a fake SDK's loader, say); an agent's sign-in is read by
+ * the machine's real one. `overrides`: more of the app's own (a fake SDK's loader, say); the community links are the
+ * shipped ones (`communityFetch`, no GitHub); an agent's sign-in is read by
  * a stand-in that can't tell (`signInOf`) unless a test hands in its own, so no agent's real CLI runs; no Chrome is found
  * on the machine (`findChrome`), so the agent's browser is the app's a test links in, or none. `onShutdown`
  * replaces the process exit a stop asked for over the API ends with (`POST /api/shutdown`): the app has stopped itself
@@ -476,7 +482,7 @@ export async function startApp({
   // In the test process's own scratch folder: one killed before its stop leaves it to the next run's sweep (t-test-scratch).
   const dataDir = reuse || scratchDir("filament-e2e-");
   if (cursorMoved && !existsSync(join(dataDir, CURSOR_MOVED_FILE)))
-    writeFileSync(join(dataDir, CURSOR_MOVED_FILE), JSON.stringify({ at: 0, config: true, chats: true, cards: true, ids: [], prefixes: [], to: "grok-build", said: [], handed: 0 }));
+    writeFileSync(join(dataDir, CURSOR_MOVED_FILE), JSON.stringify({ at: 0, config: true, chats: true, cards: true, ids: [], prefixes: [], to: "grok-build", said: [] }));
   const cfg = defaultConfig();
   cfg.server.port = 0;
   cfg.server.inboundKeys = [key];
@@ -519,7 +525,7 @@ export async function startApp({
   writeFileSync(join(dataDir, "config.json"), JSON.stringify(cfg));
   // A sub-agent that changes files starts at its launch, as before the card that holds it while Parallelize tasks is off
   // (the owner's of 11-14): a test of the card passes `overrides: { holdWriters: true }`.
-  const app = createApp(/** @type {any} */ ({ dataDir, overrides: { port: 0, signInOf: async () => ({ signedIn: null, identity: null }), findChrome: () => "", holdWriters: false, ...(environment ? { environment } : {}), ...overrides }, ...(onShutdown ? { onShutdown } : {}), supervisor }));
+  const app = createApp(/** @type {any} */ ({ dataDir, overrides: { port: 0, signInOf: async () => ({ signedIn: null, identity: null }), findChrome: () => "", holdWriters: false, communityFetch: noGitHub, ...(environment ? { environment } : {}), ...overrides }, ...(onShutdown ? { onShutdown } : {}), supervisor }));
   const started = await app.start();
   const { port } = started;
   const url = `http://127.0.0.1:${port}`;

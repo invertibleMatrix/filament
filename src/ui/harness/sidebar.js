@@ -53,6 +53,7 @@ import { backWords, lanePlaces } from "./lib/space-view.js";
 import { gitMovedFor } from "./lib/git-moved.js";
 import { updateNotice } from "./lib/update-notice.js";
 import { starNotice } from "./lib/star-notice.js";
+import { communityNotice } from "./lib/community-notice.js";
 import { tourNotice } from "./lib/tour-notice.js";
 import { movedNotice } from "./lib/moved-notice.js";
 import { comboOf } from "./shortcuts.js";
@@ -164,7 +165,7 @@ export const VIEW_ONLY_BAR_WORDS = "This device is view-only: it reads this Fila
  *   shown in place beside the bar (lib/desk-guest.js), else on its machine's whole page; `limits`: the coding agents'
  *   accounts, whose bars and count Accounts & limits' row shows (the app's accounts keeper); `tour`: the card that asks
  *   to open the welcome tour (lib/tour-notice.js), drawn again as the configuration moves; `moved`: the cards that each say
- *   what an update's move moved (lib/moved-notice.js: Teams to orchestrators, Cursor to Grok Build / Cursor), drawn
+ *   what an update's move moved (lib/moved-notice.js: Teams to orchestrators), drawn
  *   again the same way
  * @param {HTMLElement | null} [rail]  the rail the hidden bar leaves (shell.js); its buttons are drawn here
  */
@@ -1012,6 +1013,8 @@ export function createSidebar(host, cb, rail = null) {
     ...movedCards.map((card) => card.el),
     // The welcome tour, asked until Don't show again (lib/tour-notice.js).
     ...(tourCard ? [tourCard.el] : []),
+    // Filament's Discord, asked until Join or Don't show again (lib/community-notice.js).
+    communityNotice({ api, viewOnly: () => !!cb.viewOnly?.() }).el,
     // A star on GitHub, asked once after a few hours of use (lib/star-notice.js).
     starNotice({ api, viewOnly: () => !!cb.viewOnly?.() }).el,
     library,
