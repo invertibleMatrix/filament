@@ -476,3 +476,45 @@
 .th-link-btn:hover, .th-brief:hover { background: var(--aq-control-hover); }
 .th-btn-ic { display: inline-flex; }
 .th-btn-ic svg { width: 13px; height: 13px; }
+
+/* ---- the Where button and its popover (lib/where.js, the owner's of 12-10): where an item is on, in words ---- */
+.lib-where {
+  display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 9px 0 10px; border: 1px solid var(--aq-hairline-strong);
+  border-radius: 999px; background: none; font: inherit; font-size: var(--text-ui-xs); font-weight: 600; color: var(--aq-label-2);
+  white-space: nowrap; cursor: pointer;
+}
+.lib-where-dot { flex: none; width: 7px; height: 7px; border: 1.5px solid currentColor; border-radius: 50%; box-sizing: border-box; }
+.lib-where-chev { display: inline-flex; margin-left: -2px; opacity: .8; }
+.lib-where-chev svg { width: 13px; height: 13px; }
+.lib-where:hover { background: var(--aq-control-hover); color: var(--aq-label); }
+.lib-where:focus-visible { outline: 2px solid color-mix(in oklab, var(--aq-accent) 70%, transparent); outline-offset: 2px; }
+.lib-where.on { border-color: color-mix(in srgb, var(--aq-accent) 45%, transparent); background: color-mix(in srgb, var(--aq-accent) 14%, transparent); color: var(--aq-accent); }
+.lib-where.on .lib-where-dot { background: currentColor; }
+.lib-where.some { border-color: color-mix(in srgb, var(--aq-accent) 45%, transparent); color: var(--aq-accent); }
+.lib-where.some .lib-where-dot { background: linear-gradient(90deg, currentColor 50%, transparent 50%); }
+.lib-where.here { box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-sys-blue) 30%, transparent); }
+
+.lib-where-pop { padding: 6px; text-align: left; }
+.lib-where-pop.busy { opacity: .6; pointer-events: none; }
+.lib-where-h { display: flex; align-items: center; gap: 8px; padding: 8px 10px 6px; font-size: var(--text-ui-sm); font-weight: 650; color: var(--aq-label); }
+.lib-where-h svg { width: 15px; height: 15px; color: var(--aq-label-2); }
+.lib-where-say { padding: 4px 10px 10px; font-size: var(--text-ui-xs); color: var(--aq-label-2); }
+.lib-where-say.err { color: var(--color-sys-red-text); }
+.lib-where-label { padding: 8px 10px 3px; font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--aq-label-3); }
+.lib-place { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 4px 10px; border-radius: 8px; }
+.lib-place:hover { background: var(--aq-control-hover); }
+.lib-place.cur { background: color-mix(in srgb, var(--color-sys-blue) 9%, transparent); }
+.lib-place-name { flex: 1; min-width: 0; font-size: var(--text-ui-sm); font-weight: 550; color: var(--aq-label); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-place-name small { display: block; font-size: 11px; font-weight: 400; color: var(--aq-label-3); }
+.lib-place-state { max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-ui-xs); color: var(--aq-label-3); }
+.lib-place-state.here { font-weight: 600; color: var(--color-sys-blue-text); }
+.lib-place-reset {
+  display: inline-flex; align-items: center; gap: 3px; height: 22px; padding: 0 7px; border: 0; border-radius: 6px;
+  background: var(--aq-control); font: inherit; font-size: var(--text-ui-xs); color: var(--aq-label); cursor: pointer;
+}
+.lib-place-reset:hover { background: var(--aq-control-hover); }
+.lib-place-reset svg { width: 12px; height: 12px; }
+.lib-place .set-switch { flex: none; }
+.lib-place .set-switch.inh { opacity: .45; }
+.lib-place .set-switch[disabled] { opacity: .3; cursor: not-allowed; }
+.lib-where-foot { margin: 6px 4px 2px; padding: 8px 6px 4px; border-top: 1px solid var(--aq-hairline); font-size: var(--text-ui-xs); line-height: 1.5; color: var(--aq-label-2); }
