@@ -975,19 +975,30 @@
 .mcps-imp { display: flex; flex-direction: column; gap: 14px; }
 .mcps-imp-app { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .mcps-imp-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+.mcps-imp-head > .mcps-imp-path { flex: 1 1 160px; display: block; text-overflow: ellipsis; }
+.mcps-meta.is-warn { white-space: normal; color: var(--color-sys-orange-text); }
+.mcps-chip.is-new { color: var(--color-sys-green-text); background: color-mix(in srgb, var(--color-sys-green) 14%, transparent); }
 .mcps-imp-app > .mcps-rows { margin-top: 4px; }
 .mcps-imp .mcps-row > .mrow-tick { align-self: flex-start; margin-top: 3px; }
 .mcps-imp-gap { flex: none; width: 15px; }
 
-/* Add a connector (lib/connector-pick.js, the Designer's of 10-26): the search, the count line, then the groups in the
-   list's own rows — a name, the marketplace's line, where it connects or what it runs in the quiet line — with Add on
-   the right; the hand-made form's way quiet in the foot's left. The second step: a line that says what it still needs,
-   its fields, a test's answer, the foot. */
+/* Add a connector (lib/connector-pick.js, Product's redesign of 12-10, 14): For ▾ in its head; the search, the kind
+   filter with its counts, then the groups in the list's own rows — a letter tile, a name, the marketplace's line, what a
+   person must bring and what else it adds — with Add on the right; the foot says how far the reading has got or where
+   they come from, then the ways to the hand-made form and Import. */
+.cpick-for { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-ui-sm); color: var(--aq-label-2); white-space: nowrap; }
+.cpick-place { font-weight: 600; color: var(--aq-label); }
 .cpick-search { width: 100%; }
-.cpick-count { margin: -4px 0 0; }
-/* While plugins are still read: a spinner and how far it has got, under the count (the owner's of 10-31); a search's
-   plugins whose connectors are not known yet say Checking… by the spinner, or that they could not be read. */
-.mcps-hint.cpick-progress { display: flex; align-items: center; gap: 6px; margin: -8px 0 0; color: var(--aq-label-2); }
+.cpick-kinds { align-self: flex-start; flex-wrap: wrap; }
+.cpick-kinds:empty { display: none; }
+.cpick-n { margin-left: 5px; font-variant-numeric: tabular-nums; color: var(--aq-label-3); }
+.cpick-say { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.cpick-count:empty { display: none; }
+.cpick-ways { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cpick-dot { color: var(--aq-label-3); }
+/* While plugins are still read: a spinner and how far it has got, in the count's place (the owner's of 10-31); a
+   search's plugins whose connectors are not known yet say Checking… by the spinner, or that they could not be read. */
+.mcps-hint.cpick-progress { display: flex; align-items: center; gap: 6px; color: var(--aq-label-2); }
 .mcps-hint.cpick-progress[hidden] { display: none; }
 .cpick-progress .tk-spin svg, .cpick-checking .tk-spin svg { width: 12px; height: 12px; }
 .cpick-checking { display: inline-flex; align-items: center; gap: 6px; }
@@ -998,8 +1009,8 @@
 .cpick-list > * { flex-shrink: 0; }
 .cpick-group { margin: 6px 0 0; font-size: var(--text-ui-xs); font-weight: 600; letter-spacing: 0.02em; color: var(--aq-label-2); }
 .cpick-row .mcps-text { gap: 2px; }
-.cpick-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cpick-how { color: var(--aq-label-2); font-size: var(--text-ui-xs); }
+.mcps-meta.cpick-line { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--aq-label-2); }
+.mcps-meta.cpick-how { display: block; white-space: normal; }
 .cpick-state { font-size: var(--text-ui-sm); color: var(--aq-label-2); white-space: nowrap; }
 .cpick-none { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 16px; border: 1px dashed var(--aq-hairline); border-radius: 12px; }
 .cpick-foot { justify-content: space-between; }
@@ -1007,6 +1018,22 @@
 .cpick-hand:hover { text-decoration: underline; }
 .cpick-lead { margin: 0; font-size: var(--text-ui-base); line-height: 1.5; color: var(--aq-label); }
 .cpick-status:empty { display: none; }
+/* Finish setting up <it> (15, 16): a strip of where it stands — each step done ticked, the one it is on bold —, a lead,
+   its fields or its sign-in, a note with what a test found or what it waits on, the foot. */
+.cpick-steps { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: var(--text-ui-xs); color: var(--aq-label-3); }
+.cpick-steps > .is-done { display: inline-flex; align-items: center; gap: 4px; color: var(--color-sys-green-text); }
+.cpick-steps > .is-now { font-weight: 600; color: var(--aq-label); }
+.cpick-steps-ic { display: inline-flex; }
+.cpick-steps-ic svg { width: 13px; height: 13px; }
+.cpick-note { display: flex; flex-direction: column; gap: 2px; padding: 10px 14px; border: 1px solid; border-radius: 10px; font-size: var(--text-ui-sm); line-height: 1.5; color: var(--aq-label); }
+.cpick-note.is-ok { border-color: color-mix(in srgb, var(--color-sys-green) 35%, transparent); background: color-mix(in srgb, var(--color-sys-green) 11%, transparent); }
+.cpick-note.is-wait { border-color: color-mix(in srgb, var(--color-sys-blue) 35%, transparent); background: color-mix(in srgb, var(--color-sys-blue) 10%, transparent); }
+.cpick-note.is-bad { border-color: color-mix(in srgb, var(--color-sys-red) 35%, transparent); background: color-mix(in srgb, var(--color-sys-red) 10%, transparent); }
+.cpick-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cpick-acts .zc-btn { height: 30px; padding: 0 14px; border-radius: 8px; }
+.cpick-acts .zc-btn.cpick-go { height: 36px; padding: 0 18px; font-size: var(--text-ui-base); font-weight: 600; }
+.cpick-hint { margin: 0; }
+.cpick-req { color: var(--color-sys-red-text); }
 /* A connector's name opens its Details (lib/mcp-details.js, Product's redesign of 12-10): a button that reads as its name. */
 button.mcps-name { padding: 0; border: 0; background: none; font: inherit; font-size: var(--text-ui-base); font-weight: 600; color: var(--aq-label); text-align: left; cursor: pointer; }
 button.mcps-name:hover { color: var(--aq-accent); text-decoration: underline; text-underline-offset: 3px; }
@@ -1106,13 +1133,23 @@ button.mcps-name:hover { color: var(--aq-accent); text-decoration: underline; te
 }
 .mcps-warn { margin: 0; font-size: var(--text-ui-sm); line-height: 1.45; color: var(--color-sys-orange-text); }
 .mcps-warn:empty, .mcps-error:empty { display: none; }
-.mcps-disclose {
-  display: flex; align-items: center; gap: 6px; align-self: flex-start; padding: 2px 0; border: 0; background: none;
-  font: inherit; font-size: var(--text-ui-sm); color: var(--aq-label-2); cursor: pointer;
+/* The hand-made form (Product's redesign of 12-10, 17): Paste JSON… in a blue note on top, its area under it; More
+   options folds what most servers need none of. */
+.mcps-callout {
+  display: flex; align-items: flex-start; gap: 8px; padding: 10px 14px; border: 1px solid color-mix(in srgb, var(--color-sys-blue) 35%, transparent);
+  border-radius: 10px; background: color-mix(in srgb, var(--color-sys-blue) 10%, transparent); font-size: var(--text-ui-sm); line-height: 1.5; color: var(--aq-label);
 }
+.mcps-callout-ic { display: inline-flex; flex: none; padding-top: 3px; color: var(--color-sys-blue-text); }
+.mcps-callout-ic svg { width: 14px; height: 14px; }
+.mcps-callout-words { flex: 1; min-width: 0; }
+.mcps-callout > .zc-btn { flex: none; }
+.mcps-field[hidden] { display: none; }
+.mcps-options > summary { display: flex; align-items: center; gap: 6px; align-self: flex-start; padding: 2px 0; list-style: none; font-size: var(--text-ui-sm); color: var(--aq-label-2); cursor: pointer; }
+.mcps-options > summary::-webkit-details-marker { display: none; }
+.mcps-options > .mcps-fields { margin-top: 9px; }
 .mcps-caret { display: inline-flex; transition: transform 0.15s var(--aq-ease, ease); }
 .mcps-caret svg { width: 12px; height: 12px; }
-.mcps-disclose[aria-expanded="true"] .mcps-caret { transform: rotate(90deg); }
+.mcps-options[open] > summary .mcps-caret { transform: rotate(90deg); }
 .mcps-paste-area { display: flex; flex-direction: column; gap: 8px; }
 .mcps-paste { width: 100%; min-height: 110px; height: auto; padding: 8px 10px; resize: vertical; font-family: var(--mono); font-size: var(--text-ui-xs); line-height: 1.5; }
 /* What this project uses…: words a person writes, not a program's, so the page's own face. */

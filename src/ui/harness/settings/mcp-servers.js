@@ -41,11 +41,12 @@ export function changesWords(rows, at) {
 /**
  * @param {HTMLElement} body
  * @param {{ onToast?: (msg: string, kind?: string) => void, start?: string | null, finish?: { plugin: string, title: string } | null,
- *   openPlugin?: (id: string) => void, onRows?: (rows: any[]) => void, onList?: () => void }} [cb]
+ *   openPlugin?: (id: string) => void, onRows?: (rows: any[]) => void, onList?: () => void, setUp?: (place: string, plugin: string, title: string) => void }} [cb]
  *   `start`: "project:<id>" opens the page on that project (a Space's Connectors and Project settings), else on All
  *   chats; `finish`: a plugin just installed or turned on there, whose setup — a sign-in, a test — opens over its list;
  *   `openPlugin`, `onRows`: the list's (lib/mcp-list.js) — a plugin's sheet from its server's row, the rows as drawn;
- *   `onList`: another place's list is drawn (the page's Add says its place)
+ *   `onList`: another place's list is drawn (the page's Add says its place); `setUp`: the page's way to a plugin's setup,
+ *   which Add connector's Add… goes on to once its plugin is installed
  * @param {{ h?: typeof h, api?: (path: string, o?: any) => Promise<any>, menu?: any, list?: Parameters<typeof createMcpList>[1] }} [io]
  * @returns {{ refresh: () => void, list: () => ReturnType<typeof createMcpList> | null }}  `refresh`: the list of the
  *   place shown, read again (a plugin turned on or off beside it); `list`: that list, its Add and Import
@@ -56,18 +57,28 @@ export function renderMcpServers(body, cb = {}, io = {}) {
   const count = m("span", { class: "lib-count" });
   /** The setup to open, once, on the list of the place it was turned on for. */
   let finish = cb.finish || null;
+  /** Add connector's catalogue to open again, once, on the place its For ▾ moved the page to, with its search. @type {{ scope: string, q: string } | null} */
+  let reopen = null;
   /** The list of the place shown now. @type {ReturnType<typeof createMcpList> | null} */
   let list = null;
+  /** For ▾ in Add connector's head: the page shows that place, and its catalogue opens there. @param {string} scope @param {string} q */
+  const movePlace = (scope, q) => {
+    reopen = { scope, q };
+    void lens.start(scope === "all" ? null : scope.slice("project:".length));
+  };
   const lens = showFor({
     gets: "your connectors",
     onToast: cb.onToast,
     onPick: (scope, place) => {
       const mine = finish && scope === (cb.start || "all") ? finish : null;
       if (mine) finish = null;
+      const again = reopen?.scope === scope ? reopen : null;
+      reopen = null;
       count.replaceChildren();
       const made = createMcpList({
         scope, at: scope === "all" ? "global" : "project", onToast: cb.onToast, imports: true, pluginsPage: true, addAbove: true, whereButtons: true, welcome: true,
-        ...(mine ? { finish: mine } : {}), ...(cb.openPlugin ? { openPlugin: cb.openPlugin } : {}),
+        ...(mine ? { finish: mine } : {}), ...(again ? { adding: { q: again.q } } : {}), ...(cb.openPlugin ? { openPlugin: cb.openPlugin } : {}),
+        movePlace, ...(cb.setUp ? { setUp: cb.setUp } : {}),
         onRows: (rows) => {
           if (list !== made) return;
           paintCount(rows, place?.name || null);

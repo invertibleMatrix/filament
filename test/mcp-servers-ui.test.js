@@ -9,8 +9,8 @@ import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  CLOCKS_HINT, DEFAULT_LOAD, FOOT_WORDS, KEY_IN_ARGS, LOAD_FOR, LOAD_WORDS, NOT_JSON, OLD_SSE, SECRET_MARK, SIGN_IN_AFTER_SAVE,
-  agoWords, chipOf, clocksWords, countWords, createMcpList, kindLine, statusOf, joinArgs, keyInArgs, loadChipOf, loadOf, namesAccount, nameFrom, needsWords, parseServersJson, reachLine, reachWords, rowLines, signInLine, signInOf, splitArgs,
+  CLOCKS_HINT, DEFAULT_LOAD, FOOT_WORDS, KEY_IN_ARGS, LOAD_FOR, LOAD_WORDS, NOT_JSON, OLD_SSE, PASTE_MANY, SECRET_MARK, SIGN_IN_AFTER_SAVE, TEST_SAYS,
+  agoWords, chipOf, clocksWords, countWords, createMcpList, kindLine, statusOf, joinArgs, keyInArgs, loadChipOf, loadOf, namesAccount, nameFrom, needsWords, parseServersJson, reachLine, reachWords, rowLines, runsWords, signInLine, signInOf, splitArgs,
 } from "../src/ui/harness/lib/mcp-list.js";
 import { changesWords, renderMcpServers } from "../src/ui/harness/settings/mcp-servers.js";
 import { tileLetters } from "../src/ui/harness/lib/connector-pick.js";
@@ -77,7 +77,8 @@ const listOf = (o = {}) => ({ scope: "all", at: "global", label: "all chats", pr
 /**
  * The list on the fake DOM with a recording server, dialog, menu and confirm.
  * @param {{ scope?: string, at?: string, answer?: any, reply?: (path: string, method: string, body: any) => any, confirm?: boolean, imports?: boolean,
- *   more?: (row: any) => { text: string }[], openPlugin?: (id: string) => void, welcome?: boolean }} [o]
+ *   more?: (row: any) => { text: string }[], openPlugin?: (id: string) => void, welcome?: boolean, adding?: { q: string },
+ *   movePlace?: (scope: string, q: string) => void, setUp?: (place: string, plugin: string, title: string) => void }} [o]
  */
 const listWith = (o = {}) => {
   /** @type {{ path: string, method: string, body: any }[]} */
@@ -115,7 +116,8 @@ const listWith = (o = {}) => {
     return rec;
   };
   const list = createMcpList(
-    { scope: o.scope || "all", at: o.at, onToast: (msg, kind) => toasts.push([msg, kind]), now: () => 1_758_000_100_000, imports: o.imports, more: o.more, openPlugin: o.openPlugin, welcome: o.welcome },
+    { scope: o.scope || "all", at: o.at, onToast: (msg, kind) => toasts.push([msg, kind]), now: () => 1_758_000_100_000, imports: o.imports, more: o.more, openPlugin: o.openPlugin, welcome: o.welcome,
+      adding: o.adding, movePlace: o.movePlace, setUp: o.setUp },
     /** @type {any} */ ({ h: fakeH, drawIn: fakeDrawIn, api, dialog, menu: (/** @type {any[]} */ items, /** @type {any} */ mo) => menus.push({ items, o: mo }), confirm: async (/** @type {any} */ q) => { asks.push(q); return o.confirm ?? true; },
       open: (/** @type {string} */ u) => opened.push(u), later: (/** @type {() => void} */ fn) => timers.push(fn), pick: (/** @type {any} */ p) => picks.push(p),
       welcome: (/** @type {any} */ wo, /** @type {any} */ wio) => (welcomes.push({ o: wo, io: wio }), fakeH("div", { class: "cwel", "data-key": "welcome" }, "Connect your first service")),
@@ -347,7 +349,8 @@ describe("one place's list on the fake DOM", () => {
     v.welcomes[0].o.onImport();
     v.welcomes[0].o.onManual();
     await flush();
-    assert.deepEqual(v.dialogs.map((d) => d.title), ["Import from other apps", "Add an MCP server"]);
+    // (changed with the owner's of 12-10: Library redesign — mock 17: the hand-made form is "Set up a connector by hand")
+    assert.deepEqual(v.dialogs.map((d) => d.title), ["Import from other apps", "Set up a connector by hand"]);
     // A connector added: its row, no block; none again, the block that stood.
     v.setAnswer(listOf({ servers: [row()] }));
     await v.list.refresh();
@@ -523,7 +526,13 @@ describe("the sheet", () => {
   // (fails before: yes — a server was added by hand-written JSON in the dashboard only)
   test("HC-1: Add — a name and a command; Save waits for both in words, then writes one entry and says where it reaches", async () => {
     const s = await sheetWith({}, "Add");
-    assert.deepEqual([s.d.title, s.d.description], ["Add an MCP server", "For all chats · each chat has it from its next message"]);
+    // (changed with the owner's of 12-10: Library redesign — mock 17: the form says what it takes, and For which place)
+    assert.deepEqual([s.d.title, s.d.description, textOf(s.d.aside)], ["Set up a connector by hand", "Any MCP server: a program on this computer, or an online address.", "For|All chats"]);
+    // Paste JSON first, the fields under it, what most servers need none of folded under More options, the foot last.
+    assert.deepEqual(s.body.kids.map((/** @type {any} */ k) => k.attrs.class), ["mcps-callout", "mcps-paste-area", "mcps-fields", "mcps-fields", "mcps-fields", "mcps-warn", "mcps-options", "mcps-result", "mcps-error", "mcps-sheet-foot"]);
+    assert.match(textOf(s.body), /^Has the server's page a JSON block for Claude Desktop, Cursor or VS Code\? Paste it and the form fills itself\.\|Paste JSON…\|/);
+    assert.match(textOf(s.body), /\|Name\|How chats name it: a-z, 0-9 and -, up to 32 characters\.\|It's reached as\|A program on this computer\|An online address\|Command\|Arguments\|Keys and settings\|Add one\|Passed to the program as its environment\./);
+    assert.equal(textOf(s.body.kids.at(-1)), `${TEST_SAYS.stdio}|Cancel|Test|Save`);
     // (fails before: yes — found in HS-7's drive: the sheet opened on its × button)
     assert.equal(s.field("Name").focused, true, "the name is where typing goes");
     button(s.body, "Save").dispatch("click");
@@ -584,7 +593,8 @@ describe("the sheet", () => {
     await flush();
     assert.deepEqual([s.calls.at(-1)?.path, s.calls.at(-1)?.body.scope, s.calls.at(-1)?.body.server.name], ["/mcp-servers/test", "chat:c1", "github"]);
     const result = allWith(s.body, "mcps-result")[0];
-    assert.equal(textOf(result), "Connected · 2 tools: 1 only read|read_issue|create_issue");
+    // (changed with the owner's of 12-10: Library redesign — mock 17: what the tools' look says, under them)
+    assert.equal(textOf(result), "Connected · 2 tools: 1 only read|read_issue|create_issue|Dashed: only reads. Solid: may change things.");
     assert.deepEqual(allWith(result, "mcps-tool").map((t) => t.attrs.class), ["mcps-tool is-read", "mcps-tool"]);
   });
 
@@ -610,8 +620,10 @@ describe("the sheet", () => {
     const s = await sheetWith({}, "Add");
     const area = allWith(s.body, "mcps-paste-area")[0];
     assert.equal("hidden" in area.attrs, true);
-    allWith(s.body, "mcps-disclose")[0].dispatch("click");
+    // (changed with the owner's of 12-10: Library redesign — mock 17: Paste JSON… is a button in the note on top)
+    button(s.body, "Paste JSON…").dispatch("click");
     assert.equal("hidden" in area.attrs, false);
+    assert.ok(textOf(area).includes(PASTE_MANY));
     allWith(s.body, "mcps-paste")[0].value = "not json";
     button(s.body, "Fill from JSON").dispatch("click");
     assert.match(textOf(allWith(s.body, "mcps-error")[0]), new RegExp(NOT_JSON));
@@ -632,7 +644,10 @@ describe("the sheet", () => {
 
   test("an address: the command's fields hide, Save waits for http(s), headers are sent", async () => {
     const s = await sheetWith({}, "Add");
-    button(s.body, "An address").dispatch("click");
+    // (changed with the owner's of 12-10: Library redesign — mock 17: "An online address"; Folder, which a program alone
+    // takes, hides with the program's fields)
+    button(s.body, "An online address").dispatch("click");
+    assert.equal(allWith(s.body, "mcps-field").filter((/** @type {any} */ f) => "hidden" in f.attrs).map((/** @type {any} */ f) => textOf(f).split("|")[0]).join(), "Folder");
     const [stdio, http] = allWith(s.body, "mcps-fields").slice(1, 3);
     assert.deepEqual(["hidden" in stdio.attrs, "hidden" in http.attrs], [true, false]);
     s.field("Name").value = "api";
@@ -654,7 +669,8 @@ describe("the sheet", () => {
   test("a screen reader tells an env row from a header row and from the sheet's Name; a new row's value takes the name typed", async () => {
     const s = await sheetWith({}, "Add");
     const [env] = allWith(s.body, "mcps-pairs");
-    button(env, "Add variable").dispatch("click");
+    // (changed with the owner's of 12-10: Library redesign — mock 17: Keys and settings' Add one)
+    button(env, "Add one").dispatch("click");
     assert.equal(labelled(s.body, "Name").length, 1, "the server's own name alone");
     const key = labelled(env, "Variable name")[0];
     assert.ok(labelled(env, "Value of the new variable")[0]);
@@ -801,12 +817,15 @@ describe("how a server's tools load (load: on-demand | core)", () => {
       ["Always loaded", "radio", "false", "-1", LOAD_WORDS.core.line],
     ], "each button's title is its own line, to compare without choosing");
     const field = allWith(s.body, "mcps-load-field")[0];
-    assert.equal(textOf(field), `Tools|On demand|Always loaded|${LOAD_WORDS["on-demand"].line} ${LOAD_FOR}`);
-    const at = s.body.kids.indexOf(field);
-    assert.deepEqual([s.body.kids[at - 1].attrs.class, textOf(s.body.kids[at + 1]).split("|")[0], s.body.kids[at + 2].attrs.class], ["mcps-warn", "Time limits", "mcps-disclose"], "after how it is reached, for both ways; its time limits after it; before the pasted JSON");
+    // (changed with the owner's of 12-10: Library redesign — mock 17: under More options, after the folder and the time
+    // limits, named for whom it is; folded where nothing there is set)
+    assert.equal(textOf(field), `Tools for Filament's agent|On demand|Always loaded|${LOAD_WORDS["on-demand"].line} ${LOAD_FOR}`);
+    const options = allWith(s.body, "mcps-options")[0];
+    assert.deepEqual([options.tag, options.kids.map((/** @type {any} */ k) => k.attrs.class), textOf(options.kids[1]).split("|")[0], "open" in options.attrs],
+      ["details", ["mcps-options-head", "mcps-fields", "mcps-fields mcps-load-field"], "Folder", false]);
     always.dispatch("click");
     assert.deepEqual([checked(), always.classList.contains("on"), onDemand.classList.contains("on")], [["false", "true"], true, false]);
-    assert.equal(textOf(field), `Tools|On demand|Always loaded|${LOAD_WORDS.core.line} ${LOAD_FOR}`, "the chosen one's line");
+    assert.equal(textOf(field), `Tools for Filament's agent|On demand|Always loaded|${LOAD_WORDS.core.line} ${LOAD_FOR}`, "the chosen one's line");
     // One Tab stop: the arrows move the choice, and the focus with it.
     group.dispatch("keydown", { key: "ArrowLeft" });
     assert.deepEqual([checked(), onDemand.attrs.tabindex, always.attrs.tabindex, onDemand.focused], [["true", "false"], "0", "-1", true]);
@@ -827,6 +846,8 @@ describe("how a server's tools load (load: on-demand | core)", () => {
   test("Edit opens on the row's load and Save keeps what it shows; an inherited one edited for a chat opens on what it loads there", async () => {
     const s = await sheetWith({ answer: listOf({ servers: [row({ load: "core" })] }) }, "Edit…");
     assert.deepEqual(toolsIn(s.body).checked(), ["false", "true"]);
+    // (fails before: yes — the Library redesign folds More options: one with a pick there opens on it, not hidden)
+    assert.equal("open" in allWith(s.body, "mcps-options")[0].attrs, true, "its pick under More options, shown");
     button(s.body, "Save").dispatch("click");
     await flush();
     assert.equal(s.calls.at(-1)?.body.load, "core");
@@ -842,7 +863,7 @@ describe("how a server's tools load (load: on-demand | core)", () => {
   test("Paste JSON keeps the choice made; after a Save, the next pasted server starts on demand however the last was saved", async () => {
     const s = await sheetWith({}, "Add");
     toolsIn(s.body).always.dispatch("click");
-    allWith(s.body, "mcps-disclose")[0].dispatch("click");
+    button(s.body, "Paste JSON…").dispatch("click");
     allWith(s.body, "mcps-paste")[0].value = JSON.stringify({ mcpServers: { github: { command: "npx", args: ["-y", "gh"] }, time: { command: "uvx", args: ["mcp-server-time"] } } });
     button(s.body, "Fill from JSON").dispatch("click");
     assert.deepEqual([s.field("Name").value, toolsIn(s.body).checked()], ["github", ["false", "true"]], "the JSON says nothing of it");
@@ -872,6 +893,7 @@ describe("how a server's tools load (load: on-demand | core)", () => {
     assert.deepEqual(s.calls.at(-1)?.body, { name: "slow", command: "slow-server", toolTimeoutSec: 600, load: "on-demand" });
     const e = await sheetWith({ answer: listOf({ servers: [row({ spec: { name: "github", command: "npx", startupTimeoutSec: 45, toolTimeoutSec: 600 } })] }) }, "Edit…");
     assert.deepEqual([e.field("Seconds it may take to start").value, e.field("Seconds a call may take").value], ["45", "600"]);
+    assert.deepEqual(["open" in allWith(s.body, "mcps-options")[0].attrs, "open" in allWith(e.body, "mcps-options")[0].attrs], [false, true], "More options open on what is set there");
     e.field("Seconds a call may take").value = "";
     button(e.body, "Save").dispatch("click");
     await flush();
@@ -911,20 +933,28 @@ describe("Import from other apps (HS-6, HS-D75)", () => {
     assert.equal(t.calls.at(-1)?.path, "/mcp-servers/import?scope=all");
     const d = t.dialogs[0];
     assert.deepEqual([d.title, d.description], ["Import from other apps", "Into all chats · each chat has them from its next message"]);
+    // (changed with the owner's of 12-10: Library redesign — mock 18: each app's name, what it holds and its file on one
+    // line; a row says what it is as the list's rows do, New marks one that would come in, and Add counts what it adds)
+    assert.equal(textOf(d.body.kids[0]), "Read just now from each app's settings file, and read again when you add, so a key in them never passes through this page.");
     const apps = allWith(d.body, "mcps-imp-head").map(textOf);
-    assert.deepEqual(apps, ["Claude Desktop|4 servers", "Cursor|Not read: it is not JSON (Unexpected token)", "Codex|Not there"]);
+    assert.deepEqual(apps, [
+      "Claude Desktop|4 connectors|C:\\Users\\me\\AppData\\Roaming\\Claude\\claude_desktop_config.json",
+      "Cursor|Not read: it is not JSON (Unexpected token)|C:\\Users\\me\\.cursor\\mcp.json",
+      "Codex|Not on this computer|C:\\Users\\me\\.codex\\config.toml",
+    ]);
     const rows = allWith(d.body, "mcps-row").map(textOf);
     // A note says how a server comes in, so one that does not come in has none (HC-141, found in HS-6's drive).
     assert.deepEqual(rows, [
-      "brave-search|stdio · npx -y brave|Named Brave Search in Claude Desktop|Off in its app: it comes in off",
-      "notes|stdio · node notes.js|Replaces your notes for all chats",
-      "gh|stdio · npx|Already yours, as github",
-      "filament|stdio · npx|Filament's own server: every chat has it",
+      "brave-search|New|Program · npx -y brave|Named Brave Search in Claude Desktop|Off in its app: it comes in off",
+      "notes|Program · node notes.js|Would replace your notes for all chats",
+      "gh|Program · npx|Already yours, as github",
+      "filament|Program · npx|Filament's own server: every chat has it",
     ]);
+    assert.equal(runsWords({ spec: { url: "https://mcp.notion.com/mcp" } }), "Online · mcp.notion.com");
     assert.deepEqual([labelled(d.body, "Add brave-search")[0].attrs.checked, labelled(d.body, "Add notes")[0].attrs.checked], ["", undefined], "a new one ticked, one replacing yours not");
     assert.equal(labelled(d.body, "Add gh").length + labelled(d.body, "Add Filament").length, 0, "nothing to add for the same or Filament's own");
     assert.ok(!textOf(d.body).includes("BRAVE_API_KEY"), "no environment shown, no value");
-    assert.match(textOf(d.body), /1 to add/);
+    assert.match(textOf(d.body), /\|1 to add\|Cancel\|Add 1$/);
   });
 
   // (fails before: yes — HC-129, HC-132, HC-134)
@@ -939,7 +969,7 @@ describe("Import from other apps (HS-6, HS-D75)", () => {
     const d = t.dialogs[0];
     labelled(d.body, "Add notes")[0].dispatch("change", { target: { checked: true } });
     assert.match(textOf(d.body), /2 to add/);
-    button(d.body, "Add").dispatch("click");
+    button(d.body, "Add 2").dispatch("click");
     await flush();
     const post = t.calls.find((c) => c.method === "POST");
     assert.deepEqual(post, { path: "/mcp-servers/import", method: "POST", body: { scope: "all", picks: [{ source: "claude-desktop", name: "brave-search" }, { source: "claude-desktop", name: "notes" }] } });
@@ -959,7 +989,7 @@ describe("Import from other apps (HS-6, HS-D75)", () => {
     await flush();
     const d = t.dialogs[0];
     labelled(d.body, "Add notes")[0].dispatch("change", { target: { checked: true } });
-    button(d.body, "Add").dispatch("click");
+    button(d.body, "Add 2").dispatch("click");
     await flush();
     assert.deepEqual(t.toasts, [["Added brave-search, notes for all chats; each chat has them from its next message", undefined]]);
   });
@@ -1490,7 +1520,8 @@ describe("a plugin's connectors (the Designer's of 10-26)", () => {
     assert.deepEqual([t.picks.length, t.picks[0].scope, t.picks[0].at, t.picks[0].label, t.picks[0].finish], [1, "all", "global", "all chats", undefined]);
     assert.equal(t.dialogs.length, 0, "the form waits behind Not listed?");
     t.picks[0].onManual();
-    assert.equal(t.dialogs.at(-1).title, "Add an MCP server");
+    // (changed with the owner's of 12-10: Library redesign — mock 17: the form is "Set up a connector by hand")
+    assert.equal(t.dialogs.at(-1).title, "Set up a connector by hand");
     const [r] = allWith(t.el, "mcps-row");
     assert.match(textOf(r), /Needs its personal access token\| before it works here/);
     assert.equal(allWith(r, "mcps-st")[0].attrs.class, "mcps-st is-warn");
@@ -1516,10 +1547,37 @@ describe("a plugin's connectors (the Designer's of 10-26)", () => {
     const chat = listWith({ scope: "chat:c1", at: "session", answer: listOf({ scope: "chat:c1", at: "session", label: "this chat", servers: [theirs({ pluginOnly: true, waits: ["Token"], pluginPlace: "project:p1" })] }) });
     await flush();
     button(chat.el, "Add for this chat only").dispatch("click");
-    assert.deepEqual([chat.picks.length, chat.dialogs.at(-1)?.title], [0, "Add an MCP server"], "a chat's own Add is the form: the marketplaces' are added for a place");
+    assert.deepEqual([chat.picks.length, chat.dialogs.at(-1)?.title], [0, "Set up a connector by hand"], "a chat's own Add is the form: the marketplaces' are added for a place");
     // (fails before: yes, found by the Designer — a chat's waiting row sent you to Library › Connectors, which opens on
     // all chats, where a plugin on for one project is not listed)
     button(chat.el, "Finish setup…").dispatch("click");
     assert.deepEqual([chat.picks[0].finish, chat.picks[0].scope, chat.picks[0].at, chat.picks[0].label], ["guard@e50", "project:p1", "project", ""], "for the place its plugin is on: the sheet's own line names it");
+  });
+
+  // (fails before: yes — the owner's of 12-10: Add connector named its place only in its quiet description, led nowhere
+  // near Import, could not move to another place, and a plugin's Add… stopped at its install)
+  test("Add connector is handed its place's name, Import where the list has it, a sign-in's paste and the page's ways; a list made adding opens it once drawn, on that search", async () => {
+    /** @type {any[]} */
+    const moves = [];
+    /** @type {any[]} */
+    const setUps = [];
+    const waiting = linearRow({ signIn: { state: "waiting", id: "si1", page: "https://mcp.linear.app/authorize?x=1", host: "mcp.linear.app" } });
+    const t = listWith({ scope: "project:p1", at: "project", imports: true, movePlace: (s, q) => void moves.push([s, q]), setUp: (...a) => void setUps.push(a), answer: listOf({ scope: "project:p1", at: "project", label: "Work", servers: [waiting] }), adding: { q: "lin" } });
+    await flush();
+    assert.equal(t.picks.length, 1, "opened once the list was drawn");
+    const pick = t.picks[0];
+    assert.deepEqual([pick.scope, pick.label, pick.place, pick.q], ["project:p1", "Work", "Work", "lin"]);
+    pick.movePlace("all", "gi");
+    pick.setUp("all", "github@official", "GitHub");
+    assert.deepEqual([moves, setUps], [[["all", "gi"]], [["all", "github@official", "GitHub"]]], "the page's own ways, handed on");
+    pick.onImport();
+    await flush();
+    assert.equal(t.dialogs.at(-1).title, "Import from other apps");
+    pick.paste(waiting);
+    assert.deepEqual([t.dialogs.at(-1).title, t.dialogs.at(-1).description], ["Sign in to linear", "mcp.linear.app"], "the row's own paste sheet");
+    const plain = listWith({ answer: listOf() });
+    await flush();
+    button(plain.el, "Add connector").dispatch("click");
+    assert.deepEqual(["onImport" in plain.picks[0], "movePlace" in plain.picks[0], "q" in plain.picks[0], plain.picks[0].place], [false, false, false, "All chats"], "a list with no Import, and no page to move: none handed");
   });
 });

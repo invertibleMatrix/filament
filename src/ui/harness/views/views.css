@@ -804,6 +804,7 @@ button.tg-fold:hover { background: var(--inst-track); }
 .th-sp { flex: 1 1 auto; }
 /* A sheet's glyph beside its title. */
 .zc-dialog-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.zc-dialog-aside { display: flex; align-items: center; gap: 8px; flex: none; }
 .hdr-status { gap: 8px; align-items: center; }
 
 /* ---- the dock: what waits for you, over the composer ------------------------------------------------------------ */

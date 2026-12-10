@@ -82,9 +82,17 @@ export const FOOT_WORDS = "For chats in the harness. Apps you connect to Filamen
 export const EMPTY_WORDS = "No connectors yet. Add connector finds services like GitHub and Linear, or sets one up by hand.";
 /** The sheet's word on Test, by the way the server is reached (HS-D9). */
 export const TEST_SAYS = Object.freeze({
-  stdio: "Test starts this program on your computer, as a chat's turn would, then stops it.",
+  stdio: "Test starts this program on your computer, as a chat would, then stops it.",
   http: "Test connects to this address, lists its tools and disconnects.",
 });
+/** The hand-made form's words (Product's redesign of 12-10, 17): its note on top, by Paste JSON…, and under its fields. */
+export const PASTE_NOTE = "Has the server's page a JSON block for Claude Desktop, Cursor or VS Code? Paste it and the form fills itself.";
+export const PASTE_MANY = "Several servers in one block are tested and saved one by one.";
+export const NAME_HINT = "How chats name it: a-z, 0-9 and -, up to 32 characters.";
+export const ENV_HINT = "Passed to the program as its environment. A value whose name looks like a key or a token is sealed: never shown again, logged or kept unsealed.";
+export const HEADERS_HINT = "A header that carries a key is sealed: never shown again or logged. With no Authorization header, Filament signs in on the service's page when it asks.";
+/** Under a test's tools: what their look says. */
+export const TOOLS_KEY = "Dashed: only reads. Solid: may change things.";
 /** What a pasted text that is not JSON gets (HC-6). */
 export const NOT_JSON = "This is not JSON: copy the JSON block from the server's page";
 /** A key put in the arguments (HC-13, HS-D8's downside). */
@@ -94,7 +102,7 @@ export const OLD_SSE = "Written as SSE: reached the older way (HTTP+SSE), or the
 /** Under a server's time limits: what empty means (s6 g-client). */
 export const CLOCKS_HINT = "Empty: 15 s to start, and no limit for a call, which runs until it answers or the chat stops it.";
 /** A server's folder on an agent that takes none (HC-27). */
-export const FOLDER_HINT = "Optional. Claude over ACP starts a server in the chat's folder: it takes no folder for one.";
+export const FOLDER_HINT = "Where it starts. Claude Code over ACP always starts it in the chat's folder.";
 
 /** How a server's tools load where it says nothing (services/mcp-servers.js): on demand. */
 export const DEFAULT_LOAD = "on-demand";
@@ -212,11 +220,22 @@ export function agoWords(at, now) {
   return new Date(at).toLocaleDateString();
 }
 
-/** What a server runs, one line: "stdio · npx -y …" or "HTTP · https://…". @param {any} row */
+/**
+ * What a server is, one line (Product's redesign of 12-10, 18): "Online · mcp.notion.com" or "Program · npx -y …"; its
+ * whole address on the line's hover (`runsTitle`).
+ * @param {any} row
+ */
 export function runsWords(row) {
   const s = row.spec || {};
-  return s.url ? `HTTP · ${s.url}` : `stdio · ${[s.command, joinArgs(s.args)].filter(Boolean).join(" ")}`;
+  if (!s.url) return `Program · ${[s.command, joinArgs(s.args)].filter(Boolean).join(" ")}`;
+  try {
+    return `Online · ${new URL(s.url).host}`;
+  } catch {
+    return `Online · ${s.url}`;
+  }
 }
+/** A server's line's hover: its whole address, or what it runs. @param {any} row */
+export const runsTitle = (row) => String(row.spec?.url || [row.spec?.command, joinArgs(row.spec?.args)].filter(Boolean).join(" "));
 
 /**
  * The row's chip — where the server comes from, or that it is off — and whether it is this place's own word.
@@ -486,14 +505,14 @@ export function countWords(rows, place, now) {
 }
 
 /** What the import sheet says over its files (HS-D75). */
-export const IMPORT_SAYS = "Read just now from each app's file, and read again when you add: a key in them is never shown here.";
+export const IMPORT_SAYS = "Read just now from each app's settings file, and read again when you add, so a key in them never passes through this page.";
 
 /** What the import sheet says of one app's file. @param {{ state: string, why?: string, servers: any[] }} s */
 export function sourceWords(s) {
-  if (s.state === "missing") return "Not there";
+  if (s.state === "missing") return "Not on this computer";
   if (s.state === "unreadable") return `Not read: ${s.why}`;
   const n = s.servers.length;
-  return n ? `${n} server${n === 1 ? "" : "s"}` : "No MCP servers in it";
+  return n ? `${n} connector${n === 1 ? "" : "s"}` : "No connectors in it";
 }
 
 /**
@@ -505,7 +524,7 @@ export function foundWords(f, app, label) {
   if (f.mark === "repeat") return `The same as ${f.sameIn}'s, above`;
   if (f.mark === "own") return "Filament's own server: every chat has it";
   const named = f.from !== f.name ? `Named ${f.from} in ${app}` : "";
-  if (f.mark === "taken") return [named, `Replaces your ${f.yours} for ${label}`].filter(Boolean).join(" · ");
+  if (f.mark === "taken") return [named, `Would replace your ${f.yours} for ${label}`].filter(Boolean).join(" · ");
   return named;
 }
 
@@ -533,7 +552,8 @@ const btn = (/** @type {typeof h} */ m, /** @type {string} */ label, /** @type {
  * @param {{ scope: string, at?: string, onToast?: (msg: string, kind?: string) => void, title?: string | null, now?: () => number, imports?: boolean,
  *   more?: (row: any) => { text: string, bad?: boolean, title?: string }[], onRows?: (rows: any[]) => void, openPlugin?: (id: string) => void,
  *   finish?: { plugin: string, title: string }, foot?: string | null, none?: string, add?: string, pluginsPage?: boolean, addAbove?: boolean,
- *   whereButtons?: boolean, welcome?: boolean }} o
+ *   whereButtons?: boolean, welcome?: boolean, adding?: { q: string }, movePlace?: (scope: string, q: string) => void,
+ *   setUp?: (place: string, plugin: string, title: string) => void }} o
  *   `scope`: `all`, `project:<id>` or `chat:<id>`; `title`: a heading over the rows (a chat's own settings have one);
  *   `imports`: Import from other apps beside Add (Library › Plugins & Connectors, HS-6); `addAbove`: the page draws Add,
  *   Import and the way back to what the place inherits (Plugins & Connectors' title row and strip, Product's redesign of
@@ -546,7 +566,10 @@ const btn = (/** @type {typeof h} */ m, /** @type {string} */ label, /** @type {
  *   list is drawn; `foot`, `none`, `add`: the words under the list, with no rows, and on Add, where the caller says its
  *   own (a Space's sheet, in its person's words: no foot, the Designer's walk of 10-29); `whereButtons`: each row's
  *   Where button in place of its switch (Library › Plugins & Connectors, Product's redesign of 12-10), every place's
- *   state read with the list at All chats; `welcome`: the first visit's block where All chats has no connector yet
+ *   state read with the list at All chats; `welcome`: the first visit's block where All chats has no connector yet;
+ *   `adding`: Add connector's catalogue opens once the list is drawn, on that search; `movePlace`, `setUp`: the page's
+ *   ways for its catalogue (lib/connector-pick.js) — For ▾ moves the page to another place, and a plugin's Add… goes on
+ *   to its setup on the page
  * @param {{ h?: typeof h, api?: (path: string, o?: any) => Promise<any>, dialog?: typeof dialog, menu?: typeof menu, confirm?: typeof confirmDialog,
  *   open?: (url: string) => any, later?: (fn: () => void, ms: number) => any, pick?: typeof openConnectorPick,
  *   drawIn?: (host: any, nodes: any[]) => void, here?: { protocol?: string, hostname?: string, port?: string } | null,
@@ -984,21 +1007,25 @@ export function createMcpList(o, io = {}) {
 
   /**
    * Add connector (the Designer's of 10-26): the connectors the marketplaces list, for your defaults or a project, the
-   * hand-made form behind it; a chat's own list keeps the form alone. `waiting`: a plugin's row that waits for a value —
-   * its second step alone, for the place its plugin is on (all chats, a project, a chat). `start`: a catalogue row
-   * picked already (a suggested service on the first visit), added as the sheet opens.
-   * @param {any} [waiting] @param {any} [start]
+   * hand-made form and Import behind it; a chat's own list keeps the form alone. `waiting`: a plugin's row that waits
+   * for a value — its setup alone, for the place its plugin is on (all chats, a project, a chat). `start`: a catalogue
+   * row picked already (a suggested service on the first visit), added as the sheet opens; `q`: the search it opens on
+   * (For ▾ moved the page here with it).
+   * @param {any} [waiting] @param {any} [start] @param {string} [q]
    */
-  function addConnector(waiting = null, start = null) {
+  function addConnector(waiting = null, start = null, q = "") {
     if (!waiting && at() === "session") return void openSheet(null);
     const place = waiting ? String(waiting.pluginPlace || o.scope) : o.scope;
     const placeAt = place === "all" ? "global" : place.startsWith("project:") ? "project" : "session";
     (io.pick || openConnectorPick)({
-      scope: place, at: placeAt, label: place === o.scope ? label() : "", onToast: toast, onManual: () => openSheet(null), rows: () => data?.servers || [], refresh,
+      scope: place, at: placeAt, label: place === o.scope ? label() : "", ...(place === o.scope ? { place: placeName() } : {}),
+      onToast: toast, onManual: () => openSheet(null), ...(o.imports ? { onImport: () => void openImport() } : {}), rows: () => data?.servers || [], refresh,
       signIn: (row) => signIn(row), cancelSignIn: (row) => cancelSignIn(row), openAgain: (row) => openPage(String(row.signIn?.page || "")),
+      paste: (row) => pasteSheet(row, { id: String(row.signIn?.id || ""), url: String(row.signIn?.page || ""), host: row.signIn?.host }),
       watch: (fn) => { watchers.add(fn); return () => void watchers.delete(fn); },
       ...(waiting ? { finish: String(waiting.plugin), finishTitle: String(waiting.pluginTitle || waiting.plugin) } : {}),
-      ...(start ? { start } : {}),
+      ...(start ? { start } : {}), ...(q ? { q } : {}),
+      ...(o.movePlace ? { movePlace: o.movePlace } : {}), ...(o.setUp ? { setUp: o.setUp } : {}),
     });
   }
 
@@ -1255,13 +1282,14 @@ export function createMcpList(o, io = {}) {
     const list = m("div", { class: "mcps-imp" }, m("p", { class: "mcps-quiet" }, "Reading the other apps' files…"));
     const error = m("p", { class: "mcps-error", role: "alert" });
     const count = m("span", { class: "mcps-says" });
-    const addBtn = btn(m, "Add", "default", () => void add(), { disabled: true });
+    const addBtn = btn(m, "Add", "default", () => void add(), { disabled: true, key: "add" });
     const body = m("div", { class: "mcps-sheet" }, m("p", { class: "mcps-hint" }, IMPORT_SAYS), list, error,
       m("div", { class: "mcps-sheet-foot" }, count, btn(m, "Cancel", "outline", () => d.close()), addBtn));
     const d = openDialog({ title: "Import from other apps", description: `Into ${label()} · ${reachWords(at(), true)}`, glyph: m("span", { class: "mcps-tile", "aria-hidden": "true", html: ICONS.plug }), body, wide: true });
     const key = (/** @type {string} */ source, /** @type {string} */ name) => `${source}\n${name}`;
     const paintCount = () => {
-      count.replaceChildren(picked.size ? `${picked.size} to add` : "Tick the servers to add");
+      count.replaceChildren(picked.size ? `${picked.size} to add` : "Tick the connectors to add");
+      addBtn.replaceChildren(m("span", { class: "zc-btn-label" }, picked.size ? `Add ${picked.size}` : "Add"));
       addBtn.toggleAttribute("disabled", !picked.size);
     };
     /** @type {any} */
@@ -1282,16 +1310,17 @@ export function createMcpList(o, io = {}) {
       return m("div", { class: `mcps-row${canAdd(f) ? "" : " is-off"}`, "data-name": f.name },
         tick,
         m("div", { class: "mcps-text" },
-          m("div", { class: "mcps-label" }, m("span", { class: "mcps-name" }, f.name)),
-          m("div", { class: "mcps-sub mcps-mono", title: runsWords(f) }, runsWords(f)),
-          words ? m("div", { class: "mcps-sub" }, words) : null,
+          m("div", { class: "mcps-label" }, m("span", { class: "mcps-name" }, f.name), ...(f.mark === "new" ? [m("span", { class: "mcps-chip is-new" }, "New")] : [])),
+          m("div", { class: "mcps-meta mcps-mono", title: runsTitle(f) }, runsWords(f)),
+          words ? m("div", { class: `mcps-meta${f.mark === "taken" ? " is-warn" : ""}` }, words) : null,
           // What its app keeps elsewhere, or how it comes in: said only where it can come in.
-          ...(canAdd(f) ? f.notes || [] : []).map((/** @type {string} */ n) => m("div", { class: "mcps-sub is-warn" }, n))));
+          ...(canAdd(f) ? f.notes || [] : []).map((/** @type {string} */ n) => m("div", { class: "mcps-meta is-warn" }, n))));
     };
+    // Each app's file (Product's redesign of 12-10, 18): its name, what it holds and its path on one line, its rows under.
     list.replaceChildren(...(found.sources || []).map((/** @type {any} */ s) =>
       m("div", { class: "mcps-imp-app" },
-        m("div", { class: "mcps-imp-head" }, m("span", { class: "mcps-name" }, s.label), m("span", { class: `mcps-sub${s.state === "unreadable" ? " is-bad" : ""}` }, sourceWords(s))),
-        m("div", { class: "mcps-sub mcps-mono", title: s.path }, s.path),
+        m("div", { class: "mcps-imp-head" }, m("span", { class: "mcps-name" }, s.label), m("span", { class: `mcps-meta${s.state === "unreadable" ? " is-bad" : ""}` }, sourceWords(s)),
+          m("span", { class: "mcps-meta mcps-mono mcps-imp-path", title: s.path }, s.path)),
         s.servers.length ? m("div", { class: "mcps-rows" }, ...s.servers.map((/** @type {any} */ f) => foundRow(s, f))) : null)));
     paintCount();
 
@@ -1338,7 +1367,7 @@ export function createMcpList(o, io = {}) {
     const args = field({ value: joinArgs(spec.args), placeholder: "-y @modelcontextprotocol/server-github", "aria-label": "Arguments" });
     const cwd = field({ value: spec.cwd || "", placeholder: "the chat's folder", "aria-label": "Folder" });
     const url = field({ value: spec.url || "", placeholder: "https://mcp.example.com/mcp", "aria-label": "Address" });
-    const env = pairs(spec.env, "Add variable", "NAME", "variable");
+    const env = pairs(spec.env, "Add one", "NAME", "variable");
     const headers = pairs(spec.headers, "Add header", "Authorization", "header");
     const warn = m("p", { class: "mcps-warn" });
     const sseNote = m("p", { class: "mcps-hint", hidden: "" });
@@ -1348,22 +1377,25 @@ export function createMcpList(o, io = {}) {
     const pasteBox = m("textarea", { class: "zc-input mcps-paste", rows: "6", spellcheck: "false", placeholder: '{ "mcpServers": { "github": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-github"], "env": { "GITHUB_TOKEN": "…" } } } }', "aria-label": "JSON from the server's page" });
     const pasteError = m("p", { class: "mcps-error" });
     const pastePick = m("div", { class: "mcps-pick" });
-    const pasteArea = m("div", { class: "mcps-paste-area", hidden: "" }, pasteBox, m("div", { class: "mcps-paste-acts" }, btn(m, "Fill from JSON", "outline", () => fill())), pasteError, pastePick);
-    const caret = m("span", { class: "mcps-caret", "aria-hidden": "true", html: ICONS.chevronRight });
-    const disclose = m("button", { class: "mcps-disclose", type: "button", "aria-expanded": "false" }, caret, "Paste JSON from the server's page", m("span", { class: "mcps-hint" }, "Claude Desktop, Cursor or VS Code's block"));
-    disclose.addEventListener("click", () => {
+    const pasteArea = m("div", { class: "mcps-paste-area", hidden: "" }, pasteBox,
+      m("div", { class: "mcps-paste-acts" }, btn(m, "Fill from JSON", "outline", () => fill()), m("span", { class: "mcps-hint" }, PASTE_MANY)), pasteError, pastePick);
+    // Paste JSON first (Product's redesign of 12-10, 17): most servers' pages give the block, which fills the form.
+    const disclose = btn(m, "Paste JSON…", "outline", () => {
       const open = pasteArea.hasAttribute("hidden");
       pasteArea.toggleAttribute("hidden", !open);
       disclose.setAttribute("aria-expanded", open ? "true" : "false");
-    });
+      if (open) /** @type {any} */ (pasteBox).focus?.();
+    }, { class: "mcps-paste-btn" });
+    disclose.setAttribute("aria-expanded", "false");
+    const pasteNote = m("div", { class: "mcps-callout" }, m("span", { class: "mcps-callout-ic", "aria-hidden": "true", html: ICONS.info }), m("span", { class: "mcps-callout-words" }, PASTE_NOTE), disclose);
     const stdioRows = m("div", { class: "mcps-fields" },
-      formRow("Command", command), formRow("Arguments", args), formRow("Folder", cwd, FOLDER_HINT), formRow("Environment", env.el, "A value whose name looks like a key or a token is never shown again, logged, or kept unsealed."));
-    const httpRows = m("div", { class: "mcps-fields" }, formRow("Address", url), formRow("Headers", headers.el, "A header that carries a key is never shown again, logged, or kept unsealed."), sseNote);
+      formRow("Command", command), formRow("Arguments", args), formRow("Keys and settings", env.el, ENV_HINT));
+    const httpRows = m("div", { class: "mcps-fields" }, formRow("Address", url), formRow("Headers", headers.el, HEADERS_HINT), sseNote);
     const wayBtns = /** @type {Record<string, any>} */ ({});
-    const way = m("div", { class: "set-seg", role: "tablist", "aria-label": "Reached by" },
-      ...[["stdio", "A command"], ["http", "An address"]].map(([id, words]) => (wayBtns[id] = m("button", { class: "set-seg-btn", type: "button", role: "tab", onclick: () => { st.way = /** @type {any} */ (id); show(); } }, words))));
-    // How its tools load: Reached by's look, a choice's semantics — one Tab stop, the arrows move it — and under it the
-    // chosen one's line, as Test's word follows the way; each button's title is its own line, to compare.
+    const way = m("div", { class: "set-seg", role: "tablist", "aria-label": "It's reached as" },
+      ...[["stdio", "A program on this computer"], ["http", "An online address"]].map(([id, words]) => (wayBtns[id] = m("button", { class: "set-seg-btn", type: "button", role: "tab", onclick: () => { st.way = /** @type {any} */ (id); show(); } }, words))));
+    // How its tools load: It's reached as's look, a choice's semantics — one Tab stop, the arrows move it — and under it
+    // the chosen one's line, as Test's word follows the way; each button's title is its own line, to compare.
     const loads = /** @type {("on-demand" | "core")[]} */ (Object.keys(LOAD_WORDS));
     const loadBtns = /** @type {Record<string, any>} */ ({});
     const pickLoad = (/** @type {"on-demand" | "core"} */ id) => { st.load = id; show(); };
@@ -1390,17 +1422,29 @@ export function createMcpList(o, io = {}) {
       m("label", { class: "mcps-clock" }, "A call", callSecs, "s"));
     const testBtn = btn(m, "Test", "outline", () => runTest());
     const saveBtn = btn(m, "Save", "default", () => save());
+    const folderRow = formRow("Folder", cwd, FOLDER_HINT);
+    // More options (Product's redesign of 12-10, 17): what most servers need none of, open by itself where one is set.
+    const anySet = !!spec.cwd || spec.startupTimeoutSec != null || spec.toolTimeoutSec != null || st.load !== DEFAULT_LOAD;
+    const more = m("details", { class: "mcps-options", ...(anySet ? { open: "" } : {}) },
+      m("summary", { class: "mcps-options-head" }, m("span", { class: "mcps-caret", "aria-hidden": "true", html: ICONS.chevronRight }), "More options"),
+      m("div", { class: "mcps-fields" }, folderRow, formRow("Time limits", clocks, CLOCKS_HINT)),
+      // How the agent gets its tools: the same for a program and an address.
+      m("div", { class: "mcps-fields mcps-load-field" }, formRow("Tools for Filament's agent", load, loadLine)));
+    const nameHint = inherited ? `Inherited from ${layerWords(row.from, row)}: Save keeps this as ${label()}'s own server of the same name, in its place here.` : NAME_HINT;
     const body = m("div", { class: "mcps-sheet" },
-      m("div", { class: "mcps-fields" }, formRow("Name", name, inherited ? `Inherited from ${layerWords(row.from, row)}: Save keeps this as ${label()}'s own server of the same name, in its place here.` : ""), formRow("Reached by", way)),
-      stdioRows, httpRows, warn,
-      // After how it is reached, how the agent gets its tools: the same for a command and an address.
-      m("div", { class: "mcps-fields mcps-load-field" }, formRow("Tools", load, loadLine)),
-      m("div", { class: "mcps-fields" }, formRow("Time limits", clocks, CLOCKS_HINT)),
-      disclose, pasteArea,
+      pasteNote, pasteArea,
+      m("div", { class: "mcps-fields" }, formRow("Name", name, nameHint), formRow("It's reached as", way)),
+      stdioRows, httpRows, warn, more,
       result, error,
-      m("div", { class: "mcps-sheet-foot" }, says, testBtn, btn(m, "Cancel", "outline", () => d.close()), saveBtn));
-    const title = row ? (inherited ? `Edit ${row.name} for ${label()}` : `Edit ${row.name}`) : "Add an MCP server";
-    const d = openDialog({ title, description: `For ${label()} · ${reachWords(at())}`, glyph: m("span", { class: "mcps-tile", "aria-hidden": "true", html: ICONS.plug }), body, wide: true });
+      m("div", { class: "mcps-sheet-foot" }, says, btn(m, "Cancel", "outline", () => d.close()), testBtn, saveBtn));
+    const title = row ? (inherited ? `Edit ${row.name} for ${label()}` : `Edit ${row.name}`) : "Set up a connector by hand";
+    const reach = reachWords(at());
+    const d = openDialog({
+      title, description: row ? `${reach[0].toUpperCase()}${reach.slice(1)}.` : "Any MCP server: a program on this computer, or an online address.",
+      glyph: m("span", { class: "mcps-tile", "aria-hidden": "true", html: ICONS.plug }),
+      aside: m("span", { class: "cpick-for" }, "For", m("b", { class: "cpick-place" }, placeName())),
+      body, wide: true,
+    });
     args.addEventListener("input", () => show());
     show();
     name.focus();
@@ -1504,6 +1548,7 @@ export function createMcpList(o, io = {}) {
     function show() {
       stdioRows.toggleAttribute("hidden", st.way !== "stdio");
       httpRows.toggleAttribute("hidden", st.way !== "http");
+      folderRow.toggleAttribute("hidden", st.way !== "stdio");
       for (const [id, b] of Object.entries(wayBtns)) {
         b.classList.toggle("on", id === st.way);
         b.setAttribute("aria-selected", id === st.way ? "true" : "false");
@@ -1521,7 +1566,10 @@ export function createMcpList(o, io = {}) {
       const r = st.result;
       result.replaceChildren(...(r
         ? [m("div", { class: "mcps-result-head" }, m("span", { class: `mcps-dot ${r.ok ? "is-ok" : "is-bad"}` }), r.ok ? `Connected · ${r.words}` : r.words),
-          ...(r.ok && r.tools?.length ? [m("div", { class: "mcps-tools" }, ...r.tools.map((/** @type {any} */ t) => m("span", { class: `mcps-tool${t.readOnly ? " is-read" : ""}`, title: t.readOnly ? "only reads" : "may change things" }, t.name)))] : []),
+          ...(r.ok && r.tools?.length
+            ? [m("div", { class: "mcps-tools" }, ...r.tools.map((/** @type {any} */ t) => m("span", { class: `mcps-tool${t.readOnly ? " is-read" : ""}`, title: t.readOnly ? "only reads" : "may change things" }, t.name))),
+              m("span", { class: "mcps-hint" }, TOOLS_KEY)]
+            : []),
           ...(!r.ok && r.output ? [m("pre", { class: "mcps-output" }, r.output)] : []),
           ...(!r.ok && r.signIn ? [m("div", { class: "mcps-sub" }, SIGN_IN_AFTER_SAVE)] : [])]
         : []));
@@ -1563,6 +1611,8 @@ export function createMcpList(o, io = {}) {
       headers.load(p.headers);
       startSecs.value = p.startupTimeoutSec == null ? "" : String(p.startupTimeoutSec);
       callSecs.value = p.toolTimeoutSec == null ? "" : String(p.toolTimeoutSec);
+      // What the block set under More options is shown.
+      if (p.cwd || p.startupTimeoutSec != null || p.toolTimeoutSec != null) more.setAttribute("open", "");
       error.replaceChildren("");
       show();
     }
@@ -1634,8 +1684,10 @@ export function createMcpList(o, io = {}) {
 
   paint();
   void refresh().then(() => {
-    // A plugin just installed here goes on to its setup (the Designer's of 10-26), as a row's Finish setup… does.
+    // A plugin just installed here goes on to its setup (the Designer's of 10-26), as a row's Finish setup… does; Add
+    // connector's For ▾ moved the page here: its catalogue again, for this place.
     if (o.finish) addConnector({ plugin: o.finish.plugin, pluginTitle: o.finish.title, pluginPlace: o.scope });
+    else if (o.adding) addConnector(null, null, o.adding.q);
     return askOnce();
   });
   return { el, refresh, data: () => data, add: () => addConnector(), importApps: () => void openImport(), addWords, reset };

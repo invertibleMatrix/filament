@@ -442,9 +442,10 @@ export function sheet(o) {
  * It never stands taller than the window: its body is the part that scrolls, its title and its actions always in
  * sight (the owner's Clean up of 11-09 ran off the window, its buttons out of reach). The body is marked so, not
  * wrapped: what is written against `.zc-dialog > .x` still finds it.
+ * `aside` stands at the head's end, before the close button: what the whole dialog is for, like the place it adds for.
  * @param {{ title: string, glyph?: HTMLElement | null, description?: string, body?: HTMLElement | null, wide?: boolean,
  *   actions?: { label: string, variant?: string, onClick?: () => void }[], onClose?: () => void, guard?: () => boolean,
- *   cls?: string }} o
+ *   cls?: string, aside?: HTMLElement | null }} o
  * @returns {{ el: HTMLElement, close: (force?: boolean) => void }}
  */
 export function dialog(o) {
@@ -458,7 +459,7 @@ export function dialog(o) {
   const card = h("div", { class: `zc-dialog${o.wide ? " wide" : ""}${o.cls ? ` ${o.cls}` : ""}`, role: "dialog", "aria-modal": "true", "aria-label": o.title },
     h("div", { class: "flex justify-between items-start gap-2" },
       o.glyph ? h("div", { class: "zc-dialog-head" }, o.glyph, title) : title,
-      closeBtn),
+      o.aside ? h("div", { class: "zc-dialog-aside" }, o.aside, closeBtn) : closeBtn),
     o.description ? h("p", { class: "zc-dialog-desc" }, o.description) : null,
     o.body || undefined,
     (o.actions?.length)

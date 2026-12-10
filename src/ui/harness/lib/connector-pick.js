@@ -3,13 +3,16 @@
 // Claude code to add. Not everyone have url and command to know"; the Designer's of 10-26): the Add connector sheet's
 // first step in Library › Plugins & Connectors and a Space's Connectors. The connectors the marketplaces Filament reads list —
 // Claude Code's, Codex's, those you added (app/connector-catalogue.js) —, searched by name: those Claude Code has
-// installed, then the online services, then the tools that run on this computer, A–Z in each; a row each with its
-// words on one line, what a person must bring (a value, a program this computer lacks) and Add — the rest, where it
-// connects or what it runs, on its title's hover (the Designer's of 10-26). Add installs its plugin and turns it on for the place; the same sheet then finishes it — a token it
-// needs, saved sealed and tested; a sign-in on its site, waited on as the list's row follows it; a test of one that
-// runs here. A plugin that brings more than a connector opens its plugin's sheet instead (Add…). With no marketplace on
-// this computer, one press fetches Anthropic's. "Not listed? Set one up by hand…" opens the hand-made form. "Finish
-// setup…" on a row that waits, in any list, opens the second step alone for the place its plugin is on. A list with no
+// installed, then the online services, then those that run on this computer, A–Z in each, or one kind picked; a row
+// each with its letter tile, its words, what a person must bring (a value, a program this computer lacks) and what else
+// its plugin adds, and Add — the rest, where it connects or what it runs, on its title's hover (the Designer's of
+// 10-26). Its head names the place it adds for, For ▾ moving the page to another (Product's redesign of 12-10, 14). Add
+// installs its plugin and turns it on for the place; Finish setting up <it> follows, a sheet of its own with a strip of
+// where it stands (15, 16) — a token it needs, saved sealed and tested; a sign-in on its site, waited on as the list's
+// row follows it; a test of one that runs here. A plugin that brings more than a connector opens its plugin's sheet
+// (Add…), which goes on to the same setup once installed. With no marketplace on this computer, one press fetches
+// Anthropic's. Its foot leads to the hand-made form and to Import. "Finish setup…" on a row that waits, in any list,
+// opens the setup alone for the place its plugin is on. A list with no
 // connector yet shows the first visit's block in its place (Product's redesign of 12-10): the services most people start
 // with, from the same catalogue, each added as its own Add would, then the other ways in. Built with an
 // injected `h`, `api`, dialog, plugin sheet and timer, so it runs on the fake DOM; the pure helpers under it are what
@@ -17,7 +20,8 @@
 import { h } from "../../lib/dom.js";
 import { api } from "./api.js";
 import { ICONS } from "./icons.js";
-import { dialog } from "./ui.js";
+import { dialog, menu } from "./ui.js";
+import { placesFrom } from "./show-for.js";
 import { pluginSheet } from "../library/plugin-sheet.js";
 
 /** @param {unknown} e */
@@ -30,6 +34,8 @@ const counted = (n, one, many) => (n === 1 ? one : `${n} ${many}`);
 /** The search's placeholder, and the sheet's way to the hand-made form. */
 export const SEARCH_HINT = "Search by name, like GitHub or Linear";
 export const BY_HAND = "Not listed? Set one up by hand…";
+/** The sheet's way to Import, beside it. */
+export const IMPORT_WAY = "Import from other apps…";
 /** With no marketplace on this computer. */
 export const NO_LIST = "Filament has no list yet of what you can connect — GitHub, Linear and more.";
 export const NO_LIST_QUIET = "Get the list downloads it once from Anthropic's GitHub: the list Claude Code uses. Nothing is connected until you press Add.";
@@ -118,7 +124,7 @@ export function detailWords(row) {
 export const isOnline = (row) => (row.servers || []).length > 0 && row.servers.every((/** @type {any} */ s) => s.remote);
 
 /** The groups before typing (the Designer's of 10-26). */
-export const GROUPS = { mine: "Already in Claude Code", online: "Online services", local: "Tools that run on this computer" };
+export const GROUPS = { mine: "Already in Claude Code", online: "Online services", local: "On this computer" };
 
 /** The count line: "52 connectors from Claude Code's marketplace · 4 from Codex's". @param {{ claude: number, codex: number, added: number }} c */
 export function countWords(c) {
@@ -145,233 +151,327 @@ export const LATER = { reading: "Checking…", failed: "Couldn't be read" };
 
 /** Where a place's chats are, in a line's words: "all chats", or the project's name, or "this chat". @param {string} place @param {string} label */
 const placeWords = (place, label) => (place === "all" ? "all chats" : label);
+/** When a place's chats have what was added, as a sheet's line says it. @param {string} place */
+const reachOf = (place) => (place === "all" ? "each chat has it from its next message" : "each chat in it has it from its next message");
+/** A place's key as a list names it. @param {string} place */
+const layerOf = (place) => (place === "all" ? "global" : place.startsWith("project:") ? "project" : "session");
+
+/** The value or values a setup still needs, in a line's words. @param {{ title: string }[]} needs */
+const valuesName = (needs) => (needs.length === 1 ? lowered(needs[0].title) : `${needs.length} values`);
 
 /**
- * The second step's words, once it is added (the Designer's of 10-26): what it still needs, a sign-in — asked, waited
- * on, signed in and tested —, or what it runs.
+ * The setup sheet's words for each step (Product's redesign of 12-10, 15 and 16): a token or values it needs, a
+ * sign-in — asked, waited on, signed in and tested —, a test over the web, or one that runs here; `connected` says
+ * where it works.
  * @param {{ title: string, servers: { remote: boolean, host: string, runs: string }[], needs: any[] }} s @param {string} where  "all chats", a project's name
- * @param {"token" | "sign-in" | "waiting" | "testing" | "signed" | "connected" | "local"} step @param {number} [tools]  the tools a test found
+ * @param {"token" | "sign-in" | "waiting" | "testing" | "signed" | "connecting" | "connected" | "local"} step @param {number} [tools]  the tools a test found
  */
 export function setupWords(s, where, step, tools = 0) {
   const host = s.servers.find((x) => x.remote)?.host || "its site";
-  if (step === "token") return `${s.title} is added for ${where}. It needs your ${s.needs.length === 1 ? lowered(s.needs[0].title) : `${s.needs.length} values`} before it works.`;
-  if (step === "sign-in") return `${s.title} is added for ${where}. Sign in on ${host} so its tools can reach your account.`;
-  if (step === "waiting") return `Sign in on ${host}'s page… This waits until you do, or press Cancel`;
-  if (step === "testing") return `${s.title} is added for ${where}: signed in on ${host}, testing…`;
-  if (step === "signed") return `${s.title} is added for ${where}: signed in on ${host} · ${tools} tool${tools === 1 ? "" : "s"}.`;
-  if (step === "local") return `${s.title} is added for ${where}. It runs on this computer when a chat uses it.`;
-  return `${s.title} is added for ${where}.`;
+  if (step === "token") return `${s.title} needs your ${valuesName(s.needs)} before it works.`;
+  if (step === "sign-in") return `Sign in on ${host} so its tools can reach your account. Filament signs in once, for every chat that has ${s.title}.`;
+  if (step === "waiting") return `Waiting for you on ${host}…`;
+  if (step === "testing") return `Signed in on ${host}: testing…`;
+  if (step === "signed") return `Signed in on ${host} · ${tools} tool${tools === 1 ? "" : "s"}. Tested just now.`;
+  if (step === "connecting") return `Connecting to ${host}…`;
+  if (step === "local") return `${s.title} runs on this computer when a chat uses it. Test starts it, as a chat would, then stops it.`;
+  return `${s.title} works in ${where === "all chats" ? "every chat" : `every chat in ${where}`} from its next message.`;
 }
 
-/** A test's answer in the sheet's words: "Connected · 41 tools". @param {any} r */
-export const testedWords = (r) => (r.ok ? `Connected · ${(r.tools || []).length} tool${(r.tools || []).length === 1 ? "" : "s"}` : String(r.words || "It did not answer"));
+/** Under a sign-in's step: what to do from another computer. */
+export const ELSEWHERE_HINT = "Using Filament from another computer? Its page sends the browser back to the computer Filament runs on: sign in there, or paste the address the browser lands on.";
+
+/** The strip's middle step for what a setup still needs: "Your token", "Its workspace", "Its values". @param {{ needs: { title: string, sensitive?: boolean }[] }} s */
+export const needsStep = (s) => (s.needs.length !== 1 ? "Its values" : s.needs[0].sensitive ? "Your token" : `Its ${lowered(s.needs[0].title)}`);
+
+/** A test's answer in the sheet's words: "Connected · 41 tools: 18 only read". @param {any} r */
+export function testedWords(r) {
+  if (!r.ok) return String(r.words || "It did not answer");
+  const tools = r.tools || [];
+  const reading = tools.filter((/** @type {any} */ t) => t.readOnly).length;
+  return `Connected · ${tools.length} tool${tools.length === 1 ? "" : "s"}${reading ? `: ${reading} only read` : ""}`;
+}
 
 /**
- * The sheet, open: the picker, or with `finish` the second step alone for a plugin added before.
- * @param {{ scope: string, at: string, label: string, onToast?: (msg: string, kind?: string) => void, onManual: () => void,
+ * A catalogue row's line under its words (Product's redesign of 12-10, 14): what a person must bring, and what else its
+ * plugin adds, which its sheet shows before anything is kept; "" for neither.
+ * @param {any} row
+ */
+export function metaWords(row) {
+  const said = [rowWords(row), bringsMore(row) ? `comes with ${listWords(moreParts(row.more))}: you'll see everything it adds first` : ""].filter(Boolean).join(" · ");
+  return said ? `${said[0].toUpperCase()}${said.slice(1)}` : "";
+}
+
+/** The catalogue's kinds, as its filter names them, in its order. */
+export const KINDS = /** @type {const} */ ([["all", "All"], ["online", "Online services"], ["local", "On this computer"], ["mine", "Already in Claude Code"]]);
+
+/**
+ * A row's kind, as the catalogue groups them: one Claude Code has installed, else an online service, else one that runs
+ * on this computer.
+ * @param {any} row @returns {"mine" | "online" | "local"}
+ */
+export const kindOf = (row) => ((row.installedIn || []).includes("Claude Code") ? "mine" : isOnline(row) ? "online" : "local");
+
+/**
+ * The sheet, open: the catalogue, or with `finish` a plugin's setup alone, for a plugin added before.
+ * @param {{ scope: string, at: string, label: string, place?: string, onToast?: (msg: string, kind?: string) => void, onManual: () => void, onImport?: () => void,
  *   rows: () => any[], refresh: () => Promise<void>, signIn: (row: any) => Promise<void>, cancelSignIn?: (row: any) => Promise<void>,
- *   openAgain?: (row: any) => void, watch?: (fn: (rows: any[]) => void) => () => void, finish?: string, finishTitle?: string, start?: any }} o
+ *   openAgain?: (row: any) => void, paste?: (row: any) => void, watch?: (fn: (rows: any[]) => void) => () => void, finish?: string, finishTitle?: string,
+ *   start?: any, q?: string, movePlace?: (scope: string, q: string) => void, setUp?: (place: string, plugin: string, title: string) => void }} o
  *   `scope`: `all`, `project:<id>` — or, finishing, the chat its plugin is on for —; `at`: `global`, `project` or
- *   `session`; `label`: the place's name ("" for the setup's own); `rows`, `signIn`, `cancelSignIn`, `openAgain`,
- *   `watch`: the list's rows and its sign-in — it opens the server's page and follows it; the sheet draws its waiting
- *   from the row each time the list draws; `finish`: a plugin's id, and its name; `start`: a catalogue row already
- *   picked (a suggested service's Add on the first visit), added at once as its own Add would — the list read behind
- *   it, where a refusal leaves the sheet
- * @param {{ h?: typeof h, api?: (path: string, o?: any) => Promise<any>, dialog?: typeof dialog, pluginSheet?: typeof pluginSheet,
+ *   `session`; `label`: the place's name in a line ("" for the setup's own), and `place` as the header names it ("All
+ *   chats"); `rows`, `signIn`, `cancelSignIn`, `openAgain`, `paste`, `watch`: the list's rows and its sign-in — it
+ *   opens the server's page and follows it; a setup draws its waiting from the row each time the list draws;
+ *   `finish`: a plugin's id, and its name; `start`: a catalogue row already picked (a suggested service's Add on the
+ *   first visit), added at once as its own Add would — the list read behind it, where a refusal leaves the sheet; `q`:
+ *   the search it opens on; `movePlace`: For ▾, another place picked — the page moves there and opens the catalogue
+ *   again, with the search typed so far (none: the place is the sheet's alone); `setUp`: a plugin installed by Add…
+ *   goes on to its setup there (the page's way), else to this sheet's own setup
+ * @param {{ h?: typeof h, api?: (path: string, o?: any) => Promise<any>, dialog?: typeof dialog, menu?: typeof menu, pluginSheet?: typeof pluginSheet,
  *   later?: (fn: () => void, ms: number) => any, now?: () => number }} [io]
  */
 export function openConnectorPick(o, io = {}) {
   const m = io.h || h;
   const call = io.api || api;
   const openDialog = io.dialog || dialog;
+  const openMenu = io.menu || menu;
   const openPluginSheet = io.pluginSheet || pluginSheet;
   const later = io.later || ((fn, ms) => setTimeout(fn, ms));
   const now = io.now || Date.now;
   const toast = o.onToast || (() => {});
-  /** The place in a line's words; finishing, the setup's own label names it. */
-  let where = placeWords(o.scope, o.label);
-  const body = m("div", { class: "mcps-sheet cpick" });
+  /** The place in a line's words. */
+  const where = placeWords(o.scope, o.label);
+  const btn = (/** @type {string} */ label, /** @type {string} */ variant, /** @type {() => void} */ onClick, /** @type {Record<string, any>} */ extra = {}) =>
+    m("button", { class: `zc-btn zc-btn-v-${variant} zc-btn-s-sm${extra.class ? ` ${extra.class}` : ""}`, type: "button", onclick: onClick, ...(extra.disabled ? { disabled: "" } : {}), ...(extra.label ? { "aria-label": extra.label } : {}), ...(extra.title ? { title: extra.title } : {}) },
+      m("span", { class: "zc-btn-label" }, label));
+  const lead = (/** @type {string} */ text) => m("p", { class: "cpick-lead" }, text);
+  const footOf = (/** @type {any[]} */ ...buttons) => m("div", { class: "mcps-sheet-foot" }, ...buttons);
+  /** A sheet's note: what a test found, a wait, a refusal. @param {"ok" | "wait" | "bad"} tone @param {any[]} kids */
+  const note = (tone, ...kids) => m("div", { class: `cpick-note is-${tone}`, role: "status" }, ...kids);
+  /** A plugin's server tested as a place starts it. @param {string} place @param {string} name */
+  const testOf = (place, name) => call("/mcp-servers/test", { method: "POST", body: { scope: place, server: { name, plugin: true } } });
+
+  // ---- the second step, a sheet of its own: what it still needs ---------------------------------------------------
+
+  /**
+   * Finish setting up <it> (Product's redesign of 12-10, 15 and 16): a strip of where it stands — Added, what it still
+   * needs, Tested —, then a token or values it needs, saved sealed and tested; a sign-in on its site, waited on as the
+   * list's row follows it; one over the web, tested at once; one that runs here, tested on a press.
+   * @param {any} s  the setup: its plugin, title, place, servers and the values it still needs
+   */
+  function setupSheet(s) {
+    const place = String(s.place || o.scope);
+    const at = placeWords(place, String(s.label || o.label || place));
+    const body = m("div", { class: "mcps-sheet cpick-setup" });
+    const d = openDialog({ title: `Finish setting up ${s.title}`, description: `Added for ${at} · ${reachOf(place)}`, glyph: m("span", { class: "mcps-letter", "aria-hidden": "true" }, tileLetters(String(s.title))), body });
+    const open = () => body.isConnected !== false;
+    const remote = s.servers.find((/** @type {any} */ x) => x.remote) || null;
+    const host = remote?.host || "its site";
+    const strip = m("div", { class: "cpick-steps", role: "list", "aria-label": "Where it stands" });
+    /** The strip: each step done, the one it is on, those to come. @param {string[]} names @param {number} step */
+    const steps = (names, step) =>
+      strip.replaceChildren(...names.flatMap((n, i) => [
+        ...(i ? [m("span", { class: "cpick-steps-sep", "aria-hidden": "true" }, "›")] : []),
+        m("span", { class: i < step ? "is-done" : i === step ? "is-now" : "", role: "listitem" },
+          ...(i < step ? [m("span", { class: "cpick-steps-ic", "aria-hidden": "true", html: ICONS.check }), n] : [`${i + 1}. ${n}`])),
+      ]));
+    /** What a test found, in its note. @param {any} r */
+    const found = (r) => (r.ok ? note("ok", m("b", {}, testedWords(r)), `. ${setupWords(s, at, "connected")}`) : note("bad", testedWords(r)));
+
+    /** @param {string[]} names */
+    function tokenStep(names) {
+      steps(names, 1);
+      const error = m("p", { class: "mcps-error", role: "alert" });
+      const fields = s.needs.map((/** @type {any} */ a) => {
+        const input = /** @type {HTMLInputElement} */ (m("input", { class: "zc-input mcps-input", type: a.sensitive ? "password" : "text", spellcheck: "false", autocomplete: "off", "aria-label": a.title, "data-key": a.key }));
+        return { a, input, el: m("div", { class: "mcps-field" }, m("span", { class: "mcps-k" }, a.title, m("span", { class: "cpick-req", "aria-hidden": "true" }, " *")),
+          m("div", { class: "mcps-v" }, input, m("span", { class: "mcps-hint mcps-mono" }, a.key), a.description ? m("span", { class: "mcps-hint" }, a.description) : null, a.sensitive ? m("span", { class: "mcps-hint" }, SEALED) : null)) };
+      });
+      const status = m("div", { class: "cpick-status" });
+      const save = btn("Save and test", "default", () => void send());
+      const foot = footOf(btn("Later", "outline", () => d.close()), save);
+      body.replaceChildren(strip, lead(setupWords(s, at, "token")), m("div", { class: "mcps-fields" }, ...fields.map((f) => f.el)), error, status, foot);
+      fields[0]?.input.focus?.();
+      async function send() {
+        const values = Object.fromEntries(fields.map((f) => [f.a.key, String(f.input.value || "").trim()]).filter(([, v]) => v));
+        const missing = fields.filter((f) => !values[f.a.key]).map((f) => f.a.title);
+        if (missing.length) return void error.replaceChildren(`Give ${listWords(missing.map(lowered))}`);
+        error.replaceChildren("");
+        save.setAttribute("disabled", "");
+        try {
+          // What the place keeps already stays: a secret comes back as the placeholder, which keeps it.
+          const kept = await call(`/plugins/installed/${encodeURIComponent(s.plugin)}/values?place=${encodeURIComponent(place)}`);
+          await call(`/plugins/installed/${encodeURIComponent(s.plugin)}/values`, { method: "POST", body: { place, values: { ...(kept.values || {}), ...values } } });
+          await o.refresh();
+          status.replaceChildren(note("wait", "Testing…"));
+          const r = await testOf(place, s.servers[0].name);
+          if (!r.ok && r.signIn) return signInStep(["Added", names[1], "Sign in", "Tested"], 2);
+          steps(names, r.ok ? names.length : 2);
+          status.replaceChildren(found(r));
+          await o.refresh();
+          foot.replaceChildren(...(r.ok ? [btn("Done", "default", () => d.close())] : [btn("Later", "outline", () => d.close()), save]));
+        } catch (e) {
+          error.replaceChildren(errText(e));
+        } finally {
+          save.removeAttribute("disabled");
+        }
+      }
+    }
+
+    /** Over the web: tested at once — connected, or its site asks you to sign in. */
+    async function webStep() {
+      const names = ["Added", "Tested"];
+      steps(names, 1);
+      body.replaceChildren(strip, note("wait", setupWords(s, at, "connecting")));
+      /** @type {any} */
+      let r;
+      try {
+        r = await testOf(place, /** @type {any} */ (remote).name);
+      } catch (e) {
+        r = { ok: false, words: errText(e) };
+      }
+      if (!open()) return;
+      await o.refresh();
+      if (!r.ok && r.signIn) return signInStep(["Added", "Sign in", "Tested"], 1);
+      steps(names, r.ok ? 2 : 1);
+      body.replaceChildren(strip, found(r), footOf(...(r.ok ? [] : [btn("Test again", "outline", () => void webStep())]), btn("Done", "default", () => d.close())));
+    }
+
+    /**
+     * Its site asks for a sign-in (the Designer's of 10-26, option B): its own press — a page opened by a press is not
+     * blocked — handed to the list's row, which opens the page and follows it; the sheet waits, drawn from that row
+     * each time the list draws — waiting with Open the page again, Paste the address… and Cancel, then signed in and
+     * testing, then its tools — so one toast says it and nothing follows it twice. Cancel ends the sign-in and asks
+     * again; × leaves it waiting on its row.
+     * @param {string[]} names @param {number} step  the sign-in's place on the strip
+     */
+    function signInStep(names, step) {
+      const server = remote || s.servers[0];
+      let stop = () => {};
+      let pressed = 0;
+      let waited = false;
+      const hint = () => m("p", { class: "mcps-hint cpick-hint" }, ELSEWHERE_HINT);
+      const finishLater = () => footOf(btn("Finish later", "outline", () => d.close()));
+      const ask = () => {
+        stop();
+        pressed = 0;
+        waited = false;
+        steps(names, step);
+        body.replaceChildren(strip, lead(setupWords(s, at, "sign-in")), m("div", { class: "cpick-acts" }, btn(`Sign in on ${host}`, "default", () => void signIn(), { class: "cpick-go" })), hint(), finishLater());
+      };
+      const rowNow = () => o.rows().find((r) => r.name === server.name) || null;
+      /** @param {any} row */
+      function draw(row) {
+        if (!open()) return stop();
+        if (!row || !pressed) return;
+        const st = row.signIn?.state;
+        if (st === "waiting") {
+          waited = true;
+          body.replaceChildren(strip,
+            note("wait", m("b", {}, setupWords(s, at, "waiting")), m("span", {}, " Its page opened in your browser. This waits until you finish there, or you cancel.")),
+            m("div", { class: "cpick-acts" },
+              btn("Open the page again", "outline", () => o.openAgain?.(row)),
+              ...(o.paste ? [btn("Paste the address…", "outline", () => o.paste?.(row), { title: "Where the browser could not come back to Filament" })] : []),
+              btn("Cancel", "ghost", () => void (async () => { await o.cancelSignIn?.(row); ask(); })())),
+            hint(), finishLater());
+          return;
+        }
+        if (st === "in") {
+          // Its test after the sign-in, which the row runs once it is done.
+          const t = row.test && row.test.at >= pressed ? row.test : null;
+          if (!t) return void body.replaceChildren(strip, note("wait", setupWords(s, at, "testing")), footOf(btn("Done", "default", () => d.close())));
+          stop();
+          steps(names, t.ok ? names.length : step + 1);
+          body.replaceChildren(strip,
+            t.ok
+              ? note("ok", m("b", {}, setupWords(s, at, "signed", (t.tools || []).length)), ` ${setupWords(s, at, "connected")}`)
+              : note("bad", m("b", {}, `Signed in on ${host}`), `: ${String(t.words || "it did not answer")}`),
+            footOf(btn("Done", "default", () => d.close())));
+          return;
+        }
+        // Ended, refused or cancelled on its page: asked again.
+        if (waited) ask();
+      }
+      async function signIn() {
+        const row = rowNow();
+        if (!row) return void toast(`${server.name} is not in the list yet: press Sign in on its row`, "err");
+        pressed = now() - 2000;
+        stop = o.watch ? o.watch((rows) => draw(rows.find((r) => r.name === server.name))) : () => {};
+        await o.signIn(row);
+        draw(rowNow());
+      }
+      ask();
+    }
+
+    /** It runs on this computer: Test when you like. */
+    function localStep() {
+      const names = ["Added", "Tested"];
+      steps(names, 1);
+      const status = m("div", { class: "cpick-status" });
+      const test = btn("Test", "outline", () => void run());
+      body.replaceChildren(strip, lead(setupWords(s, at, "local")), status, footOf(test, btn("Done", "default", () => d.close())));
+      async function run() {
+        test.setAttribute("disabled", "");
+        status.replaceChildren(note("wait", "Starting it…"));
+        try {
+          const r = await testOf(place, s.servers[0].name);
+          steps(names, r.ok ? 2 : 1);
+          status.replaceChildren(found(r));
+          await o.refresh();
+        } catch (e) {
+          status.replaceChildren(note("bad", errText(e)));
+        } finally {
+          test.removeAttribute("disabled");
+        }
+      }
+    }
+
+    if (s.needs?.length) tokenStep(["Added", needsStep(s), "Tested"]);
+    else if (remote) void webStep();
+    else localStep();
+    return d;
+  }
+
+  if (o.finish) {
+    // What it still needs is read first: its sheet opens on it.
+    void call(`/plugins/connectors/setup?id=${encodeURIComponent(o.finish)}&place=${encodeURIComponent(o.scope)}`).then(setupSheet, (e) => toast(errText(e), "err"));
+    return null;
+  }
+
+  // ---- the first step: the catalogue ------------------------------------------------------------------------------
+
+  // For ▾ (Product's redesign of 12-10, 14): the place it adds for, in the sheet's own head.
+  const placeName = o.place || (o.scope === "all" ? "All chats" : o.label);
+  const lens = o.movePlace
+    ? m("button", { class: "lib-lens-btn", type: "button", "aria-haspopup": "menu", title: "Where it is added: that place's chats have it", onclick: () => void pickPlace() },
+      m("span", { class: "lib-lens-ic", "aria-hidden": "true", html: ICONS.mapPin }), placeName, m("span", { class: "lib-lens-chev", "aria-hidden": "true", html: ICONS.chevronDown }))
+    : m("b", { class: "cpick-place" }, placeName);
+  const search = /** @type {HTMLInputElement} */ (m("input", { class: "zc-input cpick-search", type: "search", spellcheck: "false", autocomplete: "off", placeholder: SEARCH_HINT, "aria-label": "Search connectors" }));
+  if (o.q) search.value = o.q;
+  /** The kind the list shows. @type {string} */
+  let kind = "all";
+  const kinds = m("div", { class: "set-seg cpick-kinds", role: "group", "aria-label": "Show" });
+  const count = m("span", { class: "mcps-hint cpick-count" });
+  // How far the reading has got, in the foot while plugins are still read: one spinner that keeps turning as its words
+  // change with each read (the owner's of 10-31).
+  const progressWords = m("span", { class: "cpick-progress-words" });
+  const progress = m("span", { class: "mcps-hint cpick-progress", hidden: "" }, m("span", { class: "tk-spin", "aria-hidden": "true", html: ICONS.loader }), progressWords);
+  const list = m("div", { class: "cpick-list" }, m("p", { class: "mcps-quiet" }, "Reading the marketplaces…"));
+  const way = (/** @type {string} */ words, /** @type {() => void} */ go) => m("button", { class: "cpick-hand", type: "button", onclick: () => { d.close(); go(); } }, words);
+  const body = m("div", { class: "mcps-sheet cpick" }, search, kinds, list,
+    m("div", { class: "mcps-sheet-foot cpick-foot" },
+      m("span", { class: "cpick-say" }, progress, count),
+      m("span", { class: "cpick-ways" }, way(BY_HAND, o.onManual), ...(o.onImport ? [m("span", { class: "cpick-dot", "aria-hidden": "true" }, "·"), way(IMPORT_WAY, o.onImport)] : [])),
+      btn("Cancel", "outline", () => d.close())));
   const d = openDialog({
-    title: o.finish ? `Finish setting up ${o.finishTitle || o.finish}` : "Add a connector",
-    ...(o.finish ? {} : { description: `Into ${where} · ${o.at === "global" ? "each chat has it from its next message" : "each chat in it has it from its next message"}` }),
+    title: "Add a connector",
+    description: "Pick a service and your agents can use it from their next message.",
     glyph: m("span", { class: "mcps-tile", "aria-hidden": "true", html: ICONS.plug }),
+    aside: m("span", { class: "cpick-for" }, "For", lens),
     body,
     wide: true,
   });
   const open = () => body.isConnected !== false;
-  const btn = (/** @type {string} */ label, /** @type {string} */ variant, /** @type {() => void} */ onClick, /** @type {Record<string, any>} */ extra = {}) =>
-    m("button", { class: `zc-btn zc-btn-v-${variant} zc-btn-s-sm${extra.class ? ` ${extra.class}` : ""}`, type: "button", onclick: onClick, ...(extra.disabled ? { disabled: "" } : {}), ...(extra.label ? { "aria-label": extra.label } : {}) },
-      m("span", { class: "zc-btn-label" }, label));
-  const lead = (/** @type {string} */ text) => m("p", { class: "cpick-lead" }, text);
-  const footOf = (/** @type {any[]} */ ...buttons) => m("div", { class: "mcps-sheet-foot" }, ...buttons);
-  const result = (/** @type {string} */ text, /** @type {boolean} */ ok) => m("div", { class: `mcps-result${ok ? "" : " is-bad"}`, role: "status" },
-    m("div", { class: "mcps-result-head" }, m("span", { class: `mcps-dot ${ok ? "is-ok" : "is-bad"}`, "aria-hidden": "true" }), text));
-  /** A plugin's server tested as this place starts it. @param {string} name */
-  const testOf = (name) => call("/mcp-servers/test", { method: "POST", body: { scope: o.scope, server: { name, plugin: true } } });
-
-  // ---- the second step: what it still needs ---------------------------------------------------------------------------
-
-  /** @param {any} s  the setup: its plugin, title, place, servers and the values it still needs */
-  function setup(s) {
-    if (!open()) return;
-    where = placeWords(s.place, s.label || where);
-    if (s.needs?.length) return tokenStep(s);
-    if (s.servers.some((/** @type {any} */ x) => x.remote)) return void webStep(s);
-    localStep(s);
-  }
-
-  /** @param {any} s */
-  function tokenStep(s) {
-    const error = m("p", { class: "mcps-error", role: "alert" });
-    const fields = s.needs.map((/** @type {any} */ a) => {
-      const input = /** @type {HTMLInputElement} */ (m("input", { class: "zc-input mcps-input", type: a.sensitive ? "password" : "text", spellcheck: "false", autocomplete: "off", "aria-label": a.title, "data-key": a.key }));
-      return { a, input, el: m("div", { class: "mcps-field" }, m("span", { class: "mcps-k" }, a.title),
-        m("div", { class: "mcps-v" }, input, m("span", { class: "mcps-hint mcps-mono" }, a.key), a.description ? m("span", { class: "mcps-hint" }, a.description) : null, a.sensitive ? m("span", { class: "mcps-hint" }, SEALED) : null)) };
-    });
-    const status = m("div", { class: "cpick-status" });
-    const save = btn("Save and test", "default", () => void send());
-    const foot = footOf(btn("Later", "outline", () => d.close()), save);
-    body.replaceChildren(lead(setupWords(s, where, "token")), m("div", { class: "mcps-fields" }, ...fields.map((f) => f.el)), error, status, foot);
-    fields[0]?.input.focus?.();
-    async function send() {
-      const values = Object.fromEntries(fields.map((f) => [f.a.key, String(f.input.value || "").trim()]).filter(([, v]) => v));
-      const missing = fields.filter((f) => !values[f.a.key]).map((f) => f.a.title);
-      if (missing.length) return void error.replaceChildren(`Give ${listWords(missing.map(lowered))}`);
-      error.replaceChildren("");
-      save.setAttribute("disabled", "");
-      try {
-        // What the place keeps already stays: a secret comes back as the placeholder, which keeps it.
-        const kept = await call(`/plugins/installed/${encodeURIComponent(s.plugin)}/values?place=${encodeURIComponent(o.scope)}`);
-        await call(`/plugins/installed/${encodeURIComponent(s.plugin)}/values`, { method: "POST", body: { place: o.scope, values: { ...(kept.values || {}), ...values } } });
-        await o.refresh();
-        status.replaceChildren(m("p", { class: "mcps-quiet" }, "Testing…"));
-        const r = await testOf(s.servers[0].name);
-        if (!r.ok && r.signIn) return signInStep(s);
-        status.replaceChildren(result(testedWords(r), !!r.ok));
-        await o.refresh();
-        foot.replaceChildren(...(r.ok ? [btn("Done", "default", () => d.close())] : [btn("Later", "outline", () => d.close()), save]));
-      } catch (e) {
-        error.replaceChildren(errText(e));
-      } finally {
-        save.removeAttribute("disabled");
-      }
-    }
-  }
-
-  /** Over the web: tested at once — connected, or its site asks you to sign in. @param {any} s */
-  async function webStep(s) {
-    body.replaceChildren(lead(setupWords(s, where, "connected").replace(/\.$/, ": connecting…")));
-    /** @type {any} */
-    let r;
-    try {
-      r = await testOf(s.servers.find((/** @type {any} */ x) => x.remote).name);
-    } catch (e) {
-      r = { ok: false, words: errText(e) };
-    }
-    if (!open()) return;
-    await o.refresh();
-    if (!r.ok && r.signIn) return signInStep(s);
-    body.replaceChildren(
-      lead(r.ok ? `${setupWords(s, where, "connected").replace(/\.$/, "")}: ${testedWords(r).toLowerCase()}.` : setupWords(s, where, "connected")),
-      ...(r.ok ? [] : [result(testedWords(r), false)]),
-      footOf(btn("Done", "default", () => d.close())));
-  }
-
-  /**
-   * Its site asks for a sign-in (the Designer's of 10-26, option B): its own press — a page opened by a press is not
-   * blocked — handed to the list's row, which opens the page and follows it; the sheet waits, drawn from that row each
-   * time the list draws — waiting with Open it again and Cancel, then signed in and testing, then its tools — so one
-   * toast says it and nothing follows it twice. Cancel ends the sign-in and asks again; × leaves it waiting on its row.
-   * @param {any} s
-   */
-  function signInStep(s) {
-    const server = s.servers.find((/** @type {any} */ x) => x.remote) || s.servers[0];
-    let stop = () => {};
-    let pressed = 0;
-    let waited = false;
-    const ask = () => {
-      stop();
-      pressed = 0;
-      waited = false;
-      body.replaceChildren(lead(setupWords(s, where, "sign-in")), footOf(btn("Later", "outline", () => d.close()), btn("Sign in", "default", () => void signIn())));
-    };
-    const rowNow = () => o.rows().find((r) => r.name === server.name) || null;
-    /** @param {any} row */
-    function draw(row) {
-      if (!open()) return stop();
-      if (!row || !pressed) return;
-      const st = row.signIn?.state;
-      if (st === "waiting") {
-        waited = true;
-        body.replaceChildren(lead(setupWords(s, where, "waiting")), footOf(
-          btn("Open it again", "outline", () => o.openAgain?.(row)),
-          btn("Cancel", "outline", () => void (async () => { await o.cancelSignIn?.(row); ask(); })())));
-        return;
-      }
-      if (st === "in") {
-        // Its test after the sign-in, which the row runs once it is done.
-        const t = row.test && row.test.at >= pressed ? row.test : null;
-        if (!t) return void body.replaceChildren(lead(setupWords(s, where, "testing")), footOf(btn("Done", "default", () => d.close())));
-        stop();
-        body.replaceChildren(
-          lead(t.ok ? setupWords(s, where, "signed", (t.tools || []).length) : `${s.title} is added for ${where}: signed in on ${server.host || "its site"}.`),
-          ...(t.ok ? [] : [result(String(t.words || "It did not answer"), false)]),
-          footOf(btn("Done", "default", () => d.close())));
-        return;
-      }
-      // Ended, refused or cancelled on its page: asked again.
-      if (waited) ask();
-    }
-    async function signIn() {
-      const row = rowNow();
-      if (!row) return void toast(`${server.name} is not in the list yet: press Sign in on its row`, "err");
-      pressed = now() - 2000;
-      stop = o.watch ? o.watch((rows) => draw(rows.find((r) => r.name === server.name))) : () => {};
-      await o.signIn(row);
-      draw(rowNow());
-    }
-    ask();
-  }
-
-  /** It runs on this computer: Test when you like. @param {any} s */
-  function localStep(s) {
-    const status = m("div", { class: "cpick-status" });
-    const test = btn("Test", "outline", () => void run());
-    body.replaceChildren(lead(setupWords(s, where, "local")), status, footOf(test, btn("Done", "default", () => d.close())));
-    async function run() {
-      test.setAttribute("disabled", "");
-      status.replaceChildren(m("p", { class: "mcps-quiet" }, "Starting it…"));
-      try {
-        const r = await testOf(s.servers[0].name);
-        status.replaceChildren(result(testedWords(r), !!r.ok));
-        await o.refresh();
-      } catch (e) {
-        status.replaceChildren(result(errText(e), false));
-      } finally {
-        test.removeAttribute("disabled");
-      }
-    }
-  }
-
-  if (o.finish) {
-    body.replaceChildren(m("p", { class: "mcps-quiet" }, "Reading what it needs…"));
-    void call(`/plugins/connectors/setup?id=${encodeURIComponent(o.finish)}&place=${encodeURIComponent(o.scope)}`).then(setup, (e) => body.replaceChildren(m("p", { class: "mcps-failed" }, errText(e))));
-    return d;
-  }
-
-  // ---- the first step: the list ---------------------------------------------------------------------------------------
-
-  const search = /** @type {HTMLInputElement} */ (m("input", { class: "zc-input cpick-search", type: "search", spellcheck: "false", autocomplete: "off", placeholder: SEARCH_HINT, "aria-label": "Search connectors" }));
-  const count = m("p", { class: "mcps-hint cpick-count" });
-  // How far the reading has got, under the count while plugins are still read: one spinner that keeps turning as its
-  // words change with each read (the owner's of 10-31).
-  const progressWords = m("span", { class: "cpick-progress-words" });
-  const progress = m("p", { class: "mcps-hint cpick-progress", hidden: "" }, m("span", { class: "tk-spin", "aria-hidden": "true", html: ICONS.loader }), progressWords);
-  const list = m("div", { class: "cpick-list" }, m("p", { class: "mcps-quiet" }, "Reading the marketplaces…"));
-  const foot = m("div", { class: "mcps-sheet-foot cpick-foot" },
-    m("button", { class: "cpick-hand", type: "button", onclick: () => { d.close(); o.onManual(); } }, BY_HAND),
-    btn("Cancel", "outline", () => d.close()));
-  body.replaceChildren(search, count, progress, list, foot);
   search.focus?.();
   /** @type {any} */
   let got = null;
@@ -382,8 +482,34 @@ export function openConnectorPick(o, io = {}) {
   let asked = 0;
   /** Each row's element by its marketplace and name, kept while its words and state stand. @type {Map<string, { sig: string, el: any }>} */
   const rowEls = new Map();
-  /** What the list drew last: a read that finds the same leaves it be. */
+  /** What the list drew last: a read that finds the same leaves it be; the same for the kind filter. */
   let drawn = "";
+  let kindsDrawn = "";
+
+  /** For ▾'s menu: All chats, your Spaces, the projects; another picked closes this, and the page moves there. */
+  async function pickPlace() {
+    /** @type {ReturnType<typeof placesFrom>} */
+    let places;
+    try {
+      const [r, own] = await Promise.all([call("/memory/projects"), call("/spaces/own").catch(() => null)]);
+      places = placesFrom(r, own);
+    } catch (e) {
+      return void toast(errText(e), "err");
+    }
+    const go = (/** @type {string} */ scope) => {
+      if (scope === o.scope) return;
+      d.close();
+      o.movePlace?.(scope, String(search.value || "").trim());
+    };
+    const item = (/** @type {string} */ scope, /** @type {string} */ label, /** @type {string} */ words) => ({ type: "radio", label, note: words, checked: scope === o.scope, onClick: () => go(scope) });
+    const spaceName = (/** @type {string | undefined} */ id) => places.spaces.find((x) => x.id === id)?.name || "";
+    openMenu([
+      { type: "label", label: "Add it for" },
+      item("all", "All chats", "every chat"),
+      ...(places.spaces.length ? [{ type: "separator" }, { type: "label", label: "Spaces" }, ...places.spaces.map((x) => item(`project:${x.id}`, x.name, `${x.shows ?? 0} project${x.shows === 1 ? "" : "s"}`))] : []),
+      ...(places.projects.length ? [{ type: "separator" }, { type: "label", label: "Projects" }, ...places.projects.map((x) => item(`project:${x.id}`, x.name, x.in ? `in ${spaceName(x.in)}` : ""))] : []),
+    ], { anchor: lens, align: "end" });
+  }
 
   async function read() {
     const n = ++asked;
@@ -419,12 +545,13 @@ export function openConnectorPick(o, io = {}) {
           : bringsMore(row)
             ? btn("Add…", "outline", () => more(row), { label: `Add ${row.title}…` })
             : btn("Add", "outline", () => void add(row), { label: `Add ${row.title}` });
-    const needs = rowWords(row);
+    const meta = metaWords(row);
     return m("div", { class: "mcps-row cpick-row", "data-name": row.name },
+      m("span", { class: "mcps-letter", "aria-hidden": "true" }, tileLetters(String(row.title || row.name))),
       m("div", { class: "mcps-text" },
         m("div", { class: "mcps-label" }, m("span", { class: "mcps-name", title: detailWords(row) }, row.title)),
-        row.line ? m("div", { class: "mcps-sub cpick-line", title: row.line }, row.line) : null,
-        needs ? m("div", { class: "mcps-sub cpick-how" }, needs) : null),
+        row.line ? m("div", { class: "mcps-meta cpick-line", title: row.line }, row.line) : null,
+        meta ? m("div", { class: "mcps-meta cpick-how" }, meta) : null),
       m("span", { class: "mcps-ctl" }, ctl));
   }
 
@@ -439,9 +566,10 @@ export function openConnectorPick(o, io = {}) {
       ? m("span", { class: "cpick-state", title: p.why || null }, LATER.failed)
       : m("span", { class: "cpick-state cpick-checking" }, m("span", { class: "tk-spin", "aria-hidden": "true", html: ICONS.loader }), LATER.reading);
     return m("div", { class: `mcps-row cpick-row is-later${p.state === "failed" ? " is-failed" : ""}`, "data-name": p.name },
+      m("span", { class: "mcps-letter", "aria-hidden": "true" }, tileLetters(String(p.title || p.name))),
       m("div", { class: "mcps-text" },
         m("div", { class: "mcps-label" }, m("span", { class: "mcps-name" }, p.title)),
-        p.line ? m("div", { class: "mcps-sub cpick-line", title: p.line }, p.line) : null),
+        p.line ? m("div", { class: "mcps-meta cpick-line", title: p.line }, p.line) : null),
       m("span", { class: "mcps-ctl" }, ctl));
   }
 
@@ -458,41 +586,58 @@ export function openConnectorPick(o, io = {}) {
   /** @param {any} p */
   const laterOf = (p) => keptEl(`later\n${p.from}\n${p.name}`, JSON.stringify(p), () => laterEl(p));
 
+  /** The kind filter, each with how many the catalogue holds of it: a kind with none is left out, but the one picked. @param {any[]} rows */
+  function paintKinds(rows) {
+    const n = (/** @type {string} */ k) => (k === "all" ? rows.length : rows.filter((r) => kindOf(r) === k).length);
+    const shown = KINDS.filter(([k]) => k === "all" || k === kind || n(k) > 0);
+    const sig = JSON.stringify([kind, shown.map(([k]) => [k, n(k)])]);
+    if (sig === kindsDrawn) return;
+    kindsDrawn = sig;
+    kinds.replaceChildren(...shown.map(([k, words]) =>
+      m("button", { class: `set-seg-btn${k === kind ? " on" : ""}`, type: "button", "aria-pressed": k === kind ? "true" : "false", "data-kind": k, onclick: () => { kind = k; paint(); } },
+        words, m("span", { class: "cpick-n" }, String(n(k))))));
+  }
+
   function paint() {
     if (!got) return;
     progress.toggleAttribute("hidden", !(got.reading > 0));
     if (got.reading > 0) progressWords.replaceChildren(readingWords(got.reading, got.readable));
     if (got.none) {
       drawn = "";
-      count.replaceChildren("");
+      count.replaceChildren();
+      kinds.replaceChildren();
+      kindsDrawn = "";
       const go = btn(GET_LIST, "default", () => void fetchList(go));
       list.replaceChildren(m("div", { class: "cpick-none" }, m("p", { class: "mcps-quiet" }, NO_LIST), go, m("p", { class: "mcps-hint" }, NO_LIST_QUIET)));
       return;
     }
-    count.replaceChildren(countWords(got.counts));
-    const rows = got.connectors || [];
-    const pending = got.pending || [];
+    // Where they come from, once all are read: the progress stands in its place until then.
+    const counted = got.reading > 0 ? "" : countWords(got.counts);
+    count.replaceChildren(...(counted ? [counted] : []));
+    const all = got.connectors || [];
+    paintKinds(all);
+    const rows = kind === "all" ? all : all.filter((/** @type {any} */ r) => kindOf(r) === kind);
+    const pending = kind === "all" ? got.pending || [] : [];
     const q = String(search.value || "").trim();
     if (!rows.length && !pending.length) {
       drawn = "";
-      list.replaceChildren(m("p", { class: "mcps-quiet" }, q ? (got.reading ? notYetWords(q) : `No connector is named like "${q}".`) : got.reading ? "Reading the marketplaces' plugins…" : "The marketplaces here list no connector."));
+      const none = kind !== "all" && all.length
+        ? q ? `None of this kind is named like "${q}".` : "None of this kind."
+        : q ? (got.reading ? notYetWords(q) : `No connector is named like "${q}".`) : got.reading ? "Reading the marketplaces' plugins…" : "The marketplaces here list no connector.";
+      list.replaceChildren(m("p", { class: "mcps-quiet" }, none));
       return;
     }
-    // Before typing (the Designer's of 10-26): those Claude Code has installed, then the online services, then the tools
+    // Before typing (the Designer's of 10-26): those Claude Code has installed, then the online services, then those
     // that run on this computer, A–Z in each; typing, one list as the search ranks it, then the plugins it names whose
-    // connectors are not known yet.
+    // connectors are not known yet. A kind picked shows its own, in one list.
     /** @type {[string, { sig: string, el: any }[]][]} */
     const groups = [];
-    if (q) groups.push(["", [...rows.map(rowOf), ...pending.map(laterOf)]]);
-    else {
-      const mine = rows.filter((/** @type {any} */ r) => (r.installedIn || []).includes("Claude Code"));
-      const rest = rows.filter((/** @type {any} */ r) => !mine.includes(r));
-      groups.push([GROUPS.mine, mine.map(rowOf)], [GROUPS.online, rest.filter(isOnline).map(rowOf)], [GROUPS.local, rest.filter((/** @type {any} */ r) => !isOnline(r)).map(rowOf)]);
-    }
+    if (q || kind !== "all") groups.push(["", [...rows.map(rowOf), ...pending.map(laterOf)]]);
+    else for (const k of /** @type {const} */ (["mine", "online", "local"])) groups.push([GROUPS[k], rows.filter((/** @type {any} */ r) => kindOf(r) === k).map(rowOf)]);
     // The list is read again every 3 s while marketplaces are read: rows that stand keep their elements, and a list
     // that stands whole is not drawn again, so no Add is replaced under a press.
     const shown = groups.filter(([, els]) => els.length);
-    const sig = JSON.stringify([q, shown.map(([label, els]) => [label, els.map((x) => x.sig)])]);
+    const sig = JSON.stringify([q, kind, shown.map(([label, els]) => [label, els.map((x) => x.sig)])]);
     if (sig === drawn) return;
     drawn = sig;
     list.replaceChildren(...shown.flatMap(([label, els]) => [...(label ? [m("h4", { class: "cpick-group" }, label)] : []), m("div", { class: "mcps-rows" }, ...els.map((x) => x.el))]));
@@ -512,13 +657,25 @@ export function openConnectorPick(o, io = {}) {
     }
   }
 
-  /** More than a connector: its plugin's sheet, the place picked, its hooks off. @param {any} row */
+  /**
+   * More than a connector: its plugin's sheet, the place picked, its hooks off; once installed, it goes on to its
+   * connector's setup (Product's redesign of 12-10, 14: Add… stopped at the install) — the page's way where it gives
+   * one, else this sheet's own, for the place it was installed for.
+   * @param {any} row
+   */
   function more(row) {
     d.close();
-    openPluginSheet({ from: row.from, name: row.name, place: o.scope, onDone: () => void o.refresh(), onToast: toast });
+    openPluginSheet({
+      from: row.from, name: row.name, place: o.scope, onDone: () => void o.refresh(), onToast: toast,
+      onSetUp: (place, plugin, title) => {
+        if (o.setUp) return o.setUp(place, plugin, title);
+        const label = place === o.scope ? o.label : "";
+        void openConnectorPick({ ...o, scope: place, at: layerOf(place), label, finish: plugin, finishTitle: title, start: undefined }, io);
+      },
+    });
   }
 
-  /** @param {any} row */
+  /** Added: the catalogue gives way to its setup. @param {any} row */
   async function add(row) {
     const key = `${row.from}\n${row.name}`;
     adding.add(key);
@@ -527,7 +684,8 @@ export function openConnectorPick(o, io = {}) {
       const s = await call("/plugins/connectors/add", { method: "POST", body: { from: row.from, name: row.name, place: o.scope } });
       await o.refresh();
       toast(`${s.title} added for ${where}`);
-      setup(s);
+      d.close();
+      setupSheet({ label: o.label, ...s });
     } catch (e) {
       toast(errText(e), "err");
       adding.delete(key);

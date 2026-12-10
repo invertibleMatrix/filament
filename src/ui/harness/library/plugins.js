@@ -153,6 +153,8 @@ export function renderPlugins(body, cb = {}) {
       onToast: toast, start, finish,
       // Add and Import are by the title, for the place the list shows.
       onList: () => paintActs(),
+      // A plugin installed from Add connector's Add… goes on to its setup here, as one installed from its own sheet.
+      setUp: (place, plugin, title) => (cb.onSetUp || setUp)(place, plugin, title),
       // A plugin's connector opens its sheet here, over this page.
       openPlugin: (id) => open({ id }),
       onRows: (rows) => {
