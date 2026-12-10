@@ -11,6 +11,7 @@ import { agentsCard, bringsWords, metaWords, overWords, removeWords, renderSkill
 import { bookLine, filesShown, noTextLine, pageSpans, partsWords, readOnlyWords, renderSkillPage, sourceLine, webOf } from "../src/ui/harness/library/skill-page.js";
 import { LIBRARY_PAGES, parseRoute, routeFor } from "../src/ui/harness/lib/router.js";
 import { changeWords } from "../src/ui/harness/lib/show-for.js";
+import { leaveHeld, mayLeave } from "../src/ui/harness/lib/leave-guard.js";
 import { fakeDrawIn, fakeH, recordingPopover, textOf, buttonsOf } from "./helpers/fake-dom.js";
 
 const flush = async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r)); };
@@ -428,6 +429,51 @@ describe("a skill's page", () => {
     await flush();
     assert.doesNotMatch(textOf(p.body), /Discard your changes/);
     assert.match(textOf(p.body.querySelector("skl-view")), /SKILL\.md · 30 B\|Edit/);
+  });
+
+  // (fails before: yes — the owner's of 12-10: leaving a skill's page — the left bar, Back, another page — or closing the
+  // window threw away a SKILL.md being written, unasked)
+  test("leaving the page asks first while what is written differs: the page's own question, on Contents, Keep editing stays; Save, Discard, nothing changed or the page drawn over hold nothing", async () => {
+    const page = { ...skill({ name: "game-rules", kind: "made", from: "made" }), text: "---\nname: game-rules\n---\nRules.", files: [{ path: "SKILL.md", dir: false, size: 30 }], places: [], lineTokens: 9, books: [] };
+    const p = pageWith({ reply: (path, method) => (path === "/skills/game-rules" ? page : method === "PUT" ? { ok: true } : undefined) });
+    renderSkillPage(p.body, "game-rules", { onToast: p.onToast, acts: p.acts }, p.io);
+    await flush();
+    assert.equal(leaveHeld(), false, "nothing written yet");
+    button(p.body, "Edit").dispatch("click");
+    assert.equal(leaveHeld(), false, "opened, nothing changed");
+    const area = labelled(p.body, "game-rules's SKILL.md")[0];
+    area.value = "---\nname: game-rules\n---\nRules, and more.";
+    assert.equal(leaveHeld(), true);
+    // A route away, asked from Books: the editor is shown again with the page's question; Keep editing stays.
+    tabOf(p.body, "Books").dispatch("click");
+    let answer = mayLeave();
+    await flush();
+    assert.match(textOf(p.body), /Discard your changes to SKILL\.md\?\|Keep editing\|Discard/);
+    assert.equal(labelled(p.body, "game-rules's SKILL.md")[0], area, "on Contents, the editor as it was");
+    button(p.body, "Keep editing").dispatch("click");
+    assert.equal(await answer, false);
+    assert.equal(leaveHeld(), true, "still held");
+    // Discard lets it go.
+    answer = mayLeave();
+    await flush();
+    button(p.body, "Discard").dispatch("click");
+    assert.equal(await answer, true);
+    assert.equal(leaveHeld(), false);
+    // Saved, nothing is held (the route Discard let go would have drawn another page: the file is shown again here).
+    button(p.body, "SKILL.md").dispatch("click");
+    await flush();
+    button(p.body, "Edit").dispatch("click");
+    labelled(p.body, "game-rules's SKILL.md")[0].value = "---\nname: game-rules\n---\nRules, kept.";
+    assert.equal(leaveHeld(), true);
+    button(p.body, "Save").dispatch("click");
+    await flush();
+    assert.equal(leaveHeld(), false, "saved");
+    // The Library drew another page over it: nothing it could ask on is held.
+    button(p.body, "Edit").dispatch("click");
+    labelled(p.body, "game-rules's SKILL.md")[0].value = "changed";
+    assert.equal(leaveHeld(), true);
+    p.body.isConnected = false;
+    assert.equal(leaveHeld(), false, "a page no longer shown holds nothing");
   });
 
   // (fails before: yes — Hunter's finds: a slow file read landed over the one picked after it; a SKILL.md past what the

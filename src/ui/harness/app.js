@@ -105,6 +105,7 @@ import { createHeldSteers } from "./lib/held-steers.js";
 import { pictureUrl, SENT_TYPES } from "./lib/picture-view.js";
 import { createSpeedMeter, pausesWriting } from "./lib/speed.js";
 import { isScreen, libraryOf, newChatFolder, onScreen, parseRoute, routeFor } from "./lib/router.js";
+import { leaveHeld, routeMayApply } from "./lib/leave-guard.js";
 import { chatLinks, openChatThere, setThereWay } from "./lib/chat-open.js";
 import { createCatalogueKeeper, CONSOLE_WINDOW } from "./lib/catalogue.js";
 import { renderSettings } from "./settings/page.js";
@@ -10074,8 +10075,10 @@ function applyRoute(route) {
 }
 
 // A new route is a new page: what floated over the old one (a widget's popover, a menu, a sheet) goes with it — a
-// shortcut to Settings left the memory popover open over it (M6-7).
-window.addEventListener("hashchange", () => {
+// shortcut to Settings left the memory popover open over it (M6-7). A page that holds unsaved work (a SKILL.md being
+// written) asks first, and stays while it is asked (lib/leave-guard.js); so does the window's close or reload.
+window.addEventListener("hashchange", (e) => {
+  if (!routeMayApply(e)) return;
   closeOverlays();
   const route = parseRoute(location.hash);
   // A new chat in a folder, asked while the page starts (the desktop app sends its page there as it opens it), waits
@@ -10083,6 +10086,12 @@ window.addEventListener("hashchange", () => {
   // that says whether this page starts any: the start applies the address it then finds.
   if (!booted && route.kind === "home" && (route.folder || route.openFolder)) return;
   applyRoute(route);
+});
+window.addEventListener("beforeunload", (e) => {
+  if (!leaveHeld()) return;
+  e.preventDefault();
+  // Older browsers ask only where it is set.
+  e.returnValue = "";
 });
 // A tagged chat's link, wherever it shows — the box, a bubble, a reply — opens the chat, or says it is no longer kept.
 chatLinks(document);

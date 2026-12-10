@@ -19,6 +19,7 @@ import { browseFolder, pathExample } from "../lib/folder-browse.js";
 import { createModelSelect } from "../composer/model.js";
 import { lastModel, newChatModelPref, state } from "../state.js";
 import { routeFor } from "../lib/router.js";
+import { holdLeave } from "../lib/leave-guard.js";
 import { appOf, glyphOf, removeWords, skillsPlace, updatedWords } from "./skills.js";
 
 /** A folder of a skill's with more files than this is folded in its Files list until opened. */
@@ -211,7 +212,11 @@ export function renderSkillPage(body, name, cb = {}, io = {}) {
   const opened = new Set();
   /** The books just added, lit a moment. @type {Set<string>} */
   let lit = new Set();
-  /** The SKILL.md being written: the field, and its text as it was read. @type {{ area: HTMLTextAreaElement, was: string, ask: HTMLElement } | null} */
+  /**
+   * The SKILL.md being written: the field, its text as it was read, where Discard is asked, and its hold on leaving the
+   * page (lib/leave-guard.js) — let go with it (`stopEditing`).
+   * @type {{ area: HTMLTextAreaElement, was: string, ask: HTMLElement, release: () => void } | null}
+   */
   let editing = null;
   /** Discard your changes, asked and not yet answered: its answer. @type {((go: boolean) => void) | null} */
   let asking = null;
@@ -498,16 +503,21 @@ export function renderSkillPage(body, name, cb = {}, io = {}) {
   function letGo() {
     const ed = editing;
     if (!ed || ed.area.value === ed.was) {
-      editing = null;
+      stopEditing();
       return Promise.resolve(true);
     }
     // A question asked again (Cancel, then a file) answers the one before it: that one keeps what is written.
     asking?.(false);
+    // Asked from Books (a route away from the page): the editor shown, the question in it.
+    if (tab !== "files") {
+      tab = "files";
+      paint();
+    }
     return new Promise((done) => {
       const answer = (/** @type {boolean} */ go) => {
         asking = null;
         ed.ask.replaceChildren();
-        if (go) editing = null;
+        if (go) stopEditing();
         else ed.area.focus?.();
         done(go);
       };
@@ -516,7 +526,14 @@ export function renderSkillPage(body, name, cb = {}, io = {}) {
         m("span", {}, "Discard your changes to SKILL.md?"), m("span", { class: "lib-gap" }),
         btn(m, "Keep editing", "outline", () => answer(false)),
         btn(m, "Discard", "destructive", () => answer(true))));
+      ed.ask.scrollIntoView?.({ block: "nearest" });
     });
+  }
+
+  /** The SKILL.md no longer written here: its hold on leaving the page let go. */
+  function stopEditing() {
+    editing?.release();
+    editing = null;
   }
 
   /** A file picked in the Files list: shown, once what is written may go. @param {string} path */
@@ -564,7 +581,12 @@ export function renderSkillPage(body, name, cb = {}, io = {}) {
     area.value = String(s.text || "");
     const ask = m("div", { class: "skl-discard-host" });
     const error = m("p", { class: "mcps-error", role: "alert" });
-    editing = { area, was: area.value, ask };
+    stopEditing();
+    const was = area.value;
+    // Leaving the page asks first while what is written differs, and the page is still shown: one the Library drew
+    // over holds nothing it could ask on.
+    const release = holdLeave({ holds: () => editing?.area === area && area.value !== was && /** @type {any} */ (body).isConnected !== false, ask: letGo });
+    editing = { area, was, ask, release };
     viewer.replaceChildren(
       m("div", { class: "skl-view-h" }, m("span", {}, "Editing SKILL.md · the block at the top holds its name and its line"), m("span", { class: "lib-gap" }),
         btn(m, "Cancel", "outline", async () => { if (await letGo()) await show("SKILL.md"); }),
@@ -576,7 +598,7 @@ export function renderSkillPage(body, name, cb = {}, io = {}) {
             return;
           }
           toast(`${s.name}'s SKILL.md is saved. Chats where it's on get it from their next message.`);
-          editing = null;
+          stopEditing();
           await load();
         })),
       ask, area, error);
@@ -598,6 +620,8 @@ export function renderSkillPage(body, name, cb = {}, io = {}) {
     try {
       await call(`/skills/${encodeURIComponent(s.name)}`, { method: "DELETE" });
       toast(`${s.name} is removed from Filament.`);
+      // What was being written went with it: nothing is left to ask about on the way out.
+      stopEditing();
       go(routeFor("library", { page: "skills" }));
     } catch (e) {
       toast(errText(e), "err");
