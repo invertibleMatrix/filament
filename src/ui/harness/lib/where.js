@@ -23,7 +23,10 @@ import { popover } from "./ui.js";
  * `own`, `switchedHere`, `pickedHere`, `loadHere`, `noteHere`, `unread`; a plugin's `hooks`).
  * @typedef {{ on: boolean, set: boolean | null, from: string | null } & Record<string, any>} WhereState
  */
-/** @typedef {{ places: WherePlace[], at: Record<string, WhereState>, chats: { on: number, off: number } }} Where */
+/**
+ * Every place's state; a plugin's says how many of its hooks Filament runs (`hooks`).
+ * @typedef {{ places: WherePlace[], at: Record<string, WhereState>, chats: { on: number, off: number }, hooks?: number }} Where
+ */
 /** @typedef {"skill" | "connector" | "plugin"} WhereKind */
 /**
  * An item the popover shows: its kind and name, its read and its write (`on: null` takes a place's word back), and
@@ -36,11 +39,14 @@ import { popover } from "./ui.js";
  *   note?: (s: WhereState, p: WherePlace) => string }} WhereItem
  */
 
-/** Each kind's words: on and off, the button's word where nothing turns it on, its exceptions, the popover's head and foot. */
+/**
+ * Each kind's words: on and off, the button's word where nothing turns it on, its exceptions, the popover's head and foot
+ * (by the item's name and what its where says: a plugin's hooks, only where it has some).
+ */
 export const KIND_WORDS = Object.freeze({
-  skill: Object.freeze({ on: "Always on", off: "When tagged", nowhere: "When tagged", onIn: "Always on in", but: "off in", head: (/** @type {string} */ n) => `Where $${n} is always on`, foot: (/** @type {string} */ n) => `Everywhere it's off, it still works when you tag it: $${n}.`, chat: "A chat can also turn it off for itself, in its settings." }),
-  connector: Object.freeze({ on: "On", off: "Off", nowhere: "Off", onIn: "On in", but: "not in", head: (/** @type {string} */ n) => `Where ${n} is on`, foot: () => "", chat: "A chat can also switch it off for itself, in its settings." }),
-  plugin: Object.freeze({ on: "On", off: "Off", nowhere: "On nowhere yet", onIn: "On in", but: "not in", head: (/** @type {string} */ n) => `Where ${n} is on`, foot: () => "Turned on somewhere, its hooks run there as they do in the place beneath; its page lets them run or stops them.", chat: "A chat can also switch it off for itself, in its settings." }),
+  skill: Object.freeze({ on: "Always on", off: "When tagged", nowhere: "When tagged", onIn: "Always on in", but: "off in", head: (/** @type {string} */ n) => `Where $${n} is always on`, foot: (/** @type {string} */ n, /** @type {Where} */ _w) => `Everywhere it's off, it still works when you tag it: $${n}.`, chat: "A chat can also turn it off for itself, in its settings." }),
+  connector: Object.freeze({ on: "On", off: "Off", nowhere: "Off", onIn: "On in", but: "not in", head: (/** @type {string} */ n) => `Where ${n} is on`, foot: (/** @type {string} */ _n, /** @type {Where} */ _w) => "", chat: "A chat can also switch it off for itself, in its settings." }),
+  plugin: Object.freeze({ on: "On", off: "Off", nowhere: "On nowhere yet", onIn: "On in", but: "not in", head: (/** @type {string} */ n) => `Where ${n} is on`, foot: (/** @type {string} */ _n, /** @type {Where} */ w) => (w.hooks ? "Turned on somewhere, its hooks run there as they do in the place beneath; its page lets them run or stops them." : ""), chat: "A chat can also switch it off for itself, in its settings." }),
 });
 
 /** "2 projects", "1 Space", "3 places". @param {{ kind?: string }[]} list */
@@ -255,7 +261,7 @@ export function whereList(item, o, io = {}) {
     /** "2 chats turn it off", "1 chat turns it on". @param {number} n @param {string} what */
     const chatsDo = (n, what) => `${n} chat${n === 1 ? " turns" : "s turn"} it ${what}`;
     const own = chats.on || chats.off ? ` Now ${[chats.on ? chatsDo(chats.on, "on") : "", chats.off ? chatsDo(chats.off, "off") : ""].filter(Boolean).join(" and ")} for themselves.` : "";
-    const foot = m("div", { class: "lib-where-foot" }, [w.foot(item.name), `${w.chat}${own}`].filter(Boolean).join(" "));
+    const foot = m("div", { class: "lib-where-foot" }, [w.foot(item.name, where), `${w.chat}${own}`].filter(Boolean).join(" "));
     /** The line that opens or folds the places. @param {any} words @param {string} label @param {boolean} to */
     const fold = (words, label, to) =>
       m("div", { class: "lib-place is-fold" }, m("span", { class: "lib-place-name" }, ...(words ? [words] : [])), m("button", { class: "lib-where-more", type: "button", onclick: () => { full = to; if (last) draw(last); } }, label));

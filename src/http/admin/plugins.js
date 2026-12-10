@@ -6,6 +6,7 @@
 // installed (B2, app/plugins.js): Install copies one at its commit, Check for updates, Update, Uninstall, its values per
 // place — a secret never sent back. Nothing here runs a plugin.
 import { sendJson } from "../../app/pipeline/respond.js";
+import { hookRuns } from "../../core/plugin-parts.js";
 import { guard as guardWith } from "./guard.js";
 
 /**
@@ -146,11 +147,12 @@ export function pluginRoutes(a) {
       }),
     ],
     // Where it stands at every place, for the Where popover: the places (your defaults, each Space and each project), its
-    // state at each with its hooks as they run there, and how many chats turn it on or off themselves.
+    // state at each with its hooks as they run there, how many chats turn it on or off themselves, and how many of its
+    // hooks Filament runs (`hooks`), so the popover speaks of hooks only for a plugin that has some.
     ["GET", "/plugins/installed/:id/where", guard((r) => {
-      const id = inst().get(pluginId(r)).id;
+      const p = inst().get(pluginId(r));
       if (!places) throw refused(503, "plugins are not wired in this Filament");
-      return sendJson(r.res, 200, places.where(id));
+      return sendJson(r.res, 200, { ...places.where(p.id), hooks: p.parts.hooks.filter(hookRuns).length });
     })],
     // What a plugin holds before it is installed, for the install sheet: fetched, read, let go (B5).
     [

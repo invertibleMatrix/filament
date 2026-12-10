@@ -424,6 +424,11 @@ describe("the routes", () => {
     // (changed with the owner's of 12-10: Library redesign — each place says its kind, which the Where button's words count by)
     assert.deepEqual((await call("/api/plugins/installed")).body.plugins[0].on, [{ place: "all", label: "all chats", kind: "all", on: true, hooks: false }]);
     assert.deepEqual((await call(`/api/plugins/installed/${id}/on?place=all`)).body, { place: "all", label: "all chats", on: true, hooks: false, here: true });
+    // Its where says how many of its hooks Filament runs (PreToolUse's command; Notification has no moment here, Stop's is
+    // a prompt), so the Where popover speaks of hooks only for a plugin that has some.
+    // (fails before: yes — the where said nothing of them, and the popover spoke of hooks for a plugin with none)
+    const where = await call(`/api/plugins/installed/${id}/where`);
+    assert.deepEqual([where.status, where.body.hooks, where.body.at.all.on], [200, 1, true]);
     // At the place Library › Plugins shows: on there as its chats get it, with its hooks; a place it cannot name is refused.
     // (fails before: yes — the list said only where a place's own word stood, so Show for had no state for a place beneath)
     assert.deepEqual((await call("/api/plugins/installed?place=all")).body.plugins.map((/** @type {any} */ x) => x.here), [{ on: true, hooks: false }]);

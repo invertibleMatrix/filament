@@ -17,7 +17,10 @@ export const PART_LIMITS = Object.freeze({ servers: 32, hooks: 64, files: 400, v
 /** Claude's hook events Filament has a moment for, and the moment (B3's table): the rest are "not here yet" (PL-D6). */
 export const HOOK_MOMENTS = Object.freeze({ PreToolUse: "pre-tool", PostToolUse: "post-tool", Stop: "turn-end", SessionStart: "session-start", UserPromptSubmit: "prompt-submit", PreCompact: "pre-compact", SubagentStop: "subagent-end" });
 
-/** Whether Filament runs a plugin's hook where its hooks may run: a command, at an event it has a moment for. @param {HookEntry} x */
+/**
+ * Whether Filament runs a plugin's hook where its hooks may run: a command, at an event it has a moment for.
+ * @param {Pick<HookEntry, "type" | "event" | "command">} x
+ */
 export const hookRuns = (x) => x.type === "command" && Object.hasOwn(HOOK_MOMENTS, x.event) && !!x.command.trim();
 
 /**

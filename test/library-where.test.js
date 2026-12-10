@@ -185,11 +185,14 @@ describe("the popover", () => {
     assert.deepEqual(srv.calls.find((c) => c.method !== "GET"), { path: "/mcp-servers/project%3An/staging-db", method: "PUT", body: { enabled: null } });
   });
 
-  test("a plugin: its switch at a place, its hooks unsaid; the foot says where its hooks run", async () => {
-    const srv = serverWith({ places: PLACES.slice(0, 2), at: { all: off, "project:w": off }, chats: { on: 0, off: 0 } });
+  // (fails before: yes — the foot spoke of hooks for every plugin, a connector's plugin with none among them)
+  test("a plugin: its switch at a place, its hooks unsaid; the foot says where its hooks run, for one that has some", async () => {
+    const srv = serverWith({ places: PLACES.slice(0, 2), at: { all: off, "project:w": off }, chats: { on: 0, off: 0 }, hooks: 2 });
     const pop = await opened(pluginItem("review@acme", "Code review kit", { call: srv.call }));
     assert.match(textOf(pop.body), /^\|?Where Code review kit is on\|/);
     assert.match(textOf(pop.body), /its hooks run there as they do in the place beneath/);
+    const bare = await opened(pluginItem("github@official", "GitHub", { call: serverWith({ places: PLACES.slice(0, 1), at: { all: off }, chats: { on: 0, off: 0 }, hooks: 0 }).call }));
+    assert.doesNotMatch(textOf(bare.body), /hooks/);
     await press(switchOf(pop.rows()["project:w"]));
     assert.deepEqual(srv.calls.find((c) => c.method !== "GET"), { path: "/plugins/installed/review%40acme/on", method: "POST", body: { place: "project:w", on: true } });
     assert.deepEqual(pop.toasts.at(-1), ["Code review kit is on in Work, from each chat's next message.", undefined]);
