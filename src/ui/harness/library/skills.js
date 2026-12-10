@@ -209,6 +209,10 @@ export function renderSkills(body, cb = {}, io = {}) {
   /** @type {any} */
   let data = null;
   let failed = "";
+  /** The list's reads asked, counted: an answer is drawn only while no read was asked after it — another place picked, or the same read again after a write (the review of 12-10: two quick switches drew the first's answer last). */
+  let asked = 0;
+  /** The skills whose Update from git is under way: ⋯ says so, and takes no second press. @type {Set<string>} */
+  const updating = new Set();
   let filter = "";
   /** Filament's own as rows, each with its Where button, rather than tags. */
   let shippedRows = false;
@@ -250,14 +254,15 @@ export function renderSkills(body, cb = {}, io = {}) {
   const open = (/** @type {string} */ name) => go(routeFor("library", { page: "skills", scope: name }));
 
   async function refresh() {
+    const mine = ++asked;
     const want = shown;
     try {
       const got = await call(`/skills?place=${encodeURIComponent(want)}`);
-      if (want !== shown) return;
+      if (mine !== asked) return;
       data = got;
       failed = "";
     } catch (e) {
-      if (want !== shown) return;
+      if (mine !== asked) return;
       failed = errText(e);
       // The rows shown are the place's they were read for: a place that could not be read says why, never shows
       // another's Where buttons, which would say another place's state (Hunter's find).
@@ -285,11 +290,15 @@ export function renderSkills(body, cb = {}, io = {}) {
 
   /** @param {any} s */
   async function update(s) {
+    if (updating.has(s.name)) return;
+    updating.add(s.name);
     try {
       const r = await call(`/skills/${encodeURIComponent(s.name)}/update`, { method: "POST", body: {} });
       toast(updatedWords(s.name, r));
     } catch (e) {
       toast(errText(e), "err");
+    } finally {
+      updating.delete(s.name);
     }
     await refresh();
   }
@@ -330,7 +339,7 @@ export function renderSkills(body, cb = {}, io = {}) {
       openMenu([
         { label: `Copy $${s.name}`, icon: "copy", onClick: () => void copyTag(`$${s.name}`) },
         { label: "Open", icon: "bookOpen", onClick: () => open(s.name) },
-        s.kind === "git" ? { label: "Update from git", icon: "refreshCw", onClick: () => void update(s) } : null,
+        s.kind === "git" ? { label: updating.has(s.name) ? "Updating…" : "Update from git", icon: "refreshCw", disabled: updating.has(s.name), onClick: () => void update(s) } : null,
         ...(s.kind !== "shipped" ? [{ type: "separator" }, { label: "Remove from Filament…", icon: "trash2", variant: "destructive", onClick: () => void remove(s) }] : []),
       ].filter(Boolean), { anchor: standing(more), align: "end" }) });
     const meta = metaWords(s, shown);

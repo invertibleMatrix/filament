@@ -3,7 +3,7 @@
 // Electron shell import; a silent change here is a silent change on every surface.
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import { esc, md, mdDoc, mdBlock } from "../src/ui/lib/md.js";
+import { esc, headingLinks, md, mdDoc, mdBlock } from "../src/ui/lib/md.js";
 import { fmt, serverBase } from "../src/ui/lib/format.js";
 import { createApi } from "../src/ui/lib/api.js";
 import { commitFocused } from "../src/ui/lib/dom.js";
@@ -35,6 +35,34 @@ describe("ui/lib/md", () => {
     assert.match(html, /href="https:\/\/example.com" target="_blank" rel="noopener"/);
     assert.match(html, /data-doc-link="docs-section"/);
     assert.match(html, /<hr>/);
+  });
+
+  // (fails before: yes — the review of 12-10: only an artifact's page went to a heading its link named; a skill's file
+  // set the window's address, which the harness read as a route)
+  test("headingLinks: a link to a heading scrolls to it inside the document, or goes where it is told; any other click is the page's", () => {
+    /** @type {any} */
+    let onClick = null;
+    /** @type {string[]} */
+    const asked = [];
+    /** @type {any[]} */
+    const scrolled = [];
+    const root = /** @type {any} */ ({
+      addEventListener: (/** @type {string} */ type, /** @type {any} */ fn) => { if (type === "click") onClick = fn; },
+      querySelector: (/** @type {string} */ sel) => { asked.push(sel); return { scrollIntoView: (/** @type {any} */ o) => scrolled.push(o) }; },
+    });
+    headingLinks(root);
+    let kept = 0;
+    const click = (/** @type {any} */ a) => onClick({ target: { closest: (/** @type {string} */ sel) => (sel === "a[data-doc-link]" ? a : null) }, preventDefault: () => { kept++; } });
+    click({ getAttribute: () => 'docs-sec"tion' });
+    assert.deepEqual([kept, asked, scrolled], [1, ['[id="docs-section"]'], [{ block: "start", behavior: "smooth" }]], "inside the document, its quote left out");
+    click(null);
+    assert.equal(kept, 1, "a click beside one is the page's");
+    /** @type {string[]} */
+    const went = [];
+    const other = /** @type {any} */ ({ addEventListener: (/** @type {string} */ _t, /** @type {any} */ fn) => { onClick = fn; } });
+    headingLinks(other, (id) => went.push(id));
+    click({ getAttribute: () => "h-risks" });
+    assert.deepEqual(went, ["h-risks"]);
   });
   // (fails before: yes — the production-readiness bug hunt of 10-30: a skill's file, drawn in the Library on Filament's own
   // page, loaded any web picture as it was drawn — a tracker, or Filament's own API asked as the person)

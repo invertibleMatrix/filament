@@ -176,6 +176,17 @@ describe("filament library connectors, skills, plugins and flows, against a runn
     const words = "---\nname: release-notes\ndescription: Writes the release notes from the commits since the last tag\n---\n\n# Release notes\n\n1. Read git log.\n";
     const wrote = await run(["library", "skills", "write", "release-notes"], words);
     assert.equal(wrote.code, EXIT.ok, wrote.text);
+    // (fails before: yes — the review of 12-10: a write said nothing of what it started from, and went over whatever stood)
+    const wasAt = join(root, "was.md");
+    writeFileSync(wasAt, "---\nname: release-notes\n---\nan older read\n");
+    const stale = await run(["library", "skills", "write", "release-notes", "--was", wasAt], `${words}\n2. Not this.\n`);
+    assert.notEqual(stale.code, EXIT.ok);
+    assert.match(stale.text, /SKILL\.md changed since it was read: read it again before writing over it\./);
+    // A copy of the file as it stands, as an agent keeps one before it edits.
+    writeFileSync(wasAt, (await read("/skills/release-notes")).text);
+    const fresh = await run(["library", "skills", "write", "release-notes", "--was", wasAt], words);
+    assert.equal(fresh.code, EXIT.ok, fresh.text);
+    assert.equal((await run(["library", "skills", "write", "release-notes", "--was", join(root, "none.md")], words)).code, EXIT.usage);
     const show = await run(["library", "skills", "show", "release-notes"]);
     assert.match(show.out.join("\n"), /^release-notes \([^)]*\)\n {2}for: Writes the release notes from the commits since the last tag\n/);
     assert.match((await run(["library", "skills"])).out.join("\n"), /\nrelease-notes +on here /);

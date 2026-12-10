@@ -582,6 +582,7 @@
 .skl-dropzone-ic svg { width: 15px; height: 15px; }
 .skl-panes { display: grid; grid-template-columns: minmax(160px, 220px) minmax(0, 1fr); gap: 12px; align-items: start; }
 .skl-files { display: flex; flex-direction: column; gap: 1px; padding: 8px; border: 1px solid var(--aq-hairline); border-radius: 10px; background: var(--aq-card); }
+.skl-files-list { display: flex; flex-direction: column; gap: 1px; }
 .skl-files-h { padding: 2px 6px 6px; font-size: var(--text-ui-xs); font-weight: 600; color: var(--aq-label-2); }
 .skl-file { display: block; width: 100%; padding: 4px 6px; border: 0; border-radius: 6px; background: none; text-align: left; font-family: var(--mono); font-size: var(--text-ui-xs); color: var(--aq-label); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .skl-file:hover { background: var(--aq-control-hover); }

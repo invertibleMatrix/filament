@@ -5,7 +5,8 @@
 // each code fence has Copy. Inside the harness it follows the text being edited beside it (AFC-115), where it stands.
 import { setHtml } from "../lib/dom.js";
 import { framed, hear, mark, onTheme, part, still } from "./type-page.js";
-import { copyButtons, drawDiagrams, headingLinks, markdownHtml, markdownOf } from "./markdown-page.js";
+import { copyButtons, drawDiagrams, markdownHtml, markdownOf } from "./markdown-page.js";
+import { headingLinks } from "../lib/md.js";
 
 /** The headings the outline lists. */
 const LISTED = "h1, h2, h3";

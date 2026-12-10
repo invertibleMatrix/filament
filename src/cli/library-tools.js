@@ -6,6 +6,7 @@
 // on, a test that starts one, and a plugin switched on are refused from a shell while the desktop app runs. A
 // connector's env and headers, which may hold keys, come on stdin alone, never as a flag a process list shows. A saved
 // flow goes into a chat as a draft: its Start is the person's, on its card.
+import { readFileSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import { CliError, EXIT } from "./client.js";
 import { readAll } from "./ask.js";
@@ -399,8 +400,19 @@ export async function runSkills(client, r) {
     const text = await readAll(r.term.input);
     if (!text.trim()) throw new CliError("stdin was empty: nothing to write", EXIT.usage);
     const file = flagValue(r.flags, "file") || "SKILL.md";
+    // `--was <file>`: the text as it was read, kept in a file: written only over that — changed since, by the person on
+    // its page or a crafter chat, it is refused and nothing is written (the review of 12-10).
+    const wasAt = flagValue(r.flags, "was");
+    /** @type {string | undefined} */
+    let was;
+    if (wasAt)
+      try {
+        was = readFileSync(resolve(wasAt), "utf8");
+      } catch (e) {
+        throw new CliError(`--was ${wasAt} could not be read: ${/** @type {any} */ (e)?.message || e}`, EXIT.usage);
+      }
     /** @type {any} */
-    const done = await client.put(`/skills/${enc(n)}/file`, { path: file, text });
+    const done = await client.put(`/skills/${enc(n)}/file`, { path: file, text, ...(was === undefined ? {} : { was }) });
     return { lines: [`Wrote ${file} of ${n} (${text.length} characters).`], json: done };
   }
   if (sub === "update") {

@@ -167,8 +167,18 @@ export function openAddSkill(o, io = {}) {
   let tab = o.tab || "link";
   /** The place whose project folders the agents' tab reads too. */
   let place = o.place || "all";
-  /** The folders ticked, by path. @type {Set<string>} */
-  const ticked = new Set();
+  /**
+   * The folders ticked, by path, each with its name and the place it was listed at: one in a project's own folders
+   * rides for that project whichever is chosen when Add is pressed, as one the filter hides stays ticked (the review of
+   * 12-10: ticked in one project's .claude/skills and sent with the project chosen after it, it went in as a plain
+   * folder). @type {Map<string, { name: string, place: string }>}
+   */
+  const ticked = new Map();
+  /** Tick or untick one the agents keep, at the place it is listed at. @param {any} f @param {boolean} on */
+  const tick = (f, on) => {
+    if (on) ticked.set(f.path, { name: f.name, place });
+    else ticked.delete(f.path);
+  };
   /** The agents whose skills past FOLD_AGENT are shown. @type {Set<string>} */
   const unfolded = new Set();
   let filter = "";
@@ -261,7 +271,7 @@ export function openAddSkill(o, io = {}) {
     const can = free(f);
     return m("div", { class: `skl-row is-found${can ? "" : " is-off"}`, "data-name": f.name },
       can
-        ? m("input", { type: "checkbox", class: "mrow-tick", "aria-label": `Add ${f.name}`, ...(ticked.has(f.path) ? { checked: "" } : {}), onchange: (/** @type {any} */ e) => { if (e.target.checked) ticked.add(f.path); else ticked.delete(f.path); paint(); } })
+        ? m("input", { type: "checkbox", class: "mrow-tick", "aria-label": `Add ${f.name}`, ...(ticked.has(f.path) ? { checked: "" } : {}), onchange: (/** @type {any} */ e) => { tick(f, !!e.target.checked); paint(); } })
         : m("span", { class: "mcps-imp-gap", "aria-hidden": "true" }),
       m("div", { class: "skl-main" },
         m("div", { class: "skl-row-name" }, m("span", { class: "skl-part-name" }, f.name)),
@@ -298,7 +308,7 @@ export function openAddSkill(o, io = {}) {
           m("span", { class: "skl-cap" }, `${a.skills.length} · ${(a.where || []).join(" · ")}`),
           m("span", { class: "lib-gap" }),
           open.length > 1 ? btn(m, all ? "Untick all" : "Tick all", "ghost", () => {
-            for (const f of open) if (all) ticked.delete(f.path); else ticked.add(f.path);
+            for (const f of open) tick(f, !all);
             drawAgents();
             paint();
           }) : null),
@@ -363,10 +373,24 @@ export function openAddSkill(o, io = {}) {
       added.push(...(r.added || []).map((/** @type {any} */ s) => s.name));
       skipped.push(...(r.skipped || []).map((/** @type {any} */ s) => `${s.name || s.path}: ${s.why}`));
     };
+    /** The ticks by the place each was listed at. @type {Map<string, { paths: string[], names: string[] }>} */
+    const byPlace = new Map();
+    for (const [path, t] of ticked) {
+      const g = byPlace.get(t.place) || { paths: [], names: [] };
+      g.paths.push(path);
+      g.names.push(t.name);
+      byPlace.set(t.place, g);
+    }
+    /** What the write under way adds, as a refusal names it. */
+    let doing = "";
     try {
       // The place rides for where a folder came from (a project's own .claude/skills is Claude Code's); `on: false`
       // turns nothing on there.
-      if (ticked.size) take(await call("/skills", { method: "POST", body: { paths: [...ticked], place, on: false } }));
+      for (const [at, g] of byPlace) {
+        doing = g.names.join(", ");
+        take(await call("/skills", { method: "POST", body: { paths: g.paths, place: at, on: false } }));
+      }
+      doing = typed;
       if (typed) take(await call("/skills", { method: "POST", body: isGit(typed) ? { git: typed } : { paths: [typed], place, on: false } }));
     } catch (e) {
       if (!added.length) {
@@ -375,8 +399,8 @@ export function openAddSkill(o, io = {}) {
         paint();
         return;
       }
-      // The ticked ones went in before the address failed: the dialog closes on them, and the toast says what did not.
-      skipped.push(`${typed}: ${errText(e)}`);
+      // Some went in before a later write failed: the dialog closes on them, and the toast says what did not.
+      skipped.push(`${doing}: ${errText(e)}`);
     }
     d.close();
     // One toast: the harness keeps one at a time, so a second would take the first's place.

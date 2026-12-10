@@ -13,6 +13,8 @@ import { LIBRARY_PAGES, parseRoute, routeFor } from "../src/ui/harness/lib/route
 import { changeWords } from "../src/ui/harness/lib/show-for.js";
 import { leaveHeld, mayLeave } from "../src/ui/harness/lib/leave-guard.js";
 import { fakeDrawIn, fakeH, recordingPopover, textOf, buttonsOf } from "./helpers/fake-dom.js";
+import { stubDocument } from "./helpers/dom-stub.js";
+import { takeJump } from "../src/ui/harness/settings/search.js";
 
 const flush = async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r)); };
 const button = (/** @type {any} */ el, /** @type {string} */ words) => {
@@ -147,6 +149,8 @@ describe("the words (pure)", () => {
     assert.equal(sourceLine({ kind: "linked", from: "folder", path: "D:/notes" }).note, "Filament reads it there, so your edits show");
     assert.equal(sourceLine({ kind: "shipped", from: "filament", path: "x" }).words, "Comes with Filament");
     assert.deepEqual([webOf("git@github.com:o/r.git"), webOf("ssh://git@host.example/o/r"), webOf("https://gitlab.com/o/r/"), webOf("C:/skills")], ["https://github.com/o/r", "https://host.example/o/r", "https://gitlab.com/o/r", ""]);
+    // (fails before: yes — the review of 12-10: a token typed into the address stood in the link and its words)
+    assert.deepEqual([webOf("https://ghp_secret@github.com/o/r.git"), webOf("https://user:pw@gitlab.com/o/r")], ["https://github.com/o/r", "https://gitlab.com/o/r"]);
     assert.equal(readOnlyWords(git, "SKILL.md"), "Read-only: Filament's copy of the git repository. Change it there, then Update.");
     assert.equal(readOnlyWords({ kind: "linked", from: "codex", fromWords: "Codex" }, "SKILL.md"), "Read-only: it lives in Codex's folder. Change it there; this page shows your edits.");
     assert.equal(readOnlyWords({ kind: "shipped", from: "filament" }, "SKILL.md"), "Read-only: it comes with Filament, and updates with it.");
@@ -189,6 +193,36 @@ describe("the list", () => {
     assert.deepEqual(p.calls.find((c) => c.method === "POST"), { path: "/skills/unity-cli/on", method: "POST", body: { place: "all", on: false } });
     assert.deepEqual(p.toasts.at(-1), ["$unity-cli is on only when tagged in All chats, from each chat's next message.", undefined]);
     assert.ok(p.calls.filter((c) => c.path.startsWith("/skills?")).length >= 2, "the list read again after the write");
+  });
+
+  // (fails before: yes — the review of 12-10: the list read after each switch drew whichever answer came last, the
+  // first switch's over the second's)
+  test("switched twice quickly, the list read after the first answering last draws nothing: the second's stands", async () => {
+    /** @type {(v: any) => void} */
+    let landFirst = () => {};
+    let lists = 0;
+    const p = pageWith({
+      reply: (path) => {
+        if (path === "/skills/unity-cli/where") return { places: [{ place: "all", label: "all chats", kind: "all" }], at: { all: { on: true, set: true, from: null } }, chats: { on: 0, off: 0 } };
+        if (!path.startsWith("/skills?")) return undefined;
+        lists++;
+        if (lists === 2) return new Promise((r) => { landFirst = r; });
+        return lists === 3 ? listOf({ skills: [skill({ description: "As the second switch left it" })] }) : undefined;
+      },
+    });
+    renderSkills(p.body, { onToast: p.onToast, acts: p.acts }, p.io);
+    await flush();
+    keyed(keyed(p.body, "skill:unity-cli"), "where:skill:unity-cli").dispatch("click");
+    await flush();
+    labelled(p.pops[0].body, "$unity-cli in All chats")[0].dispatch("click");
+    await flush();
+    labelled(p.pops[0].body, "$unity-cli in All chats")[0].dispatch("click");
+    await flush();
+    assert.equal(lists, 3);
+    assert.match(textOf(keyed(p.body, "skill:unity-cli")), /As the second switch left it/);
+    landFirst(listOf({ skills: [skill({ description: "As the first switch left it" })] }));
+    await flush();
+    assert.match(textOf(keyed(p.body, "skill:unity-cli")), /As the second switch left it/);
   });
 
   test("a project shown: Set for it on a skill it says itself, the strip says what changed, a plugin's skills and commands with their words, its Where button; over the most, said", async () => {
@@ -235,6 +269,29 @@ describe("the list", () => {
     button(p.body, "Show as a list").dispatch("click");
     labelled(p.body, "More for filament-guide")[0].dispatch("click");
     assert.deepEqual(p.menus.at(-1).items.map((/** @type {any} */ i) => i.label || i.type), ["Copy $filament-guide", "Open"]);
+  });
+
+  // (fails before: yes — the review of 12-10: ⋯'s Update from git said nothing while it fetched, and pressed again
+  // fetched again over it)
+  test("⋯'s Update from git, under way: it says so and takes no second press", async () => {
+    let land = () => {};
+    const p = pageWith({ reply: (path) => (path.startsWith("/skills?") ? listOf({ skills: [skill({ kind: "git", from: "git", name: "pack", url: "https://github.com/o/pack.git" })] }) : path === "/skills/pack/update" ? new Promise((r) => { land = () => r({ changed: false, added: [] }); }) : undefined) });
+    renderSkills(p.body, { onToast: p.onToast }, p.io);
+    await flush();
+    labelled(p.body, "More for pack")[0].dispatch("click");
+    p.menus.at(-1).items.find((/** @type {any} */ i) => i.label === "Update from git").onClick();
+    await flush();
+    labelled(p.body, "More for pack")[0].dispatch("click");
+    const busy = p.menus.at(-1).items.find((/** @type {any} */ i) => i.icon === "refreshCw");
+    assert.deepEqual([busy.label, busy.disabled], ["Updating…", true]);
+    busy.onClick();
+    await flush();
+    assert.equal(p.calls.filter((c) => c.path === "/skills/pack/update").length, 1);
+    land();
+    await flush();
+    labelled(p.body, "More for pack")[0].dispatch("click");
+    assert.deepEqual(p.menus.at(-1).items.find((/** @type {any} */ i) => i.icon === "refreshCw").label, "Update from git");
+    assert.deepEqual(p.toasts.at(-1), ["pack was up to date already.", undefined]);
   });
 
   // (fails before: yes — the owner's of 12-10: $filament_regression stood before $filament-agents, `_` sorting before
@@ -390,7 +447,8 @@ describe("a skill's page", () => {
     area.value = "---\nname: game-rules\n---\nPlay fairer.";
     button(p.body, "Save").dispatch("click");
     await flush();
-    assert.deepEqual(p.calls.find((c) => c.method === "PUT"), { path: "/skills/game-rules/file", method: "PUT", body: { path: "SKILL.md", text: "---\nname: game-rules\n---\nPlay fairer." } });
+    // (changed with the review of 12-10: the write says what it started from, so a SKILL.md changed since is not written over)
+    assert.deepEqual(p.calls.find((c) => c.method === "PUT"), { path: "/skills/game-rules/file", method: "PUT", body: { path: "SKILL.md", text: "---\nname: game-rules\n---\nPlay fairer.", was: page.text } });
     assert.deepEqual(p.toasts.at(-1), ["game-rules's SKILL.md is saved. Chats where it's on get it from their next message.", undefined]);
   });
 
@@ -569,6 +627,169 @@ describe("a skill's page", () => {
     button(p.acts, "Update from git").dispatch("click");
     await flush();
     assert.deepEqual(p.toasts.at(-1), ["pr-review is up to date: 3f9c2e1 → a71b0d4. New in it: test-plan.", undefined]);
+  });
+
+  // (fails before: yes — the review of 12-10: Update from git said nothing while it fetched, and a second press fetched
+  // again over the first)
+  test("Update from git says it updates while it does, and takes no second press", async () => {
+    const page = { ...skill({ name: "pr-review", kind: "git", from: "git", url: "https://github.com/ana-ruiz/agent-skills.git", sha: "a71b0d4" }), text: "x", files: [{ path: "SKILL.md", dir: false, size: 1 }], places: [], lineTokens: 1 };
+    let land = () => {};
+    let reading = true;
+    const p = pageWith({ reply: (path) => (path === "/skills/pr-review" ? (reading ? page : new Error("the skill can't be read now")) : path === "/skills/pr-review/update" ? new Promise((r) => { land = () => r({ changed: false, before: "a71b0d4", now: "a71b0d4", added: [] }); }) : undefined) });
+    renderSkillPage(p.body, "pr-review", { onToast: p.onToast, acts: p.acts }, p.io);
+    await flush();
+    button(p.acts, "Update from git").dispatch("click");
+    await flush();
+    const busy = button(p.acts, "Updating…");
+    assert.ok("disabled" in busy.attrs);
+    busy.dispatch("click");
+    await flush();
+    assert.equal(p.calls.filter((c) => c.path === "/skills/pr-review/update").length, 1);
+    land();
+    await flush();
+    assert.ok(!("disabled" in button(p.acts, "Update from git").attrs));
+    assert.deepEqual(p.toasts.at(-1), ["pr-review was up to date already.", undefined]);
+    // The page read after it fails: its button stands again all the same.
+    reading = false;
+    button(p.acts, "Update from git").dispatch("click");
+    await flush();
+    land();
+    await flush();
+    assert.ok(!("disabled" in button(p.acts, "Update from git").attrs));
+    assert.deepEqual(p.toasts.at(-1), ["the skill can't be read now", "err"]);
+  });
+
+  // (fails before: yes — the review of 12-10: a tab pressed drew the page anew and the focus fell to its top; the arrow
+  // keys moved nothing, every tab a Tab stop; the Files list's buttons were list items, no buttons to a screen reader)
+  test("a made skill's tabs: one Tab stop, the arrow keys and Home and End move it, the focus kept on the tab shown; Files a list of buttons", async () => {
+    const page = { ...skill({ name: "game-rules", kind: "made", from: "made" }), text: "x", files: [{ path: "a.md", dir: false, size: 3 }, { path: "SKILL.md", dir: false, size: 1 }], places: [], lineTokens: 1, books: [] };
+    const p = pageWith({ reply: (path) => (path === "/skills/game-rules" ? page : path.startsWith("/skills/game-rules/file?") ? { text: "x", size: 1 } : undefined) });
+    renderSkillPage(p.body, "game-rules", { onToast: p.onToast, acts: p.acts }, p.io);
+    await flush();
+    /** @param {any} el @param {string} role @returns {any[]} */
+    const withRole = (el, role) => [...(el?.attrs?.role === role ? [el] : []), ...(el?.kids || []).flatMap((/** @type {any} */ k) => (k && typeof k === "object" ? withRole(k, role) : []))];
+    const tabs = () => withRole(p.body, "tab").map((t) => [textOf(t), t.attrs["aria-selected"], t.attrs.tabindex, !!t.focused]);
+    assert.deepEqual(tabs(), [["Contents", "true", "0", false], ["Books", "false", "-1", false]]);
+    const list = () => withRole(p.body, "tablist")[0];
+    list().dispatch("keydown", { key: "ArrowRight" });
+    assert.deepEqual(tabs(), [["Contents", "false", "-1", false], ["Books", "true", "0", true]]);
+    list().dispatch("keydown", { key: "ArrowRight" });
+    assert.deepEqual(tabs(), [["Contents", "true", "0", true], ["Books", "false", "-1", false]], "wrapping");
+    list().dispatch("keydown", { key: "End" });
+    list().dispatch("keydown", { key: "Home" });
+    assert.equal(tabs()[0][3], true);
+    withRole(p.body, "tab")[1].dispatch("click");
+    assert.deepEqual(tabs()[1], ["Books", "true", "0", true], "pressed: the tab drawn for it has the focus");
+    withRole(p.body, "tab")[0].dispatch("click");
+    const files = withRole(p.body, "list")[0];
+    assert.equal(files.attrs["aria-label"], "Files");
+    const items = withRole(files, "listitem");
+    assert.deepEqual(items.map((i) => [i.kids[0].tag, textOf(i)]), [["button", "a.md"], ["button", "SKILL.md"]]);
+    assert.equal(items[1].kids[0].attrs["aria-current"], "true", "the file shown");
+  });
+
+  // (fails before: yes — the review of 12-10: a file's link to one of its own headings set the window's address to
+  // #skill:…, which the harness read as a route: the Library gave way to a new chat)
+  test("a file's link to one of its headings stays on the page", async () => {
+    const page = { ...skill({ name: "game-rules", kind: "made", from: "made" }), text: "# Rules\n\nSee [scoring](#scoring).\n\n## Scoring\n", files: [{ path: "SKILL.md", dir: false, size: 1 }], places: [], lineTokens: 1, books: [] };
+    const p = pageWith({ reply: (path) => (path === "/skills/game-rules" ? page : undefined) });
+    renderSkillPage(p.body, "game-rules", { onToast: p.onToast, acts: p.acts }, p.io);
+    await flush();
+    const viewer = p.body.querySelector("skl-view");
+    assert.match(viewer.querySelector("skl-md").attrs.html, /<a href="#skill:scoring" data-doc-link="skill-scoring">scoring<\/a>/);
+    let kept = 0;
+    viewer.dispatch("click", { target: { closest: () => ({ getAttribute: () => "skill-scoring" }) }, preventDefault: () => { kept++; } });
+    assert.equal(kept, 1);
+    assert.deepEqual(p.went, []);
+  });
+
+  // (fails before: yes — the review of 12-10: Save wrote over a SKILL.md a crafter chat had written since Edit, unasked)
+  test("Save over a SKILL.md changed since Edit: said, then saved over it, or what was written let go and the file read again", async () => {
+    let text = "---\nname: game-rules\n---\nRules.";
+    const page = () => ({ ...skill({ name: "game-rules", kind: "made", from: "made" }), text, files: [{ path: "SKILL.md", dir: false, size: 1 }], places: [], lineTokens: 1, books: [] });
+    const p = pageWith({
+      reply: (path, method, body) => {
+        if (path === "/skills/game-rules") return page();
+        if (method !== "PUT") return undefined;
+        if (body.was !== undefined && body.was !== text) return Object.assign(new Error("SKILL.md changed since it was read: read it again before writing over it."), { body: { changed: true } });
+        text = body.text;
+        return { ok: true };
+      },
+    });
+    renderSkillPage(p.body, "game-rules", { onToast: p.onToast, acts: p.acts }, p.io);
+    await flush();
+    const write = async (/** @type {string} */ words) => {
+      button(p.body, "Edit").dispatch("click");
+      labelled(p.body, "game-rules's SKILL.md")[0].value = words;
+      text = `${text}\nThe crafter's line.`;
+      button(p.body, "Save").dispatch("click");
+      await flush();
+    };
+    await write("Mine.");
+    assert.match(textOf(p.body), /SKILL\.md changed since you pressed Edit: a crafter chat or another window wrote it\./);
+    assert.equal(text, "---\nname: game-rules\n---\nRules.\nThe crafter's line.", "not written over");
+    assert.ok(leaveHeld(), "what was written is still held");
+    button(p.body, "Save over it").dispatch("click");
+    await flush();
+    assert.deepEqual([text, p.calls.filter((c) => c.method === "PUT").at(-1)?.body], ["Mine.", { path: "SKILL.md", text: "Mine." }]);
+    assert.equal(leaveHeld(), false);
+    await write("Mine again.");
+    button(p.body, "Discard mine and read it again").dispatch("click");
+    await flush();
+    assert.equal(text, "Mine.\nThe crafter's line.");
+    assert.equal(labelled(p.body, "game-rules's SKILL.md").length, 0, "no longer edited");
+    assert.equal(leaveHeld(), false);
+    assert.equal(p.calls.filter((c) => c.method === "PUT").length, 3);
+  });
+
+  // (fails before: yes — the review of 12-10: Remove, and Back to Skills on a page that could not be read, went to All
+  // chats whichever place the list showed; the title's Back to Skills went to it)
+  test("Remove, and Back to Skills on a page that could not be read, go back the way the Library gives: to the place the list showed", async () => {
+    const page = { ...skill({ name: "game-rules", kind: "made", from: "made" }), text: "x", files: [{ path: "SKILL.md", dir: false, size: 1 }], places: [], lineTokens: 1, books: [] };
+    const p = pageWith({ reply: (path, method) => (path === "/skills/game-rules" ? page : method === "DELETE" ? { ok: true } : undefined) });
+    let backs = 0;
+    renderSkillPage(p.body, "game-rules", { onToast: p.onToast, acts: p.acts, back: () => { backs++; } }, p.io);
+    await flush();
+    buttonsOf(p.acts).find((b) => b.attrs["aria-label"] === "More for game-rules").dispatch("click");
+    p.menus.at(-1).items.find((/** @type {any} */ i) => i.label === "Remove from Filament…").onClick();
+    await flush();
+    assert.deepEqual([backs, p.went], [1, []]);
+    // The Library's: the list showed Unity Game, and a skill's page there could not be read.
+    const list = pageWith();
+    renderSkills(list.body, { onToast: list.onToast, acts: list.acts }, list.io);
+    await flush();
+    button(list.body, "All chats").dispatch("click");
+    await flush();
+    list.menus.at(-1).items.find((/** @type {any} */ i) => i.label === "Unity Game").onClick();
+    await flush();
+    assert.equal(skillsPlace(), "project:p1");
+    const doc = stubDocument();
+    const g = /** @type {any} */ (globalThis);
+    const had = { fetch: g.fetch, location: g.location };
+    g.fetch = async () => ({ ok: false, status: 404, json: async () => ({ error: "There is no skill named gone in your skills." }) });
+    g.location = { hash: "#/library/skills/gone", protocol: "http:", hostname: "127.0.0.1", port: "1" };
+    try {
+      const { renderLibrary } = await import("../src/ui/harness/library/page.js");
+      const host = /** @type {any} */ (document.createElement("div"));
+      document.body.append(host);
+      renderLibrary(host, /** @type {any} */ (parseRoute("#/library/skills/gone")), { onClose() {}, onToast() {} });
+      await flush();
+      /** @param {any} el @returns {any[]} */
+      const buttons = (el) => [...(el.tagName === "BUTTON" ? [el] : []), ...[...(el.children || [])].flatMap(buttons)];
+      const failed = buttons(host).filter((b) => b.textContent === "Back to Skills");
+      assert.equal(failed.length, 2, "the title's, and the failed page's");
+      failed[1].dispatch("click");
+      assert.equal(g.location.hash, "#/library/skills");
+      assert.deepEqual(takeJump((s) => s === "skills"), { section: "skills", start: "project:p1" });
+    } finally {
+      Object.assign(g, had);
+      doc.restore();
+      // The list shows All chats again, for the tests after.
+      button(list.body, "Unity Game").dispatch("click");
+      await flush();
+      list.menus.at(-1).items.find((/** @type {any} */ i) => i.label === "All chats").onClick();
+      await flush();
+    }
   });
 
   // (fails before: yes — the plan's bug list: Craft it in a chat… took the folder, the model and the chat of whichever

@@ -95,16 +95,3 @@ export function copyButtons(root) {
     pre.append(b);
   }
 }
-
-/**
- * A link to one of the page's headings (`[the risks](#risks)`) goes to it, by its id.
- * @param {Element} root @param {(id: string) => void} go
- */
-export function headingLinks(root, go) {
-  root.addEventListener("click", (e) => {
-    const a = /** @type {Element | null} */ (e.target instanceof Element ? e.target.closest("a[data-doc-link]") : null);
-    if (!a) return;
-    e.preventDefault();
-    go(a.getAttribute("data-doc-link") || "");
-  });
-}

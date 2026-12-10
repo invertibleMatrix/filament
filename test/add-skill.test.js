@@ -184,6 +184,40 @@ describe("the dialog", () => {
     assert.deepEqual(v.calls.filter((c) => c.method === "POST").at(-1)?.body, { paths: ["C:/a/ui"], place: "project:p1", on: false });
   });
 
+  // (fails before: yes — the review of 12-10: one ticked in a project's own folders, then another place chosen, went
+  // with that place, and Filament took it for a plain folder; a later write refused was named as the address typed)
+  test("ticked in a project's own folders, then another place chosen: each goes with the place it was listed at; one refused is named", async () => {
+    const game = kept("game-tools", { path: "C:/p/game/.claude/skills/game-tools" });
+    const v = open({
+      tab: "agents",
+      reply: (path, method, body) => {
+        if (path === "/skills-found?place=project%3Ap1") return { agents: [{ ...FOUND.agents[0], skills: [...FOUND.agents[0].skills, game] }, FOUND.agents[1]] };
+        if (path === "/skills" && method === "POST") return body.place === "all" ? new Error("its folder is gone") : { ok: true, added: [{ name: "game-tools" }], skipped: [] };
+        return undefined;
+      },
+    });
+    await flush();
+    button(v.d.body, "Choose a project ▾").dispatch("click");
+    await flush();
+    v.menus.at(-1).items[1].onClick();
+    await flush();
+    labelled(v.d.body, "Add game-tools")[0].dispatch("change", { target: { checked: true } });
+    button(v.d.body, "Unity Game ▾").dispatch("click");
+    await flush();
+    v.menus.at(-1).items[0].onClick();
+    await flush();
+    assert.equal(labelled(v.d.body, "Add game-tools").length, 0, "not listed here");
+    labelled(v.d.body, "Add ui")[0].dispatch("change", { target: { checked: true } });
+    assert.match(textOf(v.d.body), /2 ticked to add/);
+    button(v.d.body, "Add 2").dispatch("click");
+    await flush();
+    assert.deepEqual(v.calls.filter((c) => c.method === "POST" && c.path === "/skills").map((c) => c.body), [
+      { paths: ["C:/p/game/.claude/skills/game-tools"], place: "project:p1", on: false },
+      { paths: ["C:/a/ui"], place: "all", on: false },
+    ]);
+    assert.deepEqual(v.toasts, [["game-tools is added: tag it as $game-tools when you need it. Not added: ui: its folder is gone", undefined]]);
+  });
+
   test("Write a new one: the hint follows the name typed; Make skill makes it on nowhere, and its page opens", async () => {
     const v = open({ tab: "new" });
     await flush();

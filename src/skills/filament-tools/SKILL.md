@@ -149,7 +149,9 @@ library connectors` and `filament library plugins`: the skill **filament-connect
   **Choose a project**), and **Write a new one** (a name and what it is for; **Make skill** opens its page). What it
   adds is on nowhere: it works when tagged.
 - A skill's page: its tag with **Copy**; where it came from; **Where it's always on**, every place's switch with
-  **Reset**; its files beside the one shown. One made in Filament is written there, an edit never dropped unasked.
+  **Reset**; its files beside the one shown. One made in Filament is written there, an edit never dropped unasked;
+  a SKILL.md written meanwhile (a crafter chat, another window) is never saved over unasked: **Save over it**, or
+  **Discard mine and read it again**.
 - Filament ships its own, on nowhere but **filament-skill** (on everywhere unless turned off): it lists the others.
 - **Books**: a skill made in Filament has **Add books…** on its page (PDFs, Markdown, text, or a folder): each book is
   split into parts under `references/` with `references/INDEX.md`, indexed so `{"action":"find","name":…,"words":…}`
@@ -160,7 +162,8 @@ library connectors` and `filament library plugins`: the skill **filament-connect
 - **From a shell**, for the person: `filament library skills` lists the skills and whether each is on at the place
   (`--chat <id>`, `--project <folder>`, else every chat); `show <name>` one. `add --path <folder>`, `--git
   <repository> [--ref <branch>]` or `--make <name> --description <words>` adds one, off as the page adds it (`--on`
-  turns it on where it is added); `filament library skills write <name> < SKILL.md` writes a skill made here; `on`, `off` and `inherit` (back
+  turns it on where it is added); `filament library skills write <name> < SKILL.md` writes a skill made here
+  (`--was <file>`: a copy of the file as you read it; changed since, the write is refused and nothing is written); `on`, `off` and `inherit` (back
   to what the place inherits) at a place; `where <name>`, where it stands at every place and why; `update <name>`;
   `remove <name> --yes`.
 

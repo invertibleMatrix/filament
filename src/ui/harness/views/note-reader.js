@@ -5,7 +5,7 @@
 // scroll. A note or a Markdown file is drawn as a document, its headings an outline down its side that scrolls to
 // each; any other text stands as it is.
 import { h } from "../../lib/dom.js";
-import { mdDoc } from "../../lib/md.js";
+import { headingLinks, mdDoc } from "../../lib/md.js";
 import { sheet as openSheet } from "../lib/ui.js";
 
 /** @typedef {(tag: string, attrs?: Record<string, any>, ...kids: any[]) => any} Mk */
@@ -66,6 +66,8 @@ export function readerBody(mk, text, doc, prefix, go) {
   const all = outlineOf(text, prefix);
   const heads = all.slice(0, OUTLINE_MOST);
   const page = mk("div", { class: "tg-rd-doc skl-md", html: mdDoc(text, prefix) });
+  // Its own links to its headings go there as the outline's buttons do, never to the window's address.
+  headingLinks(page, go);
   if (heads.length < 2) return mk("div", { class: "tg-rd" }, page);
   return mk("div", { class: "tg-rd has-outline" },
     mk("nav", { class: "tg-rd-outline", "aria-label": "Outline" },

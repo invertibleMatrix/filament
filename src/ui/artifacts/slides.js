@@ -8,7 +8,8 @@
 // alone. Inside the harness the deck follows the text being edited beside it, at the slide the caret is in (AFC-115).
 import { setHtml } from "../lib/dom.js";
 import { FILL_MARK, LEAVE_MARK, fullScreen, hear, mark, onTheme, part, still } from "./type-page.js";
-import { copyButtons, drawDiagrams, headingLinks, markdownHtml, markdownOf } from "./markdown-page.js";
+import { copyButtons, drawDiagrams, markdownHtml, markdownOf } from "./markdown-page.js";
+import { headingLinks } from "../lib/md.js";
 import { slideAt, splitSlides } from "./deck.js";
 
 /** A slide's size as it is drawn, before it is scaled to the page. */

@@ -24,7 +24,8 @@ const guard = (fn) =>
     try {
       return await fn(r, a);
     } catch (/** @type {any} */ e) {
-      if (Number.isInteger(e?.status) && e.status >= 400 && e.status < 600 && !r.res.headersSent) return sendJson(r.res, e.status, { error: e.message });
+      // A write refused because the file changed since its writer read it says so (`changed`), apart from other refusals.
+      if (Number.isInteger(e?.status) && e.status >= 400 && e.status < 600 && !r.res.headersSent) return sendJson(r.res, e.status, { error: e.message, ...(e.changed === true ? { changed: true } : {}) });
       throw e;
     }
   });
@@ -253,16 +254,17 @@ export function skillRoutes(a) {
     ],
     // A file of its folder as text; a made skill's written. `from`: the memory whose words Add to a skill… wrote into
     // its SKILL.md, the section and the lines — noted beside the skill, so a crafter chat keeps them, and on the memory's
-    // History.
+    // History. `was`: the text its writer started from, written over only while the file still holds it (409 `changed`).
     ["GET", "/skills/:name/file", guard((r) => sendJson(r.res, 200, skills().readFile(nameOf(r), r.url.searchParams.get("path"))))],
     [
       "PUT",
       "/skills/:name/file",
       guard(async (r) => {
-        const b = await objectBody(r, "{ path, text, from? }");
+        const b = await objectBody(r, "{ path, text, was?, from? }");
         if (typeof b.path !== "string" || typeof b.text !== "string") throw refused(400, "say { path, text }");
+        if (b.was != null && typeof b.was !== "string") throw refused(400, "was is the text the file held as you read it");
         const from = b.from == null ? null : fromOf(b.from);
-        const got = skills().writeFile(nameOf(r), b.path, b.text);
+        const got = skills().writeFile(nameOf(r), b.path, b.text, b.was ?? undefined);
         if (!from) return sendJson(r.res, 200, { ok: true, ...got });
         const s = skills().get(nameOf(r));
         noteFromMemory(skills().madeFolder(s.name), from);

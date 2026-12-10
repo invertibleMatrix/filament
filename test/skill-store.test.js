@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createSkillStore, skillFoldersUnder } from "../src/app/skill-store.js";
+import { createSkillStore, shownAddress, skillFoldersUnder } from "../src/app/skill-store.js";
 
 /** A temporary home with Claude Code's, Codex's and Cursor's skill folders, a data folder and a shipped folder. */
 function world() {
@@ -104,6 +104,29 @@ describe("the skill store (S1-6)", () => {
     w.done();
   });
 
+  // (fails before: yes — the review of 12-10: Save wrote over a SKILL.md a crafter chat had written since the page read it;
+  // and a token typed into a git address stood in every view of the skill)
+  test("a write that says what it started from goes only over that; a git address is shown without a token it carries", () => {
+    const w = world();
+    const s = w.store();
+    s.make({ name: "game-rules", description: "Rules" });
+    const read = s.get("game-rules").text;
+    s.writeFile("game-rules", "SKILL.md", `${read}\nThe crafter's line.`);
+    assert.throws(() => s.writeFile("game-rules", "SKILL.md", `${read}\nMine.`, read), (/** @type {any} */ e) => e.status === 409 && e.changed === true && e.message === "SKILL.md changed since it was read: read it again before writing over it.");
+    assert.match(readFileSync(join(w.root, "data/skills/made/game-rules/SKILL.md"), "utf8"), /The crafter's line\.$/, "not written over");
+    s.writeFile("game-rules", "SKILL.md", `${read}\nMine.`, `${read}\nThe crafter's line.`);
+    s.writeFile("game-rules", "notes.md", "new", "");
+    assert.throws(() => s.writeFile("game-rules", "notes.md", "newer", ""), (/** @type {any} */ e) => e.changed === true, "made meanwhile: none was read");
+    s.writeFile("game-rules", "notes.md", "over it, unasked");
+    assert.equal(readFileSync(join(w.root, "data/skills/made/game-rules/notes.md"), "utf8"), "over it, unasked", "no `was`: written as it is told");
+    assert.deepEqual(
+      ["https://ghp_secret@github.com/o/r.git", "https://user:pw@gitlab.com/o/r", "ssh://git:pw@host/o/r", "ssh://git@host/o/r", "git@github.com:o/r.git", "owner/repo"].map(shownAddress),
+      ["https://github.com/o/r.git", "https://gitlab.com/o/r", "ssh://git@host/o/r", "ssh://git@host/o/r", "git@github.com:o/r.git", "owner/repo"]);
+    writeFileSync(join(w.root, "data/skills/skills.json"), JSON.stringify({ version: 1, skills: [{ name: "pack", kind: "git", from: "git", repo: "pack-abc123", url: "https://ghp_secret@github.com/o/pack.git", ref: "", sha: "a".repeat(40), path: join(w.root, "data/skills/git/pack-abc123/pack"), at: 1 }] }));
+    assert.equal(w.store().list().find((/** @type {any} */ x) => x.name === "pack")?.url, "https://github.com/o/pack.git");
+    w.done();
+  });
+
   // (fails before: yes — the bug hunt of 10-30, ADM-7: the fence was the path's words alone, so a link in a skill's folder
   // had a file read and written wherever the link led; and a write named CON made a file of a name Windows keeps for a
   // device, which its apps neither open nor remove)
@@ -174,6 +197,14 @@ describe("the skill store (S1-6)", () => {
     assert.deepEqual([u.before, u.now, u.changed, u.skills.map((x) => [x.name, x.sha])], ["a".repeat(12), "b".repeat(12), true, [["alpha", "b".repeat(12)], ["beta", "b".repeat(12)], ["gamma", "b".repeat(12)]]]);
     assert.deepEqual(u.added.map((x) => [x.name, x.kind]), [["gamma", "git"]], "the new one, added");
     assert.deepEqual((await s.update("beta")).added, [], "added once");
+    // (fails before: yes — the review of 12-10: two updates of one repository, asked together, ran git in its folder at once)
+    const fetches = () => calls.filter((c) => c[0] === "fetch").length;
+    const was = fetches();
+    const [both, joined] = await Promise.all([s.update("alpha"), s.update("beta")]);
+    assert.equal(fetches(), was + 1, "one fetch: the second joined the first");
+    assert.equal(joined, both);
+    await s.update("beta");
+    assert.equal(fetches(), was + 2, "done, the next runs its own");
     await assert.rejects(s.update("nope"), /no skill named/);
     s.remove("alpha");
     s.remove("gamma");

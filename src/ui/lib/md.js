@@ -281,6 +281,21 @@ export function mdDoc(src, idPrefix = "docs", { held = true } = {}) {
 }
 
 /**
+ * A link to one of an `mdDoc` document's headings (`[the risks](#risks)`, its `data-doc-link`) goes to it by its id:
+ * `go`, else the heading scrolled into view inside `root`. Never the window's address, which the harness reads as a
+ * route (the review of 12-10: a skill's SKILL.md linking to its own heading left the Library for a new chat).
+ * @param {Element} root @param {(id: string) => void} [go]
+ */
+export function headingLinks(root, go = (id) => root.querySelector(`[id="${id.replace(/["\\]/g, "")}"]`)?.scrollIntoView({ block: "start", behavior: "smooth" })) {
+  root.addEventListener("click", (e) => {
+    const a = /** @type {any} */ (e.target)?.closest?.("a[data-doc-link]");
+    if (!a) return;
+    e.preventDefault();
+    go(a.getAttribute("data-doc-link") || "");
+  });
+}
+
+/**
  * Small markdown for chat bubbles: fenced code, paragraphs, bullet lists, inline code/bold.
  * @param {any} s
  */

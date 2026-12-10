@@ -51,6 +51,17 @@ const FROM_WORDS = Object.freeze({ "claude-code": "Claude Code", codex: "Codex",
 
 /** @param {number} status @param {string} message */
 const refused = (status, message) => Object.assign(new Error(message), { status });
+
+/**
+ * A git address as it is shown — on a skill's page, in a list, in the command line's JSON —: one over the web without
+ * the user it names, which may be a token typed into it (`https://<token>@host/…`), another without its password. The
+ * record keeps it whole for its fetches (the review of 12-10: the token stood in the page's link).
+ * @param {string} url
+ */
+export function shownAddress(url) {
+  const u = String(url || "");
+  return /^https?:\/\//i.test(u) ? u.replace(/^(https?:\/\/)[^@/?#]*@/i, "$1") : u.replace(/^([a-z][a-z0-9+.-]*:\/\/[^:@/?#]*):[^@/?#]*@/i, "$1@");
+}
 /** A path as compared: whole, and without case on Windows. @param {string} p */
 const pathKey = (p) => (process.platform === "win32" ? resolve(p).toLowerCase() : resolve(p));
 /** Whether `path` is `folder` or inside it. @param {string} folder @param {string} path */
@@ -327,7 +338,7 @@ export function createSkillStore({ dataDir, shippedDir = null, git = runGit, now
       description: head ? head.description : "",
       there: !!head,
       at: r.at,
-      ...(r.kind === "git" ? { url: r.url || "", ref: r.ref || "", sha: (r.sha || "").slice(0, 12) } : {}),
+      ...(r.kind === "git" ? { url: shownAddress(r.url || ""), ref: r.ref || "", sha: (r.sha || "").slice(0, 12) } : {}),
     };
   };
 
@@ -389,6 +400,31 @@ export function createSkillStore({ dataDir, shippedDir = null, git = runGit, now
   /** A git step's own words where it failed. @param {{ code: number, err: string, out: string, error: string | null }} r */
   const gitWords = (r) => (r.error || r.err.split(/\r?\n/).filter(Boolean).at(-1) || `git ended with ${r.code}`).slice(0, 240);
   const gitEnv = { GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never" };
+  /**
+   * Each repository's update under way, by its folder: one asked meanwhile — another of its skills, its page and its row,
+   * the command line — joins it, as its skills move together, rather than running git in that folder at once (the review
+   * of 12-10: two fetches and resets raced on one clone). @type {Map<string, Promise<any>>}
+   */
+  const updating = new Map();
+  /** A git skill's repository fetched again and its skills moved with it (`update`). @param {any} r  its record */
+  async function fetchAgain(r) {
+    const dir = join(gitRoot, r.repo);
+    // Its branch follows `--end-of-options`: a name the record holds is never read as one of git's options.
+    const f = await git(["fetch", "-q", "--depth", "1", "--end-of-options", "origin", r.ref || "HEAD"], { cwd: dir, env: gitEnv, timeoutMs: GIT_MS });
+    if (f.code !== 0) throw refused(502, `It could not be fetched: ${gitWords(f)}`);
+    const s = await git(["reset", "-q", "--hard", "FETCH_HEAD"], { cwd: dir, env: gitEnv });
+    if (s.code !== 0) throw refused(502, `It could not be updated: ${gitWords(s)}`);
+    const commit = (await git(["rev-parse", "HEAD"], { cwd: dir, env: gitEnv })).out.trim();
+    writeAll(all().map((x) => (x.kind === "git" && x.repo === r.repo ? { ...x, sha: commit } : x)));
+    const fresh = addFolders(skillFoldersUnder(dir, GIT_DEPTH), () => ({ kind: "git", from: "git", repo: r.repo, url: r.url, ref: r.ref, sha: commit }));
+    return {
+      before: (r.sha || "").slice(0, 12),
+      now: commit.slice(0, 12),
+      changed: commit !== r.sha,
+      skills: all().filter((x) => x.repo === r.repo).map(view),
+      added: fresh.added,
+    };
+  }
 
   const api = {
     /** Every skill, yours then Filament's own. */
@@ -500,30 +536,21 @@ export function createSkillStore({ dataDir, shippedDir = null, git = runGit, now
 
     /**
      * A git skill's repository fetched again at its branch's newest commit: every skill of it moves together, and one
-     * new in it is added — on nowhere, as any added skill — rather than left on disk unkept (Hunter's find). → its
-     * commit before and now, the skills it holds, and those it added.
+     * new in it is added — on nowhere, as any added skill — rather than left on disk unkept (Hunter's find). One asked
+     * while its repository updates joins that update (`updating`). → its commit before and now, the skills it holds, and
+     * those it added.
      * @param {string} name
      */
     async update(name) {
       const r = record(name);
       if (!r) throw refused(404, `There is no skill named ${String(name).slice(0, 64)} in your skills.`);
       if (r.kind !== "git" || !r.repo) throw refused(409, `${r.name} is read where it stands: it is up to date already.`);
-      const dir = join(gitRoot, r.repo);
-      // Its branch follows `--end-of-options`: a name the record holds is never read as one of git's options.
-      const f = await git(["fetch", "-q", "--depth", "1", "--end-of-options", "origin", r.ref || "HEAD"], { cwd: dir, env: gitEnv, timeoutMs: GIT_MS });
-      if (f.code !== 0) throw refused(502, `It could not be fetched: ${gitWords(f)}`);
-      const s = await git(["reset", "-q", "--hard", "FETCH_HEAD"], { cwd: dir, env: gitEnv });
-      if (s.code !== 0) throw refused(502, `It could not be updated: ${gitWords(s)}`);
-      const commit = (await git(["rev-parse", "HEAD"], { cwd: dir, env: gitEnv })).out.trim();
-      writeAll(all().map((x) => (x.kind === "git" && x.repo === r.repo ? { ...x, sha: commit } : x)));
-      const fresh = addFolders(skillFoldersUnder(dir, GIT_DEPTH), () => ({ kind: "git", from: "git", repo: r.repo, url: r.url, ref: r.ref, sha: commit }));
-      return {
-        before: (r.sha || "").slice(0, 12),
-        now: commit.slice(0, 12),
-        changed: commit !== r.sha,
-        skills: all().filter((x) => x.repo === r.repo).map(view),
-        added: fresh.added,
-      };
+      const repo = r.repo;
+      const running = updating.get(repo);
+      if (running) return running;
+      const done = fetchAgain(r).finally(() => updating.delete(repo));
+      updating.set(repo, done);
+      return done;
     },
 
     /**
@@ -646,10 +673,12 @@ export function createSkillStore({ dataDir, shippedDir = null, git = runGit, now
      * read, and never under a name Windows keeps for a device. Only a skill made in Filament is written: another app's
      * is its own. Nothing is written into `.library`, Filament's own record of the skill (`inOwnRecord`): what is read
      * from there is trusted as Filament's — a book's folder to remove, the chat that crafts it —, so only the code that
-     * keeps it writes it.
-     * @param {string} name @param {string} path @param {string} text
+     * keeps it writes it. A writer that says what it started from (`was`: the file's text as it read it, "" for none)
+     * writes only over that: one changed since — by a crafter chat, another window — is refused with `changed`, never
+     * written over (the review of 12-10: Save wrote over what the crafter had written meanwhile).
+     * @param {string} name @param {string} path @param {string} text @param {string} [was]
      */
-    writeFile(name, path, text) {
+    writeFile(name, path, text, was) {
       const r = record(name);
       if (!r) one(name); // no skill of that name: a 404 in its words, as its page's
       if (!r || r.kind !== "made") throw refused(409, "Only a skill made in Filament is written here.");
@@ -659,11 +688,19 @@ export function createSkillStore({ dataDir, shippedDir = null, git = runGit, now
       if (inOwnRecord(r.path, abs)) throw refused(400, "only Filament writes a skill's .library folder, its own record of the skill's books: add or take out a book on the skill's page instead");
       const device = deviceIn(relative(r.path, abs));
       if (device) throw refused(400, `${device} is a name Windows keeps for a device: name the file otherwise`);
+      const rel = relative(r.path, abs).split(sep).join("/");
+      if (typeof was === "string") {
+        let now = "";
+        try {
+          now = readFileSync(abs, "utf8");
+        } catch {}
+        if (now !== was) throw Object.assign(refused(409, `${rel} changed since it was read: read it again before writing over it.`), { changed: true });
+      }
       mkdirSync(resolve(abs, ".."), { recursive: true });
       const tmp = `${abs}.${randomBytes(4).toString("hex")}.tmp`;
       writeFileSync(tmp, String(text ?? ""), { flush: true });
       renameSync(tmp, abs);
-      return { path: relative(r.path, abs).split(sep).join("/") };
+      return { path: rel };
     },
 
     /** A made skill's folder, for its library. @param {string} name */

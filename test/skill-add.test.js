@@ -170,6 +170,44 @@ describe("the dialog", () => {
     assert.match(textOf(long.dialogs[0].body), /Its SKILL\.md is longer than the page reads: it is edited in its folder\./);
   });
 
+  // (fails before: yes — the review of 12-10: a SKILL.md written between the read just before the write and the write
+  // itself was written over)
+  test("written between the read and the write: the write says what it started from, is refused, and the dialog shows where the words land now", async () => {
+    let text = GUIDE;
+    const crafter = GUIDE.replace("- Run the full suite.\n", "- Run the full suite.\n- Lint first.\n");
+    let crafted = false;
+    const r = rig({
+      reply: (path, method, body) => {
+        if (path === "/skills/release-checks") return { text, cut: false };
+        if (method !== "PUT") return undefined;
+        // The crafter's write lands first: after the read before the write, before the write.
+        if (!crafted) {
+          crafted = true;
+          text = crafter;
+        }
+        if (body.was !== text) return Object.assign(new Error("SKILL.md changed since it was read: read it again before writing over it."), { body: { changed: true } });
+        text = body.text;
+        return { ok: true };
+      },
+    });
+    openAddToSkill(RULE, { toast: r.toast }, r.io);
+    await flush();
+    const d = r.dialogs[0];
+    const reads = () => r.calls.filter((c) => c.path === "/skills/release-checks").length;
+    const was = reads();
+    button(d.body, "Add to release-checks").attrs.onclick();
+    await flush();
+    assert.deepEqual(r.calls.filter((c) => c.method === "PUT").map((c) => c.body.was), [GUIDE]);
+    assert.equal(text, crafter, "not written over");
+    assert.equal(reads(), was + 2, "read again once refused");
+    assert.match(textOf(d.body), /Its SKILL\.md changed while this was open: this is where the words land now\./);
+    assert.equal(d.closed, false);
+    button(d.body, "Add to release-checks").attrs.onclick();
+    await flush();
+    assert.ok(text.includes("- Lint first.\n- Never push on Friday.\n- Tag only from main.\n"));
+    assert.ok(d.closed);
+  });
+
   test("no skill made here yet: said, and New skill… makes one, picked here once it is", async () => {
     /** @type {any[]} */
     let skills = [{ name: "pdf", kind: "linked", places: [] }];

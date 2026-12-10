@@ -220,29 +220,41 @@ export function openAddToSkill(claim, cb, io = {}) {
       addBtn.toggleAttribute("disabled", cut || !words.trim() || got.already);
     }
 
-    async function add() {
-      addBtn.setAttribute("disabled", "");
-      error.replaceChildren("");
-      // Read again just before the write: changed while the dialog was open, it is shown again first, never written over.
+    /**
+     * Its SKILL.md read again: changed since the preview was drawn, it is shown again first, never written over. → whether
+     * it stands as it was read; a read that failed says why.
+     */
+    async function standsAsRead() {
       let now = base;
       try {
         now = String((await call(`/skills/${encodeURIComponent(picked)}`))?.text || "");
       } catch (e) {
         error.replaceChildren(errText(e));
         paintPreview();
-        return;
+        return false;
       }
-      if (now !== base) {
-        base = now;
-        moved = "Its SKILL.md changed while this was open: this is where the words land now.";
-        return paint();
-      }
+      if (now === base) return true;
+      base = now;
+      moved = "Its SKILL.md changed while this was open: this is where the words land now.";
+      paint();
+      return false;
+    }
+
+    async function add() {
+      addBtn.setAttribute("disabled", "");
+      error.replaceChildren("");
+      // Read again just before the write.
+      if (!(await standsAsRead())) return;
       const lines = linesFor(claim.kind, words);
       const got = withLines(base, section, lines);
       try {
         // `from`: the memory and the lines, noted beside the skill — Write it again keeps them — and on its History.
-        await call(`/skills/${encodeURIComponent(picked)}/file`, { method: "PUT", body: { path: "SKILL.md", text: got.text, from: { memory: claim.id, section, lines } } });
+        // `was`: written only over what was read just now: one written in between is refused (the review of 12-10), and
+        // read again as above.
+        await call(`/skills/${encodeURIComponent(picked)}/file`, { method: "PUT", body: { path: "SKILL.md", text: got.text, was: base, from: { memory: claim.id, section, lines } } });
       } catch (e) {
+        // Changed and back again meanwhile: Add stands to be pressed again.
+        if (/** @type {any} */ (e)?.body?.changed === true) return void ((await standsAsRead()) && paintPreview());
         error.replaceChildren(errText(e));
         paintPreview();
         return;

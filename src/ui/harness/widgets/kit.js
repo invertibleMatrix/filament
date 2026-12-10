@@ -385,6 +385,28 @@ export function segStep(options, current, step) {
 }
 
 /**
+ * A tablist's keys, as the ARIA tabs pattern has them (views/tabs.js's): Left and Right go to the tab before or after
+ * the one shown, wrapping, Home and End to the first and the last; `go` shows it and puts the focus on it. Its tabs
+ * hold one Tab stop between them, the one shown's (`tabindex` 0, the others -1).
+ * @param {() => readonly { id: string }[]} tabs  in their order @param {() => string} value  the tab shown
+ * @param {(id: string) => void} go
+ * @returns {(e: KeyboardEvent) => void}  the tablist's keydown
+ */
+export function tablistKeys(tabs, value, go) {
+  return (e) => {
+    const all = tabs();
+    if (!all.length) return;
+    const next = e.key === "ArrowRight" || e.key === "ArrowLeft" ? segStep(all, value(), e.key === "ArrowRight" ? 1 : -1)
+      : e.key === "Home" ? all[0].id
+        : e.key === "End" ? all[all.length - 1].id
+          : "";
+    if (!next) return;
+    e.preventDefault();
+    go(next);
+  };
+}
+
+/**
  * A segmented control: a radiogroup of buttons, the thumb on the chosen one; the arrow keys move the choice (and the
  * focus with it). `paint` restyles it without rebuilding under the cursor.
  * @param {Mk} mk

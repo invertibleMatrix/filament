@@ -9,7 +9,7 @@
 // from git fetches a git one again; ⋯ copies its tag or removes it. Built with an injected `h`, `api`, menu, dialogs and
 // model picker, so it runs on the fake DOM.
 import { h } from "../../lib/dom.js";
-import { mdDoc } from "../../lib/md.js";
+import { headingLinks, mdDoc } from "../../lib/md.js";
 import { api } from "../lib/api.js";
 import { copyText } from "../lib/clipboard.js";
 import { ICONS } from "../lib/icons.js";
@@ -21,6 +21,10 @@ import { lastModel, newChatModelPref, state } from "../state.js";
 import { routeFor } from "../lib/router.js";
 import { holdLeave } from "../lib/leave-guard.js";
 import { appOf, glyphOf, removeWords, skillsPlace, updatedWords } from "./skills.js";
+import { tablistKeys } from "../widgets/kit.js";
+
+/** A made skill's tabs, in their order. */
+const PAGE_TABS = Object.freeze([{ id: "files" }, { id: "books" }]);
 
 /** A folder of a skill's with more files than this is folded in its Files list until opened. */
 export const FOLD_FROM = 8;
@@ -120,12 +124,12 @@ export function filesShown(files, open) {
 }
 
 /**
- * A git address as a web page's, where it has one: an https address without its `.git`, an ssh one's host and path
- * over https; "" for any other. @param {string} url
+ * A git address as a web page's, where it has one: an https address without its `.git` and any user it names (a token,
+ * the review of 12-10), an ssh one's host and path over https; "" for any other. @param {string} url
  */
 export function webOf(url) {
   const u = String(url || "").trim().replace(/\.git\/?$/i, "").replace(/\/$/, "");
-  if (/^https?:\/\//i.test(u)) return u;
+  if (/^https?:\/\//i.test(u)) return u.replace(/^(https?:\/\/)[^@/?#]*@/i, "$1");
   const ssh = /^(?:ssh:\/\/)?(?:[^@/\s]+@)?([^:/\s]+)[:/](.+)$/.exec(u);
   return ssh && /^(ssh:\/\/|[^@/\s]+@)/.test(u) ? `https://${ssh[1]}/${ssh[2]}` : "";
 }
@@ -189,9 +193,11 @@ const btn = (/** @type {typeof h} */ m, /** @type {string | Node} */ label, /** 
  * @param {HTMLElement} body
  * @param {string} name
  * @param {{ onToast?: (msg: string, kind?: string) => void, head?: (title: string, line: string, o?: { glyph?: any, after?: any }) => void,
- *   acts?: HTMLElement | null, onCrafter?: (chat: CrafterChat, cwd: string) => void }} [cb]
+ *   acts?: HTMLElement | null, onCrafter?: (chat: CrafterChat, cwd: string) => void, back?: () => void }} [cb]
  *   `head`: the title row's title and line, with a glyph before the title and what stands after it; `acts`: the title
- *   row's acts; `onCrafter`: a crafter chat to go to, in `cwd` where it was made just now (without it, no Craft)
+ *   row's acts; `onCrafter`: a crafter chat to go to, in `cwd` where it was made just now (without it, no Craft);
+ *   `back`: back to Skills, on the place the list showed (the Library's Back to Skills), where Remove and a page that
+ *   could not be read go too
  * @param {SkillPageIo} [io]
  */
 export function renderSkillPage(body, name, cb = {}, io = {}) {
@@ -203,8 +209,12 @@ export function renderSkillPage(body, name, cb = {}, io = {}) {
   const copy = io.copy || copyText;
   const go = io.go || ((/** @type {string} */ hash) => { location.hash = hash; });
   const toast = (/** @type {string} */ msg, /** @type {string} */ kind = "") => cb.onToast?.(msg, kind || undefined);
+  // (the review of 12-10: Remove and the failure's Back went to All chats, whichever place the list showed)
+  const back = cb.back || (() => go(routeFor("library", { page: "skills" })));
   /** @type {any} */
   let s = null;
+  /** Update from git under way: its button says so, and takes no second press. */
+  let updating = false;
   let shown = "SKILL.md";
   /** A made skill's tab shown: its contents, or its books. @type {"files" | "books"} */
   let tab = "files";
@@ -224,7 +234,11 @@ export function renderSkillPage(body, name, cb = {}, io = {}) {
   let where = null;
   const cost = m("span", { class: "skl-where-cost" });
   const viewer = m("div", { class: "skl-view" });
-  const fileList = m("div", { class: "skl-files", role: "list", "aria-label": "Files" });
+  // A file's link to one of its own headings scrolls to it there, whichever file the viewer shows.
+  headingLinks(viewer);
+  const fileList = m("div", { class: "skl-files" });
+  /** A made skill's tabs as drawn last, by their ids: the one shown takes the focus once drawn again (`showTab`). @type {Map<string, any>} */
+  const tabEls = new Map();
   body.replaceChildren(m("p", { class: "mcps-quiet" }, "Reading the skill…"));
   void load();
 
@@ -236,7 +250,7 @@ export function renderSkillPage(body, name, cb = {}, io = {}) {
       // being written with it, and says why (the review of 12-10: the failure's page took the editor's place, its words
       // lost and its hold left asking where nothing showed the question).
       if (s) return void toast(errText(e), "err");
-      body.replaceChildren(m("p", { class: "mcps-failed" }, errText(e)), btn(m, "Back to Skills", "outline", () => go(routeFor("library", { page: "skills" }))));
+      body.replaceChildren(m("p", { class: "mcps-failed" }, errText(e)), btn(m, "Back to Skills", "outline", back));
       return;
     }
     const tag = `$${s.name}`;
@@ -274,15 +288,19 @@ export function renderSkillPage(body, name, cb = {}, io = {}) {
           ? btn(m, "Open its crafter chat", "outline", () => void openCrafter(), { html: ICONS.sparkles, title: `${s.crafter.title}: the chat that crafts this skill` })
           : btn(m, "Craft in a chat…", "outline", () => void openCraft(), { html: ICONS.sparkles, title: "A chat of its own where an agent crafts this skill with you, from its books, your notes and the web" })
         : null,
-      s.kind === "git" ? btn(m, "Update from git", "outline", () => void update(), { html: ICONS.refreshCw }) : null,
+      s.kind === "git" ? btn(m, updating ? "Updating…" : "Update from git", "outline", () => void update(), { html: ICONS.refreshCw, disabled: updating }) : null,
       more);
   }
 
   function paint() {
     const src = sourceLine(s);
     const books = /** @type {any[]} */ (s.books || []);
-    const tabBtn = (/** @type {"files" | "books"} */ id, /** @type {string} */ label, /** @type {number} */ n = 0) =>
-      m("button", { class: `lib-tab${tab === id ? " on" : ""}`, type: "button", role: "tab", "aria-selected": tab === id ? "true" : "false", onclick: () => { tab = id; paint(); } }, label, n ? m("span", { class: "lib-tab-n" }, String(n)) : null);
+    tabEls.clear();
+    const tabBtn = (/** @type {"files" | "books"} */ id, /** @type {string} */ label, /** @type {number} */ n = 0) => {
+      const b = m("button", { class: `lib-tab${tab === id ? " on" : ""}`, type: "button", role: "tab", "aria-selected": tab === id ? "true" : "false", tabindex: tab === id ? "0" : "-1", onclick: () => showTab(id) }, label, n ? m("span", { class: "lib-tab-n" }, String(n)) : null);
+      tabEls.set(id, b);
+      return b;
+    };
     paintFiles();
     fill(body,
       m("div", { class: "skl-pmeta" },
@@ -295,20 +313,37 @@ export function renderSkillPage(body, name, cb = {}, io = {}) {
         src.note ? m("span", { class: "skl-pmeta-note" }, src.note) : null),
       s.there ? null : m("p", { class: "mcps-failed" }, `Its folder is gone (${s.path}): no chat gets it until it is back.`),
       where?.el,
-      s.kind === "made" ? m("div", { class: "lib-tabs", role: "tablist", "aria-label": `${s.name}'s parts` }, tabBtn("files", "Contents"), tabBtn("books", "Books", books.length)) : null,
-      s.kind === "made" && tab === "books" ? booksEl() : m("div", { class: "skl-panes" }, fileList, viewer));
+      s.kind === "made"
+        ? m("div", { class: "lib-tabs", role: "tablist", "aria-label": `${s.name}'s parts`, onkeydown: tablistKeys(() => PAGE_TABS, () => tab, (id) => showTab(/** @type {"files" | "books"} */ (id))) },
+          tabBtn("files", "Contents"), tabBtn("books", "Books", books.length))
+        : null,
+      s.kind === "made" && tab === "books" ? booksEl() : m("div", { class: "skl-panes", ...(s.kind === "made" ? { role: "tabpanel", "aria-label": "Contents" } : {}) }, fileList, viewer));
   }
 
-  /** The Files list: a folder of many files folded into one row until it is opened. */
+  /**
+   * A made skill's tab shown: the page is drawn anew under it, and the focus goes to the tab drawn for it, as a press or
+   * an arrow key left it on the one it replaced (the review of 12-10: it fell to the page's top).
+   * @param {"files" | "books"} id
+   */
+  function showTab(id) {
+    tab = id;
+    paint();
+    tabEls.get(id)?.focus?.();
+  }
+
+  /** The Files list: a folder of many files folded into one row until it is opened; each a list item holding its button. */
   function paintFiles() {
+    /** @param {any} el */
+    const item = (el) => m("div", { role: "listitem" }, el);
     fill(fileList,
-      m("div", { class: "skl-files-h" }, "Files"),
-      ...filesShown(s.files || [], opened).map((f) => f.folded
-        ? m("button", { class: "skl-file is-dir is-fold", type: "button", role: "listitem", title: `Show the ${f.folded} files of ${f.path}/`, onclick: () => { opened.add(f.path); paintFiles(); } }, m("span", { class: "skl-file-n" }, `${f.path.split("/").at(-1)}/`), m("span", { class: "skl-file-c" }, ` · ${f.folded}`))
-        : f.dir
-          ? m("div", { class: "skl-file is-dir", role: "listitem" }, `${f.path}/`)
-          : m("button", { class: `skl-file${f.path === shown ? " on" : ""}`, type: "button", role: "listitem", title: f.path, onclick: () => pick(f.path) }, f.path.split("/").at(-1))),
-      s.more ? m("div", { class: "skl-file is-dir" }, "…and more") : null);
+      m("div", { class: "skl-files-h", "aria-hidden": "true" }, "Files"),
+      m("div", { class: "skl-files-list", role: "list", "aria-label": "Files" },
+        ...filesShown(s.files || [], opened).map((f) => item(f.folded
+          ? m("button", { class: "skl-file is-dir is-fold", type: "button", title: `Show the ${f.folded} files of ${f.path}/`, onclick: () => { opened.add(f.path); paintFiles(); } }, m("span", { class: "skl-file-n" }, `${f.path.split("/").at(-1)}/`), m("span", { class: "skl-file-c" }, ` · ${f.folded}`))
+          : f.dir
+            ? m("div", { class: "skl-file is-dir" }, `${f.path}/`)
+            : m("button", { class: `skl-file${f.path === shown ? " on" : ""}`, type: "button", title: f.path, ...(f.path === shown ? { "aria-current": "true" } : {}), onclick: () => pick(f.path) }, f.path.split("/").at(-1)))),
+        s.more ? item(m("div", { class: "skl-file is-dir" }, "…and more")) : null));
   }
 
   /** A tag, to paste in a message: `$name`. */
@@ -591,30 +626,51 @@ export function renderSkillPage(body, name, cb = {}, io = {}) {
     // over holds nothing it could ask on, and its hold goes with it (`page`).
     const release = holdLeave({ holds: () => editing?.area === area && area.value !== was && /** @type {any} */ (body).isConnected !== false, ask: letGo, page: body });
     editing = { area, was, ask, release };
+    /**
+     * Saved over what it held when Edit was pressed, else said: it changed since — a crafter chat, another window —, and
+     * the person chooses to save over it (`over`) or read it again, what they wrote let go (the review of 12-10: Save
+     * wrote over it unasked).
+     * @param {boolean} over
+     */
+    const save = async (over) => {
+      try {
+        await call(`/skills/${encodeURIComponent(s.name)}/file`, { method: "PUT", body: { path: "SKILL.md", text: area.value, ...(over ? {} : { was }) } });
+      } catch (e) {
+        if (/** @type {any} */ (e)?.body?.changed === true) {
+          error.replaceChildren(
+            m("span", {}, "SKILL.md changed since you pressed Edit: a crafter chat or another window wrote it. "),
+            btn(m, "Save over it", "destructive", () => void save(true)),
+            btn(m, "Discard mine and read it again", "outline", async () => { stopEditing(); await load(); }));
+          return;
+        }
+        error.replaceChildren(errText(e));
+        return;
+      }
+      toast(`${s.name}'s SKILL.md is saved. Chats where it's on get it from their next message.`);
+      stopEditing();
+      await load();
+    };
     viewer.replaceChildren(
       m("div", { class: "skl-view-h" }, m("span", {}, "Editing SKILL.md · the block at the top holds its name and its line"), m("span", { class: "lib-gap" }),
         btn(m, "Cancel", "outline", async () => { if (await letGo()) await show("SKILL.md"); }),
-        btn(m, "Save", "default", async () => {
-          try {
-            await call(`/skills/${encodeURIComponent(s.name)}/file`, { method: "PUT", body: { path: "SKILL.md", text: area.value } });
-          } catch (e) {
-            error.replaceChildren(errText(e));
-            return;
-          }
-          toast(`${s.name}'s SKILL.md is saved. Chats where it's on get it from their next message.`);
-          stopEditing();
-          await load();
-        })),
+        btn(m, "Save", "default", () => void save(false))),
       ask, area, error);
     area.focus?.();
   }
 
   async function update() {
+    if (updating) return;
+    updating = true;
+    paintActs();
     try {
       const r = await call(`/skills/${encodeURIComponent(s.name)}/update`, { method: "POST", body: {} });
       toast(updatedWords(s.name, r));
     } catch (e) {
       toast(errText(e), "err");
+    } finally {
+      updating = false;
+      // Its button as it stands now, whether the page's read after it goes through or not.
+      paintActs();
     }
     await load();
   }
@@ -626,7 +682,7 @@ export function renderSkillPage(body, name, cb = {}, io = {}) {
       toast(`${s.name} is removed from Filament.`);
       // What was being written went with it: nothing is left to ask about on the way out.
       stopEditing();
-      go(routeFor("library", { page: "skills" }));
+      back();
     } catch (e) {
       toast(errText(e), "err");
     }

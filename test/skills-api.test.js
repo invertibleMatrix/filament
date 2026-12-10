@@ -210,6 +210,11 @@ describe("Library › Skills through Filament", () => {
     assert.deepEqual([made.added[0].name, made.added[0].kind, made.place], ["game-rules", "made", null]);
     assert.equal((await shim.api("/api/skills/game-rules/file", { method: "PUT", body: { path: "SKILL.md", text: "---\nname: game-rules\ndescription: Rules\n---\nPlay fair." } })).status, 200);
     assert.equal((await (await shim.api("/api/skills/game-rules")).json()).description, "Rules");
+    // (fails before: yes — the review of 12-10: a write over a SKILL.md changed since its writer read it went through)
+    const stale = await shim.api("/api/skills/game-rules/file", { method: "PUT", body: { path: "SKILL.md", text: "mine", was: "as it was before" } });
+    assert.deepEqual([stale.status, await stale.json()], [409, { error: "SKILL.md changed since it was read: read it again before writing over it.", changed: true }]);
+    assert.equal((await shim.api("/api/skills/game-rules/file", { method: "PUT", body: { path: "SKILL.md", text: "mine", was: 3 } })).status, 400);
+    assert.equal((await shim.api("/api/skills/game-rules/file", { method: "PUT", body: { path: "SKILL.md", text: "---\nname: game-rules\ndescription: Rules\n---\nPlay fairer.", was: "---\nname: game-rules\ndescription: Rules\n---\nPlay fair." } })).status, 200);
     const list = await (await shim.api("/api/skills?place=all")).json();
     assert.equal(list.skills.find((/** @type {any} */ s) => s.name === "game-rules").on.on, false, "made, on nowhere until turned on");
     // (changed with the bug hunt of 12-10: found answers beside /skills/:name, where a skill named found shadowed it)

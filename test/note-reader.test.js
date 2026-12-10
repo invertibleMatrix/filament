@@ -70,6 +70,18 @@ describe("the reader", () => {
     assert.equal(textOf(byClass(readerBody(fakeH, long, true, "p", () => {}), "tg-rd-more")[0]), "and 5 more headings");
   });
 
+  // (fails before: yes — the review of 12-10: a document's own link to one of its headings set the window's address,
+  // which the harness read as a route)
+  test("a document's link to one of its headings goes there as its outline does, the address left as it is", () => {
+    /** @type {string[]} */
+    const went = [];
+    const doc = byClass(readerBody(fakeH, PLAN, true, "note1", (id) => went.push(id)), "tg-rd-doc")[0];
+    let kept = 0;
+    doc.dispatch("click", { target: { closest: () => ({ getAttribute: () => "note1-steps" }) }, preventDefault: () => { kept++; } });
+    doc.dispatch("click", { target: { closest: () => null }, preventDefault: () => { kept++; } });
+    assert.deepEqual([went, kept], [["note1-steps"], 1], "another link or a click beside one goes its own way");
+  });
+
   test("it opens in a sheet over the page, reading until its words land, and says what stopped a read", async () => {
     /** @type {any[]} */
     const sheets = [];

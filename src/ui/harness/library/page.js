@@ -127,7 +127,7 @@ export function renderLibrary(host, at, cb) {
   if (page === "agents") {
     const start = taken?.start || cb.start || null;
     renderLibraryAgents(body, { ...cb, start, acts: titleActs });
-  } else if (skill) renderSkillPage(body, skill, { onToast: cb.onToast, onCrafter: cb.onCrafter, acts: titleActs, head });
+  } else if (skill) renderSkillPage(body, skill, { onToast: cb.onToast, onCrafter: cb.onCrafter, acts: titleActs, head, back: backToSkills });
   // Opened from a Space's Add to this Space… with its place chosen (`start`: "project:<id>").
   else if (page === "skills") renderSkills(body, { onToast: cb.onToast, start: taken?.start || cb.start || null, acts: titleActs, line });
   // On the tab its address names, Connectors where a door named it: a Space's or a project's with its place chosen
