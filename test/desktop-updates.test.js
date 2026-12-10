@@ -56,8 +56,8 @@ test("the repository a package.json names, versions compared, and the SHA-512 la
   assert.equal(repoOf(null), null);
   // (fails before: yes — the owner's of 11-07: the app looked in the code's own repository, which was private then, and a
   // private repository's releases answer 404 to anyone not signed in, so releases went to filament-releases; the code is
-  // public since 0.9.83, and its own repository holds the releases again, filament-releases a mirror of them for the apps
-  // built before)
+  // public since 0.9.83, and its own repository holds the releases again; filament-releases, which the apps built before
+  // looked in, is archived with 0.9.91 as its last release)
   const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
   const builder = readFileSync(new URL("../electron-builder.yml", import.meta.url), "utf8");
   const publish = /^publish:\n((?: {2}.*\n)+)/m.exec(builder)?.[1] || "";

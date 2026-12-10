@@ -16,7 +16,7 @@ directories:
   output: dist
 # Where the installed app looks for its updates (desktop/lib/updates.js): the code's own repository, public since
 # 0.9.83. The apps up to 0.9.83 were built with invertibleMatrix/filament-releases, which held the releases while the
-# code was private, and look there still: CI drafts each release in both (build.yml's MIRROR_REPO).
+# code was private; it is archived, its last release 0.9.91, whose app looks here.
 # Named so electron-builder writes latest.yml, latest-mac.yml and latest-linux.yml beside the builds — the SHA-512 the
 # app checks a download by — and the app's resources/app-update.yml, which the app reads this repository from. Nothing
 # is published from a build: `npm run dist` runs electron-builder with --publish never; CI drafts a release there on a
