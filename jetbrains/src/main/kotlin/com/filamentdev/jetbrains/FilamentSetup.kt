@@ -43,8 +43,8 @@ object FilamentSetup {
 
     /** A bring-up's steps, as the pages show them. */
     sealed interface Step {
-        /** Under way, in words. */
-        data class Doing(val words: String) : Step
+        /** Under way, in words, with what the work says now where it says something (an installer's line). */
+        data class Doing(val words: String, val detail: String? = null) : Step
         /** Filament runs, and its page works here. */
         data class Up(val running: FilamentServer.Running) : Step
         /** Filament runs, older than its page here needs: the desktop app's (`app`, which updates itself), or another's. */
@@ -204,10 +204,12 @@ object FilamentSetup {
      * the installer's own last words (an Intel Mac, no network, a check that failed).
      */
     private fun install(indicator: ProgressIndicator): String? {
-        say(Step.Doing("Installing Filament… It downloads once, and runs behind your IDE from then on."))
+        // First, so the panel saying the install asks its question of usage statistics from the start.
+        FilamentConsent.beforeInstall()
+        val words = "Installing Filament… It downloads once, and runs behind your IDE from then on."
+        say(Step.Doing(words))
         indicator.text = "Installing Filament"
         val name = if (SystemInfo.isWindows) "install.ps1" else "install.sh"
-        FilamentConsent.beforeInstall()
         val dir = Files.createTempDirectory("filament-install")
         try {
             val script = dir.resolve(name)
@@ -227,7 +229,10 @@ object FilamentSetup {
                         lines.addLast(line)
                         if (lines.size > 20) lines.removeFirst()
                     }
-                    if (line.isNotBlank()) indicator.text2 = line.trim().take(120)
+                    if (line.isNotBlank()) {
+                        indicator.text2 = line.trim().take(120)
+                        say(Step.Doing(words, line.trim()))
+                    }
                 }
             }.apply { isDaemon = true; start() }
             while (!process.waitFor(500, TimeUnit.MILLISECONDS)) {

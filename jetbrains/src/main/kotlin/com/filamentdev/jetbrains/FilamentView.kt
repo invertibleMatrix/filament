@@ -157,7 +157,10 @@ class FilamentView(private val project: Project, private var route: String, pare
         val ide = ApplicationNamesInfo.getInstance().productName
         val again = JButton("Try again").apply { addActionListener { connect() } }
         when (step) {
-            is FilamentSetup.Step.Doing -> show(status(step.words, JProgressBar().apply { isIndeterminate = true }))
+            is FilamentSetup.Step.Doing -> {
+                val panel = setup?.takeIf { it.component.parent === component } ?: SetupPanel().also { setup = it; show(it.component) }
+                panel.say(step)
+            }
             is FilamentSetup.Step.Failed -> show(status(step.words, again))
             is FilamentSetup.Step.Old -> {
                 val v = step.running.version
@@ -174,6 +177,75 @@ class FilamentView(private val project: Project, private var route: String, pare
             }
             is FilamentSetup.Step.Up -> {}
         }
+    }
+
+    /** The panel while Filament is brought up, where it shows (`shown`); on the UI thread. */
+    private var setup: SetupPanel? = null
+
+    /**
+     * The panel while Filament is brought up (FilamentSetup's Doing steps): its words and what the work says now (an
+     * installer's latest line) change in place step by step, so the question of usage statistics under them — asked
+     * while Filament installs for the first time, answered here ahead of Filament (FilamentConsent) — keeps the person's
+     * click and its answer.
+     */
+    private inner class SetupPanel {
+        private val words = wordsLabel("")
+        private val detail = JBLabel("", SwingConstants.CENTER).apply {
+            alignmentX = JComponent.CENTER_ALIGNMENT
+            foreground = UIUtil.getContextHelpForeground()
+            font = JBUI.Fonts.smallFont()
+            border = JBUI.Borders.empty(6, 16, 0, 16)
+            isVisible = false
+            // An installer's words as they came, never read as HTML.
+            putClientProperty("html.disable", true)
+        }
+        val component: JComponent = status(words, JPanel().apply {
+            layout = BoxLayout(this, BoxLayout.Y_AXIS)
+            isOpaque = false
+            add(JProgressBar().apply { isIndeterminate = true; alignmentX = JComponent.CENTER_ALIGNMENT })
+            add(detail)
+            if (FilamentConsent.waits()) add(consentBox())
+        })
+
+        fun say(step: FilamentSetup.Step.Doing) {
+            words.text = html(step.words)
+            detail.text = step.detail?.take(100).orEmpty()
+            detail.isVisible = step.detail != null
+        }
+    }
+
+    /** The question of usage statistics, as the IDE's notification asks it, answered in place. */
+    private fun consentBox(): JComponent = JPanel().apply {
+        layout = BoxLayout(this, BoxLayout.Y_AXIS)
+        isOpaque = false
+        alignmentX = JComponent.CENTER_ALIGNMENT
+        border = JBUI.Borders.emptyTop(20)
+        val words = JBLabel(
+            "<html><div style='text-align:center'>Send anonymous usage statistics to filamentdev.com? Its version, your " +
+                "system and counts of what ran: never your code, your chats, your keys or file names. Nothing is sent " +
+                "until you say yes.</div></html>",
+            SwingConstants.CENTER,
+        ).apply {
+            alignmentX = JComponent.CENTER_ALIGNMENT
+            foreground = UIUtil.getContextHelpForeground()
+            border = JBUI.Borders.empty(0, 16, 8, 16)
+        }
+        val buttons = JPanel(FlowLayout(FlowLayout.CENTER, JBUI.scale(8), 0)).apply { isOpaque = false }
+        val said = { yes: Boolean ->
+            FilamentConsent.answerAhead(yes)
+            removeAll()
+            add(JBLabel(if (yes) "Thanks. Filament's Settings › Data and privacy changes it any time." else "Nothing is sent. Filament's Settings › Data and privacy changes it any time.", SwingConstants.CENTER).apply {
+                alignmentX = JComponent.CENTER_ALIGNMENT
+                foreground = UIUtil.getContextHelpForeground()
+            })
+            revalidate()
+            repaint()
+        }
+        buttons.add(JButton("Send").apply { addActionListener { said(true) } })
+        buttons.add(JButton("Don't send").apply { addActionListener { said(false) } })
+        buttons.add(JButton("What's sent").apply { addActionListener { BrowserUtil.browse("https://filamentdev.com/telemetry") } })
+        add(words)
+        add(buttons)
     }
 
     /**
@@ -472,19 +544,25 @@ class FilamentView(private val project: Project, private var route: String, pare
         component.repaint()
     }
 
-    private fun status(words: String, below: JComponent? = null): JComponent {
+    private fun status(words: String, below: JComponent? = null): JComponent = status(wordsLabel(words), below)
+
+    private fun status(words: JBLabel, below: JComponent?): JComponent {
         val column = JPanel().apply {
             layout = BoxLayout(this, BoxLayout.Y_AXIS)
             isOpaque = false
-            add(JBLabel("<html><div style='text-align:center'>$words</div></html>", SwingConstants.CENTER).apply {
-                alignmentX = JComponent.CENTER_ALIGNMENT
-                foreground = UIUtil.getContextHelpForeground()
-                border = JBUI.Borders.empty(0, 16, 12, 16)
-            })
+            add(words)
             below?.let { it.alignmentX = JComponent.CENTER_ALIGNMENT; add(it) }
         }
         return JPanel(GridBagLayout()).apply { add(column) }
     }
+
+    private fun wordsLabel(words: String) = JBLabel(html(words), SwingConstants.CENTER).apply {
+        alignmentX = JComponent.CENTER_ALIGNMENT
+        foreground = UIUtil.getContextHelpForeground()
+        border = JBUI.Borders.empty(0, 16, 12, 16)
+    }
+
+    private fun html(words: String) = "<html><div style='text-align:center'>$words</div></html>"
 
     override fun dispose() {
         disposed = true

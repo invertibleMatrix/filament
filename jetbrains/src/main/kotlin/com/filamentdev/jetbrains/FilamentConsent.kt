@@ -24,6 +24,15 @@ object FilamentConsent {
     /** The person is still to answer the question, for the Filament the plugin installed. */
     private const val ASK_KEY = "filament.telemetryAsk"
 
+    /** The answer given in the setup panel, before Filament was up to take it: "yes" or "no". */
+    private const val AHEAD_KEY = "filament.telemetryAhead"
+
+    /** Whether the question waits for the person: the plugin's install kept statistics off, and nothing was answered. */
+    fun waits(): Boolean = PropertiesComponent.getInstance().getBoolean(ASK_KEY, false) && PropertiesComponent.getInstance().getValue(AHEAD_KEY) == null
+
+    /** The person's answer in the setup panel (FilamentView), taken by Filament as it comes up (`ask`). */
+    fun answerAhead(yes: Boolean) = PropertiesComponent.getInstance().setValue(AHEAD_KEY, if (yes) "yes" else "no")
+
     /** Asked in this run of the IDE: a question closed unanswered is asked again at the next. */
     private val asked = AtomicBoolean(false)
 
@@ -40,9 +49,10 @@ object FilamentConsent {
         }
     }
 
-    /** Once the Filament the plugin installed is up: the question, where it waits for an answer. */
+    /** Once the Filament the plugin installed is up: the answer given in the setup panel, else the question. */
     fun ask(running: FilamentServer.Running) {
         if (!PropertiesComponent.getInstance().getBoolean(ASK_KEY, false) || asked.getAndSet(true)) return
+        PropertiesComponent.getInstance().getValue(AHEAD_KEY)?.let { return answer(running, it == "yes") }
         ApplicationManager.getApplication().invokeLater({
             NotificationGroupManager.getInstance().getNotificationGroup("Filament")
                 .createNotification(
@@ -69,6 +79,7 @@ object FilamentConsent {
                 return@executeOnPooledThread
             }
             PropertiesComponent.getInstance().unsetValue(ASK_KEY)
+            PropertiesComponent.getInstance().unsetValue(AHEAD_KEY)
         }
     }
 }
