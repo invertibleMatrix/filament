@@ -9,6 +9,8 @@ import com.intellij.openapi.application.ApplicationNamesInfo
 import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.editor.colors.EditorColorsListener
 import com.intellij.openapi.editor.colors.EditorColorsManager
+import com.intellij.openapi.fileChooser.FileChooserFactory
+import com.intellij.openapi.fileChooser.FileSaverDescriptor
 import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Disposer
@@ -18,9 +20,13 @@ import com.intellij.ui.jcef.JBCefApp
 import com.intellij.ui.jcef.JBCefBrowser
 import com.intellij.ui.jcef.JBCefJSQuery
 import com.intellij.util.ui.JBUI
+import com.intellij.util.concurrency.AppExecutorUtil
 import com.intellij.util.ui.UIUtil
 import org.cef.browser.CefBrowser
 import org.cef.browser.CefFrame
+import org.cef.callback.CefBeforeDownloadCallback
+import org.cef.callback.CefDownloadItem
+import org.cef.handler.CefDownloadHandlerAdapter
 import org.cef.handler.CefFocusHandlerAdapter
 import org.cef.handler.CefLifeSpanHandlerAdapter
 import org.cef.handler.CefLoadHandler
@@ -33,7 +39,10 @@ import java.awt.GridBagLayout
 import java.net.URI
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.Path
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
 import javax.swing.BoxLayout
 import javax.swing.JButton
 import javax.swing.JComponent
@@ -66,6 +75,26 @@ class FilamentView(private val project: Project, private var route: String, pare
         connect()
     }
 
+    /** The address listening.json named when this page last went after it (`follow`): each one is gone after once. */
+    @Volatile private var followed: String? = null
+
+    /** `follow`, every few seconds while the page is open. */
+    private val following = AppExecutorUtil.getAppScheduledExecutorService().scheduleWithFixedDelay({ follow() }, FOLLOW_SECONDS, FOLLOW_SECONDS, TimeUnit.SECONDS)
+
+    /**
+     * The page goes where Filament now listens: a server that started where none answered (the panel that says it is
+     * not running gives way to its page), or one that came back at another address (an update, the development
+     * Filament's restart on a port of its own). A restart at the same address the page rides out itself. Each address
+     * once, so a listening.json a stopped server left behind is not asked again and again.
+     */
+    private fun follow() {
+        if (disposed) return
+        val now = FilamentServer.listening()?.first ?: return
+        if (now == server?.url || now == followed) return
+        followed = now
+        ApplicationManager.getApplication().invokeLater({ if (!disposed) connect() }, ModalityState.any())
+    }
+
     /** Finds the server off the UI thread, then shows its page, or the panel that says it is not running. */
     fun connect() {
         if (!JBCefApp.isSupported()) {
@@ -88,6 +117,7 @@ class FilamentView(private val project: Project, private var route: String, pare
         ApplicationManager.getApplication().invokeLater({
             if (disposed) return@invokeLater
             server = running
+            running?.let { followed = it.url }
             pairAsked = false
             if (base == null) notRunning() else load(base + FilamentHost.address(project, route))
         }, ModalityState.any())
@@ -135,6 +165,23 @@ class FilamentView(private val project: Project, private var route: String, pare
                 val url = targetUrl ?: return true
                 if (ours(url)) ApplicationManager.getApplication().invokeLater { FilamentTabs.open(project, pathOf(url), titleOf(url)) }
                 else elsewhere(url)
+                return true
+            }
+        }, b.cefBrowser)
+        // What the page downloads (an artifact, a chat's export, a picture) is saved where the person says, in the IDE's
+        // own save dialog: an embedded browser has no downloads of its own.
+        client.addDownloadHandler(object : CefDownloadHandlerAdapter() {
+            override fun onBeforeDownload(browser: CefBrowser?, item: CefDownloadItem?, suggestedName: String?, callback: CefBeforeDownloadCallback?): Boolean {
+                val cb = callback ?: return false
+                val name = suggestedName?.takeIf { it.isNotBlank() } ?: "download"
+                ApplicationManager.getApplication().invokeLater({
+                    if (disposed || project.isDisposed) return@invokeLater
+                    val downloads = Path.of(System.getProperty("user.home"), "Downloads").takeIf { Files.isDirectory(it) }
+                    FileChooserFactory.getInstance()
+                        .createSaveFileDialog(FileSaverDescriptor("Save File", "Save what Filament's page downloads"), project)
+                        .save(downloads, name)
+                        ?.let { cb.Continue(it.file.path, false) }
+                }, ModalityState.any())
                 return true
             }
         }, b.cefBrowser)
@@ -300,12 +347,15 @@ class FilamentView(private val project: Project, private var route: String, pare
 
     override fun dispose() {
         disposed = true
+        following.cancel(false)
         views.remove(this)
         browser = null
     }
 
     companion object {
         private const val OFF_SCREEN_KEY = "filament.jcef.offScreen"
+        /** How often a page looks at where Filament listens (`follow`): a file read, nothing more. */
+        private const val FOLLOW_SECONDS = 3L
         private val views = CopyOnWriteArrayList<FilamentView>()
 
         /** Whether pages draw off-screen (JetBrains' default) or into a window of their own; windowed unless set. */

@@ -229,12 +229,8 @@ object FilamentServer {
      * its process must be alive, and /health, which needs no key, must answer. Blocking: call it off the UI thread.
      */
     fun find(): Running? {
-        val file = dataDir().resolve("listening.json")
-        if (!Files.isRegularFile(file)) return null
+        val (url, pid) = listening() ?: return null
         return try {
-            val o = JsonParser.parseString(Files.readString(file)).asJsonObject
-            val url = o.get("url")?.asString?.trimEnd('/') ?: return null
-            val pid = o.get("pid")?.asLong
             if (pid != null && ProcessHandle.of(pid).map { it.isAlive }.orElse(false) != true) return null
             val health = http.send(
                 HttpRequest.newBuilder(URI.create("$url/health")).timeout(Duration.ofSeconds(3)).GET().build(),
@@ -247,7 +243,23 @@ object FilamentServer {
             val version = JsonParser.parseString(health.body()).asJsonObject.get("version")?.asString ?: ""
             Running(url, version)
         } catch (e: Exception) {
-            LOG.info("Filament at ${file.parent} does not answer: ${e.message}")
+            LOG.info("Filament at $url does not answer: ${e.message}")
+            null
+        }
+    }
+
+    /**
+     * The address and process listening.json names for this data folder, read alone — no process looked at, no request
+     * sent —, so it may be asked often (FilamentView's `follow`); null where it names none.
+     */
+    fun listening(): Pair<String, Long?>? {
+        val file = dataDir().resolve("listening.json")
+        if (!Files.isRegularFile(file)) return null
+        return try {
+            val o = JsonParser.parseString(Files.readString(file)).asJsonObject
+            val url = o.get("url")?.takeIf { it.isJsonPrimitive }?.asString?.trimEnd('/') ?: return null
+            url to o.get("pid")?.takeIf { it.isJsonPrimitive }?.asLong
+        } catch (e: Exception) {
             null
         }
     }
