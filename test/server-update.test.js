@@ -897,6 +897,15 @@ describe("filament update, on a server installed by install.sh", () => {
     assert.equal(hand.code, EXIT.ok, hand.err);
     assert.match(hand.out, /Filament 1\.0\.0 runs at http:\/\/127\.0\.0\.1:\d+, started by hand: it runs 1\.2\.0 once it is started again — filament stop, then filament start\.$/);
     assert.deepEqual(calls(), []);
+    // One the JetBrains plugin started: the plugin restarts it, so that is what is said.
+    await release("1.3.0");
+    here.root = join(base, "1.2.0");
+    latest = "1.3.0";
+    set({ supervisor: "plugin" });
+    const plugin = await run(["update"]);
+    assert.equal(plugin.code, EXIT.ok, plugin.err);
+    assert.match(plugin.out, /Filament 1\.0\.0 runs at http:\/\/127\.0\.0\.1:\d+, started by the JetBrains plugin: it runs 1\.3\.0 once it is started again — the plugin restarts it once no turn runs\.$/);
+    assert.deepEqual(calls(), []);
   });
 
   // (fails before: yes — s3d: an update another machine's desk asked for was refused while a turn ran there, and left

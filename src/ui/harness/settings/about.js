@@ -38,9 +38,11 @@ export function uptimeWords(ms) {
  */
 export function restartWords(supervisor, os = "") {
   // The desktop app (HarnessV3-Native NA2) and a service (filament service install: systemd's unit, a Windows host's
-  // scheduled task, or a Mac's launchd) start Filament again after a stop; nothing else does.
+  // scheduled task, or a Mac's launchd) start Filament again after a stop, and the JetBrains plugin does while its IDE
+  // is open; nothing else does.
   const runner = /^mac/i.test(os) ? "launchd" : "its scheduled task";
-  const by = supervisor === "desktop" ? "the Filament app" : supervisor === "systemd" ? "systemd" : supervisor === "service" ? runner : "";
+  const by =
+    supervisor === "desktop" ? "the Filament app" : supervisor === "systemd" ? "systemd" : supervisor === "service" ? runner : supervisor === "plugin" ? "your JetBrains IDE's Filament plugin" : "";
   return by
     ? { label: "Restart Filament", button: "Restart Filament", desc: `Filament stops and ${by} starts it again, in a few seconds. Refused while a turn runs, so nothing is cut.` }
     : { label: "Stop Filament", button: "Stop Filament", desc: "This stops Filament; start it again yourself: nothing on this machine starts it after a stop (the Filament app did not start it). Refused while a turn runs." };

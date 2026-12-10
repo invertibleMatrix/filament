@@ -2830,7 +2830,7 @@ computer too, where `server.loopbackTrust` is `token`: memory's tools, briefing,
     `filament settings set telemetry.enabled false`, or in the environment with `DO_NOT_TRACK=1` or
     `FILAMENT_TELEMETRY=0`. **Show what's sent** on the same page shows the last batch exactly as it went.
   - **What is sent**: at each start, Filament's version, the system and its architecture, how it was installed (the
-    desktop app, a server, a checkout), your locale's language and region, and your time zone. Once a day, totals for
+    desktop app, a server, the JetBrains plugin, a checkout), your locale's language and region, and your time zone. Once a day, totals for
     the day before, added up on your machine (numbers only, never a request or its tokens): the same plus how many
     requests there were and how many failed or were stopped; how many tokens they came to (input, cache, output,
     thinking); the average speed (tokens a second, time to the first byte); the day's estimated cost; how many requests

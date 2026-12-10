@@ -96,6 +96,9 @@ const serviceWho = () => (onWindows() ? "Filament's scheduled task" : onMac() ? 
 /** What the service is installed as, named: systemd's unit, Windows' task, or the Mac's LaunchAgent. */
 const serviceKind = () => (onWindows() ? "task" : onMac() ? "LaunchAgent" : "unit");
 
+/** What started a Filament its service does not run, as its state says (`supervisor`), named: hand where nothing says. @param {unknown} supervisor */
+const startedBy = (supervisor) => (supervisor === "plugin" ? "the JetBrains plugin" : typeof supervisor === "string" && supervisor ? supervisor : "hand");
+
 /** The user's home folder, as HOME says. */
 const home = () => process.env.HOME || homedir();
 
@@ -1165,7 +1168,7 @@ async function uninstall(r) {
       ? "run by the Filament app: quit the app (its tray's Quit) to stop it"
       : still.supervisor === "systemd"
         ? "run by systemd from a unit not this one: systemctl status (or systemctl --user status) says which"
-        : "started by hand: filament stop stops it";
+        : `started by ${startedBy(still.supervisor)}: filament stop stops it`;
   r.out(`Removed ${file}: systemd starts Filament no more, at boot or after a crash. A Filament of its data folder still runs at ${at}, ${by}.`);
 }
 
@@ -1206,7 +1209,7 @@ async function status(r) {
       `Filament's service: ${s.active}, ${s.enabled}`,
       `  unit     : ${file}`,
       `  runs     : ${s.execStart}`,
-      `  filament : ${s.filament ? `${s.filament.version} answers at ${s.filament.url}${s.filament.supervisor === "systemd" ? "" : `, started by ${s.filament.supervisor || "hand"}, not by systemd`}` : "does not answer"}`,
+      `  filament : ${s.filament ? `${s.filament.version} answers at ${s.filament.url}${s.filament.supervisor === "systemd" ? "" : `, started by ${startedBy(s.filament.supervisor)}, not by systemd`}` : "does not answer"}`,
       `  linger   : ${linger === null ? "not read (loginctl)" : linger ? "on — it starts at boot" : `off — it starts as ${user} logs in (loginctl enable-linger ${user} starts it at boot)`}`,
     ].join("\n"),
   );
@@ -1328,7 +1331,7 @@ async function uninstallTask(r) {
   const still = await stateAt(whereFilament(dataDir).url, dataDir);
   if (!still || (typeof still.dataDir === "string" && pathKey(still.dataDir) !== pathKey(dataDir)))
     return void r.out(`Removed ${TASK}: Filament is stopped, and starts no more at boot or after a crash. filament start runs it by hand.`);
-  const by = still.supervisor === "desktop" ? "run by the Filament app: quit the app (its tray's Quit) to stop it" : "started by hand: filament stop stops it";
+  const by = still.supervisor === "desktop" ? "run by the Filament app: quit the app (its tray's Quit) to stop it" : `started by ${startedBy(still.supervisor)}: filament stop stops it`;
   r.out(`Removed ${TASK}: its task starts Filament no more, at boot or after a crash. A Filament of its data folder still runs at ${whereFilament(dataDir).url}, ${by}.`);
 }
 
@@ -1363,7 +1366,7 @@ async function statusTask(r) {
       `Filament's service: ${s.active}, ${s.enabled}`,
       `  task     : ${TASK}, at boot, as ${taskUser()} without their password`,
       `  runs     : ${s.execStart}`,
-      `  filament : ${s.filament ? `${s.filament.version} answers at ${s.filament.url}${s.filament.supervisor === TASK_SUPERVISOR ? "" : `, started by ${s.filament.supervisor || "hand"}, not by its task`}` : "does not answer"}`,
+      `  filament : ${s.filament ? `${s.filament.version} answers at ${s.filament.url}${s.filament.supervisor === TASK_SUPERVISOR ? "" : `, started by ${startedBy(s.filament.supervisor)}, not by its task`}` : "does not answer"}`,
     ].join("\n"),
   );
   r.out(s.journal.length ? `Its log's last lines (${serviceFiles(dataDir).log}):\n${s.journal.map((l) => `  ${l}`).join("\n")}` : "Its log holds nothing yet.");
@@ -1481,7 +1484,7 @@ async function uninstallAgent(r) {
   rmSync(file, { force: true });
   rmSync(serviceFiles(dataDir).daemon, { force: true });
   const still = await stateAt(whereFilament(dataDir).url, dataDir);
-  const by = !still || (typeof still.dataDir === "string" && pathKey(still.dataDir) !== pathKey(dataDir)) ? "" : still.supervisor === "desktop" ? "run by the Filament app: quit the app (its tray's Quit) to stop it" : "started by hand: filament stop stops it";
+  const by = !still || (typeof still.dataDir === "string" && pathKey(still.dataDir) !== pathKey(dataDir)) ? "" : still.supervisor === "desktop" ? "run by the Filament app: quit the app (its tray's Quit) to stop it" : `started by ${startedBy(still.supervisor)}: filament stop stops it`;
   r.out(by ? `Removed ${file}: launchd starts Filament no more, at login or after a crash. A Filament of its data folder still runs at ${whereFilament(dataDir).url}, ${by}.` : `Removed ${file}: Filament is stopped, and starts no more at login or after a crash. filament start runs it by hand.`);
   if (existsSync(daemonFile())) r.out(`Its LaunchDaemon (${daemonFile()}) still starts Filament at boot: sudo launchctl bootout system/${LABEL}; sudo rm ${shWord(daemonFile())} removes it.`);
 }
@@ -1524,7 +1527,7 @@ async function statusAgent(r) {
       `Filament's service: ${s.active}, ${s.enabled}`,
       `  agent    : ${file}, in ${dom}`,
       `  runs     : ${s.execStart}`,
-      `  filament : ${s.filament ? `${s.filament.version} answers at ${s.filament.url}${s.filament.supervisor === TASK_SUPERVISOR ? "" : `, started by ${s.filament.supervisor || "hand"}, not by launchd`}` : "does not answer"}`,
+      `  filament : ${s.filament ? `${s.filament.version} answers at ${s.filament.url}${s.filament.supervisor === TASK_SUPERVISOR ? "" : `, started by ${startedBy(s.filament.supervisor)}, not by launchd`}` : "does not answer"}`,
       `  at boot  : ${boot ? `yes — its LaunchDaemon (${daemonFile()})` : `no — it starts as ${user} logs in (filament service install says the sudo line for its LaunchDaemon)`}`,
     ].join("\n"),
   );

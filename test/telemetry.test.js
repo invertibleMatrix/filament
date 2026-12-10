@@ -8,7 +8,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, existsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createTelemetry, TELEMETRY_URL } from "../src/services/telemetry.js";
+import { createTelemetry, installKindOf, TELEMETRY_URL } from "../src/services/telemetry.js";
+import { INSTALL_KINDS } from "../src/core/telemetry-payload.js";
 import { createEventBus } from "../src/services/events.js";
 import { PRICING_DEFAULTS } from "../src/core/schema.js";
 import { removeDirs } from "./helpers/wait.js";
@@ -200,6 +201,19 @@ test("Settings' words: why it is off, in words", () => {
   assert.match(String(telemetryWords({ why: "FILAMENT_TELEMETRY" })), /FILAMENT_TELEMETRY=0/);
   assert.match(String(telemetryWords({ why: "not-armed" })), /sends nothing/);
   assert.equal(telemetryWords({ why: "setting" }), null, "the switch says it itself");
+});
+
+// (fails before: yes — a Filament the JetBrains plugin started counted as a server build's)
+test("how it was installed: what started it first — the app, the JetBrains plugin, a service —, else its build", () => {
+  const plain = { serverBuild: false, checkout: false };
+  assert.equal(installKindOf("desktop", plain), "desktop");
+  assert.equal(installKindOf("plugin", { serverBuild: true, checkout: false }), "jetbrains", "the plugin runs a server build: counted as the plugin's");
+  assert.equal(installKindOf("systemd", plain), "server");
+  assert.equal(installKindOf("service", plain), "server");
+  assert.equal(installKindOf(null, { serverBuild: true, checkout: false }), "server");
+  assert.equal(installKindOf(null, { serverBuild: false, checkout: true }), "checkout");
+  assert.equal(installKindOf(null, plain), "other");
+  for (const s of ["desktop", "plugin", "systemd", null]) assert.ok(INSTALL_KINDS.includes(installKindOf(s, plain)), "a value the payload takes");
 });
 
 describe("the telemetry door in a running Filament (a test's: never armed)", () => {

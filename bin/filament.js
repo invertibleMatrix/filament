@@ -84,8 +84,9 @@ async function start(dataDir) {
   // Where systemd's unit runs this data folder's Filament (filament service install), it is started through systemctl —
   // not run here beside it, where systemd would not restart it after a crash, nor stop it; on a Windows host or a Mac,
   // through its task's or LaunchAgent's runner. Not where systemd, the runner or the app runs this very start:
-  // FILAMENT_SUPERVISOR says so.
-  if ((process.platform === "linux" || process.platform === "win32" || process.platform === "darwin") && !process.env.FILAMENT_SUPERVISOR) {
+  // FILAMENT_SUPERVISOR says so. The JetBrains plugin's start (`plugin`) is no runner: a service there still runs it.
+  const runner = process.env.FILAMENT_SUPERVISOR && process.env.FILAMENT_SUPERVISOR !== "plugin";
+  if ((process.platform === "linux" || process.platform === "win32" || process.platform === "darwin") && !runner) {
     const { startUnit } = await import("../src/cli/service.js");
     const flags = { ...(has("--port") ? { port: String(opt("--port")) } : {}), ...(has("--host") ? { host: String(opt("--host")) } : {}) };
     try {

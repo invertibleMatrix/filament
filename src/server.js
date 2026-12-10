@@ -234,7 +234,7 @@ import { initTokenCalib, disposeTokenCalib } from "./services/token-calib.js";
 import { describeDiff } from "./services/config/diff.js";
 import { teamsSpendOf, usageOf } from "./services/spend.js";
 import { readBody, checkInboundAuth, loopbackTrusted, readsEverySession } from "./http/guards.js";
-import { createTelemetry, officialBuild, takeInstallChoice } from "./services/telemetry.js";
+import { createTelemetry, installKindOf, officialBuild, takeInstallChoice } from "./services/telemetry.js";
 import { changeFields } from "./app/config-fields.js";
 import { PAST_TEAM_WORDS } from "./core/legacy-teams.js";
 
@@ -4137,15 +4137,18 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // Anonymous telemetry (services/telemetry.js): armed by bin/filament.js alone, so a test's Filament never sends. On by
   // default in an official build alone (its build-info.json says so) or where FILAMENT_TELEMETRY=1 asks for it; off by
   // default in a checkout and any other build, where the person's own switch turns it on.
-  const installKind = (() => {
-    if (supervisor === "desktop") return "desktop";
-    if (supervisor === "systemd" || supervisor === "service") return "server";
-    try {
-      if (JSON.parse(readFileSync(join(__dirname, "..", "build-info.json"), "utf8"))?.kind === "server") return "server";
-    } catch {}
-    return isCheckout() ? "checkout" : "other";
-  })();
-  // The Windows installer's no, asked before this first start: the setting, where the person has chosen nothing yet.
+  const installKind = installKindOf(supervisor, {
+    serverBuild: (() => {
+      try {
+        return JSON.parse(readFileSync(join(__dirname, "..", "build-info.json"), "utf8"))?.kind === "server";
+      } catch {
+        return false;
+      }
+    })(),
+    checkout: isCheckout(),
+  });
+  // An install's no, said before this first start (the Windows installer's, or the JetBrains plugin's until the person
+  // answers it): the setting, where the person has chosen nothing yet.
   if (takeInstallChoice(dataDir) && typeof config.get()?.telemetry?.enabled !== "boolean") changeFields(config, { set: { "telemetry.enabled": false } });
   const telemetry = createTelemetry({
     dataDir,

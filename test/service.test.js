@@ -420,6 +420,14 @@ describe("filament service, on a Linux server with systemd's user manager", () =
     const hand = await m.run(["restart"]);
     assert.equal(hand.code, EXIT.failed);
     assert.match(hand.err, /^filament restart: Nothing starts this Filament again once it stops — it was started by hand: filament stop, then filament start/);
+    // The JetBrains plugin starts its Filament again while its IDE is open: asked to stop once idle, as the app's is.
+    m.set({ running: "plugin" });
+    m.calls();
+    const plugin = await m.run(["restart"]);
+    assert.equal(plugin.code, EXIT.ok, `${plugin.out}\n${plugin.err}`);
+    assert.deepEqual(m.came.at(-1), { method: "POST", path: "/api/shutdown", body: { ifIdle: true } });
+    assert.deepEqual(m.calls(), [], "never systemd's");
+    assert.match(plugin.out, /^Filament is restarting: your JetBrains IDE's Filament plugin starts it again in a few seconds\.$/);
   });
 
   test("refused in words: on a Mac with no launchctl, with no systemctl, where the user manager does not answer, for another machine; filament service run, a Windows host's or a Mac's alone", async () => {
@@ -475,6 +483,14 @@ describe("filament service, on a Linux server with systemd's user manager", () =
       child.stderr.on("data", (d) => (err += d));
       assert.equal(await new Promise((r) => child.on("close", r)), 0, `${out}\n${err}`);
       assert.equal(out.trim(), `Filament 9.9.9 runs at ${m.url}, under systemd: filament stop stops it, filament service status says how it runs.`, err);
+      assert.deepEqual(m.calls(), STARTS);
+      // The JetBrains plugin's start is no runner of its own: the unit runs Filament all the same.
+      assert.equal((await m.run(["stop"])).code, EXIT.ok);
+      m.calls();
+      const byPlugin = spawn(process.execPath, [join(ROOT, "bin", "filament.js"), "start", "--data-dir", m.data], { env: { ...env, FILAMENT_SUPERVISOR: "plugin" }, stdio: ["ignore", "pipe", "pipe"] });
+      let pluginOut = "";
+      byPlugin.stdout.on("data", (d) => (pluginOut += d));
+      assert.equal(await new Promise((r) => byPlugin.on("close", r)), 0, pluginOut);
       assert.deepEqual(m.calls(), STARTS);
     }
     assert.equal((await m.run(["stop"])).code, EXIT.ok);
@@ -551,6 +567,12 @@ describe("filament service, on a Linux server with systemd's user manager", () =
     assert.ok(!m.came.some((c) => c.path === "/api/shutdown"), "one started by hand is not systemd's to stop");
     assert.ok(!existsSync(m.unitFile));
     assert.equal(r.out, `Removed ${m.unitFile}: systemd starts Filament no more, at boot or after a crash. A Filament of its data folder still runs at ${m.url}, started by hand: filament stop stops it.`);
+    // One the JetBrains plugin started is named so.
+    assert.equal((await m.run(["service", "install"])).code, EXIT.ok);
+    m.set({ running: "plugin", active: "activating", mainPid: 0 });
+    const p = await m.run(["service", "uninstall"]);
+    assert.equal(p.code, EXIT.ok, `${p.out}\n${p.err}`);
+    assert.match(p.out, /, started by the JetBrains plugin: filament stop stops it\.$/);
   });
 
   // (fails before: yes — filament service install alone wrote the unit: one an install from before wrote kept
@@ -1710,5 +1732,6 @@ test("Settings › About: systemd starts Filament again after a stop, as the app
   assert.equal(restartWords("service", "Windows 11 Pro").desc, "Filament stops and its scheduled task starts it again, in a few seconds. Refused while a turn runs, so nothing is cut.");
   assert.equal(restartWords("service", "macOS 15.1").desc, "Filament stops and launchd starts it again, in a few seconds. Refused while a turn runs, so nothing is cut.");
   assert.equal(restartWords("desktop").desc, "Filament stops and the Filament app starts it again, in a few seconds. Refused while a turn runs, so nothing is cut.");
+  assert.equal(restartWords("plugin").desc, "Filament stops and your JetBrains IDE's Filament plugin starts it again, in a few seconds. Refused while a turn runs, so nothing is cut.");
   assert.equal(restartWords(null).label, "Stop Filament");
 });

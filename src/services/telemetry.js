@@ -44,13 +44,30 @@ export function officialBuild(root) {
   return false;
 }
 
-/** The file a Windows installer leaves in the data folder when it was told not to send them (build/installer.nsh). */
+/**
+ * How this Filament was installed, as telemetry says it (core/telemetry-payload.js INSTALL_KINDS): what started it
+ * (`supervisor`: the desktop app, the JetBrains plugin, a service), else a server build (its build-info.json says
+ * `kind: "server"`), else a checkout of the code, else something else.
+ * @param {string | null} supervisor @param {{ serverBuild: boolean, checkout: boolean }} build
+ * @returns {"desktop" | "jetbrains" | "server" | "checkout" | "other"}
+ */
+export function installKindOf(supervisor, { serverBuild, checkout }) {
+  if (supervisor === "desktop") return "desktop";
+  if (supervisor === "plugin") return "jetbrains";
+  if (supervisor === "systemd" || supervisor === "service" || serverBuild) return "server";
+  return checkout ? "checkout" : "other";
+}
+
+/**
+ * The file left in the data folder, before Filament's first start, by an install told not to send usage statistics:
+ * the Windows installer's (build/installer.nsh), and the JetBrains plugin's until the person answers its question.
+ */
 export const INSTALL_NO = "telemetry-off";
 
 /**
- * The Windows installer's answer, read once: a first install asks whether to send anonymous usage statistics before
- * Filament ever starts, and a no leaves INSTALL_NO in the data folder. Whether it said no; the file goes either way,
- * so a choice made later in Settings is never undone by it.
+ * An install's answer, read once: a Windows installer's first install asks whether to send anonymous usage statistics
+ * before Filament ever starts, and the JetBrains plugin asks in the IDE; a no, or no answer yet, leaves INSTALL_NO in
+ * the data folder. Whether it said no; the file goes either way, so a choice made later in Settings is never undone by it.
  * @param {string | null | undefined} dataDir
  */
 export function takeInstallChoice(dataDir) {

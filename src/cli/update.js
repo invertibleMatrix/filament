@@ -704,7 +704,9 @@ async function restarted(r, { base, version, from }, say, keep) {
       runs = now;
     }
   }
-  say(`Filament ${client.version} runs at ${client.url}, started by hand: it runs ${version} once it is started again — filament stop, then filament start.`);
+  if (client.state?.supervisor === "plugin")
+    say(`Filament ${client.version} runs at ${client.url}, started by the JetBrains plugin: it runs ${version} once it is started again — the plugin restarts it once no turn runs.`);
+  else say(`Filament ${client.version} runs at ${client.url}, started by hand: it runs ${version} once it is started again — filament stop, then filament start.`);
   return "by-hand";
 }
 

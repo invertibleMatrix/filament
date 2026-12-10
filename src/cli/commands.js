@@ -1118,12 +1118,14 @@ export const COMMANDS = [
       }
       const by = client.state?.supervisor;
       if (SERVICES.includes(by) && !client.remote) return underSystemd(r, client, "restart");
-      if (by !== "desktop" && !SERVICES.includes(by))
+      if (by !== "desktop" && by !== "plugin" && !SERVICES.includes(by))
         throw new CliError("Nothing starts this Filament again once it stops — it was started by hand: filament stop, then filament start (filament service install runs it as a service, which does: under systemd on a Linux server, a scheduled task on a Windows host, launchd on a Mac).", EXIT.failed);
-      // The app, or another machine's service, starts it again once it ends: asked to stop, as Settings › About's Restart.
+      // The app, the JetBrains plugin while its IDE is open, or another machine's service, starts it again once it ends:
+      // asked to stop, as Settings › About's Restart.
       /** @type {any} */
       const done = await client.post("/shutdown", r.flags.force === true ? {} : { ifIdle: true });
-      r.out(`Filament is restarting: ${by === "desktop" ? "the Filament app" : serviceName(by, client.state)} starts it again in a few seconds${done?.inflight ? ` (${done.note})` : ""}.`);
+      const starter = by === "desktop" ? "the Filament app" : by === "plugin" ? "your JetBrains IDE's Filament plugin" : serviceName(by, client.state);
+      r.out(`Filament is restarting: ${starter} starts it again in a few seconds${done?.inflight ? ` (${done.note})` : ""}.`);
     },
   },
   {

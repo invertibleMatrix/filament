@@ -47,8 +47,8 @@ const VENDORS = new Set([
 export const MODEL_FORM = /^[a-z0-9][a-z0-9.-]{0,47}$/;
 export const OS_KINDS = Object.freeze(["win32", "darwin", "linux", "other"]);
 export const ARCH_KINDS = Object.freeze(["x64", "arm64", "other"]);
-/** How Filament was installed: the desktop app, a server install, a checkout of its code. */
-export const INSTALL_KINDS = Object.freeze(["desktop", "server", "checkout", "other"]);
+/** How Filament was installed: the desktop app, a server install, the JetBrains plugin's, a checkout of its code. */
+export const INSTALL_KINDS = Object.freeze(["desktop", "server", "jetbrains", "checkout", "other"]);
 /** The features a day's summary says are on (switches) or counts (how many). */
 export const FEATURE_SWITCHES = Object.freeze(["memory", "lan", "tailscale"]);
 export const FEATURE_COUNTS = Object.freeze(["graphChats", "artifacts", "spaces", "machines", "devices"]);
