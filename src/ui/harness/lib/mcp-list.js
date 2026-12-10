@@ -28,6 +28,7 @@ import { api } from "./api.js";
 import { ICONS } from "./icons.js";
 import { confirmDialog, dialog, menu } from "./ui.js";
 import { connectorWelcome, openConnectorPick, tileLetters } from "./connector-pick.js";
+import { openConnectorDetails } from "./mcp-details.js";
 import { connectorItem, pluginItem, whereButton, whereButtonWords } from "./where.js";
 
 /** What the server shows in place of a credential, and keeps it when sent back (services/mcp-servers.js). */
@@ -549,8 +550,9 @@ const btn = (/** @type {typeof h} */ m, /** @type {string} */ label, /** @type {
  * @param {{ h?: typeof h, api?: (path: string, o?: any) => Promise<any>, dialog?: typeof dialog, menu?: typeof menu, confirm?: typeof confirmDialog,
  *   open?: (url: string) => any, later?: (fn: () => void, ms: number) => any, pick?: typeof openConnectorPick,
  *   drawIn?: (host: any, nodes: any[]) => void, here?: { protocol?: string, hostname?: string, port?: string } | null,
- *   popover?: any, welcome?: typeof connectorWelcome }} [io]
- *   `popover`: the Where popover's (lib/where.js); `welcome`: the first visit's block (lib/connector-pick.js)
+ *   popover?: any, welcome?: typeof connectorWelcome, sheet?: any }} [io]
+ *   `popover`: the Where popover's (lib/where.js); `welcome`: the first visit's block (lib/connector-pick.js); `sheet`:
+ *   a connector's Details' (lib/mcp-details.js)
  *   `open`: a server's sign-in page in a new tab; `later`: the next look at a sign-in that waits; `pick`: Add
  *   connector's sheet (lib/connector-pick.js); `drawIn`: how a draw goes into the list — in place (dom.js
  *   `morphChildren`, the page's), or a fake DOM's own; `here`: this page's address (its `location`), which a sign-in
@@ -581,8 +583,6 @@ export function createMcpList(o, io = {}) {
   let failed = null;
   const at = () => String(data?.at || o.at || "global");
   const label = () => String(data?.label || LAYER_WORDS[at()]);
-  /** The place in a row's words: "this Space" in a Space of yours, else its layer's. */
-  const placeWords = () => (data?.ownSpace ? "this Space" : LAYER_WORDS[at()]);
   /** The place shown by its name, as the new rows say it: All chats with a capital, a project or Space by its own. */
   const placeName = () => (at() === "global" ? "All chats" : label());
   /** Every place's state of each connector and plugin, for the Where buttons at All chats (`/mcp-servers/where`). @type {any} */
@@ -679,12 +679,13 @@ export function createMcpList(o, io = {}) {
    * takes the address it lands on, pasted — its page opened by the person's press in that sheet: one opened once the
    * server has answered is a popup a browser blocks (the hunt of p4-signins). `account`: another account to sign in as
    * (S4b), which this place uses once it is done; else the one it uses. `sheet`: a sheet started it, which says a
-   * refusal itself.
-   * @param {any} row @param {{ clientId?: string, clientSecret?: string }} [client] @param {string} [account] @param {boolean} [sheet]
+   * refusal itself. `pick: false`: an account kept at the address signed in again, which this place does not pick (a
+   * connector's Details, on an account another place uses).
+   * @param {any} row @param {{ clientId?: string, clientSecret?: string }} [client] @param {string} [account] @param {boolean} [sheet] @param {boolean} [pick]
    */
-  async function signIn(row, client = {}, account = "", sheet = false) {
+  async function signIn(row, client = {}, account = "", sheet = false, pick = true) {
     try {
-      const st = await call("/mcp-servers/sign-in", { method: "POST", body: { scope: o.scope, name: row.name, ...client, ...(account ? { account } : {}), ...(elsewhere ? { paste: true } : {}) } });
+      const st = await call("/mcp-servers/sign-in", { method: "POST", body: { scope: o.scope, name: row.name, ...client, ...(account ? { account } : {}), ...(pick ? {} : { pick: false }), ...(elsewhere ? { paste: true } : {}) } });
       const pasted = elsewhere || !comesBackHere(st.url, here());
       if (!pasted) openPage(st.url);
       await refresh();
@@ -737,69 +738,6 @@ export function createMcpList(o, io = {}) {
       } catch (e) {
         error.replaceChildren(errText(e));
         go.removeAttribute("disabled");
-      }
-    }
-  }
-
-  /**
-   * Use another account kept at the server's address, for this place (S4b): from the next message.
-   * @param {any} row @param {string} account
-   */
-  async function pick(row, account) {
-    try {
-      took(await call(path(`/${encodeURIComponent(row.name)}`), { method: "PUT", body: { account } }));
-      toast(`${row.name} signs in as ${account} for ${label()}; from the next message`);
-    } catch (e) {
-      refused(e);
-    }
-  }
-
-  /**
-   * How a server's tools load, for this place, from ⋯: on a server it holds, on its entry; on an inherited one, its pick
-   * — taken away by the server where it says what the layers beneath say. From the next message.
-   * @param {any} row @param {"on-demand" | "core"} load
-   */
-  async function setLoad(row, load) {
-    try {
-      took(await call(path(`/${encodeURIComponent(row.name)}`), { method: "PUT", body: { load } }));
-      toast(`${row.name}: ${LOAD_WORDS[load].name.toLowerCase()} for ${label()}; from the next message`);
-    } catch (e) {
-      refused(e);
-    }
-  }
-
-  /**
-   * What this project uses… (the owner's word of 10-26: a company's Slack, this project's channels): the words its
-   * agents are told beside the server's tools — Filament's own on the server's line, a coding agent in its standing
-   * context. A guide, no wall. Saved empty, the project's own note goes, and the one beneath — its Space's — stands.
-   * @param {any} row
-   */
-  function openNote(row) {
-    const where = String(data?.label || "this project");
-    const field = m("textarea", { class: "zc-input mcps-input mcps-note", rows: "3", maxlength: String(NOTE_MAX), spellcheck: "true", placeholder: "Channels, a team, a project, like #proj-api, #proj-api-alerts", "aria-label": `What ${where} uses of it` });
-    field.value = row.noteAt === at() ? String(row.note || "") : "";
-    const error = m("p", { class: "mcps-error", role: "alert" });
-    const save = btn(m, "Save", "default", () => void send());
-    const inherited = row.note && row.noteAt !== at() ? [m("p", { class: "mcps-hint" }, `${noteWhere(row, at(), placeWords())}: ${row.note}. Saved here, ${placeWords()}'s words go over it.`)] : [];
-    const body = m("div", { class: "mcps-sheet" },
-      ...inherited,
-      m("div", { class: "mcps-fields" }, m("div", { class: "mcps-field" }, m("span", { class: "mcps-k" }, `What ${where} uses of it`), m("div", { class: "mcps-v" }, field))),
-      m("p", { class: "mcps-hint" }, `Every chat in ${where} is told this beside ${row.name}'s tools. It guides the agent; it is no wall: ${row.name} still lets it reach what its account can.`),
-      error,
-      m("div", { class: "mcps-sheet-foot" }, btn(m, "Cancel", "outline", () => d.close()), save));
-    const d = openDialog({ title: `${row.name} in ${where}`, description: "From the next message", glyph: m("span", { class: "mcps-tile", "aria-hidden": "true", html: ICONS.plug }), body });
-    field.focus();
-    async function send() {
-      save.setAttribute("disabled", "");
-      error.replaceChildren("");
-      const note = String(field.value || "").replace(/\s+/g, " ").trim();
-      try {
-        took(await call(path(`/${encodeURIComponent(row.name)}`), { method: "PUT", body: { note } }));
-        d.close();
-        toast(note ? `${where}'s chats are told what it uses of ${row.name}; from the next message` : `${where} says nothing of its own about ${row.name} now; from the next message`);
-      } catch (e) {
-        error.replaceChildren(errText(e));
-        save.removeAttribute("disabled");
       }
     }
   }
@@ -976,11 +914,13 @@ export function createMcpList(o, io = {}) {
       if (s.status === "waiting") return void later(look, 2000);
       following.delete(id);
       if (s.status === "done") {
-        toast(`Signed in to ${name} on ${s.host}${s.account ? ` as ${s.account}` : ""}; ${reachWords(at())}`);
-        // The row as it stands now — another account's sign-in has the place use it (S4b) — is the one tested.
+        // The row as it stands now — another account's sign-in has the place use it (S4b) — is the one tested. An account
+        // signed in again for the places that use it (a connector's Details), not this one, leaves this place's as it is.
         await refresh();
         const row = (data?.servers || []).find((/** @type {any} */ r) => r.name === name);
-        if (row?.spec) return void test(row);
+        const forOthers = !!s.account && !!row && String(row.account || MAIN_ACCOUNT) !== String(s.account);
+        toast(`Signed in to ${name} on ${s.host}${s.account ? ` as ${s.account}` : ""}; ${forOthers ? "the places that sign in as it have it from their next message" : reachWords(at())}`);
+        if (row?.spec && !forOthers) return void test(row);
         return;
       } else if (s.status === "failed") toast(`${name}'s sign-in did not finish: ${s.words}`, "err");
       await refresh();
@@ -1000,19 +940,27 @@ export function createMcpList(o, io = {}) {
   }
 
   /**
-   * Sign out of the account a server signs in as at its address (HS-D90, HC-151, S4b): asked first, for every place
-   * that uses it; the address's other accounts stay.
-   * @param {any} row
+   * Sign out of the account a server signs in as at its address (HS-D90, HC-151, S4b), or of `account`, another kept
+   * there (a connector's Details): asked first, for every place that uses it; the address's other accounts stay.
+   * `forget`: one its server already signed out of, whose ended sign-in goes.
+   * @param {any} row @param {string} [account] @param {boolean} [forget]
    */
-  async function signOut(row) {
-    const named = namesAccount(row);
-    const host = `${row.signIn?.host || "its server"}${named ? ` as ${row.signIn.account}` : ""}`;
-    const yes = await ask({ title: `Sign out of ${host}?`, description: `Every chat with a server at this address${named ? " that signs in as this account" : ""} loses its tools from its next message.${named ? " Its other accounts stay signed in." : ""} ${row.signIn?.host || "Its server"} is told where it offers that. Sign in again at any time.`, confirmLabel: "Sign out", destructive: true });
+  async function signOut(row, account = "", forget = false) {
+    // The account this place signs in as: the sign-in's own names another while that one's page waits.
+    const own = String(row.account || row.signIn?.account || MAIN_ACCOUNT);
+    const who = account || own;
+    // One account kept, and it main: the address's sign-in, never named.
+    const named = namesAccount(row) || who !== own;
+    const server = row.signIn?.host || "its server";
+    const host = `${server}${named ? ` as ${who}` : ""}`;
+    const yes = await ask(forget
+      ? { title: `Forget ${who} on ${server}?`, description: `${server} ended this sign-in; Filament forgets it. Every chat that signs in as ${who} asks for a sign-in again. Sign in again at any time.`, confirmLabel: "Forget", destructive: true }
+      : { title: `Sign out of ${host}?`, description: `Every chat with a server at this address${named ? " that signs in as this account" : ""} loses its tools from its next message.${named ? " Its other accounts stay signed in." : ""} ${row.signIn?.host || "Its server"} is told where it offers that. Sign in again at any time.`, confirmLabel: "Sign out", destructive: true });
     if (!yes) return;
     try {
-      const r = await call("/mcp-servers/sign-out", { method: "POST", body: { scope: o.scope, name: row.name } });
+      const r = await call("/mcp-servers/sign-out", { method: "POST", body: { scope: o.scope, name: row.name, ...(account ? { account } : {}) } });
       took(r);
-      toast(r.signedOut ? `Signed out of ${host}${r.told ? `; ${row.signIn?.host || "its server"} is told` : ""}` : `${row.name} was not signed in`);
+      toast(!r.signedOut ? `${row.name} was not signed in${named ? ` as ${who}` : ""}` : forget ? `Forgot ${who} on ${server}` : `Signed out of ${host}${r.told ? `; ${server} is told` : ""}`);
     } catch (e) {
       refused(e);
     }
@@ -1105,10 +1053,15 @@ export function createMcpList(o, io = {}) {
   const owned = (name) => (/s$/.test(name) ? `${name}'` : `${name}'s`);
 
   /**
+   * What a row's Where reads and switches (lib/where.js): a plugin's server follows its plugin, so its places are its
+   * plugin's; a connector of yours, its own. @param {any} row
+   */
+  const itemOf = (row) => (row.plugin ? pluginItem(String(row.plugin), String(row.pluginTitle || row.plugin), { call }) : connectorItem(row.name, { call }));
+
+  /**
    * A row's Where button (Product's redesign of 12-10): its state at the place shown, in words, and every place's switch
-   * on a press. A plugin's server follows its plugin, so its places are its plugin's ("On with Sentry tools"); one a
-   * plugin brings alone reads as the connector it is. At All chats, the places whose own word says otherwise come from
-   * every place's read with the list.
+   * on a press. A plugin's server follows its plugin ("On with Sentry tools"); one a plugin brings alone reads as the
+   * connector it is. At All chats, the places whose own word says otherwise come from every place's read with the list.
    * @param {any} row
    */
   function whereEl(row) {
@@ -1124,9 +1077,38 @@ export function createMcpList(o, io = {}) {
     // Waiting for a value, a plugin's server is off for want of it; its plugin is on here.
     const on = !!row.on || !!row.waits?.length;
     const set = theirs ? (row.pluginPlace === o.scope ? true : null) : row.own || row.switchedHere ? !!row.on : null;
-    const item = theirs ? pluginItem(String(row.plugin), title, { call }) : connectorItem(row.name, { call });
     const look = whereButtonWords("connector", { on, set, others, ...(theirs && !row.pluginOnly ? { via: title } : {}) }, o.scope);
-    return whereButton(item, look, { shown: o.scope, onChange: () => void refresh(), onToast: toast, key: "where" }, { h: m, ...(io.popover ? { popover: io.popover } : {}) });
+    return whereButton(itemOf(row), look, { shown: o.scope, onChange: () => void refresh(), onToast: toast, key: "where" }, { h: m, ...(io.popover ? { popover: io.popover } : {}) });
+  }
+
+  /**
+   * A connector's Details (lib/mcp-details.js, Product's redesign of 12-10): what its row has no room for, with this
+   * list's own acts; it follows the row through each draw of the list.
+   * @param {any} row
+   */
+  function openDetails(row) {
+    openConnectorDetails({
+      name: row.name, scope: o.scope, place: placeName(), now,
+      row: () => (data?.servers || []).find((/** @type {any} */ r) => r.name === row.name && !r.orphan) || null,
+      item: itemOf(row),
+      watch: (fn) => { watchers.add(fn); return () => void watchers.delete(fn); },
+      onChange: () => void refresh(),
+      onToast: toast,
+      acts: {
+        test: (r) => test(r),
+        edit: (r) => openSheet(r),
+        remove: (r) => void remove(r),
+        removePlugin: (r) => void removePlugin(r),
+        openPlugin: (id) => openPlugin(id),
+        finish: (r) => addConnector(r),
+        // A sign-in as another account than this place's throws its refusal to its caller: said here.
+        signIn: (r, account = "", pick = true) => signIn(r, {}, account, false, pick).catch(refused),
+        signOut: (r, account, forget) => signOut(r, account, forget),
+        another: (r) => anotherAccount(r),
+        cancel: (r) => void cancelSignIn(r),
+        again: (r) => openPage(String(r.signIn?.page || "")),
+      },
+    }, { h: m, api: call, menu: openMenu, ...(io.sheet ? { sheet: io.sheet } : {}) });
   }
 
   /**
@@ -1139,7 +1121,6 @@ export function createMcpList(o, io = {}) {
    */
   function rowEl(row) {
     const sign = signInOf(row);
-    const signedIn = sign.st === "in" || sign.st === "ended";
     // A plugin's server: what it starts is its plugin's — no Edit or switch of its own here —; one that waits for a value
     // has nothing to test or load until it is set.
     const theirs = !!row.plugin;
@@ -1161,17 +1142,9 @@ export function createMcpList(o, io = {}) {
     const more = m("button", { class: "mcps-more", type: "button", "data-key": "more", title: `More for ${row.name}`, "aria-label": `More for ${row.name}`, html: ICONS.ellipsis, onclick: () => {
       openMenu([
         ready ? { label: "Test now", icon: "zap", onClick: () => test(row) } : null,
+        // Its sign-in and accounts, how its tools load and the note a place gives its agents are its Details'.
+        { label: "Details…", icon: "info", onClick: () => openDetails(row) },
         row.spec && !theirs ? { label: row.own ? "Edit…" : `Edit for ${place}…`, icon: "pencil", onClick: () => openSheet(row) } : null,
-        // The sheet's choice, for this place in one press: its word is the sheet's, its state the row's chip.
-        ready ? { type: "switch", label: LOAD_WORDS.core.name, icon: "pin", checked: loadOf(row) === "core", onClick: () => void setLoad(row, loadOf(row) === "core" ? "on-demand" : "core") } : null,
-        // What of it this project uses (the owner's word of 10-26: Slack's channels for this project), said to its agents.
-        ready && at() === "project" ? { label: `What ${placeWords()} uses…`, icon: "scrollText", onClick: () => openNote(row) } : null,
-        sign.can && !signedIn && sign.st !== "waiting" ? { label: "Sign in", icon: "logIn", onClick: () => void signIn(row) } : null,
-        sign.can && signedIn ? { label: namesAccount(row) ? `Sign out of ${row.signIn.account}` : "Sign out", icon: "logOut", onClick: () => void signOut(row) } : null,
-        // The address's other accounts — other than the one this place signs in with, a sign-in of another waiting or not
-        // (found by the Hunter on S4b) —, and another one (S4b).
-        ...(sign.can ? (row.signIn?.accounts || []).filter((/** @type {string} */ a) => a !== (row.account || row.signIn?.account || MAIN_ACCOUNT)).map((/** @type {string} */ a) => ({ label: `Use ${a}`, icon: "user", onClick: () => void pick(row, a) })) : []),
-        sign.can && sign.st !== "waiting" && (row.signIn?.accounts || []).length > 0 ? { label: "Sign in with another account…", icon: "users", onClick: () => anotherAccount(row) } : null,
         // A plugin that brings this connector alone has its sheet behind it; one that brings more is opened by its name.
         theirs ? { label: row.pluginOnly ? "Plugin details…" : `Open ${title}`, icon: "puzzle", onClick: () => openPlugin(String(row.plugin)) } : null,
         undo || row.own || (theirs && row.pluginOnly) ? { type: "separator" } : null,
@@ -1204,6 +1177,8 @@ export function createMcpList(o, io = {}) {
       ? whereEl(row)
       : theirs ? null : m("button", { class: `set-switch${row.on ? " on" : ""}`, type: "button", role: "switch", "data-key": "switch", "aria-checked": row.on ? "true" : "false", "aria-label": `Use ${row.name}`, onclick: () => setOn(row, !row.on) });
     const st = statusOf(row, at(), now(), place);
+    // A row that does not work, with no sign-in to press: its Details open on why.
+    const why = st.cls === "bad" && !signBtns.length ? btn(m, "Details", "outline", () => openDetails(row), { key: "details" }) : null;
     const kind = kindLine(row);
     const loadChip = loadChipOf(row);
     // Where a place is shown, the place an inherited server follows.
@@ -1213,7 +1188,8 @@ export function createMcpList(o, io = {}) {
       m("span", { class: "mcps-letter", "aria-hidden": "true" }, tileLetters(row.name)),
       m("div", { class: "mcps-text" },
         m("div", { class: "mcps-label" },
-          m("span", { class: "mcps-name" }, row.name),
+          // Its name opens its Details.
+          m("button", { class: "mcps-name", type: "button", "data-key": "name", title: `${row.name}: details`, onclick: () => openDetails(row) }, row.name),
           row.own && at() !== "global" ? m("span", { class: "mcps-chip is-here" }, `${place[0].toUpperCase()}${place.slice(1)} only`) : null,
           row.switchedHere && row.on ? m("span", { class: "mcps-chip is-here" }, `Switched on for ${place}`) : null,
           loadChip ? m("span", { class: `mcps-chip${loadChip.here ? " is-here" : ""}`, title: LOAD_WORDS.core.line }, loadChip.words) : null),
@@ -1223,7 +1199,7 @@ export function createMcpList(o, io = {}) {
         m("div", { class: "mcps-meta", title: `${kind.text}${follows}` }, m("span", { class: "mcps-meta-ic", "aria-hidden": "true", html: ICONS[kind.icon] }), `${kind.text}${follows}`),
         row.note ? m("div", { class: "mcps-meta is-note" }, m("span", { class: "mcps-meta-ic", "aria-hidden": "true", html: ICONS.scrollText }), `Note for agents in ${notePlace(row, at(), place)}: “${row.note}”`) : null,
         ...lines.map((l) => m("div", { class: `mcps-meta${l.bad ? " is-bad" : ""}`, ...(l.title ? { title: l.title } : {}) }, l.text))),
-      m("span", { class: "mcps-ctl", "data-key": "ctl" }, ...signBtns, on, more));
+      m("span", { class: "mcps-ctl", "data-key": "ctl" }, ...signBtns, why, on, more));
   }
 
   function paint() {

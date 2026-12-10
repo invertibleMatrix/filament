@@ -157,7 +157,8 @@ export function mcpServerRoutes(a) {
         const no = readOnly(r, scope);
         if (no) return no;
       }
-      const o = { clientId: String(b?.clientId || "").trim(), clientSecret: String(b?.clientSecret || "").trim(), ...(account ? { account } : {}) };
+      // `pick: false`: an account kept at the address signed in again, which the place does not pick (a connector's Details).
+      const o = { clientId: String(b?.clientId || "").trim(), clientSecret: String(b?.clientSecret || "").trim(), ...(account ? { account } : {}), ...(b?.pick === false ? { pick: false } : {}) };
       return answer(r, () => mcpServers.signIn(scope, b?.name, o));
     }],
     // A return no sign-in of this Filament's waits for — a sign-in started from a page of another machine's Filament
@@ -172,7 +173,8 @@ export function mcpServerRoutes(a) {
     ["DELETE", "/mcp-servers/sign-in/:id", (r) => pendingOne(r, "cancel")],
     ["POST", "/mcp-servers/sign-out", (r) => answer(r, async () => {
       const b = await r.json();
-      return mcpServers.signOut(b?.scope || "all", b?.name);
+      // `account`: another account kept at the address (a connector's Details), else the one the place uses.
+      return mcpServers.signOut(b?.scope || "all", b?.name, b?.account);
     })],
     ["PUT", "/mcp-servers/:scope/:name", async (r) => readOnly(r, scopeOf(r)) || answer(r, async () => mcpServers.put(scopeOf(r), decodeURIComponent(r.params.name), await r.json()))],
     ["DELETE", "/mcp-servers/:scope/:name", (r) => readOnly(r, scopeOf(r)) || startsPress(r, scopeOf(r), decodeURIComponent(r.params.name)) || answer(r, () => mcpServers.remove(scopeOf(r), decodeURIComponent(r.params.name)))],

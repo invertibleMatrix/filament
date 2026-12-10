@@ -2897,7 +2897,8 @@ describe("the Space in a page", () => {
     assert.equal(el.querySelector(".sp-sheet-title").textContent, "Connectors · r");
     assert.deepEqual([times("/api/space/p1/connections"), times("/api/mcp-servers?scope=project%3Ap1")], [1, 1], "what uses each, and the project's layer of the list");
     // Each row with what in this Space uses it: removing one says what stops.
-    const used = (/** @type {string} */ name) => texts(el.querySelector(`.mcps-row[data-name="${name}"]`), ".mcps-sub").filter((/** @type {string} */ t) => t.startsWith("Used by"));
+    // (changed with the owner's of 12-10: Library redesign — a row's lines under its kind line are its meta lines)
+    const used = (/** @type {string} */ name) => texts(el.querySelector(`.mcps-row[data-name="${name}"]`), ".mcps-meta").filter((/** @type {string} */ t) => t.startsWith("Used by"));
     assert.deepEqual(used("ci"), ["Used by CI (reads runs · Re-run failed jobs…)"]);
     assert.deepEqual(used("docs"), ["Used by nothing in this Space yet"]);
     // The programs the dashboards run: no connection, signed in as they are.
@@ -2920,7 +2921,7 @@ describe("the Space in a page", () => {
     await until(() => sheetOf()?.querySelectorAll(".mcps-row").length === 2, "the sheet open again");
     USES = { ...USES, connections: { ...USES.connections, docs: [{ name: "docs-cd34", title: "Docs", reads: ["pages"], presses: [] }] }, programs: [{ program: "npx", by: ["CI", "Docs"] }] };
     hear({ type: "space", project: "p1" });
-    const usedNow = (/** @type {string} */ name) => texts(sheetOf().querySelector(`.mcps-row[data-name="${name}"]`), ".mcps-sub").filter((/** @type {string} */ t) => t.startsWith("Used by"));
+    const usedNow = (/** @type {string} */ name) => texts(sheetOf().querySelector(`.mcps-row[data-name="${name}"]`), ".mcps-meta").filter((/** @type {string} */ t) => t.startsWith("Used by"));
     await until(() => usedNow("docs")[0] === "Used by Docs (reads pages)", "read again as the Space moved");
     assert.deepEqual(texts(sheetOf(), ".spc-programs"), ["CI and Docs run npx — in /r, signed in the way those programs are. Filament keeps no token for them."]);
   });

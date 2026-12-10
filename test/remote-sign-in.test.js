@@ -301,6 +301,8 @@ describe("an MCP server's sign-in from a page on another machine: the list (ui/h
     const timers = [];
     /** @type {any[][]} */
     const menus = [];
+    /** A connector's Details opened (lib/mcp-details.js), as the list handed them. @type {any[]} */
+    const sheets = [];
     let now = answer;
     const list = createMcpList(
       { scope: "all", onToast: (msg, kind) => toasts.push([msg, kind]), now: () => 1_758_000_100_000 },
@@ -319,13 +321,14 @@ describe("an MCP server's sign-in from a page on another machine: the list (ui/h
           return rec;
         },
         menu: (/** @type {any[]} */ items) => void menus.push(items), confirm: async () => true, open: (/** @type {string} */ u) => opened.push(u), later: (/** @type {() => void} */ fn) => timers.push(fn),
+        sheet: (/** @type {any} */ s) => (sheets.push(s), { ...s, close() {} }),
       }),
     );
     const tick = async () => {
       for (const fn of timers.splice(0)) fn();
       await flush();
     };
-    return { el: /** @type {any} */ (list.el), refresh: list.refresh, calls, toasts, dialogs, opened, menus, tick, setAnswer: (/** @type {any} */ a) => { now = a; } };
+    return { el: /** @type {any} */ (list.el), refresh: list.refresh, calls, toasts, dialogs, opened, menus, sheets, tick, setAnswer: (/** @type {any} */ a) => { now = a; } };
   };
   const refusal = (/** @type {string} */ words, /** @type {any} */ body) => Object.assign(new Error(words), { status: 400, body: { error: words, ...body } });
   /** The sign-in rows of a Filament on the machine "studio", which sees the page as another machine's where `far`. @param {boolean} far @param {() => string} status */
@@ -400,13 +403,16 @@ describe("an MCP server's sign-in from a page on another machine: the list (ui/h
 
   // (fails before: yes — the hunt of p4-signins: Sign in here's refusal, as another account, was thrown where nothing
   // caught it — no toast, no words — and the sheet had closed)
+  // (changed with the owner's of 12-10: Library redesign — Sign in with another account… is the connector's Details',
+  // under its accounts)
   test("Sign in here refused: the sheet stays and says why; pressed again, it goes", async () => {
     let fail = true;
     const rows = studioRows(true, () => "waiting");
-    const t = listAt(TAILNET, listOf([linearRow({ signIn: { state: "in", host: HOST, accounts: ["default"] } })]), (p, m, b) => (p === "/mcp-servers/sign-in" && m === "POST" && b.paste && fail ? Object.assign(new Error("its server did not answer (fetch failed)"), { status: 502, body: { error: "its server did not answer (fetch failed)" } }) : rows(p, m, b)));
+    const t = listAt(TAILNET, listOf([linearRow({ signIn: { state: "in", host: HOST, accounts: ["default"], states: { default: "in" } } })]), (p, m, b) => (p === "/mcp-servers/sign-in" && m === "POST" && b.paste && fail ? Object.assign(new Error("its server did not answer (fetch failed)"), { status: 502, body: { error: "its server did not answer (fetch failed)" } }) : rows(p, m, b)));
     await flush();
-    allWith(t.el, "mcps-more")[0].dispatch("click");
-    t.menus.at(-1)?.find((/** @type {any} */ x) => x.label === "Sign in with another account…").onClick();
+    button(t.el, "linear").dispatch("click");
+    await flush();
+    button(t.sheets.at(-1).body, "Sign in with another account…").dispatch("click");
     const named = t.dialogs.at(-1);
     labelled(named.body, "The account's name").value = "work";
     button(named.body, "Sign in").dispatch("click");

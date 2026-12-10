@@ -1007,6 +1007,53 @@
 .cpick-hand:hover { text-decoration: underline; }
 .cpick-lead { margin: 0; font-size: var(--text-ui-base); line-height: 1.5; color: var(--aq-label); }
 .cpick-status:empty { display: none; }
+/* A connector's name opens its Details (lib/mcp-details.js, Product's redesign of 12-10): a button that reads as its name. */
+button.mcps-name { padding: 0; border: 0; background: none; font: inherit; font-size: var(--text-ui-base); font-weight: 600; color: var(--aq-label); text-align: left; cursor: pointer; }
+button.mcps-name:hover { color: var(--aq-accent); text-decoration: underline; text-underline-offset: 3px; }
+.mcps-letter.is-lg { width: 40px; height: 40px; border-radius: 10px; font-size: var(--text-ui-base); }
+.mcps-letter.is-sm { width: 28px; height: 28px; border-radius: 8px; }
+.mcps-chip.is-ok { color: var(--color-sys-green-text); background: color-mix(in srgb, var(--color-sys-green) 14%, transparent); }
+.mcps-chip.is-warn { color: var(--color-sys-orange-text); background: color-mix(in srgb, var(--color-sys-orange) 14%, transparent); }
+/* Details: the problem first, then the sign-in, where it is on, a place's own settings, its tools and how it runs. */
+.zc-sheet.mcpd-sheet { width: min(620px, calc(100vw - 20px)); }
+.mcpd-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.mcpd-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mcpd-title h3 { margin: 0; font-size: var(--text-ui-lg); font-weight: 650; color: var(--aq-label); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mcpd-body { display: flex; flex-direction: column; gap: 18px; padding: 4px 2px 12px; }
+.mcpd-slot:empty { display: none; }
+.mcpd-part { display: flex; flex-direction: column; gap: 8px; }
+.mcpd-part-h { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: var(--text-ui-sm); color: var(--aq-label); }
+.mcpd-part-h b { font-weight: 650; }
+.mcpd-sub, .mcpd-quiet, .mcpd-hint { font-size: var(--text-ui-xs); line-height: 1.5; color: var(--aq-label-2); }
+.mcpd-hint, .mcpd-quiet { margin: 0; }
+.mcpd-problem { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 12px; font-size: var(--text-ui-sm); line-height: 1.5; }
+.mcpd-problem p { margin: 0; }
+.mcpd-problem.is-bad { color: var(--color-sys-red-text); background: color-mix(in srgb, var(--color-sys-red) 10%, transparent); border: 1px solid color-mix(in srgb, var(--color-sys-red) 30%, transparent); }
+.mcpd-problem.is-warn { color: var(--color-sys-orange-text); background: color-mix(in srgb, var(--color-sys-orange) 10%, transparent); border: 1px solid color-mix(in srgb, var(--color-sys-orange) 30%, transparent); }
+.mcpd-out { margin: 0; max-height: 220px; overflow: auto; padding: 10px 12px; border-radius: 8px; background: var(--aq-card); font-family: var(--mono); font-size: var(--text-ui-xs); line-height: 1.5; white-space: pre-wrap; color: var(--aq-label); }
+.mcpd-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.mcpd-list { border: 1px solid var(--aq-hairline); border-radius: 12px; }
+.mcpd-acct { display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 8px 12px; }
+.mcpd-acct + .mcpd-acct { border-top: 1px solid var(--aq-hairline); }
+.mcpd-another { align-self: flex-start; font-size: var(--text-ui-sm); }
+.mcpd-wait { padding: 8px 12px; border-radius: 10px; background: color-mix(in srgb, var(--color-sys-blue) 9%, transparent); }
+.mcpd-where { padding: 4px; border: 1px solid var(--aq-hairline); border-radius: 12px; }
+.mcpd-where > .mcpd-part-h { padding: 6px 8px 4px; }
+.mcpd-kv { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 10px 14px; margin: 0; padding: 12px 14px; border: 1px solid var(--aq-hairline); border-radius: 12px; font-size: var(--text-ui-sm); }
+.mcpd-kv dt { color: var(--aq-label-2); }
+.mcpd-kv dd { display: flex; flex-direction: column; gap: 6px; min-width: 0; margin: 0; color: var(--aq-label); overflow-wrap: anywhere; }
+.mcpd-kv dd.mcps-mono { display: block; white-space: normal; }
+.mcpd-select { width: 200px; }
+.mcpd-seg { display: inline-flex; padding: 2px; border-radius: 8px; background: var(--aq-control); }
+.mcpd-seg button { height: 26px; padding: 0 12px; border: 0; border-radius: 6px; background: none; font: inherit; font-size: var(--text-ui-xs); font-weight: 550; color: var(--aq-label-2); cursor: pointer; }
+.mcpd-seg button.on { background: var(--aq-card); color: var(--aq-label); box-shadow: var(--inst-seg-shadow); }
+.mcpd-tools { display: flex; flex-wrap: wrap; gap: 6px; }
+.mcpd-tool { padding: 2px 8px; border-radius: 6px; background: var(--aq-control); font-family: var(--mono); font-size: var(--text-ui-xs); color: var(--aq-label); }
+.mcpd-tool.is-ro { color: var(--aq-label-2); }
+.mcpd-line { margin: 0; font-size: var(--text-ui-sm); line-height: 1.5; color: var(--aq-label-2); }
+.mcpd-line.is-bad { color: var(--color-sys-red-text); }
+.mcpd-foot { display: flex; align-items: center; gap: 8px; width: 100%; }
+.mcpd-foot .is-danger { color: var(--color-sys-red-text); }
 /* The first visit (lib/connector-pick.js `connectorWelcome`, Product's redesign of 12-10): Connect your first service with
    the suggested services in a grid, Browse all, then the two other ways in side by side. */
 .cwel { display: flex; flex-direction: column; gap: 12px; }

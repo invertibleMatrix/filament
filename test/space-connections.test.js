@@ -144,20 +144,21 @@ describe("sign-ins per account, against a fake OAuth server", () => {
     /** @type {string[]} */
     const done = [];
     const other = await s.start({ name: "ci", url: f.url, account: "personal", onDone: () => done.push("picked"), from: "project:p1" });
-    assert.deepEqual(s.stateOf(f.url, {}, "personal"), { state: "waiting", host, account: "personal", accounts: ["main"], id: other.id, page: other.url });
+    // (changed with the owner's of 12-10: Library redesign — a sign-in's state says each account kept at the address, signed in or ended)
+    assert.deepEqual(s.stateOf(f.url, {}, "personal"), { state: "waiting", host, account: "personal", accounts: ["main"], states: { main: "in" }, id: other.id, page: other.url });
     // (fails before: yes — found at the live look: a row on main said nothing of the other account's wait, so a page
     // that did not open could not be opened again or cancelled)
-    assert.deepEqual(s.stateOf(f.url, {}, "", "project:p1"), { state: "waiting", host, account: "personal", accounts: ["main"], id: other.id, page: other.url }, "the row it was started from, on main, shows the wait");
+    assert.deepEqual(s.stateOf(f.url, {}, "", "project:p1"), { state: "waiting", host, account: "personal", accounts: ["main"], states: { main: "in" }, id: other.id, page: other.url }, "the row it was started from, on main, shows the wait");
     // (fails before: yes — found by the Hunter on S4b: every place's row on main showed it, with its Cancel)
-    assert.deepEqual(s.stateOf(f.url, {}, "", "project:p2"), { state: "in", host, account: "main", accounts: ["main"] }, "another place's row on main does not");
-    assert.deepEqual(s.stateOf(f.url, {}), { state: "in", host, account: "main", accounts: ["main"] });
+    assert.deepEqual(s.stateOf(f.url, {}, "", "project:p2"), { state: "in", host, account: "main", accounts: ["main"], states: { main: "in" } }, "another place's row on main does not");
+    assert.deepEqual(s.stateOf(f.url, {}), { state: "in", host, account: "main", accounts: ["main"], states: { main: "in" } });
     assert.match(String(await s.auth.header(f.url, {})), /^Bearer at-1-\d+$/, "main signs in all the while");
     assert.deepEqual(await s.back((await pressAllow(other.url)).searchParams), { ok: true, words: "Signed in to ci as personal: you can close this tab and go back to Filament." });
     assert.deepEqual(s.status(other.id), { status: "done", words: `Signed in on ${host} as personal`, name: "ci", host, account: "personal" });
     assert.deepEqual(done, ["picked"], "the place that asked picks it once it is kept");
-    assert.deepEqual(s.stateOf(f.url, {}, "personal"), { state: "in", host, account: "personal", accounts: ["main", "personal"] });
-    assert.deepEqual(s.stateOf(f.url, {}, "main"), { state: "in", host, account: "main", accounts: ["main", "personal"] });
-    assert.deepEqual(s.stateOf(f.url, {}, "work"), { state: "asks", host, account: "work", accounts: ["main", "personal"] }, "an account picked with no sign-in asks for its own");
+    assert.deepEqual(s.stateOf(f.url, {}, "personal"), { state: "in", host, account: "personal", accounts: ["main", "personal"], states: { main: "in", personal: "in" } });
+    assert.deepEqual(s.stateOf(f.url, {}, "main"), { state: "in", host, account: "main", accounts: ["main", "personal"], states: { main: "in", personal: "in" } });
+    assert.deepEqual(s.stateOf(f.url, {}, "work"), { state: "asks", host, account: "work", accounts: ["main", "personal"], states: { main: "in", personal: "in" } }, "an account picked with no sign-in asks for its own");
     // Filament's own agent: each connection as its spec's account, its own pooled connection.
     const asMain = await connectMcp({ name: "ci", url: f.url }, { timeoutMs: 10_000, auth: s.auth });
     const asPersonal = await connectMcp({ name: "ci", url: f.url, account: "personal" }, { timeoutMs: 10_000, auth: s.auth });
@@ -172,8 +173,9 @@ describe("sign-ins per account, against a fake OAuth server", () => {
     assert.deepEqual(given.words, [`mcp: the chat's server ci is given through Filament, with its sign-in on ${host}`, `mcp: the chat's server ci2 is given through Filament, with its sign-in on ${host} as personal`]);
     // Sign out of one: the other stays.
     assert.equal(s.signOut(f.url, "personal").signedOut, true);
-    assert.deepEqual(s.stateOf(f.url, {}, "personal"), { state: "asks", host, account: "personal", accounts: ["main"] });
-    assert.deepEqual(s.stateOf(f.url, {}), { state: "in", host, account: "main", accounts: ["main"] });
+    // (changed with the owner's of 12-10: Library redesign — a sign-in's state says each account kept at the address, signed in or ended)
+    assert.deepEqual(s.stateOf(f.url, {}, "personal"), { state: "asks", host, account: "personal", accounts: ["main"], states: { main: "in" } });
+    assert.deepEqual(s.stateOf(f.url, {}), { state: "in", host, account: "main", accounts: ["main"], states: { main: "in" } });
     assert.match(String(await s.auth.header(f.url, {})), /^Bearer at-1-\d+$/);
     assert.equal(await s.auth.header(f.url, {}, "personal"), null);
     // Every account at once: what removing the last server at the address does.
@@ -250,11 +252,12 @@ describe("the rows a project's Connections sheet calls", () => {
     await call("PUT", "/mcp-servers/all/ci", { url: f.url });
     await signInRows("all", "ci");
     let row = await rowOf(projectScope, "ci");
-    assert.deepEqual([row.account, row.pickedHere, row.signIn], ["main", false, { state: "in", host, account: "main", accounts: ["main"] }]);
+    // (changed with the owner's of 12-10: Library redesign — a sign-in's state says each account kept at the address, signed in or ended)
+    assert.deepEqual([row.account, row.pickedHere, row.signIn], ["main", false, { state: "in", host, account: "main", accounts: ["main"], states: { main: "in" } }]);
     const page = await signInRows(projectScope, "ci", "personal");
     assert.match(page.text, /Signed in to ci as personal: you can close this tab and go back to Filament\./);
     row = await rowOf(projectScope, "ci");
-    assert.deepEqual([row.account, row.pickedHere, row.signIn], ["personal", true, { state: "in", host, account: "personal", accounts: ["main", "personal"] }]);
+    assert.deepEqual([row.account, row.pickedHere, row.signIn], ["personal", true, { state: "in", host, account: "personal", accounts: ["main", "personal"], states: { main: "in", personal: "in" } }]);
     const all = await rowOf("all", "ci");
     assert.deepEqual([all.account, all.pickedHere, all.signIn.account], ["main", false, "main"], "all chats keep main");
     // What the project's dashboards and chats are given: the server as its account.
@@ -330,6 +333,41 @@ describe("the rows a project's Connections sheet calls", () => {
     row = r.body.servers.find((/** @type {any} */ x) => x.name === "ci");
     assert.deepEqual([row.on, row.account, row.switchedHere], [false, "personal", false], "off as beneath: the pick alone stays");
     await call("DELETE", `/mcp-servers/${enc}/ci`);
+    await call("DELETE", "/mcp-servers/all/ci");
+  });
+
+  // (fails before: yes — Product's redesign of 12-10: a connector's Details lists each account at the address, which a
+  // row's sign-in named without its state; a place's account or loading pick could be taken back only with its switch and
+  // note, by ↺; Sign out reached only the account the place used, and Sign in on another account picked it here)
+  test("a connector's Details: each account's state and the places using it; Sign in again without a pick; Sign out of a named account; a pick taken back alone", async () => {
+    await call("PUT", "/mcp-servers/all/ci", { url: f.url });
+    await signInRows("all", "ci");
+    await signInRows(projectScope, "ci", "personal");
+    let row = await rowOf("all", "ci");
+    assert.deepEqual([row.signIn.account, row.signIn.states], ["main", { main: "in", personal: "in" }], "each account kept at the address, with its state");
+    const at = (await call("GET", "/mcp-servers/where?name=ci")).body.at;
+    assert.deepEqual([at.all.account, at[projectScope].account], ["main", "personal"], "the account each place signs in as");
+    // Sign out of personal from All chats' row: All chats keeps main; the project's row asks for personal again.
+    let r = await call("POST", "/mcp-servers/sign-out", { scope: "all", name: "ci", account: "personal" });
+    assert.equal(r.body.signedOut, true);
+    assert.deepEqual([(await rowOf("all", "ci")).signIn.state, (await rowOf(projectScope, "ci")).signIn.state], ["in", "asks"]);
+    // Signed in again as personal from All chats' Details: kept, and All chats still signs in as main.
+    const st = (await call("POST", "/mcp-servers/sign-in", { scope: "all", name: "ci", account: "personal", pick: false })).body;
+    const back = await pressAllow(st.url);
+    assert.equal((await call("GET", `${back.pathname}${back.search}`)).status, 200);
+    row = await rowOf("all", "ci");
+    assert.deepEqual([row.account, row.pickedHere, row.signIn.states], ["main", false, { main: "in", personal: "in" }], "no pick for All chats");
+    // The project's account and loading picks taken back one at a time, its other words kept.
+    await call("PUT", `/mcp-servers/${enc}/ci`, { load: "core" });
+    r = await call("PUT", `/mcp-servers/${enc}/ci`, { account: null });
+    row = r.body.servers.find((/** @type {any} */ x) => x.name === "ci");
+    assert.deepEqual([row.account, row.pickedHere, row.load, row.loadHere], ["main", false, "core", true], "the account back to main; the loading kept");
+    r = await call("PUT", `/mcp-servers/${enc}/ci`, { load: null });
+    row = r.body.servers.find((/** @type {any} */ x) => x.name === "ci");
+    assert.deepEqual([row.load, row.loadHere], ["on-demand", false]);
+    // A place's own server has no pick beneath to take back.
+    r = await call("PUT", "/mcp-servers/all/ci", { account: null });
+    assert.deepEqual([r.status, r.body.error], [400, "all chats holds ci itself: there is no pick beneath to go back to"]);
     await call("DELETE", "/mcp-servers/all/ci");
   });
 

@@ -73,12 +73,14 @@ describe("where a connector stands", () => {
       { place: "project:broken", label: "broken", kind: "project" },
     ]);
     const none = { own: false, switchedHere: false, pickedHere: false, loadHere: false, noteHere: false };
+    // (changed with the owner's of 12-10: Library redesign — a server over the web says the account each place signs in as)
+    const main = { ...none, account: "main" };
     assert.deepEqual(slack.at, {
-      all: { ...none, on: true, set: true, from: null, own: true },
-      "project:w1": { ...none, on: false, set: false, from: null, switchedHere: true },
-      "project:api": { ...none, on: true, set: true, from: null, switchedHere: true, noteHere: true },
-      "project:lone": { ...none, on: true, set: null, from: "all" },
-      "project:broken": { ...none, on: true, set: null, from: "all", unread: true },
+      all: { ...main, on: true, set: true, from: null, own: true },
+      "project:w1": { ...main, on: false, set: false, from: null, switchedHere: true },
+      "project:api": { ...main, on: true, set: true, from: null, switchedHere: true, noteHere: true },
+      "project:lone": { ...main, on: true, set: null, from: "all" },
+      "project:broken": { ...main, on: true, set: null, from: "all", unread: true },
     });
     assert.deepEqual(slack.chats, { on: 0, off: 1 }, "a pick alone switches nothing");
     assert.deepEqual(reads, { "projectLayers:open": 1, "chainLayers:mcp": 1 }, "credentials opened, so each list is checked as the chats read it");

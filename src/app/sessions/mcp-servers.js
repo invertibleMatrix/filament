@@ -314,7 +314,7 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
   /**
    * The place's list with the account a server signs in with picked (HarnessV4_Space_Plan S4b): on a server the place
    * holds, its entry's `account`; on an inherited one, the place's own `{ name, account }` beside its switch — taken
-   * away where it picks what the layers beneath pick.
+   * away where it picks what the layers beneath pick, or where `account` is null (a connector's Details' Reset).
    * @param {Place} p @param {string} key @param {unknown} account
    */
   function picked(p, key, account) {
@@ -325,13 +325,14 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
     const mine = at >= 0 ? cur[at] : null;
     if (mine && !isSwitch(mine) && !isPick(mine)) {
       if (typeof mine.url !== "string") throw refusal(400, `${key} runs on this computer: it signs in its own way, with no account of Filament's`);
+      if (account === null) throw refusal(400, `${p.label} holds ${key} itself: there is no pick beneath to go back to`);
       return cur.with(at, withAccount(mine, want));
     }
     const below = beneath(p, key);
     if (!below?.spec) throw refusal(404, `no server named ${key} reaches ${p.label}`);
     if (typeof below.spec.url !== "string") throw refusal(400, `${key} runs on this computer: it signs in its own way, with no account of Filament's`);
     const { account: _was, ...rest } = mine || { name: key };
-    const entry = accountOf(below.spec.account) === want ? rest : { ...rest, account: want || MAIN_ACCOUNT };
+    const entry = account === null || accountOf(below.spec.account) === want ? rest : { ...rest, account: want || MAIN_ACCOUNT };
     const empty = Object.keys(entry).every((k) => k === "name");
     return empty ? cur.filter((_, i) => i !== at) : at >= 0 ? cur.with(at, entry) : [...cur, entry];
   }
@@ -339,22 +340,23 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
   /**
    * The place's list with how a server's tools reach Filament's own agent set (E49): on a server the place holds, its
    * entry's `load` — none for on demand, the default —; on an inherited one, the place's own `{ name, load }` beside its
-   * switch and its account — taken away where it says what the layers beneath say.
+   * switch and its account — taken away where it says what the layers beneath say, or where `load` is null.
    * @param {Place} p @param {string} key @param {unknown} load
    */
   function loaded(p, key, load) {
-    if (!LOADS.includes(/** @type {any} */ (load))) throw refusal(400, `A server's load is ${LOADS.map((l) => `"${l}"`).join(" or ")}, not "${String(load).slice(0, 40)}"`);
+    if (load !== null && !LOADS.includes(/** @type {any} */ (load))) throw refusal(400, `A server's load is ${LOADS.map((l) => `"${l}"`).join(" or ")}, not "${String(load).slice(0, 40)}"`);
     const cur = ownList(p);
     const at = cur.findIndex((e) => e && e.name === key);
     const mine = at >= 0 ? cur[at] : null;
     if (mine && !isSwitch(mine) && !isPick(mine)) {
+      if (load === null) throw refusal(400, `${p.label} holds ${key} itself: there is no pick beneath to go back to`);
       const { load: _was, ...rest } = mine;
       return cur.with(at, load === "core" ? { ...rest, load } : rest);
     }
     const below = beneath(p, key);
     if (!below?.spec) throw refusal(404, `no server named ${key} reaches ${p.label}`);
     const { load: _was, ...rest } = mine || { name: key };
-    const entry = loadOf(below.spec) === load ? rest : { ...rest, load };
+    const entry = load === null || loadOf(below.spec) === load ? rest : { ...rest, load };
     const empty = Object.keys(entry).every((k) => k === "name");
     return empty ? cur.filter((_, i) => i !== at) : at >= 0 ? cur.with(at, entry) : [...cur, entry];
   }
@@ -452,7 +454,8 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
    * own `{ name, enabled }` — beside its pick, where it has one; dropped when it says what the layers beneath already
    * say —, `{ enabled: null }`: that switch taken back, its picks kept (`unswitched`), only `{ account }`: the account
    * it signs in with here (S4b, `picked`), only `{ load }`: how its tools reach Filament's own agent here (E49,
-   * `loaded`), or only `{ note }`: what of it the place uses (`noted`). A changed name renames the place's own server.
+   * `loaded`), or only `{ note }`: what of it the place uses (`noted`); `{ account: null }` and `{ load: null }` take
+   * the place's pick back. A changed name renames the place's own server.
    * @param {unknown} scope @param {string} name @param {any} entry
    */
   function put(scope, name, entry) {
@@ -467,7 +470,7 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
       return list(p.scope);
     }
     const only = !("command" in entry) && !("url" in entry) && entry.enabled === undefined;
-    if (typeof entry.account === "string" && only) {
+    if ((typeof entry.account === "string" || entry.account === null) && only) {
       write(p, picked(p, key, entry.account));
       return list(p.scope);
     }
@@ -608,32 +611,33 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
    * the account the place picks; with `account`, as that one (S4b: Sign in with another account…), which the place
    * picks once the sign-in is done.
    * @param {unknown} scope @param {string} name
-   * @param {{ clientId?: string, clientSecret?: string, remote?: boolean, account?: string }} [o]  `clientId`,
+   * @param {{ clientId?: string, clientSecret?: string, remote?: boolean, account?: string, pick?: boolean }} [o]  `clientId`,
    *   `clientSecret`: the client a person made, for a server that lets no app register (HS-D86); `remote`: the page is
-   *   on another computer
+   *   on another computer; `pick: false`: an account kept at the address signed in again, the place's pick left as it
+   *   is (a connector's Details: Sign in on an account another place uses)
    */
   async function signIn(scope, name, o = {}) {
     const s = wired();
     const p = placeOf(scope);
     const key = String(name || "");
     const spec = serverIn(p, key);
-    const { account: other, ...rest } = o;
+    const { account: other, pick = true, ...rest } = o;
     const named = typeof other === "string" && other.trim() !== "";
     const account = named ? accountOf(other) : accountOf(spec.account);
-    const onDone = named && account !== accountOf(spec.account) ? () => write(p, picked(p, key, account)) : undefined;
+    const onDone = pick && named && account !== accountOf(spec.account) ? () => write(p, picked(p, key, account)) : undefined;
     // `from`: the place that asked, whose rows alone show a wait for an account they do not use (Hunter on S4b).
     return s.start({ name: key, url: spec.url, headers: spec.headers || {}, ...rest, account, from: String(p.scope), ...(onDone ? { onDone } : {}) });
   }
 
   /**
-   * Sign out of the account a place's server uses at its address (HS-D90, HC-151, S4b): for every place that uses it;
-   * the address's other accounts stay.
-   * @param {unknown} scope @param {string} name
+   * Sign out of the account a place's server uses at its address (HS-D90, HC-151, S4b), or of `account`, another kept
+   * there (a connector's Details lists each): for every place that uses it; the address's other accounts stay.
+   * @param {unknown} scope @param {string} name @param {unknown} [account]
    */
-  function signOut(scope, name) {
+  function signOut(scope, name, account) {
     const p = placeOf(scope);
     const spec = serverIn(p, String(name || ""));
-    const r = wired().signOut(spec.url, spec.account);
+    const r = wired().signOut(spec.url, typeof account === "string" && account.trim() ? account : spec.account);
     return { ...list(p.scope), signedOut: r.signedOut, told: r.told };
   }
 
@@ -691,8 +695,9 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
    * of your own and each project, as their chats get it, each layer read once; and how many chats' own lists switch it
    * on or off. At each: `on`; `set` the place's own word (its own server's switch, or its switch of one beneath; null
    * where it says none); `from` the place beneath whose word it follows; `own`, `switchedHere`, and the picks the
-   * place keeps beside its switch (`pickedHere`, `loadHere`, `noteHere`), which a Reset keeps; `unread` where the place's
-   * own list is not read. A plugin's server follows its plugin (app/plugin-places.js `where`), not these lists.
+   * place keeps beside its switch (`pickedHere`, `loadHere`, `noteHere`), which a Reset keeps; `account`, the one a
+   * server over the web signs in as there; `unread` where the place's own list is not read. A plugin's server follows
+   * its plugin (app/plugin-places.js `where`), not these lists.
    * @param {unknown} name
    */
   function where(name) {
@@ -744,6 +749,7 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
       pickedHere: s?.pickedAt === mine.at,
       loadHere: s?.loadAt === mine.at,
       noteHere: s?.noteAt === mine.at,
+      ...(real && typeof real.spec?.url === "string" ? { account: accountWords(real.spec.account) } : {}),
       ...(mine.unread.length ? { unread: /** @type {const} */ (true) } : {}),
     };
   }

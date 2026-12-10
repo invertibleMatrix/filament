@@ -92,7 +92,8 @@ describe("the refusal kept", () => {
   test("the row says it was refused, when, why and where its guide is — after a restart too, over what a look finds", async () => {
     const { s, again } = service(forbidden);
     await assert.rejects(s.start({ name: "figma", url: MCP }));
-    const refused = { state: "refused", host: HOST, account: "main", accounts: [], why: "HTTP 403", at: 1_000, docs: DOCS };
+    // (changed with the owner's of 12-10: Library redesign — a sign-in's state says each account kept at the address, signed in or ended)
+    const refused = { state: "refused", host: HOST, account: "main", accounts: [], states: {}, why: "HTTP 403", at: 1_000, docs: DOCS };
     assert.deepEqual(s.stateOf(MCP, {}), refused);
     const later = again();
     assert.deepEqual(later.stateOf(MCP, {}), refused, "kept in mcp-sign-ins.json");
@@ -128,7 +129,8 @@ describe("the page (ui/harness/lib/mcp-list.js)", () => {
     name: "figma", kind: "http", spec: { name: "figma", url: MCP }, plugin: "figma@m", pluginTitle: "Figma", pluginOnly: false, pluginPlace: "project:p1",
     sse: false, from: "plugin", on: true, switchedAt: null, replaces: null, orphan: false, own: false, switchedHere: false, test: null, signIn,
   });
-  const refusedState = { state: "refused", host: HOST, account: "main", accounts: [], why: "HTTP 403", at: 1_000, docs: DOCS };
+  // (changed with the owner's of 12-10: Library redesign — a sign-in's state says each account kept at the address, signed in or ended)
+  const refusedState = { state: "refused", host: HOST, account: "main", accounts: [], states: {}, why: "HTTP 403", at: 1_000, docs: DOCS };
 
   test("a refused row: what happened and when, the service's words on hover, no 'Not tested'; red, and Sign in outlined — it tries again", () => {
     const row = figma(refusedState);

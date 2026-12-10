@@ -154,7 +154,8 @@ describe("the sign-in, against a fake OAuth server", () => {
     const q = Object.fromEntries(new URL(st.url).searchParams);
     assert.deepEqual([q.response_type, q.client_id, q.redirect_uri, q.code_challenge_method, q.resource], ["code", "client-1", BACK, "S256", f.url]);
     assert.ok(q.state.length >= 40 && q.code_challenge.length === 43);
-    assert.deepEqual(s.stateOf(f.url, {}), { state: "waiting", host: st.host, account: "main", accounts: [], id: st.id, page: st.url });
+    // (changed with the owner's of 12-10: Library redesign — a sign-in's state says each account kept at the address, signed in or ended)
+    assert.deepEqual(s.stateOf(f.url, {}), { state: "waiting", host: st.host, account: "main", accounts: [], states: {}, id: st.id, page: st.url });
     assert.equal(s.status(st.id).status, "waiting");
     const said = await s.back((await pressAllow(st.url)).searchParams);
     assert.deepEqual(said, { ok: true, words: "Signed in to linear: you can close this tab and go back to Filament." });
@@ -163,7 +164,7 @@ describe("the sign-in, against a fake OAuth server", () => {
     assert.ok(asked.code_verifier.length >= 43, "the verifier went with the code");
     assert.deepEqual(s.status(st.id), { status: "done", words: `Signed in on ${st.host}`, name: "linear", host: st.host });
     assert.equal(s.status(st.id).status, "gone", "a finished sign-in is told once");
-    assert.deepEqual(s.stateOf(f.url, {}), { state: "in", host: st.host, account: "main", accounts: ["main"] });
+    assert.deepEqual(s.stateOf(f.url, {}), { state: "in", host: st.host, account: "main", accounts: ["main"], states: { main: "in" } });
     assert.match(String(await s.auth.header(f.url, {})), /^Bearer at-1-\d+$/);
   });
 
@@ -248,7 +249,8 @@ describe("the sign-in, against a fake OAuth server", () => {
     const st = await s.start({ name: "old", url: f.url });
     assert.equal(new URL(st.url).pathname, "/authorize");
     assert.equal((await s.back((await pressAllow(st.url)).searchParams)).ok, true);
-    assert.deepEqual(s.stateOf(f.url, {}), { state: "in", host: st.host, account: "main", accounts: ["main"] });
+    // (changed with the owner's of 12-10: Library redesign — a sign-in's state says each account kept at the address, signed in or ended)
+    assert.deepEqual(s.stateOf(f.url, {}), { state: "in", host: st.host, account: "main", accounts: ["main"], states: { main: "in" } });
   });
 
   // (fails before: yes — nothing was kept)
@@ -259,7 +261,8 @@ describe("the sign-in, against a fake OAuth server", () => {
     const waiting = await first.s.start({ name: "linear2", url: f.url.replace("/mcp", "/mcp?x=1") });
     const back = await pressAllow(waiting.url);
     const { s } = signInsAt({ dataDir: first.dataDir });
-    assert.deepEqual(s.stateOf(f.url, {}), { state: "in", host: new URL(f.url).host, account: "main", accounts: ["main"] });
+    // (changed with the owner's of 12-10: Library redesign — a sign-in's state says each account kept at the address, signed in or ended)
+    assert.deepEqual(s.stateOf(f.url, {}), { state: "in", host: new URL(f.url).host, account: "main", accounts: ["main"], states: { main: "in" } });
     assert.match((await s.back(back.searchParams)).words, /Filament restarted since\. Press Sign in again on the server's row\./);
   });
 });
@@ -288,7 +291,8 @@ describe("the token on the wire: Filament's own agent (HC-146 to HC-148) and a c
     const host = new URL(f.url).host;
     await assert.rejects(c.call("whoami", {}), (/** @type {any} */ e) => e.data?.signIn === true && e.message === `linear: whoami: signed out by ${host}: sign in again in Library › Plugins & Connectors`);
     assert.equal(c.alive(), false, "the pool connects it anew next turn");
-    assert.deepEqual(s.stateOf(f.url, {}), { state: "ended", host, account: "main", accounts: ["main"], why: `${host} refused (invalid_grant: the refresh token is no good)` });
+    // (changed with the owner's of 12-10: Library redesign — a sign-in's state says each account kept at the address, signed in or ended)
+    assert.deepEqual(s.stateOf(f.url, {}), { state: "ended", host, account: "main", accounts: ["main"], states: { main: "ended" }, why: `${host} refused (invalid_grant: the refresh token is no good)` });
     await assert.rejects(connectMcp({ name: "linear", url: f.url }, { timeoutMs: 10_000, auth: s.auth }), new RegExp(`linear: initialize: signed out by ${host.replace(/\./g, "\\.")}: sign in again`));
     await c.close();
   });
@@ -302,7 +306,8 @@ describe("the token on the wire: Filament's own agent (HC-146 to HC-148) and a c
     const e = await connectMcp(spec, { timeoutMs: 10_000, auth: s.auth }).then(() => null, (x) => x);
     assert.equal(e?.data?.signIn, true);
     assert.deepEqual(testWords(e, spec), { words: "It needs you to sign in", signIn: true });
-    assert.deepEqual(s.stateOf(f.url, {}), { state: "asks", host: new URL(f.url).host, account: "main", accounts: [] });
+    // (changed with the owner's of 12-10: Library redesign — a sign-in's state says each account kept at the address, signed in or ended)
+    assert.deepEqual(s.stateOf(f.url, {}), { state: "asks", host: new URL(f.url).host, account: "main", accounts: [], states: {} });
     const plain = await startOAuthMcp({ challenge: false });
     fakes.push(plain);
     const e2 = await connectMcp({ name: "k", url: plain.url }, { timeoutMs: 10_000, auth: s.auth }).then(() => null, (x) => x);
@@ -445,11 +450,12 @@ describe("the admin rows (HC-142, HC-143, HC-150 to HC-152, HC-157)", () => {
     const tested = (await call("POST", "/mcp-servers/test", { scope: "all", server: { name: "linear", url: f.url } })).body;
     assert.deepEqual([tested.ok, tested.words, tested.signIn], [false, "It needs you to sign in", true]);
     let row = await rowOf("all", "linear");
-    assert.deepEqual([row.signIn, row.test.signIn], [{ state: "asks", host: new URL(f.url).host, account: "main", accounts: [] }, true]);
+    // (changed with the owner's of 12-10: Library redesign — a sign-in's state says each account kept at the address, signed in or ended)
+    assert.deepEqual([row.signIn, row.test.signIn], [{ state: "asks", host: new URL(f.url).host, account: "main", accounts: [], states: {} }, true]);
     const st = (await call("POST", "/mcp-servers/sign-in", { scope: "all", name: "linear" })).body;
     assert.deepEqual(Object.keys(st).sort(), ["host", "id", "url"]);
     row = await rowOf("all", "linear");
-    assert.deepEqual(row.signIn, { state: "waiting", host: st.host, account: "main", accounts: [], id: st.id, page: st.url });
+    assert.deepEqual(row.signIn, { state: "waiting", host: st.host, account: "main", accounts: [], states: {}, id: st.id, page: st.url });
     assert.equal((await call("GET", `/mcp-servers/sign-in/${st.id}`)).body.status, "waiting");
     const back = await pressAllow(st.url);
     assert.equal(back.origin + back.pathname, BACK);
@@ -462,7 +468,7 @@ describe("the admin rows (HC-142, HC-143, HC-150 to HC-152, HC-157)", () => {
     assert.deepEqual((await call("GET", `/mcp-servers/sign-in/${st.id}`)).body, { status: "done", words: `Signed in on ${st.host}`, name: "linear", host: st.host });
     assert.equal((await call("GET", `/mcp-servers/sign-in/${st.id}`)).body.status, "gone");
     row = await rowOf("all", "linear");
-    assert.deepEqual(row.signIn, { state: "in", host: st.host, account: "main", accounts: ["main"] });
+    assert.deepEqual(row.signIn, { state: "in", host: st.host, account: "main", accounts: ["main"], states: { main: "in" } });
     const green = (await call("POST", "/mcp-servers/test", { scope: "all", server: { name: "linear", url: f.url } })).body;
     assert.deepEqual([green.ok, green.tools], [true, [{ name: "whoami", readOnly: true }]]);
     // A return Filament is not waiting for: its page says so, and how to go on.
@@ -474,11 +480,12 @@ describe("the admin rows (HC-142, HC-143, HC-150 to HC-152, HC-157)", () => {
   // (fails before: yes — no row signed in or out)
   test("HC-150, HC-151: one address in all chats' list and a project's: one sign-in; Sign out from either asks the server to forget it and ends it for both", async () => {
     await call("PUT", `/mcp-servers/${encodeURIComponent(projectScope)}/linear-work`, { url: f.url });
-    assert.deepEqual((await rowOf(projectScope, "linear-work")).signIn, { state: "in", host: new URL(f.url).host, account: "main", accounts: ["main"] });
+    // (changed with the owner's of 12-10: Library redesign — a sign-in's state says each account kept at the address, signed in or ended)
+    assert.deepEqual((await rowOf(projectScope, "linear-work")).signIn, { state: "in", host: new URL(f.url).host, account: "main", accounts: ["main"], states: { main: "in" } });
     const out = (await call("POST", "/mcp-servers/sign-out", { scope: projectScope, name: "linear-work" })).body;
     assert.deepEqual([out.signedOut, out.told], [true, true]);
     // (fails before: yes — found in HS-7's drive: a row signed out of said nothing of it, and offered no Sign in)
-    assert.deepEqual((await rowOf("all", "linear")).signIn, { state: "asks", host: new URL(f.url).host, account: "main", accounts: [] }, "it asks again");
+    assert.deepEqual((await rowOf("all", "linear")).signIn, { state: "asks", host: new URL(f.url).host, account: "main", accounts: [], states: {} }, "it asks again");
     for (let i = 0; i < 50 && !f.seen.revoked.length; i++) await new Promise((r) => setTimeout(r, 20));
     assert.match(String(f.seen.revoked[0]), /^rt-\d+-\d+$/, "the refresh token was revoked");
     assert.deepEqual((await call("POST", "/mcp-servers/sign-out", { scope: "all", name: "linear" })).body.signedOut, false, "not signed in: nothing to do");

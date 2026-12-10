@@ -28,8 +28,10 @@ export const BACK_PATH = "/api/mcp-servers/sign-in/back";
  * or asked for by the server (a test's or a chat's connect met its challenge, HS-D83, or a look did) — or, where the
  * place picks an account no sign-in is kept for, beside others at the address; `refused`: its registration turned
  * Filament down (`why`, `at`, its `docs`), until a registration goes through. `account`: the one the place uses, as
- * words; `accounts`: those kept at the address, main first (S4b).
- * @typedef {{ state: "in" | "ended" | "waiting" | "asks" | "refused", host: string, account: string, accounts: string[], why?: string, at?: number, docs?: string, id?: string, page?: string }} SignInState
+ * words; `accounts`: those kept at the address, main first (S4b); `states`: each of those signed in or ended by its
+ * server (a connector's Details lists them, Product's redesign of 12-10).
+ * @typedef {{ state: "in" | "ended" | "waiting" | "asks" | "refused", host: string, account: string, accounts: string[], states: Record<string, "in" | "ended">,
+ *   why?: string, at?: number, docs?: string, id?: string, page?: string }} SignInState
  */
 
 /**
@@ -237,7 +239,10 @@ export function createMcpSignIns({ store, selfBase, fetchImpl = fetch, now = Dat
       return null;
     }
     const key = signInKey(address, account);
-    const said = { host: hostOf(url), account: accountWords(account), accounts: accountsAt(address, store.addresses()).map(accountWords) };
+    const kept = accountsAt(address, store.addresses());
+    /** @type {Record<string, "in" | "ended">} */
+    const states = Object.fromEntries(kept.map((a) => [accountWords(a), store.get(signInKey(address, a))?.ended ? "ended" : "in"]));
+    const said = { host: hostOf(url), account: accountWords(account), accounts: kept.map(accountWords), states };
     // A sign-in waiting at the address — of this account, else of another one started from a row of this place (Sign in
     // with another account…) — is the row's to show, with its page and Cancel, until it ends. Another place's wait for
     // another account is not (found by the Hunter on S4b: project B's row showed A's wait, with A's Cancel).
