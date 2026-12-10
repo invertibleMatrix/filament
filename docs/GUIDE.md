@@ -4155,7 +4155,8 @@ account a name (work, personal), then sign in on the server's page — while it 
 **Open it again** and **Cancel** —; the first account is *main*. **Settings for ▾** in its Details picks a kept
 account for a place — all chats, a Space of yours or this project —, from the next message: this project's chats, its
 dashboards and the coding agents in them sign in as *work* while your other projects stay on *main*. The row says
-"Signs in as work: picked for this project", and **Reset** beside the account puts it back to what it inherits.
+"Signs in as work: picked for this project", and **Reset** beside the account puts it back to what it inherits. A
+plugin's connector takes an account per place the same way, and its Details names the places that use each one.
 **Sign out…** beside an account signs out of that account alone; removing the last server at an address signs out of
 every account kept there. Where a server keeps one account, nothing names it.
 

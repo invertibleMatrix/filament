@@ -72,6 +72,7 @@ async function setup(o = {}) {
     projectSettings: (/** @type {string} */ id) => st.projects[id],
     chainSettings: (/** @type {string} */ id) => st.chats[id],
     projects: () => Object.keys(st.projects).map((id) => ({ id, name: "work-folder" })),
+    projectLayers: () => Object.keys(st.projects).map((id) => ({ id, cwd: "/w/work", name: "work-folder", archived: false, settings: st.projects[id] })),
   };
   const memory = { archive };
   const config = { get: () => ({ sessions: { defaults: st.defaults } }) };
@@ -191,6 +192,24 @@ describe("a plugin's connectors in your Connectors", () => {
     assert.throws(() => servers.remove("project:p1", "fixture-notes"), /^Error: work-folder holds no server named fixture-notes/);
     const back = servers.remove("all", "fixture-notes").servers.find((/** @type {any} */ r) => r.name === "fixture-notes");
     assert.deepEqual([back.load, back.plugin, "plugins.mcp" in st.defaults], ["on-demand", "fixture@acme", false]);
+  });
+
+  // (fails before: yes — the owner's of 12-10: a plugin's connector stood nowhere in the read of every place, so its
+  // Details could not say which project signs in as which account)
+  test("every place's read of one of its connectors: on where the plugin is, with the account each place picks for it", async () => {
+    const { plugins, places, servers } = await setup();
+    places.turn("fixture@acme", { place: "all", on: true });
+    plugins.setValues("fixture@acme", "all", { token: "t" });
+    servers.put("project:p1", "fixture-remote", { account: "work" });
+    const w = servers.where("fixture-remote");
+    const at = (/** @type {string} */ place) => (({ on, set, from, pickedHere, account }) => ({ on, set, from, pickedHere, account }))(w.at[place]);
+    assert.deepEqual(at("all"), { on: true, set: null, from: null, pickedHere: false, account: "main" });
+    assert.deepEqual(at("project:p1"), { on: true, set: null, from: null, pickedHere: true, account: "work" }, "Work signs in as work");
+    // Off for Work with its plugin: it stands there no more.
+    places.turn("fixture@acme", { place: "project:p1", on: false });
+    assert.equal(servers.where("fixture-remote").at["project:p1"].on, false);
+    // A server of yours reads as it did: no plugin's beneath it.
+    assert.deepEqual(servers.whereAll().states["fixture-remote"], undefined, "the list's read of every server leaves the plugins' to their plugin");
   });
 
   test("Test starts it as the place would, by its name; Sign in reaches its remote one", async () => {

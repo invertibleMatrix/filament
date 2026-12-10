@@ -95,8 +95,9 @@ export function runsRows(row) {
 /**
  * Each account kept at the server's address, for the Sign-in part: its state, and the places that sign in as it
  * (`/mcp-servers/where?name=`'s `account` at each), the one the place shown uses marked. An account a place picks with
- * no sign-in kept is listed too, as not signed in. Where the read names no place for the one shown uses — a chat's own
- * list, a plugin's connector, which follows its plugin and no list — that place is named.
+ * no sign-in kept is listed too, as not signed in. A plugin's connector is read at each place as its list reads it,
+ * the account each picks with it. Where the read names no place for the one shown uses — a chat's own list — that
+ * place is named.
  * @param {any} row @param {any} where  the where read, or null
  * @param {string} place  the place the list shows, in words
  * @returns {{ name: string, state: "in" | "ended" | "none", used: string[], here: boolean }[]}

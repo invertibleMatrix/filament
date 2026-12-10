@@ -62,7 +62,8 @@ skills: the skill **filament-tools**. A project's connectors in its Space: **fil
   where it names one, and the client ID route under *I made an app on …'s site…*. One that offers no sign-in takes a
   key as its `Authorization` header in **Edit…**. Tokens stay sealed in `mcp-sign-ins.json`.
 - A second account: **Details** › **Sign in with another account…** keeps it (*work*); **Settings for ▾** picks the
-  account for all chats, a Space or a project, from the next message; **Reset** goes back to the one it inherits.
+  account for all chats, a Space or a project, from the next message; **Reset** goes back to the one it inherits. A
+  plugin's connector too: its Details names the places that sign in as each account.
 - A plugin's connector that waits for a value (a personal access token) says so on its row with **Finish setup…**;
   **Save and test** keeps it sealed and tests it.
 

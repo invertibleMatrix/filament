@@ -722,7 +722,9 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
   function where(name) {
     const key = String(name ?? "");
     if (!key) throw refusal(400, "say the server's name: ?name=<name>");
-    const read = placesRead();
+    // A plugin's server stands at each place as its list reads it — on where its plugin is, with the account the place
+    // picks for it (a connector's Details' Sign-in part, which names the places signing in as each account).
+    const read = placesRead({ plugins: true });
     const at = Object.fromEntries(read.map((r) => [r.place.place, standing(r, key)]));
     const chats = { on: 0, off: 0 };
     for (const c of memory?.archive?.chainLayers?.({ has: "mcp" }) || [])
@@ -736,16 +738,29 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
 
   /**
    * Every place read once for `where` and `whereAll`: its layers, each with what the resolver refuses in it, and the
-   * servers its chats get from those it reads.
+   * servers its chats get from those it reads; with `plugins`, the servers its plugins on bring beneath them all, as its
+   * own list reads them (`layersOf`) — no place's word, so none follows from it.
+   * @param {{ plugins?: boolean }} [o]
    */
-  function placesRead() {
+  function placesRead({ plugins = false } = {}) {
     return everyPlace({ memory, config, ownName }, { open: true }).map((r) => {
+      /** @type {{ at: Layer, place: string | null, list: any[], unread: string[] }[]} */
       const layers = r.chain.map((l) => {
         const list = listIn(l.settings);
         return { at: l.at, place: l.place, list, unread: validateLayer({ [MCP_KNOB]: list }, { at: l.at === "space" ? "project" : l.at }).errors };
       });
+      if (plugins) layers.unshift({ at: "plugin", place: null, list: pluginLayerAt(r.place.place), unread: [] });
       return { place: r.place, layers, merged: mergeServers(layers.filter((l) => !l.unread.length)) };
     });
+  }
+
+  /** The specs of the servers the plugins on at a place bring, filled in; none where the place cannot be read. @param {string} scope */
+  function pluginLayerAt(scope) {
+    try {
+      return pluginsAt(placeOf(scope)).flatMap((s) => (s.spec ? [s.spec] : []));
+    } catch {
+      return [];
+    }
   }
 
   /**
