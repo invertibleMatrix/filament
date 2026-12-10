@@ -98,6 +98,23 @@ test("a tag's run checks the coding agents' tested programs before any build, pu
   for (const name of BUILDS) assert.ok(!sends(job(text, name)).some((f) => f.endsWith(`/${TESTED_ASSET}`)), `${name} puts in no set of its own`);
 });
 
+// (fails before: yes — a release's notes named its files alone, never what it brought: the owner's of 12-11)
+test("a tag's run stops before any build where CHANGELOG.md says nothing of its version, and its notes start with what it says", async () => {
+  const text = await yml();
+  const version = job(text, "version");
+  const at = version.indexOf("- name: What this release brings");
+  assert.ok(at > 0, "the version job reads what the release brings");
+  assert.ok(version.indexOf("- uses: actions/setup-node@v7") < at && at < version.indexOf("- name: The draft release"), "on Node, before the draft and every build");
+  assert.match(version.slice(at), /^- name: What this release brings\n {8}if: startsWith\(github\.ref, 'refs\/tags\/v'\)\n {8}env:\n {10}VERSION: \$\{\{ steps\.version\.outputs\.version \}\}\n {8}run: node scripts\/release-notes\.mjs "\$VERSION" > \/dev\/null\n/);
+  const release = job(text, "release");
+  const notes = release.slice(release.indexOf("- name: The release's notes"));
+  assert.match(release.slice(0, release.indexOf("- name: The release's notes")), /- uses: actions\/checkout@v7\n {8}with:\n {10}persist-credentials: false\n {10}sparse-checkout: \|\n {12}CHANGELOG\.md\n {12}scripts\/release-notes\.mjs\n {10}sparse-checkout-cone-mode: false\n {6}- uses: actions\/setup-node@v7\n/, "those two files alone, read on Node");
+  const first = notes.indexOf('\n          node scripts/release-notes.mjs "$VERSION" > notes.md\n');
+  assert.ok(first > notes.indexOf('if [ "$body" != '), "written over the placeholder alone");
+  assert.ok(first < notes.indexOf("\n          cat >> notes.md <<EOF\n"), "what it brings first, where to get it after");
+  assert.doesNotMatch(notes, /cat > notes\.md/, "nothing writes over what it brings");
+});
+
 // (fails before: yes — the notes were written as the release job made the draft, and the job read the files from artifacts)
 test("the release job finds every file whole in the draft, and writes its notes over the version job's placeholder alone", async () => {
   const text = await yml();
