@@ -2629,8 +2629,9 @@ function resultSweep() {
   /** What a result came back as. @param {string} text @param {number} chars */
   const asOf = (text, chars) => {
     if (wholeAt(text, chars)) return "whole";
-    // Grok Build's: "[MCP output truncated: showing first 19.5 KB of … Full output written to: <path>…]".
-    if (/<persisted-output>|saved to|offloaded to|full output written to|full output in a file/i.test(text)) return "saved to a file";
+    // Grok Build's: "[MCP output truncated: showing first 19.5 KB of … Full output written to: <path>…]" (1.0.96), and
+    // "Large output has been written to: <path> (195.3 KB, 1 lines)", its whole result in the file (2.0.15).
+    if (/<persisted-output>|saved to|offloaded to|(?:full|large) output (?:has been )?written to|full output in a file/i.test(text)) return "saved to a file";
     if (/OUTPUT TRUNCATED/.test(text)) return "truncated";
     const marks = marksIn(text, RESULT_MARKS.filter((m) => m + resultMark(m).length < chars), resultMark);
     return marks.includes(0) && marks.includes(Math.max(...RESULT_MARKS.filter((m) => m + resultMark(m).length < chars))) ? "middle cut" : "cut";
@@ -6723,6 +6724,46 @@ function grokFound(text) {
 }
 
 /**
+ * What Grok Build 2.0's GetMcpTools answered of the probe server (read on 2.0.15: `{ mode, server, serverStatus,
+ * serverDescription, tools | tool, filePath? }`), null where it is no such answer or the server still connects.
+ * @param {string} text @returns {any}
+ */
+function grok2Answer(text) {
+  /** @type {any} */
+  let j;
+  try {
+    j = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  return j?.server === "probe" && j.serverStatus === "ready" ? j : null;
+}
+/** A tool as a GetMcpTools answer gives it whole (`{ tool, description, inputSchema }`). @param {any} t @returns {Decl} */
+const grok2Decl = (t) => ({ name: String(t?.tool), description: String(t?.description || ""), schema: t?.inputSchema ?? {} });
+/**
+ * The probe server's tools a GetMcpTools answer gives whole (a small server's: each tool's description and schema);
+ * null where it lists them by name alone, their words in a file (`filePath`, `grok2Listed`). @param {string} text
+ */
+function grok2Found(text) {
+  const j = grok2Answer(text);
+  return j && !j.filePath && Array.isArray(j.tools) ? j.tools.map(grok2Decl) : null;
+}
+/**
+ * The probe server's tools a GetMcpTools answer lists by name alone, their whole words written to a file (a large
+ * server's, 29 KB of the limits' 26 tools on 2.0.15: "Call GetMcpTools with server and toolName for one tool"), which
+ * its model reads one by one (`grok2One`); null where it lists none so. @param {string} text
+ */
+function grok2Listed(text) {
+  const j = grok2Answer(text);
+  return j && j.filePath && Array.isArray(j.tools) ? j.tools.map((/** @type {any} */ t) => String(t?.tool)) : null;
+}
+/** The one tool a GetMcpTools answer for a tool by name gives whole (`mode: "single_tool"`). @param {string} text */
+function grok2One(text) {
+  const j = grok2Answer(text);
+  return j?.mode === "single_tool" && j.tool ? grok2Decl(j.tool) : null;
+}
+
+/**
  * What Grok Build told its model as a server connected (its "MCP server connected:" reminder, a message whose content
  * is its words or their parts), "" where none came. @param {any} body
  */
@@ -6754,8 +6795,11 @@ const grokConnected = (body) => {
  * tools, each by its name with the kinds of OWN_TOOL_KINDS or OWN_WAYS it is of ([] for none), as their descriptions
  * were read (`standInDeclared`): where given, what its program declares is sorted by them. `told`: a way of OWN_WAYS its
  * words give its model with no tool of its own, as those words were read on a version: the line that says it (`said`),
- * and what the way is called (`as`); words that say it no more leave the way not known.
+ * and what the way is called (`as`); words that say it no more leave the way not known. `readEach`: where what its wait
+ * came back with lists the server's tools by name alone (their whole words kept elsewhere), the names its model reads one
+ * by one (`read`: the call that reads one, `readOne`: that tool as its answer gives it whole), null where it lists none so.
  * @typedef {{ api?: "chat", model: string, found: (body: any, last: ResponsesBack | undefined, waited: boolean) => Decl[] | null, wait: (n: number) => any,
+ *   readEach?: (text: string) => string[] | null, read?: (name: string, n: number) => any, readOne?: (text: string) => Decl | null,
  *   call: (name: string, args: Record<string, unknown>, n: number) => any, named: (tool: string) => string,
  *   serve: (env: Record<string, string>) => Promise<{ servers: any[], close: () => void }>,
  *   deferral: (decls: Decl[], body: any, desc: any) => { value: unknown, seen: string }, lifts?: Record<string, Record<string, string>>, missing: string,
@@ -6765,9 +6809,10 @@ const grokConnected = (body) => {
 
 /**
  * One turn of an agent's on the stand-in, its session given `mcpServers` and `env` over its own variables: its model
- * waits until the probe server's tools are there (`way`), hands them to `found`, then calls what `found` and `back` say
- * in turn — the probe server's tool and its arguments, null to end the turn —, `back` hearing what came back of each. A
- * request the agent sends again is answered as it was.
+ * waits until the probe server's tools are there (`way`), reading each whole where its wait lists them by name alone
+ * (`way.readEach`), hands them to `found`, then calls what `found` and `back` say in turn — the probe server's tool and
+ * its arguments, null to end the turn —, `back` hearing what came back of each. A request the agent sends again is
+ * answered as it was.
  * @param {AgentSpec} agent @param {any[]} mcpServers @param {StandInWay} way
  * @param {{ found: (decls: Decl[], body: any) => { tool: string, args: Record<string, unknown> } | null,
  *   back?: (b: ResponsesBack, body: any) => { tool: string, args: Record<string, unknown> } | null, promptMs?: number, env?: Record<string, string> }} o
@@ -6776,7 +6821,9 @@ const grokConnected = (body) => {
 async function standInTurn(agent, mcpServers, way, { found, back = () => null, promptMs, env }) {
   /** @type {Decl[] | null} */
   let decls = null;
-  /** The stand-in's calls by their ids: a wait, or a use of the probe server's tool. @type {Map<string, "wait" | "use">} */
+  /** The tools its wait listed by name alone, still to read one by one, and those read so far. @type {{ left: string[], read: Decl[] } | null} */
+  let reading = null;
+  /** The stand-in's calls by their ids: a wait, a read of one tool, or a use of the probe server's tool. @type {Map<string, "wait" | "read" | "use">} */
   const made = new Map();
   let answered = -1;
   /** @type {any[] | null} */
@@ -6797,8 +6844,19 @@ async function standInTurn(agent, mcpServers, way, { found, back = () => null, p
     const last = outs.at(-1);
     /** @type {any[]} */
     let items;
-    if (!decls) {
-      const got = way.found(body, last, !!last && made.get(last.id) === "wait");
+    const waited = !!last && made.get(last.id) === "wait";
+    const listed = !decls && !reading && waited && way.readEach ? way.readEach(/** @type {ResponsesBack} */ (last).text) : null;
+    if (listed) reading = { left: [...listed], read: [] };
+    if (reading && last && made.get(last.id) === "read") {
+      const one = way.readOne?.(last.text);
+      if (one) reading.read.push(one);
+    }
+    if (!decls && reading && reading.left.length) {
+      const item = /** @type {NonNullable<StandInWay["read"]>} */ (way.read)(/** @type {string} */ (reading.left.shift()), n);
+      made.set(item.call_id, "read");
+      items = [item];
+    } else if (!decls) {
+      const got = reading ? reading.read : way.found(body, last, waited);
       if (got) {
         decls = got;
         items = use(found(got, body), n);
@@ -7206,8 +7264,83 @@ const GROK_WAY = {
 };
 
 /**
- * How Grok Build puts its model's question to the person (`tools.own.ask`), offline on the stand-in (read on 1.0.96):
- * its model calls its ask_user_question with one question of two choices; whatever reaches Filament's ACP client of it —
+ * Grok Build 2.0's own tools (read on 2.0.15, the unified build on Cursor's harness), each with the kinds of
+ * OWN_TOOL_KINDS it is of, as their descriptions read: its Shell moves a command past its wait to the background, its
+ * Await polls one or a sub-agent, its Task launches one; its goals, its script (Execute) and its MCP tools are no kind
+ * Filament stands in for, as Codex's are not.
+ * @type {NonNullable<StandInWay["kinds"]>}
+ */
+const GROK2_TOOL_KINDS = Object.freeze({
+  Shell: ["hands", "background"],
+  Read: ["hands"],
+  Write: ["hands"],
+  StrReplace: ["hands"],
+  Delete: ["hands"],
+  Glob: ["hands"],
+  Grep: ["hands"],
+  EditNotebook: ["hands"],
+  Await: ["background", "subagents"],
+  TodoWrite: ["checklist"],
+  Task: ["subagents"],
+  AskQuestion: ["ask"],
+  CreateGoal: [],
+  UpdateGoal: [],
+  Execute: [],
+  SwitchMode: [],
+  WebSearch: [],
+  SendFeedback: [],
+  GetMcpTools: [],
+  CallMcpTool: [],
+  ListMcpResources: [],
+  FetchMcpResource: [],
+});
+
+/**
+ * Grok Build 2.0's way on the stand-in (read on 2.0.15): it declares none of a server's tools up front either; its model
+ * reads a server's with its GetMcpTools (`{ server }`: each tool's whole description and schema), and calls one through
+ * its CallMcpTool (`{ server, toolName, arguments }`). Its servers over stdio.
+ * @type {StandInWay}
+ */
+const GROK2_WAY = {
+  ...GROK_WAY,
+  found: (body, last, waited) => (last && waited ? grok2Found(last.text) : null),
+  wait: (n) => standInCalls("GetMcpTools", { server: "probe" }, n),
+  readEach: (text) => grok2Listed(text),
+  read: (name, n) => standInCalls("GetMcpTools", { server: "probe", toolName: name }, n),
+  readOne: (text) => grok2One(text),
+  call: (name, args, n) => standInCalls("CallMcpTool", { server: "probe", toolName: name, arguments: args }, n),
+  named: (tool) => tool,
+  deferral: (decls, body, desc) => {
+    const connected = grokConnected(body);
+    // Its model reads a server's instructions in what GetMcpTools answers of it (its `serverDescription`).
+    const answered = responsesOutputs(body).find((o) => grok2Answer(o.text));
+    const described = String(answered ? grok2Answer(answered.text).serverDescription ?? "" : "");
+    /** The probe server's tools the request declared up front, beside GetMcpTools. */
+    const upFront = (Array.isArray(body?.tools) ? body.tools : []).map((/** @type {any} */ t) => String(t?.name || "")).filter((n) => /probe_/.test(n));
+    return {
+      value: { deferred: !upFront.length, via: "GetMcpTools", whole: desc?.cut === "whole", chars: desc?.chars ?? null, kept: desc?.kept ?? null, withInstructions: `${connected}${described}`.includes("PROBE-MCP-INSTRUCTIONS") },
+      seen: `${upFront.length ? `declared up front: ${upFront.join(", ")}` : "none of the probe server's tools among the request's own"}; GetMcpTools listed ${decls.length}, the server described as ${JSON.stringify(described.slice(0, 200))}; as the server connected its model read ${JSON.stringify(connected.slice(0, 300))}`,
+    };
+  },
+  missing: "Grok Build's GetMcpTools never listed the probe server's tools",
+  kinds: GROK2_TOOL_KINDS,
+};
+
+/** The way of the Grok Build the probes run (`grokProgram`'s copy), once a run: 2.0's from its unified build on, else 1.0's. @type {StandInWay | null} */
+let grokWayOf = null;
+/** @param {AgentSpec} agent */
+function grokWay(agent) {
+  if (!grokWayOf) {
+    grokProgram(agent);
+    grokWayOf = Number(grokVersion(agent).split(".")[0]) >= 2 ? GROK2_WAY : GROK_WAY;
+  }
+  return grokWayOf;
+}
+
+/**
+ * How Grok Build puts its model's question to the person (`tools.own.ask`), offline on the stand-in (read on 1.0.96 and
+ * 2.0.15): its model calls its ask_user_question (2.0's AskQuestion) with one question of two choices; whatever reaches
+ * Filament's ACP client of it —
  * a request of the agent's Filament puts on the page (ACP's elicitation, Grok's own `_x.ai/ask_user_question`, a
  * permission's ask), or its call's updates alone — is answered with the second choice, Grok's own request as Filament's
  * client answers it (asks.js `fromGrokQuestion`, `toGrokQuestion`), and what its model is told back is read. Its
@@ -7217,6 +7350,12 @@ const GROK_WAY = {
  */
 async function grokOwnAsk(agent) {
   const PICK = "PROBE-TWO";
+  // 2.0's question tool is its AskQuestion (read on 2.0.15): each question by its id and words (`prompt`), each choice
+  // by its id and label, several where `allow_multiple`. Its model is told the chosen choice by its id ("Selected
+  // option(s) <id>"), 1.0's by its label.
+  const PICK_ID = "PROBE-ID-TWO";
+  const two = grokWay(agent) === GROK2_WAY;
+  const tool = two ? "AskQuestion" : "ask_user_question";
   /** @type {unknown} */
   let schema = null;
   let told = "";
@@ -7226,9 +7365,10 @@ async function grokOwnAsk(agent) {
       told = back.text;
       return [standInSays("PROBE-DONE", n)];
     }
-    schema = (Array.isArray(body?.tools) ? body.tools : []).find((/** @type {any} */ t) => t?.name === "ask_user_question")?.parameters ?? null;
+    schema = (Array.isArray(body?.tools) ? body.tools : []).find((/** @type {any} */ t) => t?.name === tool)?.parameters ?? null;
+    if (two) return [standInCalls(tool, { questions: [{ id: "probe", prompt: "PROBE-ASK: which one?", options: [{ id: "PROBE-ID-ONE", label: "PROBE-ONE" }, { id: PICK_ID, label: PICK }], allow_multiple: false }] }, n)];
     const options = [{ label: "PROBE-ONE", description: "the first" }, { label: PICK, description: "the second" }];
-    return [standInCalls("ask_user_question", { questions: [{ question: "PROBE-ASK: which one?", header: "Probe", options, multiSelect: false }] }, n)];
+    return [standInCalls(tool, { questions: [{ question: "PROBE-ASK: which one?", header: "Probe", options, multiSelect: false }] }, n)];
   });
   const cwd = workFolder({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
   /** What reached the client of the question: each request by its method, with its words. @type {{ method: string, words: string }[]} */
@@ -7271,14 +7411,14 @@ async function grokOwnAsk(agent) {
     stand.close();
     drop(cwd);
   }
-  const back = told.includes(PICK);
+  const back = told.includes(two ? PICK_ID : PICK);
   const how = reached.map((r) => `${r.method} ${unpathed(r.words)}`).join("; ") || "no request of the agent's";
   const seen = `its question reached the client as ${how}; its call's updates: ${updates.join(" | ") || "none"}; its model was told ${JSON.stringify(unpathed(told.slice(0, 300)))}; the tool's schema ${JSON.stringify(schema).slice(0, 400)}`;
-  return { "tools.own.ask": { value: reached.length && back ? ["ask_user_question"] : [], probe: "ownAsk", seen } };
+  return { "tools.own.ask": { value: reached.length && back ? [tool] : [], probe: "ownAsk", seen } };
 }
 
 /** Grok Build's own probes, offline (s6 g-probe-others), its model the stand-in for xAI's API: no model called, no sign-in used. @type {Record<string, Probe>} */
-const GROK = { limits: (agent) => standInLimits(agent, GROK_WAY), slow: (agent) => standInSlow(agent, GROK_WAY), declared: (agent) => standInDeclared(agent, GROK_WAY), day: (agent) => standInDay(agent, GROK_WAY), ownAsk: (agent) => grokOwnAsk(agent), walkup: (agent) => standInWalkup(agent, GROK_WAY) };
+const GROK = { limits: (agent) => standInLimits(agent, grokWay(agent)), slow: (agent) => standInSlow(agent, grokWay(agent)), declared: (agent) => standInDeclared(agent, grokWay(agent)), day: (agent) => standInDay(agent, grokWay(agent)), ownAsk: (agent) => grokOwnAsk(agent), walkup: (agent) => standInWalkup(agent, grokWay(agent)) };
 
 /** The model Copilot CLI's own provider names on the stand-in (COPILOT_MODEL): one of OpenAI's it knows, spoken to as OpenAI is. */
 const COPILOT_STAND_IN_MODEL = "gpt-5.4";

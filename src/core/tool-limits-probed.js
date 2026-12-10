@@ -599,6 +599,57 @@ export const PROBED_TOOL_LIMITS = Object.freeze({
           "liftedBy": null
         }
       }
+    },
+    {
+      "version": "2.0.15",
+      "limits": {
+        "names": {
+          "max": 200,
+          "prefix": "",
+          "past": "whole",
+          "chars": {
+            ".": "kept",
+            "-": "kept",
+            "A": "kept"
+          }
+        },
+        "description": {
+          "max": null,
+          "deferredMax": null,
+          "past": null,
+          "liftedBy": null
+        },
+        "schema": {
+          "drops": [],
+          "wholeUpTo": 845222,
+          "past": "left out",
+          "liftedBy": null
+        },
+        "deferral": {
+          "via": "GetMcpTools",
+          "whole": true
+        },
+        "budget": null,
+        "results": {
+          "wholeUpTo": 40000,
+          "past": "saved to a file",
+          "liftedBy": null
+        },
+        "binary": {
+          "image": "inline",
+          "audio": "dropped",
+          "pdf": "dropped",
+          "blob": "dropped"
+        },
+        "calls": {
+          "silentMs": 304000,
+          "progressMs": null,
+          "asksProgress": true,
+          "progressHolds": true,
+          "over": "streamable HTTP",
+          "liftedBy": null
+        }
+      }
     }
   ]
 });

@@ -454,7 +454,7 @@ test("TL-15 says which of a sub-agent's own tools stand because no config of the
 // (fails before: yes — t-grok-held-for: TL-08, TL-09 and TL-15 named Grok Build's own sub-agents, timers and question
 // standing where Filament refuses them at each call)
 test("TL-08, TL-09 and TL-15 say which of Grok Build's own tools Filament refuses at each call apart from those that stand, never met while its model still reads them", () => {
-  const grok = traitsOf("grok-build");
+  const grok = traitsOf("grok-build", "1.0.96");
   const opened = [{ step: "open", boundary: /** @type {const} */ ("options"), facts: { offered: ["agent", "come_back", "background_command"] } }];
   assert.deepEqual(TOOL_PROBES["TL-08"].test?.(opened, { agent: "grok-build", record: grok }), {
     met: false,
@@ -468,6 +468,25 @@ test("TL-08, TL-09 and TL-15 say which of Grok Build's own tools Filament refuse
   assert.deepEqual(startProbes(/** @type {any} */ ({}))["TL-15"].test?.(sub, { agent: "grok-build", record: grok }), {
     met: false,
     why: "none of Filament's; its own stand: todo_write, kill_command_or_subagent, get_command_or_subagent_output; its own refused at each call, its program taking no switch that leaves them out of its list: ask_user_question, spawn_subagent, workflow",
+  });
+});
+
+// (fails before: yes — Grok Build 2.0.15's record names its own tools as its model reads them (Task, AskQuestion), and
+// the judge held them to those refused by the names its calls say (spawn_subagent, ask_user_question): its refused Task
+// read as standing beside Filament's agent tool)
+test("TL-08, TL-09 and TL-15 hold Grok Build 2.0's own tools to those refused at each call by the names its model reads", () => {
+  const grok = traitsOf("grok-build", "2.0.15");
+  const ctx = { agent: "grok-build", record: grok };
+  const opened = [{ step: "open", boundary: /** @type {const} */ ("options"), facts: { offered: ["agent", "come_back", "background_command"] } }];
+  assert.deepEqual(TOOL_PROBES["TL-08"].test?.(opened, ctx), {
+    met: false,
+    why: "its own Await stands beside Filament's; its own Task refused at each call, its program taking no switch that leaves them out of its list",
+  });
+  assert.equal(TOOL_PROBES["TL-09"].na?.(ctx), "a probe saw grok-build@2.0.15 has no wakes tool of its own");
+  const sub = [{ step: "subagent", boundary: /** @type {const} */ ("options"), facts: { offered: ["background_command", "envelope"] } }];
+  assert.deepEqual(startProbes(/** @type {any} */ ({}))["TL-15"].test?.(sub, ctx), {
+    met: false,
+    why: "none of Filament's; its own stand: TodoWrite, Await; its own refused at each call, its program taking no switch that leaves them out of its list: AskQuestion, Task",
   });
 });
 

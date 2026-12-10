@@ -1348,7 +1348,8 @@ Build's shared leader, which takes no such plugin, whatever your `[cli] use_lead
 another folder or a worktree of its own, and a timer it sets or takes away, are asked about as its other tools are.
 Where the plugin can't be written, or its hook goes unanswered, Grok Build goes on as its own rules say; a plugin
 Filament could not write is said on the chat's record.
-Its own sub-agents — `spawn_subagent`, and `workflow`, which runs many of them as one background job — take no switch
+Its own sub-agents — 2.0's `Task`; 1.x's `spawn_subagent`, and `workflow`, which runs many of them as one background
+job — take no switch
 over ACP that leaves them out of its tools, so where Filament's `agent` tool stands in for them, and in a
 sub-agent's own session, each call of them is refused at its ask, its model told to launch with Filament's `agent`
 tool (a sub-agent: to do the work itself). In another machine's agents' chat what reaches past its folder into what is
@@ -1745,10 +1746,11 @@ with come_back rather than its `schedule`, and a sub-agent's that it sets no tim
 Filament's.
 
 Their own timers go the same way where Filament's come_back stands in for them, and in a sub-agent, whose run ends
-with its report: Claude Code's Cron and ScheduleWakeup tools, Codex's `sleep`, and Grok Build's `scheduler_create`,
-`scheduler_delete` and `scheduler_list`, refused at their call with words that point to come_back. A sub-agent goes
-without its own question to the person too — Claude Code's AskUserQuestion, Codex's `request_user_input`, Grok Build's
-`ask_user_question`, refused at its call with words that send what is open to its report — as Filament's own
+with its report: Claude Code's Cron and ScheduleWakeup tools, Codex's `sleep`, and Grok Build 1.x's `scheduler_create`,
+`scheduler_delete` and `scheduler_list` (2.0 has no timers), refused at their call with words that point to come_back.
+A sub-agent goes without its own question to the person too — Claude Code's AskUserQuestion, Codex's
+`request_user_input`, Grok Build's `AskQuestion` (1.x's `ask_user_question`), refused at its call with words that send
+what is open to its report — as Filament's own
 sub-agents have no ask. A Codex sub-agent is served Filament's tools as one on Claude Code is: its
 `background_command`, and the envelope that writes whoever launched it.
 
@@ -6509,7 +6511,8 @@ prompt is whole, with its kind and the model it ran on. An image it generates, l
 the picture, opened whole in a pane beside the chat from its chip; one saved outside the task's folder is named, not shown.
 
 Filament's working rules tell a coding agent when to ask, as they tell Filament's own agent: with its own question tool
-(Claude Code's AskUserQuestion, Codex's request_user_input, Antigravity's ask_question, Grok Build's ask_user_question),
+(Claude Code's AskUserQuestion, Codex's request_user_input, Antigravity's ask_question, Grok Build's AskQuestion, 1.x's
+ask_user_question),
 when the decision is genuinely
 yours (direction, risk, taste), with its recommendation, and the choices with its recommendation first. A sub-agent has
 none of them, as Filament's own sub-agents have no ask: nobody answers it mid-task, so it puts what is open in its report.

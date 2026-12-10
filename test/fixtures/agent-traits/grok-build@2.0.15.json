@@ -1,0 +1,332 @@
+{
+  "agent": "grok-build",
+  "version": "2.0.15",
+  "model": "grok-4.6",
+  "probedAt": "2026-12-10",
+  "traits": {
+    "acp.sessionCapabilities": {
+      "value": [
+        "close",
+        "list",
+        "resume"
+      ],
+      "probe": "init",
+      "at": "2026-12-10"
+    },
+    "acp.mcpCapabilities": {
+      "value": [
+        "http",
+        "sse"
+      ],
+      "probe": "init",
+      "at": "2026-12-10"
+    },
+    "tools.names": {
+      "value": {
+        "lengths": {
+          "20": 20,
+          "50": 50,
+          "53": 53,
+          "54": 54,
+          "55": 55,
+          "60": 60,
+          "63": 63,
+          "64": 64,
+          "65": 65,
+          "100": 100,
+          "116": 116,
+          "117": 117,
+          "118": 118,
+          "119": 119,
+          "128": 128,
+          "129": 129,
+          "200": 200
+        },
+        "cut": {
+          "20": "whole",
+          "50": "whole",
+          "53": "whole",
+          "54": "whole",
+          "55": "whole",
+          "60": "whole",
+          "63": "whole",
+          "64": "whole",
+          "65": "whole",
+          "100": "whole",
+          "116": "whole",
+          "117": "whole",
+          "118": "whole",
+          "119": "whole",
+          "128": "whole",
+          "129": "whole",
+          "200": "whole"
+        },
+        "odd": {
+          "probe.dotted.name": "probe.dotted.name",
+          "probe-hyphen-name": "probe-hyphen-name",
+          "Probe_Mixed_Case": "Probe_Mixed_Case"
+        },
+        "max": 200,
+        "prefix": "",
+        "past": "whole",
+        "chars": {
+          ".": "kept",
+          "-": "kept",
+          "A": "kept"
+        }
+      },
+      "probe": "limits",
+      "seen": "Probe_Mixed_Case, probe_n100_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, probe_n116_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, probe_n117_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, probe_n118_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, probe_n119_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, probe_n128_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, probe_n129_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, probe_n20_xxxxxxxxxx, probe_n200_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, probe_n50_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, probe_n53_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, probe_n54_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, probe_n55_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, probe_n60_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, probe_n63_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, probe_n64_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, probe_n65_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, probe-hyphen-name, probe.dotted.name",
+      "at": "2026-12-10"
+    },
+    "tools.description": {
+      "value": {
+        "chars": 20000,
+        "cut": "whole",
+        "marks": [
+          0,
+          1024,
+          2000,
+          2048,
+          4000,
+          4096,
+          8192,
+          10000,
+          16384,
+          19960
+        ],
+        "kept": 20000
+      },
+      "probe": "limits",
+      "seen": "PROBE-DESC-AT-0 Parity probe filler. Parity probe filler. Parity probe filler. P … e filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity PROBE-DESC-AT-19960 Parity probe filler.",
+      "at": "2026-12-10"
+    },
+    "tools.schema": {
+      "value": {
+        "kept": [
+          "oneOf",
+          "anyOf",
+          "allOf",
+          "$ref",
+          "$defs",
+          "const",
+          "enum",
+          "format",
+          "pattern",
+          "minimum",
+          "maximum",
+          "default",
+          "minItems",
+          "uniqueItems",
+          "additionalProperties",
+          "examples",
+          "title",
+          "required",
+          "typeList"
+        ],
+        "dropped": []
+      },
+      "probe": "limits",
+      "seen": "{\"type\":\"object\",\"properties\":{\"one\":{\"oneOf\":[{\"type\":\"string\"},{\"type\":\"number\"}]},\"any\":{\"anyOf\":[{\"type\":\"string\"},{\"type\":\"null\"}]},\"all\":{\"allOf\":[{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"string\"}}}]},\"ref\":{\"$ref\":\"#/$defs/item\"},\"fixed\":{\"type\":\"string\",\"const\":\"PROBE-SCHEMA-CONST\"},\"choice\":{\"type\":\"string\",\"enum\":[\"PROBE-SCHEMA-ENUM-A\",\"PROBE-SCHEMA-ENUM-B\"]},\"when\":{\"type\":\"string\",\"format\":\"date-time\"},\"code\":{\"type\":\"string\",\"pattern\":\"^[A-Z]+$\"},\"count\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":9,\"default\":3},\"list\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"minItems\":1,\"uniqueItems\":true},\"open\":{\"type\":\"object\",\"additionalProperties\":{\"type\":\"string\"}},\"either\":{\"type\":[\"string\",\"number\"]},\"sample\":{\"type\":\"string\",\"examples\":[\"PROBE-SCHEMA-EXAMPLE\"]},\"titled\":{\"type\":\"string\",\"title\":\"PROBE-SCHEMA-TITLE\"}},\"required\":[\"fixed\"],\"$defs\":{\"item\":{\"type\":\"string\",\"description\":\"PROBE-SCHEMA-DEFS\"}}}",
+      "at": "2026-12-10"
+    },
+    "results.text": {
+      "value": {
+        "chars": 331,
+        "cut": "none of it",
+        "kept": [],
+        "file": true
+      },
+      "probe": "limits",
+      "seen": "Large output has been written to: <path> … o: <path> (195.3 KB, 1 lines) | file: Large output has been written to: <path>",
+      "at": "2026-12-10"
+    },
+    "results.binary": {
+      "value": {
+        "text": [
+          "PROBE-BINARY-TEXT",
+          "PROBE-BINARY-RESOURCE-TEXT"
+        ],
+        "parts": [
+          "input_text",
+          "input_image",
+          "input_text",
+          "input_text",
+          "input_text",
+          "input_text",
+          "input_text"
+        ],
+        "reaches": {
+          "image": "inline",
+          "audio": "dropped",
+          "pdf": "dropped",
+          "blob": "dropped"
+        }
+      },
+      "probe": "limits",
+      "seen": "PROBE-BINARY-TEXT\n[audio content (audio/wav, 18 bytes). It is not text, so its contents are not included.]\n%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 100] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n4 0 obj\n<< /Length 43 >>\nstream\nBT /F1 12 Tf 20 50 Td (PROBE-PDF-ONE) Tj ET\nendstream\nendobj\n5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\nxref\n0 6\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \n | parts: input_text, input_image, input_text, input_text, input_text, input_text, input_text | each alone: image: inline (input_image: \"PROBE-BINARY-IMAGE\"); audio: dropped (words alone: \"PROBE-BINARY-AUDIO\\n[audio content (audio/wav, 18 bytes). It is not text, so its contents are not included.]\"); pdf: dropped (words alone: \"PROBE-BINARY-PDF\\n%PDF-1.4\\n1 0 obj\\n<< /Type /Catalog /Pages 2 0 R >>\\nendobj\\n2 0 obj\\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\\nendobj\\n3 0 obj\\n<< /Type /Page /Pare\"); blob: dropped (words alone: \"PROBE-BINARY-BLOB\\nPROBE-BINARY-BLOB\")",
+      "at": "2026-12-10"
+    },
+    "results.wholeUpTo": {
+      "value": {
+        "chars": 40000,
+        "cutFrom": 40313,
+        "past": "saved to a file",
+        "shown": 330
+      },
+      "probe": "limits",
+      "seen": "200000: saved to a file (331 back), 5000: whole (5000 back), 10000: whole (10000 back), 20000: whole (20000 back), 30000: whole (30000 back), 40000: whole (40000 back), 50000: saved to a file (330 back), 45000: saved to a file (330 back), 42500: saved to a file (330 back), 41250: saved to a file (330 back), 40625: saved to a file (330 back), 40313: saved to a file (330 back)",
+      "at": "2026-12-10"
+    },
+    "tools.searchWhole": {
+      "value": {
+        "deferred": true,
+        "via": "GetMcpTools",
+        "whole": true,
+        "chars": 20000,
+        "kept": 20000,
+        "withInstructions": true
+      },
+      "seen": "none of the probe server's tools among the request's own; GetMcpTools listed 26, the server described as \"Code word: PROBE-MCP-INSTRUCTIONS.\"; as the server connected its model read \"\"",
+      "probe": "limits",
+      "at": "2026-12-10"
+    },
+    "tools.schemaWholeUpTo": {
+      "value": {
+        "bytes": 845222,
+        "cutFrom": 850956,
+        "past": "left out"
+      },
+      "probe": "limits",
+      "seen": "10 properties (613 bytes): whole, 100 properties (5563 bytes): whole, 1000 properties (56863 bytes): whole, 4000 properties (233863 bytes): whole, 16000 properties (953863 bytes): left out, 10000 properties (587863 bytes): whole, 13000 properties (770863 bytes): whole, 14500 properties (862363 bytes): left out, 13750 properties (816613 bytes): whole, 14125 properties (839488 bytes): whole, 14313 properties (850956 bytes): left out, 14219 properties (845222 bytes): whole; past it: \"\"",
+      "at": "2026-12-10"
+    },
+    "calls.clocks": {
+      "value": {
+        "silent": {
+          "ms": 330000,
+          "after": 304,
+          "server": "closed after 304 s",
+          "words": "Error: Tool execution error. fetch failed"
+        },
+        "progress": null,
+        "wholeUpTo": {
+          "silent": 90000,
+          "progress": 630000
+        },
+        "asksProgress": true,
+        "progressHolds": true,
+        "over": "streamable HTTP"
+      },
+      "probe": "slow",
+      "seen": "90 s without progress: whole after 90 s; 90 s with progress: whole after 90 s; 330 s without progress: ended after 304 s, the server closed after 304 s: \"Error: Tool execution error. fetch failed\"; 330 s with progress: whole after 330 s; 630 s without progress: ended after 305 s, the server closed after 305 s: \"Error: Tool execution error. fetch failed\"; 630 s with progress: whole after 630 s",
+      "at": "2026-12-10"
+    },
+    "tools.own.memory": {
+      "value": [],
+      "probe": "declared",
+      "seen": "none of the 22 tools its program declares (Shell, Glob, CreateGoal, UpdateGoal, Grep, Await, Read, Delete, StrReplace, Write, EditNotebook, TodoWrite, WebSearch, SendFeedback, Execute, AskQuestion, Task, GetMcpTools, ListMcpResources, FetchMcpResource, SwitchMode, CallMcpTool); its words to its model (6784 characters) name none",
+      "at": "2026-12-10"
+    },
+    "tools.own.artifacts": {
+      "value": [],
+      "probe": "declared",
+      "seen": "none of the 22 tools its program declares (Shell, Glob, CreateGoal, UpdateGoal, Grep, Await, Read, Delete, StrReplace, Write, EditNotebook, TodoWrite, WebSearch, SendFeedback, Execute, AskQuestion, Task, GetMcpTools, ListMcpResources, FetchMcpResource, SwitchMode, CallMcpTool); its words to its model (6784 characters) name none",
+      "at": "2026-12-10"
+    },
+    "tools.own.hands": {
+      "value": [
+        "Shell",
+        "Glob",
+        "Grep",
+        "Read",
+        "Delete",
+        "StrReplace",
+        "Write",
+        "EditNotebook"
+      ],
+      "probe": "declared",
+      "at": "2026-12-10"
+    },
+    "tools.own.background": {
+      "value": [
+        "Shell",
+        "Await"
+      ],
+      "probe": "declared",
+      "at": "2026-12-10"
+    },
+    "tools.own.lsp": {
+      "value": [],
+      "probe": "declared",
+      "at": "2026-12-10"
+    },
+    "tools.own.checklist": {
+      "value": [
+        "TodoWrite"
+      ],
+      "probe": "declared",
+      "at": "2026-12-10"
+    },
+    "tools.own.skills": {
+      "value": [],
+      "probe": "declared",
+      "at": "2026-12-10"
+    },
+    "tools.own.ask": {
+      "value": [
+        "AskQuestion"
+      ],
+      "probe": "ownAsk",
+      "seen": "its question reached the client as _x.ai/ask_user_question {\"sessionId\":\"67b5338f-1b5d-4b1e-9946-a3852c4e4229\",\"toolCallId\":\"call_probe_2\",\"questions\":[{\"question\":\"PROBE-ASK: which one?\",\"options\":[{\"label\":\"PROBE-ONE\",\"description\":\"\",\"id\":\"PROBE-ID-ONE\"},{\"label\":\"PROBE-TWO\",\"description\":\"\",\"id\":\"PROBE-ID-TWO\"}],\"multiSelect\":false,\"id\":\"probe\"}],\"mode\":\"default\"}; its call's updates: tool_call   ask_user_question | tool_call_update other  Ask: PROBE-ASK: which one? | tool_call_update other completed Ask: PROBE-ASK: which one?; its model was told \"User questions responses:\\nQuestion probe: Selected option(s) PROBE-ID-TWO\"; the tool's schema {\"type\":\"object\",\"properties\":{\"title\":{\"type\":\"string\",\"description\":\"Optional title for the questions form\"},\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\",\"description\":\"Unique identifier for this question\"},\"prompt\":{\"type\":\"string\",\"description\":\"The question text to display to the user, without the options.\"},\"options\":{\"type\":\"array\",\"items\":{\"type\"",
+      "at": "2026-12-10"
+    },
+    "tools.own.subagents": {
+      "value": [
+        "Await",
+        "Task"
+      ],
+      "probe": "declared",
+      "at": "2026-12-10"
+    },
+    "tools.own.wakes": {
+      "value": [],
+      "probe": "declared",
+      "at": "2026-12-10"
+    },
+    "tools.own.unsorted": {
+      "value": [],
+      "probe": "declared",
+      "at": "2026-12-10"
+    },
+    "context.workingFolder": {
+      "value": true,
+      "probe": "declared",
+      "at": "2026-12-10"
+    },
+    "context.environment": {
+      "value": false,
+      "probe": "declared",
+      "seen": "told: system (\"OS Version: win32 10.0.26300\"), git (\"Is directory a git repo: Yes, at <path>\"); not told: date, model",
+      "at": "2026-12-10"
+    },
+    "context.careWithActions": {
+      "value": true,
+      "probe": "declared",
+      "seen": "what is destructive or irreversible: said; force-pushing: said",
+      "at": "2026-12-10"
+    },
+    "context.dateChangeReminder": {
+      "value": false,
+      "probe": "day",
+      "seen": "its second turn's request adds no date of today's (40 characters after its model's first answer)",
+      "at": "2026-12-10"
+    },
+    "instructions.readAbove": {
+      "value": [],
+      "probe": "walkup",
+      "seen": "3 requests to its model; no marker of the folder above its session's reached it",
+      "at": "2026-12-10"
+    }
+  }
+}

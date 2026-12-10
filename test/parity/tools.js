@@ -22,6 +22,8 @@ import { resultRef } from "../../src/app/sessions/shapes.js";
 import { toolNameFor } from "../../src/adapters/tools/mcp-client.js";
 import { CLAUDE_LIFT } from "../../src/adapters/agents/acp/toolset.js";
 import { grokRefused } from "../../src/adapters/agents/acp/held-calls.js";
+import { KNOWN_AGENTS } from "../../src/core/catalogues.js";
+import { versionFrom } from "../../src/core/util.js";
 import { refsWritten } from "../../src/core/tool-shape.js";
 import { partText } from "../../src/core/result-fit.js";
 import { FIXTURES } from "../helpers/app.js";
@@ -287,13 +289,25 @@ const filamentHeld = (r) => {
 };
 
 /**
+ * The names an agent's model reads its own tools by at its record's version, where they differ from its calls'
+ * (catalogues.js `modelToolNames`, as acp/profile.js `toolNames` reads them for a session): Grok Build 2.0's. Null where
+ * they are the same. @param {JudgeContext} ctx @returns {Record<string, string> | null}
+ */
+const modelNamesAt = (ctx) => {
+  const by = KNOWN_AGENTS.find((a) => a.id === ctx.agent)?.modelToolNames;
+  return by && versionFrom(ctx.record?.version, by.from) ? by.names : null;
+};
+
+/**
  * An agent's own tools that Filament refuses at every call in a session whose options are `facts` (held-calls.js
  * `grokRefused`), where its program takes no switch that leaves them out of its list — Grok Build's: none of them runs,
- * but its model still reads them, so they are not held back. `sub`: the session is a sub-agent's; come_back offered
- * stands in for its timers.
+ * but its model still reads them, so they are not held back. By the names its model reads them by at its record's
+ * version (`modelNamesAt`), as its record names its own. `sub`: the session is a sub-agent's; come_back offered stands
+ * in for its timers.
  * @param {JudgeContext} ctx @param {any} facts @param {boolean} sub @returns {string[]}
  */
-export const refusedAtCall = (ctx, facts, sub) => (ctx.agent === "grok-build" ? grokRefused({ sub, launch: !!facts?.offered?.includes("agent"), agentsChat: false, wakes: sub || !!facts?.offered?.includes("come_back") }) : []);
+export const refusedAtCall = (ctx, facts, sub) =>
+  ctx.agent === "grok-build" ? grokRefused({ sub, launch: !!facts?.offered?.includes("agent"), agentsChat: false, wakes: sub || !!facts?.offered?.includes("come_back"), names: modelNamesAt(ctx) }) : [];
 
 /** Words for its own tools refused at their call (`refusedAtCall`). */
 export const REFUSED_AT_CALL = "refused at each call, its program taking no switch that leaves them out of its list";
