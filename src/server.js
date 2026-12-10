@@ -3906,7 +3906,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   mcpServers = createMcpServers({ sessions, memory, config, tests: mcpTests, reach: mcpReach, appData: process.env.APPDATA || "", codexHome: process.env.CODEX_HOME || "", signIns: mcpSignIns,
     ownName: (id) => { try { return spaceStore.get(id).own?.name || null; } catch { return null; } },
     // A place's list shows the servers its plugins on bring (the Designer's of 10-26), marked with their plugin.
-    pluginServers: (p) => plugins.serversAt(pluginPlaces.onAt(p.scope), { project: p.projectId, chat: p.chainId, cwd: p.cwd }).map((s) => ({ ...s, onPlace: pluginPlaces.placeOn(s.plugin, p.scope) })) });
+    pluginServers: (p) => plugins.serversAt(pluginPlaces.onAt(p.scope), { project: p.projectId, chat: p.chainId, cwd: p.cwd }).map((s) => ({ ...s, onPlace: pluginPlaces.placeOn(s.plugin, p.scope) })),
+    // A plugin that brings connectors alone stands for them under Connectors: off at a place, its row stays there, off.
+    pluginsOff: (p) => plugins.serversOff(pluginPlaces.onAt(p.scope), { project: p.projectId, chat: p.chainId, cwd: p.cwd }).map((s) => ({ ...s, offHere: pluginPlaces.at(s.plugin, p.scope).here })) });
   const handleAdmin = createAdminHandler({
     config,
     log,

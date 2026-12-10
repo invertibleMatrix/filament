@@ -1509,9 +1509,11 @@ describe("a plugin's connectors (the Designer's of 10-26)", () => {
 
   // (fails before: yes — Add opened the hand-made form alone, a waiting row sent you to the plugin's sheet, and a
   // connector added from a marketplace could not be removed from its row)
-  // (changed with the owner's of 12-10: Library redesign — ⋯'s Details…, Plugin details… and Remove…, Remove from
-  // <place>… at a place; its Details' foot says Remove the same way)
-  test("Add connector opens the marketplaces' connectors for all chats and a project, the form for a chat; Finish setup… opens its second step for the place its plugin is on, a chat's list too; Remove turns a connector-only plugin off here", async () => {
+  // (changed with the owner's of 12-10: Library redesign — ⋯'s Details…, Plugin details… and Remove…; its Details' foot
+  // says Remove the same way)
+  // (changed with the owner's of 12-10: a plugin that brings connectors alone is listed at every place, off where it is
+  // off, so Remove uninstalls it, and its switch or Where button turns it off at one place)
+  test("Add connector opens the marketplaces' connectors for all chats and a project, the form for a chat; Finish setup… opens its second step for the place its plugin is on, a chat's list too; Remove uninstalls a connector-only plugin", async () => {
     /** @type {string[]} */
     const opened = [];
     const t = listWith({ answer: listOf({ servers: [theirs({ name: "github", plugin: "github@official", pluginTitle: "GitHub", pluginOnly: true, on: false, waits: ["Personal access token"] })] }), openPlugin: (id) => opened.push(id) });
@@ -1533,17 +1535,17 @@ describe("a plugin's connectors (the Designer's of 10-26)", () => {
     assert.deepEqual(opened, ["github@official"]);
     t.menus[0].items.find((/** @type {any} */ i) => i.label === "Remove…").onClick();
     await flush();
-    assert.deepEqual([t.asks[0].title, t.asks[0].description], ["Remove GitHub from all chats?", "Chats lose its tools from their next message. Add it again from Add connector at any time."]);
-    assert.deepEqual(t.calls.find((c) => c.method === "POST"), { path: "/plugins/installed/github%40official/on", method: "POST", body: { place: "all", on: false } }, "turned off here: nothing is uninstalled");
-    assert.deepEqual(t.toasts.at(-1), ["GitHub removed from all chats", undefined]);
+    assert.deepEqual([t.asks[0].title, t.asks[0].description], ["Remove GitHub?", "It's uninstalled: every chat and project loses its tools from their next message, and the values kept for it go. To turn it off only for some places, use its switch instead. Add it again from Add connector at any time."]);
+    assert.deepEqual(t.calls.find((c) => c.method === "DELETE"), { path: "/plugins/installed/github%40official", method: "DELETE", body: undefined }, "uninstalled");
+    assert.deepEqual(t.toasts.at(-1), ["GitHub removed", undefined]);
     const p = listWith({ scope: "project:p1", at: "project", answer: listOf({ scope: "project:p1", at: "project", label: "api", servers: [theirs({ pluginOnly: true })] }) });
     await flush();
     allWith(p.el, "mcps-more")[0].dispatch("click");
-    assert.equal(p.menus[0].items.at(-1).label, "Remove from api…");
+    assert.equal(p.menus[0].items.at(-1).label, "Remove…");
     const ps = await detailsOf(p);
-    button(ps.foot, "Remove from api…").dispatch("click");
+    button(ps.foot, "Remove…").dispatch("click");
     await flush();
-    assert.equal(p.asks.at(-1).title, "Remove guard from api?", "the Details' foot as ⋯ says it");
+    assert.deepEqual([p.asks.at(-1).title, /To turn it off only for api, use its switch instead\./.test(p.asks.at(-1).description)], ["Remove guard?", true], "the Details' foot as ⋯ says it");
     const chat = listWith({ scope: "chat:c1", at: "session", answer: listOf({ scope: "chat:c1", at: "session", label: "this chat", servers: [theirs({ pluginOnly: true, waits: ["Token"], pluginPlace: "project:p1" })] }) });
     await flush();
     button(chat.el, "Add for this chat only").dispatch("click");
@@ -1552,6 +1554,32 @@ describe("a plugin's connectors (the Designer's of 10-26)", () => {
     // all chats, where a plugin on for one project is not listed)
     button(chat.el, "Finish setup…").dispatch("click");
     assert.deepEqual([chat.picks[0].finish, chat.picks[0].scope, chat.picks[0].at, chat.picks[0].label], ["guard@e50", "project:p1", "project", ""], "for the place its plugin is on: the sheet's own line names it");
+  });
+
+  // (fails before: yes — the owner's of 12-10: a plugin that brings connectors alone, switched off for a project, left
+  // that project's list; in a list with no Where buttons its row had no switch at all)
+  test("a connector-only plugin off at the place stands off: Off for it, nothing to test, its switch turns its plugin on here; on, its switch turns it off here; waiting, its switch reads on", async () => {
+    const gh = { name: "github", plugin: "github@official", pluginTitle: "GitHub", pluginOnly: true, spec: { name: "github", url: "https://api.githubcopilot.com/mcp/" } };
+    const servers = [theirs({ ...gh, on: false, pluginOff: true, offHere: true, waits: [] }), theirs({ name: "notes", pluginOnly: true }), theirs({ name: "wait", pluginOnly: true, on: false, waits: ["Token"] }), theirs({ name: "more" })];
+    const t = listWith({ scope: "project:p1", at: "project", answer: listOf({ scope: "project:p1", at: "project", label: "api", servers }), reply: (path) => (path.includes("/plugins/installed/") ? { place: "project:p1", on: true } : undefined) });
+    await flush();
+    const [off, notes, wait, more] = allWith(t.el, "mcps-row");
+    assert.deepEqual([allWith(off, "mcps-st")[0].attrs.class, textOf(allWith(off, "mcps-st")[0])], ["mcps-st is-idle", "Off for api"]);
+    assert.match(off.attrs.class, /is-off/);
+    allWith(off, "mcps-more")[0].dispatch("click");
+    assert.deepEqual(t.menus[0].items.map((/** @type {any} */ i) => i.label || i.type), ["Details…", "Plugin details…", "separator", "Remove…"], "nothing of it reaches the place to test");
+    const switches = [off, notes, wait, more].map((r) => allWith(r, "set-switch")[0] || null);
+    assert.deepEqual(switches.map((s) => s?.attrs["aria-checked"] ?? null), ["false", "true", "true", null], "a plugin that brings more has none: it is on where its plugin is");
+    switches[0].dispatch("click");
+    await flush();
+    assert.deepEqual(t.calls.find((c) => c.method === "POST"), { path: "/plugins/installed/github%40official/on", method: "POST", body: { place: "project:p1", on: true } }, "its plugin on here");
+    assert.deepEqual(t.toasts.at(-1), ["GitHub on for api; from the next message", undefined]);
+    switches[1].dispatch("click");
+    await flush();
+    assert.deepEqual(t.calls.filter((c) => c.method === "POST").at(-1)?.body, { place: "project:p1", on: false }, "its plugin off here");
+    // Its Details: Off for the place, nothing to test.
+    const s = await detailsOf(t, "github");
+    assert.deepEqual(buttonsOf(s.foot).map((b) => textOf(b)), ["Remove…", "Close"]);
   });
 
   // (fails before: yes — the owner's of 12-10: Add connector named its place only in its quiet description, led nowhere

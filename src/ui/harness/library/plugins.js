@@ -199,7 +199,7 @@ export function renderPlugins(body, cb = {}) {
    * The Plugins tab at the place Show for shows (mock 19): a row per plugin — its letter tile, name, version, an update
    * that waits for you, its words, what it brings with whether its hooks run, its Where button and the way to its sheet
    * —, drawn in place, so a Where popover stays open over the draw its own write asks for. A plugin that brings only
-   * connectors is named under the rows, not listed: its connectors stand for it under Connectors, where it is on.
+   * connectors is named under the rows, not listed: its connectors stand for it under Connectors, on or off.
    */
   async function readInstalled() {
     const want = shownAt;
@@ -212,7 +212,6 @@ export function renderPlugins(body, cb = {}) {
       return;
     }
     if (want !== shownAt) return;
-    const placeName = lens.picked()?.name || "All chats";
     const rows = list.filter((p) => !connectorOnly(p));
     const only = list.filter((p) => connectorOnly(p));
     count("plugins", rows.length);
@@ -221,16 +220,13 @@ export function renderPlugins(body, cb = {}) {
     const named = (p) => h("span", { class: "plg-only-name" }, h("button", { class: "plg-link", type: "button", title: `Open ${p.title || p.name}'s sheet`, onclick: () => open({ id: p.id }) }, p.title || p.name), ...(p.pending ? [" (an update waits)"] : []));
     /** @param {any[]} ps @param {(many: boolean) => any[]} rest */
     const line = (ps, rest) => h("p", { class: "plg-hint plg-only" }, ...ps.flatMap((p, i) => [...(i ? [i === ps.length - 1 ? " and " : ", "] : []), named(p)]), ...rest(ps.length > 1));
-    const under = only.filter((p) => p.here?.on);
-    const offHere = only.filter((p) => !p.here?.on);
     morphChildren(installedEl, [
       ...(rows.length
         ? [h("div", { class: "plg-items", "data-key": "rows" }, ...rows.map(rowEl))]
         : [h("p", { class: "plg-quiet", "data-key": "none" }, list.length ? "No plugin here brings more than connectors." : "No plugins yet. Get plugins finds them on this computer and in the marketplaces.")]),
-      ...(under.length
-        ? [line(under, (many) => [` bring${many ? "" : "s"} only a connector, so ${many ? "they're" : "it's"} under `, h("button", { class: "plg-link", type: "button", onclick: () => go("connectors") }, "Connectors"), "."])]
+      ...(only.length
+        ? [line(only, (many) => [` bring${many ? "" : "s"} only a connector, so ${many ? "they're" : "it's"} under `, h("button", { class: "plg-link", type: "button", onclick: () => go("connectors") }, "Connectors"), "."])]
         : []),
-      ...(offHere.length ? [line(offHere, (many) => [` bring${many ? "" : "s"} only a connector, off for ${placeName}: open ${many ? "one" : "it"} to turn it on.`])] : []),
     ]);
   }
 

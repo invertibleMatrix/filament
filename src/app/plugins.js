@@ -1127,6 +1127,19 @@ export function createPlugins({ dataDir, sources, git = runGit, now = Date.now, 
     },
 
     /**
+     * The MCP servers of the plugins installed that bring connectors and nothing else and are not on at a place: each
+     * plugin stands under Connectors as the connector it brings, listed at every place as any installed plugin is under
+     * Plugins — here, off. Nothing starts here.
+     * @param {readonly { id: string }[]} on  the plugins on at the place
+     * @param {{ project?: string | null, chat?: string | null, cwd?: string }} [where]
+     * @returns {PluginServer[]}
+     */
+    serversOff(on, where) {
+      const ids = new Set(on.map((x) => x.id));
+      return api.serversAt(all().filter((p) => !ids.has(p.id)), where).filter((s) => s.only);
+    },
+
+    /**
      * A chat's settings with what its plugins on bring (B3), the document given left as it was: each one's MCP servers
      * join `plugins.mcp` — on demand (PL-D4), its paths and its values for the place filled in, named `<plugin>` or
      * `<plugin>-<server>`, one of yours of that name keeping it —, and its skills and commands `skills.plugins`, each

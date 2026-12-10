@@ -87,7 +87,7 @@ const SOURCE_WORD = Object.freeze({ "claude-desktop": "claude", cursor: "cursor"
  * @param {{ sessions: any, memory: any, config: { get: () => any }, tests?: Map<string, TestResult>, reach?: ReturnType<typeof import("../mcp-reach.js").createMcpReach> | null, connect?: typeof connectMcp,
  *   now?: () => number, home?: string, appData?: string, codexHome?: string, platform?: string, read?: (path: string) => Promise<string | null>,
  *   signIns?: ReturnType<typeof import("./mcp-sign-in.js").createMcpSignIns> | null, ownName?: (projectId: string) => string | null,
- *   pluginServers?: (p: Place) => import("../plugins.js").PluginServer[] }} deps
+ *   pluginServers?: (p: Place) => import("../plugins.js").PluginServer[], pluginsOff?: (p: Place) => (import("../plugins.js").PluginServer & { offHere?: boolean })[] }} deps
  *   `sessions`: the sessions service — each layer's one writer (`patchDefaults`, `patchProjectSettings`,
  *   `patchSettings`) and a chat's folder (`launchInfo`)
  *   `tests`: each server's last test by `specKey`, shared with the New Task board (HarnessV4_Settings_Plan HC-26)
@@ -98,8 +98,11 @@ const SOURCE_WORD = Object.freeze({ "claude-desktop": "claude", cursor: "cursor"
  *   `ownName`: a Space of the person's own's name where the project is one (E50): its list says "Work", not "project Work"
  *   `pluginServers`: the servers the plugins on at a place bring (app/plugins.js `serversAt`): the broadest layer of
  *   its list, each a row marked with its plugin, which the place may test, sign in to, load and switch, never edit
+ *   `pluginsOff`: the servers of the plugins installed that bring connectors alone and are off at a place (app/plugins.js
+ *   `serversOff`), each with whether the place itself turned its plugin off (`offHere`): rows of the list, off, so a
+ *   plugin standing for its connector stays where it was switched off, as one of yours does
  */
-export function createMcpServers({ sessions, memory, config, tests = new Map(), reach = null, connect = connectMcp, now = Date.now, home = homedir(), appData = "", codexHome = "", platform = process.platform, read = readText, signIns = null, ownName = () => null, pluginServers = () => [] }) {
+export function createMcpServers({ sessions, memory, config, tests = new Map(), reach = null, connect = connectMcp, now = Date.now, home = homedir(), appData = "", codexHome = "", platform = process.platform, read = readText, signIns = null, ownName = () => null, pluginServers = () => [], pluginsOff = () => [] }) {
   const archive = () => {
     const a = memory?.archive;
     if (!a) throw refusal(503, "no archive: a project's and a chat's servers are kept in it");
@@ -162,6 +165,15 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
   function pluginsAt(p) {
     try {
       return pluginServers(p);
+    } catch {
+      return [];
+    }
+  }
+
+  /** The servers of the plugins bringing connectors alone that are off at a place; none where they cannot be read. @param {Place} p */
+  function offAt(p) {
+    try {
+      return pluginsOff(p);
     } catch {
       return [];
     }
@@ -232,13 +244,16 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
   }
 
   /**
-   * A plugin's server that waits for a value its plugin needs at the place: its row, off, with what it waits for.
-   * @param {import("../plugins.js").PluginServer} s
+   * A plugin's server that does not run at the place, its row off: one on there that waits for a value its plugin needs,
+   * with what it waits for; or one whose plugin, bringing connectors alone, is off there (`off`), with whether the place
+   * itself turned it off (`offHere`).
+   * @param {import("../plugins.js").PluginServer & { offHere?: boolean }} s @param {{ off?: boolean }} [o]
    */
-  function waitingRow(s) {
+  function idleRow(s, { off = false } = {}) {
     const spec = /** @type {Record<string, any>} */ (maskEntry(s.shown));
     return {
-      name: s.name, kind: spec.url ? "http" : "stdio", spec, plugin: s.plugin, pluginTitle: s.title, pluginOnly: s.only, pluginPlace: s.onPlace ?? null, waits: s.waits,
+      name: s.name, kind: spec.url ? "http" : "stdio", spec, plugin: s.plugin, pluginTitle: s.title, pluginOnly: s.only, pluginPlace: off ? null : s.onPlace ?? null,
+      ...(off ? { pluginOff: true, offHere: !!s.offHere } : {}), waits: off ? [] : s.waits,
       sse: spec.type === "sse", from: "plugin", on: false, switchedAt: null, replaces: null, orphan: false, own: false, switchedHere: false,
       account: "", pickedHere: false, load: loadOf(null), loadHere: false, note: "", noteAt: null, test: null,
     };
@@ -253,16 +268,20 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
     const ps = pluginsAt(p);
     const theirs = new Map(ps.map((s) => [s.name, s]));
     const layers = layersOf(p, ps);
-    // A plugin's server still waiting for a value has no spec yet: a pick for its name is no orphan, it waits with it.
-    const merged = mergeServers(layers.filter((l) => !l.unread.length)).filter((s) => !(s.orphan && theirs.has(s.name)));
+    const offs = offAt(p).filter((s) => !theirs.has(s.name));
+    // A plugin's server still waiting for a value has no spec yet, nor one whose plugin is off here: a pick for its name
+    // is no orphan, it stands with its row.
+    const merged = mergeServers(layers.filter((l) => !l.unread.length)).filter((s) => !(s.orphan && (theirs.has(s.name) || offs.some((x) => x.name === s.name))));
     const space = spaceAbove(p);
     // A row that names the Space above (from it, switched or picked there) says it by its name.
     const named = space ? { spaceId: space, spaceName: ownName(space) || "its Space" } : {};
     // A chat's server that is on says how the chat's agent was last given it (s6 g-ui).
     const given = p.chainId && reach ? reach.of(p.chainId) : null;
-    // Yours first, then the plugins', then those that wait for a value on their plugin's sheet.
+    // Yours first, then the plugins', then those that wait for a value on their plugin's sheet, then the plugins that
+    // bring connectors alone and are off here — one of yours of the name keeps theirs out.
     const rows = [...merged.filter((s) => s.from !== "plugin"), ...merged.filter((s) => s.from === "plugin")].map((s) => ({ ...rowOf(s, p, theirs.get(s.name)), ...named, ...(s.on && given?.has(s.name) ? { reach: given.get(s.name) } : {}) }));
-    const waiting = ps.filter((s) => !s.spec && !merged.some((m) => m.name === s.name)).map((s) => ({ ...waitingRow(s), ...named }));
+    const waiting = ps.filter((s) => !s.spec && !merged.some((m) => m.name === s.name)).map((s) => ({ ...idleRow(s), ...named }));
+    const off = offs.filter((s) => !merged.some((m) => m.name === s.name)).map((s) => ({ ...idleRow(s, { off: true }), ...named }));
     return {
       scope: p.scope,
       at: p.at,
@@ -272,7 +291,7 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
       ...(p.at === "project" && p.projectId && ownName(p.projectId) ? { ownSpace: true } : {}),
       // The Space of your own whose connectors this project's chats get: a row from it says its name.
       ...(space ? { space: { id: space, name: ownName(space) || "its Space" } } : {}),
-      servers: [...rows, ...waiting],
+      servers: [...rows, ...waiting, ...off],
       // A layer the chats do not read, why, and the place that holds it (`scope`): there the page offers to take out
       // what the chats cannot read (`tidy`), and the rest of its list is read again.
       unread: layers.filter((l) => l.unread.length).map((l) => ({ at: l.at, errors: l.unread, scope: holderOf(p, l.at) })),

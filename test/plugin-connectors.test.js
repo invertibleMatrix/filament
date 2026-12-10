@@ -34,9 +34,10 @@ const put = (path, body) => {
 
 /**
  * A plugin, "fixture": a server started from its own folder, given a value it asks for (a token, required and secret),
- * and a remote one that signs in. @param {string} dir
+ * and a remote one that signs in; with `skill`, a skill beside them, so it brings more than connectors.
+ * @param {string} dir @param {{ skill?: boolean }} [o]
  */
-function pluginAt(dir) {
+function pluginAt(dir, { skill = false } = {}) {
   put(join(dir, ".claude-plugin", "plugin.json"), { name: "fixture", version: "1.0.0", description: "A plugin for tests", userConfig: { token: { type: "string", title: "Token", required: true, sensitive: true } } });
   copyFileSync(FIXTURE, join(dir, "server.mjs"));
   put(join(dir, ".mcp.json"), {
@@ -45,10 +46,14 @@ function pluginAt(dir) {
       remote: { type: "http", url: "https://mcp.example.test/mcp" },
     },
   });
+  if (skill) put(join(dir, "skills", "triage", "SKILL.md"), "---\nname: triage\ndescription: Triage a bug report\n---\nRead it, then sort it.\n");
 }
 
-/** Your defaults, a project "Work" and a chat in it, each layer written as its writer writes; the plugin installed. */
-async function setup() {
+/**
+ * Your defaults, a project "Work" and a chat in it, each layer written as its writer writes; the plugin installed, and
+ * the list wired as server.js wires it. @param {{ skill?: boolean }} [o]
+ */
+async function setup(o = {}) {
   /** @type {{ defaults: any, projects: Record<string, any>, chats: Record<string, any> }} */
   const st = { defaults: {}, projects: { p1: {} }, chats: { c1: {} } };
   /** @param {any} layer @param {any} change */
@@ -71,7 +76,7 @@ async function setup() {
   const memory = { archive };
   const config = { get: () => ({ sessions: { defaults: st.defaults } }) };
   const folder = fresh("src");
-  pluginAt(folder);
+  pluginAt(folder, o);
   const sources = { entry: (/** @type {string} */ _id, /** @type {string} */ name) => ({ market: { id: "claude/acme", name: "acme", title: "Acme" }, entry: { name, title: name, description: "", version: "", category: "", author: "", homepage: "", source: { kind: /** @type {const} */ ("path"), path: folder } } }) };
   /** @type {any} */
   let servers = null;
@@ -90,6 +95,7 @@ async function setup() {
     sessions, memory, config, home: "/home/me", signIns,
     connect: /** @type {any} */ (async (/** @type {any} */ spec, /** @type {any} */ o) => { connects.push({ spec, cwd: o?.cwd }); return { tools: [{ tool: "read_note", readOnly: true }], close: async () => {} }; }),
     pluginServers: (p) => plugins.serversAt(places.onAt(p.scope), { project: p.projectId, chat: p.chainId, cwd: p.cwd }),
+    pluginsOff: (p) => plugins.serversOff(places.onAt(p.scope), { project: p.projectId, chat: p.chainId, cwd: p.cwd }).map((s) => ({ ...s, offHere: places.at(s.plugin, p.scope).here })),
   });
   return { st, plugins, places, servers, v, connects, started };
 }
@@ -98,12 +104,15 @@ async function setup() {
 const docWith = (mcp = []) => ({ plugins: { on: [{ id: "fixture@acme", hooks: false }], mcp } });
 
 describe("a plugin's connectors in your Connectors", () => {
+  // (changed with the owner's of 12-10: a plugin that brings connectors alone stands for them under Connectors, so it is
+  // listed where it is off, off, as an installed plugin is under Plugins)
   test("listed after yours where the plugin is on, as its plugin writes them; waiting for a value until it is set", async () => {
     const { st, plugins, places, servers } = await setup();
     st.defaults["plugins.mcp"] = [{ name: "github", url: "https://api.example.test/mcp" }];
-    assert.deepEqual(servers.list("all").servers.map((/** @type {any} */ r) => r.name), ["github"], "off everywhere: none of its servers");
+    const named = (/** @type {string} */ scope) => servers.list(scope).servers.map((/** @type {any} */ r) => [r.name, r.on]);
+    assert.deepEqual(named("all"), [["github", true], ["fixture-notes", false], ["fixture-remote", false]], "off everywhere: its servers stand for it, off");
     places.turn("fixture@acme", { place: "project:p1", on: true });
-    assert.deepEqual(servers.list("all").servers.map((/** @type {any} */ r) => r.name), ["github"], "on for Work only: not in the list for all chats");
+    assert.deepEqual(named("all"), [["github", true], ["fixture-notes", false], ["fixture-remote", false]], "on for Work only: off in the list for all chats");
     // On for Work, its token not set: its rows wait for it.
     let rows = servers.list("project:p1").servers;
     assert.deepEqual(rows.map((/** @type {any} */ r) => [r.name, r.plugin || null, r.waits || null, r.on]), [["github", null, null, true], ["fixture-notes", "fixture@acme", ["Token"], false], ["fixture-remote", "fixture@acme", ["Token"], false]]);
@@ -115,6 +124,35 @@ describe("a plugin's connectors in your Connectors", () => {
     assert.deepEqual(notes.spec.args, ["${CLAUDE_PLUGIN_ROOT}/server.mjs", "--token", "${user_config.token}"]);
     assert.ok(!JSON.stringify(rows).includes("s3cret-token"), "no value of the plugin's reaches the page");
     assert.equal(rows.find((/** @type {any} */ r) => r.name === "fixture-remote").kind, "http");
+  });
+
+  // (fails before: yes — the owner's of 12-10: a plugin that brings connectors alone, switched off for a project, left
+  // that project's list, where its row had been its only way back on)
+  test("a plugin that brings connectors alone, off at a place, stays in its list off, saying whether the place turned it off; one that brings more is under Plugins", async () => {
+    const { plugins, places, servers } = await setup();
+    places.turn("fixture@acme", { place: "all", on: true });
+    plugins.setValues("fixture@acme", "all", { token: "t" });
+    /** @param {string} scope */
+    const rows = (scope) => servers.list(scope).servers.map((/** @type {any} */ r) => [r.name, r.on, !!r.pluginOff, r.offHere ?? null, r.plugin, r.pluginOnly]);
+    assert.deepEqual(rows("project:p1"), [["fixture-notes", true, false, null, "fixture@acme", true], ["fixture-remote", true, false, null, "fixture@acme", true]]);
+    // Its switch for Work, set while it was on, then the plugin off for Work: the rows stand, off, Work's own word.
+    servers.put("project:p1", "fixture-remote", { enabled: false });
+    places.turn("fixture@acme", { place: "project:p1", on: false });
+    assert.deepEqual(rows("project:p1"), [["fixture-notes", false, true, true, "fixture@acme", true], ["fixture-remote", false, true, true, "fixture@acme", true]], "off, said here, the switch no row of its own");
+    const off = servers.list("project:p1").servers[0];
+    assert.deepEqual([off.from, off.own, off.waits, off.spec.args, off.kind], ["plugin", false, [], ["${CLAUDE_PLUGIN_ROOT}/server.mjs", "--token", "${user_config.token}"], "stdio"], "shown as its plugin writes it, nothing waits");
+    assert.deepEqual(rows("chat:c1").map((r) => r.slice(0, 4)), [["fixture-notes", false, true, false], ["fixture-remote", false, true, false]], "a chat in Work: off, as Work has it");
+    assert.deepEqual(rows("all").map((r) => r.slice(0, 2)), [["fixture-notes", true], ["fixture-remote", true]], "all chats keep it");
+    // On for Work alone, then off there: nothing beneath turns it on, so Work's word goes; its rows still stand, off.
+    places.turn("fixture@acme", { place: "all", on: null });
+    places.turn("fixture@acme", { place: "project:p1", on: true });
+    places.turn("fixture@acme", { place: "project:p1", on: false });
+    assert.deepEqual(rows("project:p1").map((r) => r.slice(0, 4)), [["fixture-notes", false, true, false], ["fixture-remote", false, true, false]]);
+    // A plugin that brings a skill as well is under Plugins: off, it is in no list of connectors.
+    const more = await setup({ skill: true });
+    assert.deepEqual(more.servers.list("project:p1").servers, [], "off: under Plugins alone");
+    more.places.turn("fixture@acme", { place: "project:p1", on: true });
+    assert.deepEqual(more.servers.list("project:p1").servers.map((/** @type {any} */ r) => [r.name, r.pluginOnly]), [["fixture-notes", false], ["fixture-remote", false]], "on: its connectors listed");
   });
 
   test("one of yours of its name keeps the name, and its row says which plugin's it keeps out", async () => {

@@ -69,7 +69,8 @@ skills: the skill **filament-tools**. A project's connectors in its Space: **fil
 ## Plugins
 
 - The **Plugins** tab lists those installed at the place Show for picks, each with what it brings, an update that
-  waits and its **Where** button (`plugins.on`). One that brings only connectors stands under Connectors. **On this
+  waits and its **Where** button (`plugins.on`). One that brings only connectors stands under Connectors at every place,
+  off where it is off: its Where button turns it on or off, and ⋯ › **Remove…** uninstalls it. **On this
   computer** counts the plugins your other apps (Claude Code, Claude Desktop, Codex) have that you could add, **See
   them** leading there; **Get plugins** stands by the title.
 - **Get plugins**: where plugins come from in a column (**On this computer**, each marketplace Claude Code uses,

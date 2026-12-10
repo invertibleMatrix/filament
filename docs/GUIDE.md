@@ -5616,8 +5616,9 @@ the place chosen. A row already on says *Added*, or in a project *On for all cha
 that shows it has it. **Not listed? Set one up by
 hand…** opens the form below. A plugin's connector that still waits for a value says so on its row in every list
 ("Needs its personal access token") with **Finish setup…**, which opens that step for the place its plugin is on. A
-plugin that brings nothing but its connector has **Remove…** in ⋯ (*Remove from Work…* in a place's list): it turns
-the plugin off for that place, and installs or deletes nothing.
+plugin that brings nothing but its connector stands for it in every place's list, *Off for Work* where it is off
+there; its **Where** button (its switch in a chat's or a Space's list) turns it on or off for a place, and **Remove…**
+in ⋯ uninstalls it, off everywhere.
 
 The form, **Set up a connector by hand** (*Add for this chat only* in a chat's own list, or Not listed?), opens on
 **Paste JSON…**: the block a server's page gives (Claude Desktop's or Cursor's `mcpServers`, VS Code's `servers`)

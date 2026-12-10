@@ -449,6 +449,8 @@ export function statusOf(row, at, now, place) {
   const where = (/** @type {string | null | undefined} */ layer) => (!layer || layer === at ? place : layer === "global" ? "All chats" : layerWords(layer, row));
   if (row.orphan) return { cls: "idle", lead: "Removed", rest: `· switched ${row.on ? "on" : "off"} for ${place}, but no connector of this name is left: Clear takes the switch away` };
   if (row.plugin && row.waits?.length) return { cls: "warn", lead: needsWords(row.waits), rest: "before it works here" };
+  // A plugin that brings it alone, off at the place shown, whichever place said so.
+  if (row.pluginOff) return { cls: "idle", lead: `Off for ${place}`, rest: "" };
   if (!row.on) return { cls: "idle", lead: `Off for ${where(row.switchedAt || row.from)}`, rest: "" };
   const s = row.signIn;
   const sign = signInOf(row);
@@ -1029,17 +1031,38 @@ export function createMcpList(o, io = {}) {
     });
   }
 
-  /** A plugin that brings this connector alone, turned off for this place: nothing is uninstalled. @param {any} row */
+  /**
+   * A plugin that brings connectors alone, removed: it stands for them under Connectors, listed at every place, so
+   * Remove uninstalls it — off everywhere, its copy and the values kept for it gone, what it saved while it ran kept (its
+   * sheet's Uninstall… can delete that too). Off at one place is its Where button's, or its switch's.
+   * @param {any} row
+   */
   async function removePlugin(row) {
     const title = row.pluginTitle || row.plugin;
-    // On for the Space above the project: turned off for the project alone, the Space keeps it.
-    const space = row.spaceId && row.pluginPlace === `project:${row.spaceId}`;
-    const description = space ? `${row.spaceName} keeps it; this project's chats lose its tools from their next message.` : "Chats lose its tools from their next message. Add it again from Add connector at any time.";
-    const yes = await ask({ title: `Remove ${title} from ${label()}?`, description, confirmLabel: "Remove", destructive: true });
+    const alone = `To turn it off only for ${at() === "global" ? "some places" : placeName()}, use its ${o.whereButtons ? "Where button" : "switch"} instead.`;
+    const yes = await ask({ title: `Remove ${title}?`, description: `It's uninstalled: every chat and project loses its tools from their next message, and the values kept for it go. ${alone} Add it again from Add connector at any time.`, confirmLabel: "Remove", destructive: true });
     if (!yes) return;
     try {
-      await call(`/plugins/installed/${encodeURIComponent(String(row.plugin))}/on`, { method: "POST", body: { place: o.scope, on: false } });
-      toast(`${title} removed from ${label()}`);
+      await call(`/plugins/installed/${encodeURIComponent(String(row.plugin))}`, { method: "DELETE" });
+      toast(`${title} removed`);
+    } catch (e) {
+      refused(e);
+    }
+    await refresh();
+  }
+
+  /**
+   * A plugin that brings connectors alone, switched at this place from its row's switch (a list with no Where buttons):
+   * on, its plugin turned on here, or — on here already — its own switch, where this place had switched it off; off, its
+   * plugin turned off here.
+   * @param {any} row @param {boolean} on
+   */
+  async function switchPlugin(row, on) {
+    if (on && !row.pluginOff) return setOn(row, true);
+    const title = row.pluginTitle || row.plugin;
+    try {
+      await call(`/plugins/installed/${encodeURIComponent(String(row.plugin))}/on`, { method: "POST", body: { place: o.scope, on } });
+      toast(`${title} ${on ? "on" : "off"} for ${label()}; from the next message`);
     } catch (e) {
       refused(e);
     }
@@ -1103,7 +1126,7 @@ export function createMcpList(o, io = {}) {
         : Object.entries(where?.states?.[row.name] || {}).filter(([p, s]) => p !== "all" && /** @type {any} */ (s).set != null).map(([p, s]) => ({ label: String(named.get(p)?.label || p), kind: named.get(p)?.kind, on: !!(/** @type {any} */ (s).on) }));
     // Waiting for a value, a plugin's server is off for want of it; its plugin is on here.
     const on = !!row.on || !!row.waits?.length;
-    const set = theirs ? (row.pluginPlace === o.scope ? true : null) : row.own || row.switchedHere ? !!row.on : null;
+    const set = theirs ? (row.pluginPlace === o.scope ? true : row.offHere ? false : null) : row.own || row.switchedHere ? !!row.on : null;
     const look = whereButtonWords("connector", { on, set, others, ...(theirs && !row.pluginOnly ? { via: title } : {}) }, o.scope);
     return whereButton(itemOf(row), look, { shown: o.scope, onChange: () => void refresh(), onToast: toast, key: "where" }, { h: m, ...(io.popover ? { popover: io.popover } : {}) });
   }
@@ -1152,7 +1175,8 @@ export function createMcpList(o, io = {}) {
     // has nothing to test or load until it is set.
     const theirs = !!row.plugin;
     const title = String(row.pluginTitle || row.plugin || "");
-    const ready = !!row.spec && !row.waits?.length;
+    // Off with its plugin, nothing of it reaches the place to test.
+    const ready = !!row.spec && !row.waits?.length && !row.pluginOff;
     const place = placeName();
     if (row.orphan)
       return m("div", { class: "mcps-row is-orphan", "data-name": row.name, "data-key": row.name },
@@ -1177,8 +1201,8 @@ export function createMcpList(o, io = {}) {
         undo || row.own || (theirs && row.pluginOnly) ? { type: "separator" } : null,
         undo ? { label: `Undo ${owned(place)} changes to it`, icon: "rotateCcw", onClick: () => void drop(row, `${row.name} is back to what ${label()} inherits`) } : null,
         row.own ? { label: "Remove…", icon: "trash2", variant: "destructive", onClick: () => remove(row) } : null,
-        // A plugin that brings this connector and nothing else (the Designer's of 10-26): Remove turns it off here.
-        theirs && row.pluginOnly ? { label: at() === "global" ? "Remove…" : `Remove from ${place}…`, icon: "trash2", variant: "destructive", onClick: () => void removePlugin(row) } : null,
+        // A plugin that brings this connector and nothing else (the Designer's of 10-26): Remove uninstalls it.
+        theirs && row.pluginOnly ? { label: "Remove…", icon: "trash2", variant: "destructive", onClick: () => void removePlugin(row) } : null,
         // A separator with nothing above it goes.
       ].filter(Boolean).filter((/** @type {any} */ x, /** @type {number} */ i) => i > 0 || x.type !== "separator"), { anchor: standing(more), align: "end" });
     } });
@@ -1199,10 +1223,12 @@ export function createMcpList(o, io = {}) {
           // Refused: it tries again, outlined (the Designer's of 10-26) — a second refusal opens the sheet again.
           : sign.refused ? [btn(m, "Sign in", "outline", () => void signIn(row), { key: "sign", html: ICONS.logIn })] : [];
     if (sign.st === "waiting" && row.signIn.id) follow(String(row.signIn.id), row.name);
-    // Its Where button on the Library's page; elsewhere a switch — none on a plugin's server, on where its plugin is.
+    // Its Where button on the Library's page; elsewhere a switch — none on the server of a plugin that brings more, on
+    // where its plugin is; one that brings it alone switches its plugin here, on while it waits for a value.
+    const isOn = !!row.on || (theirs && !!row.waits?.length);
     const on = o.whereButtons
       ? whereEl(row)
-      : theirs ? null : m("button", { class: `set-switch${row.on ? " on" : ""}`, type: "button", role: "switch", "data-key": "switch", "aria-checked": row.on ? "true" : "false", "aria-label": `Use ${row.name}`, onclick: () => setOn(row, !row.on) });
+      : theirs && !row.pluginOnly ? null : m("button", { class: `set-switch${isOn ? " on" : ""}`, type: "button", role: "switch", "data-key": "switch", "aria-checked": isOn ? "true" : "false", "aria-label": `Use ${row.name}`, onclick: () => (theirs ? switchPlugin(row, !isOn) : setOn(row, !isOn)) });
     const st = statusOf(row, at(), now(), place);
     // A row that does not work, with no sign-in to press: its Details open on why.
     const why = st.cls === "bad" && !signBtns.length ? btn(m, "Details", "outline", () => openDetails(row), { key: "details" }) : null;

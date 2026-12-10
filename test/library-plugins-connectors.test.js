@@ -270,16 +270,14 @@ describe("the Plugins tab (Product's redesign of 12-10, mock 19)", () => {
       assert.deepEqual(rows.map((r) => allOf(r, "lib-where").map(said)[0]), ["On", "On in northwind", "On in 2 chats"]);
       assert.deepEqual(rows.map((r) => allOf(r, "plg-badge").map(said)), [["Update waiting"], [], []]);
       assert.equal(said(allOf(rows[0], "plg-item-desc")[0]), "Errors and releases from Sentry.");
-      assert.deepEqual(allOf(pane, "plg-only").map(said), [
-        "GitHub brings only a connector, so it's under Connectors.",
-        "Stripe (an update waits) brings only a connector, off for All chats: open it to turn it on.",
-      ]);
+      // (changed with the owner's of 12-10: one off here stands under Connectors too, off, its row switching it on)
+      assert.deepEqual(allOf(pane, "plg-only").map(said), ["GitHub and Stripe (an update waits) bring only a connector, so they're under Connectors."]);
       assert.deepEqual(v.tabs()[1], "*Plugins3", "the plugins listed here");
       // Its name opens its sheet; so does a name under the rows.
       allWhere(rows[0], (e) => e.classList?.contains("plg-item-name"))[0].dispatch("click");
       await flush();
       assert.ok(v.read.includes("/api/plugins/installed/sentry%40m"), v.read.join("\n"));
-      allWhere(allOf(pane, "plg-only")[1], (e) => e.tagName === "BUTTON")[0].dispatch("click");
+      allWhere(allOf(pane, "plg-only")[0], (e) => e.tagName === "BUTTON")[1].dispatch("click");
       await flush();
       assert.ok(v.read.includes("/api/plugins/installed/stripe%40m"), v.read.join("\n"));
     } finally { v.close(); installed = {}; }

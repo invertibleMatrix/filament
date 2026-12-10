@@ -317,7 +317,8 @@ export function openConnectorDetails(o, io = {}) {
   function draw() {
     const st = statusOf(row, layerOfScope(o.scope), now(), o.place);
     const editable = !!row.spec && !row.plugin;
-    const ready = !!row.spec && !row.waits?.length;
+    // Off with its plugin, nothing of it reaches the place to test.
+    const ready = !!row.spec && !row.waits?.length && !row.pluginOff;
     head.replaceChildren(
       m("span", { class: "mcps-letter is-lg", "aria-hidden": "true" }, tileLetters(o.name)),
       m("div", { class: "mcpd-title" }, m("h3", {}, o.name), m("div", { class: `mcps-st is-${st.cls}`, ...(st.title ? { title: st.title } : {}) }, m("b", {}, st.lead), st.rest ? ` ${st.rest}` : null)));
@@ -396,11 +397,10 @@ export function openConnectorDetails(o, io = {}) {
         k === "Comes with" && o.acts.openPlugin ? m("span", {}, v, " · ", m("button", { class: "mcps-link", type: "button", onclick: () => o.acts.openPlugin?.(String(row.plugin)) }, "Plugin details…")) : v)])),
     ]));
 
-    // As the row's ⋯ says it: a plugin's connector is turned off at a place, which it names.
-    const removeWords = row.plugin && layerOfScope(o.scope) !== "global" ? `Remove from ${o.place}…` : "Remove…";
+    // As the row's ⋯ says it: one of yours this place holds, or a plugin that brings this connector alone, uninstalled.
     foot.replaceChildren(
-      ...(row.own && o.acts.remove ? [btn(removeWords, "ghost", () => o.acts.remove?.(row), { html: ICONS.trash2, cls: "is-danger" })] : []),
-      ...(row.plugin && row.pluginOnly && o.acts.removePlugin ? [btn(removeWords, "ghost", () => o.acts.removePlugin?.(row), { html: ICONS.trash2, cls: "is-danger" })] : []),
+      ...(row.own && o.acts.remove ? [btn("Remove…", "ghost", () => o.acts.remove?.(row), { html: ICONS.trash2, cls: "is-danger" })] : []),
+      ...(row.plugin && row.pluginOnly && o.acts.removePlugin ? [btn("Remove…", "ghost", () => o.acts.removePlugin?.(row), { html: ICONS.trash2, cls: "is-danger" })] : []),
       ...(editable && o.acts.edit ? [btn(row.own ? "Edit…" : `Edit for ${o.place}…`, "ghost", () => o.acts.edit?.(row), { html: ICONS.pencil })] : []),
       m("span", { class: "lib-gap" }),
       ...(ready ? [btn(t ? "Test again" : "Test", "outline", () => void o.acts.test(row), { html: ICONS.zap })] : []),
