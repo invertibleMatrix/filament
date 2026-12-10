@@ -122,9 +122,10 @@ describe("Views V2: the address", () => {
     // every sidebar click that opens a task: a new one, a session, an open chat, a fork, a load — each inside `leaving`,
     // which asks a page that holds unsaved work first (changed with the review of 12-10)
     const wiring = app.slice(app.indexOf("const sidebar = createSidebar("), app.indexOf("onSearch:"));
-    for (const opens of ["onNew: () => { if (!viewOnlyPage()) newChatHere(); },", "onOpen: (s) => void leaving(() => {\n    openSession(s, { push: true, view: \"chat\" });\n    leaveScreen();", "onSelectChat: (id) => void leaving(() => { selectChat(id, { view: \"chat\" }); leaveScreen(); }),", "onForkSession: (s) => void leaving(async () => {", "if (state.currentId !== was) leaveScreen();", "onLoadSession: (s) => void leaving(() => { loadIntoNewTask(s); leaveScreen(); }),"])
+    for (const opens of ["onNew: () => { if (!viewOnlyPage()) newChatHere(); },", "onOpen: (s) => void leaving(() => {\n    openSession(s, { push: true, view: \"chat\" });\n    leaveScreen();", "onSelectChat: (id) => void leaving(() => { selectChat(id, { view: \"chat\" }); leaveScreen(); narrowNav?.toChat(); }),", "onForkSession: (s) => void leaving(async () => {", "if (state.currentId !== was) leaveScreen();", "onLoadSession: (s) => void leaving(() => { loadIntoNewTask(s); leaveScreen(); }),"])
       assert.ok(wiring.includes(opens), opens);
-    assert.ok(app.includes("function newChatHere() {\n  void leaving(() => { pushNextAddress = true; newChat(); leaveScreen(); });\n}"), "a new chat, shown");
+    // Compact, each is the page shown next (lib/narrow-nav.js `toChat`, test/narrow-layout.test.js).
+    assert.ok(app.includes("function newChatHere() {\n  void leaving(() => { pushNextAddress = true; newChat(); leaveScreen(); narrowNav?.toChat(); });\n}"), "a new chat, shown");
     // the chat selected under a screen still leaves the address alone, so a direct link to the screen holds on load
     assert.match(app, /if \(onScreen\(location\.hash\)\) \{ pushNextAddress = false; return; \}\s*syncAddress\(chat\);/);
   });
@@ -710,7 +711,7 @@ describe("Views V2: the side pane", () => {
     // a tooltip.
     // A chat's linked chats' pill after the tabs (thread-ui.test.js), the first to give up its room; a thread's pills
     // after it (thread-head.test.js), giving up theirs as readily.
-    assert.match(readFileSync(new URL("../src/ui/harness/header.js", import.meta.url), "utf8"), /h\("div", \{ class: "c-left" \}, crumb, h\("div", \{ class: "c-mid" \}, viewsSlot\), threadEl, runPills\)/);
+    assert.match(readFileSync(new URL("../src/ui/harness/header.js", import.meta.url), "utf8"), /h\("div", \{ class: "c-left" \}, backBtn, crumb, h\("div", \{ class: "c-mid" \}, viewsSlot\), threadEl, runPills\)/, "a narrow page's ← first, shown there alone");
     assert.match(hc, /\n\.c-thread \{ flex: 0 1000 auto;[^}]*min-width: 0;/);
     assert.match(hc, /\n\.c-run \{ flex: 0 1000 auto;[^}]*min-width: 0;/);
     assert.match(hc, /\n@container hdr-left \(max-width: 600px\) \{ \.c-thread-words \{ display: none; \}/);

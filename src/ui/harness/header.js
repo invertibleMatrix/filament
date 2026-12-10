@@ -37,7 +37,9 @@ const DOUBLE_PRESS_MS = 240;
  *   onMove?: () => void, closedCards?: () => number, onShowClosedCards?: () => void, platform?: () => string,
  *   onOpenFolder?: (path: string) => void, onWelcome?: () => void, viewOnly?: () => boolean,
  *   watchable?: () => true | "project" | "make" | "deleted", onWatch?: () => void, onRunModel?: () => void,
- *   onRunAccount?: () => void, threadsListed?: () => boolean, onShowThreads?: () => void }} cb
+ *   onRunAccount?: () => void, threadsListed?: () => boolean, onShowThreads?: () => void,
+ *   onBack?: () => void, onMore?: (anchor: HTMLElement) => void }} cb
+ *   `onBack`, `onMore`: a narrow page's ← and ⋮ (shell.js width class), the page back a step and its views and panes;
  *   `onRunModel`, `onRunAccount`: a thread's model pill and account pill pressed, which open the box's own model picker
  *   and Account instrument; `threadsListed`: whether the Threads pane lists a thread of the chat shown, which the linked
  *   chats' chip's Show in the Threads pane opens (`onShowThreads`);
@@ -430,6 +432,18 @@ export function createHeader(cb) {
   };
   tooltip(helpBtn, { title: "Help" });
 
+  // --- a narrow page's (shell.js width class): ← back a page — a pane to its chat, a view to Chat, compact the chat to
+  // the chats —, and ⋮, which holds what the wide header shows as tabs and buttons. CSS shows them on a narrow page
+  // alone; ← while there is a page to go back to (the root's `can-back`, the app's) ---
+  const backBtn = h("button", { class: "ghost icon hdr-back", type: "button", "aria-label": "Back", html: ICONS.arrowLeft, onclick: () => cb.onBack?.() });
+  tooltip(backBtn, { title: "Back" });
+  const moreBtn = h("button", { class: "ghost icon hdr-more", type: "button", "aria-label": "Views and panes", "aria-haspopup": "menu", html: ICONS.ellipsis });
+  moreBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    cb.onMore?.(moreBtn);
+  });
+  tooltip(moreBtn, { title: "Views and panes" });
+
   // --- the slots ---
   // A running flow's line (HarnessV4_Flow_Plan §4.8): the app mounts it here.
   const statusSlot = h("span", { class: "hdr-status" });
@@ -533,10 +547,10 @@ export function createHeader(cb) {
   // The place chip and its branch's count, under the message box: the app mounts them in the composer's strip.
   const place = h("span", { class: "strip-place" }, placeChip, statsBtn);
   // One row (the owner's look at the design pass, 10-24: a row of the title's own left empty room over the tabs).
-  const left = h("div", { class: "c-left" }, crumb, h("div", { class: "c-mid" }, viewsSlot), threadEl, runPills);
+  const left = h("div", { class: "c-left" }, backBtn, crumb, h("div", { class: "c-mid" }, viewsSlot), threadEl, runPills);
   const el = h("header", { class: "c-bar" },
     left,
-    h("div", { class: "c-right" }, statusSlot, h("span", { class: "c-sp" }), machine?.el ?? null, paneSlot, h("span", { class: "c-div", "aria-hidden": "true" }), layoutSlot, editorBtn, helpBtn));
+    h("div", { class: "c-right" }, statusSlot, h("span", { class: "c-sp" }), machine?.el ?? null, paneSlot, h("span", { class: "c-div", "aria-hidden": "true" }), layoutSlot, editorBtn, helpBtn, moreBtn));
 
   /**
    * One place's rows in a card: its folder (`named`, for another place), whose worktree it is, its branch and how far
@@ -664,7 +678,7 @@ export function createHeader(cb) {
       hideCard();
       closeOverlaysFor(titleBtn);
       if (away) away.append(crumb);
-      else left.insertBefore(crumb, left.firstChild);
+      else backBtn.after(crumb);
       el.classList.toggle("crumb-away", !!away);
     },
   };

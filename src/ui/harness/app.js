@@ -91,6 +91,7 @@ import { artifactFrame, artifactsPlaced, artifactsPlacedAgain, passArtifactLinks
 import { openOut } from "./artifact-acts.js";
 import { sessionStartBody, chipStanding } from "./session-start.js";
 import { button, dialog, closeOverlays, confirmDialog, sheet, toast as noticeToast } from "./lib/ui.js";
+import { createNarrowNav } from "./lib/narrow-nav.js";
 import { copyText } from "./lib/clipboard.js";
 import { crashNoticeOf, addressWithoutCrash, CRASH_NOTICE_MS } from "./lib/crash-notice.js";
 import { standInWords, threadHeadOf } from "./lib/thread-head.js";
@@ -284,11 +285,18 @@ const VIEW_ONLY_KEYS_OFF = new Set(["model", "mode", "effort", "fork", "subagent
 // ---------------------------------------------------------------------------------------------------
 // The shell and the regions
 // ---------------------------------------------------------------------------------------------------
+/** A narrow page's navigation (lib/narrow-nav.js), made once the views are: a pane's change before that paints no ←. @type {ReturnType<typeof createNarrowNav> | null} */
+let narrowNav = null;
 const shell = createShell(must("app"), {
   chatOnly: CHAT_ONLY,
+  // The narrow layouts, where a host asks for them (lib/host-profile.js; the owner's of 12-10): the desktop app and a
+  // browser lay out as they always have, at every width.
+  narrow: HOST.host !== "",
   ...(fullPage ? { onFullPage: () => fullPage(location.hash || backTo()) } : {}),
   onSidebarReveal: () => shell.setSidebar(true),
   onHeader: {
+    onBack: () => narrowNav?.back(),
+    onMore: (anchor) => narrowNav?.menu(anchor),
     onFork: () => {
       const c = chatOf(state.currentId);
       const last = forkAt(c);
@@ -549,7 +557,7 @@ const rail = createPaneHost(shell.paneHost, {
   room: () => shell.room(),
   paint: (look) => shell.paintPanes(look),
   dragging: (on) => shell.dragging(on),
-  onChange: () => { paneButtons?.paint(); browserLine.inSight(rail.front().includes("browser")); },
+  onChange: () => { paneButtons?.paint(); browserLine.inSight(rail.front().includes("browser")); narrowNav?.paint(); },
   // An artifact's tab (HarnessV4_Artifacts_Plan AF-D35): its failure's words, and what its page asks on a click
   // (AF-D8), go into the message box of the chat beside it, selected, never sent; Open full is its full view.
   artifact: { onTell: (text) => composer.add(text), onAsk: (text) => composer.add(text), onFull: (name) => { location.hash = routeFor("artifact", { id: name }); } },
@@ -3216,7 +3224,7 @@ const views = createViews({
   planWatch: createPlanWatch(),
   // Work under way on the plan (the owner's of 11-10): the header's Plan button out of ⋯ while the Plan is out of sight.
   planWork: (words) => paneButtons?.works("plan", words),
-  onShow: (chat) => { syncAddress(chat); paintDock(); },
+  onShow: (chat) => { syncAddress(chat); paintDock(); narrowNav?.paint(); },
   loadRun: (turn) => transcript.loadRun(turn),
   onPainted: (c) => { if (c === chatOf(state.currentId)) paintStatus(c); },
   // The Agents tab's parts beside its threads: the graph's tasks sent back, the chat's flows, each a row with the pane
@@ -3311,6 +3319,11 @@ const views = createViews({
   // The panes popped out on top (UX10): a tab each after Plan, the pane host's to draw.
   top: { el: rail.topFrame, list: () => rail.tops(), show: (id) => rail.showTop(id), back: (id) => rail.fromTop(id) },
 });
+
+// A narrow page's navigation (lib/narrow-nav.js): ← a step back, ⋮ the views and panes.
+narrowNav = createNarrowNav({ shell, rail, views, chat: () => chatOf(state.currentId) });
+shell.onPage(() => narrowNav?.paint());
+narrowNav.paint();
 
 // The dock (the composer's grid) mounts into the conversation frame after the transcript's scroller and the views,
 // inside the frame, below the scroll region.
@@ -4956,7 +4969,7 @@ function openFolder() {
  * holds unsaved work lets go (`leaving`; the review of 12-10: Ctrl+N made a chat unseen under the screen).
  */
 function newChatHere() {
-  void leaving(() => { pushNextAddress = true; newChat(); leaveScreen(); });
+  void leaving(() => { pushNextAddress = true; newChat(); leaveScreen(); narrowNav?.toChat(); });
 }
 
 /** Alt+N (proposal_ux §4.1): the newest thing that needs you, opened — the chat, or its thread. */
@@ -4997,11 +5010,13 @@ const sidebar = createSidebar(shell.sidebarHost, {
   // A view-only device's page offers no New chat (`paintViewOnly`), and starts none.
   onNew: () => { if (!viewOnlyPage()) newChatHere(); },
   // Its unread mark goes with the open (`markRead`), in one write.
+  // Compact, a chat chosen here is the page shown next (lib/narrow-nav.js `toChat`).
   onOpen: (s) => void leaving(() => {
     openSession(s, { push: true, view: "chat" });
     leaveScreen();
+    narrowNav?.toChat();
   }),
-  onSelectChat: (id) => void leaving(() => { selectChat(id, { view: "chat" }); leaveScreen(); }),
+  onSelectChat: (id) => void leaving(() => { selectChat(id, { view: "chat" }); leaveScreen(); narrowNav?.toChat(); }),
   // The list was read and drawn (`load`): what of the page reads the list follows — the bar itself is not drawn again.
   onChanged: () => {
     paintImportedFrom(chatOf(state.currentId));
@@ -5040,6 +5055,7 @@ const sidebar = createSidebar(shell.sidebarHost, {
     openSession(s, { push: true, view: "chat" });
     rail.openTab(threadTabId(id));
     leaveScreen();
+    narrowNav?.toChat();
   }),
   onOpenFolder: () => openFolder(),
   viewOnly: () => viewOnlyPage(),

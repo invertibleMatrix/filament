@@ -74,14 +74,15 @@ const FRAME_PAD = 8;
 
 /**
  * @param {HTMLElement} host  the panes' frame
- * @param {{ panes: Pane[], room: () => { row: number, win: number, height: number }, paint: (look: Look) => void,
+ * @param {{ panes: Pane[], room: () => { row: number, win: number, height: number, full?: boolean }, paint: (look: Look) => void,
  *   dragging?: (on: boolean) => void, onChange?: () => void,
  *   artifact?: { onTell: (text: string) => void, onAsk: (text: string) => void, onFull: (name: string) => void },
  *   thread?: { render: (body: HTMLElement, id: string, head: HTMLElement) => () => void, label: (id: string) => { label: string, icon: string } | null },
  *   onClosed?: (id: string) => void, only?: string, pop?: PopOut | null, elsewhere?: (id: string) => void,
  *   top?: { show: (id: string) => void, moved: () => void }, onInsert?: (text: string) => void,
  *   openFile?: ((f: { path: string, cwd: string }) => Promise<boolean>) | null }} cb
- *   `room`: the split row's width, the window's, and the row's height (the shell's); `paint`: the shell paints the frame;
+ *   `room`: the split row's width, the window's, and the row's height (the shell's) — `full`: a narrow page's, whose
+ *   panes are one page over the whole chat; `paint`: the shell paints the frame;
  *   `onChange`: what shows changed (the header's pane buttons); `onClosed`: you closed a tab yourself. A pane's
  *   `refresh`, where it has one, answers the run's pulse in place of a whole draw: what it holds under the cursor (a
  *   slider mid-drag, a list opened) stays. `artifact`: what an artifact's tab does with its failure's Tell the agent, its
@@ -288,15 +289,16 @@ export function createPaneHost(host, cb) {
 
   /** The room as the window has it now. */
   const measure = () => {
-    const { row, win, height } = cb.room();
+    const { row, win, height, full = false } = cb.room();
     // A popped window: its one tile, docked across the whole frame.
     if (only) {
       room = { cols: 1, rows: 1 };
-      return { row, dock: { cols: 1, least: 0 } };
+      return { row, dock: { cols: 1, least: 0 }, full: false };
     }
-    const dock = dockFor(L.place, row, win);
+    // A narrow page's panes (shell.js `room().full`): one pane with tabs over the whole chat, a page of its own.
+    const dock = full ? { cols: 0, least: 0 } : dockFor(L.place, row, win);
     room = { cols: dock.cols, rows: rowsFor(height - FRAME_PAD) };
-    return { row, dock };
+    return { row, dock, full };
   };
 
   /**
@@ -308,12 +310,16 @@ export function createPaneHost(host, cb) {
    */
   function relayout(why) {
     syncKey();
-    const { row, dock } = measure();
+    const { row, dock, full } = measure();
     shown = ready ? T.shownOf(L, key, room) : [];
     const wanted = ready && L.shown && shown.length > 0;
     const float = dock.cols < 1;
     let width;
-    if (float) {
+    if (full) {
+      // The whole row, whatever width the person chose for a wider window, and never hidden by its room.
+      width = row;
+      autoOff = false;
+    } else if (float) {
       // The person's width; the first time the pane floats, 45 % of the row, kept as theirs once it shows.
       const chosen = floatW ?? Math.max(PANE_MIN, Math.min(maxFloat(), Math.round(row * 0.45)));
       if (wanted && floatW === null) {

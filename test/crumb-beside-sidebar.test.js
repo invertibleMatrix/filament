@@ -58,17 +58,19 @@ const drawn = async () => {
 test("the sidebar shown: the crumb stands in its top row and the tabs at the header's left; hidden, both as before", async () => {
   const { shell, slot, left, crumb } = await drawn();
   // The stub's row measures nothing, so the window reads too narrow and the sidebar folds by itself: as folded.
-  assert.equal(left.children[0], crumb(), "folded: the crumb first in the header's left, as ever");
+  // A narrow page's ← stands before it, shown there alone (test/narrow-layout.test.js).
+  assert.equal(left.children[0].className, "ghost icon hdr-back");
+  assert.equal(left.children[1], crumb(), "folded: the crumb first in the header's left, as ever");
   assert.equal(shell.header.el.classList.contains("crumb-away"), false);
   shell.setSidebar(true);
   assert.equal(crumb().parentNode, slot, "shown: in the sidebar's top row");
   assert.ok(slot.contains(shell.titleEl) && slot.contains(shell.folderLeaf), "the one crumb moves, with its title and folder name");
   // …and the linked chats' chip after them (thread-ui.test.js), then a thread's pills (thread-head.test.js), each hidden
   // in a chat no thread links.
-  assert.deepEqual(left.children.map((/** @type {any} */ c) => c.className), ["c-mid", "c-thread hidden", "c-run hidden"], "the header's left holds the tabs");
+  assert.deepEqual(left.children.map((/** @type {any} */ c) => c.className), ["ghost icon hdr-back", "c-mid", "c-thread hidden", "c-run hidden"], "the header's left holds the tabs");
   assert.equal(shell.header.el.classList.contains("crumb-away"), true, "the tabs stand at its left (`.crumb-away`)");
   shell.setSidebar(false);
-  assert.equal(left.children[0], crumb(), "hidden: back in the header, before the tabs");
+  assert.equal(left.children[1], crumb(), "hidden: back in the header, after ← and before the tabs");
   assert.equal(slot.children.length, 0);
   assert.equal(shell.header.el.classList.contains("crumb-away"), false);
 });
@@ -108,7 +110,8 @@ test("the sidebar's top row: Hide, the room for the crumb, Settings; the page ha
   // The shell moves it whenever it paints the sidebar's state: the folded rail and a hidden bar are one there.
   // A Mac's window buttons at that row's left end keep it in the header (the owner's of 11-08), painted again as they show.
   const shell = readFileSync("src/ui/harness/shell.js", "utf8");
-  assert.match(shell, /const sideHidden = chatOnly \|\| !userOpen \|\| autoCollapsed;[\s\S]*?header\.crumbIn\(sideHidden \|\| lightsAtLeft\(\) \? null : crumbSlot\);/);
+  // Compact, the sidebar is the chats' page and the crumb the chat page's header's (test/narrow-layout.test.js).
+  assert.match(shell, /const sideHidden = chatOnly \|\| \(compact \? !listUp : !userOpen \|\| autoCollapsed\);[\s\S]*?header\.crumbIn\(sideHidden \|\| compact \|\| lightsAtLeft\(\) \? null : crumbSlot\);/);
   assert.match(shell, /function lightsAtLeft\(\) \{\n\s*return document\.documentElement\.classList\.contains\("app-frame-left"\);/);
   assert.match(shell, /onShown: \(\) => \{\n(?:\s*\/\/[^\n]*\n)?\s*paintLayout\(\);\n\s*if \(titleBar\) return;/);
 });

@@ -1217,6 +1217,32 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
    inset, never a squish of the renderer. The header is above the row, clear of it. */
 .app-shell.pane-float-open .dock { padding-right: calc(var(--pane-w, 0px) + 16px); transition: padding-right 280ms var(--ease-out); }
 [data-motion="off"] .app-shell.pane-float-open .dock { transition: none; }
+
+/* A narrow page (shell.js width class: only where a host asks for it, the JetBrains panel). Compact shows one page at a
+   time: the chats (the sidebar, the whole width) or the chat; a full-frame screen (Settings, the Library) opened from
+   the chats shows over them. Both narrow classes have the panes cover the chat as a page — no card, no slide, the chat
+   not stepping aside — and the header slims to ← (while there is a page to go back to), the chat's name and ⋮, which
+   holds the views and panes the wide header shows as tabs and buttons. */
+.app-shell.w-compact .side-frame { transition: none; }
+.app-shell.w-compact.list-up:not(.screen-up) .content-col { display: none; }
+.app-shell.w-compact.list-up.screen-up .side-frame { display: none; }
+.app-shell.w-compact :is(.collapsed-rail, .drag-strip) { display: none; }
+.app-shell.w-compact .content-col { padding: 0; }
+.app-shell.w-compact .main-frame { border-width: 0; border-radius: 0; }
+.app-shell:is(.w-compact, .w-medium).pane-float .pane-frame {
+  inset: 0; width: auto !important; border: 0; border-radius: 0; box-shadow: none; transform: none; transition: none;
+  background: var(--color-background); -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+.app-shell:is(.w-compact, .w-medium):not(.screen-up).pane-float.pane-float-open .pane-frame { visibility: visible; }
+.app-shell:is(.w-compact, .w-medium).pane-float-open .dock { padding-right: 0; }
+.app-shell:is(.w-compact, .w-medium) .panes-edge { display: none; }
+/* Each above the header's own `.c-bar .ghost.icon` by what it names, not by where it stands in the file. */
+.c-bar .ghost.icon:is(.hdr-back, .hdr-more) { display: none; }
+.app-shell:is(.w-compact, .w-medium) .c-bar .hdr-more { display: grid; }
+.app-shell:is(.w-compact, .w-medium).can-back .c-bar .hdr-back { display: grid; }
+.app-shell:is(.w-compact, .w-medium) .c-left { gap: 4px; padding-left: 6px; }
+.app-shell:is(.w-compact, .w-medium) .c-bar :is(.view-tabs-slot, .c-mid, .c-thread, .c-run, .hdr-machine, .hdr-panes, .hdr-layout, .hdr-editor, .hdr-help, .c-div) { display: none; }
+.app-shell:is(.w-compact, .w-medium) .c-crumb > :is(.ws-chip, .c-sep) { display: none; }
 .transcript {
   flex: 1; overflow-y: auto; min-height: 0; scroll-behavior: auto; scrollbar-gutter: stable;
 }

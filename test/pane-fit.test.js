@@ -31,7 +31,8 @@ describe("the floating pane fitted to the window", () => {
     assert.match(host, /relayout: \(\) => relayout\("resize"\),/, "a window resize");
     assert.match(src("app.js"), /\nshell\.onRoom\(\(\) => rail\.relayout\(\)\);\n/);
     const shell = src("shell.js");
-    assert.match(shell, /const applyAutoPolicy = \(\) => \{\n\s*for \(const f of roomers\) f\(\);\n\s*const row = splitRow\.clientWidth;\n\s*const conv = panes\.shown && !panes\.float \? row - panes\.width : row;\n\s*const sideWouldLeave = autoCollapsed \? conv - sidebarW - 4 \+ COLLAPSED_W : conv;/, "the panes fitted first; the sidebar goes by the chat they leave");
+    // The width class before either (test/narrow-layout.test.js): the panes fit by it, and compact folds no sidebar.
+    assert.match(shell, /const applyAutoPolicy = \(\) => \{\n(?:\s*\/\/[^\n]*\n)*\s*const cls = widthClassOf\(window\.innerWidth, narrow\);\n(?:[^\n]*\n){3}\s*for \(const f of roomers\) f\(\);\n(?:[^\n]*\n){3}\s*else \{\n\s*const row = splitRow\.clientWidth;\n\s*const conv = panes\.shown && !panes\.float \? row - panes\.width : row;\n\s*const sideWouldLeave = autoCollapsed \? conv - sidebarW - 4 \+ COLLAPSED_W : conv;/, "the panes fitted first; the sidebar goes by the chat they leave");
     assert.match(shell, /if \(autoCollapsed !== was\) for \(const f of roomers\) f\(\);/, "and fitted again to the row the sidebar's fold made");
     assert.doesNotMatch(shell, /convFrame\.clientWidth/);
     // A drag is the person choosing: the floating pane's width, or the docked panes' for as many columns as show.

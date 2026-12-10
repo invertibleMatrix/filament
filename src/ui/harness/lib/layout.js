@@ -85,3 +85,16 @@ export function panesWidth(row, cols, chosen, least = READ_MIN) {
 
 /** How many tiles a column this tall holds, one at least. @param {number} height */
 export const rowsFor = (height) => Math.max(1, Math.floor(height / TILE_MIN_H));
+
+/** Under this width a page a host shows is compact: one page at a time — the chats, a chat, a pane — with Back. */
+export const COMPACT_MAX = 600;
+/** Under this width, and COMPACT_MAX or wider, it is medium: the chats beside the chat, a pane a page over the chat. */
+export const MEDIUM_MAX = 1000;
+
+/**
+ * The page's width class (the owner's of 12-10): narrow layouts only where a host asks for them — the JetBrains panel,
+ * a phone later (lib/host-profile.js) —, the desktop app and a browser `expanded` at every width, as they always lay out.
+ * @param {number} width  the window's @param {boolean} narrow  a host asks for the narrow layouts
+ * @returns {"compact" | "medium" | "expanded"}
+ */
+export const widthClassOf = (width, narrow) => (!narrow ? "expanded" : width < COMPACT_MAX ? "compact" : width < MEDIUM_MAX ? "medium" : "expanded");
