@@ -19,6 +19,7 @@ import { copyText } from "./lib/clipboard.js";
 import { routeFor } from "./lib/router.js";
 import { WORDS } from "./lib/words.js";
 import { chooseEditor, chosenEditor, editorsHere, fileManagerName, openInEditor } from "./lib/editors.js";
+import { HOST } from "./lib/host-profile.js";
 import { gitMovedFor } from "./lib/git-moved.js";
 import { machineChip } from "./lib/machine-chip.js";
 import { makerMark } from "./lib/makers.js";
@@ -371,8 +372,9 @@ export function createHeader(cb) {
   // or finder whatever the os platform is") — the editors (URL schemes; the one picked is remembered, and every open
   // button on the page follows it), the folder in the system's file manager, its path copied. On another machine's page
   // (the owner's remote Filament of 11-06) the editors that open its folder over SSH, none where the rail reached it by no
-  // alias, and no file manager: that one would open on its screen ---
-  const editorBtn = h("button", { class: "ghost icon hdr-editor", type: "button", "aria-label": "Open in", "aria-haspopup": "menu", html: ICONS.code });
+  // alias, and no file manager: that one would open on its screen. Inside an IDE that opens files (lib/host-profile.js)
+  // there is none: the IDE holds the folder already ---
+  const editorBtn = h("button", { class: `ghost icon hdr-editor${HOST.has("files") ? " hidden" : ""}`, type: "button", "aria-label": "Open in", "aria-haspopup": "menu", html: ICONS.code });
   tooltip(editorBtn, { title: "Open in…" });
   /** @param {Event} e */
   const openMenu = (e) => {

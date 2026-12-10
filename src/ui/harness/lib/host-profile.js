@@ -1,0 +1,81 @@
+// @ts-check
+// Filament inside another program that shows this page and provides some of what the page otherwise draws itself (the
+// JetBrains plugin of 12-10): the program names itself, the one project its window holds and what it provides in the
+// page's address — `?host=jetbrains&name=Rider&project=<folder>&provides=files` —, read once as the page boots so
+// nothing shows and then goes, and answers the page's calls through `window.filamentHost.call(op, args)`. One place
+// decides what the page leaves to its host: each part asks the profile what the host provides, never the host's name.
+// No profile — the desktop app, a browser, another machine's desk — and the page draws all of it itself.
+
+/** What a host may provide in the page's place: a file's diff, opening files, a terminal, git, notifications. */
+export const PROVIDES = Object.freeze(["diff", "files", "terminal", "git", "notify"]);
+
+/**
+ * @typedef {{ host: string, name: string, project: string, provides: ReadonlySet<string>, has: (what: string) => boolean }} HostProfile
+ *   `host`: the program's kind, "" for none; `name`: its own name, for words ("Open in Rider"), the kind's where it
+ *   says none; `project`: the folder its window holds, "" for none.
+ */
+
+/**
+ * The profile a page's address says (`location.search`): none where it names no host, and only the names PROVIDES
+ * knows — a host is never told to the page by a word it would read as something else.
+ * @param {string} [search]
+ * @returns {HostProfile}
+ */
+export function hostProfileOf(search = String(/** @type {any} */ (globalThis).location?.search || "")) {
+  let host = "";
+  let name = "";
+  let project = "";
+  /** @type {Set<string>} */
+  const provides = new Set();
+  try {
+    const p = new URLSearchParams(search);
+    const named = String(p.get("host") || "");
+    if (/^[a-z][a-z0-9-]{0,31}$/.test(named)) {
+      host = named;
+      const own = String(p.get("name") || "").trim();
+      name = /^[\p{L}\p{N}][\p{L}\p{N} .+-]{0,39}$/u.test(own) ? own : named;
+      project = String(p.get("project") || "").trim();
+      for (const w of String(p.get("provides") || "").split(",")) if (PROVIDES.includes(w.trim())) provides.add(w.trim());
+    }
+  } catch {}
+  return Object.freeze({ host, name, project, provides, has: (/** @type {string} */ what) => provides.has(what) });
+}
+
+/** This page's profile, read once as it boots. */
+export const HOST = hostProfileOf();
+
+/**
+ * Asks the host for `op` (`openFile`, `showDiff`, `openTerminal`, `notify`, `openFull`): its answer, or null where no
+ * host answers here or its call failed — the caller then does what the page does without one.
+ * @param {string} op @param {Record<string, unknown>} [args] @param {any} [w]
+ * @returns {Promise<any>}
+ */
+export async function hostCall(op, args = {}, w = globalThis) {
+  const call = w?.filamentHost?.call;
+  if (typeof call !== "function") return null;
+  try {
+    return (await call(op, args)) ?? true;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Opens a file in the host's editor, at a line where one is named: true where the host provides files and took it;
+ * false where it provides none or its call failed — the page then shows the file itself.
+ * @param {string} path  a whole path @param {number} [line]  1-based
+ */
+export async function openInHost(path, line = 0) {
+  if (!HOST.has("files") || !path) return false;
+  return !!(await hostCall("openFile", { path, ...(line > 0 ? { line } : {}) }));
+}
+
+/**
+ * Whether a folder is the host's project, compared as the page compares folders (lib/router.js `newChatFolder`): its
+ * separators, a trailing one and its case aside. @param {string} folder @param {HostProfile} [profile]
+ */
+export function inHostProject(folder, profile = HOST) {
+  if (!profile.project) return true;
+  const key = (/** @type {unknown} */ p) => String(p ?? "").trim().replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  return key(folder) === key(profile.project);
+}

@@ -151,6 +151,17 @@ export function fileWhere(cwd, path) {
   return { cwd: /^[a-zA-Z]:$/.test(dir) ? `${dir}/` : dir || "/", path: p.slice(i + 1) };
 }
 
+/**
+ * A file's whole path, from its folder and its path there (`fileWhere`'s): what an IDE opens it by (lib/host-profile.js).
+ * @param {{ path: string, cwd: string }} f
+ */
+export function wholePathOf(f) {
+  const p = String(f.path || "").replace(/\\/g, "/");
+  if (/^[a-zA-Z]:\//.test(p) || p.startsWith("/")) return p;
+  const dir = String(f.cwd || "").replace(/\\/g, "/");
+  return dir ? `${dir.replace(/\/+$/, "")}/${p}` : p;
+}
+
 /** A file tab's cwd and path, or null for a pane's id. @param {string} id @returns {{ path: string, cwd: string } | null} */
 export function parseFileTabId(id) {
   if (!id.startsWith("file:")) return null;

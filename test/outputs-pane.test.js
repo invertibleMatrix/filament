@@ -215,8 +215,9 @@ describe("where it sits", () => {
   });
 
   test("a card's file chip and its picture are read where the file is (FO-D26)", () => {
-    // Its lines (`#L10-40`) go to the file as found there too.
-    assert.match(app, /chipActions\.open = \(path, range = ""\) => \{\n {2}const f = fileWhere\(chatOf\(state\.currentId\)\?\.cwd \|\| "", path\);\n {2}rail\.openFileTab\(f\);\n[^\n]*\n {2}if \(range\) showLines\(f\.cwd, f\.path, range\);/);
+    // Its lines (`#L10-40`) go to the file as found there too. Inside an IDE that opens files (lib/host-profile.js), the
+    // same file by its whole path opens in that IDE's editor at its first line, and here where the IDE did not take it.
+    assert.match(app, /chipActions\.open = \(path, range = ""\) => \{\n {2}const f = fileWhere\(chatOf\(state\.currentId\)\?\.cwd \|\| "", path\);\n {2}const here = \(\) => \{\n {4}rail\.openTab\(fileTabId\(f\.cwd \|\| "", f\.path \|\| ""\)\);\n[^\n]*\n {4}if \(range\) showLines\(f\.cwd, f\.path, range\);\n {2}\};\n {2}if \(!HOST\.has\("files"\)\) return void here\(\);\n {2}void openInHost\(wholePathOf\(f\), Number\(\/\^#L\(\\d\+\)\/\.exec\(range\)\?\.\[1\]\) \|\| 0\)\.then\(\(taken\) => \{ if \(!taken\) here\(\); \}\);/);
     assert.match(app, /const f = fileWhere\(chatOf\(state\.currentId\)\?\.cwd \|\| "", path\);\n {2}return api\(`\/files\/read\?cwd=\$\{encodeURIComponent\(f\.cwd\)\}&path=\$\{encodeURIComponent\(f\.path\)\}`\);/);
   });
 });

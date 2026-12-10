@@ -58,6 +58,7 @@ import { movedNotice } from "./lib/moved-notice.js";
 import { comboOf } from "./shortcuts.js";
 import { archiveChat } from "./archive-chat.js";
 import { threadsBackWords } from "./lib/thread-archive.js";
+import { HOST } from "./lib/host-profile.js";
 
 const ORG_KEY = "harness.organize";
 const INTERNAL_KEY = "harness.sidebar.internal";
@@ -249,6 +250,50 @@ export function createSidebar(host, cb, rail = null) {
   let loadFailed = null;
   /** The chats' list has been read once: until then nothing is known to be missing, so no draw says the bar is empty. */
   let listRead = false;
+  /**
+   * The one project the bar keeps to inside an IDE whose window holds it (lib/host-profile.js): its chats alone in the
+   * list, in Now and in a search; no other project's group, no Space of your own, no Add project. As the server places
+   * the IDE's folder (`/memory/projects/of`: a worktree's folder stands in its main folder's project), read once with
+   * the list's first read. Undefined until read; null for every project — no IDE's, or a folder the server places in
+   * none (a network share).
+   * @type {{ id: string, name: string, cwd: string } | null | undefined}
+   */
+  let scope = HOST.project ? undefined : null;
+  /** @type {Promise<void> | null} */
+  let scopeAsked = null;
+  const readScope = () => {
+    if (scope !== undefined) return Promise.resolve();
+    scopeAsked ??= api("/memory/projects/of", { method: "POST", body: { paths: [HOST.project] } }).then(
+      (r) => {
+        const p = r?.projects?.[0];
+        scope = p?.id ? { id: String(p.id), name: String(p.name || p.cwd || p.id), cwd: String(p.cwd || HOST.project) } : null;
+      },
+      // Asked again with the next read.
+      (e) => {
+        scopeAsked = null;
+        throw e;
+      });
+    return scopeAsked;
+  };
+  /** A read of the sessions list kept to the bar's one project, where it keeps to one. @param {string} path */
+  const inScopeRead = (path) => (scope ? `${path}&project=${encodeURIComponent(scope.id)}` : path);
+  /**
+   * Whether the list shows a chat's row: every one, or kept to one project, that project's — and a chat of this page's
+   * no project holds yet (a new chat's first turn), which the server places in it as it is sent; one of another
+   * project's a link opened stands in Now alone. @param {any} s
+   */
+  const rowInScope = (s) => !scope || String(s.project || "") === scope.id || (!!s.local && !projectIds().has(String(s.project || "")));
+  /**
+   * Whether Now lists a row: every one, or where the bar keeps to one project, its chats' and its Space's — a chat of
+   * this page's too, which it started or opened; before the project is read, this page's alone.
+   * @param {import("./lib/now.js").NowRow} r
+   */
+  const inScope = (r) => {
+    if (scope === null) return true;
+    if (r.space) return !!scope && String(r.space.project) === scope.id;
+    const s = scope ? sessionsIndex().get(r.chain) || listedWhole.get(r.chain) : null;
+    return s ? String(s.project || "") === scope?.id : !!chatByChain(r.chain);
+  };
   /** The teams' chats on the side of a chat (HarnessV4_Tasks U13-D5), as the sessions list answers `kind=team`: each
    * stands under its chat's row. @type {any[]} */
   let sideChats = [];
@@ -469,6 +514,7 @@ export function createSidebar(host, cb, rail = null) {
   let guestAt = null;
   const now = createNow({
     chats: chatFacts,
+    ...(scope === null ? {} : { shows: inScope }),
     unread: () => new Set([...state.unreadChains, ...(state.sessions || []).filter((s) => s.unread).map((s) => String(s.id))]),
     holders: () => holdersWhileSent(state.holders, sendingChains(), keptHolders),
     commands: () => state.commands,
@@ -1211,13 +1257,14 @@ export function createSidebar(host, cb, rail = null) {
     /** The chats read alone since this read was asked (`loadEnded`): their rows here may be older than the ones drawn. */
     let late = /** @type {[string, Merged][]} */ ([]);
     try {
+      await readScope();
       const [r, p, sides] = await Promise.all([
-        api(`${base}${showArchived ? "&archived=only" : ""}`),
+        api(inScopeRead(`${base}${showArchived ? "&archived=only" : ""}`)),
         // In the desktop app, each with its repository's remote, which another machine's chats stand with it by (the
         // remote desk of 11-22).
         api(typeof (/** @type {any} */ (globalThis).filamentMachines?.onDesk) === "function" ? "/memory/projects?remotes=1" : "/memory/projects").catch(() => null),
         // A search or the Archived view lists the chats alone; a team's chats stand under theirs in the list of all.
-        q || showArchived ? null : api("/memory/sessions?limit=100&kind=team").catch(() => null),
+        q || showArchived ? null : api(inScopeRead("/memory/sessions?limit=100&kind=team")).catch(() => null),
       ]);
       state.sessions = r.sessions || [];
       // A name the side model gave after this read was asked: the read may hold the name before it, which never stands.
@@ -1242,7 +1289,7 @@ export function createSidebar(host, cb, rail = null) {
         state.projects = all.filter((x) => !x.archived);
         archivedProjects = new Set(all.filter((x) => x.archived).map((x) => String(x.id)));
       }
-      if (showArchived && archivedProjects.size) {
+      if (showArchived && archivedProjects.size && !scope) {
         const seen = new Set(state.sessions.map((s) => s.id));
         const more = await Promise.all([...archivedProjects].map((id) => api(`${base}&archived=all&project=${encodeURIComponent(id)}`).catch(() => null)));
         for (const m of more) for (const s of m?.sessions || []) if (!seen.has(s.id)) { seen.add(s.id); state.sessions.push(s); }
@@ -1564,7 +1611,7 @@ export function createSidebar(host, cb, rail = null) {
     /** @type {any[] | null} */
     let got = null;
     try {
-      got = (await api(`/memory/sessions?kind=${kinds}&archived=all&ids=${chains.map(encodeURIComponent).join(",")}`))?.sessions || null;
+      got = (await api(inScopeRead(`/memory/sessions?kind=${kinds}&archived=all&ids=${chains.map(encodeURIComponent).join(",")}`)))?.sessions || null;
     } catch {}
     const mine = chains.filter((c) => askedAlone.get(c) === ask);
     for (const c of mine) askedAlone.delete(c);
@@ -2533,12 +2580,15 @@ export function createSidebar(host, cb, rail = null) {
    */
   function projectGroups(sessions) {
     const byProject = new Map();
+    // Kept to one project (`scope`), its group alone, there before its first chat is.
+    if (scope) byProject.set(scope.id, { id: scope.id, name: scope.name, cwd: scope.cwd, lastSeen: 0, rows: [] });
     for (const p of state.projects || []) {
-      if (!p?.id || p.id === "none") continue;
+      if (!p?.id || p.id === "none" || (scope && p.id !== scope.id)) continue;
       byProject.set(p.id, { id: p.id, name: p.name || p.cwd || p.id, cwd: p.cwd || "", lastSeen: p.last_seen || 0, rows: [] });
     }
     for (const s of sessions) {
-      const key = s.project || "none";
+      // Kept to one project, every chat the list shows stands in its group (`rowInScope`).
+      const key = scope ? scope.id : s.project || "none";
       if (!byProject.has(key)) byProject.set(key, { id: key, name: s.projectName || s.cwd || "(no folder)", cwd: s.cwd || "", lastSeen: 0, rows: [] });
       byProject.get(key).rows.push(s);
     }
@@ -2566,8 +2616,9 @@ export function createSidebar(host, cb, rail = null) {
       },
     });
     tooltip(addBtn, { title: "Add project" });
+    // Kept to one project (`scope`), its chats' head: the IDE's window holds the project, and adds none.
     return h("div", { class: "projects-head lb-sec", "data-key": "head:projects", "data-flip": "head:projects" },
-      h("span", { class: "projects-title lb-sec-name" }, organizeBy === "grouped" ? WORDS.chats : "Projects"), cb.viewOnly?.() ? null : addBtn, filterBtn());
+      h("span", { class: "projects-title lb-sec-name" }, organizeBy === "grouped" || scope ? WORDS.chats : "Projects"), cb.viewOnly?.() || scope ? null : addBtn, filterBtn());
   };
 
   /** Pinned's head, a section of the bar like the others. */
@@ -2756,10 +2807,13 @@ export function createSidebar(host, cb, rail = null) {
     return is.length !== was.size || is.some((t) => !was.has(String(t.id)));
   }
 
-  /** The chats the list shows: this tab's that have no row yet, and the archive's, its archived projects' kept out but in the Archived view. */
+  /**
+   * The chats the list shows: this tab's that have no row yet, and the archive's, its archived projects' kept out but in
+   * the Archived view; kept to one project (`scope`), that project's alone.
+   */
   function shownSessions() {
     const all = state.sessions || [];
-    return [...localRows(all), ...all.filter((s) => showArchived || !archivedProjects.has(String(s.project || "")))];
+    return [...localRows(all), ...all.filter((s) => showArchived || !archivedProjects.has(String(s.project || "")))].filter(rowInScope);
   }
 
   /** A chat's own chat on this page, or the local row's. @param {any} s */
@@ -2930,8 +2984,9 @@ export function createSidebar(host, cb, rail = null) {
       const ownIds = new Set(ownSpaces.map((o) => o.project));
       return projectGroups(sessions).filter((g) => !ownIds.has(g.id) && hasSpace(g.id)).flatMap((g) => keptSpaceRows(g, null, (g.name || "").split(/[\\/]/).pop() || g.name));
     };
+    // Kept to one project (`scope`), no Space of your own stands in the bar: it belongs to no project.
     if (!sessions.length && organizeBy === "grouped") {
-      return [spacesHeader(), ...ownSpaces.flatMap((o) => spaceRows({ id: o.project, rows: [] }, o)), ...projectSpaces(), projectsHeader(), h("div", { class: "muted pad" }, query ? "No matching chats" : "No chats yet")];
+      return [...(scope ? [] : [spacesHeader(), ...ownSpaces.flatMap((o) => spaceRows({ id: o.project, rows: [] }, o))]), ...projectSpaces(), projectsHeader(), h("div", { class: "muted pad" }, query ? "No matching chats" : "No chats yet")];
     }
     // A chat that stands in Now is drawn there alone (the Designer's of 10-27).
     const home = (/** @type {any} */ s) => !now.stands(String(s.id));
@@ -2950,8 +3005,10 @@ export function createSidebar(host, cb, rail = null) {
         nodes.push(...nestThreads(pinned).flatMap((s) => rowsOf(s, { timeline: true })));
       }
       // By time, a Space of your own is its Space's row alone: its chats stand in the timeline (A6).
-      nodes.push(spacesHeader());
-      for (const o of ownSpaces) nodes.push(...keptSpaceRows({ id: o.project, rows: sessions.filter((s) => s.project === o.project) }, o));
+      if (!scope) {
+        nodes.push(spacesHeader());
+        for (const o of ownSpaces) nodes.push(...keptSpaceRows({ id: o.project, rows: sessions.filter((s) => s.project === o.project) }, o));
+      }
       nodes.push(...projectSpaces());
       nodes.push(projectsHeader());
       const order = ["Today", "Yesterday", "This week", "Last week", "This month", "Last month", "Older"];
@@ -2978,11 +3035,13 @@ export function createSidebar(host, cb, rail = null) {
       nodes.push(pinnedHeader());
       nodes.push(...nestThreads(pinned).flatMap((s) => rowsOf(s)));
     }
-    nodes.push(spacesHeader());
-    ownSpaces.forEach((o, i) => {
-      const g = everyGroup.find((x) => x.id === o.project) || { id: o.project, name: o.name, cwd: o.folder, lastSeen: 0, rows: [] };
-      nodes.push(groupEl(g, i < 2 && g.rows.length > 0, o));
-    });
+    if (!scope) {
+      nodes.push(spacesHeader());
+      ownSpaces.forEach((o, i) => {
+        const g = everyGroup.find((x) => x.id === o.project) || { id: o.project, name: o.name, cwd: o.folder, lastSeen: 0, rows: [] };
+        nodes.push(groupEl(g, i < 2 && g.rows.length > 0, o));
+      });
+    }
     nodes.push(projectsHeader());
     // The other machines' chats (the remote desk of 11-22): by project, those of a repository a project here has under it
     // and the rest in groups of their own after; by machine, each machine's under its name, This computer's first.

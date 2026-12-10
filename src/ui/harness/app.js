@@ -80,7 +80,8 @@ import { refreshBrowser, renderBrowser, setBrowserViewOnly } from "./panes/brows
 import { renderRun, refreshRun, showRunPart } from "./panes/run-pane.js";
 import { renderNextRequest, refreshNextRequest, draftMoved } from "./panes/next-request.js";
 import { refreshFiles, renderFiles } from "./panes/files.js";
-import { fileWhere, parseThreadTabId, threadTabId } from "./panes/pane-data.js";
+import { fileTabId, fileWhere, parseThreadTabId, threadTabId, wholePathOf } from "./panes/pane-data.js";
+import { HOST, openInHost } from "./lib/host-profile.js";
 import { showLines } from "./panes/code-viewer.js";
 import { renderThreadPane, threadOnceListed } from "./panes/thread.js";
 import { renderControlRoom } from "./control-room.js";
@@ -541,7 +542,10 @@ const rail = createPaneHost(shell.paneHost, {
     // A lead's threads (the owner's design of 11-30, screen 6): a card each, its request answered in place. Its button is
     // the chat's, shown while it has threads (the owner's answer of 12-02; `paintThreadsButton`), never in ⋯.
     { id: "threads", label: "Threads", icon: "messagesSquare", tone: "var(--color-sys-indigo)", byChat: true, render: (body, ctx) => renderThreadsPane(body, threadsCtx(ctx)), refresh: (body, ctx) => refreshThreadsPane(body, threadsCtx(ctx)) },
-  ],
+    // Inside an IDE that shows the project's files and opens them itself (lib/host-profile.js), its own project view is
+    // the Files pane, and a file opens in its editor.
+  ].filter((p) => p.id !== "files" || !HOST.has("files")),
+  openFile: HOST.has("files") ? (f) => openInHost(wholePathOf(f)) : null,
   room: () => shell.room(),
   paint: (look) => shell.paintPanes(look),
   dragging: (on) => shell.dragging(on),
@@ -747,12 +751,17 @@ function openPaneAt(id) {
 shell.onRoom(() => rail.relayout());
 paneButtons = createPaneButtons({ host: rail, slot: headerModule.paneSlot, layoutSlot: headerModule.layoutSlot, header: headerModule.el });
 // A file chip in a tool card opens that file as its own side-pane tab: in the current chat's folder, or, a whole path
-// outside it, in its own (HarnessV4_Four_Plan FO-D26). A file's tag with its lines (`#L10-40`) opens it at them.
+// outside it, in its own (HarnessV4_Four_Plan FO-D26). A file's tag with its lines (`#L10-40`) opens it at them. Inside
+// an IDE that opens files (lib/host-profile.js), it opens in that IDE's editor at its first line, here where it did not.
 chipActions.open = (path, range = "") => {
   const f = fileWhere(chatOf(state.currentId)?.cwd || "", path);
-  rail.openFileTab(f);
-  // Asked once its tab shows: a viewer drawn already and shown again scrolls to them at once.
-  if (range) showLines(f.cwd, f.path, range);
+  const here = () => {
+    rail.openTab(fileTabId(f.cwd || "", f.path || ""));
+    // Asked once its tab shows: a viewer drawn already and shown again scrolls to them at once.
+    if (range) showLines(f.cwd, f.path, range);
+  };
+  if (!HOST.has("files")) return void here();
+  void openInHost(wholePathOf(f), Number(/^#L(\d+)/.exec(range)?.[1]) || 0).then((taken) => { if (!taken) here(); });
 };
 // A file as the files route reads it, where the chip opens it: an image a card shows comes back as a data URL.
 chipActions.readFile = (path) => {
@@ -7300,8 +7309,8 @@ function newChat({ cwd = null, model = null, worksIn = null, held = null, fresh 
   // on whatever branch that folder is on — never in the worktree the chat shown before worked in, which the chooser
   // still holds and names by its project (the owner's of 11-08: "by default when Works in This folder is selected it
   // should just open the main project folder ... and not some worktree branch"). Another worktree is the Start's to
-  // choose.
-  const carried = cwd == null ? folderIn.value.trim() : "";
+  // choose. Inside an IDE whose window holds one project (lib/host-profile.js), with no folder chosen yet, that project's.
+  const carried = cwd == null ? folderIn.value.trim() || HOST.project : "";
   const placed = carried ? projectFolderOf(carried) : null;
   if (cwd == null) cwd = placed ?? null;
   // A chat started in a folder (Open folder…, a project's New chat, its Space's) moves the Start's chooser there too, so

@@ -192,7 +192,8 @@ describe("the sidebar: an older chat's team on the side under its chat's row", (
   // (fails before: yes — U13-D5; the sidebar draws with the page's own document, so its wiring is read from its source)
   test("the sidebar reads the team chats beside its list and draws each chat's under its row, in every layout", () => {
     const src = readFileSync(new URL("../src/ui/harness/sidebar.js", import.meta.url), "utf8");
-    assert.match(src, /q \|\| showArchived \? null : api\("\/memory\/sessions\?limit=100&kind=team"\)\.catch\(\(\) => null\),/);
+    // Kept to the one project of an IDE's window (`inScopeRead`), its teams alone.
+    assert.match(src, /q \|\| showArchived \? null : api\(inScopeRead\("\/memory\/sessions\?limit=100&kind=team"\)\)\.catch\(\(\) => null\),/);
     // One whose lead asks you stands in Now instead (the Designer's of 10-27: one chat, one place).
     // Its threads follow (thread-ui.test.js), each a chat's rows of its own.
     assert.match(src, /const rowsOf = \(s, o = \{\}\) => \{\n\s*const id = String\(s\.id\);\n(?:\s*const [^\n]*\n)*\s*return \[\n\s*sessionRow\(s, o\),\n\s*\.\.\.\(under\.get\(id\) \|\| \[\]\)\.filter\(\(x\) => !now\.stands\(String\(x\.s\.id\)\)\)\.map\(sideRow\),\n\s*\.\.\.\(!threads\.length/);

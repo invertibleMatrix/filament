@@ -79,7 +79,8 @@ const FRAME_PAD = 8;
  *   artifact?: { onTell: (text: string) => void, onAsk: (text: string) => void, onFull: (name: string) => void },
  *   thread?: { render: (body: HTMLElement, id: string, head: HTMLElement) => () => void, label: (id: string) => { label: string, icon: string } | null },
  *   onClosed?: (id: string) => void, only?: string, pop?: PopOut | null, elsewhere?: (id: string) => void,
- *   top?: { show: (id: string) => void, moved: () => void }, onInsert?: (text: string) => void }} cb
+ *   top?: { show: (id: string) => void, moved: () => void }, onInsert?: (text: string) => void,
+ *   openFile?: ((f: { path: string, cwd: string }) => Promise<boolean>) | null }} cb
  *   `room`: the split row's width, the window's, and the row's height (the shell's); `paint`: the shell paints the frame;
  *   `onChange`: what shows changed (the header's pane buttons); `onClosed`: you closed a tab yourself. A pane's
  *   `refresh`, where it has one, answers the run's pulse in place of a whole draw: what it holds under the cursor (a
@@ -89,7 +90,8 @@ const FRAME_PAD = 8;
  *   popped window shows (BS4) — one tile, the whole frame, its layout kept nowhere; `pop`: the desktop app's Pop out,
  *   none in a browser's tab; `elsewhere`: in a popped window, a tab its pane opens — the main window opens it. `top`:
  *   the views host's, a tab on top shown as the chat's view, and the tabs on top moved (UX10). `onInsert`: a file's
- *   tab's Add to chat, which writes its `@path` into the message box.
+ *   tab's Add to chat, which writes its `@path` into the message box. `openFile`: the IDE this page shows in opens a
+ *   file in its own editor (lib/host-profile.js), true where it took it.
  */
 export function createPaneHost(host, cb) {
   /** @param {string} id */
@@ -889,8 +891,16 @@ export function createPaneHost(host, cb) {
     } catch {}
   };
 
-  /** A file opened from the Files pane or a chip: its own tab, titled by file name. @param {{ path: string, cwd: string }} f */
-  const openFileTab = (f) => openTab(fileTabId(f.cwd || "", f.path || ""));
+  /**
+   * A file opened from the Files pane or a chip: its own tab, titled by file name — or, where the IDE this page shows in
+   * opens files (`cb.openFile`), in that IDE's editor, its own tab only where the IDE did not take it.
+   * @param {{ path: string, cwd: string }} f
+   */
+  const openFileTab = (f) => {
+    const tab = () => openTab(fileTabId(f.cwd || "", f.path || ""));
+    if (!cb.openFile) return void tab();
+    void cb.openFile(f).then((taken) => { if (!taken) tab(); });
+  };
   /** An artifact opened from its card (HarnessV4_Artifacts_Plan AF-D35): its own tab, titled by its title. @param {string} name */
   const openArtifactTab = (name) => openTab(artifactTabId(name));
 

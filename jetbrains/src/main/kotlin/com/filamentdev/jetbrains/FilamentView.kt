@@ -12,6 +12,7 @@ import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.ui.components.JBLabel
 import com.intellij.ui.jcef.JBCefApp
 import com.intellij.ui.jcef.JBCefBrowser
+import com.intellij.ui.jcef.JBCefJSQuery
 import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.UIUtil
 import org.cef.browser.CefBrowser
@@ -43,6 +44,10 @@ class FilamentView(private val project: Project, private var route: String, pare
     val component: JComponent = JPanel(BorderLayout())
     private var browser: JBCefBrowser? = null
     private var origin: URI? = null
+    /** The server the page is shown from, as last found. */
+    @Volatile private var server: FilamentServer.Running? = null
+    /** This page has asked the server for a pairing code since it last connected: a refused one asks no more. */
+    @Volatile private var pairAsked = false
     @Volatile private var disposed = false
 
     init {
@@ -58,13 +63,24 @@ class FilamentView(private val project: Project, private var route: String, pare
             return
         }
         show(status("Looking for Filament…"))
-        ApplicationManager.getApplication().executeOnPooledThread {
-            val running = FilamentServer.find()
-            ApplicationManager.getApplication().invokeLater({
-                if (disposed) return@invokeLater
-                if (running == null) notRunning() else load(running.url + route)
-            }, ModalityState.any())
+        ApplicationManager.getApplication().executeOnPooledThread { open(FilamentServer.find()) }
+    }
+
+    /**
+     * Readies the server found for this page — the name its page loads at, the IDE's folder a project — and shows the
+     * page; or says the server is not running. Off the UI thread.
+     */
+    private fun open(running: FilamentServer.Running?) {
+        val base = running?.let { r ->
+            FilamentHost.folderOf(project)?.let { FilamentServer.ensureProject(r, it) }
+            FilamentServer.pageBase(r)
         }
+        ApplicationManager.getApplication().invokeLater({
+            if (disposed) return@invokeLater
+            server = running
+            pairAsked = false
+            if (base == null) notRunning() else load(base + FilamentHost.address(project, route))
+        }, ModalityState.any())
     }
 
     /** Opens `url` in this view's browser, made afresh where the rendering mode changed or none was made yet. */
@@ -80,18 +96,24 @@ class FilamentView(private val project: Project, private var route: String, pare
         val b = JBCefBrowser.createBuilder().setOffScreenRendering(offScreen()).setUrl(url).build()
         Disposer.register(this, b)
         browser = b
-        handle(b)
+        // Made before the browser is: JCEF takes a page's query only then.
+        val query = FilamentHost.bridge(project, b)
+        handle(b, query)
         show(b.component)
     }
 
-    /** What the page asks of the browser that a plain browser would do itself: leave, pop up, fail to load. */
-    private fun handle(b: JBCefBrowser) {
+    /**
+     * What the page asks of the browser that a plain browser would do itself — leave, pop up, fail to load —, its
+     * pairing where the server lets this IDE pair itself, and the bridge to the IDE given to the harness's page.
+     */
+    private fun handle(b: JBCefBrowser, query: JBCefJSQuery) {
         val client = b.jbCefClient
         client.addRequestHandler(object : CefRequestHandlerAdapter() {
             override fun onBeforeBrowse(browser: CefBrowser?, frame: CefFrame?, request: CefRequest?, userGesture: Boolean, isRedirect: Boolean): Boolean {
                 if (frame?.isMain != true) return false
                 val url = request?.url ?: return false
-                return !ours(url) && elsewhere(url)
+                if (!ours(url)) return elsewhere(url)
+                return pairs(url)
             }
         }, b.cefBrowser)
         client.addLifeSpanHandler(object : CefLifeSpanHandlerAdapter() {
@@ -107,7 +129,40 @@ class FilamentView(private val project: Project, private var route: String, pare
                 if (frame?.isMain != true || errorCode == CefLoadHandler.ErrorCode.ERR_ABORTED) return
                 failed(errorText ?: errorCode.toString())
             }
+
+            override fun onLoadEnd(browser: CefBrowser?, frame: CefFrame?, httpStatusCode: Int) {
+                val url = frame?.url ?: return
+                if (!frame.isMain || !ours(url) || runCatching { URI.create(url).path }.getOrNull() != "/ui/harness.html") return
+                frame.executeJavaScript(FilamentHost.bridgeScript(query), url, 0)
+            }
         }, b.cefBrowser)
+    }
+
+    /**
+     * The page went to pair (src/ui/lib/standing.js: the server does not know this browser): this IDE asks the server for
+     * a one-time code as `filament open` does, and the page claims it at the server's own name, then goes back to where
+     * it was opened. Where the server makes no code (the desktop app holds its key), the page asks for one typed in.
+     * True where the page waits for the code.
+     */
+    private fun pairs(url: String): Boolean {
+        val u = runCatching { URI.create(url) }.getOrNull() ?: return false
+        if (u.path != "/ui/pair.html" || (u.rawFragment ?: "").contains("code=") || pairAsked) return false
+        val running = server ?: return false
+        pairAsked = true
+        val back = FilamentHost.address(project, route)
+        ApplicationManager.getApplication().executeOnPooledThread {
+            val p = FilamentServer.pairHere(running)
+            ApplicationManager.getApplication().invokeLater({
+                if (disposed) return@invokeLater
+                val b = browser ?: return@invokeLater
+                if (p == null) return@invokeLater b.loadURL(url)
+                val port = URI.create(running.url).port
+                val label = p.pageHost.removeSuffix(".localhost")
+                origin = URI("http", null, p.pageHost, port, null, null, null)
+                b.loadURL("http://${p.pageHost}:$port/ui/pair.html#code=${FilamentHost.encode(p.code)}&name=$label&to=${FilamentHost.encode(back)}")
+            }, ModalityState.any())
+        }
+        return true
     }
 
     /**
@@ -180,10 +235,7 @@ class FilamentView(private val project: Project, private var route: String, pare
                 if (running != null) break
                 Thread.sleep(1000)
             }
-            ApplicationManager.getApplication().invokeLater({
-                if (disposed) return@invokeLater
-                if (running == null) notRunning() else load(running.url + route)
-            }, ModalityState.any())
+            open(running)
         }
     }
 
@@ -192,7 +244,7 @@ class FilamentView(private val project: Project, private var route: String, pare
         this.route = route
         val o = origin
         val b = browser
-        if (o != null && b != null) b.loadURL(o.toString() + route) else connect()
+        if (o != null && b != null) b.loadURL(o.toString() + FilamentHost.address(project, route)) else connect()
     }
 
     /** The address under the server this page shows now, as `/ui/harness.html#/task/<id>`. */
@@ -242,6 +294,12 @@ class FilamentView(private val project: Project, private var route: String, pare
         /** Sets the rendering mode and opens every Filament page again in it. */
         fun setOffScreen(on: Boolean) {
             PropertiesComponent.getInstance().setValue(OFF_SCREEN_KEY, on, false)
+            views.forEach { it.connect() }
+        }
+
+        /** Shows the development Filament, or the installed one, in every Filament page. */
+        fun setDevelopment(on: Boolean) {
+            FilamentServer.development = on
             views.forEach { it.connect() }
         }
 

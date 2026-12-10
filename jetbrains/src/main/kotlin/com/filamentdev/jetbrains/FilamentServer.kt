@@ -1,6 +1,8 @@
 package com.filamentdev.jetbrains
 
+import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.intellij.ide.util.PropertiesComponent
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.util.SystemInfo
 import java.net.URI
@@ -33,18 +35,97 @@ object FilamentServer {
         .connectTimeout(Duration.ofSeconds(2))
         .build()
 
+    private const val DEVELOPMENT_KEY = "filament.development"
+
+    /**
+     * Whether the plugin shows the development Filament — the one a checkout of Filament runs, on its own data folder
+     * (Filament-dev) — rather than the installed one: for working on Filament itself.
+     */
+    var development: Boolean
+        get() = PropertiesComponent.getInstance().getBoolean(DEVELOPMENT_KEY, false)
+        set(on) = PropertiesComponent.getInstance().setValue(DEVELOPMENT_KEY, on, false)
+
     /**
      * Filament's data folder, as src/services/config/paths.js resolves it: FILAMENT_DATA_DIR, else %APPDATA%\Filament on
-     * Windows and the XDG config folder's `filament` elsewhere (macOS too). `-Dfilament.dataDir` points the plugin at
-     * another one, a checkout's Filament-dev while Filament itself is being worked on.
+     * Windows and the XDG config folder's `filament` elsewhere (macOS too) — Filament-dev (`filament-dev`) beside it for
+     * the development Filament. `-Dfilament.dataDir` points the plugin at any other.
      */
     fun dataDir(): Path {
         System.getProperty("filament.dataDir")?.takeIf { it.isNotBlank() }?.let { return Path.of(it) }
         System.getenv("FILAMENT_DATA_DIR")?.takeIf { it.isNotBlank() }?.let { return Path.of(it) }
         val home = System.getProperty("user.home")
-        if (SystemInfo.isWindows) return Path.of(System.getenv("APPDATA") ?: Path.of(home, "AppData", "Roaming").toString(), "Filament")
+        val tail = if (development) "-dev" else ""
+        if (SystemInfo.isWindows) return Path.of(System.getenv("APPDATA") ?: Path.of(home, "AppData", "Roaming").toString(), "Filament$tail")
         val config = System.getenv("XDG_CONFIG_HOME")?.takeIf { it.isNotBlank() } ?: Path.of(home, ".config").toString()
-        return Path.of(config, "filament")
+        return Path.of(config, "filament$tail")
+    }
+
+    /**
+     * The address Filament's page loads at for this computer's browser: the server's own name under localhost
+     * (src/services/machine.js `pageHost`), so the page's sign-in cookie is that name's alone — never 127.0.0.1's, which
+     * a browser sends to every port there, the development Filament's and any server an agent runs among them. The
+     * listening address where the server names none.
+     */
+    fun pageBase(running: Running): String {
+        val host = call(running, "GET", "/api/remote/pair", null)?.get("pageHost")?.takeIf { it.isJsonPrimitive }?.asString
+        if (host == null || !PAGE_HOST.matches(host)) return running.url
+        return "http://$host:${URI.create(running.url).port}"
+    }
+
+    /**
+     * Makes the IDE's folder a Filament project, as Add project does (`POST /api/memory/projects`, the same project for a
+     * worktree's folder as for its main folder's): the folder an IDE window holds is one the person opened.
+     */
+    fun ensureProject(running: Running, folder: String) {
+        call(running, "POST", "/api/memory/projects", JsonObject().apply { addProperty("cwd", folder) })
+    }
+
+    /** A one-time code that pairs this computer's browser (`filament open`'s): its code and the name the page pairs at. */
+    data class Pairing(val code: String, val pageHost: String)
+
+    /**
+     * A code for this IDE's page to claim, as `filament open` asks for one; null where the server makes none — the desktop
+     * app holds its key and pairs a browser itself, and the page then asks for a code from it.
+     */
+    fun pairHere(running: Running): Pairing? {
+        val o = call(running, "POST", "/api/remote/pair", JsonObject().apply { addProperty("scope", "full"); addProperty("here", true) }) ?: return null
+        val code = o.get("code")?.takeIf { it.isJsonPrimitive }?.asString ?: return null
+        val host = o.get("pageHost")?.takeIf { it.isJsonPrimitive }?.asString?.takeIf { PAGE_HOST.matches(it) } ?: return null
+        return Pairing(code, host)
+    }
+
+    /** This Filament's own name under localhost (src/services/machine.js `PAGE_LABEL`). */
+    private val PAGE_HOST = Regex("^filament-[0-9a-f]{12}\\.localhost$")
+
+    /**
+     * One call of the server's admin API as this computer's owner: the owner key from the data folder (made anew at each
+     * start, readable by this account alone) in `x-filament-owner`. Its answer, or null where it failed — logged by its
+     * status alone, never with what it carried.
+     */
+    private fun call(running: Running, method: String, path: String, body: JsonObject?): JsonObject? {
+        val key = try {
+            Files.readString(dataDir().resolve("owner.key")).trim()
+        } catch (e: Exception) {
+            LOG.info("Filament's owner key could not be read: ${e.message}")
+            return null
+        }
+        return try {
+            val request = HttpRequest.newBuilder(URI.create(running.url + path))
+                .timeout(Duration.ofSeconds(5))
+                .header("x-filament-owner", key)
+                .header("content-type", "application/json")
+                .method(method, if (body == null) HttpRequest.BodyPublishers.noBody() else HttpRequest.BodyPublishers.ofString(body.toString()))
+                .build()
+            val r = http.send(request, HttpResponse.BodyHandlers.ofString())
+            if (r.statusCode() != 200) {
+                LOG.info("Filament answered $method $path with ${r.statusCode()}")
+                return null
+            }
+            JsonParser.parseString(r.body()).takeIf { it.isJsonObject }?.asJsonObject
+        } catch (e: Exception) {
+            LOG.info("Filament did not answer $method $path: ${e.message}")
+            null
+        }
     }
 
     /**
@@ -75,8 +156,12 @@ object FilamentServer {
         }
     }
 
-    /** How to start the installed Filament without a window, or null where none is installed. */
+    /**
+     * How to start the installed Filament without a window, or null where none is installed — or the development one is
+     * shown, which its checkout starts.
+     */
     fun starter(): List<String>? {
+        if (development) return null
         val home = System.getProperty("user.home")
         if (SystemInfo.isWindows) {
             val local = System.getenv("LOCALAPPDATA") ?: Path.of(home, "AppData", "Local").toString()

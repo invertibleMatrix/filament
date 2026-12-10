@@ -72,7 +72,10 @@ const NONE_MORE = { needs: [], works: [], done: [] };
  *   named?: (chain: string, title: string) => number | null, card?: (el: HTMLElement, row: NowRow) => void,
  *   more?: () => import("./lib/desk.js").DeskGroups | null, onOpenMore?: (row: DeskRow) => void, onSeenMore?: (rows: DeskRow[]) => void,
  *   askCards?: (row: DeskRow, mk: any, w: { away: string, onOpen: () => void }) => any[], asksKey?: () => string,
- *   hearsProgress?: boolean, finished?: { open: (lead: string) => boolean, fold: (lead: string) => void } }} o
+ *   hearsProgress?: boolean, finished?: { open: (lead: string) => boolean, fold: (lead: string) => void },
+ *   shows?: (row: NowRow) => boolean }} o
+ *   `shows`: the rows it lists, every one where it names none (the left bar inside an IDE whose window holds one
+ *   project: that project's, sidebar.js `inScope`);
  *   `hearsProgress`: its host hands it the feed's threads' progress (`progressHeard`), so a thread's run's newest event
  *   asks for no read of its threads (the left bar's; the tray's card reads at its ticks alone);
  *   `finished`: whether a lead's finished line stands open, and its press, kept by its host with the lead's line in its
@@ -312,7 +315,9 @@ export function createNow(o) {
    * @param {boolean} [force]  the person's own press: nothing waits for the pointer
    */
   function refresh(force = false) {
-    groups = nowRows({ runs, folds, threads, chats: o.chats, unread: o.unread(), holders: o.holders(), commands: o.commands?.() || new Map(), comeBacks: o.comeBacks?.() || new Map(), idleWakes: o.idleWakes?.() || new Map(), wakesAgain: o.wakesAgain?.() || new Map(), stretches: o.stretches?.() || new Map(), flows: o.flows?.() || new Map(), apps: o.apps?.() || [], asked: o.asked?.() || new Map(), compacting: o.compacting?.() || new Map(), there: o.there?.() || new Map(), seen, now: Date.now() });
+    const all = nowRows({ runs, folds, threads, chats: o.chats, unread: o.unread(), holders: o.holders(), commands: o.commands?.() || new Map(), comeBacks: o.comeBacks?.() || new Map(), idleWakes: o.idleWakes?.() || new Map(), wakesAgain: o.wakesAgain?.() || new Map(), stretches: o.stretches?.() || new Map(), flows: o.flows?.() || new Map(), apps: o.apps?.() || [], asked: o.asked?.() || new Map(), compacting: o.compacting?.() || new Map(), there: o.there?.() || new Map(), seen, now: Date.now() });
+    const shows = o.shows;
+    groups = shows ? { needs: all.needs.filter((r) => shows(r)), works: all.works.filter((r) => shows(r)), done: all.done.filter((r) => shows(r)) } : all;
     grouped = withThreads(groups, { chats: o.chats, made: (c) => stayRow(c, 0, { runs, chats: o.chats }) });
     const pressed = force || forced;
     forced = false;

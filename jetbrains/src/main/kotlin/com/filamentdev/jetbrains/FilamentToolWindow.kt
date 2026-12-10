@@ -12,8 +12,6 @@ import com.intellij.openapi.util.Key
 import com.intellij.openapi.wm.ToolWindow
 import com.intellij.openapi.wm.ToolWindowFactory
 import com.intellij.ui.content.ContentFactory
-import java.net.URLEncoder
-import java.nio.charset.StandardCharsets
 
 /** The project's Filament tool window: Filament on this project's folder, at the IDE's side. */
 class FilamentToolWindowFactory : ToolWindowFactory, DumbAware {
@@ -22,7 +20,7 @@ class FilamentToolWindowFactory : ToolWindowFactory, DumbAware {
         project.putUserData(SIDEBAR, view)
         toolWindow.contentManager.addContent(ContentFactory.getInstance().createContent(view.component, "", false))
         toolWindow.setTitleActions(listOf(OpenFullViewAction(), ReloadAction()))
-        toolWindow.setAdditionalGearActions(DefaultActionGroup(OffScreenAction()))
+        toolWindow.setAdditionalGearActions(DefaultActionGroup(OffScreenAction(), DevelopmentAction()))
     }
 
     companion object {
@@ -30,8 +28,8 @@ class FilamentToolWindowFactory : ToolWindowFactory, DumbAware {
 
         /** A new chat in the project's folder (src/ui/harness/lib/router.js `#/new/<folder>`), or Filament's start where it has none. */
         fun routeFor(project: Project): String {
-            val folder = project.basePath ?: return FilamentTabs.HOME
-            return FilamentTabs.HOME + "new/" + URLEncoder.encode(folder, StandardCharsets.UTF_8).replace("+", "%20")
+            val folder = FilamentHost.folderOf(project) ?: return FilamentTabs.HOME
+            return FilamentTabs.HOME + "new/" + FilamentHost.encode(folder)
         }
     }
 }
@@ -63,5 +61,12 @@ class ReloadAction : AnAction("Reload Filament", "Load Filament's page again", A
 class OffScreenAction : ToggleAction("Draw Pages Off-Screen", "Draw Filament's pages off-screen, as JetBrains' embedded browser does by default (reopens them)", null), DumbAware {
     override fun isSelected(e: AnActionEvent) = FilamentView.offScreen()
     override fun setSelected(e: AnActionEvent, state: Boolean) = FilamentView.setOffScreen(state)
+    override fun getActionUpdateThread() = ActionUpdateThread.BGT
+}
+
+/** For working on Filament itself: the pages show the Filament a checkout runs (its Filament-dev data folder). */
+class DevelopmentAction : ToggleAction("Show the Development Filament", "Show the Filament a checkout of Filament runs, on its Filament-dev data folder (reopens the pages)", null), DumbAware {
+    override fun isSelected(e: AnActionEvent) = FilamentServer.development
+    override fun setSelected(e: AnActionEvent, state: Boolean) = FilamentView.setDevelopment(state)
     override fun getActionUpdateThread() = ActionUpdateThread.BGT
 }

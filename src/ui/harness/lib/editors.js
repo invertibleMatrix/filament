@@ -3,12 +3,14 @@
 // chooses it, and every open button on the page follows that choice (HarnessV4_Git_Plan GW-D25). The same menu opens the
 // folder in the system's file manager, named by the platform Filament runs on (`fileManagerName`). On another machine's
 // page (the owner's remote Filament of 11-06) a path names that machine's disk: an editor opens it over SSH, by the alias
-// the rail reached the machine by, and none opens it where there is no alias (`editorsHere`).
+// the rail reached the machine by, and none opens it where there is no alias (`editorsHere`). Inside an IDE that opens
+// files itself (host-profile.js), that IDE is the one editor, and every open button opens the file there.
 import { store } from "../../lib/store.js";
 import { h } from "../../lib/dom.js";
 import { icon } from "./icons.js";
 import { tooltip } from "./ui.js";
 import { remotePage, sshAlias } from "./api.js";
+import { HOST, openInHost } from "./host-profile.js";
 
 const EDITOR_KEY = "harness.editor";
 /** percent-encode a path segment-by-segment, keeping the slashes that structure it @param {string} p */
@@ -27,12 +29,16 @@ export const EDITORS = Object.freeze([
   { id: "jetbrains", label: "JetBrains", ssh: false, url: (p) => `jetbrains://idea/navigate/reference?project=&path=${encodeURIComponent(p)}` },
 ]);
 
+/** The IDE this page shows in, where it opens files (host-profile.js): opened through its call, by no address. */
+const HOST_EDITOR = HOST.has("files") ? Object.freeze({ id: `host:${HOST.host}`, label: HOST.name, ssh: false, url: () => "" }) : null;
+
 /**
- * The editors that open a path from this page: each one on this machine's page; on another machine's, those that open it
- * over SSH where the rail reached that machine by an alias, and none where it did not.
+ * The editors that open a path from this page: the IDE it shows in alone, where that IDE opens files; else each one on
+ * this machine's page; on another machine's, those that open it over SSH where the rail reached that machine by an
+ * alias, and none where it did not.
  * @returns {readonly Editor[]}
  */
-export const editorsHere = () => (!remotePage() ? EDITORS : sshAlias() ? EDITORS.filter((e) => e.ssh) : []);
+export const editorsHere = () => (HOST_EDITOR ? [HOST_EDITOR] : !remotePage() ? EDITORS : sshAlias() ? EDITORS.filter((e) => e.ssh) : []);
 
 /** The editor chosen last among those that open here, else the first of them; null where none does. */
 export const chosenEditor = () => {
@@ -59,7 +65,8 @@ export function openInEditor(path, id) {
   const p = String(path || "").replace(/\\/g, "/");
   const ed = editorsHere().find((e) => e.id === id) || chosenEditor();
   if (!p || !ed) return false;
-  window.open(ed.url(p, sshAlias()), "_self");
+  if (ed === HOST_EDITOR) void openInHost(p);
+  else window.open(ed.url(p, sshAlias()), "_self");
   return true;
 }
 
