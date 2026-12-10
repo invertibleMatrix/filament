@@ -8,10 +8,11 @@
 import { h } from "../../lib/dom.js";
 import { api } from "./api.js";
 import { menu } from "./ui.js";
+import { placesFrom } from "./show-for.js";
 
 /**
  * A place the control picks: a project, or a Space of yours (`space`) with how many projects it shows (`shows`).
- * @typedef {{ id: string, name: string, space?: boolean, shows?: number }} Project
+ * @typedef {import("./show-for.js").ShownPlace} Project
  */
 
 /** How many Spaces of yours stand as buttons of their own; more fold into A Space ▾. */
@@ -92,12 +93,7 @@ export function appliesTo(o, io = {}) {
     try {
       // Your Spaces where Filament keeps none: no buttons of their own, every project as it was.
       const [r, own] = await Promise.all([call("/memory/projects"), call("/spaces/own").catch(() => null)]);
-      const known = new Set((r?.projects || []).filter((/** @type {any} */ p) => !p.archived).map((/** @type {any} */ p) => String(p.id)));
-      spaces = (Array.isArray(own?.spaces) ? own.spaces : [])
-        .filter((/** @type {any} */ s) => s && known.has(String(s.project)))
-        .map((/** @type {any} */ s) => ({ id: String(s.project), name: String(s.name || s.project), space: true, shows: (s.shows || []).filter((/** @type {any} */ p) => known.has(String(p))).length }));
-      const isSpace = new Set(spaces.map((s) => s.id));
-      projects = (r?.projects || []).filter((/** @type {any} */ p) => known.has(String(p.id)) && !isSpace.has(String(p.id))).map((/** @type {any} */ p) => ({ id: String(p.id), name: String(p.name || p.cwd || p.id) }));
+      ({ spaces, projects } = placesFrom(r, own));
       read = true;
       drawSpaces();
       return true;

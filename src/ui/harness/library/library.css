@@ -518,3 +518,31 @@
 .lib-place .set-switch.inh { opacity: .45; }
 .lib-place .set-switch[disabled] { opacity: .3; cursor: not-allowed; }
 .lib-where-foot { margin: 6px 4px 2px; padding: 8px 6px 4px; border-top: 1px solid var(--aq-hairline); font-size: var(--text-ui-xs); line-height: 1.5; color: var(--aq-label-2); }
+
+/* ---- Show for and its strip (lib/show-for.js, the owner's of 12-10): which place a list shows, as a view ---- */
+.lib-lens { display: inline-flex; align-items: center; gap: 8px; font-size: var(--text-ui-sm); color: var(--aq-label-2); }
+.lib-lens-btn {
+  display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 10px; border: 1px solid var(--aq-hairline-strong); border-radius: 8px;
+  background: var(--aq-card); font: inherit; font-size: var(--text-ui-sm); font-weight: 600; color: var(--aq-label); cursor: pointer;
+}
+.lib-lens-btn:hover { background: var(--aq-control-hover); }
+.lib-lens-btn:focus-visible { outline: 2px solid color-mix(in oklab, var(--aq-accent) 70%, transparent); outline-offset: 2px; }
+.lib-lens-btn.picked { border-color: color-mix(in srgb, var(--color-sys-blue) 50%, transparent); background: color-mix(in srgb, var(--color-sys-blue) 12%, transparent); }
+.lib-lens-ic, .lib-lens-chev { display: inline-flex; color: var(--aq-label-2); }
+.lib-lens-ic svg, .lib-lens-chev svg { width: 14px; height: 14px; }
+.lib-strip {
+  display: flex; align-items: center; gap: 12px; margin: 0 0 16px; padding: 10px 14px; border: 1px solid color-mix(in srgb, var(--color-sys-blue) 35%, transparent);
+  border-radius: 10px; background: color-mix(in srgb, var(--color-sys-blue) 12%, transparent); font-size: var(--text-ui-sm); color: var(--aq-label);
+}
+.lib-strip[hidden] { display: none; }
+.lib-strip-ic { display: inline-flex; flex: none; color: var(--color-sys-blue-text); }
+.lib-strip-ic svg { width: 15px; height: 15px; }
+.lib-strip-words b { font-weight: 650; }
+.lib-strip-quiet { color: var(--aq-label-2); }
+.lib-strip-grow { flex: 1; }
+.lib-strip-acts { display: inline-flex; gap: 8px; }
+.lib-strip-back {
+  flex: none; height: 26px; padding: 0 9px; border: 1px solid var(--aq-hairline-strong); border-radius: 7px; background: none;
+  font: inherit; font-size: var(--text-ui-xs); font-weight: 600; color: var(--aq-label); cursor: pointer; white-space: nowrap;
+}
+.lib-strip-back:hover { background: var(--aq-control-hover); }

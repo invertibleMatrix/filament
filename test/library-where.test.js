@@ -5,6 +5,7 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { KIND_WORDS, connectorItem, openWhere, placeStateWords, pluginItem, skillItem, whereButton, whereButtonWords } from "../src/ui/harness/lib/where.js";
+import { placesFrom, showFor, stripWords } from "../src/ui/harness/lib/show-for.js";
 import { fakeH, recordingPopover, textOf, buttonsOf } from "./helpers/fake-dom.js";
 
 /** Every place a where route answers: All chats, two Spaces, three projects (one in no Space, one archived). */
@@ -205,5 +206,101 @@ describe("the button", () => {
     assert.equal(pops.length, 1);
     assert.equal(pops[0].anchor, b);
     assert.equal(pops[0].o.width, 400);
+  });
+});
+
+describe("Show for", () => {
+  /** What `/memory/projects` and `/spaces/own` answer: two Spaces, four projects, one archived. */
+  const PROJECTS = { projects: [{ id: "w", name: "Work" }, { id: "p", name: "Personal" }, { id: "n", name: "Northwind Shop" }, { id: "h", name: "Harbor API" }, { id: "s", cwd: "C:/scratch" }, { id: "old", name: "Old", archived: true }] };
+  const OWN = { spaces: [{ project: "w", name: "Work", shows: ["n", "h", "old"] }, { project: "p", name: "Personal", shows: [] }] };
+
+  test("the places: your Spaces with the projects they show, then the other projects with their Space, archived ones left out", () => {
+    assert.deepEqual(placesFrom(PROJECTS, OWN), {
+      spaces: [{ id: "w", name: "Work", space: true, shows: 2 }, { id: "p", name: "Personal", space: true, shows: 0 }],
+      projects: [{ id: "n", name: "Northwind Shop", in: "w" }, { id: "h", name: "Harbor API", in: "w" }, { id: "s", name: "C:/scratch" }],
+    });
+    assert.deepEqual(placesFrom(PROJECTS, null).spaces, [], "no Spaces where Filament keeps none");
+    const space = { id: "w", name: "Work", space: true, shows: 2 };
+    assert.equal(stripWords("what's always on", { id: "n", name: "Northwind Shop", in: "w" }, space), "gets what's always on for All chats and for its Space, Work, plus the changes made for it.");
+    assert.equal(stripWords("your connectors", { id: "s", name: "Scratch" }, null), "gets your connectors for All chats, plus the changes made for it.");
+    assert.equal(stripWords("your plugins", space, null), "gets your plugins for All chats, plus the changes made for it; its 2 projects start from what it gets.");
+    assert.equal(stripWords("your plugins", { ...space, shows: 1 }, null), "gets your plugins for All chats, plus the changes made for it; its 1 project starts from what it gets.");
+    assert.equal(stripWords("your plugins", { ...space, shows: 0 }, null), "gets your plugins for All chats, plus the changes made for it.");
+  });
+
+  // (fails before: yes — the owner's of 12-10: the place picker was where a switch wrote, and read as a filter)
+  test("a menu of every place picks what the list shows; the strip says what that place gets, what changed, and the way back", async () => {
+    /** @type {any[]} */
+    const menus = [];
+    /** @type {[string, any][]} */
+    const picks = [];
+    const call = async (/** @type {string} */ path) => (path === "/memory/projects" ? PROJECTS : path === "/spaces/own" ? OWN : null);
+    const sf = showFor({ gets: "what's always on", onPick: (place, p) => picks.push([place, p]) }, { h: fakeH, api: call, menu: /** @type {any} */ ((/** @type {any[]} */ items, /** @type {any} */ o) => menus.push({ items, o })) });
+    sf.start(null);
+    for (let i = 0; i < 3; i++) await new Promise((r) => setImmediate(r));
+    assert.deepEqual(picks, [["all", null]]);
+    assert.equal(sf.shown(), "all");
+    assert.ok("hidden" in sf.strip.attrs, "no strip for All chats");
+    assert.match(textOf(sf.el), /^Show for\|All chats$/);
+    const btn = buttonsOf(sf.el)[0];
+    btn.dispatch("click");
+    for (let i = 0; i < 3; i++) await new Promise((r) => setImmediate(r));
+    const items = menus[0].items;
+    assert.equal(menus[0].o.anchor, btn);
+    assert.deepEqual(items.map((/** @type {any} */ x) => [x.type, x.label, x.note ?? null, x.checked ?? null]), [
+      ["label", "What chats get in", null, null],
+      ["radio", "All chats", "every chat", true],
+      ["separator", undefined, null, null],
+      ["label", "Spaces", null, null],
+      ["radio", "Work", "2 projects", false],
+      ["radio", "Personal", "0 projects", false],
+      ["separator", undefined, null, null],
+      ["label", "Projects", null, null],
+      ["radio", "Northwind Shop", "in Work", false],
+      ["radio", "Harbor API", "in Work", false],
+      ["radio", "C:/scratch", "", false],
+    ]);
+    items[8].onClick();
+    assert.deepEqual(picks.at(-1), ["project:n", { id: "n", name: "Northwind Shop", in: "w" }]);
+    assert.equal(btn.attrs.class, "lib-lens-btn");
+    assert.ok(btn.classList.contains("picked"));
+    assert.ok(!("hidden" in sf.strip.attrs));
+    assert.match(textOf(sf.strip), /Northwind Shop\| gets what's always on for All chats and for its Space, Work, plus the changes made for it\.\|Back to All chats$/);
+    const undo = fakeH("button", {}, "Undo Northwind Shop's changes…");
+    sf.say("1 change: $pr-review is off here.", [undo]);
+    assert.match(textOf(sf.strip), /plus the changes made for it\.\| \|1 change: \$pr-review is off here\.\|Undo Northwind Shop's changes…\|Back to All chats$/);
+    // Back to All chats: the list shows All chats again, and what was said of the place goes with it.
+    buttonsOf(sf.strip).find((b) => textOf(b) === "Back to All chats").dispatch("click");
+    assert.deepEqual(picks.at(-1), ["all", null]);
+    assert.ok("hidden" in sf.strip.attrs);
+    assert.doesNotMatch(textOf(sf.strip), /Undo/);
+  });
+
+  test("it opens on a place a door gave (a Space's ⋯ › Skills…), All chats where none of that id is left, and says a read that failed", async () => {
+    /** @type {[string, any][]} */
+    const picks = [];
+    /** @type {[string, string | undefined][]} */
+    const toasts = [];
+    let fail = false;
+    const call = async (/** @type {string} */ path) => {
+      if (fail) throw new Error("the projects could not be read");
+      return path === "/memory/projects" ? PROJECTS : OWN;
+    };
+    const io = { h: fakeH, api: call, menu: /** @type {any} */ (() => {}) };
+    const settle = async () => { for (let i = 0; i < 3; i++) await new Promise((r) => setImmediate(r)); };
+    const sf = showFor({ gets: "your connectors", onPick: (place, p) => picks.push([place, p]), onToast: (m, k) => toasts.push([m, k]) }, io);
+    sf.start("w");
+    await settle();
+    assert.deepEqual(picks, [["project:w", { id: "w", name: "Work", space: true, shows: 2 }]]);
+    assert.match(textOf(sf.strip), /Work\| gets your connectors for All chats, plus the changes made for it; its 2 projects start from what it gets\./);
+    const gone = showFor({ gets: "your connectors", onPick: (place) => picks.push([place, null]) }, io);
+    gone.start("missing");
+    await settle();
+    assert.deepEqual(picks.at(-1), ["all", null]);
+    fail = true;
+    const broken = showFor({ gets: "your connectors", onPick: () => {}, onToast: (m, k) => toasts.push([m, k]) }, io);
+    buttonsOf(broken.el)[0].dispatch("click");
+    await settle();
+    assert.deepEqual(toasts, [["the projects could not be read", "err"]]);
   });
 });
