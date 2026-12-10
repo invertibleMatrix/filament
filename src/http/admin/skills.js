@@ -14,6 +14,7 @@ import { SKILLS_MAX, pluginPartAbout } from "../../app/agent/skills.js";
 import { PAGES_PER_PART } from "../../app/skill-library.js";
 import { estimateTokens } from "../../core/tokens.js";
 import { noteFromMemory } from "../../app/skill-from-memory.js";
+import { placeRefusal } from "../../services/session-writers.js";
 
 /**
  * The store's refusals name their status and are answered in their words; anything else is the shared guard's 500.
@@ -217,7 +218,10 @@ export function skillRoutes(a) {
       "/skills/:name/on",
       guard(async (r) => {
         const b = await objectBody(r, "{ place, on }: on true, false, or null for what it inherits");
-        return sendJson(r.res, 200, { ok: true, ...places().turn(skills().named(nameOf(r)).name, { place: b.place, on: b.on }) });
+        const name = skills().named(nameOf(r)).name;
+        const why = placeRefusal(a.sessionWriters, r.req, b.place);
+        if (why) return sendJson(r.res, 409, { error: why, readOnly: true });
+        return sendJson(r.res, 200, { ok: true, ...places().turn(name, { place: b.place, on: b.on }) });
       }),
     ],
     ["POST", "/skills/:name/update", guard(async (r) => sendJson(r.res, 200, { ok: true, ...(await skills().update(nameOf(r))) }))],

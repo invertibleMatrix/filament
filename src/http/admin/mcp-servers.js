@@ -10,7 +10,7 @@
 import { sendJson } from "../../app/pipeline/respond.js";
 import { BACK_PATH } from "../../app/sessions/mcp-sign-in.js";
 import { maskAnswer } from "../../services/mcp-servers.js";
-import { tabOf, takeOf } from "../../services/session-writers.js";
+import { placeRefusal } from "../../services/session-writers.js";
 import { isLocalCaller, pressRefused } from "../guards.js";
 
 /** @param {string} s */
@@ -71,8 +71,7 @@ export function mcpServerRoutes(a) {
    * @param {any} r @param {string} scope
    */
   const readOnly = (r, scope) => {
-    const chat = /^chat:(.+)$/.exec(scope);
-    const why = chat ? sessionWriters?.refusal(chat[1], tabOf(r.req), { take: takeOf(r.req) }) || null : null;
+    const why = placeRefusal(sessionWriters, r.req, scope);
     return why ? sendJson(r.res, 409, { error: why, readOnly: true }) : null;
   };
   const scopeOf = (/** @type {any} */ r) => decodeURIComponent(String(r.params.scope || ""));

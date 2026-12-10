@@ -7,6 +7,7 @@
 // place — a secret never sent back. Nothing here runs a plugin.
 import { sendJson } from "../../app/pipeline/respond.js";
 import { hookRuns } from "../../core/plugin-parts.js";
+import { placeRefusal } from "../../services/session-writers.js";
 import { guard as guardWith } from "./guard.js";
 
 /**
@@ -174,6 +175,8 @@ export function pluginRoutes(a) {
         const id = pluginId(r);
         inst().get(id);
         if (!places) throw refused(503, "plugins are not wired in this Filament");
+        const why = placeRefusal(a.sessionWriters, r.req, b.place);
+        if (why) return sendJson(r.res, 409, { error: why, readOnly: true });
         return sendJson(r.res, 200, { ok: true, ...places.turn(id, { place: b.place, on: b.on, hooks: b.hooks }) });
       }),
     ],

@@ -87,7 +87,8 @@ const SOURCE_WORD = Object.freeze({ "claude-desktop": "claude", cursor: "cursor"
  * @param {{ sessions: any, memory: any, config: { get: () => any }, tests?: Map<string, TestResult>, reach?: ReturnType<typeof import("../mcp-reach.js").createMcpReach> | null, connect?: typeof connectMcp,
  *   now?: () => number, home?: string, appData?: string, codexHome?: string, platform?: string, read?: (path: string) => Promise<string | null>,
  *   signIns?: ReturnType<typeof import("./mcp-sign-in.js").createMcpSignIns> | null, ownName?: (projectId: string) => string | null,
- *   pluginServers?: (p: Place) => import("../plugins.js").PluginServer[], pluginsOff?: (p: Place) => (import("../plugins.js").PluginServer & { offHere?: boolean })[] }} deps
+ *   pluginServers?: (p: Place) => import("../plugins.js").PluginServer[], pluginsOff?: (p: Place) => (import("../plugins.js").PluginServer & { offHere?: boolean })[],
+ *   log?: (level: string, msg: string) => void }} deps
  *   `sessions`: the sessions service — each layer's one writer (`patchDefaults`, `patchProjectSettings`,
  *   `patchSettings`) and a chat's folder (`launchInfo`)
  *   `tests`: each server's last test by `specKey`, shared with the New Task board (HarnessV4_Settings_Plan HC-26)
@@ -101,8 +102,9 @@ const SOURCE_WORD = Object.freeze({ "claude-desktop": "claude", cursor: "cursor"
  *   `pluginsOff`: the servers of the plugins installed that bring connectors alone and are off at a place (app/plugins.js
  *   `serversOff`), each with whether the place itself turned its plugin off (`offHere`): rows of the list, off, so a
  *   plugin standing for its connector stays where it was switched off, as one of yours does
+ *   `log`: where a place's plugins that could not be read are said
  */
-export function createMcpServers({ sessions, memory, config, tests = new Map(), reach = null, connect = connectMcp, now = Date.now, home = homedir(), appData = "", codexHome = "", platform = process.platform, read = readText, signIns = null, ownName = () => null, pluginServers = () => [], pluginsOff = () => [] }) {
+export function createMcpServers({ sessions, memory, config, tests = new Map(), reach = null, connect = connectMcp, now = Date.now, home = homedir(), appData = "", codexHome = "", platform = process.platform, read = readText, signIns = null, ownName = () => null, pluginServers = () => [], pluginsOff = () => [], log = () => {} }) {
   const archive = () => {
     const a = memory?.archive;
     if (!a) throw refusal(503, "no archive: a project's and a chat's servers are kept in it");
@@ -161,23 +163,39 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
     return space && space !== p.projectId ? space : null;
   };
 
+  /** What was said in the log of the plugins that could not be read: each once, as every list read asks again. */
+  const unreadSaid = new Set();
   /**
-   * The servers the plugins on at a place bring; none where they cannot be read (said in the log by app/plugins.js).
+   * The plugins at a place that could not be read, said in the log once (the review of 12-10: their connectors left
+   * the list with no word anywhere). A plugin's own connectors that cannot be read are said by app/plugins.js.
+   * @param {string} what @param {string} place @param {unknown} e
+   */
+  const unread = (what, place, e) => {
+    const line = `mcp-servers: ${what} at ${place} could not be read (${String(/** @type {any} */ (e)?.message || e).slice(0, 160)}); its list goes on without them`;
+    if (unreadSaid.has(line) || unreadSaid.size >= 200) return;
+    unreadSaid.add(line);
+    log("warn", line);
+  };
+
+  /**
+   * The servers the plugins on at a place bring; none where they cannot be read, said in the log.
    * @param {Place} p @returns {import("../plugins.js").PluginServer[]}
    */
   function pluginsAt(p) {
     try {
       return pluginServers(p);
-    } catch {
+    } catch (e) {
+      unread("the plugins on", p.scope, e);
       return [];
     }
   }
 
-  /** The servers of the plugins bringing connectors alone that are off at a place; none where they cannot be read. @param {Place} p */
+  /** The servers of the plugins bringing connectors alone that are off at a place; none where they cannot be read, said in the log. @param {Place} p */
   function offAt(p) {
     try {
       return pluginsOff(p);
-    } catch {
+    } catch (e) {
+      unread("the plugins off", p.scope, e);
       return [];
     }
   }
@@ -808,11 +826,12 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
     });
   }
 
-  /** The specs of the servers the plugins on at a place bring, filled in; none where the place cannot be read. @param {string} scope */
+  /** The specs of the servers the plugins on at a place bring, filled in; none where the place cannot be read, said in the log. @param {string} scope */
   function pluginLayerAt(scope) {
     try {
       return pluginsAt(placeOf(scope)).flatMap((s) => (s.spec ? [s.spec] : []));
-    } catch {
+    } catch (e) {
+      unread("the place", scope, e);
       return [];
     }
   }

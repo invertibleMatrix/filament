@@ -197,3 +197,16 @@ export const tabOf = (req) => String(req?.headers?.["x-filament-tab"] || "").sli
  * @param {import("node:http").IncomingMessage} req
  */
 export const takeOf = (req) => String(req?.headers?.["x-filament-take"] || "").slice(0, 200);
+
+/**
+ * Why a write at a place may not go from this request, as every other write to a chat is refused: a chat's place
+ * (`chat:<id>`) from a tab that only follows the chat. Null where it may — a place that is no chat's, or no writers
+ * counted. The connectors', plugins' and skills' switches at a chat all ask it (the review of 12-10: the plugins' and
+ * skills' did not).
+ * @param {SessionWriters | null | undefined} writers @param {import("node:http").IncomingMessage} req @param {unknown} place
+ * @returns {string | null}
+ */
+export function placeRefusal(writers, req, place) {
+  const chat = typeof place === "string" ? /^chat:(.+)$/.exec(place) : null;
+  return chat ? writers?.refusal(chat[1], tabOf(req), { take: takeOf(req) }) || null : null;
+}

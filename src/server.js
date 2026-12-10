@@ -3903,7 +3903,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // Settings › MCP servers (HarnessV4_Settings_Plan HS-1): each place's list, written one server at a time. Import from
   // other apps reads Claude Desktop's file under APPDATA and Codex's under CODEX_HOME where they are set. A Space's
   // dashboards reach a project's servers through it too (HarnessV4_Space_Plan S4a).
-  mcpServers = createMcpServers({ sessions, memory, config, tests: mcpTests, reach: mcpReach, appData: process.env.APPDATA || "", codexHome: process.env.CODEX_HOME || "", signIns: mcpSignIns,
+  mcpServers = createMcpServers({ sessions, memory, config, tests: mcpTests, reach: mcpReach, appData: process.env.APPDATA || "", codexHome: process.env.CODEX_HOME || "", signIns: mcpSignIns, log,
     ownName: (id) => { try { return spaceStore.get(id).own?.name || null; } catch { return null; } },
     // A place's list shows the servers its plugins on bring (the Designer's of 10-26), marked with their plugin.
     pluginServers: (p) => plugins.serversAt(pluginPlaces.onAt(p.scope), { project: p.projectId, chat: p.chainId, cwd: p.cwd }).map((s) => ({ ...s, onPlace: pluginPlaces.placeOn(s.plugin, p.scope) })),

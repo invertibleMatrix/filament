@@ -228,3 +228,33 @@ describe("a plugin's connectors in your Connectors", () => {
     assert.deepEqual([started[0].name, started[0].url, started[0].from], ["fixture-remote", "https://mcp.example.test/mcp", "project:p1"]);
   });
 });
+
+// (fails before: yes — the review of 12-10: a place whose plugins could not be read lost their connectors from its list
+// with no word anywhere)
+test("a place whose plugins cannot be read: its list goes on with yours, and the log says why, once however often it is read", () => {
+  const st = { defaults: { "plugins.mcp": [{ name: "linear", url: "https://l.example/mcp" }] }, projects: /** @type {Record<string, any>} */ ({ p1: {} }) };
+  const archive = {
+    getProject: (/** @type {string} */ id) => (st.projects[id] ? { id, name: "work-folder", cwd: "/w/work" } : null),
+    projectSettings: (/** @type {string} */ id) => st.projects[id],
+    chainSettings: () => ({}),
+    projects: () => Object.keys(st.projects).map((id) => ({ id, name: "work-folder" })),
+    projectLayers: () => Object.keys(st.projects).map((id) => ({ id, cwd: "/w/work", name: "work-folder", archived: false, settings: st.projects[id] })),
+  };
+  /** @type {[string, string][]} */
+  const logs = [];
+  const unreadable = () => { throw new Error("plugins/places.json is not JSON"); };
+  const servers = createMcpServers({
+    sessions: { patchDefaults() {}, patchProjectSettings() {}, patchSettings() {}, launchInfo: () => null }, memory: { archive },
+    config: { get: () => ({ sessions: { defaults: st.defaults } }) }, home: "/home/me",
+    pluginServers: unreadable, pluginsOff: unreadable, log: (level, msg) => void logs.push([level, msg]),
+  });
+  for (let i = 0; i < 3; i++) {
+    assert.deepEqual(servers.list("project:p1").servers.map((/** @type {any} */ r) => r.name), ["linear"]);
+    assert.equal(servers.where("linear").at["project:p1"].on, true);
+  }
+  assert.deepEqual(logs, [
+    ["warn", "mcp-servers: the plugins on at project:p1 could not be read (plugins/places.json is not JSON); its list goes on without them"],
+    ["warn", "mcp-servers: the plugins off at project:p1 could not be read (plugins/places.json is not JSON); its list goes on without them"],
+    ["warn", "mcp-servers: the plugins on at all could not be read (plugins/places.json is not JSON); its list goes on without them"],
+  ]);
+});
