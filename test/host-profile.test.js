@@ -6,7 +6,7 @@
 // (fails before: yes — the profile and `wholePathOf` are new)
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import { attentionInHost, hostCall, hostProfileOf, inHostProject } from "../src/ui/harness/lib/host-profile.js";
+import { COMPOSE_MAX, attentionInHost, composedIn, hostCall, hostProfileOf, inHostProject } from "../src/ui/harness/lib/host-profile.js";
 import { wholePathOf } from "../src/ui/harness/panes/pane-data.js";
 import { lookOf, lookVars } from "../src/ui/harness/lib/host-look.js";
 
@@ -127,6 +127,12 @@ test("what needs the person is told to the host as it moves, again once the host
   attentionInHost(5, w, hostProfileOf(""));
   await settle();
   assert.equal(told.length, before, "no host: nothing told");
+});
+
+// (fails before: yes — the IDE's Ask Filament and Fix with Filament had no way into the message box)
+test("the words a host sends for the message box are taken whole, and only as words that fit", () => {
+  assert.equal(composedIn({ compose: "`src/a.kt`, line 3:\n```kt\nval x = 1\n```\n" }), "`src/a.kt`, line 3:\n```kt\nval x = 1\n```\n");
+  for (const bad of [null, {}, { compose: 5 }, { compose: "  \n" }, { compose: "x".repeat(COMPOSE_MAX + 1) }, { look: { dark: true } }]) assert.equal(composedIn(bad), "", JSON.stringify(bad)?.slice(0, 40));
 });
 
 describe("a call to the host", () => {

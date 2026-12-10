@@ -111,6 +111,19 @@ export async function terminalInHost(cwd, name) {
   return (await hostCall("openTerminal", { cwd, name })) === true;
 }
 
+/** The most a host's words for the box may be: a long selection, not a file's worth sent by mistake. */
+export const COMPOSE_MAX = 60_000;
+
+/**
+ * The words a host's `filamenthost` event sends for the message box (`detail.compose`: the IDE's Ask Filament on a
+ * selection, Fix with Filament on a problem), as the box takes them; "" for none, an empty one, or one past COMPOSE_MAX.
+ * @param {any} detail
+ */
+export function composedIn(detail) {
+  const words = detail?.compose;
+  return typeof words === "string" && words.trim() && words.length <= COMPOSE_MAX ? words : "";
+}
+
 /** The count to tell the host, and the one it was last told (`attentionInHost`): -1 for none. */
 const attention = { wanted: 0, told: -1, hearing: false };
 

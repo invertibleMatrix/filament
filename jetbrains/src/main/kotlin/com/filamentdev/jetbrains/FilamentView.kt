@@ -75,6 +75,17 @@ class FilamentView(private val project: Project, private var route: String, pare
         connect()
     }
 
+    /** Whether Filament's page has loaded here, its bridge given: what the IDE tells it reaches it. */
+    @Volatile private var ready = false
+    /** Words for the message box sent before the page had loaded (`compose`): they go as it loads. */
+    private val waiting = CopyOnWriteArrayList<String>()
+
+    /** Words for the page's message box (the editor's Ask Filament, Fix with Filament): now, or as the page loads. */
+    fun compose(text: String) {
+        val b = browser
+        if (ready && b != null) FilamentHost.sendCompose(b, text) else waiting.add(text)
+    }
+
     /** The address listening.json named when this page last went after it (`follow`): each one is gone after once. */
     @Volatile private var followed: String? = null
 
@@ -186,6 +197,10 @@ class FilamentView(private val project: Project, private var route: String, pare
             }
         }, b.cefBrowser)
         client.addLoadHandler(object : CefLoadHandlerAdapter() {
+            override fun onLoadStart(browser: CefBrowser?, frame: CefFrame?, transitionType: CefRequest.TransitionType?) {
+                if (frame?.isMain == true) ready = false
+            }
+
             override fun onLoadError(browser: CefBrowser?, frame: CefFrame?, errorCode: CefLoadHandler.ErrorCode?, errorText: String?, failedUrl: String?) {
                 if (frame?.isMain != true || errorCode == CefLoadHandler.ErrorCode.ERR_ABORTED) return
                 failed(errorText ?: errorCode.toString())
@@ -195,7 +210,11 @@ class FilamentView(private val project: Project, private var route: String, pare
                 val url = frame?.url ?: return
                 if (!frame.isMain || !ours(url) || runCatching { URI.create(url).path }.getOrNull() != "/ui/harness.html") return
                 frame.executeJavaScript(FilamentHost.bridgeScript(query), url, 0)
-                ApplicationManager.getApplication().invokeLater { FilamentHost.sendLook(b) }
+                ApplicationManager.getApplication().invokeLater {
+                    FilamentHost.sendLook(b)
+                    ready = true
+                    while (waiting.isNotEmpty()) FilamentHost.sendCompose(b, waiting.removeAt(0))
+                }
                 // The IDE's tools for the project's chats, once the page is signed in: its sign-in presses for them.
                 val r = server ?: return
                 ApplicationManager.getApplication().executeOnPooledThread { FilamentIdeTools.sync(project, r) }

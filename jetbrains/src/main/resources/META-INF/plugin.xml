@@ -29,5 +29,16 @@
                 icon="/icons/filament.svg">
             <add-to-group group-id="ToolsMenu" anchor="last"/>
         </action>
+        <!-- The editor's way into Filament: a selection, a problem, put in its message box (FilamentEditorActions). -->
+        <group id="Filament.EditorActions">
+            <separator/>
+            <action id="Filament.Ask" class="com.filamentdev.jetbrains.AskFilamentAction"
+                    text="Ask Filament" description="Put the selection, its file and lines in Filament's message box"
+                    icon="/icons/filament.svg"/>
+            <action id="Filament.Fix" class="com.filamentdev.jetbrains.FixWithFilamentAction"
+                    text="Fix with Filament" description="Put this line's errors and warnings, with the line, in Filament's message box"
+                    icon="/icons/filament.svg"/>
+            <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+        </group>
     </actions>
 </idea-plugin>

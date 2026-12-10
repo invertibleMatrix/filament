@@ -107,9 +107,15 @@ object FilamentHost {
      * The IDE's look sent to a page of Filament's (`look`), as its theme, its fonts or its editor's scheme change and as
      * a page loads — whose address may carry the look of when it was first opened: the page wears it at once.
      */
-    fun sendLook(browser: JBCefBrowserBase) {
+    fun sendLook(browser: JBCefBrowserBase) = tell(browser, JsonObject().apply { add("look", look()) })
+
+    /** Words for the page's message box, below what it holds, nothing sent (src/ui/harness/lib/host-profile.js `composedIn`). */
+    fun sendCompose(browser: JBCefBrowserBase, text: String) = tell(browser, JsonObject().apply { addProperty("compose", text) })
+
+    /** What the IDE tells the page: a `filamenthost` event on its window, `detail` as given. */
+    private fun tell(browser: JBCefBrowserBase, detail: JsonObject) {
         val b = browser.cefBrowser
-        b.executeJavaScript("window.dispatchEvent(new CustomEvent('filamenthost', { detail: { look: ${look()} } }));", b.url, 0)
+        b.executeJavaScript("window.dispatchEvent(new CustomEvent('filamenthost', { detail: $detail }));", b.url, 0)
     }
 
     /** A value as an address carries it: a space is `%20`, never `+`, which some readers keep as it is. */
