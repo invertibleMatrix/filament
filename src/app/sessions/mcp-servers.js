@@ -655,7 +655,8 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
     const layers = layersOf(p).filter((l) => !l.unread.length);
     const running = (/** @type {typeof layers} */ ls) => new Set(serversOn(mergeServers(ls)).map((s) => specKey(/** @type {any} */ (s))));
     const before = running(layers);
-    const after = running(layers.map((l) => (l.at === p.at ? { ...l, list: name === null ? [] : l.list.filter((e) => e?.name !== name) } : l)));    return [...after].some((k) => !before.has(k));
+    const after = running(layers.map((l) => (l.at === p.at ? { ...l, list: name === null ? [] : l.list.filter((e) => e?.name !== name) } : l)));
+    return [...after].some((k) => !before.has(k));
   }
 
   /**
