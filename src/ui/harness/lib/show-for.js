@@ -106,18 +106,19 @@ export function showFor(o, io = {}) {
     o.onPick(p ? `project:${p.id}` : "all", p);
   }
 
-  /** The places, read once; false where the read failed, which is said unless `quiet`. */
+  /**
+   * The places, read again at each ask, so a project or Space made while the page stands is in the menu; a read that
+   * fails keeps the places an earlier one read. False where none has been read, said unless `silent`.
+   */
   async function readPlaces(silent = false) {
-    if (read) return true;
     try {
       const [r, own] = await Promise.all([call("/memory/projects"), call("/spaces/own").catch(() => null)]);
       ({ spaces, projects } = placesFrom(r, own));
       read = true;
-      return true;
     } catch (e) {
-      if (!silent) o.onToast?.(String(/** @type {any} */ (e)?.message || e), "err");
-      return false;
+      if (!silent && !read) o.onToast?.(String(/** @type {any} */ (e)?.message || e), "err");
     }
+    return read;
   }
 
   async function pick() {

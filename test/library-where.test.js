@@ -320,4 +320,36 @@ describe("Show for", () => {
     await settle();
     assert.deepEqual(toasts, [["the projects could not be read", "err"]]);
   });
+
+  // (fails before: yes — the places were read once, at the page's start, so a project made while the page stood never
+  // reached the menu)
+  test("the menu reads the places again at each open: a project made since is in it, and a read that fails keeps the last", async () => {
+    /** @type {any[][]} */
+    const menus = [];
+    /** @type {[string, string | undefined][]} */
+    const toasts = [];
+    let projects = PROJECTS;
+    let fail = false;
+    const call = async (/** @type {string} */ path) => {
+      if (fail) throw new Error("the projects could not be read");
+      return path === "/memory/projects" ? projects : OWN;
+    };
+    const settle = async () => { for (let i = 0; i < 3; i++) await new Promise((r) => setImmediate(r)); };
+    const sf = showFor({ gets: "what's always on", onPick: () => {}, onToast: (m, k) => toasts.push([m, k]) }, { h: fakeH, api: call, menu: /** @type {any} */ ((/** @type {any[]} */ items) => menus.push(items)) });
+    sf.start(null);
+    await settle();
+    const names = () => menus.at(-1)?.filter((/** @type {any} */ x) => x.type === "radio").map((/** @type {any} */ x) => x.label);
+    const open = async () => {
+      buttonsOf(sf.el)[0].dispatch("click");
+      await settle();
+    };
+    projects = { projects: [...PROJECTS.projects, { id: "lu", name: "Lumen" }] };
+    await open();
+    assert.deepEqual(names(), ["All chats", "Work", "Personal", "Northwind Shop", "Harbor API", "C:/scratch", "Lumen"]);
+    fail = true;
+    await open();
+    assert.equal(menus.length, 2, "the menu opens on the places read before");
+    assert.deepEqual(names(), ["All chats", "Work", "Personal", "Northwind Shop", "Harbor API", "C:/scratch", "Lumen"]);
+    assert.deepEqual(toasts, [], "nothing said where the places read before stand");
+  });
 });
