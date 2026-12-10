@@ -1,6 +1,6 @@
 ---
 name: filament-machines
-description: Filament across the person's paired machines — the desk (one chat list, chats in place, Needs you, Ctrl+K), Run on and Bring back, agents, commands and models on another machine, what each machine lets the others do, and versions. Load it when the person asks to run a chat or an agent on another machine, see or answer another machine's chats, set what a machine may do here, or why a machine does not answer.
+description: Load it when the person asks to run a chat or agent on another machine, to answer its chats, what a machine may do here, or why one does not answer. It covers Filament across the person's paired machines: the desk (one chat list, chats in place, Needs you, Ctrl+K), Run on and Bring back, agents, commands and models on another machine, what each machine lets the others do, and versions.
 ---
 
 # Filament across your machines

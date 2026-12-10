@@ -70,6 +70,21 @@ test("each skill Filament ships: its folder's name, a description that says when
   }
 });
 
+// (fails before: yes — the bug hunt of 12-10: a skill's line in a chat is its description's first sentence, cut at 160
+// characters, and sixteen of the eighteen opened on a list of what they cover: the words that say when to load one
+// reached no agent, nor the 300 characters a description is kept to)
+test("every skill Filament ships opens on when to load it: its line in a chat says it whole, and no dash", () => {
+  for (const name of names) {
+    const { meta } = skillOf(name);
+    const description = String(meta.description);
+    const skill = /** @type {import("../src/app/agent/skills.js").Skill} */ ({ name, description, triggers: [], path: "", folder: "", body: "", chars: 0, plugin: "", kind: "skill" });
+    const [line] = skillLines([skill]);
+    assert.match(line, new RegExp(`^- ${name} — Load it (when|whenever) [^…]+[.!?]$`), `${name}'s line: ${line}`);
+    assert.ok(description.startsWith(line.slice(`- ${name} — `.length)), `${name}: the line is the description's opening sentence`);
+    assert.doesNotMatch(description, /[–—]/, `${name}'s description holds no dash`);
+  }
+});
+
 test("every `filament <command>` a skill names is a command, and its subcommand one the command takes", () => {
   const own = new Set(["start", "print-key", "where", "doctor", "help"]);
   /** @type {Map<string, string>} */

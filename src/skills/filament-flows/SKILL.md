@@ -1,6 +1,6 @@
 ---
 name: filament-flows
-description: Flows in Filament — the person's saved agents and orchestrators run in steps beside a chat (plan, build, check, hunt), drafted by the agent with /flow and the `flow` tool, started only by the person, beside the chat or in place, with gates, reviews, a worktree of its own and saved flows. Load it when the person asks about a flow, wants work run in steps by several agents or orchestrators, asks how to make, start, drive, stop or save one, or when you draft or drive one.
+description: Load it when the person asks about a flow or wants work run in steps by several agents or orchestrators, or when you draft or drive one. Flows in Filament are the person's saved agents and orchestrators run in steps beside a chat (plan, build, check, hunt), drafted by the agent with /flow and the `flow` tool, started only by the person, beside the chat or in place, with gates, reviews, a worktree of its own and saved flows; it says how to make, start, drive, stop or save one.
 ---
 
 # Flows

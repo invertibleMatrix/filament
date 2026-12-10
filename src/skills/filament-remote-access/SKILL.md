@@ -1,6 +1,6 @@
 ---
 name: filament-remote-access
-description: Reaching a Filament from another machine, a phone or a browser — pairing with a code or a link (`filament pair`, `filament connect`, `filament open`), the ways in (local network, Tailscale, an SSH tunnel) and their switches, the network certificate, devices with their scopes and expiry, signing one out, and the owner key with Programs on this computer. Load it when the person asks to reach Filament from elsewhere, pair or connect a machine, phone or browser, sign a device out, or why a machine or browser cannot get in.
+description: Load it when the person asks to reach Filament from elsewhere, to pair a machine, phone or browser, to sign a device out, or why one cannot get in. It covers reaching a Filament from another machine, a phone or a browser: pairing with a code or a link (`filament pair`, `filament connect`, `filament open`), the ways in (local network, Tailscale, an SSH tunnel) and their switches, the network certificate, devices with their scopes and expiry, signing one out, and the owner key with Programs on this computer.
 ---
 
 # Reaching Filament from elsewhere

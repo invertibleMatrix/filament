@@ -1,6 +1,6 @@
 ---
 name: filament-orchestrators
-description: Orchestrators in Filament, a chat or thread run as one that plans, hands work to worker sub-agents and checks what they bring - the two that ship (Orchestrator, Bug Hunter), picking one in the model picker's Orchestrators tab, its backing model and effort switched mid-chat or mid-turn, what its workers run on, read-only orchestrators and parallel workers, making or editing one step by step in Library › Agents, a thread or a flow box led by one, and what became of Teams. Load it when the person asks about orchestrators or teams, wants one made, changed, picked or left, asks what an orchestrator or its workers run on, or wants a thread or flow led by one.
+description: Load it when the person asks about orchestrators or teams, wants one made or changed, asks what its workers run on, or wants a thread or flow led by one. It covers orchestrators in Filament, a chat or thread run as one that plans, hands work to worker sub-agents and checks what they bring: the two that ship (Orchestrator, Bug Hunter), picking one in the model picker's Orchestrators tab, its backing model and effort switched mid-chat or mid-turn, what its workers run on, read-only orchestrators and parallel workers, making or editing one step by step in Library › Agents, a thread or a flow box led by one, and what became of Teams.
 ---
 
 # Orchestrators

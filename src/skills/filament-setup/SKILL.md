@@ -1,6 +1,6 @@
 ---
 name: filament-setup
-description: Set Filament up, or find what is missing, with its own command line and Settings — status, models, API keys, the coding agents' commands (the rest of them in filament-coding-agents), memory's model, settings by path, the desktop app, where things live, exit codes and troubleshooting. Load it when the person asks how to connect a key, why no model answers, which command does something, how to change a setting, or to check their setup.
+description: Load it when the person asks how to connect a key, why no model answers, which command does something, how to change a setting, or to check their setup. It sets Filament up, or finds what is missing, with its own command line and Settings: status, models, API keys, the coding agents' commands (the rest of them in filament-coding-agents), memory's model, settings by path, the desktop app, where things live, exit codes and troubleshooting.
 ---
 
 # Setting Filament up

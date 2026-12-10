@@ -1,6 +1,6 @@
 ---
 name: filament-memory
-description: Filament's long-term memory — what it keeps (the archive, claims by workspace, rules, procedures, open threads, the dossier and pages), how it briefs an agent, its tools and the rules for using them, the person's controls (on and off, per chat, per project, its model, Library › Memory, @mem), Settings › Memory row by row and the console's memory settings, backups and restoring one, importing chats from other agents, the engine, and what it costs. Load it when the person asks what Filament remembers, why it did or did not recall something, how to correct or forget a memory, how to back memory up or bring in old chats, or how to turn memory off.
+description: Load it when the person asks what Filament remembers, why it did or did not recall something, how to correct, forget or back up memory, or to turn memory off. It covers Filament's long-term memory: what it keeps (the archive, claims by workspace, rules, procedures, open threads, the dossier and pages), how it briefs an agent, its tools and the rules for using them, the person's controls (on and off, per chat, per project, its model, Library › Memory, @mem), Settings › Memory row by row and the console's memory settings, backups and restoring one, importing old chats from other agents, the engine, and what it costs.
 ---
 
 # Filament's long-term memory

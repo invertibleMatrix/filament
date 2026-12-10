@@ -1,6 +1,6 @@
 ---
 name: filament-servers
-description: Filament on a machine with no one at it — a Linux server or cloud VM, a Windows host, a Mac — installed with its one-line installer, kept running as a service (systemd, a scheduled task, launchd), reached and paired, set up over SSH from the desktop app, updated, rolled back and removed. Load it when the person asks to put Filament on a server, a VM or another computer, keep it running, update it, or why it does not start or answer.
+description: Load it when the person asks to put Filament on a server, a VM or another computer, keep it running, update it, or why it does not start or answer. It covers Filament on a machine with no one at it (a Linux server or cloud VM, a Windows host, a Mac): installed with its one-line installer, kept running as a service (systemd, a scheduled task, launchd), reached and paired, set up over SSH from the desktop app, updated, rolled back and removed.
 ---
 
 # Filament on a server, a Windows host or a Mac

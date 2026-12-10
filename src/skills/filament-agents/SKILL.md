@@ -1,6 +1,6 @@
 ---
 name: filament-agents
-description: Filament's agents beside the main one — builder and reviewer sub-agents, saved agents and their cards (made, edited, copied and put back step by step in Library › Agents), the Agents tab, worktrees and applying their changes, models and effort for them, the card that asks before a builder starts (Parallelize tasks), envelopes and letters, and the task graph with its checklist, checks, checkpoints and notes (orchestrators, flows and threads have skills of their own: filament-orchestrators, filament-flows, filament-threads). Load it when the person asks how to run agents side by side, wants a saved agent made, changed or run on other models, asks why a sub-agent did or did not do something, how to plan, or how letters work.
+description: Load it when the person asks to run agents side by side, to make or change a saved agent, to plan work as tasks, or why a sub-agent acted as it did. It covers Filament's agents beside the main one: builder and reviewer sub-agents, saved agents and their cards (made, edited, copied and put back step by step in Library › Agents), the Agents tab, worktrees and applying their changes, models and effort for them, the card that asks before a builder starts (Parallelize tasks), envelopes and letters, and the task graph with its checklist, checks, checkpoints and notes. Orchestrators, flows and threads have skills of their own: filament-orchestrators, filament-flows, filament-threads.
 ---
 
 # Agents beside the main one, and the plan

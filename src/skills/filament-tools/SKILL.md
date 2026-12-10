@@ -1,6 +1,6 @@
 ---
 name: filament-tools
-description: The hands Filament gives an agent — its loop's tools and what coding agents (Claude Code, Codex, Cursor, Antigravity, Grok Build, Copilot CLI, GLM Agent, Qoder) get over Filament's MCP server — the shell on each system, the environment a command sees, the folder fence, background commands, coming back later (come_back), files, images and PDFs, language servers, connectors (MCP) and plugins, skills, pictures the agent draws, artifacts, the agent's browser, and what the agent is told. Load it when the person asks what an agent can do in Filament, why a tool or variable is missing, how to add a connector, plugin or skill, or how pictures, artifacts or the browser work.
+description: Load it when the person asks what an agent can do in Filament, why a tool or variable is missing, or how to add a connector, plugin or skill. It covers the hands Filament gives an agent: its loop's tools and what coding agents (Claude Code, Codex, Cursor, Antigravity, Grok Build, Copilot CLI, GLM Agent, Qoder) get over Filament's MCP server, the shell on each system, the environment a command sees, the folder fence, background commands, coming back later (come_back), files, images and PDFs, language servers, connectors (MCP) and plugins, skills, pictures the agent draws, artifacts, the agent's browser, and what the agent is told.
 ---
 
 # The hands Filament gives an agent

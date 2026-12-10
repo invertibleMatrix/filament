@@ -219,7 +219,8 @@ describe("the skill store (S1-6)", () => {
     const rules = s.list().find((x) => x.name === "filament_regression");
     assert.ok(rules, "shipped");
     assert.deepEqual([rules.kind, rules.from, rules.there], ["shipped", "filament", true]);
-    assert.match(rules.description, /^How to change Filament, or hunt a regression in it/);
+    // (changed with the bug hunt of 12-10: every shipped skill's description opens on when to load it)
+    assert.match(rules.description, /^Load it when you change Filament in a way that matters, hunt a regression or a bug in it, or review a change to it\. How to change Filament/);
     const page = s.get("filament_regression");
     assert.match(page.text, /## In five lines\n\n1\. Read the code before you decide\./);
     assert.deepEqual(page.files.map((f) => f.path), ["references", "references/filament.md", "references/practices.md", "SKILL.md"]);

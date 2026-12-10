@@ -1,6 +1,6 @@
 ---
 name: filament-spaces
-description: A project's Space in Filament, and Spaces of the person's own — the board of tasks and lanes, What happened, apps and dashboards, drafts that only the person sends, Needs you and Home, routines (work an agent does at a time) and watchers (work woken by what happens), Reproduce it, app secrets and hooks, Space settings, connectors and accounts per project, Pull from…, upkeep, and the `space` tool an agent uses on them. Load it when the person asks about the board, an app or dashboard, a routine or watcher, a draft, Home, an app's token, a Space's model, or what an agent may do in a Space.
+description: Load it when the person asks about a Space's board, an app or dashboard, a routine or watcher, a draft, Home, or what an agent may do in a Space. It covers a project's Space in Filament, and Spaces of the person's own: the board of tasks and lanes, What happened, apps and dashboards, drafts that only the person sends, Needs you and Home, routines (work an agent does at a time) and watchers (work woken by what happens), Reproduce it, app secrets and tokens, hooks, Space settings and a Space's model, connectors and accounts per project, Pull from…, upkeep, and the `space` tool an agent uses on them.
 ---
 
 # Spaces, routines and watchers

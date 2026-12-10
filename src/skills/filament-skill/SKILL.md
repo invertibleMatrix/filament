@@ -1,6 +1,6 @@
 ---
 name: filament-skill
-description: Load it whenever something about Filament is unclear to you, the person asks how a part of it works, or something in Filament needs setting up or changing. It is the index of Filament's own skills, which say how every part of Filament works and how to drive it — setup and the command line, every Settings page, chats and permission modes, memory, sub-agents and the task graph, threads, orchestrators, flows, an agent's tools, Spaces and routines, other machines and the desk, servers, and the model proxy. Then load the skill it names for that part, also when the person asks why Filament behaves as it does. Never guess how Filament works.
+description: Load it whenever something about Filament is unclear to you, the person asks how a part of it works, or something in Filament needs setting up or changing. It is the index of Filament's own skills, which say how every part of Filament works and how to drive it: setup and the command line, every Settings page, chats and permission modes, memory, sub-agents and the task graph, threads, orchestrators, flows, an agent's tools, Spaces and routines, other machines and the desk, servers, and the model proxy. Then load the skill it names for that part, also when the person asks why Filament behaves as it does. Never guess how Filament works.
 ---
 
 # Filament's own skills

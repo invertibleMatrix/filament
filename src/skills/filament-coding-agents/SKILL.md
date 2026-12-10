@@ -1,6 +1,6 @@
 ---
 name: filament-coding-agents
-description: The coding agents Filament drives — Claude Code, Codex, Cursor (its CLI or its SDK), Grok Build, Qoder, Antigravity: installing and connecting each, signing in and its accounts, every plan at once (Library › Accounts & limits), Settings › Coding agents step by step, updates, model names and effort, a model or effort switched while its turn runs, Filament's tools in each, why an agent's turn failed, and an agent's own `acp` settings. Load it when the person asks to install, connect, sign in or update a coding agent, about an agent's accounts or plan, or why an agent's turn failed.
+description: Load it when the person asks to install, connect, sign in or update a coding agent, about an agent's accounts or plan, or why an agent's turn failed. It covers the coding agents Filament drives (Claude Code, Codex, Cursor with its CLI or its SDK, Grok Build, Qoder, Antigravity): installing and connecting each, signing in and its accounts, every plan at once (Library › Accounts & limits), Settings › Coding agents step by step, updates, model names and effort, a model or effort switched while its turn runs, Filament's tools in each, why an agent's turn failed, and an agent's own `acp` settings.
 ---
 
 # Coding agents in Filament

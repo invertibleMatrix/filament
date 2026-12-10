@@ -1,6 +1,6 @@
 ---
 name: filament-chats
-description: Filament's harness, its chat app — the left bar (Now, Pinned, Projects, the Library), starting a chat (the Start, Works in, worktrees, who runs it), the permission modes and their asks, the composer and every chat command, a running turn (steer, veto, stop, the queue, switching its model or effort), archiving, where a chat works (Changes, Outputs, the panes, moving to a worktree, rewind), and the context window and compaction. Load it when the person asks how to start, steer, stop, undo, archive or tidy a chat, why the agent asks or does not ask, what a command does, or how earlier turns are kept.
+description: Load it when the person asks how to start, steer, stop, undo or archive a chat, why the agent asks, what a command does, or how earlier turns are kept. It covers Filament's harness, its chat app: the left bar (Now, Pinned, Projects, the Library), starting a chat (the Start, Works in, worktrees, who runs it), the permission modes and their asks, the composer and every chat command, a running turn (steer, veto, stop, the queue, switching its model or effort), archiving and tidying, where a chat works (Changes, Outputs, the panes, moving to a worktree, rewind), and the context window and compaction.
 ---
 
 # Chats in Filament's harness

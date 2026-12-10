@@ -1,6 +1,6 @@
 ---
 name: filament-settings
-description: Every page of Filament's Settings (the gear at the left bar's foot), row by row — what each row does, the setting path behind it, where a change reaches (this browser, every new chat, a project, a Space, one chat, Filament itself), and how to change it from a chat (`/set`) or the command line (`filament set` for a chat, a project or the defaults, `filament settings set` for Filament's own). Load it when the person asks where a setting is, what a row in Settings does, how to change a default or one chat's setting, or why a setting did not take.
+description: Load it when the person asks where a setting is, what a row in Settings does, how to change a default or one chat's setting, or why a setting did not take. It covers every page of Filament's Settings (the gear at the left bar's foot), row by row: what each row does, the setting path behind it, where a change reaches (this browser, every new chat, a project, a Space, one chat, Filament itself), and how to change it from a chat (`/set`) or the command line (`filament set` for a chat, a project or the defaults, `filament settings set` for Filament's own).
 ---
 
 # Settings, page by page

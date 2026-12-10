@@ -1,6 +1,6 @@
 ---
 name: filament_regression
-description: How to change Filament, or hunt a regression in it — read before deciding, a plan with its reasons, a failing test before the fix, Filament's gates and quiet breakers (source pins, the prompt cache), a drive that never touches the person's own Filament, honest status. Load it for a change to Filament that matters, a regression or bug hunt, or a review.
+description: Load it when you change Filament in a way that matters, hunt a regression or a bug in it, or review a change to it. How to change Filament, or hunt a regression in it: read before deciding, a plan with its reasons, a failing test before the fix, Filament's gates and quiet breakers (source pins, the prompt cache), a drive that never touches the person's own Filament, honest status.
 triggers: regression, bug hunt, filament bug
 ---
 

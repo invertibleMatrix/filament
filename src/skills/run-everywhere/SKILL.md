@@ -1,6 +1,6 @@
 ---
 name: run-everywhere
-description: Run the same check on every machine paired for Filament's agents — the test suite, a build, a page's screenshot — in parallel, and answer with one table of what passed where. Load it when the person asks to run something on all their machines, on each OS, or "everywhere", or to find what fails only on one machine.
+description: Load it when the person asks to run something on all their machines, on each OS or "everywhere", or to find what fails only on one machine. It runs the same check on every machine paired for Filament's agents (the test suite, a build, a page's screenshot) in parallel, and answers with one table of what passed where.
 triggers: run everywhere, every machine, all machines, each machine
 ---
 

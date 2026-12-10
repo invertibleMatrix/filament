@@ -1,6 +1,6 @@
 ---
 name: filament-proxy
-description: Filament as a model proxy other tools connect to — Claude Code, Codex, an Anthropic or OpenAI SDK pointed at one local address and key; the model name as a remote control (effort, fast, an agent's mode, its session); adding a provider step by step and each model's row; routes, upstreams, backups and failover; what Filament does when a provider is busy, silent, out of allowance or refusing (retries, can't serve, slots, restarts); rules and translation between formats; the console; the endpoints and admin API; how tokens, speed and cost are counted; and the proxy's security. Load it when the person asks to connect a tool to Filament, route a model, add a provider, why a call failed or was not backed up, or what a request cost.
+description: Load it when the person asks to connect a tool to Filament, route a model, add a provider, why a call failed or was not backed up, or what a request cost. It covers Filament as a model proxy other tools connect to (Claude Code, Codex, an Anthropic or OpenAI SDK pointed at one local address and key): the model name as a remote control (effort, fast, an agent's mode, its session); adding a provider step by step and each model's row; routes, upstreams, backups and failover; what Filament does when a provider is busy, silent, out of allowance or refusing (retries, can't serve, slots, restarts); rules and translation between formats; the console; the endpoints and admin API; how tokens, speed and cost are counted; and the proxy's security.
 ---
 
 # Filament as a model proxy

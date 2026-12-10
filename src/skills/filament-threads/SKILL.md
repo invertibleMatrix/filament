@@ -1,6 +1,6 @@
 ---
 name: filament-threads
-description: Filament's threads — chats an agent starts with its `thread` tool, each linked to the chat that started it (its lead) — the tool's fields and limits, where a thread works (a branch of its own, a folder it names, another machine), what the person is asked first and what is refused, letters between a thread and its lead, how threads show on the page (the left bar, the header's chip, the Threads pane, archiving, Detach from its lead), and `filament threads` at a terminal. Load it when you would start a thread, when a start was refused, or when the person asks how threads work.
+description: Load it when you would start a thread, when a start was refused, or when the person asks how threads work. It covers Filament's threads, chats an agent starts with its `thread` tool, each linked to the chat that started it (its lead): the tool's fields and limits, where a thread works (a branch of its own, a folder it names, another machine), what the person is asked first and what is refused, letters between a thread and its lead, how threads show on the page (the left bar, the header's chip, the Threads pane, archiving, Detach from its lead), and `filament threads` at a terminal.
 ---
 
 # Threads
