@@ -10,6 +10,8 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { createMcpServers } from "../src/app/sessions/mcp-servers.js";
+import { mcpServerRoutes } from "../src/http/admin/mcp-servers.js";
+import { createRouter } from "../src/http/router.js";
 
 const SLACK = { name: "slack", url: "https://slack.example/mcp" };
 const FS = { name: "fs", command: "fs-server" };
@@ -84,6 +86,43 @@ describe("where a connector stands", () => {
     assert.deepEqual([fs["project:lone"].own, fs["project:lone"].set, fs["project:broken"].on, fs["project:broken"].from], [true, true, true, "all"], "its own; and from your defaults where its own list is not read");
     assert.deepEqual(servers.where("nope").at.all, { ...none, on: false, set: null, from: null });
     assert.throws(() => servers.where(""), { status: 400 });
+  });
+
+  // (fails before: yes — the list's Where buttons could say "On · not in Lumen" only by asking where each server stood,
+  // one read of every place per row)
+  test("every server at once, for the list's Where buttons: as `where` says each, every place read once", () => {
+    const { reads, servers } = world();
+    const all = servers.whereAll();
+    assert.deepEqual(all.places, servers.where("slack").places);
+    for (const k of Object.keys(reads)) delete reads[k];
+    const again = servers.whereAll();
+    assert.deepEqual(reads, { "projectLayers:open": 1 }, "each layer read once for every server");
+    assert.deepEqual(Object.keys(again.states).sort(), ["fs", "slack"], "every server some place's chats get: broken's x is in a list they cannot read");
+    for (const name of ["slack", "fs"]) {
+      const one = servers.where(name).at;
+      assert.deepEqual(again.states[name], Object.fromEntries(Object.entries(one).map(([p, s]) => [p, { on: s.on, set: s.set, from: s.from }])), `${name} as where says it`);
+    }
+  });
+
+  test("the list's read over the admin API: every server, and the places each plugin's own word turns on or off; one name as before", async () => {
+    const { servers } = world();
+    const sentry = [{ place: "project:api", label: "api", kind: "project", on: false, hooks: false }];
+    const a = { mcpServers: servers, pluginPlaces: { everywhere: () => ({ on: { "sentry@m": sentry }, chats: {} }) } };
+    const route = createRouter(mcpServerRoutes(a));
+    const get = async (/** @type {string} */ path) => {
+      const url = new URL(`http://x${path}`);
+      const m = /** @type {any} */ (route("GET", url.pathname));
+      let out = "";
+      const res = /** @type {any} */ ({ headersSent: false, setHeader() {}, writeHead() { this.headersSent = true; return this; }, write(/** @type {string} */ c) { out += c; }, end(/** @type {string} */ c = "") { out += c; }, on() {} });
+      await m.handler({ req: { headers: {}, method: "GET", socket: { remoteAddress: "127.0.0.1" }, on() {} }, res, url, path: url.pathname, method: "GET", params: m.params, json: async () => null }, a);
+      return JSON.parse(out);
+    };
+    const all = await get("/mcp-servers/where");
+    assert.deepEqual(Object.keys(all.states).sort(), ["fs", "slack"]);
+    assert.deepEqual(all.plugins, { "sentry@m": sentry });
+    const one = await get("/mcp-servers/where?name=slack");
+    assert.equal(one.name, "slack");
+    assert.equal("plugins" in one, false);
   });
 
   test("Reset takes back a place's switch alone: its note stays, a switch alone goes, nothing written where there is none; a server of its own refused in words", () => {

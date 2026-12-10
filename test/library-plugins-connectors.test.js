@@ -145,9 +145,10 @@ describe("the page", () => {
       assert.equal(allOf(lib, "lib-title")[0].textContent, "Plugins & Connectors");
       assert.deepEqual(v.tabs(), ["*Connectors0", "Plugins0", "Get plugins"], "each list's count once read: none yet here");
       assert.deepEqual(v.shown(), ["connectors"]);
-      // Library › Connectors' own control and list; its Add and Import are the page's, by the title, not under the rows.
+      // Library › Connectors' Show for and list; its Add and Import are the page's, by the title, not under the rows.
+      // (changed with the owner's of 12-10: Library redesign — Show for in place of Applies to)
       const pane = allOf(lib, "plg-connectors")[0];
-      assert.equal(allOf(pane, "set-scope").length, 1);
+      assert.deepEqual(allOf(pane, "lib-lens-btn").map((b) => b.textContent), ["All chats"]);
       assert.deepEqual(v.acts(), ["Import from other apps…", "Add connector"]);
       assert.ok(!pane.textContent.includes("Import from other apps…"), pane.textContent);
       assert.ok(v.read.includes("/api/mcp-servers?scope=all"), v.read.join("\n"));
@@ -156,14 +157,15 @@ describe("the page", () => {
     } finally { v.close(); }
   });
 
+  // (changed with the owner's of 12-10: Library redesign — Show for names the place shown)
   test("a Space's or a project's door — its place held, then Settings › MCP servers' address — lands on Connectors on that place, Add for it alone", async () => {
     const hash = routeFor("library", { page: /** @type {any} */ (libraryOf("mcp-servers")).page });
     const v = await libraryAt(hash, (search) => search.holdJump({ section: "mcp-servers", start: "project:w1" }));
     try {
       assert.equal(v.lib().getAttribute("data-page"), "plugins");
       assert.ok(v.read.includes("/api/mcp-servers?scope=project%3Aw1"), v.read.join("\n"));
-      const picked = allOf(allOf(v.lib(), "plg-connectors")[0], "set-seg-btn").filter((b) => b.classList.contains("on")).map((b) => b.textContent);
-      assert.deepEqual(picked, ["northwind ▾"]);
+      const picked = allOf(allOf(v.lib(), "plg-connectors")[0], "lib-lens-btn").map((b) => b.textContent);
+      assert.deepEqual(picked, ["northwind"]);
       assert.deepEqual(v.shown(), ["connectors"]);
       assert.deepEqual(v.acts(), ["Import from other apps…", "Add for northwind only"]);
     } finally { v.close(); }

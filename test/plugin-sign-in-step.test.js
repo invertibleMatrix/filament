@@ -88,25 +88,36 @@ describe("Library › Plugins & Connectors opened on a plugin's setup", () => {
   const mount = async (cb) => {
     /** @type {any[]} */
     const picks = [];
+    /** @type {any[][]} */
+    const menus = [];
     const api = async (/** @type {string} */ path) =>
       path === "/memory/projects" ? { projects: [{ id: "w1", name: "northwind-folder" }] }
         : path === "/spaces/own" ? { spaces: [{ project: "w1", name: "Northwind", shows: [] }] }
           : { scope: path.includes("project%3Aw1") ? "project:w1" : "all", at: path.includes("project%3Aw1") ? "project" : "global", label: "x", projectId: null, held: false, unread: [], servers: [] };
     const body = /** @type {any} */ (fakeH("div", {}));
-    renderMcpServers(body, cb, /** @type {any} */ ({ h: fakeH, api, menu: () => {}, list: { h: fakeH, drawIn: fakeDrawIn, api, pick: (/** @type {any} */ p) => picks.push(p) } }));
+    renderMcpServers(body, cb, /** @type {any} */ ({ h: fakeH, api, menu: (/** @type {any[]} */ items) => menus.push(items), list: { h: fakeH, drawIn: fakeDrawIn, api, pick: (/** @type {any} */ p) => picks.push(p) } }));
     await flush();
-    return { body, picks };
+    return { body, picks, menus };
   };
 
+  // (changed with the owner's of 12-10: Library redesign — the place is picked from Show for's menu)
   test("on the Space it was turned on for, its setup opens once, as a row's Finish setup… does; going to All chats and back opens nothing more", async () => {
-    const { body, picks } = await mount({ start: "project:w1", finish: { plugin: "linear@claude-plugins-official", title: "Linear" } });
+    const { body, picks, menus } = await mount({ start: "project:w1", finish: { plugin: "linear@claude-plugins-official", title: "Linear" } });
     assert.equal(picks.length, 1);
     assert.deepEqual([picks[0].scope, picks[0].finish, picks[0].finishTitle], ["project:w1", "linear@claude-plugins-official", "Linear"]);
-    const press = (/** @type {string} */ words) => buttonsOf(body).find((b) => textOf(b) === words)?.dispatch("click");
-    press("All chats");
-    await flush();
-    press("Northwind");
-    await flush();
+    /** Show for's menu, and the place of these words picked from it. @param {string} words */
+    const show = async (words) => {
+      body.querySelector("lib-lens-btn").dispatch("click");
+      await flush();
+      const item = /** @type {any[]} */ (menus.at(-1)).find((i) => i.label === words);
+      assert.ok(item, `${words} in Show for's menu`);
+      item.onClick();
+      await flush();
+    };
+    await show("All chats");
+    assert.equal(body.querySelector("mcps").attrs["data-scope"], "all");
+    await show("Northwind");
+    assert.equal(body.querySelector("mcps").attrs["data-scope"], "project:w1");
     assert.equal(picks.length, 1, "once");
   });
 

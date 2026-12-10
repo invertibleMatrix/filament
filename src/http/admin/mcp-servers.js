@@ -52,7 +52,7 @@ p+p{margin-top:12px}
  * @returns {import("../router.js").RouteRow[]}
  */
 export function mcpServerRoutes(a) {
-  const { mcpServers, mcpSignIns = null, sessionWriters = null, machine = null } = a;
+  const { mcpServers, mcpSignIns = null, sessionWriters = null, machine = null, pluginPlaces = null } = a;
   /**
    * One row's work answered: its result masked, or its refusal with its status and words.
    * @param {any} r @param {() => any} fn
@@ -125,8 +125,11 @@ export function mcpServerRoutes(a) {
     })],
     // Import from other apps (HS-6, HS-D75): what the apps' files hold, masked; the picks, written from the files.
     ["GET", "/mcp-servers/import", (r) => answer(r, () => mcpServers.scan(r.url.searchParams.get("scope") || "all"))],
-    // Where a server of yours stands at every place, for the Where popover (`?name=`): a plugin's follows its plugin.
-    ["GET", "/mcp-servers/where", (r) => answer(r, () => mcpServers.where(r.url.searchParams.get("name")))],
+    // Where a server of yours stands at every place, for the Where popover (`?name=`), or every server of yours at once
+    // for the list's Where buttons, with the places each plugin's own word turns on or off (app/plugin-places.js
+    // `everywhere`): a plugin's server follows its plugin.
+    ["GET", "/mcp-servers/where", (r) =>
+      answer(r, () => (r.url.searchParams.has("name") ? mcpServers.where(r.url.searchParams.get("name")) : { ...mcpServers.whereAll(), plugins: pluginPlaces?.everywhere().on || {} }))],
     ["POST", "/mcp-servers/import", async (r) => {
       const b = await r.json();
       const scope = String(b?.scope || "all");

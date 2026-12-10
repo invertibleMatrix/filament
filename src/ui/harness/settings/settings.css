@@ -898,7 +898,7 @@
 .mcps-rows { display: flex; flex-direction: column; border: 1px solid var(--aq-hairline); border-radius: 12px; background: var(--aq-card); overflow: hidden; }
 .mcps-row { display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 10px 14px; }
 .mcps-row + .mcps-row { border-top: 1px solid var(--aq-hairline); }
-.mcps-row.is-off .mcps-label, .mcps-row.is-off .mcps-sub { opacity: 0.55; }
+.mcps-row.is-off .mcps-text { opacity: 0.55; }
 .mcps-dot { flex: none; align-self: flex-start; width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; background: var(--color-sys-gray); }
 .mcps-dot.is-ok { background: var(--color-sys-green); }
 .mcps-dot.is-bad { background: var(--color-sys-red); }
@@ -907,25 +907,58 @@
 .mcps-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .mcps-label { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
 .mcps-name { font-size: var(--text-ui-base); font-weight: 600; color: var(--aq-label); }
-.mcps-src, .mcps-load {
-  display: inline-flex; align-items: center; height: 18px; padding: 0 7px; border-radius: 999px; white-space: nowrap;
+/* A connector's row (Product's redesign of 12-10): its letter tile, its name and chips, one status line led by its state
+   in bold with a dot of its tone, what it is with its icon, the note its agents are told. A switch left for a server
+   removed beneath stands apart, dashed, with Clear. */
+.mcps-rows > .mcps-row { min-height: 58px; padding: 11px 14px; }
+.mcps-letter {
+  display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 9px; background: var(--aq-control);
+  font-size: var(--text-ui-sm); font-weight: 700; letter-spacing: -0.01em; color: var(--aq-label-2);
+}
+.mcps-letter svg { width: 17px; height: 17px; }
+.mcps-chip {
+  display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px; white-space: nowrap;
   font-size: var(--text-ui-xs); font-weight: 500; color: var(--aq-label-2); background: var(--aq-control);
 }
-.mcps-src.is-here, .mcps-load.is-here { color: var(--aq-accent); background: color-mix(in oklab, var(--aq-accent) 14%, transparent); }
+.mcps-chip.is-here { color: var(--color-sys-blue-text); background: color-mix(in srgb, var(--color-sys-blue) 14%, transparent); }
+.mcps-st { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 4px; font-size: var(--text-ui-sm); line-height: 1.45; color: var(--aq-label-2); overflow-wrap: anywhere; }
+.mcps-st::before { content: ""; flex: none; align-self: center; width: 8px; height: 8px; margin-right: 3px; border-radius: 50%; background: var(--aq-label-3); }
+.mcps-st b { font-weight: 600; }
+.mcps-st.is-ok::before { background: var(--color-sys-green); }
+.mcps-st.is-ok b { color: var(--color-sys-green-text); }
+.mcps-st.is-bad { color: var(--color-sys-red-text); }
+.mcps-st.is-bad::before { background: var(--color-sys-red); }
+.mcps-st.is-warn { color: var(--color-sys-orange-text); }
+.mcps-st.is-warn::before { background: var(--color-sys-orange); }
+.mcps-st.is-idle::before { background: none; border: 1.5px solid var(--aq-label-3); }
+.mcps-st.is-wait b { color: var(--color-sys-blue-text); }
+.mcps-st.is-wait::before { background: var(--color-sys-blue); animation: glass-pulse 1.6s steps(6) infinite; }
+[data-motion="reduced"] .mcps-st.is-wait::before { animation: none; }
+.mcps-link { padding: 0; border: 0; background: none; font: inherit; font-weight: 550; color: var(--color-sys-blue-text); cursor: pointer; }
+.mcps-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.mcps-meta { display: flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; font-size: var(--text-ui-xs); line-height: 1.45; white-space: nowrap; text-overflow: ellipsis; color: var(--aq-label-3); }
+.mcps-meta.is-note { white-space: normal; color: var(--aq-label-2); }
+.mcps-meta.is-bad { white-space: normal; color: var(--color-sys-red-text); }
+.mcps-meta-ic { display: inline-flex; flex: none; }
+.mcps-meta-ic svg { width: 12px; height: 12px; }
+.mcps-row.is-orphan { border: 1px dashed var(--aq-hairline-strong); border-radius: 12px; }
+.mcps-row.is-orphan .mcps-text { opacity: 0.7; }
 .mcps-sub { font-size: var(--text-ui-sm); line-height: 1.4; color: var(--aq-label-2); overflow-wrap: anywhere; }
 .mcps-sub.is-bad { color: var(--color-sys-red-text); }
 .mcps-mono { font-family: var(--mono); font-size: var(--text-ui-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mcps-ctl { display: flex; flex: none; align-items: center; gap: 6px; }
-.mcps-more, .mcps-back, .mcps-x {
+.mcps-more, .mcps-x {
   display: inline-grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%;
   background: none; color: var(--aq-label-2); cursor: pointer;
 }
-.mcps-more:hover, .mcps-back:hover, .mcps-x:hover { background: var(--aq-control-hover); color: var(--aq-label); }
-.mcps-more svg, .mcps-back svg, .mcps-x svg { width: 14px; height: 14px; }
+.mcps-more:hover, .mcps-x:hover { background: var(--aq-control-hover); color: var(--aq-label); }
+.mcps-more svg, .mcps-x svg { width: 14px; height: 14px; }
 .mcps-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .mcps-foot, .mcps-quiet, .mcps-empty { margin: 0; font-size: var(--text-ui-sm); line-height: 1.5; color: var(--aq-label-2); max-width: 640px; }
 .mcps-empty { padding: 16px; border: 1px dashed var(--aq-hairline); border-radius: 12px; }
 .mcps-failed, .mcps-unread { margin: 0; font-size: var(--text-ui-sm); line-height: 1.45; color: var(--color-sys-red-text); }
+.mcps-unread { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 10px 14px; border-radius: 10px; background: color-mix(in srgb, var(--color-sys-red) 10%, transparent); }
+.mcps-unread > p { flex: 1 1 320px; margin: 0; }
 .mcps-sub.is-warn { color: var(--color-sys-orange-text); }
 /* The address a hand-made client comes back to (HS-D86): shown whole and selectable, to copy into the server's site. */
 .mcps-back-at { white-space: normal; overflow-wrap: anywhere; user-select: all; padding: 6px 8px; border-radius: 6px; background: var(--aq-control); }
@@ -974,6 +1007,32 @@
 .cpick-hand:hover { text-decoration: underline; }
 .cpick-lead { margin: 0; font-size: var(--text-ui-base); line-height: 1.5; color: var(--aq-label); }
 .cpick-status:empty { display: none; }
+/* The first visit (lib/connector-pick.js `connectorWelcome`, Product's redesign of 12-10): Connect your first service with
+   the suggested services in a grid, Browse all, then the two other ways in side by side. */
+.cwel { display: flex; flex-direction: column; gap: 12px; }
+.cwel-card { padding: 14px 16px; border: 1px solid var(--aq-hairline); border-radius: 12px; background: var(--aq-card); }
+.cwel-first { padding: 22px 22px 20px; }
+.cwel-head, .cwel-way { display: flex; align-items: center; gap: 14px; }
+.cwel-way { gap: 12px; }
+.cwel-text { flex: 1; min-width: 0; }
+.cwel-text > b { display: block; font-size: var(--text-ui-base); font-weight: 650; color: var(--aq-label); }
+.cwel-first .cwel-text > b { font-size: var(--text-ui-lg); }
+.cwel-text > p { margin: 2px 0 0; font-size: var(--text-ui-sm); line-height: 1.45; color: var(--aq-label-2); }
+.cwel-tile { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 9px; background: var(--aq-control); color: var(--aq-label-2); }
+.cwel-tile svg { width: 17px; height: 17px; }
+.cwel-tile.is-lg { width: 44px; height: 44px; border-radius: 11px; }
+.cwel-tile.is-lg svg { width: 22px; height: 22px; }
+.cwel-tile.is-accent { background: color-mix(in oklab, var(--aq-accent) 16%, transparent); color: var(--aq-accent); }
+.cwel-label { padding: 18px 0 8px; font-size: var(--text-ui-xs); font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; color: var(--aq-label-3); }
+.cwel-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+.cwel-svc { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 12px; border: 1px solid var(--aq-hairline); border-radius: 12px; background: var(--aq-card); }
+.cwel-svc-main { flex: 1; min-width: 0; }
+.cwel-svc-main > b { display: block; font-size: var(--text-ui-sm); font-weight: 600; color: var(--aq-label); }
+.cwel-svc-main > span { display: block; overflow: hidden; font-size: var(--text-ui-xs); white-space: nowrap; text-overflow: ellipsis; color: var(--aq-label-2); }
+.cwel-none { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.cwel-browse { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 14px; }
+.cwel-quiet { font-size: var(--text-ui-xs); color: var(--aq-label-3); }
+.cwel-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
 
 /* The sheet's glyph: the app-icon tile (aqua.css) in the MCP servers' hue, the one their nav item wears. */
 .mcps-tile { --tile: var(--color-sys-teal); width: 30px; height: 30px; border-radius: 8px; }

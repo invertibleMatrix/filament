@@ -698,32 +698,8 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
   function where(name) {
     const key = String(name ?? "");
     if (!key) throw refusal(400, "say the server's name: ?name=<name>");
-    const rows = everyPlace({ memory, config, ownName }, { open: true });
-    /** @type {Record<string, { on: boolean, set: boolean | null, from: string | null, own: boolean, switchedHere: boolean, pickedHere: boolean, loadHere: boolean, noteHere: boolean, unread?: true }>} */
-    const at = {};
-    for (const r of rows) {
-      const layers = r.chain.map((l) => {
-        const list = listIn(l.settings);
-        return { at: l.at, place: l.place, list, unread: validateLayer({ [MCP_KNOB]: list }, { at: l.at === "space" ? "project" : l.at }).errors };
-      });
-      const mine = /** @type {(typeof layers)[number]} */ (layers.at(-1));
-      const s = mergeServers(layers.filter((l) => !l.unread.length)).find((x) => x.name === key) || null;
-      const real = s && !s.orphan ? s : null;
-      const own = !!real && real.from === mine.at;
-      const switchedHere = !!s && !own && s.switchedAt === mine.at;
-      const beneath = real && !own && !switchedHere ? layers.find((l) => l.at === (real.switchedAt ?? real.from))?.place ?? null : null;
-      at[r.place.place] = {
-        on: !!real && real.on,
-        set: own || switchedHere ? /** @type {NonNullable<typeof s>} */ (s).on : null,
-        from: beneath,
-        own,
-        switchedHere,
-        pickedHere: s?.pickedAt === mine.at,
-        loadHere: s?.loadAt === mine.at,
-        noteHere: s?.noteAt === mine.at,
-        ...(mine.unread.length ? { unread: /** @type {const} */ (true) } : {}),
-      };
-    }
+    const read = placesRead();
+    const at = Object.fromEntries(read.map((r) => [r.place.place, standing(r, key)]));
     const chats = { on: 0, off: 0 };
     for (const c of memory?.archive?.chainLayers?.({ has: "mcp" }) || [])
       for (const e of listIn(c.settings))
@@ -731,7 +707,65 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
           if (typeof e.enabled === "boolean") chats[e.enabled ? "on" : "off"]++;
           else if (!isPick(e)) chats.on++;
         }
-    return { name: key, places: rows.map((r) => r.place), at, chats };
+    return { name: key, places: read.map((r) => r.place), at, chats };
+  }
+
+  /**
+   * Every place read once for `where` and `whereAll`: its layers, each with what the resolver refuses in it, and the
+   * servers its chats get from those it reads.
+   */
+  function placesRead() {
+    return everyPlace({ memory, config, ownName }, { open: true }).map((r) => {
+      const layers = r.chain.map((l) => {
+        const list = listIn(l.settings);
+        return { at: l.at, place: l.place, list, unread: validateLayer({ [MCP_KNOB]: list }, { at: l.at === "space" ? "project" : l.at }).errors };
+      });
+      return { place: r.place, layers, merged: mergeServers(layers.filter((l) => !l.unread.length)) };
+    });
+  }
+
+  /**
+   * Where one server stands at one place read (`where`'s answer at it).
+   * @param {ReturnType<typeof placesRead>[number]} r @param {string} key
+   */
+  function standing(r, key) {
+    const mine = /** @type {(typeof r.layers)[number]} */ (r.layers.at(-1));
+    const s = r.merged.find((x) => x.name === key) || null;
+    const real = s && !s.orphan ? s : null;
+    const own = !!real && real.from === mine.at;
+    const switchedHere = !!s && !own && s.switchedAt === mine.at;
+    const beneath = real && !own && !switchedHere ? r.layers.find((l) => l.at === (real.switchedAt ?? real.from))?.place ?? null : null;
+    return {
+      on: !!real && real.on,
+      set: own || switchedHere ? /** @type {NonNullable<typeof s>} */ (s).on : null,
+      from: beneath,
+      own,
+      switchedHere,
+      pickedHere: s?.pickedAt === mine.at,
+      loadHere: s?.loadAt === mine.at,
+      noteHere: s?.noteAt === mine.at,
+      ...(mine.unread.length ? { unread: /** @type {const} */ (true) } : {}),
+    };
+  }
+
+  /**
+   * Where every server of yours stands at every place, each place read once (the Library list's Where buttons, which
+   * say the places whose own word differs: "On · not in Lumen"): by name, at each place, `on`, `set` and `from` as
+   * `where` says them. A plugin's server follows its plugin, not these lists.
+   */
+  function whereAll() {
+    const read = placesRead();
+    const names = new Set(read.flatMap((r) => r.merged.filter((s) => !s.orphan).map((s) => s.name)));
+    /** @type {Record<string, Record<string, { on: boolean, set: boolean | null, from: string | null }>>} */
+    const states = {};
+    for (const name of names) {
+      states[name] = {};
+      for (const r of read) {
+        const { on, set, from } = standing(r, name);
+        states[name][r.place.place] = { on, set, from };
+      }
+    }
+    return { places: read.map((r) => r.place), states };
   }
 
   /**
@@ -936,5 +970,5 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
     return storedOf(p || placeOf("all")).filter((l) => !l.unread.length).map(({ at, list }) => ({ at, list }));
   }
 
-  return { list, put, remove, reset, tidy, where, startsWithout, test, look, placeOf, scan, bring, signIn, signOut, serverFor, layersAt };
+  return { list, put, remove, reset, tidy, where, whereAll, startsWithout, test, look, placeOf, scan, bring, signIn, signOut, serverFor, layersAt };
 }

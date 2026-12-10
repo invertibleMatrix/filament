@@ -1,50 +1,103 @@
 // @ts-check
 // Library › Connectors (HarnessV4_Settings_Plan HS-1; Settings › MCP servers until the owner's word of 10-26), the
-// connectors part of Library › Plugins & Connectors since the owner's of 11-09 (library/plugins.js): tools
-// from other programs, for every engine a chat runs on — your MCP servers, and the ones your plugins bring where they
-// are on. One control at the top says where a change applies (HS-D6, lib/applies-to.js) — all chats, a Space of yours
-// (its chats and the projects it shows get yours and its own), or one project, whose chats get yours and its own — and
-// the list under it is that place's (lib/mcp-list.js), the same part a chat's
-// own settings show, here with Import from other apps beside Add (HS-6). Built with an injected `h`, `api`, menu and
-// the list's own parts, so it runs on the fake DOM.
+// Connectors tab of Library › Plugins & Connectors since the owner's of 11-09 (library/plugins.js): tools from other
+// programs, for every engine a chat runs on — your MCP servers, and the ones your plugins bring where they are on. Show
+// for (lib/show-for.js, Product's redesign of 12-10) picks the place the list shows — All chats, a Space of yours or a
+// project —, a view: each row's Where button says where it is on and switches it at any place. Beside it the count
+// line ("6 connectors · 1 needs you · 2 not working", or how many are on at the place shown); under it, for a place,
+// the strip says what it changed of what it gets, with Undo <place>'s changes…. The list is that place's
+// (lib/mcp-list.js), the same part a chat's own settings show, here with Add and Import on the page's title row and the
+// first visit's block where you have none. Built with an injected `h`, `api`, menu and the list's own parts, so it
+// runs on the fake DOM.
 import { h } from "../../lib/dom.js";
-import { createMcpList } from "../lib/mcp-list.js";
-import { appliesTo } from "../lib/applies-to.js";
+import { countWords, createMcpList } from "../lib/mcp-list.js";
+import { showFor } from "../lib/show-for.js";
+
+/** "a", "a and b", "a, b and c". @param {readonly string[]} xs */
+const joined = (xs) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
+
+/**
+ * What the place shown changed of what it gets, in the strip's quiet words (Product's redesign of 12-10): "2 connectors
+ * added for it and 1 switched off.", or that it changed nothing yet.
+ * @param {any[]} rows @param {string} at  the place's layer
+ */
+export function changesWords(rows, at) {
+  const theirs = rows.filter((r) => !r.own && !r.orphan);
+  const added = rows.filter((r) => r.own && !r.orphan).length;
+  const off = theirs.filter((r) => r.switchedHere && !r.on).length;
+  const on = theirs.filter((r) => r.switchedHere && r.on).length;
+  const picked = theirs.filter((r) => !r.switchedHere && (r.pickedHere || r.loadHere || r.noteAt === at)).length;
+  const left = rows.filter((r) => r.orphan).length;
+  const parts = [
+    added ? `${added} connector${added === 1 ? "" : "s"} added for it` : "",
+    off ? `${off} switched off` : "",
+    on ? `${on} switched on` : "",
+    picked ? `${picked} with settings of its own` : "",
+    left ? `${left} switch${left === 1 ? "" : "es"} left from a connector removed beneath` : "",
+  ].filter(Boolean);
+  return parts.length ? `${joined(parts)}.` : "Nothing changed for it yet.";
+}
 
 /**
  * @param {HTMLElement} body
  * @param {{ onToast?: (msg: string, kind?: string) => void, start?: string | null, finish?: { plugin: string, title: string } | null,
- *   openPlugin?: (id: string) => void, onRows?: (rows: any[]) => void, addAbove?: boolean, onList?: () => void }} [cb]
+ *   openPlugin?: (id: string) => void, onRows?: (rows: any[]) => void, onList?: () => void }} [cb]
  *   `start`: "project:<id>" opens the page on that project (a Space's Connectors and Project settings), else on All
  *   chats; `finish`: a plugin just installed or turned on there, whose setup — a sign-in, a test — opens over its list;
- *   `openPlugin`, `onRows`, `addAbove`: the list's (lib/mcp-list.js) — a plugin's sheet from its server's row, the rows
- *   as drawn, Add and Import left to the page; `onList`: another place's list is drawn (the page's Add says its place)
+ *   `openPlugin`, `onRows`: the list's (lib/mcp-list.js) — a plugin's sheet from its server's row, the rows as drawn;
+ *   `onList`: another place's list is drawn (the page's Add says its place)
  * @param {{ h?: typeof h, api?: (path: string, o?: any) => Promise<any>, menu?: any, list?: Parameters<typeof createMcpList>[1] }} [io]
  * @returns {{ refresh: () => void, list: () => ReturnType<typeof createMcpList> | null }}  `refresh`: the list of the
- *   place picked, read again (a plugin turned on or off beside it); `list`: that list, its Add and Import
+ *   place shown, read again (a plugin turned on or off beside it); `list`: that list, its Add and Import
  */
 export function renderMcpServers(body, cb = {}, io = {}) {
   const m = io.h || h;
   const host = m("div", { class: "mcps-host" });
+  const count = m("span", { class: "lib-count" });
   /** The setup to open, once, on the list of the place it was turned on for. */
   let finish = cb.finish || null;
-  /** The list of the place picked now. @type {ReturnType<typeof createMcpList> | null} */
+  /** The list of the place shown now. @type {ReturnType<typeof createMcpList> | null} */
   let list = null;
-  const control = appliesTo({
+  const lens = showFor({
+    gets: "your connectors",
     onToast: cb.onToast,
     onPick: (scope, place) => {
-      const onAll = scope === "all";
-      // A Space of yours passes these to the projects it shows (the owner's word of 10-26).
-      const shows = place?.shows ? ` and in the ${place.shows === 1 ? "project" : `${place.shows} projects`} it shows` : "";
-      control.say(onAll ? "Your connectors: every chat has them, unless its project or the chat itself switches one off." : place?.space ? `Chats in this Space${shows} get yours and these.` : "Chats in this project get yours and these.");
       const mine = finish && scope === (cb.start || "all") ? finish : null;
       if (mine) finish = null;
-      list = createMcpList({ scope, at: onAll ? "global" : "project", onToast: cb.onToast, imports: true, pluginsPage: true, ...(cb.addAbove ? { addAbove: true } : {}), ...(mine ? { finish: mine } : {}), ...(cb.openPlugin ? { openPlugin: cb.openPlugin } : {}), ...(cb.onRows ? { onRows: cb.onRows } : {}) }, io.list);
-      host.replaceChildren(list.el);
+      count.replaceChildren();
+      const made = createMcpList({
+        scope, at: scope === "all" ? "global" : "project", onToast: cb.onToast, imports: true, pluginsPage: true, addAbove: true, whereButtons: true, welcome: true,
+        ...(mine ? { finish: mine } : {}), ...(cb.openPlugin ? { openPlugin: cb.openPlugin } : {}),
+        onRows: (rows) => {
+          if (list !== made) return;
+          paintCount(rows, place?.name || null);
+          if (place) paintStrip(rows, place.name);
+          cb.onRows?.(rows);
+        },
+      }, io.list);
+      list = made;
+      host.replaceChildren(made.el);
       cb.onList?.();
     },
   }, io);
-  body.replaceChildren(control.el, host);
-  control.start(/^project:/.test(String(cb.start || "")) ? String(cb.start).slice("project:".length) : null);
+
+  /** The count line beside Show for. @param {any[]} rows @param {string | null} place */
+  function paintCount(rows, place) {
+    const parts = countWords(rows, place, Date.now());
+    count.replaceChildren(...parts.flatMap((p, i) => [...(i ? [" · "] : []), p.cls ? m("span", { class: `is-${p.cls}` }, p.text) : p.text]));
+  }
+  /**
+   * The strip's words for the place shown, and Undo <place>'s changes… where it holds a word of its own: its servers
+   * and every switch it set, taken away after asking (the list's `reset`).
+   * @param {any[]} rows @param {string} place
+   */
+  function paintStrip(rows, place) {
+    const held = !!list?.data()?.held;
+    const possessive = /s$/.test(place) ? `${place}'` : `${place}'s`;
+    lens.say(changesWords(rows, "project"), held ? [m("button", { class: "lib-strip-back", type: "button", onclick: () => void list?.reset() }, `Undo ${possessive} changes…`)] : []);
+  }
+
+  body.replaceChildren(m("div", { class: "lib-toolbar" }, lens.el, m("span", { class: "lib-gap" }), count), lens.strip, host);
+  lens.start(/^project:/.test(String(cb.start || "")) ? String(cb.start).slice("project:".length) : null);
   return { refresh: () => void list?.refresh(), list: () => list };
 }

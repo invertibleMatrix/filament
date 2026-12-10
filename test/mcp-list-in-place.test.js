@@ -71,7 +71,9 @@ test("drawn again at a refresh, each row, its switch, its ⋯ and Add connector 
     await v.list.refresh();
     assert.equal(v.el.querySelector('[data-name="linear"]'), row);
     assert.equal(row.classList.contains("is-off"), true, "off, on the row that stood");
-    assert.equal(row.querySelector(".mcps-dot").classList.contains("is-ok"), true, "tested, on the row that stood");
+    // (changed with the owner's of 12-10: Library redesign — the row's dot is its one status line's, which says it is off)
+    const line = row.querySelector(".mcps-st");
+    assert.deepEqual([line.classList.contains("is-idle"), /^Off for All chats/.test(line.textContent)], [true, true], "off, on the line of the row that stood");
     assert.equal(v.el.querySelector('[aria-label="Use linear"]'), sw);
     assert.deepEqual([sw.getAttribute("aria-checked"), sw.classList.contains("on")], ["false", false], "the switch that stood reads off");
     // A press on the ⋯ that stood opens Linear's menu at it.
@@ -84,5 +86,32 @@ test("drawn again at a refresh, each row, its switch, its ⋯ and Add connector 
     assert.equal(v.calls.at(-1), "PUT /mcp-servers/all/linear", "switched by the press on the element that stood");
   } finally {
     v.el.remove();
+  }
+});
+
+// (fails before: yes — Product's redesign of 12-10: a row had no Where button to keep)
+test("Library's rows: each Where button stands through a refresh, reading the newest state, so a popover open at it stays anchored", async () => {
+  const calls = /** @type {string[]} */ ([]);
+  let on = true;
+  const api = async (/** @type {string} */ path) => {
+    calls.push(path);
+    if (path === "/mcp-servers/where") return { places: [{ place: "all", label: "all chats", kind: "all" }], states: {}, plugins: {} };
+    return answer([linear({ on })]);
+  };
+  const list = lib.createMcpList({ scope: "all", now: () => 0, whereButtons: true },
+    /** @type {any} */ ({ api, dialog: () => ({ close() {} }), menu: () => {}, confirm: async () => true, open: () => {}, later: () => {} }));
+  const el = /** @type {any} */ (list.el);
+  doc.document.body.append(el);
+  try {
+    await flush();
+    const where = el.querySelector('[data-name="linear"] .lib-where');
+    assert.ok(where, "Linear's Where button");
+    assert.equal(calls.filter((p) => p === "/mcp-servers/where").length, 1, "every place's state read with the list");
+    on = false;
+    await list.refresh();
+    assert.equal(el.querySelector('[data-name="linear"] .lib-where'), where, "the button that stood");
+    assert.match(where.textContent, /^Off/, "reading the newest state");
+  } finally {
+    el.remove();
   }
 });

@@ -27,7 +27,8 @@ import { h, morphChildren, standing } from "../../lib/dom.js";
 import { api } from "./api.js";
 import { ICONS } from "./icons.js";
 import { confirmDialog, dialog, menu } from "./ui.js";
-import { openConnectorPick } from "./connector-pick.js";
+import { connectorWelcome, openConnectorPick, tileLetters } from "./connector-pick.js";
+import { connectorItem, pluginItem, whereButton, whereButtonWords } from "./where.js";
 
 /** What the server shows in place of a credential, and keeps it when sent back (services/mcp-servers.js). */
 export const SECRET_MARK = "__SECRET__";
@@ -62,9 +63,14 @@ const fromWords = (row) =>
  * @param {any} row @param {string} at @param {string} [here]
  */
 function noteWhere(row, at, here = LAYER_WORDS[at]) {
+  return `In ${notePlace(row, at, here)}`;
+}
+
+/** The place a row's note was said at, in words: the place shown as `here` says it. @param {any} row @param {string} at @param {string} [here] */
+function notePlace(row, at, here = LAYER_WORDS[at]) {
   const w = row.noteAt || at;
-  if (w === at) return `In ${here}`;
-  return w === "global" ? "In all chats" : w === "session" ? "In this chat" : w === "space" ? `In ${layerWords(w, row)}` : "In this project";
+  if (w === at) return here;
+  return w === "global" ? "all chats" : w === "session" ? "this chat" : w === "space" ? layerWords(w, row) : "this project";
 }
 
 /** Words joined: "a", "a and b", "a, b and c". @param {readonly string[]} xs */
@@ -109,13 +115,14 @@ export const LOAD_FOR = "For Filament's own agent. Claude Code, Codex and Cursor
 export const loadOf = (row) => (row?.load === "core" ? "core" : DEFAULT_LOAD);
 
 /**
- * The row's chip for how its tools load, or null: on demand — most servers — says nothing; always loaded is a chip,
- * blue where this place picked it over what it inherits (a server it holds carries its own, under its own blue chip).
+ * The row's chip for how its tools load, or null: on demand — most servers — says nothing; always loaded is a chip
+ * that names whom it reaches (Product's redesign of 12-10), blue where this place picked it over what it inherits (a
+ * server it holds carries its own).
  * @param {any} row @returns {{ words: string, here: boolean } | null}
  */
 export function loadChipOf(row) {
   if (row.orphan || !row.spec || loadOf(row) !== "core") return null;
-  return { words: LOAD_WORDS.core.name.toLowerCase(), here: !row.own && !!row.loadHere };
+  return { words: `${LOAD_WORDS.core.name} for Filament's agent`, here: !row.own && !!row.loadHere };
 }
 
 /** @param {unknown} e */
@@ -405,6 +412,78 @@ export function rowLines(row, at, now, here = LAYER_WORDS[at], { pluginsPage = f
   return out;
 }
 
+/** An address without its scheme or a closing slash: "mcp.linear.app/mcp". @param {string} url */
+const addressWords = (url) => String(url || "").replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").replace(/\/$/, "");
+
+/**
+ * A row's one status line (Product's redesign of 12-10): its state first, in bold, then what more there is to say, and
+ * its tone: `ok` working, `warn` waiting on you (a sign-in, a value), `bad` not working (failed, signed out, refused,
+ * not answering), `idle` off or untested, `wait` a sign-in under way. A row off says where it was switched off.
+ * `rest` follows the lead after a space, its own "· " where it needs one ("Working · 41 tools", "Signed out by
+ * mcp.sentry.dev"). `test`: untested and testable, so the line offers Test now. The rest of what the row's lines say (`rowLines`) is its
+ * details' to say. `place`: the place shown, by its name ("All chats", "Northwind Shop", "this chat").
+ * @param {any} row @param {string} at @param {number} now @param {string} place
+ * @returns {{ cls: "ok" | "warn" | "bad" | "idle" | "wait", lead: string, rest: string, title?: string, test?: boolean }}
+ */
+export function statusOf(row, at, now, place) {
+  const where = (/** @type {string | null | undefined} */ layer) => (!layer || layer === at ? place : layer === "global" ? "All chats" : layerWords(layer, row));
+  if (row.orphan) return { cls: "idle", lead: "Removed", rest: `· switched ${row.on ? "on" : "off"} for ${place}, but no connector of this name is left: Clear takes the switch away` };
+  if (row.plugin && row.waits?.length) return { cls: "warn", lead: needsWords(row.waits), rest: "before it works here" };
+  if (!row.on) return { cls: "idle", lead: `Off for ${where(row.switchedAt || row.from)}`, rest: "" };
+  const s = row.signIn;
+  const sign = signInOf(row);
+  const host = s?.host || "its server";
+  const as = namesAccount(row) ? ` as ${s.account}` : "";
+  const why = s?.why ? { title: String(s.why) } : {};
+  if (sign.can && s?.state === "waiting") return { cls: "wait", lead: "Signing in", rest: `on ${host}'s page${as}: this waits until you do, or press Cancel` };
+  if (sign.can && s?.state === "ended") return { cls: "bad", lead: "Signed out", rest: `by ${host}${as}: sign in again`, ...why };
+  if (sign.refused) return { cls: "bad", lead: "Sign-in refused", rest: `by ${host}${s.at ? ` · ${agoWords(s.at, now)}` : ""}`, ...why };
+  if (sign.asks) return { cls: "warn", lead: "Needs you to sign in", rest: as && !(s.accounts || []).includes(s.account) ? `· ${s.account} is not signed in on ${host}` : as.trim() };
+  const t = row.test;
+  const r = row.reach;
+  // The newer of its test and the chat's agent's reach of it.
+  if (r && (!t || r.at > t.at)) {
+    const line = /** @type {{ text: string, bad?: boolean, title?: string }} */ (reachLine(row, now));
+    if (r.problem) return { cls: "bad", lead: r.stale ? "Not answering" : "Failed", rest: `· ${line.text}` };
+    return { cls: "ok", lead: "Working", rest: `· ${line.text}`, ...(line.title ? { title: line.title } : {}) };
+  }
+  if (t && !t.ok) return { cls: "bad", lead: "Failed", rest: t.words ? `· ${t.words}` : "" };
+  if (t) return { cls: "ok", lead: "Working", rest: `· ${t.words} · tested ${agoWords(t.at, now)}${as ? ` · signed in${as}` : ""}` };
+  return { cls: "idle", lead: "Not tested since Filament started", rest: s?.state === "in" ? `· signed in on ${host}${as}` : "", test: !!row.spec };
+}
+
+/**
+ * What a connector is, in its row's meta line (Product's redesign of 12-10): an online service and its address, a
+ * program on this computer and what it runs, or one a plugin brings beside more and which; the icon it is drawn with.
+ * A plugin that brings this connector alone reads as the connector.
+ * @param {any} row @returns {{ icon: "globe" | "terminal" | "puzzle", text: string }}
+ */
+export function kindLine(row) {
+  const s = row.spec || {};
+  const what = s.url ? addressWords(s.url) : [s.command, joinArgs(s.args)].filter(Boolean).join(" ");
+  if (row.plugin && !row.pluginOnly) return { icon: "puzzle", text: `Comes with the ${row.pluginTitle || row.plugin} plugin${what ? ` · ${what}` : ""}` };
+  return s.url ? { icon: "globe", text: `Online service · ${what}` } : { icon: "terminal", text: `Program on this computer${what ? ` · ${what}` : ""}` };
+}
+
+/**
+ * The list's count line (Product's redesign of 12-10): at All chats how many, how many need you and how many do not
+ * work; at a place how many of them are on there. A row removed beneath is not counted. `place`: the place shown by its
+ * name, null for All chats.
+ * @param {any[]} rows @param {string | null} place @param {number} now
+ * @returns {{ text: string, cls?: "warn" | "bad" }[]}
+ */
+export function countWords(rows, place, now) {
+  const live = rows.filter((r) => !r.orphan);
+  const n = live.length;
+  if (!n) return [];
+  if (place) return [{ text: `${live.filter((r) => r.on).length} of ${n} on in ${place}` }];
+  const word = `${n} connector${n === 1 ? "" : "s"}`;
+  const states = live.map((r) => statusOf(r, "global", now, "All chats").cls);
+  const needs = states.filter((c) => c === "warn").length;
+  const bad = states.filter((c) => c === "bad").length;
+  return [{ text: word }, ...(needs ? [{ text: `${needs} needs you`, cls: /** @type {const} */ ("warn") }] : []), ...(bad ? [{ text: `${bad} not working`, cls: /** @type {const} */ ("bad") }] : [])];
+}
+
 /** What the import sheet says over its files (HS-D75). */
 export const IMPORT_SAYS = "Read just now from each app's file, and read again when you add: a key in them is never shown here.";
 
@@ -452,27 +531,34 @@ const btn = (/** @type {typeof h} */ m, /** @type {string} */ label, /** @type {
  * One place's list.
  * @param {{ scope: string, at?: string, onToast?: (msg: string, kind?: string) => void, title?: string | null, now?: () => number, imports?: boolean,
  *   more?: (row: any) => { text: string, bad?: boolean, title?: string }[], onRows?: (rows: any[]) => void, openPlugin?: (id: string) => void,
- *   finish?: { plugin: string, title: string }, foot?: string | null, none?: string, add?: string, pluginsPage?: boolean, addAbove?: boolean }} o
+ *   finish?: { plugin: string, title: string }, foot?: string | null, none?: string, add?: string, pluginsPage?: boolean, addAbove?: boolean,
+ *   whereButtons?: boolean, welcome?: boolean }} o
  *   `scope`: `all`, `project:<id>` or `chat:<id>`; `title`: a heading over the rows (a chat's own settings have one);
- *   `imports`: Import from other apps beside Add (Library › Plugins & Connectors, HS-6); `addAbove`: the page draws Add
- *   and Import above the list (Plugins & Connectors' title row, Product's redesign of 12-10), the list neither; `pluginsPage`: the list is that
+ *   `imports`: Import from other apps beside Add (Library › Plugins & Connectors, HS-6); `addAbove`: the page draws Add,
+ *   Import and the way back to what the place inherits (Plugins & Connectors' title row and strip, Product's redesign of
+ *   12-10), the list none of them; `pluginsPage`: the list is that
  *   page's, so a plugin's server names no page to switch its plugin on (`rowLines`); `more`: lines of the caller's under a
  *   row's own (the Space's Connections sheet says what uses it, HarnessV4_Space_Plan S4b); `onRows`: the rows, each time
  *   they are drawn (the sheet says what its dashboards call that no row is); `openPlugin`: a plugin's sheet in Library ›
  *   Plugins, from its server's row (a sheet the list lies in closes first) — by default its address; `finish`: a plugin
  *   just installed or turned on here, whose setup — Add connector's second step: a sign-in, a test — opens once the
  *   list is drawn; `foot`, `none`, `add`: the words under the list, with no rows, and on Add, where the caller says its
- *   own (a Space's sheet, in its person's words: no foot, the Designer's walk of 10-29)
+ *   own (a Space's sheet, in its person's words: no foot, the Designer's walk of 10-29); `whereButtons`: each row's
+ *   Where button in place of its switch (Library › Plugins & Connectors, Product's redesign of 12-10), every place's
+ *   state read with the list at All chats; `welcome`: the first visit's block where All chats has no connector yet
  * @param {{ h?: typeof h, api?: (path: string, o?: any) => Promise<any>, dialog?: typeof dialog, menu?: typeof menu, confirm?: typeof confirmDialog,
  *   open?: (url: string) => any, later?: (fn: () => void, ms: number) => any, pick?: typeof openConnectorPick,
- *   drawIn?: (host: any, nodes: any[]) => void, here?: { protocol?: string, hostname?: string, port?: string } | null }} [io]
+ *   drawIn?: (host: any, nodes: any[]) => void, here?: { protocol?: string, hostname?: string, port?: string } | null,
+ *   popover?: any, welcome?: typeof connectorWelcome }} [io]
+ *   `popover`: the Where popover's (lib/where.js); `welcome`: the first visit's block (lib/connector-pick.js)
  *   `open`: a server's sign-in page in a new tab; `later`: the next look at a sign-in that waits; `pick`: Add
  *   connector's sheet (lib/connector-pick.js); `drawIn`: how a draw goes into the list — in place (dom.js
  *   `morphChildren`, the page's), or a fake DOM's own; `here`: this page's address (its `location`), which a sign-in
  *   page's return is told from (`comesBackHere`)
- * @returns {{ el: HTMLElement, refresh: () => Promise<void>, data: () => any, add: () => void, importApps: () => void, addWords: () => string }}
+ * @returns {{ el: HTMLElement, refresh: () => Promise<void>, data: () => any, add: () => void, importApps: () => void, addWords: () => string, reset: () => Promise<void> }}
  *   `add`, `importApps`: Add connector's sheet and Import from other apps, for this place, from a button of the page's;
- *   `addWords`: what Add says for this place
+ *   `addWords`: what Add says for this place; `reset`: the place back to what it inherits, asked first (the page's Undo
+ *   <place>'s changes…, drawn where the list draws none: `addAbove`)
  */
 export function createMcpList(o, io = {}) {
   const m = io.h || h;
@@ -497,19 +583,41 @@ export function createMcpList(o, io = {}) {
   const label = () => String(data?.label || LAYER_WORDS[at()]);
   /** The place in a row's words: "this Space" in a Space of yours, else its layer's. */
   const placeWords = () => (data?.ownSpace ? "this Space" : LAYER_WORDS[at()]);
+  /** The place shown by its name, as the new rows say it: All chats with a capital, a project or Space by its own. */
+  const placeName = () => (at() === "global" ? "All chats" : label());
+  /** Every place's state of each connector and plugin, for the Where buttons at All chats (`/mcp-servers/where`). @type {any} */
+  let where = null;
+  const wantsWhere = () => o.whereButtons === true && o.scope === "all";
+  /** The first visit's block, once made (`welcome`). @type {any} */
+  let welcomeEl = null;
 
+  /** Every place's state read again, after a change it may have moved, and the rows drawn with it. */
+  async function readWhere() {
+    try {
+      where = await call("/mcp-servers/where");
+    } catch {
+      where = null;
+    }
+    paint();
+  }
   /** Keep the answer a change came back with, and draw it. @param {any} answer */
   const took = (answer) => {
     data = answer;
     failed = null;
     paint();
+    if (wantsWhere()) void readWhere();
   };
   /** A refusal in the server's words. @param {unknown} e */
   const refused = (e) => toast(errText(e), "err");
 
+  // The list and, for the Where buttons, every place's state: read side by side, drawn once.
   async function refresh() {
     try {
-      took(await call(`/mcp-servers?scope=${encodeURIComponent(o.scope)}`));
+      const [got, w] = await Promise.all([call(`/mcp-servers?scope=${encodeURIComponent(o.scope)}`), wantsWhere() ? call("/mcp-servers/where").catch(() => null) : null]);
+      data = got;
+      where = w;
+      failed = null;
+      paint();
     } catch (e) {
       failed = errText(e);
       paint();
@@ -929,10 +1037,11 @@ export function createMcpList(o, io = {}) {
   /**
    * Add connector (the Designer's of 10-26): the connectors the marketplaces list, for your defaults or a project, the
    * hand-made form behind it; a chat's own list keeps the form alone. `waiting`: a plugin's row that waits for a value —
-   * its second step alone, for the place its plugin is on (all chats, a project, a chat).
-   * @param {any} [waiting]
+   * its second step alone, for the place its plugin is on (all chats, a project, a chat). `start`: a catalogue row
+   * picked already (a suggested service on the first visit), added as the sheet opens.
+   * @param {any} [waiting] @param {any} [start]
    */
-  function addConnector(waiting = null) {
+  function addConnector(waiting = null, start = null) {
     if (!waiting && at() === "session") return void openSheet(null);
     const place = waiting ? String(waiting.pluginPlace || o.scope) : o.scope;
     const placeAt = place === "all" ? "global" : place.startsWith("project:") ? "project" : "session";
@@ -941,6 +1050,7 @@ export function createMcpList(o, io = {}) {
       signIn: (row) => signIn(row), cancelSignIn: (row) => cancelSignIn(row), openAgain: (row) => openPage(String(row.signIn?.page || "")),
       watch: (fn) => { watchers.add(fn); return () => void watchers.delete(fn); },
       ...(waiting ? { finish: String(waiting.plugin), finishTitle: String(waiting.pluginTitle || waiting.plugin) } : {}),
+      ...(start ? { start } : {}),
     });
   }
 
@@ -961,6 +1071,25 @@ export function createMcpList(o, io = {}) {
     await refresh();
   }
 
+  /**
+   * A list the chats cannot read — written by hand, so the resolver refuses it whole and every chat runs without it —:
+   * what they cannot read taken out where it is held, asked first, then said; the rest is read again, and runs.
+   * @param {any} u  the list not read: its layer, why, and the place that holds it (`scope`)
+   */
+  async function tidy(u) {
+    const named = layerWords(u.at, { spaceName: data?.space?.name });
+    const yes = await ask({ title: `Take out what chats cannot read in the list for ${named}?`, description: `Each entry they cannot read goes, and a name said twice keeps its last. The rest of the list is read again, from each chat's next message. ${u.errors.join("; ")}`, confirmLabel: "Take them out", destructive: true });
+    if (!yes) return;
+    try {
+      const r = await call(`/mcp-servers/${encodeURIComponent(String(u.scope))}/tidy`, { method: "POST", body: {} });
+      const gone = (r.dropped || []).map((/** @type {any} */ d) => String(d.name));
+      toast(gone.length ? `Taken out of the list for ${named}: ${joined(gone)}; the rest runs from the next message` : `Nothing in the list for ${named} needed taking out`);
+    } catch (e) {
+      refused(e);
+    }
+    await refresh();
+  }
+
   async function reset() {
     const yes = await ask({ title: `Back to what ${label()} inherits?`, description: `The servers ${label()} adds, and every switch it set, are taken away. From the next message.`, confirmLabel: "Take them away", destructive: true });
     if (!yes) return;
@@ -972,28 +1101,67 @@ export function createMcpList(o, io = {}) {
     }
   }
 
-  /** @param {any} row */
+  /** A place's name owned: "Lumen's", "this chat's", "All chats'". @param {string} name */
+  const owned = (name) => (/s$/.test(name) ? `${name}'` : `${name}'s`);
+
+  /**
+   * A row's Where button (Product's redesign of 12-10): its state at the place shown, in words, and every place's switch
+   * on a press. A plugin's server follows its plugin, so its places are its plugin's ("On with Sentry tools"); one a
+   * plugin brings alone reads as the connector it is. At All chats, the places whose own word says otherwise come from
+   * every place's read with the list.
+   * @param {any} row
+   */
+  function whereEl(row) {
+    const theirs = !!row.plugin;
+    const title = String(row.pluginTitle || row.plugin || "");
+    const named = new Map((where?.places || []).map((/** @type {any} */ p) => [p.place, p]));
+    /** @type {{ label: string, kind?: string, on: boolean }[]} */
+    const others = !wantsWhere()
+      ? []
+      : theirs
+        ? (where?.plugins?.[row.plugin] || []).filter((/** @type {any} */ x) => x.place !== "all").map((/** @type {any} */ x) => ({ label: String(x.label), kind: x.kind, on: !!x.on }))
+        : Object.entries(where?.states?.[row.name] || {}).filter(([p, s]) => p !== "all" && /** @type {any} */ (s).set != null).map(([p, s]) => ({ label: String(named.get(p)?.label || p), kind: named.get(p)?.kind, on: !!(/** @type {any} */ (s).on) }));
+    // Waiting for a value, a plugin's server is off for want of it; its plugin is on here.
+    const on = !!row.on || !!row.waits?.length;
+    const set = theirs ? (row.pluginPlace === o.scope ? true : null) : row.own || row.switchedHere ? !!row.on : null;
+    const item = theirs ? pluginItem(String(row.plugin), title, { call }) : connectorItem(row.name, { call });
+    const look = whereButtonWords("connector", { on, set, others, ...(theirs && !row.pluginOnly ? { via: title } : {}) }, o.scope);
+    return whereButton(item, look, { shown: o.scope, onChange: () => void refresh(), onToast: toast, key: "where" }, { h: m, ...(io.popover ? { popover: io.popover } : {}) });
+  }
+
+  /**
+   * A row (Product's redesign of 12-10): its letter tile; its name, with chips for a connector this place alone has,
+   * a switch this place set on, and tools always loaded; one status line, Test now where it is untested; what it is
+   * (`kindLine`), and where a place is shown, the place it follows; the note its agents are told; the caller's lines.
+   * Its controls: a sign-in's buttons or Finish setup…, its Where button (`whereButtons`) or its switch, and ⋯. The rest
+   * of what it knows is its details'.
+   * @param {any} row
+   */
   function rowEl(row) {
-    const chip = chipOf(row, at(), placeWords());
-    const loadChip = loadChipOf(row);
-    const lines = [...rowLines(row, at(), now(), placeWords(), { pluginsPage: o.pluginsPage === true }), ...(o.more && !row.orphan ? o.more(row) : [])];
-    // The dot says a sign-in under way, or one its server ended or asks for, before a test that went well earlier; else
-    // the newer of its test and the chat's agent's reach of it.
-    const st = row.signIn?.state;
-    const met = row.reach && (!row.test || row.reach.at > row.test.at) ? !row.reach.problem : row.test ? !!row.test.ok : null;
-    const dot = st === "waiting" ? " is-wait" : st === "ended" || st === "asks" || st === "refused" ? " is-bad" : met == null ? "" : met ? " is-ok" : " is-bad";
     const sign = signInOf(row);
     const signedIn = sign.st === "in" || sign.st === "ended";
-    // A plugin's server: what it starts is its plugin's — no Edit, Remove or switch here —; one that waits for a value
+    // A plugin's server: what it starts is its plugin's — no Edit or switch of its own here —; one that waits for a value
     // has nothing to test or load until it is set.
     const theirs = !!row.plugin;
+    const title = String(row.pluginTitle || row.plugin || "");
     const ready = !!row.spec && !row.waits?.length;
+    const place = placeName();
+    if (row.orphan)
+      return m("div", { class: "mcps-row is-orphan", "data-name": row.name, "data-key": row.name },
+        m("span", { class: "mcps-letter", "aria-hidden": "true", html: ICONS.plug }),
+        m("div", { class: "mcps-text" },
+          m("div", { class: "mcps-label" }, m("span", { class: "mcps-name" }, row.name), m("span", { class: "mcps-chip" }, "removed")),
+          m("div", { class: "mcps-meta" }, `Switched ${row.on ? "on" : "off"} for ${place}, but no connector of this name is left: Clear takes the switch away.`)),
+        m("span", { class: "mcps-ctl", "data-key": "ctl" }, btn(m, "Clear", "outline", () => drop(row, `The switch for ${row.name} is cleared`), { key: "clear" })));
+    // This place's own word on an inherited server — its switch, account, load and note, one entry — taken back in one
+    // press; never on a server it holds, which the same call would remove.
+    const undo = !row.own && (row.switchedHere || row.pickedHere || row.loadHere || row.noteAt === at());
     // The menu hangs off the button that stands on the page (`standing`): drawn in place, this draw's is the newest
     // words and handler of the one that stood.
     const more = m("button", { class: "mcps-more", type: "button", "data-key": "more", title: `More for ${row.name}`, "aria-label": `More for ${row.name}`, html: ICONS.ellipsis, onclick: () => {
       openMenu([
-        ready ? { label: "Test", icon: "zap", onClick: () => test(row) } : null,
-        row.spec && !theirs ? { label: row.own ? "Edit" : `Edit for ${label()}`, icon: "pencil", onClick: () => openSheet(row) } : null,
+        ready ? { label: "Test now", icon: "zap", onClick: () => test(row) } : null,
+        row.spec && !theirs ? { label: row.own ? "Edit…" : `Edit for ${place}…`, icon: "pencil", onClick: () => openSheet(row) } : null,
         // The sheet's choice, for this place in one press: its word is the sheet's, its state the row's chip.
         ready ? { type: "switch", label: LOAD_WORDS.core.name, icon: "pin", checked: loadOf(row) === "core", onClick: () => void setLoad(row, loadOf(row) === "core" ? "on-demand" : "core") } : null,
         // What of it this project uses (the owner's word of 10-26: Slack's channels for this project), said to its agents.
@@ -1004,18 +1172,20 @@ export function createMcpList(o, io = {}) {
         // (found by the Hunter on S4b) —, and another one (S4b).
         ...(sign.can ? (row.signIn?.accounts || []).filter((/** @type {string} */ a) => a !== (row.account || row.signIn?.account || MAIN_ACCOUNT)).map((/** @type {string} */ a) => ({ label: `Use ${a}`, icon: "user", onClick: () => void pick(row, a) })) : []),
         sign.can && sign.st !== "waiting" && (row.signIn?.accounts || []).length > 0 ? { label: "Sign in with another account…", icon: "users", onClick: () => anotherAccount(row) } : null,
-        row.own || theirs ? { type: "separator" } : null,
-        theirs ? { label: `Open ${row.pluginTitle || row.plugin} in Library › Plugins & Connectors`, icon: "puzzle", onClick: () => openPlugin(String(row.plugin)) } : null,
-        row.own ? { label: "Remove", icon: "trash2", variant: "destructive", onClick: () => remove(row) } : null,
+        // A plugin that brings this connector alone has its sheet behind it; one that brings more is opened by its name.
+        theirs ? { label: row.pluginOnly ? "Plugin details…" : `Open ${title}`, icon: "puzzle", onClick: () => openPlugin(String(row.plugin)) } : null,
+        undo || row.own || (theirs && row.pluginOnly) ? { type: "separator" } : null,
+        undo ? { label: `Undo ${owned(place)} changes to it`, icon: "rotateCcw", onClick: () => void drop(row, `${row.name} is back to what ${label()} inherits`) } : null,
+        row.own ? { label: "Remove…", icon: "trash2", variant: "destructive", onClick: () => remove(row) } : null,
         // A plugin that brings this connector and nothing else (the Designer's of 10-26): Remove turns it off here.
-        theirs && row.pluginOnly ? { label: "Remove", icon: "trash2", variant: "destructive", onClick: () => void removePlugin(row) } : null,
+        theirs && row.pluginOnly ? { label: at() === "global" ? "Remove…" : `Remove from ${place}…`, icon: "trash2", variant: "destructive", onClick: () => void removePlugin(row) } : null,
         // A separator with nothing above it goes.
       ].filter(Boolean).filter((/** @type {any} */ x, /** @type {number} */ i) => i > 0 || x.type !== "separator"), { anchor: standing(more), align: "end" });
     } });
     // The row's own sign-in buttons: the page waited on, or Sign in where the server asks (HS-D83, HS-D87).
     // A plugin's server that waits for a value: Finish setup… asks for it, for the place its plugin is on.
     const signBtns = theirs && row.waits?.length
-      ? [btn(m, "Finish setup…", "default", () => addConnector(row), { key: "finish" })]
+      ? [btn(m, "Finish setup…", "outline", () => addConnector(row), { key: "finish" })]
       : sign.st === "waiting"
         ? [
           btn(m, "Open it again", "ghost", () => openPage(String(row.signIn.page)), { key: "again" }),
@@ -1025,25 +1195,35 @@ export function createMcpList(o, io = {}) {
             : []),
           btn(m, "Cancel", "ghost", () => void cancelSignIn(row), { key: "cancel" }),
         ]
-        : sign.asks ? [btn(m, "Sign in", "default", () => void signIn(row), { key: "sign" })]
+        : sign.asks ? [btn(m, "Sign in", "default", () => void signIn(row), { key: "sign", html: ICONS.logIn })]
           // Refused: it tries again, outlined (the Designer's of 10-26) — a second refusal opens the sheet again.
-          : sign.refused ? [btn(m, "Sign in", "outline", () => void signIn(row), { key: "sign" })] : [];
+          : sign.refused ? [btn(m, "Sign in", "outline", () => void signIn(row), { key: "sign", html: ICONS.logIn })] : [];
     if (sign.st === "waiting" && row.signIn.id) follow(String(row.signIn.id), row.name);
-    // A plugin's server is on where its plugin is (the Designer's of 10-26): no switch of its own on its row.
-    const sw = theirs ? null : m("button", { class: `set-switch${row.on ? " on" : ""}`, type: "button", role: "switch", "data-key": "switch", "aria-checked": row.on ? "true" : "false", "aria-label": `Use ${row.name}`, onclick: () => setOn(row, !row.on) });
-    // This place's own word on an inherited server — its switch, account, load and note, one entry — taken back in one
-    // press; never on a server it holds, which the same call would remove.
-    const back = !row.own && (row.switchedHere || row.pickedHere || row.loadHere || row.noteAt === at())
-      ? m("button", { class: "mcps-back", type: "button", "data-key": "back", title: "Back to what it inherits", "aria-label": `${row.name}: back to what it inherits`, html: ICONS.rotateCcw, onclick: () => drop(row, `${row.name} is back to what ${label()} inherits`) })
-      : null;
-    return m("div", { class: `mcps-row${row.on && !row.orphan ? "" : " is-off"}`, "data-name": row.name, "data-key": row.name },
-      m("span", { class: `mcps-dot${dot}`, "aria-hidden": "true" }),
+    // Its Where button on the Library's page; elsewhere a switch — none on a plugin's server, on where its plugin is.
+    const on = o.whereButtons
+      ? whereEl(row)
+      : theirs ? null : m("button", { class: `set-switch${row.on ? " on" : ""}`, type: "button", role: "switch", "data-key": "switch", "aria-checked": row.on ? "true" : "false", "aria-label": `Use ${row.name}`, onclick: () => setOn(row, !row.on) });
+    const st = statusOf(row, at(), now(), place);
+    const kind = kindLine(row);
+    const loadChip = loadChipOf(row);
+    // Where a place is shown, the place an inherited server follows.
+    const follows = at() !== "global" && !row.own && !theirs && !row.switchedHere ? ` · as ${row.from === "global" ? "All chats" : layerWords(row.from, row)}` : "";
+    const lines = o.more ? o.more(row) : [];
+    return m("div", { class: `mcps-row${row.on || row.waits?.length ? "" : " is-off"}`, "data-name": row.name, "data-key": row.name },
+      m("span", { class: "mcps-letter", "aria-hidden": "true" }, tileLetters(row.name)),
       m("div", { class: "mcps-text" },
-        m("div", { class: "mcps-label" }, m("span", { class: "mcps-name" }, row.name), m("span", { class: `mcps-src${chip.here ? " is-here" : ""}` }, chip.words),
-          loadChip ? m("span", { class: `mcps-load${loadChip.here ? " is-here" : ""}`, title: LOAD_WORDS.core.line }, loadChip.words) : null),
-        row.spec ? m("div", { class: "mcps-sub mcps-mono", title: runsWords(row) }, runsWords(row)) : null,
-        ...lines.map((l) => m("div", { class: `mcps-sub${l.bad ? " is-bad" : ""}`, ...(l.title ? { title: l.title } : {}) }, l.text))),
-      row.orphan ? btn(m, "Clear", "ghost", () => drop(row, `The switch for ${row.name} is cleared`), { key: "clear" }) : m("span", { class: "mcps-ctl", "data-key": "ctl" }, ...signBtns, back, sw, more));
+        m("div", { class: "mcps-label" },
+          m("span", { class: "mcps-name" }, row.name),
+          row.own && at() !== "global" ? m("span", { class: "mcps-chip is-here" }, `${place[0].toUpperCase()}${place.slice(1)} only`) : null,
+          row.switchedHere && row.on ? m("span", { class: "mcps-chip is-here" }, `Switched on for ${place}`) : null,
+          loadChip ? m("span", { class: `mcps-chip${loadChip.here ? " is-here" : ""}`, title: LOAD_WORDS.core.line }, loadChip.words) : null),
+        m("div", { class: `mcps-st is-${st.cls}`, ...(st.title ? { title: st.title } : {}) },
+          m("b", {}, st.lead), st.rest ? ` ${st.rest}` : null,
+          ...(st.test && ready ? [" · ", m("button", { class: "mcps-link", type: "button", "data-key": "test", onclick: () => void test(row) }, "Test now")] : [])),
+        m("div", { class: "mcps-meta", title: `${kind.text}${follows}` }, m("span", { class: "mcps-meta-ic", "aria-hidden": "true", html: ICONS[kind.icon] }), `${kind.text}${follows}`),
+        row.note ? m("div", { class: "mcps-meta is-note" }, m("span", { class: "mcps-meta-ic", "aria-hidden": "true", html: ICONS.scrollText }), `Note for agents in ${notePlace(row, at(), place)}: “${row.note}”`) : null,
+        ...lines.map((l) => m("div", { class: `mcps-meta${l.bad ? " is-bad" : ""}`, ...(l.title ? { title: l.title } : {}) }, l.text))),
+      m("span", { class: "mcps-ctl", "data-key": "ctl" }, ...signBtns, on, more));
   }
 
   function paint() {
@@ -1059,12 +1239,23 @@ export function createMcpList(o, io = {}) {
     o.onRows?.(rows);
     for (const fn of watchers) fn(rows);
     const resetBtn = at() !== "global" && data.held ? btn(m, `Back to what ${label()} inherits`, "ghost", () => reset(), { key: "reset" }) : null;
+    // The first visit's block where All chats has no connector yet, made once and kept through each draw.
+    const live = rows.filter((/** @type {any} */ r) => !r.orphan);
+    const firstVisit = !live.length && o.welcome && at() === "global"
+      ? (welcomeEl ||= (io.welcome || connectorWelcome)({ scope: o.scope, onToast: toast, onAdd: (row) => addConnector(null, row), onBrowse: () => addConnector(), onImport: () => void openImport(), onManual: () => openSheet(null) }, { h: m, api: call, later }))
+      : null;
+    const none = o.none || (at() === "global" ? EMPTY_WORDS : `No connectors reach ${label()}.`);
     drawIn(el, [
       ...(o.title ? [m("h4", { class: "mcps-h", "data-key": "title" }, o.title)] : []),
-      ...(data.unread || []).map((/** @type {any} */ u) => m("p", { class: "mcps-unread", "data-key": `unread:${u.at}` }, `The list for ${layerWords(u.at, { spaceName: data.space?.name })} is not read, so chats run without it: ${u.errors.join("; ")}`)),
-      rows.length ? m("div", { class: "mcps-rows", "data-key": "rows" }, ...rows.map(rowEl)) : m("p", { class: "mcps-empty", "data-key": "empty" }, o.none || (at() === "global" ? EMPTY_WORDS : `No connectors reach ${label()}.`)),
+      ...(data.unread || []).map((/** @type {any} */ u) =>
+        m("div", { class: "mcps-unread", "data-key": `unread:${u.at}` },
+          m("p", {}, `The list for ${layerWords(u.at, { spaceName: data.space?.name })} is not read, so chats run without it: ${u.errors.join("; ")}`),
+          u.scope ? btn(m, "Take out what it cannot read…", "outline", () => void tidy(u), { key: "tidy" }) : null)),
+      // A switch left for a server removed beneath stands apart, under the rows.
+      live.length ? m("div", { class: "mcps-rows", "data-key": "rows" }, ...live.map(rowEl)) : firstVisit || m("p", { class: "mcps-empty", "data-key": "empty" }, none),
+      ...rows.filter((/** @type {any} */ r) => r.orphan).map(rowEl),
       ...(o.addAbove
-        ? (resetBtn ? [m("div", { class: "mcps-acts", "data-key": "acts" }, resetBtn)] : [])
+        ? []
         : [m("div", { class: "mcps-acts", "data-key": "acts" },
             btn(m, addWords(), "outline", () => addConnector(), { html: ICONS.plus, key: "add" }),
             o.imports ? btn(m, "Import from other apps…", "ghost", () => void openImport(), { key: "import" }) : null,
@@ -1471,5 +1662,5 @@ export function createMcpList(o, io = {}) {
     if (o.finish) addConnector({ plugin: o.finish.plugin, pluginTitle: o.finish.title, pluginPlace: o.scope });
     return askOnce();
   });
-  return { el, refresh, data: () => data, add: () => addConnector(), importApps: () => void openImport(), addWords };
+  return { el, refresh, data: () => data, add: () => addConnector(), importApps: () => void openImport(), addWords, reset };
 }

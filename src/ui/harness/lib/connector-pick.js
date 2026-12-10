@@ -9,7 +9,9 @@
 // needs, saved sealed and tested; a sign-in on its site, waited on as the list's row follows it; a test of one that
 // runs here. A plugin that brings more than a connector opens its plugin's sheet instead (Add…). With no marketplace on
 // this computer, one press fetches Anthropic's. "Not listed? Set one up by hand…" opens the hand-made form. "Finish
-// setup…" on a row that waits, in any list, opens the second step alone for the place its plugin is on. Built with an
+// setup…" on a row that waits, in any list, opens the second step alone for the place its plugin is on. A list with no
+// connector yet shows the first visit's block in its place (Product's redesign of 12-10): the services most people start
+// with, from the same catalogue, each added as its own Add would, then the other ways in. Built with an
 // injected `h`, `api`, dialog, plugin sheet and timer, so it runs on the fake DOM; the pure helpers under it are what
 // the tests read the words from.
 import { h } from "../../lib/dom.js";
@@ -35,6 +37,18 @@ export const NO_LIST_QUIET = "Get the list downloads it once from Anthropic's Gi
 export const GET_LIST = "Get the list";
 /** Under a token's field. */
 export const SEALED = "Kept on this computer, sealed; agents never see it.";
+
+/**
+ * A connector's letter tile (Product's redesign of 12-10), in the list and the catalogue alike: the first letters of its
+ * name's first two words where it has two ("staging-db" SD, "GitHub" GH), else its first two letters ("linear" Li).
+ * @param {string} name
+ */
+export function tileLetters(name) {
+  const words = String(name || "").replace(/([a-z])([A-Z])/g, "$1 $2").split(/[\s_.-]+/).filter(Boolean);
+  if (words.length > 1) return `${words[0][0]}${words[1][0]}`.toUpperCase();
+  const w = words[0] || "?";
+  return `${w[0].toUpperCase()}${(w[1] || "").toLowerCase()}`;
+}
 
 /** A value's title as a line says it: "Personal access token" → "personal access token"; "API key" stays. @param {string} t */
 const lowered = (t) => (/^[A-Z][a-z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t);
@@ -63,14 +77,18 @@ export function needWords(needs, programs = []) {
   return parts.length ? `Needs ${listWords(parts)}` : "";
 }
 
-/** What else its plugin adds: "also adds 2 skills and a hook". @param {{ skills: number, hooks: number, commands: number, agents: number }} more */
-export function moreWords(more) {
-  const parts = [
+/** What else a plugin adds, each counted: ["2 skills", "a hook"]. @param {{ skills?: number, hooks?: number, commands?: number, agents?: number }} more */
+const moreParts = (more) =>
+  [
     more.skills ? counted(more.skills, "a skill", "skills") : "",
     more.hooks ? counted(more.hooks, "a hook", "hooks") : "",
     more.commands ? counted(more.commands, "a command", "commands") : "",
     more.agents ? counted(more.agents, "an agent", "agents") : "",
   ].filter(Boolean);
+
+/** What else its plugin adds: "also adds 2 skills and a hook". @param {{ skills: number, hooks: number, commands: number, agents: number }} more */
+export function moreWords(more) {
+  const parts = moreParts(more);
   return parts.length ? `also adds ${listWords(parts)}` : "";
 }
 
@@ -152,11 +170,13 @@ export const testedWords = (r) => (r.ok ? `Connected · ${(r.tools || []).length
  * The sheet, open: the picker, or with `finish` the second step alone for a plugin added before.
  * @param {{ scope: string, at: string, label: string, onToast?: (msg: string, kind?: string) => void, onManual: () => void,
  *   rows: () => any[], refresh: () => Promise<void>, signIn: (row: any) => Promise<void>, cancelSignIn?: (row: any) => Promise<void>,
- *   openAgain?: (row: any) => void, watch?: (fn: (rows: any[]) => void) => () => void, finish?: string, finishTitle?: string }} o
+ *   openAgain?: (row: any) => void, watch?: (fn: (rows: any[]) => void) => () => void, finish?: string, finishTitle?: string, start?: any }} o
  *   `scope`: `all`, `project:<id>` — or, finishing, the chat its plugin is on for —; `at`: `global`, `project` or
  *   `session`; `label`: the place's name ("" for the setup's own); `rows`, `signIn`, `cancelSignIn`, `openAgain`,
  *   `watch`: the list's rows and its sign-in — it opens the server's page and follows it; the sheet draws its waiting
- *   from the row each time the list draws; `finish`: a plugin's id, and its name
+ *   from the row each time the list draws; `finish`: a plugin's id, and its name; `start`: a catalogue row already
+ *   picked (a suggested service's Add on the first visit), added at once as its own Add would — the list read behind
+ *   it, where a refusal leaves the sheet
  * @param {{ h?: typeof h, api?: (path: string, o?: any) => Promise<any>, dialog?: typeof dialog, pluginSheet?: typeof pluginSheet,
  *   later?: (fn: () => void, ms: number) => any, now?: () => number }} [io]
  */
@@ -516,5 +536,132 @@ export function openConnectorPick(o, io = {}) {
   }
 
   void read();
+  if (o.start) {
+    if (bringsMore(o.start)) more(o.start);
+    else void add(o.start);
+  }
   return d;
+}
+
+// ---- the first visit ------------------------------------------------------------------------------------------------
+
+/** The services the first visit suggests (Product's redesign of 12-10), by their names in the marketplaces: each shown only where one lists it. */
+export const SUGGESTED = Object.freeze(["github", "linear", "notion", "slack", "sentry", "figma", "playwright", "context7"]);
+
+/**
+ * The suggested services the catalogue lists, in `SUGGESTED`'s order, one each: the first the marketplaces list of
+ * that name or title.
+ * @param {any[]} rows  the catalogue's connectors
+ */
+export function suggestedOf(rows) {
+  return SUGGESTED.flatMap((s) => {
+    const row = rows.find((r) => String(r.name || "").toLowerCase() === s || String(r.title || "").toLowerCase() === s);
+    return row ? [row] : [];
+  });
+}
+
+/**
+ * How a suggested service connects, under its name: the value to paste, an online service or a program this computer
+ * runs, and what else its plugin brings: "Online service · 2 skills too".
+ * @param {any} row
+ */
+export function suggestWords(row) {
+  const needs = row.needs || [];
+  const how = needs.length > 1 ? `Paste ${needs.length} values` : needs.length ? `Paste ${withArticle(lowered(String(needs[0])))}` : isOnline(row) ? "Online service" : "Runs on this computer";
+  const more = moreParts(row.more || {});
+  return more.length ? `${how} · ${listWords(more)} too` : how;
+}
+
+/**
+ * The import card's words, from Import's read of the other apps' files (`/mcp-servers/import`): what each keeps that can
+ * come in — "Claude Desktop has 3 connectors and Cursor has 1. Bring them over." —, or the apps it reads.
+ * @param {any} found  its answer, or null where it was not read
+ */
+export function elsewhereWords(found) {
+  const sources = found?.sources || [];
+  const apps = sources
+    .map((/** @type {any} */ s) => ({ label: String(s.label), n: (s.servers || []).filter((/** @type {any} */ f) => f.mark === "new" || f.mark === "taken").length }))
+    .filter((/** @type {{ n: number }} */ a) => a.n);
+  if (!apps.length) return `${sources.length ? listWords(sources.map((/** @type {any} */ s) => String(s.label))) : "Other apps"} can keep connectors of their own: bring them over.`;
+  const said = apps.map((/** @type {{ label: string, n: number }} */ a, /** @type {number} */ i) => `${a.label} has ${i ? a.n : `${a.n} connector${a.n === 1 ? "" : "s"}`}`);
+  return `${listWords(said)}. Bring ${apps.length === 1 && apps[0].n === 1 ? "it" : "them"} over.`;
+}
+
+/**
+ * The first visit's way in (Product's redesign of 12-10), in place of a list with no connector yet: Connect your first
+ * service, with the suggested services the marketplaces list — each with how it connects, and Add, which adds it as
+ * the catalogue's own Add does —, and Browse all; then a connector from another app, and one by hand. The catalogue
+ * and the other apps' files are read once, as it is made; with no marketplace on this computer, Get the list.
+ * @param {{ scope: string, onAdd: (row: any) => void, onBrowse: () => void, onImport: () => void, onManual: () => void, onToast?: (msg: string, kind?: string) => void }} o
+ * @param {{ h?: typeof h, api?: (path: string, o?: any) => Promise<any>, later?: (fn: () => void, ms: number) => any }} [io]
+ */
+export function connectorWelcome(o, io = {}) {
+  const m = io.h || h;
+  const call = io.api || api;
+  const later = io.later || ((fn, ms) => setTimeout(fn, ms));
+  const btn = (/** @type {string} */ label, /** @type {string} */ variant, /** @type {() => void} */ onClick, /** @type {Record<string, any>} */ extra = {}) =>
+    m("button", { class: `zc-btn zc-btn-v-${variant} zc-btn-s-sm`, type: "button", onclick: onClick, ...(extra.label ? { "aria-label": extra.label } : {}), ...(extra.disabled ? { disabled: "" } : {}) },
+      extra.html ? m("span", { class: "zc-btn-ic", html: extra.html }) : null, m("span", { class: "zc-btn-label" }, label));
+  const grid = m("div", { class: "cwel-grid" }, m("p", { class: "mcps-quiet" }, "Reading the marketplaces…"));
+  const browse = m("span", { class: "cwel-browse" }, btn("Browse all connectors…", "outline", () => o.onBrowse(), { html: ICONS.search }));
+  const elsewhere = m("p", {}, elsewhereWords(null));
+  const card = (/** @type {string} */ glyph, /** @type {string} */ title, /** @type {any} */ words, /** @type {any} */ act) =>
+    m("div", { class: "cwel-card cwel-way" }, m("span", { class: "cwel-tile", "aria-hidden": "true", html: glyph }), m("div", { class: "cwel-text" }, m("b", {}, title), words), act);
+  const el = m("div", { class: "cwel", "data-key": "welcome" },
+    m("div", { class: "cwel-card cwel-first" },
+      m("div", { class: "cwel-head" },
+        m("span", { class: "cwel-tile is-accent is-lg", "aria-hidden": "true", html: ICONS.plug }),
+        m("div", { class: "cwel-text" }, m("b", {}, "Connect your first service"), m("p", {}, "Your agents can then read and act in it: open issues, query a database, search your docs."))),
+      m("div", { class: "cwel-label" }, "Suggested"),
+      grid,
+      browse),
+    m("div", { class: "cwel-pair" },
+      card(ICONS.download, "Already set up in another app?", elsewhere, btn("Import…", "outline", () => o.onImport())),
+      card(ICONS.wrench, "Not in the list?", m("p", {}, "Set up any MCP server by hand: a program on this computer or an online address."), btn("Set up by hand…", "outline", () => o.onManual()))));
+
+  /** @param {any} got */
+  function paint(got) {
+    if (got.none) {
+      const go = btn(GET_LIST, "default", () => void fetchList(go));
+      grid.replaceChildren(m("div", { class: "cwel-none" }, m("p", { class: "mcps-quiet" }, NO_LIST), go));
+      return;
+    }
+    const rows = got.connectors || [];
+    const shown = suggestedOf(rows);
+    browse.replaceChildren(btn(`Browse all ${rows.length} connectors…`, "outline", () => o.onBrowse(), { html: ICONS.search }), m("span", { class: "cwel-quiet" }, "From the marketplaces Claude Code and Codex use"));
+    grid.replaceChildren(...(shown.length
+      ? shown.map((row) =>
+        m("div", { class: "cwel-svc", "data-name": row.name },
+          m("span", { class: "mcps-letter", "aria-hidden": "true" }, tileLetters(String(row.title || row.name))),
+          m("div", { class: "cwel-svc-main" }, m("b", {}, row.title), m("span", { title: suggestWords(row) }, suggestWords(row))),
+          btn(bringsMore(row) ? "Add…" : "Add", "outline", () => o.onAdd(row), { label: `Add ${row.title}` })))
+      : [m("p", { class: "mcps-quiet" }, got.reading ? "Reading the marketplaces' plugins…" : "The marketplaces here suggest none of these: Browse all finds what they list.")]));
+  }
+
+  /** @param {any} go */
+  async function fetchList(go) {
+    go.setAttribute("disabled", "");
+    try {
+      await call("/plugins/connectors/anthropic", { method: "POST", body: {} });
+      await read();
+    } catch (e) {
+      o.onToast?.(errText(e), "err");
+      go.removeAttribute("disabled");
+    }
+  }
+
+  // More arrive as the marketplaces' repositories are read: looked at again while it is on the page.
+  async function read() {
+    try {
+      const got = await call(`/plugins/connectors?q=&place=${encodeURIComponent(o.scope)}`);
+      paint(got);
+      if (got.reading > 0) later(() => { if (el.isConnected !== false) void read(); }, 3000);
+    } catch (e) {
+      grid.replaceChildren(m("p", { class: "mcps-failed" }, errText(e)));
+    }
+  }
+
+  void read();
+  void call(`/mcp-servers/import?scope=${encodeURIComponent(o.scope)}`).then((found) => elsewhere.replaceChildren(elsewhereWords(found)), () => {});
+  return el;
 }

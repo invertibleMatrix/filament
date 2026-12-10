@@ -19,7 +19,8 @@ import { createPlugins, removeTree } from "../src/app/plugins.js";
 import { createPluginPlaces } from "../src/app/plugin-places.js";
 import { namedIn } from "../src/app/plugin-sources.js";
 import {
-  BY_HAND, GET_LIST, GROUPS, LATER, NO_LIST, SEALED, SEARCH_HINT, countWords, detailWords, isOnline, moreWords, needWords, notYetWords, openConnectorPick, readingWords, rowWords, serverWords, setupWords, testedWords,
+  BY_HAND, GET_LIST, GROUPS, LATER, NO_LIST, SEALED, SEARCH_HINT, connectorWelcome, countWords, detailWords, elsewhereWords, isOnline, moreWords, needWords, notYetWords, openConnectorPick, readingWords, rowWords, serverWords,
+  setupWords, suggestWords, suggestedOf, testedWords,
 } from "../src/ui/harness/lib/connector-pick.js";
 import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
 
@@ -342,7 +343,7 @@ describe("where a plugin is on, for Finish setup…", () => {
 describe("the sheet on the fake DOM", () => {
   /**
    * The sheet with a recording server and dialog.
-   * @param {{ answer?: any, reply?: (path: string, method: string, body: any) => any, at?: string, finish?: string, rows?: any[] }} [o]
+   * @param {{ answer?: any, reply?: (path: string, method: string, body: any) => any, at?: string, finish?: string, rows?: any[], start?: any }} [o]
    */
   const sheetWith = (o = {}) => {
     /** @type {{ path: string, method: string, body: any }[]} */
@@ -373,7 +374,7 @@ describe("the sheet on the fake DOM", () => {
     const d = openConnectorPick(
       { scope: o.at === "project" ? "project:p1" : "all", at: o.at || "global", label: o.at === "project" ? "Work" : "all chats", onToast: (m, k) => toasts.push([m, k]), onManual: () => { manual++; },
         rows: () => o.rows || [], refresh: async () => { refreshed++; }, signIn: async (row) => { signIns.push(row); }, cancelSignIn: async (row) => { cancelled.push(row); },
-        watch: (fn) => { watchers.add(fn); return () => void watchers.delete(fn); }, ...(o.finish ? { finish: o.finish, finishTitle: "GitHub" } : {}) },
+        watch: (fn) => { watchers.add(fn); return () => void watchers.delete(fn); }, ...(o.finish ? { finish: o.finish, finishTitle: "GitHub" } : {}), ...(o.start ? { start: o.start } : {}) },
       /** @type {any} */ ({ h: fakeH, api, dialog: (/** @type {any} */ x) => { const rec = { ...x, closed: false, close() { rec.closed = true; } }; dialogs.push(rec); return rec; }, pluginSheet: (/** @type {any} */ x) => sheets.push(x), later: (/** @type {() => void} */ fn) => { timers.push(fn); return {}; }, now: () => 1_000_000 }),
     );
     /** The list draws its rows: the sheet hears them. @param {any[]} rows */
@@ -552,6 +553,18 @@ describe("the sheet on the fake DOM", () => {
     assert.match(textOf(again.body()), /Sign in on mcp\.linear\.app so its tools can reach your account\.\|Later\|Sign in$/);
   });
 
+  // (fails before: yes — Product's redesign of 12-10: a suggested service's Add on the first visit had no sheet to start in)
+  test("started on a row already picked: added at once, as its own Add would, the list read behind it; one that brings more opens its plugin's sheet", async () => {
+    const setup = { plugin: "linear@official", title: "Linear", place: "all", label: "all chats", on: true, servers: [{ name: "linear", remote: true, host: "mcp.linear.app", runs: "" }], needs: [] };
+    const t = sheetWith({ start: crow(), answer: listAnswer([crow()]), reply: (p) => (p === "/plugins/connectors/add" ? setup : p === "/mcp-servers/test" ? { ok: true, tools: [{}] } : undefined) });
+    await flush();
+    assert.deepEqual(t.calls.find((c) => c.path === "/plugins/connectors/add")?.body, { from: "claude/official", name: "linear", place: "all" });
+    assert.match(textOf(t.body()), /Linear is added for all chats: connected · 1 tool\./);
+    const more = sheetWith({ start: crow({ name: "sentry", title: "Sentry", more: { skills: 2, hooks: 0, commands: 0, agents: 0 } }), answer: listAnswer([]) });
+    await flush();
+    assert.deepEqual([more.sheets.length, more.sheets[0]?.name, more.dialogs[0].closed], [1, "sentry", true]);
+  });
+
   test("Finish setup… opens the second step alone, titled for it, for the place its plugin is on; Save and test works there", async () => {
     const t = sheetWith({ finish: "github@official", reply: (p, m) => (p.startsWith("/plugins/connectors/setup") ? { plugin: "github@official", title: "GitHub", place: "all", label: "all chats", on: true, servers: [{ name: "github", remote: true, host: "x", runs: "" }], needs: [ask("GITHUB_PERSONAL_ACCESS_TOKEN", "Personal access token")] }
       : p.includes("/values?") ? { values: {} } : m === "POST" && p.endsWith("/values") ? { ok: true } : p === "/mcp-servers/test" ? { ok: true, tools: [{}] } : undefined) });
@@ -564,5 +577,82 @@ describe("the sheet on the fake DOM", () => {
     button(t.body(), "Save and test").dispatch("click");
     await flush();
     assert.match(textOf(t.body()), /Connected · 1 tool\|Done/);
+  });
+});
+
+// Product's redesign of 12-10 (09): a list with no connector yet shows how to connect one in its place.
+// (fails before: yes — the owner's of 12-10: people shown the page could not tell how to start; it said "No connectors
+// yet" over a quiet Add)
+describe("the first visit", () => {
+  /** A row as the catalogue answers it. @param {Record<string, any>} [o] */
+  const crow = (o = {}) => ({ from: "claude/official", name: "linear", title: "Linear", line: "", installedIn: [], on: null, servers: [{ name: "linear", remote: true, host: "mcp.linear.app", runs: "" }], needs: [], more: { skills: 0, hooks: 0, commands: 0, agents: 0 }, ...o });
+  const local = { servers: [{ name: "pw", remote: false, host: "", runs: "npx @playwright/mcp" }] };
+
+  test("the services it suggests, in its order, the first of each name; how each connects and what else it brings; what the other apps keep", () => {
+    const rows = [crow({ name: "zed", title: "Zed" }), crow(), crow({ name: "github", title: "GitHub", needs: ["Personal access token"] }), crow({ from: "codex/x" }), crow({ name: "playwright", title: "Playwright", ...local }), crow({ name: "sentry-tools", title: "Sentry", more: { skills: 2, hooks: 0, commands: 0, agents: 0 } })];
+    assert.deepEqual(suggestedOf(rows).map((r) => [r.title, r.from]), [["GitHub", "claude/official"], ["Linear", "claude/official"], ["Sentry", "claude/official"], ["Playwright", "claude/official"]], "by name or title; the first marketplace's");
+    assert.deepEqual(suggestedOf(rows).map(suggestWords), ["Paste a personal access token", "Online service", "Online service · 2 skills too", "Runs on this computer"]);
+    assert.equal(suggestWords(crow({ needs: ["A", "B"], more: { skills: 1, hooks: 1, commands: 0, agents: 0 } })), "Paste 2 values · a skill and a hook too");
+    const found = { sources: [{ label: "Claude Desktop", servers: [{ mark: "new" }, { mark: "new" }, { mark: "taken" }, { mark: "same" }] }, { label: "Cursor", servers: [{ mark: "new" }] }, { label: "Codex", servers: [] }] };
+    assert.equal(elsewhereWords(found), "Claude Desktop has 3 connectors and Cursor has 1. Bring them over.");
+    assert.equal(elsewhereWords({ sources: [{ label: "Cursor", servers: [{ mark: "new" }] }] }), "Cursor has 1 connector. Bring it over.");
+    assert.equal(elsewhereWords({ sources: [{ label: "Claude Desktop", servers: [] }, { label: "Cursor", servers: [{ mark: "same" }] }] }), "Claude Desktop and Cursor can keep connectors of their own: bring them over.");
+    assert.equal(elsewhereWords(null), "Other apps can keep connectors of their own: bring them over.");
+  });
+
+  /** The block on the fake DOM with a recording server. @param {(path: string, method: string) => any} reply */
+  const welcomeWith = (reply) => {
+    /** @type {string[]} */
+    const calls = [];
+    /** @type {any[]} */
+    const said = [];
+    /** @type {(() => void)[]} */
+    const timers = [];
+    const api = async (/** @type {string} */ path, /** @type {any} */ x = {}) => {
+      calls.push(`${x.method || "GET"} ${path}`);
+      const r = await reply(path, x.method || "GET");
+      if (r instanceof Error) throw r;
+      return r;
+    };
+    const el = connectorWelcome({ scope: "all", onAdd: (row) => said.push(["add", row.name]), onBrowse: () => said.push(["browse"]), onImport: () => said.push(["import"]), onManual: () => said.push(["manual"]) },
+      /** @type {any} */ ({ h: fakeH, api, later: (/** @type {() => void} */ fn) => { timers.push(fn); return {}; } }));
+    return { el: /** @type {any} */ (el), calls, said, timers };
+  };
+
+  test("Connect your first service: the suggested the marketplaces list, each with Add; Browse all of them; then from another app, and by hand", async () => {
+    const t = welcomeWith((p) => (p.startsWith("/plugins/connectors?") ? { connectors: [crow(), crow({ name: "github", title: "GitHub", needs: ["Personal access token"] }), crow({ name: "zed", title: "Zed" })], reading: 0 }
+      : p.startsWith("/mcp-servers/import?") ? { sources: [{ label: "Cursor", servers: [{ mark: "new" }] }] } : undefined));
+    await flush();
+    assert.deepEqual(t.calls, ["GET /plugins/connectors?q=&place=all", "GET /mcp-servers/import?scope=all"]);
+    assert.equal(textOf(t.el), "Connect your first service|Your agents can then read and act in it: open issues, query a database, search your docs.|Suggested|GH|GitHub|Paste a personal access token|Add|Li|Linear|Online service|Add|Browse all 3 connectors…|From the marketplaces Claude Code and Codex use|Already set up in another app?|Cursor has 1 connector. Bring it over.|Import…|Not in the list?|Set up any MCP server by hand: a program on this computer or an online address.|Set up by hand…");
+    const press = (/** @type {string} */ words, n = 0) => buttonsOf(t.el).filter((b) => textOf(b) === words)[n].dispatch("click");
+    press("Add", 1);
+    press("Browse all 3 connectors…");
+    press("Import…");
+    press("Set up by hand…");
+    assert.deepEqual(t.said, [["add", "linear"], ["browse"], ["import"], ["manual"]]);
+    assert.equal(t.timers.length, 0, "nothing more to read");
+  });
+
+  test("read again while the marketplaces are read; with none on this computer, Get the list; a failed read said", async () => {
+    let reads = 0;
+    const t = welcomeWith((p, m) => (p.startsWith("/plugins/connectors?") ? (++reads === 1 ? { connectors: [], reading: 4 } : { connectors: [crow()], reading: 0 }) : p.startsWith("/mcp-servers/import") ? new Error("no") : undefined));
+    await flush();
+    assert.match(textOf(t.el), /Suggested\|Reading the marketplaces' plugins…\|Browse all 0 connectors…/);
+    assert.match(textOf(t.el), /Other apps can keep connectors of their own/, "a failed read of the other apps leaves its words");
+    t.timers.shift()?.();
+    await flush();
+    assert.match(textOf(t.el), /Suggested\|Li\|Linear\|Online service\|Add\|Browse all 1 connectors…/);
+    let fetched = false;
+    const none = welcomeWith((p, m) => (p.startsWith("/plugins/connectors?") ? (fetched ? { connectors: [crow()], reading: 0 } : { none: true }) : p === "/plugins/connectors/anthropic" && m === "POST" ? ((fetched = true), {}) : { sources: [] }));
+    await flush();
+    assert.match(textOf(none.el), new RegExp(`Suggested\\|${NO_LIST}\\|${GET_LIST}\\|`));
+    buttonsOf(none.el).find((b) => textOf(b) === GET_LIST).dispatch("click");
+    await flush();
+    assert.ok(none.calls.includes("POST /plugins/connectors/anthropic"));
+    assert.match(textOf(none.el), /\|Li\|Linear\|/);
+    const failed = welcomeWith(() => new Error("the catalogue could not be read"));
+    await flush();
+    assert.match(textOf(failed.el), /Suggested\|the catalogue could not be read\|Browse all connectors…/);
   });
 });

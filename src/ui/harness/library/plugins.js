@@ -16,6 +16,7 @@ import { h } from "../../lib/dom.js";
 import { api } from "../lib/api.js";
 import { button, confirmDialog } from "../lib/ui.js";
 import { parseRoute, routeFor } from "../lib/router.js";
+import { countWords } from "../lib/mcp-list.js";
 import { renderMcpServers } from "../settings/mcp-servers.js";
 import { pluginSheet } from "./plugin-sheet.js";
 
@@ -73,7 +74,9 @@ export function renderPlugins(body, cb = {}) {
     plugins: h("span", { class: "lib-tab-n", hidden: "" }),
     store: h("span", { class: "lib-tab-n", hidden: "" }),
   });
-  const tabBtns = PLUGIN_TABS.map((t) => h("button", { class: "lib-tab", type: "button", role: "tab", "data-tab": t.id, "aria-selected": "false", onclick: () => go(t.id) }, t.label, counts[t.id]));
+  /** The Connectors tab's mark where connectors in the list shown do not work, its words on hover. */
+  const broken = h("span", { class: "lib-tab-dot", hidden: "" });
+  const tabBtns = PLUGIN_TABS.map((t) => h("button", { class: "lib-tab", type: "button", role: "tab", "data-tab": t.id, "aria-selected": "false", onclick: () => go(t.id) }, t.label, counts[t.id], t.id === "connectors" ? broken : null));
   body.replaceChildren(h("div", { class: "lib-tabs plg-tabs", role: "tablist", "aria-label": "Plugins & Connectors" }, ...tabBtns), panes.connectors, panes.plugins, panes.store);
   /** The tab shown. @type {PluginTab} */
   let shown = "connectors";
@@ -149,7 +152,6 @@ export function renderPlugins(body, cb = {}) {
     servers = renderMcpServers(serversEl, {
       onToast: toast, start, finish,
       // Add and Import are by the title, for the place the list shows.
-      addAbove: true,
       onList: () => paintActs(),
       // A plugin's connector opens its sheet here, over this page.
       openPlugin: (id) => open({ id }),
@@ -159,6 +161,9 @@ export function renderPlugins(body, cb = {}) {
         pluginRows = now;
         // A switch left for a server that is gone is no connector.
         count("connectors", rows.filter((r) => !r.orphan).length);
+        const bad = countWords(rows, null, Date.now()).find((p) => p.cls === "bad");
+        broken.toggleAttribute("hidden", !bad);
+        broken.setAttribute("title", bad?.text || "");
         paintActs();
       },
     });

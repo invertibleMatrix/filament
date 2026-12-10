@@ -10,9 +10,10 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   CLOCKS_HINT, DEFAULT_LOAD, FOOT_WORDS, KEY_IN_ARGS, LOAD_FOR, LOAD_WORDS, NOT_JSON, OLD_SSE, SECRET_MARK, SIGN_IN_AFTER_SAVE,
-  agoWords, chipOf, clocksWords, createMcpList, joinArgs, keyInArgs, loadChipOf, loadOf, namesAccount, nameFrom, needsWords, parseServersJson, reachLine, reachWords, rowLines, signInLine, signInOf, splitArgs,
+  agoWords, chipOf, clocksWords, countWords, createMcpList, kindLine, statusOf, joinArgs, keyInArgs, loadChipOf, loadOf, namesAccount, nameFrom, needsWords, parseServersJson, reachLine, reachWords, rowLines, signInLine, signInOf, splitArgs,
 } from "../src/ui/harness/lib/mcp-list.js";
-import { renderMcpServers } from "../src/ui/harness/settings/mcp-servers.js";
+import { changesWords, renderMcpServers } from "../src/ui/harness/settings/mcp-servers.js";
+import { tileLetters } from "../src/ui/harness/lib/connector-pick.js";
 import { settingChangeWords } from "../src/ui/harness/lib/labels.js";
 import { knobRow } from "../src/ui/lib/settings/editor.js";
 import { KNOBS } from "../src/services/session-settings.js";
@@ -76,7 +77,7 @@ const listOf = (o = {}) => ({ scope: "all", at: "global", label: "all chats", pr
 /**
  * The list on the fake DOM with a recording server, dialog, menu and confirm.
  * @param {{ scope?: string, at?: string, answer?: any, reply?: (path: string, method: string, body: any) => any, confirm?: boolean, imports?: boolean,
- *   more?: (row: any) => { text: string }[], openPlugin?: (id: string) => void }} [o]
+ *   more?: (row: any) => { text: string }[], openPlugin?: (id: string) => void, welcome?: boolean }} [o]
  */
 const listWith = (o = {}) => {
   /** @type {{ path: string, method: string, body: any }[]} */
@@ -95,6 +96,8 @@ const listWith = (o = {}) => {
   const timers = [];
   /** Add connector's sheets opened (lib/connector-pick.js), each with what the list handed it. @type {any[]} */
   const picks = [];
+  /** The first visit's blocks made, each with what the list handed it (lib/connector-pick.js `connectorWelcome`). @type {any[]} */
+  const welcomes = [];
   let answer = o.answer || listOf();
   const api = async (/** @type {string} */ path, /** @type {any} */ opts = {}) => {
     const method = opts.method || "GET";
@@ -110,16 +113,17 @@ const listWith = (o = {}) => {
     return rec;
   };
   const list = createMcpList(
-    { scope: o.scope || "all", at: o.at, onToast: (msg, kind) => toasts.push([msg, kind]), now: () => 1_758_000_100_000, imports: o.imports, more: o.more, openPlugin: o.openPlugin },
+    { scope: o.scope || "all", at: o.at, onToast: (msg, kind) => toasts.push([msg, kind]), now: () => 1_758_000_100_000, imports: o.imports, more: o.more, openPlugin: o.openPlugin, welcome: o.welcome },
     /** @type {any} */ ({ h: fakeH, drawIn: fakeDrawIn, api, dialog, menu: (/** @type {any[]} */ items, /** @type {any} */ mo) => menus.push({ items, o: mo }), confirm: async (/** @type {any} */ q) => { asks.push(q); return o.confirm ?? true; },
-      open: (/** @type {string} */ u) => opened.push(u), later: (/** @type {() => void} */ fn) => timers.push(fn), pick: (/** @type {any} */ p) => picks.push(p) }),
+      open: (/** @type {string} */ u) => opened.push(u), later: (/** @type {() => void} */ fn) => timers.push(fn), pick: (/** @type {any} */ p) => picks.push(p),
+      welcome: (/** @type {any} */ wo, /** @type {any} */ wio) => (welcomes.push({ o: wo, io: wio }), fakeH("div", { class: "cwel", "data-key": "welcome" }, "Connect your first service")) }),
   );
   /** Let the waiting looks run, once each. */
   const tick = async () => {
     for (const fn of timers.splice(0)) fn();
     await flush();
   };
-  return { list, el: /** @type {any} */ (list.el), calls, toasts, menus, dialogs, asks, opened, timers, picks, tick, setAnswer: (/** @type {any} */ a) => { answer = a; } };
+  return { list, el: /** @type {any} */ (list.el), calls, toasts, menus, dialogs, asks, opened, timers, picks, welcomes, tick, setAnswer: (/** @type {any} */ a) => { answer = a; } };
 };
 
 describe("the words (pure)", () => {
@@ -217,7 +221,8 @@ describe("the words (pure)", () => {
     assert.deepEqual(rowLines({ ...given({}), test: { ok: true, at: now, words: "64 tools" } }, "session", now).map((l) => l.text), ["Antigravity: all 64 tools in its own list · 2 min ago", "64 tools · tested just now"]);
   });
 
-  test("a row's dot goes by the newer of its test and its chat's agent's reach of it", async () => {
+  // (changed with the owner's of 12-10: Library redesign — a row's dot is its one status line's, led by its state)
+  test("a row's status line goes by the newer of its test and its chat's agent's reach of it", async () => {
     const now = Date.now();
     const reach = (/** @type {Record<string, any>} */ r) => ({ agent: "Codex", tools: 2, direct: 2, door: 0, left: 0, problem: null, stale: false, at: now, ...r });
     const { el } = listWith({ answer: listOf({ servers: [
@@ -227,7 +232,55 @@ describe("the words (pure)", () => {
       row({ name: "d", reach: reach({ problem: "refused", at: now - 60_000 }), test: { ok: true, at: now, words: "2 tools" } }),
     ] }) });
     await flush();
-    assert.deepEqual(allWith(el, "mcps-dot").map((d) => d.attrs.class), ["mcps-dot is-ok", "mcps-dot is-bad", "mcps-dot is-bad", "mcps-dot is-ok"]);
+    assert.deepEqual(allWith(el, "mcps-st").map((d) => d.attrs.class), ["mcps-st is-ok", "mcps-st is-bad", "mcps-st is-bad", "mcps-st is-ok"]);
+  });
+});
+
+describe("the row's words (Product's redesign of 12-10)", () => {
+  const now = 1_758_000_100_000;
+  /** @param {ReturnType<typeof statusOf>} s */
+  const said = (s) => [s.cls, `${s.lead}${s.rest ? ` ${s.rest}` : ""}`, !!s.test];
+  test("one status line, its state first: working, failed, needs you, signed out, waiting, off, untested", () => {
+    assert.deepEqual(said(statusOf(row({ test: { ok: true, at: now - 7_200_000, words: "41 tools: 12 only read" } }), "global", now, "All chats")), ["ok", "Working · 41 tools: 12 only read · tested 2 h ago", false]);
+    assert.deepEqual(said(statusOf(row({ test: { ok: false, at: now, words: "npx could not start: exited with code 1" } }), "global", now, "All chats")), ["bad", "Failed · npx could not start: exited with code 1", false]);
+    assert.deepEqual(said(statusOf(row(), "global", now, "All chats")), ["idle", "Not tested since Filament started", true]);
+    assert.deepEqual(said(statusOf(row({ on: false, switchedAt: "global" }), "global", now, "All chats")), ["idle", "Off for All chats", false]);
+    assert.deepEqual(said(statusOf(row({ own: false, on: false, switchedAt: "project", switchedHere: true }), "project", now, "Northwind Shop")), ["idle", "Off for Northwind Shop", false]);
+    assert.deepEqual(said(statusOf(row({ own: false, on: false, switchedAt: "space", spaceName: "Work" }), "project", now, "Northwind Shop")), ["idle", "Off for Work", false]);
+    const signIn = (/** @type {Record<string, any>} */ s) => linearRow({ signIn: { host: "mcp.linear.app", state: "in", account: "main", accounts: ["main"], ...s } });
+    assert.deepEqual(said(statusOf(signIn({ state: "asks" }), "global", now, "All chats")), ["warn", "Needs you to sign in", false]);
+    assert.deepEqual(said(statusOf(signIn({ state: "ended" }), "global", now, "All chats")), ["bad", "Signed out by mcp.linear.app: sign in again", false]);
+    assert.deepEqual(said(statusOf(signIn({ state: "refused", at: now - 7_200_000 }), "global", now, "All chats")), ["bad", "Sign-in refused by mcp.linear.app · 2 h ago", false]);
+    assert.deepEqual(said(statusOf(signIn({ state: "waiting" }), "global", now, "All chats")), ["wait", "Signing in on mcp.linear.app's page: this waits until you do, or press Cancel", false]);
+    assert.deepEqual(said(statusOf(signIn({}), "global", now, "All chats")), ["idle", "Not tested since Filament started · signed in on mcp.linear.app", true]);
+    const work = { ...signIn({ account: "work", accounts: ["main", "work"] }), test: { ok: true, at: now, words: "23 tools" } };
+    assert.deepEqual(said(statusOf(work, "global", now, "All chats")), ["ok", "Working · 23 tools · tested just now · signed in as work", false]);
+    const waits = row({ plugin: "stripe@m", pluginTitle: "Stripe", on: false, waits: ["Secret key"] });
+    assert.deepEqual(said(statusOf(waits, "project", now, "Northwind Shop")), ["warn", "Needs its secret key before it works here", false]);
+  });
+
+  test("what it is, with its icon: an online service, a program on this computer, or a plugin's beside more", () => {
+    assert.deepEqual(kindLine(row()), { icon: "terminal", text: "Program on this computer · npx -y @modelcontextprotocol/server-github" });
+    assert.deepEqual(kindLine(linearRow()), { icon: "globe", text: "Online service · mcp.linear.app/mcp" });
+    assert.deepEqual(kindLine(linearRow({ plugin: "sentry@m", pluginTitle: "Sentry tools", spec: { name: "sentry", url: "https://mcp.sentry.dev/" } })), { icon: "puzzle", text: "Comes with the Sentry tools plugin · mcp.sentry.dev" });
+    assert.deepEqual(kindLine(linearRow({ plugin: "linear@m", pluginTitle: "Linear", pluginOnly: true })), { icon: "globe", text: "Online service · mcp.linear.app/mcp" }, "a plugin that brings it alone reads as the connector");
+  });
+
+  test("a letter tile; the count line at All chats and at a place; what a place changed, for its strip", () => {
+    assert.deepEqual(["GitHub", "staging-db", "linear", "x", "Context7"].map(tileLetters), ["GH", "SD", "Li", "X", "Co"]);
+    const rows = [
+      row({ name: "a", test: { ok: true, at: now, words: "2 tools" } }),
+      linearRow({ signIn: { host: "mcp.linear.app", state: "asks", account: "main", accounts: [] } }),
+      row({ name: "c", test: { ok: false, at: now, words: "refused" } }),
+      row({ name: "d", on: false }),
+      row({ name: "gone", spec: undefined, orphan: true, own: false, on: false }),
+    ];
+    assert.deepEqual(countWords(rows, null, now), [{ text: "4 connectors" }, { text: "1 needs you", cls: "warn" }, { text: "1 not working", cls: "bad" }]);
+    assert.deepEqual(countWords(rows, "Northwind Shop", now), [{ text: "3 of 4 on in Northwind Shop" }]);
+    assert.deepEqual(countWords([], null, now), []);
+    assert.equal(changesWords([row({ own: true }), row({ name: "x", own: true }), row({ name: "y", own: false, switchedHere: true, on: false })], "project"), "2 connectors added for it and 1 switched off.");
+    assert.equal(changesWords([row({ own: false, noteAt: "project" }), rows[4]], "project"), "1 with settings of its own and 1 switch left from a connector removed beneath.");
+    assert.equal(changesWords([row({ own: false })], "project"), "Nothing changed for it yet.");
   });
 });
 
@@ -243,16 +296,50 @@ describe("one place's list on the fake DOM", () => {
     assert.equal(textOf(allWith(el, "mcps-foot")[0]), FOOT_WORDS);
   });
 
-  test("a row: its dot from its last test, its name and chip, what it runs, a switch and ⋯; a failed read offers Try again", async () => {
+  // (fails before: yes — Product's redesign of 12-10: All chats with no connector said only that none was there)
+  test("Library's first visit: All chats with no connector shows its block in place of the empty words, made once; its ways open Add connector on a service, Browse, Import and the form; a connector, or a place, shows none", async () => {
+    const v = listWith({ welcome: true, reply: (p) => (p.startsWith("/mcp-servers/import") ? { sources: [] } : undefined) });
+    await flush();
+    const block = allWith(v.el, "cwel")[0];
+    assert.ok(block, "the first visit's block");
+    assert.deepEqual([allWith(v.el, "mcps-empty").length, v.welcomes.length, v.welcomes[0].o.scope], [0, 1, "all"], "in place of the empty words");
+    await v.list.refresh();
+    assert.deepEqual([allWith(v.el, "cwel")[0], v.welcomes.length], [block, 1], "the block that stood, made once");
+    // Its ways: Add on a service opens Add connector started on it, Browse opens it on the whole list, then Import and the form.
+    const linear = { name: "linear", title: "Linear" };
+    v.welcomes[0].o.onAdd(linear);
+    assert.deepEqual([v.picks.at(-1).scope, v.picks.at(-1).start], ["all", linear]);
+    v.welcomes[0].o.onBrowse();
+    assert.deepEqual([v.picks.length, "start" in v.picks.at(-1)], [2, false]);
+    v.welcomes[0].o.onImport();
+    v.welcomes[0].o.onManual();
+    await flush();
+    assert.deepEqual(v.dialogs.map((d) => d.title), ["Import from other apps", "Add an MCP server"]);
+    // A connector added: its row, no block; none again, the block that stood.
+    v.setAnswer(listOf({ servers: [row()] }));
+    await v.list.refresh();
+    assert.deepEqual([allWith(v.el, "cwel").length, allWith(v.el, "mcps-row").length], [0, 1]);
+    v.setAnswer(listOf());
+    await v.list.refresh();
+    assert.equal(allWith(v.el, "cwel")[0], block);
+    // A project with none: its empty words, no block.
+    const at = listWith({ welcome: true, scope: "project:p1", answer: listOf({ scope: "project:p1", at: "project", label: "Lumen" }) });
+    await flush();
+    assert.deepEqual([at.welcomes.length, allWith(at.el, "cwel").length, textOf(allWith(at.el, "mcps-empty")[0])], [0, 0, "No connectors reach Lumen."]);
+  });
+
+  // (changed with the owner's of 12-10: Library redesign — a row is its letter tile, its name, one status line and
+  // what it is, in the person's words; what it runs and its other lines are its details')
+  test("a row: its tile, its name, one status line and what it is, a switch and ⋯; a failed read offers Try again", async () => {
     const now = 1_758_000_100_000;
     const { el } = listWith({ answer: listOf({ servers: [row({ test: { ok: true, at: now, words: "2 tools: 1 only read" } }), row({ name: "fs", spec: { name: "fs", url: "https://fs.dev/mcp" }, kind: "http", test: { ok: false, at: now, words: "The server refused: 401. Check the Authorization header." } })] }) });
     await flush();
     const rows = allWith(el, "mcps-row");
     assert.deepEqual(rows.map((r) => r.attrs["data-name"]), ["github", "fs"]);
-    assert.deepEqual(rows.map((r) => allWith(r, "mcps-dot")[0].attrs.class), ["mcps-dot is-ok", "mcps-dot is-bad"]);
-    assert.equal(textOf(rows[0]), "github|all chats|stdio · npx -y @modelcontextprotocol/server-github|2 tools: 1 only read · tested just now");
-    assert.match(textOf(rows[1]), /HTTP · https:\/\/fs\.dev\/mcp\|The server refused: 401/);
-    assert.equal(allWith(rows[1], "is-bad").length, 2, "the dot and the failed test's line");
+    assert.deepEqual(rows.map((r) => allWith(r, "mcps-st")[0].attrs.class), ["mcps-st is-ok", "mcps-st is-bad"]);
+    assert.equal(textOf(rows[0]), "Gi|github|Working| · 2 tools: 1 only read · tested just now|Program on this computer · npx -y @modelcontextprotocol/server-github");
+    assert.equal(textOf(rows[1]), "Fs|fs|Failed| · The server refused: 401. Check the Authorization header.|Online service · fs.dev/mcp");
+    assert.equal(allWith(rows[0], "set-switch").length, 1);
     const failed = listWith({ reply: () => new Error("no archive: …") });
     await flush();
     assert.match(textOf(failed.el), /no archive: …\|Try again/);
@@ -275,12 +362,13 @@ describe("one place's list on the fake DOM", () => {
     assert.deepEqual(refusing.toasts.at(-1), ["this session is open for writing in another tab", "err"]);
   });
 
-  test("⋯ on your own server: Test, Edit, Always loaded, Remove — Remove asks first; on an inherited one: Test, Edit for this place and Always loaded, no Remove", async () => {
+  // (changed with the owner's of 12-10: Library redesign — ⋯'s words: Test now, Edit…, Remove…)
+  test("⋯ on your own server: Test now, Edit…, Always loaded, Remove… — Remove asks first; on an inherited one: Test now, Edit for this place… and Always loaded, no Remove", async () => {
     const own = listWith({ answer: listOf({ servers: [row()] }) });
     await flush();
     allWith(own.el, "mcps-more")[0].dispatch("click");
-    assert.deepEqual(own.menus[0].items.map((/** @type {any} */ i) => i.label || i.type), ["Test", "Edit", "Always loaded", "separator", "Remove"]);
-    own.menus[0].items.find((/** @type {any} */ i) => i.label === "Remove").onClick();
+    assert.deepEqual(own.menus[0].items.map((/** @type {any} */ i) => i.label || i.type), ["Test now", "Edit…", "Always loaded", "separator", "Remove…"]);
+    own.menus[0].items.find((/** @type {any} */ i) => i.label === "Remove…").onClick();
     await flush();
     assert.deepEqual([own.asks[0].title, own.asks[0].confirmLabel, own.asks[0].destructive], ["Remove github?", "Remove", true]);
     assert.match(own.asks[0].description, /^Chats lose its tools from their next message\. A project's or a chat's switch for it stays/);
@@ -289,13 +377,13 @@ describe("one place's list on the fake DOM", () => {
     const kept = listWith({ answer: listOf({ servers: [row()] }), confirm: false });
     await flush();
     allWith(kept.el, "mcps-more")[0].dispatch("click");
-    kept.menus[0].items.find((/** @type {any} */ i) => i.label === "Remove").onClick();
+    kept.menus[0].items.find((/** @type {any} */ i) => i.label === "Remove…").onClick();
     await flush();
     assert.equal(kept.calls.some((c) => c.method === "DELETE"), false, "No writes nothing");
     const chat = listWith({ scope: "chat:c1", at: "session", answer: listOf({ scope: "chat:c1", at: "session", label: "this chat", servers: [row({ own: false })] }) });
     await flush();
     allWith(chat.el, "mcps-more")[0].dispatch("click");
-    assert.deepEqual(chat.menus[0].items.map((/** @type {any} */ i) => i.label), ["Test", "Edit for this chat", "Always loaded"]);
+    assert.deepEqual(chat.menus[0].items.map((/** @type {any} */ i) => i.label), ["Test now", "Edit for this chat…", "Always loaded"]);
   });
 
   test("Test from ⋯ sends the row as listed, credentials as the placeholder, says what it found, and reads the list again", async () => {
@@ -307,11 +395,19 @@ describe("one place's list on the fake DOM", () => {
     assert.deepEqual(calls.at(-2), { path: "/mcp-servers/test", method: "POST", body: { scope: "all", server: row().spec } });
     assert.equal(calls.at(-1)?.path, "/mcp-servers?scope=all");
     assert.deepEqual(toasts.at(-1), ["github: 2 tools: 1 only read", ""]);
+    // The untested row's own line offers it too.
+    const line = listWith({ answer: listOf({ servers: [row()] }), reply: (p) => (p === "/mcp-servers/test" ? { ok: true, words: "2 tools" } : undefined) });
+    await flush();
+    button(allWith(line.el, "mcps-st")[0], "Test now").dispatch("click");
+    await flush();
+    assert.equal(line.calls.at(-2)?.path, "/mcp-servers/test");
   });
 
-  test("a chat's list: Add for this chat only, ↺ on a switch it set, Clear on an orphan, Back to what it inherits — each one call", async () => {
+  // (changed with the owner's of 12-10: Library redesign — ↺ is ⋯'s Undo <place>'s changes to it; a removed server's
+  // switch stands apart, under the rows)
+  test("a chat's list: Add for this chat only, Undo this chat's changes to it in ⋯, Clear on an orphan, Back to what it inherits — each one call", async () => {
     const enc = encodeURIComponent("chat:c1");
-    const { el, calls, toasts, asks } = listWith({
+    const { el, calls, toasts, asks, menus } = listWith({
       scope: "chat:c1",
       at: "session",
       answer: listOf({
@@ -326,7 +422,10 @@ describe("one place's list on the fake DOM", () => {
     await flush();
     assert.match(textOf(el), /The list for this project is not read, so chats run without it: "plugins\.mcp" names the server fs twice/);
     assert.ok(buttonsOf(el).some((b) => textOf(b) === "Add for this chat only"));
-    allWith(el, "mcps-back")[0].dispatch("click");
+    assert.deepEqual([allWith(el, "mcps-rows")[0].kids.length, allWith(el, "is-orphan").length], [1, 1], "the removed one's switch apart");
+    allWith(el, "mcps-more")[0].dispatch("click");
+    assert.deepEqual(menus[0].items.map((/** @type {any} */ i) => i.label || i.type), ["Test now", "Edit for this chat…", "Always loaded", "separator", "Undo this chat's changes to it"]);
+    menus[0].items.at(-1).onClick();
     await flush();
     assert.deepEqual([calls.at(-1)?.path, calls.at(-1)?.method, toasts.at(-1)?.[0]], [`/mcp-servers/${enc}/github`, "DELETE", "github is back to what this chat inherits"]);
     button(el, "Clear").dispatch("click");
@@ -337,9 +436,31 @@ describe("one place's list on the fake DOM", () => {
     assert.equal(asks.at(-1).title, "Back to what this chat inherits?");
     assert.deepEqual([calls.at(-1)?.path, calls.at(-1)?.method, toasts.at(-1)?.[0]], [`/mcp-servers/${enc}`, "DELETE", "This chat is back to what it inherits"]);
   });
+
+  // (fails before: yes — the bug hunt of 12-10: a list the chats could not read said so and offered nothing but Back to
+  // what it inherits, which lost the whole list)
+  test("a list the chats cannot read: Take out what it cannot read… asks, takes it out where it is held, says what went, and reads again", async () => {
+    const unread = [{ at: "space", errors: ['"plugins.mcp" names the server fs twice'], scope: "project:w1" }];
+    const t = listWith({ scope: "project:p1", at: "project", answer: listOf({ scope: "project:p1", at: "project", label: "api", space: { id: "w1", name: "Work" }, unread }),
+      reply: (p, m) => (m === "POST" && p.endsWith("/tidy") ? { dropped: [{ name: "fs", why: "named again later in the list, whose word is kept" }], unread: [], servers: [] } : undefined) });
+    await flush();
+    button(t.el, "Take out what it cannot read…").dispatch("click");
+    await flush();
+    assert.equal(t.asks.at(-1).title, "Take out what chats cannot read in the list for Work?");
+    assert.deepEqual(t.calls.slice(-2).map((c) => [c.method, c.path]), [["POST", "/mcp-servers/project%3Aw1/tidy"], ["GET", "/mcp-servers?scope=project%3Ap1"]]);
+    assert.deepEqual(t.toasts.at(-1), ["Taken out of the list for Work: fs; the rest runs from the next message", undefined]);
+    const no = listWith({ scope: "project:p1", at: "project", answer: listOf({ scope: "project:p1", at: "project", label: "api", unread: [{ ...unread[0], at: "project", scope: "project:p1" }] }), confirm: false });
+    await flush();
+    button(no.el, "Take out what it cannot read…").dispatch("click");
+    await flush();
+    assert.equal(no.calls.some((c) => c.method === "POST"), false, "No writes nothing");
+  });
 });
 
-/** The list, its sheet opened by `words`, and the sheet's parts. @param {Parameters<typeof listWith>[0]} o @param {string} words */
+/**
+ * The list, its sheet opened by `words` — Add, or ⋯'s Edit… (changed with the owner's of 12-10: Library redesign — ⋯ says
+ * Edit… and Edit for <place>…) —, and the sheet's parts. @param {Parameters<typeof listWith>[0]} o @param {string} words
+ */
 const sheetWith = async (o, words) => {
   const t = listWith(o);
   await flush();
@@ -394,7 +515,7 @@ describe("the sheet", () => {
   });
 
   test("HC-12: Edit — a kept credential shows as set; Save sends the placeholder for it, Replace sends the new value; a rename writes under the old name", async () => {
-    const s = await sheetWith({ answer: listOf({ servers: [row()] }) }, "Edit");
+    const s = await sheetWith({ answer: listOf({ servers: [row()] }) }, "Edit…");
     assert.equal(s.d.title, "Edit github");
     const pairs = allWith(s.body, "mcps-pairs")[0];
     assert.match(textOf(pairs), /••••••••••\|Replace/);
@@ -403,7 +524,7 @@ describe("the sheet", () => {
     await flush();
     assert.deepEqual(s.calls.at(-1)?.body.env, { GITHUB_TOKEN: SECRET_MARK, LOG_LEVEL: "info" });
     assert.deepEqual(s.toasts.at(-1), ["github changed for all chats; from the next message", undefined]);
-    const r = await sheetWith({ answer: listOf({ servers: [row()] }) }, "Edit");
+    const r = await sheetWith({ answer: listOf({ servers: [row()] }) }, "Edit…");
     button(allWith(r.body, "mcps-pairs")[0], "Replace").dispatch("click");
     labelled(r.body, "New value")[0].value = "ghp_new";
     r.field("Name").value = "gh";
@@ -414,7 +535,7 @@ describe("the sheet", () => {
 
   test("an inherited server edited for a chat: its name is fixed, the title says for whom, Test sends its kept name", async () => {
     const answer = listOf({ scope: "chat:c1", at: "session", label: "this chat", servers: [row({ own: false })] });
-    const s = await sheetWith({ scope: "chat:c1", at: "session", answer, reply: (p) => (p === "/mcp-servers/test" ? { ok: true, words: "2 tools: 1 only read", tools: [{ name: "read_issue", readOnly: true }, { name: "create_issue", readOnly: false }] } : undefined) }, "Edit for this chat");
+    const s = await sheetWith({ scope: "chat:c1", at: "session", answer, reply: (p) => (p === "/mcp-servers/test" ? { ok: true, words: "2 tools: 1 only read", tools: [{ name: "read_issue", readOnly: true }, { name: "create_issue", readOnly: false }] } : undefined) }, "Edit for this chat…");
     assert.equal(s.d.title, "Edit github for this chat");
     assert.equal("disabled" in s.field("Name").attrs, true);
     assert.match(textOf(s.body), /Inherited from all chats: Save keeps this as this chat's own server of the same name/);
@@ -428,7 +549,7 @@ describe("the sheet", () => {
 
   // (fails before: yes — the result handed replaceChildren a null, which a page draws as the word "null")
   test("HC-8: a failed Test shows its words and the program's last lines", async () => {
-    const s = await sheetWith({ answer: listOf({ servers: [row()] }), reply: (p) => (p === "/mcp-servers/test" ? { ok: false, words: "It started and ended (code 1) before it answered. Its last lines:", output: "Error: GITHUB_TOKEN is not set" } : undefined) }, "Edit");
+    const s = await sheetWith({ answer: listOf({ servers: [row()] }), reply: (p) => (p === "/mcp-servers/test" ? { ok: false, words: "It started and ended (code 1) before it answered. Its last lines:", output: "Error: GITHUB_TOKEN is not set" } : undefined) }, "Edit…");
     button(s.body, "Test").dispatch("click");
     await flush();
     const result = allWith(s.body, "mcps-result")[0];
@@ -438,7 +559,7 @@ describe("the sheet", () => {
 
   // (fails before: yes — HC-142: the sheet said "The server refused: 401. Check the Authorization header.")
   test("HC-142: a Test that meets a sign-in says so, and where to sign in once it is saved", async () => {
-    const s = await sheetWith({ answer: listOf({ servers: [linearRow()] }), reply: (p) => (p === "/mcp-servers/test" ? { ok: false, words: "It needs you to sign in", signIn: true } : undefined) }, "Edit");
+    const s = await sheetWith({ answer: listOf({ servers: [linearRow()] }), reply: (p) => (p === "/mcp-servers/test" ? { ok: false, words: "It needs you to sign in", signIn: true } : undefined) }, "Edit…");
     button(s.body, "Test").dispatch("click");
     await flush();
     assert.equal(textOf(allWith(s.body, "mcps-result")[0]), `It needs you to sign in|${SIGN_IN_AFTER_SAVE}`);
@@ -515,13 +636,15 @@ describe("how a server's tools load (load: on-demand | core)", () => {
   };
 
   // (fails before: yes — every server's tools rode every request whole, and nothing said or chose otherwise)
+  // (changed with the owner's of 12-10: Library redesign — the chip names whom it reaches)
   test("the words: on demand where a row says nothing; always loaded a chip, blue where this place picked it; a pick here a line", () => {
     const now = 1_758_000_100_000;
+    const always = "Always loaded for Filament's agent";
     assert.deepEqual([loadOf(row()), loadOf(row({ load: "core" })), loadOf(), DEFAULT_LOAD], ["on-demand", "core", "on-demand", "on-demand"]);
     assert.equal(loadChipOf(row()), null, "on demand, most servers, says nothing");
-    assert.deepEqual(loadChipOf(row({ load: "core", loadHere: true })), { words: "always loaded", here: false }, "a server this place holds: its own blue chip says whose");
-    assert.deepEqual(loadChipOf(row({ own: false, load: "core" })), { words: "always loaded", here: false }, "as it inherits");
-    assert.deepEqual(loadChipOf(row({ own: false, load: "core", loadHere: true })), { words: "always loaded", here: true });
+    assert.deepEqual(loadChipOf(row({ load: "core", loadHere: true })), { words: always, here: false }, "a server this place holds: its own blue chip says whose");
+    assert.deepEqual(loadChipOf(row({ own: false, load: "core" })), { words: always, here: false }, "as it inherits");
+    assert.deepEqual(loadChipOf(row({ own: false, load: "core", loadHere: true })), { words: always, here: true });
     assert.equal(loadChipOf(row({ spec: undefined, orphan: true, load: "core" })), null);
     const picked = (/** @type {"on-demand" | "core"} */ load) => rowLines(row({ own: false, load, loadHere: true }), "project", now).map((l) => l.text);
     assert.deepEqual(picked("core"), ["Always loaded: picked for this project", "Not tested since Filament started"]);
@@ -550,27 +673,31 @@ describe("how a server's tools load (load: on-demand | core)", () => {
   });
 
   // (fails before: yes — a row said nothing of how its tools load, and ↺ stood for a switch or an account alone)
-  test("a row: the chip after where it comes from, only where its tools are always loaded; a pick here has its line and ↺, which takes it back", async () => {
+  // (changed with the owner's of 12-10: Library redesign — the chip after the name, whom it reaches in its words; ↺ is
+  // ⋯'s Undo <place>'s changes to it)
+  test("a row: the chip after its name, only where its tools are always loaded; a pick here is blue, and ⋯'s Undo takes it back", async () => {
     const t = listWith({ answer: listOf({ servers: [row({ load: "core", loadHere: true }), row({ name: "time", spec: { name: "time", command: "uvx", args: ["mcp-server-time"] } })] }) });
     await flush();
     const [gh, time] = allWith(t.el, "mcps-row");
-    assert.equal(textOf(gh), "github|all chats|always loaded|stdio · npx -y @modelcontextprotocol/server-github|Not tested since Filament started");
-    assert.equal(textOf(time), "time|all chats|stdio · uvx mcp-server-time|Not tested since Filament started", "on demand says nothing");
-    const [chip] = allWith(gh, "mcps-load");
-    assert.deepEqual([chip.attrs.class, chip.attrs.title], ["mcps-load", LOAD_WORDS.core.line], "grey, the trade in its title");
-    assert.equal(allWith(t.el, "mcps-back").length, 0, "no ↺ on a server this place holds: the call would remove it");
+    assert.equal(textOf(gh), "Gi|github|Always loaded for Filament's agent|Not tested since Filament started| · |Test now|Program on this computer · npx -y @modelcontextprotocol/server-github");
+    assert.equal(textOf(time), "Ti|time|Not tested since Filament started| · |Test now|Program on this computer · uvx mcp-server-time", "on demand says nothing");
+    const [chip] = allWith(gh, "mcps-chip");
+    assert.deepEqual([chip.attrs.class, chip.attrs.title], ["mcps-chip", LOAD_WORDS.core.line], "grey, the trade in its title");
+    allWith(gh, "mcps-more")[0].dispatch("click");
+    assert.equal(t.menus.at(-1).items.some((/** @type {any} */ i) => /^Undo/.test(i.label || "")), false, "no Undo on a server this place holds: the call would remove it");
     const p = listWith({ scope: "project:p1", at: "project", answer: project([row({ own: false, load: "core", loadHere: true })]), reply: (path, m) => (m === "DELETE" ? project([row({ own: false })]) : undefined) });
     await flush();
     const [inherited] = allWith(p.el, "mcps-row");
-    assert.equal(allWith(inherited, "mcps-load")[0].attrs.class, "mcps-load is-here");
-    assert.match(textOf(inherited), /\|Always loaded: picked for this project\|/);
-    allWith(p.el, "mcps-back")[0].dispatch("click");
+    assert.equal(allWith(inherited, "mcps-chip")[0].attrs.class, "mcps-chip is-here");
+    allWith(p.el, "mcps-more")[0].dispatch("click");
+    p.menus.at(-1).items.find((/** @type {any} */ i) => i.label === "Undo this project's changes to it").onClick();
     await flush();
     assert.deepEqual([p.calls.at(-1)?.path, p.calls.at(-1)?.method, p.toasts.at(-1)?.[0]], [`/mcp-servers/${enc}/github`, "DELETE", "github is back to what this project inherits"]);
-    assert.equal(allWith(p.el, "mcps-load").length, 0, "the list is the answer's: on demand, as it inherits");
+    assert.equal(allWith(p.el, "mcps-chip").length, 0, "the list is the answer's: on demand, as it inherits");
   });
 
   // (fails before: yes — ⋯ had no word on how a server's tools load)
+  // (changed with the owner's of 12-10: Library redesign — the row's chip after its tile and name, whom it reaches said)
   test("⋯ Always loaded: a switch in the row's state; pressed, it writes { load } at this place and says so; an inherited one's is this place's pick", async () => {
     const t = listWith({ answer: listOf({ servers: [row()] }), reply: (path, m, b) => (m === "PUT" ? listOf({ servers: [row({ load: b.load })] }) : undefined) });
     await flush();
@@ -584,7 +711,7 @@ describe("how a server's tools load (load: on-demand | core)", () => {
     await flush();
     assert.deepEqual(t.calls.at(-1), { path: "/mcp-servers/all/github", method: "PUT", body: { load: "core" } });
     assert.deepEqual(t.toasts.at(-1), ["github: always loaded for all chats; from the next message", undefined]);
-    assert.match(textOf(t.el), /^github\|all chats\|always loaded\|/);
+    assert.match(textOf(t.el), /^Gi\|github\|Always loaded for Filament's agent\|/);
     const on = item();
     assert.equal(on.checked, true);
     on.onClick();
@@ -634,12 +761,12 @@ describe("how a server's tools load (load: on-demand | core)", () => {
   });
 
   test("Edit opens on the row's load and Save keeps what it shows; an inherited one edited for a chat opens on what it loads there", async () => {
-    const s = await sheetWith({ answer: listOf({ servers: [row({ load: "core" })] }) }, "Edit");
+    const s = await sheetWith({ answer: listOf({ servers: [row({ load: "core" })] }) }, "Edit…");
     assert.deepEqual(toolsIn(s.body).checked(), ["false", "true"]);
     button(s.body, "Save").dispatch("click");
     await flush();
     assert.equal(s.calls.at(-1)?.body.load, "core");
-    const c = await sheetWith({ scope: "chat:c1", at: "session", answer: listOf({ scope: "chat:c1", at: "session", label: "this chat", servers: [row({ own: false, load: "core", loadHere: true })] }) }, "Edit for this chat");
+    const c = await sheetWith({ scope: "chat:c1", at: "session", answer: listOf({ scope: "chat:c1", at: "session", label: "this chat", servers: [row({ own: false, load: "core", loadHere: true })] }) }, "Edit for this chat…");
     const tools = toolsIn(c.body);
     assert.deepEqual(tools.checked(), ["false", "true"]);
     tools.onDemand.dispatch("click");
@@ -679,7 +806,7 @@ describe("how a server's tools load (load: on-demand | core)", () => {
     button(s.body, "Save").dispatch("click");
     await flush();
     assert.deepEqual(s.calls.at(-1)?.body, { name: "slow", command: "slow-server", toolTimeoutSec: 600, load: "on-demand" });
-    const e = await sheetWith({ answer: listOf({ servers: [row({ spec: { name: "github", command: "npx", startupTimeoutSec: 45, toolTimeoutSec: 600 } })] }) }, "Edit");
+    const e = await sheetWith({ answer: listOf({ servers: [row({ spec: { name: "github", command: "npx", startupTimeoutSec: 45, toolTimeoutSec: 600 } })] }) }, "Edit…");
     assert.deepEqual([e.field("Seconds it may take to start").value, e.field("Seconds a call may take").value], ["45", "600"]);
     e.field("Seconds a call may take").value = "";
     button(e.body, "Save").dispatch("click");
@@ -800,6 +927,7 @@ describe("signing in to a remote server (HS-7)", () => {
   });
 
   // (fails before: yes — no Sign in anywhere)
+  // (changed with the owner's of 12-10: Library redesign — the wait is the row's one status line, its dot that line's)
   test("HC-143: Sign in on the row opens the server's page, the row waits with Open it again and Cancel, and is looked at until it ends; done says so and tests it", async () => {
     let status = "waiting";
     const t = listWith({
@@ -817,8 +945,8 @@ describe("signing in to a remote server (HS-7)", () => {
     await flush();
     assert.deepEqual(t.calls.find((c) => c.path === "/mcp-servers/sign-in"), { path: "/mcp-servers/sign-in", method: "POST", body: { scope: "all", name: "linear" } });
     assert.deepEqual(t.opened, [PAGE]);
-    assert.match(textOf(t.el), /Sign in on mcp\.linear\.app's page… This waits until you do, or press Cancel/);
-    assert.equal(allWith(t.el, "mcps-dot")[0].attrs.class, "mcps-dot is-wait", "the dot says it is under way, as a test's does");
+    assert.match(textOf(t.el), /Signing in\| on mcp\.linear\.app's page: this waits until you do, or press Cancel/);
+    assert.equal(allWith(t.el, "mcps-st")[0].attrs.class, "mcps-st is-wait", "the line says it is under way");
     assert.equal(t.timers.length, 1, "one look waits, however many paints there were");
     await t.tick();
     assert.equal(t.timers.length, 1, "still waiting: looked at again");
@@ -830,7 +958,7 @@ describe("signing in to a remote server (HS-7)", () => {
     assert.deepEqual(t.toasts.slice(-2), [[`Signed in to linear on ${HOST}; each chat has it from its next message`, undefined], ["linear: 1 tool: 1 only read", ""]]);
     assert.deepEqual(t.calls.find((c) => c.path === "/mcp-servers/test")?.body, { scope: "all", server: linearRow().spec });
     assert.equal(t.timers.length, 0, "the looking ended");
-    assert.match(textOf(t.el), /Signed in on mcp\.linear\.app/);
+    assert.match(textOf(t.el), /signed in on mcp\.linear\.app/);
   });
 
   // (fails before: yes — no Sign in anywhere)
@@ -878,6 +1006,7 @@ describe("signing in to a remote server (HS-7)", () => {
   });
 
   // (fails before: yes — no Sign in or Sign out anywhere)
+  // (changed with the owner's of 12-10: Library redesign — ⋯'s words: Test now, Edit…, Remove…)
   test("HC-151, HC-154, HC-155: ⋯ offers Sign in or Sign out; Sign out asks first and says it; none for a server with its own header; a server with no sign-in is said", async () => {
     const t = listWith({
       answer: listOf({ servers: [linearRow({ signIn: { state: "in", host: HOST } }), linearRow({ name: "plain" }), linearRow({ name: "keyed", spec: { name: "keyed", url: "https://k.dev/mcp", headers: { Authorization: SECRET_MARK } } })] }),
@@ -891,9 +1020,9 @@ describe("signing in to a remote server (HS-7)", () => {
     const mores = allWith(t.el, "mcps-more");
     for (const m of mores) m.dispatch("click");
     assert.deepEqual(t.menus.map((x) => x.items.map((/** @type {any} */ i) => i.label || i.type)), [
-      ["Test", "Edit", "Always loaded", "Sign out", "separator", "Remove"],
-      ["Test", "Edit", "Always loaded", "Sign in", "separator", "Remove"],
-      ["Test", "Edit", "Always loaded", "separator", "Remove"],
+      ["Test now", "Edit…", "Always loaded", "Sign out", "separator", "Remove…"],
+      ["Test now", "Edit…", "Always loaded", "Sign in", "separator", "Remove…"],
+      ["Test now", "Edit…", "Always loaded", "separator", "Remove…"],
     ]);
     t.menus[0].items.find((/** @type {any} */ i) => i.label === "Sign out").onClick();
     await flush();
@@ -908,29 +1037,34 @@ describe("signing in to a remote server (HS-7)", () => {
   });
 
   // (fails before: yes — found in HS-7's drive: a row its server had signed out kept the green dot of its last test)
+  // (changed with the owner's of 12-10: Library redesign — the dot is the row's one status line's)
   test("HC-148: a row its server signed out is red, with Sign in, whatever its last test said", async () => {
     const t = listWith({ answer: listOf({ servers: [linearRow({ signIn: { state: "ended", host: HOST, why: "invalid_grant" }, test: { ok: true, at: 1_758_000_000_000, words: "1 tool: 1 only read" } })] }) });
     await flush();
-    assert.equal(allWith(t.el, "mcps-dot")[0].attrs.class, "mcps-dot is-bad");
-    assert.match(textOf(t.el), /Signed out by mcp\.linear\.app: sign in again/);
+    const [st] = allWith(t.el, "mcps-st");
+    assert.deepEqual([st.attrs.class, st.attrs.title], ["mcps-st is-bad", "invalid_grant"], "the service's words on hover");
+    assert.match(textOf(t.el), /Signed out\| by mcp\.linear\.app: sign in again/);
     button(t.el, "Sign in");
   });
 
   // (fails before: yes — found in HS-7's drive: after Sign out the row kept its green test and offered no Sign in)
-  test("HC-151: a row signed out of asks again: red, with Sign in, over the test it had while signed in", async () => {
+  // (changed with the owner's of 12-10: Library redesign — a row that needs you is orange, as the count line's "needs
+  // you"; red is for one that does not work)
+  test("HC-151: a row signed out of asks again: it needs you, with Sign in, over the test it had while signed in", async () => {
     const t = listWith({ answer: listOf({ servers: [linearRow({ signIn: { state: "asks", host: HOST }, test: { ok: true, at: 1_758_000_000_000, words: "1 tool: 1 only read" } })] }) });
     await flush();
-    assert.equal(allWith(t.el, "mcps-dot")[0].attrs.class, "mcps-dot is-bad");
+    assert.equal(allWith(t.el, "mcps-st")[0].attrs.class, "mcps-st is-warn");
     assert.match(textOf(t.el), /Needs you to sign in/);
     button(t.el, "Sign in");
   });
 
   // (fails before: yes — Remove said nothing of a sign-in)
+  // (changed with the owner's of 12-10: Library redesign — ⋯ says Remove…)
   test("HC-152: Remove of a signed-in server says its sign-in ends, and the toast says it did", async () => {
     const t = listWith({ answer: listOf({ servers: [linearRow({ signIn: { state: "in", host: HOST } })] }), reply: (p, m) => (m === "DELETE" ? { ...listOf(), signedOut: true } : undefined) });
     await flush();
     allWith(t.el, "mcps-more")[0].dispatch("click");
-    t.menus[0].items.find((/** @type {any} */ i) => i.label === "Remove").onClick();
+    t.menus[0].items.find((/** @type {any} */ i) => i.label === "Remove…").onClick();
     await flush();
     assert.match(t.asks[0].description, /Its sign-in on mcp\.linear\.app ends too, unless your list for all chats or a project's names the address\./);
     assert.deepEqual(t.toasts.at(-1), ["linear removed from all chats; signed out of mcp.linear.app too", undefined]);
@@ -952,7 +1086,8 @@ describe("signing in to a remote server (HS-7)", () => {
   });
 
   // (fails before: yes — a sign-in was the address's, one account)
-  test("S4b: ⋯ offers Use for each other account and Sign in with another account…; Use writes { account }; ↺ takes the pick back; the other account's sign-in, named, is picked once done", async () => {
+  // (changed with the owner's of 12-10: Library redesign — ⋯'s words; the account on the row's status line; ↺ is ⋯'s Undo)
+  test("S4b: ⋯ offers Use for each other account and Sign in with another account…; Use writes { account }; ⋯'s Undo takes the pick back; the other account's sign-in, named, is picked once done", async () => {
     const enc = encodeURIComponent("project:p1");
     const inherited = linearRow({ own: false, account: "main", signIn: { state: "in", host: HOST, account: "main", accounts: ["main", "work"] } });
     const project = (/** @type {any[]} */ servers) => listOf({ scope: "project:p1", at: "project", label: "this project", servers });
@@ -973,13 +1108,14 @@ describe("signing in to a remote server (HS-7)", () => {
     });
     await flush();
     allWith(t.el, "mcps-more")[0].dispatch("click");
-    assert.deepEqual(t.menus[0].items.map((/** @type {any} */ i) => i.label || i.type), ["Test", "Edit for this project", "Always loaded", "What this project uses…", "Sign out of main", "Use work", "Sign in with another account…"]);
+    assert.deepEqual(t.menus[0].items.map((/** @type {any} */ i) => i.label || i.type), ["Test now", "Edit for this project…", "Always loaded", "What this project uses…", "Sign out of main", "Use work", "Sign in with another account…"]);
     t.menus[0].items.find((/** @type {any} */ i) => i.label === "Use work").onClick();
     await flush();
     assert.deepEqual(t.calls.at(-1), { path: `/mcp-servers/${enc}/linear`, method: "PUT", body: { account: "work" } });
     assert.deepEqual(t.toasts.at(-1), ["linear signs in as work for this project; from the next message", undefined]);
-    assert.match(textOf(t.el), /Signs in as work: picked for this project/);
-    allWith(t.el, "mcps-back")[0].dispatch("click");
+    assert.match(textOf(t.el), /signed in on mcp\.linear\.app as work/);
+    allWith(t.el, "mcps-more")[0].dispatch("click");
+    t.menus.at(-1).items.find((/** @type {any} */ i) => i.label === "Undo this project's changes to it").onClick();
     await flush();
     assert.deepEqual([t.calls.at(-1)?.path, t.calls.at(-1)?.method, t.toasts.at(-1)?.[0]], [`/mcp-servers/${enc}/linear`, "DELETE", "linear is back to what this project inherits"]);
     // Another account: its name asked; a name refused is said in the sheet; then its page, and the pick once it is done.
@@ -1044,77 +1180,73 @@ describe("signing in to a remote server (HS-7)", () => {
 });
 
 describe("where the list is mounted", () => {
-  test("Library › Plugins & Connectors: Applies to All chats first; A project ▾ lists the projects not archived and shows that project's list", async () => {
+  // (changed with the owner's of 12-10: Library redesign — Show for picks the place the list shows, a view; the count
+  // line beside it; for a place, the strip says what it changed, with Undo <place>'s changes…; each row's Where button)
+  test("Library › Plugins & Connectors: Show for All chats first, with the count line and Where buttons; a project picked shows its list, what it changed and Undo; a project's door opens on it", async () => {
     /** @type {any[]} */
     const menus = [];
     /** @type {string[]} */
     const paths = [];
-    const body = /** @type {any} */ (fakeH("div", {}));
-    const api = async (/** @type {string} */ path) => {
-      paths.push(path);
-      return path === "/memory/projects" ? { projects: [{ id: "p1", name: "filament", cwd: "H:/filament" }, { id: "p2", name: "old", archived: true }] } : listOf();
-    };
-    renderMcpServers(body, {}, /** @type {any} */ ({ h: fakeH, api, menu: (/** @type {any[]} */ items) => menus.push(items), list: { h: fakeH, drawIn: fakeDrawIn, api } }));
-    assert.match(textOf(body), /^Applies to\|All chats\|A project ▾\|Your connectors: every chat has them/);
-    assert.equal(allWith(body, "mcps")[0].attrs["data-scope"], "all");
-    button(body, "A project ▾").dispatch("click");
-    await flush();
-    assert.deepEqual(menus[0].map((/** @type {any} */ i) => [i.label, i.checked]), [["filament", false]]);
-    menus[0][0].onClick();
-    assert.equal(allWith(body, "mcps")[0].attrs["data-scope"], "project:p1");
-    assert.match(textOf(body), /\|filament ▾\|Chats in this project get yours and these\./);
-    const none = /** @type {any} */ (fakeH("div", {}));
     /** @type {any[]} */
-    const noneMenus = [];
-    renderMcpServers(none, {}, /** @type {any} */ ({ h: fakeH, api: async (/** @type {string} */ p) => (p === "/memory/projects" ? { projects: [] } : listOf()), menu: (/** @type {any[]} */ items) => noneMenus.push(items), list: { h: fakeH, drawIn: fakeDrawIn, api: async () => listOf() } }));
-    button(none, "A project ▾").dispatch("click");
+    const asks = [];
+    const now = Date.now();
+    const project = listOf({ scope: "project:p1", at: "project", label: "filament", held: true, servers: [row({ name: "mine", own: true }), row({ own: false, on: false, switchedAt: "project", switchedHere: true })] });
+    const body = /** @type {any} */ (fakeH("div", {}));
+    const api = async (/** @type {string} */ path, /** @type {any} */ o = {}) => {
+      paths.push(`${o.method || "GET"} ${path}`);
+      if (path === "/memory/projects") return { projects: [{ id: "p1", name: "filament", cwd: "H:/filament" }, { id: "p2", name: "old", archived: true }] };
+      if (path === "/mcp-servers/where") return { places: [], states: {}, plugins: {} };
+      if (path.includes("p1")) return project;
+      return listOf({ servers: [row({ test: { ok: true, at: now, words: "2 tools" } }), linearRow({ signIn: { host: "mcp.linear.app", state: "asks", account: "main", accounts: [] } })] });
+    };
+    renderMcpServers(body, {}, /** @type {any} */ ({ h: fakeH, api, menu: (/** @type {any[]} */ items) => menus.push(items), list: { h: fakeH, drawIn: fakeDrawIn, api, confirm: async (/** @type {any} */ q) => { asks.push(q); return true; } } }));
     await flush();
-    assert.deepEqual(noneMenus[0], [{ type: "label", label: "No projects yet: a chat's folder makes one" }]);
+    assert.match(textOf(body), /^Show for\|All chats\|2 connectors\| · \|1 needs you\|/);
+    assert.equal(allWith(body, "mcps")[0].attrs["data-scope"], "all");
+    assert.deepEqual([allWith(body, "lib-where").length, allWith(body, "set-switch").length], [2, 0], "a Where button on each row, no switch");
+    assert.equal(paths.filter((p) => p === "GET /mcp-servers/where").length, 1, "every place's state read with the list");
+    assert.equal(allWith(body, "lib-strip")[0].attrs.hidden, "", "no strip for All chats");
+    allWith(body, "lib-lens-btn")[0].dispatch("click");
+    await flush();
+    assert.deepEqual(menus[0].map((/** @type {any} */ i) => i.label || i.type), ["What chats get in", "All chats", "separator", "Projects", "filament"]);
+    menus[0].find((/** @type {any} */ i) => i.label === "filament").onClick();
+    await flush();
+    assert.equal(allWith(body, "mcps")[0].attrs["data-scope"], "project:p1");
+    assert.match(textOf(body), /^Show for\|filament\|1 of 2 on in filament\|filament\| gets your connectors for All chats, plus the changes made for it\.\| \|1 connector added for it and 1 switched off\.\|Undo filament's changes…\|Back to All chats\|/);
+    assert.equal(paths.filter((p) => p === "GET /mcp-servers/where").length, 1, "a place's buttons need no read of every place");
+    button(body, "Undo filament's changes…").dispatch("click");
+    await flush();
+    assert.equal(asks.at(-1).title, "Back to what filament inherits?");
+    assert.equal(paths.at(-1), "DELETE /mcp-servers/project%3Ap1");
     // Opened from a project's door (a Space's Connections, Project settings): that project's list.
     // (fails before: yes — found at S4b's live look: the Connections sheet's door opened on All chats)
     const door = /** @type {any} */ (fakeH("div", {}));
     renderMcpServers(door, { start: "project:p1" }, /** @type {any} */ ({ h: fakeH, api, menu: () => {}, list: { h: fakeH, drawIn: fakeDrawIn, api } }));
     await flush();
     assert.equal(allWith(door, "mcps")[0].attrs["data-scope"], "project:p1");
-    assert.match(textOf(door), /\|filament ▾\|Chats in this project get yours and these\./);
+    assert.match(textOf(door), /^Show for\|filament\|/);
   });
 
   // (fails before: yes — the owner's word of 10-26: a Space of yours was one more project under A project ▾)
-  test("Applies to: each Space of yours a button of its own, with what it passes to the projects it shows; A project ▾ lists projects alone; past three, A Space ▾", async () => {
-    /** @param {number} n @param {any[]} menus */
-    const mount = async (n, menus) => {
-      const own = [{ project: "w1", name: "Work", shows: ["p1", "gone"] }, { project: "w2", name: "Personal" }, { project: "w3", name: "Side" }, { project: "w4", name: "Club" }].slice(0, n);
-      const api = async (/** @type {string} */ path) =>
-        path === "/memory/projects" ? { projects: [{ id: "p1", name: "filament" }, ...own.map((s) => ({ id: s.project, name: `${s.name}-folder` }))] }
-          : path === "/spaces/own" ? { spaces: own }
-            : listOf();
-      const body = /** @type {any} */ (fakeH("div", {}));
-      renderMcpServers(body, {}, /** @type {any} */ ({ h: fakeH, api, menu: (/** @type {any[]} */ items) => menus.push(items), list: { h: fakeH, drawIn: fakeDrawIn, api } }));
-      await flush();
-      return body;
-    };
+  // (changed with the owner's of 12-10: Library redesign — Show for's one menu: your Spaces, then the projects)
+  test("Show for: each Space of yours with how many projects it shows, then the projects with their Space; a Space picked shows its list", async () => {
     /** @type {any[]} */
     const menus = [];
-    const body = await mount(2, menus);
-    assert.match(textOf(body), /^Applies to\|All chats\|Work\|Personal\|A project ▾\|Your connectors/);
-    button(body, "Work").dispatch("click");
-    assert.equal(allWith(body, "mcps")[0].attrs["data-scope"], "project:w1");
-    assert.match(textOf(body), /\|A project ▾\|Chats in this Space and in the project it shows get yours and these\./);
-    assert.deepEqual(["All chats", "Work", "Personal", "A project ▾"].map((b) => button(body, b).classList.contains("on")), [false, true, false, false]);
-    button(body, "Personal").dispatch("click");
-    assert.match(textOf(body), /\|Chats in this Space get yours and these\./);
-    button(body, "A project ▾").dispatch("click");
+    const own = [{ project: "w1", name: "Work", shows: ["p1", "gone"] }, { project: "w2", name: "Personal" }];
+    const api = async (/** @type {string} */ path) =>
+      path === "/memory/projects" ? { projects: [{ id: "p1", name: "filament" }, ...own.map((s) => ({ id: s.project, name: `${s.name}-folder` }))] }
+        : path === "/spaces/own" ? { spaces: own }
+          : listOf();
+    const body = /** @type {any} */ (fakeH("div", {}));
+    renderMcpServers(body, {}, /** @type {any} */ ({ h: fakeH, api, menu: (/** @type {any[]} */ items) => menus.push(items), list: { h: fakeH, drawIn: fakeDrawIn, api } }));
     await flush();
-    assert.deepEqual(menus[0].map((/** @type {any} */ i) => i.label), ["filament"], "your Spaces are not projects to pick");
-    /** @type {any[]} */
-    const four = [];
-    const folded = await mount(4, four);
-    assert.match(textOf(folded), /^Applies to\|All chats\|A Space ▾\|A project ▾\|/);
-    button(folded, "A Space ▾").dispatch("click");
-    assert.deepEqual(four[0].map((/** @type {any} */ i) => i.label), ["Work", "Personal", "Side", "Club"]);
-    four[0][2].onClick();
-    assert.equal(allWith(folded, "mcps")[0].attrs["data-scope"], "project:w3");
-    assert.match(textOf(folded), /\|Side ▾\|A project ▾\|Chats in this Space get yours and these\./);
+    allWith(body, "lib-lens-btn")[0].dispatch("click");
+    await flush();
+    assert.deepEqual(menus[0].filter((/** @type {any} */ i) => i.type === "radio").map((/** @type {any} */ i) => [i.label, i.note]), [["All chats", "every chat"], ["Work", "1 project"], ["Personal", "0 projects"], ["filament", "in Work"]]);
+    menus[0].find((/** @type {any} */ i) => i.label === "Work").onClick();
+    await flush();
+    assert.equal(allWith(body, "mcps")[0].attrs["data-scope"], "project:w1");
+    assert.match(textOf(body), /\|Work\| gets your connectors for All chats, plus the changes made for it; its 1 project starts from what it gets\./);
   });
 
   // (fails before: yes — the row showed the merged list, and Apply wrote every layer's servers into the chat's own)
@@ -1172,19 +1304,39 @@ describe("a plugin's connectors (the Designer's of 10-26)", () => {
 
   // (fails before: yes — the owner's of 11-09: on Library › Plugins & Connectors a plugin's connector said "On where guard
   // is on (Library › Plugins & Connectors)", pointing at the page it was on)
-  test("on Library › Plugins & Connectors its row names no page, the one it is on; a chat's own list still names it", async () => {
+  // (changed with the owner's of 12-10: Library redesign — every list says the plugin it comes with on its kind line,
+  // and names no page; on the Library page its Where button follows its plugin, one a plugin brings alone reads as the
+  // connector it is)
+  test("a plugin's server says the plugin it comes with; on Library › Plugins & Connectors its Where button is its plugin's: On with guard, or a connector's own words where the plugin brings it alone", async () => {
     const body = /** @type {any} */ (fakeH("div", {}));
-    const api = async (/** @type {string} */ path) => (path === "/memory/projects" ? { projects: [] } : listOf({ servers: [theirs()] }));
-    renderMcpServers(body, {}, /** @type {any} */ ({ h: fakeH, api, menu: () => {}, list: { h: fakeH, drawIn: fakeDrawIn, api } }));
+    /** @type {string[]} */
+    const paths = [];
+    const only = theirs({ name: "github", plugin: "github@official", pluginTitle: "GitHub", pluginOnly: true, spec: { name: "github", url: "https://api.githubcopilot.com/mcp/" } });
+    const api = async (/** @type {string} */ path) => {
+      paths.push(path);
+      if (path === "/memory/projects") return { projects: [] };
+      if (path === "/mcp-servers/where") return { places: [{ place: "all", label: "all chats", kind: "all" }, { place: "project:l", label: "Lumen", kind: "project" }], states: {}, plugins: { "github@official": [{ place: "project:l", label: "Lumen", kind: "project", on: false, hooks: false }] } };
+      if (path.endsWith("/where")) return { places: [{ place: "all", label: "all chats", kind: "all" }], at: { all: { on: true, set: true, from: null } }, chats: { on: 0, off: 0 } };
+      return listOf({ servers: [theirs(), only] });
+    };
+    renderMcpServers(body, {}, /** @type {any} */ ({ h: fakeH, api, menu: () => {}, list: { h: fakeH, drawIn: fakeDrawIn, api, popover: () => ({ place() {}, close() {} }) } }));
     await flush();
-    assert.match(textOf(body), /\|On where guard is on\|/, textOf(body));
-    assert.doesNotMatch(textOf(body), /\(Library › Plugins & Connectors\)/);
+    const [guard, gh] = allWith(body, "mcps-row");
+    assert.match(textOf(guard), /\|Comes with the guard plugin · node \$\{CLAUDE_PLUGIN_ROOT\}\/server\.mjs\|On with guard$/);
+    assert.match(textOf(gh), /\|Online service · api\.githubcopilot\.com\/mcp\|On · not in Lumen$/, "the plugin's own word at Lumen, from the one read");
+    assert.doesNotMatch(textOf(body), /Library › Plugins & Connectors/);
+    allWith(guard, "lib-where")[0].dispatch("click");
+    await flush();
+    assert.equal(paths.at(-1), "/plugins/installed/guard%40e50/where", "its places are its plugin's");
     const chat = listWith({ scope: "chat:c1", at: "session", answer: listOf({ scope: "chat:c1", at: "session", label: "this chat", servers: [theirs()] }) });
     await flush();
-    assert.match(textOf(chat.el), /\|On where guard is on \(Library › Plugins & Connectors\)\|/, textOf(chat.el));
+    assert.match(textOf(chat.el), /\|Comes with the guard plugin · /);
+    assert.deepEqual([allWith(chat.el, "lib-where").length, allWith(chat.el, "set-switch").length], [0, 0], "in a chat's list no switch of its own: it is on where its plugin is");
   });
 
-  test("its ⋯: Test by its name, Always loaded, and Open in Library › Plugins & Connectors — no Edit, Remove or switch; waiting, only Open", async () => {
+  // (changed with the owner's of 12-10: Library redesign — ⋯'s words: Test now; Open <plugin>, or Plugin details… for a
+  // plugin that brings this connector alone)
+  test("its ⋯: Test now by its name, Always loaded, and Open guard — no Edit, Remove or switch; waiting, only Open", async () => {
     /** @type {string[]} */
     const opened = [];
     const t = listWith({ answer: listOf({ servers: [theirs(), theirs({ name: "guard-remote", on: false, waits: ["Token"] })] }), openPlugin: (id) => opened.push(id), reply: (p) => (p === "/mcp-servers/test" ? { ok: true, words: "1 tool: 1 only read" } : undefined) });
@@ -1192,20 +1344,23 @@ describe("a plugin's connectors (the Designer's of 10-26)", () => {
     assert.equal(allWith(t.el, "set-switch").length, 0, "no switch of its own");
     const [ready, waiting] = allWith(t.el, "mcps-more");
     ready.dispatch("click");
-    assert.deepEqual(t.menus[0].items.map((/** @type {any} */ i) => i.label || i.type), ["Test", "Always loaded", "separator", "Open guard in Library › Plugins & Connectors"]);
+    assert.deepEqual(t.menus[0].items.map((/** @type {any} */ i) => i.label || i.type), ["Test now", "Always loaded", "Open guard"]);
     t.menus[0].items[0].onClick();
     await flush();
     assert.deepEqual(t.calls.at(-2), { path: "/mcp-servers/test", method: "POST", body: { scope: "all", server: { name: "guard-notes", plugin: true } } }, "by its name: the page holds no value of it");
-    t.menus[0].items[3].onClick();
+    t.menus[0].items[2].onClick();
     assert.deepEqual(opened, ["guard@e50"]);
     waiting.dispatch("click");
-    assert.deepEqual(t.menus[1].items.map((/** @type {any} */ i) => i.label || i.type), ["Open guard in Library › Plugins & Connectors"]);
+    assert.deepEqual(t.menus[1].items.map((/** @type {any} */ i) => i.label || i.type), ["Open guard"]);
   });
 
   // (fails before: yes — Add opened the hand-made form alone, a waiting row sent you to the plugin's sheet, and a
   // connector added from a marketplace could not be removed from its row)
+  // (changed with the owner's of 12-10: Library redesign — ⋯'s Plugin details… and Remove…, Remove from <place>… at a place)
   test("Add connector opens the marketplaces' connectors for all chats and a project, the form for a chat; Finish setup… opens its second step for the place its plugin is on, a chat's list too; Remove turns a connector-only plugin off here", async () => {
-    const t = listWith({ answer: listOf({ servers: [theirs({ name: "github", plugin: "github@official", pluginTitle: "GitHub", pluginOnly: true, on: false, waits: ["Personal access token"] })] }) });
+    /** @type {string[]} */
+    const opened = [];
+    const t = listWith({ answer: listOf({ servers: [theirs({ name: "github", plugin: "github@official", pluginTitle: "GitHub", pluginOnly: true, on: false, waits: ["Personal access token"] })] }), openPlugin: (id) => opened.push(id) });
     await flush();
     button(t.el, "Add connector").dispatch("click");
     assert.deepEqual([t.picks.length, t.picks[0].scope, t.picks[0].at, t.picks[0].label, t.picks[0].finish], [1, "all", "global", "all chats", undefined]);
@@ -1213,15 +1368,23 @@ describe("a plugin's connectors (the Designer's of 10-26)", () => {
     t.picks[0].onManual();
     assert.equal(t.dialogs.at(-1).title, "Add an MCP server");
     const [r] = allWith(t.el, "mcps-row");
-    assert.match(textOf(r), /Needs its personal access token/);
+    assert.match(textOf(r), /Needs its personal access token\| before it works here/);
+    assert.equal(allWith(r, "mcps-st")[0].attrs.class, "mcps-st is-warn");
     button(r, "Finish setup…").dispatch("click");
     assert.deepEqual([t.picks.length, t.picks[1].finish, t.picks[1].finishTitle, t.picks[1].scope], [2, "github@official", "GitHub", "all"]);
     allWith(t.el, "mcps-more")[0].dispatch("click");
-    t.menus[0].items.find((/** @type {any} */ i) => i.label === "Remove").onClick();
+    assert.deepEqual(t.menus[0].items.map((/** @type {any} */ i) => i.label || i.type), ["Plugin details…", "separator", "Remove…"]);
+    t.menus[0].items[0].onClick();
+    assert.deepEqual(opened, ["github@official"]);
+    t.menus[0].items.find((/** @type {any} */ i) => i.label === "Remove…").onClick();
     await flush();
     assert.deepEqual([t.asks[0].title, t.asks[0].description], ["Remove GitHub from all chats?", "Chats lose its tools from their next message. Add it again from Add connector at any time."]);
     assert.deepEqual(t.calls.find((c) => c.method === "POST"), { path: "/plugins/installed/github%40official/on", method: "POST", body: { place: "all", on: false } }, "turned off here: nothing is uninstalled");
     assert.deepEqual(t.toasts.at(-1), ["GitHub removed from all chats", undefined]);
+    const p = listWith({ scope: "project:p1", at: "project", answer: listOf({ scope: "project:p1", at: "project", label: "api", servers: [theirs({ pluginOnly: true })] }) });
+    await flush();
+    allWith(p.el, "mcps-more")[0].dispatch("click");
+    assert.equal(p.menus[0].items.at(-1).label, "Remove from api…");
     const chat = listWith({ scope: "chat:c1", at: "session", answer: listOf({ scope: "chat:c1", at: "session", label: "this chat", servers: [theirs({ pluginOnly: true, waits: ["Token"], pluginPlace: "project:p1" })] }) });
     await flush();
     button(chat.el, "Add for this chat only").dispatch("click");

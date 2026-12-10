@@ -38,6 +38,13 @@
 .lib-tab.on { border-bottom-color: var(--aq-accent); color: var(--aq-label); }
 .lib-tab-n { padding: 0 6px; border-radius: 999px; background: var(--aq-control); font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--aq-label-2); }
 .lib-tab-n[hidden] { display: none; }
+.lib-tab-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--color-sys-red); }
+.lib-tab-dot[hidden] { display: none; }
+/* A list's toolbar: Show for, then on the right what the list counts (the connectors: how many need you, how many do not work). */
+.lib-toolbar { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; }
+.lib-count { font-size: var(--text-ui-xs); color: var(--aq-label-2); white-space: nowrap; }
+.lib-count > .is-warn { color: var(--color-sys-orange-text); }
+.lib-count > .is-bad { color: var(--color-sys-red-text); }
 
 /* ---- Agents: one column, no wider than reads well ---------------------------------------------------------------- */
 .library[data-page="agents"] :is(.lib-title-row, .lib-line, .lib-body) { max-width: 1440px; }
