@@ -524,9 +524,11 @@ test("the page: /api/state's device makes it view-only — the box, the left bar
   assert.match(header, /if \(editing \|\| !chat\?\.chainId \|\| cb\.viewOnly\?\.\(\)\) return;/, "a double press renames nothing");
   assert.match(app, /onOpenFolder: \(\) => openFolder\(\),\n\s*viewOnly: \(\) => viewOnlyPage\(\),/, "the left bar's hook");
   assert.match(app, /\n    viewOnly: \(\) => viewOnlyPage\(\),\n    permission: \(\) => composer\.permissionMode/, "the Start's hooks");
-  assert.match(app, /\{ id: "new", label: WORDS\.newChat, [^\n]*when: \(\) => !viewOnlyPage\(\), run: \(\) => newChat\(\) \}/, "the palette's New chat");
-  assert.match(app, /"new-task": \(\) => \{ if \(viewOnlyPage\(\)\) return; pushNextAddress = true; newChat\(\); \},/, "Ctrl+N");
-  assert.match(app, /onNew: \(\) => \{ if \(viewOnlyPage\(\)\) return; pushNextAddress = true; newChat\(\); leaveScreen\(\); \},/, "the left bar's New chat");
+  // (changed with the review of 12-10: each New chat is `newChatHere`, which leaves a screen for it, asking a page that
+  // holds unsaved work first)
+  assert.match(app, /\{ id: "new", label: WORDS\.newChat, [^\n]*when: \(\) => !viewOnlyPage\(\), run: \(\) => newChatHere\(\) \}/, "the palette's New chat");
+  assert.match(app, /"new-task": \(\) => \{ if \(!viewOnlyPage\(\)\) newChatHere\(\); \},/, "Ctrl+N");
+  assert.match(app, /onNew: \(\) => \{ if \(!viewOnlyPage\(\)\) newChatHere\(\); \},/, "the left bar's New chat");
   assert.match(app, /function openFolder\(\) \{\n[^\n]*\n  if \(viewOnlyPage\(\)\) return;/, "Ctrl+O starts no chat");
   assert.match(app, /async function loadTerminals\(\) \{\n[^\n]*\n  if \(POPPED \|\| viewOnlyPage\(\)\) return;/, "the status panel reads no terminals");
   // The left bar's two New chat buttons are the ones the page hides.

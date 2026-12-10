@@ -4,7 +4,7 @@
 // (fails before: yes — the owner's of 12-10: a route away from a skill's page threw away its SKILL.md being written)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { holdLeave, leaveHeld, mayLeave, routeMayApply } from "../src/ui/harness/lib/leave-guard.js";
+import { holdLeave, leaveHeld, leaving, mayLeave, routeMayApply } from "../src/ui/harness/lib/leave-guard.js";
 
 const flush = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };
 const PAGE = "http://127.0.0.1:20300/#/library/skills/game-rules";
@@ -43,6 +43,34 @@ test("held: the address goes back to the page, the holder asks; kept, nothing mo
     assert.equal(leaveHeld(), false);
     assert.equal(await mayLeave(), true, "nothing held asks nothing");
     assert.equal(asked.length, 2);
+  } finally {
+    release();
+  }
+});
+
+// (fails before: yes — the review of 12-10: a chat opened from the left bar over the Library switched the chat first, and
+// Keep editing put the address alone back)
+test("an act that goes from the page: done at once where nothing is held; held, done only once the holder lets go", async () => {
+  /** @type {string[]} */
+  const done = [];
+  assert.equal(await leaving(() => done.push("free")), true);
+  assert.deepEqual(done, ["free"]);
+  let holds = true;
+  /** @type {((go: boolean) => void)[]} */
+  const asked = [];
+  const release = holdLeave({ holds: () => holds, ask: () => new Promise((answer) => asked.push((go) => { if (go) holds = false; answer(go); })) });
+  try {
+    const kept = leaving(() => done.push("kept"));
+    await flush();
+    assert.deepEqual([asked.length, done], [1, ["free"]], "asked before anything is done");
+    asked[0](false);
+    assert.equal(await kept, false);
+    assert.deepEqual(done, ["free"], "Keep editing: nothing done");
+    const went = leaving(() => done.push("went"));
+    await flush();
+    asked[1](true);
+    assert.equal(await went, true);
+    assert.deepEqual(done, ["free", "went"]);
   } finally {
     release();
   }

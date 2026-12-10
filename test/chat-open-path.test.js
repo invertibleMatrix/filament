@@ -13,6 +13,7 @@ import { transcriptTurns, withReadWork, mergedTurns, meterTurnOf, newestOnRecord
 import { withReadRuns } from "../src/ui/harness/lib/turn-reads.js";
 import { alignOnto, letGoOfLog } from "../src/ui/harness/lib/labels.js";
 import { transcriptWhole, writtenSince } from "../src/ui/harness/lib/transcript-since.js";
+import { holdLeave, leaving } from "../src/ui/harness/lib/leave-guard.js";
 
 /** A promise and its resolve, for a read the test lands when it says. */
 function later() {
@@ -148,8 +149,9 @@ test("a chat opened from the left bar clears its unread mark in one write", asyn
   const calls = [];
   const row = { id: "s1", title: "Done elsewhere", unread: true };
   const state = pageState([row]);
-  const start = APP_SRC.indexOf("  onOpen: (s) => {");
-  const end = APP_SRC.indexOf("\n  },\n", start);
+  // (changed with the review of 12-10: the open is done inside `leaving`, which asks a page that holds unsaved work)
+  const start = APP_SRC.indexOf("  onOpen: (s) => void leaving(() => {");
+  const end = APP_SRC.indexOf("\n  }),\n", start);
   assert.ok(start > 0 && end > start, "found the left bar's onOpen");
   const scope = {
     state,
@@ -165,7 +167,7 @@ test("a chat opened from the left bar clears its unread mark in one write", asyn
     viewOnlyPage: () => false,
   };
   const { openSession, markRead } = lift(["openSession", "markRead"], scope);
-  const onOpen = new Function("openSession", "state", "api", "leaveScreen", `return ({\n${APP_SRC.slice(start, end)}\n  },\n}).onOpen;`)(openSession, state, scope.api, () => {});
+  const onOpen = new Function("openSession", "state", "api", "leaveScreen", "leaving", `return ({\n${APP_SRC.slice(start, end)}\n  }),\n}).onOpen;`)(openSession, state, scope.api, () => {}, leaving);
   // The row the left bar drew from a list read a moment before this one: the same session, unread in both.
   onOpen({ ...row });
   await tick();
@@ -175,6 +177,81 @@ test("a chat opened from the left bar clears its unread mark in one write", asyn
   calls.length = 0;
   markRead({ id: "team-1", unread: true });
   assert.deepEqual(calls, ["PATCH /sessions/team-1/settings"]);
+});
+
+// (fails before: yes — the review of 12-10: the left bar opened the chat first and the screen's question came after, so
+// Keep editing left the chat under a skill's page switched)
+test("a chat chosen in the left bar over a page that holds unsaved work: the page asks first; kept, nothing opens; let go, it opens and the screen goes", async () => {
+  const bar = (/** @type {string} */ name) => {
+    const start = APP_SRC.indexOf(`  ${name}: `);
+    const end = APP_SRC.indexOf("}),\n", start);
+    assert.ok(start > 0 && end > start, `found the left bar's ${name}`);
+    return APP_SRC.slice(start, end + 3);
+  };
+  /** @type {string[]} */
+  const did = [];
+  const cb = new Function("leaving", "openSession", "selectChat", "leaveScreen", `return ({\n${bar("onOpen")}\n${bar("onSelectChat")}\n});`)(
+    leaving, (/** @type {any} */ s) => did.push(`open ${s.id}`), (/** @type {string} */ id) => did.push(`select ${id}`), () => did.push("leave"));
+  let holds = true;
+  /** @type {((go: boolean) => void)[]} */
+  const asked = [];
+  const release = holdLeave({ holds: () => holds, ask: () => new Promise((answer) => asked.push((go) => { if (go) holds = false; answer(go); })) });
+  try {
+    cb.onSelectChat("c2");
+    await tick();
+    assert.deepEqual([asked.length, did], [1, []], "asked before anything opens");
+    asked[0](false);
+    await tick();
+    assert.deepEqual(did, [], "Keep editing: the chat underneath is the one it was");
+    cb.onOpen({ id: "s9" });
+    await tick();
+    asked[1](true);
+    await tick();
+    assert.deepEqual(did, ["open s9", "leave"]);
+    holds = false;
+    cb.onSelectChat("c3");
+    assert.deepEqual(did.slice(2), ["select c3", "leave"], "nothing held: at once, as before");
+  } finally {
+    release();
+  }
+});
+
+// (fails before: yes — the review of 12-10: Craft in a chat… and Open its crafter chat opened the chat unseen, the skill's
+// page left standing over it)
+test("a crafter chat opened from a skill's page: the Library goes for it, once a SKILL.md being written there may go", async () => {
+  /** @type {string[]} */
+  const did = [];
+  const scope = {
+    state: pageState(),
+    location: { hash: "#/library/skills/game-rules" },
+    leaving,
+    onScreen: (/** @type {string} */ hash) => hash.startsWith("#/library"),
+    backTo: () => "#/task/craft-1",
+    openSession: (/** @type {any} */ s) => void did.push(`open ${s.id}`),
+    toast: (/** @type {string} */ w) => void did.push(`toast ${w}`),
+    craftOpenedWords: () => "opened",
+    sidebar: { load: async () => {} },
+    saveDraft: () => {},
+  };
+  const { goToCrafter } = lift(["goToCrafter", "leaveScreen"], scope);
+  let holds = true;
+  /** @type {((go: boolean) => void)[]} */
+  const asked = [];
+  const release = holdLeave({ holds: () => holds, ask: () => new Promise((answer) => asked.push((go) => { if (go) holds = false; answer(go); })) });
+  try {
+    const kept = goToCrafter({ id: "craft-1", title: "Crafting game-rules" });
+    await tick();
+    asked[0](false);
+    await kept;
+    assert.deepEqual([did, scope.location.hash], [[], "#/library/skills/game-rules"], "Keep editing: nothing opens");
+    const went = goToCrafter({ id: "craft-1", title: "Crafting game-rules" });
+    await tick();
+    asked[1](true);
+    await went;
+    assert.deepEqual([did, scope.location.hash], [["open craft-1", "toast opened"], "#/task/craft-1"]);
+  } finally {
+    release();
+  }
 });
 
 // (fails before: yes — the bug hunt of 10-30, UIS-3: a chat that turned out not to exist put an empty chat in place of

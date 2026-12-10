@@ -105,7 +105,7 @@ import { createHeldSteers } from "./lib/held-steers.js";
 import { pictureUrl, SENT_TYPES } from "./lib/picture-view.js";
 import { createSpeedMeter, pausesWriting } from "./lib/speed.js";
 import { isScreen, libraryOf, newChatFolder, onScreen, parseRoute, routeFor } from "./lib/router.js";
-import { leaveHeld, routeMayApply } from "./lib/leave-guard.js";
+import { leaveHeld, leaving, routeMayApply } from "./lib/leave-guard.js";
 import { chatLinks, openChatThere, setThereWay } from "./lib/chat-open.js";
 import { createCatalogueKeeper, CONSOLE_WINDOW } from "./lib/catalogue.js";
 import { renderSettings } from "./settings/page.js";
@@ -2344,12 +2344,12 @@ function openTour() {
     onStep: (_i, id) => prefs.set("welcomeStep", id),
     onDone: () => void welcomeSeen(),
     // A chat not sent yet takes the model the tour set: a new one starts on it, never one set up before the tour.
-    onExample: (text) => {
+    onExample: (text) => void leaving(() => {
       if (!chatOf(state.currentId)?.chainId) { pushNextAddress = true; newChat({ model: newChatModel() }); leaveScreen(); }
       composer.fill(text);
       composer.focus?.();
-    },
-    onStart: () => { pushNextAddress = true; newChat({ model: newChatModel() }); leaveScreen(); composer.focus?.(); },
+    }),
+    onStart: () => void leaving(() => { pushNextAddress = true; newChat({ model: newChatModel() }); leaveScreen(); composer.focus?.(); }),
     // Your work's folder: a chat starts in it, as Open folder…'s does — the screen under the tour left only as it
     // closes (Start your first chat): a new address now would close every overlay, the tour with them.
     pickFolder: (path) => (path ? Promise.resolve(path) : pickProjectFolder()).then((p) => { if (p) { pushNextAddress = true; newChat({ cwd: p }); } return p || null; }),
@@ -4590,7 +4590,7 @@ const commandCenter = createCommandCenter({
   // Named as its row named it: a machine gone from the bar since is still said by its name.
   onOpenThere: (machine, chain, name) => sidebar.openOnMachine({ id: machine, name: name || sidebar.deskEvery().find((m) => m.id === String(machine).toLowerCase())?.name || machine }, deskRoute({ chain, thread: null })),
   actions: () => [
-    { id: "new", label: WORDS.newChat, icon: "messageCirclePlus", tone: "var(--color-sys-blue)", shortcut: "new-task", when: () => !viewOnlyPage(), run: () => newChat() },
+    { id: "new", label: WORDS.newChat, icon: "messageCirclePlus", tone: "var(--color-sys-blue)", shortcut: "new-task", when: () => !viewOnlyPage(), run: () => newChatHere() },
     { id: "next-needs", label: "Open what needs you next", icon: "inbox", tone: "var(--color-sys-orange)", shortcut: "next-needs", run: () => openNextNeeds() },
     // The open chat's project's Space (proposal_ux §4.14, §4.17).
     { id: "space", label: "Go to the Space", icon: "squareKanban", tone: "var(--color-sys-purple)", when: () => !!projectOfChat(chatOf(state.currentId)), run: () => { const id = projectOfChat(chatOf(state.currentId)); if (id) location.hash = routeFor("space", { id }); } },
@@ -4613,7 +4613,8 @@ const commandCenter = createCommandCenter({
     // The first-run tips once more (Product's review of 11-09): each shows again as its moment comes.
     { id: "tips", label: "Show tips again", icon: "sparkles", tone: "var(--color-sys-blue)", when: () => !viewOnlyPage() && !POPPED, run: () => void coach.reset().then(() => toast("Tips show again, each as its moment comes"), (e) => toast(e?.message || String(e), "err")) },
   ].filter((a) => !CHAT_ONLY || !CHAT_ONLY_OFF.has(a.id)),
-  onOpenTask: (id) => openSession({ id, title: "", cwd: "" }, { push: true }),
+  // A chat opened from here shows: a full-frame screen goes for it, as for the left bar's (`onOpen`).
+  onOpenTask: (id) => void leaving(() => { openSession({ id, title: "", cwd: "" }, { push: true }); leaveScreen(); }),
   getFolder: () => chatOf(state.currentId)?.cwd || folderIn.value.trim(),
   getChat: () => chatOf(state.currentId),
   onInsert: (text) => composer.fill(composer.draft() + text),
@@ -4649,7 +4650,7 @@ function onShortcutKey(e, asked = "") {
     "focus-next": () => moveFocus(1),
     "focus-prev": () => moveFocus(-1),
     // A view-only device's page starts no chat (p4-view-ui).
-    "new-task": () => { if (viewOnlyPage()) return; pushNextAddress = true; newChat(); },
+    "new-task": () => { if (!viewOnlyPage()) newChatHere(); },
     model: () => composer.openModel(),
     mode: () => composer.cycleMode(),
     effort: () => composer.openEffort(),
@@ -4729,9 +4730,11 @@ function projectOfChat(chat) {
  * @param {string | null} [model]  the Space's model, where it has one (the owner's of 11-04): the chat starts on it
  */
 function newChatIn(cwd, lane, model = null) {
-  pushNextAddress = true;
-  newChat({ cwd, ...(model ? { model } : {}), ...(lane ? { worksIn: newWorktreeChoice(cwd, composer.draft?.() || "") } : {}) });
-  leaveScreen();
+  void leaving(() => {
+    pushNextAddress = true;
+    newChat({ cwd, ...(model ? { model } : {}), ...(lane ? { worksIn: newWorktreeChoice(cwd, composer.draft?.() || "") } : {}) });
+    leaveScreen();
+  });
 }
 
 /**
@@ -4743,15 +4746,17 @@ function newChatIn(cwd, lane, model = null) {
  * @param {string | null} [model]  the Space's model, where it has one (the owner's of 11-04)
  */
 function startOnTask(project, task, cwd, from = null, model = null) {
-  pushNextAddress = true;
-  const chat = newChat({ cwd, fresh: true, ...(model ? { model } : {}) });
-  chat.spaceTask = { project, id: task.id };
-  if (from) chat.from = from;
-  const words = task.line ? `${task.title}\n\n${task.line}` : task.title;
-  saveDraft(chat, words);
-  composer.setDraft(words);
-  leaveScreen();
-  void boxTaskFiles(project, task, () => chatOf(state.currentId) === chat);
+  void leaving(() => {
+    pushNextAddress = true;
+    const chat = newChat({ cwd, fresh: true, ...(model ? { model } : {}) });
+    chat.spaceTask = { project, id: task.id };
+    if (from) chat.from = from;
+    const words = task.line ? `${task.title}\n\n${task.line}` : task.title;
+    saveDraft(chat, words);
+    composer.setDraft(words);
+    leaveScreen();
+    void boxTaskFiles(project, task, () => chatOf(state.currentId) === chat);
+  });
 }
 
 /**
@@ -4778,12 +4783,14 @@ async function boxTaskFiles(project, task, still) {
  * @param {string | null} [model]  the Space's model, where it has one (the owner's of 11-04)
  */
 function startWithWords(cwd, words, lane = false, from = null, model = null) {
-  pushNextAddress = true;
-  const chat = newChat({ cwd, fresh: true, ...(model ? { model } : {}), ...(lane ? { worksIn: typeof lane === "string" ? givenWorktreeChoice(cwd, lane) : newWorktreeChoice(cwd, words) } : {}) });
-  if (from) chat.from = from;
-  saveDraft(chat, words);
-  composer.setDraft(words);
-  leaveScreen();
+  void leaving(() => {
+    pushNextAddress = true;
+    const chat = newChat({ cwd, fresh: true, ...(model ? { model } : {}), ...(lane ? { worksIn: typeof lane === "string" ? givenWorktreeChoice(cwd, lane) : newWorktreeChoice(cwd, words) } : {}) });
+    if (from) chat.from = from;
+    saveDraft(chat, words);
+    composer.setDraft(words);
+    leaveScreen();
+  });
 }
 
 /**
@@ -4819,11 +4826,13 @@ async function handFromSpace(from, cwd, words, task = null, model = null) {
 function reproduceIn(cwd, report, model = null) {
   const builder = agentCards.all().some((c) => c.tag === "builder");
   const words = reproduceWords(report, { builder });
-  pushNextAddress = true;
-  const chat = newChat({ cwd, ...(model ? { model } : {}), worksIn: givenWorktreeChoice(cwd, reproLane(report.title)), held: { "subagents.worktree": false } });
-  saveDraft(chat, words);
-  composer.setDraft(words);
-  leaveScreen();
+  void leaving(() => {
+    pushNextAddress = true;
+    const chat = newChat({ cwd, ...(model ? { model } : {}), worksIn: givenWorktreeChoice(cwd, reproLane(report.title)), held: { "subagents.worktree": false } });
+    saveDraft(chat, words);
+    composer.setDraft(words);
+    leaveScreen();
+  });
 }
 
 /**
@@ -4836,8 +4845,7 @@ function reproduceIn(cwd, report, model = null) {
 function askInChat(chain, words, task) {
   const had = draftFor({ chainId: chain });
   saveDraft({ chainId: chain }, had && !had.startsWith(words) ? `${words}\n\n${had}` : had || words);
-  openChain(chain);
-  if (task) void boxTaskFiles(task.project, task.task, () => chatOf(state.currentId)?.chainId === chain);
+  void openChain(chain).then((opened) => { if (opened && task) void boxTaskFiles(task.project, task.task, () => chatOf(state.currentId)?.chainId === chain); });
 }
 
 /**
@@ -4928,7 +4936,15 @@ const spaceCallbacks = () => {
 function openFolder() {
   // A view-only device's page starts no chat, nor lists this machine's folders for one (p4-view-ui).
   if (viewOnlyPage()) return;
-  pickProjectFolder().then((p) => { if (p) { pushNextAddress = true; newChat({ cwd: p }); leaveScreen(); } }).catch(() => {});
+  pickProjectFolder().then((p) => { if (p) void leaving(() => { pushNextAddress = true; newChat({ cwd: p }); leaveScreen(); }); }).catch(() => {});
+}
+
+/**
+ * A new chat, shown: the left bar's New chat, Ctrl+N and Ctrl+K's — a full-frame screen goes for it, once a page that
+ * holds unsaved work lets go (`leaving`; the review of 12-10: Ctrl+N made a chat unseen under the screen).
+ */
+function newChatHere() {
+  void leaving(() => { pushNextAddress = true; newChat(); leaveScreen(); });
 }
 
 /** Alt+N (proposal_ux §4.1): the newest thing that needs you, opened — the chat, or its thread. */
@@ -4956,23 +4972,24 @@ function openWholeOn(machine, route, name = "That machine") {
 const sidebar = createSidebar(shell.sidebarHost, {
   // Another machine's chat opened from the bar: shown in place beside it where the app and that machine can, else on
   // that machine's whole page.
-  openThere: (m, route) => {
+  openThere: (m, route) => void leaving(() => {
     // A full-frame screen goes for it, as for a chat of this computer's (`onSelectChat`).
     leaveScreen();
     if (deskGuest) void deskGuest.open(m, route);
     else openWholeOn(m.id, route, m.name);
-  },
+  }),
   // A click here that opens a task leaves a full-frame screen (Settings, a control room) for it — and opens on its Chat,
   // whatever tab it was left on (the owner's words of 10-29: "every click should open the chat tab"); an address that
-  // names a view, Back and Forward keep theirs.
+  // names a view, Back and Forward keep theirs. A page that holds unsaved work is asked first (`leaving`): Keep editing
+  // leaves the chat under it as it was.
   // A view-only device's page offers no New chat (`paintViewOnly`), and starts none.
-  onNew: () => { if (viewOnlyPage()) return; pushNextAddress = true; newChat(); leaveScreen(); },
+  onNew: () => { if (!viewOnlyPage()) newChatHere(); },
   // Its unread mark goes with the open (`markRead`), in one write.
-  onOpen: (s) => {
+  onOpen: (s) => void leaving(() => {
     openSession(s, { push: true, view: "chat" });
     leaveScreen();
-  },
-  onSelectChat: (id) => { selectChat(id, { view: "chat" }); leaveScreen(); },
+  }),
+  onSelectChat: (id) => void leaving(() => { selectChat(id, { view: "chat" }); leaveScreen(); }),
   // The list was read and drawn (`load`): what of the page reads the list follows — the bar itself is not drawn again.
   onChanged: () => {
     paintImportedFrom(chatOf(state.currentId));
@@ -4996,22 +5013,22 @@ const sidebar = createSidebar(shell.sidebarHost, {
   onToast: (msg, kind) => toast(msg, kind),
   onAddProject: () => addProjectDialog(),
   // A row's Fork… forks the session at its last turn; the transcript's per-turn fork picks the turn.
-  onForkSession: async (s) => {
+  onForkSession: (s) => void leaving(async () => {
     const was = state.currentId;
     await forkSessionRow(s);
     if (state.currentId !== was) leaveScreen();
-  },
+  }),
   // A fresh task that receives the session as memory material on its first turn (the row itself opens it in place).
-  onLoadSession: (s) => { loadIntoNewTask(s); leaveScreen(); },
+  onLoadSession: (s) => void leaving(() => { loadIntoNewTask(s); leaveScreen(); }),
   // A thread a row of Now names: its chat, the thread in its tile beside it — over the chat where the window has no room
   // for the panes —, not the Agents tab (the owner's of 12-07: "clicking any sub agent from the left side bar should
   // open that sub agent on the right side instead of opening the Agents page"). Its tile belongs to the chat just shown
   // (`selectChat` hands the rail its chat at once), and draws the thread once the agents' list is that chat's.
-  onOpenThread: (s, id) => {
+  onOpenThread: (s, id) => void leaving(() => {
     openSession(s, { push: true, view: "chat" });
     rail.openTab(threadTabId(id));
     leaveScreen();
-  },
+  }),
   onOpenFolder: () => openFolder(),
   viewOnly: () => viewOnlyPage(),
   // The welcome tour's card at the bar's foot (the owner's of 12-05): asked until Don't show again, on a page the tour
@@ -9108,15 +9125,20 @@ async function stopCurrent() {
 /**
  * A crafter chat the server opened or found (app/crafter-chats.js), gone to: its first message waits in its box for
  * your Send — a model to change first, words to add (rule 1); the list learns it, its row in the sidebar and the
- * crafter's line over its box (onChanged). `cwd`: its folder, where it was made just now.
+ * crafter's line over its box (onChanged). `cwd`: its folder, where it was made just now. From a skill's page (Craft in
+ * a chat…, Open its crafter chat) the Library goes for it, once a SKILL.md being written there may go (the review of
+ * 12-10: the chat opened unseen under the page).
  * @param {{ id: string, title: string, draft?: string }} r @param {string} [cwd]
  */
 async function goToCrafter(r, cwd = "") {
   if (r.draft) saveDraft({ chainId: r.id }, r.draft);
   const row = (state.sessions || []).find((/** @type {any} */ x) => x.id === r.id);
-  await openSession({ id: r.id, title: r.title, cwd: cwd || row?.cwd || "" }, { push: true });
-  void sidebar.load();
-  toast(craftOpenedWords(r.title, !!r.draft));
+  await leaving(() => {
+    void openSession({ id: r.id, title: r.title, cwd: cwd || row?.cwd || "" }, { push: true });
+    leaveScreen();
+    void sidebar.load();
+    toast(craftOpenedWords(r.title, !!r.draft));
+  });
 }
 
 /**
@@ -9848,7 +9870,8 @@ function backTo() {
 }
 
 /** A task opened from the sidebar while a full-frame screen is on: the screen lies over the conversation, so the
- *  task would open unseen. The address goes to the task, and the screen with it. */
+ *  task would open unseen. The address goes to the task, and the screen with it. What opens it is done inside
+ *  `leaving`, which asks a page that holds unsaved work first: here it is too late to keep the chat underneath. */
 function leaveScreen() {
   if (onScreen(location.hash)) location.hash = backTo();
 }
@@ -9858,12 +9881,14 @@ let artifactFromList = false;
 
 /**
  * A chat the Artifacts page names — the one that made an artifact, or that a change is asked in — opened over the
- * screen, which leaves for it. @param {string} chain
+ * screen, which leaves for it once the page lets go (`leaving`). @param {string} chain @returns {Promise<boolean>} whether it opened
  */
 function openChain(chain) {
   const row = (state.sessions || []).find((/** @type {any} */ s) => s.id === chain) || { id: chain, title: "", cwd: "" };
-  openSession(row, { push: true });
-  leaveScreen();
+  return leaving(() => {
+    openSession(row, { push: true });
+    leaveScreen();
+  });
 }
 /** What Library › Agents opens on, once: a Settings page the Library took over names its start (`libraryOf`). */
 let agentsStart = /** @type {string | null} */ (null);
@@ -10005,7 +10030,7 @@ function applyRoute(route) {
       onClose: () => { location.hash = backTo(); },
       onOpen: (name) => { artifactFromList = true; location.hash = routeFor("artifact", { id: name }); },
       // A tile's words in a new task's message box (AFC-45): the person finishes the sentence and sends.
-      onNew: (words) => { pushNextAddress = true; newChat(); leaveScreen(); composer.fill(words); },
+      onNew: (words) => void leaving(() => { pushNextAddress = true; newChat(); leaveScreen(); composer.fill(words); }),
       onSession: openChain,
     });
     return;
@@ -10017,11 +10042,7 @@ function applyRoute(route) {
       // Its failure's words go into the open chat's message box (AFC-25); only the person sends.
       onTell: (text) => { location.hash = backTo(); composer.add(text); },
       // A change asked for goes into the message box of the chat that made it, or a new task's (AF-D16, AFC-84).
-      onAsk: (chain, words) => {
-        if (chain) openChain(chain);
-        else { pushNextAddress = true; newChat(); leaveScreen(); }
-        composer.add(words);
-      },
+      onAsk: (chain, words) => void (chain ? openChain(chain) : leaving(() => { pushNextAddress = true; newChat(); leaveScreen(); })).then((went) => { if (went) composer.add(words); }),
       onSession: openChain,
     });
     return;

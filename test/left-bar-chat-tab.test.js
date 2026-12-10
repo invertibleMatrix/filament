@@ -11,9 +11,10 @@ test("a left-bar click opens the chat on its Chat tab, an address on the view it
   const src = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
   const bar = src.slice(src.indexOf("const sidebar = createSidebar(shell.sidebarHost, {"));
   // A row whose chat is open, a session row whose chat is not.
-  assert.match(bar, /onSelectChat: \(id\) => \{ selectChat\(id, \{ view: "chat" \}\); leaveScreen\(\); \},/);
+  // (changed with the review of 12-10: the act is done inside `leaving`, which asks a page that holds unsaved work first)
+  assert.match(bar, /onSelectChat: \(id\) => void leaving\(\(\) => \{ selectChat\(id, \{ view: "chat" \}\); leaveScreen\(\); \}\),/);
   // (Its unread mark goes with the open, `markRead`: chat-open-path.)
-  assert.match(bar, /onOpen: \(s\) => \{\n\s*openSession\(s, \{ push: true, view: "chat" \}\);\n\s*leaveScreen\(\);\n\s*\},/);
+  assert.match(bar, /onOpen: \(s\) => void leaving\(\(\) => \{\n\s*openSession\(s, \{ push: true, view: "chat" \}\);\n\s*leaveScreen\(\);\n\s*\}\),/);
   // The view asked for is the one it opens on, for a chat already open as for one opened now.
   assert.match(src, /function selectChat\(id, opts = \{\}\) \{\n(?:\s*\/\/[^\n]*\n)?\s*deskGuest\?\.close\(\);\n\s*state\.currentId = id;\n\s*const chat = chatOf\(id\);\n\s*if \(!chat\) return;\n\s*if \(opts\.view\) chat\.viewTab = opts\.view;/);
   assert.match(src, /if \(open\) \{\n\s*pushNextAddress = !!opts\.push;\n\s*selectChat\(open\.id, \{ view: opts\.view \}\);/);
@@ -27,8 +28,9 @@ test("a left-bar click opens the chat on its Chat tab, an address on the view it
 test("a thread a row of Now names opens its chat on Chat, the thread in its tile beside it", () => {
   const src = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
   const bar = src.slice(src.indexOf("const sidebar = createSidebar(shell.sidebarHost, {"));
-  const door = bar.slice(bar.indexOf("onOpenThread: (s, id) => {"), bar.indexOf("onOpenFolder:"));
-  assert.match(door, /^onOpenThread: \(s, id\) => \{\n\s*openSession\(s, \{ push: true, view: "chat" \}\);\n\s*rail\.openTab\(threadTabId\(id\)\);\n\s*leaveScreen\(\);\n\s*\},/);
+  // (changed with the review of 12-10: the act is done inside `leaving`, which asks a page that holds unsaved work first)
+  const door = bar.slice(bar.indexOf("onOpenThread: (s, id) => void leaving(() => {"), bar.indexOf("onOpenFolder:"));
+  assert.match(door, /^onOpenThread: \(s, id\) => void leaving\(\(\) => \{\n\s*openSession\(s, \{ push: true, view: "chat" \}\);\n\s*rail\.openTab\(threadTabId\(id\)\);\n\s*leaveScreen\(\);\n\s*\}\),/);
   assert.doesNotMatch(door, /views\.(show|side)/, "never the Agents tab");
   // The tile it opens offers the Agents tab's Retry for a failed thread, by the same door.
   assert.match(src, /renderThreadPane\(body, \{[^\n]*again: \(aid\) => retrySubagent\(aid\) \}\);/);

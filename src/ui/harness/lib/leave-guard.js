@@ -30,6 +30,19 @@ export async function mayLeave() {
 }
 
 /**
+ * An act that goes from the page shown without a route of its own first — a chat opened from the left bar or a skill's
+ * page over the Library, which then leaves for it (app.js `leaveScreen`) —: done once the page's held work is let go,
+ * its holders asked first; nothing is done while one keeps it (the review of 12-10: the chat underneath switched, and
+ * Keep editing put the address alone back). Done at once where nothing is held. → whether it was done.
+ * @param {() => unknown} act
+ */
+export async function leaving(act) {
+  if (leaveHeld() && !(await mayLeave())) return false;
+  act();
+  return true;
+}
+
+/**
  * A new route, as the window's hashchange says it: where a page holds unsaved work, the address is put back to the page
  * still shown, its holders are asked, and the route is taken again once they let go — a newer route asked meanwhile
  * answers the question before it, as the page's own does. → whether the route applies now.

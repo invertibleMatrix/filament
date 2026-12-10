@@ -36,6 +36,7 @@ test("the page brings it back, keeps the model picked on it, and a Space's task 
   assert.match(app, /const parked = fresh \|\| model \|\| worksIn \|\| held \? null : parkedNewChat\(state\.chats\.values\(\), \(cwd \?\? folderIn\.value\)\.trim\(\)\);\s*if \(parked\) \{\s*selectChat\(parked\.id\);/);
   // A model picked over an orchestrator's own list is the person's (`backingTouched`); Use the default goes back to it.
   assert.match(app, /if \(path === "model\.name"\) \{\s+if \(value === null\) \{[\s\S]{0,400}?\} else \{\s+chat\.backingTouched = true;\s+chat\.model = composer\.modelName\(\) \|\| chat\.model;\s+\}/);
-  assert.ok(app.includes("const chat = newChat({ cwd, fresh: true, ...(model ? { model } : {}) });\n  chat.spaceTask = { project, id: task.id };"), "Start a chat on this");
+  // (changed with the review of 12-10: the act is done inside `leaving`, which asks a page that holds unsaved work first)
+  assert.ok(app.includes("const chat = newChat({ cwd, fresh: true, ...(model ? { model } : {}) });\n    chat.spaceTask = { project, id: task.id };"), "Start a chat on this");
   assert.ok(app.includes("const chat = newChat({ cwd, fresh: true, ...(model ? { model } : {}), ...(lane ?"), "Catch me up, a pulled issue");
 });

@@ -119,10 +119,12 @@ describe("Views V2: the address", () => {
     assert.deepEqual(["", "#/", "#/task/abc", "#/task/abc/plan", "#/control-room", "#/context/map"].map(onScreen), [false, false, false, false, false, false]);
     const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
     assert.match(app, /function leaveScreen\(\) \{\s*if \(onScreen\(location\.hash\)\) location\.hash = backTo\(\);\s*\}/);
-    // every sidebar click that opens a task: a new one, a session, an open chat, a fork, a load
+    // every sidebar click that opens a task: a new one, a session, an open chat, a fork, a load — each inside `leaving`,
+    // which asks a page that holds unsaved work first (changed with the review of 12-10)
     const wiring = app.slice(app.indexOf("const sidebar = createSidebar("), app.indexOf("onSearch:"));
-    for (const opens of ["newChat(); leaveScreen();", "openSession(s, { push: true, view: \"chat\" });\n    leaveScreen();", "selectChat(id, { view: \"chat\" }); leaveScreen();", "if (state.currentId !== was) leaveScreen();", "loadIntoNewTask(s); leaveScreen();"])
+    for (const opens of ["onNew: () => { if (!viewOnlyPage()) newChatHere(); },", "onOpen: (s) => void leaving(() => {\n    openSession(s, { push: true, view: \"chat\" });\n    leaveScreen();", "onSelectChat: (id) => void leaving(() => { selectChat(id, { view: \"chat\" }); leaveScreen(); }),", "onForkSession: (s) => void leaving(async () => {", "if (state.currentId !== was) leaveScreen();", "onLoadSession: (s) => void leaving(() => { loadIntoNewTask(s); leaveScreen(); }),"])
       assert.ok(wiring.includes(opens), opens);
+    assert.ok(app.includes("function newChatHere() {\n  void leaving(() => { pushNextAddress = true; newChat(); leaveScreen(); });\n}"), "a new chat, shown");
     // the chat selected under a screen still leaves the address alone, so a direct link to the screen holds on load
     assert.match(app, /if \(onScreen\(location\.hash\)\) \{ pushNextAddress = false; return; \}\s*syncAddress\(chat\);/);
   });

@@ -388,7 +388,9 @@ describe("what a page keeps and asks, in the harness (step 5, AF-D7, AF-D8)", ()
     assert.match(read("src/ui/harness/panes/pane-host.js"), /onAsk: \(text\) => cb\.artifact\?\.onAsk\(text\),/);
     const app = read("src/ui/harness/app.js");
     assert.match(app, /artifact: \{ onTell: \(text\) => composer\.add\(text\), onAsk: \(text\) => composer\.add\(text\), onFull: /, "selected, never sent");
-    assert.match(app, /onAsk: \(chain, words\) => \{\s+if \(chain\) openChain\(chain\);\s+else \{ pushNextAddress = true; newChat\(\); leaveScreen\(\); \}\s+composer\.add\(words\);/);
+    // (changed with the review of 12-10: the chat opens inside `leaving`, which asks a page that holds unsaved work, and the
+    // words go into its box once it has)
+    assert.match(app, /onAsk: \(chain, words\) => void \(chain \? openChain\(chain\) : leaving\(\(\) => \{ pushNextAddress = true; newChat\(\); leaveScreen\(\); \}\)\)\.then\(\(went\) => \{ if \(went\) composer\.add\(words\); \}\),/);
     assert.match(read("src/ui/harness/artifact-view.js"), /onAsk: \(text\) => o\.onAsk\(record \? askingChat\(record\) : null, text\)/, "as the page wrote it, no Change prefix");
   });
 
