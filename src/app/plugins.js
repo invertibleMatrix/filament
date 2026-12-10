@@ -16,7 +16,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from "node:pat
 import { SKILL_BODY_CAP, parseSkillFile, pluginLine } from "./agent/skills.js";
 import { manifestOf, pluginName, sourceWords } from "../core/plugins.js";
 import { estimateTokens } from "../core/tokens.js";
-import { HOOK_MOMENTS, checkValues, envAsksOf, fillPaths, fillSpec, hooksOf, inlineConflict, lspServersOf, mcpServersOf, notHereWords, partPaths, pluginEnv, runChangeWords, runKeyOf, userConfigOf } from "../core/plugin-parts.js";
+import { HOOK_MOMENTS, checkValues, envAsksOf, fillPaths, fillSpec, hookRuns, hooksOf, inlineConflict, lspServersOf, mcpServersOf, notHereWords, partPaths, pluginEnv, runChangeWords, runKeyOf, userConfigOf } from "../core/plugin-parts.js";
 import { git as runGit } from "../adapters/git/snapshot.js";
 import { loadKey, open, seal } from "../services/config/secrets.js";
 import { keptReads } from "../services/kept-reads.js";
@@ -455,10 +455,11 @@ export function readPlugin(root, guess, fallback) {
  */
 
 /**
- * What a marketplace's plugin brings, looked at before it is installed (the connectors' picker): its words, its MCP
- * servers as written, the values they need, and how many skills, hooks, commands and agents come with them.
+ * What a marketplace's plugin brings, looked at before it is installed (the connectors' picker, Get plugins' cards): its
+ * words, its MCP servers as written, the values they need, and how many language servers, skills, hooks Filament runs
+ * (`hookRuns`), commands and agents come with them.
  * @typedef {{ title: string, description: string, servers: { name: string, spec: Record<string, any> }[], asks: import("../core/plugin-parts.js").UserValue[],
- *   skills: number, hooks: number, commands: number, agents: number }} PluginLook
+ *   lsp: number, skills: number, hooks: number, commands: number, agents: number }} PluginLook
  */
 
 /**
@@ -792,8 +793,9 @@ export function createPlugins({ dataDir, sources, git = runGit, now = Date.now, 
           description: entry.description || got.manifest.description,
           servers: p.servers.map((x) => ({ name: x.name, spec: x.spec })),
           asks: p.asks,
+          lsp: p.lsp.length,
           skills: p.skills.length,
-          hooks: p.hooks.length,
+          hooks: p.hooks.filter(hookRuns).length,
           commands: p.commands.length,
           agents: p.agents.length,
         };
@@ -1170,7 +1172,7 @@ export function createPlugins({ dataDir, sources, git = runGit, now = Date.now, 
           /** @type {import("./agent/skills.js").PluginOn} */
           const about = { name: p.name, title: p.title, description: p.description, servers: [] };
           if (parts.skills.length || parts.commands.length) pluginsOn.push(about);
-          const runs = hooksOn === true ? parts.hooks.filter((x) => x.type === "command" && Object.hasOwn(HOOK_MOMENTS, x.event) && x.command.trim()) : [];
+          const runs = hooksOn === true ? parts.hooks.filter(hookRuns) : [];
           if (!parts.servers.length && !parts.lsp.length && !runs.length) continue;
           const { vars, missing } = varsOf(p, parts, places, cwd);
           if (missing.length) {

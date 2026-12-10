@@ -98,17 +98,20 @@ export function pluginRoutes(a) {
     })],
     ["POST", "/plugins/connectors/anthropic", guard(async (r) => sendJson(r.res, 200, { ok: true, marketplace: await cat().fetchAnthropic() }))],
 
-    // Everything found: the line the page heads its list with, Claude Code's, Anthropic's directory, Codex's, yours.
-    ["GET", "/plugins/sources", guard((r) => sendJson(r.res, 200, src().found()))],
-    // A page of one source's plugins, found by `q`: `?id=directory` or a marketplace's id, `limit` and `offset`.
+    // Everything found: the line the page heads its list with, Claude Code's, Anthropic's directory, Codex's, yours; each
+    // plugin the apps have with the one installed here that it is (`installed`) and what it brings (`brings`, null where
+    // not known without a fetch), as Get plugins' cards show them.
+    ["GET", "/plugins/sources", guard(async (r) => sendJson(r.res, 200, await cat().found()))],
+    // A page of one source's plugins, found by `q`: `?id=directory` or a marketplace's id, `limit` and `offset`; each
+    // with `installed` and `brings`, as above.
     [
       "GET",
       "/plugins/entries",
-      guard((r) => {
+      guard(async (r) => {
         const q = r.url.searchParams;
         const id = String(q.get("id") || "");
         if (!id) throw refused(400, "say which source: ?id=directory, or a marketplace's id");
-        return sendJson(r.res, 200, src().entries(id, { q: q.get("q") || "", limit: Number(q.get("limit") || 50), offset: Number(q.get("offset") || 0) }));
+        return sendJson(r.res, 200, await cat().entries(id, { q: q.get("q") || "", limit: Number(q.get("limit") || 50), offset: Number(q.get("offset") || 0) }));
       }),
     ],
     // A marketplace you add: `{ source }` — owner/repo, a git address, a marketplace.json's address, or a folder.

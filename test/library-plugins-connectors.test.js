@@ -6,7 +6,7 @@
 // (fails before: yes — `#/library/connectors` was a page of its own, and the left bar had a row for each)
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import { stubDocument } from "./helpers/dom-stub.js";
+import { stubDocument, stubFocus } from "./helpers/dom-stub.js";
 import { LIBRARY_PAGES, libraryOf, parseRoute, routeFor } from "../src/ui/harness/lib/router.js";
 
 const flush = async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r)); };
@@ -18,10 +18,19 @@ const allWhere = (el, pick) => [...(pick(el) ? [el] : []), ...[...(el.children |
 
 /** The plugins installed, as `/plugins/installed?place=` answers them for each place a test asks of. @type {Record<string, any[]>} */
 let installed = {};
+/**
+ * Get plugins' reads and writes as a test answers them: what is found (`/plugins/sources`), a page of a source by its
+ * params, and the writes by "METHOD path".
+ * @type {{ found?: any, page?: (q: URLSearchParams) => any, writes?: Record<string, any> }}
+ */
+let shop = {};
 
-/** What Filament answers the page's reads with: no connectors, the plugins of `installed` (none), one project. @param {string} url */
-const answer = (url) => {
+/** What Filament answers the page's reads with: no connectors, the plugins of `installed` (none), one project. @param {string} url @param {string} [method] */
+const answer = (url, method = "GET") => {
   const path = url.replace(/^\/api/, "");
+  if (method !== "GET") return shop.writes?.[`${method} ${path}`] ?? { ok: true };
+  if (path === "/plugins/sources" && shop.found) return typeof shop.found === "function" ? shop.found() : shop.found;
+  if (path.startsWith("/plugins/entries?") && shop.page) return shop.page(new URLSearchParams(path.slice("/plugins/entries?".length)));
   if (path.startsWith("/mcp-servers?scope=")) {
     const project = path === "/mcp-servers?scope=project%3Aw1";
     return { scope: project ? "project:w1" : "all", at: project ? "project" : "global", label: project ? "northwind" : "all chats", held: false, unread: [], servers: [] };
@@ -54,9 +63,19 @@ async function libraryAt(hash, before) {
   Object.assign(g, STUBS);
   /** @type {string[]} */
   const read = [];
+  /** What the page wrote: [method, path, body]. @type {[string, string, any][]} */
+  const sent = [];
   /** The page's own moves in the address: "push <hash>" or "replace <hash>". @type {string[]} */
   const moved = [];
-  g.fetch = async (/** @type {string} */ url) => { read.push(url); return { ok: true, status: 200, json: async () => answer(url) }; };
+  g.fetch = async (/** @type {string} */ url, /** @type {any} */ init = {}) => {
+    const method = String(init.method || "GET").toUpperCase();
+    if (method === "GET") read.push(url);
+    else sent.push([method, url.replace(/^\/api/, ""), init.body ? JSON.parse(init.body) : undefined]);
+    const got = answer(url, method);
+    // An answer that is an Error is Filament's refusal, in its words.
+    if (got instanceof Error) return { ok: false, status: 500, json: async () => ({ error: got.message }) };
+    return { ok: true, status: 200, json: async () => got };
+  };
   g.location = { hash, protocol: "http:", hostname: "127.0.0.1", port: "1" };
   g.history = {
     pushState: (/** @type {any} */ _s, /** @type {string} */ _t, /** @type {string} */ to) => { moved.push(`push ${to}`); g.location.hash = to; },
@@ -87,7 +106,7 @@ async function libraryAt(hash, before) {
     await flush();
     const lib = () => allOf(host, "library")[0];
     return {
-      host, read, scrolled, moved, close, lib,
+      host, read, sent, scrolled, moved, close, lib,
       /** @param {string} at */
       again: async (at) => { g.location.hash = at; draw(at); await flush(); },
       /** The tabs' words, the one shown marked. */
@@ -286,6 +305,230 @@ describe("the Plugins tab (Product's redesign of 12-10, mock 19)", () => {
       assert.deepEqual(allOf(rows[1], "lib-where").map((b) => b.classList.contains("here")), [true], "said by northwind itself");
       assert.equal(said(allOf(pane, "lib-strip")[0]).includes("1 change: Code review kit is on here."), true, said(allOf(pane, "lib-strip")[0]));
     } finally { v.close(); installed = {}; }
+  });
+});
+
+describe("Get plugins (Product's redesign of 12-10, mock 20)", () => {
+  /** Words as a person reads them, each element's apart from the next. @param {any} el @returns {string} */
+  const said = (el) => (el.nodeType === 3 ? String(el.textContent) : [...(el.childNodes || [])].map(said).join(" ")).replace(/\s+/g, " ").trim();
+  /** @param {Record<string, number>} o */
+  const brings = (o) => ({ servers: 0, lsp: 0, skills: 0, hooks: 0, commands: 0, agents: 0, ...o });
+  /** A marketplace as the sources list it. @param {Record<string, any>} o */
+  const market = (o) => ({ from: "claude", description: "", owner: "", root: "", origin: "", updated: "", count: 0, error: "", ...o });
+  const FOUND = {
+    line: "",
+    claude: {
+      there: true, error: "",
+      marketplaces: [
+        market({ id: "claude/claude-plugins-official", name: "claude-plugins-official", title: "official", count: 309, origin: "github.com/anthropics/claude-plugins-official" }),
+        market({ id: "claude/gone", name: "gone", title: "gone", origin: "github.com/someone/gone", error: "its folder C:\\cc\\gone is not there" }),
+      ],
+      installed: [
+        { name: "playwright", title: "Playwright runner", description: "Drive a browser to test pages.", version: "2.3.0", marketplace: "claude-plugins-official", from: "claude", addFrom: "claude/claude-plugins-official", installed: "", brings: brings({ servers: 1, skills: 2 }) },
+        { name: "sentry", title: "Sentry tools", description: "Errors and releases.", version: "1.4.0", marketplace: "claude-plugins-official", from: "claude", addFrom: "claude/claude-plugins-official", installed: "sentry@claude-plugins-official", brings: null },
+        { name: "ux-copy", title: "ux-copy", description: "", version: "1", marketplace: "elsewhere", from: "claude-desktop", addFrom: "", installed: "", brings: null },
+      ],
+    },
+    directory: { there: true, count: 1240, fetchedAt: "", error: "" },
+    codex: { there: true, error: "", marketplaces: [], installed: [{ name: "docker", title: "Docker helper", description: "Containers here.", version: "0.9.0", marketplace: "openai-curated", from: "codex", enabled: true, addFrom: "codex/openai-curated", installed: "", brings: brings({ servers: 1, commands: 1 }) }] },
+    added: [market({ id: "added/abc", from: "added", name: "acme-internal", title: "acme-internal", count: 12, origin: "github.com/acme/internal", updated: "2026-11-30T10:00:00.000Z" })],
+  };
+  /** The official marketplace's plugins, 31 of them: Sentry installed, Playwright in Claude Code, Datadog with a connector and a hook. */
+  const OFFICIAL = Array.from({ length: 31 }, (_, i) =>
+    i === 0 ? { name: "sentry", title: "Sentry tools", version: "1.4.0", description: "Errors and releases.", where: "", installedIn: [], installed: "sentry@claude-plugins-official", brings: brings({ servers: 1, skills: 2 }) }
+      : i === 1 ? { name: "playwright", title: "Playwright runner", version: "2.3.0", description: "", where: "", installedIn: ["Claude Code"], installed: "", brings: null }
+        : i === 2 ? { name: "datadog", title: "Datadog", version: "1.2.0", description: "Logs and monitors.", where: "github.com/datadog/plugin", installedIn: [], installed: "", brings: brings({ servers: 1, hooks: 1 }) }
+          : { name: `p${i}`, title: `P${i}`, version: "", description: "", where: "", installedIn: [], installed: "", brings: null });
+  const page = (/** @type {URLSearchParams} */ q) => {
+    const from = Number(q.get("offset") || 0);
+    const limit = Number(q.get("limit") || 30);
+    return { market: { id: q.get("id"), name: "claude-plugins-official" }, total: OFFICIAL.length, plugins: OFFICIAL.slice(from, from + limit) };
+  };
+  /** The page's source buttons: picked marked, then the name, the line under it and the count, as read. @param {any} lib */
+  const sources = (lib) => allOf(lib, "gp-src").map((b) => `${b.getAttribute("aria-current") === "true" ? "*" : ""}${said(b)}`);
+  /** @param {any} lib */
+  const cards = (lib) => allOf(lib, "gp-card");
+  /** A card's name, its chips, and its foot. @param {any} c */
+  const cardSaid = (c) => [said(allOf(c, "gp-card-t")[0]), allOf(c, "plg-brings-chip").map(said), said(allOf(c, "gp-card-foot")[0])];
+  /** A button of the page by its words. @param {any} el @param {string} words */
+  const pressIn = async (el, words) => {
+    const b = allWhere(el, (e) => e.tagName === "BUTTON" && said(e) === words).at(-1);
+    assert.ok(b, `"${words}" in ${said(el)}`);
+    b.dispatch("click");
+    await flush();
+  };
+
+  // (fails before: yes — Get plugins was a dropdown of sources over rows that said nothing of what each plugin brings,
+  // nor that one was installed here, and a marketplace that can't be read said "It lists no plugin.")
+  test("where plugins come from, each with its count or why it can't be read; a source's cards, Installed and Open or Add…, Show 30 more", async () => {
+    const preview = { id: "", name: "datadog", title: "Datadog", version: "1.2.0", parts: { servers: [], lsp: [], hooks: [], skills: [], commands: [], agents: [], asks: [], notHere: [] }, weight: 0 };
+    shop = { found: FOUND, page, writes: { "POST /plugins/preview": preview, "POST /plugins/install": { ok: true, plugin: { id: "datadog@claude-plugins-official" } } } };
+    const v = await libraryAt("#/library/get-plugins");
+    try {
+      const lib = v.lib();
+      assert.deepEqual(sources(lib), [
+        "On this computer what Claude Code and Codex have 4",
+        "*Claude Code · official a marketplace Claude Code uses 309",
+        "Claude Code · gone can't be read",
+        "Anthropic's directory plugins reviewed by Anthropic 1,240",
+        "acme-internal yours · updated Nov 30 12",
+        "Add a marketplace…",
+      ], "the first marketplace that can be read, shown");
+      assert.ok(v.read.includes("/api/plugins/entries?id=claude%2Fclaude-plugins-official&q=&limit=30&offset=0"), v.read.join("\n"));
+      assert.equal(said(allOf(lib, "gp-head-t")[0]), "Claude Code · official 309 plugins");
+      assert.deepEqual(cards(lib).slice(0, 3).map(cardSaid), [
+        ["Sentry tools 1.4.0", ["Connector", "2 skills"], "Installed Open"],
+        ["Playwright runner 2.3.0", [], "In Claude Code Add…"],
+        ["Datadog 1.2.0", ["Connector", "1 hook"], "Add…"],
+      ]);
+      assert.equal(allOf(cards(lib)[2], "gp-card-t")[0].getAttribute("title"), "From github.com/datadog/plugin");
+      assert.equal(said(allOf(lib, "gp-foot")[0]), "Show 30 more 30 of 31");
+      await pressIn(lib, "Show 30 more");
+      assert.ok(v.read.includes("/api/plugins/entries?id=claude%2Fclaude-plugins-official&q=&limit=30&offset=30"), v.read.join("\n"));
+      assert.equal(cards(lib).length, 31);
+      assert.equal(allOf(lib, "gp-foot")[0].hasAttribute("hidden"), true, "all shown");
+      // Installed: Open is its sheet; Add… opens the install sheet, which installs nothing on the press.
+      await pressIn(cards(lib)[0], "Open");
+      assert.ok(v.read.includes("/api/plugins/installed/sentry%40claude-plugins-official"), v.read.join("\n"));
+      await pressIn(cards(lib)[2], "Add…");
+      assert.deepEqual(v.sent.map((s) => s.slice(0, 2)), [["POST", "/plugins/preview"]]);
+      assert.deepEqual(v.sent[0][2], { from: "claude/claude-plugins-official", name: "datadog" });
+      // Installed from its card: what is found is read again, and the source shows as many cards as it did.
+      const sheet = allOf(document.body, "plg-sheet")[0];
+      const all = allOf(sheet, "plg-place").find((r) => r.getAttribute("data-at") === "all").querySelector("input");
+      all.checked = true;
+      all.dispatch("change");
+      await pressIn(sheet, "Install for All chats");
+      assert.deepEqual(v.sent.map((s) => s.slice(0, 2)).slice(1), [["POST", "/plugins/install"], ["POST", "/plugins/installed/datadog%40claude-plugins-official/on"]]);
+      assert.equal(v.read.filter((u) => u === "/api/plugins/sources").length, 2);
+      assert.equal(v.read.at(-1), "/api/plugins/entries?id=claude%2Fclaude-plugins-official&q=&limit=31&offset=0");
+      assert.equal(cards(lib).length, 31);
+      // A marketplace that can't be read says why, in its own words, and nothing is read of it.
+      await pressIn(allOf(lib, "gp-sources")[0], "Claude Code · gone can't be read");
+      assert.equal(said(allOf(lib, "gp-bad")[0]), "Filament can't read this marketplace. Its folder C:\\cc\\gone is not there.");
+      assert.ok(!v.read.some((u) => u.includes("id=claude%2Fgone")), v.read.join("\n"));
+      assert.equal(v.read.filter((u) => u === "/api/plugins/sources").length, 2, "a source picked reads nothing found again");
+    } finally { v.close(); shop = {}; }
+  });
+
+  // (fails before: yes — what the apps here have were chips that said nothing of what each brings, nor that one was
+  // installed here already)
+  test("On this computer: what the apps here have, Installed, Add… where its marketplace is here, dimmed where it is not", async () => {
+    shop = { found: FOUND, page };
+    const v = await libraryAt("#/library/get-plugins");
+    try {
+      const lib = v.lib();
+      await pressIn(allOf(lib, "gp-sources")[0], "On this computer what Claude Code and Codex have 4");
+      assert.deepEqual(cards(lib).map(cardSaid), [
+        ["Playwright runner 2.3.0", ["Connector", "2 skills"], "In Claude Code Add…"],
+        ["Sentry tools 1.4.0", [], "Installed Open"],
+        ["ux-copy Claude Desktop", [], "Add…"],
+        ["Docker helper 0.9.0", ["Connector", "1 command"], "In Codex Add…"],
+      ]);
+      const ux = cards(lib)[2];
+      assert.deepEqual([ux.classList.contains("is-dim"), said(allOf(ux, "gp-card-desc")[0]), allWhere(ux, (e) => e.tagName === "BUTTON")[0].hasAttribute("disabled")], [true, "Its marketplace is not on this computer, so Filament has nowhere to add it from.", true]);
+      await pressIn(cards(lib)[3], "Add…");
+      assert.deepEqual(v.sent.at(-1), ["POST", "/plugins/preview", { from: "codex/openai-curated", name: "docker" }]);
+    } finally { v.close(); shop = {}; }
+  });
+
+  // (fails before: yes — Refresh and Remove stood by the dropdown for the source picked, Add a marketplace… folded under
+  // the list)
+  test("yours: ⋯ refreshes its list or removes it; Add a marketplace… adds one by what you type and shows it", async () => {
+    shop = {
+      found: FOUND, page,
+      writes: { "POST /plugins/marketplaces": { ok: true, marketplace: { id: "added/abc", title: "acme-internal" } } },
+    };
+    const v = await libraryAt("#/library/get-plugins");
+    try {
+      const lib = v.lib();
+      const more = allWhere(lib, (e) => e.tagName === "BUTTON" && e.getAttribute("title") === "More for acme-internal")[0];
+      assert.ok(more, "⋯ on yours alone");
+      assert.equal(allWhere(lib, (e) => e.tagName === "BUTTON" && String(e.getAttribute("title") || "").startsWith("More for")).length, 1);
+      more.dispatch("click");
+      await flush();
+      assert.deepEqual(allOf(document.body, "zc-menu-item").map(said), ["Refresh its list", "Remove…"]);
+      allOf(document.body, "zc-menu-item")[0].dispatch("click");
+      await flush();
+      assert.deepEqual(v.sent.at(-1)?.slice(0, 2), ["POST", "/plugins/marketplaces/added%2Fabc/refresh"]);
+      assert.equal(v.read.filter((u) => u === "/api/plugins/sources").length, 2, "read again, its count with it");
+      assert.ok(sources(lib).includes("*acme-internal yours · updated Nov 30 12"), sources(lib).join("\n"));
+      // Add a marketplace…: its field opens under the list; what you type is added, and it is shown.
+      await pressIn(allOf(lib, "gp-sources")[0], "Add a marketplace…");
+      const form = allOf(lib, "gp-add-form")[0];
+      assert.equal(form.hasAttribute("hidden"), false);
+      form.querySelector("input").value = "acme/internal";
+      await pressIn(form, "Add marketplace");
+      assert.deepEqual(v.sent.at(-1), ["POST", "/plugins/marketplaces", { source: "acme/internal" }]);
+      assert.equal(v.read.filter((u) => u === "/api/plugins/sources").length, 3);
+      assert.ok(sources(lib)[4].startsWith("*acme-internal"), sources(lib).join("\n"));
+    } finally { v.close(); shop = {}; }
+  });
+
+  // (fails before: yes — with no marketplace here, Get plugins offered no way but typing a marketplace's address)
+  test("with no marketplace on this computer: it says so, and one press adds Anthropic's", async () => {
+    shop = {
+      found: { line: "", claude: { there: false, error: "", marketplaces: [], installed: [] }, directory: { there: false, count: 0, fetchedAt: "", error: "" }, codex: { there: false, error: "", marketplaces: [], installed: [] }, added: [] },
+      page,
+    };
+    const v = await libraryAt("#/library/get-plugins");
+    try {
+      const lib = v.lib();
+      assert.deepEqual(sources(lib), ["*On this computer what Claude Code and Codex have 0", "Add a marketplace…"]);
+      assert.ok(said(allOf(lib, "gp-none")[0]).startsWith("No marketplace is on this computer yet."), said(lib));
+      await pressIn(lib, "Add Anthropic's marketplace");
+      assert.deepEqual(v.sent.at(-1)?.slice(0, 2), ["POST", "/plugins/connectors/anthropic"]);
+    } finally { v.close(); shop = {}; }
+  });
+
+  // (fails before: yes — the column drawn anew dropped the keyboard's place: a source picked with Enter left the focus on
+  // the page's body)
+  test("the keyboard stays where it was: on the source picked, and in the field Add a marketplace… opens", async () => {
+    shop = { found: FOUND, page };
+    const v = await libraryAt("#/library/get-plugins");
+    const unfocus = stubFocus();
+    try {
+      const lib = v.lib();
+      const src = (/** @type {string} */ id) => allOf(lib, "gp-src").find((b) => b.getAttribute("data-src") === id);
+      const dir = src("directory");
+      dir.focus();
+      dir.dispatch("click");
+      await flush();
+      const now = /** @type {any} */ (document.activeElement);
+      assert.deepEqual([now.getAttribute("data-src"), now === dir, now.getAttribute("aria-current")], ["directory", false, "true"], "the source drawn anew has it");
+      src("add-marketplace").focus();
+      src("add-marketplace").dispatch("click");
+      await flush();
+      assert.equal(document.activeElement, allOf(lib, "gp-add-form")[0].querySelector("input"));
+    } finally { unfocus(); v.close(); shop = {}; }
+  });
+
+  // (fails before: yes — what is found, failing once, said so until the page was opened again)
+  test("what is found failing to read says why, and the tab shown again reads it again", async () => {
+    let failing = true;
+    shop = { found: () => (failing ? ((failing = false), new Error("Claude Code's folder could not be read")) : FOUND), page };
+    const v = await libraryAt("#/library/get-plugins");
+    try {
+      assert.equal(said(allOf(allOf(v.lib(), "gp-main")[0], "spc-missing")[0]), "Claude Code's folder could not be read");
+      await v.press("Plugins");
+      await v.press("Get plugins");
+      assert.equal(v.read.filter((u) => u === "/api/plugins/sources").length, 2);
+      assert.equal(sources(v.lib())[1], "*Claude Code · official a marketplace Claude Code uses 309");
+    } finally { v.close(); shop = {}; }
+  });
+
+  // (fails before: yes — the Plugins tab said nothing of what the apps here have that could be added)
+  test("the Plugins tab's On this computer card names what you could add here, and See them shows them", async () => {
+    shop = { found: FOUND, page };
+    const v = await libraryAt("#/library/installed-plugins");
+    try {
+      const lib = v.lib();
+      assert.equal(said(allOf(lib, "plg-local-card")[0]), "On this computer Claude Code and Codex have 2 plugins you could add here: Playwright runner and Docker helper. See them");
+      await pressIn(allOf(lib, "plg-local-card")[0], "See them");
+      assert.deepEqual([v.shown(), v.moved.at(-1)], [["store"], "push #/library/get-plugins"]);
+      assert.equal(sources(lib)[0], "*On this computer what Claude Code and Codex have 4");
+      assert.equal(v.read.filter((u) => u === "/api/plugins/sources").length, 1, "what is found is read once for both tabs");
+    } finally { v.close(); shop = {}; }
   });
 });
 

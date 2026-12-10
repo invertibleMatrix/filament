@@ -6,7 +6,8 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { stubDocument } from "./helpers/dom-stub.js";
-import { bringsChips, connectorOnly, costWords, goneWords, pluginSheet, PROJECTS_SHOWN } from "../src/ui/harness/library/plugin-sheet.js";
+import { bringsChips, connectorOnly, costWords, goneWords, hookWhen, pluginSheet, PROJECTS_SHOWN, runnableHooks } from "../src/ui/harness/library/plugin-sheet.js";
+import { HOOK_MOMENTS, hookRuns } from "../src/core/plugin-parts.js";
 
 const flush = async () => { for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r)); };
 
@@ -153,6 +154,27 @@ describe("its words", () => {
     assert.equal(connectorOnly({ parts: { servers: [{}], hooks: [{ type: "prompt" }] } }), false);
     assert.equal(connectorOnly({ parts: { skills: ["a"] } }), false);
   });
+
+  // (fails before: yes — the sheet knew four of the seven moments Filament runs a plugin's hook at, so a hook on a message
+  // sent, a compaction or a sub-agent's end showed nowhere, and nothing let it run)
+  test("each moment Filament runs a plugin's hook at has its words, and those hooks count as hooks it runs; an event it has no moment for, none", () => {
+    for (const event of Object.keys(HOOK_MOMENTS)) assert.ok(hookWhen({ event, matcher: "" }), `${event} has words`);
+    assert.deepEqual(["UserPromptSubmit", "PreCompact", "SubagentStop", "Notification"].map((event) => hookWhen({ event, matcher: "" })), [
+      "when you send a message, before the model reads it",
+      "before a chat's context is compacted",
+      "when a sub-agent finishes",
+      "",
+    ]);
+    const hooks = [
+      { event: "UserPromptSubmit", matcher: "", type: "command", command: "node check.js", timeout: null },
+      { event: "Notification", matcher: "", type: "command", command: "node note.js", timeout: null },
+      { event: "Stop", matcher: "", type: "prompt", command: "", timeout: null },
+      { event: "Stop", matcher: "", type: "command", command: "  ", timeout: null },
+    ];
+    assert.deepEqual(runnableHooks(hooks).map((x) => x.command), ["node check.js"], "as core/plugin-parts.js `hookRuns` judges them");
+    assert.deepEqual(hooks.map(hookRuns), [true, false, false, false]);
+    assert.deepEqual(bringsChips({ parts: { hooks } }, false), ["1 hook, off"]);
+  });
 });
 
 describe("before it is installed (mock 21)", () => {
@@ -206,6 +228,21 @@ describe("before it is installed (mock 21)", () => {
         ["POST", "/plugins/installed/datadog%40m/on", { place: "project:h", on: true, hooks: true }],
       ]);
       assert.deepEqual(v.setUps, [["project:h", "datadog@m", "Datadog"]], "it goes on to connect its connector there");
+    } finally { v.close(); }
+  });
+
+  // (fails before: yes — a hook on each message you send showed nowhere, and the install sent it off with no way to tick it)
+  test("a plugin whose hook runs on each message you send: the hook is said, and ticked, it runs where it is installed for", async () => {
+    const check = { ...DATADOG, parts: { ...DATADOG.parts, servers: [], skills: [], commands: [], asks: [], notHere: [], hooks: [{ event: "UserPromptSubmit", matcher: "", type: "command", command: "node check.js" }] } };
+    const v = await opened({ from: "m", name: "datadog", place: "all" }, { ...PLACES, "POST /plugins/preview": check, "POST /plugins/install": { ok: true, plugin: { id: "datadog@m" } } });
+    try {
+      const sheet = v.sheet();
+      assert.deepEqual(allOf(sheet, "plg-add-item").map(said), ["1 hookRuns node check.js when you send a message, before the model reads it, without asking. Let its hook run · off until you tick it"]);
+      const tick = allOf(sheet, "plg-tick")[0].querySelector("input");
+      tick.checked = true;
+      tick.dispatch("change");
+      await v.press("Install for All chats, with 1 hook");
+      assert.deepEqual(v.writes().at(-1)?.body, { place: "all", on: true, hooks: true });
     } finally { v.close(); }
   });
 

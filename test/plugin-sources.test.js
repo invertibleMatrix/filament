@@ -301,7 +301,7 @@ describe("where plugins come from on this computer (app)", () => {
 
 describe("the routes", () => {
   test("GET /api/plugins/sources and /entries; a marketplace added, refreshed and removed; refusals in words", async (t) => {
-    const { home } = homeOf();
+    const { home, official } = homeOf();
     const was = { USERPROFILE: process.env.USERPROFILE, HOME: process.env.HOME, CODEX_HOME: process.env.CODEX_HOME };
     process.env.USERPROFILE = home;
     process.env.HOME = home;
@@ -323,6 +323,37 @@ describe("the routes", () => {
     assert.deepEqual([e.status, e.body.total, e.body.plugins[0].name], [200, 1, "linear"]);
     assert.deepEqual(await call("/api/plugins/entries"), { status: 400, body: { error: "say which source: ?id=directory, or a marketplace's id" } });
     assert.equal((await call("/api/plugins/entries?id=directory&limit=2")).body.plugins.length, 2);
+    // (fails before: yes — Product's Library redesign of 12-10, mock 20: Get plugins' cards could not say what a plugin
+    // brings, nor that it is installed here, so Add… offered one you had)
+    // Get plugins' cards: what each brings where its folder is here — its connector, its language server, its skill and
+    // the hook Filament runs, not the one at an event it has no moment for —, none for one only a repository holds; and
+    // the plugin installed here that each is, by its id, else by its name from another source.
+    const discord = join(official, "external_plugins", "discord");
+    put(join(discord, ".claude-plugin", "plugin.json"), { name: "discord", description: "Discord messaging bridge" });
+    put(join(discord, ".mcp.json"), { discord: { command: "node", args: ["server.js"] } });
+    put(join(discord, ".lsp.json"), { tf: { command: "terraform-ls", args: ["serve"], extensionToLanguage: { ".tf": "terraform" } } });
+    put(join(discord, "hooks", "hooks.json"), { hooks: { Stop: [{ hooks: [{ type: "command", command: "node stop.js" }] }], Notification: [{ hooks: [{ type: "command", command: "node note.js" }] }] } });
+    put(join(discord, "skills", "one", "SKILL.md"), "---\nname: one\ndescription: x\n---\nbody");
+    const page = async (/** @type {string} */ id, /** @type {string} */ q) => (await call(`/api/plugins/entries?id=${encodeURIComponent(id)}&q=${encodeURIComponent(q)}`)).body;
+    const offered = await page("claude/claude-plugins-official", "");
+    const card = (/** @type {any} */ p) => [p.name, p.installed, p.brings];
+    assert.deepEqual(offered.plugins.filter((/** @type {any} */ p) => ["discord", "api-security"].includes(p.name)).map(card), [
+      ["discord", "", { servers: 1, lsp: 1, skills: 1, hooks: 1, commands: 0, agents: 0 }],
+      ["api-security", "", null],
+    ]);
+    const installed = await call("/api/plugins/install", { method: "POST", body: { from: "claude/claude-plugins-official", name: "discord" } });
+    assert.equal(installed.status, 200, JSON.stringify(installed.body));
+    assert.deepEqual((await page("claude/claude-plugins-official", "discord")).plugins.map(card)[0], ["discord", "discord@claude-plugins-official", { servers: 1, lsp: 1, skills: 1, hooks: 1, commands: 0, agents: 0 }]);
+    const dir = await page("directory", "discord");
+    assert.deepEqual([dir.market.name, dir.plugins[0].installed], ["anthropic-plugin-directory", "discord@claude-plugins-official"], "the same plugin from Anthropic's directory: the one installed");
+    // What the apps here have: each with its card, read in the folder the app keeps it in.
+    const here = (await call("/api/plugins/sources")).body;
+    assert.deepEqual(here.claude.installed.map((/** @type {any} */ p) => [p.name, p.installed, p.brings && p.brings.servers]), [
+      ["linear", "", 0],
+      ["slack-dad-joke", "", 0],
+      ["superpowers", "", 0],
+      ["discord", "discord@claude-plugins-official", 0],
+    ]);
     const folder = fresh("route-folder");
     put(join(folder, ".claude-plugin", "marketplace.json"), { name: "routed", plugins: [{ name: "x", source: "./x" }] });
     const add = await call("/api/plugins/marketplaces", { method: "POST", body: { source: folder } });

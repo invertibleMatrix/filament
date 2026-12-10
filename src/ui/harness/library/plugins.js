@@ -6,27 +6,25 @@
 // (settings/mcp-servers.js) — a plugin's own among them, opening its sheet —, Import from other apps… and Add connector
 // by the title. Plugins: Show for a place, and the plugins installed here at it, each with what it brings, an update
 // that waits for you and its Where button; those that bring only connectors named under them, their connectors standing
-// for them under Connectors; Get plugins by the title. Get plugins, read when first shown: what Claude Code and Codex
-// have on this computer, each with Add…, which opens the install sheet and installs nothing on the press; then where
-// more come from: Claude Code's marketplaces, Anthropic's directory, Codex's, and the marketplaces you add, searched,
-// each plugin with Add…. A tab picked shows at once and is written in the address as the page's own move (a press
-// pushes it, so Back returns to the tab before; a setup moving to Connectors replaces it), never through the router,
-// which would close a sheet over it; an address that names another tab of the page on screen shows it in place
-// (`show`, library/page.js). No Settings page: a plugin is turned on from its Where button or its sheet, for all chats,
-// a Space or a project.
+// for them under Connectors; then On this computer, the plugins Claude Code and Codex have that you could add, its See
+// them a way to them; Get plugins by the title. Get plugins (library/get-plugins.js), drawn when first shown: where
+// plugins come from, each source's plugins as cards with Add…. A tab picked shows at once and is written in the address
+// as the page's own move (a press pushes it, so Back returns to the tab before; a setup moving to Connectors replaces
+// it), never through the router, which would close a sheet over it; an address that names another tab of the page on
+// screen shows it in place (`show`, library/page.js). No Settings page: a plugin is turned on from its Where button or
+// its sheet, for all chats, a Space or a project.
 import { h, morphChildren } from "../../lib/dom.js";
 import { api } from "../lib/api.js";
-import { button, confirmDialog } from "../lib/ui.js";
+import { ICONS } from "../lib/icons.js";
+import { button } from "../lib/ui.js";
 import { parseRoute, routeFor } from "../lib/router.js";
 import { countWords } from "../lib/mcp-list.js";
 import { tileLetters } from "../lib/connector-pick.js";
 import { changeWords, showFor } from "../lib/show-for.js";
 import { pluginItem, whereButton, whereButtonWords } from "../lib/where.js";
 import { renderMcpServers } from "../settings/mcp-servers.js";
+import { LOCAL, addableWords, renderGetPlugins } from "./get-plugins.js";
 import { bringsChips, connectorOnly, pluginSheet, runnableHooks } from "./plugin-sheet.js";
-
-/** How many of a source's plugins a page shows at once. */
-const PAGE = 30;
 
 /** @typedef {"connectors" | "plugins" | "store"} PluginTab */
 /** The page's tabs, in order, each with the part of the address that names it (router.js LIBRARY_PARTS). */
@@ -46,9 +44,6 @@ export function tabOf(at) {
   return named ? named.id : at.scope ? "plugins" : "connectors";
 }
 
-/** A source's plugins, its name as the picker says it. @param {any} m @param {string} app */
-const marketLabel = (m, app) => `${m.title || m.name} · ${app}${m.count != null ? ` · ${Number(m.count).toLocaleString("en-US")}` : ""}`;
-
 /**
  * @param {HTMLElement} body
  * @param {{ onToast?: (msg: string, kind?: string) => void, open?: string | null, onSetUp?: (place: string, plugin: string, title: string) => void,
@@ -63,19 +58,18 @@ const marketLabel = (m, app) => `${m.title || m.name} · ${app}${m.count != null
 export function renderPlugins(body, cb = {}) {
   const toast = cb.onToast || (() => {});
   const serversEl = h("div", { class: "plg-servers" });
-  const foundEl = h("div", { class: "plg-found" }, h("p", { class: "set-note" }, "Looking on this computer…"));
   const installedEl = h("div", { class: "plg-installed" });
-  const browseEl = h("div", { class: "plg-browse" });
+  /** The Plugins tab's On this computer card (mock 19), drawn once what is found is read. */
+  const localEl = h("div", { class: "plg-local" });
   /** The place the Plugins tab shows: "all", or `project:<id>` (Show for, the owner's call 2 of 12-10). */
   let shownAt = "all";
   const lens = showFor({ gets: "your plugins", onToast: toast, onPick: (at) => { shownAt = at; void readInstalled(); } });
   const panes = /** @type {Record<PluginTab, HTMLElement>} */ ({
     connectors: h("div", { class: "plg-pane plg-connectors", role: "tabpanel", "aria-label": "Connectors", "data-pane": "connectors" }, serversEl),
-    plugins: h("div", { class: "plg-pane plg-plugins", role: "tabpanel", "aria-label": "Plugins", "data-pane": "plugins" }, h("div", { class: "plg-toolbar" }, lens.el), lens.strip, installedEl),
-    store: h("div", { class: "plg-pane", role: "tabpanel", "aria-label": "Get plugins", "data-pane": "store" },
-      h("section", { class: "plg-sec" }, h("h3", { class: "plg-h" }, "Add from this computer"), foundEl),
-      h("section", { class: "plg-sec" }, h("h3", { class: "plg-h" }, "Find more plugins"), browseEl)),
+    plugins: h("div", { class: "plg-pane plg-plugins", role: "tabpanel", "aria-label": "Plugins", "data-pane": "plugins" }, h("div", { class: "plg-toolbar" }, lens.el), lens.strip, installedEl, localEl),
+    store: h("div", { class: "plg-pane plg-store", role: "tabpanel", "aria-label": "Get plugins", "data-pane": "store" }),
   });
+  const store = renderGetPlugins(panes.store, { open: (o) => open(o), onToast: toast, onFound: (f) => paintLocal(f) });
   /** Each tab's count, blank until its list is read: the connectors here, the plugins installed. */
   const counts = /** @type {Record<PluginTab, HTMLElement>} */ ({
     connectors: h("span", { class: "lib-tab-n", hidden: "" }),
@@ -88,8 +82,6 @@ export function renderPlugins(body, cb = {}) {
   body.replaceChildren(h("div", { class: "lib-tabs plg-tabs", role: "tablist", "aria-label": "Plugins & Connectors" }, ...tabBtns), panes.connectors, panes.plugins, panes.store);
   /** The tab shown. @type {PluginTab} */
   let shown = "connectors";
-  /** Get plugins reads what it lists once, when it is first shown. */
-  let storeRead = false;
 
   /** @param {PluginTab} tab @param {number | null} n */
   const count = (tab, n) => {
@@ -108,10 +100,9 @@ export function renderPlugins(body, cb = {}) {
       panes[t.id].toggleAttribute("hidden", t.id !== tab);
     });
     paintActs();
-    if (tab === "store" && !storeRead) {
-      storeRead = true;
-      void readSources();
-    }
+    // What is found on this computer is read once, when Plugins or Get plugins is first shown.
+    if (tab === "store") store.show();
+    if (tab === "plugins") store.found().catch(() => {});
     if (o.open) open({ id: o.open });
   }
   /**
@@ -141,8 +132,6 @@ export function renderPlugins(body, cb = {}) {
       : shown === "plugins" ? [button({ label: "Get plugins", variant: "default", size: "sm", icon: "shoppingBag", onClick: () => go("store") })] : []));
   }
 
-  /** @type {any} */
-  let sources = null;
   /**
    * The plugins' rows the connectors' list drew last, null before its first draw: where they move — a plugin removed
    * from a place there, another place picked — the plugins installed here are read again, where each is on with them.
@@ -189,7 +178,22 @@ export function renderPlugins(body, cb = {}) {
     paintServers(place === "all" ? null : place, { plugin, title });
   };
   /** @param {{ from?: string, name?: string, id?: string }} o */
-  const open = (o) => pluginSheet({ ...o, onToast: toast, onDone: () => { void readInstalled(); servers?.refresh(); }, onSetUp: cb.onSetUp || setUp, onConnectors: () => go("connectors") });
+  const open = (o) => pluginSheet({ ...o, onToast: toast, onDone: () => { void readInstalled(); servers?.refresh(); store.refresh(); }, onSetUp: cb.onSetUp || setUp, onConnectors: () => go("connectors") });
+
+  /**
+   * The Plugins tab's On this computer card (mock 19): the plugins Claude Code and Codex have that you could add here,
+   * See them a way to them under Get plugins; none where there are none.
+   * @param {any} f  what was found
+   */
+  function paintLocal(f) {
+    const words = addableWords(f);
+    localEl.replaceChildren(...(words
+      ? [h("div", { class: "plg-local-card" },
+          h("span", { class: "plg-tile", "aria-hidden": "true", html: ICONS.monitor }),
+          h("div", { class: "plg-local-words" }, h("b", {}, "On this computer"), h("p", {}, words)),
+          button({ label: "See them", variant: "outline", size: "sm", onClick: () => { go("store"); store.pick(LOCAL); } }))]
+      : []));
+  }
 
   /**
    * The Plugins tab at the place Show for shows (mock 19): a row per plugin — its letter tile, name, version, an update
@@ -255,138 +259,6 @@ export function renderPlugins(body, cb = {}) {
       h("div", { class: "plg-ctl", "data-key": "ctl" },
         whereButton(pluginItem(p.id, title), look, { shown: shownAt, onChange: () => void readInstalled(), onToast: toast }),
         button({ icon: "chevronRight", size: "icon-sm", variant: "ghost", title: `Open ${title}`, key: "open", onClick: openIt })));
-  }
-
-  /** What Claude Code and Codex have on this computer, each with Add…. @param {any} f */
-  function paintFound(f) {
-    const found = [...(f.claude?.installed || []).map((/** @type {any} */ p) => ({ ...p, app: p.from === "claude-desktop" ? "Claude Desktop" : "Claude Code" })), ...(f.codex?.installed || []).filter((/** @type {any} */ p) => p.enabled !== false).map((/** @type {any} */ p) => ({ ...p, app: "Codex" }))];
-    const seen = new Set();
-    const chips = found.filter((p) => {
-      const k = `${p.name}@${p.marketplace}`;
-      if (seen.has(k)) return false;
-      seen.add(k);
-      return true;
-    }).map((p) => h("span", { class: "plg-chip", title: p.description || "" },
-      h("b", {}, p.title || p.name), h("span", { class: "sp-quiet" }, ` ${p.app}`),
-      p.addFrom
-        ? h("button", { class: "ghost sm plg-add", type: "button", onclick: () => open({ from: p.addFrom, name: p.name }) }, "Add…")
-        : h("span", { class: "sp-quiet plg-noadd", title: "Its marketplace is not on this computer" }, " · its marketplace is not here")));
-    const errors = [f.claude?.error, f.codex?.error, f.directory?.error].filter(Boolean);
-    foundEl.replaceChildren(
-      h("p", { class: "plg-found-line" }, f.line || "Found on this computer — nothing from Claude Code or Codex."),
-      ...(chips.length ? [h("div", { class: "plg-chips" }, ...chips)] : []),
-      ...errors.map((e) => h("p", { class: "sp-quiet plg-src-err" }, e)));
-  }
-
-  /** Where more come from: a source picked, searched, a page at a time; your marketplaces added and removed. @param {any} f */
-  function paintBrowse(f) {
-    const options = [
-      ...(f.claude?.marketplaces || []).map((/** @type {any} */ m) => ({ id: m.id, label: marketLabel(m, "Claude Code"), m })),
-      ...(f.directory?.there && !f.directory.error ? [{ id: "directory", label: `Anthropic's directory · ${Number(f.directory.count).toLocaleString("en-US")}`, m: null }] : []),
-      ...(f.codex?.marketplaces || []).map((/** @type {any} */ m) => ({ id: m.id, label: marketLabel(m, "Codex"), m })),
-      ...(f.added || []).map((/** @type {any} */ m) => ({ id: m.id, label: marketLabel(m, "yours"), m })),
-    ];
-    const pick = /** @type {HTMLSelectElement} */ (h("select", { class: "zc-input plg-source", "aria-label": "Where to look" }, ...options.map((o) => h("option", { value: o.id }, o.label))));
-    const q = /** @type {HTMLInputElement} */ (h("input", { class: "zc-input plg-q", type: "search", placeholder: "Search by name or words", spellcheck: "false" }));
-    const list = h("div", { class: "plg-list" });
-    const more = h("button", { class: "ghost sm", type: "button", hidden: "" }, "More");
-    const srcActs = h("span", { class: "plg-src-acts" });
-    let offset = 0;
-    let ask = 0;
-    /** @param {boolean} [again] */
-    async function read(again = false) {
-      if (!pick.value) return void list.replaceChildren(h("p", { class: "sp-quiet" }, "No marketplace is on this computer yet. Add one."));
-      const mine = ++ask;
-      if (!again) offset = 0;
-      try {
-        const r = await api(`/plugins/entries?id=${encodeURIComponent(pick.value)}&q=${encodeURIComponent(q.value.trim())}&limit=${PAGE}&offset=${offset}`);
-        if (mine !== ask) return;
-        const rows = (r?.plugins || []).map((/** @type {any} */ p) => {
-          const desc = String(p.description || p.summary || "");
-          const from = [p.where, ...(p.installedIn?.length ? [`in ${p.installedIn.join(" and ")}`] : [])].filter(Boolean).join(" · ");
-          // Its words two lines at most and where it comes from on one (library.css), each whole on hover.
-          return h("div", { class: "plg-entry", "data-name": p.name },
-            h("span", { class: "plg-row-words" },
-              h("b", {}, p.title || p.name, p.version ? h("span", { class: "sp-quiet plg-version" }, ` ${p.version}`) : null),
-              desc ? h("span", { class: "plg-entry-desc", title: desc }, desc) : null,
-              from ? h("span", { class: "sp-quiet plg-entry-from", title: from }, from) : null),
-            h("button", { class: "ghost sm plg-add", type: "button", onclick: () => open({ from: pick.value, name: p.name }) }, "Add…"));
-        });
-        if (again) list.append(...rows);
-        else list.replaceChildren(...(rows.length ? rows : [h("p", { class: "sp-quiet" }, q.value.trim() ? "Nothing matches." : "It lists no plugin.")]));
-        offset += rows.length;
-        more.hidden = offset >= Number(r?.total || 0);
-      } catch (/** @type {any} */ e) {
-        if (mine === ask) list.replaceChildren(h("p", { class: "spc-missing" }, String(e?.message || e)));
-      }
-    }
-    const paintActs = () => {
-      const o = options.find((x) => x.id === pick.value);
-      srcActs.replaceChildren(...(o?.id.startsWith("added/")
-        ? [
-            h("button", { class: "ghost sm", type: "button", onclick: async () => {
-              try {
-                await api(`/plugins/marketplaces/${encodeURIComponent(o.id)}/refresh`, { method: "POST", body: {} });
-                toast(`${o.m?.title || "It"} is up to date.`);
-                void read();
-              } catch (/** @type {any} */ e) { toast(String(e?.message || e), "err"); }
-            } }, "Refresh"),
-            h("button", { class: "ghost sm", type: "button", onclick: async () => {
-              if (!(await confirmDialog({ title: `Remove ${o.m?.title || "this marketplace"}?`, description: "Filament's copy of its list goes. Plugins installed from it stay installed.", confirmLabel: "Remove", destructive: true }))) return;
-              try {
-                await api(`/plugins/marketplaces/${encodeURIComponent(o.id)}`, { method: "DELETE" });
-                await readSources();
-              } catch (/** @type {any} */ e) { toast(String(e?.message || e), "err"); }
-            } }, "Remove"),
-          ]
-        : []));
-    };
-    pick.addEventListener("change", () => { paintActs(); void read(); });
-    let typing = /** @type {ReturnType<typeof setTimeout> | undefined} */ (undefined);
-    q.addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(() => void read(), 250); });
-    more.addEventListener("click", () => void read(true));
-    // A marketplace of yours: owner/repo, a git or marketplace.json address, or a folder.
-    const addInput = /** @type {HTMLInputElement} */ (h("input", { class: "zc-input", type: "text", placeholder: "owner/repo, a git or marketplace.json address, or a folder", spellcheck: "false" }));
-    const addGo = h("button", { class: "sm", type: "button" }, "Add marketplace");
-    const addErr = h("p", { class: "spc-missing", hidden: "" });
-    addGo.addEventListener("click", async () => {
-      const source = addInput.value.trim();
-      if (!source) return addInput.focus();
-      addGo.setAttribute("disabled", "");
-      addErr.hidden = true;
-      try {
-        const r = await api("/plugins/marketplaces", { method: "POST", body: { source } });
-        toast(`${r?.marketplace?.title || "The marketplace"} is added.`);
-        addInput.value = "";
-        await readSources(String(r?.marketplace?.id || ""));
-      } catch (/** @type {any} */ e) {
-        addErr.textContent = String(e?.message || e);
-        addErr.hidden = false;
-      } finally { addGo.removeAttribute("disabled"); }
-    });
-    browseEl.replaceChildren(
-      h("div", { class: "plg-browse-bar" }, pick, q, srcActs),
-      list,
-      more,
-      h("details", { class: "plg-add-market" }, h("summary", {}, "Add a marketplace…"), h("div", { class: "set-list-row" }, addInput, addGo), addErr));
-    paintActs();
-    void read();
-    return pick;
-  }
-
-  /** @param {string} [select]  a marketplace to show once read */
-  async function readSources(select = "") {
-    try {
-      sources = await api("/plugins/sources");
-      paintFound(sources);
-      const pick = paintBrowse(sources);
-      if (select && Array.from(pick.options).some((o) => o.value === select)) {
-        pick.value = select;
-        pick.dispatchEvent(new Event("change"));
-      }
-    } catch (/** @type {any} */ e) {
-      foundEl.replaceChildren(h("p", { class: "spc-missing" }, String(e?.message || e)));
-    }
   }
 
   paintServers(cb.connectors?.start || null, cb.connectors?.finish || null);

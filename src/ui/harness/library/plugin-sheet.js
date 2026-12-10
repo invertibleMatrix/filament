@@ -18,14 +18,28 @@ import { loadOf } from "../lib/mcp-list.js";
 import { placeStateWords } from "../lib/where.js";
 import { AGENTS_PAGE } from "../../lib/agents-page.js";
 
-/** A hook's moment, in the sheet's words: when it runs, without asking anyone. @param {{ event: string, matcher: string }} x */
+/**
+ * A hook's moment, in the sheet's words: when it runs, without asking anyone; "" for an event Filament has no moment for.
+ * Each event core/plugin-parts.js `HOOK_MOMENTS` runs has its words here.
+ * @param {{ event: string, matcher: string }} x
+ */
 export function hookWhen(x) {
   const tool = x.matcher && x.matcher !== "*" ? `${x.matcher} call` : "tool call";
-  return x.event === "PreToolUse" ? `before each ${tool}` : x.event === "PostToolUse" ? `after each ${tool}` : x.event === "Stop" ? "when a turn ends" : x.event === "SessionStart" ? "when a chat starts" : "";
+  /** @type {Record<string, string>} */
+  const when = {
+    PreToolUse: `before each ${tool}`,
+    PostToolUse: `after each ${tool}`,
+    Stop: "when a turn ends",
+    SessionStart: "when a chat starts",
+    UserPromptSubmit: "when you send a message, before the model reads it",
+    PreCompact: "before a chat's context is compacted",
+    SubagentStop: "when a sub-agent finishes",
+  };
+  return Object.hasOwn(when, x.event) ? when[x.event] : "";
 }
 
-/** The hooks Filament runs (B6): Claude's four moments, command hooks first. @param {any[]} hooks */
-export const runnableHooks = (hooks) => (hooks || []).filter((x) => x.type === "command" && hookWhen(x));
+/** The hooks Filament runs (B6, core/plugin-parts.js `hookRuns`): commands, at a moment it has. @param {any[]} hooks */
+export const runnableHooks = (hooks) => (hooks || []).filter((x) => x.type === "command" && hookWhen(x) && String(x.command || "").trim());
 
 /**
  * Whether a plugin turned on at a place goes on to its setup there (the Designer's of 10-26): it brings a server over
@@ -62,22 +76,33 @@ const hostOf = (url) => {
 const errText = (e) => String(e?.message || e);
 
 /**
- * What a plugin brings, as its row's chips (mock 19): its connectors, language servers, skills, commands, agents and
- * hooks, the hooks with whether they run where the row says (`hooks`: null says nothing of it).
+ * What a plugin brings, by how many of each part, as chips (mocks 19 and 20): its connectors, language servers, skills,
+ * commands, agents and the hooks Filament runs, the hooks with whether they run where the chips stand (`hooks`: null says
+ * nothing of it).
+ * @param {{ servers?: number, lsp?: number, skills?: number, commands?: number, agents?: number, hooks?: number }} n
+ * @param {boolean | null} hooks
+ */
+export function countChips(n, hooks) {
+  const of = (/** @type {number | undefined} */ x) => Math.max(0, Number(x) || 0);
+  const hookN = of(n.hooks);
+  return [
+    of(n.servers) ? (of(n.servers) === 1 ? "Connector" : count(of(n.servers), "connector")) : "",
+    of(n.lsp) ? (of(n.lsp) === 1 ? "Language server" : count(of(n.lsp), "language server")) : "",
+    of(n.skills) ? count(of(n.skills), "skill") : "",
+    of(n.commands) ? count(of(n.commands), "command") : "",
+    of(n.agents) ? count(of(n.agents), "agent") : "",
+    hookN ? `${count(hookN, "hook")}${hooks == null ? "" : hooks ? (hookN === 1 ? ", runs" : ", run") : ", off"}` : "",
+  ].filter(Boolean);
+}
+
+/**
+ * An installed plugin's chips (mock 19, `countChips`), its hooks with whether they run where the row says.
  * @param {any} v @param {boolean | null} hooks
  */
 export function bringsChips(v, hooks) {
   const p = v?.parts || {};
   const n = (/** @type {any[] | undefined} */ x) => (x || []).length;
-  const hookN = runnableHooks(p.hooks).length;
-  return [
-    n(p.servers) ? (n(p.servers) === 1 ? "Connector" : count(n(p.servers), "connector")) : "",
-    n(p.lsp) ? (n(p.lsp) === 1 ? "Language server" : count(n(p.lsp), "language server")) : "",
-    n(p.skills) ? count(n(p.skills), "skill") : "",
-    n(p.commands) ? count(n(p.commands), "command") : "",
-    n(p.agents) ? count(n(p.agents), "agent") : "",
-    hookN ? `${count(hookN, "hook")}${hooks == null ? "" : hooks ? (hookN === 1 ? ", runs" : ", run") : ", off"}` : "",
-  ].filter(Boolean);
+  return countChips({ servers: n(p.servers), lsp: n(p.lsp), skills: n(p.skills), commands: n(p.commands), agents: n(p.agents), hooks: runnableHooks(p.hooks).length }, hooks);
 }
 
 /** What it costs every message where it's on (mocks 21, 22): its weight, `weightOf`'s. @param {unknown} weight */

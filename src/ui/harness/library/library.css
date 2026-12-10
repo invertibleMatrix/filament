@@ -260,45 +260,77 @@
 .lib-card-moved { margin: 0; font-size: var(--text-ui-xs); }
 
 /* Library › Plugins & Connectors (HarnessV4_SpacesPlugins_Plan B5; one page since the owner's of 11-09, three tabs since
-   Product's redesign of 12-10): your connectors as Library › Connectors drew them (settings.css `.mcps`); the plugins
-   installed here as rows (below); what is found on this computer as chips, each with Add…; then where more come from,
-   searched a page at a time, as cards two to a row where the page is wide — each one's words two lines at most, where
-   it comes from one muted line, Add… in the middle of its height. */
+   Product's redesign of 12-10): Connectors as Library › Connectors drew them (settings.css `.mcps`), the plugins installed
+   (mock 19) and Get plugins (mock 20), below. */
 .plg-pane[hidden] { display: none; }
-.plg-sec { margin-top: 22px; }
-.plg-sec:first-child { margin-top: 4px; }
-.plg-h { margin: 0 0 8px; font-size: var(--text-ui-base); font-weight: 700; color: var(--aq-label); }
-.plg-found-line { margin: 0 0 8px; font-size: var(--text-ui-sm); color: var(--aq-label-2); }
-.plg-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.plg-chip { display: inline-flex; align-items: center; gap: 4px; padding: 4px 6px 4px 10px; border: 1px solid var(--aq-hairline); border-radius: 999px; font-size: var(--text-ui-sm); color: var(--aq-label); }
-.plg-chip .plg-add { margin-left: 4px; }
-.plg-noadd { padding-right: 6px; font-size: var(--text-ui-xs); }
-.plg-src-err { margin: 6px 0 0; }
-.plg-list > p { margin: 0; }
-.plg-entry { display: flex; align-items: center; gap: 12px; width: 100%; padding: 9px 12px; border: 0; border-top: 1px solid var(--aq-hairline); background: none; color: inherit; font: inherit; text-align: left; }
-.plg-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
-.plg-list > p { grid-column: 1 / -1; }
-.plg-entry { min-width: 0; padding: 8px 10px 8px 12px; border: 1px solid var(--aq-hairline); border-radius: 10px; }
-.plg-entry .plg-row-words { gap: 1px; }
-.plg-entry-desc { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
-.plg-entry-from { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--text-ui-xs); }
-@container (min-width: 760px) {
-  .plg-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+/* Get plugins (Product's redesign of 12-10, mock 20): where plugins come from in a column on the left, each with how many
+   it lists or why it can't be read, ⋯ on yours, Add a marketplace… last; the source picked on the right, searched, a card
+   per plugin as many to a row as fit, Show 30 more under them. Where the page is narrow the column stands over them. */
+.gp { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; align-items: start; }
+@container (min-width: 720px) {
+  .gp { grid-template-columns: 220px minmax(0, 1fr); gap: 22px; }
 }
-.plg-row-words { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; font-size: var(--text-ui-sm); color: var(--aq-label); line-height: 1.4; }
-.plg-entry-desc { color: var(--aq-label-2); overflow-wrap: anywhere; }
-.plg-entry .plg-add { flex: none; }
-.plg-browse { display: flex; flex-direction: column; gap: 8px; }
-.plg-browse > button[hidden] { display: none; }
-.plg-browse > button { align-self: flex-start; }
-.plg-browse-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.plg-source { flex: 0 1 320px; min-width: 0; }
-.plg-q { flex: 1 1 200px; min-width: 0; }
-.plg-src-acts { display: inline-flex; gap: 6px; }
-.plg-src-acts:empty { display: none; }
-.plg-add-market summary { font-size: var(--text-ui-sm); color: var(--aq-accent); cursor: pointer; }
-.plg-add-market .set-list-row { display: flex; gap: 8px; margin-top: 8px; }
-.plg-add-market .set-list-row .zc-input { flex: 1; min-width: 0; }
+.gp-sources { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.gp-label { padding: 0 10px 6px; font-size: var(--text-ui-xs); font-weight: 600; color: var(--aq-label-3); }
+.gp-src { display: flex; align-items: center; gap: 9px; width: 100%; min-width: 0; min-height: 40px; padding: 5px 10px; border: 0; border-radius: 9px; background: none; color: var(--aq-label); font: inherit; text-align: left; cursor: pointer; }
+.gp-src:hover { background: var(--aq-control); }
+.gp-src.on { background: color-mix(in oklab, var(--aq-label) 9%, transparent); }
+.gp-src:focus-visible { outline: 2px solid color-mix(in oklab, var(--aq-accent) 70%, transparent); outline-offset: -2px; }
+.gp-src-ic { display: grid; place-items: center; flex: none; color: var(--aq-label-2); }
+.gp-src-ic svg { width: 15px; height: 15px; }
+.gp-src-name { flex: 1; min-width: 0; font-size: var(--text-ui-sm); font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.gp-src-name small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--text-ui-xs); font-weight: 400; color: var(--aq-label-3); }
+.gp-src.is-bad .gp-src-name small { color: var(--color-sys-red-text); }
+.gp-src-n { flex: none; font-size: var(--text-ui-xs); color: var(--aq-label-3); font-variant-numeric: tabular-nums; }
+.gp-src-mine { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.gp-src-mine .gp-src { flex: 1; }
+.gp-src-add .gp-src-name, .gp-src-add .gp-src-ic { font-weight: 500; color: var(--aq-accent); }
+.gp-add-form { display: flex; flex-direction: column; gap: 6px; padding: 6px 10px; }
+.gp-add-form[hidden], .gp-add-err[hidden] { display: none; }
+.gp-add-form .zc-btn { align-self: flex-start; }
+.gp-add-input { font-family: var(--mono); font-size: var(--text-ui-xs); }
+.gp-add-err { margin: 0; }
+.gp-main { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.gp-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.gp-head-t { flex: 1 1 200px; min-width: 0; font-size: var(--text-ui-base); color: var(--aq-label); }
+.gp-head-t b { font-weight: 650; }
+.gp-head-n { margin-left: 6px; font-size: var(--text-ui-xs); color: var(--aq-label-2); }
+.gp-search { position: relative; display: flex; align-items: center; flex: 0 1 340px; min-width: 180px; }
+.gp-search-ic { position: absolute; left: 9px; display: grid; place-items: center; color: var(--aq-label-3); pointer-events: none; }
+.gp-search-ic svg { width: 14px; height: 14px; }
+.gp-search .gp-q { width: 100%; padding-left: 28px; }
+.gp-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.gp-cards > p { grid-column: 1 / -1; margin: 0; }
+.gp-card { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 14px; border: 1px solid var(--aq-hairline); border-radius: 12px; background: var(--aq-card); }
+.gp-card.is-dim { opacity: 0.6; }
+.gp-card-h { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.gp-card-t { display: flex; flex-direction: column; min-width: 0; }
+.gp-card-t b { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--text-ui-sm); font-weight: 650; color: var(--aq-label); }
+.gp-card-t small { font-size: var(--text-ui-xs); color: var(--aq-label-3); }
+.gp-card-desc { flex: 1; margin: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; font-size: var(--text-ui-sm); line-height: 1.45; color: var(--aq-label-2); overflow-wrap: anywhere; }
+.gp-card-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: auto; }
+.gp-card-foot .gp-go { margin-left: auto; }
+.gp-chip { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 8px; border-radius: 999px; background: var(--aq-control); font-size: var(--text-ui-xs); font-weight: 500; white-space: nowrap; color: var(--aq-label-2); }
+.gp-chip.is-on { background: color-mix(in oklab, var(--color-sys-green) 14%, transparent); color: var(--color-sys-green-text); }
+.gp-chip-ic { display: grid; place-items: center; }
+.gp-chip-ic svg { width: 12px; height: 12px; }
+.gp-foot { display: flex; align-items: center; gap: 12px; }
+.gp-foot[hidden] { display: none; }
+.gp-shown { font-size: var(--text-ui-xs); color: var(--aq-label-3); }
+.gp-bad { display: flex; flex-direction: column; gap: 6px; padding: 14px; border: 1px solid var(--aq-hairline); border-radius: 12px; }
+.gp-bad p { margin: 0; }
+.gp-bad-h { font-size: var(--text-ui-sm); font-weight: 600; color: var(--aq-label); }
+.gp-bad-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.gp-local-err { margin: 0; }
+
+/* The Plugins tab's On this computer card (mock 19): the plugins Claude Code and Codex have that you could add here. */
+.plg-local:empty { display: none; }
+.plg-local-card { display: flex; align-items: center; gap: 12px; margin-top: 16px; padding: 12px 14px; border: 1px solid var(--aq-hairline); border-radius: 12px; background: var(--aq-card); }
+.plg-local-card .plg-tile svg { width: 16px; height: 16px; }
+.plg-local-words { flex: 1; min-width: 0; font-size: var(--text-ui-sm); color: var(--aq-label); }
+.plg-local-words b { font-weight: 650; }
+.plg-local-words p { margin: 2px 0 0; line-height: 1.45; color: var(--aq-label-2); }
 
 /* The Plugins tab (Product's redesign of 12-10, mock 19): Show for, then a row per plugin — its letter tile, its name,
    version and an update that waits, its words on one line, what it brings as chips, its Where button and › —, and the

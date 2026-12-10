@@ -38,7 +38,7 @@ after(() => { for (const d of made) removeTree(d); });
 /** A value a server reads, as the look gives it. @param {string} key @param {string} title @param {Record<string, any>} [o] */
 const ask = (key, title, o = {}) => ({ key, type: /** @type {const} */ ("string"), title, description: "", default: null, options: [], sensitive: true, required: true, env: true, ...o });
 /** A look. @param {Record<string, any>} [o] */
-const lookOf = (o = {}) => ({ title: "", description: "", servers: [], asks: [], skills: 0, hooks: 0, commands: 0, agents: 0, ...o });
+const lookOf = (o = {}) => ({ title: "", description: "", servers: [], asks: [], lsp: 0, skills: 0, hooks: 0, commands: 0, agents: 0, ...o });
 /** A marketplace as the sources list it. @param {string} id @param {"claude" | "codex" | "added"} from @param {string} name */
 const market = (id, from, name) => ({ id, from, name, title: name, description: "", owner: "", root: "", origin: "", updated: "2026-10-20", count: 0, error: "" });
 
@@ -149,7 +149,20 @@ describe("the catalogue", () => {
       at: (/** @type {string} */ id, /** @type {string} */ place) => ({ place, label: place === "all" ? "all chats" : "Work", on: !!o.on?.[id]?.on, here: !!o.on?.[id]?.here }),
       placeOn: (/** @type {string} */ id) => o.on?.[id]?.from ?? (o.on?.[id]?.on ? "all" : null),
     };
-    const sources = { allEntries: () => ({ markets: [claude, codex], entries }), entry: (/** @type {string} */ from, /** @type {string} */ name) => ({ market: from === "claude/official" ? claude : codex, entry: entries.find((e) => e.market.id === from && e.entry.name === name)?.entry }), add: async () => ({}) };
+    const sources = {
+      allEntries: () => ({ markets: [claude, codex], entries }),
+      entry: (/** @type {string} */ from, /** @type {string} */ name) => ({ market: from === "claude/official" ? claude : codex, entry: entries.find((e) => e.market.id === from && e.entry.name === name)?.entry }),
+      add: async () => ({}),
+      // Get plugins' page of a marketplace, and what the apps here have: Claude Code's Code review, Codex's Figma.
+      entries: (/** @type {string} */ id) => {
+        const of = entries.filter((e) => e.market.id === id);
+        return { market: of[0].market, total: of.length, plugins: of.map((e) => ({ ...e.entry, where: "", installedIn: e.installedIn })) };
+      },
+      found: () => ({
+        claude: { installed: [{ name: "code-review", title: "Code review", description: "", version: "1", marketplace: "claude-plugins-official", path: "/m/review", from: "claude", enabled: null, error: "", addFrom: "claude/official" }] },
+        codex: { installed: [{ name: "figma", title: "Figma", description: "", version: "1", marketplace: "openai-curated", path: "/x/figma", from: "codex", enabled: true, error: "", addFrom: "codex/openai" }] },
+      }),
+    };
     const cat = createConnectorCatalogue({ dataDir, sources: /** @type {any} */ (sources), plugins: /** @type {any} */ (plugins), places: /** @type {any} */ (places), env: o.env || {}, ...(o.atOnce ? { atOnce: o.atOnce } : {}) });
     return { cat, dataDir, looked, remote, installs, turns };
   };
@@ -176,11 +189,13 @@ describe("the catalogue", () => {
     assert.deepEqual([kept.reading, kept.connectors.map((r) => r.title), again.looked.filter((l) => l.entry.source.kind !== "path").length], [0, ["Figma", "GitHub", "Linear"], 0], "kept: not looked at again");
   });
 
+  // (changed with the owner's of 12-10: Library redesign — the looks kept are of shape 2, which counts language servers
+  // and only the hooks Filament runs)
   test("a failed look waits an hour, then is looked at again", async () => {
     const withFailed = (/** @type {number} */ ago) => {
       const dataDir = tmp("looks-failed");
       mkdirSync(join(dataDir, "plugins"), { recursive: true });
-      writeFileSync(join(dataDir, "plugins", "looks.json"), JSON.stringify({ version: 1, looks: { "github:acme/linear#@abc123": { at: Date.now() - ago, error: "It could not be fetched: timed out" } } }));
+      writeFileSync(join(dataDir, "plugins", "looks.json"), JSON.stringify({ version: 2, looks: { "github:acme/linear#@abc123": { at: Date.now() - ago, error: "It could not be fetched: timed out" } } }));
       return withCatalogue({ dataDir });
     };
     const fresh = withFailed(30 * 60_000);
@@ -255,6 +270,44 @@ describe("the catalogue", () => {
     await t.cat.add({ from: "claude/official", name: "linear", place: "project:p1" });
     assert.equal(t.installs.length, 1, "installed once");
     assert.deepEqual(t.turns.at(-1), { id: "linear@claude-plugins-official", place: "project:p1", on: true, hooks: false });
+  });
+
+  // (fails before: yes — Product's Library redesign of 12-10, mock 20: Get plugins' cards had no way to say what a plugin
+  // brings, nor that it is installed here)
+  test("Get plugins' cards: what each brings, read in its folder or as the picker kept it, a repository never fetched for one; the plugin installed that each is, by its id or its name", async () => {
+    const t = withCatalogue({ installed: [{ id: "github@claude-plugins-official", name: "github", parts: { servers: [{}] } }, { id: "figma@elsewhere", name: "figma", parts: {} }] });
+    const brings = (/** @type {Record<string, number>} */ o) => ({ servers: 0, lsp: 0, skills: 0, hooks: 0, commands: 0, agents: 0, ...o });
+    const card = (/** @type {any} */ p) => [p.name, p.installed, p.brings];
+    const first = await t.cat.entries("claude/official");
+    assert.deepEqual(first.plugins.map(card), [
+      ["github", "github@claude-plugins-official", brings({ servers: 1 })],
+      ["linear", "", null],
+      ["code-review", "", brings({ skills: 2 })],
+    ]);
+    assert.deepEqual([t.looked.filter((l) => l.entry.source.kind !== "path").length, t.cat.busy()], [0, 0], "Linear's repository is not read for its card");
+    // The picker reads Linear's repository; its card has what that read kept.
+    await t.cat.list({});
+    t.remote[0](lookOf({ servers: [{ name: "linear", spec: { url: "https://mcp.linear.app/mcp" } }], hooks: 1 }));
+    await flush();
+    assert.deepEqual((await t.cat.entries("claude/official")).plugins.map(card)[1], ["linear", "", brings({ servers: 1, hooks: 1 })]);
+    // What the apps here have, read in the folders they keep them in: Figma installed here from another source.
+    const found = await t.cat.found();
+    assert.deepEqual([...found.claude.installed, ...found.codex.installed].map(card), [
+      ["code-review", "", brings({ skills: 2 })],
+      ["figma", "figma@elsewhere", brings({ servers: 1, skills: 3, hooks: 1 })],
+    ]);
+    assert.deepEqual([...new Set(t.looked.filter((l) => l.entry.source.kind === "path" && l.entry.source.path === "/x/figma").map((l) => l.kind))], ["codex"], "Codex's read in Codex's format");
+  });
+
+  // (fails before: yes — a look kept before 12-10 counted every hook its plugin names and no language server, so a card
+  // would say a hook Filament never runs)
+  test("a look kept in the shape before is looked at again", async () => {
+    const dataDir = tmp("looks-old");
+    mkdirSync(join(dataDir, "plugins"), { recursive: true });
+    writeFileSync(join(dataDir, "plugins", "looks.json"), JSON.stringify({ version: 1, looks: { "github:acme/linear#@abc123": { at: Date.now(), look: lookOf({ hooks: 3 }) } } }));
+    const t = withCatalogue({ dataDir });
+    const read = await t.cat.list({});
+    assert.deepEqual([read.reading, t.looked.filter((l) => l.entry.source.kind !== "path").length], [1, 1]);
   });
 });
 

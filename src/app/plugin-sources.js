@@ -54,6 +54,8 @@ const LIST_BYTES = 5 * 1024 * 1024;
 const REDIRECTS = 5;
 /** Where a marketplace's list stands in its folder: Claude's, Codex's, a bare one (an address's, saved). */
 const LIST_FILES = Object.freeze([[".claude-plugin", "marketplace.json"], [".agents", "plugins", "marketplace.json"], ["marketplace.json"]]);
+/** The marketplace name a plugin of Anthropic's directory is installed under, as Claude Desktop gives it. */
+export const DIRECTORY_MARKET = "anthropic-plugin-directory";
 
 /** @param {unknown} e */
 const said = (e) => String(/** @type {any} */ (e)?.message || e);
@@ -447,7 +449,7 @@ export function createPluginSources({ dataDir, home = homedir(), codexHome = "",
         const l = dir.listings.find((x) => x.name === name || x.id === name);
         if (!l) throw refused(404, `Anthropic's directory lists no plugin "${name}".`);
         return {
-          market: { id: "directory", name: "anthropic-plugin-directory", title: "Anthropic's directory" },
+          market: { id: "directory", name: DIRECTORY_MARKET, title: "Anthropic's directory" },
           entry: { name: l.name, title: l.title, description: l.summary, version: l.version, category: "", author: l.publisher, homepage: l.docs, source: l.source },
         };
       }
@@ -519,8 +521,9 @@ export function createPluginSources({ dataDir, home = homedir(), codexHome = "",
     },
 
     /**
-     * A page of one source's plugins, found by `q`: a marketplace's by its id, or `directory`, Anthropic's. Each says
-     * where its files come from, and which app here has it installed.
+     * A page of one source's plugins, found by `q`: a marketplace's by its id, or `directory`, Anthropic's (named and
+     * standing as its plugins are installed and kept: `DIRECTORY_MARKET`, as fetched). Each says where its files come
+     * from, and which app here has it installed.
      * @param {string} id @param {{ q?: string, limit?: number, offset?: number }} [o]
      */
     entries(id, o = {}) {
@@ -534,7 +537,7 @@ export function createPluginSources({ dataDir, home = homedir(), codexHome = "",
         const synced = new Set(ci.filter((p) => p.from === "claude-desktop").map((p) => p.name));
         const page = searchPlugins(dir.listings, o);
         return {
-          market: { id: "directory", title: "Anthropic's directory", fetchedAt: dir.fetchedAt, count: dir.listings.length },
+          market: { id: "directory", name: DIRECTORY_MARKET, title: "Anthropic's directory", fetchedAt: dir.fetchedAt, updated: dir.fetchedAt, count: dir.listings.length },
           total: page.total,
           plugins: page.items.map((l) => ({ ...l, where: sourceWords(l.source), installedIn: synced.has(l.name) ? ["Claude Desktop"] : [] })),
         };

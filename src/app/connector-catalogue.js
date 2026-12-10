@@ -6,16 +6,22 @@
 // read in its marketplace's folder where it stands there, or looked at in its repository in the background — its JSON
 // files alone (app/plugins.js `look`) — and kept in `plugins/looks.json` by its source and commit, or until its
 // marketplace moves where it names no commit. Add installs it as the Plugins page does and turns it on at the place,
-// its hooks off; what it still needs there — a token, a sign-in — is the sheet's next step.
+// its hooks off; what it still needs there — a token, a sign-in — is the sheet's next step. Get plugins' cards (Product's
+// Library redesign of 12-10) read the same looks, kept or in a folder, and fetch none: each says the plugin installed that
+// it is and what it brings where that is known.
 import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { sourceKey } from "../core/plugins.js";
+import { DIRECTORY_MARKET } from "./plugin-sources.js";
 
 /** How many looks run at once; how long a look without a commit, or one that failed, is trusted; the most kept. */
 const LOOKS_AT_ONCE = 4;
 const HEAD_LOOK_MS = 7 * 24 * 3600_000;
 const FAILED_LOOK_MS = 3600_000;
 const LOOKS_KEPT = 3000;
+/** The kept looks' shape: 2 since a look counts its language servers and only the hooks Filament runs (12-10); one kept
+ *  before is looked at again. */
+const LOOKS_VERSION = 2;
 /** How long a look in a folder of this computer is trusted before it is read again. */
 const FOLDER_LOOK_MS = 60_000;
 /** How many plugins a search names that are not read yet the picker shows. */
@@ -45,6 +51,21 @@ const refused = (status, message) => Object.assign(new Error(message), { status 
  */
 
 /** @typedef {import("./plugins.js").PluginLook} PluginLook */
+
+/**
+ * What a plugin brings, by how many of each part, for Get plugins' cards: its MCP servers, language servers, skills,
+ * the hooks Filament runs, commands and agents.
+ * @typedef {{ servers: number, lsp: number, skills: number, hooks: number, commands: number, agents: number }} PluginBrings
+ */
+
+/**
+ * A plugin to read a card of: how its folder is read (`kind`, Claude's format or Codex's) and where its marketplace
+ * stands (`updated`, which a look without a commit is kept by), the id it has installed, and its entry.
+ * @typedef {{ kind: "claude" | "codex", updated: string, id: string, entry: import("../core/plugins.js").MarketEntry }} CardOf
+ */
+
+/** Where a marketplace's plugins are read: Claude's format or Codex's. @param {{ id: string }} market @returns {"claude" | "codex"} */
+const kindOf = (market) => (market.id.startsWith("codex/") ? "codex" : "claude");
 
 /**
  * A server's address's host: a `${NAME:-default}` in it read as its default; "" where a value you give makes the host
@@ -82,10 +103,12 @@ export function programOf(spec, onPath) {
 }
 
 /**
- * The picker's list and its Add.
+ * The picker's list and its Add; Get plugins' pages and what is found, with their cards.
  * @param {{ dataDir: string,
  *   sources: { allEntries: () => { markets: import("./plugin-sources.js").MarketView[], entries: { market: import("./plugin-sources.js").MarketView, entry: import("../core/plugins.js").MarketEntry, installedIn: string[] }[] },
- *     entry: (id: string, name: string) => { market: { id: string, name: string, title: string }, entry: import("../core/plugins.js").MarketEntry }, add: (input: unknown) => Promise<any> },
+ *     entry: (id: string, name: string) => { market: { id: string, name: string, title: string }, entry: import("../core/plugins.js").MarketEntry }, add: (input: unknown) => Promise<any>,
+ *     entries: (id: string, o?: { q?: string, limit?: number, offset?: number }) => { market: { id: string, name: string, updated: string }, total: number, plugins: any[] },
+ *     found: () => { claude: { installed: (import("./plugin-sources.js").InstalledView & { addFrom: string })[] }, codex: { installed: (import("./plugin-sources.js").InstalledView & { addFrom: string })[] } } },
  *   plugins: { look: (entry: import("../core/plugins.js").MarketEntry, kind: "claude" | "codex") => Promise<PluginLook>, list: () => any[], get: (id: string) => any,
  *     install: (o: { from: string, name: string }) => Promise<any>, needsAt: (id: string, place: unknown, project?: string | null) => import("../core/plugin-parts.js").UserValue[] },
  *   places: { turn: (id: string, o: { place: unknown, on: unknown, hooks?: unknown }) => any,
@@ -99,7 +122,7 @@ export function createConnectorCatalogue({ dataDir, sources, plugins, places, en
   let kept = {};
   try {
     const doc = JSON.parse(readFileSync(file, "utf8"));
-    if (doc && typeof doc.looks === "object" && !Array.isArray(doc.looks)) kept = doc.looks;
+    if (doc?.version === LOOKS_VERSION && doc.looks && typeof doc.looks === "object" && !Array.isArray(doc.looks)) kept = doc.looks;
   } catch {
     // None kept yet, or a file that is not JSON: looked at again.
   }
@@ -135,7 +158,7 @@ export function createConnectorCatalogue({ dataDir, sources, plugins, places, en
     if (keys.length > LOOKS_KEPT) for (const k of keys.sort((a, b) => kept[a].at - kept[b].at).slice(0, keys.length - LOOKS_KEPT)) delete kept[k];
     try {
       mkdirSync(join(dataDir, "plugins"), { recursive: true });
-      writeFileSync(`${file}.tmp`, JSON.stringify({ version: 1, looks: kept }), { flush: true });
+      writeFileSync(`${file}.tmp`, JSON.stringify({ version: LOOKS_VERSION, looks: kept }), { flush: true });
       renameSync(`${file}.tmp`, file);
     } catch (e) {
       log("warn", `connectors: the looks at plugins were not kept (${said(e).slice(0, 160)})`);
@@ -147,10 +170,10 @@ export function createConnectorCatalogue({ dataDir, sources, plugins, places, en
     writeSoon.unref?.();
   };
 
-  /** A repository's plugin's key: its source and folder, at its commit — or at its branch as its marketplace stands. @param {import("./plugin-sources.js").MarketView} market @param {import("../core/plugins.js").PluginSource} s */
-  const keyOf = (market, s) => {
+  /** A repository's plugin's key: its source and folder, at its commit — or at its branch as its marketplace stands (`updated`). @param {string} updated @param {import("../core/plugins.js").PluginSource} s */
+  const keyOf = (updated, s) => {
     const g = /** @type {any} */ (s);
-    return `${sourceKey(s)}#${g.path || ""}@${g.sha || `${g.ref || "HEAD"}~${market.updated}`}`;
+    return `${sourceKey(s)}#${g.path || ""}@${g.sha || `${g.ref || "HEAD"}~${updated}`}`;
   };
 
   /** Whether a kept look still holds. @param {{ at: number, look?: PluginLook, error?: string }} k @param {import("../core/plugins.js").PluginSource} s */
@@ -175,10 +198,10 @@ export function createConnectorCatalogue({ dataDir, sources, plugins, places, en
    * @returns {{ look: PluginLook | null, error: string, reading: boolean }}
    */
   function lookOf({ market, entry }) {
-    const kind = market.id.startsWith("codex/") ? "codex" : "claude";
+    const kind = kindOf(market);
     const s = entry.source;
     if (s.kind !== "github" && s.kind !== "git") return { look: null, error: "Filament does not fetch it", reading: false };
-    const key = keyOf(market, s);
+    const key = keyOf(market.updated, s);
     const k = kept[key];
     if (k && fresh(k, s)) return { look: k.look || null, error: k.error || "", reading: false };
     if (!waiting.has(key) && !running.has(key))
@@ -193,22 +216,29 @@ export function createConnectorCatalogue({ dataDir, sources, plugins, places, en
     return { look: k?.look || null, error: "", reading: true };
   }
 
-  /** The looks in folders read first, so one list has them all. @param {{ market: import("./plugin-sources.js").MarketView, entry: import("../core/plugins.js").MarketEntry }[]} entries */
+  /**
+   * The looks in folders read first, so one list has them all: each in its format (`kind`), kept by its folder and where
+   * its marketplace stands (`updated`).
+   * @param {{ kind: "claude" | "codex", updated: string, entry: import("../core/plugins.js").MarketEntry }[]} entries
+   */
   async function readFolders(entries) {
-    await Promise.all(entries.filter((e) => e.entry.source.kind === "path").map(async ({ market, entry }) => {
+    await Promise.all(entries.filter((e) => e.entry.source.kind === "path").map(async ({ kind, updated, entry }) => {
       const s = /** @type {{ kind: "path", path: string }} */ (entry.source);
-      const key = `${s.path}@${market.updated}`;
+      const key = `${s.path}@${updated}`;
       const had = folders.get(key);
       if (had && now() - had.at < FOLDER_LOOK_MS && (had.look || had.error)) return;
       try {
-        folders.set(key, { at: now(), look: await plugins.look(entry, market.id.startsWith("codex/") ? "codex" : "claude"), error: "" });
+        folders.set(key, { at: now(), look: await plugins.look(entry, kind), error: "" });
       } catch (e) {
         folders.set(key, { at: now(), look: null, error: said(e).slice(0, 240) });
       }
     }));
   }
 
-  /** The plugins installed in Filament, by id, and by name for one installed from another source. */
+  /**
+   * The plugins installed in Filament, by id; by name for one with a connector installed from another source
+   * (`byName`), and for any (`named`).
+   */
   function installedNow() {
     /** @type {any[]} */
     let list = [];
@@ -220,8 +250,32 @@ export function createConnectorCatalogue({ dataDir, sources, plugins, places, en
     const ids = new Set(list.map((p) => String(p.id)));
     /** @type {Map<string, string>} */
     const byName = new Map();
-    for (const p of list) if (p.parts?.servers?.length && !byName.has(p.name)) byName.set(String(p.name), String(p.id));
-    return { ids, byName };
+    /** @type {Map<string, string>} */
+    const named = new Map();
+    for (const p of list) {
+      if (!named.has(p.name)) named.set(String(p.name), String(p.id));
+      if (p.parts?.servers?.length && !byName.has(p.name)) byName.set(String(p.name), String(p.id));
+    }
+    return { ids, byName, named };
+  }
+
+  /**
+   * Get plugins' cards: for each plugin, the plugin installed in Filament that it is — its own id, else one of its name
+   * from another source, so Add… does not install it twice — and what it brings as far as it is known without a fetch:
+   * a folder's read where it stands, a repository's as the connectors' picker keeps it, else null.
+   * @param {CardOf[]} list @returns {Promise<{ installed: string, brings: PluginBrings | null }[]>}
+   */
+  async function cards(list) {
+    await readFolders(list);
+    const inst = installedNow();
+    return list.map(({ updated, id, entry }) => {
+      const s = entry.source;
+      const look = s.kind === "path" ? folders.get(`${s.path}@${updated}`)?.look : s.kind === "github" || s.kind === "git" ? kept[keyOf(updated, s)]?.look : null;
+      return {
+        installed: inst.ids.has(id) ? id : inst.named.get(entry.name) || "",
+        brings: look ? { servers: look.servers.length, lsp: look.lsp, skills: look.skills, hooks: look.hooks, commands: look.commands, agents: look.agents } : null,
+      };
+    });
   }
 
   /**
@@ -251,7 +305,7 @@ export function createConnectorCatalogue({ dataDir, sources, plugins, places, en
      */
     async list({ q = "", place = "all" } = {}) {
       const { markets, entries } = sources.allEntries();
-      await readFolders(entries);
+      await readFolders(entries.map((e) => ({ kind: kindOf(e.market), updated: e.market.updated, entry: e.entry })));
       const inst = installedNow();
       const words = String(q).toLowerCase().split(/\s+/).filter(Boolean);
       /** @type {ConnectorRow[]} */
@@ -298,7 +352,7 @@ export function createConnectorCatalogue({ dataDir, sources, plugins, places, en
           /** @type {PendingRow} */
           const row = { from: e.market.id, market: e.market.title || e.market.name, marketFrom: e.market.from, name: e.entry.name, title: e.entry.title || e.entry.name, line: e.entry.description, state, ...(why ? { why } : {}) };
           later.push(row);
-          if (state === "reading") wanted.set(keyOf(e.market, s), row);
+          if (state === "reading") wanted.set(keyOf(e.market.updated, s), row);
         }
         if (!look || !look.servers.length) continue;
         // Its name to show: the manifest's own where it gives one, else its marketplace's ("GitHub").
@@ -385,6 +439,39 @@ export function createConnectorCatalogue({ dataDir, sources, plugins, places, en
         on: at.on,
         servers: (p.parts?.servers || []).map((/** @type {any} */ s) => ({ name: s.as, remote: !!s.remote, host: s.remote ? hostOf(s.runs) : "", runs: s.runs, program: "", missing: false })),
         needs: plugins.needsAt(id, place, at.place.startsWith("chat:") ? places.projectOf?.(place) || null : null),
+      };
+    },
+
+    /**
+     * A page of a source's plugins for Get plugins (the sources' `entries`), each with its card (`cards`).
+     * @param {string} id @param {{ q?: string, limit?: number, offset?: number }} [o]
+     */
+    async entries(id, o = {}) {
+      const page = sources.entries(id, o);
+      const m = page.market;
+      const got = await cards(page.plugins.map((/** @type {any} */ entry) => ({ kind: kindOf(m), updated: m.updated, id: `${entry.name}@${m.name}`, entry })));
+      return { ...page, plugins: page.plugins.map((/** @type {any} */ p, /** @type {number} */ i) => ({ ...p, ...got[i] })) };
+    },
+
+    /**
+     * Everything found for Get plugins (the sources' `found`), each plugin Claude Code, Claude Desktop or Codex has with
+     * its card (`cards`): what it brings read in the folder the app keeps it in, and the id it has installed here — of
+     * Anthropic's directory where Add… installs it from there, else of its own marketplace.
+     */
+    async found() {
+      const f = sources.found();
+      /** @param {import("./plugin-sources.js").InstalledView & { addFrom: string }} p @returns {CardOf} */
+      const cardOf = (p) => ({
+        kind: p.from === "codex" ? "codex" : "claude",
+        updated: "",
+        id: `${p.name}@${p.addFrom === "directory" ? DIRECTORY_MARKET : p.marketplace}`,
+        entry: { name: p.name, title: p.title, description: p.description, version: p.version, category: "", author: "", homepage: "", source: p.path ? { kind: "path", path: p.path } : { kind: "unknown", said: "no folder" } },
+      });
+      const [claude, codex] = await Promise.all([cards(f.claude.installed.map(cardOf)), cards(f.codex.installed.map(cardOf))]);
+      return {
+        ...f,
+        claude: { ...f.claude, installed: f.claude.installed.map((p, i) => ({ ...p, ...claude[i] })) },
+        codex: { ...f.codex, installed: f.codex.installed.map((p, i) => ({ ...p, ...codex[i] })) },
       };
     },
 
