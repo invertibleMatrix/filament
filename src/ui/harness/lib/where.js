@@ -7,7 +7,7 @@
 // (a skill, a connector, a plugin) brings its words, its read (the per-entry where routes) and its write. The popover
 // reads again after each write and draws in place; a list redrawn under it keeps its button by `data-key`, so it stays
 // open. Built with an injected `h`, `api` and popover, so it runs on the fake DOM.
-import { h } from "../../lib/dom.js";
+import { h, standing } from "../../lib/dom.js";
 import { api } from "./api.js";
 import { ICONS } from "./icons.js";
 import { popover } from "./ui.js";
@@ -156,7 +156,9 @@ export function connectorItem(name, { call = api } = {}) {
 
 /**
  * The Where button: the item's state in words, and its popover on a press. `data-key` keeps it through a list's draw in
- * place, so its popover stays open over a redraw its own write asked for.
+ * place, so its popover stays open over a redraw its own write asked for. The popover hangs off the button that stands on
+ * the page (`standing`): drawn in place, the one this draw made gives the one that stood its words and handler, and is
+ * never on the page itself.
  * @param {WhereItem} item
  * @param {{ words: string, cls: string, here: boolean }} look  `whereButtonWords`
  * @param {{ shown?: string, onChange?: () => void, onToast?: (msg: string, kind?: string) => void, key?: string }} [o]
@@ -172,7 +174,7 @@ export function whereButton(item, look, o = {}, io = {}) {
       "data-key": o.key || `where:${item.kind}:${item.name}`,
       "aria-haspopup": "dialog",
       title: `Where ${item.kind === "skill" ? `$${item.name}` : item.name} is on: every place, and its switch there`,
-      onclick: () => void openWhere(item, { ...o, anchor: btn }, io),
+      onclick: () => void openWhere(item, { ...o, anchor: standing(btn) }, io),
     },
     m("span", { class: "lib-where-dot", "aria-hidden": "true" }),
     look.words,

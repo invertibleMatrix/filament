@@ -7,6 +7,8 @@ import assert from "node:assert/strict";
 import { KIND_WORDS, connectorItem, foldedWords, openWhere, placeStateWords, pluginItem, skillItem, whereButton, whereButtonWords } from "../src/ui/harness/lib/where.js";
 import { placesFrom, showFor, stripWords } from "../src/ui/harness/lib/show-for.js";
 import { fakeH, recordingPopover, textOf, buttonsOf } from "./helpers/fake-dom.js";
+import { stubDocument } from "./helpers/dom-stub.js";
+import { h as domH, morphChildren } from "../src/ui/lib/dom.js";
 
 /** Every place a where route answers: All chats, two Spaces, three projects (one in no Space, one archived). */
 const PLACES = [
@@ -223,6 +225,31 @@ describe("the button", () => {
     assert.equal(pops.length, 1);
     assert.equal(pops[0].anchor, b);
     assert.equal(pops[0].o.width, 400);
+  });
+
+  // (fails before: yes — a list drawn in place gave the button that stood the new one's handler, which opened the
+  // popover at the new button, never on the page: it stood in the window's corner)
+  test("drawn in place, the button that stood opens its popover at itself", async () => {
+    const doc = stubDocument();
+    try {
+      const { popover, pops } = recordingPopover();
+      const srv = serverWith({ places: PLACES.slice(0, 1), at: { all: { on: true, set: true, from: null } }, chats: { on: 0, off: 0 } });
+      const make = (/** @type {boolean} */ on) => whereButton(skillItem("pr-review", { call: srv.call }), whereButtonWords("skill", { on, set: true }, "all"), {}, { h: domH, popover });
+      const list = domH("div", {});
+      doc.document.body.append(list);
+      morphChildren(list, [make(true)]);
+      const stood = list.firstChild;
+      const next = make(false);
+      morphChildren(list, [next]);
+      assert.equal(list.firstChild, stood, "the button that stood");
+      assert.notEqual(next, stood);
+      stood.dispatch("click");
+      for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+      assert.equal(pops.length, 1);
+      assert.equal(pops[0].anchor, stood, "the popover hangs off the button on the page");
+    } finally {
+      doc.restore();
+    }
   });
 });
 
