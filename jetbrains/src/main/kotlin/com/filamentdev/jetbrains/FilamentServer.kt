@@ -1,5 +1,6 @@
 package com.filamentdev.jetbrains
 
+import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.intellij.ide.util.PropertiesComponent
@@ -80,6 +81,40 @@ object FilamentServer {
     fun ensureProject(running: Running, folder: String) {
         call(running, "POST", "/api/memory/projects", JsonObject().apply { addProperty("cwd", folder) })
     }
+
+    /** The Filament project of `folder`, by its id, made one where it was not (`ensureProject`); null where none answers. */
+    private fun projectId(running: Running, folder: String): String? {
+        ensureProject(running, folder)
+        val o = call(running, "POST", "/api/memory/projects/of", JsonObject().apply { add("paths", JsonArray().apply { add(folder) }) })
+        val p = o?.get("projects")?.takeIf { it.isJsonArray }?.asJsonArray?.firstOrNull()?.takeIf { it.isJsonObject }?.asJsonObject ?: return null
+        if (p.get("known")?.takeIf { it.isJsonPrimitive }?.asBoolean != true) return null
+        return p.get("id")?.takeIf { it.isJsonPrimitive }?.asString
+    }
+
+    /**
+     * `folder`'s project's own connector of `name` as Filament lists it (GET /api/mcp-servers): the scope it is kept at,
+     * and its spec, null where the project holds none of that name; null where Filament did not answer.
+     */
+    fun projectConnector(running: Running, folder: String, name: String): Pair<String, JsonObject?>? {
+        val scope = "project:" + (projectId(running, folder) ?: return null)
+        val list = call(running, "GET", "/api/mcp-servers?scope=${FilamentHost.encode(scope)}", null) ?: return null
+        val row = list.get("servers")?.takeIf { it.isJsonArray }?.asJsonArray
+            ?.mapNotNull { it.takeIf { e -> e.isJsonObject }?.asJsonObject }
+            ?.firstOrNull { it.get("name")?.asString == name && it.get("own")?.asBoolean == true }
+        return scope to row?.get("spec")?.takeIf { it.isJsonObject }?.asJsonObject
+    }
+
+    /**
+     * A connector written at `scope` as `entry` says (PUT /api/mcp-servers/<scope>/<name>): a change of the chats'
+     * servers, which they weigh. False where Filament refused it — the desktop app holds the key that lets a program give
+     * agents new tools —, which `call` logs.
+     */
+    fun putConnector(running: Running, scope: String, name: String, entry: JsonObject): Boolean =
+        call(running, "PUT", "/api/mcp-servers/${FilamentHost.encode(scope)}/${FilamentHost.encode(name)}", entry) != null
+
+    /** A connector of the place at `scope` taken away; false where Filament refused it. */
+    fun deleteConnector(running: Running, scope: String, name: String): Boolean =
+        call(running, "DELETE", "/api/mcp-servers/${FilamentHost.encode(scope)}/${FilamentHost.encode(name)}", null) != null
 
     /** A one-time code that pairs this computer's browser (`filament open`'s): its code and the name the page pairs at. */
     data class Pairing(val code: String, val pageHost: String)

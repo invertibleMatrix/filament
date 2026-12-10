@@ -1,0 +1,3 @@
+<!-- Read where the IDE has JetBrains' MCP server: FilamentIdeTools reads its settings (IdeMcpServer). Nothing more to register. -->
+<idea-plugin>
+</idea-plugin>

@@ -13,11 +13,14 @@
     <depends>com.intellij.modules.jcef</depends>
     <!-- The IDE's Terminal, where it has one: Filament's page opens a shell there (FilamentTerminal). -->
     <depends optional="true" config-file="filament-terminal.xml">org.jetbrains.plugins.terminal</depends>
+    <!-- The IDE's own MCP server, where it has one: its tools reach Filament's agents (FilamentIdeTools). -->
+    <depends optional="true" config-file="filament-mcp.xml">com.intellij.mcpServer</depends>
 
     <extensions defaultExtensionNs="com.intellij">
         <toolWindow id="Filament" anchor="right" icon="/icons/filament.svg"
                     factoryClass="com.filamentdev.jetbrains.FilamentToolWindowFactory"/>
         <fileEditorProvider implementation="com.filamentdev.jetbrains.FilamentEditorProvider"/>
+        <notificationGroup id="Filament" displayType="STICKY_BALLOON"/>
     </extensions>
 
     <actions>

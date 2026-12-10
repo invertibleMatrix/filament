@@ -20,7 +20,7 @@ class FilamentToolWindowFactory : ToolWindowFactory, DumbAware {
         project.putUserData(SIDEBAR, view)
         toolWindow.contentManager.addContent(ContentFactory.getInstance().createContent(view.component, "", false))
         toolWindow.setTitleActions(listOf(OpenFullViewAction(), ReloadAction()))
-        toolWindow.setAdditionalGearActions(DefaultActionGroup(OffScreenAction(), DevelopmentAction()))
+        toolWindow.setAdditionalGearActions(DefaultActionGroup(IdeToolsAction(), OffScreenAction(), DevelopmentAction()))
     }
 
     companion object {
@@ -52,6 +52,21 @@ class OpenFullViewAction : AnAction("Open Full View", "Open Filament in an edito
 class ReloadAction : AnAction("Reload Filament", "Load Filament's page again", AllIcons.Actions.Refresh), DumbAware {
     override fun actionPerformed(e: AnActionEvent) {
         e.project?.getUserData(FilamentToolWindowFactory.SIDEBAR)?.reload()
+    }
+
+    override fun getActionUpdateThread() = ActionUpdateThread.BGT
+}
+
+/** Whether Filament's agents may use the IDE's own tools (FilamentIdeTools): the person's yes or no, changed here. */
+class IdeToolsAction : ToggleAction("Let Filament's Agents Use the IDE's Tools", "Inspections, symbols, refactors and run configurations, for this project's chats in Filament (the IDE's MCP server)", null), DumbAware {
+    override fun isSelected(e: AnActionEvent) = FilamentIdeTools.choice == true
+    override fun setSelected(e: AnActionEvent, state: Boolean) {
+        e.project?.let { FilamentIdeTools.choose(it, state) }
+    }
+
+    override fun update(e: AnActionEvent) {
+        super.update(e)
+        e.presentation.isVisible = FilamentIdeTools.available()
     }
 
     override fun getActionUpdateThread() = ActionUpdateThread.BGT

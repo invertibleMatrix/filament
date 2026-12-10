@@ -20,6 +20,8 @@ import { connectMcp, createMcpPool, messagesFromHttp, specKey, isMcpTool, McpErr
 import { eventStreamReader } from "../src/core/event-stream.js";
 import { gate, permissionQuestion, argSummary, isLoopTool } from "../src/app/agent/tools.js";
 import { PROMPT } from "../src/app/agent/prompt.js";
+import { mcpServerProblem } from "../src/services/session-settings.js";
+import { createMcpListings } from "../src/services/mcp-listings.js";
 import { POWERSHELL } from "../src/adapters/tools/shell.js";
 import { useTaskkill } from "../src/adapters/tools/kill-tree.js";
 import { git } from "../src/adapters/git/snapshot.js";
@@ -167,6 +169,32 @@ describe("MCP client — pure", () => {
     } finally {
       await c.close();
     }
+  });
+
+  test("a server's toolsOff: its listing leaves them out, listed again too, and a call of one is refused without reaching it; a spec that names none is invalid", async () => {
+    /** @type {string[]} */
+    const called = [];
+    /** @type {typeof fetch} */
+    const fetchImpl = async (_url, init) => {
+      const m = JSON.parse(String(init?.body));
+      if (m.id === undefined) return new Response(null, { status: 202 });
+      if (m.method === "initialize") return Response.json({ jsonrpc: "2.0", id: m.id, result: { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "ide" } } });
+      if (m.method === "tools/list") return Response.json({ jsonrpc: "2.0", id: m.id, result: { tools: ["get_file_problems", "read_file", "rename_refactoring", "execute_terminal_command"].map((name) => ({ name, inputSchema: { type: "object" } })) } });
+      called.push(m.params.name);
+      return Response.json({ jsonrpc: "2.0", id: m.id, result: { content: [{ type: "text", text: "ok" }] } });
+    };
+    const c = await connectMcp({ name: "rider", url: "http://127.0.0.1:1/stream", toolsOff: ["read_file", "execute_terminal_command"] }, { fetchImpl });
+    try {
+      assert.deepEqual(c.tools.map((t) => t.tool), ["get_file_problems", "rename_refactoring"]);
+      assert.deepEqual((await c.relist?.())?.map((t) => t.tool), ["get_file_problems", "rename_refactoring"]);
+      await assert.rejects(c.call("read_file", { path: "a" }), (/** @type {any} */ e) => e.code === -32602 && /turned off/.test(e.message));
+      assert.equal(await c.call("get_file_problems", {}), "ok");
+      assert.deepEqual(called, ["get_file_problems"]);
+    } finally {
+      await c.close();
+    }
+    assert.equal(mcpServerProblem({ name: "rider", url: "http://127.0.0.1:1/stream", toolsOff: ["read_file"] }), null);
+    for (const toolsOff of ["read_file", [""], [1], Array(257).fill("t")]) assert.match(String(mcpServerProblem({ name: "rider", url: "http://127.0.0.1:1/stream", toolsOff })), /toolsOff must be/);
   });
 
   // (fails before: yes — s6 g-client: a pooled connection had no way to put a server's question to anyone)
@@ -879,6 +907,47 @@ describe("MCP client — stdio and streamable HTTP against the scripted server",
       assert.equal((await pool.servers("s", [z]))[0].conn, null, "past the hour: left out, as one never listed");
     } finally {
       pool.closeAll();
+    }
+  });
+
+  // (fails before: yes — the JetBrains plugin's IDE tools: a chat begun while the IDE was closed named none of its
+  // tools, and the IDE opening moved the chat's prompt and tools)
+  test("a pool with a store offers a steady server down as a session first asks as the store keeps it, past the run that listed it, and holds the chat to it; one not steady, a changed spec, a sign-in and a pool with no store get none", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "mcp-kept-"));
+    const file = join(dir, "mcp-listings.json");
+    let next = "ok";
+    const tool = { name: "mcp__rider__get_file_problems", description: "Problems", input_schema: { type: "object" }, server: "rider", tool: "get_file_problems", readOnly: true, raw: { name: "get_file_problems" } };
+    const conn = (/** @type {string} */ name) => ({ name, transport: "http", serverInfo: { name: "Rider" }, tools: [tool], alive: () => true, call: async () => "none", close: async () => {} });
+    const fakeConnect = (/** @type {any} */ spec) => (next === "ok" ? Promise.resolve(conn(spec.name)) : Promise.reject(new McpError(`MCP server ${spec.name}: connection refused`, { data: next === "sign" ? { signIn: true } : undefined })));
+    const rider = { name: "rider", url: "http://127.0.0.1:64342/stream", toolsOff: ["read_file"], steady: true };
+    /** @param {ReturnType<typeof createMcpListings>} kept */
+    const poolOf = (kept) => createMcpPool({ connect: /** @type {any} */ (fakeConnect), failedWaitMs: 30_000, keepListed: true, kept });
+    try {
+      const first = poolOf(createMcpListings(file));
+      const [up] = await first.servers("chat-1", [rider]);
+      assert.equal(up.problem, null);
+      first.closeAll();
+      // Another run of Filament, the IDE closed: a new chat names its tools as they were, and its calls say why not.
+      await until(() => existsSync(file), "the listings saved");
+      next = "fail";
+      const second = poolOf(createMcpListings(file));
+      const [down] = await second.servers("chat-2", [rider]);
+      assert.deepEqual([down.problem, down.conn?.tools, down.conn?.alive()], ["MCP server rider: connection refused", [tool], false]);
+      await assert.rejects(down.conn?.call("get_file_problems", {}) ?? Promise.resolve(), /did not answer this turn/);
+      assert.equal((await second.servers("chat-3", [{ ...rider, url: "http://127.0.0.1:64343/stream" }]))[0].conn, null, "another address is another server: nothing kept for it");
+      const { steady: _s, ...plain } = rider;
+      const third = poolOf(createMcpListings(file));
+      assert.equal((await third.servers("chat-6", [plain]))[0].conn, null, "one not steady, down as a chat begins, is left out as before");
+      third.closeAll();
+      second.closeAll();
+      next = "sign";
+      const signing = poolOf(createMcpListings(file));
+      assert.equal((await signing.servers("chat-4", [rider]))[0].conn, null, "one that asks to be signed in to again is left out");
+      signing.closeAll();
+      next = "fail";
+      assert.equal((await createMcpPool({ connect: /** @type {any} */ (fakeConnect), failedWaitMs: 30_000, keepListed: true }).servers("chat-5", [rider]))[0].conn, null, "no store: none");
+    } finally {
+      await removeDirs(dir);
     }
   });
 });

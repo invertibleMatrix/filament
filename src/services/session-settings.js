@@ -18,7 +18,7 @@ import { modelKeepsThinking, modelThinksUnasked } from "../core/routing.js";
 import { sessionWindowFor, windowOptionsFor } from "../core/model-families.js";
 import { redactorOf } from "../core/redact.js";
 import { COPY_MAX, copyPathProblem } from "../core/worktree-copy.js";
-import { LOADS, LSP_KNOB, MCP_KNOB, NOTE_MAX, holdsCredentials, isPick, isSwitch, maskKnob, mergeServers, restoreList, restoreLspList, serversOn, startsServer } from "./mcp-servers.js";
+import { LOADS, LSP_KNOB, MCP_KNOB, NOTE_MAX, TOOLS_OFF_MAX, holdsCredentials, isPick, isSwitch, maskKnob, mergeServers, restoreList, restoreLspList, serversOn, startsServer } from "./mcp-servers.js";
 import { keysSentTo } from "./config/secrets.js";
 import { loopbackHost } from "./config/store.js";
 import { ACCOUNT_RE, MAIN_ACCOUNT } from "../core/oauth.js";
@@ -534,6 +534,11 @@ export function mcpServerProblem(m) {
   if (m.load != null && !LOADS.includes(m.load)) return `load must be ${LOADS.map((l) => `"${l}"`).join(" or ")}: every tool in full with every request, or each by its name until the agent needs it`;
   // What of it this place uses, said to every agent beside its tools (the owner's word of 10-26).
   if (m.note != null && (typeof m.note !== "string" || m.note.length > NOTE_MAX)) return `note must be words, ${NOTE_MAX} characters at most: what of this server the place uses`;
+  // Its tools no agent is given, by the server's own names (an IDE's that do what the agents' own tools do).
+  if (m.toolsOff != null && (!Array.isArray(m.toolsOff) || m.toolsOff.length > TOOLS_OFF_MAX || m.toolsOff.some((t) => typeof t !== "string" || !t.trim() || t.length > 128)))
+    return `toolsOff must be a list of the server's tool names, ${TOOLS_OFF_MAX} at most: the tools no agent is given`;
+  // An app's own server, often closed (an IDE's): named with its tools as it last listed itself while it does not answer.
+  if (m.steady != null && typeof m.steady !== "boolean") return "steady must be true or false: whether a chat names its tools as it last listed them while it does not answer";
   // Its clocks, the person's (s6 g-client): none for a call, which runs until it answers or is stopped; 15 s to start.
   for (const [k, most] of MCP_CLOCKS_MOST)
     if (m[k] != null && (typeof m[k] !== "number" || !(m[k] > 0) || m[k] > most)) return `${k} must be a number of seconds above 0, ${most.toLocaleString("en-US")} at most`;

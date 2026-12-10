@@ -76,6 +76,8 @@ export const startsServer = (e) => !isObject(e) || "command" in e || "url" in e 
 
 /** The most a note says: a line or two, as every agent reads it beside the server's tools. */
 export const NOTE_MAX = 300;
+/** The most tools a server's `toolsOff` names: those of its tools no agent is given. */
+export const TOOLS_OFF_MAX = 256;
 
 /** What of a server a place uses, in its words, or "" (the owner's word of 10-26). @param {Record<string, any> | null | undefined} spec */
 export const noteOf = (spec) => (typeof spec?.note === "string" ? spec.note.replace(/\s+/g, " ").trim() : "");

@@ -676,7 +676,8 @@ export function createAgentLoopTurn(deps) {
   // signed-in server's token comes from Filament's sign-ins with each request (HarnessV4_Settings_Plan HS-7, HC-146).
   // One that did not connect is not asked again by the next turns for a while (the slowness of 11-01: each turn waited
   // out its connect before its first request).
-  const mcpPool = createMcpPool({ log: (level, msg) => log(level, msg), auth: deps.mcpSignIns?.auth || null, failedWaitMs: MCP_FAILED_WAIT_MS, keepListed: true });
+  // One down as a chat begins is named as it last listed itself, kept past this run (services/mcp-listings.js).
+  const mcpPool = createMcpPool({ log: (level, msg) => log(level, msg), auth: deps.mcpSignIns?.auth || null, failedWaitMs: MCP_FAILED_WAIT_MS, keepListed: true, kept: deps.mcpListings || null });
   /** The folder each pooled connection's server was last given as its roots, so a turn in another tells it they changed (g-asks). @type {WeakMap<object, string>} */
   const mcpRootsTold = new WeakMap();
   // The language servers the lsp tool asks (the owner's LSP of 11-04): one per folder and server, started at an agent's

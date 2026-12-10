@@ -481,6 +481,25 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
    */
   const keepNote = (mine, entry) => ("note" in entry || !mine || isSwitch(mine) || isPick(mine) || !noteOf(mine) ? entry : { ...entry, note: noteOf(mine) });
   /**
+   * A server as an editor sends it with what the page's editor does not show kept where it names none — the tools it
+   * turns off, and whether it is steady (an IDE's connector, jetbrains/ FilamentIdeTools) —: the place's own entry's.
+   * Null, false or none named takes one back; anything else is the entry's, which the write weighs (mcpServerProblem).
+   * @param {Record<string, any> | null} mine @param {Record<string, any>} entry
+   */
+  const keepUnshown = (mine, entry) => {
+    let out = entry;
+    for (const k of ["toolsOff", "steady"]) {
+      if (k in out) {
+        const v = out[k];
+        if (v == null || v === false || (Array.isArray(v) && !v.length)) {
+          const { [k]: _none, ...rest } = out;
+          out = rest;
+        }
+      } else if (mine && !isSwitch(mine) && !isPick(mine) && mine[k] != null) out = { ...out, [k]: mine[k] };
+    }
+    return out;
+  };
+  /**
    * A server as an editor sends it with its clocks (s6 g-client): each the entry names, null for none; each it does not
    * name, the place's own entry's — an editor that shows no clock changes none.
    * @param {Record<string, any> | null} mine @param {Record<string, any>} entry
@@ -557,7 +576,7 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
       if (newName !== key && cur.some((e) => e && e.name === newName)) throw refusal(409, `${p.label} already has a server named ${newName}`);
       // The credentials kept for the server by its name before any rename: this place's own, then the nearest beneath.
       const sources = [mine, ...layersOf(p).filter((l) => l.at !== p.at).reverse().map((l) => l.list.find((e) => e && e.name === key))].map((e) => (e ? [e] : null));
-      const r = restoreList([keepClocks(mine, keepNote(mine, keepLoad(mine, keepAccount(p, key, { ...entry, name: key }))))], sources);
+      const r = restoreList([keepClocks(mine, keepUnshown(mine, keepNote(mine, keepLoad(mine, keepAccount(p, key, { ...entry, name: key })))))], sources);
       if (r.errors.length) throw refusal(400, r.errors.join("; "), { errors: r.errors });
       const server = { ...r.list[0], name: newName };
       // A switch the place held stays the server's state, unless the entry says its own.

@@ -54,6 +54,10 @@ const CLIENT_INFO = { name: "Filament", version: "0.1" };
  * @property {string} [account]  the account a remote server signs in with, none for main (HarnessV4_Space_Plan S4b)
  * @property {number} [toolTimeoutSec]  the person's clock for its calls and requests: none, they run until answered or stopped
  * @property {number} [startupTimeoutSec]  the person's time for it to start and answer initialize (MCP_CONNECT_TIMEOUT_MS)
+ * @property {string[]} [toolsOff]  its tools, by its own names, that no agent is given: left out of its listing, and a
+ *   call of one refused — an IDE's that do what every agent's own tools do (jetbrains/ FilamentIdeTools)
+ * @property {boolean} [steady]  an app's own server, often closed (an IDE's): named with its tools as it last listed
+ *   itself, kept past Filament's run, in a chat that begins while it does not answer (`createMcpPool`'s `kept`)
  */
 /**
  * @typedef {object} McpTool  a tool as the server lists it, with a provider-safe name a Space's tools call it by
@@ -678,12 +682,16 @@ async function opened(spec, wire, session, { timeoutMs, log, handlers, heard }) 
   await session.notify("notifications/initialized").catch((e) => log("debug", `mcp ${spec.name}: notifications/initialized: ${e?.message || e}`));
   const capabilities = init?.capabilities && typeof init.capabilities === "object" ? init.capabilities : {};
   const page = (/** @type {string | undefined} */ cursor) => session.request("tools/list", cursor ? { cursor } : {}, { timeoutMs, what: `${spec.name}: tools/list` });
+  // The tools its place turned off (`toolsOff`): left out of every listing, and never called.
+  const off = new Set(Array.isArray(spec.toolsOff) ? spec.toolsOff.map(String) : []);
   /** A server that says it has no tools, and refuses their list, has none. */
   const listed = () =>
-    listedTools(page).catch((e) => {
-      if (!capabilities.tools && e instanceof McpError && e.code === -32601) return { list: [], more: false };
-      throw e;
-    });
+    listedTools(page)
+      .catch((e) => {
+        if (!capabilities.tools && e instanceof McpError && e.code === -32601) return { list: [], more: false };
+        throw e;
+      })
+      .then((l) => (off.size ? { list: l.list.filter((t) => !off.has(String(t?.name))), more: l.more } : l));
   const first = await listed();
   /** Each listing asked again, counted: one that ends after a newer one began is not kept. */
   let relists = 0;
@@ -711,6 +719,7 @@ async function opened(spec, wire, session, { timeoutMs, log, handlers, heard }) 
       return made.tools;
     },
     async call(tool, args, { timeoutMs: ms = toolMs, signal = null, onProgress = null, maxBytes = Infinity, redact = null, raw = false, serve = null, idle = null } = {}) {
+      if (off.has(tool)) throw new McpError(`${spec.name}'s tool ${tool} is turned off where Filament connects it (its toolsOff)`, { code: -32602 });
       const what = `${spec.name}: ${tool}`;
       const answer = await session
         .request("tools/call", { name: tool, arguments: args && typeof args === "object" ? args : {} }, { ...clocked(ms, idle, onProgress, what), signal, serve, what, cancelled: "the call was cancelled" })
@@ -1302,26 +1311,44 @@ export function specKey(spec) {
 
 /**
  * The pool's key for a slot's connection: the spec's identity, how it is spoken to (its transport, its clocks) and the
- * methods its asker serves, which its initialize said, and for a server over stdio the environment it starts from
- * where one is given — a change of any is another connection. Kept apart from `specKey`, which a chat's records and
+ * methods its asker serves, which its initialize said, the tools it turns off, and for a server over stdio the
+ * environment it starts from where one is given — a change of any is another connection. Kept apart from `specKey`, which a chat's records and
  * Settings' tests are kept by.
  * @param {McpSpec} spec @param {McpHandlers} handlers @param {Record<string, string | undefined> | null} [env]
  */
 function poolKey(spec, handlers, env = null) {
   const served = Object.keys(handlers.requests || {}).sort().join(",");
   const from = env && !spec.url ? createHash("sha256").update(JSON.stringify(Object.entries(env).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))).digest("hex").slice(0, 16) : "";
-  const how = [spec.type || "", Number(spec.startupTimeoutSec) || "", Number(spec.toolTimeoutSec) || "", served, from].join("|");
-  return how === "||||" ? specKey(spec) : `${specKey(spec)}|${how}`;
+  const off = Array.isArray(spec.toolsOff) ? [...spec.toolsOff].map(String).sort().join(",") : "";
+  const how = [spec.type || "", Number(spec.startupTimeoutSec) || "", Number(spec.toolTimeoutSec) || "", served, from, off].join("|");
+  return how === "|||||" ? specKey(spec) : `${specKey(spec)}|${how}`;
 }
 
 const LISTED_KEEP_MS = 3_600_000;
+/** A server as it listed itself: what it listed and said of itself, none of its working parts. @typedef {Omit<McpConnection, "call" | "close" | "alive">} McpListing */
+/**
+ * A store of what each steady server last listed of itself, by the pool's key for it (services/mcp-listings.js).
+ * @typedef {{ get: (key: string) => (McpListing | null), set: (key: string, listing: McpListing) => void }} McpKept
+ */
+
+/** What of a connection a store keeps. @param {McpConnection} c @returns {McpListing} */
+const listingOf = (c) => ({
+  name: c.name,
+  tools: c.tools,
+  ...(c.more ? { more: true } : {}),
+  transport: c.transport,
+  serverInfo: c.serverInfo,
+  ...(c.server ? { server: c.server } : {}),
+  ...(c.resources ? { resources: true } : {}),
+  ...(c.prompts ? { prompts: true } : {}),
+});
 /** The longest the pool waits to read a server's token for its own bookkeeping, ms. */
 const AUTH_LOOK_MS = 5_000;
 
 /**
  * A server that does not answer now, as `was` last listed itself: its tools, what it said of itself, of its resources
  * and prompts, and each call or request refused in words. `down`: why it did not answer.
- * @param {McpConnection} was @param {string} problem @returns {McpConnection & { down: string }}
+ * @param {McpListing} was @param {string} problem @returns {McpConnection & { down: string }}
  */
 function down(was, problem) {
   const refuse = async () => {
@@ -1382,16 +1409,21 @@ const forwarding = (holder) => ({
  * `keepListed` (a turn's pool): a server that answered before and does not now is offered as it last listed itself — its
  * tools, and so the request's tools and its prompt's line, as they were, which the provider's cache holds (the cache
  * audit's finding of 11-07: a server down for one turn moved them twice) — and a call to it answers that it is down
- * (`down`). A spec that changed is another server: it has nothing listed yet.
- * @param {{ log?: (level: string, msg: string) => void, idleMs?: number, connect?: typeof connectMcp, now?: () => number, auth?: McpAuth | null, failedWaitMs?: number, keepListed?: boolean }} [o]
+ * (`down`). A spec that changed is another server: it has nothing listed yet. `kept` (with `keepListed`): what each
+ * steady server (`steady`: an app's own, often closed — an IDE's) last listed of itself, by its key, past this run and
+ * across sessions (services/mcp-listings.js) — one a session has not had listed, down as it asks, is offered as that,
+ * so a chat that begins while its IDE is closed names the IDE's tools as one that begins while it is open does, and
+ * nothing moves once it opens. Any other server down as a chat begins is left out, as one never listed.
+ * @param {{ log?: (level: string, msg: string) => void, idleMs?: number, connect?: typeof connectMcp, now?: () => number, auth?: McpAuth | null, failedWaitMs?: number, keepListed?: boolean, kept?: McpKept | null }} [o]
  */
-export function createMcpPool({ log = () => {}, idleMs = MCP_IDLE_MS, connect = connectMcp, now = Date.now, auth = null, failedWaitMs = 0, keepListed = false } = {}) {
+export function createMcpPool({ log = () => {}, idleMs = MCP_IDLE_MS, connect = connectMcp, now = Date.now, auth = null, failedWaitMs = 0, keepListed = false, kept = null } = {}) {
   /** @type {Map<string, { key: string, conn: McpConnection, usedAt: number }>} */
   const live = new Map();
   /**
-   * The connection each slot last had, by its spec, while `keepListed`: what it listed stands for it while it is down —
-   * kept while its slot is asked for within the longest a provider keeps a cache (`LISTED_KEEP_MS`): past it, there is
-   * no cache left to hold. @type {Map<string, { key: string, conn: McpConnection, usedAt: number }>}
+   * What each slot was last listed as, by its spec, while `keepListed` — its connection, or a steady server's listing
+   * the store kept —: what it listed stands for it while it is down, kept while its slot is asked for within the longest
+   * a provider keeps a cache (`LISTED_KEEP_MS`): past it, there is no cache left to hold.
+   * @type {Map<string, { key: string, conn: McpListing, usedAt: number }>}
    */
   const listed = new Map();
   /**
@@ -1560,7 +1592,20 @@ export function createMcpPool({ log = () => {}, idleMs = MCP_IDLE_MS, connect = 
           const raced = live.get(slot);
           if (raced && raced.conn !== conn) raced.conn.close().catch(() => {});
           live.set(slot, { key, conn, usedAt: now() });
-          if (keepListed) listed.set(slot, { key, conn, usedAt: now() });
+          if (keepListed) {
+            listed.set(slot, { key, conn, usedAt: now() });
+            if (kept && spec.steady === true) {
+              kept.set(key, listingOf(conn));
+              // Listed again as its tools changed (a pool whose askers hear of changes): kept as it lists itself now.
+              const relist = conn.relist?.bind(conn);
+              if (relist)
+                conn.relist = async () => {
+                  const tools = await relist();
+                  kept.set(key, listingOf(conn));
+                  return tools;
+                };
+            }
+          }
           failed.delete(key);
           return conn;
         },
@@ -1608,15 +1653,22 @@ export function createMcpPool({ log = () => {}, idleMs = MCP_IDLE_MS, connect = 
       have.conn.close().catch(() => {});
     }
     /**
-     * Down now: as it last listed itself, where it did with this spec (`keepListed`), else nothing. One that asks to be
-     * signed in to again is left out, as it is until it is: no turn of its own mends it.
+     * Down now: as it last listed itself, where it did with this spec (`keepListed`) — to this slot, else, a steady one,
+     * as the store keeps it (`kept`), which the slot then holds to —, else nothing. One that asks to be signed in to
+     * again is left out, as it is until it is: no turn of its own mends it.
      * @param {string} problem @param {boolean} signIn
      */
     const downAs = (problem, signIn) => {
-      const was = signIn ? null : listed.get(slot);
-      if (!was || was.key !== key) return null;
-      was.usedAt = now();
-      return down(was.conn, problem);
+      if (signIn || !keepListed) return null;
+      const was = listed.get(slot);
+      if (was && was.key === key) {
+        was.usedAt = now();
+        return down(was.conn, problem);
+      }
+      const stored = spec.steady === true ? kept?.get(key) : null;
+      if (!stored) return null;
+      listed.set(slot, { key, conn: stored, usedAt: now() });
+      return down(stored, problem);
     };
     // One that asked to be signed in to again is asked at once where Filament holds another token for it than the one
     // it was refused with — the person signed in since —, not after its wait: no wait mends it, and a sign-in does.

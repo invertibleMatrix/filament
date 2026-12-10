@@ -23,6 +23,8 @@
  * @property {ReturnType<typeof import("./sessions/mcp-sign-in.js").createMcpSignIns>} [mcpSignIns]
  *   the sign-ins to remote MCP servers (HarnessV4_Settings_Plan HS-7): Filament's own agent's MCP client asks it for each
  *   request's token, and Filament's door adds it to what a coding agent sends a signed-in server
+ * @property {ReturnType<typeof import("../services/mcp-listings.js").createMcpListings>} [mcpListings]
+ *   what each MCP server last listed of itself, past this run: one down as a chat begins is named as that
  * @property {import("./sessions/mcp-sign-in.js").ConnectorDoor} [connectors]
  *   the door a coding agent reaches a chat's signed-in connector at (http/mcp-connector.js, the owner's of 11-07)
  * @property {ReturnType<typeof import("./mcp-reach.js").createMcpReach>} [mcpReach]

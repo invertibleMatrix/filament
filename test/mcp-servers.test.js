@@ -432,6 +432,23 @@ describe("one place's list, through the admin rows", () => {
     assert.equal(settings.effective.plugins.mcp[0].env.GITHUB_TOKEN, TOKEN, "with the real credentials");
   });
 
+  // (fails before: yes — the JetBrains plugin's IDE tools: a connector could hide none of its server's tools)
+  test("a project's connector keeps the tools it turns off and whether it is steady: an edit that names neither keeps them, null and false take them back, a bad one is refused", async () => {
+    const ide = { url: "http://127.0.0.1:64342/stream", type: "http", toolsOff: ["read_file", "search_text"], steady: true };
+    let r = await call("PUT", `/mcp-servers/${enc(projectScope)}/rider`, ide);
+    assert.deepEqual(r.body.servers.find((/** @type {any} */ s) => s.name === "rider").spec.toolsOff, ["read_file", "search_text"]);
+    r = await call("PUT", `/mcp-servers/${enc(projectScope)}/rider`, { url: "http://127.0.0.1:64343/stream" });
+    assert.deepEqual(archive.projectSettings(chat.projectId).plugins.mcp.find((/** @type {any} */ e) => e.name === "rider"), { name: "rider", url: "http://127.0.0.1:64343/stream", toolsOff: ["read_file", "search_text"], steady: true }, "an editor that shows neither changes neither");
+    r = await call("PUT", `/mcp-servers/${enc(projectScope)}/rider`, { url: "http://127.0.0.1:64343/stream", toolsOff: null, steady: false });
+    assert.deepEqual(archive.projectSettings(chat.projectId).plugins.mcp.find((/** @type {any} */ e) => e.name === "rider"), { name: "rider", url: "http://127.0.0.1:64343/stream" }, "null and false take them back");
+    r = await call("PUT", `/mcp-servers/${enc(projectScope)}/rider`, { url: "http://127.0.0.1:64343/stream", toolsOff: "read_file" });
+    assert.deepEqual([r.status, /toolsOff must be/.test(r.body.error)], [400, true]);
+    r = await call("PUT", `/mcp-servers/${enc(projectScope)}/rider`, { url: "http://127.0.0.1:64343/stream", steady: "yes" });
+    assert.deepEqual([r.status, /steady must be/.test(r.body.error)], [400, true]);
+    r = await call("DELETE", `/mcp-servers/${enc(projectScope)}/rider`);
+    assert.equal(r.status, 200);
+  });
+
   test("HC-19: a chat switches an inherited server off, then on again — the switch is dropped where it says what beneath says", async () => {
     let r = await call("PUT", `/mcp-servers/${enc(chatScope)}/github`, { enabled: false });
     const row = r.body.servers.find((/** @type {any} */ s) => s.name === "github");

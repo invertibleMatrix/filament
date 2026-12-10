@@ -154,6 +154,8 @@ import { createMcpSignIns } from "./app/sessions/mcp-sign-in.js";
 import { createConnectorDoor } from "./http/mcp-connector.js";
 import { createResultStore } from "./app/result-store.js";
 import { createSignInStore } from "./services/mcp-sign-ins.js";
+import { createMcpListings } from "./services/mcp-listings.js";
+import { STORE_FILES } from "./services/store-files.js";
 import { createProviders } from "./app/providers.js";
 import { LEFT_OPEN, TURN_RUNS, keepCutTurns } from "./app/sessions/cut-turns.js";
 import { heldAtRestart, noteRunningAtStop, resumePlan, resumeCutTurns, stoppedTurns, takeRunningAtStop } from "./app/sessions/resume-cut.js";
@@ -1995,7 +1997,10 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // A coding agent reaches each of its chat's MCP servers at Filament's door (http/mcp-connector.js, s6 g-gateway),
   // which holds the connection — the sign-in's token added there (the owner's of 11-07) — so the agent holds no secret,
   // and a renewal changes nothing it was given. Its key is this run's.
-  const connectors = createConnectorDoor({ auth: mcpSignIns.auth, log, results, ...(callClockOf ? { clockOf: callClockOf } : {}) });
+  // What each MCP server last listed of itself, kept past this run (services/mcp-listings.js): one that does not answer
+  // as a chat begins, an IDE closed, is named as it last listed itself, by the loop and at the door alike.
+  const mcpListings = createMcpListings(dataDir ? join(dataDir, String(STORE_FILES.mcpListings.file)) : null, { log });
+  const connectors = createConnectorDoor({ auth: mcpSignIns.auth, log, results, kept: mcpListings, ...(callClockOf ? { clockOf: callClockOf } : {}) });
   // How each chat's agent was last given its MCP servers, as its turns met them: its MCP servers panel says it (s6 g-ui).
   const mcpReach = createMcpReach();
   // Settings › Providers (HS-2): one provider added, changed or removed against the configuration as it stands.
@@ -2132,6 +2137,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     plugins,
     skills: skillStore,
     mcpSignIns,
+    mcpListings,
     connectors,
     mcpReach,
     secretAsks,

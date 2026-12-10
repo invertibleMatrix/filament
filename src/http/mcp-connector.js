@@ -255,13 +255,15 @@ const offered = (caps) => {
  * server the person left at work anew under the agent. `now`: the clock, and `pingMs` how often a quiet stream hears a
  * comment (PING_MS): a test's own. `results`: where an answer is kept whole that a session's agent's program would take
  * only a head of (app/result-store.js, s6 g-results), under the chat's name at the door; none, and every answer goes whole.
- * @param {{ key?: Buffer, auth?: McpAuth | null, pool?: ReturnType<typeof createMcpPool> | null, log?: (level: string, msg: string) => void, now?: () => number, pingMs?: number, results?: import("../core/ports.js").ResultStore | null, clockOf?: typeof callClock }} [o]
+ * `kept`: what each server last listed of itself past this run (services/mcp-listings.js), served for one down as its
+ * chat begins.
+ * @param {{ key?: Buffer, auth?: McpAuth | null, pool?: ReturnType<typeof createMcpPool> | null, log?: (level: string, msg: string) => void, now?: () => number, pingMs?: number, results?: import("../core/ports.js").ResultStore | null, clockOf?: typeof callClock, kept?: import("../adapters/tools/mcp-client.js").McpKept | null }} [o]
  */
-export function createConnectorDoor({ key = randomBytes(32), auth = null, pool = null, log = () => {}, now = Date.now, pingMs = PING_MS, results = null, clockOf = callClock } = {}) {
+export function createConnectorDoor({ key = randomBytes(32), auth = null, pool = null, log = () => {}, now = Date.now, pingMs = PING_MS, results = null, clockOf = callClock, kept = null } = {}) {
   // One a server that did not answer is not asked again for a while, each agent's request under it answered in words;
   // one that answered before and does not now is served as it last listed itself, which the agent's cache holds. Its
   // connections close with their chat, never by their own idleness.
-  const conns = pool || createMcpPool({ log, auth, failedWaitMs: MCP_FAILED_WAIT_MS, keepListed: true, idleMs: Infinity, now });
+  const conns = pool || createMcpPool({ log, auth, failedWaitMs: MCP_FAILED_WAIT_MS, keepListed: true, idleMs: Infinity, now, kept });
   /** @type {Map<string, DoorChat>} oldest given first */
   const chats = new Map();
   /** The calls each chat's agent was handed back, by the chat's name: its servers', and Filament's own (`callOwn`). */

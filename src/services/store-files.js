@@ -33,6 +33,7 @@ export const STORE_FILES = Object.freeze({
   usage: /** @type {StoreFile} */ ({ file: "daily-usage.json", ...USAGE }),
   memoryUsage: /** @type {StoreFile} */ ({ file: "memory-usage.json", ...USAGE }),
   telemetry: /** @type {StoreFile} */ ({ file: "telemetry.json", version: 1, starts: "a new anonymous id and no counts" }),
+  mcpListings: /** @type {StoreFile} */ ({ file: "mcp-listings.json", version: 1, starts: "no MCP server's listing kept" }),
 });
 
 /**

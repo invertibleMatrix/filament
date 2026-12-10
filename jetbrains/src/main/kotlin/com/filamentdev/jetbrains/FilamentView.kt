@@ -74,6 +74,8 @@ class FilamentView(private val project: Project, private var route: String, pare
     private fun open(running: FilamentServer.Running?) {
         val base = running?.let { r ->
             FilamentHost.folderOf(project)?.let { FilamentServer.ensureProject(r, it) }
+            // The IDE's tools for the project's chats, beside the page's load rather than ahead of it.
+            ApplicationManager.getApplication().executeOnPooledThread { FilamentIdeTools.sync(project, r) }
             FilamentServer.pageBase(r)
         }
         ApplicationManager.getApplication().invokeLater({

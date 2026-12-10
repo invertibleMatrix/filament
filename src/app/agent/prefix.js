@@ -56,8 +56,15 @@ export function buildPrint() {
   return built;
 }
 
-/** An MCP server as what it offers depends on: how it is reached and how its tools are offered — never a token. @param {any} m */
-const mcpShape = (m) => sha(JSON.stringify([m?.type ?? null, m?.url ?? null, m?.command ?? null, Array.isArray(m?.args) ? m.args : null, loadOf(m)]));
+/**
+ * An MCP server as what it offers depends on: how it is reached, how its tools are offered and which it turns off —
+ * never a token. Those it turns off count where it names any, so a server that names none prints as it always did.
+ * @param {any} m
+ */
+const mcpShape = (m) => {
+  const off = Array.isArray(m?.toolsOff) && m.toolsOff.length ? [[...m.toolsOff].map(String).sort()] : [];
+  return sha(JSON.stringify([m?.type ?? null, m?.url ?? null, m?.command ?? null, Array.isArray(m?.args) ? m.args : null, loadOf(m), ...off]));
+};
 
 /** @type {string | null} */
 let agentBuilt = null;

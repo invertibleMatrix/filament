@@ -49,6 +49,17 @@ skills: the skill **filament-tools**. A project's connectors in its Space: **fil
   `mcp`; **Always loaded** (`"load": "core"`) sends them whole. Coding agents get every tool of their chat's servers.
 - **Note for agents** (**Settings for** a project): a short note per server that guides the agent, like the channels
   the project uses. It guides; it is no wall.
+- **Tools off** (`"toolsOff": ["read_file", …]`, the server's own names): tools of a server no agent is given, left out
+  of its list and refused if called. The page's editor keeps them as they are; set them from a shell.
+- **Steady** (`"steady": true`): an app's own server, often closed (an IDE's). Once it has answered, a chat that begins
+  while it is down still names its tools as it last listed them (kept in `mcp-listings.json`); calls say it does not
+  answer, and the chat's prompt never moves when it comes back. Any other server down as a chat begins is left out.
+- **An IDE's own tools** (the JetBrains plugin): the IDE asks once, *Let Filament's agents use <IDE>'s tools?*; **Allow**
+  opens its MCP Server settings where it is off and makes it a steady connector of the project (named for the IDE,
+  `rider`), its file, search, terminal and git tools off since every agent has its own. What you change of it in
+  Filament, or its removal, stands: the IDE writes it again only when its own address changes. The Filament tool
+  window's ⋮ › **Let Filament's Agents Use the IDE's Tools** turns it off for every folder, and on again. While the
+  desktop app runs, the IDE can add it only once it may press for you.
 
 ## Signing in
 
@@ -104,10 +115,11 @@ For the person: `filament library connectors` lists what reaches every chat (`--
 one place), `show <name>` one, its env's and headers' values never shown.
 
 - `add <name> --command <program> --args a,b` (the program alone, its arguments in `--args`; or `--url <address>`,
-  `--type sse`; `--note <words>`) adds one. Its env and headers, which may hold keys, go on stdin alone
-  (`--json-stdin` with `{"env": {"NAME": "value"}}`), never as a flag.
+  `--type sse`; `--note <words>`; `--tools-off a,b`) adds one. Its env and headers, which may hold keys, go on stdin
+  alone (`--json-stdin` with `{"env": {"NAME": "value"}}`), never as a flag.
 - `edit` takes the same fields and keeps the rest (env and headers by name, `null` taking one out; `--note ""` clears
-  the note); `on`, `off` (for one chat too: its own switch), `inherit` (that switch taken back alone).
+  the note, `--tools-off ""` gives every tool back); `on`, `off` (for one chat too: its own switch), `inherit` (that
+  switch taken back alone).
 - `test <name>` connects and lists its tools; `remove <name> --yes` takes out the place's own (on one from beneath,
   all the place says of it: switch, account, loading, note); `tidy` takes out of a place's list what its chats cannot
   read, which the list says.
