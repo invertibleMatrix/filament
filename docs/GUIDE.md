@@ -3608,11 +3608,11 @@ model that takes no tools can load none: there a tagged skill is sent whole on y
 text whole up to 40,000 characters, a page's worth; a longer one comes that far, to its last whole line, and names
 the line of its SKILL.md the agent's next read with the skill tool goes on at. A
 Space's **⋯** › **Skills…** opens the page with that place picked, and Settings › Instructions links
-here. Filament ships eighteen skills. One, **filament-skill**, is on in every chat unless you turn it off — Filament
+here. Filament ships nineteen skills. One, **filament-skill**, is on in every chat unless you turn it off — Filament
 turns it on beneath your defaults, so its switch for all chats says *from Filament*, and turned off at all chats, a
 project or a chat it stays off there. It is the index of the rest: whenever something about Filament is unclear to
 an agent, you ask how a part of Filament works, or something in it needs setting up, the agent reads it and loads the
-skill it names for that part, written from Filament's own code, so it never guesses. The other seventeen are on nowhere
+skill it names for that part, written from Filament's own code, so it never guesses. The other eighteen are on nowhere
 until you turn them on, and the index loads them on demand: **filament-setup** (install, the command line and its
 exit codes, keys, settings by path, the desktop app; a key and a sign-in always yours to type),
 **filament-coding-agents** (Claude Code, Codex, Cursor, Grok Build, Qoder and Antigravity: installing, signing in,
@@ -3625,7 +3625,9 @@ another machine, letters with its lead, the Threads pane, `filament threads`), *
 Orchestrator and Bug Hunter, its backing model switched mid-turn, what its workers run on, making and editing one), **filament-flows** (asking for one with `/flow`, drawing
 and changing a draft, boxes, gates and your reviews, Start beside your chat or In place, the flow's worktree, saved
 flows), **filament-tools** (the shell and its environment, background commands,
-come_back, connectors, plugins, skills, pictures, artifacts, the browser), **filament-spaces** (the board, apps,
+come_back, how an agent reaches connectors, skills, pictures, artifacts, the browser), **filament-connectors**
+(Library › Plugins & Connectors: adding a connector, signing in, a second account, Get plugins, a plugin's sheet and
+its hooks), **filament-spaces** (the board, apps,
 drafts, routines, watchers), **filament-remote-access** (pairing a machine, phone or browser, the ways in, the
 certificate, devices, the owner key), **filament-machines** (the desk, Run on and Bring back, agents, commands and
 models on another machine, what one machine lets another do), **filament-servers** (install, service, update and set up over SSH on Linux, a

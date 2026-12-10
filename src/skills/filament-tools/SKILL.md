@@ -1,6 +1,6 @@
 ---
 name: filament-tools
-description: Load it when the person asks what an agent can do in Filament, why a tool or variable is missing, or how to add a connector, plugin or skill. It covers the hands Filament gives an agent: its loop's tools and what coding agents (Claude Code, Codex, Cursor, Antigravity, Grok Build, Copilot CLI, GLM Agent, Qoder) get over Filament's MCP server, the shell on each system, the environment a command sees, the folder fence, background commands, coming back later (come_back), files, images and PDFs, language servers, connectors (MCP) and plugins, skills, pictures the agent draws, artifacts, the agent's browser, and what the agent is told.
+description: Load it when the person asks what an agent can do in Filament, why a tool or variable is missing, or how to add or use a skill. It covers the hands Filament gives an agent: its loop's tools and what coding agents (Claude Code, Codex, Cursor, Antigravity, Grok Build, Copilot CLI, GLM Agent, Qoder) get over Filament's MCP server, the shell on each system, the environment a command sees, the folder fence, background commands, coming back later (come_back), files, images and PDFs, language servers, how an agent reaches connectors (MCP) and Filament's door, Library › Skills, pictures the agent draws, artifacts, the agent's browser, and what the agent is told.
 ---
 
 # The hands Filament gives an agent
@@ -107,11 +107,11 @@ none.
 plugin's, or the person's own (`lsp.servers`); Settings › Language servers lists them with switches. After a write or
 an edit, up to 20 errors join the result.
 
-## Connectors and plugins
+## Connectors
 
-- **Library › Plugins & Connectors**, with *Applies to* (all chats, a Space, a project). **Add connector** lists
-  marketplaces on this computer; or add one by hand (a command or URL, or pasted JSON) with **Test**; **Import from
-  other apps** reads Claude Desktop's, Cursor's and Codex's. Sign-ins and keys are kept sealed.
+Adding one, Library › Plugins & Connectors, signing in, a second account, plugins and their hooks, and `filament
+library connectors` and `filament library plugins`: the skill **filament-connectors**. Here, how an agent reaches them.
+
 - Setting `plugins.mcp`: `{name, command, args, env}` or `{name, url, headers}`; tools are `mcp__<name>__<tool>`.
   Filament takes every tool a server lists, each description whole. In Filament's loop, on demand (the default)
   costs one line per server and its tools come through `mcp`; **Always loaded** (`"load": "core"`) sends them whole.
@@ -133,49 +133,30 @@ an edit, up to 20 errors join the result.
   `startupTimeoutSec` and `toolTimeoutSec` (seconds), the second holding in every turn.
 - **What a server asks** mid-call comes to the person on the chat's card. Sampling needs the person's yes and is
   served only in chats Filament's own loop runs.
-- **What this project uses…**: a short note per server that guides the agent.
-- **Sign in** (a remote server that asks for an account): its row says *Needs you to sign in*; **Sign in** opens the
-  server's own page in a new tab; once allowed, the row says *Signed in on <host>* and a test shows its tools. It waits
-  with *Open it again* and *Cancel*. From another computer: sign in on the machine itself, or **Sign in here** and
-  paste back the address the browser lands on (**Paste the address…**). One sign-in per address; **Sign out** on any of
-  its rows ends it for all.
-- A server that lets no app register: Sign in asks for the client ID (and secret) made on its site, and shows the
-  address to make it with. One that turns Filament down (Figma's online server): *Sign-in refused by …*, with its guide
-  where it names one, and the client ID route under *I made an app on …'s site…*. One that offers no sign-in takes a key
-  as its `Authorization` header in **Edit**. Tokens stay sealed in `mcp-sign-ins.json`; coding agents get Filament's
-  address for the server, never the token.
-- A second account: the row's ⋯ › **Sign in with another account…**, then **Use <account>** for all chats, a project
-  or a chat (skill **filament-spaces**).
-- A plugin's connector that waits for a value (a personal access token) says so on its row with **Finish setup…**;
-  **Save and test** keeps it sealed and tests it.
-- **Plugins** bundle MCP servers, skills, agents and hooks: **Add a marketplace…**, **Add from this computer**; turned on
-  per place (`plugins.on`). Their hooks stay off until **Run its hooks**. **Check for updates**, **Uninstall…**.
-- **From a shell**, for the person: `filament library connectors` lists what reaches every chat (`--chat <id>` or
-  `--project <folder>` for one place), `show <name>` one, its env's and headers' values never shown. `add <name>
-  --command <program> --args a,b` (the program alone, its arguments in `--args`; or `--url <address>`, `--type sse`;
-  `--note <words>`) adds one; its env and headers, which may hold keys, go on stdin alone (`--json-stdin` with
-  `{"env": {"NAME": "value"}}`), never as a flag. `edit` takes the same fields and keeps the rest (env and headers by
-  name, `null` taking one out; `--note ""` clears the note); `on`, `off` (for one chat too: its own switch), `inherit`
-  (that switch taken back alone); `test <name>` connects and lists its tools; `remove <name> --yes` takes out the
-  place's own (on one from beneath, all the place says of it: switch, account, loading, note); `tidy` takes out of a
-  place's list what its chats cannot read, which the list says. `where <name>` says where it stands at every place
-  (all chats, each Space, each project) and why; skills and plugins take `where` too. Adding one, changing it (but for
-  its note), switching one on or back to what it inherits, and a test start a program: the person's press while the
-  desktop app runs. Sign-ins stay the page's (Library › Plugins & Connectors). `filament library plugins` lists the
-  plugins installed and where each is on; `library plugins on|off|inherit <id>` at a place (on is a press); installing
-  stays the page's.
 
 ## Skills
 
-- Library › Skills: **Add skills…** (a folder or git), **New skill…**, **Craft it in a chat…** (`/craft`). A skill is
-  on per place (all chats, a project, a chat); one on is a line in every agent's instructions, and the agent loads it
-  with `skill`. `$name` in a message has the agent load it for that message.
+- **Library › Skills**: how-tos for every agent. Any skill works when a message tags it (`$name` has the agent load
+  it for that message); the few kept **always on** are a line each in every agent's instructions, and the agent loads
+  one with `skill`. **Show for** picks the place the list shows (All chats, a Space, a project); a row's **Where**
+  button says where it is always on ("Always on · off in Lumen", or "When tagged") and opens every place's switch, with
+  **Reset** (`skills.on`; a chat's own settings switch one for that chat alone). Three groups, one search: yours (⋯: **Copy**, **Open**,
+  **Update from git**, **Remove from Filament…**), those your plugins bring (on wherever their plugin is), and
+  Filament's own. **How skills work** says it in a few lines.
+- **Add skill** opens **Add a skill** on three tabs: **From a link or folder** (a git address, copied and fetched again
+  by Update from git, or a folder read where it stands, every skill it holds), **From your agents** (what Claude Code,
+  Codex and Cursor keep on this computer, none ticked, **Tick all** per agent, a project's own `.claude/skills` on
+  **Choose a project**), and **Write a new one** (a name and what it is for; **Make skill** opens its page). What it
+  adds is on nowhere: it works when tagged.
+- A skill's page: its tag with **Copy**; where it came from; **Where it's always on**, every place's switch with
+  **Reset**; its files beside the one shown. One made in Filament is written there, an edit never dropped unasked.
 - Filament ships its own, on nowhere but **filament-skill** (on everywhere unless turned off): it lists the others.
 - **Books**: a skill made in Filament has **Add books…** on its page (PDFs, Markdown, text, or a folder): each book is
   split into parts under `references/` with `references/INDEX.md`, indexed so `{"action":"find","name":…,"words":…}`
   in `skill` ranks passages with their book, chapter and page. A PDF needs pdftotext; a scanned one has no text. **×**
   removes a book (the person's file stays). Only Filament writes a skill's `.library` folder.
-- **Craft it in a chat…** (or `/craft <words>`) opens a chat that writes the skill with the person.
+- **Craft in a chat…** on the page of a skill made in Filament (or `/craft <words>`) opens a chat that writes the
+  skill with the person; then **Open its crafter chat** goes back to it. A git one's page has **Update from git**.
 - **From a shell**, for the person: `filament library skills` lists the skills and whether each is on at the place
   (`--chat <id>`, `--project <folder>`, else every chat); `show <name>` one. `add --path <folder>`, `--git
   <repository> [--ref <branch>]` or `--make <name> --description <words>` adds one, off as the page adds it (`--on`

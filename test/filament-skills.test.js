@@ -28,6 +28,8 @@ import { LETTERS_ALONE, LETTER_CHARS, OUTBOX_MOST } from "../src/app/letters.js"
 import { THREADS_USAGE } from "../src/cli/thread-tools.js";
 import { AGENT_CATALOGUE } from "../src/core/catalogues.js";
 import { FAILURE_KINDS } from "../src/adapters/agents/acp/failures.js";
+import { PLUGIN_TABS } from "../src/ui/harness/library/plugins.js";
+import { ADD_TABS } from "../src/ui/harness/library/add-skill.js";
 
 const SHIPPED = join(import.meta.dirname, "..", "src", "skills");
 const names = readdirSync(SHIPPED, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
@@ -316,4 +318,47 @@ test("filament-remote-access names each Remote access row but a machine's card a
   }
   for (const name of ["filament-machines", "filament-servers", "filament-settings", "filament-setup"])
     assert.match(skillOf(name).body, /\*\*filament-remote-access\*\*/, `${name} points to it`);
+});
+
+// (fails before: yes — the Library redesign of 12-10: filament-tools said the pages Library › Skills and Library ›
+// Plugins & Connectors were, Applies to, Add skills…, Run its hooks, a row's ⋯ › Sign in with another account…; the
+// new pages' words filled it past its cap, so connectors and plugins got a skill of their own)
+test("filament-connectors says Library › Plugins & Connectors, and filament-tools Library › Skills, by the pages' own labels, and none they dropped", () => {
+  const harness = join(import.meta.dirname, "..", "src", "ui", "harness");
+  /** The pages' files' text. @param {string[]} files */
+  const read = (files) => files.map((f) => readFileSync(join(harness, f), "utf8")).join("\n");
+  /** Whether a skill's body bolds a label, a menu's ▾ after it or not. @param {string} body @param {string} l */
+  const bolds = (body, l) => new RegExp(`\\*\\*${l.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}( ▾)?\\*\\*`).test(body);
+  const pages = [
+    {
+      skill: "filament-connectors",
+      page: read(["library/plugins.js", "library/get-plugins.js", "library/plugin-sheet.js", "lib/mcp-list.js", "lib/mcp-details.js", "lib/connector-pick.js", "lib/show-for.js", "lib/where.js", "settings/mcp-servers.js"]),
+      labels: [
+        ...PLUGIN_TABS.map((t) => t.label),
+        "Show for", "Back to All chats", "Reset", "Import from other apps…", "Add connector", "Add a connector", "Not listed? Set one up by hand…", "Set up a connector by hand", "Paste JSON…", "More options", "Time limits", "Test", "Save",
+        "Test now", "Details…", "Edit…", "Plugin details…", "Undo", "Remove…", "Test again", "Edit its settings…", "Settings for", "Tools for Filament's agent", "On demand", "Always loaded", "Note for agents",
+        "Sign in", "Sign in here", "Paste the address…", "Sign in with another account…", "Sign out…", "Forget…", "Finish setup…", "Save and test",
+        "On this computer", "See them", "Get plugins", "Refresh its list", "Add a marketplace…", "Add Anthropic's marketplace", "Open", "Add…", "Where it's on", "Turn off", "Turn on for…", "Values for", "Save values", "Check for updates", "Uninstall…", "Details",
+      ],
+    },
+    {
+      skill: "filament-tools",
+      page: read(["library/skills.js", "library/add-skill.js", "library/skill-page.js", "lib/show-for.js", "lib/where.js"]),
+      labels: [...ADD_TABS.map((t) => t.label), "Show for", "Reset", "Add skill", "Add a skill", "How skills work", "Tick all", "Choose a project", "Make skill", "Copy", "Open", "Update from git", "Remove from Filament…", "Where it's always on", "Craft in a chat…", "Open its crafter chat", "Add books…"],
+    },
+  ];
+  for (const { skill, page, labels } of pages) {
+    const body = skillOf(skill).body.replace(/\s+/g, " ");
+    for (const l of labels) {
+      assert.ok(page.includes(`"${l}`) || page.includes(`\`${l}`), `the pages say ${l}`);
+      assert.ok(bolds(body, l), `${skill} says ${l}`);
+    }
+    for (const l of ["Add skills…", "Craft it in a chat…", "Run its hooks", "Add from this computer", "What this project uses…"]) {
+      assert.ok(!page.includes(`"${l}`), `the pages no longer say ${l}`);
+      assert.ok(!body.includes(l), `${skill} no longer says ${l}`);
+    }
+    assert.ok(!body.includes("Applies to"), `${skill}: Show for, a view, took Applies to's place on these pages`);
+  }
+  assert.match(skillOf("filament-tools").body, /\*\*filament-connectors\*\*/, "filament-tools points to it");
+  assert.match(skillOf("filament-spaces").body, /\*\*filament-connectors\*\* for connectors/, "and the Space's Connectors… to it");
 });

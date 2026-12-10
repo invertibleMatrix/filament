@@ -102,10 +102,10 @@ repository's Space on another machine comes in marked *another machine*.
 - A routine's own model is the person's choice on its sheet; asked for it, `filament space routine <id> model <name>
   [--effort <level>] --project <folder>` sets it (`--unset`: the Space's), and `filament space routines --project
   <folder>` lists each with the model it runs on.
-- The Space's **Connectors…**: this project's connectors with what in the Space uses each, **Add connector**, **Test**,
-  **Sign in**. A server's ⋯ › **Sign in with another account…** keeps a second account (*work*); **Use work** picks it for
-  all chats, this project or a chat from the next message; **↺** puts it back; **Sign out of work** signs out of that
-  one. Skill **filament-tools** for connectors.
+- The Space's **Connectors…**: this project's connectors with what in the Space uses each, **Add connector**, **Test
+  now**, **Sign in**. A server's ⋯ › **Details…** › **Sign in with another account…** keeps a second account (*work*);
+  its **Settings for ▾** picks the account for all chats, a Space or this project from the next message, **Reset**
+  putting it back; **Sign out…** beside an account signs out of that one. Skill **filament-connectors** for connectors.
 - **Pull from…** (the Tasks head): Linear, GitHub or Jira issues on the board through a connector's read-only tool.
   **Read once** shows what it found, each state with its column; **Moves back** names the tool a move calls (Linear and
   GitHub filled). Its chip's menu: **Read again**, **Moves go back without asking**, **Change this pull…**, **Take it

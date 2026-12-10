@@ -1,0 +1,112 @@
+---
+name: filament-connectors
+description: Load it when the person asks to add, set up, sign in to, switch or remove a connector (MCP server) or a plugin, or how Library › Plugins & Connectors works. It covers the page's three tabs, Show for and the Where button, adding a connector from a marketplace or by hand, a connector's Details, sign-ins and second accounts, Get plugins and marketplaces, a plugin's install sheet and its hooks, and `filament library connectors` and `filament library plugins`.
+---
+
+# Connectors and plugins
+
+How an agent reaches a connector's tools once it is on (the `mcp` door, long calls, long answers, time limits), and
+skills: the skill **filament-tools**. A project's connectors in its Space: **filament-spaces**.
+
+## In five lines
+
+1. A connector is an MCP server: a program on this computer or an online address, whose tools reach every agent of
+   the chats it is on for.
+2. A plugin bundles connectors, skills, commands, agents and hooks. It comes from a marketplace (Claude Code's,
+   Anthropic's directory, Codex's, one you added) or from what your other apps have on this computer.
+3. Each is on per place: All chats, a Space, a project, and a chat's own switch in its settings. **Show for** only
+   shows a place; the **Where** button switches one.
+4. Keys and sign-ins are kept sealed; a coding agent gets Filament's address for a server, never its token.
+5. From a shell: `filament library connectors` and `filament library plugins`.
+
+## The page
+
+- **Library › Plugins & Connectors** has three tabs: **Connectors**, **Plugins** and **Get plugins**. A list is a
+  view: **Show for** picks the place it shows (All chats, a Space, a project), and the strip under it says what that
+  place changed, with **Back to All chats**.
+- A row's **Where** button says where it is on ("On · not in Lumen"). Pressed, it lists every place with its switch:
+  one that follows the place beneath says so ("as Work"), one that says its own word has **Reset**. A switch writes at
+  the place the popover names, never where Show for stands.
+
+## Connectors
+
+- **Import from other apps…** (Claude Desktop's, Cursor's and Codex's) and **Add connector** stand by the title.
+- **Add a connector** searches what the marketplaces on this computer list, those Claude Code installed first; with
+  none, one press fetches Anthropic's. **Add** installs its plugin and turns it on for the place its head names
+  (**For ▾** picks another), then asks for a token (kept sealed, tested) or a sign-in on its site.
+- **Not listed? Set one up by hand…** opens **Set up a connector by hand**: **Paste JSON…** fills it from a server's
+  page, else a command and its arguments or an address and its headers; **More options** holds a folder, **Time
+  limits** and how its tools load; **Test**; **Save**. Setting `plugins.mcp`: `{name, command, args, env}` or `{name,
+  url, headers}`.
+- A row's ⋯: **Test now**, **Details…**, **Edit…** (for an inherited one, for the place shown), **Plugin details…**
+  for a plugin's connector (or **Open** its plugin, one that brings more), **Undo** a place's changes to it,
+  **Remove…**.
+- **Details** opens on what fails, with **Test again** and **Edit its settings…**; then the sign-in and each account,
+  where it is on, **Settings for ▾** (the account a place signs in as, **Tools for Filament's agent**, **Note for
+  agents**), its tools and how it runs.
+- **Tools for Filament's agent**: **On demand** (the default) costs one line per server, its tools reached through
+  `mcp`; **Always loaded** (`"load": "core"`) sends them whole. Coding agents get every tool of their chat's servers.
+- **Note for agents** (**Settings for** a project): a short note per server that guides the agent, like the channels
+  the project uses. It guides; it is no wall.
+
+## Signing in
+
+- A remote server that asks for an account: its row says *Needs you to sign in*; **Sign in** opens the server's own
+  page in a new tab; once allowed, the row says *Signed in on <host>* and a test shows its tools. It waits with *Open
+  it again* and *Cancel*. From another computer: sign in on the machine itself, or **Sign in here** and paste back the
+  address the browser lands on (**Paste the address…**).
+- One sign-in per address; **Sign out…** beside an account in **Details** ends it for every place that uses it, and
+  **Forget…** drops one its server ended.
+- A server that lets no app register: Sign in asks for the client ID (and secret) made on its site, and shows the
+  address to make it with. One that turns Filament down (Figma's online server): *Sign-in refused by …*, with its guide
+  where it names one, and the client ID route under *I made an app on …'s site…*. One that offers no sign-in takes a
+  key as its `Authorization` header in **Edit…**. Tokens stay sealed in `mcp-sign-ins.json`.
+- A second account: **Details** › **Sign in with another account…** keeps it (*work*); **Settings for ▾** picks the
+  account for all chats, a Space or a project, from the next message; **Reset** goes back to the one it inherits.
+- A plugin's connector that waits for a value (a personal access token) says so on its row with **Finish setup…**;
+  **Save and test** keeps it sealed and tests it.
+
+## Plugins
+
+- The **Plugins** tab lists those installed at the place Show for picks, each with what it brings, an update that
+  waits and its **Where** button (`plugins.on`). One that brings only connectors stands under Connectors. **On this
+  computer** counts the plugins your other apps (Claude Code, Claude Desktop, Codex) have that you could add, **See
+  them** leading there; **Get plugins** stands by the title.
+- **Get plugins**: where plugins come from in a column (**On this computer**, each marketplace Claude Code uses,
+  Anthropic's directory, Codex's, yours), each with how many it lists or why it cannot be read. On the right, a card a
+  plugin with what it brings: *Installed* and **Open** for one you have, else **Add…**, which opens the install sheet
+  and installs nothing on the press; **Show 30 more** under them.
+- ⋯ on a marketplace of yours: **Refresh its list**, **Remove…**. **Add a marketplace…** takes a GitHub owner/repo, a
+  git or marketplace.json address, or a folder; with none, **Add Anthropic's marketplace** is one press. From a
+  repository of many plugins, installing checks out that plugin's folder alone.
+- The install sheet: what it adds, part by part; its hooks off until **Let its hooks run** is ticked; every place
+  inline; the values it asks for; what it costs every message; a button that says what happens (**Install for
+  <place>**, ", with 1 hook").
+- Installed, its sheet: **Where it's on**, each place with **Turn off** and **Let its hooks run** or **Stop its
+  hooks**; **Turn on for…** another, its hooks there as they run beneath unless ticked otherwise (turning it on never
+  stops hooks that ran there); **Values for ▾** and **Save values**; what it adds, its connectors with how their tools
+  load; **Details**; **Check for updates**; **Uninstall…**, what it saved kept unless ticked.
+- Hooks: Filament runs a plugin's command hooks at seven moments (before and after a tool call, a prompt sent, a
+  session's start, before a compaction, the turn's end, a sub-agent's end); the sheet says which it would not run and
+  why. Its Where speaks of hooks only for one that has some.
+
+## From a shell
+
+For the person: `filament library connectors` lists what reaches every chat (`--chat <id>` or `--project <folder>` for
+one place), `show <name>` one, its env's and headers' values never shown.
+
+- `add <name> --command <program> --args a,b` (the program alone, its arguments in `--args`; or `--url <address>`,
+  `--type sse`; `--note <words>`) adds one. Its env and headers, which may hold keys, go on stdin alone
+  (`--json-stdin` with `{"env": {"NAME": "value"}}`), never as a flag.
+- `edit` takes the same fields and keeps the rest (env and headers by name, `null` taking one out; `--note ""` clears
+  the note); `on`, `off` (for one chat too: its own switch), `inherit` (that switch taken back alone).
+- `test <name>` connects and lists its tools; `remove <name> --yes` takes out the place's own (on one from beneath,
+  all the place says of it: switch, account, loading, note); `tidy` takes out of a place's list what its chats cannot
+  read, which the list says.
+- `where <name>` says where it stands at every place (all chats, each Space, each project) and why; skills and plugins
+  take `where` too.
+- Adding one, changing it (but for its note), switching one on or back to what it inherits, and a test start a
+  program: the person's press while the desktop app runs. Sign-ins stay the page's.
+- `filament library plugins` lists the plugins installed and where each is on; `library plugins on|off|inherit <id>`
+  at a place (on is a press); `where <id>` adds a HOOKS column (run or off at each place) for one whose hooks Filament
+  runs. Installing stays the page's.
