@@ -1,0 +1,67 @@
+package com.filamentdev.jetbrains
+
+import com.intellij.icons.AllIcons
+import com.intellij.openapi.actionSystem.ActionUpdateThread
+import com.intellij.openapi.actionSystem.AnAction
+import com.intellij.openapi.actionSystem.AnActionEvent
+import com.intellij.openapi.actionSystem.DefaultActionGroup
+import com.intellij.openapi.actionSystem.ToggleAction
+import com.intellij.openapi.project.DumbAware
+import com.intellij.openapi.project.Project
+import com.intellij.openapi.util.Key
+import com.intellij.openapi.wm.ToolWindow
+import com.intellij.openapi.wm.ToolWindowFactory
+import com.intellij.ui.content.ContentFactory
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
+
+/** The project's Filament tool window: Filament on this project's folder, at the IDE's side. */
+class FilamentToolWindowFactory : ToolWindowFactory, DumbAware {
+    override fun createToolWindowContent(project: Project, toolWindow: ToolWindow) {
+        val view = FilamentView(project, routeFor(project), toolWindow.disposable)
+        project.putUserData(SIDEBAR, view)
+        toolWindow.contentManager.addContent(ContentFactory.getInstance().createContent(view.component, "", false))
+        toolWindow.setTitleActions(listOf(OpenFullViewAction(), ReloadAction()))
+        toolWindow.setAdditionalGearActions(DefaultActionGroup(OffScreenAction()))
+    }
+
+    companion object {
+        val SIDEBAR: Key<FilamentView> = Key.create("filament.sidebar")
+
+        /** A new chat in the project's folder (src/ui/harness/lib/router.js `#/new/<folder>`), or Filament's start where it has none. */
+        fun routeFor(project: Project): String {
+            val folder = project.basePath ?: return FilamentTabs.HOME
+            return FilamentTabs.HOME + "new/" + URLEncoder.encode(folder, StandardCharsets.UTF_8).replace("+", "%20")
+        }
+    }
+}
+
+/** Opens the full Filament in an editor tab, on the chat the tool window shows. */
+class OpenFullViewAction : AnAction("Open Full View", "Open Filament in an editor tab, on the chat shown here", AllIcons.General.ExpandComponent), DumbAware {
+    override fun actionPerformed(e: AnActionEvent) {
+        val project = e.project ?: return
+        val shown = project.getUserData(FilamentToolWindowFactory.SIDEBAR)?.current()
+        FilamentTabs.open(project, shown?.takeIf { it.startsWith("/ui/harness.html") } ?: FilamentTabs.HOME)
+    }
+
+    override fun update(e: AnActionEvent) {
+        e.presentation.isEnabled = e.project != null
+    }
+
+    override fun getActionUpdateThread() = ActionUpdateThread.BGT
+}
+
+class ReloadAction : AnAction("Reload Filament", "Load Filament's page again", AllIcons.Actions.Refresh), DumbAware {
+    override fun actionPerformed(e: AnActionEvent) {
+        e.project?.getUserData(FilamentToolWindowFactory.SIDEBAR)?.reload()
+    }
+
+    override fun getActionUpdateThread() = ActionUpdateThread.BGT
+}
+
+/** JetBrains draws embedded pages off-screen by default; Filament's draw into a window of their own unless this is on. */
+class OffScreenAction : ToggleAction("Draw Pages Off-Screen", "Draw Filament's pages off-screen, as JetBrains' embedded browser does by default (reopens them)", null), DumbAware {
+    override fun isSelected(e: AnActionEvent) = FilamentView.offScreen()
+    override fun setSelected(e: AnActionEvent, state: Boolean) = FilamentView.setOffScreen(state)
+    override fun getActionUpdateThread() = ActionUpdateThread.BGT
+}

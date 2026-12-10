@@ -1,0 +1,28 @@
+<idea-plugin>
+    <id>com.filamentdev.filament</id>
+    <name>Filament</name>
+    <vendor url="https://filamentdev.com">Filament</vendor>
+    <description><![CDATA[
+    <p>Filament inside your IDE: its chats, agents, plans and changes, beside your code in a tool window and in full in
+    an editor tab.</p>
+    <p>The plugin shows the Filament that runs on this computer, so the IDE, the Filament app and your browser share the
+    same chats and running turns.</p>
+    ]]></description>
+
+    <depends>com.intellij.modules.platform</depends>
+    <depends>com.intellij.modules.jcef</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <toolWindow id="Filament" anchor="right" icon="/icons/filament.svg"
+                    factoryClass="com.filamentdev.jetbrains.FilamentToolWindowFactory"/>
+        <fileEditorProvider implementation="com.filamentdev.jetbrains.FilamentEditorProvider"/>
+    </extensions>
+
+    <actions>
+        <action id="Filament.OpenFullView" class="com.filamentdev.jetbrains.OpenFullViewAction"
+                text="Open Filament in Editor" description="Open the full Filament in an editor tab"
+                icon="/icons/filament.svg">
+            <add-to-group group-id="ToolsMenu" anchor="last"/>
+        </action>
+    </actions>
+</idea-plugin>

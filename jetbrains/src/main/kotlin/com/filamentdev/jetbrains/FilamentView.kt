@@ -1,0 +1,263 @@
+package com.filamentdev.jetbrains
+
+import com.intellij.ide.BrowserUtil
+import com.intellij.ide.util.PropertiesComponent
+import com.intellij.openapi.Disposable
+import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.application.ModalityState
+import com.intellij.openapi.fileEditor.OpenFileDescriptor
+import com.intellij.openapi.project.Project
+import com.intellij.openapi.util.Disposer
+import com.intellij.openapi.vfs.LocalFileSystem
+import com.intellij.ui.components.JBLabel
+import com.intellij.ui.jcef.JBCefApp
+import com.intellij.ui.jcef.JBCefBrowser
+import com.intellij.util.ui.JBUI
+import com.intellij.util.ui.UIUtil
+import org.cef.browser.CefBrowser
+import org.cef.browser.CefFrame
+import org.cef.handler.CefLifeSpanHandlerAdapter
+import org.cef.handler.CefLoadHandler
+import org.cef.handler.CefLoadHandlerAdapter
+import org.cef.handler.CefRequestHandlerAdapter
+import org.cef.network.CefRequest
+import java.awt.BorderLayout
+import java.awt.FlowLayout
+import java.awt.GridBagLayout
+import java.net.URI
+import java.net.URLDecoder
+import java.nio.charset.StandardCharsets
+import java.util.concurrent.CopyOnWriteArrayList
+import javax.swing.BoxLayout
+import javax.swing.JButton
+import javax.swing.JComponent
+import javax.swing.JPanel
+import javax.swing.SwingConstants
+
+/**
+ * One Filament page in the IDE: the running server's GUI in JCEF where a server answers, else a panel that says why and
+ * offers to start it. The tool window and each editor tab hold one. `route` is the page's address under the server, as
+ * `/ui/harness.html#/new/<folder>`.
+ */
+class FilamentView(private val project: Project, private var route: String, parent: Disposable) : Disposable {
+    val component: JComponent = JPanel(BorderLayout())
+    private var browser: JBCefBrowser? = null
+    private var origin: URI? = null
+    @Volatile private var disposed = false
+
+    init {
+        Disposer.register(parent, this)
+        views.add(this)
+        connect()
+    }
+
+    /** Finds the server off the UI thread, then shows its page, or the panel that says it is not running. */
+    fun connect() {
+        if (!JBCefApp.isSupported()) {
+            show(status("This IDE runs without its embedded browser (JCEF), which Filament's page needs."))
+            return
+        }
+        show(status("Looking for Filament…"))
+        ApplicationManager.getApplication().executeOnPooledThread {
+            val running = FilamentServer.find()
+            ApplicationManager.getApplication().invokeLater({
+                if (disposed) return@invokeLater
+                if (running == null) notRunning() else load(running.url + route)
+            }, ModalityState.any())
+        }
+    }
+
+    /** Opens `url` in this view's browser, made afresh where the rendering mode changed or none was made yet. */
+    private fun load(url: String) {
+        origin = URI.create(url).let { URI(it.scheme, null, it.host, it.port, null, null, null) }
+        val made = browser
+        if (made != null && made.isOffScreenRendering == offScreen()) {
+            made.loadURL(url)
+            show(made.component)
+            return
+        }
+        made?.let { Disposer.dispose(it) }
+        val b = JBCefBrowser.createBuilder().setOffScreenRendering(offScreen()).setUrl(url).build()
+        Disposer.register(this, b)
+        browser = b
+        handle(b)
+        show(b.component)
+    }
+
+    /** What the page asks of the browser that a plain browser would do itself: leave, pop up, fail to load. */
+    private fun handle(b: JBCefBrowser) {
+        val client = b.jbCefClient
+        client.addRequestHandler(object : CefRequestHandlerAdapter() {
+            override fun onBeforeBrowse(browser: CefBrowser?, frame: CefFrame?, request: CefRequest?, userGesture: Boolean, isRedirect: Boolean): Boolean {
+                if (frame?.isMain != true) return false
+                val url = request?.url ?: return false
+                return !ours(url) && elsewhere(url)
+            }
+        }, b.cefBrowser)
+        client.addLifeSpanHandler(object : CefLifeSpanHandlerAdapter() {
+            override fun onBeforePopup(browser: CefBrowser?, frame: CefFrame?, targetUrl: String?, targetFrameName: String?): Boolean {
+                val url = targetUrl ?: return true
+                if (ours(url)) ApplicationManager.getApplication().invokeLater { FilamentTabs.open(project, pathOf(url), titleOf(url)) }
+                else elsewhere(url)
+                return true
+            }
+        }, b.cefBrowser)
+        client.addLoadHandler(object : CefLoadHandlerAdapter() {
+            override fun onLoadError(browser: CefBrowser?, frame: CefFrame?, errorCode: CefLoadHandler.ErrorCode?, errorText: String?, failedUrl: String?) {
+                if (frame?.isMain != true || errorCode == CefLoadHandler.ErrorCode.ERR_ABORTED) return
+                failed(errorText ?: errorCode.toString())
+            }
+        }, b.cefBrowser)
+    }
+
+    /**
+     * Whether `url` is the server's own page: its port on this computer, at 127.0.0.1, localhost or a name under
+     * localhost (a browser here is paired at filament-<hex>.localhost, an artifact at <name>.art.localhost).
+     */
+    private fun ours(url: String): Boolean {
+        val o = origin ?: return false
+        val u = runCatching { URI.create(url) }.getOrNull() ?: return false
+        if (u.scheme == "about" || u.scheme == "data" || u.scheme == "blob" || u.scheme == "devtools") return true
+        val host = u.host?.lowercase() ?: return false
+        val local = host == "127.0.0.1" || host == "localhost" || host.endsWith(".localhost") || host == "[::1]"
+        return u.scheme == o.scheme && local && u.port == o.port
+    }
+
+    /**
+     * A link out of Filament's page: a jetbrains:// file link opens the file in this IDE (src/ui/harness/lib/editors.js
+     * makes them), anything else goes to the system's browser or the program its scheme names. Always true: handled.
+     */
+    private fun elsewhere(url: String): Boolean {
+        if (url.startsWith("jetbrains://")) {
+            val path = queryOf(url)["path"]
+            if (!path.isNullOrBlank()) {
+                ApplicationManager.getApplication().invokeLater {
+                    val file = LocalFileSystem.getInstance().refreshAndFindFileByPath(path.replace('\\', '/'))
+                    if (file != null && !project.isDisposed) OpenFileDescriptor(project, file).navigate(true)
+                }
+                return true
+            }
+        }
+        BrowserUtil.browse(url)
+        return true
+    }
+
+    /** The page did not load: the server went away, or answered with nothing at that address. Never retried by itself. */
+    private fun failed(why: String) {
+        ApplicationManager.getApplication().executeOnPooledThread {
+            val running = FilamentServer.find()
+            ApplicationManager.getApplication().invokeLater({
+                if (disposed) return@invokeLater
+                if (running == null) notRunning()
+                else show(status("Filament's page did not load ($why).", JButton("Try again").apply { addActionListener { connect() } }))
+            }, ModalityState.any())
+        }
+    }
+
+    private fun notRunning() {
+        val canStart = FilamentServer.starter() != null
+        val words = if (canStart) "Filament isn't running on this computer." else "Filament isn't installed on this computer, or isn't running."
+        val buttons = JPanel(FlowLayout(FlowLayout.CENTER, JBUI.scale(8), 0)).apply { isOpaque = false }
+        if (canStart) buttons.add(JButton("Start Filament").apply {
+            addActionListener {
+                isEnabled = false
+                if (FilamentServer.start()) waitForStart() else show(status("Filament could not be started: see filament-start.log in the IDE's log folder."))
+            }
+        })
+        buttons.add(JButton("Try again").apply { addActionListener { connect() } })
+        if (!canStart) buttons.add(JButton("Get Filament").apply { addActionListener { BrowserUtil.browse("https://filamentdev.com") } })
+        show(status(words, buttons))
+    }
+
+    /** After a start: looks for the server each second, for up to two minutes (a first start can take over a minute). */
+    private fun waitForStart() {
+        show(status("Starting Filament…"))
+        ApplicationManager.getApplication().executeOnPooledThread {
+            var running: FilamentServer.Running? = null
+            for (i in 0 until 120) {
+                if (disposed) return@executeOnPooledThread
+                running = FilamentServer.find()
+                if (running != null) break
+                Thread.sleep(1000)
+            }
+            ApplicationManager.getApplication().invokeLater({
+                if (disposed) return@invokeLater
+                if (running == null) notRunning() else load(running.url + route)
+            }, ModalityState.any())
+        }
+    }
+
+    /** Moves this page to `route`, an address under the server. */
+    fun go(route: String) {
+        this.route = route
+        val o = origin
+        val b = browser
+        if (o != null && b != null) b.loadURL(o.toString() + route) else connect()
+    }
+
+    /** The address under the server this page shows now, as `/ui/harness.html#/task/<id>`. */
+    fun current(): String {
+        val url = browser?.cefBrowser?.url ?: return route
+        return if (ours(url)) pathOf(url) else route
+    }
+
+    fun reload() {
+        browser?.cefBrowser?.reloadIgnoreCache() ?: connect()
+    }
+
+    private fun show(c: JComponent) {
+        component.removeAll()
+        component.add(c, BorderLayout.CENTER)
+        component.revalidate()
+        component.repaint()
+    }
+
+    private fun status(words: String, below: JComponent? = null): JComponent {
+        val column = JPanel().apply {
+            layout = BoxLayout(this, BoxLayout.Y_AXIS)
+            isOpaque = false
+            add(JBLabel("<html><div style='text-align:center'>$words</div></html>", SwingConstants.CENTER).apply {
+                alignmentX = JComponent.CENTER_ALIGNMENT
+                foreground = UIUtil.getContextHelpForeground()
+                border = JBUI.Borders.empty(0, 16, 12, 16)
+            })
+            below?.let { it.alignmentX = JComponent.CENTER_ALIGNMENT; add(it) }
+        }
+        return JPanel(GridBagLayout()).apply { add(column) }
+    }
+
+    override fun dispose() {
+        disposed = true
+        views.remove(this)
+        browser = null
+    }
+
+    companion object {
+        private const val OFF_SCREEN_KEY = "filament.jcef.offScreen"
+        private val views = CopyOnWriteArrayList<FilamentView>()
+
+        /** Whether pages draw off-screen (JetBrains' default) or into a window of their own; windowed unless set. */
+        fun offScreen(): Boolean = PropertiesComponent.getInstance().getBoolean(OFF_SCREEN_KEY, false)
+
+        /** Sets the rendering mode and opens every Filament page again in it. */
+        fun setOffScreen(on: Boolean) {
+            PropertiesComponent.getInstance().setValue(OFF_SCREEN_KEY, on, false)
+            views.forEach { it.connect() }
+        }
+
+        private fun queryOf(url: String): Map<String, String> {
+            val q = url.substringAfter('?', "").substringBefore('#')
+            return q.split('&').filter { it.contains('=') }.associate {
+                URLDecoder.decode(it.substringBefore('='), StandardCharsets.UTF_8) to URLDecoder.decode(it.substringAfter('='), StandardCharsets.UTF_8)
+            }
+        }
+
+        /** The address under the server, its path, query and fragment. */
+        private fun pathOf(url: String): String {
+            val u = URI.create(url)
+            return (u.rawPath ?: "/") + (u.rawQuery?.let { "?$it" } ?: "") + (u.rawFragment?.let { "#$it" } ?: "")
+        }
+
+        private fun titleOf(url: String): String = if (url.contains("console")) "Filament console" else "Filament"
+    }
+}
