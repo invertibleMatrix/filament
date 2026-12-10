@@ -421,7 +421,8 @@ describe("the sheet on the fake DOM", () => {
   /**
    * The sheet with a recording server, dialog and menu.
    * @param {{ answer?: any, reply?: (path: string, method: string, body: any) => any, at?: string, finish?: string, rows?: any[], start?: any, move?: boolean, setUp?: boolean, q?: string,
-   *   refuse?: (client: any) => Error | undefined }} [o]  `refuse`: the list's sign-in throws back what it answers
+   *   refuse?: (client: any) => Error | undefined, h?: typeof fakeH }} [o]  `refuse`: the list's sign-in throws back what it answers;
+   *   `h`: the page's elements made another way (one that keeps where the focus is)
    */
   const sheetWith = (o = {}) => {
     /** @type {{ path: string, method: string, body: any }[]} */
@@ -474,7 +475,7 @@ describe("the sheet on the fake DOM", () => {
         backAt: () => "http://127.0.0.1:20300/api/mcp-servers/sign-in/back", open: (url) => void opened.push(url),
         watch: (fn) => { watchers.add(fn); return () => void watchers.delete(fn); }, ...(o.finish ? { finish: o.finish, finishTitle: "GitHub" } : {}), ...(o.start ? { start: o.start } : {}), ...(o.q ? { q: o.q } : {}),
         ...(o.move ? { movePlace: (scope, q) => void moves.push([scope, q]) } : {}), ...(o.setUp ? { setUp: (place, plugin, title) => void setUps.push([place, plugin, title]) } : {}) },
-      /** @type {any} */ ({ h: fakeH, api, dialog: (/** @type {any} */ x) => { const rec = { ...x, closed: false, close() { rec.closed = true; } }; dialogs.push(rec); return rec; }, menu: (/** @type {any[]} */ items, /** @type {any} */ opts) => void menus.push({ items, opts }),
+      /** @type {any} */ ({ h: o.h || fakeH, api, dialog: (/** @type {any} */ x) => { const rec = { ...x, closed: false, close() { rec.closed = true; } }; dialogs.push(rec); return rec; }, menu: (/** @type {any[]} */ items, /** @type {any} */ opts) => void menus.push({ items, opts }),
         pluginSheet: (/** @type {any} */ x) => sheets.push(x), later: (/** @type {() => void} */ fn) => { timers.push(fn); return {}; }, now: () => 1_000_000 }),
     );
     /** The list draws its rows: the sheet hears them. @param {any[]} rows */
@@ -565,6 +566,48 @@ describe("the sheet on the fake DOM", () => {
     await flush();
     assert.deepEqual([there.calls[0].path, there.body().querySelector("cpick-search").value], ["/plugins/connectors?q=lin&place=all", "lin"]);
     assert.equal(buttonsOf(there.dialogs[0].aside).length, 0, "no way to move: the place in words");
+  });
+
+  // (fails before: yes — the review of 12-10: a kind pressed, or a count read meanwhile, drew the filter anew and dropped
+  // the focus on the page)
+  test("the kind filter keeps the focus on its kind as it is drawn anew: a kind pressed, a count read meanwhile; the one picked where its own is shown no more", async () => {
+    const g = /** @type {any} */ (globalThis);
+    const hadDoc = g.document;
+    // The page's focus as a browser keeps it: on the element last focused, or pressed.
+    /** @type {any} */
+    let active = null;
+    g.document = { get activeElement() { return active; } };
+    const h = /** @type {typeof fakeH} */ ((/** @type {any[]} */ ...a) => {
+      const n = /** @type {any} */ (fakeH)(...a);
+      const was = n.focus;
+      n.focus = () => { was(); active = n; };
+      return n;
+    });
+    const local = crow({ name: "boost", title: "Laravel boost", servers: [{ name: "boost", remote: false, host: "", runs: "php artisan boost:mcp" }] });
+    let reads = 0;
+    const answers = [[crow(), local], [crow(), local, crow({ name: "figma", title: "Figma" })], [local]];
+    try {
+      const t = sheetWith({ h, reply: (p) => (p.startsWith("/plugins/connectors?") ? listAnswer(answers[Math.min(reads++, 2)], { reading: 3 }) : undefined) });
+      await flush();
+      const kindBtn = (/** @type {string} */ k) => t.body().querySelector("cpick-kinds").kids.find((/** @type {any} */ b) => b.attrs["data-kind"] === k);
+      const pressed = kindBtn("local");
+      active = pressed;
+      pressed.dispatch("click");
+      assert.ok(kindBtn("local") !== pressed && active === kindBtn("local"), "the kind pressed, drawn anew, has it");
+      t.timers.shift()?.();
+      await flush();
+      assert.equal(textOf(t.body().querySelector("cpick-kinds")), "All|3|Online services|2|On this computer|1");
+      assert.equal(active, kindBtn("local"), "a count read meanwhile: still on its kind");
+      // On a kind whose count goes to none, not the one picked: it is shown no more, and the one picked has it.
+      active = kindBtn("online");
+      t.timers.shift()?.();
+      await flush();
+      assert.equal(textOf(t.body().querySelector("cpick-kinds")), "All|1|On this computer|1");
+      assert.equal(active, kindBtn("local"));
+    } finally {
+      if (hadDoc === undefined) delete g.document;
+      else g.document = hadDoc;
+    }
   });
 
   test("read again while plugins are still read: a row that stands keeps its button, so no press is lost under it; one that changes is drawn anew", async () => {
@@ -714,7 +757,10 @@ describe("the sheet on the fake DOM", () => {
     await flush();
     assert.equal(failing.calls.filter((c) => c.path === "/mcp-servers/test").length, 2, "tested again");
     const row = { name: "linear", plugin: "linear@official" };
-    const asks = sheetWith({ rows: [row], answer: listAnswer([crow()]), reply: (p) => (p === "/plugins/connectors/add" ? linearSetup : p === "/mcp-servers/test" ? { ok: false, signIn: true, words: "It needs you to sign in" } : undefined) });
+    let signedIn = false;
+    const asks = sheetWith({ rows: [row], answer: listAnswer([crow()]), reply: (p) => (p === "/plugins/connectors/add" ? linearSetup
+      : p === "/mcp-servers/test" ? (signedIn ? { ok: true, words: "23 tools", tools: Array.from({ length: 23 }, () => ({})) } : { ok: false, signIn: true, words: "It needs you to sign in" })
+        : undefined) });
     await flush();
     button(asks.body(), "Add").dispatch("click");
     await flush();
@@ -731,11 +777,30 @@ describe("the sheet on the fake DOM", () => {
     assert.equal(textOf(asks.top()), `Added|›|2. Sign in|›|3. Tested|Waiting for you on mcp.linear.app…| Its page opened in your browser. This waits until you finish there, or you cancel.|Open the page again|Paste the address…|Cancel|${ELSEWHERE_HINT}|Finish later`);
     button(asks.top(), "Paste the address…").dispatch("click");
     assert.deepEqual(asks.pasted.map((r) => r.name), ["linear"], "the list's paste sheet, for its row");
+    // (changed with the review of 12-10: signed in, the sheet tests it itself and says its own answer — the row's test
+    // after the sign-in, told apart by the page's clock against Filament's, never came where the two differ)
+    signedIn = true;
+    const refreshed = asks.refreshed();
     asks.draw([{ ...row, signIn: { state: "in" }, test: { ok: true, at: 500_000, tools: [{}] } }]);
-    assert.match(textOf(asks.top()), /Signed in on mcp\.linear\.app: testing…/, "a test from before the press is not its test");
-    asks.draw([{ ...row, signIn: { state: "in" }, test: { ok: true, at: 1_000_500, tools: Array.from({ length: 23 }, () => ({})) } }]);
+    assert.match(textOf(asks.top()), /Signed in on mcp\.linear\.app: testing…/, "the row's test is not its own");
+    assert.equal(asks.watchers.size, 0, "signed in: it hears no more");
+    await flush();
+    assert.deepEqual(asks.calls.filter((c) => c.path === "/mcp-servers/test").at(-1)?.body, { scope: "all", server: { name: "linear", plugin: true } });
     assert.equal(textOf(asks.top()), "Added|›|Sign in|›|Tested|Signed in on mcp.linear.app · 23 tools. Tested just now.| Linear works in every chat from its next message.|Done");
-    assert.equal(asks.watchers.size, 0, "done: it hears no more");
+    assert.equal(asks.refreshed(), refreshed + 1, "the list read again, its row with the test");
+    // (fails before: yes — the review of 12-10: where no test followed the sign-in, it said "testing…" for good)
+    const refused = sheetWith({ rows: [row], answer: listAnswer([crow()]), reply: (p) => (p === "/plugins/connectors/add" ? linearSetup
+      : p === "/mcp-servers/test" ? (signedIn ? new Error("no plugin's connector named linear reaches all chats") : { ok: false, signIn: true }) : undefined) });
+    signedIn = false;
+    await flush();
+    button(refused.body(), "Add").dispatch("click");
+    await flush();
+    button(refused.top(), "Sign in on mcp.linear.app").dispatch("click");
+    await flush();
+    signedIn = true;
+    refused.draw([{ ...row, signIn: { state: "in" } }]);
+    await flush();
+    assert.equal(textOf(refused.top()), "Added|›|Sign in|›|3. Tested|Signed in on mcp.linear.app|: no plugin's connector named linear reaches all chats|Done");
     // Cancel ends the sign-in and asks again.
     const again = sheetWith({ rows: [row], answer: listAnswer([crow()]), reply: (p) => (p === "/plugins/connectors/add" ? linearSetup : p === "/mcp-servers/test" ? { ok: false, signIn: true } : undefined) });
     await flush();

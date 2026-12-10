@@ -226,7 +226,7 @@ export const kindOf = (row) => ((row.installedIn || []).includes("Claude Code") 
 /**
  * The sheet, open: the catalogue, or with `finish` a plugin's setup alone, for a plugin added before.
  * @param {{ scope: string, at: string, label: string, place?: string, onToast?: (msg: string, kind?: string) => void, onManual: () => void, onImport?: () => void,
- *   rows: () => any[], refresh: () => Promise<void>, signIn: (row: any, client?: { clientId?: string, clientSecret?: string }) => Promise<void>,
+ *   rows: () => any[], refresh: () => Promise<void>, signIn: (row: any, client?: { clientId?: string, clientSecret?: string }, tests?: () => boolean) => Promise<void>,
  *   backAt?: () => string, open?: (url: string) => void, cancelSignIn?: (row: any) => Promise<void>,
  *   openAgain?: (row: any) => void, paste?: (row: any) => void, watch?: (fn: (rows: any[]) => void) => () => void, finish?: string, finishTitle?: string,
  *   start?: any, q?: string, movePlace?: (scope: string, q: string) => void, setUp?: (place: string, plugin: string, title: string) => void }} o
@@ -234,7 +234,8 @@ export const kindOf = (row) => ((row.installedIn || []).includes("Claude Code") 
  *   `session`; `label`: the place's name in a line ("" for the setup's own), and `place` as the header names it ("All
  *   chats"); `rows`, `signIn`, `cancelSignIn`, `openAgain`, `paste`, `watch`: the list's rows and its sign-in — it
  *   opens the server's page and follows it, with the client made on its site where one is given, and throws back every
- *   refusal for the setup to say; a setup draws its waiting from the row each time the list draws; `backAt`: the
+ *   refusal for the setup to say; a setup draws its waiting from the row each time the list draws, and once signed in
+ *   tests it itself while `tests` says so, the list's own test standing aside; `backAt`: the
  *   address a sign-in's page sends the browser back to, which such a client is made with; `open`: a page opened;
  *   `finish`: a plugin's id, and its name; `start`: a catalogue row already picked (a suggested service's Add on the
  *   first visit), added at once as its own Add would — the list read behind it, where a refusal leaves the sheet; `q`:
@@ -242,7 +243,7 @@ export const kindOf = (row) => ((row.installedIn || []).includes("Claude Code") 
  *   again, with the search typed so far (none: the place is the sheet's alone); `setUp`: a plugin installed by Add…
  *   goes on to its setup there (the page's way), else to this sheet's own setup
  * @param {{ h?: typeof h, api?: (path: string, o?: any) => Promise<any>, dialog?: typeof dialog, menu?: typeof menu, pluginSheet?: typeof pluginSheet,
- *   later?: (fn: () => void, ms: number) => any, now?: () => number }} [io]
+ *   later?: (fn: () => void, ms: number) => any }} [io]
  */
 export function openConnectorPick(o, io = {}) {
   const m = io.h || h;
@@ -251,7 +252,6 @@ export function openConnectorPick(o, io = {}) {
   const openMenu = io.menu || menu;
   const openPluginSheet = io.pluginSheet || pluginSheet;
   const later = io.later || ((fn, ms) => setTimeout(fn, ms));
-  const now = io.now || Date.now;
   const toast = o.onToast || (() => {});
   /** The place in a line's words. */
   const where = placeWords(o.scope, o.label);
@@ -363,8 +363,10 @@ export function openConnectorPick(o, io = {}) {
     function signInStep(names, step) {
       const server = remote || s.servers[0];
       let stop = () => {};
-      let pressed = 0;
+      let pressed = false;
       let waited = false;
+      /** Signed in, the server is tested here (`testHere`): the list's own test after the sign-in stands aside. */
+      let testing = false;
       const hint = () => m("p", { class: "mcps-hint cpick-hint" }, ELSEWHERE_HINT);
       const finishLater = () => footOf(btn("Finish later", "outline", () => d.close()));
       const error = m("p", { class: "mcps-error", role: "alert" });
@@ -372,7 +374,7 @@ export function openConnectorPick(o, io = {}) {
       const own = ownClient(String(s.title), host);
       const ask = () => {
         stop();
-        pressed = 0;
+        pressed = false;
         waited = false;
         steps(names, step);
         const kept = rowNow()?.signIn;
@@ -396,21 +398,33 @@ export function openConnectorPick(o, io = {}) {
             hint(), finishLater());
           return;
         }
-        if (st === "in") {
-          // Its test after the sign-in, which the row runs once it is done.
-          const t = row.test && row.test.at >= pressed ? row.test : null;
-          if (!t) return void body.replaceChildren(strip, note("wait", setupWords(s, at, "testing")), footOf(btn("Done", "default", () => d.close())));
-          stop();
-          steps(names, t.ok ? names.length : step + 1);
-          body.replaceChildren(strip,
-            t.ok
-              ? note("ok", m("b", {}, setupWords(s, at, "signed", (t.tools || []).length)), ` ${setupWords(s, at, "connected")}`)
-              : note("bad", m("b", {}, `Signed in on ${host}`), `: ${String(t.words || "it did not answer")}`),
-            footOf(btn("Done", "default", () => d.close())));
-          return;
-        }
+        if (st === "in") return void testHere();
         // Ended, refused or cancelled on its page: asked again.
         if (waited) ask();
+      }
+      /**
+       * Signed in: tested here, and said from its own answer (the review of 12-10: the row's test after the sign-in, told
+       * apart by the page's clock against Filament's, never came where the two differ, nor where no test followed).
+       */
+      async function testHere() {
+        stop();
+        testing = true;
+        body.replaceChildren(strip, note("wait", setupWords(s, at, "testing")), footOf(btn("Done", "default", () => d.close())));
+        /** @type {any} */
+        let t;
+        try {
+          t = await testOf(place, server.name);
+        } catch (e) {
+          t = { ok: false, words: errText(e) };
+        }
+        await o.refresh();
+        if (!open()) return;
+        steps(names, t.ok ? names.length : step + 1);
+        body.replaceChildren(strip,
+          t.ok
+            ? note("ok", m("b", {}, setupWords(s, at, "signed", (t.tools || []).length)), ` ${setupWords(s, at, "connected")}`)
+            : note("bad", m("b", {}, `Signed in on ${host}`), `: ${String(t.words || "it did not answer")}`),
+          footOf(btn("Done", "default", () => d.close())));
       }
       async function signIn() {
         const row = rowNow();
@@ -419,16 +433,16 @@ export function openConnectorPick(o, io = {}) {
         if (client === null) return void error.replaceChildren("Give the client ID its site showed");
         error.replaceChildren();
         go.setAttribute("disabled", "");
-        pressed = now() - 2000;
+        pressed = true;
         // A sign-in pressed again — one from a page elsewhere, whose sheet closed with nothing started — watches once.
         stop();
         stop = o.watch ? o.watch((rows) => draw(rows.find((r) => r.name === server.name))) : () => {};
         try {
-          await o.signIn(row, client);
+          await o.signIn(row, client, () => testing);
         } catch (e) {
           stop();
           stop = () => {};
-          pressed = 0;
+          pressed = false;
           const said = /** @type {any} */ (e)?.body;
           if (said?.needsClient) own.refused({ ...(said.turnedDown ? { answer: String(said.turnedDown.said || `HTTP ${said.turnedDown.status}`) } : {}), docs: String(said.docs || "") });
           else error.replaceChildren(errText(e));
@@ -686,11 +700,16 @@ export function openConnectorPick(o, io = {}) {
     const sig = JSON.stringify([kind, shown.map(([k]) => [k, n(k)])]);
     if (sig === kindsDrawn) return;
     kindsDrawn = sig;
+    // The focus on the filter stays on its kind as it is drawn anew, a kind picked or a count read meanwhile — on the one
+    // picked where its own is shown no more (the review of 12-10: either dropped it on the page).
+    const active = /** @type {any} */ (globalThis).document?.activeElement;
+    const had = active ? [...kindBtns].find(([, b]) => b === active)?.[0] : undefined;
     kindBtns.clear();
     for (const [k, words] of shown)
       kindBtns.set(k, m("button", { class: `set-seg-btn${k === kind ? " on" : ""}`, type: "button", role: "radio", "aria-checked": k === kind ? "true" : "false", tabindex: k === kind ? "0" : "-1", "data-kind": k, onclick: () => { kind = k; paint(); } },
         words, m("span", { class: "cpick-n" }, String(n(k)))));
     kinds.replaceChildren(...kindBtns.values());
+    if (had) (kindBtns.get(had) || kindBtns.get(kind))?.focus?.();
   }
 
   function paint() {

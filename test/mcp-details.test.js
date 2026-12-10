@@ -82,7 +82,7 @@ const PLACES = [
 /**
  * The sheet open on the fake DOM, with a recording server, sheet and menu; the list's acts recorded by name, and its
  * draws handed in with `draw`.
- * @param {{ row: any, scope?: string, place?: string, reply?: (path: string, method: string, body: any) => any, item?: any }} o
+ * @param {{ row: any, scope?: string, place?: string, reply?: (path: string, method: string, body: any) => any, item?: any, h?: typeof fakeH }} o
  */
 const open = (o) => {
   /** @type {{ path: string, method: string, body: any }[]} */
@@ -115,7 +115,7 @@ const open = (o) => {
     acts: { test: act("test"), edit: act("edit"), remove: act("remove"), removePlugin: act("removePlugin"), openPlugin: act("openPlugin"), finish: act("finish"),
       signIn: act("signIn"), signOut: act("signOut"), another: act("another"), cancel: act("cancel"), again: act("again") },
   }, /** @type {any} */ ({
-    h: fakeH, api,
+    h: o.h || fakeH, api,
     menu: (/** @type {any[]} */ items, /** @type {any} */ mo) => void menus.push({ items, o: mo }),
     sheet: (/** @type {any} */ s) => (panel = { ...s, closed: false, close() { if (panel.closed) return; panel.closed = true; s.onClose?.(); } }),
   }));
@@ -309,6 +309,106 @@ describe("the sheet", () => {
     assert.deepEqual(t.toasts.at(-1), ["github: always loaded for api; from the next message", undefined]);
     assert.match(textOf(settings()), /Always loaded\|picked for api\|Reset/, "drawn from api's answer");
     assert.deepEqual(t.acts.filter((a) => a[0] === "changed").length, 1, "the list read again");
+  });
+
+  // (fails before: yes — the review of 12-10: a pick written at one place, another place picked before it answered: the
+  // answer was drawn as that place's row)
+  test("Settings for: a pick written at one place, another picked before it answers: that answer is not the other's", async () => {
+    let land = (/** @type {any} */ _v) => {};
+    const t = open({
+      row: row(),
+      reply: (p, m) => {
+        if (p === "/mcp-servers/where?name=github") return { name: "github", places: PLACES, at: {}, chats: { on: 0, off: 0 } };
+        if (p === "/mcp-servers?scope=project%3Aapi" || p === "/mcp-servers?scope=project%3Alone") return { servers: [row({ own: false })] };
+        if (p === "/mcp-servers/project%3Aapi/github" && m === "PUT") return new Promise((r) => { land = r; });
+        return undefined;
+      },
+    });
+    await flush();
+    const settings = () => t.part("settings");
+    const pickPlace = async (/** @type {string} */ label) => {
+      allWith(settings(), "lib-lens-btn")[0].dispatch("click");
+      t.menus.at(-1).items.find((/** @type {any} */ i) => i.label === label).onClick();
+      await flush();
+    };
+    await pickPlace("api");
+    buttonsOf(withAttr(settings(), "aria-label", "Tools for Filament's agent"))[1].dispatch("click");
+    await pickPlace("lone");
+    land({ servers: [row({ own: false, load: "core", loadHere: true })] });
+    await flush();
+    assert.deepEqual(t.calls.filter((c) => c.method === "PUT").map((c) => c.path), ["/mcp-servers/project%3Aapi/github"], "written at api");
+    assert.deepEqual(t.toasts.at(-1), ["github: always loaded for api; from the next message", undefined]);
+    assert.match(textOf(settings()), /^Settings for\|lone\|each place can pick its own\|Tools for Filament's agent\|On demand\|Always loaded\|/);
+    assert.doesNotMatch(textOf(settings()), /picked for lone/, "lone's own row, not api's answer");
+  });
+
+  // (fails before: yes — the review of 12-10: the tools' radios took a Tab stop each and no arrow key; the account's
+  // select wrote each account its arrow keys passed; each draw after a pick dropped the focus on the page)
+  test("Settings for and the keyboard: the radios' one Tab stop and their arrows; the account a menu, written once picked; the focus kept through each draw anew", async () => {
+    const g = /** @type {any} */ (globalThis);
+    const hadDoc = g.document;
+    // The page's focus as a browser keeps it: on the element last focused, or pressed.
+    /** @type {any} */
+    let active = null;
+    g.document = { get activeElement() { return active; } };
+    const focusOn = (/** @type {any} */ el) => { active = el; };
+    const h = /** @type {typeof fakeH} */ ((/** @type {any[]} */ ...a) => {
+      const n = /** @type {any} */ (fakeH)(...a);
+      const was = n.focus;
+      n.focus = () => { was(); active = n; };
+      return n;
+    });
+    const both = { accounts: ["main", "work"], states: { main: "in", work: "in" } };
+    let r = linear(both);
+    const t = open({
+      h,
+      row: r,
+      reply: (p, m, b) => {
+        if (p === "/mcp-servers/where?name=linear") return { name: "linear", places: PLACES, at: {}, chats: { on: 0, off: 0 } };
+        if (p === "/mcp-servers?scope=project%3Alone") return { servers: [] };
+        if (p === "/mcp-servers/all/linear" && m === "PUT") return { servers: [(r = linear({ ...both, account: b.account ?? r.account }, { load: b.load ?? r.load, account: b.account ?? r.account }))] };
+        return undefined;
+      },
+    });
+    try {
+      await flush();
+      const settings = () => t.part("settings");
+      const radios = () => buttonsOf(withAttr(settings(), "aria-label", "Tools for Filament's agent"));
+      assert.deepEqual(radios().map((b) => [b.attrs["aria-checked"], b.attrs.tabindex]), [["true", "0"], ["false", "-1"]], "one Tab stop, the one picked");
+      // An arrow picks the next and takes the focus to it; drawn anew from its answer, the focus stays on it.
+      const was = radios();
+      focusOn(was[0]);
+      withAttr(settings(), "aria-label", "Tools for Filament's agent").dispatch("keydown", { key: "ArrowRight" });
+      assert.equal(active, was[1]);
+      await flush();
+      assert.deepEqual(t.calls.filter((c) => c.method === "PUT").map((c) => c.body), [{ load: "core" }]);
+      assert.deepEqual(radios().map((b) => [b.attrs["aria-checked"], b.attrs.tabindex]), [["false", "-1"], ["true", "0"]]);
+      assert.ok(radios()[1] !== was[1] && radios()[1].focused, "the radio drawn anew has it");
+      // The account: a menu, its pick written once.
+      const account = () => allWith(settings(), "mcpd-account")[0];
+      assert.equal(account().attrs["aria-label"], "The account All chats signs in as: main");
+      const anchor = account();
+      anchor.dispatch("click");
+      assert.deepEqual(t.menus.at(-1).items.map((/** @type {any} */ i) => `${i.checked ? "*" : ""}${i.label}`), ["*main", "work"]);
+      assert.equal(t.menus.at(-1).o.anchor, anchor);
+      focusOn(anchor);
+      t.menus.at(-1).items.find((/** @type {any} */ i) => i.label === "work").onClick();
+      await flush();
+      assert.deepEqual(t.calls.filter((c) => c.method === "PUT").map((c) => c.body), [{ load: "core" }, { account: "work" }], "one write");
+      assert.ok(account() !== anchor && account().focused, "the account's button drawn anew has it");
+      assert.equal(account().attrs["aria-label"], "The account All chats signs in as: work");
+      // Another place picked from Settings for: its button drawn anew has it.
+      const lens = allWith(settings(), "lib-lens-btn")[0];
+      lens.dispatch("click");
+      focusOn(lens);
+      t.menus.at(-1).items.find((/** @type {any} */ i) => i.label === "lone").onClick();
+      await flush();
+      const now = allWith(settings(), "lib-lens-btn")[0];
+      assert.ok(now !== lens && now.focused, "Settings for's place has it");
+    } finally {
+      if (hadDoc === undefined) delete g.document;
+      else g.document = hadDoc;
+    }
   });
 
   test("a project's note: what it uses, saved there, its spaces run together; empty takes it back; a Space's beneath said; a list draw keeps what is being typed", async () => {

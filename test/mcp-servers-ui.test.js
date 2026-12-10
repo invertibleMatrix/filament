@@ -78,7 +78,7 @@ const listOf = (o = {}) => ({ scope: "all", at: "global", label: "all chats", pr
  * The list on the fake DOM with a recording server, dialog, menu and confirm.
  * @param {{ scope?: string, at?: string, answer?: any, reply?: (path: string, method: string, body: any) => any, confirm?: boolean, imports?: boolean,
  *   more?: (row: any) => { text: string }[], openPlugin?: (id: string) => void, welcome?: boolean, adding?: { q: string },
- *   movePlace?: (scope: string, q: string) => void, setUp?: (place: string, plugin: string, title: string) => void }} [o]
+ *   finish?: { plugin: string, title: string }, movePlace?: (scope: string, q: string) => void, setUp?: (place: string, plugin: string, title: string) => void }} [o]
  */
 const listWith = (o = {}) => {
   /** @type {{ path: string, method: string, body: any }[]} */
@@ -117,7 +117,7 @@ const listWith = (o = {}) => {
   };
   const list = createMcpList(
     { scope: o.scope || "all", at: o.at, onToast: (msg, kind) => toasts.push([msg, kind]), now: () => 1_758_000_100_000, imports: o.imports, more: o.more, openPlugin: o.openPlugin, welcome: o.welcome,
-      adding: o.adding, movePlace: o.movePlace, setUp: o.setUp },
+      adding: o.adding, finish: o.finish, movePlace: o.movePlace, setUp: o.setUp },
     /** @type {any} */ ({ h: fakeH, drawIn: fakeDrawIn, api, dialog, menu: (/** @type {any[]} */ items, /** @type {any} */ mo) => menus.push({ items, o: mo }), confirm: async (/** @type {any} */ q) => { asks.push(q); return o.confirm ?? true; },
       open: (/** @type {string} */ u) => opened.push(u), later: (/** @type {() => void} */ fn) => timers.push(fn), pick: (/** @type {any} */ p) => picks.push(p),
       welcome: (/** @type {any} */ wo, /** @type {any} */ wio) => (welcomes.push({ o: wo, io: wio }), fakeH("div", { class: "cwel", "data-key": "welcome" }, "Connect your first service")),
@@ -1277,22 +1277,25 @@ describe("signing in to a remote server (HS-7)", () => {
     });
     await flush();
     const s = await detailsOf(t);
-    const select = () => labelled(partOf(s, "settings"), "The account this project signs in as")[0];
-    assert.deepEqual([select().value, select().kids.map((/** @type {any} */ x) => textOf(x))], ["main", ["main", "work"]]);
+    // (changed with the review of 12-10: the account is a menu, as Settings for's place: a select wrote each account its
+    // arrow keys passed)
+    const account = () => allWith(partOf(s, "settings"), "mcpd-account")[0];
+    /** The account menu's picks, the one checked marked. */
+    const picks = () => { account().dispatch("click"); return t.menus.at(-1).items; };
+    assert.deepEqual([account().attrs["aria-label"], picks().map((/** @type {any} */ i) => `${i.checked ? "*" : ""}${i.label}`)], ["The account this project signs in as: main", ["*main", "work"]]);
     assert.doesNotMatch(textOf(partOf(s, "settings")), /picked for/, "as it inherits");
-    select().value = "work";
-    select().dispatch("change");
+    picks().find((/** @type {any} */ i) => i.label === "work").onClick();
     await flush();
     assert.deepEqual(t.calls.filter((c) => c.method === "PUT").at(-1), { path: `/mcp-servers/${enc}/linear`, method: "PUT", body: { account: "work" } });
     assert.deepEqual(t.toasts.at(-1), ["linear signs in as work for this project; from the next message", undefined]);
     assert.match(textOf(t.el), /signed in on mcp\.linear\.app as work/);
-    assert.match(textOf(partOf(s, "settings")), /Account\|main\|work\|picked for this project\|Reset/);
-    assert.equal(select().value, "work");
+    assert.match(textOf(partOf(s, "settings")), /Account\|work\|picked for this project\|Reset/);
+    assert.equal(account().attrs["aria-label"], "The account this project signs in as: work");
     button(partOf(s, "settings"), "Reset").dispatch("click");
     await flush();
     assert.deepEqual(t.calls.filter((c) => c.method === "PUT").at(-1)?.body, { account: null }, "the pick alone: its switch, load and note stay");
     assert.deepEqual(t.toasts.at(-1), ["linear's account for this project is back to the one it inherits; from the next message", undefined]);
-    assert.equal(select().value, "main");
+    assert.equal(account().attrs["aria-label"], "The account this project signs in as: main");
     // Another account: its name asked; a name refused is said in the sheet; then its page, and the pick once it is done.
     button(partOf(s, "sign"), "Sign in with another account…").dispatch("click");
     const d = t.dialogs.at(-1);
@@ -1335,8 +1338,7 @@ describe("signing in to a remote server (HS-7)", () => {
     const s = await detailsOf(t);
     const sign = partOf(s, "sign");
     assert.equal(textOf(sign), "Sign-in|on mcp.linear.app|Waiting for you on mcp.linear.app's page as personal…|Open the page again|Cancel|main|Signed in|used by no place|Sign out…|work|Signed in|used by All chats|Sign out…");
-    const select = labelled(partOf(s, "settings"), "The account All chats signs in as")[0];
-    assert.equal(select.value, "work", "the one it signs in with, not the one whose page waits");
+    assert.equal(allWith(partOf(s, "settings"), "mcpd-account")[0].attrs["aria-label"], "The account All chats signs in as: work", "the one it signs in with, not the one whose page waits");
     button(sign, "Open the page again").dispatch("click");
     assert.deepEqual(t.opened, [PAGE]);
     button(sign, "Cancel").dispatch("click");
@@ -1426,6 +1428,35 @@ describe("signing in to a remote server (HS-7)", () => {
     button(down.body, "Sign in").dispatch("click");
     await flush();
     assert.deepEqual(signIns().at(-1), { scope: "all", name: "linear", clientId: "made-2", clientSecret: "", account: "main", pick: false });
+  });
+
+  // (fails before: yes — the review of 12-10: a setup's sign-in was told done by the row's test after it, found by the
+  // page's clock against Filament's, which never came where the two differ; the setup now tests it itself)
+  test("a setup's sign-in, done: the list's own test stands aside while the setup tests it itself — its row drawn waiting first too —, and runs where the setup is gone", async () => {
+    for (const setupTests of [true, false]) {
+      let st = "waiting";
+      const t = listWith({
+        answer: listOf({ servers: [linearRow({ signIn: { state: "asks", host: HOST } })] }),
+        reply: (p, m) => {
+          if (p === "/mcp-servers/sign-in" && m === "POST") return { id: "id9", url: PAGE, host: HOST };
+          if (p === "/mcp-servers/sign-in/id9") return { status: st, words: "", name: "linear", host: HOST, account: "" };
+          if (p === "/mcp-servers/test") return { ok: true, words: "1 tool: 1 only read" };
+          return undefined;
+        },
+      });
+      await flush();
+      button(t.el, "Add connector").dispatch("click");
+      const pick = t.picks.at(-1);
+      const before = t.list.data().servers[0];
+      // Its row is drawn waiting as the sign-in starts: the list looks at it before the sign-in hands it the setup.
+      t.setAnswer(listOf({ servers: [linearRow({ signIn: { state: "waiting", id: "id9", page: PAGE, host: HOST } })] }));
+      await pick.signIn(before, {}, () => setupTests);
+      t.setAnswer(listOf({ servers: [linearRow({ signIn: { state: "in", host: HOST, account: "main", accounts: ["main"], states: { main: "in" } } })] }));
+      st = "done";
+      await t.tick();
+      assert.ok(t.toasts.some(([m]) => m.startsWith("Signed in to linear on mcp.linear.app")), JSON.stringify(t.toasts));
+      assert.equal(t.calls.filter((c) => c.path === "/mcp-servers/test").length, setupTests ? 0 : 1, setupTests ? "the setup's own test alone" : "the setup gone: the list tests it");
+    }
   });
 });
 
@@ -1718,5 +1749,31 @@ describe("a plugin's connectors (the Designer's of 10-26)", () => {
     await flush();
     button(plain.el, "Add connector").dispatch("click");
     assert.deepEqual(["onImport" in plain.picks[0], "movePlace" in plain.picks[0], "q" in plain.picks[0], plain.picks[0].place], [false, false, false, "All chats"], "a list with no Import, and no page to move: none handed");
+  });
+
+  // (fails before: yes — the review of 12-10: a list drawn over before its first read answered — another place shown,
+  // the page left — still opened Add connector, or its plugin's setup, over the page)
+  test("a list made adding, or to finish a plugin's setup, drawn over before its first read answers: it opens nothing, and asks no server", async () => {
+    // A remote server on, untested, with no sign-in held: a list shown asks it whether it wants one.
+    const answer = listOf({ servers: [linearRow({ signIn: undefined })] });
+    const looks = (/** @type {any} */ t) => t.calls.filter((/** @type {any} */ c) => c.path === "/mcp-servers/look").length;
+    for (const way of [{ adding: { q: "lin" } }, { finish: { plugin: "linear@official", title: "Linear" } }]) {
+      let land = (/** @type {any} */ _v) => {};
+      let first = true;
+      const t = listWith({ ...way, answer, reply: (p) => {
+        if (!first || !p.startsWith("/mcp-servers?scope=")) return undefined;
+        first = false;
+        return new Promise((r) => { land = r; });
+      } });
+      await flush();
+      assert.equal(first, false, "its first read waits");
+      t.el.isConnected = false;
+      land(answer);
+      await flush();
+      assert.deepEqual([t.picks.length, looks(t)], [0, 0], JSON.stringify(way));
+      const shown = listWith({ ...way, answer });
+      await flush();
+      assert.deepEqual([shown.picks.length, looks(shown)], [1, 1], "a list still shown opens it, and asks");
+    }
   });
 });

@@ -16,6 +16,7 @@ import { ICONS } from "./icons.js";
 import { menu, sheet } from "./ui.js";
 import { whereList } from "./where.js";
 import { connectorTile } from "./connector-pick.js";
+import { segStep } from "../widgets/kit.js";
 import { LOAD_FOR, LOAD_WORDS, MAIN_ACCOUNT, NOTE_MAX, OLD_SSE, agoWords, joinArgs, layerWords, loadOf, namesAccount, needsWords, reachLine, signInOf, statusOf } from "./mcp-list.js";
 
 /** How many tools the Tools part names before it counts the rest. */
@@ -207,11 +208,15 @@ export function openConnectorDetails(o, io = {}) {
    * @param {Record<string, any>} body @param {string} said
    */
   async function writeAt(body, said) {
+    // The place it is written at, whatever is picked by the time it answers (the review of 12-10: the answer was kept
+    // as the row of the place picked meanwhile).
+    const asked = at;
     try {
-      const got = await call(`/mcp-servers/${enc(at)}/${enc(o.name)}`, { method: "PUT", body });
+      const got = await call(`/mcp-servers/${enc(asked)}/${enc(o.name)}`, { method: "PUT", body });
       const fresh = (got.servers || []).find((/** @type {any} */ s) => s.name === o.name) || null;
-      if (at !== o.scope) atRow = fresh;
-      else if (fresh) row = fresh;
+      if (asked === o.scope) {
+        if (fresh) row = fresh;
+      } else if (asked === at) atRow = fresh;
       toast(said);
       o.onChange();
       void readWhere();
@@ -243,19 +248,40 @@ export function openConnectorDetails(o, io = {}) {
     ], { anchor, align: "start" });
   }
 
+  /**
+   * Settings for's controls as drawn last, by their keys: drawn anew — a pick written, another place read —, the one
+   * the focus was on has it again, else the one it falls to (the review of 12-10: each draw dropped it on the page).
+   * @type {Map<string, any>}
+   */
+  let keyed = new Map();
+  /** Where the focus goes from a control drawn no more: a Reset gone with its pick, the account's pick gone with the place's accounts. */
+  const FOCUS_FALLS = /** @type {Record<string, string>} */ ({ "account-reset": "account", "load-reset": "load" });
+  /** The focus on the control of `key` as drawn now, or on the one it falls to; Settings for's place at the last. @param {string} key */
+  const refocus = (key) => {
+    for (let k = key; k; k = k === "place" ? "" : FOCUS_FALLS[k] || "place") {
+      const el = keyed.get(k);
+      if (el) return void el.focus?.();
+    }
+  };
+
   /** @param {boolean} [force]  drawn again even where nothing it shows changed */
   function drawSettings(force = false) {
     const r = rowAt();
     const from = JSON.stringify([at, r?.account, r?.pickedHere, r?.load, r?.loadHere, r?.note, r?.noteAt, r?.own, r?.signIn?.accounts]);
     if (!force && from === drawnFrom) return;
     drawnFrom = from;
+    const active = /** @type {any} */ (globalThis).document?.activeElement;
+    const had = active ? [...keyed].find(([, el]) => el === active)?.[0] || "" : "";
+    keyed = new Map();
+    const keep = (/** @type {string} */ key, /** @type {any} */ el) => (keyed.set(key, el), el);
     const name = atName();
-    const lens = m("button", { class: "lib-lens-btn", type: "button", "aria-haspopup": "menu", title: "Each place can pick its own", onclick: () => pickPlace(lens) },
-      m("span", { class: "lib-lens-ic", "aria-hidden": "true", html: ICONS.mapPin }), name, m("span", { class: "lib-lens-chev", "aria-hidden": "true", html: ICONS.chevronDown }));
+    const lens = keep("place", m("button", { class: "lib-lens-btn", type: "button", "aria-haspopup": "menu", title: "Each place can pick its own", onclick: () => pickPlace(lens) },
+      m("span", { class: "lib-lens-ic", "aria-hidden": "true", html: ICONS.mapPin }), name, m("span", { class: "lib-lens-chev", "aria-hidden": "true", html: ICONS.chevronDown })));
     const headEl = m("div", { class: "mcpd-part-h" }, m("b", {}, "Settings for"), lens, m("span", { class: "mcpd-sub" }, "each place can pick its own"));
     if (!r) {
       settings.replaceChildren(m("section", { class: "mcpd-part", "data-key": "settings" }, headEl,
         m("p", { class: "mcpd-quiet" }, reading ? "Reading…" : `${o.name} is not in the list for ${atSaid()}: there is nothing to pick for it there.`)));
+      if (had) refocus(had);
       return;
     }
     const said = atSaid();
@@ -268,38 +294,48 @@ export function openConnectorDetails(o, io = {}) {
     const uses = String(r.account || r.signIn?.account || MAIN_ACCOUNT);
     const accounts = [...new Set([...(r.signIn?.accounts || []), uses])];
     if (sign.can && (accounts.length > 1 || r.pickedHere)) {
-      const select = m("select", { class: "zc-input mcpd-select", "aria-label": `The account ${name} signs in as`, onchange: () => {
-        const v = String(select.value);
-        if (v && v !== uses) void writeAt({ account: v }, `${o.name} signs in as ${v} for ${said}; from the next message`);
-      } }, ...accounts.map((a) => m("option", { value: a, ...(a === uses ? { selected: "" } : {}) }, a)));
-      select.value = uses;
-      rows.push(m("dt", {}, "Account"), m("dd", {}, select, picked(!!r.pickedHere),
-        r.pickedHere && !r.own ? btn("Reset", "ghost", () => void writeAt({ account: null }, `${o.name}'s account for ${said} is back to the one it inherits; from the next message`), { title: `Back to the account ${name} inherits` }) : null));
+      // A menu, as Settings for's place: a pick is written once it is made (the review of 12-10: a select wrote each
+      // account its arrow keys passed, as Windows changes a closed one).
+      const pick = keep("account", m("button", { class: "lib-lens-btn mcpd-account", type: "button", "aria-haspopup": "menu", "aria-label": `The account ${name} signs in as: ${uses}`, onclick: () => openMenu(accounts.map((a) => ({ type: "radio", label: a, checked: a === uses, onClick: () => {
+        if (a !== uses) void writeAt({ account: a }, `${o.name} signs in as ${a} for ${said}; from the next message`);
+      } })), { anchor: pick, align: "start" }) }, uses, m("span", { class: "lib-lens-chev", "aria-hidden": "true", html: ICONS.chevronDown })));
+      rows.push(m("dt", {}, "Account"), m("dd", {}, pick, picked(!!r.pickedHere),
+        r.pickedHere && !r.own ? keep("account-reset", btn("Reset", "ghost", () => void writeAt({ account: null }, `${o.name}'s account for ${said} is back to the one it inherits; from the next message`), { title: `Back to the account ${name} inherits`, key: "account-reset" })) : null));
     }
-    // How its tools reach Filament's own agent.
+    // How its tools reach Filament's own agent: a radio group, the one picked its Tab stop, the arrows picking the next.
     const load = loadOf(r);
-    const seg = m("div", { class: "mcpd-seg", role: "radiogroup", "aria-label": "Tools for Filament's agent" },
-      ...(/** @type {const} */ (["on-demand", "core"])).map((l) =>
-        m("button", { type: "button", role: "radio", class: load === l ? "on" : "", "aria-checked": load === l ? "true" : "false", onclick: () => {
-          if (l !== load) void writeAt({ load: l }, `${o.name}: ${LOAD_WORDS[l].name.toLowerCase()} for ${said}; from the next message`);
-        } }, LOAD_WORDS[l].name)));
+    const LOADS = /** @type {const} */ (["on-demand", "core"]);
+    const setLoad = (/** @type {typeof LOADS[number]} */ l) => {
+      if (l !== load) void writeAt({ load: l }, `${o.name}: ${LOAD_WORDS[l].name.toLowerCase()} for ${said}; from the next message`);
+    };
+    const seg = m("div", { class: "mcpd-seg", role: "radiogroup", "aria-label": "Tools for Filament's agent", onkeydown: (/** @type {KeyboardEvent} */ e) => {
+      const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+      if (!step) return;
+      e.preventDefault();
+      const next = /** @type {typeof LOADS[number]} */ (segStep(LOADS.map((id) => ({ id })), load, step));
+      keyed.get(`load-${next}`)?.focus?.();
+      setLoad(next);
+    } },
+      ...LOADS.map((l) => keep(`load-${l}`, m("button", { type: "button", role: "radio", class: load === l ? "on" : "", "aria-checked": load === l ? "true" : "false", tabindex: load === l ? "0" : "-1", "data-key": `load-${l}`, onclick: () => setLoad(l) }, LOAD_WORDS[l].name))));
+    keyed.set("load", keyed.get(`load-${load}`));
     rows.push(m("dt", {}, "Tools for Filament's agent"), m("dd", {}, m("div", { class: "mcpd-inline" }, seg, picked(!!r.loadHere),
-      r.loadHere && !r.own ? btn("Reset", "ghost", () => void writeAt({ load: null }, `${o.name}'s tools load for ${said} as it inherits; from the next message`), { title: `Back to what ${name} inherits` }) : null),
+      r.loadHere && !r.own ? keep("load-reset", btn("Reset", "ghost", () => void writeAt({ load: null }, `${o.name}'s tools load for ${said} as it inherits; from the next message`), { title: `Back to what ${name} inherits`, key: "load-reset" })) : null),
       m("p", { class: "mcpd-hint" }, LOAD_FOR)));
     // What of it the place uses, said to its agents: a project's or a Space's.
     if (layerOfScope(at) === "project") {
       const mine = r.noteAt === "project" ? String(r.note || "") : "";
-      const field = m("textarea", { class: "zc-input mcps-input mcps-note", rows: "2", maxlength: String(NOTE_MAX), spellcheck: "true", placeholder: "Channels, a team, a project, like #proj-api, #proj-api-alerts", "aria-label": `What ${name} uses of ${o.name}` });
+      const field = keep("note", m("textarea", { class: "zc-input mcps-input mcps-note", rows: "2", maxlength: String(NOTE_MAX), spellcheck: "true", placeholder: "Channels, a team, a project, like #proj-api, #proj-api-alerts", "aria-label": `What ${name} uses of ${o.name}` }));
       field.value = mine;
-      const save = btn("Save", "outline", () => {
+      const save = keep("note-save", btn("Save", "outline", () => {
         const note = String(field.value || "").replace(/\s+/g, " ").trim();
         void writeAt({ note }, note ? `${name}'s chats are told what it uses of ${o.name}; from the next message` : `${name} says nothing of its own about ${o.name} now; from the next message`);
-      });
+      }, { key: "note-save" }));
       const beneath = r.note && r.noteAt !== "project" ? m("p", { class: "mcpd-hint" }, `From ${layerWords(String(r.noteAt), r)}: “${r.note}”. Saved here, ${name}'s words go over it.`) : null;
       rows.push(m("dt", {}, "Note for agents"), m("dd", {}, field, beneath,
         m("div", { class: "mcpd-inline" }, m("p", { class: "mcpd-hint" }, `Every chat in ${name} is told this beside ${o.name}'s tools. It guides the agent; it is no wall: ${o.name} still lets it reach what its account can. ${NOTE_MAX} characters at most.`), save)));
     } else rows.push(m("dt", {}, "Note for agents"), m("dd", {}, m("p", { class: "mcpd-quiet" }, NOTE_WHERE)));
     settings.replaceChildren(m("section", { class: "mcpd-part", "data-key": "settings" }, headEl, m("dl", { class: "mcpd-kv" }, ...rows)));
+    if (had) refocus(had);
   }
 
   // ---- the parts drawn from the row ------------------------------------------------------------------------------

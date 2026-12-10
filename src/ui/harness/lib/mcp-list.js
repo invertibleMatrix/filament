@@ -552,8 +552,9 @@ const btn = (/** @type {typeof h} */ m, /** @type {string} */ label, /** @type {
 /**
  * How a row's sign-in goes (the list's `signIn`): `client`, the client made on its site; `account`, the account it
  * signs in as; `sheet`, a sheet started it; `pick: false`, the place's pick left as it is; `folds`, the sheet that
- * started it says every refusal.
- * @typedef {{ client?: { clientId?: string, clientSecret?: string }, account?: string, sheet?: boolean, pick?: boolean, folds?: boolean }} SignInHow
+ * started it says every refusal; `tests`, while it says so, the sheet that started it tests the server itself once
+ * signed in, and the list's own test after the sign-in stands aside.
+ * @typedef {{ client?: { clientId?: string, clientSecret?: string }, account?: string, sheet?: boolean, pick?: boolean, folds?: boolean, tests?: () => boolean }} SignInHow
  */
 
 /**
@@ -693,8 +694,12 @@ export function createMcpList(o, io = {}) {
 
   // ---- signing in (HS-7) ------------------------------------------------------------------------------------------
 
-  /** The sign-ins this list looks after, by id: each is looked at until it ends. @type {Set<string>} */
-  const following = new Set();
+  /**
+   * The sign-ins this list looks after, by id: each is looked at until it ends, with the sheet that tests the server
+   * itself once it is done, where one does (`SignInHow`'s `tests`).
+   * @type {Map<string, { tests: (() => boolean) | null }>}
+   */
+  const following = new Map();
   /**
    * This page is on another machine than Filament, as the server said at a sign-in (the owner's remote Filament of
    * 11-06), with the name of the machine Filament runs on: each sign-in from here then takes the address pasted.
@@ -728,7 +733,7 @@ export function createMcpList(o, io = {}) {
       const pasted = elsewhere || !comesBackHere(st.url, here());
       if (!pasted) openPage(st.url);
       await refresh();
-      follow(st.id, row.name);
+      follow(st.id, row.name, how.tests);
       if (pasted) pasteSheet(row, st);
     } catch (e) {
       const body = /** @type {any} */ (e)?.body;
@@ -955,11 +960,15 @@ export function createMcpList(o, io = {}) {
   /**
    * Look at a sign-in until it ends, with no clock (HS-D87): a finished one tells its toast and tests the server, a
    * failed one says why, and one cancelled or replaced just ends the looking. It stops when the list leaves the page.
-   * @param {string} id @param {string} name
+   * Looked at already — its row drawn waiting before the sign-in that started it said so —, it takes the sheet that
+   * tests it.
+   * @param {string} id @param {string} name @param {(() => boolean) | null} [tests]
    */
-  function follow(id, name) {
-    if (following.has(id)) return;
-    following.add(id);
+  function follow(id, name, tests = null) {
+    const had = following.get(id);
+    if (had) return void (tests && (had.tests = tests));
+    const f = { tests };
+    following.set(id, f);
     const look = async () => {
       if (el.isConnected === false) return void following.delete(id);
       /** @type {any} */
@@ -981,7 +990,7 @@ export function createMcpList(o, io = {}) {
         const as = String(s.account || MAIN_ACCOUNT);
         const forOthers = !!row && String(row.account || MAIN_ACCOUNT) !== as;
         toast(`Signed in to ${name} on ${s.host}${s.account || forOthers ? ` as ${as}` : ""}; ${forOthers ? "the places that sign in as it have it from their next message" : reachWords(at())}`);
-        if (row?.spec && !forOthers) return void test(row);
+        if (row?.spec && !forOthers && !f.tests?.()) return void test(row);
         return;
       } else if (s.status === "failed") toast(`${name}'s sign-in did not finish: ${s.words}`, "err");
       await refresh();
@@ -1058,7 +1067,7 @@ export function createMcpList(o, io = {}) {
     (io.pick || openConnectorPick)({
       scope: place, at: placeAt, label: place === o.scope ? label() : "", ...(place === o.scope ? { place: placeName() } : {}),
       onToast: toast, onManual: () => openSheet(null), ...(o.imports ? { onImport: () => void openImport() } : {}), rows: () => data?.servers || [], refresh,
-      signIn: (row, client = {}) => signIn(row, { client, folds: true }), backAt: () => String(data?.signInBack || ""), open: openPage,
+      signIn: (row, client = {}, tests) => signIn(row, { client, folds: true, ...(tests ? { tests } : {}) }), backAt: () => String(data?.signInBack || ""), open: openPage,
       cancelSignIn: (row) => cancelSignIn(row), openAgain: (row) => openPage(String(row.signIn?.page || "")),
       paste: (row) => pasteSheet(row, { id: String(row.signIn?.id || ""), url: String(row.signIn?.page || ""), host: row.signIn?.host }),
       watch: (fn) => { watchers.add(fn); return () => void watchers.delete(fn); },
@@ -1747,6 +1756,9 @@ export function createMcpList(o, io = {}) {
 
   paint();
   void refresh().then(() => {
+    // Drawn over before its first read answered — another place shown, the page left —, it opens nothing over the page
+    // (the review of 12-10).
+    if (el.isConnected === false) return;
     // A plugin just installed here goes on to its setup (the Designer's of 10-26), as a row's Finish setup… does; Add
     // connector's For ▾ moved the page here: its catalogue again, for this place.
     if (o.finish) addConnector({ plugin: o.finish.plugin, pluginTitle: o.finish.title, pluginPlace: o.scope });

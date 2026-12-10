@@ -33,7 +33,8 @@ skills: the skill **filament-tools**. A project's connectors in its Space: **fil
 - **Import from other apps…** (Claude Desktop's, Cursor's and Codex's) and **Add connector** stand by the title.
 - **Add a connector** searches what the marketplaces on this computer list, those Claude Code installed first; with
   none, one press fetches Anthropic's. **Add** installs its plugin and turns it on for the place its head names
-  (**For ▾** picks another), then asks for a token (kept sealed, tested) or a sign-in on its site.
+  (**For ▾** picks another), then asks for a token (kept sealed, tested) or a sign-in on its site, tested in the
+  sheet once done.
 - **Not listed? Set one up by hand…** opens **Set up a connector by hand**: **Paste JSON…** fills it from a server's
   page, else a command and its arguments or an address and its headers; **More options** holds a folder, **Time
   limits** and how its tools load; **Test**; **Save**. Setting `plugins.mcp`: `{name, command, args, env}` or `{name,
