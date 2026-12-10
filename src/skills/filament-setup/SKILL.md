@@ -123,8 +123,9 @@ the table above.
 - The Filament plugin (IntelliJ IDEA, Rider, PyCharm, WebStorm and the rest, 2026.3 or newer) shows the Filament that
   runs on this computer: the IDE, the app and a browser share its chats and running turns. Nothing else is to install:
   it starts the installed Filament (the app, hidden), or installs Filament's server build and runs it behind the IDE,
-  updated as new releases come out; usage statistics stay off until the IDE's question is answered. Installing the app
-  later takes that Filament over with every chat, and the plugin removes its server build.
+  updated as new releases come out; usage statistics stay off until its question is answered (in the tool window as it
+  installs, else a notification). Installing the app later takes that Filament over with every chat, and the plugin
+  removes its server build.
 - The **Filament** tool window (right) is a narrow Filament on the IDE window's folder: its chats only, a new chat in
   that folder (a worktree's too, in its project's Space and memory). **Open Full View** (its title bar, or Tools ›
   Open Filament in Editor) opens the whole Filament in an editor tab on the same chat. Its icon wears a badge while
@@ -133,8 +134,9 @@ the table above.
   **Allow <IDE>?** at the sidebar's foot with three numbers (a notification says so; the IDE's **Open the Filament
   app** opens it), and the IDE shows which to press. The right number lets the IDE answer asks, Allow calls and change
   modes for you, as the app's window does — never pair devices, grant other machines or read keys; a wrong one turns
-  the ask away, as it may be another program asking in the IDE's name. **Not now** leaves it as it was; **Type a code instead** in the IDE takes a code from the app's Settings › Remote access. An IDE used
-  before the app was installed asks so as the app takes its Filament over.
+  the ask away, as it may be another program asking in the IDE's name. **Not now** leaves it as it was; **Type a code
+  instead** in the IDE takes a code from the app's Settings › Remote access. An IDE used before the app was installed
+  asks so as the app takes its Filament over.
 - The IDE does what it does better: a file opens in its editor, Changes' diff in its diff viewer, a terminal in its
   Terminal; its unsaved files are saved as Filament's page takes the focus (where its own setting saves on switching
   apps), and its project is read again as a turn changes files. The page wears the IDE's theme and fonts.

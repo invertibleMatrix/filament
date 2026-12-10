@@ -2492,8 +2492,9 @@ starts the installed one (the desktop app, hidden, or else the server build), an
 the server build with the `install.ps1` / `install.sh` it carries (each checks its download by the release's SHA-512; no
 administrator, the PATH left as it is) and starts it, the panel and the IDE's background tasks saying each step. That
 server build is the plugin's own (`FILAMENT_SUPERVISOR=plugin`): started again whenever it ends while the IDE is open,
-updated as a newer release comes out (`filament update`, then a restart once no turn runs), and asked for no usage
-statistics until you answer the IDE's question (a fresh data folder starts with them off). Install the desktop app later
+updated as a newer release comes out (`filament update`, then a restart once no turn runs), and sends no usage
+statistics until you answer the question the panel asks as it installs, or the IDE's notice where nothing was answered
+there (a fresh data folder starts with them off). Install the desktop app later
 and it takes that Filament over, same chats and all (`desktop/lib/takeover.js`); the plugin then removes the server
 build it installed. A Filament older than the plugin needs (`FilamentSetup.NEEDS`) is never shown half-working: the
 plugin's own is updated, and the app's panel says to update the app. Build it
