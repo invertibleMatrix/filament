@@ -29,10 +29,10 @@ const WARN_PERCENT = 80;
 
 /**
  * An upstream's account as kept, and when the agent last said anything of it; `everyModel`, as its last reading that
- * knew said it (AccountReport).
+ * knew said it, and `plan`, the plan's name as a report of its usage gave it, which names no login (AccountReport).
  * @typedef {{ identity: Identity | null, identityAt: number | null, identitySource: string | null,
  *   windows: KeptWindow[], extra: ExtraUsage | null, credits: Credits | null, resetCredits: ResetCredits | null,
- *   reached: string | null, noWindows: string | null, at: number, everyModel?: boolean }} KeptAccount
+ *   reached: string | null, noWindows: string | null, at: number, everyModel?: boolean, plan?: string | null }} KeptAccount
  */
 
 /**
@@ -85,6 +85,17 @@ const extraCovers = (x, spent) =>
 const blank = (at) => ({ identity: null, identityAt: null, identitySource: null, windows: [], extra: null, credits: null, resetCredits: null, reached: null, noWindows: null, at });
 
 /**
+ * What was kept of a login's plan, let go of as the login goes: its windows and whether they bound every model, its
+ * extra usage, credits and reset credits, why it stopped, why it had no windows, and the plan a usage report named.
+ * @param {KeptAccount} a
+ */
+const letGoOfPlan = (a) => {
+  Object.assign(a, { windows: [], extra: null, credits: null, resetCredits: null, reached: null, noWindows: null });
+  delete a.everyModel;
+  delete a.plan;
+};
+
+/**
  * `file`, where the accounts are kept, is written through `write` (core/ports.js WholeFileWrite), off the server's
  * thread; one is not kept without the other.
  * @param {{ file?: string | null, write?: import("../core/ports.js").WholeFileWrite | null, log?: (level: string, msg: string) => void, now?: () => number }} [o]
@@ -123,10 +134,12 @@ export function createAgentAccounts({ file = null, write = null, log = () => {},
   };
 
   /**
-   * What an agent said of its account, folded into what is kept. Another identity than the one kept takes the
-   * windows, the extra usage and the credits with it: they were the other account's. A whole reading that names no
-   * window (an account its agent reports no plan for) takes the kept windows with it, and whether they bound every
-   * model. A report that changes nothing is not written.
+   * What an agent said of its account, folded into what is kept. Another identity than the one kept takes what was
+   * kept of the plan with it (`letGoOfPlan`): it was the other account's (a report that names its own why there are no
+   * windows keeps it). A whole reading that names no window (an
+   * account its agent reports no plan for) takes the kept windows with it, whether they bound every model, and the
+   * extra usage kept (what it names of its own stands). A plan's name a usage report gives is kept for whoever is
+   * signed in (`plan`). A report that changes nothing is not written.
    * @param {string} upstreamId @param {AccountReport} r
    */
   const report = (upstreamId, r) => {
@@ -134,10 +147,7 @@ export function createAgentAccounts({ file = null, write = null, log = () => {},
     const was = byUpstream.get(upstreamId);
     const a = was ? structuredClone(was) : blank(t);
     if (r.identity) {
-      if (a.identity && !sameIdentity(a.identity, r.identity)) {
-        Object.assign(a, { windows: [], extra: null, credits: null, resetCredits: null, reached: null });
-        delete a.everyModel;
-      }
+      if (a.identity && !sameIdentity(a.identity, r.identity)) letGoOfPlan(a);
       a.identity = r.identity;
       a.identityAt = t;
       a.identitySource = r.source;
@@ -145,6 +155,7 @@ export function createAgentAccounts({ file = null, write = null, log = () => {},
     if (r.noWindows !== undefined) a.noWindows = r.noWindows;
     if (r.whole && !r.windows?.length) {
       a.windows = [];
+      a.extra = null;
       delete a.everyModel;
     } else if (r.windows?.length) {
       const heard = new Set(r.windows.map((w) => w.id));
@@ -166,6 +177,7 @@ export function createAgentAccounts({ file = null, write = null, log = () => {},
     if (r.resetCredits) a.resetCredits = r.resetCredits;
     if (r.reached !== undefined) a.reached = r.reached;
     if (r.everyModel !== undefined) a.everyModel = r.everyModel;
+    if (r.plan !== undefined) a.plan = r.plan;
     a.at = t;
     // A report that repeats what is kept (Codex's come beside every token tick) only says it still holds: the ages move
     // on here, and nothing is written or told.
@@ -193,8 +205,7 @@ export function createAgentAccounts({ file = null, write = null, log = () => {},
    * Nothing is known of who is signed in: an account kept as signed out, on a word nothing can confirm, is let go of —
    * neither nobody nor someone, until its agent, its CLI or a turn says. Anything else kept stays — save where whoever
    * is kept goes (`whoever`: a key kept in the place of theirs, which nothing has tried): someone signed in, by name or
-   * not, is let go of too, and their plan's windows, extra usage and credits with them, as another identity's report
-   * takes them.
+   * not, is let go of too, and what was kept of their plan with them (`report`'s, where another identity's takes it).
    * @param {string} upstreamId @param {{ whoever?: boolean }} [o]
    */
   const unknown = (upstreamId, { whoever = false } = {}) => {
@@ -202,8 +213,10 @@ export function createAgentAccounts({ file = null, write = null, log = () => {},
     const someone = !!was && (was.identity ? was.identity.kind !== "none" : !!was.identitySource);
     if (was?.identity?.kind !== "none" && !(whoever && someone)) return;
     const t = now();
-    const theirs = someone ? { windows: [], extra: null, credits: null, resetCredits: null, reached: null } : {};
-    byUpstream.set(upstreamId, { .../** @type {KeptAccount} */ (was), ...theirs, identity: null, identityAt: t, identitySource: null, at: t });
+    /** @type {KeptAccount} */
+    const a = { .../** @type {KeptAccount} */ (was), identity: null, identityAt: t, identitySource: null, at: t };
+    if (someone) letGoOfPlan(a);
+    byUpstream.set(upstreamId, a);
     changed(upstreamId);
   };
 
@@ -245,7 +258,8 @@ export function createAgentAccounts({ file = null, write = null, log = () => {},
     // A window spent past which extra usage pays still reads spent; the account has room.
     const covers = spent.length > 0 && extraCovers(a.extra, spent);
     return {
-      identity: a.identity,
+      // The plan a usage report named is whoever is signed in's, where their identity names none.
+      identity: a.identity && a.identity.kind !== "none" && !a.identity.plan && a.plan ? { ...a.identity, plan: a.plan } : a.identity,
       signedOut: a.identity?.kind === "none",
       identityAt: a.identityAt,
       identitySource: a.identitySource,

@@ -54,6 +54,8 @@ describe("an agent's profile (AC0-1)", () => {
       refusalCancels: false,
       toolHooks: false,
       askPlugin: false,
+      // Claude's adapter's model reads its tools by their calls' own names (bcc91d53e: Grok Build 2.0's differ).
+      toolNames: null,
       cancelKeepsWork: false,
       cachedInInput: false,
       promptQueueing: true,

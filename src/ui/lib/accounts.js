@@ -401,17 +401,21 @@ export const checkWords = (r) =>
         ? "Ask Claude who it runs as, how much of its plan is used and its models now"
         : r.agent === "antigravity-acp"
           ? "Ask Antigravity how much of its plan is left now: it reports it for this computer's main Google sign-in"
-          : "Ask the agent who it runs as, and for its models, now — it starts if it isn't running; its plan's windows come with its turns";
+          : r.agent === "grok-build"
+            ? "Ask Grok Build who is signed in and how much of its plan is used now: its own report says it"
+            : "Ask the agent who it runs as, and for its models, now — it starts if it isn't running; its plan's windows come with its turns";
 
 /**
  * Why no window shows yet: Codex is asked; Antigravity reports its own after its turns, for this computer's main Google
- * sign-in alone — an account with a folder of its own gets none; any other agent reports them as it works.
+ * sign-in alone — an account with a folder of its own gets none; Grok Build reports its own after its turns too, each
+ * account's for its own sign-in; any other agent reports them as it works.
  * @param {AgentRow} r
  */
 export const notYetWords = (r) =>
   r.type === "codex" ? "Codex hasn't reported its plan's windows yet: Check now asks it."
   : r.agent === "antigravity-acp" && r.home ? "Antigravity reports its plan's quota only for this computer's main Google sign-in, so an account added beside it shows none."
   : r.agent === "antigravity-acp" ? "Antigravity reports its plan's quota after its turns: Check now reads it."
+  : r.agent === "grok-build" ? "Grok Build reports its plan's usage after its turns: Check now reads it."
   : "The agent reports its plan's windows as it works: they show after its next turn.";
 
 /**

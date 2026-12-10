@@ -58,6 +58,7 @@ import { createCodingAgents } from "./app/coding-agents.js";
 import { createRegistry } from "./adapters/agents/registry.js";
 import { createAgyFeed, withAgyFeed } from "./adapters/agents/agy-feed.js";
 import { createAgyUsage } from "./adapters/agents/agy-usage.js";
+import { createGrokUsage } from "./adapters/agents/grok-usage.js";
 import { createInstalls } from "./adapters/agents/installs.js";
 import { checkProgram } from "./adapters/agents/vet/check.js";
 import { ownTested } from "./adapters/agents/tested.js";
@@ -1276,6 +1277,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   bridge.agyUsage = agyUsage;
   void agyUsage.retain(config.get().upstreams || []);
   config.onChange((c) => void agyUsage.retain(c.upstreams || []));
+  // Grok Build's report of its plan's usage runs grok as its command is, in the same folder of Filament's (grok-usage.js).
+  bridge.grokUsage = createGrokUsage({ dir: join(agentsDir, "usage") });
   const codingAgents = createCodingAgents({
     config,
     destinationFor,

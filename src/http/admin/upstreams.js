@@ -407,9 +407,10 @@ export function upstreamRoutes(a) {
       },
     ],
     // *Check now*: the agent asked afresh (Codex its account and plan, Cursor its key's owner, Claude's throwaway agent who
-    // it runs as and its plan's usage; one that keeps who it runs as to itself, its CLI's or its files' word on its
-    // sign-in), then the account as it now stands, and what the check came to (`checked`: its plan read, as it was, or
-    // why not — null where the agent says nothing of it).
+    // it runs as and its plan's usage, Antigravity's and Grok Build's own report of their plan; one that keeps who it runs
+    // as to itself, its CLI's or its files' word on its sign-in, read first, whether or not its agent can be asked:
+    // logins.check), then the account as it now stands, and what the check came to (`checked`: its plan read, as it was,
+    // or why not — null where the agent says nothing of it).
     [
       "POST",
       "/agent-accounts/:id/check",
@@ -418,18 +419,8 @@ export function upstreamRoutes(a) {
         if (!u) return sendJson(r.res, 404, { error: "no such coding agent" });
         // Nothing reaches Cursor through its SDK while its switch is off (the bug hunt of 5d57bbe8a).
         if (cursorSdkHeld(config.get(), u)) return sendJson(r.res, 400, { error: `${CURSOR_SDK_OFF}.` });
-        /** @type {import("../../core/ports.js").AccountCheck | void} */
-        let checked = undefined;
-        /** @type {any} */
-        let failed = null;
-        try {
-          checked = await destinationFor(u).agent.checkAccount(u);
-        } catch (/** @type {any} */ e) {
-          failed = e;
-        }
-        // Its CLI's or its files' word, whether or not its agent could be asked.
-        await logins.check(u);
-        if (failed) return sendJson(r.res, 502, { error: failed.message, agent: await agentRow(u) });
+        const { checked, unasked } = await logins.check(u);
+        if (unasked) return sendJson(r.res, 502, { error: unasked.message, agent: await agentRow(u) });
         return sendJson(r.res, 200, { agent: await agentRow(u), checked: checked || null });
       },
     ],

@@ -1367,6 +1367,21 @@ folder, Filament's data folder. It reads a folder's instruction files only once 
 itself, so Filament gives them to it. Its model and its effort are options of its session, and it reports exact token
 counts. It updates itself.
 
+Grok Build / Cursor's plan shows as other agents' plan windows do (the Account chip, Settings → Coding agents, Library →
+Accounts & limits, Home → Health): its weekly window (a monthly one on a plan that has it), how much of it is used and
+when it resets, its pay-as-you-go spend — on with its cap, on without one, or off — as the plan's extra usage, and the
+plan's name (Plus…) on whoever `grok whoami` says is signed in. Grok Build tells Filament none of it over ACP, so
+Filament runs its own report, `grok usage --json`, which Grok Build 2.0 and later have: a 1.x card says so, and
+**Update** on it brings one that has. Filament runs grok unchanged, with the account's variables, so an account added
+beside the first (its own `GROK_HOME`) shows its own sign-in's plan. Grok's docs say the report reads the plan from
+Grok's background service: each run starts its own and stops it as it ends, so nothing stays running for it (with your
+own `[cli] use_leader` on, it is asked of your shared leader, as your own `grok usage` is). The plan is read again at a
+turn's end and while a long one runs, about every ten minutes, and at once with **Check now**. A spent window with
+pay-as-you-go on reads as extra usage covering it; with pay-as-you-go off or at its cap the account reads spent. Where
+nobody is signed in, your team manages the limits, or Grok Build runs on an xAI API key or a model endpoint of your own
+(none of which has a plan's limits), its card says so in the place of the windows and the spend it showed before. A
+report that leaves its window or its spend out (a read of Grok's own that failed) keeps what was shown of it.
+
 Antigravity is Google's coding agent here: Google retired Gemini CLI for it in June 2026. Filament installs Google's
 agy CLI from the release feed Google's own updater reads, checks its SHA-512, and finds a newer release on Refresh
 (and when Settings → Coding agents opens, once an hour); ACP's registry lists Google's older ACP server, which follows

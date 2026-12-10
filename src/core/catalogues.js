@@ -73,9 +73,10 @@
  * @property {string} [promptSteersFrom]  the version from which a prompt sent while its turn runs takes the turn over
  *   (`promptSteers`): its running prompt is answered at once and the work goes on under the new one, which it answers
  *   once done, as read live on agy 1.5.14
- * @property {string} [usageCommandFrom]  the version from which its program reports its plan's quota itself, run as
- *   `<program> usage --json` (`usageCommand`, adapters/agents/agy-usage.js), as read live on agy 1.5.22: 1.5.15 has no
- *   such command
+ * @property {{ from: string, reads: "agy" | "grok" }} [usageCommand]  the version from which its program reports its
+ *   plan's usage itself, run as `<program> usage --json`, and whose report it is, read by its own reader (`reads`):
+ *   agy's from 1.5.22, as read live (1.5.15 has no such command: adapters/agents/agy-usage.js); grok's from 2.0, as read
+ *   live on 2.0.15 (adapters/agents/grok-usage.js)
  * @property {string} [refusalEndsTurnFrom]  the version from which a call refused at its ask ends its turn there, its
  *   model handed nothing of it until its next prompt, and then in its own words as the user's denial, whatever the
  *   answer carried (`refusalEndsTurn`): as probed offline on agy 1.5.15 (scripts/parity-probe.mjs `refusalOutcome`),
@@ -313,6 +314,9 @@ export const KNOWN_AGENTS = [
     cancelKeepsWorkFrom: "2.0.0",
     // A Cursor account signs in from 2.0 alone: a 1.x, from xAI's older installer, is told to update.
     minVersion: { version: "2.0.0", why: "Cursor accounts sign in from Grok Build 2.0, its unified build" },
+    // Its plan's window and pay-as-you-go spend, which it says nothing of over ACP: `grok usage --json` from 2.0 (read
+    // live on 2.0.15, signed in with a Cursor account).
+    usageCommand: { from: "2.0.0", reads: "grok" },
     // Read offline on 1.0.96 (the request its model was sent): care with actions; of the environment its folder, date and
     // system, not its model or git.
     ownContext: { care: true, environment: false },
@@ -477,7 +481,7 @@ export const KNOWN_AGENTS = [
     // its total says so: updates.js `readUsage`).
     cachedInInput: true,
     promptSteersFrom: "1.5.0",
-    usageCommandFrom: "1.5.22",
+    usageCommand: { from: "1.5.22", reads: "agy" },
     refusalEndsTurnFrom: "1.5.15",
     toolHooksFrom: "1.5.15",
     // Probed on 1.5.22 (agySessions, offline): two sessions of one process run each other's hooks and are told each
@@ -1002,7 +1006,8 @@ function folderVars(u) {
  * uncompacted at its session's word (`idleOffFrom`), whether the input it reports holds what it read from its
  * cache (`cachedInInput`), and the version from which a prompt sent while its turn runs takes the turn over
  * (`promptSteersFrom`, the program it runs now's: never the one it ran until an update), and the version from which
- * its program reports its plan's quota itself (`usageCommandFrom`, the same program's), and the agent whose
+ * its program reports its plan's usage itself and whose report it is (`usageCommandFrom`, `usageReads`: the same
+ * program's), and the agent whose
  * probed tool limits hold for it (`toolLimitsOf`, its catalogue id: core/tool-limits.js reads them by its program's
  * version), and the version from which a refusal at its ask ends its turn (`refusalEndsTurnFrom`, the same
  * program's), and whether such a refusal ends it as ACP's `cancelled` (`refusalCancelsTurn`, the same program's), and
@@ -1013,7 +1018,7 @@ function folderVars(u) {
  * an agent over ACP that the catalogue knows, by its command; of a registry agent probed (`PROBED_AGENTS`), by its
  * program's name, its tool limits alone.
  * @param {{ type?: string, acp?: { command?: string } } | null | undefined} u
- * @returns {{ cancelKeepsWork: boolean, cancelKeepsWorkFrom: string | null, sessionHoldsLine: boolean, thinkingDisplayFrom: string | null, ownQuietFrom: string | null, idleOffFrom: string | null, cachedInInput: boolean, promptSteersFrom: string | null, usageCommandFrom: string | null, toolLimitsOf: string | null, refusalEndsTurnFrom: string | null, refusalCancelsTurn: boolean, toolHooksFrom: string | null, askPlugin: boolean, sessionsShareProcess: boolean, modelToolNames: { from: string, names: Record<string, string> } | null }}
+ * @returns {{ cancelKeepsWork: boolean, cancelKeepsWorkFrom: string | null, sessionHoldsLine: boolean, thinkingDisplayFrom: string | null, ownQuietFrom: string | null, idleOffFrom: string | null, cachedInInput: boolean, promptSteersFrom: string | null, usageCommandFrom: string | null, usageReads: "agy" | "grok" | null, toolLimitsOf: string | null, refusalEndsTurnFrom: string | null, refusalCancelsTurn: boolean, toolHooksFrom: string | null, askPlugin: boolean, sessionsShareProcess: boolean, modelToolNames: { from: string, names: Record<string, string> } | null }}
  */
 export function confirmedOf(u) {
   const acp = (u?.type || "acp") === "acp";
@@ -1030,7 +1035,8 @@ export function confirmedOf(u) {
     idleOffFrom: known?.idleOffFrom || null,
     cachedInInput: known?.cachedInInput === true,
     promptSteersFrom: (now && now.promptSteersFrom) || null,
-    usageCommandFrom: (now && now.usageCommandFrom) || null,
+    usageCommandFrom: (now && now.usageCommand?.from) || null,
+    usageReads: (now && now.usageCommand?.reads) || null,
     // Only the program its probes ran: a former program's versions are another program's numbers.
     toolLimitsOf: (now || probed)?.id || null,
     refusalEndsTurnFrom: (now && now.refusalEndsTurnFrom) || null,

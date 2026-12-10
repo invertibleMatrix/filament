@@ -185,16 +185,36 @@ const USAGE_SAID = Object.freeze({
     /** @param {string} from */
     older: (from) => `Antigravity ${from} or later reports its plan's quota: Update on its card brings it.`,
   }),
+  grok: Object.freeze({
+    same: "Checked just now: Grok Build's plan is as it was.",
+    empty: "Grok Build named no usage for its plan just now. It's asked again at a turn's end.",
+    /** @param {string} why */
+    failed: (why) => `Couldn't read Grok Build's plan's usage: ${why}.`,
+    none: "Grok Build's own report found nobody signed in to read a plan's usage for.",
+    /** @param {string} from */
+    older: (from) => `Grok Build ${from} or later reports its plan's usage: Update on its card brings it.`,
+    /** An account grok's report has no plan's usage for, by its status (core/agent-limits.js `grokUsage`). */
+    noPlan: /** @type {Readonly<Record<import("../../../core/agent-limits.js").GrokNoPlan, string>>} */ (Object.freeze({
+      managedByTeam: "Grok Build says your team manages its usage limits: it reports no plan's usage for this account.",
+      apiKey: "Grok Build runs on an xAI API key here, which has no plan's limits: it is billed by the token.",
+      modelEndpoint: "Grok Build runs on a model endpoint of your own here, which has no plan's limits.",
+      selfMetered: "Grok Build's deployment meters its own turns: it reports no plan's usage.",
+      noBillingData: "Grok Build has no billing data for this account yet.",
+    })),
+  }),
 });
 /** Where the word on an Antigravity account came from: agy's own report of its plan's quota. */
 const AGY_USAGE = "agy usage";
+/** Where the word on a Grok Build account's plan came from: grok's own report of its usage. */
+const GROK_USAGE = "grok usage";
 /**
  * What a reading of a plan came to (`#askUsage`): whether there was a plan to read, its windows and extra usage and
  * where they came from, whether they are its whole set (`whole`) and bound every model the agent runs between them
- * (`everyModel`, Antigravity's families), and a word for Check now where nothing was read — one that stands as a
- * reading does (`standing`: nothing changes it before the sign-in does, or agy's version).
+ * (`everyModel`, Antigravity's families), the plan's name where the report names it and no login (`name`, Grok
+ * Build's), and a word for Check now where nothing was read — one that stands as a reading does (`standing`: nothing
+ * changes it before the sign-in does, or the program's version).
  * @typedef {{ plan: boolean, windows?: import("../../../core/agent-limits.js").PlanWindow[], extra?: any, source?: string,
- *   said?: string | null, standing?: boolean, whole?: boolean, everyModel?: boolean }} PlanRead
+ *   said?: string | null, standing?: boolean, whole?: boolean, everyModel?: boolean, name?: string | null }} PlanRead
  */
 /**
  * A check that had nothing to read or say: the agent's own word on who it runs as says it all.
@@ -791,6 +811,12 @@ export class AcpBridge extends TurnBridge {
      * @type {import("../agy-usage.js").AgyUsageReader | null}
      */
     this.agyUsage = null;
+    /**
+     * Grok Build's report of its plan's usage (grok-usage.js), which runs grok's `usage --json` (`#grokUsage`); the
+     * server makes it. Without it, no plan of Grok Build's is read.
+     * @type {import("../grok-usage.js").GrokUsageReader | null}
+     */
+    this.grokUsage = null;
     this.keyModelsMs = KEY_MODELS_MS; // the longest Anthropic's Models API is waited on for what an account's key can use
     this.commandsWaitMs = COMMANDS_WAIT_MS; // the longest a session opened just now is waited on for its commands
     this.processesWaitMs = LIST_WAIT_MS; // the longest a stopped turn waits on each read of the system's process table (`left-running.js`)
@@ -1420,13 +1446,15 @@ export class AcpBridge extends TurnBridge {
   }
   // Windows of the plan and its extra usage, as the agent said them: kept with its account, and handed to the server's
   // store. Each of Claude's channels says its own part of the extra usage, so what one says joins what the other said.
-  // `whole`: the windows are the plan's whole set (agy's report for Antigravity), and one no longer named is gone;
-  // `everyModel`: they bound every model the agent runs between them (`PlanRead`), said only where a reading knows.
+  // This reading read the plan, so why an earlier one had none (`noWindows`) no longer stands;
+  // `whole`: the windows are the plan's whole set (agy's and grok's reports), and one no longer named is gone;
+  // `everyModel`: they bound every model the agent runs between them (`PlanRead`), said only where a reading knows;
+  // `plan`: the plan's name where the reading named it and no login (Grok Build's), said only where it was read.
   /**
    * @param {any} upstream @param {import("../../../core/agent-limits.js").PlanWindow[]} windows @param {any} extra
-   * @param {string} source @param {{ whole?: boolean, everyModel?: boolean }} [o]
+   * @param {string} source @param {{ whole?: boolean, everyModel?: boolean, plan?: string | null }} [o]
    */
-  #heardWindows(upstream, windows, extra, source, { whole = false, everyModel = undefined } = {}) {
+  #heardWindows(upstream, windows, extra, source, { whole = false, everyModel = undefined, plan = undefined } = {}) {
     if (!windows.length && !extra) return;
     const a = this.accounts.get(upstream.id) || { identity: null, windows: [], extra: null, at: 0 };
     const ids = new Set(windows.map((w) => w.id));
@@ -1434,7 +1462,7 @@ export class AcpBridge extends TurnBridge {
     if (extra) a.extra = { ...a.extra, ...extra };
     a.at = Date.now();
     this.accounts.set(upstream.id, a);
-    this.heardAccount(upstream.id, { source, windows, extra, ...(whole ? { whole: true } : {}), ...(everyModel !== undefined ? { everyModel } : {}) });
+    this.heardAccount(upstream.id, { source, windows, extra, noWindows: null, ...(whole ? { whole: true } : {}), ...(everyModel !== undefined ? { everyModel } : {}), ...(plan !== undefined ? { plan } : {}) });
   }
   /** upstream id -> the `/usage` ask under way (`#askUsage`), and its stop: its upstream let go of (`letGo`) */
   #usageAsks = new Map();
@@ -1447,14 +1475,15 @@ export class AcpBridge extends TurnBridge {
   #usageAt = new Map();
   /** upstream id -> when its plan's usage was last asked for, read or not */
   #usageTried = new Map();
-  /** The throwaway agents a `/usage` ask runs now, and agy's reports (`#agyUsage`): the bridge's shutdown ends them. */
+  /** The throwaway agents a `/usage` ask runs now, and agy's and grok's reports (`#programUsage`): the bridge's shutdown ends them. */
   #usageProcs = new Set();
   /**
    * The account and its plan's usage (HarnessV3-ACP AC3-6), by its reader (`#usageReader`). Claude's, read by a
    * throwaway agent in the account's folder (`#claudeUsage`), as the model list is: who it runs as, which it says as it
    * starts, and on a plan's login the plan's windows and extra usage as Claude Code's `/usage` says them — the
    * rate-limit info says a window's share only as the window nears its end, and `/usage` reads claude.ai's own figures
-   * at any level. Antigravity's, from agy's own report of its plan's quota (`#agyUsage`): agy says neither over ACP.
+   * at any level. Antigravity's, from agy's own report of its plan's quota (`#agyUsage`), and Grok Build's, from grok's
+   * own report of its plan's usage (`#grokUsage`): neither says it over ACP.
    * One ask at a time per upstream. What it came to, for Check now to say: the plan read — as it
    * was, or moved, which its meters show — an answer without it, why there was none to read, or an ask that failed (a
    * debug line too); nothing to say where the login has no plan.
@@ -1467,8 +1496,8 @@ export class AcpBridge extends TurnBridge {
     if (asking) return asking.ask;
     this.#usageTried.set(id, Date.now());
     const was = usageKey(this.accounts.get(id));
-    const agy = this.#usageReader(upstream) === "agy";
-    const said = agy ? USAGE_SAID.agy : USAGE_SAID.claude;
+    const reader = this.#usageReader(upstream);
+    const said = reader === "agy" || reader === "grok" ? USAGE_SAID[reader] : USAGE_SAID.claude;
     /**
      * An ask its upstream let go of meanwhile (`letGo`: a sign-in, a sign-out) asked in the old login: it ends then, its
      * throwaway agent heard no more, and says nothing — to whoever joined it too — nor lets go of the one after it.
@@ -1476,8 +1505,8 @@ export class AcpBridge extends TurnBridge {
     const stop = new AbortController();
     const goneBy = () => stop.signal.aborted;
     /** @type {Promise<import("../../../core/ports.js").AccountCheck>} */
-    const ask = (agy ? this.#agyUsage(upstream, stop.signal) : this.#claudeUsage(upstream, stop.signal))
-      .then(({ plan, windows = [], extra = null, source = "", said: word = null, standing = false, whole = false, everyModel = undefined }) => {
+    const ask = (reader === "agy" ? this.#agyUsage(upstream, stop.signal) : reader === "grok" ? this.#grokUsage(upstream, stop.signal) : this.#claudeUsage(upstream, stop.signal))
+      .then(({ plan, windows = [], extra = null, source = "", said: word = null, standing = false, whole = false, everyModel = undefined, name = undefined }) => {
         if (goneBy()) return NOTHING_ASKED;
         if (!plan) {
           if (standing) this.#usageAt.set(id, Date.now());
@@ -1485,7 +1514,7 @@ export class AcpBridge extends TurnBridge {
         }
         if (!windows.length && !extra) return { read: false, said: said.empty };
         this.#usageAt.set(id, Date.now());
-        this.#heardWindows(upstream, windows, extra, source, { whole, everyModel });
+        this.#heardWindows(upstream, windows, extra, source, { whole, everyModel, plan: name });
         return { read: true, said: usageKey(this.accounts.get(id)) === was ? said.same : null };
       })
       .catch((e) => {
@@ -1529,8 +1558,66 @@ export class AcpBridge extends TurnBridge {
       return { plan: false, said: none, standing: true };
     }
     const acp = upstream.acp || {};
+    const read = await this.#programUsage(signal, (stopped) => /** @type {import("../agy-usage.js").AgyUsageReader} */ (this.agyUsage).read({ upstream: upstream.id, command: String(acp.command || "agy"), env: agentLaunchEnv(upstream), envRemove: acp.envRemove, waitMs: this.usageWaitMs, signal: stopped }));
+    if (!read) return { plan: false };
+    if (!read.signedIn) {
+      this.#noPlan(upstream, said.none);
+      return { plan: false, said: said.none, standing: true };
+    }
+    this.#heardWho(upstream, agyIdentity({ tier: this.#tiers.get(upstream.id) }), AGY_USAGE, null);
+    // A report that names no window — no group, or each bucket switched off — is the whole set all the same: the
+    // windows kept go with it, and whether they bound every model.
+    if (!read.windows.length) {
+      this.#noPlan(upstream, said.empty);
+      return { plan: false, said: said.empty };
+    }
+    return { plan: true, windows: read.windows, extra: null, source: AGY_USAGE, whole: true, everyModel: agyEveryModel(read.windows) };
+  }
+  /**
+   * Grok Build's plan as grok's own report says it (`grok usage --json`, adapters/agents/grok-usage.js), run as its
+   * command is, with the account's launch environment — so an account with a folder of its own (GROK_HOME) reports its
+   * own sign-in: the plan's window, its whole set, its pay-as-you-go spend as extra usage, and the plan's name, which
+   * names no login (who is signed in is its `whoami`'s word, app/agent-logins.js). A grok older than its report gets no
+   * reading; nor is there one where the report found nobody signed in, or an account it has no plan's usage for (a team's,
+   * an xAI API key's, a model endpoint's). Each is said, on its card too, in the place of the windows kept before
+   * (`#noPlan`), and stands as a reading does. The bridge's shutdown ends a report under way.
+   * @param {any} upstream @param {AbortSignal} signal @returns {Promise<PlanRead>}
+   */
+  async #grokUsage(upstream, signal) {
+    const said = USAGE_SAID.grok;
+    const own = this.#usageCommandOf(upstream);
+    if (!own || !this.grokUsage) return { plan: false };
+    if (!own.runs) {
+      const older = said.older(own.from);
+      this.#noPlan(upstream, older, GROK_USAGE, { plan: null });
+      return { plan: false, said: older, standing: true };
+    }
+    const acp = upstream.acp || {};
+    const read = await this.#programUsage(signal, (stopped) => /** @type {import("../grok-usage.js").GrokUsageReader} */ (this.grokUsage).read({ command: String(acp.command || "grok"), env: agentLaunchEnv(upstream), envRemove: acp.envRemove, waitMs: this.usageWaitMs, signal: stopped }));
+    if (!read) return { plan: false };
+    if (!read.signedIn || "none" in read) {
+      const why = read.signedIn ? said.noPlan[read.none] : said.none;
+      this.#noPlan(upstream, why, GROK_USAGE, { plan: null });
+      return { plan: false, said: why, standing: true };
+    }
+    // A report that names neither its window nor its spend (a read of its own that failed) is asked again as one that
+    // read nothing is: the windows kept go with it. One that names one of them alone did not read the other: what is
+    // kept of that one stays.
+    if (!read.windows.length && !read.extra) {
+      this.#noPlan(upstream, said.empty, GROK_USAGE, { plan: read.plan });
+      return { plan: false, said: said.empty };
+    }
+    return { plan: true, windows: read.windows, extra: read.extra, source: GROK_USAGE, whole: read.windows.length > 0, name: read.plan };
+  }
+  /**
+   * A program's own report of its plan read (`start`, handed the stop it is to end at): held among what the bridge's
+   * shutdown ends while it runs. → what it read, or null where the ask was stopped (`signal`) meanwhile.
+   * @template T @param {AbortSignal} signal @param {(stopped: AbortSignal) => Promise<T>} start
+   * @returns {Promise<T | null>}
+   */
+  async #programUsage(signal, start) {
     const stop = new AbortController();
-    const reading = this.agyUsage.read({ upstream: upstream.id, command: String(acp.command || "agy"), env: agentLaunchEnv(upstream), envRemove: acp.envRemove, waitMs: this.usageWaitMs, signal: AbortSignal.any([signal, stop.signal]) });
+    const reading = start(AbortSignal.any([signal, stop.signal]));
     const report = {
       kill: () => {
         stop.abort();
@@ -1540,42 +1627,33 @@ export class AcpBridge extends TurnBridge {
     this.#usageProcs.add(report);
     try {
       const read = await reading;
-      if (signal.aborted) return { plan: false };
-      if (!read.signedIn) {
-        this.#noPlan(upstream, said.none);
-        return { plan: false, said: said.none, standing: true };
-      }
-      this.#heardWho(upstream, agyIdentity({ tier: this.#tiers.get(upstream.id) }), AGY_USAGE, null);
-      // A report that names no window — no group, or each bucket switched off — is the whole set all the same: the
-      // windows kept go with it, and whether they bound every model.
-      if (!read.windows.length) {
-        this.#noPlan(upstream, said.empty);
-        return { plan: false, said: said.empty };
-      }
-      return { plan: true, windows: read.windows, extra: null, source: AGY_USAGE, whole: true, everyModel: agyEveryModel(read.windows) };
+      return signal.aborted ? null : read;
     } finally {
       this.#usageProcs.delete(report);
     }
   }
   /**
-   * Antigravity's account with no plan's quota to read, and why: the windows kept for it go — a whole reading that
-   * names none —, and its card says why in their place.
-   * @param {any} upstream @param {string} why
+   * An account with no plan's usage to read from its program's own report (Antigravity's, Grok Build's), and why: the
+   * windows and the extra usage kept for it go — a whole reading that names none —, and its card says why in their
+   * place. `more`: what else the report said (the plan's name, or that it named none).
+   * @param {any} upstream @param {string} why @param {string} [source] @param {{ plan?: string | null }} [more]
    */
-  #noPlan(upstream, why) {
+  #noPlan(upstream, why, source = AGY_USAGE, more = {}) {
     const a = this.accounts.get(upstream.id);
-    if (a) a.windows = [];
-    this.heardAccount(upstream.id, { source: AGY_USAGE, windows: [], whole: true, noWindows: why });
+    if (a) Object.assign(a, { windows: [], extra: null });
+    this.heardAccount(upstream.id, { source, windows: [], whole: true, noWindows: why, ...more });
   }
   /**
    * An upstream's program's own report of its plan's quota, as its agent's last start declared it (`usageCommand`):
-   * worked out from the version that start named where its kept profile predates the field.
+   * worked out from the version that start named where its kept profile predates the field, or the catalogue's since
+   * (a Filament that knows its report from another version, or knows one where it knew none: Grok Build's from 2.0).
    * @param {any} upstream @returns {{ from: string, runs: boolean } | null}
    */
   #usageCommandOf(upstream) {
     const p = this.profiles.all()[upstream.id];
     if (!p) return null;
-    return p.usageCommand !== undefined ? p.usageCommand : usageCommandOf(p.agent?.version, confirmedOf(upstream).usageCommandFrom);
+    const from = confirmedOf(upstream).usageCommandFrom;
+    return p.usageCommand !== undefined && (p.usageCommand?.from ?? null) === from ? p.usageCommand : usageCommandOf(p.agent?.version, from);
   }
   /**
    * What a throwaway agent says, its session keeping no transcript: who it runs as, which Claude's adapter says as it
@@ -1644,17 +1722,18 @@ export class AcpBridge extends TurnBridge {
   }
   /**
    * How an upstream's plan is read, as its agent's last start declared it: Claude's `/usage` by a throwaway agent
-   * (`rawMessages`), Antigravity's by agy's own report (`#usageCommandOf`, which says too where its version has none),
-   * or not at all.
-   * @param {any} upstream @returns {"claude" | "agy" | null}
+   * (`rawMessages`), Antigravity's and Grok Build's by their program's own report, whose words the catalogue names
+   * (`#usageCommandOf`, which says too where its version has none), or not at all.
+   * @param {any} upstream @returns {"claude" | "agy" | "grok" | null}
    */
   #usageReader(upstream) {
-    return this.profiles.all()[upstream.id]?.rawMessages ? "claude" : this.#usageCommandOf(upstream) ? "agy" : null;
+    if (this.profiles.all()[upstream.id]?.rawMessages) return "claude";
+    return this.#usageCommandOf(upstream) ? confirmedOf(upstream).usageReads : null;
   }
   /**
    * How long until the plan's usage is due to be read again, 0 once it is: what was read last `usageEveryMs` old, and
    * an ask that read nothing `usageRetryMs` old. Null where there is no plan to read: an agent with no reader, and
-   * Claude's login that is no plan's (agy's report says itself whether anyone is signed in, at each read).
+   * Claude's login that is no plan's (agy's and grok's reports say themselves whether anyone is signed in, at each read).
    * @param {any} upstream @returns {number | null}
    */
   #usageDueIn(upstream) {
@@ -1713,14 +1792,16 @@ export class AcpBridge extends TurnBridge {
    * reads the plan with `/usage` (`#askUsage`) — nothing else starts. Any other agent, or one not started since Filament
    * runs it, whose start tells: a running one has said it, and says it again as each prompt starts; one that isn't
    * running is started, and its first word waited for, eight seconds at most — then, Claude's on a plan's login, the plan
-   * read as above. Antigravity's, as its last start declared it, reads its plan's quota with agy's own report
-   * (`#askUsage`), which says who it is, nothing else started. An agent's that has no `/usage` come with its turns.
+   * read as above. Antigravity's and Grok Build's, as their last start declared it, read their plan with their program's
+   * own report (`#askUsage`), nothing else started: agy's says who it is, grok's the plan's name (its `whoami` says who,
+   * app/agent-logins.js). An agent's that has no `/usage` come with its turns.
    * @param {any} upstream
    * @returns {Promise<import("../../../core/ports.js").AccountCheck>}
    */
   async checkAccount(upstream) {
     const declared = this.profiles.all()[upstream.id];
-    if (this.#usageReader(upstream) === "agy") return this.#askUsage(upstream);
+    const own = this.#usageReader(upstream);
+    if (own === "agy" || own === "grok") return this.#askUsage(upstream);
     if (declared?.account === false) return NOTHING_ASKED;
     if (declared?.rawMessages) return this.#askUsage(upstream);
     if (![...this.procs.values()].some((p) => p.key.startsWith(`${upstream.id}|`) && !p.exited && p.authStatus)) {
@@ -1728,7 +1809,7 @@ export class AcpBridge extends TurnBridge {
       if (readProfile(p.initResult).account) await p.heardWho(8000);
     }
     const reader = this.#usageReader(upstream);
-    return reader === "agy" || (reader === "claude" && this.accounts.get(upstream.id)?.identity?.kind === "account") ? this.#askUsage(upstream) : NOTHING_ASKED;
+    return reader === "agy" || reader === "grok" || (reader === "claude" && this.accounts.get(upstream.id)?.identity?.kind === "account") ? this.#askUsage(upstream) : NOTHING_ASKED;
   }
   /**
    * The agent's ways to sign in (HarnessV3-ACP AC3-7), as it declared them at its last start — one not started since

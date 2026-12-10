@@ -680,15 +680,35 @@ export function createAgentLogins({ config, destinationFor, terminal, accounts, 
   }
 
   /**
-   * Check now: for an agent that keeps who it runs as to itself, its sign-in read afresh; for every agent, the account's
-   * models asked for again, nobody waiting on them (the owner's of 11-10: a model released since the list was last asked
-   * — Fable 5.2 — showed nowhere until the agent's own Refresh; the account's ↻ is where people look for it).
+   * The account asked afresh by its agent (`checkAccount`), its sign-in read first where its agent keeps who it runs as
+   * to itself (its CLI's or its files' word): what the check reads of a plan whose report names no login (Grok Build's
+   * `grok usage`) lands on whoever is signed in now. Read after it, a login changed since the last reading would take
+   * that plan away with the login before (the review of 12-10). → that reading (null where the agent says who it runs as
+   * itself), and the check's answer, or why it failed.
+   * @param {any} u
+   * @returns {Promise<{ reading: SignInReading | null, checked: import("../core/ports.js").AccountCheck | void, unasked: any }>}
+   */
+  async function askAfresh(u) {
+    const reading = quiet(u) ? await readSignIn(u, { force: true, asked: true }) : null;
+    try {
+      return { reading, checked: await bridgeOf(u).checkAccount(u), unasked: null };
+    } catch (/** @type {any} */ e) {
+      return { reading, checked: undefined, unasked: e };
+    }
+  }
+
+  /**
+   * Check now: the account asked afresh (`askAfresh`: for an agent that keeps who it runs as to itself, its sign-in read
+   * first); then, for every agent, the account's models asked for again, nobody waiting on them (the owner's of 11-10: a
+   * model released since the list was last asked — Fable 5.2 — showed nowhere until the agent's own Refresh; the
+   * account's ↻ is where people look for it). → what the check came to, as `askAfresh` says it.
    * @param {any} u
    */
   async function check(u) {
-    if (cursorSdkHeld(config.get(), u)) return;
+    if (cursorSdkHeld(config.get(), u)) return { reading: null, checked: undefined, unasked: null };
+    const asked = await askAfresh(u);
     void askModels(u.id).catch((/** @type {any} */ e) => log("warn", `accounts: ${agentTitle(u)}'s models could not be asked for (${String(e?.message || e).slice(0, 160)})`));
-    if (quiet(u)) await readSignIn(u, { force: true, asked: true });
+    return asked;
   }
 
   /**
@@ -740,16 +760,8 @@ export function createAgentLogins({ config, destinationFor, terminal, accounts, 
   async function settled(id, { outside = false, pasted = null, had = false } = {}) {
     const u = upstreamOf(id);
     if (!u) return;
-    const bridge = bridgeOf(u);
-    if (outside) bridge.letGo?.(id);
-    /** @type {any} */
-    let unasked = null;
-    try {
-      await bridge.checkAccount(u);
-    } catch (/** @type {any} */ e) {
-      unasked = e;
-    }
-    const reading = quiet(u) ? await readSignIn(u, { force: true, asked: true }) : null;
+    if (outside) bridgeOf(u).letGo?.(id);
+    const { reading, unasked } = await askAfresh(u);
     if (pasted) {
       // Stopped meanwhile (Cancel, its account turned off or removed): its stop took the key out again.
       if (pending.get(id) !== pasted) return;
@@ -785,8 +797,7 @@ export function createAgentLogins({ config, destinationFor, terminal, accounts, 
   async function askWho(id) {
     const u = upstreamOf(id);
     if (!u) return;
-    await bridgeOf(u).checkAccount(u).catch(() => {});
-    if (quiet(u)) await readSignIn(u, { force: true, asked: true });
+    await askAfresh(u);
   }
 
   /**
@@ -905,10 +916,9 @@ export function createAgentLogins({ config, destinationFor, terminal, accounts, 
     log("info", `accounts: ${agentTitle(u)} signed out${vars.length ? `, its key under ${vars.join(", ")} forgotten` : ""}`);
     // Asked, and read, as the account is left: without the key that went.
     const left = upstreamOf(id) || now;
-    await bridge.checkAccount(left).catch((/** @type {any} */ e) =>
-      log("warn", `accounts: ${agentTitle(u)} could not be asked who it runs as after its sign-out (${String(e?.message || e).slice(0, 160)})`),
-    );
-    if (quiet(left) && (await readSignIn(left, { force: true, asked: true })).signedIn == null) accounts.report(id, { source: FROM_SIGN_OUT, identity: notSignedIn() });
+    const { reading, unasked } = await askAfresh(left);
+    if (unasked) log("warn", `accounts: ${agentTitle(u)} could not be asked who it runs as after its sign-out (${String(unasked?.message || unasked).slice(0, 160)})`);
+    if (reading && reading.signedIn == null) accounts.report(id, { source: FROM_SIGN_OUT, identity: notSignedIn() });
     end(id, "signed-out", null);
   }
 

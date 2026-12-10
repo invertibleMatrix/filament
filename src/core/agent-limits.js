@@ -2,7 +2,8 @@
 // An agent's account and its plan's windows in one shape (HarnessV3-ACP AC3-6), whoever reports them: Claude's adapter
 // (`_auth/status_update`, its rate-limit info and Claude Code's `/usage` report), Codex's app-server (`account/*`: its
 // windows, credits, reset credits and why it stopped), the Cursor SDK (`Cursor.me()`), agy's own `agy usage --json`
-// for Antigravity (its model groups' quota: adapters/agents/agy-usage.js). The windows' shape is what the
+// for Antigravity (its model groups' quota: adapters/agents/agy-usage.js), grok's own `grok usage --json` for Grok
+// Build (its plan's window and pay-as-you-go: adapters/agents/grok-usage.js). The windows' shape is what the
 // store keeps, a turn's record carries and the page draws. Each reader takes the agent's own words and nothing else:
 // what an agent didn't say stays unsaid.
 
@@ -130,12 +131,15 @@ export function planStop(account, model) {
  * (`_auth/status_update`, `rate_limit_event`, `account/read`, `Cursor.me()`…), and any of: who the agent runs as,
  * windows it reported, its extra usage, its credits and reset credits, why it stopped (Codex's
  * `rateLimitReachedType`; null where a full reading says it hasn't), and why it has no windows to report. A field
- * left out is one the agent didn't speak of. `whole`: its windows are the plan's whole set (agy's for Antigravity),
- * so a window it no longer names is gone. `everyModel`: its windows that bound some models alone (`models`) name,
+ * left out is one the agent didn't speak of. `whole`: its windows are the plan's whole set (agy's and grok's own
+ * reports), so a window it no longer names is gone; one that names none says the account has no plan's usage to
+ * read, and takes the extra usage kept too. `everyModel`: its windows that bound some models alone (`models`) name,
  * together, every model the agent runs (`agyEveryModel`), so the account has no room once each of them is spent.
+ * `plan`: the plan's name as a report of its usage gives it, which names no login (Grok Build's): it is whoever is
+ * signed in's, and changes no identity.
  * @typedef {{ source: string, identity?: Identity | null, windows?: PlanWindow[], extra?: ExtraUsage | null,
  *   credits?: Credits | null, resetCredits?: ResetCredits | null, reached?: string | null,
- *   noWindows?: string | null, whole?: boolean, everyModel?: boolean }} AccountReport
+ *   noWindows?: string | null, whole?: boolean, everyModel?: boolean, plan?: string | null }} AccountReport
  */
 
 /**
@@ -492,6 +496,52 @@ export const agyEveryModel = (windows) => AGY_FAMILIES.every((f) => windows.some
  */
 export function agyIdentity({ tier }) {
   return { kind: "account", label: "Google account", plan: typeof tier === "string" && tier.trim() ? tier.trim() : null, email: null, organization: null, detail: null, billing: "plan" };
+}
+
+/** Grok Build's plan periods by its report's name for them: its plan's one window. */
+const GROK_PERIODS = /** @type {Record<string, { kind: PlanWindow["kind"], label: string, windowMins: number }>} */ ({
+  weekly: { kind: "weekly", label: "Weekly", windowMins: WEEK },
+  monthly: { kind: "monthly", label: "Monthly", windowMins: MONTH },
+});
+/**
+ * The statuses of Grok Build's report that name an account it has no plan's usage for (`grokUsage`).
+ * @typedef {"managedByTeam" | "apiKey" | "modelEndpoint" | "selfMetered" | "noBillingData"} GrokNoPlan
+ */
+const GROK_NO_PLAN = /** @type {ReadonlySet<string>} */ (new Set(/** @type {GrokNoPlan[]} */ (["managedByTeam", "apiKey", "modelEndpoint", "selfMetered", "noBillingData"])));
+
+/**
+ * Grok Build's report of its plan, as its own `grok usage --json` says it (read live on 2.0.15, 12-10, signed in with a
+ * Cursor account: `{"status":"ok","plan":"Plus","period":"weekly","usedPercent":1.06,"resetsAt":"2026-12-15T20:58:51Z",
+ * "payAsYouGo":{"mode":"unlimited","usedCents":0},"partialFailure":null}`). Its plan's one window, by its period (weekly
+ * or monthly; another is its own kind, its length unsaid), its share and its reset; its pay-as-you-go spend as extra usage
+ * in US cents, by its mode as its program names them: on with a cap (`limited`, its `limitCents`), on without one
+ * (`unlimited`, or `noPersonalLimit`, where a team's limit may apply), or off (`disabled`). What a read of its own that
+ * failed left out (`partialFailure`) stays unsaid. Five other statuses name an account its report has no plan's usage
+ * for, as its program names them: a team's (`managedByTeam`), an xAI API key's (`apiKey`), a model endpoint of the
+ * person's own (`modelEndpoint`), a deployment that meters its own turns (`selfMetered`), no billing data yet
+ * (`noBillingData`). Any other answer is none this knows (null): a status a later grok adds may well have a plan, which
+ * no word here may deny.
+ * @param {any} j  the answer
+ * @returns {{ plan: string | null, windows: PlanWindow[], extra: ExtraUsage | null } | { none: GrokNoPlan } | null}
+ */
+export function grokUsage(j) {
+  const status = typeof j?.status === "string" ? j.status : "";
+  if (GROK_NO_PLAN.has(status)) return { none: /** @type {GrokNoPlan} */ (status) };
+  if (status !== "ok") return null;
+  const period = typeof j.period === "string" ? j.period : "";
+  const length = Object.hasOwn(GROK_PERIODS, period) ? GROK_PERIODS[period] : period ? { kind: /** @type {const} */ ("other"), label: period[0].toUpperCase() + period.slice(1), windowMins: null } : null;
+  const share = typeof j.usedPercent === "number" && Number.isFinite(j.usedPercent) ? percent(j.usedPercent) : null;
+  const at = typeof j.resetsAt === "string" ? Date.parse(j.resetsAt) : NaN;
+  const resetsAt = Number.isFinite(at) ? Math.round(at / 1000) * 1000 : null;
+  /** @type {PlanWindow[]} */
+  const windows = length && (share != null || resetsAt != null) ? [{ id: period, ...length, usedPercent: share, resetsAt, status: null }] : [];
+  const p = j.payAsYouGo && typeof j.payAsYouGo === "object" ? j.payAsYouGo : null;
+  /** @param {unknown} n */
+  const cents = (n) => (typeof n === "number" && Number.isFinite(n) ? n : null);
+  const on = p?.mode === "limited" || p?.mode === "unlimited" || p?.mode === "noPersonalLimit";
+  /** @type {ExtraUsage | null} */
+  const extra = on || p?.mode === "disabled" ? { enabled: on, spent: cents(p.usedCents), limit: p.mode === "limited" ? cents(p.limitCents) : null, currency: "USD" } : null;
+  return { plan: said(j.plan), windows, extra };
 }
 
 /**

@@ -18,28 +18,19 @@
 // nothing from a name of its own where it does where it is — one that loads files beside it — runs where it is
 // (`runOf`): its updater may replace it then, as it does when the person runs it.
 
-import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { constants, createReadStream } from "node:fs";
 import { copyFile, mkdir, open, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { agyQuotaWindows, printedJson } from "../../core/agent-limits.js";
-import { killTree } from "../tools/kill-tree.js";
 import { agentEnv, onPath, resolveAgentCommand } from "./agent-process.js";
 import { archiveKind } from "./installs.js";
+import { firstLine, runReport } from "./program-report.js";
 
 /** What agy is run with: its report of the plan's quota, as JSON. */
 export const USAGE_ARGS = Object.freeze(["usage", "--json"]);
 /** The longest a report is waited for: agy gives it within a second. */
 export const USAGE_WAIT_MS = 30_000;
-/** How much of its answer is read at most: a report is a few kilobytes. */
-const ANSWER_MAX = 256 * 1024;
-/** How much of what it writes to its errors is kept: their start, where agy says why, and their end. */
-const ERRORS_MAX = 4096;
-/** How long a report that ended waits for its pipes to close: the updater agy starts may hold them open. */
-const CLOSE_WAIT_MS = 1000;
-/** How long a report Filament ended is given to go before it is ended by force; the read is over soon after. */
-const END_WAIT_MS = 5000;
 /** How long a read waits for Google's release feed where it reads it again. */
 const FEED_WAIT_MS = 10_000;
 /** agy's words where nobody is signed in: "Please sign in to view account usage." */
@@ -109,114 +100,6 @@ async function isScript(file) {
   } finally {
     await f.close();
   }
-}
-
-/**
- * What a run came to: its exit code (null where it was ended), what it printed and its errors — their start and end
- * where they ran long.
- * @typedef {{ code: number | null, out: string, err: string }} Ran
- */
-
-/**
- * A program started in `cwd` — `started` says whether it did, as soon as it does or can't — and run to its end
- * (`done`). Its stop (`signal`), its time (`waitMs`) or an answer past ANSWER_MAX ends it with what it started —
- * elsewhere than on Windows its process group, which holds the updater it starts —, and it fails once that end is
- * carried out, END_WAIT_MS later at the latest whatever it does: one that outlives its end is ended by force then. One
- * that ends by itself leaves what it started running.
- * @param {string} file @param {string[]} args @param {Record<string, string>} env @param {string} cwd @param {number} waitMs
- * @param {AbortSignal | undefined} signal
- * @returns {{ started: Promise<boolean>, done: Promise<Ran> }}
- */
-function ran(file, args, env, cwd, waitMs, signal) {
-  /** @type {(yes: boolean) => void} */
-  let began = () => {};
-  /** @type {Promise<boolean>} */
-  const started = new Promise((resolve) => (began = resolve));
-  /** @type {Promise<Ran>} */
-  const done = new Promise((resolve, reject) => {
-    if (signal?.aborted) {
-      began(false);
-      return reject(signal.reason);
-    }
-    const child = spawn(file, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true, detached: !WIN });
-    child.once("spawn", () => began(true));
-    /** @type {Buffer[]} */
-    const out = [];
-    let size = 0;
-    let err = "";
-    /** The start of its errors, once they ran past ERRORS_MAX: `err` keeps their end. @type {string | null} */
-    let head = null;
-    /** Why Filament ended it, where it did. @type {unknown} */
-    let ended = null;
-    /** @type {Promise<void>} */
-    let killed = Promise.resolve();
-    /** @type {ReturnType<typeof setTimeout> | null} */
-    let harder = null;
-    /** A signal to it and what it started: its process group, elsewhere than on Windows. @param {NodeJS.Signals} sig */
-    const tell = (sig) => {
-      try {
-        if (!WIN && child.pid) process.kill(-child.pid, sig);
-        else child.kill(sig);
-      } catch {}
-    };
-    /** @param {unknown} why */
-    const end = (why) => {
-      if (ended) return;
-      ended = why;
-      killed = killTree(child, { direct: () => tell("SIGTERM") });
-      harder = setTimeout(() => {
-        tell("SIGKILL");
-        harder = setTimeout(() => settle(() => reject(ended)), CLOSE_WAIT_MS);
-      }, END_WAIT_MS);
-    };
-    const timer = setTimeout(() => end(new Error(`agy usage gave no answer in ${Math.round(waitMs / 1000)} s`)), waitMs);
-    const onStop = () => end(signal?.reason);
-    signal?.addEventListener("abort", onStop, { once: true });
-    child.stdout.on("data", (/** @type {Buffer} */ b) => {
-      size += b.length;
-      if (size > ANSWER_MAX) end(new Error(`agy usage said more than ${ANSWER_MAX / 1024} KB`));
-      else out.push(b);
-    });
-    child.stderr.setEncoding("utf8");
-    child.stderr.on("data", (/** @type {string} */ s) => {
-      err += s;
-      if (err.length <= ERRORS_MAX) return;
-      head ??= err.slice(0, ERRORS_MAX / 2);
-      err = err.slice(-ERRORS_MAX / 2);
-    });
-    child.stdout.on("error", () => {});
-    child.stderr.on("error", () => {});
-    let over = false;
-    /** @param {() => void} fn */
-    const settle = (fn) => {
-      if (over) return;
-      over = true;
-      clearTimeout(timer);
-      if (harder) clearTimeout(harder);
-      signal?.removeEventListener("abort", onStop);
-      child.stdout.destroy();
-      child.stderr.destroy();
-      fn();
-    };
-    child.on("error", (e) => {
-      began(false);
-      settle(() => reject(ended || new Error(`agy couldn't start (${/** @type {any} */ (e).code || e.message})`)));
-    });
-    child.on("exit", (code) => {
-      let read = false;
-      const closed = () => {
-        if (read) return;
-        read = true;
-        clearTimeout(wait);
-        void killed.then(() => settle(() => (ended ? reject(ended) : resolve({ code, out: Buffer.concat(out).toString("utf8"), err: head === null ? err : `${head}\n…\n${err}` }))));
-      };
-      const wait = setTimeout(closed, CLOSE_WAIT_MS);
-      child.once("close", closed);
-    });
-  });
-  // Its failure is the caller's, read once it has waited for the start.
-  done.catch(() => {});
-  return { started, done };
 }
 
 /**
@@ -383,8 +266,8 @@ export function createAgyUsage({ dir, downloaded = () => null, feed = null, log 
    * and it runs where it is from then on, while it stands as it does — its updater free to replace it there, as when the
    * person runs it. A failure of agy's own (an exit of its own) is never run again. → what the run came to.
    * @param {string} upstream @param {string} command @param {Record<string, string>} env
-   * @param {(run: { file: string, args: string[], cwd: string }) => ReturnType<typeof ran>} start
-   * @returns {Promise<Ran>}
+   * @param {(run: { file: string, args: string[], cwd: string }) => ReturnType<typeof runReport>} start
+   * @returns {Promise<import("./program-report.js").Ran>}
    */
   const runOf = async (upstream, command, env, start) => {
     const own = ownFolder(upstream);
@@ -437,7 +320,7 @@ export function createAgyUsage({ dir, downloaded = () => null, feed = null, log 
      */
     async read({ upstream, command, env = {}, envRemove = [], waitMs = USAGE_WAIT_MS, signal }) {
       const launch = agentEnv(env, envRemove).env;
-      const { code, out, err } = await runOf(upstream, command, launch, (run) => ran(run.file, run.args, launch, run.cwd, waitMs, signal));
+      const { code, out, err } = await runOf(upstream, command, launch, (run) => runReport(run.file, run.args, { env: launch, cwd: run.cwd, waitMs, signal, program: "agy", what: "agy usage" }));
       if (code === 0) {
         const answer = printedJson(out);
         if (!answer) throw new Error("agy usage's answer wasn't JSON");
@@ -446,7 +329,7 @@ export function createAgyUsage({ dir, downloaded = () => null, feed = null, log 
         return { signedIn: true, windows: agyQuotaWindows(data) };
       }
       if (code === 1 && SIGN_IN.test(err)) return { signedIn: false };
-      const said = err.split(/\r?\n/).map((l) => l.trim()).find(Boolean)?.slice(0, 200) || "";
+      const said = firstLine(err);
       throw new Error(`agy usage failed (${code == null ? "it was ended" : `exit code ${code}`})${said ? `: ${said}` : ""}`);
     },
     /**

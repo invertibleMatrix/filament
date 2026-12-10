@@ -179,8 +179,9 @@ export const usageCommandOf = (version, from) => (from ? { from, runs: versionFr
  * (`cachedInInput`: updates.js `readUsage` takes it out), and the version from which a prompt sent while its turn runs
  * takes the turn over, the running prompt answered at once and its work going on under the new one (`promptSteers`,
  * read live on agy 1.5.14), and its program's own report of its plan's quota (`usageCommand`: the version from which
- * `<program> usage --json` gives it, and whether this one does — agy 1.5.22's, adapters/agents/agy-usage.js; null for
- * an agent whose program has none), and what its program does to its MCP servers'
+ * `<program> usage --json` gives it, and whether this one does — agy 1.5.22's, adapters/agents/agy-usage.js, and grok
+ * 2.0's, adapters/agents/grok-usage.js; null for an agent whose program has none), and what its program does to its
+ * MCP servers'
  * tools and their calls, as probed on its version (`toolLimits`, by the catalogue's id for it: core/tool-limits.js,
  * whose `budget` core/tool-budget.js keeps a server's tools within; null for an agent never probed for them), and the version from which a call
  * refused at its ask ends its turn there, its model told nothing of Filament's reason (`refusalEndsTurn`, probed

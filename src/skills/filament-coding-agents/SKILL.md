@@ -34,31 +34,27 @@ its server tells you as it connects; `filament` stands for that line here.
   off until **Connect**. `filament agents detect`, or **Detect installed agents** on the console's Upstreams page,
   looks again. GLM Agent and GitHub Copilot CLI come from **Add a coding agent**'s registry search alone. Gemini CLI
   is retired in favour of Antigravity.
-- Cursor is Grok Build / Cursor: Grok Build 2.0 (its unified build, on Cursor's agent harness) signs in with your
-  Cursor account at cursor.com and offers your plan's models (Grok and Composer), so Cursor's CLI is retired. A Cursor
-  connection you ran or set up moved there once, at the update's first start (one an install added, off and untouched,
-  just went): its models by their Grok Build names
-  (`cursor/cursor-grok-4.6-medium` is `grok-build/grok-4.6-medium`), your defaults, fallbacks, chats, projects and
-  agent cards with it; a `cursor/…` name a client still sends runs on Grok Build / Cursor. The left bar's card says
-  what moved. A Grok Build 1.x (xAI's older installer) signs in with no Cursor account: its card says so, and its
-  **Update** runs the unified installer, after which `grok update` follows that feed.
-- Grok Build / Cursor runs as `grok agent --no-leader stdio`. Every call it makes comes to the chat's switch; its
-  `use_tool` that reads its call or its arguments from a file (`file`, `tool_input_file`) is refused, as nothing can
-  judge what it would run: it names the tool and its arguments in the call instead. Filament reads its version from
-  `grok --version`, names its tools as its model reads them (Read, Shell, AskQuestion…), and its modes are `@agent`,
-  `@plan` and `@ask`. The plan it proposes in plan mode (1.0's exit_plan_mode, 2.0's CreatePlan) is a card in the
-  chat: **Yes, build it**, **No, keep planning** — your words go with it on 2.0's CreatePlan, else as your next
-  message — or **No, drop the plan**.
-- What each agent says of its context: Claude Code and Codex report how full it is after every step; Grok Build /
-  Cursor reports exact tokens per model (input, cache read, cache write, reasoning, output) at each turn's end and
-  names each model's window in its model list, which the chat's meter and line take as that model's; it says no fill
-  of its own nor any cost, so the meter counts it.
+- Cursor is Grok Build / Cursor: Grok Build 2.0 (its unified build) signs in with your Cursor account and offers your
+  plan's models (Grok, Composer), so Cursor's CLI is retired. A Cursor connection moved there once, at the update's
+  first start, with its models by their Grok Build names (`cursor/cursor-grok-4.6-medium` is
+  `grok-build/grok-4.6-medium`), your defaults, fallbacks, chats, projects and agent cards; a `cursor/…` name still
+  sent runs there. A Grok Build 1.x signs in with no Cursor account: its **Update** runs the unified installer.
+- Grok Build / Cursor runs as `grok agent --no-leader stdio`; every call it makes comes to the chat's switch, and a
+  `use_tool` that reads its call from a file is refused (nothing can judge what it would run). Modes: `@agent`,
+  `@plan`, `@ask`. The plan it proposes is a card: **Yes, build it**, **No, keep planning** (your words go with it on
+  2.0) or **No, drop the plan**.
+- Context: Claude Code and Codex report how full it is after every step; Grok Build / Cursor reports exact tokens per
+  model at each turn's end and each model's window, and the meter counts its fill.
+- Grok Build / Cursor's plan (2.0 or later) shows in Library › Accounts & limits: its weekly (or monthly) window and
+  reset, its pay-as-you-go spend and the plan's name, from grok's own `grok usage --json`, run with the account's
+  variables (an added account's `GROK_HOME` reads its own) after a turn once due and at **Check now**; each run starts
+  and stops Grok's background service itself. Nobody signed in, a team's limits, an xAI API key or endpoint of your
+  own, and a 1.x are said on the card in the place of the windows and the spend.
 - A subscription (Claude Pro/Max, ChatGPT Plus/Pro/Team) works only through its own agent: sign the agent in and use
   `claude-code/…` or `codex/…`. A pay-per-token API key goes on a provider instead (skill **filament-proxy**).
 - Effort: Claude Code's effort option, Codex's `-<effort>` suffix (`codex/<model>-high`), Grok Build's session option
-  where its models offer one (1.x on an xAI account). On a Cursor plan Grok Build / Cursor runs each model at its one
-  effort (grok-4.7 at medium) and without fast: an effort or `-fast` asked for is said as not applied. A million-token
-  window: the `[1m]` variant (`claude-code/opus[1m]`).
+  where its models offer one (1.x on an xAI account); on a Cursor plan each model runs at its one effort, without fast,
+  and one asked for is said as not applied. A million-token window: the `[1m]` variant (`claude-code/opus[1m]`).
 - Each chat is one agent session, kept across restarts; `/sessions` and `/resume <id or words>` find one again.
 - What Filament says while an agent's turn runs (a sub-agent's report, a file someone changed) goes with its hooks
   where its session runs Filament's (Claude Code, Codex, Antigravity), read as Filament's, not the person's. The
@@ -126,14 +122,9 @@ name and stays: `agents off <id>` turns it off.
   and agy is held whole until the first one has room again. Modes: Default,
   Accept edits, Plan, Auto where the account offers it. A copy that changed under Filament (agy run by hand updates
   itself) is said on its card, with **Update** or **Put back**. Each Antigravity chat and sub-agent runs in an agy
-  process of its own, which goes once its session is let go: one agy process runs every session's hooks before any
-  one's calls and tells each session the others' folders, so chats sharing one would judge and see each other's work.
-  But one session lives in one process: a chat that resumes a session another chat holds (`/resume`, `#id`) goes on in
-  that chat's process, as two copies of one session would each save over the other's turns; one that cannot be resumed
-  there, or names nothing, leaves the chat in its own session where it lives, or a new one in a process of its own.
-  Each call there is judged once, by the turn on the session it runs in, whichever chat's hooks agy ran. A call of
-  agy's own sub-agent (its `invoke_subagent`), or of one a sub-agent launched at any depth, is judged by the chat whose
-  turn launched the first, which waits for its end, with one card where it asks.
+  process of its own (one process runs every session's hooks and shows each the others' folders); a chat that resumes
+  a session another chat holds (`/resume`, `#id`) goes on in that chat's process. A call of agy's own sub-agent (its
+  `invoke_subagent`), at any depth, is judged by the chat whose turn launched the first, with one card where it asks.
 - **Cursor through its SDK** (`cursor-sdk/<model>`): Settings › Experimental › **Cursor through its SDK**
   (`experimental.cursorSdk`), `npm install -g @cursor/sdk` (or the card's Install), the console's Settings › Templates
   › **Cursor through the official SDK**, a Cursor API key, **Test**. Grok Build / Cursor (`grok-build/…`) needs none
@@ -159,8 +150,8 @@ A model or level picked while an agent's turn runs is asked on the card over the
 - **Codex** takes another of its models or levels there: Filament interrupts its turn (nothing undone) and its next
   turn in the same thread names the change; its model is told to go on where it left off. Where its hook after a call
   is still to come, the switch waits for it. Fast mode and the tier wait for its next turn, as does another mode.
-- **Claude Code** (adapter 0.93.0 or later) **and Grok Build / Cursor** (2.0 or later): cut at that step, the session set to the change, the
-  turn carried on in the same session, its mode kept. What the session refuses (a level the new model lacks among
+- **Claude Code** (adapter 0.93.0 or later) **and Grok Build / Cursor** (2.0 or later): cut at that step, the
+  session set to the change, the turn carried on in the same session, its mode kept. What the session refuses (a level the new model lacks among
   levels it has) is said and set back, and the agent goes on; a session that does not go back ends the turn there,
   saying why, and the next turn sets it on the chat's model and level. On Claude Code a model of another window size
   (`opus` to `opus[1m]`) waits for the next turn (its session keeps the compaction line it opened with). A model it runs in a process of its own is offered the step, and the turn

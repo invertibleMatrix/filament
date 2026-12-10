@@ -955,6 +955,27 @@ if (agy && process.argv[2] === "usage") {
   else process.stdout.write(kept, () => process.exit(0));
   await new Promise(() => {});
 }
+// `whoami --format json` (FAKE_ACP_GROK=2): Grok Build 2.0's word on its sign-in, in the shape of Cursor's `agent status
+// --format json` (read live on 2.0.15): a Cursor account's, or nobody's where FAKE_ACP_GROK_WHO, a file, holds
+// `signed-out`; another person's where it holds their email.
+if (grok2 && process.argv[2] === "whoami") {
+  const who = process.env.FAKE_ACP_GROK_WHO ? readFileSync(process.env.FAKE_ACP_GROK_WHO, "utf8").trim() : "";
+  const out = who === "signed-out" ? { isAuthenticated: false } : { isAuthenticated: true, userInfo: who ? { email: who, firstName: "Other", lastName: "Person" } : { email: "someone@example.com", firstName: "Some", lastName: "One" } };
+  process.stdout.write(JSON.stringify(out, null, 2) + "\n", () => process.exit(0));
+  await new Promise(() => {});
+}
+// `usage --json` (FAKE_ACP_GROK=2): Grok Build 2.0's own report of its plan's usage, as 2.0.15 prints it (read live on
+// 12-10): FAKE_ACP_GROK_USAGE, a file, holds what it prints, exiting 0; where it holds `signed-out`, it says nobody is
+// signed in on its errors and exits 1, as its docs and 2.0.15 say; `team`, a deployment's words that meter its own turns,
+// exiting 0; `old`, a background service too old to report, exiting 1. Its argv lands in FAKE_ACP_ARGV above.
+if (grok2 && process.argv[2] === "usage") {
+  const kept = process.env.FAKE_ACP_GROK_USAGE ? readFileSync(process.env.FAKE_ACP_GROK_USAGE, "utf8") : "signed-out";
+  if (kept.trim() === "signed-out") process.stderr.write("Error: Not signed in. To authenticate without a browser, run:\n  grok login --device-code\n\nAlternatively, run `grok login` on a machine with a browser.\n", () => process.exit(1));
+  else if (kept.trim() === "team") process.stdout.write("Usage limits are managed by your team.\n", () => process.exit(0));
+  else if (kept.trim() === "old") process.stderr.write("Error: Grok's background service can't report usage yet\n", () => process.exit(1));
+  else process.stdout.write(kept, () => process.exit(0));
+  await new Promise(() => {});
+}
 let paramPicker = false;
 const paramOpts = (s) => {
   const model = s?.config?.model || "grok-4.6"; const c = s?.config || {};

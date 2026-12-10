@@ -59,12 +59,13 @@ const DAY = 86_400_000;
 const RESETS_SHOWN = 8;
 
 /** The agents whose plans report windows, which a check reads (lib/accounts.js `checkWords`). @param {AgentRow} r */
-const readsWindows = (r) => r.agent === "claude-code" || r.agent === "codex" || r.type === "codex" || r.agent === "antigravity-acp";
+const readsWindows = (r) => r.agent === "claude-code" || r.agent === "codex" || r.type === "codex" || r.agent === "antigravity-acp" || r.agent === "grok-build";
 
 /** The agents an empty page offers to sign in to — the ones whose plans report limits —, with the plans each takes. */
 const SIGN_INS = Object.freeze([
   { id: "claude-code", words: "Claude Pro, Max or Team, or an API key" },
   { id: "codex", words: "ChatGPT Plus, Pro or Business" },
+  { id: "grok-build", words: "A Cursor or Grok account" },
   { id: "antigravity-acp", words: "A Google account" },
 ]);
 
