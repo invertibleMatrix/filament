@@ -151,6 +151,19 @@ export function renderGetPlugins(el, o) {
   let drawn = false;
   /** The newest page asked for: an answer to an older one is dropped. */
   let ask = 0;
+  /**
+   * The right pane's draws, counted, and the search typed into the one drawn last: a pane drawn over — another source
+   * picked — reads nothing more, its search's wait let go (the review of 12-10: one typed into, then left within its
+   * wait, read for itself and dropped the first page of the source picked).
+   */
+  let draws = 0;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let typing;
+  /** A new draw of the right pane: the last one's search let go. → its number. */
+  const newDraw = () => {
+    clearTimeout(typing);
+    return ++draws;
+  };
   let adding = false;
   /** The source whose plugins are shown, what its search holds and how many of them are shown: a draw again keeps them. */
   let shown = { id: "", q: "", n: 0 };
@@ -177,15 +190,20 @@ export function renderGetPlugins(el, o) {
     return all.find((s) => s.id === want)?.id || all.find((s) => s.id !== LOCAL && !s.error)?.id || LOCAL;
   };
 
-  /** Read again and drawn, the source `want` shown (else the one shown, where it is still there). @param {string} [want] */
-  async function reread(want = picked) {
+  /**
+   * Read again and drawn, the source `want` shown, else the one shown once it is read — one picked meanwhile stays (the
+   * review of 12-10: the one shown as the read began was put back over it) —, where it is still there.
+   * @param {string} [want]
+   */
+  async function reread(want) {
     try {
       await found(true);
     } catch (e) {
+      newDraw();
       main.replaceChildren(h("p", { class: "spc-missing" }, errText(e)));
       return;
     }
-    picked = choose(want);
+    picked = choose(want ?? picked);
     paintColumn();
     paintMain();
   }
@@ -201,6 +219,7 @@ export function renderGetPlugins(el, o) {
     }, (e) => {
       // Shown again, it is read again.
       drawn = false;
+      newDraw();
       main.replaceChildren(h("p", { class: "spc-missing" }, errText(e)));
     });
   }
@@ -220,7 +239,7 @@ export function renderGetPlugins(el, o) {
   const hintId = `gp-add-hint-${++drawnPages}`;
   const addHint = h("p", { class: "plg-quiet", id: hintId }, "A GitHub owner/repo, a git or marketplace.json address, or a folder on this computer.");
   const addInput = /** @type {HTMLInputElement} */ (h("input", { class: "zc-input gp-add-input", type: "text", placeholder: "owner/repo", spellcheck: "false", "aria-label": "The marketplace to add", "aria-describedby": hintId }));
-  const addErr = h("p", { class: "spc-missing gp-add-err", hidden: "" });
+  const addErr = h("p", { class: "spc-missing gp-add-err", role: "alert", hidden: "" });
   const addGo = button({ label: "Add marketplace", size: "sm", writes: true, onClick: () => void addMarket() });
   const addForm = h("div", { class: "gp-add-form", hidden: "" }, addInput, addHint, addGo, addErr);
   addInput.addEventListener("keydown", (/** @type {any} */ e) => { if (e.key === "Enter") void addMarket(); });
@@ -243,6 +262,8 @@ export function renderGetPlugins(el, o) {
       addInput.value = "";
       toggleAdd(false);
       await reread(String(r?.marketplace?.id || ""));
+      // The form it was typed in is closed: the focus goes to the marketplace added, shown (the review of 12-10).
+      /** @type {any} */ ([...column.querySelectorAll(".gp-src")].find((b) => b.getAttribute("data-src") === picked))?.focus?.();
     } catch (e) {
       addErr.textContent = errText(e);
       addErr.toggleAttribute("hidden", false);
@@ -269,7 +290,8 @@ export function renderGetPlugins(el, o) {
     try {
       await api(`/plugins/marketplaces/${encodeURIComponent(s.id)}`, { method: "DELETE" });
       toast(`${s.name} is removed.`);
-      await reread(picked === s.id ? "" : picked);
+      // Gone from what is found, it is shown no more: the first that can be read is, where it was shown.
+      await reread();
     } catch (e) {
       toast(errText(e), "err");
     }
@@ -343,6 +365,7 @@ export function renderGetPlugins(el, o) {
     const s = sourcesOf(f).find((x) => x.id === picked);
     if (!s) return;
     if (s.id === LOCAL) return paintLocal();
+    const here = newDraw();
     const head = h("div", { class: "gp-head" }, h("div", { class: "gp-head-t" }, h("b", {}, s.name), ...(s.count != null ? [h("span", { class: "gp-head-n" }, count(s.count, "plugin"))] : [])));
     if (s.error) {
       main.replaceChildren(head, h("div", { class: "gp-bad" },
@@ -371,11 +394,12 @@ export function renderGetPlugins(el, o) {
     let offset = 0;
     /** A page of it, the first or the next; the first as many as `size`, a page at least. @param {boolean} [next] @param {number} [size] */
     const read = async (next = false, size = PAGE) => {
+      if (here !== draws) return;
       const mine = ++ask;
       if (!next) offset = 0;
       try {
         const r = await api(`/plugins/entries?id=${encodeURIComponent(s.id)}&q=${encodeURIComponent(q.value.trim())}&limit=${Math.max(PAGE, size)}&offset=${offset}`);
-        if (mine !== ask) return;
+        if (mine !== ask || here !== draws) return;
         const got = (r?.plugins || []).map((/** @type {any} */ p) => card({
           key: String(p.name),
           title: String(p.title || p.name),
@@ -394,11 +418,9 @@ export function renderGetPlugins(el, o) {
         foot.toggleAttribute("hidden", offset >= total);
         many.textContent = `${offset.toLocaleString("en-US")} of ${total.toLocaleString("en-US")}`;
       } catch (e) {
-        if (mine === ask) cards.replaceChildren(h("p", { class: "spc-missing" }, errText(e)));
+        if (mine === ask && here === draws) cards.replaceChildren(h("p", { class: "spc-missing" }, errText(e)));
       }
     };
-    /** @type {ReturnType<typeof setTimeout> | undefined} */
-    let typing;
     q.addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(() => void read(), 250); });
     head.append(h("label", { class: "gp-search" }, h("span", { class: "gp-search-ic", "aria-hidden": "true", html: ICONS.search }), q));
     main.replaceChildren(head, cards, foot);
@@ -418,7 +440,7 @@ export function renderGetPlugins(el, o) {
 
   /** On this computer: a card for each plugin the apps here have, Add… where its marketplace is here too. */
   function paintLocal() {
-    ask++;
+    newDraw();
     const list = localOf(f);
     const errors = [f?.claude?.error, f?.codex?.error, f?.directory?.error].filter(Boolean).map(String);
     // Nothing to browse yet: where plugins come from, said, and the marketplace Claude Code uses a press away.

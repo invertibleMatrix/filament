@@ -23,6 +23,7 @@ import { tileLetters } from "../lib/connector-pick.js";
 import { changeWords, showFor } from "../lib/show-for.js";
 import { pluginItem, whereButton, whereButtonWords } from "../lib/where.js";
 import { renderMcpServers } from "../settings/mcp-servers.js";
+import { tablistKeys } from "../widgets/kit.js";
 import { LOCAL, addableWords, renderGetPlugins } from "./get-plugins.js";
 import { bringsChips, connectorOnly, pluginSheet, runnableHooks } from "./plugin-sheet.js";
 
@@ -78,8 +79,10 @@ export function renderPlugins(body, cb = {}) {
   });
   /** The Connectors tab's mark where connectors in the list shown do not work, its words on hover. */
   const broken = h("span", { class: "lib-tab-dot", hidden: "" });
-  const tabBtns = PLUGIN_TABS.map((t) => h("button", { class: "lib-tab", type: "button", role: "tab", "data-tab": t.id, "aria-selected": "false", onclick: () => go(t.id) }, t.label, counts[t.id], t.id === "connectors" ? broken : null));
-  body.replaceChildren(h("div", { class: "lib-tabs plg-tabs", role: "tablist", "aria-label": "Plugins & Connectors" }, ...tabBtns), panes.connectors, panes.plugins, panes.store);
+  const tabBtns = PLUGIN_TABS.map((t) => h("button", { class: "lib-tab", type: "button", role: "tab", "data-tab": t.id, "aria-selected": "false", tabindex: "-1", onclick: () => go(t.id) }, t.label, counts[t.id], t.id === "connectors" ? broken : null));
+  /** A tab moved to by its keys: shown as a press shows it, the focus on it (the review of 12-10). @param {string} id */
+  const keyTo = (id) => { go(/** @type {PluginTab} */ (id)); tabBtns[PLUGIN_TABS.findIndex((t) => t.id === id)]?.focus(); };
+  body.replaceChildren(h("div", { class: "lib-tabs plg-tabs", role: "tablist", "aria-label": "Plugins & Connectors", onkeydown: tablistKeys(() => PLUGIN_TABS, () => shown, keyTo) }, ...tabBtns), panes.connectors, panes.plugins, panes.store);
   /** The tab shown. @type {PluginTab} */
   let shown = "connectors";
 
@@ -104,6 +107,7 @@ export function renderPlugins(body, cb = {}) {
     PLUGIN_TABS.forEach((t, i) => {
       tabBtns[i].classList.toggle("on", t.id === tab);
       tabBtns[i].setAttribute("aria-selected", t.id === tab ? "true" : "false");
+      tabBtns[i].setAttribute("tabindex", t.id === tab ? "0" : "-1");
       panes[t.id].toggleAttribute("hidden", t.id !== tab);
     });
     paintActs();

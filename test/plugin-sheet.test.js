@@ -5,7 +5,7 @@
 // run beneath unless you choose, its connectors' real tool loading, one Uninstall dialog.
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import { stubDocument } from "./helpers/dom-stub.js";
+import { stubDocument, stubFocus } from "./helpers/dom-stub.js";
 import { bringsChips, connectorOnly, costWords, goneWords, hookWhen, pluginSheet, PROJECTS_SHOWN, runnableHooks } from "../src/ui/harness/library/plugin-sheet.js";
 import { HOOK_MOMENTS, hookRuns } from "../src/core/plugin-parts.js";
 
@@ -308,8 +308,15 @@ describe("before it is installed (mock 21)", () => {
       const sheet = v.sheet();
       assert.equal(allOf(sheet, "plg-place").length, 1 + PROJECTS_SHOWN);
       assert.deepEqual(allOf(sheet, "plg-place").slice(1, 2).map(said), ["Project 0"], "no Space: no \"in no Space\"");
-      await v.press("Show 2 more projects");
-      assert.equal(allOf(sheet, "plg-place").length, 1 + PROJECTS_SHOWN + 2);
+      // (fails before: yes — the button the keyboard was on went with the press, and its focus fell to the page)
+      const unfocus = stubFocus();
+      try {
+        await v.press("Show 2 more projects");
+        assert.equal(allOf(sheet, "plg-place").length, 1 + PROJECTS_SHOWN + 2);
+        const now = /** @type {any} */ (document.activeElement);
+        assert.equal(now.tagName, "INPUT", "the focus on a radio, not the page");
+        assert.equal(now.closest(".plg-place")?.getAttribute("data-at"), `project:p${PROJECTS_SHOWN}`, "the first project it showed");
+      } finally { unfocus(); }
     } finally { v.close(); }
     const w = await opened({ from: "m", name: "datadog", place: `project:p${PROJECTS_SHOWN + 1}` }, answers);
     try {
@@ -353,6 +360,26 @@ describe("installed (mock 22)", () => {
       assert.equal(said(allOf(sheet, "plg-details")[0]), "DetailsComes fromclaude-plugins-official at 4f2a91cIts folderD:\\Filament\\plugins\\installed\\sentry-toolsIts data folderD:\\Filament\\plugins\\data\\sentry-toolsNot supported hereOutput styles");
       assert.deepEqual(allOf(allOf(sheet, "zc-sheet-foot")[0], "zc-btn").map(said), ["Check for updates", "Uninstall…", "Close"]);
     } finally { v.close(); }
+  });
+
+  // (fails before: yes — a view-only device's page showed every press of the installed sheet that writes, each refused
+  // only once pressed, where Get plugins' and the accounts' carry `data-writes`, which that page hides)
+  test("on a view-only device's page its presses that write are hidden; Values for, Details and Close stay", async () => {
+    const v = await sentry();
+    try {
+      const marked = (/** @type {any} */ e) => e.tagName === "BUTTON" && e.hasAttribute("data-writes");
+      assert.deepEqual(allWhere(v.body, marked).map(said).sort(), [
+        "Check for updates", "Let its hook run", "Save values", "Stop its hook", "Turn off", "Turn off", "Turn on", "Turn on", "Turn on",
+        "Turn on for…", "Uninstall…", "Update",
+      ].sort());
+      const named = (/** @type {any} */ e) => said(e) || `[${e.getAttribute("title")}]`;
+      assert.deepEqual(allWhere(v.body, (e) => e.tagName === "BUTTON" && !marked(e)).map(named), ["[Close (Esc)]", "All chats", "Close"], "the sheet's ✕, Values for ▾ and Close");
+    } finally { v.close(); }
+    const w = await opened({ from: "m", name: "datadog", place: "all" }, { ...PLACES, "POST /plugins/preview": DATADOG });
+    try {
+      assert.ok(allOf(w.sheet(), "plg-go")[0].hasAttribute("data-writes"), "Install for… writes");
+      assert.equal(w.buttons("Cancel")[0].hasAttribute("data-writes"), false);
+    } finally { w.close(); }
   });
 
   // (fails before: yes — every installed sheet said "→ connector, on demand", whatever its connector's place picked)
@@ -463,6 +490,56 @@ describe("installed (mock 22)", () => {
       await v.press("Save values");
       assert.deepEqual(v.writes().map((c) => c.path), ["/plugins/installed/sentry%40m/values"]);
       assert.equal(v.done(), before + 1);
+    } finally { v.close(); }
+  });
+
+  // (fails before: yes — the review of 12-10: what was typed under Values and not saved was read again over when the
+  // sheet was drawn again, a turn off or on; and a place picked under Values for left the last place's fields and Save,
+  // which wrote them under the place picked)
+  test("Values: typed and not saved, it stays through the sheet drawn again; another place picked is read first, and Save writes the place its fields are for", async () => {
+    /** @type {(a: any) => void} */
+    let land = () => {};
+    const v = await sentry({
+      "POST /plugins/installed/sentry%40m/on": { ok: true },
+      "POST /plugins/installed/sentry%40m/values": { ok: true },
+      "/plugins/installed/sentry%40m/values?place=project%3Al": () => new Promise((r) => { land = r; }),
+    });
+    try {
+      const field = () => allOf(v.sheet(), "plg-value").find((e) => e.getAttribute("data-key") === "org").querySelector("input");
+      const valueReads = () => v.calls.filter((c) => c.path.startsWith("/plugins/installed/sentry%40m/values?")).length;
+      field().value = "typed-org";
+      const was = valueReads();
+      const row = allOf(v.sheet(), "plg-where-row").find((r) => r.getAttribute("data-at") === "project:w");
+      allWhere(row, (e) => e.tagName === "BUTTON" && said(e) === "Turn off")[0].dispatch("click");
+      await flush();
+      assert.deepEqual(v.writes().map((c) => c.body), [{ place: "project:w", on: false }]);
+      assert.equal(field().value, "typed-org", "as it was typed");
+      assert.equal(valueReads(), was, "not read again over it");
+      // Another place: read first, nothing to save meanwhile.
+      allOf(allOf(v.sheet(), "plg-values-h")[0], "lib-lens-btn")[0].dispatch("click");
+      await flush();
+      allOf(document.body, "zc-menu-item").find((b) => said(b).startsWith("Lumen")).dispatch("click");
+      await flush();
+      const part = allWhere(v.sheet(), (e) => e.getAttribute?.("data-part") === "values")[0];
+      assert.equal(said(allOf(part, "plg-values-host")[0]), "Reading…");
+      assert.equal(v.buttons("Save values").length, 0);
+      land({ values: { org: "lumen-org" } });
+      await flush();
+      assert.equal(field().value, "lumen-org");
+      await v.press("Save values");
+      assert.deepEqual(v.writes().at(-1)?.body, { place: "project:l", values: { org: "lumen-org" } });
+    } finally { v.close(); }
+  });
+
+  // (fails before: yes — the review of 12-10: Check for updates stayed greyed where the sheet's read after it failed)
+  test("Check for updates, the sheet's read after it failing: said, and it can be pressed again", async () => {
+    let failing = false;
+    const v = await sentry({ "POST /plugins/installed/sentry%40m/check": { newer: false }, "/plugins/installed/sentry%40m": () => (failing ? new Error("its folder could not be read") : SENTRY) });
+    try {
+      failing = true;
+      await v.press("Check for updates");
+      assert.equal(said(allOf(v.sheet(), "plg-err")[0]), "its folder could not be read");
+      assert.equal(v.buttons("Check for updates")[0].hasAttribute("disabled"), false);
     } finally { v.close(); }
   });
 

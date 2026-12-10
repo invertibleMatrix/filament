@@ -216,6 +216,32 @@ describe("the page", () => {
     } finally { v.close(); }
   });
 
+  // (fails before: yes — the review of 12-10: each tab took a Tab stop of its own, and the arrow keys moved nothing)
+  test("the tabs as the keyboard has them: one Tab stop, the tab shown's; the arrows, Home and End show their tab and take the focus to it", async () => {
+    const v = await libraryAt("#/library/plugins");
+    const unfocus = stubFocus();
+    try {
+      const tabs = () => allOf(v.lib(), "lib-tab");
+      const stops = () => tabs().map((b) => b.getAttribute("tabindex"));
+      assert.deepEqual(stops(), ["0", "-1", "-1"]);
+      const list = allOf(v.lib(), "plg-tabs")[0];
+      assert.equal(list.getAttribute("role"), "tablist");
+      const key = async (/** @type {string} */ k) => { list.dispatch("keydown", { key: k }); await flush(); };
+      await key("ArrowRight");
+      assert.deepEqual([v.shown(), stops(), document.activeElement === tabs()[1], v.moved.at(-1)], [["plugins"], ["-1", "0", "-1"], true, "push #/library/installed-plugins"], "shown as a press shows it");
+      await key("End");
+      assert.deepEqual([v.shown(), document.activeElement === tabs()[2]], [["store"], true]);
+      await key("ArrowRight");
+      assert.deepEqual([v.shown(), document.activeElement === tabs()[0]], [["connectors"], true], "past the last, the first");
+      await key("ArrowLeft");
+      assert.deepEqual([v.shown(), document.activeElement === tabs()[2]], [["store"], true]);
+      await key("Home");
+      assert.deepEqual([v.shown(), stops(), document.activeElement === tabs()[0]], [["connectors"], ["0", "-1", "-1"], true]);
+      await key("a");
+      assert.deepEqual(v.shown(), ["connectors"], "another key moves nothing");
+    } finally { unfocus(); v.close(); }
+  });
+
   test("another tab's address — Back to the tab before, a connector's plugin — shows it in place on the page on screen: nothing drawn or read again", async () => {
     const v = await libraryAt("#/library/get-plugins");
     try {
@@ -579,8 +605,72 @@ describe("Get plugins (Product's redesign of 12-10, mock 20)", () => {
       src("add-marketplace").focus();
       src("add-marketplace").dispatch("click");
       await flush();
-      assert.equal(document.activeElement, allOf(lib, "gp-add-form")[0].querySelector("input"));
+      const form = allOf(lib, "gp-add-form")[0];
+      assert.equal(document.activeElement, form.querySelector("input"));
+      // (fails before: yes — the review of 12-10: a refusal was said where nothing announced it, and a marketplace added
+      // left the focus in the field its form hid)
+      shop.writes = { "POST /plugins/marketplaces": new Error("Not a marketplace: acme/nothing") };
+      form.querySelector("input").value = "acme/nothing";
+      await pressIn(form, "Add marketplace");
+      const err = allOf(form, "gp-add-err")[0];
+      assert.deepEqual([err.getAttribute("role"), err.hasAttribute("hidden"), said(err)], ["alert", false, "Not a marketplace: acme/nothing"], "announced as it is said");
+      shop.writes = { "POST /plugins/marketplaces": { ok: true, marketplace: { id: "added/abc", title: "acme-internal" } } };
+      form.querySelector("input").value = "acme/internal";
+      await pressIn(form, "Add marketplace");
+      assert.equal(form.hasAttribute("hidden"), true);
+      const at = /** @type {any} */ (document.activeElement);
+      assert.deepEqual([at.getAttribute("data-src"), at.getAttribute("aria-current")], ["added/abc", "true"], "on the marketplace added, shown");
     } finally { unfocus(); v.close(); shop = {}; }
+  });
+
+  // (fails before: yes — the review of 12-10: a search typed, then another source picked within its wait: the search read
+  // for the source left, and the first page of the one picked, answering after it, was dropped)
+  test("a search typed, then another source picked before it reads: the one picked shows its first page; the search reads nothing", async () => {
+    shop = { found: FOUND, page };
+    const v = await libraryAt("#/library/get-plugins");
+    try {
+      const lib = v.lib();
+      const q = allOf(lib, "gp-q")[0];
+      q.value = "sentry";
+      q.dispatch("input");
+      /** @type {(a: any) => void} */
+      let land = () => {};
+      reads = { "/plugins/entries?id=added%2Fabc&q=&limit=30&offset=0": () => new Promise((r) => { land = r; }) };
+      await pressIn(allOf(lib, "gp-sources")[0], "acme-internal yours · updated Nov 30 12");
+      await new Promise((r) => setTimeout(r, 300));
+      land({ market: { id: "added/abc", name: "acme-internal" }, total: 1, plugins: [{ name: "acme-lint", title: "Acme lint", version: "1.0.0", description: "", where: "", installedIn: [], installed: "", brings: null }] });
+      await flush();
+      assert.deepEqual(cards(lib).map((c) => said(allOf(c, "gp-card-t")[0])), ["Acme lint 1.0.0"]);
+      assert.ok(!v.read.some((u) => u.includes("q=sentry")), v.read.join("\n"));
+    } finally { v.close(); shop = {}; reads = {}; }
+  });
+
+  // (fails before: yes — the review of 12-10: what is found read again — a plugin installed — put back the source shown as
+  // the read began over one picked meanwhile)
+  test("what is found read again while another source is picked: the one picked stays", async () => {
+    const preview = { id: "", name: "datadog", title: "Datadog", version: "1.2.0", parts: { servers: [], lsp: [], hooks: [], skills: [], commands: [], agents: [], asks: [], notHere: [] }, weight: 0 };
+    /** @type {((a: any) => void) | null} */
+    let hold = null;
+    /** @type {Promise<any> | null} */
+    let held = null;
+    shop = { found: () => held || FOUND, page, writes: { "POST /plugins/preview": preview, "POST /plugins/install": { ok: true, plugin: { id: "datadog@claude-plugins-official" } } } };
+    const v = await libraryAt("#/library/get-plugins");
+    try {
+      const lib = v.lib();
+      await pressIn(cards(lib)[2], "Add…");
+      const sheet = allOf(document.body, "plg-sheet")[0];
+      const all = allOf(sheet, "plg-place").find((r) => r.getAttribute("data-at") === "all").querySelector("input");
+      all.checked = true;
+      all.dispatch("change");
+      held = new Promise((r) => { hold = r; });
+      await pressIn(sheet, "Install for All chats");
+      await pressIn(allOf(lib, "gp-sources")[0], "acme-internal yours · updated Nov 30 12");
+      held = null;
+      /** @type {any} */ (hold)(FOUND);
+      await flush();
+      assert.equal(sources(lib).find((s) => s.startsWith("*")), "*acme-internal yours · updated Nov 30 12");
+      assert.equal(said(allOf(lib, "gp-head-t")[0]).startsWith("acme-internal"), true, said(allOf(lib, "gp-head-t")[0]));
+    } finally { v.close(); shop = {}; }
   });
 
   // (fails before: yes — what is found, failing once, said so until the page was opened again)

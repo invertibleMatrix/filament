@@ -325,6 +325,8 @@ export function pluginSheet({ from = "", name = "", id = "", place = "", onDone,
       input.addEventListener("change", () => { onPick(key); mark(); });
       return h("label", { class: `plg-place${key === at() ? " on" : ""}`, "data-at": key }, input, h("b", {}, label), ...(words ? [h("span", {}, words)] : []));
     };
+    /** The focus on a place's radio: the first one Show N more showed, where the button it was on went (the review of 12-10). @param {string} key */
+    const focusPlace = (key) => /** @type {any} */ ([...el.querySelectorAll(".plg-place")].find((r) => r.getAttribute("data-at") === key)?.querySelector("input"))?.focus?.();
     const mark = () => {
       for (const r of el.querySelectorAll(".plg-place")) {
         const on = r.getAttribute("data-at") === at();
@@ -342,7 +344,7 @@ export function pluginSheet({ from = "", name = "", id = "", place = "", onDone,
         ...(lists.projects.length ? [h("div", { class: "plg-places-label" }, "A project")] : []),
         ...shown.map((p) => radio(`project:${p.id}`, p.name, p.in ? `in ${spaceName(p.in)}` : lists.spaces.length ? "in no Space" : "")),
         ...(shown.length < lists.projects.length
-          ? [h("button", { class: "plg-link plg-more", type: "button", onclick: () => { all = true; paint(); } }, `Show ${count(lists.projects.length - shown.length, "more project")}`)]
+          ? [h("button", { class: "plg-link plg-more", type: "button", onclick: () => { all = true; paint(); focusPlace(`project:${lists.projects[shown.length].id}`); } }, `Show ${count(lists.projects.length - shown.length, "more project")}`)]
           : []));
     };
     paint();
@@ -363,7 +365,7 @@ export function pluginSheet({ from = "", name = "", id = "", place = "", onDone,
     const asks = v.parts.asks || [];
     const values = valueFields(asks);
     const valuesHead = h("b", {}, "Values");
-    const go = h("button", { class: "zc-btn zc-btn-v-default zc-btn-s-sm plg-go", type: "button" });
+    const go = h("button", { class: "zc-btn zc-btn-v-default zc-btn-s-sm plg-go", type: "button", "data-writes": "" });
     const paintGo = () => {
       const n = hooks.length && tickBox.checked ? hooks.length : 0;
       valuesHead.textContent = at ? `Values for ${nameIn(known, at)}` : "Values";
@@ -418,6 +420,13 @@ export function pluginSheet({ from = "", name = "", id = "", place = "", onDone,
   let turnOpen = false;
   let detailsOpen = false;
   let first = true;
+  /**
+   * The Values fields drawn last: the place they were read for, what they held as read, and what it asks: typed into
+   * and not saved, the sheet drawn again there — after a turn on or off, Check for updates — keeps them as they stand,
+   * a secret typed too (the review of 12-10: they were read again over what was typed).
+   * @type {{ place: string, fields: ReturnType<typeof valueFields>, read: string, asks: string } | null}
+   */
+  let valuesShown = null;
 
   /**
    * An installed plugin: an update that waits, where it's on with its hooks per place and Turn on for…, its values per
@@ -450,8 +459,8 @@ export function pluginSheet({ from = "", name = "", id = "", place = "", onDone,
       const st = stateAt(p.place);
       return h("div", { class: `plg-where-row${st.on ? "" : " is-off"}`, "data-at": p.place },
         h("div", { class: "plg-where-words" }, h("b", {}, nameOf(p.place)), h("span", {}, `${placeStateWords(/** @type {any} */ (st), p, nameOf)}${hookState(st)}`)),
-        ...(st.on && hooks.length ? [button({ label: st.hooks ? `Stop its ${one ? "hook" : "hooks"}` : `Let its ${one ? "hook" : "hooks"} run`, variant: "outline", size: "sm", onClick: () => void turn(p.place, true, !st.hooks) })] : []),
-        button({ label: st.on ? "Turn off" : "Turn on", variant: "ghost", size: "sm", onClick: () => void (st.on ? turn(p.place, false) : turnOn(p.place)) }));
+        ...(st.on && hooks.length ? [button({ label: st.hooks ? `Stop its ${one ? "hook" : "hooks"}` : `Let its ${one ? "hook" : "hooks"} run`, variant: "outline", size: "sm", writes: true, onClick: () => void turn(p.place, true, !st.hooks) })] : []),
+        button({ label: st.on ? "Turn off" : "Turn on", variant: "ghost", size: "sm", writes: true, onClick: () => void (st.on ? turn(p.place, false) : turnOn(p.place)) }));
     });
     const chats = where.chats || { on: 0, off: 0 };
     const chatsDo = (/** @type {number} */ n, /** @type {string} */ what) => `${n} chat${n === 1 ? " turns" : "s turn"} it ${what}`;
@@ -477,8 +486,8 @@ export function pluginSheet({ from = "", name = "", id = "", place = "", onDone,
       h("span", { class: "plg-turn-for" }, "Turn on for"), pick,
       ...(hooks.length ? [h("label", { class: "plg-tick" }, tickBox, ` Let its ${one ? "hook" : "hooks"} run there too`)] : []),
       h("span", { class: "plg-grow" }),
-      button({ label: "Turn on", variant: "default", size: "sm", onClick: () => { if (pick.value) void turnOn(pick.value, hooks.length && touched ? tickBox.checked : undefined); } }));
-    const turnBtn = button({ label: "Turn on for…", variant: "outline", size: "sm", icon: "plus", ariaExpanded: turnOpen, ...(off.length ? {} : { disabled: true, title: "It's on everywhere" }), onClick: () => {
+      button({ label: "Turn on", variant: "default", size: "sm", writes: true, onClick: () => { if (pick.value) void turnOn(pick.value, hooks.length && touched ? tickBox.checked : undefined); } }));
+    const turnBtn = button({ label: "Turn on for…", variant: "outline", size: "sm", icon: "plus", writes: true, ariaExpanded: turnOpen, ...(off.length ? {} : { disabled: true, title: "It's on everywhere" }), onClick: () => {
       turnOpen = !turnOpen;
       card.toggleAttribute("hidden", !turnOpen);
       turnBtn.setAttribute("aria-expanded", turnOpen ? "true" : "false");
@@ -489,24 +498,35 @@ export function pluginSheet({ from = "", name = "", id = "", place = "", onDone,
     const lens = h("button", { class: "lib-lens-btn", type: "button", "aria-haspopup": "menu", title: "Each place can keep its own", onclick: () => pickValues() });
     const paintLens = () => lens.replaceChildren(h("span", { class: "lib-lens-ic", "aria-hidden": "true", html: ICONS.mapPin }), nameOf(valuesAt), h("span", { class: "lib-lens-chev", "aria-hidden": "true", html: ICONS.chevronDown }));
     paintLens();
-    let values = valueFields(asks);
-    const save = button({ label: "Save values", variant: "outline", size: "sm", onClick: async () => {
+    const askKey = JSON.stringify(asks);
+    const save = button({ label: "Save values", variant: "outline", size: "sm", writes: true, onClick: async () => {
       say("");
+      const shown = valuesShown;
+      if (!shown) return;
+      // The place the fields were read for, whatever Values for says while another is read.
+      const at = shown.place;
       try {
-        await api(`/plugins/installed/${enc(v.id)}/values`, { method: "POST", body: { place: valuesAt, values: values.read() } });
-        onToast(`Saved for ${nameOf(valuesAt)}. Its chats use them from their next message.`);
+        const kept = shown.fields.read();
+        await api(`/plugins/installed/${enc(v.id)}/values`, { method: "POST", body: { place: at, values: kept } });
+        shown.read = JSON.stringify(kept);
+        onToast(`Saved for ${nameOf(at)}. Its chats use them from their next message.`);
         // A connector that waited for them works now: the page's lists say so (the review of 12-10).
         done();
       } catch (e) { say(errText(e)); }
     } });
+    /** The fields shown, with Save under them. @param {ReturnType<typeof valueFields>} fields */
+    const drawValues = (fields) => valuesHost.replaceChildren(fields.el, h("div", { class: "plg-values-foot" }, save, h("span", { class: "plg-hint" }, "Kept on this computer, a secret sealed. The narrowest place wins: a chat, its project, its Space, All chats.")));
+    /** The place Values for shows, read: its fields once they come, nothing to save meanwhile (the review of 12-10: Save wrote the place before's fields under the one picked). */
     async function readValues() {
       const want = valuesAt;
       paintLens();
+      if (valuesShown?.place !== want) valuesHost.replaceChildren(h("p", { class: "plg-quiet" }, "Reading…"));
       try {
         const r = await api(`/plugins/installed/${enc(v.id)}/values?place=${enc(want)}`);
         if (want !== valuesAt) return;
-        values = valueFields(asks, r?.values || {});
-        valuesHost.replaceChildren(values.el, h("div", { class: "plg-values-foot" }, save, h("span", { class: "plg-hint" }, "Kept on this computer, a secret sealed. The narrowest place wins: a chat, its project, its Space, All chats.")));
+        const fields = valueFields(asks, r?.values || {});
+        valuesShown = { place: want, fields, read: JSON.stringify(fields.read()), asks: askKey };
+        drawValues(fields);
       } catch (e) {
         if (want === valuesAt) valuesHost.replaceChildren(h("p", { class: "spc-missing" }, errText(e)));
       }
@@ -573,7 +593,7 @@ export function pluginSheet({ from = "", name = "", id = "", place = "", onDone,
       } catch (e) { say(errText(e)); }
     }
 
-    const update = button({ label: "Update", variant: "default", size: "sm", onClick: async () => {
+    const update = button({ label: "Update", variant: "default", size: "sm", writes: true, onClick: async () => {
       say("");
       try {
         await api(`/plugins/installed/${enc(v.id)}/update`, { method: "POST", body: {} });
@@ -606,18 +626,27 @@ export function pluginSheet({ from = "", name = "", id = "", place = "", onDone,
       part("cost", "Cost", [h("p", { class: "plg-cost" }, costWords(v.weight))]),
       details,
       err);
-    const check = button({ label: "Check for updates", variant: "ghost", size: "sm", icon: "refreshCw", onClick: async () => {
+    const check = button({ label: "Check for updates", variant: "ghost", size: "sm", icon: "refreshCw", writes: true, onClick: async () => {
       check.setAttribute("disabled", "");
       say("");
       try {
         const r = await api(`/plugins/installed/${enc(v.id)}/check`, { method: "POST", body: {} });
         onToast(!r.newer ? `${title} is up to date.` : r.applied ? `${title} is updated: only its words changed.` : `${title} has a newer version that changes what runs: it waits for your Update.`);
         await reload();
-      } catch (e) { say(errText(e)); check.removeAttribute("disabled"); }
+      } catch (e) {
+        say(errText(e));
+      } finally {
+        // Pressed again where the sheet stands as it was: the read after it failed, said by `reload` (the review of 12-10).
+        check.removeAttribute("disabled");
+      }
     } });
-    const remove = button({ label: "Uninstall…", variant: "ghost", size: "sm", icon: "trash2", class: "plg-danger", onClick: () => uninstall(v) });
+    const remove = button({ label: "Uninstall…", variant: "ghost", size: "sm", icon: "trash2", class: "plg-danger", writes: true, onClick: () => uninstall(v) });
     foot.replaceChildren(check, remove, h("span", { class: "plg-grow" }), button({ label: "Close", variant: "outline", size: "sm", onClick: () => s.close() }));
-    if (asks.length) void readValues();
+    if (!asks.length) return;
+    // Typed into and not saved, at the place shown, asking the same: the same fields, as they stand.
+    const kept = valuesShown;
+    if (kept && kept.place === valuesAt && kept.asks === askKey && JSON.stringify(kept.fields.read()) !== kept.read) drawValues(kept.fields);
+    else void readValues();
   }
 
   /**

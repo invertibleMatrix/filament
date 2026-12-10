@@ -15,6 +15,7 @@ import { dialog, menu } from "../lib/ui.js";
 import { browseFolder, pathExample } from "../lib/folder-browse.js";
 import { routeFor } from "../lib/router.js";
 import { state } from "../state.js";
+import { tablistKeys } from "../widgets/kit.js";
 
 /** A skill's name as Filament takes it: letters, digits, `.`, `_` and `-`, up to 64. */
 export const NAME_RULE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
@@ -233,7 +234,7 @@ export function openAddSkill(o, io = {}) {
   const addBtn = btn(m, addWords, "default", () => void add());
   const makeBtn = btn(m, "Make skill", "default", () => void make());
   const body = m("div", { class: "mcps-sheet skl-add" },
-    m("div", { class: "set-seg skl-add-tabs", role: "tablist", "aria-label": "How to add it" }, ...tabBtns),
+    m("div", { class: "set-seg skl-add-tabs", role: "tablist", "aria-label": "How to add it", onkeydown: tablistKeys(() => ADD_TABS, () => tab, (id) => { tab = /** @type {AddTab} */ (id); paint(); tabBtns[ADD_TABS.findIndex((t) => t.id === id)]?.focus(); }) }, ...tabBtns),
     paneHost,
     error,
     m("div", { class: "mcps-sheet-foot" }, says, btn(m, "Cancel", "outline", () => d.close()), addBtn, makeBtn));
@@ -246,6 +247,7 @@ export function openAddSkill(o, io = {}) {
       const on = ADD_TABS[i].id === tab;
       b.classList.toggle("on", on);
       b.setAttribute("aria-selected", on ? "true" : "false");
+      b.setAttribute("tabindex", on ? "0" : "-1");
     });
     const n = (agents || []).reduce((k, a) => k + a.skills.filter(free).length, 0);
     agentsLabel.replaceChildren(n ? `From your agents · ${n}` : "From your agents");

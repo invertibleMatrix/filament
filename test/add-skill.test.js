@@ -111,6 +111,29 @@ describe("the dialog", () => {
     assert.equal(v.added(), 1, "the list hears it");
   });
 
+  // (fails before: yes — each tab took a Tab stop of its own, and the arrow keys moved nothing)
+  test("its tabs as the keyboard has them: one Tab stop, the tab shown's; the arrows, Home and End show their tab and take the focus to it", async () => {
+    const v = open();
+    await flush();
+    const tabs = buttonsOf(v.d.body).filter((b) => b.attrs.role === "tab");
+    /** @param {any} n @returns {any} */
+    const find = (n) => (n?.attrs?.role === "tablist" ? n : (n?.kids || []).map((/** @type {any} */ k) => (k && typeof k === "object" ? find(k) : null)).find(Boolean) || null);
+    const list = find(v.d.body);
+    const state = () => tabs.map((t) => `${t.attrs.tabindex}${t.attrs["aria-selected"] === "true" ? "*" : ""}${t.focused ? "!" : ""}`);
+    assert.deepEqual(state(), ["0*", "-1", "-1"]);
+    const key = (/** @type {string} */ k) => { tabs.forEach((t) => { t.focused = false; }); list.dispatch("keydown", { key: k }); };
+    key("ArrowRight");
+    assert.deepEqual(state(), ["-1", "0*!", "-1"]);
+    assert.match(textOf(v.d.body), /Claude Code, Codex and Cursor keep these for themselves\./, "its pane shown");
+    key("End");
+    assert.deepEqual(state(), ["-1", "-1", "0*!"]);
+    key("ArrowRight");
+    assert.deepEqual(state(), ["0*!", "-1", "-1"], "past the last, the first");
+    key("ArrowLeft");
+    key("Home");
+    assert.deepEqual(state(), ["0*!", "-1", "-1"]);
+  });
+
   test("Plugins & Connectors, from the link tab, closes the dialog and goes there", async () => {
     const v = open();
     await flush();
