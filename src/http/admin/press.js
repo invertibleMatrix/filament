@@ -507,6 +507,7 @@ export const PRESS_TABLE = [
   ["POST /mcp-servers/test", ALWAYS],
   ["POST /mcp-servers/look", READS],
   ["GET /mcp-servers/import", READS],
+  ["GET /mcp-servers/where", READS],
   ["POST /mcp-servers/import", ALWAYS],
   ["POST /mcp-servers/sign-in", SETTING],
   ["GET /mcp-servers/sign-in/back", PROOF],
@@ -514,8 +515,11 @@ export const PRESS_TABLE = [
   ["DELETE /mcp-servers/sign-in/:id", NARROWS],
   ["POST /mcp-servers/sign-out", NARROWS],
   ["PUT /mcp-servers/:scope/:name", body(startsServer)],
-  ["DELETE /mcp-servers/:scope/:name", NARROWS],
-  ["DELETE /mcp-servers/:scope", NARROWS],
+  // A switch off taken back, or a place's own server taken away where one beneath runs, starts it there.
+  ["DELETE /mcp-servers/:scope/:name", kept("mcp-servers.js `startsPress`")],
+  // The rest of a list the chats could not read is read again: its servers start.
+  ["POST /mcp-servers/:scope/tidy", ALWAYS],
+  ["DELETE /mcp-servers/:scope", kept("mcp-servers.js `startsPress`")],
   // providers.js
   ["GET /upstreams", READS],
   // The rows that write the configuration a piece at a time weigh what they would leave as a save of the whole is: a

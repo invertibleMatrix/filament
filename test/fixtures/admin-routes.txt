@@ -84,6 +84,7 @@ GET /api/mcp-servers
 GET /api/mcp-servers/import
 GET /api/mcp-servers/sign-in/*
 GET /api/mcp-servers/sign-in/back
+GET /api/mcp-servers/where
 GET /api/memory/activity
 GET /api/memory/backups
 GET /api/memory/benchmark
@@ -309,6 +310,7 @@ POST /api/git/places/template
 POST /api/health/*/reset
 POST /api/key-copies
 POST /api/keys/rotate
+POST /api/mcp-servers/*/tidy
 POST /api/mcp-servers/import
 POST /api/mcp-servers/look
 POST /api/mcp-servers/sign-in

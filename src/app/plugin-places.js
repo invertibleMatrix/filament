@@ -36,6 +36,41 @@ import { PLUGINS_ON, mergePluginsOn, pluginOnProblem } from "../services/session
 const refused = (status, message) => Object.assign(new Error(message), { status });
 
 /**
+ * Every place a page lists where a setting is kept (the Where popover, the owner's of 12-10), from one read of the
+ * projects: your defaults, each Space of your own with how many projects it shows, then each project with the Space
+ * above it. Each comes with the settings layers its chats read, broadest first, its own last, as the resolver stacks
+ * them (`placesOf`): a Space's own chats read no Space above it.
+ * @param {{ memory: any, config: { get: () => any }, ownName?: (projectId: string) => string | null }} deps
+ * @param {{ open?: boolean }} [o]  credentials opened, for a list that is validated as the resolver reads it
+ * @returns {{ place: GridPlace, chain: { place: string, at: "global" | "space" | "project", settings: any }[] }[]}
+ */
+export function everyPlace({ memory, config, ownName = () => null }, { open = false } = {}) {
+  const a = memory?.archive;
+  const heads = /** @type {{ id: string, cwd: string, name: string, archived: boolean, settings: any }[]} */ (a?.projectLayers?.({ open }) || []);
+  const layerOf = new Map(heads.map((p) => [p.id, p.settings]));
+  /** The Space of your own a project's chats read beneath it, as the resolver finds it. @type {Map<string, string | null>} */
+  const above = new Map(heads.map((p) => {
+    const s = a?.spaceOf?.(p.id) || null;
+    return [p.id, s && s !== p.id ? s : null];
+  }));
+  const archived = (/** @type {{ archived: boolean }} */ p) => (p.archived ? { archived: true } : {});
+  const all = { place: "all", at: /** @type {const} */ ("global"), settings: config.get()?.sessions?.defaults };
+  const own = (/** @type {string} */ id) => ({ place: `project:${id}`, at: /** @type {const} */ ("project"), settings: layerOf.get(id) });
+  /** @type {{ place: GridPlace, chain: { place: string, at: "global" | "space" | "project", settings: any }[] }[]} */
+  const rows = [{ place: { place: "all", label: "all chats", kind: "all" }, chain: [all] }];
+  for (const p of heads.filter((x) => ownName(x.id))) {
+    const shows = heads.filter((x) => above.get(x.id) === p.id).length;
+    rows.push({ place: { place: `project:${p.id}`, label: String(ownName(p.id)), kind: "space", shows, ...archived(p) }, chain: [all, own(p.id)] });
+  }
+  for (const p of heads.filter((x) => !ownName(x.id))) {
+    const s = above.get(p.id) || null;
+    const space = s && layerOf.has(s) ? [{ place: `project:${s}`, at: /** @type {const} */ ("space"), settings: layerOf.get(s) }] : [];
+    rows.push({ place: { place: `project:${p.id}`, label: p.name || p.cwd || p.id, kind: "project", ...(space.length ? { space: `project:${s}` } : {}), ...archived(p) }, chain: [all, ...space, own(p.id)] });
+  }
+  return rows;
+}
+
+/**
  * The places a list setting is kept at — your defaults, a Space of your own, a project, a chat — each read and written
  * through its layer's one writer: `plugins.on` here, `skills.on` (app/skill-places.js) the same way.
  * @param {{ sessions: any, memory: any, config: { get: () => any }, ownName?: (projectId: string) => string | null }} deps
@@ -109,32 +144,11 @@ export function placeLayers({ sessions, memory, config, ownName = () => null }, 
    * @returns {Grid}
    */
   function grid({ keyOf, merge, base = [], extra = () => ({}), only = null }) {
-    const a = memory?.archive;
-    const heads = a?.projectLayers?.() || [];
-    const listOf = new Map(heads.map((p) => [p.id, listIn(p.settings)]));
-    const spaces = heads.filter((p) => ownName(p.id));
-    /** The Space of your own a project's chats read beneath it, as the resolver finds it. @type {Map<string, string | null>} */
-    const above = new Map(heads.map((p) => {
-      const s = a?.spaceOf?.(p.id) || null;
-      return [p.id, s && s !== p.id ? s : null];
-    }));
-    const archived = (/** @type {any} */ p) => (p.archived ? { archived: true } : {});
-    /** @type {{ place: GridPlace, chain: { place: string, list: readonly any[] }[] }[]} */
-    const rows = [];
-    const all = [...base.map((list) => ({ place: "filament", list })), { place: "all", list: listIn(config.get()?.sessions?.defaults) }];
-    rows.push({ place: { place: "all", label: "all chats", kind: "all" }, chain: all });
-    for (const p of spaces) {
-      const shows = heads.filter((x) => above.get(x.id) === p.id).length;
-      rows.push({ place: { place: `project:${p.id}`, label: String(ownName(p.id)), kind: "space", shows, ...archived(p) }, chain: [...all, { place: `project:${p.id}`, list: listOf.get(p.id) || [] }] });
-    }
-    for (const p of heads.filter((x) => !ownName(x.id))) {
-      const s = above.get(p.id) || null;
-      const space = s ? [{ place: `project:${s}`, list: listOf.get(s) || [] }] : [];
-      rows.push({ place: { place: `project:${p.id}`, label: p.name || p.cwd || p.id, kind: "project", ...(s ? { space: `project:${s}` } : {}), ...archived(p) }, chain: [...all, ...space, { place: `project:${p.id}`, list: listOf.get(p.id) || [] }] });
-    }
+    const beneath = base.map((list) => ({ place: "filament", list }));
+    const rows = everyPlace({ memory, config, ownName }).map((r) => ({ place: r.place, chain: [...beneath, ...r.chain.map((l) => ({ place: l.place, list: /** @type {readonly any[]} */ (listIn(l.settings)) }))] }));
     /** @type {Record<string, { on: number, off: number }>} */
     const chats = {};
-    for (const c of a?.chainLayers?.({ has: head }) || [])
+    for (const c of memory?.archive?.chainLayers?.({ has: head }) || [])
       for (const e of listIn(c.settings)) {
         const k = keyOf(e);
         if (k && (only === null || k === only)) (chats[k] ||= { on: 0, off: 0 })[e.enabled === false ? "off" : "on"]++;

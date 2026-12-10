@@ -263,6 +263,18 @@ describe("what starts a program is a press, on one Filament", () => {
     assert.equal((await call("/api/mcp-servers/all/planted", { method: "PUT", body: { note: "the search alone" } })).status, 200, "a note with no key");
     refused(await call("/api/mcp-servers/all/planted", { method: "PUT", body: { enabled: true } }), "switched on again");
     assert.equal((await call("/api/mcp-servers/all/planted", { method: "PUT", headers: PRESS, body: { enabled: true } })).status, 200, "with the key it is on");
+    // A project's switch off taken back starts it there again, by Remove, by Reset or by the Where popover's reset: the
+    // key. (fails before: yes — the bug hunt of 12-10: Remove and Reset were weighed as narrowing, and answered 200)
+    const { projectId } = (await call(`${S(await create())}/settings`)).json;
+    const at = `/api/mcp-servers/${encodeURIComponent(`project:${projectId}`)}`;
+    assert.equal((await call(`${at}/planted`, { method: "PUT", body: { enabled: false } })).status, 200, "off for the project with no key");
+    refused(await call(`${at}/planted`, { method: "DELETE" }), "the project's switch off removed");
+    refused(await call(at, { method: "DELETE" }), "the project's list reset");
+    refused(await call(`${at}/planted`, { method: "PUT", body: { enabled: null } }), "the project's switch taken back");
+    const on = (await call(`/api/mcp-servers?scope=${encodeURIComponent(`project:${projectId}`)}`)).json.servers.find((/** @type {any} */ s) => s.name === "planted");
+    assert.equal(on.on, false, "still off for the project");
+    assert.equal((await call(`${at}/planted`, { method: "PUT", headers: PRESS, body: { enabled: null } })).status, 200, "taken back with the key");
+    assert.equal((await call(at, { method: "DELETE" })).status, 200, "a list that starts nothing reset with no key");
     assert.equal((await call("/api/mcp-servers/all/planted", { method: "DELETE" })).status, 200, "removed with no key");
     assert.deepEqual(await names(), []);
   });

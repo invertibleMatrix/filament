@@ -11,7 +11,7 @@ import { sendJson } from "../../app/pipeline/respond.js";
 import { BACK_PATH } from "../../app/sessions/mcp-sign-in.js";
 import { maskAnswer } from "../../services/mcp-servers.js";
 import { tabOf, takeOf } from "../../services/session-writers.js";
-import { isLocalCaller } from "../guards.js";
+import { isLocalCaller, pressRefused } from "../guards.js";
 
 /** @param {string} s */
 const escaped = (s) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -76,6 +76,21 @@ export function mcpServerRoutes(a) {
     return why ? sendJson(r.res, 409, { error: why, readOnly: true }) : null;
   };
   const scopeOf = (/** @type {any} */ r) => decodeURIComponent(String(r.params.scope || ""));
+  /**
+   * A removal that starts a server where it did not run — a switch off taken back, a place's own server taken away where
+   * one beneath runs — is a press (press.js), refused this computer's caller without the desktop app's key; any other
+   * goes on, and a place that is not there is the row's own answer.
+   * @param {any} r @param {string} scope @param {string | null} name
+   */
+  const startsPress = (r, scope, name) => {
+    const unpressed = pressRefused(r.req);
+    if (!unpressed || !mcpServers) return null;
+    let starts = false;
+    try {
+      starts = mcpServers.startsWithout(scope, name);
+    } catch {}
+    return starts ? sendJson(r.res, 403, { error: unpressed, press: true }) : null;
+  };
   /** A sign-in asked after or cancelled, by its id. @param {any} r @param {"status" | "cancel"} what */
   const pendingOne = (r, what) =>
     mcpSignIns ? answer(r, () => mcpSignIns[what](decodeURIComponent(r.params.id))) : sendJson(r.res, 503, { error: "sign-ins to MCP servers are not wired in this Filament" });
@@ -110,6 +125,8 @@ export function mcpServerRoutes(a) {
     })],
     // Import from other apps (HS-6, HS-D75): what the apps' files hold, masked; the picks, written from the files.
     ["GET", "/mcp-servers/import", (r) => answer(r, () => mcpServers.scan(r.url.searchParams.get("scope") || "all"))],
+    // Where a server of yours stands at every place, for the Where popover (`?name=`): a plugin's follows its plugin.
+    ["GET", "/mcp-servers/where", (r) => answer(r, () => mcpServers.where(r.url.searchParams.get("name")))],
     ["POST", "/mcp-servers/import", async (r) => {
       const b = await r.json();
       const scope = String(b?.scope || "all");
@@ -155,7 +172,9 @@ export function mcpServerRoutes(a) {
       return mcpServers.signOut(b?.scope || "all", b?.name);
     })],
     ["PUT", "/mcp-servers/:scope/:name", async (r) => readOnly(r, scopeOf(r)) || answer(r, async () => mcpServers.put(scopeOf(r), decodeURIComponent(r.params.name), await r.json()))],
-    ["DELETE", "/mcp-servers/:scope/:name", (r) => readOnly(r, scopeOf(r)) || answer(r, () => mcpServers.remove(scopeOf(r), decodeURIComponent(r.params.name)))],
-    ["DELETE", "/mcp-servers/:scope", (r) => readOnly(r, scopeOf(r)) || answer(r, () => mcpServers.reset(scopeOf(r)))],
+    ["DELETE", "/mcp-servers/:scope/:name", (r) => readOnly(r, scopeOf(r)) || startsPress(r, scopeOf(r), decodeURIComponent(r.params.name)) || answer(r, () => mcpServers.remove(scopeOf(r), decodeURIComponent(r.params.name)))],
+    ["DELETE", "/mcp-servers/:scope", (r) => readOnly(r, scopeOf(r)) || startsPress(r, scopeOf(r), null) || answer(r, () => mcpServers.reset(scopeOf(r)))],
+    // A place's list the chats cannot read: what they cannot read taken out, the rest read again.
+    ["POST", "/mcp-servers/:scope/tidy", (r) => readOnly(r, scopeOf(r)) || answer(r, () => mcpServers.tidy(scopeOf(r)))],
   ];
 }

@@ -12,8 +12,9 @@ import { readFile } from "node:fs/promises";
 import { connectMcp, specKey } from "../../adapters/tools/mcp-client.js";
 import { ACCOUNT_RE, MAIN_ACCOUNT, accountOf, accountWords, addressOf } from "../../core/oauth.js";
 import { flatten, mcpEntryProblem, mcpServerProblem, validateLayer, MCP_CLOCKS_MOST } from "../../services/session-settings.js";
-import { LOADS, MCP_KNOB, NOTE_MAX, isPick, isSwitch, loadOf, maskEntry, mergeServers, noteOf, restoreList, specOf, withAccount, withNote } from "../../services/mcp-servers.js";
+import { LOADS, MCP_KNOB, NOTE_MAX, isPick, isSwitch, loadOf, maskEntry, mergeServers, noteOf, restoreList, serversOn, specOf, withAccount, withNote } from "../../services/mcp-servers.js";
 import { foundIn, foundSources, nameFrom, sameKey } from "./mcp-found.js";
+import { everyPlace } from "../plugin-places.js";
 import { refusal } from "./service.js";
 
 /** @typedef {import("../../services/mcp-servers.js").Layer} Layer */
@@ -180,6 +181,18 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
   const ownList = (p) => layersOf(p).find((l) => l.at === p.at)?.list || [];
 
   /**
+   * The place that holds a layer a place reads: your defaults, the Space above, the project, the chat itself.
+   * @param {Place} p @param {Layer} at @returns {string | null}
+   */
+  function holderOf(p, at) {
+    if (at === "global") return "all";
+    if (at === "space") return `project:${spaceAbove(p)}`;
+    if (at === "project") return p.projectId ? `project:${p.projectId}` : null;
+    if (at === "session") return p.scope;
+    return null;
+  }
+
+  /**
    * One server as the page shows it: its spec with credentials as the placeholder, where it comes from, and its test.
    * A plugin's shows the spec its plugin writes — no value of yours in it — with its plugin; one of yours that takes a
    * plugin's server's name says which plugin's it keeps out (`hides`).
@@ -260,8 +273,9 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
       // The Space of your own whose connectors this project's chats get: a row from it says its name.
       ...(space ? { space: { id: space, name: ownName(space) || "its Space" } } : {}),
       servers: [...rows, ...waiting],
-      // A layer the chats do not read, and why: the page offers to clear it.
-      unread: layers.filter((l) => l.unread.length).map((l) => ({ at: l.at, errors: l.unread })),
+      // A layer the chats do not read, why, and the place that holds it (`scope`): there the page offers to take out
+      // what the chats cannot read (`tidy`), and the rest of its list is read again.
+      unread: layers.filter((l) => l.unread.length).map((l) => ({ at: l.at, errors: l.unread, scope: holderOf(p, l.at) })),
       held: ownList(p).length > 0,
     };
   }
@@ -368,6 +382,26 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
   }
 
   /**
+   * The place's list with its own switch of an inherited server taken back (the owner's of 12-10: Reset in the Where
+   * popover undoes only the switch): a switch alone goes, a pick keeps its account, load and note without it. A server
+   * the place holds is its own, with nothing beneath to go back to: refused in words. → `cur` itself where the place
+   * says nothing of it.
+   * @param {Place} p @param {string} key @param {any[]} cur  the place's own list
+   */
+  function unswitched(p, key, cur) {
+    const at = cur.findIndex((e) => e && e.name === key);
+    if (at < 0) return cur;
+    const mine = cur[at];
+    if (isSwitch(mine)) return cur.filter((_, i) => i !== at);
+    if (isPick(mine)) {
+      if (typeof mine.enabled !== "boolean") return cur;
+      const { enabled: _was, ...pick } = mine;
+      return cur.with(at, pick);
+    }
+    throw refusal(409, `${p.label} holds ${key} itself, with nothing beneath to go back to: switch it on or off, or remove it`);
+  }
+
+  /**
    * The account a server of a name signs in with at a place now — its own entry's, the place's pick, or the one beneath
    * it —; "" for main.
    * @param {Place} p @param {string} name
@@ -416,15 +450,22 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
    * page did not change as the placeholder, the account it signs in with here kept where it names none), only
    * `{ enabled }`: a switch, which on a server this place holds is kept on it and on an inherited one is this place's
    * own `{ name, enabled }` — beside its pick, where it has one; dropped when it says what the layers beneath already
-   * say —, only `{ account }`: the account it signs in with here (S4b, `picked`), only `{ load }`: how its tools
-   * reach Filament's own agent here (E49, `loaded`), or only `{ note }`: what of it the place uses (`noted`). A changed
-   * name renames the place's own server.
+   * say —, `{ enabled: null }`: that switch taken back, its picks kept (`unswitched`), only `{ account }`: the account
+   * it signs in with here (S4b, `picked`), only `{ load }`: how its tools reach Filament's own agent here (E49,
+   * `loaded`), or only `{ note }`: what of it the place uses (`noted`). A changed name renames the place's own server.
    * @param {unknown} scope @param {string} name @param {any} entry
    */
   function put(scope, name, entry) {
     const p = placeOf(scope);
     const key = String(name || "");
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) throw refusal(400, "a JSON object is required: a server ({ command, args?, env?, cwd? } or { url, headers? }), { enabled }, { account }, { load } or { note }");
+    if (entry.enabled === null) {
+      if (Object.keys(entry).some((k) => k !== "enabled" && k !== "name")) throw refusal(400, "a switch taken back says { enabled: null } alone");
+      const cur = ownList(p);
+      const next = unswitched(p, key, cur);
+      if (next !== cur) write(p, next);
+      return list(p.scope);
+    }
     const only = !("command" in entry) && !("url" in entry) && entry.enabled === undefined;
     if (typeof entry.account === "string" && only) {
       write(p, picked(p, key, entry.account));
@@ -601,6 +642,95 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
     const p = placeOf(scope);
     if (ownList(p).length) write(p, []);
     return list(p.scope);
+  }
+
+  /**
+   * Whether taking a place's own entries out — one server's (`name`), or its whole list — starts there what did not run
+   * there before: a switch off taken back, or its own server taken away where one beneath runs. Such a removal is a
+   * press, as a switch turned on is (r-doors, 11-12; the bug hunt of 12-10: Remove and Reset were weighed as narrowing).
+   * @param {unknown} scope @param {string | null} [name]
+   */
+  function startsWithout(scope, name = null) {
+    const p = placeOf(scope);
+    const layers = layersOf(p).filter((l) => !l.unread.length);
+    const running = (/** @type {typeof layers} */ ls) => new Set(serversOn(mergeServers(ls)).map((s) => specKey(/** @type {any} */ (s))));
+    const before = running(layers);
+    const after = running(layers.map((l) => (l.at === p.at ? { ...l, list: name === null ? [] : l.list.filter((e) => e?.name !== name) } : l)));    return [...after].some((k) => !before.has(k));
+  }
+
+  /**
+   * A place's own list with what the chats cannot read taken out (a layer written by hand that the resolver refuses
+   * whole): each entry it refuses, and a name said twice kept at its last word. → the list, now read, and what went
+   * with why; refused in words where what is left is still not read.
+   * @param {unknown} scope
+   */
+  function tidy(scope) {
+    const p = placeOf(scope);
+    const cur = ownList(p);
+    /** @type {{ name: string, why: string }[]} */
+    const dropped = [];
+    /** @type {any[]} */
+    const kept = [];
+    cur.forEach((e, i) => {
+      const problem = mcpEntryProblem(e);
+      const name = typeof e?.name === "string" && e.name ? e.name : `entry ${i + 1}`;
+      if (problem) dropped.push({ name, why: problem });
+      else if (cur.slice(i + 1).some((x) => x?.name === e.name && !mcpEntryProblem(x))) dropped.push({ name, why: "named again later in the list, whose word is kept" });
+      else kept.push(e);
+    });
+    // A place is your defaults, a project or a chat (`placeOf`), never a plugin's layer or a Space above.
+    const { errors } = validateLayer({ [MCP_KNOB]: kept }, { at: /** @type {"global" | "project" | "session"} */ (p.at) });
+    if (errors.length) throw refusal(400, `The list for ${p.label} is still not read: ${errors.join("; ")}`);
+    if (dropped.length) write(p, kept);
+    return { ...list(p.scope), dropped };
+  }
+
+  /**
+   * Where a server of yours stands at every place (the Where popover's, the owner's of 12-10): your defaults, each Space
+   * of your own and each project, as their chats get it, each layer read once; and how many chats' own lists switch it
+   * on or off. At each: `on`; `set` the place's own word (its own server's switch, or its switch of one beneath; null
+   * where it says none); `from` the place beneath whose word it follows; `own`, `switchedHere`, and the picks the
+   * place keeps beside its switch (`pickedHere`, `loadHere`, `noteHere`), which a Reset keeps; `unread` where the place's
+   * own list is not read. A plugin's server follows its plugin (app/plugin-places.js `where`), not these lists.
+   * @param {unknown} name
+   */
+  function where(name) {
+    const key = String(name ?? "");
+    if (!key) throw refusal(400, "say the server's name: ?name=<name>");
+    const rows = everyPlace({ memory, config, ownName }, { open: true });
+    /** @type {Record<string, { on: boolean, set: boolean | null, from: string | null, own: boolean, switchedHere: boolean, pickedHere: boolean, loadHere: boolean, noteHere: boolean, unread?: true }>} */
+    const at = {};
+    for (const r of rows) {
+      const layers = r.chain.map((l) => {
+        const list = listIn(l.settings);
+        return { at: l.at, place: l.place, list, unread: validateLayer({ [MCP_KNOB]: list }, { at: l.at === "space" ? "project" : l.at }).errors };
+      });
+      const mine = /** @type {(typeof layers)[number]} */ (layers.at(-1));
+      const s = mergeServers(layers.filter((l) => !l.unread.length)).find((x) => x.name === key) || null;
+      const real = s && !s.orphan ? s : null;
+      const own = !!real && real.from === mine.at;
+      const switchedHere = !!s && !own && s.switchedAt === mine.at;
+      const beneath = real && !own && !switchedHere ? layers.find((l) => l.at === (real.switchedAt ?? real.from))?.place ?? null : null;
+      at[r.place.place] = {
+        on: !!real && real.on,
+        set: own || switchedHere ? /** @type {NonNullable<typeof s>} */ (s).on : null,
+        from: beneath,
+        own,
+        switchedHere,
+        pickedHere: s?.pickedAt === mine.at,
+        loadHere: s?.loadAt === mine.at,
+        noteHere: s?.noteAt === mine.at,
+        ...(mine.unread.length ? { unread: /** @type {const} */ (true) } : {}),
+      };
+    }
+    const chats = { on: 0, off: 0 };
+    for (const c of memory?.archive?.chainLayers?.({ has: "mcp" }) || [])
+      for (const e of listIn(c.settings))
+        if (e?.name === key && !mcpEntryProblem(e)) {
+          if (typeof e.enabled === "boolean") chats[e.enabled ? "on" : "off"]++;
+          else if (!isPick(e)) chats.on++;
+        }
+    return { name: key, places: rows.map((r) => r.place), at, chats };
   }
 
   /**
@@ -805,5 +935,5 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
     return storedOf(p || placeOf("all")).filter((l) => !l.unread.length).map(({ at, list }) => ({ at, list }));
   }
 
-  return { list, put, remove, reset, test, look, placeOf, scan, bring, signIn, signOut, serverFor, layersAt };
+  return { list, put, remove, reset, tidy, where, startsWithout, test, look, placeOf, scan, bring, signIn, signOut, serverFor, layersAt };
 }

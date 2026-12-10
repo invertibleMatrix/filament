@@ -1,0 +1,131 @@
+// @ts-check
+// Where a connector of yours stands at every place, for the Where popover (the owner's Library redesign of 12-10): your
+// defaults, each Space of your own and each project, as their chats get it, each layer read once; the Where popover's
+// Reset takes back a place's switch alone and keeps its account, load and note; a place's list the chats cannot read
+// says which place holds it, and what they cannot read is taken out there; and a removal that starts a server where it
+// did not run is told apart, for the press.
+// (fails before: yes — the bug hunt of 12-10: nothing said where a connector stood at every place; `{ enabled: null }`
+// was read as a server and refused; a list the chats could not read had no way out but Reset, which lost the whole
+// list; and Remove and Reset were weighed as narrowing though a switch off taken back starts the server)
+import { test, describe } from "node:test";
+import assert from "node:assert/strict";
+import { createMcpServers } from "../src/app/sessions/mcp-servers.js";
+
+const SLACK = { name: "slack", url: "https://slack.example/mcp" };
+const FS = { name: "fs", command: "fs-server" };
+
+/**
+ * Your defaults with Slack and fs; Work (w1), a Space of yours, shows api and turns Slack off; api turns it on again
+ * with a note; lone keeps an fs of its own; broken holds a list the chats cannot read; two chats with their own word.
+ * Every read is counted, and every write.
+ */
+function world() {
+  /** @type {{ defaults: any, projects: Record<string, any>, chats: Record<string, any> }} */
+  const st = {
+    defaults: { "plugins.mcp": [SLACK, FS] },
+    projects: {
+      w1: { "plugins.mcp": [{ name: "slack", enabled: false }] },
+      api: { "plugins.mcp": [{ name: "slack", enabled: true, note: "#api" }] },
+      lone: { "plugins.mcp": [{ name: "fs", command: "fs-local" }] },
+      broken: { "plugins.mcp": [{ name: "fs", enabled: "yes" }, { name: "x", command: "a" }, { name: "x", command: "b" }] },
+    },
+    chats: { c1: { "plugins.mcp": [{ name: "slack", enabled: false }] }, c2: { plugins: { mcp: [{ name: "slack", note: "only #c2" }] } } },
+  };
+  /** @type {Record<string, number>} */
+  const reads = {};
+  const count = (/** @type {string} */ k) => (reads[k] = (reads[k] || 0) + 1);
+  /** @type {string[]} */
+  const writes = [];
+  /** @param {any} layer @param {any} change */
+  const apply = (layer, change) => {
+    for (const k of change.unset || []) delete layer[k];
+    Object.assign(layer, change.patch || {});
+  };
+  const sessions = {
+    patchDefaults: (/** @type {any} */ c) => (writes.push("all"), apply(st.defaults, c)),
+    patchProjectSettings: (/** @type {string} */ id, /** @type {any} */ c) => (writes.push(id), apply(st.projects[id], c)),
+    patchSettings: () => {},
+    launchInfo: () => null,
+  };
+  const archive = {
+    getProject: (/** @type {string} */ id) => (st.projects[id] ? { id, name: id, cwd: `/w/${id}` } : null),
+    projectSettings: (/** @type {string} */ id) => (count("projectSettings"), structuredClone(st.projects[id])),
+    chainSettings: () => ({}),
+    projectLayers: (/** @type {{ open?: boolean }} */ o) => (count(`projectLayers:${o?.open ? "open" : "sealed"}`), Object.keys(st.projects).map((id) => ({ id, name: id, cwd: `/w/${id}`, archived: false, settings: structuredClone(st.projects[id]) }))),
+    chainLayers: (/** @type {{ has?: string }} */ o) => (count(`chainLayers:${o?.has}`), Object.entries(st.chats).map(([id, settings]) => ({ id, settings }))),
+    spaceOf: (/** @type {string} */ id) => (id === "api" ? "w1" : null),
+  };
+  const servers = createMcpServers({ sessions, memory: { archive }, config: { get: () => ({ sessions: { defaults: st.defaults } }) }, home: "/home/me", ownName: (id) => (id === "w1" ? "Work" : null) });
+  return { st, reads, writes, servers };
+}
+
+describe("where a connector stands", () => {
+  test("every place as its chats get it: its own word, the place it follows, the picks it keeps; a list not read said; the chats' own switches; each layer read once", () => {
+    const { reads, servers } = world();
+    const slack = servers.where("slack");
+    assert.deepEqual(slack.places, [
+      { place: "all", label: "all chats", kind: "all" },
+      { place: "project:w1", label: "Work", kind: "space", shows: 1 },
+      { place: "project:api", label: "api", kind: "project", space: "project:w1" },
+      { place: "project:lone", label: "lone", kind: "project" },
+      { place: "project:broken", label: "broken", kind: "project" },
+    ]);
+    const none = { own: false, switchedHere: false, pickedHere: false, loadHere: false, noteHere: false };
+    assert.deepEqual(slack.at, {
+      all: { ...none, on: true, set: true, from: null, own: true },
+      "project:w1": { ...none, on: false, set: false, from: null, switchedHere: true },
+      "project:api": { ...none, on: true, set: true, from: null, switchedHere: true, noteHere: true },
+      "project:lone": { ...none, on: true, set: null, from: "all" },
+      "project:broken": { ...none, on: true, set: null, from: "all", unread: true },
+    });
+    assert.deepEqual(slack.chats, { on: 0, off: 1 }, "a pick alone switches nothing");
+    assert.deepEqual(reads, { "projectLayers:open": 1, "chainLayers:mcp": 1 }, "credentials opened, so each list is checked as the chats read it");
+    const fs = servers.where("fs").at;
+    assert.deepEqual([fs["project:lone"].own, fs["project:lone"].set, fs["project:broken"].on, fs["project:broken"].from], [true, true, true, "all"], "its own; and from your defaults where its own list is not read");
+    assert.deepEqual(servers.where("nope").at.all, { ...none, on: false, set: null, from: null });
+    assert.throws(() => servers.where(""), { status: 400 });
+  });
+
+  test("Reset takes back a place's switch alone: its note stays, a switch alone goes, nothing written where there is none; a server of its own refused in words", () => {
+    const { st, writes, servers } = world();
+    const api = servers.put("project:api", "slack", { enabled: null });
+    assert.deepEqual(st.projects.api["plugins.mcp"], [{ name: "slack", note: "#api" }], "the note stays");
+    const row = /** @type {any} */ (api.servers.find((/** @type {any} */ s) => s.name === "slack"));
+    assert.deepEqual([row.on, row.note, row.switchedHere], [false, "#api", false], "Work's off stands again");
+    servers.put("project:w1", "slack", { enabled: null });
+    assert.equal("plugins.mcp" in st.projects.w1, false, "nothing left: the layer inherits");
+    writes.length = 0;
+    servers.put("project:lone", "slack", { enabled: null });
+    assert.deepEqual(writes, [], "a place that says nothing of it is not written");
+    assert.throws(() => servers.put("all", "slack", { enabled: null }), { status: 409, message: "all chats holds slack itself, with nothing beneath to go back to: switch it on or off, or remove it" });
+    assert.throws(() => servers.put("project:api", "slack", { enabled: null, account: "work" }), { status: 400 });
+  });
+});
+
+describe("a list the chats cannot read", () => {
+  test("said with the place that holds it, here and beneath; taken out there: each entry refused, a name said twice at its last word; the rest read again", () => {
+    const { st, servers } = world();
+    assert.deepEqual(servers.list("project:broken").unread.map((/** @type {any} */ u) => [u.at, u.scope]), [["project", "project:broken"]]);
+    st.projects.w1["plugins.mcp"].push({ name: "bad" });
+    assert.deepEqual(servers.list("project:api").unread.map((/** @type {any} */ u) => [u.at, u.scope]), [["space", "project:w1"]], "beneath: the Space holds it");
+    const done = servers.tidy("project:broken");
+    assert.deepEqual(done.dropped.map((/** @type {any} */ d) => d.name), ["fs", "x"]);
+    assert.match(done.dropped[1].why, /named again later/);
+    assert.deepEqual(st.projects.broken["plugins.mcp"], [{ name: "x", command: "b" }]);
+    assert.deepEqual(done.unread, []);
+    assert.ok(done.servers.some((/** @type {any} */ s) => s.name === "x" && s.on), "the rest runs");
+    assert.deepEqual(servers.tidy("project:broken").dropped, [], "read already: nothing goes");
+  });
+});
+
+describe("a removal that starts a server", () => {
+  test("a switch off taken back, or a place's own server taken away where another beneath runs, starts one; anything else does not", () => {
+    const { servers } = world();
+    assert.equal(servers.startsWithout("project:w1", "slack"), true, "Work's off taken back");
+    assert.equal(servers.startsWithout("project:w1"), true, "Work's list reset");
+    assert.equal(servers.startsWithout("project:api", "slack"), false, "api's on taken back: off, as Work says");
+    assert.equal(servers.startsWithout("project:lone", "fs"), true, "lone's own fs gone: your defaults' runs there");
+    assert.equal(servers.startsWithout("all", "fs"), false, "your defaults' own fs gone: nothing beneath");
+    assert.equal(servers.startsWithout("project:broken"), false, "a list the chats do not read starts nothing when it goes");
+  });
+});

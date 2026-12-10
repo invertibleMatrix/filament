@@ -4432,17 +4432,18 @@ export class Archive {
       });
   }
   /**
-   * Every project, last seen first, with its own settings layer as stored (its credentials left sealed, as
-   * `chainLayers` gives a chain's) and whether the harness archived it, without `projects`' counts: what lists every
-   * place a setting is kept at reads in one query (plugin-places.js `grid`).
+   * Every project, last seen first, with its own settings layer as stored (its credentials left sealed unless `open`,
+   * as `chainLayers` gives a chain's) and whether the harness archived it, without `projects`' counts: what lists every
+   * place a setting is kept at reads in one query (plugin-places.js `everyPlace`).
+   * @param {{ open?: boolean }} [o]
    * @returns {{ id: string, cwd: string, name: string, archived: boolean, settings: Record<string, any> }[]}
    */
-  projectLayers() {
+  projectLayers({ open = false } = {}) {
     return this.#q("SELECT id, cwd, name, settings_json FROM projects ORDER BY last_seen DESC")
       .all()
       .map((/** @type {any} */ r) => {
         const settings = parseJson(r.settings_json, null) || {};
-        return { id: String(r.id), cwd: String(r.cwd || ""), name: String(r.name || ""), archived: !!settings.display?.archived, settings };
+        return { id: String(r.id), cwd: String(r.cwd || ""), name: String(r.name || ""), archived: !!settings.display?.archived, settings: open ? cryptLayer(settings, this.secretKey, "open") : settings };
       });
   }
   /**
