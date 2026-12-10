@@ -380,24 +380,44 @@ const cursorCalls = !!process.env.FAKE_ACP_CURSOR;
 // FAKE_ACP_GROK: `~grokcall` plays Grok Build 1.0.96's own tools as it runs them over ACP, the hooks of the plugins its
 // session was opened with (`_meta.pluginDirs`) first.
 const grokCalls = !!process.env.FAKE_ACP_GROK;
+// FAKE_ACP_GROK=2 plays Grok Build 2.0 (its unified build): its own steps whose hook `ask` it refuses outright, its
+// model reading the hook's reason as the call's result while its turn goes on (probed offline on 2.0.15).
+const GROK2_ASK_REFUSED = new Set(["ask_user_question", "todo_write", "Execute", "CreateGoal", "UpdateGoal", "get_command_or_subagent_output", "GetMcpTools", "ListMcpResources", "FetchMcpResource", "enter_plan_mode", "SwitchMode", "CreatePlan", "send_feedback"]);
+const grok2 = process.env.FAKE_ACP_GROK === "2";
 /** Grok Build's own tools `~grokcall` plays: its ACP kind, its own kind, whether it reads only, its title. */
 const GROK_TOOLS = {
   read_file: { kind: "read", own: "read", ro: true, title: (i) => `Read \`${i.target_file}\`` },
   list_dir: { kind: "other", own: "list", ro: true, title: (i) => `List \`${i.target_directory}\`` },
+  grep: { kind: "search", own: "search", ro: true, title: (i) => String(i.pattern) },
   web_search: { kind: "search", own: "web_search", ro: true, title: (i) => `Web search: "${i.query}"` },
   todo_write: { kind: "think", own: "plan", ro: true, title: () => "Updating plan" },
+  send_feedback: { kind: "other", own: "feedback", ro: true, title: () => "Feedback draft" },
+  CreateGoal: { kind: "other", own: "goal", ro: true, title: (i) => `Create Goal (${i.objective})` },
+  Execute: { kind: "other", own: "execute_code", ro: true, title: () => "Execute code" },
   run_terminal_command: { kind: "execute", own: "execute", ro: false, title: (i) => `Execute \`${i.command}\`` },
   use_tool: { kind: "other", own: "use_tool", ro: false, title: (i) => String(i.tool_name) },
   spawn_subagent: { kind: "other", own: "spawn_subagent", ro: false, title: (i) => `Task: ${i.description}` },
   ask_user_question: { kind: "other", own: "ask_user", ro: true, title: (i) => `Ask: ${i.questions?.[0]?.question ?? ""}` },
+  // Its ways out of plan mode, each sending the client its plan exit: 1.0.96's exit_plan_mode, and 2.0's CreatePlan and
+  // SwitchMode, which 2.0 announces with no word of its own, titled by their names (`bare`).
+  exit_plan_mode: { kind: "other", own: "exit_plan", ro: true, title: () => "Exit Plan Mode", exits: true },
+  CreatePlan: { kind: "think", ro: true, bare: true, exits: true },
+  SwitchMode: { kind: "other", ro: true, bare: true, exits: true },
 };
 /**
- * The first HTTP hook before a call among the plugins a Grok session was opened with (`hooks/hooks.json` in each),
- * posted the call as Grok Build posts it: its answer's decision and reason, and the hook's name as Grok titles it.
- * Null where none is reached, or answers otherwise than 2xx JSON: Grok goes on as its own rules say (fails open).
- * @param {any} s @param {string} tool @param {any} input @param {string} sessionId
+ * The plan file 2.0's CreatePlan writes, as its plan exit carries it (`planContent`): its name, overview and to-dos as
+ * front matter over the plan (probed offline on 2.0.15). @param {any} i
  */
-const grokHook = async (s, tool, input, sessionId) => {
+const grokPlanFile = (i) =>
+  `---\nname: ${i.name ?? ""}\noverview: ${i.overview ?? ""}\ntodos:\n${(i.todos || []).map((t) => `  - id: ${t.id}\n    content: ${t.content}\n    status: pending\n`).join("")}isProject: false\n---\n\n${i.plan ?? ""}`;
+/**
+ * The first HTTP hook before a call among the plugins a Grok session was opened with (`hooks/hooks.json` in each),
+ * posted the call as Grok Build posts it (its fields in its own spelling and in Claude Code's, the call's id as its
+ * stream says it): its answer's decision and reason, and the hook's name as Grok titles it. Null where none is reached,
+ * or answers otherwise than 2xx JSON: Grok goes on as its own rules say (fails open).
+ * @param {any} s @param {string} tool @param {any} input @param {string} sessionId @param {string} id
+ */
+const grokHook = async (s, tool, input, sessionId, id) => {
   // FAKE_ACP_GROK_HOOK_FAILS: every hook fails, as one that times out does, leaving each call to Grok's own rules.
   if (process.env.FAKE_ACP_GROK_HOOK_FAILS === "1") return null;
   for (const dir of s.plugins || []) {
@@ -409,7 +429,7 @@ const grokHook = async (s, tool, input, sessionId) => {
     }
     if (hook?.type !== "http" || typeof hook.url !== "string") continue;
     try {
-      const r = await postJson(hook.url, JSON.stringify({ hookEventName: "PreToolUse", sessionId, toolName: tool, toolInput: input, permissionMode: "default" }));
+      const r = await postJson(hook.url, JSON.stringify({ hookEventName: "PreToolUse", sessionId, toolName: tool, toolUseId: id, toolInput: input, permissionMode: "default", hook_event_name: "PreToolUse", session_id: sessionId, tool_name: tool, tool_use_id: id, tool_input: input, permission_mode: "default" }));
       const said = r.status >= 200 && r.status < 300 ? JSON.parse(r.text) : null;
       return said ? { decision: String(said.decision || ""), reason: String(said.reason || ""), name: `plugin/${dir.split(/[\\/]/).pop()}/hooks:pre_tool_use[0].hooks[0]` } : null;
     } catch {
@@ -906,6 +926,12 @@ const preCompactHook = async (s, sessionId, trigger, told = "") => {
 };
 /** Whether a Claude turn of these words runs its Stop hook as it ends: `~stophook`, or every one under FAKE_ACP_STOP_HOOK. @param {string} text */
 const stopsHooked = (text) => !!process.env.FAKE_ACP_CLAUDE && (/~stophook\b/i.test(text) || !!process.env.FAKE_ACP_STOP_HOOK);
+// `--version` (FAKE_ACP_GROK): as Grok Build's program prints it (read on 1.0.96 and 2.0.15), its unified build's under
+// FAKE_ACP_GROK=2, and nothing else: no start of an agent, so none of what one logs.
+if (grokCalls && process.argv[2] === "--version") {
+  writeFileSync(1, grok2 ? "grok 2.0.15 (f5c6f2a85b5a, public 1.0.106) [unified]\n" : "grok 1.0.96 (d7d7ffad0170)\n");
+  process.exit(0);
+}
 if (process.env.FAKE_ACP_ARGV) appendFileSync(process.env.FAKE_ACP_ARGV, JSON.stringify(process.argv.slice(2)) + "\n");
 // `FAKE_ACP_ENVLOG`: the variables `FAKE_ACP_ENVNAMES` names (commas between), as this process sees them, a line a start.
 if (process.env.FAKE_ACP_ENVLOG) appendFileSync(process.env.FAKE_ACP_ENVLOG, JSON.stringify(Object.fromEntries(String(process.env.FAKE_ACP_ENVNAMES || "").split(",").filter(Boolean).map((n) => [n, process.env[n] ?? null]))) + "\n");
@@ -1069,7 +1095,7 @@ async function handle(m) {
   const offered = (/** @type {any} */ result) => { const su = sessions.get(result.sessionId); if (su) su.offer = { modes: result.modes, configOptions: result.configOptions, models: result.models }; return reply(result); };
   if (/^session\/(new|load|resume)$/.test(String(m.method))) for (const d of [m.params?.cwd, ...(m.params?.additionalDirectories || [])]) if (typeof d === "string" && d) agyFolders.add(d);
   if (m.method === "initialize" && process.env.FAKE_ACP_INIT_GATE) while (!existsSync(process.env.FAKE_ACP_INIT_GATE)) await new Promise((r) => setTimeout(r, 20));
-  if (m.method === "initialize") { paramPicker = !!m.params?.clientCapabilities?._meta?.parameterizedModelPicker; clientCaps = m.params?.clientCapabilities || {}; reply({ protocolVersion: 1, agentCapabilities: { loadSession: !process.env.FAKE_ACP_NO_LOAD, promptCapabilities: { image: true, embeddedContext: !!process.env.FAKE_ACP_EMBED }, ...(process.env.FAKE_ACP_MCP_CAPS ? { mcpCapabilities: { http: process.env.FAKE_ACP_MCP_CAPS === "http", sse: false } } : {}), ...(process.env.FAKE_ACP_SESSION_CAPS ? { sessionCapabilities: Object.fromEntries(process.env.FAKE_ACP_SESSION_CAPS.split(",").map((c) => [c, {}])) } : {}), ...(process.env.FAKE_ACP_QODER_QUEUE ? { _meta: { qoder: { promptQueueing: true } } } : {}), ...(process.env.FAKE_ACP_AGY_PROMPT || agy ? { _meta: { antigravity: { tier: true, systemPrompt: { append: true } } } } : {}), ...(process.env.FAKE_ACP_CLAUDE || authStatus ? { _meta: { ...(process.env.FAKE_ACP_CLAUDE ? { claudeCode: { promptQueueing: true } } : {}), ...(authStatus ? { authStatus: {} } : {}) } } : {}), ...(homeLogin || agy ? { auth: { logout: {} } } : {}) }, authMethods: ownWays ? ownWays.filter((w) => !w?._meta?.["terminal-auth"] || clientCaps._meta?.["terminal-auth"] === true) : agy ? AGY_WAYS : homeLogin ? (clientCaps.auth?.terminal ? TERMINAL_WAYS : []) : [{ id: "fake_login", name: "Fake" }], agentInfo: agySteers ? { name: "Antigravity ACP Server", version: process.env.FAKE_ACP_AGY_VERSION || "1.5.15" } : process.env.FAKE_ACP_CLAUDE_VERSION ? { name: "@agentclientprotocol/claude-agent-acp", version: process.env.FAKE_ACP_CLAUDE_VERSION } : { name: "fake-acp", version: "1.0" }, ...(process.env.FAKE_ACP_STEERING ? { _meta: { steering: { supported: true } } } : {}) }); if (authStatus) setTimeout(() => saysWho(), Number(process.env.FAKE_ACP_AUTH_DELAY_MS || 5)); if (process.env.FAKE_ACP_INIT_EXIT_MS) setTimeout(() => process.stderr.write("fake agent: gone at its start.\n", () => die(3)), Number(process.env.FAKE_ACP_INIT_EXIT_MS)); return; }
+  if (m.method === "initialize") { paramPicker = !!m.params?.clientCapabilities?._meta?.parameterizedModelPicker; clientCaps = m.params?.clientCapabilities || {}; reply({ protocolVersion: 1, agentCapabilities: { loadSession: !process.env.FAKE_ACP_NO_LOAD, promptCapabilities: { image: true, embeddedContext: !!process.env.FAKE_ACP_EMBED }, ...(process.env.FAKE_ACP_MCP_CAPS ? { mcpCapabilities: { http: process.env.FAKE_ACP_MCP_CAPS === "http", sse: false } } : {}), ...(process.env.FAKE_ACP_SESSION_CAPS ? { sessionCapabilities: Object.fromEntries(process.env.FAKE_ACP_SESSION_CAPS.split(",").map((c) => [c, {}])) } : {}), ...(process.env.FAKE_ACP_QODER_QUEUE ? { _meta: { qoder: { promptQueueing: true } } } : {}), ...(process.env.FAKE_ACP_AGY_PROMPT || agy ? { _meta: { antigravity: { tier: true, systemPrompt: { append: true } } } } : {}), ...(process.env.FAKE_ACP_CLAUDE || authStatus ? { _meta: { ...(process.env.FAKE_ACP_CLAUDE ? { claudeCode: { promptQueueing: true } } : {}), ...(authStatus ? { authStatus: {} } : {}) } } : {}), ...(homeLogin || agy ? { auth: { logout: {} } } : {}) }, authMethods: ownWays ? ownWays.filter((w) => !w?._meta?.["terminal-auth"] || clientCaps._meta?.["terminal-auth"] === true) : agy ? AGY_WAYS : homeLogin ? (clientCaps.auth?.terminal ? TERMINAL_WAYS : []) : [{ id: "fake_login", name: "Fake" }], ...(grokCalls ? {} : { agentInfo: agySteers ? { name: "Antigravity ACP Server", version: process.env.FAKE_ACP_AGY_VERSION || "1.5.15" } : process.env.FAKE_ACP_CLAUDE_VERSION ? { name: "@agentclientprotocol/claude-agent-acp", version: process.env.FAKE_ACP_CLAUDE_VERSION } : { name: "fake-acp", version: "1.0" } }), ...(process.env.FAKE_ACP_STEERING ? { _meta: { steering: { supported: true } } } : {}) }); if (authStatus) setTimeout(() => saysWho(), Number(process.env.FAKE_ACP_AUTH_DELAY_MS || 5)); if (process.env.FAKE_ACP_INIT_EXIT_MS) setTimeout(() => process.stderr.write("fake agent: gone at its start.\n", () => die(3)), Number(process.env.FAKE_ACP_INIT_EXIT_MS)); return; }
   if (m.method === "authenticate") {
     call("authenticate", null, { methodId: m.params?.methodId ?? null });
     if (process.env.FAKE_ACP_AUTHENTICATE === "wait") return;
@@ -2459,9 +2485,10 @@ async function handle(m) {
     // `~grokcall <tool> <input as JSON>` (FAKE_ACP_GROK), on a line each, called in their order: one of Grok Build's own
     // tools (`GROK_TOOLS`), announced with its word on it (`_meta["x.ai/tool"]`). The hook of its session's plugins is
     // posted it first (`grokHook`, said in FAKE_ACP_CALLS as `grokhook`): one that answers `ask` sends it to the client's
-    // ask, the hook named at its title's end and in the ask's `hookAsk`, as Grok asks. Without one, a tool that reads only
-    // runs asking nobody (Grok's own approval), any other is asked. A refusal ends the turn there, as Grok's does: its
-    // prompt answered `cancelled`, though no cancel asked for it (read offline on 1.0.96). Its question, run, asks the
+    // ask, the hook named at its title's end and in the ask's `hookAsk`, as Grok asks; one that answers `deny` refuses it,
+    // its reason what its model reads, and the turn goes on (`<tool> denied: <reason>`). Without a decision, a tool that
+    // reads only runs asking nobody (Grok's own approval), any other is asked. A refusal at its ask ends the turn there,
+    // as Grok's does: its prompt answered `cancelled`, though no cancel asked for it (read offline on 1.0.96). Its question, run, asks the
     // client `_x.ai/ask_user_question` as Grok does (its header left out, `multi_select` said `multiSelect`), the answer
     // or the error said in FAKE_ACP_CALLS as `grokask`. It says what came of each
     // (`grokcall: <tool> ran|ran unasked|refused`).
@@ -2473,11 +2500,23 @@ async function handle(m) {
         const tool = GROK_TOOLS[name];
         const input = JSON.parse(json);
         const id = `call_grok${(s.grokCalls = (s.grokCalls || 0) + 1)}`;
-        const tc = { toolCallId: id, status: "pending", kind: tool.kind, title: tool.title(input), rawInput: input, _meta: { "x.ai/tool": { version: 1, name, kind: tool.own, namespace: "grok_build", read_only: tool.ro } } };
+        const tc = tool.bare
+          ? { toolCallId: id, status: "pending", kind: tool.kind, title: name, rawInput: input }
+          : { toolCallId: id, status: "pending", kind: tool.kind, title: tool.title(input), rawInput: input, _meta: { "x.ai/tool": { version: 1, name, kind: tool.own, namespace: "grok_build", read_only: tool.ro } } };
         notify(sessionId, { sessionUpdate: "tool_call", ...tc });
-        const hook = await grokHook(s, name, input, sessionId);
-        call("grokhook", sessionId, { tool: name, decision: hook?.decision ?? null });
+        const hook = await grokHook(s, name, input, sessionId, id);
+        call("grokhook", sessionId, { tool: name, decision: hook?.decision || null, ...(hook?.decision === "deny" ? { reason: hook.reason } : {}) });
+        if (hook?.decision === "deny") {
+          notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: id, status: "failed" });
+          came.push(`${name} denied: ${hook.reason}`);
+          continue;
+        }
         const asks = hook?.decision === "ask";
+        if (asks && grok2 && GROK2_ASK_REFUSED.has(name)) {
+          notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: id, status: "failed" });
+          came.push(`${name} refused its ask: ${hook.reason}`);
+          continue;
+        }
         let ran = true;
         if (asks || !tool.ro) {
           const options = [{ optionId: "always-allow", name: "always allow", kind: "allow_always" }, { optionId: "allow-once", name: "allow once", kind: "allow_once" }, { optionId: "reject-once", name: "reject once", kind: "reject_once" }];
@@ -2489,8 +2528,16 @@ async function handle(m) {
           const a = await askClient("_x.ai/ask_user_question", { sessionId, toolCallId: id, questions, mode: "default" });
           call("grokask", sessionId, a?.__error ? { error: a.__error } : { answer: a });
         }
+        // A way out of plan mode sends its plan exit; approved or abandoned, the session leaves plan mode.
+        let exited = "";
+        if (ran && tool.exits) {
+          const a = await askClient("_x.ai/exit_plan_mode", { sessionId, toolCallId: id, planContent: name === "CreatePlan" ? grokPlanFile(input) : null });
+          call("grokexit", sessionId, a?.__error ? { error: a.__error } : { answer: a });
+          exited = String(a?.outcome ?? "failed");
+          if (exited === "approved" || exited === "abandoned") notify(sessionId, { sessionUpdate: "current_mode_update", currentModeId: "default" });
+        }
         notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: id, status: ran ? "completed" : "failed" });
-        came.push(`${name} ${!ran ? "refused" : asks || !tool.ro ? "ran" : "ran unasked"}`);
+        came.push(`${name} ${!ran ? "refused" : exited || (asks || !tool.ro ? "ran" : "ran unasked")}`);
         refused = !ran;
         if (refused) break;
       }

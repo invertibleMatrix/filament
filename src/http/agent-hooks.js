@@ -26,6 +26,11 @@
 // And after a call, the call's result with the text the chat hides from its model taken out (k15, TL-16:
 // `resultRedacted`), whoever answers too — the turn, or the door where none runs (a cycle the agent began by itself) or
 // the turn's answer came late or failed —, read from the chat's settings as they stand, as its MCP tools' answers are.
+//
+// An agent whose own rules run a call its hook leaves undecided, unasked — Grok Build's auto-approvals (acp/grok-ask.js)
+// — is answered otherwise where Filament has nothing to say (`fallback`): its own ask, the chat's switch, for a hook of
+// its at a door of its own (`/mcp/ask/<token>`, a conversation's token there), a token that names no conversation among
+// them — never carrying on, which would run the call judged by nobody.
 import { sendJson } from "../app/pipeline/respond.js";
 import { SUMMARY_KEEPS } from "../app/sessions/compaction.js";
 import { HOOK_EVENTS, HOOK_TIMEOUT_S, hookTimeoutS } from "../adapters/agents/turn-bridge.js";
@@ -90,20 +95,24 @@ export const HOOK_BODY_BYTES = 16 * 1024 * 1024;
  * read (sessions/service.js `redactorFor`). `answerMs` and `heldMs`: the door's waits (tests shorten them).
  * The door's own answer goes the same way for a hook that comes other than by HTTP (`answer`): Codex's call Filament's
  * MCP server's hook tool (codex/hooks.js), which answers them in Codex's words.
+ * `fallback`: what a door of an agent whose own rules run a call its hook leaves undecided answers where Filament has
+ * nothing to say — no turn running, a fault of its own, a token that names no session (answered so, never 404) —, and
+ * its words on the record (Grok Build's ask: acp/grok-ask.js `GROK_ASK_ANSWER`); none: carrying on (`carryOn`).
  * @param {{ contextFor: (token: string) => import("../core/ports.js").McpContext | null, server: () => any,
  *   redactOf?: ((chainId: string) => ((text: string) => string) | null) | null,
- *   log?: (level: string, msg: string) => void, answerMs?: number, heldMs?: (event: string) => number }} o
+ *   log?: (level: string, msg: string) => void, answerMs?: number, heldMs?: (event: string) => number,
+ *   fallback?: { answer: object, said: string } | null }} o
  * @returns {((req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse, token: string, event: string) => Promise<void>) & { answer: HookAnswer }}
  */
-export function createAgentHookDoor({ contextFor, server, redactOf = null, log = () => {}, answerMs = HOOK_ANSWER_MS, heldMs = heldAnswerMs }) {
+export function createAgentHookDoor({ contextFor, server, redactOf = null, log = () => {}, answerMs = HOOK_ANSWER_MS, heldMs = heldAnswerMs, fallback = null }) {
   /**
    * A fault of Filament's own in answering a hook: said once on the turn's record, and in the log by its event alone
    * (its address holds the session's token).
    * @param {import("../core/ports.js").McpContext | null} ctx @param {string} event @param {string} why
    * @param {string} [answered]  what the agent was answered in words, where it was not carrying on (`carryOn`)
    */
-  const fault = (ctx, event, why, answered = event === "PreCompact" ? "with the summary's asks alone" : "{}") => {
-    const words = `the agent's ${event} hook was answered ${answered} (carry on): ${why}`;
+  const fault = (ctx, event, why, answered = fallback ? fallback.said : event === "PreCompact" ? "with the summary's asks alone" : "{}") => {
+    const words = `the agent's ${event} hook was answered ${answered}${fallback ? "" : " (carry on)"}: ${why}`;
     log("warn", `[hooks] ${words}`);
     ctx?.hookFault?.(words);
   };
@@ -157,25 +166,36 @@ export function createAgentHookDoor({ contextFor, server, redactOf = null, log =
       return void sendJson(res, 405, { error: "a hook takes a POST" });
     }
     if (!HOOK_EVENTS.includes(event)) return void sendJson(res, 404, { error: `Filament takes no hook at "${event.slice(0, 60)}": its hooks are ${HOOK_EVENTS.join(", ")}` });
-    // A token that names no session is answered before its body is read, as the MCP door answers one.
-    if (!contextFor(token)) return void sendJson(res, 404, { error: "unknown Filament MCP token (the conversation is gone)" });
+    // A token that names no session is answered before its body is read, as the MCP door answers one — or, at a door with
+    // a fallback, by it: an error would leave the call to its agent's own rules.
+    if (!contextFor(token)) {
+      if (!fallback) return void sendJson(res, 404, { error: "unknown Filament MCP token (the conversation is gone)" });
+      req.resume();
+      return void sendJson(res, 200, { ...carryOn(event), ...fallback.answer });
+    }
     /** @type {string} */
     let text;
     const most = Math.min(HOOK_BODY_BYTES, Number(server().maxBodyBytes) || HOOK_BODY_BYTES);
+    // A body that never reaches the turn is an error — or, at a door with a fallback, its answer, said on the record: an
+    // error would leave the call to its agent's own rules.
+    /** @param {number} status @param {string} error @param {string} why @param {string} said */
+    const unread = (status, error, why, said) => {
+      fault(contextFor(token), event, why, fallback ? undefined : said);
+      return void (fallback ? sendJson(res, 200, { ...carryOn(event), ...fallback.answer }) : sendJson(res, status, { error }));
+    };
     try {
       text = await readBody(req, most);
     } catch (/** @type {any} */ e) {
-      if (e?.status !== 413) return void sendJson(res, 400, { error: "the body could not be read" });
+      if (e?.status !== 413) return fallback ? unread(400, "", "its body could not be read", "") : void sendJson(res, 400, { error: "the body could not be read" });
       const cap = most >= 1024 * 1024 ? `${Math.round(most / (1024 * 1024))} MB` : `${Math.round(most / 1024)} KB`;
-      fault(contextFor(token), event, `its payload was past ${cap}, so it never reached the turn`, "413");
-      return void sendJson(res, 413, { error: "request body too large" });
+      return unread(413, "request body too large", `its payload was past ${cap}, so it never reached the turn`, "413");
     }
     /** @type {unknown} */
     let payload;
     try {
       payload = JSON.parse(text);
     } catch {
-      return void sendJson(res, 400, { error: "a hook's body is its event's payload, as JSON" });
+      return fallback ? unread(400, "", "its body was no JSON", "") : void sendJson(res, 400, { error: "a hook's body is its event's payload, as JSON" });
     }
     // The agent hanging the hook up before its answer: its turn was cancelled, or it gave up on it.
     const gone = new AbortController();
@@ -200,7 +220,7 @@ export function createAgentHookDoor({ contextFor, server, redactOf = null, log =
   /**
    * What the running turn answers the hook, `{}` where none runs or it has nothing to say, and on any fault of Filament's
    * — each said over carrying on (`carryOn`), and beside the result's rewrite where one is owed (`rewritten`, which a
-   * fault on the record says it was answered with).
+   * fault on the record says it was answered with); the door's `fallback` in place of `{}` where it has one.
    * Its handle has `answerMs`, or, once it says it holds the hook for the person (`holding`), the event's own time less
    * the margin, from then. `own`: the answer is the handle's.
    * @param {import("../core/ports.js").McpContext | null} ctx @param {string} event @param {unknown} payload
@@ -209,7 +229,7 @@ export function createAgentHookDoor({ contextFor, server, redactOf = null, log =
    * @returns {Promise<{ answer: object, own: boolean }>}
    */
   async function answerOf(ctx, event, payload, signal, sent, rewritten) {
-    const none = { answer: {}, own: false };
+    const none = { answer: fallback ? fallback.answer : {}, own: false };
     /** A fault, said with what the agent was answered in its place. @param {string} why */
     const faulted = (why) => fault(ctx, event, why, rewritten ? "with its call's result redacted alone" : undefined);
     // A fork that only reads binds no turn — one that weighs the person's note beside the running turn (k16), one that
@@ -238,9 +258,13 @@ export function createAgentHookDoor({ contextFor, server, redactOf = null, log =
       timer = setTimeout(() => lateNow(late), within);
       return within;
     };
+    // Answered in the handle's place, its time run out: the handle hears it as a hang-up, so no card goes up for an answer
+    // nobody will send (acp/bridge.js `#hookJudged`).
+    const over = new AbortController();
     try {
-      const answer = await Promise.race([handle(event, payload, { signal, holding, sent }), deadline]);
+      const answer = await Promise.race([handle(event, payload, { signal: AbortSignal.any([signal, over.signal]), holding, sent }), deadline]);
       if (answer === late) {
+        over.abort();
         faulted(`Filament's answer took past ${within / 1000} s`);
         return none;
       }

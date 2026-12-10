@@ -4,6 +4,7 @@
 // complete ids, and one that lists base models plus one option per parameter (Cursor), where a flat model name is
 // taken apart into the base and its parameter values.
 import { pushNote } from "../../../core/notes.js";
+import { agentModeAliases } from "../../../core/catalogues.js";
 import { readSessionOffer, planVariant, matchOffered, resolveMode, modelSelection, typedName } from "./negotiate.js";
 
 /** The modes in which an agent asks before it changes anything: Claude's, Gemini's and Qoder's `default`, Cursor's `agent`. */
@@ -29,12 +30,12 @@ export const MODE_ALIASES = Object.freeze({
 
 /**
  * Whether a mode's name is one in which an agent asks before it acts, only plans, or only reads (Codex's
- * `read-only`) — by the common words and the upstream's own names for them (`acp.modeAliases`). Never one in which it
+ * `read-only`) — by the common words and the upstream's own names for them (catalogues.js `agentModeAliases`). Never one in which it
  * asks nobody, nor a name Filament does not know: what a registry agent's own mode lets it run, nobody here can say.
- * @param {string} mode @param {{ modeAliases?: Record<string, string[]> }} [acp]
+ * @param {string} mode @param {{ command?: string, modeAliases?: Record<string, string[]> }} [acp]
  */
 export const modeAsks = (mode, acp = {}) => {
-  const aliases = { ...MODE_ALIASES, ...(acp.modeAliases || {}) };
+  const aliases = { ...MODE_ALIASES, ...agentModeAliases(acp) };
   const named = String(mode).toLowerCase();
   const among = (/** @type {readonly string[] | undefined} */ names) => (names || []).some((m) => String(m).toLowerCase() === named);
   return among(["plan", "ask", "read-only", ...(aliases.plan || []), ...(aliases.ask || [])]) && !among(["agent", ...(aliases.agent || [])]);
@@ -106,7 +107,7 @@ export async function applySessionSettings({
   async function setMode() {
     // Mode can change on any turn (`@plan` / `@ask` / `@agent` / any agent mode id as a suffix, or the upstream default).
     // Names differ per agent, so aliases map the common words onto what this agent offers.
-    const aliases = { ...MODE_ALIASES, ...(acp.modeAliases || {}) };
+    const aliases = { ...MODE_ALIASES, ...agentModeAliases(acp) };
     let wanted = resolveMode(mode, conv.availableModes, aliases);
     // A turn that names its mode ends the agent's own planning (HarnessV3-ACP AC3-3).
     if (modeOverride) conv.keepPlan = false;

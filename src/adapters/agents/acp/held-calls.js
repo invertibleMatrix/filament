@@ -33,9 +33,11 @@ export const GROK_OWN_ASK = Object.freeze(["ask_user_question"]);
 /**
  * Grok Build's own tools that reach past its folder into what is the person's here (read on 1.0.96): its web search,
  * the timers it sets and takes away (`durable` ones outlive the session by up to seven days), its feedback to xAI, and
- * its pictures and videos, made on the person's account. Its timers' list only reads its own.
+ * its pictures and videos, made on the person's account; and 2.0's list and read of its MCP servers' resources, the
+ * servers of the person's own config as its `use_tool`'s are (probed offline on 2.0.15). Its timers' list only reads
+ * its own.
  */
-export const GROK_AGENTS_CHAT_OFF = Object.freeze(["web_search", "scheduler_create", "scheduler_delete", "send_feedback", "image_gen", "image_edit", "image_to_video", "reference_to_video"]);
+export const GROK_AGENTS_CHAT_OFF = Object.freeze(["web_search", "scheduler_create", "scheduler_delete", "send_feedback", "image_gen", "image_edit", "image_to_video", "reference_to_video", "ListMcpResources", "FetchMcpResource"]);
 /** Grok Build's own timers (read on 1.0.96): their setting, taking away and list, as Claude Code's are held back whole. */
 export const GROK_OWN_WAKES = Object.freeze(["scheduler_create", "scheduler_delete", "scheduler_list"]);
 /** Grok Build's own tools that run a command (read on 1.0.96), which the switch reads by the shell that runs them. */
@@ -44,12 +46,13 @@ export const GROK_COMMANDS = Object.freeze(["run_terminal_command", "monitor"]);
  * Grok Build's own tools by the loop's switch that stands for them (SS-28), as Claude Code's are (acp/toolset.js
  * `CLAUDE_HELD_FOR`); its commands go by their shell's (`grokSwitchesOf`). Its plan mode, its search of its tools'
  * catalogue and its timers' list are inner steps no switch stands for; its tools for a command's output and its end serve
- * its own sub-agents too, so no switch holds them, as none holds Claude Code's. It has no fetch of a page of its own.
+ * its own sub-agents too, so no switch holds them, as none holds Claude Code's. It has no fetch of a page of its own. 2.0's
+ * Delete is a change, as the switch reads it (turn-bridge.js `loopCalls`).
  */
 export const GROK_HELD_FOR = Object.freeze({
   read: Object.freeze(["read_file"]),
   write: Object.freeze(["write"]),
-  edit: Object.freeze(["search_replace"]),
+  edit: Object.freeze(["search_replace", "Delete"]),
   grep: Object.freeze(["grep"]),
   glob: Object.freeze(["list_dir"]),
   ask: GROK_OWN_ASK,
@@ -98,10 +101,21 @@ export const refusesAtCall = (upstream) => agentKey(upstream) === "grok-build";
 /**
  * How a session stands for the calls refused in it: a sub-agent's (`sub`); with Filament's agent tool or its team's
  * (`launch`); another machine's agents' chat, fenced (`agentsChat`); one where come_back stands in for the agent's own
- * timers, or a sub-agent's (`wakes`); the loop's switches the person turned off (`off`, `loop.tools`); and the shell Grok
- * Build runs its commands in (`shell`, acp/grok-shell.js `reads`: null where it may be any).
- * @typedef {{ sub: boolean, launch: boolean, agentsChat: boolean, wakes?: boolean, off?: readonly string[], shell?: string | null }} HeldAt
+ * timers, or a sub-agent's (`wakes`); the loop's switches the person turned off (`off`, `loop.tools`); the shell Grok
+ * Build runs its commands in (`shell`, acp/grok-shell.js `reads`: null where it may be any); and the names its model
+ * reads its tools by, where its version's differ from its calls' (`names`, acp/profile.js `toolNames`: Grok Build 2.0's).
+ * @typedef {{ sub: boolean, launch: boolean, agentsChat: boolean, wakes?: boolean, off?: readonly string[], shell?: string | null, names?: Readonly<Record<string, string>> | null }} HeldAt
  */
+
+/**
+ * Grok Build's own tool a call is of, by its own word on it (`_meta["x.ai/tool"]`), or 2.0's Delete, which says none:
+ * its kind alone names it (probed offline on 2.0.15). Null for any other call. @param {any} tc
+ */
+export function grokToolOf(tc) {
+  const said = tc?._meta?.["x.ai/tool"];
+  if (said?.namespace === "grok_build") return String(said.name || "") || null;
+  return !said && String(tc?.kind || "").toLowerCase() === "delete" ? "Delete" : null;
+}
 
 /**
  * A call Filament refuses at its agent's ask in the session as it stands (`refusesAtCall`), with the record's why and
@@ -112,10 +126,17 @@ export const refusesAtCall = (upstream) => agentKey(upstream) === "grok-build";
  */
 export function heldCall(upstream, tc, calls, at) {
   if (!refusesAtCall(upstream) || !Array.isArray(calls)) return null;
-  const said = tc?._meta?.["x.ai/tool"];
-  if (said?.namespace !== "grok_build") return null;
-  return grokRefusal(String(said.name || ""), tc?.rawInput, at);
+  const tool = grokToolOf(tc);
+  return tool ? grokRefusal(tool, tc?.rawInput, at) : null;
 }
+
+/** Grok Build's own tools 2.0 has and 1.0.96 had none of (probed offline on both): no name of a model given no `names`. */
+const GROK_TWO_ONLY = Object.freeze(["Delete", "ListMcpResources", "FetchMcpResource", "Execute", "CreateGoal", "UpdateGoal", "SwitchMode", "CreatePlan"]);
+/**
+ * A tool of Grok Build's by the name its model reads it by (`names`: 2.0's), or by its own where its model reads that
+ * (1.0.96's); null for one its model has none of. @param {string} tool @param {Readonly<Record<string, string>> | null | undefined} names
+ */
+const modelsName = (tool, names) => (names ? (names[tool] ?? null) : GROK_TWO_ONLY.includes(tool) ? null : tool);
 
 /**
  * The loop's switches that stand for a call of Grok Build's own `tool` with `input`: its tool's of GROK_HELD_FOR, and a
@@ -136,11 +157,11 @@ export function grokSwitchesOf(tool, input, shell) {
 
 /**
  * Why Filament refuses a call of Grok Build's own `tool` with `input` in a session that stands as `at` says, with the
- * words its model reads; null where it goes to the switch.
+ * words its model reads, which name the tool as it reads it (`names`); null where it goes to the switch.
  * @param {string} tool @param {any} input @param {HeldAt} at
  * @returns {{ tool: string, why: string, text: string } | null}
  */
-export function grokRefusal(tool, input, { sub, launch, agentsChat, wakes = false, off = [], shell = null }) {
+export function grokRefusal(tool, input, { sub, launch, agentsChat, wakes = false, off = [], shell = null, names = null }) {
   if ((sub || launch) && GROK_OWN_AGENTS.includes(tool)) return { tool, why: "its own sub-agents are off in this session", text: sub ? SUB_REFUSAL : OWN_REFUSAL };
   if (sub && GROK_OWN_ASK.includes(tool)) return { tool, why: "a sub-agent's question has nobody to answer it mid-task", text: SUB_ASK_REFUSAL };
   if (agentsChat && (GROK_AGENTS_CHAT_OFF.includes(tool) || tool === "use_tool")) return { tool, why: "another machine's agents' chat reaches nothing of the person's past its folder", text: AGENTS_CHAT_REFUSAL };
@@ -148,28 +169,34 @@ export function grokRefusal(tool, input, { sub, launch, agentsChat, wakes = fals
   if (wakes && GROK_OWN_WAKES.includes(tool)) return { tool, why: sub ? "a sub-agent's run ends with its report" : "Filament's come_back stands in for its own timers", text: sub ? SUB_WAKES_REFUSAL : WAKES_REFUSAL };
   const switched = grokSwitchesOf(tool, input, shell).filter((sw) => off.includes(sw));
   // In the words a call of Filament's own hand switched off is answered (core/tools-off.js).
-  if (switched.length) return { tool, why: `the person switched ${switched.join(" and ")} off for this chat`, text: switched.every((sw) => sw === "bash_background") ? BACKGROUND_OFF_REFUSAL : handOffWords(tool) };
+  if (switched.length) return { tool, why: `the person switched ${switched.join(" and ")} off for this chat`, text: switched.every((sw) => sw === "bash_background") ? BACKGROUND_OFF_REFUSAL : handOffWords(modelsName(tool, names) ?? tool) };
   return null;
 }
 
 /**
  * Grok Build's own tools Filament refuses at every call in a session that stands as `at` says (`grokRefusal`): a
- * command only where it is refused in the foreground too.
+ * command only where it is refused in the foreground too. By the names its model reads them by (`names`), each once,
+ * those its model has none of left out.
  * @param {HeldAt} at @returns {string[]}
  */
 export function grokRefused(at) {
   const tools = new Set([...GROK_OWN_AGENTS, ...GROK_OWN_ASK, ...GROK_AGENTS_CHAT_OFF, "use_tool", ...GROK_OWN_WAKES, ...Object.values(GROK_HELD_FOR).flat(), ...GROK_COMMANDS]);
-  return [...tools].filter((t) => grokRefusal(t, {}, at));
+  const named = [...tools].filter((t) => grokRefusal(t, {}, at)).map((t) => modelsName(t, at.names));
+  return [...new Set(named.filter((n) => n !== null))];
 }
 
 /**
  * Grok Build's own tools the person's switches `off` refuse at their call, as its standing words name them beside
  * Filament's (SS-28, acp/toolset.js `offNamed`): each refused at every call, and its commands' background where only that
- * is refused. @param {readonly string[]} off @param {string | null | undefined} shell @returns {string[]}
+ * is refused — by the names its model reads them by (`names`, Grok Build 2.0's; acp/profile.js `toolNames`).
+ * @param {readonly string[]} off @param {string | null | undefined} shell
+ * @param {Readonly<Record<string, string>> | null} [names]
+ * @returns {string[]}
  */
-export function grokOffNamed(off, shell) {
-  const at = { sub: false, launch: false, agentsChat: false, off, shell };
+export function grokOffNamed(off, shell, names = null) {
+  const at = { sub: false, launch: false, agentsChat: false, off, shell, names };
   const every = grokRefused(at);
-  const background = !every.includes("run_terminal_command") && grokRefusal("run_terminal_command", { is_background: true }, at) ? ["run_terminal_command's is_background (its background commands)"] : [];
+  const command = modelsName("run_terminal_command", names);
+  const background = command && !every.includes(command) && grokRefusal("run_terminal_command", { is_background: true }, at) ? [names ? `${command} in the background (its background commands)` : "run_terminal_command's is_background (its background commands)"] : [];
   return [...every, ...background];
 }

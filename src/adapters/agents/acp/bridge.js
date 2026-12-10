@@ -12,11 +12,11 @@ import { dirname, isAbsolute, join } from "node:path";
 import { createHash, randomBytes } from "node:crypto";
 import { ClientToolset } from "../client-bridge.js";
 import { terminalLine } from "../../tools/shell.js";
-import { fromAgentPlan, fromCursorPlan, fromCursorQuestion, fromElicitation, fromGrokQuestion, handOverCard, toCursorPlan, toCursorQuestion, toElicitation, toGrokQuestion, toPermission } from "../asks.js";
+import { fromAgentPlan, fromCursorPlan, fromCursorQuestion, fromElicitation, fromGrokPlan, fromGrokQuestion, grokPlanExitOf, handOverCard, toCursorPlan, toCursorQuestion, toElicitation, toGrokPlan, toGrokQuestion, toPermission } from "../asks.js";
 import { claudeCall } from "../../../core/plugin-hooks.js";
 import { CLAUDE_HOOK_EVENTS, CLAUDE_READS, LiveTurn, TurnBridge, WEIGH_READ_REFUSED, WEIGH_REFUSAL, WRITING_REFUSAL, alwaysOf, askedWhat, askingPolicy, describeToolCall, choosePermission, hookAddress, isPolicy, loopCalls, mcpAddress, noteUnanswerable, optionFor, policyRefused, preToolDecision } from "../turn-bridge.js";
 import { agyCallId, agyFileOf, agyHookCall, agyHooksFolder, agyOwnArtifact, insideOf, pruneAgyHooks, quietAgyHooks, writeAgyHooks } from "./agy-hooks.js";
-import { grokAskAddress, grokAskFolder, withoutOwnAsk, writeGrokAsk } from "./grok-ask.js";
+import { GROK_ASK_ANSWER, GROK_PATHLESS, grokAskAddress, grokAskFolder, grokAskShared, grokAskToken, grokAsksRoot, grokDeny, grokHookCall, grokJudgedAtHook, grokPathless, pruneGrokAsk, withoutOwnAsk, writeGrokAsk } from "./grok-ask.js";
 import { GROK_SHELL, grokShell } from "./grok-shell.js";
 import { AGY_ALLOW, agyDeny } from "./agy-hook-relay.js";
 import { pushNote, appendNotes, cwdSourceText } from "../../../core/notes.js";
@@ -263,8 +263,8 @@ const readOnlyMode = (c) => READ_ONLY_MODES.find((m) => c.availableModes?.includ
  * no ask comes, and the card goes.
  */
 const HANDED_CLAIM_MS = 10_000;
-/** What Antigravity's model reads of a call its hook brought after its turn ended — its Stop, a fault — unjudged. */
-const AGY_TURN_ENDED = "Not run: the turn ended before this call was judged.";
+/** What an agent's model reads of a call its hook brought after its turn ended — its Stop, a fault — unjudged (Antigravity's, Grok Build's). */
+const TURN_ENDED = "Not run: the turn ended before this call was judged.";
 /**
  * A request of Filament's own Antigravity has no method for, answered after all it wrote before (`#readUp`), and how
  * long its answer is waited for, in ms: it answers at once.
@@ -2426,18 +2426,7 @@ export class AcpBridge extends TurnBridge {
       // (held-calls.js): its sub-agents beside Filament's, its timers where come_back stands in for them (Filament's agent
       // tool in the person's own chat, as Claude Code's go: acp/toolset.js) or in a sub-agent, in another machine's agents'
       // chat what reaches past its folder, and those of a kind the person switched off.
-      const sub = !!turn?.toolsAt?.by;
-      const agentsChat = turn?.toolsAt?.agentsChat === true;
-      const heldBack = turn
-        ? heldCall(upstream, tc, calls, {
-            sub,
-            launch: !!turn.conv?.toolsLaunch,
-            agentsChat,
-            wakes: sub || (!agentsChat && !!turn.conv?.toolsLaunch),
-            off: Array.isArray(turn.toolsAt?.off) ? turn.toolsAt.off : [],
-            shell: p.commandShell ?? null,
-          })
-        : null;
+      const heldBack = turn ? heldCall(upstream, tc, calls, this.#heldAt(turn, p)) : null;
       if (writing) {
         // Its reject for this once: an "always" would stay in a session the summary leaves behind.
         d = pick(options.find((o) => String(o?.kind || "").toLowerCase() === "reject_once"));
@@ -2618,7 +2607,7 @@ export class AcpBridge extends TurnBridge {
       // Where nobody is to be asked it — a sub-agent's, or a chat whose person switched ask off — its call is refused at
       // its ask (held-calls.js), and here too, should Grok run it unasked: its own rules run it where Filament's hook failed
       // (acp/grok-ask.js). In the refusal's words, which Grok tells its model as the client's failure.
-      const held = turn ? grokRefusal("ask_user_question", params, { sub: !!turn.toolsAt?.by, launch: false, agentsChat: false, off: Array.isArray(turn.toolsAt?.off) ? turn.toolsAt.off : [] }) : null;
+      const held = turn ? grokRefusal("ask_user_question", params, { ...this.#heldAt(turn, p), launch: false, agentsChat: false }) : null;
       if (held) {
         turn?.sayer()({ type: "note", text: `permission: ${agentName} asked its question unasked by Filament's hook — refused: ${held.why}` });
         throw Object.assign(new Error(held.text), { code: -32000 });
@@ -2642,6 +2631,20 @@ export class AcpBridge extends TurnBridge {
     p.onRequest("cursor/create_plan", async (params, { signal }) =>
       toCursorPlan(await this.askPerson(this.#callTurn(params?.toolCallId), fromCursorPlan(params || {}, { agent: agentName }), { signal })),
     );
+    // Grok Build's plan exit (probed offline on 1.0.96 and 2.0.15), which its exit_plan_mode, 2.0's CreatePlan and its
+    // SwitchMode to its agent mode each send naming only their call (`planExit`): put to the person as a plan answered
+    // with one of Grok's own ways on (asks.js `fromGrokPlan`). A yes, or the plan dropped, leaves plan mode for Grok's
+    // agent mode, as its session then says; a way to keep planning keeps it in plan mode through the turns that follow,
+    // as for Claude (`conv.keepPlan`, AC3-3) — its turn going on to its model's reply, which Grok tells that the person
+    // wants the plan changed. Unanswered, it plans on.
+    p.onRequest("_x.ai/exit_plan_mode", async (params, { signal }) => {
+      const turn = await this.#turnFor(params?.sessionId);
+      const exit = this.#callSession.get(String(params?.toolCallId || ""))?.planExit ?? null;
+      const form = fromGrokPlan(params || {}, { agent: agentName, exit });
+      const out = toGrokPlan(form, await this.askPerson(turn, form, { signal }));
+      if (turn?.permits && !turn.done && turn.conv) turn.conv.keepPlan = out.outcome === "cancelled";
+      return out;
+    });
     p.on("notification", (method, params) => {
       if (method === "session/update") {
         // Its program's word that it knows no tool by a name this process was started without is the record's, not the
@@ -2839,6 +2842,10 @@ export class AcpBridge extends TurnBridge {
   }
   /** Whether the hooks folders no conversation holds were let go of since the bridge started (`#agyHooksFor`). */
   #hooksPruned = false;
+  /** Whether Grok Build's plugin folders no conversation holds were let go of since the bridge started (`#grokAskFor`). */
+  #grokAsksPruned = false;
+  /** The bridge's own secret for its life, which each conversation's address at Grok Build's hook is made of (grok-ask.js `grokAskToken`). */
+  #askSecret = randomBytes(32);
   /** How many of each session's requests the agent waits on are being answered now (`#answering`), by its root session. @type {Map<string, number>} */
   #asking = new Map();
   /**
@@ -3091,8 +3098,9 @@ export class AcpBridge extends TurnBridge {
   }
   /**
    * A call's session, from the update that announced it, with the session at its top and the process that announced
-   * it, until the turn reading its session lets go or that process ends (`#callsOf`, `#kept`).
-   * @type {Map<string, { sid: string, root: string, p: any }>}
+   * it, until the turn reading its session lets go or that process ends (`#callsOf`, `#kept`) — and, where it is one of
+   * Grok Build's ways out of plan mode, which (`planExit`, asks.js `grokPlanExitOf`): its plan exit names only its call.
+   * @type {Map<string, { sid: string, root: string, p: any, planExit?: import("../asks.js").GrokPlanExit }>}
    */
   #callSession = new Map();
   /**
@@ -3155,12 +3163,14 @@ export class AcpBridge extends TurnBridge {
       this.#mustHear.delete(sid);
       first();
     }
-    // A call's session, for the questions that name only their call, kept by the session it belongs to (`#callsOf`).
+    // A call's session, for the questions that name only their call, kept by the session it belongs to (`#callsOf`);
+    // the way out of plan mode it is, read as it is first announced (Grok Build's plan exit is all that reads it).
     if (u.sessionUpdate === "tool_call" && u.toolCallId) {
       const id = String(u.toolCallId);
       const root = this.#rootOf(sid);
       this.#dropCall(id);
-      this.#callSession.set(id, { sid, root, p });
+      const planExit = grokPlanExitOf(u);
+      this.#callSession.set(id, { sid, root, p, ...(planExit ? { planExit } : {}) });
       let calls = this.#callsOf.get(root);
       if (!calls) this.#callsOf.set(root, (calls = new Set()));
       calls.add(id);
@@ -4172,18 +4182,23 @@ export class AcpBridge extends TurnBridge {
     // Its adapter's idle compaction off where the adapter opening it takes that (`idleOff`), whichever wrote the record.
     if (conv.opened.sessionMeta) {
       const own = conv.opened.mcpServers?.find((/** @type {any} */ s) => s?.name === "filament" && typeof s.url === "string")?.url ?? null;
-      // Filament's plugin before Grok Build's calls, where it was opened with it: at the server's address now.
-      const asks = this.hooksDir ? grokAskFolder(this.hooksDir) : null;
+      // Filament's plugin before Grok Build's calls, where it was opened with it: the conversation's own, at its address
+      // on the server now — in place of the one an earlier Filament gave every session (`grokAskShared`), let go of.
+      const asks = this.hooksDir ? grokAskFolder(this.hooksDir, convKey) : null;
+      const shared = this.hooksDir ? grokAskShared(this.hooksDir) : null;
       const base = own && own.includes("/mcp/") ? own.slice(0, own.indexOf("/mcp/")) : null;
-      if (asks && base && conv.opened.sessionMeta._meta?.pluginDirs?.includes?.(asks))
+      const plugins = conv.opened.sessionMeta._meta?.pluginDirs;
+      let asksMeta = conv.opened.sessionMeta;
+      if (asks && base && Array.isArray(plugins) && plugins.some((d) => d === asks || d === shared))
         try {
-          writeGrokAsk(asks, grokAskAddress(base));
+          writeGrokAsk(asks, grokAskAddress(base, grokAskToken(this.#askSecret, convKey)));
+          asksMeta = { ...asksMeta, _meta: { ...asksMeta._meta, pluginDirs: plugins.map((d) => (d === shared ? asks : d)) } };
         } catch (/** @type {any} */ e) {
           this.log("warn", `[acp] Filament's hook for session ${String(conv.sessionId).slice(0, 8)} could not be written as it opens again (${e?.message || e}): what its own rules run unasked goes judged by nobody until its next turn`);
         }
       const profile = readProfile(proc.initResult, confirmedOf(upstream));
       const hooked = own && profile.hooks ? own : null;
-      let sessionMeta = withSettingsHooks(withSettingsIdle(conv.opened.sessionMeta, profile.idleOff), hooked);
+      let sessionMeta = withSettingsHooks(withSettingsIdle(asksMeta, profile.idleOff), hooked);
       if (agentKey(upstream) === "claude-code") {
         const says = claudeSessionHeaders({ cwd: conv.cwd, env: agentEnv(agentLaunchEnv(upstream), upstream.acp?.envRemove).env, door: filamentsDoor(this.ownPlaces, own), started: proc.env });
         sessionMeta = withSettingsHeaders(sessionMeta, says.ownHeaders, says.atDoor);
@@ -4646,6 +4661,27 @@ export class AcpBridge extends TurnBridge {
     return this.profiles.all()[id]?.rawMessages === true || procOff === true || refusesAtCall({ id, acp: this.latestAcp.get(id) || {} });
   }
   /**
+   * Grok Build's hook before a call (grok-ask.js, the server's door for it) finds the conversation behind its address's
+   * token here: where Filament's tools stand for it (`#mcpAt`), with the turn running on its session, which answers the
+   * hook (`#grokHookAnswer`). Its token is the conversation's alone, made of the bridge's secret (`grokAskToken`): never
+   * a token of Filament's MCP door, which a session given none of Filament's tools has none of, and which its address,
+   * in a file of Filament's, would hand whatever reads it. Null for a token no conversation here holds. A session
+   * another chat took on (`#rest`) may keep the plugin folder, and so the token, it was first opened with: the turn on
+   * the session answers, with its own conversation.
+   * @param {string | null | undefined} token @returns {import("../../../core/ports.js").McpContext | null}
+   */
+  contextForGrokAsk(token) {
+    if (!token) return null;
+    for (const [k, c] of this.convs)
+      if (grokAskToken(this.#askSecret, String(k)) === token) {
+        const turn = this.turns.get(c.sessionId) || null;
+        const live = turn && !turn.done ? turn : null;
+        const conv = live && live.convKey !== k ? this.convs.get(live.convKey) || c : c;
+        return { ...this.#mcpAt(conv, String(conv.mcpToken || ""), live), hookAnswer: live ? (/** @type {string} */ event, /** @type {any} */ payload, /** @type {import("../turn-bridge.js").HookHold | undefined} */ o) => this.#grokHookAnswer(live, conv, event, payload, o) : null };
+      }
+    return null;
+  }
+  /**
    * The MCP toolset (src/http/mcp.js) finds the conversation behind a token here.
    * @param {string | null | undefined} token @returns {import("../../../core/ports.js").McpContext | null}
    */
@@ -5020,7 +5056,7 @@ export class AcpBridge extends TurnBridge {
     try {
       if (!this.#hooksPruned) {
         this.#hooksPruned = true;
-        const gone = pruneAgyHooks(this.hooksDir, new Set([folder, grokAskFolder(this.hooksDir), ...[...this.convs.keys()].map((k) => agyHooksFolder(/** @type {string} */ (this.hooksDir), String(k)))]));
+        const gone = pruneAgyHooks(this.hooksDir, new Set([folder, grokAsksRoot(this.hooksDir), ...[...this.convs.keys()].map((k) => agyHooksFolder(/** @type {string} */ (this.hooksDir), String(k)))]));
         if (gone.length) this.log("debug", `[acp] let go of ${gone.length} folder(s) of Filament's hooks no conversation holds`);
       }
       writeAgyHooks(folder, { address: mcpAddress(/** @type {string} */ (mcpBase), plan.mcpToken) });
@@ -5050,25 +5086,95 @@ export class AcpBridge extends TurnBridge {
   /** The conversations let go of while work of theirs ran, whose hooks the idle sweep empties once it is done (`#quietHooks`). @type {Set<string>} */
   #toQuiet = new Set();
   /**
-   * The plugin folder of Filament's hook before Grok Build's calls (grok-ask.js `writeGrokAsk`: one for every session,
-   * its hook at Filament's server), written as it should stand now, or null where its session takes none: an agent the
-   * catalogue gives none (`askPlugin`), a turn no chat's switch judges (an outside client's: its upstream's policy answers
-   * what its agent asks, and the rest its own rules run), Filament's server not over HTTP, which the hook posts to.
-   * Written where it cannot be, said on the record, and none: what Grok Build's own rules run unasked then goes judged
-   * by nobody.
-   * @param {{ can: import("./profile.js").AgentProfile, turn: LiveTurn, mcpBase: unknown, title: string, notes: string[] }} o
+   * The plugin folder of Filament's hook before Grok Build's calls for a conversation (grok-ask.js `writeGrokAsk`: its
+   * hook at the conversation's own address on Filament's server, `contextForGrokAsk`), written as it should stand now,
+   * or null where its session takes none: an agent the catalogue gives none (`askPlugin`), a turn no chat's switch judges
+   * (an outside client's: its upstream's policy answers what its agent asks, and the rest its own rules run), Filament's
+   * server not over HTTP, which the hook posts to. Written where it cannot be, said on the record, and none: what Grok
+   * Build's own rules run unasked then goes judged by nobody. The folders no conversation holds go first, once a start.
+   * @param {{ can: import("./profile.js").AgentProfile, turn: LiveTurn, mcpBase: unknown, convKey: string, title: string, notes: string[] }} o
    * @returns {string | null}
    */
-  #grokAskFor({ can, turn, mcpBase, title, notes }) {
+  #grokAskFor({ can, turn, mcpBase, convKey, title, notes }) {
     if (!this.hooksDir || !can.askPlugin || !turn.permits || !/^https?:\/\//i.test(String(mcpBase || ""))) return null;
-    const folder = grokAskFolder(this.hooksDir);
+    const folder = grokAskFolder(this.hooksDir, convKey);
     try {
-      writeGrokAsk(folder, grokAskAddress(String(mcpBase)));
+      if (!this.#grokAsksPruned) {
+        this.#grokAsksPruned = true;
+        const gone = pruneGrokAsk(this.hooksDir, new Set([folder, ...[...this.convs.keys()].map((k) => grokAskFolder(/** @type {string} */ (this.hooksDir), String(k)))]));
+        if (gone.length) this.log("debug", `[acp] let go of ${gone.length} folder(s) of Filament's hook for Grok Build no conversation holds`);
+      }
+      writeGrokAsk(folder, grokAskAddress(String(mcpBase), grokAskToken(this.#askSecret, convKey)));
       return folder;
     } catch (/** @type {any} */ e) {
       notes.push(`acp: what ${title}'s own rules run without asking (its read-only tools and commands) goes judged by nobody in this turn: Filament's hook before its calls could not be written (${String(e?.message || e).slice(0, 200)})`);
       return null;
     }
+  }
+  /**
+   * How a turn's session stands for the calls of its agent's own that Filament refuses at their call (held-calls.js
+   * `HeldAt`): a sub-agent's, with Filament's agent tool, another machine's agents' chat, come_back standing in for its
+   * timers, the loop's switches the person turned off, and of `proc`, the process it runs in, the shell it runs its
+   * commands in and the names its model reads its tools by (acp/profile.js `toolNames`, by its version).
+   * @param {BridgeTurn} turn @param {any} proc
+   * @returns {import("./held-calls.js").HeldAt}
+   */
+  #heldAt(turn, proc) {
+    const sub = !!turn.toolsAt?.by;
+    const agentsChat = turn.toolsAt?.agentsChat === true;
+    const names = proc?.initResult ? readProfile(proc.initResult, confirmedOf({ type: "acp", acp: { command: proc.command } })).toolNames : null;
+    return { sub, launch: !!turn.conv?.toolsLaunch, agentsChat, wakes: sub || (!agentsChat && !!turn.conv?.toolsLaunch), off: Array.isArray(turn.toolsAt?.off) ? turn.toolsAt.off : [], shell: proc?.commandShell ?? null, names };
+  }
+  /**
+   * Grok Build's hook before one of its calls (grok-ask.js), at its conversation's own address, answered by the turn on
+   * its session in Grok's words. A call that acts goes to Grok's own ask (`GROK_ASK_ANSWER`), which carries it whole to
+   * the chat's switch (`permission`), where what Filament holds back, the turn's own rules and the switch meet it, as
+   * before. A read, and a step of Grok's own that changes nothing of the person's (`grokJudgedAtHook`), whose ask Grok
+   * Build 2.0 refuses or carries without its path, is judged here to the end, as that ask would judge it: one Filament
+   * holds back in this session (held-calls.js `grokRefusal`), then the turn's own rules — the person's objection, their
+   * pre-tool hooks, the sleep rule (`toolsAt.hookAnswer`), in Claude's terms as Antigravity's hook meets them —, then the
+   * session's switch (`#hookJudged`: a card held at the hook where it asks the person). A refusal is the hook's deny,
+   * whose words Grok's model reads as the call's result while its turn goes on (both versions, probed offline); a run is
+   * `{}`, Grok's own rules, which run each of these unasked. Its own sub-agents' calls, under its session's plugins, and
+   * each call of its script (2.0's Execute) come here as any of its calls; one that comes once its turn ended is refused.
+   * @param {LiveTurn} live @param {any} c  the session's conversation @param {string} event @param {any} payload
+   * @param {import("../turn-bridge.js").HookHold} [o]
+   * @returns {Promise<object>}
+   */
+  async #grokHookAnswer(live, c, event, payload, o = {}) {
+    if (event !== "PreToolUse" || !grokJudgedAtHook(String(payload?.tool_name ?? payload?.toolName ?? ""))) return GROK_ASK_ANSWER;
+    if (live.done) return grokDeny(TURN_ENDED);
+    // A read or a listing whose path Filament cannot read is judged nowhere: its ask would carry no path either.
+    if (grokPathless(payload)) return grokDeny(GROK_PATHLESS);
+    const tc = grokHookCall(payload);
+    const shell = live.proc?.commandShell ?? null;
+    const calls = tc ? loopCalls(tc, String(c.upstreamId), process.platform, this.ownListed.get(String(c.mcpToken || "")), serverNames(c), shell) : null;
+    // One it names no call of is judged nowhere here: Grok's own ask, as before.
+    if (!tc || !Array.isArray(calls)) return GROK_ASK_ANSWER;
+    const id = String(tc.toolCallId);
+    const agent = String(live.proc?.agentName || c.upstreamId);
+    const held = grokRefusal(String(tc._meta["x.ai/tool"].name), tc.rawInput, this.#heldAt(live, live.proc));
+    if (held) {
+      live.sayer()({ type: "note", text: `permission: ${agent} asked to ${askedWhat(calls, tc)} — refused: ${held.why}` });
+      this.#permissionSaid(String(c.upstreamId), `refused: ${held.why} (${held.tool}), at its pre-tool hook`, tc, "deny");
+      this.#toTurn(c.sessionId, (read, from) => read.notRun(id, "refused", `Filament, as ${held.why}`, from));
+      return grokDeny(held.text);
+    }
+    const own = live.toolsAt?.hookAnswer;
+    if (typeof own === "function")
+      for (const x of calls) {
+        const as = claudeCall(x.name, x.input);
+        const said = /** @type {any} */ (await own("PreToolUse", { tool_use_id: id, tool_name: as.name, tool_input: as.input }, o));
+        if (said?.hookSpecificOutput?.permissionDecision === "deny") return grokDeny(String(said.hookSpecificOutput.permissionDecisionReason || "Not run: Filament refused it."));
+      }
+    if (live.done) return grokDeny(TURN_ENDED);
+    // The door answered already (its time ran out while the turn's rules ran, or Grok hung it up): its ask, where one
+    // follows, meets the rules and the switch itself.
+    if (o.signal?.aborted) return GROK_ASK_ANSWER;
+    this.#markRuled(live, id);
+    if (!live.permits) return {};
+    const words = await this.#hookJudged(live, c, tc, calls, o, { asksAfter: false });
+    return words == null ? {} : grokDeny(words);
   }
   /**
    * Antigravity's hook before one of its calls (agy-hooks.js), in its words: `{ decision: "allow" }` runs it, and
@@ -5120,7 +5226,7 @@ export class AcpBridge extends TurnBridge {
    * @returns {Promise<object>}
    */
   async #agyCallAnswer(live, c, payload, o) {
-    if (live.done) return agyDeny(AGY_TURN_ENDED);
+    if (live.done) return agyDeny(TURN_ENDED);
     const tc = agyHookCall(payload);
     const calls = tc ? loopCalls(tc, String(c.upstreamId), process.platform, this.ownListed.get(String(c.mcpToken || "")), serverNames(c)) : null;
     const read = !!tc && Array.isArray(calls);
@@ -5140,7 +5246,7 @@ export class AcpBridge extends TurnBridge {
         if (said?.hookSpecificOutput?.permissionDecision === "deny") return agyDeny(String(said.hookSpecificOutput.permissionDecisionReason || "Not run: Filament refused it."));
       }
     }
-    if (live.done) return agyDeny(AGY_TURN_ENDED);
+    if (live.done) return agyDeny(TURN_ENDED);
     if (!read || !tc) return AGY_ALLOW;
     this.#markRuled(live, id);
     if (!live.permits) return AGY_ALLOW;
@@ -5291,6 +5397,9 @@ export class AcpBridge extends TurnBridge {
    * @returns {Promise<string | null>}
    */
   async #hookJudged(turn, c, tc, calls, { signal = null, holding = null, sent = null }, { asksAfter }) {
+    // A hook its door answered already (its time ran out before a card was up, or the agent hung it up): nothing said
+    // here reaches the agent, so no card goes up for it.
+    if (signal?.aborted) return null;
     const root = String(turn.conv?.cwd || "");
     const now = this.judgeNow(turn, calls);
     if (now === "run" && turn.permits?.onlyReads?.(calls, root)) return null;
@@ -6310,7 +6419,7 @@ export class AcpBridge extends TurnBridge {
       ...(folders.length ? { additionalDirectories: folders } : {}),
     };
     // Filament's plugin before Grok Build's calls (grok-ask.js), which every open carries in its `_meta`.
-    const askAt = this.#grokAskFor({ can, turn, mcpBase, title: agentTitle(upstream), notes });
+    const askAt = this.#grokAskFor({ can, turn, mcpBase, convKey, title: agentTitle(upstream), notes });
     const sessionMeta = askAt ? { ...opens, _meta: { .../** @type {any} */ (opens)._meta, pluginDirs: [askAt] } } : opens;
     const mode = modeOverride || acp.mode || "agent";
 

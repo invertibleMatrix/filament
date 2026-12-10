@@ -39,6 +39,12 @@ its server tells you as it connects; `filament` stands for that line here.
   `agent` too: Filament's Cursor connection still runs Cursor's own build. Every call it makes comes to the chat's
   switch; its `use_tool` that reads its call or its arguments from a file (`file`, `tool_input_file`) is refused, as
   nothing can judge what it would run: it names the tool and its arguments in the call instead.
+- Grok Build's unified build (2.0, on Cursor's agent harness; `irm https://x.ai/cli/unified/install.ps1 | iex` or
+  `curl -fsSL https://x.ai/cli/unified/install.sh | bash`, after which `grok update` follows that feed) works the same
+  way: Filament reads its version from `grok --version`, names its tools as its model reads them (Read, Shell,
+  AskQuestion…), and its modes are `@agent`, `@plan` and `@ask`. The plan it proposes in plan mode (1.0's
+  exit_plan_mode, 2.0's CreatePlan) is a card in the chat: **Yes, build it**, **No, keep planning** — your words go
+  with it on 2.0's CreatePlan, else as your next message — or **No, drop the plan**.
 - A subscription (Claude Pro/Max, ChatGPT Plus/Pro/Team) works only through its own agent: sign the agent in and use
   `claude-code/…` or `codex/…`. A pay-per-token API key goes on a provider instead (skill **filament-proxy**).
 - Effort: Claude Code's effort option, Codex's `-<effort>` suffix (`codex/<model>-high`), Cursor's words in the model

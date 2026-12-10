@@ -341,16 +341,17 @@ export function agentAskBlock(mk, ask, io) {
 
   /**
    * A plan's answer as one of its agent's own ways on (HarnessV3-ACP AC3-3): its rows on the number keys and the
-   * arrows, the first chosen, Enter or the button named for the row sending it. A way to keep planning opens the words
-   * box — Ctrl+Enter sends from it — and its words go to the agent as the person's next message. Under Read-only a yes
-   * says the switch moves to Ask before changes: Read-only would refuse every edit the plan needs.
+   * arrows, the first chosen, Enter or the button named for the row sending it. A way that sends the plan back opens
+   * the words box — Ctrl+Enter sends from it — and its words go with the answer where its agent reads them there (the
+   * way's `hears`), else to the agent as the person's next message. Under Read-only a yes says the switch moves to Ask
+   * before changes: Read-only would refuse every edit the plan needs.
    * @param {any[]} ways
    */
   const planWays = (ways) => {
     let at = 0;
-    /** A way that keeps the agent planning. @param {any} c */
+    /** A way that sends the plan back. @param {any} c */
     const back = (c) => /^reject/i.test(String(c?.kind || ""));
-    const words = mk("textarea", { class: "ix-feedback ax-words hidden", rows: "2", placeholder: `What should change? It goes to ${who} as your next message (optional)`, "aria-label": "What should change" });
+    const words = mk("textarea", { class: "ix-feedback ax-words hidden", rows: "2", "aria-label": "What should change" });
     controls.push(words);
     const go = () => {
       const c = ways[at];
@@ -367,6 +368,7 @@ export function agentAskBlock(mk, ask, io) {
       });
       const c = ways[at];
       words.classList.toggle("hidden", !back(c));
+      words.setAttribute("placeholder", c?.hears ? `What should change? ${who} reads it with your answer (optional)` : `What should change? It goes to ${who} as your next message (optional)`);
       lift.classList.toggle("hidden", io.mode !== "read-only" || back(c));
       confirm.replaceChildren(String(c?.label || "Answer"));
       confirm.setAttribute("title", `Answer ${who}: ${c?.label || ""}`);

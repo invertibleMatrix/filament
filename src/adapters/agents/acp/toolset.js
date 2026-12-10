@@ -1002,7 +1002,7 @@ export function planToolset({
   const checklistOff = switchedOff.has("plan") && wantMcp && graphWanted && !subWanted && !reportWanted;
   const startedWithout = heldAtStart(upstream, heldWanted(turn.toolsAt)).switched.filter((n) => (proc.heldNames || []).includes(n));
   const offNamed = [
-    ...new Set([...heldOff.flatMap(([, tools]) => tools), ...(refusesAtCall(upstream) ? grokOffNamed([...switchedOff], proc.commandShell ?? null) : []), ...startedWithout, ...handsOff]),
+    ...new Set([...heldOff.flatMap(([, tools]) => tools), ...(refusesAtCall(upstream) ? grokOffNamed([...switchedOff], proc.commandShell ?? null, profile.toolNames ?? null) : []), ...startedWithout, ...handsOff]),
     ...(backgroundOff && profile.sessionEnv && !switchedOff.has("bash") ? ["Bash's run_in_background (its background shells)"] : []),
     ...(checklistOff ? ["Filament's checklist"] : []),
   ];

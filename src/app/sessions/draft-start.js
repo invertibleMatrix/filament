@@ -84,15 +84,18 @@ function upstreamOf(cfg, name) {
  *   environment?: import("../agent/environment.js").EnvironmentFacts | null,
  *   asks?: readonly import("../agent/tools.js").Askable[], places?: readonly import("../agent/tools.js").Askable[],
  *   mcpTested?: ((spec: any) => { ok: boolean, words: string } | null) | null,
- *   spaceMade?: ((project: string) => boolean) | null, excluded?: string | null, outside?: boolean, metaParallel?: boolean }} a
+ *   spaceMade?: ((project: string) => boolean) | null, excluded?: string | null, outside?: boolean, metaParallel?: boolean,
+ *   agentProfile?: ((upstreamId: string) => any) | null }} a
  *   `spaceMade`: whether a project has a Space (10-29: one the person made) — the space tool rides only there; none
  *   given, every project's chat has it. `excluded`: why Memory settings leave the chat out (memory/brain.js
  *   `capturedOut`), or null — none of memory's parts ride its first request there — no briefing, no recall, no memory
  *   tools (D4 of 11-01) — while the recall tool does, which reads the chat's own record; the answer's `memory.out`
  *   says why. `outside`: a chat outside a project, in Everything's folder (app/everything.js) — its memory counts
- *   what holds everywhere too (`memory.knows.everywhere`), what it draws on beside Everything's own
+ *   what holds everywhere too (`memory.knows.everywhere`), what it draws on beside Everything's own.
+ *   `agentProfile`: what a coding agent's program declared at its last start (acp/profile.js `readProfile`), whose
+ *   tool names the work block's own question tool takes, as acp-turn.js gives it
  */
-export function startAnatomy({ cfg, eff, cwd, projectId, text = "", memory = null, modelProblem = null, environment = null, asks = [], places = [], mcpTested = null, spaceMade = null, excluded = null, outside = false, metaParallel = false }) {
+export function startAnatomy({ cfg, eff, cwd, projectId, text = "", memory = null, modelProblem = null, environment = null, asks = [], places = [], mcpTested = null, spaceMade = null, excluded = null, outside = false, metaParallel = false, agentProfile = null }) {
   const name = String(eff?.model?.name || "").trim();
   const engine = draftEngine(cfg, name);
   const w = engine.model ? sessionWindowFor(cfg, engine.model, eff?.model?.window) : { tokens: 0, source: null };
@@ -203,7 +206,7 @@ export function startAnatomy({ cfg, eff, cwd, projectId, text = "", memory = nul
   const workTokens =
     agent && ownSays
       ? estimateTokens(
-          [workBlock(seat, agentOwnAsk(agentUp), agentOwnWakes(agentUp)).text, ...(ownSays.care ? [] : [careBlock(seat).text]), ...(!ownSays.environment && environment ? [environmentBlock(coderEnvironmentText(environment)).text] : [])].join("\n\n"),
+          [workBlock(seat, agentOwnAsk(agentUp, agentUp?.id ? (agentProfile?.(String(agentUp.id)) ?? null) : null), agentOwnWakes(agentUp)).text, ...(ownSays.care ? [] : [careBlock(seat).text]), ...(!ownSays.environment && environment ? [environmentBlock(coderEnvironmentText(environment)).text] : [])].join("\n\n"),
         )
       : 0;
   const tools = [...own, ...memTools, ...recall];

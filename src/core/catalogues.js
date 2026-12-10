@@ -96,8 +96,15 @@
  *   there for a process of its own as it goes on in another; both chats' hooks folders run before each of its calls,
  *   which is judged once (acp/bridge.js `#agyAnswered`)
  * @property {boolean} [askPlugin]  its sessions take a plugin folder of Filament's (`_meta.pluginDirs`) whose hook before
- *   every call answers `ask`, so each call comes to the chat's switch, those its own rules run unasked among them:
- *   Grok Build's (acp/grok-ask.js)
+ *   every call meets it, so each call comes to the chat's switch, those its own rules run unasked among them: Grok
+ *   Build's (acp/grok-ask.js)
+ * @property {string[]} [versionArgs]  what its program prints its version with, where it says none over ACP (its
+ *   handshake's `agentInfo`): read beside its handshake once a program file (adapters/agents/agent-process.js
+ *   `programVersion`), so what holds from a version holds for it. Grok Build's `--version`
+ * @property {{ from: string, names: Record<string, string> }} [modelToolNames]  the version from which its model reads
+ *   its own tools by other names than its calls are said by over ACP and at its hooks, and those names by the calls'
+ *   (`toolNames`): Filament's words to its model name them as it reads them. Grok Build's from 2.0, its unified build on
+ *   Cursor's agent harness (probed offline on 2.0.15: the tools its model was sent, and its hook's names for their calls)
  * @property {boolean} [cachedInInput]  the input tokens it reports for a prompt are the whole prompt, what it read
  *   from its cache among them, as its records showed (the owner's chat of 11-11: a second prompt twenty seconds after
  *   a first of 17,096 said 17,273 input and 15,217 cached): its input beside the cache is what is left of them
@@ -259,9 +266,11 @@ export const KNOWN_AGENTS = [
     // server as `grok agent stdio`, as read offline on 1.0.96 — a process of its own (`--no-leader`), never its shared
     // leader, which a person's own `[cli] use_leader` would join: there a session takes no plugin of Filament's
     // (`askPlugin`), and the chat did not open (probed offline on 1.0.96). Its installer puts it in ~/.grok/bin under the
-    // name `agent` as well, which Cursor's entry no longer starts (adapters/agents/agent-process.js `cursorBuild`). Its
-    // sessions open in its ask mode, which ACP's modes don't name: every call comes to the chat's switch, by Filament's
-    // hook. Its model and its effort are options of its session.
+    // name `agent` as well, which Cursor's entry no longer starts (adapters/agents/agent-process.js `cursorBuild`). Every
+    // call comes to the chat's switch, by Filament's hook. Its model and its effort are options of its session. Its
+    // unified build (2.0, x.ai/cli/unified: its own feed, which `grok update` then follows) runs on Cursor's harness:
+    // read offline on 2.0.15, Filament meets it as it meets 1.0's (its version from its program, `versionArgs`; its
+    // tools by Cursor's names, `modelToolNames`; its CreatePlan's plan on Filament's card, asks.js `fromGrokPlan`).
     id: "grok-build",
     name: "Grok Build (agent via ACP)",
     prefix: "grok-build",
@@ -270,14 +279,15 @@ export const KNOWN_AGENTS = [
     installDirs: ["~/.grok/bin"],
     mode: "agent",
     modelSelection: "session",
-    // It names no modes over ACP: a session stays in the one it opened in.
-    modeAliases: {},
+    // 1.0 names no modes over ACP: a session stays in the one it opened in. 2.0 names its agent mode `default`, beside
+    // `plan` and `ask` (probed offline on 2.0.15).
+    modeAliases: { agent: ["default"], plan: ["plan"], ask: ["ask"] },
     install: { script: { win32: "irm https://x.ai/cli/install.ps1 | iex", posix: "curl -fsSL https://x.ai/cli/install.sh | bash" } },
     about: "xAI's coding agent on Cursor's agent harness, with your Grok account or an xAI API key.",
     registry: "grok-build",
     docs: "https://docs.grok.com/build/overview",
     notes:
-      "xAI's Grok Build as an ACP server (grok agent --no-leader stdio: a process of Filament's own, never Grok's shared leader). Signs in with `grok login` (your Grok account) or an XAI_API_KEY. Its models are the ones your account lists, each with its reasoning efforts. Every call it makes comes to your chat's switch, by a hook of Filament's, the ones its own rules run without asking too. On Windows Filament has it run its commands in PowerShell (pwsh where it is on your PATH, else Windows PowerShell); where your GROK_SHELL names another shell, each command is asked about. It reads a folder's instruction files only once you trusted the folder in Grok Build, so Filament gives them to it. It updates itself.",
+      "xAI's Grok Build as an ACP server (grok agent --no-leader stdio: a process of Filament's own, never Grok's shared leader). Signs in with `grok login` (your Grok account) or an XAI_API_KEY. Its models are the ones your account lists, each with its reasoning efforts. Every call it makes comes to your chat's switch, by a hook of Filament's, the ones its own rules run without asking too. On Windows Filament has it run its commands in PowerShell (pwsh where it is on your PATH, else Windows PowerShell); where your GROK_SHELL names another shell, each command is asked about. It reads a folder's instruction files only once you trusted the folder in Grok Build, so Filament gives them to it. The plan it proposes in its plan mode comes to your chat as a card: build it, keep planning (with your words), or drop it. It updates itself. Its unified build (2.0, on Cursor's agent harness: `irm https://x.ai/cli/unified/install.ps1 | iex`, or `curl -fsSL https://x.ai/cli/unified/install.sh | bash`) works the same way.",
     login: "grok login",
     signIn: ["grok", "login"],
     home: "GROK_HOME",
@@ -294,8 +304,42 @@ export const KNOWN_AGENTS = [
     // Its input is its whole prompt, read offline on 1.0.96 (1,200 input, 1,000 of them from its cache, 1,207 in all):
     // where its total counts more than input and output (its reasoning), this says it.
     cachedInInput: true,
-    // Its read-only tools and commands, and a bare mkdir or touch, ask too, by Filament's hook (probed offline on 1.0.96).
+    // Its read-only tools and commands, and a bare mkdir or touch, meet the switch too, by Filament's hook (probed offline
+    // on 1.0.96 and 2.0.15).
     askPlugin: true,
+    // It says no version over ACP; its program does: `grok 2.0.15 (f5c6f2a85b5a, public 1.0.106) [unified]`.
+    versionArgs: ["--version"],
+    // From 2.0 its model reads its tools by Cursor's names, which its calls, its hook and its stream still say by Grok's
+    // own (probed offline on 2.0.15; EditNotebook is search_replace too, and SwitchMode to plan its enter_plan_mode).
+    modelToolNames: {
+      from: "2.0.0",
+      names: {
+        run_terminal_command: "Shell",
+        read_file: "Read",
+        list_dir: "Glob",
+        grep: "Grep",
+        write: "Write",
+        search_replace: "StrReplace/EditNotebook",
+        Delete: "Delete",
+        web_search: "WebSearch",
+        todo_write: "TodoWrite",
+        ask_user_question: "AskQuestion",
+        spawn_subagent: "Task",
+        get_command_or_subagent_output: "Await",
+        search_tool: "GetMcpTools",
+        use_tool: "CallMcpTool",
+        enter_plan_mode: "SwitchMode",
+        exit_plan_mode: "SwitchMode",
+        SwitchMode: "SwitchMode",
+        CreatePlan: "CreatePlan",
+        send_feedback: "SendFeedback",
+        Execute: "Execute",
+        CreateGoal: "CreateGoal",
+        UpdateGoal: "UpdateGoal",
+        ListMcpResources: "ListMcpResources",
+        FetchMcpResource: "FetchMcpResource",
+      },
+    },
     // A call refused at its ask ends its prompt there as ACP's `cancelled` (probed offline on 1.0.96, through Filament:
     // the read of a fenced file refused, the turn's stop reason `cancelled`).
     refusalCancelsTurn: true,
@@ -931,11 +975,12 @@ function folderVars(u) {
  * program's), and whether such a refusal ends it as ACP's `cancelled` (`refusalCancelsTurn`, the same program's), and
  * the version from which its session runs an added folder's hooks before its tool calls (`toolHooksFrom`, the same
  * program's), and whether its sessions take Filament's plugin whose hook asks before every call (`askPlugin`), and
- * whether its sessions in one process share what each holds (`sessionsShareProcess`, whichever program it runs) — an
- * agent over ACP that the catalogue knows, by its command; of a registry agent probed (`PROBED_AGENTS`), by its
+ * whether its sessions in one process share what each holds (`sessionsShareProcess`, whichever program it runs), and
+ * the version from which its model reads its tools by names of their own (`modelToolNames`, the program it runs now's) —
+ * an agent over ACP that the catalogue knows, by its command; of a registry agent probed (`PROBED_AGENTS`), by its
  * program's name, its tool limits alone.
  * @param {{ type?: string, acp?: { command?: string } } | null | undefined} u
- * @returns {{ cancelKeepsWork: boolean, cancelKeepsWorkFrom: string | null, sessionHoldsLine: boolean, thinkingDisplayFrom: string | null, ownQuietFrom: string | null, idleOffFrom: string | null, cachedInInput: boolean, promptSteersFrom: string | null, usageCommandFrom: string | null, toolLimitsOf: string | null, refusalEndsTurnFrom: string | null, refusalCancelsTurn: boolean, toolHooksFrom: string | null, askPlugin: boolean, sessionsShareProcess: boolean }}
+ * @returns {{ cancelKeepsWork: boolean, cancelKeepsWorkFrom: string | null, sessionHoldsLine: boolean, thinkingDisplayFrom: string | null, ownQuietFrom: string | null, idleOffFrom: string | null, cachedInInput: boolean, promptSteersFrom: string | null, usageCommandFrom: string | null, toolLimitsOf: string | null, refusalEndsTurnFrom: string | null, refusalCancelsTurn: boolean, toolHooksFrom: string | null, askPlugin: boolean, sessionsShareProcess: boolean, modelToolNames: { from: string, names: Record<string, string> } | null }}
  */
 export function confirmedOf(u) {
   const acp = (u?.type || "acp") === "acp";
@@ -960,7 +1005,18 @@ export function confirmedOf(u) {
     toolHooksFrom: (now && now.toolHooksFrom) || null,
     askPlugin: known?.askPlugin === true,
     sessionsShareProcess: known?.sessionsShareProcess === true,
+    modelToolNames: (now && now.modelToolNames) || null,
   };
+}
+/**
+ * What an upstream's program prints its version with, where its agent says none over ACP (`versionArgs`): the
+ * catalogue's agent's, as its program is now; null for any other.
+ * @param {{ type?: string, acp?: { command?: string } } | null | undefined} u
+ * @returns {string[] | null}
+ */
+export function versionArgsOf(u) {
+  const now = (u?.type || "acp") === "acp" && KNOWN_AGENTS.some((a) => a.id === agentKey(u)) ? currentAgent(u) : null;
+  return now?.versionArgs ? [...now.versionArgs] : null;
 }
 /**
  * The variable an upstream's agent reads its folder from (HarnessV3-ACP AC3-7): `CLAUDE_CONFIG_DIR` for Claude Code,
@@ -996,14 +1052,32 @@ export function agentOwnInstructions(u, env = {}) {
   return { own, folder: typeof set === "string" && set.trim() ? set.trim() : null };
 }
 /**
+ * An ACP upstream's names for the common modes (agent, plan, ask), read as each turn sets its mode: the catalogue's for
+ * the agent it runs, under the upstream's own (`acp.modeAliases`, a person's). An upstream keeps what its catalogue
+ * said only as it was made, so names the catalogue learns since (Grok Build 2.0's `default`) reach one made before.
+ * @param {{ command?: string, modeAliases?: Record<string, string[]> } | null | undefined} acp
+ * @returns {Record<string, string[]>}
+ */
+export function agentModeAliases(acp) {
+  // A command named: none is no agent of the catalogue's (agentKey would read it as Cursor's `agent`).
+  const command = typeof acp?.command === "string" && acp.command.trim() ? acp.command : null;
+  const known = command ? KNOWN_AGENTS.find((a) => a.id === agentKey({ type: "acp", acp: { command } })) : null;
+  return { ...(known?.modeAliases || {}), ...(acp?.modeAliases || {}) };
+}
+
+/**
  * An upstream's agent's own tool for a question to the person (`ownAsk`), or null where the catalogue names none: no
- * probe saw one, and Cursor's SDK route is not its CLI.
+ * probe saw one, and Cursor's SDK route is not its CLI. By the name its model reads it by, where the version its program
+ * declared at its last start names its tools otherwise (`declared`, acp/profile.js `toolNames`: Grok Build 2.0's
+ * AskQuestion).
  * @param {{ type?: string, acp?: { command?: string } } | null | undefined} u
+ * @param {{ toolNames?: Readonly<Record<string, string>> | null } | null} [declared]
  * @returns {string | null}
  */
-export function agentOwnAsk(u) {
+export function agentOwnAsk(u, declared = null) {
   if (u?.type === "cursor-sdk") return null;
-  return currentAgent(u)?.ownAsk || null;
+  const ask = currentAgent(u)?.ownAsk || null;
+  return ask ? (declared?.toolNames?.[ask] ?? ask) : null;
 }
 /**
  * An upstream's agent's own kind of lasting output that only its own app shows (`ownArtifacts`), or null where the

@@ -1852,7 +1852,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     if (shareKeptOut(config.get(), cwdOf(chain))) return 0;
     const cwd = realFolder(cwdOf(chain));
     const env = storedEnvironment(chain.meta?.environment, cwd) || (environment ? await environment(cwd).catch(() => null) : null);
-    return startAnatomy({ cfg: config.get(), eff: pluginsIn(eff, { project: chain.project_id, chat: chain.id, cwd: cwdOf(chain) }), cwd, projectId: chain.project_id, spaceMade, memory, modelProblem, environment: env }).loopFixed + mcpWeightOf(chain, eff);
+    return startAnatomy({ cfg: config.get(), eff: pluginsIn(eff, { project: chain.project_id, chat: chain.id, cwd: cwdOf(chain) }), cwd, projectId: chain.project_id, spaceMade, memory, modelProblem, environment: env, agentProfile }).loopFixed + mcpWeightOf(chain, eff);
   };
   /**
    * What rides beside the composed history on this session's next request (HarnessV3-Launch LD-D6): the loop's part
@@ -2789,7 +2789,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const bare = changed.length
       ? resolveSettings({ global: harnessGlobalLayer(config.get()), space: spaceLayerOf(a, project?.id), project: project ? a.projectSettings(project.id) || {} : {}, session: draftOf({ ...args, settings: null }).layer }).flat
       : {};
-    const anatomy = startAnatomy({ cfg: config.get(), eff: pluginsIn(resolved.effective, { project: draft.projectId, cwd: draft.cwd }), cwd: draft.cwd, projectId: draft.projectId, spaceMade, text: String(args.text || ""), memory, modelProblem, environment: env, asks, places: subagents?.placesFor?.(asks) || [], mcpTested: (spec) => mcpTests?.get(specKey(spec)) ?? null, excluded: excludedOf(resolved.effective, String(resolved.effective?.model?.name || "").trim(), draft.cwd), outside: !!args.outside, metaParallel: parallelWriters(draftMeta) });
+    const anatomy = startAnatomy({ cfg: config.get(), eff: pluginsIn(resolved.effective, { project: draft.projectId, cwd: draft.cwd }), cwd: draft.cwd, projectId: draft.projectId, spaceMade, text: String(args.text || ""), memory, modelProblem, environment: env, asks, places: subagents?.placesFor?.(asks) || [], mcpTested: (spec) => mcpTests?.get(specKey(spec)) ?? null, excluded: excludedOf(resolved.effective, String(resolved.effective?.model?.name || "").trim(), draft.cwd), outside: !!args.outside, metaParallel: parallelWriters(draftMeta), agentProfile });
     return {
       cwd: draft.cwd,
       projectId: draft.projectId,

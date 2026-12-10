@@ -24,6 +24,7 @@ import { versionFrom } from "../../../core/util.js";
  *   refusalCancels: boolean,
  *   toolHooks: boolean,
  *   askPlugin: boolean,
+ *   toolNames: Record<string, string> | null,
  *   cancelKeepsWork: boolean,
  *   cachedInInput: boolean,
  *   promptQueueing: boolean,
@@ -186,13 +187,15 @@ export const usageCommandOf = (version, from) => (from ? { from, runs: versionFr
  * offline on agy 1.5.15), or one that ends it so as ACP's `cancelled`, whatever its version (`refusalCancels`, Grok
  * Build's, probed offline on 1.0.96), and the version from which its session runs the hooks
  * before its tool calls that a folder it is opened with holds (`toolHooks`, probed offline on agy 1.5.15:
- * agy-hooks.js), and whether its sessions take Filament's plugin whose hook sends every call to its ask (`askPlugin`, the
- * catalogue's word: Grok Build's, grok-ask.js). `compactWindow`: its sessions take the chat's
+ * agy-hooks.js), and whether its sessions take Filament's plugin whose hook meets every call (`askPlugin`, the
+ * catalogue's word: Grok Build's, grok-ask.js), and the names its model reads its own tools by where its version's
+ * differ from its calls' (`toolNames`, by the calls' names: Grok Build's from 2.0; null where they are the same, or its
+ * version is not known — an agent that says none over ACP has its program's, process.js). `compactWindow`: its sessions take the chat's
  * compaction line as Claude Code's auto-compact window (`COMPACT_WINDOW_FROM`); `sessionEnv`: its sessions take
  * variables of their own (`SESSION_ENV_FROM`); `hooks`: its sessions take Claude Code's HTTP hooks in their settings
  * (`HOOKS_FROM`).
  * @param {any} init
- * @param {{ cancelKeepsWork?: boolean, cancelKeepsWorkFrom?: string | null, thinkingDisplayFrom?: string | null, ownQuietFrom?: string | null, idleOffFrom?: string | null, cachedInInput?: boolean, promptSteersFrom?: string | null, usageCommandFrom?: string | null, toolLimitsOf?: string | null, refusalEndsTurnFrom?: string | null, refusalCancelsTurn?: boolean, toolHooksFrom?: string | null, askPlugin?: boolean }} [confirmed]
+ * @param {{ cancelKeepsWork?: boolean, cancelKeepsWorkFrom?: string | null, thinkingDisplayFrom?: string | null, ownQuietFrom?: string | null, idleOffFrom?: string | null, cachedInInput?: boolean, promptSteersFrom?: string | null, usageCommandFrom?: string | null, toolLimitsOf?: string | null, refusalEndsTurnFrom?: string | null, refusalCancelsTurn?: boolean, toolHooksFrom?: string | null, askPlugin?: boolean, modelToolNames?: { from: string, names: Record<string, string> } | null }} [confirmed]
  * @returns {AgentProfile}
  */
 export function readProfile(init, confirmed = {}) {
@@ -226,6 +229,7 @@ export function readProfile(init, confirmed = {}) {
     refusalCancels: confirmed.refusalCancelsTurn === true,
     toolHooks: versionFrom(info?.version, confirmed.toolHooksFrom),
     askPlugin: confirmed.askPlugin === true,
+    toolNames: confirmed.modelToolNames && versionFrom(info?.version, confirmed.modelToolNames.from) ? { ...confirmed.modelToolNames.names } : null,
     cancelKeepsWork: confirmed.cancelKeepsWork === true || versionFrom(info?.version, confirmed.cancelKeepsWorkFrom),
     cachedInInput: confirmed.cachedInInput === true,
     promptQueueing: caps._meta?.claudeCode?.promptQueueing === true || caps._meta?.qoder?.promptQueueing === true,

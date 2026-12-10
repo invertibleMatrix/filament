@@ -802,7 +802,7 @@ export function createAcpTurn(deps) {
       work: seat,
       // The agent's own question tool, which the main agent's rules name as the loop's say when to ask (k4, SS-08) — or
       // Filament's served in its place, whose rule stands where the session lists it.
-      ask: agentOwnAsk(upstream),
+      ask: agentOwnAsk(upstream, deps.agentProfile?.(upstream.id) ?? null),
       asks: askServed,
       // Its own kind of lasting output that only its own app shows (TL-11), whose rule names Filament's artifact in its
       // place where the session lists that tool.

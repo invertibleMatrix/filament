@@ -4196,8 +4196,9 @@ async function permitAgent(chat, ask, { allow, words }) {
 /**
  * A coding agent's plan answered with one of its own ways on (HarnessV3-ACP AC3-3): "" once the run took it, else why
  * not. A yes under Read-only first moves the switch to Ask before changes, as the card says: Read-only would refuse
- * every edit the plan needs. A way to keep planning ends the agent's turn, so the person's words with it go as their
- * next message once it has ended.
+ * every edit the plan needs. The person's words with a way that sends the plan back go with the answer where its
+ * agent reads them there (the way's `hears`: Grok Build 2.0's CreatePlan), else as their next message once its turn
+ * has ended.
  * @param {any} chat @param {any} ask  the run's `ask` event @param {{ choice: string, words: string }} x
  * @returns {Promise<string>}
  */
@@ -4206,8 +4207,9 @@ async function planAgent(chat, ask, { choice, words }) {
   const back = /^reject/i.test(String(way?.kind || ""));
   if (!back && chat.view?.settings?.effective?.loop?.permissions === "read-only" && !(await writeSessionSettings(chat, { patch: setPath("loop.permissions", "ask") })))
     return "The switch stayed at Read-only, so the plan wasn't answered";
-  const why = await answerAgent(chat, ask, { outcome: "answered", answers: { permission: { chosen: [choice] } } });
-  if (!why && words) queueNext(chat, [words], `${ask.form?.agent || "The agent"} keeps planning — your words go to it next`);
+  const heard = !!way?.hears && !!words;
+  const why = await answerAgent(chat, ask, { outcome: "answered", answers: { permission: { chosen: [choice], ...(heard ? { words } : {}) } } });
+  if (!why && words && !heard) queueNext(chat, [words], `${way?.label || "Your answer"} — your words go to ${ask.form?.agent || "the agent"} next`);
   return why;
 }
 

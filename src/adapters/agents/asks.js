@@ -6,13 +6,16 @@
 // In a harness session the switch answers every other permission, and one it asks about is the loop's own question
 // (HarnessV3-ACP AC3-2). Pure: no I/O.
 import { headChars } from "../../core/text.js";
+import { parseSkillFile, unquoted } from "../../core/skill-file.js";
 import { unansweredText, unansweredWhy, waitedWords } from "../../core/card-wait.js";
 
 /**
- * @typedef {{ id: string, label: string, description: string, kind?: string, preview?: string }} AskChoice  `kind`: a
- *   permission's choice as its agent marks it (allow_once, allow_always, reject_once, reject_always): a plan's way on
- *   that keeps it planning takes the person's words for their next message; `preview`: what its agent shows while the
- *   choice is focused — a mockup, code or ASCII art to compare, drawn as written (`previewOf`, `previewsKept`)
+ * @typedef {{ id: string, label: string, description: string, kind?: string, preview?: string, hears?: true }} AskChoice
+ *   `kind`: a permission's choice as its agent marks it (allow_once, allow_always, reject_once, reject_always): a plan's
+ *   way on that keeps it planning takes the person's words for their next message — or, where its agent reads them
+ *   with it (`hears`: Grok Build 2.0's revise of the plan its CreatePlan made), in the answer itself; `preview`: what its
+ *   agent shows while the choice is focused — a mockup, code or ASCII art to compare, drawn as written (`previewOf`,
+ *   `previewsKept`)
  * @typedef {{
  *   id: string, header: string, prompt: string, choices: AskChoice[], several: boolean,
  *   words: "" | "text" | "number" | "integer" | "secret", wants: "string" | "number" | "integer" | "boolean" | "array",
@@ -42,7 +45,7 @@ import { unansweredText, unansweredWhy, waitedWords } from "../../core/card-wait
  *   person should know of the place; `replaces`: one is kept there now; `why`: the agent's own words, said as its
  * @typedef {{
  *   kind: "question" | "plan" | "link" | "permission" | "secret",
- *   from: "elicitation" | "mcp-sampling" | "cursor-question" | "cursor-plan" | "codex-question" | "grok-question" | "agent-plan" | "switch" | "filament-ask" | "filament-secret",
+ *   from: "elicitation" | "mcp-sampling" | "cursor-question" | "cursor-plan" | "codex-question" | "grok-question" | "agent-plan" | "grok-plan" | "switch" | "filament-ask" | "filament-secret",
  *   agent: string, title: string, detail: string, call: string | null, questions: AskQuestion[],
  *   plan: { name: string, overview: string, text: string, todos: { text: string, status: string }[] } | null,
  *   link: { url: string, id: string } | null, judged: JudgedAsk | null, secret?: SecretAsk,
@@ -457,9 +460,10 @@ export function filamentAskSaid(f, a) {
  * answers (HarnessV3-ACP AC3-2) — as a plan whose answer is one of the agent's own ways on (HarnessV3-ACP AC3-3): the
  * plan whole, and one question whose choices are its options. Claude's are said in the card's words (`PLAN_WAYS`), its
  * yeses that would decide by themselves left out (`PLAN_UNASKED`); another agent's are said by their own words, else by
- * their kind's, and kept in its order, a way to keep planning last.
+ * their kind's, and kept in its order, a way to keep planning last. A way whose answer carries the person's words to
+ * the agent itself (`hears`) takes them on the card: its question takes words, which go with that way alone.
  * @param {{ title: string, plan: string, call?: string | null, agent?: string,
- *   options: ReadonlyArray<{ optionId: string, name?: string, kind?: string, description?: string }> }} p
+ *   options: ReadonlyArray<{ optionId: string, name?: string, kind?: string, description?: string, hears?: boolean }> }} p
  * @returns {AskForm}
  */
 export function fromAgentPlan({ title, plan, call = null, options, agent = "" }) {
@@ -474,7 +478,9 @@ export function fromAgentPlan({ title, plan, call = null, options, agent = "" })
       const [label, description] = way
         ? way.says(who, /\((\d+)% used\)/.exec(String(o.name || ""))?.[1] || "")
         : [keep(o.name || id), keep(o.description) || /** @type {Record<string, string>} */ (KIND_WORDS)[kind] || ""];
-      return { choice: { id, label, description, ...(kind ? { kind } : {}) }, order: way ? way.order : /^reject/.test(kind) ? 3 : 2 };
+      /** @type {AskChoice} */
+      const choice = { id, label, description, ...(kind ? { kind } : {}), ...(o.hears ? { hears: /** @type {const} */ (true) } : {}) };
+      return { choice, order: way ? way.order : /^reject/.test(kind) ? 3 : 2 };
     })
     .sort((x, y) => x.order - y.order)
     .map((x) => x.choice);
@@ -484,8 +490,128 @@ export function fromAgentPlan({ title, plan, call = null, options, agent = "" })
     title: words,
     call,
     plan: { name: "", overview: "", text: headChars(String(plan ?? ""), PLAN_KEPT.text), todos: [] },
-    questions: [question("permission", { prompt: words, choices, required: true })],
+    questions: [question("permission", { prompt: words, choices, words: choices.some((c) => c.hears) ? "text" : "", required: true })],
   });
+}
+
+/**
+ * Grok Build's calls that end its plan mode, each by the name its stream announces it under (`grokPlanExitOf`), and
+ * each sending the client its plan exit (`_x.ai/exit_plan_mode`, probed offline): 1.0.96's exit_plan_mode, 2.0's
+ * CreatePlan (the plan it writes) and its SwitchMode to its agent mode.
+ */
+export const GROK_PLAN_EXITS = Object.freeze(/** @type {const} */ (["exit_plan_mode", "CreatePlan", "SwitchMode"]));
+/** @typedef {typeof GROK_PLAN_EXITS[number]} GrokPlanExit */
+
+/**
+ * Which of Grok Build's ways out of plan mode a tool call is, as its stream first announces it: by Grok's own word on
+ * it (1.0.96's exit_plan_mode), else by its title — 2.0 announces its CreatePlan and SwitchMode with no word of its own,
+ * titled by their names (probed offline on 2.0.15). Null for any other call.
+ * @param {any} tc @returns {GrokPlanExit | null}
+ */
+export function grokPlanExitOf(tc) {
+  const own = tc?._meta?.["x.ai/tool"]?.name;
+  const named = String(own ?? tc?.title ?? "");
+  return /** @type {readonly string[]} */ (GROK_PLAN_EXITS).includes(named) ? /** @type {GrokPlanExit} */ (named) : null;
+}
+
+/**
+ * The to-dos of a plan file's front matter (`todos:`, a list of maps — `- id: …`, `content: …`, `status: …` —, a value
+ * written as YAML's block folded into one line), each as a plan's card draws it.
+ * @param {string} head  the front matter, its fences left off
+ * @returns {{ text: string, status: string }[]}
+ */
+function planTodos(head) {
+  /** @type {Record<string, string>[]} */
+  const items = [];
+  let listed = false;
+  /** A block value being read: the to-do it is of, its key, the column its key stands at, its lines. @type {{ item: Record<string, string>, key: string, at: number, lines: string[] } | null} */
+  let block = null;
+  const endBlock = () => {
+    if (block) block.item[block.key] = block.lines.join(" ").trim();
+    block = null;
+  };
+  for (const line of head.split(/\r?\n/)) {
+    if (block && (!line.trim() || line.length - line.trimStart().length > block.at)) {
+      block.lines.push(line.trim());
+      continue;
+    }
+    endBlock();
+    if (/^\S/.test(line)) {
+      listed = /^todos\s*:\s*$/.test(line);
+      continue;
+    }
+    const m = listed ? /^(\s*)(-\s+)?([A-Za-z_][\w-]*)\s*:\s*(.*)$/.exec(line) : null;
+    if (!m) continue;
+    if (m[2]) items.push({});
+    const item = items.at(-1);
+    if (!item) continue;
+    const value = m[4].trim();
+    if (/^[>|][+-]?\d*$/.test(value)) block = { item, key: m[3], at: m[1].length + (m[2]?.length ?? 0), lines: [] };
+    else item[m[3]] = unquoted(value);
+  }
+  endBlock();
+  return items
+    .map((t) => ({ text: keep(t.content || t.id, PLAN_KEPT.todo), status: String(t.status || "pending") }))
+    .filter((t) => t.text)
+    .slice(0, PLAN_KEPT.todos);
+}
+
+/**
+ * Grok Build's plan file as its plan exit carries it (`planContent`): 2.0's CreatePlan writes its name, its overview and
+ * its to-dos as the file's front matter over the plan (probed offline on 2.0.15); 1.0.96's plan.md is the plan alone, as
+ * its model wrote it. All empty where it wrote none (`planContent` null).
+ * @param {unknown} content
+ * @returns {{ name: string, overview: string, text: string, todos: { text: string, status: string }[] }}
+ */
+export function grokPlanFile(content) {
+  const src = typeof content === "string" ? content.replace(/^﻿/, "") : "";
+  const { meta, body } = parseSkillFile(src);
+  const head = /^---\r?\n([\s\S]*?)\r?\n---/.exec(src)?.[1] ?? "";
+  /** @param {unknown} v */
+  const said = (v) => keep(typeof v === "string" ? v : "");
+  return { name: said(meta.name), overview: said(meta.overview), text: headChars(body, PLAN_KEPT.text), todos: planTodos(head) };
+}
+
+/**
+ * Grok Build's plan exit (`_x.ai/exit_plan_mode`) as a plan whose answer is one of its own ways on, as its own app offers
+ * them (probed offline on 1.0.96 and 2.0.15): the plan as its file says it (`grokPlanFile`), and one question whose
+ * choices are its outcomes. `approved` leaves plan mode for its agent mode, the plan's to start on; `cancelled` keeps it
+ * planning, told the person wants the plan changed — with the person's words where the exit was its CreatePlan, whose
+ * answer carries them (`feedback`); at any other exit nothing carries them, so they go as the person's next message;
+ * `abandoned` drops the plan and leaves plan mode, offered where Grok says so to its model — not at 2.0's SwitchMode,
+ * whose model is then told its switch was refused as it leaves plan mode. `exit`: the call that sent it
+ * (`grokPlanExitOf`), null where none was announced: its way to approve and its way to keep planning alone.
+ * @param {any} params @param {{ agent?: string, exit?: GrokPlanExit | null }} [o]
+ * @returns {AskForm}
+ */
+export function fromGrokPlan(params, { agent = "", exit = null } = {}) {
+  const who = agent || "The agent";
+  const file = grokPlanFile(params?.planContent);
+  const options = [
+    { optionId: "approved", kind: "allow_once", name: "Yes, build it", description: `${who} leaves plan mode and starts on it` },
+    { optionId: "cancelled", kind: "reject_once", name: "No, keep planning", description: `${who} stays in plan mode: say what to change`, hears: exit === "CreatePlan" },
+    ...(exit === "CreatePlan" || exit === "exit_plan_mode"
+      ? [{ optionId: "abandoned", kind: "reject_once", name: "No, drop the plan", description: `${who} leaves plan mode without it: say what to do instead` }]
+      : []),
+  ];
+  const title = file.text || file.name ? `${who} proposes this plan` : `${who} asks to leave plan mode`;
+  const f = fromAgentPlan({ title, plan: file.text, call: params?.toolCallId ? String(params.toolCallId) : null, options, agent });
+  return { ...f, from: "grok-plan", plan: { ...(f.plan || { text: "" }), name: file.name, overview: file.overview, todos: file.todos } };
+}
+
+/**
+ * The answer to Grok Build's plan exit (`fromGrokPlan`): the outcome of the way the person chose, with their words as its
+ * `feedback` where that way's answer carries them (`hears`). Anything else — a stop, nobody to ask — keeps it planning,
+ * none of its plan approved.
+ * @param {AskForm} f @param {AskAnswer} a
+ * @returns {{ outcome: "approved" | "cancelled" | "abandoned", feedback?: string }}
+ */
+export function toGrokPlan(f, a) {
+  const r = a.outcome === "answered" ? a.answers?.permission : null;
+  const way = f.questions[0]?.choices.find((c) => c.id === r?.chosen?.[0]);
+  if (!way || !["approved", "cancelled", "abandoned"].includes(way.id)) return { outcome: "cancelled" };
+  const words = way.hears ? String(r?.words ?? "").trim() : "";
+  return { outcome: /** @type {"approved" | "cancelled" | "abandoned"} */ (way.id), ...(words ? { feedback: words } : {}) };
 }
 
 /** How much of a command a judged permission's card shows: a command on another machine longer than this is refused. */
@@ -603,6 +729,10 @@ export function checkAnswer(f, a) {
     if (unknown != null) return `“${unknown}” isn't one of the choices for “${q.prompt || q.id}”`;
     if (chosen.length > 1 && !q.several) return `“${q.prompt || q.id}” takes one choice`;
     if (words && !q.words) return `“${q.prompt || q.id}” takes no words, only its choices`;
+    // A plan's ways take the person's words only with one whose answer carries them to its agent (`hears`): with any
+    // other they go as the person's next message, never in the answer.
+    if (words && f.kind === "plan" && !chosen.some((id) => q.choices.find((c) => c.id === id)?.hears))
+      return `the way chosen for “${q.prompt || q.id}” carries no words: they go as your next message`;
     if (words && (q.words === "number" || q.words === "integer") && !(q.words === "integer" ? /^-?\d+$/ : /^-?\d+(\.\d+)?$/).test(words))
       return `“${q.prompt || q.id}” takes ${q.words === "integer" ? "a whole number" : "a number"}`;
     if (q.required && !chosen.length && !words) return `“${q.prompt || q.id}” needs an answer`;

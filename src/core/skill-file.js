@@ -8,7 +8,7 @@
  * one's doubled quote one.
  * @param {string} value
  */
-const unquoted = (value) => {
+export const unquoted = (value) => {
   if (/^".*"$/s.test(value)) return value.slice(1, -1).replace(/\\(["\\])/g, "$1");
   if (/^'.*'$/s.test(value)) return value.slice(1, -1).replace(/''/g, "'");
   return value;

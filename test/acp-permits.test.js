@@ -788,10 +788,13 @@ describe("the page answers a coding agent's request the switch asks about (Harne
   });
 
   // (fails before: no — a guard the mutation pass asked for: nothing pinned what a yes to a plan does under Read-only)
-  test("a plan's way on: a yes under Read-only moves the switch to Ask first; words with a way back go out next", () => {
+  // Words with a way whose answer carries them to its agent (Grok Build 2.0's CreatePlan, `hears`) go with the answer instead.
+  test("a plan's way on: a yes under Read-only moves the switch to Ask first; words with a way back go with it where its agent hears them, else out next", () => {
     const plan = body("async function planAgent(");
     assert.match(plan, /if \(!back && chat\.view\?\.settings\?\.effective\?\.loop\?\.permissions === "read-only" && !\(await writeSessionSettings\(chat, \{ patch: setPath\("loop\.permissions", "ask"\) \}\)\)\)\s+return "The switch stayed at Read-only, so the plan wasn't answered";/);
-    assert.match(plan, /if \(!why && words\) queueNext\(chat, \[words\], /);
+    assert.match(plan, /const heard = !!way\?\.hears && !!words;/);
+    assert.match(plan, /answers: \{ permission: \{ chosen: \[choice\], \.\.\.\(heard \? \{ words \} : \{\}\) \} \}/);
+    assert.match(plan, /if \(!why && words && !heard\) queueNext\(chat, \[words\], /);
   });
 });
 

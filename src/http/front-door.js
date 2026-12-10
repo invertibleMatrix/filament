@@ -23,7 +23,7 @@ import { serveStatic, serveDoc } from "./static.js";
 import { artifactNameOfHost, isArtifactOrigin, passHidden, stillNameOfHost } from "../core/artifacts.js";
 import { MACHINE_PROTOCOL, MACHINE_PROTOCOL_LOWEST } from "../services/machine.js";
 import { CONVERSATION_HEADERS } from "../core/conversation.js";
-import { GROK_ASK_ANSWER, GROK_ASK_PATH } from "../adapters/agents/acp/grok-ask.js";
+import { GROK_ASK_PATH } from "../adapters/agents/acp/grok-ask.js";
 
 /** The model endpoints' paths, the memory engine's door to them included: their answers bear no `FILAMENT_MARK`. */
 const MODEL_PATH = /^\/(v1\/|memory-engine\/|(messages|chat\/completions|responses|embeddings|models)\/*$)/;
@@ -54,6 +54,8 @@ export const HERE_ALONE_WORDS = "this address serves Filament's pages to the dev
  * tailnet's (guards.js `onTailnetDoor`), never on the network's listener.
  */
 const WATCH_PATH = /^\/watch(\/|$)/;
+/** Grok Build's hook before a call (acp/grok-ask.js), its conversation's token after it. */
+const GROK_ASK_AT = new RegExp(`^${GROK_ASK_PATH}(?:/([^/]+))?$`);
 const WATCH_WORDS = "a watcher's address answers on the machine Filament runs on and at its tailnet's door, never on the network's listener";
 /**
  * A path as a log line says it: an address whose last part is what opens it — an agent's MCP door (`/mcp/<token>`), a
@@ -214,6 +216,8 @@ export const STILL_OPENING = "Filament is still opening memory; try again in a m
  *   a watcher's address (the plan of 11-11, its v2-b)
  * @param {ReturnType<typeof import("./agent-hooks.js").createAgentHookDoor> | null} [front.agentHooks]
  *   `/mcp/<token>/hooks/<Event>`, a coding agent's hook, which its session's running turn answers (the hook door, k1)
+ * @param {ReturnType<typeof import("./agent-hooks.js").createAgentHookDoor> | null} [front.grokAsks]  `/mcp/ask/<token>`,
+ *   Grok Build's hook before a call, which its conversation's turn answers (acp/grok-ask.js)
  * @param {() => Promise<unknown> | null} [front.opening]  live: while memory opens as Filament starts, its end; null once
  *   it has. A request that reads memory waits for it, `openingWaitMs` at the most (`OPENING_WAIT_MS`), then is answered
  *   503 (`STILL_OPENING`) — the events stream as long as it takes (`WAITS_OUT_OPENING`); `ANSWERS_WHILE_OPENING`,
@@ -241,6 +245,7 @@ export function createFrontDoor({
   hooks = null,
   watchHooks = null,
   agentHooks = null,
+  grokAsks = null,
   opening = () => null,
   openingWaitMs = OPENING_WAIT_MS,
   isDraining,
@@ -394,12 +399,12 @@ export function createFrontDoor({
     }
     try {
       // A restart refuses new work while what runs ends. A coding agent's hook (`/mcp/<token>/hooks/<Event>`, Grok Build's
-      // `GROK_ASK_PATH`) is none: it asks Filament about a call of work already running, and one refused lets its agent go
-      // on as if it had no hook — the call it would refuse, a fork's that only reads among them, then runs.
+      // `/mcp/ask/<token>`) is none: it asks Filament about a call of work already running, and one refused lets its agent
+      // go on as if it had no hook — the call it would refuse, a fork's that only reads among them, then runs.
       if (
         isDraining() &&
         !/^\/mcp\/(?!c\/)[^/]+\/hooks\/[^/]+$/.test(p) &&
-        p !== GROK_ASK_PATH &&
+        !GROK_ASK_AT.test(p) &&
         (p.startsWith("/v1/") ||
           p.startsWith("/mcp/") ||
           p.startsWith("/hook/") ||
@@ -440,14 +445,10 @@ export function createFrontDoor({
         // refuses one; a token that names no session is answered before its body is read; a body past the cap is a 413.
         const origin = lowerHeaders(req.headers).origin;
         if (!originAllowed(origin, config.get().server)) return sendJson(res, 403, { error: `a page at ${String(origin).slice(0, 80)} may not reach an agent's tools` });
-        // Grok Build's hook before its calls (grok-ask.js): every call to its permission prompt, which is the chat's
-        // switch. The same answer whoever asks, so it names no session, and its payload goes unread.
-        if (p === GROK_ASK_PATH) {
-          req.resume();
-          if (req.method === "POST") return sendJson(res, 200, GROK_ASK_ANSWER);
-          res.setHeader("allow", "POST");
-          return sendJson(res, 405, { error: "a hook takes a POST" });
-        }
+        // Grok Build's hook before its calls (grok-ask.js), at its conversation's own address: its turn answers, and Grok's
+        // own ask, the chat's switch, where Filament has nothing to say — an address no conversation holds among them.
+        const asked = GROK_ASK_AT.exec(p);
+        if (asked && grokAsks) return await grokAsks(req, res, asked[1] ?? "", "PreToolUse");
         const connector = p.startsWith("/mcp/c/") && connectors;
         const token = p.slice(5).split("/")[0];
         // An agent's hook (the hook door, agent-hooks.js), under its session's own door and its token: its own guards

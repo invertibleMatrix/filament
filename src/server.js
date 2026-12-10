@@ -141,6 +141,7 @@ import { createResponsesFrontDoor } from "./http/responses.js";
 import { LENT_IN_FLIGHT, createFrontDoor, lanDoor, mainDoor } from "./http/front-door.js";
 import { createHookDoor } from "./http/hooks.js";
 import { createAgentHookDoor } from "./http/agent-hooks.js";
+import { GROK_ASK_ANSWER } from "./adapters/agents/acp/grok-ask.js";
 import { artifactsDoor, artifactsListener, createArtifactsHandler, createPasses, hereKey, holderPass, localArtifactsDoor, passKeyIn, passedHere } from "./http/artifacts.js";
 import { createFeeds } from "./services/artifact-feeds.js";
 import { plan, dryRunWith } from "./app/plan.js";
@@ -4154,6 +4155,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // Codex's hooks call a tool of the same MCP server instead, which the door answers the same (codex/hooks.js).
   const agentHooks = createAgentHookDoor({ contextFor: (token) => mcp.contextFor(token), server: () => config.get().server, redactOf: (chainId) => deps.sessions?.redactorFor(chainId) ?? null, log,...(overrides.agentHookHeldMs ? { heldMs: () => Math.max(50, Number(overrides.agentHookHeldMs)) } : {}) });
   mcp.hooks = agentHooks.answer;
+  // Grok Build's hook before its calls, at its conversation's own address (acp/grok-ask.js): answered as the hook door
+  // answers, by the conversation's turn, and where Filament has nothing to say by Grok's own ask, the chat's switch.
+  const grokAsks = createAgentHookDoor({ contextFor: (token) => bridge.contextForGrokAsk(token), server: () => config.get().server, log, fallback: { answer: GROK_ASK_ANSWER, said: "with its ask, which the chat's switch judges" }, ...(overrides.agentHookHeldMs ? { heldMs: () => Math.max(50, Number(overrides.agentHookHeldMs)) } : {}) });
   const frontDoor = createFrontDoor({
       config,
       log,
@@ -4168,6 +4172,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       hooks: createHookDoor({ dashboards, server: () => config.get().server, log }),
       watchHooks: createWatchHookDoor({ watch: posting, server: () => config.get().server, log }),
       agentHooks,
+      grokAsks,
       opening: () => (opened ? null : openedAtStart),
       isDraining: () => draining,
       VERSION,

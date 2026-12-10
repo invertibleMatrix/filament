@@ -46,6 +46,7 @@ export function codexProfile(version) {
     // Its hooks are its own config's (codex/hooks.js), never a folder's it is opened with.
     toolHooks: false,
     askPlugin: false,
+    toolNames: null,
     cancelKeepsWork: false,
     cachedInInput: false,
     promptQueueing: false,

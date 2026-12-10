@@ -11,7 +11,7 @@ import { detectedAgentSeed } from "../adapters/agents/acp/detect.js";
 import { AcpProcess, clientCapabilitiesFor } from "../adapters/agents/acp/process.js";
 import { readProfile } from "../adapters/agents/acp/profile.js";
 import { agentEnv, resolveAgentCommand, commandExists } from "../adapters/agents/agent-process.js";
-import { CURSOR_SDK_OFF, KNOWN_AGENTS, agentArgs, agentLaunchEnv, cursorSdkOn, installCommand, signInAdvice, viaRegistry } from "../core/catalogues.js";
+import { CURSOR_SDK_OFF, KNOWN_AGENTS, agentArgs, agentModeAliases, agentLaunchEnv, cursorSdkOn, installCommand, signInAdvice, viaRegistry } from "../core/catalogues.js";
 import { claudeIdentity } from "../core/agent-limits.js";
 import { detectHousekeeping } from "../app/housekeeping.js";
 import { loadCursorSdk, findSdkDir, SDK_INSTALL_HINT, SDK_KEY_URL } from "../adapters/agents/cursor-sdk.js";
@@ -113,7 +113,7 @@ export async function runDoctor({ dataDir, turn = false, agentFilter = null, log
         const modes = sess.modes?.availableModes?.map((m) => m.id) || []; const opts = sess.configOptions || [];
         const model = opts.find((o) => o.id === "model" || o.category === "model"); const effort = opts.find((o) => o.category === "thought_level" || /effort|reason/i.test(o.id));
         s.items.push(ok("session opens", [modes.length ? `modes ${modes.join("/")}` : "no modes", model ? `${(model.options || []).length} models (current ${model.currentValue})` : sess.models ? `${(sess.models.availableModels || []).length} models` : "no model list", effort ? `effort ${(effort.options || []).map((o) => o.value ?? o).join("/")}` : "no effort setting"].join(" · ")));
-        if (acp.mode && modes.length) { const aliases = { agent: ["agent", "yolo", "bypassPermissions", "auto", "acceptEdits", "accept-edits"], plan: ["plan", "dontAsk"], ask: ["ask", "default", "plan"], ...(acp.modeAliases || {}) }; const want = modes.includes(acp.mode) ? acp.mode : (aliases[acp.mode] || []).find((m) => modes.includes(m)); if (!want) s.items.push(warn(`default mode "${acp.mode}" is not one this agent has`, `has ${modes.join("/")}`, "set acp.mode to one of them, or a common word (agent, plan, ask)")); }
+        if (acp.mode && modes.length) { const aliases = { agent: ["agent", "yolo", "bypassPermissions", "auto", "acceptEdits", "accept-edits"], plan: ["plan", "dontAsk"], ask: ["ask", "default", "plan"], ...agentModeAliases(acp) }; const want = modes.includes(acp.mode) ? acp.mode : (aliases[acp.mode] || []).find((m) => modes.includes(m)); if (!want) s.items.push(warn(`default mode "${acp.mode}" is not one this agent has`, `has ${modes.join("/")}`, "set acp.mode to one of them, or a common word (agent, plan, ask)")); }
         // Who it runs as, where it says it (Claude's adapter, HarnessV3-ACP AC3-6): its first word on it, eight
         // seconds at most. A session opens signed out; its prompts fail.
         const id = claudeIdentity(readProfile(init).account ? await p.heardWho(8000) : null);

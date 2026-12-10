@@ -167,8 +167,59 @@ describe("the door, over HTTP", () => {
     assert.equal(lines[10], "9. Next step: the step that follows directly from the current work, if the user's newest request calls for one, with that request quoted word for word so the work does not drift from it. With nothing left to do, say so.");
   });
 
+  // (fails before: yes — the door answered `{}` where Filament had nothing to say, which Grok Build reads as its own
+  // rules: what they run unasked ran judged by nobody, and an address no conversation holds was a 404, which fails open)
+  test("a door with a fallback answers with it where Filament has nothing to say: an address no conversation holds, no turn running, a fault, a handle past its time; said as such", async () => {
+    const said = /** @type {string[]} */ ([]);
+    /** @type {any} */
+    let ctx = null;
+    const fallback = { answer: { decision: "ask", reason: "the switch decides" }, said: "with its ask" };
+    const door = createAgentHookDoor({ contextFor: () => ctx, server: () => ({ maxBodyBytes: 1_000_000 }), answerMs: 50, fallback });
+    const server = http.createServer((req, res) => void door(req, res, String(req.url).slice(1), "PreToolUse"));
+    await new Promise((r) => server.listen(0, "127.0.0.1", () => r(undefined)));
+    closing.push(() => new Promise((r) => server.close(() => r(undefined))));
+    const at = `http://127.0.0.1:${/** @type {import("node:net").AddressInfo} */ (server.address()).port}`;
+    const post = async (/** @type {string} */ token, body = "{}") => {
+      const r = await fetch(`${at}/${token}`, { method: "POST", body });
+      return /** @type {[number, any]} */ ([r.status, await r.json()]);
+    };
+    assert.deepEqual(await post("nobody"), [200, fallback.answer], "no conversation holds it");
+    const base = { conv: null, cwd: "", upstream: null, native: false, chain: null, turnId: null, graph: false, emit: null, hookFault: (/** @type {string} */ why) => void said.push(why) };
+    ctx = { ...base, turn: { done: true }, hookAnswer: null };
+    assert.deepEqual(await post("tok"), [200, fallback.answer], "no turn running");
+    ctx = { ...base, turn: { done: false }, hookAnswer: async () => ({ decision: "deny", reason: "no" }) };
+    assert.deepEqual(await post("tok"), [200, { decision: "deny", reason: "no" }], "the turn's own answer");
+    ctx = { ...base, turn: { done: false }, hookAnswer: async () => ({}) };
+    assert.deepEqual(await post("tok"), [200, {}], "the turn's `{}` stands: its own rules");
+    ctx = { ...base, turn: { done: false }, hookAnswer: async () => {
+      throw new Error("boom");
+    } };
+    assert.deepEqual(await post("tok"), [200, fallback.answer], "a fault");
+    // Past its time, the handle hears it as a hang-up: no card goes up for an answer nobody will send.
+    /** @type {AbortSignal | null} */
+    let heard = null;
+    ctx = { ...base, turn: { done: false }, hookAnswer: (/** @type {string} */ _e, /** @type {any} */ _p, /** @type {any} */ o) => ((heard = o.signal), new Promise(() => {})) };
+    assert.deepEqual(await post("tok"), [200, fallback.answer], "past its time");
+    assert.equal(/** @type {AbortSignal | null} */ (heard)?.aborted, true, "its handle let go");
+    // (fails before: yes — a body past its size, or no JSON, was a 413 or a 400, which Grok reads as its own rules)
+    assert.deepEqual(await post("tok", "not json"), [200, fallback.answer], "a body that is no JSON");
+    const small = createAgentHookDoor({ contextFor: () => ctx, server: () => ({ maxBodyBytes: 2048 }), answerMs: 50, fallback });
+    const tight = http.createServer((req, res) => void small(req, res, String(req.url).slice(1), "PreToolUse"));
+    await new Promise((r) => tight.listen(0, "127.0.0.1", () => r(undefined)));
+    closing.push(() => new Promise((r) => tight.close(() => r(undefined))));
+    const big = await fetch(`http://127.0.0.1:${/** @type {import("node:net").AddressInfo} */ (tight.address()).port}/tok`, { method: "POST", body: JSON.stringify({ tool_input: { content: "x".repeat(5000) } }) });
+    assert.deepEqual([big.status, await big.json()], [200, fallback.answer], "a body past its size");
+    assert.deepEqual(said, [
+      "the agent's PreToolUse hook was answered with its ask: Filament's answer failed (boom)",
+      "the agent's PreToolUse hook was answered with its ask: Filament's answer took past 0.05 s",
+      "the agent's PreToolUse hook was answered with its ask: its body was no JSON",
+      "the agent's PreToolUse hook was answered with its ask: its payload was past 2 KB, so it never reached the turn",
+    ]);
+  });
+
   test("the log says a hook's path by its door, never by its token", () => {
     assert.equal(pathShown(`/mcp/${TOKEN}/hooks/PreToolUse`), "/mcp/…");
+    assert.equal(pathShown(`/mcp/ask/${TOKEN}`), "/mcp/…");
   });
 });
 

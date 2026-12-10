@@ -767,7 +767,13 @@ export function choosePermission(policy, params) {
 /** The longest title `describeToolCall` keeps, in characters. */
 const TITLE_KEPT = 200;
 
-/** Grok Build's own tools by its name for them, each the call of the loop's it is judged as (`loopCalls`). */
+/**
+ * Grok Build's own tools by its name for them, each the call of the loop's it is judged as (`loopCalls`): 1.0.96's,
+ * and 2.0's own steps besides (probed offline on 2.0.15) — its goal, set and marked, its script (Execute: each call it
+ * makes of the host is hooked and judged as a call of its own), its list of its MCP servers' resources, and its ways out
+ * of plan mode (SwitchMode to its agent mode, and CreatePlan, each of which asks the client as 1.0.96's exit_plan_mode
+ * does: the person answers the plan, asks.js `fromGrokPlan`).
+ */
 const GROK_OWN_CALLS = new Map([
   ["list_dir", "glob"],
   ["web_search", "web_search"],
@@ -777,8 +783,15 @@ const GROK_OWN_CALLS = new Map([
   ["todo_write", "plan"],
   ["ask_user_question", "ask"],
   ["enter_plan_mode", "plan"],
+  ["exit_plan_mode", "plan"],
+  ["SwitchMode", "plan"],
+  ["CreatePlan", "plan"],
   ["search_tool", "plan"],
   ["scheduler_list", "plan"],
+  ["CreateGoal", "plan"],
+  ["UpdateGoal", "plan"],
+  ["Execute", "plan"],
+  ["ListMcpResources", "plan"],
 ]);
 
 /**
@@ -851,10 +864,16 @@ export function loopCalls(tc, agent, platform = process.platform, own = null, se
   /** @type {any[]} */
   const diffs = (Array.isArray(tc?.content) ? tc.content : []).filter((/** @type {any} */ c) => c?.type === "diff" && typeof c.path === "string");
   const slashed = (/** @type {string} */ p) => p.replace(/\\/g, "/");
-  /** What the request shows of its change to one file. @param {string} path */
+  /**
+   * What the request shows of its change to one file: its diffs, or, where Grok Build's carries none (its write's whole
+   * text; 2.0.15's search_replace, its old and new text in its input alone), its input's.
+   * @param {string} path
+   */
   const changeOf = (path) => {
     if (kind === "delete") return { path, deleted: true };
     const own = diffs.filter((d) => d.path === path || slashed(d.path) === slashed(path));
+    if (!own.length && grok?.name === "search_replace" && typeof raw.old_string === "string" && raw.old_string && typeof raw.new_string === "string")
+      return { path, edits: [{ oldText: raw.old_string, newText: raw.new_string, replaceAll: raw.replace_all === true }] };
     if (!own.length) return grok?.name === "write" && typeof raw.content === "string" ? { path, content: raw.content } : { path };
     if (own.length === 1 && (own[0].oldText == null || own[0].oldText === "")) return { path, content: String(own[0].newText ?? "") };
     const every = raw.replace_all === true;
@@ -867,7 +886,9 @@ export function loopCalls(tc, agent, platform = process.platform, own = null, se
   // tool's call, as its calls there name no folder the switch reads them in; reading and stopping its background work
   // are the loop's own `bash_output` and `bash_kill`; its question to the person is the loop's own `ask`, which its card
   // puts to them (acp/bridge.js); its plan mode, its search of its tools' catalogue and the list of its timers are inner
-  // steps, `plan`. A timer it sets or takes away, which may outlive the session (its `durable`), is its own tool's call.
+  // steps, `plan`, as are 2.0's goals, its script and its list of its servers' resources. A timer it sets or takes away,
+  // which may outlive the session (its `durable`), is its own tool's call; so is 2.0's read of a resource, which may
+  // write a file of its own (`downloadPath`).
   const elsewhere = grok?.name === "spawn_subagent" && ((typeof raw.cwd === "string" && raw.cwd.trim() !== "") || (raw.isolation != null && raw.isolation !== "none"));
   const grokOwn = grok && !elsewhere ? GROK_OWN_CALLS.get(String(grok.name)) : undefined;
   if (grokOwn === "glob") return (paths.length ? paths : [title]).map((path) => ({ name: "glob", input: { pattern: "*", path } }));

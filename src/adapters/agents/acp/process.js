@@ -3,7 +3,8 @@
 // environment, requests with timeouts, the agent's own requests, notifications, the kill), with ACP's handshake and
 // the client capabilities Filament declares. The bridge keeps the terminals an agent runs through Filament on it.
 import { readFileSync } from "node:fs";
-import { RpcProcess } from "../agent-process.js";
+import { RpcProcess, programVersion } from "../agent-process.js";
+import { versionArgsOf } from "../../../core/catalogues.js";
 
 const PROTOCOL_VERSION = 1;
 /**
@@ -54,6 +55,18 @@ export function clientCapabilitiesFor({ full = false } = {}) {
   };
 }
 
+/**
+ * The handshake's answer with the version its program printed (`programVersion`) as its agent's, where the answer names
+ * none: what holds from a version (acp/profile.js `readProfile`) holds for an agent that says none over ACP.
+ * @param {any} init @param {string | null} version
+ */
+export function withProgramVersion(init, version) {
+  if (!version || !init || typeof init !== "object") return init;
+  const info = init.agentInfo && typeof init.agentInfo === "object" ? init.agentInfo : null;
+  if (typeof info?.version === "string" && info.version.trim()) return init;
+  return { ...init, agentInfo: { ...(info || {}), version } };
+}
+
 export class AcpProcess extends RpcProcess {
   /** @param {import("../agent-process.js").RpcOptions & { clientCapabilities?: Record<string, unknown> | null }} o */
   constructor({ clientCapabilities = null, ...rest }) {
@@ -61,7 +74,13 @@ export class AcpProcess extends RpcProcess {
     this.clientCapabilities = clientCapabilities || clientCapabilitiesFor();
     /** terminalId -> { output, exit, promise, child } @type {Map<string, any>} */
     this.terminals = new Map();
-    /** What the agent answered the handshake: its capabilities, its auth methods, its `_meta`. @type {any} */
+    /** The command it started as, and what its program prints its version with, where the catalogue names that (`versionArgsOf`). */
+    this.command = String(rest.command || "agent");
+    this.versionArgs = versionArgsOf({ type: "acp", acp: { command: this.command } });
+    /**
+     * What the agent answered the handshake: its capabilities, its auth methods, its `_meta` — and its version as its
+     * program prints it, where it names none (`withProgramVersion`). @type {any}
+     */
     this.initResult = null;
     /** @type {Promise<any> | null} */
     this.initPromise = null;
@@ -100,23 +119,26 @@ export class AcpProcess extends RpcProcess {
 
   /**
    * The handshake, once even when several callers arrive before it finishes. It has no clock (HarnessV3-FailurePoints
-   * §4 B): a waiter bounds its own wait (`waitFor`), a probe by its limit, a turn by its stop.
+   * §4 B): a waiter bounds its own wait (`waitFor`), a probe by its limit, a turn by its stop. Where its program prints
+   * its version (`versionArgs`), that is read beside it (`programVersion`, bounded by its own time).
    * @param {{ waitMs?: number, signal?: AbortSignal | null }} [o]
    * @returns {Promise<any>}
    */
   async initialize({ waitMs = 0, signal = null } = {}) {
     if (this.initResult) return this.initResult;
-    if (!this.initPromise)
+    if (!this.initPromise) {
+      const printed = this.versionArgs ? programVersion(this.command, this.versionArgs, this.env, this.envRemove) : null;
       this.initPromise = this.request("initialize", { protocolVersion: PROTOCOL_VERSION, clientCapabilities: this.clientCapabilities, clientInfo: CLIENT_INFO }).then(
-        (r) => {
-          this.initResult = r;
-          return r;
+        async (r) => {
+          this.initResult = withProgramVersion(r, printed ? await printed : null);
+          return this.initResult;
         },
         (e) => {
           this.initPromise = null;
           throw e;
         },
       );
+    }
     return this.waitFor(this.initPromise, { waitMs, signal, what: "its handshake" });
   }
 }

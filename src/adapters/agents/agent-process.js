@@ -3,7 +3,7 @@
 // shims), the environment it is started with (Filament's own minus the scrub list and the upstream's `envRemove`), and
 // the JSON-RPC peer over its stdin/stdout — requests with timeouts, the agent's own requests answered by registered
 // handlers, notifications. ACP's process (acp/process.js) and Codex's app-server (codex/app-server.js) build on it.
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { existsSync, readdirSync, statSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
@@ -371,6 +371,42 @@ export function packageVersion(cmd, pkg) {
     } catch {}
   }
   return null;
+}
+
+/** The longest a program has to print its version (`programVersion`): Grok Build 2.0.15's takes 80 ms. */
+const PROGRAM_VERSION_MS = 5000;
+/**
+ * The version an agent's program prints with `args` (the catalogue's `versionArgs`: Grok Build's `--version`, whose
+ * agent says none over ACP), run as its process would be (`resolveAgentCommand`, under `env` less `remove`): the first
+ * version its output names (`grok 2.0.15 (f5c6f2a85b5a, public 1.0.106) [unified]`, `v1.2.3`). Read at each start,
+ * beside its handshake, and kept nowhere: a program updates itself (Grok Build does), in place or behind what starts it
+ * (an npm shim's node, a launcher of its own), whose file says nothing of it. Null where it prints none within `ms`, or
+ * does not start.
+ * @param {string} command @param {readonly string[]} args @param {Record<string, unknown>} [env] @param {unknown} [remove]
+ * @param {number} [ms]
+ * @returns {Promise<string | null>}
+ */
+export function programVersion(command, args, env = {}, remove = [], ms = PROGRAM_VERSION_MS) {
+  const built = agentEnv(env, remove);
+  /** @type {{ file: string, args: string[] }} */
+  let spec;
+  try {
+    spec = resolveAgentCommand(command, [...args], built.env);
+  } catch {
+    return Promise.resolve(null);
+  }
+  return new Promise((resolve) => {
+    /** @type {NodeJS.Timeout | undefined} */
+    let timer;
+    const child = execFile(spec.file, spec.args, { env: built.env, windowsHide: true, maxBuffer: 64 * 1024 }, (_err, stdout) => {
+      clearTimeout(timer);
+      const said = /(?:^|[^\w.])v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)(?![\w.])/.exec(String(stdout || ""));
+      resolve(said ? said[1] : null);
+    });
+    // Past its time, it ends with what it started: through cmd.exe, the program itself.
+    timer = setTimeout(() => void killTree(child), ms);
+    timer.unref?.();
+  });
 }
 
 // ---------------------------------------------------------------------------------------------------

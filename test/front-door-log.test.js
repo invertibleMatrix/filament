@@ -20,8 +20,11 @@ after(async () => {
   for (const close of closing) await close();
 });
 
-/** A front door whose token doors all throw, an agent's hook door answering 200 alone, with what it logged. @param {{ draining?: boolean }} [o] */
-async function door({ draining = false } = {}) {
+/**
+ * A front door whose token doors all throw, an agent's hook door answering 200 alone — Grok Build's too, unless
+ * `grokThrows` —, with what it logged. @param {{ draining?: boolean, grokThrows?: boolean }} [o]
+ */
+async function door({ draining = false, grokThrows = false } = {}) {
   /** @type {string[]} */
   const logs = [];
   const cfg = defaultConfig();
@@ -43,6 +46,7 @@ async function door({ draining = false } = {}) {
       hooks: boom,
       watchHooks: boom,
       agentHooks: async (/** @type {any} */ _req, /** @type {any} */ res) => res.writeHead(200).end("{}"),
+      grokAsks: grokThrows ? boom : async (/** @type {any} */ _req, /** @type {any} */ res) => res.writeHead(200).end("{}"),
       isDraining: () => draining,
       VERSION: "test",
       startedAt: 0,
@@ -82,18 +86,20 @@ describe("the front door's log", () => {
   });
 
   test("a token door that throws is logged by its door, never by its token", async () => {
-    const d = await door();
-    for (const path of [`/watch/${TOKEN}`, `/hook/Deploys/${TOKEN}`, `/mcp/${TOKEN}`, `/mcp/c/sig.${TOKEN}`]) {
+    const d = await door({ grokThrows: true });
+    for (const path of [`/watch/${TOKEN}`, `/hook/Deploys/${TOKEN}`, `/mcp/${TOKEN}`, `/mcp/c/sig.${TOKEN}`, `${GROK_ASK_PATH}/${TOKEN}`]) {
       const r = await d.post(path);
       assert.equal(r.status, 500, path);
       await r.text();
     }
-    assert.equal(d.logs.length, 4, d.logs.join("\n"));
+    assert.equal(d.logs.length, 5, d.logs.join("\n"));
     for (const line of d.logs) assert.ok(!line.includes(TOKEN), line.slice(0, 200));
     assert.ok(d.logs[0].startsWith("error unhandled error in POST /watch/…: "), d.logs[0].slice(0, 120));
     assert.ok(d.logs[1].startsWith("error unhandled error in POST /hook/Deploys/…: "), d.logs[1].slice(0, 120));
     assert.ok(d.logs[2].startsWith("error unhandled error in POST /mcp/…: "), d.logs[2].slice(0, 120));
     assert.ok(d.logs[3].startsWith("error unhandled error in POST /mcp/c/…: "), d.logs[3].slice(0, 120));
+    // (fails before: yes — no address of Grok Build's hook carried a conversation's token)
+    assert.ok(d.logs[4].startsWith("error unhandled error in POST /mcp/…: "), d.logs[4].slice(0, 120));
   });
 
   test("a request an artifact's page sent to a token door is refused, and logged without the token", async () => {
@@ -122,8 +128,10 @@ describe("a restart's drain", () => {
     };
     assert.equal(await status(`/mcp/${TOKEN}/hooks/PreToolUse`), 200, "a hook, of work already running");
     assert.equal(await status(`/mcp/${TOKEN}/hooks/UserPromptSubmit`), 200);
-    // (fails before: yes — Grok Build's hook was refused 503, and Grok ran what its own rules run unasked)
+    // (fails before: yes — Grok Build's hook was refused 503, and Grok ran what its own rules run unasked; then its
+    // conversation's own address was)
     assert.equal(await status(GROK_ASK_PATH), 200, "Grok Build's hook, of work already running");
-    for (const path of [`/mcp/${TOKEN}`, `${GROK_ASK_PATH}/more`, `/mcp/${TOKEN}/hooks`, `/mcp/${TOKEN}/hooks/PreToolUse/more`, `/mcp/c/sig.${TOKEN}/hooks/PreToolUse`, "/v1/messages", `/hook/Deploys/${TOKEN}`, `/watch/${TOKEN}`]) assert.equal(await status(path), 503, path);
+    assert.equal(await status(`${GROK_ASK_PATH}/${TOKEN}`), 200, "at its conversation's address");
+    for (const path of [`/mcp/${TOKEN}`, `${GROK_ASK_PATH}/${TOKEN}/more`, `/mcp/${TOKEN}/hooks`, `/mcp/${TOKEN}/hooks/PreToolUse/more`, `/mcp/c/sig.${TOKEN}/hooks/PreToolUse`, "/v1/messages", `/hook/Deploys/${TOKEN}`, `/watch/${TOKEN}`]) assert.equal(await status(path), 503, path);
   });
 });
