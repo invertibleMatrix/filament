@@ -22,7 +22,16 @@ object FilamentServer {
     /** A server that answers: its address as listening.json gives it, and its version. */
     data class Running(val url: String, val version: String)
 
-    private val http: HttpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build()
+    /**
+     * HTTP/1.1 alone: Java's client otherwise asks to upgrade a plain-http connection to HTTP/2, and Filament's server
+     * takes any upgrade for a WebSocket ("404 no such websocket"). Never through the IDE's proxy: the server is this
+     * computer's.
+     */
+    private val http: HttpClient = HttpClient.newBuilder()
+        .version(HttpClient.Version.HTTP_1_1)
+        .proxy(HttpClient.Builder.NO_PROXY)
+        .connectTimeout(Duration.ofSeconds(2))
+        .build()
 
     /**
      * Filament's data folder, as src/services/config/paths.js resolves it: FILAMENT_DATA_DIR, else %APPDATA%\Filament on
@@ -54,7 +63,10 @@ object FilamentServer {
                 HttpRequest.newBuilder(URI.create("$url/health")).timeout(Duration.ofSeconds(3)).GET().build(),
                 HttpResponse.BodyHandlers.ofString(),
             )
-            if (health.statusCode() != 200) return null
+            if (health.statusCode() != 200) {
+                LOG.info("Filament at $url answers /health with ${health.statusCode()}: ${health.body().take(200)}")
+                return null
+            }
             val version = JsonParser.parseString(health.body()).asJsonObject.get("version")?.asString ?: ""
             Running(url, version)
         } catch (e: Exception) {
