@@ -116,6 +116,14 @@ export function agentsCard(agents) {
 }
 
 /**
+ * Skills in the order the page lists them: by their names' words, the marks between them read alike, so
+ * `filament-agents` comes before `filament_regression` (`_` sorts before `-` otherwise). The agent's own list keeps its
+ * order (app/agent/skills.js), which a running chat's prompt was cached with.
+ * @param {{ name: string }} a @param {{ name: string }} b
+ */
+export const byName = (a, b) => a.name.localeCompare(b.name, "en", { ignorePunctuation: true }) || a.name.localeCompare(b.name);
+
+/**
  * Under Filament's own skills as tags: which are always on at the place shown, and that the rest work when tagged.
  * @param {{ name: string, on?: { on: boolean, from: string | null } }[]} shipped @param {string} [shown]
  */
@@ -236,8 +244,8 @@ export function renderSkills(body, cb = {}, io = {}) {
   );
   lens.start(/^project:/.test(String(cb.start || "")) ? String(cb.start).slice("project:".length) : null);
 
-  const yours = () => /** @type {any[]} */ (data?.skills || []).filter((s) => s.kind !== "shipped");
-  const shipped = () => /** @type {any[]} */ (data?.skills || []).filter((s) => s.kind === "shipped");
+  const yours = () => /** @type {any[]} */ (data?.skills || []).filter((s) => s.kind !== "shipped").sort(byName);
+  const shipped = () => /** @type {any[]} */ (data?.skills || []).filter((s) => s.kind === "shipped").sort(byName);
   const placeLabel = () => (picked ? picked.name : "All chats");
   const open = (/** @type {string} */ name) => go(routeFor("library", { page: "skills", scope: name }));
 
@@ -377,7 +385,8 @@ export function renderSkills(body, cb = {}, io = {}) {
 
   /** Always on at the place shown: its skills as tags, what their lines cost every message, and what that means. */
   function alwaysOnEl() {
-    const on = /** @type {any[]} */ (data.skills || []).filter((s) => s.on?.on);
+    // In the lists' order: yours, then Filament's own.
+    const on = [...yours(), ...shipped()].filter((s) => s.on?.on);
     const plugins = /** @type {any[]} */ (data.plugins || []).filter((p) => p.on);
     const tokens = on.reduce((n, s) => n + (Number(s.lineTokens) || 0), 0);
     return m("div", { class: "skl-ao", "data-key": "ao" },

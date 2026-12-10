@@ -73,7 +73,8 @@ test("Always on: its skills as tags, what their lines cost every message, Filame
   assert.equal(textOf(keyed(p.body, "ao")), "Always on in All chats|3 skills · about 150 tokens in every message|$ship-a-release|$unity-cli|$filament-guide|Filament's default|Each is one line in every chat's prompt, so the agent can load it by itself when a request needs it. Every other skill works when you tag it.");
   const words = (/** @type {string} */ name) => textOf(keyed(p.body, `where:skill:${name}`));
   assert.deepEqual(["ship-a-release", "unity-cli", "pdf"].map(words), ["Always on", "Always on", "When tagged"]);
-  assert.match(textOf(keyed(p.body, "yours")), /^Yours\|3 · skills you added or made\|\$ship-a-release\|/);
+  // (changed with the owner's of 12-10: the page lists them by name, whatever order the server read them in)
+  assert.match(textOf(keyed(p.body, "yours")), /^Yours\|3 · skills you added or made\|\$pdf\|/);
   assert.doesNotMatch(textOf(keyed(p.body, "yours")), /filament-/, "Filament's own are not yours");
   assert.equal(textOf(keyed(p.body, "shipped")), "Comes with Filament|2 · how-tos about Filament itself, read-only|Show as a list|$filament-guide|$filament-memory|$filament-guide is always on by Filament's default; the rest work when you tag them. Open one to read it or change where it's on.");
   assert.deepEqual(all(keyed(p.body, "shipped"), "skl-tag").map((t) => t.attrs.class), ["skl-tag on", "skl-tag"]);
