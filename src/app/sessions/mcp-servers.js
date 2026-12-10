@@ -20,8 +20,8 @@ import { refusal } from "./service.js";
 /** @typedef {import("../../services/mcp-servers.js").MergedServer} MergedServer */
 /**
  * Where a list is read or written: your defaults (`all`), a project's layer, or a chat's own, with the folder a test
- * starts a server in and the words the page says it in (`label`; `name`, a project by its name alone).
- * @typedef {{ scope: string, at: Layer, projectId: string | null, chainId: string | null, cwd: string, label: string, name: string }} Place
+ * starts a server in and the words the page says it in (`label`: a project by its name alone, as every page says it).
+ * @typedef {{ scope: string, at: Layer, projectId: string | null, chainId: string | null, cwd: string, label: string }} Place
  */
 /**
  * A test's answer: the tools (`readOnly` where the server vouches it only reads), or what failed in words, with what
@@ -111,18 +111,17 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
    */
   function placeOf(scope) {
     const s = String(scope ?? "").trim();
-    if (s === "all" || s === "") return { scope: "all", at: "global", projectId: null, chainId: null, cwd: home, label: "all chats", name: "all chats" };
+    if (s === "all" || s === "") return { scope: "all", at: "global", projectId: null, chainId: null, cwd: home, label: "all chats" };
     const m = /^(project|chat):(.+)$/.exec(s);
     if (!m) throw refusal(400, `scope must be all, project:<id> or chat:<id>, not "${s}"`);
     if (m[1] === "project") {
       const p = archive().getProject(m[2]);
       if (!p) throw refusal(404, "no such project");
-      const own = ownName(p.id);
-      return { scope: `project:${p.id}`, at: "project", projectId: p.id, chainId: null, cwd: String(p.cwd || "") || home, label: own || `project ${p.name || p.cwd || p.id}`, name: own || String(p.name || p.cwd || p.id) };
+      return { scope: `project:${p.id}`, at: "project", projectId: p.id, chainId: null, cwd: String(p.cwd || "") || home, label: ownName(p.id) || String(p.name || p.cwd || p.id) };
     }
     const info = sessions.launchInfo(m[2]);
     if (!info) throw refusal(404, "no such session");
-    return { scope: `chat:${m[2]}`, at: "session", projectId: info.projectId, chainId: m[2], cwd: String(info.cwd || "") || home, label: "this chat", name: "this chat" };
+    return { scope: `chat:${m[2]}`, at: "session", projectId: info.projectId, chainId: m[2], cwd: String(info.cwd || "") || home, label: "this chat" };
   }
 
   /**
@@ -255,7 +254,6 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
       scope: p.scope,
       at: p.at,
       label: p.label,
-      name: p.name,
       projectId: p.projectId,
       // A Space of your own's list: its rows say "this Space" where a project's say "this project".
       ...(p.at === "project" && p.projectId && ownName(p.projectId) ? { ownSpace: true } : {}),

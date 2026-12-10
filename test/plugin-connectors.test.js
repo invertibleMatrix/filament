@@ -149,7 +149,8 @@ describe("a plugin's connectors in your Connectors", () => {
     assert.deepEqual(plugins.into(docWith(), {}).plugins.mcp.map((/** @type {any} */ m) => m.name), ["fixture-notes", "fixture-remote"]);
     // Its spec stays the plugin's: Remove refuses where the place holds nothing of it, in words; where it holds a pick,
     // the pick goes and the row is the plugin's as written again.
-    assert.throws(() => servers.remove("project:p1", "fixture-notes"), /project work-folder holds no server named fixture-notes/);
+    // (changed with the bug hunt of 12-10: a project is said by its name alone)
+    assert.throws(() => servers.remove("project:p1", "fixture-notes"), /^Error: work-folder holds no server named fixture-notes/);
     const back = servers.remove("all", "fixture-notes").servers.find((/** @type {any} */ r) => r.name === "fixture-notes");
     assert.deepEqual([back.load, back.plugin, "plugins.mcp" in st.defaults], ["on-demand", "fixture@acme", false]);
   });

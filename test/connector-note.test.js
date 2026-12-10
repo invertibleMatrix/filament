@@ -87,7 +87,8 @@ describe("the note in a project's Connectors", () => {
     const { st, servers } = setup();
     let list = servers.put("project:api", "slack", { note: " #proj-api,  #proj-api-alerts " });
     assert.deepEqual(st.projects.api["plugins.mcp"], [{ name: "slack", note: "#proj-api, #proj-api-alerts" }]);
-    assert.equal(list.name, "api");
+    // (changed with the bug hunt of 12-10: one name for a place, its label, a project's name alone)
+    assert.equal(list.label, "api");
     let row = rowIn(list, "slack");
     assert.deepEqual([row.note, row.noteAt, row.on], ["#proj-api, #proj-api-alerts", "project", true]);
     assert.ok(rowLines(row, "project", 0).some((l) => l.text === "In this project: #proj-api, #proj-api-alerts"));

@@ -664,7 +664,7 @@ export function createMcpList(o, io = {}) {
    * @param {any} row
    */
   function openNote(row) {
-    const where = String(data?.name || "this project");
+    const where = String(data?.label || "this project");
     const field = m("textarea", { class: "zc-input mcps-input mcps-note", rows: "3", maxlength: String(NOTE_MAX), spellcheck: "true", placeholder: "Channels, a team, a project, like #proj-api, #proj-api-alerts", "aria-label": `What ${where} uses of it` });
     field.value = row.noteAt === at() ? String(row.note || "") : "";
     const error = m("p", { class: "mcps-error", role: "alert" });

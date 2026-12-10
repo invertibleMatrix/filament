@@ -421,7 +421,10 @@ describe("one place's list, through the admin rows", () => {
     assert.equal(config.get().sessions.defaults.plugins.mcp[0].env.GITHUB_TOKEN, TOKEN, "kept whole in the config");
     r = await call("PUT", `/mcp-servers/${enc(projectScope)}/linear`, linear);
     assert.deepEqual(r.body.servers.map((/** @type {any} */ s) => [s.name, s.from, s.own]), [["github", "global", false], ["linear", "project", true]]);
-    assert.match(r.body.label, /^project /);
+    // (changed with the bug hunt of 12-10: a project is said by its name alone, as every other page says it)
+    const project = archive.getProject(chat.projectId);
+    assert.equal(r.body.label, project.name || project.cwd);
+    assert.equal("name" in r.body, false, "one name for a place: its label");
     r = await call("PUT", `/mcp-servers/${enc(chatScope)}/notes`, { command: "node", args: ["notes.js"], env: { API_KEY: CHAT_KEY } });
     assert.deepEqual([r.body.label, r.body.servers.map((/** @type {any} */ s) => [s.name, s.from])], ["this chat", [["github", "global"], ["linear", "project"], ["notes", "session"]]]);
     const settings = sessions.settingsOf(chat.id);
@@ -562,7 +565,9 @@ describe("one place's list, through the admin rows", () => {
   // (fails before: yes — a Space of the person's own was "project Work" in its Connections, and "this project" where a draft could not send)
   test("a Space of your own is said by its name, and as a Space where a draft's server is missing", () => {
     const own = createMcpServers({ sessions, memory, config, connect, now, home: dir, ownName: (id) => (id === chat.projectId ? "Work" : null) });
-    assert.deepEqual([own.placeOf(projectScope).label, mcpServers.placeOf(projectScope).label.startsWith("project ")], ["Work", true]);
+    // (changed with the bug hunt of 12-10: a project is said by its name alone, "Northwind", never "project Northwind")
+    const project = archive.getProject(chat.projectId);
+    assert.deepEqual([own.placeOf(projectScope).label, mcpServers.placeOf(projectScope).label], ["Work", project.name || project.cwd]);
     const missing = own.serverFor(chat.projectId, "nope");
     assert.equal(!missing.ok && missing.error, "nope is no MCP server of this Space's chats (its Connectors, or Library › Plugins & Connectors for all chats)");
   });
