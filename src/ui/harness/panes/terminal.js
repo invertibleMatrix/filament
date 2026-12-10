@@ -10,6 +10,7 @@ import { api } from "../lib/api.js";
 import { ICONS } from "../lib/icons.js";
 import { button } from "../lib/ui.js";
 import { showTerminal } from "../lib/xterm.js";
+import { HOST, terminalInHost } from "../lib/host-profile.js";
 
 /** How often the run's pulse reads the server's terminals again, for one started elsewhere since. */
 export const LIST_MS = 5000;
@@ -20,6 +21,8 @@ const strip = h("div", { class: "term-strip" });
 const stage = h("div", { class: "term-stage" });
 /** What the pane says with no terminal open. */
 const EMPTY_WORDS = "No terminal yet — + opens a PowerShell in the chat's folder.";
+/** What it says where the page's host has a terminal of its own (an IDE, lib/host-profile.js), which + opens. */
+const HOST_WORDS = `No terminal of Filament's here — + opens ${HOST.name}'s Terminal in the chat's folder.`;
 /** What it says on a view-only device's page (the owner's remote Filament of 11-06, p4-view-ui), which offers no +. */
 export const VIEW_ONLY_WORDS = "A view-only device opens no terminal: it reads this Filament's chats.";
 const emptyBox = h("div", { class: "pane-empty" }, EMPTY_WORDS);
@@ -42,7 +45,7 @@ let viewOnly = false;
 function paint() {
   strip.replaceChildren(...order.map(tabEl), ...(viewOnly ? [] : [newBtn()]));
   for (const [id, s] of sessions) s.el.classList.toggle("hidden", id !== active);
-  emptyBox.textContent = viewOnly ? VIEW_ONLY_WORDS : EMPTY_WORDS;
+  emptyBox.textContent = viewOnly ? VIEW_ONLY_WORDS : HOST.has("terminal") ? HOST_WORDS : EMPTY_WORDS;
   emptyBox.classList.toggle("hidden", !!active);
   badge(order.length);
   // No focus here: a pane redraw mid-run must not steal the keyboard from the composer. A tab click or a new
@@ -65,12 +68,15 @@ function tabEl(id) {
   return t;
 }
 
+// Where the page's host has a terminal of its own, + opens a shell there: the pane keeps the terminals Filament holds
+// (a program's, an agent's sign-in), and opens its own where the host could not.
 const newBtn = () => button({
   variant: "ghost", size: "icon-xs", icon: "plus", class: "term-new",
-  title: "New terminal — a PowerShell in the chat's project folder",
+  title: HOST.has("terminal") ? `New terminal — ${HOST.name}'s Terminal, in the chat's project folder` : "New terminal — a PowerShell in the chat's project folder",
   onClick: async () => {
     const cwd = folderOf();
     if (!cwd) { toast("Choose the project folder first: the terminal works there", "err"); return; }
+    if (await terminalInHost(cwd, cwd.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "Filament")) return;
     try {
       const r = await api("/terminal", { method: "POST", body: { cwd, cols: 80, rows: 24 } });
       await mount(r.terminal, { focus: true });

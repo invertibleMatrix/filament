@@ -17,6 +17,7 @@ import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.UIUtil
 import org.cef.browser.CefBrowser
 import org.cef.browser.CefFrame
+import org.cef.handler.CefFocusHandlerAdapter
 import org.cef.handler.CefLifeSpanHandlerAdapter
 import org.cef.handler.CefLoadHandler
 import org.cef.handler.CefLoadHandlerAdapter
@@ -97,17 +98,21 @@ class FilamentView(private val project: Project, private var route: String, pare
         Disposer.register(this, b)
         browser = b
         // Made before the browser is: JCEF takes a page's query only then.
-        val query = FilamentHost.bridge(project, b)
+        val query = FilamentHost.bridge(project, b) { server }
         handle(b, query)
         show(b.component)
     }
 
     /**
      * What the page asks of the browser that a plain browser would do itself — leave, pop up, fail to load —, its
-     * pairing where the server lets this IDE pair itself, and the bridge to the IDE given to the harness's page.
+     * pairing where the server lets this IDE pair itself, the bridge to the IDE given to the harness's page, and the
+     * IDE's documents saved as the page takes the focus.
      */
     private fun handle(b: JBCefBrowser, query: JBCefJSQuery) {
         val client = b.jbCefClient
+        client.addFocusHandler(object : CefFocusHandlerAdapter() {
+            override fun onGotFocus(browser: CefBrowser?) = FilamentHost.saveForAgents()
+        }, b.cefBrowser)
         client.addRequestHandler(object : CefRequestHandlerAdapter() {
             override fun onBeforeBrowse(browser: CefBrowser?, frame: CefFrame?, request: CefRequest?, userGesture: Boolean, isRedirect: Boolean): Boolean {
                 if (frame?.isMain != true) return false

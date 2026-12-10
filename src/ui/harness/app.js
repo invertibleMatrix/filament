@@ -81,7 +81,8 @@ import { renderRun, refreshRun, showRunPart } from "./panes/run-pane.js";
 import { renderNextRequest, refreshNextRequest, draftMoved } from "./panes/next-request.js";
 import { refreshFiles, renderFiles } from "./panes/files.js";
 import { fileTabId, fileWhere, parseThreadTabId, threadTabId, wholePathOf } from "./panes/pane-data.js";
-import { HOST, openInHost } from "./lib/host-profile.js";
+import { HOST, hostCall, openInHost } from "./lib/host-profile.js";
+import { createHostSync } from "./lib/host-sync.js";
 import { showLines } from "./panes/code-viewer.js";
 import { renderThreadPane, threadOnceListed } from "./panes/thread.js";
 import { renderControlRoom } from "./control-room.js";
@@ -5104,6 +5105,16 @@ const sidebar = createSidebar(shell.sidebarHost, {
   },
 }, shell.collapsedRail);
 spaceForFolder = (cwd) => sidebar.spaceFor(cwd);
+// Inside an IDE that shows the project's files (lib/host-profile.js), kept in step with the agents' work in that project
+// (lib/host-sync.js): a Local History label as a turn starts, what changed on disk taken in while it runs and as it ends.
+if (HOST.has("files")) {
+  const hostSync = createHostSync({
+    inProject: (chain) => sidebar.inScopeChat(chain),
+    title: (chain) => sidebar.chatNow(chain).title,
+    call: (op, args) => hostCall(op, args),
+  });
+  onBus((msg) => hostSync.heard(msg));
+}
 // This computer's page in the desktop app: another machine's chat shows in place over the column beside the bar (the
 // remote desk of 11-22); the bar marks its row, and a key of the bar's pressed in it is run here.
 if (!CHAT_ONLY && !POPPED) {

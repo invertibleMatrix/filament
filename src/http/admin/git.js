@@ -18,7 +18,7 @@ import { sendJson } from "../../app/pipeline/respond.js";
 import { guard } from "./guard.js";
 import { allowedFolderSoon } from "./folder.js";
 import { newFolderRefusal } from "../../app/agent/turn.js";
-import { statusOf, logOf, branchesOf, placeInfo, apartInfo, noPlace, branchOf, branchFileOf, placeChanges, lastCommits } from "../../adapters/git/inspect.js";
+import { statusOf, logOf, branchesOf, placeInfo, apartInfo, noPlace, branchOf, branchFileOf, headSideOf, placeChanges, lastCommits } from "../../adapters/git/inspect.js";
 import { patchPlace } from "../../adapters/git/patch.js";
 import { ROUNDS_BACK_MS, attribute, namedFiles, writersOf } from "../../core/changes-view.js";
 import { goesWith, heldBack, planWorktree, putBack, readWorktree, removeWorktree, worktreesOf } from "../../adapters/git/places.js";
@@ -391,7 +391,8 @@ export function gitRoutes(a) {
       // What merging each of the chat's places would bring (HarnessV4_Git_Plan GW-D29): the folder's place first, then
       // every place the chat's agents wrote in (`chain`) that is there still, each read whole or refused in words. With `path`, one file of
       // `place` (the folder's when none is named) with its diff: `part=committed` from where its branch left the base,
-      // else uncommitted against HEAD; `old`, a rename's source.
+      // else uncommitted against HEAD; `old`, a rename's source. `side=head`: in its diff's place, the file's side at
+      // HEAD whole, its bytes in base64 (inspect.js `headSideOf`), for an editor's own diff against the working tree.
       "GET",
       "/git/branch",
       guard(async (r) => {
@@ -402,6 +403,10 @@ export function gitRoutes(a) {
         if (path) {
           const f = await allowedFolderSoon(config.get(), q.get("place") || root);
           if (!f.ok) return sendJson(r.res, f.status, { error: f.error });
+          if (q.get("side") === "head") {
+            const { bytes, ...side } = await headSideOf(f.root, path, { oldPath: q.get("old") || null });
+            return sendJson(r.res, side.error && /outside the allowed/.test(side.error) ? 403 : 200, { ...side, base64: bytes ? bytes.toString("base64") : null });
+          }
           const part = q.get("part") === "committed" ? "committed" : "uncommitted";
           const out = await branchFileOf(f.root, path, { part, oldPath: q.get("old") || null });
           return sendJson(r.res, out.error && /outside the allowed/.test(out.error) ? 403 : 200, out);

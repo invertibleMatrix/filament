@@ -1,10 +1,18 @@
 package com.filamentdev.jetbrains
 
+import com.google.gson.Gson
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.intellij.history.LocalHistory
+import com.intellij.ide.GeneralSettings
+import com.intellij.ide.SaveAndSyncHandler
+import com.intellij.ide.plugins.PluginManagerCore
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.ApplicationNamesInfo
+import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.diagnostic.logger
+import com.intellij.openapi.extensions.PluginId
+import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Disposer
@@ -16,17 +24,30 @@ import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * The IDE as the host of Filament's page (src/ui/harness/lib/host-profile.js): the page's address names this IDE, the
  * project its window holds and what the IDE does in the page's place, and `window.filamentHost.call(op, args)` asks the
- * IDE for it. The page leaves to the IDE only what the address says the IDE provides.
+ * IDE for it, answered once the IDE has done it. The page leaves to the IDE only what the address says the IDE provides.
  */
 object FilamentHost {
     private val LOG = logger<FilamentHost>()
+    private val GSON = Gson()
+    private val TERMINAL = PluginId.getId("org.jetbrains.plugins.terminal")
 
-    /** What the IDE does in the page's place, in the profile's words (host-profile.js `PROVIDES`): it opens files. */
-    private const val PROVIDES = "files"
+    /** Whether this IDE has its Terminal (a plugin some IDEs leave out or the person turns off). */
+    fun terminalHere(): Boolean = PluginManagerCore.isPluginInstalled(TERMINAL) && !PluginManagerCore.isDisabled(TERMINAL)
+
+    /**
+     * What the IDE does in the page's place, in the profile's words (host-profile.js `PROVIDES`): its editor opens files
+     * and shows diffs, and its Terminal opens a shell where it has one.
+     */
+    fun provides(): String = buildList {
+        add("files")
+        add("diff")
+        if (terminalHere()) add("terminal")
+    }.joinToString(",")
 
     /** The project's folder as this computer writes it (`H:\work\app` on Windows), or null for a project with none. */
     fun folderOf(project: Project): String? = project.basePath?.let { FileUtil.toSystemDependentName(it) }
@@ -43,7 +64,7 @@ object FilamentHost {
             add("host" to "jetbrains")
             add("name" to ApplicationNamesInfo.getInstance().fullProductName)
             folderOf(project)?.let { add("project" to it) }
-            add("provides" to PROVIDES)
+            add("provides" to provides())
         }.joinToString("&") { (k, v) -> "$k=${encode(v)}" }
         return path + (if (path.contains('?')) "&" else "?") + profile + fragment
     }
@@ -52,45 +73,119 @@ object FilamentHost {
     fun encode(s: String): String = URLEncoder.encode(s, StandardCharsets.UTF_8).replace("+", "%20")
 
     /**
-     * The bridge's query, made with the browser before it loads anything (JCEF takes a query only then), and what each
-     * call does: `openFile` opens a whole path in this IDE's editor, at a 1-based line where one is named, and answers
-     * whether the file is there; any other call is refused.
+     * One call's answer, given once the IDE has done its work: the page's promise for call `id` settled through
+     * `window.filamentHostSettle` (`bridgeScript`). Given once; a page gone meanwhile hears nothing.
      */
-    fun bridge(project: Project, browser: JBCefBrowserBase): JBCefJSQuery {
+    class Answer(private val browser: JBCefBrowserBase, private val id: Long) {
+        private val given = AtomicBoolean(false)
+
+        fun done(value: Boolean) = settle(true, GSON.toJson(value))
+
+        fun refuse(words: String) = settle(false, GSON.toJson(words))
+
+        private fun settle(ok: Boolean, json: String) {
+            if (!given.compareAndSet(false, true)) return
+            val b = browser.cefBrowser
+            b.executeJavaScript("window.filamentHostSettle && window.filamentHostSettle($id, $ok, $json);", b.url, 0)
+        }
+    }
+
+    /**
+     * The bridge's query, made with the browser before it loads anything (JCEF takes a query only then), and what each
+     * call does. Each answers at once that it was heard and later, through its `Answer`, how it went — so a call that
+     * waits on the IDE's own thread (a save, a diff opened) never holds the browser's:
+     * - `openFile` {path, line}: a whole path in this IDE's editor, at a 1-based line; false where there is no such file.
+     * - `showDiff` {cwd, title, files, at}: a place's files in the IDE's diff viewer (FilamentDiff).
+     * - `openTerminal` {cwd, name}: a shell in the IDE's Terminal in that folder; false where it has no Terminal.
+     * - `refresh` {}: the IDE takes in what changed on disk, as it does when its window comes to the front.
+     * - `label` {text}: a Local History label, a point the person can take the project's files back to.
+     * Any other is refused.
+     */
+    fun bridge(project: Project, browser: JBCefBrowserBase, server: () -> FilamentServer.Running?): JBCefJSQuery {
         val query = JBCefJSQuery.create(browser)
         Disposer.register(browser, query)
         query.addHandler { request ->
+            val call = runCatching { JsonParser.parseString(request).asJsonObject }.getOrNull()
+            val id = call?.get("id")?.takeIf { it.isJsonPrimitive }?.asLong
+            if (call == null || id == null) {
+                LOG.info("Filament's page asked the IDE something it could not read")
+                return@addHandler JBCefJSQuery.Response(null, 400, "The IDE could not read the call")
+            }
+            val args = call.get("args")?.takeIf { it.isJsonObject }?.asJsonObject ?: JsonObject()
+            val answer = Answer(browser, id)
             try {
-                val o = JsonParser.parseString(request).asJsonObject
-                val args = o.get("args")?.takeIf { it.isJsonObject }?.asJsonObject ?: JsonObject()
-                when (o.get("op")?.asString) {
-                    "openFile" -> JBCefJSQuery.Response(openFile(project, args).toString())
-                    else -> JBCefJSQuery.Response(null, 404, "This IDE does not do that")
+                when (call.get("op")?.takeIf { it.isJsonPrimitive }?.asString) {
+                    "openFile" -> answer.done(openFile(project, args))
+                    "showDiff" -> FilamentDiff.show(project, server(), args, answer)
+                    "openTerminal" -> openTerminal(project, args, answer)
+                    "refresh" -> {
+                        SaveAndSyncHandler.getInstance().scheduleRefresh()
+                        answer.done(true)
+                    }
+                    "label" -> label(project, args, answer)
+                    else -> answer.refuse("This IDE does not do that")
                 }
             } catch (e: Exception) {
-                LOG.info("Filament's page asked the IDE something it could not read: ${e.message}")
-                JBCefJSQuery.Response(null, 400, "The IDE could not read the call")
+                LOG.info("The IDE could not do what Filament's page asked: ${e.message}")
+                answer.refuse("The IDE could not do that")
             }
+            JBCefJSQuery.Response("")
         }
         return query
     }
 
-    /** The script that gives the page `window.filamentHost`, run in the harness's page once it has loaded. */
+    /**
+     * The script that gives the page `window.filamentHost`, run in the harness's page once it has loaded: each call a
+     * promise the IDE settles by its number (`Answer`), or refuses at once where it could not read it.
+     */
     fun bridgeScript(query: JBCefJSQuery): String {
         val ask = query.inject(
-            "JSON.stringify({ op: String(op), args: args || {} })",
-            "function (r) { resolve(r ? JSON.parse(r) : null); }",
-            "function (code, words) { reject(new Error(words)); }",
+            "JSON.stringify({ id: id, op: String(op), args: args || {} })",
+            "function () {}",
+            "function (code, words) { settle(id, false, words); }",
         )
-        return "window.filamentHost = Object.freeze({ version: 1, call: function (op, args) { return new Promise(function (resolve, reject) { $ask }); } });"
+        return """
+            (function () {
+              if (window.filamentHost) return;
+              var waiting = new Map();
+              var next = 1;
+              function settle(id, ok, value) {
+                var w = waiting.get(id);
+                if (!w) return;
+                waiting.delete(id);
+                if (ok) w.resolve(value); else w.reject(new Error(String(value || "The IDE could not do that")));
+              }
+              Object.defineProperty(window, "filamentHostSettle", { value: settle });
+              window.filamentHost = Object.freeze({ version: 2, call: function (op, args) {
+                return new Promise(function (resolve, reject) {
+                  var id = next++;
+                  waiting.set(id, { resolve: resolve, reject: reject });
+                  $ask
+                });
+              } });
+            })();
+        """.trimIndent()
     }
+
+    /**
+     * The IDE's unsaved documents written to disk as Filament's page takes the focus, where the person keeps the IDE's
+     * own rule for it (Settings › System Settings: save files when switching to a different application or a built-in
+     * terminal): an agent reads files from disk alone, as a terminal's program does.
+     */
+    fun saveForAgents() {
+        if (!GeneralSettings.getInstance().isSaveOnFrameDeactivation) return
+        ApplicationManager.getApplication().invokeLater({ FileDocumentManager.getInstance().saveAllDocuments() }, ModalityState.nonModal())
+    }
+
+    /** A string argument, trimmed, or null where there is none. */
+    fun JsonObject.text(name: String): String? = get(name)?.takeIf { it.isJsonPrimitive }?.asString?.trim()?.takeIf { it.isNotEmpty() }
+
+    /** A whole path the page names, as this computer writes it, or null where it names none or a relative one. */
+    fun wholePath(s: String?): Path? = s?.let { runCatching { Path.of(FileUtil.toSystemDependentName(it)) }.getOrNull() }?.takeIf { it.isAbsolute }
 
     /** Opens a file the page names in this IDE's editor; false where there is no such file. */
     private fun openFile(project: Project, args: JsonObject): Boolean {
-        val path = args.get("path")?.asString?.trim().orEmpty()
-        if (path.isEmpty()) return false
-        val whole = runCatching { Path.of(FileUtil.toSystemDependentName(path)) }.getOrNull() ?: return false
-        if (!whole.isAbsolute || !Files.isRegularFile(whole)) return false
+        val whole = wholePath(args.text("path"))?.takeIf { Files.isRegularFile(it) } ?: return false
         val line = (args.get("line")?.takeIf { it.isJsonPrimitive }?.asInt ?: 0).coerceAtLeast(0)
         ApplicationManager.getApplication().invokeLater {
             if (project.isDisposed) return@invokeLater
@@ -98,5 +193,25 @@ object FilamentHost {
             (if (line > 0) OpenFileDescriptor(project, file, line - 1, 0) else OpenFileDescriptor(project, file)).navigate(true)
         }
         return true
+    }
+
+    /** A shell in the IDE's Terminal, in the folder the page names, its tab named as the page says. */
+    private fun openTerminal(project: Project, args: JsonObject, answer: Answer) {
+        val folder = wholePath(args.text("cwd"))?.takeIf { Files.isDirectory(it) }
+        if (folder == null || !terminalHere()) return answer.done(false)
+        val name = args.text("name")?.take(40) ?: folder.fileName?.toString() ?: "Filament"
+        ApplicationManager.getApplication().invokeLater({
+            answer.done(!project.isDisposed && FilamentTerminal.open(project, folder.toString(), name))
+        }, ModalityState.nonModal())
+    }
+
+    /** A Local History label in this project, named as the page says. */
+    private fun label(project: Project, args: JsonObject, answer: Answer) {
+        val text = args.text("text")?.take(120) ?: return answer.done(false)
+        ApplicationManager.getApplication().invokeLater({
+            if (project.isDisposed) return@invokeLater answer.done(false)
+            LocalHistory.getInstance().putSystemLabel(project, text)
+            answer.done(true)
+        }, ModalityState.nonModal())
     }
 }

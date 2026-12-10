@@ -17,6 +17,7 @@ import { diffCount, diffView, menu, tooltip } from "../lib/ui.js";
 import { copyText } from "../lib/clipboard.js";
 import { richPainter } from "../lib/diff-render.js";
 import { editorButton as openButton } from "../lib/editors.js";
+import { HOST, diffInHost } from "../lib/host-profile.js";
 import { subagentOn } from "../lib/makers.js";
 import { ageOf } from "../lib/now.js";
 import { modelTile } from "../composer/model.js";
@@ -372,7 +373,8 @@ function createPane(body, ctx, v) {
 
   /**
    * A file's row; its click opens its diff under it, and closes it. A copy's waiting file reads the sub-agent's change;
-   * any other, the place's against its last commit.
+   * any other, the place's against its last commit — in the host's own diff viewer where the page has one (an IDE,
+   * lib/host-profile.js), the place's other files a step away there, and under the row where it shows none.
    * @param {import("./changes-places.js").PlaceBlock} b @param {import("./changes-places.js").PlaceFile} f @param {string} key
    * @param {import("../lib/subagents.js").SubagentRow | null} sub
    */
@@ -380,8 +382,15 @@ function createPane(body, ctx, v) {
     const { letter, cls } = letterOf(f.status);
     const { dir, leaf } = dirLeaf(f.path);
     const open = v.open === key;
-    const row = h("button", { class: `chg-file${open ? " open" : ""}`, type: "button", title: f.path, "aria-expanded": String(open), "data-path": f.path, "data-key": key, onclick: () => { v.open = open ? null : key; paint(); } },
-      h("span", { class: "chg-chev", html: ICONS.chevronRight }),
+    const there = inHostDiff(b);
+    const toggle = () => { v.open = open ? null : key; paint(); };
+    const inHost = () => {
+      const files = hostFilesOf(b);
+      void diffInHost(cwdOf(), files, Math.max(0, files.findIndex((x) => x.path === f.path))).then((shown) => { if (!shown) toggle(); });
+    };
+    const onclick = there ? inHost : toggle;
+    const row = h("button", { class: `chg-file${open ? " open" : ""}`, type: "button", title: there ? `${f.path} · its diff in ${HOST.name}` : f.path, ...(there && !open ? {} : { "aria-expanded": String(open) }), "data-path": f.path, "data-key": key, onclick },
+      h("span", { class: "chg-chev", html: there && !open ? ICONS.fileDiff : ICONS.chevronRight }),
       h("span", { class: `git-letter ${cls}` }, letter),
       h("span", { class: "chg-path" }, dir ? h("span", { class: "chg-dir" }, dir) : null, leaf, f.oldPath ? h("span", { class: "chg-dir" }, ` ← ${f.oldPath}`) : null),
       f.also.length ? h("span", { class: "chg-mark", title: `${f.also.join(", ")} also wrote it since its last commit` }, `also ${f.also[0]}${f.also.length > 1 ? ` +${f.also.length - 1}` : ""}`) : null,
@@ -389,6 +398,27 @@ function createPane(body, ctx, v) {
     const holder = h("div", { class: "chg-row", "data-key": key }, row);
     if (open) holder.append(diffBox(b, f, key, sub));
     return holder;
+  }
+
+  /**
+   * Whether a place's diffs open in the host's viewer: a place on disk the server reads against its last commit — not a
+   * copy's change waiting for its Apply, which is the sub-agent's to show.
+   * @param {import("./changes-places.js").PlaceBlock} b
+   */
+  function inHostDiff(b) {
+    return HOST.has("diff") && b.kind !== "copy" && !b.saved && !!b.path;
+  }
+
+  /**
+   * A place's files as the host's viewer steps through them, each once, in the pane's order: its agents' files, then
+   * the files no agent wrote. @param {import("./changes-places.js").PlaceBlock} b
+   * @returns {import("../lib/host-profile.js").HostDiffFile[]}
+   */
+  function hostFilesOf(b) {
+    const seen = new Set();
+    return [...b.agents.flatMap((a) => a.files), ...b.others]
+      .filter((f) => !seen.has(f.path) && seen.add(f.path))
+      .map((f) => ({ place: b.path, path: f.path, old: f.oldPath, whole: absOf(b.path, f.path), added: f.untracked || f.status === "A" }));
   }
 
   /**

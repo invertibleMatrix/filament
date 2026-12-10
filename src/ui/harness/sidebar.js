@@ -3456,6 +3456,11 @@ export function createSidebar(host, cb, rail = null) {
     /** Now's row of a chat, its own before its threads': what a Space's lane says of it. @param {string} chain */
     nowOf: (chain) => now.rowOf(chain),
     /**
+     * Whether a chat is one the bar shows where it keeps to its host's one project (`scope`): that project's, or this
+     * page's own before the project is read; every chat where it keeps to none. @param {string} chain
+     */
+    inScopeChat: (chain) => inScope(/** @type {any} */ ({ chain })),
+    /**
      * A chat as the bar knows it now, for a lead's Threads pane (panes/threads-pane.js): its row as the list names it —
      * the whole list, while a search or the Archived view lists others —, what its turn runs or ran on (`ranOnNow`), what
      * it does as its mark says it — waits for you (its own pause, or a request of its agents' in Now's Needs you), works,

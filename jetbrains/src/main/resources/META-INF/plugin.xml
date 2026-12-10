@@ -11,6 +11,8 @@
 
     <depends>com.intellij.modules.platform</depends>
     <depends>com.intellij.modules.jcef</depends>
+    <!-- The IDE's Terminal, where it has one: Filament's page opens a shell there (FilamentTerminal). -->
+    <depends optional="true" config-file="filament-terminal.xml">org.jetbrains.plugins.terminal</depends>
 
     <extensions defaultExtensionNs="com.intellij">
         <toolWindow id="Filament" anchor="right" icon="/icons/filament.svg"

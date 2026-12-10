@@ -12,6 +12,7 @@ import { fewAtOnce } from "../../core/at-once.js";
 import { commitTimes, filesOf } from "../../core/changes-view.js";
 import { resolveInside } from "../tools/fs-fence.js";
 import { FOLDER_STAT_MS, folderThere } from "./folder-there.js";
+import { SKIP_LFS, gitBytes } from "./worktree.js";
 
 export { FOLDER_STAT_MS, FOLDER_STATS_HUNG, SHARE_ANSWERED_MS, folderHung, folderThere, shareOf } from "./folder-there.js";
 
@@ -612,6 +613,37 @@ export async function branchFileOf(folder, path, { part, oldPath = null, maxLine
   if (!f) return none(null, rel);
   const [p] = await withPatches(repo, from.out, "HEAD", [f], maxLines);
   return { ...none(null, rel), patch: p.patch || "", truncated: !!p.truncated, lines: p.lines || 0, binary: f.binary, ...(p.size != null ? { size: p.size } : {}) };
+}
+
+/** The most a file's last-commit side is read for an editor's diff (`headSideOf`); past it, the page's own diff shows. */
+export const HEAD_SIDE_MAX = 16 * 1024 * 1024;
+
+/**
+ * One file's side at its place's last commit, whole, for an editor's own diff against the working tree (the JetBrains
+ * plugin: the IDE's diff viewer, the file on disk its other side): its bytes as a checkout would write them — git's own
+ * filters and line endings, so a CRLF checkout differs by no line ending —, Git LFS's pointers left as they are.
+ * `absent`: HEAD holds no such file (a new one, or a repository with no commit yet). `oldPath`: a rename's source,
+ * repository-relative, whose side it had.
+ * @param {string} folder  the place @param {string} path  repository- or folder-relative (resolved inside the repository)
+ * @param {{ oldPath?: string | null, max?: number }} [opts]
+ * @returns {Promise<{ ok: boolean, path: string | null, bytes: Buffer | null, absent: boolean, size: number, error: string | null }>}
+ */
+export async function headSideOf(folder, path, { oldPath = null, max = HEAD_SIDE_MAX } = {}) {
+  /** @param {string | null} error @param {string | null} [rel] */
+  const none = (error, rel = null) => ({ ok: !error, path: rel, bytes: null, absent: !error, size: 0, error });
+  const found = await repoOf(folder);
+  if (!found.repo) return none(found.error || "not in a git repository");
+  const at = placed(found.repo, folder, path);
+  if ("error" in at) return none(at.error);
+  if (!found.head) return none(null, at.rel);
+  const from = `${found.head}:${oldPath ? String(oldPath) : at.rel}`;
+  const sized = await git(["cat-file", "-s", from], { cwd: found.repo });
+  if (sized.code !== 0) return none(null, at.rel);
+  const size = Number(sized.out) || 0;
+  if (size > max) return { ...none(`${at.rel} is ${size} bytes at its last commit: too large for the editor's diff`, at.rel), size };
+  const b = await gitBytes([...SKIP_LFS, "cat-file", "--filters", `--path=${at.rel}`, from], { cwd: found.repo });
+  if (b.code !== 0) return none(`git could not read ${at.rel} at its last commit (${firstLine(b.err) || `exit ${b.code}`})`, at.rel);
+  return { ok: true, path: at.rel, bytes: b.out, absent: false, size: b.out.length, error: null };
 }
 
 /**

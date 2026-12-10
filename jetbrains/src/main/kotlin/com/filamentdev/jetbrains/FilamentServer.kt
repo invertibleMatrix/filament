@@ -12,6 +12,7 @@ import java.net.http.HttpResponse
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
+import java.util.Base64
 
 /**
  * The Filament on this computer: where its data folder is, whether a server listens there, and the installed program
@@ -97,12 +98,27 @@ object FilamentServer {
     /** This Filament's own name under localhost (src/services/machine.js `PAGE_LABEL`). */
     private val PAGE_HOST = Regex("^filament-[0-9a-f]{12}\\.localhost$")
 
+    /** A file at its place's last commit: its bytes, none where that commit holds no such file, or why it was not read. */
+    class HeadSide(val bytes: ByteArray?, val error: String?)
+
+    /**
+     * A file's side at its place's last commit, as a checkout writes it (GET /api/git/branch?side=head,
+     * src/adapters/git/inspect.js `headSideOf`), for the IDE's diff; null where the server did not answer. Blocking.
+     */
+    fun headSide(running: Running, cwd: String, place: String, path: String, old: String?): HeadSide? {
+        val q = listOfNotNull("cwd" to cwd, "place" to place, "path" to path, old?.let { "old" to it }, "side" to "head")
+            .joinToString("&") { (k, v) -> "$k=${FilamentHost.encode(v)}" }
+        val o = call(running, "GET", "/api/git/branch?$q", null, Duration.ofSeconds(30)) ?: return null
+        val base64 = o.get("base64")?.takeIf { it.isJsonPrimitive }?.asString
+        return HeadSide(base64?.let { Base64.getDecoder().decode(it) }, o.get("error")?.takeIf { it.isJsonPrimitive }?.asString)
+    }
+
     /**
      * One call of the server's admin API as this computer's owner: the owner key from the data folder (made anew at each
      * start, readable by this account alone) in `x-filament-owner`. Its answer, or null where it failed — logged by its
      * status alone, never with what it carried.
      */
-    private fun call(running: Running, method: String, path: String, body: JsonObject?): JsonObject? {
+    private fun call(running: Running, method: String, path: String, body: JsonObject?, within: Duration = Duration.ofSeconds(5)): JsonObject? {
         val key = try {
             Files.readString(dataDir().resolve("owner.key")).trim()
         } catch (e: Exception) {
@@ -111,7 +127,7 @@ object FilamentServer {
         }
         return try {
             val request = HttpRequest.newBuilder(URI.create(running.url + path))
-                .timeout(Duration.ofSeconds(5))
+                .timeout(within)
                 .header("x-filament-owner", key)
                 .header("content-type", "application/json")
                 .method(method, if (body == null) HttpRequest.BodyPublishers.noBody() else HttpRequest.BodyPublishers.ofString(body.toString()))

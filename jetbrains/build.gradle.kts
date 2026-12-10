@@ -23,6 +23,7 @@ dependencies {
     intellijPlatform {
         if (localIde.isPresent) local(localIde.get()) else create("IU", providers.gradleProperty("platformVersion").get())
         bundledPlugin("com.intellij.modules.jcef")
+        bundledPlugin("org.jetbrains.plugins.terminal")
     }
 }
 

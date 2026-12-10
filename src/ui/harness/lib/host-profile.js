@@ -44,19 +44,30 @@ export function hostProfileOf(search = String(/** @type {any} */ (globalThis).lo
 /** This page's profile, read once as it boots. */
 export const HOST = hostProfileOf();
 
+/** How long the page waits for its host's answer to a call before it does the thing itself. */
+export const HOST_CALL_MS = 8000;
+
 /**
- * Asks the host for `op` (`openFile`, `showDiff`, `openTerminal`, `notify`, `openFull`): its answer, or null where no
- * host answers here or its call failed — the caller then does what the page does without one.
- * @param {string} op @param {Record<string, unknown>} [args] @param {any} [w]
+ * Asks the host for `op` (`openFile`, `showDiff`, `openTerminal`, `refresh`, `label`): its answer once the host has
+ * done it, or null where no host answers here, its call failed or it gave no answer within `within` ms — the caller
+ * then does what the page does without one.
+ * @param {string} op @param {Record<string, unknown>} [args] @param {any} [w] @param {number} [within]
  * @returns {Promise<any>}
  */
-export async function hostCall(op, args = {}, w = globalThis) {
+export async function hostCall(op, args = {}, w = globalThis, within = HOST_CALL_MS) {
   const call = w?.filamentHost?.call;
   if (typeof call !== "function") return null;
+  /** @type {any} */
+  let timer;
   try {
-    return (await call(op, args)) ?? true;
+    return await Promise.race([
+      Promise.resolve(call(op, args)).then((r) => r ?? true),
+      new Promise((resolve) => { timer = setTimeout(() => resolve(null), within); }),
+    ]);
   } catch {
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -68,6 +79,31 @@ export async function hostCall(op, args = {}, w = globalThis) {
 export async function openInHost(path, line = 0) {
   if (!HOST.has("files") || !path) return false;
   return !!(await hostCall("openFile", { path, ...(line > 0 ? { line } : {}) }));
+}
+
+/**
+ * A changed file of a place as the host's diff viewer reads it: the place git reads it in and its path there, a
+ * rename's source, its whole path, and whether its last commit holds none.
+ * @typedef {{ place: string, path: string, old: string | null, whole: string, added: boolean }} HostDiffFile
+ */
+
+/**
+ * A place's changed files in the host's diff viewer, stepping from `at`: true where the host provides diffs and showed
+ * them; false where it does not, and the page shows the diff itself.
+ * @param {string} cwd  the chat's folder, under which the server reads the places @param {HostDiffFile[]} files @param {number} at
+ */
+export async function diffInHost(cwd, files, at) {
+  if (!HOST.has("diff") || !cwd || !files.length) return false;
+  return (await hostCall("showDiff", { cwd, files, at })) === true;
+}
+
+/**
+ * A shell in the host's terminal, in `cwd`, its tab named `name`: true where the host provides a terminal and opened
+ * one; false where it does not, and the page opens its own. @param {string} cwd @param {string} name
+ */
+export async function terminalInHost(cwd, name) {
+  if (!HOST.has("terminal") || !cwd) return false;
+  return (await hostCall("openTerminal", { cwd, name })) === true;
 }
 
 /**

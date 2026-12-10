@@ -532,6 +532,49 @@ describe("the two rows and the session rows against a real app", { skip: !hasGit
     assert.equal((await shim.api(`/api/git/branch?cwd=${enc(repo)}&place=${enc(outside)}&path=x`)).status, 403, "a place outside the roots");
     assert.equal((await shim.api(`/api/git/branch?cwd=${enc(repo)}&path=../x`)).status, 403, "a path that climbs out");
   });
+
+  // (fails before: yes — `side=head` is new: the JetBrains plugin's diff had no last-commit side to show)
+  test("GET /api/git/branch?side=head gives a file's last-commit side whole, in base64, for an editor's diff", async () => {
+    const side = await (await shim.api(`/api/git/branch?cwd=${enc(repo)}&path=a.txt&side=head`)).json();
+    // As this computer's git checks it out: its own line endings (core.autocrlf where it is set).
+    const checkout = execFileSync("git", ["cat-file", "--filters", "HEAD:a.txt"], { cwd: repo, env: GIT_ENV, windowsHide: true }).toString("base64");
+    assert.deepEqual([side.ok, side.path, side.absent, side.base64], [true, "a.txt", false, checkout]);
+    assert.equal(Buffer.from(side.base64, "base64").toString("utf8").replace(/\r\n/g, "\n"), "one\ntwo\n");
+    const fresh = await (await shim.api(`/api/git/branch?cwd=${enc(repo)}&path=nowhere.txt&side=head`)).json();
+    assert.deepEqual([fresh.ok, fresh.absent, fresh.base64], [true, true, null], "a file HEAD does not hold");
+    assert.equal((await shim.api(`/api/git/branch?cwd=${enc(repo)}&place=${enc(outside)}&path=x&side=head`)).status, 403, "a place outside the roots");
+    assert.equal((await shim.api(`/api/git/branch?cwd=${enc(repo)}&path=../x&side=head`)).status, 403, "a path that climbs out");
+  });
+});
+
+describe("a file's last-commit side, for an editor's diff (headSideOf)", { skip: !hasGit && "git is not on PATH" }, () => {
+  // (fails before: yes — `headSideOf` is new)
+  test("its bytes as a checkout writes them: git's line endings, its last newline kept; a rename's source; none for a new file; too large refused", async () => {
+    const dir = fresh("fil-head-side-");
+    run(dir, ["init", "-q", "-b", "main"]);
+    // Line endings this repository's own, whatever this computer's git sets.
+    run(dir, ["config", "core.autocrlf", "false"]);
+    writeFileSync(join(dir, ".gitattributes"), "*.crlf text eol=crlf\n");
+    writeFileSync(join(dir, "a.crlf"), "one\r\ntwo\r\n");
+    writeFileSync(join(dir, "plain.txt"), "kept\n\n");
+    writeFileSync(join(dir, "old.txt"), "moved\n");
+    run(dir, ["add", "."]);
+    run(dir, ["commit", "-q", "-m", "init"]);
+    run(dir, ["mv", "old.txt", "new.txt"]);
+    const { headSideOf } = await import("../src/adapters/git/inspect.js");
+    const crlf = await headSideOf(dir, "a.crlf");
+    assert.equal(crlf.bytes?.toString("utf8"), "one\r\ntwo\r\n", "the checkout's CRLF, though git keeps LF");
+    assert.equal((await headSideOf(dir, "plain.txt")).bytes?.toString("utf8"), "kept\n\n", "nothing trimmed");
+    const renamed = await headSideOf(dir, "new.txt", { oldPath: "old.txt" });
+    assert.deepEqual([renamed.path, renamed.bytes?.toString("utf8")], ["new.txt", "moved\n"]);
+    const added = await headSideOf(dir, "brand-new.txt");
+    assert.deepEqual([added.ok, added.absent, added.bytes], [true, true, null]);
+    const big = await headSideOf(dir, "plain.txt", { max: 3 });
+    assert.deepEqual([big.ok, big.size, /too large/.test(String(big.error))], [false, 6, true]);
+    const empty = fresh("fil-head-side-none-");
+    run(empty, ["init", "-q", "-b", "main"]);
+    assert.deepEqual([(await headSideOf(empty, "x.txt")).absent, (await headSideOf(empty, "x.txt")).ok], [true, true], "no commit yet: nothing at HEAD");
+  });
 });
 
 describe("Branch: what merging a place would bring (step 3)", { skip: !hasGit && "git is not on PATH" }, () => {
