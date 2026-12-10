@@ -81,7 +81,7 @@ import { renderRun, refreshRun, showRunPart } from "./panes/run-pane.js";
 import { renderNextRequest, refreshNextRequest, draftMoved } from "./panes/next-request.js";
 import { refreshFiles, renderFiles } from "./panes/files.js";
 import { fileTabId, fileWhere, parseThreadTabId, threadTabId, wholePathOf } from "./panes/pane-data.js";
-import { HOST, hostCall, openInHost } from "./lib/host-profile.js";
+import { HOST, attentionInHost, hostCall, openInHost } from "./lib/host-profile.js";
 import { watchHostLook } from "./lib/host-look.js";
 import { createHostSync } from "./lib/host-sync.js";
 import { showLines } from "./panes/code-viewer.js";
@@ -5036,6 +5036,8 @@ const sidebar = createSidebar(shell.sidebarHost, {
   onAtWork: () => { views.pulse(); paintCrafterLine(); paintBrowserLine(); paintAgents(); },
   // Now's rows moved — a thread waits for you, works or rests —: the Threads button and pane follow them.
   onNow: () => threadsSoon(),
+  // Inside an IDE, what needs you in its project marks the IDE's tool window (lib/host-profile.js `attentionInHost`).
+  onCount: (needs) => attentionInHost(needs),
   // The Plan's Still open card reads the chat's commands as they stand (views/plan.js `askedFor`).
   onCommands: () => { const c = chatOf(state.currentId); if (c) paintStatus(c); views.pulse(); },
   onComeBacks: () => { const c = chatOf(state.currentId); if (c) paintStatus(c); },

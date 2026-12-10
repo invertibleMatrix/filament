@@ -6,7 +6,7 @@
 // (fails before: yes — the profile and `wholePathOf` are new)
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import { hostCall, hostProfileOf, inHostProject } from "../src/ui/harness/lib/host-profile.js";
+import { attentionInHost, hostCall, hostProfileOf, inHostProject } from "../src/ui/harness/lib/host-profile.js";
 import { wholePathOf } from "../src/ui/harness/panes/pane-data.js";
 import { lookOf, lookVars } from "../src/ui/harness/lib/host-look.js";
 
@@ -89,6 +89,44 @@ describe("the host's look", () => {
     const bare = lookVars(/** @type {any} */ (lookOf({ dark: false, colors: { background: "#ffffff" } })));
     assert.deepEqual(Object.keys(bare).sort(), ["--color-background", "--color-header", "--color-panel", "--color-popover-header", "--color-sidebar", "--color-tab", "--color-tab-active", "--color-window"], "what it leaves out keeps Filament's");
   });
+});
+
+// (fails before: yes — the IDE's tool window said nothing while a chat of its project waited for the person)
+test("what needs the person is told to the host as it moves, again once the host's bridge comes with the page's load", async () => {
+  const ide = hostProfileOf("?host=jetbrains");
+  /** @type {Record<string, () => void>} */
+  const heard = {};
+  /** @type {number[]} */
+  const told = [];
+  let answers = true;
+  const w = /** @type {any} */ ({ addEventListener: (/** @type {string} */ t, /** @type {() => void} */ f) => (heard[t] = f) });
+  const settle = () => new Promise((r) => setTimeout(r, 0));
+  attentionInHost(2, w, ide);
+  assert.equal(told.length, 0, "no bridge yet: nothing to tell");
+  w.filamentHost = {
+    call: async (/** @type {string} */ op, /** @type {any} */ a) => {
+      if (op === "attention") told.push(a.needs);
+      if (!answers) throw new Error("the IDE's page went");
+      return true;
+    },
+  };
+  heard.filamenthost();
+  await settle();
+  assert.deepEqual(told, [2], "the bridge came with the load: told");
+  attentionInHost(2, w, ide);
+  attentionInHost(0, w, ide);
+  await settle();
+  assert.deepEqual(told, [2, 0], "only as it moves");
+  answers = false;
+  attentionInHost(1, w, ide);
+  await settle();
+  attentionInHost(1, w, ide);
+  await settle();
+  assert.deepEqual(told, [2, 0, 1, 1], "a call that went unanswered is made again");
+  const before = told.length;
+  attentionInHost(5, w, hostProfileOf(""));
+  await settle();
+  assert.equal(told.length, before, "no host: nothing told");
 });
 
 describe("a call to the host", () => {

@@ -166,6 +166,10 @@ object FilamentHost {
                         answer.done(true)
                     }
                     "label" -> label(project, args, answer)
+                    "attention" -> {
+                        FilamentToolWindowFactory.attention(project, args.get("needs")?.takeIf { it.isJsonPrimitive }?.asInt ?: 0)
+                        answer.done(true)
+                    }
                     else -> answer.refuse("This IDE does not do that")
                 }
             } catch (e: Exception) {

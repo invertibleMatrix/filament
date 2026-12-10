@@ -6,11 +6,15 @@ import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.DefaultActionGroup
 import com.intellij.openapi.actionSystem.ToggleAction
+import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.project.DumbAware
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Key
 import com.intellij.openapi.wm.ToolWindow
 import com.intellij.openapi.wm.ToolWindowFactory
+import com.intellij.openapi.wm.ToolWindowManager
+import com.intellij.ui.BadgeIconSupplier
 import com.intellij.ui.content.ContentFactory
 
 /** The project's Filament tool window: Filament on this project's folder, at the IDE's side. */
@@ -25,6 +29,20 @@ class FilamentToolWindowFactory : ToolWindowFactory, DumbAware {
 
     companion object {
         val SIDEBAR: Key<FilamentView> = Key.create("filament.sidebar")
+        private const val ID = "Filament"
+        private val BADGED = BadgeIconSupplier(FilamentIcons.Filament)
+
+        /**
+         * The tool window's icon marked while something of the project's needs the person — a card, a question, a failure
+         * (the page's Now, FilamentHost's `attention`) —, plain again once nothing does. Its page tells it once it has
+         * loaded, so the mark shows from the first time Filament is opened in the window; a hidden tool window keeps it.
+         */
+        fun attention(project: Project, needs: Int) {
+            ApplicationManager.getApplication().invokeLater({
+                if (project.isDisposed) return@invokeLater
+                ToolWindowManager.getInstance(project).getToolWindow(ID)?.setIcon(if (needs > 0) BADGED.warningIcon else BADGED.originalIcon)
+            }, ModalityState.any())
+        }
 
         /** A new chat in the project's folder (src/ui/harness/lib/router.js `#/new/<folder>`), or Filament's start where it has none. */
         fun routeFor(project: Project): String {

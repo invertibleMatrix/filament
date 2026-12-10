@@ -145,7 +145,7 @@ export const VIEW_ONLY_BAR_WORDS = "This device is view-only: it reads this Fila
  *   onOpenThread?: (session: any, thread: string) => void, onOpenFolder?: () => void,
  *   askedChats?: () => ReadonlyMap<string, { line: string, at: number, working?: boolean }>,
  *   compactingChats?: () => ReadonlyMap<string, { at: number }>,
- *   onHide: () => void, onProjectGone?: (cwd: string) => void, onDeleted?: (id: string) => void, onAtWork?: () => void, onNow?: () => void,
+ *   onHide: () => void, onProjectGone?: (cwd: string) => void, onDeleted?: (id: string) => void, onAtWork?: () => void, onNow?: () => void, onCount?: (needs: number, works: number) => void,
  *   onCommands?: () => void, onComeBacks?: () => void, onSpaces?: () => void, viewOnly?: () => boolean,
  *   openThere?: (machine: { id: string, name: string, flags: readonly string[] }, route: string) => void,
  *   tour?: { shows: () => boolean, open: () => void, letGo: () => unknown },
@@ -156,7 +156,8 @@ export const VIEW_ONLY_BAR_WORDS = "This device is view-only: it reads this Fila
  *   written between their turns, and when it began, which Now lists under Working; `onDeleted`: a chat
  *   deleted here, gone from the archive; `onAtWork`: who is at work moved — a run began or ended, a turn's holder came
  *   or went (state.js `atWork`); `onNow`: what the bar knows of a chat moved — a row of Now (it waits for you, works or
- *   rests), or where it works as git read it (`chatNow` reads both); `onCommands`: the five-second read set the running
+ *   rests), or where it works as git read it (`chatNow` reads both); `onCount`: how many of Now's rows need you and how
+ *   many work, as the rail's badge says them; `onCommands`: the five-second read set the running
  *   commands right (E38-D4);
  *   `onComeBacks`: it set the chats' come-backs right (the Designer's of 10-27), or their tries again at a failed woken
  *   turn, read or heard; `onSpaces`: which projects have a Space,
@@ -532,6 +533,7 @@ export function createSidebar(host, cb, rail = null) {
     onCount: (needs, works) => {
       paintRailNow(needs, works);
       paintYourRow();
+      cb.onCount?.(needs, works);
     },
     onRows: () => cb.onNow?.(),
     current: () => (state.currentId ? state.chats.get(state.currentId)?.chainId || null : null),

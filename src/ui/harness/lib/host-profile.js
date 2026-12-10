@@ -111,6 +111,38 @@ export async function terminalInHost(cwd, name) {
   return (await hostCall("openTerminal", { cwd, name })) === true;
 }
 
+/** The count to tell the host, and the one it was last told (`attentionInHost`): -1 for none. */
+const attention = { wanted: 0, told: -1, hearing: false };
+
+/**
+ * How many of Now's rows need the person, in the host's project (the left bar keeps to it): the IDE marks its tool
+ * window while any do. Told where the page has a host and the count moved — again as the host's bridge comes with the
+ * page's load, which the host's `filamenthost` event follows (lib/host-look.js), and after a call that went unanswered.
+ * @param {number} needs @param {any} [w] @param {import("./host-profile.js").HostProfile} [profile]
+ */
+export function attentionInHost(needs, w = globalThis, profile = HOST) {
+  attention.wanted = Math.max(0, Math.round(Number(needs) || 0));
+  if (!profile.host) return;
+  if (!attention.hearing) {
+    attention.hearing = true;
+    w.addEventListener?.("filamenthost", () => {
+      attention.told = -1;
+      tellAttention(w);
+    });
+  }
+  tellAttention(w);
+}
+
+/** @param {any} w */
+function tellAttention(w) {
+  const n = attention.wanted;
+  if (n === attention.told || typeof w?.filamentHost?.call !== "function") return;
+  attention.told = n;
+  void hostCall("attention", { needs: n }, w).then((r) => {
+    if (r === null && attention.told === n) attention.told = -1;
+  });
+}
+
 /**
  * Whether a folder is the host's project, compared as the page compares folders (lib/router.js `newChatFolder`): its
  * separators, a trailing one and its case aside. @param {string} folder @param {HostProfile} [profile]
