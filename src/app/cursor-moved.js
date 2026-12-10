@@ -20,7 +20,7 @@
 // What moved is said in the log and kept for the left bar's card (`ui.notices.cursorMoved`).
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { KNOWN_AGENTS, agentKey, agentRoute, agentUpstream } from "../core/catalogues.js";
+import { KNOWN_AGENTS, agentRoute, agentUpstream, entryOf } from "../core/catalogues.js";
 import { findRoute, placeAgentRoute } from "../core/routing.js";
 import { isAgentUpstream } from "../core/schema.js";
 import { flatten, unflatten } from "../services/session-settings.js";
@@ -149,8 +149,14 @@ const joined = (list, more) => {
   return [...list, ...more.filter((x) => !seen.has(x.toLowerCase()) && seen.add(x.toLowerCase()))];
 };
 
-/** The connections to Cursor's CLI in a config. Cursor's SDK is no connection of its CLI's and stays. @param {any} cfg */
-const cursorConnections = (cfg) => (Array.isArray(cfg?.upstreams) ? cfg.upstreams : []).filter((/** @type {any} */ u) => isAgentUpstream(u) && u.type === "acp" && agentKey(u) === "cursor");
+/** No agent connected from ACP's registry: a connection to Cursor's CLI is its known card's, or an account added beside it. */
+const NO_REGISTRY = new Set();
+
+/**
+ * The connections to Cursor's CLI in a config: those that are a card of Cursor's CLI in Settings → Coding agents
+ * (`entryOf`), which keeps Cursor's SDK apart, no connection of its CLI's, so it stays. @param {any} cfg
+ */
+const cursorConnections = (cfg) => (Array.isArray(cfg?.upstreams) ? cfg.upstreams : []).filter((/** @type {any} */ u) => isAgentUpstream(u) && entryOf(u, NO_REGISTRY) === "cursor");
 
 /**
  * The settings with every connection to Cursor's CLI moved onto Grok Build / Cursor (pure): null where there is none.

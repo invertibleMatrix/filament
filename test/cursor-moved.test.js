@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { KNOWN_AGENTS, agentRoute, agentUpstream } from "../src/core/catalogues.js";
+import { CURSOR_SDK, KNOWN_AGENTS, agentRoute, agentUpstream, catalogueUpstream } from "../src/core/catalogues.js";
 import { findRoute } from "../src/core/routing.js";
 import { prefixRouteOf } from "../src/core/providers.js";
 import { planVariant } from "../src/adapters/agents/acp/negotiate.js";
@@ -68,6 +68,18 @@ test("Cursor's connection moves onto Grok Build / Cursor's: on, its variables, i
   assert.equal(r.cfg.routes[at("gpt/*")].fallbacks[0].upstream, "grok-build");
   assert.equal(r.cfg.ui.newChatModel, "grok-build/grok-4.6-medium");
   assert.equal(cursorConfigMoved(r.cfg), null, "nothing left to move");
+});
+
+// (fails before: no — a guard for the ratchet's fix: the move told Cursor's SDK from its CLI by the upstream's kind, a
+// branch app/** may not hold; it goes by the card each is of, core/catalogues.js `entryOf`)
+test("Cursor's SDK is no connection of its CLI's and stays, with its route; an account added beside Cursor's CLI moves", () => {
+  const base = settings();
+  const beside = { ...agentUpstream(CURSOR, { enabled: true }), id: "cursor-work" };
+  const sdk = catalogueUpstream(CURSOR_SDK, { enabled: true });
+  const r = moved(normalizeConfig({ ...base, upstreams: [...base.upstreams, beside, sdk], routes: [...base.routes, { match: "cursor-sdk/*", upstream: "cursor-sdk", upstreamModel: "{model}" }] }));
+  assert.deepEqual(r.ids, ["cursor", "cursor-work"]);
+  assert.deepEqual(r.cfg.upstreams.map((/** @type {any} */ u) => u.id), ["openai", "grok-build", "cursor-sdk"], "Grok Build / Cursor's in the place of Cursor's CLI, its SDK kept");
+  assert.equal(findRoute(r.cfg, "cursor-sdk/composer-2.5").upstream, "cursor-sdk");
 });
 
 test("onto a Grok Build / Cursor connection there already: its own variables and models win, it turns on where Cursor's was, off stays off", () => {
