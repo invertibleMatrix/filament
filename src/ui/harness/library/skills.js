@@ -9,32 +9,18 @@
 // place (dom.js `morphChildren`), so a Where popover stays open over the redraw its write asks for. Add skill, and a
 // first visit's three ways to add one, open Add a skill (library/add-skill.js) on a tab: a link or a folder, what the
 // coding agents keep, or a new one written here; what it adds is on nowhere, tagged when needed. A first visit shows
-// How skills work too. A skill opens as a page of its own (`#/library/skills/<name>`): where it came from, where it is
-// on, what it costs a request, its files beside the one shown; one made in Filament is written there, and carries Books
-// (step 2, the Designer's of 10-27): PDFs, Markdown and text files split into parts agents look things up in, and Craft
-// it in a chat…, its crafter chat (app/crafter-chats.js), where the page is given one. Built with an injected `h`,
-// `api`, menu, popover and dialogs, so it runs on the fake DOM.
+// How skills work too. A skill opens as a page of its own (`#/library/skills/<name>`, library/skill-page.js). Built with
+// an injected `h`, `api`, menu, popover and dialogs, so it runs on the fake DOM.
 import { h, morphChildren, standing } from "../../lib/dom.js";
-import { mdDoc } from "../../lib/md.js";
 import { api } from "../lib/api.js";
 import { copyText } from "../lib/clipboard.js";
 import { ICONS } from "../lib/icons.js";
 import { confirmDialog, dialog, menu } from "../lib/ui.js";
 import { showFor } from "../lib/show-for.js";
 import { pluginItem, skillItem, whereButton, whereButtonWords } from "../lib/where.js";
-import { browseFolder, pathExample } from "../lib/folder-browse.js";
+import { browseFolder } from "../lib/folder-browse.js";
 import { openAddSkill, repoWords } from "./add-skill.js";
-import { state } from "../state.js";
 import { routeFor } from "../lib/router.js";
-
-/** A folder of a skill's with more files than this is folded in its Files list until opened. */
-export const FOLD_FROM = 8;
-/** The most a file sent from the page holds; past it, its path is given instead. */
-export const SEND_BYTES_MAX = 45 * 1024 * 1024;
-/** A book's pages with no text are said in the warning's colour past this many, or this share of its pages. */
-export const NO_TEXT_LOUD = { pages: 5, share: 0.05 };
-/** The kinds of file a book is, by their ending. */
-const BOOK_ENDINGS = /\.(pdf|md|markdown|txt)$/i;
 
 /**
  * The injected parts. `base64`: a picked file's bytes as base64 (the page's FileReader); `copy`: text to the clipboard,
@@ -68,86 +54,14 @@ const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 /** "a", "a and b", "a, b and c". @param {string[]} list */
 const andWords = (list) => (list.length < 2 ? list.join("") : `${list.slice(0, -1).join(", ")} and ${list.at(-1)}`);
 
-/** Page numbers as ranges: "3, 7–9". @param {number[]} pages */
-export function pageSpans(pages) {
-  /** @type {string[]} */
-  const out = [];
-  const list = [...new Set(pages || [])].sort((a, b) => a - b);
-  for (let i = 0; i < list.length; i++) {
-    let j = i;
-    while (j + 1 < list.length && list[j + 1] === list[j] + 1) j++;
-    out.push(j > i ? `${list[i]}–${list[j]}` : String(list[i]));
-    i = j;
-  }
-  return out.join(", ");
-}
-
-/**
- * A book's parts in words, as a toast says them: "24 parts, one per chapter", "1 part — it has no headings to split by".
- * @param {{ split: string, parts: { pages: [number, number] | null }[] }} b
- */
-export function partsWords(b) {
-  const n = b.parts.length;
-  const span = b.parts[0]?.pages ? b.parts[0].pages[1] - b.parts[0].pages[0] + 1 : 0;
-  if (b.split === "chapters") return `${count(n, "part")}, one per chapter`;
-  if (b.split === "headings") return `${count(n, "part")}, one per heading`;
-  if (b.split === "pages") return `${count(n, "part")} of ${count(span, "page")} — it has no chapters to split by`;
-  if (b.split === "files") return `${count(n, "part")}, one per file and heading`;
-  return `${count(n, "part")} — it has no headings to split by`;
-}
-
-/**
- * How a book was split, under its name: "312 pages · 24 parts, one per chapter", "37 files · 52 parts, one per file
- * and heading". @param {{ split: string, kind: string, pages: number | null, files?: number, parts: { pages: [number, number] | null }[] }} b
- */
-export function bookLine(b) {
-  const size = b.pages ? `${count(b.pages, "page")} · ` : b.kind === "folder" ? `${count(b.files || 0, "file")} · ` : "";
-  return `${size}${partsWords(b)}`;
-}
-
-/** A book's pages with no text, said; "" where it has none. @param {{ noText?: number[] }} b */
-export function noTextLine(b) {
-  const n = b.noText?.length || 0;
-  return n ? `No text on page${n === 1 ? "" : "s"} ${pageSpans(b.noText || [])} — blank, or scans: agents can't look up what is on them.` : "";
-}
-
-/**
- * The Files list as shown: a folder of more than FOLD_FROM files folded into one row (`folded`: how many) until it is
- * opened; `references` itself is never folded, so INDEX.md and each book's folder show.
- * @param {{ path: string, dir: boolean, size: number }[]} files @param {Set<string>} open
- * @returns {{ path: string, dir: boolean, size: number, folded?: number }[]}
- */
-export function filesShown(files, open) {
-  /** @type {Map<string, number>} */
-  const under = new Map();
-  for (const f of files)
-    if (!f.dir) {
-      const parts = f.path.split("/");
-      for (let i = 1; i < parts.length; i++) under.set(parts.slice(0, i).join("/"), (under.get(parts.slice(0, i).join("/")) || 0) + 1);
-    }
-  /** @type {{ path: string, dir: boolean, size: number, folded?: number }[]} */
-  const out = [];
-  let hidden = "";
-  for (const f of files) {
-    if (hidden && f.path.startsWith(`${hidden}/`)) continue;
-    hidden = "";
-    const n = f.dir ? under.get(f.path) || 0 : 0;
-    if (f.dir && f.path !== "references" && n > FOLD_FROM && !open.has(f.path)) {
-      out.push({ ...f, folded: n });
-      hidden = f.path;
-      continue;
-    }
-    out.push(f);
-  }
-  return out;
-}
-
 /**
  * The app whose own folder a skill was linked from, by the name the server gives it (`fromWords`; FB 6: the page holds
  * no table of the agents' names), or "" for a folder, a copy or a skill made here.
  * @param {{ kind: string, from: string, fromWords?: string }} s
  */
-const appOf = (s) => (s.kind === "linked" && s.from !== "folder" ? s.fromWords || s.from : "");
+export const appOf = (s) => (s.kind === "linked" && s.from !== "folder" ? s.fromWords || s.from : "");
+/** A skill's glyph, by where it came from. @param {{ kind: string, from: string, fromWords?: string }} s */
+export const glyphOf = (s) => (s.kind === "made" ? ICONS.wandSparkles : s.kind === "git" ? ICONS.gitBranch : s.kind === "shipped" ? ICONS.bookOpen : appOf(s) ? ICONS.bot : ICONS.folder);
 
 /**
  * What a row says under a skill's words (Product's redesign 02–03): where it came from, and, where the list shows a
@@ -237,16 +151,6 @@ export function removeWords(s) {
   return app ? `The files stay in ${app}'s folder; ${app} keeps loading it.` : "The folder stays; Filament stops reading it.";
 }
 
-/**
- * A switch flipped, in a toast: on, what it costs every message; off, how it is loaded still.
- * @param {string} name @param {boolean} on @param {string} place @param {number} [tokens] its line's
- */
-export function toastWords(name, on, place, tokens = 0) {
-  return on
-    ? `${name} is always on in ${place}${tokens ? `: about ${tokens} tokens in every message` : ""}, starting with each chat's next message.`
-    : `${name} is off for ${place}. Tag it as $${name} when you need it.`;
-}
-
 /** Always on's head: how many, and what their lines cost every message. @param {number} n @param {number} tokens */
 export function onWords(n, tokens) {
   return n ? `${count(n, "skill")}${tokens ? ` · about ${tokens} tokens in every message` : ""}` : "";
@@ -262,44 +166,17 @@ export function updatedWords(name, r) {
   return fresh.length ? `${head} New in it: ${fresh.join(", ")}.` : head;
 }
 
-/** Where a skill came from, in a line on its page. @param {{ kind: string, from: string, fromWords?: string, url?: string, sha?: string, path: string }} s */
-export function fromLine(s) {
-  const app = appOf(s);
-  if (app) return `From ${app}'s folder — ${app} loads it itself; Filament gives it to the other agents.`;
-  if (s.kind === "git") return `From ${s.url}${s.sha ? ` at ${s.sha}` : ""} — Filament's copy; Update fetches it again.`;
-  if (s.kind === "made") return "Made in Filament: written here.";
-  if (s.kind === "shipped") return "Comes with Filament.";
-  return `From a folder on this computer — Filament reads it there, so your edits show.`;
-}
-
 /** A place with more skills on than a chat lists. @param {string} place @param {number} count @param {number} most */
 export function overWords(place, count, most) {
   return `${place} has ${count} skills on: its chats get the first ${most}, and ${count - most} are left out.`;
 }
 
-/** A SKILL.md without its front matter, for the page to show. @param {string} text */
-const bodyOf = (text) => String(text || "").replace(/^﻿?---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
-/** A size in words. @param {number} n */
-const sizeWords = (n) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 /** An error's words. @param {unknown} e */
 const errText = (e) => String(/** @type {any} */ (e)?.message || e);
-/** A picked file's bytes as base64, through the page's FileReader. @param {any} file @returns {Promise<string>} */
-const fileBase64 = (file) =>
-  new Promise((resolve, reject) => {
-    const r = new FileReader();
-    r.onload = () => resolve(String(r.result || "").replace(/^data:[^,]*,/, ""));
-    r.onerror = () => reject(r.error || new Error(`${file?.name || "the file"} could not be read`));
-    r.readAsDataURL(file);
-  });
-/** An element's children put in place, the empty ones left out: replaceChildren writes a null as its text. @param {any} el @param {...any} kids */
-const fill = (el, ...kids) => el?.replaceChildren(...kids.filter((k) => k !== null && k !== undefined && k !== false));
 /** A small button; `key`: its `data-key`, for a list drawn in place. */
 const btn = (/** @type {typeof h} */ m, /** @type {string} */ label, /** @type {string} */ variant, /** @type {() => void} */ onClick, /** @type {Record<string, any>} */ extra = {}) =>
   m("button", { class: `zc-btn zc-btn-v-${variant} zc-btn-s-sm${extra.cls ? ` ${extra.cls}` : ""}`, type: "button", onclick: onClick, ...(extra.key ? { "data-key": extra.key } : {}), ...(extra.disabled ? { disabled: "" } : {}), ...(extra.title ? { title: extra.title, ...(label ? {} : { "aria-label": extra.title }) } : {}) },
     extra.html ? m("span", { class: "zc-btn-ic", html: extra.html }) : null, label ? m("span", { class: "zc-btn-label" }, label) : null);
-/** A switch. */
-const switchEl = (/** @type {typeof h} */ m, /** @type {boolean} */ on, /** @type {string} */ label, /** @type {() => void} */ onClick) =>
-  m("button", { class: `set-switch${on ? " on" : ""}`, type: "button", role: "switch", "aria-checked": on ? "true" : "false", "aria-label": label, onclick: onClick });
 
 /** The place the list last showed, for Back to Skills from a skill's page (Hunter's find: it came back on All chats). */
 let lastPlace = "all";
@@ -444,8 +321,6 @@ export function renderSkills(body, cb = {}, io = {}) {
   const tagEl = (s) => m("button", { class: `skl-tag${s.on?.on ? " on" : ""}`, type: "button", "data-key": `tag:${s.name}`, title: `Open ${s.name}`, onclick: () => open(s.name) }, `$${s.name}`);
   /** A section's head. @param {string} title @param {string} sub @param {any} [act] */
   const secHead = (title, sub, act = null) => m("div", { class: "skl-sec-h" }, m("h3", { class: "skl-sec-t" }, title), sub ? m("span", { class: "skl-sec-sub" }, sub) : null, act ? m("span", { class: "skl-sec-acts" }, act) : null);
-  /** A skill's glyph, by where it came from. @param {any} s */
-  const glyphOf = (s) => (s.kind === "made" ? ICONS.wandSparkles : s.kind === "git" ? ICONS.gitBranch : s.kind === "shipped" ? ICONS.bookOpen : appOf(s) ? ICONS.bot : ICONS.folder);
 
   /**
    * A skill's row: its tag (which opens it) with Copy, Set for <place> where the place shown says so itself, its
@@ -613,364 +488,5 @@ export function renderSkills(body, cb = {}, io = {}) {
       { tab, place: shown, placeName: picked?.name || "", onToast: toast, onAdded: () => { found = null; void refresh(); }, onMade: (name) => open(name) },
       { h: m, api: call, dialog: openDialog, menu: openMenu, go, ...(io.browse ? { browse: io.browse } : {}) },
     );
-  }
-}
-
-/**
- * A skill's page: where it came from, where it is on (Change…), what it costs a request, its files beside the one shown;
- * one made in Filament is written here, and carries its Books.
- * @param {HTMLElement} body
- * @param {string} name
- * @param {{ onToast?: (msg: string, kind?: string) => void, head?: (title: string, line: string) => void, acts?: HTMLElement | null, onCraft?: (skill: string) => void }} [cb]
- *   `onCraft`: Craft it in a chat… — the skill's crafter chat, opened (app/crafter-chats.js)
- * @param {SkillsIo} [io]
- */
-export function renderSkillPage(body, name, cb = {}, io = {}) {
-  const m = io.h || h;
-  const call = io.api || api;
-  const openDialog = io.dialog || dialog;
-  const confirm = io.confirm || confirmDialog;
-  const go = io.go || ((/** @type {string} */ hash) => { location.hash = hash; });
-  const toast = (/** @type {string} */ msg, /** @type {string} */ kind = "") => cb.onToast?.(msg, kind || undefined);
-  /** @type {any} */
-  let s = null;
-  let shown = "SKILL.md";
-  /** The Files list's folders opened. @type {Set<string>} */
-  const opened = new Set();
-  /** The books just added, lit a moment. @type {Set<string>} */
-  let lit = new Set();
-  const viewer = m("div", { class: "skl-view" });
-  const fileList = m("div", { class: "skl-files", role: "list", "aria-label": "Files" });
-  body.replaceChildren(m("p", { class: "mcps-quiet" }, "Reading the skill…"));
-  void load();
-
-  async function load() {
-    try {
-      s = await call(`/skills/${encodeURIComponent(name)}`);
-    } catch (e) {
-      body.replaceChildren(m("p", { class: "mcps-failed" }, errText(e)), btn(m, "Back to Skills", "outline", () => go(routeFor("library", { page: "skills" }))));
-      return;
-    }
-    cb.head?.(s.name, s.description || "");
-    fill(cb.acts,
-      s.kind === "git" ? btn(m, "Update", "outline", () => void update(), { html: ICONS.refreshCw }) : null,
-      s.kind !== "shipped" ? btn(m, "Remove…", "ghost", () => void remove(), { html: ICONS.trash2 }) : null);
-    paint();
-    await show(shown);
-  }
-
-  function paint() {
-    const on = /** @type {any[]} */ (s.places || []).filter((p) => p.on);
-    const where = on.length
-      ? m("div", { class: "skl-where" }, m("span", { class: "skl-where-k" }, "Always on in"), m("span", {}, on.map((p) => p.label === "all chats" ? "All chats" : p.label).join(" · ")), m("span", { class: "lib-gap" }), btn(m, "Change…", "outline", () => void openPlaces()))
-      : m("div", { class: "skl-where" }, m("span", {}, `Always on nowhere: tag it as $${s.name} in a message when you need it.`), m("span", { class: "lib-gap" }), btn(m, "Turn on for…", "default", () => void openPlaces()));
-    paintFiles();
-    // A made skill's foot would repeat its From line; the others say why there is no Edit.
-    const foot = s.kind === "git" ? "Read-only here: it is Filament's copy of its repository." : s.kind === "shipped" ? "Comes with Filament: read-only." : s.kind === "made" ? "" : "Read-only here: change it in its folder.";
-    fill(body,
-      m("p", { class: "skl-from-line" }, fromLine(s)),
-      s.there ? null : m("p", { class: "mcps-failed" }, `Its folder is gone (${s.path}): no chat gets it until it is back.`),
-      where,
-      m("p", { class: "mcps-hint" }, `Every request where it is on: about ${s.lineTokens} tokens; the rest loads only when it is used.`),
-      s.kind === "made" ? booksEl() : null,
-      m("div", { class: "skl-panes" }, fileList, viewer),
-      foot ? m("p", { class: "mcps-hint" }, foot) : null);
-  }
-
-  /** The Files list: a folder of many files folded into one row until it is opened. */
-  function paintFiles() {
-    fill(fileList,
-      m("div", { class: "skl-files-h" }, "Files"),
-      ...filesShown(s.files || [], opened).map((f) => f.folded
-        ? m("button", { class: "skl-file is-dir is-fold", type: "button", role: "listitem", title: `Show the ${f.folded} files of ${f.path}/`, onclick: () => { opened.add(f.path); paintFiles(); } }, m("span", { class: "skl-file-n" }, `${f.path.split("/").at(-1)}/`), m("span", { class: "skl-file-c" }, ` · ${f.folded}`))
-        : f.dir
-          ? m("div", { class: "skl-file is-dir", role: "listitem" }, `${f.path}/`)
-          : m("button", { class: `skl-file${f.path === shown ? " on" : ""}`, type: "button", role: "listitem", title: f.path, onclick: () => void show(f.path) }, f.path.split("/").at(-1))),
-      s.more ? m("div", { class: "skl-file is-dir" }, "…and more") : null);
-  }
-
-  /** Files dropped on an element: its ring while they are over it, `take` when they land. @param {HTMLElement} el @param {(files: any[]) => void} take */
-  function dropOn(el, take) {
-    el.addEventListener("dragover", (/** @type {any} */ e) => { e.preventDefault?.(); el.classList.add("is-over"); });
-    el.addEventListener("dragleave", () => el.classList.remove("is-over"));
-    el.addEventListener("drop", (/** @type {any} */ e) => {
-      e.preventDefault?.();
-      el.classList.remove("is-over");
-      const files = Array.from(e.dataTransfer?.files || []);
-      if (files.length) take(files);
-    });
-    return el;
-  }
-
-  /** Books (the Designer's of 10-27): a made skill's PDFs, Markdown and text files, each a row; files dropped here open Add books…. */
-  function booksEl() {
-    const books = /** @type {any[]} */ (s.books || []);
-    const parts = books.reduce((n, b) => n + b.parts.length, 0);
-    const row = (/** @type {any} */ b) => {
-      const warn = noTextLine(b);
-      // A few blank pages are any book's; past NO_TEXT_LOUD of them it is said in the warning's colour.
-      const loud = (b.noText?.length || 0) > Math.max(NO_TEXT_LOUD.pages, (b.pages || 0) * NO_TEXT_LOUD.share);
-      return m("div", { class: `mcps-row${lit.has(b.id) ? " is-lit" : ""}`, "data-book": b.id },
-        m("div", { class: "mcps-text" },
-          m("div", { class: "mcps-label" }, m("button", { class: "skl-name", type: "button", title: "Its parts in references/INDEX.md", onclick: () => void showBook(b) }, b.name)),
-          m("div", { class: "mcps-sub" }, bookLine(b)),
-          warn ? m("div", { class: `mcps-sub${loud ? " is-warn" : ""}` }, warn) : null),
-        m("span", { class: "mcps-ctl" }, m("button", { class: "mcps-x", type: "button", title: `Remove ${b.name}…`, "aria-label": `Remove ${b.name}…`, html: ICONS.trash2, onclick: () => void removeBook(b) })));
-    };
-    return dropOn(m("div", { class: "skl-sec skl-books skl-drop" },
-      m("div", { class: "skl-sec-h" },
-        m("span", { class: "mcps-h" }, "Books"),
-        books.length ? m("span", { class: "mcps-sub" }, `${count(books.length, "book")} · ${count(parts, "part")}`) : null,
-        m("span", { class: "lib-gap" }),
-        cb.onCraft ? btn(m, "Craft it in a chat…", "outline", () => cb.onCraft?.(s.name), { html: ICONS.wandSparkles, title: "A chat of its own where an agent crafts this skill from its books and whatever else you give it, the web too — you watch every step and steer it. Its crafter chat opens again where it has one." }) : null,
-        btn(m, "Add books…", "outline", () => void openAddBooks([]), { html: ICONS.plus })),
-      books.length
-        ? m("div", { class: "mcps-rows" }, ...books.map(row))
-        : m("p", { class: "mcps-empty" }, "No books yet. Add a PDF, a Markdown or text file, or a folder of them — a manual, a standard, your notes. Each is split by its chapters or headings, and agents look up what they need in it, with the page."),
-      books.length ? m("p", { class: "mcps-hint" }, "Agents search the parts by words and read only the passage they need, with its book, chapter and page. A book costs a request nothing until then.") : null), (files) => void openAddBooks(files));
-  }
-
-  /** A book's parts: the table of contents, at its heading. @param {any} b */
-  async function showBook(b) {
-    await show("references/INDEX.md");
-    const head = /** @type {any[]} */ (Array.from(/** @type {any} */ (viewer).querySelectorAll?.("h2") || [])).find((x) => String(x.textContent || "").trim() === b.title);
-    head?.scrollIntoView?.({ block: "start", behavior: "smooth" });
-  }
-
-  /** @param {any} b */
-  async function removeBook(b) {
-    if (!(await confirm({ title: `Remove ${b.name}?`, description: `Its ${count(b.parts.length, "part")} and Filament's copy of it go; agents can no longer look anything up in it. Your own file stays where it is.`, confirmLabel: "Remove", destructive: true }))) return;
-    try {
-      await call(`/skills/${encodeURIComponent(s.name)}/books/${encodeURIComponent(b.id)}`, { method: "DELETE" });
-      toast(`${b.name} is removed from ${s.name}'s books.`);
-    } catch (e) {
-      toast(errText(e), "err");
-    }
-    if (shown.startsWith(`references/${b.id}/`) || shown.startsWith(`sources/${b.id}`)) shown = "SKILL.md";
-    await load();
-  }
-
-  /**
-   * Add books… (the Designer's of 10-27): files dropped or chosen, each sent on its own so the count is true, or a path
-   * on this computer read where it is. All added, a toast and the page; any not, the dialog says which and why.
-   * @param {any[]} pre  files dropped on the page
-   */
-  function openAddBooks(pre) {
-    /** @type {{ file: any, name: string, size: number, bad: string }[]} */
-    const picked = [];
-    let changed = false;
-    const fileInput = /** @type {HTMLInputElement} */ (m("input", { type: "file", class: "hidden", multiple: "", accept: ".pdf,.md,.markdown,.txt", "aria-label": "Choose files", onchange: (/** @type {any} */ e) => { take(Array.from(e.target.files || [])); e.target.value = ""; } }));
-    const box = m("div", { class: "skl-pick" });
-    const pathIn = /** @type {HTMLInputElement} */ (m("input", { class: "zc-input skl-from", type: "text", spellcheck: "false", placeholder: `${pathExample(state.platform, "Books/release-it.pdf", "C")}  or  ${pathExample(state.platform, "Books", "C")}`, "aria-label": "A file or folder on this computer", oninput: () => paintSays() }));
-    const dirs = m("div", { class: "browse-dirs hidden" });
-    const error = m("p", { class: "mcps-error", role: "alert" });
-    const says = m("span", { class: "mcps-says" });
-    const addBtn = btn(m, "Add", "default", () => void add(), { disabled: true });
-    const foot = m("div", { class: "mcps-sheet-foot" }, says, btn(m, "Cancel", "outline", () => d.close()), addBtn);
-    const sheet = m("div", { class: "mcps-sheet skl-add" },
-      s.readsPdf === false ? m("p", { class: "mcps-warn" }, "This computer has no pdftotext, so PDFs can't be added — Git for Windows ships it; elsewhere it comes with poppler. Markdown and text files can.") : null,
-      box, fileInput,
-      m("h4", { class: "mcps-h" }, "Or a file or folder on this computer"),
-      m("div", { class: "skl-from-row" }, pathIn, m("button", { class: "ghost sm", type: "button", onclick: () => void (io.browse || browseFolder)(pathIn, /** @type {any} */ (dirs), (w) => toast(w, "err")) }, "Browse…")),
-      dirs,
-      m("p", { class: "mcps-hint" }, "A folder: each PDF in it becomes a book, and its Markdown and text files together one. Use this for files over 45 MB too."),
-      m("p", { class: "mcps-hint" }, `Each is split by its chapters or headings — a PDF without them, every ${s.pagesPerPart || 20} pages — and Filament keeps a copy of it. A scanned PDF has no text: Filament does no OCR, so it can't be added.`),
-      error, foot);
-    const d = openDialog({ title: "Add books", description: `Into ${s.name} · agents look things up in them`, glyph: m("span", { class: "mcps-tile", "aria-hidden": "true", html: ICONS.bookOpen }), body: sheet, wide: true, onClose: () => { if (changed) void load(); } });
-    take(pre);
-
-    /** Files chosen or dropped: each kept, or said why it can't be sent. @param {any[]} files */
-    function take(files) {
-      for (const f of files) {
-        const name = String(f?.name || "");
-        if (!name || picked.some((p) => p.name === name)) continue;
-        const bad = !BOOK_ENDINGS.test(name) ? "Filament reads PDF, Markdown and text files only." : Number(f.size) > SEND_BYTES_MAX ? "Over 45 MB: too big to send from the page. Give its path below instead." : "";
-        picked.push({ file: f, name, size: Number(f.size) || 0, bad });
-      }
-      paintBox();
-    }
-    function paintBox() {
-      const choose = (/** @type {string} */ label) => m("button", { class: "ghost sm", type: "button", onclick: () => fileInput.click() }, label);
-      if (!picked.length) box.replaceChildren(dropOn(m("div", { class: "mcps-empty skl-drop" }, m("span", {}, "Drop PDF, Markdown or text files here, or "), choose("Choose files…")), take));
-      else
-        box.replaceChildren(
-          dropOn(m("div", { class: "mcps-rows skl-drop" }, ...picked.map((p) => m("div", { class: `mcps-row${p.bad ? " is-off" : ""}` },
-            m("div", { class: "mcps-text" },
-              m("div", { class: "mcps-label" }, m("span", { class: "mcps-name" }, p.name)),
-              m("div", { class: `mcps-sub${p.bad ? " is-bad" : ""}` }, p.bad || `${/\.pdf$/i.test(p.name) ? "PDF" : /\.txt$/i.test(p.name) ? "Text" : "Markdown"} · ${sizeWords(p.size)}`)),
-            m("span", { class: "mcps-ctl" }, m("button", { class: "mcps-x", type: "button", title: `Leave out ${p.name}`, "aria-label": `Leave out ${p.name}`, html: ICONS.x, onclick: () => { picked.splice(picked.indexOf(p), 1); paintBox(); } }))))), take),
-          choose("Choose more…"));
-      paintSays();
-    }
-    function paintSays() {
-      const n = picked.filter((p) => !p.bad).length;
-      const typed = String(pathIn.value || "").trim();
-      says.replaceChildren(n && typed ? `${count(n, "book")} and what the path holds to add` : n ? `${count(n, "book")} to add` : typed ? "What the path holds to add" : "Choose files, drop them here, or give a path.");
-      if (n || typed) addBtn.removeAttribute("disabled");
-      else addBtn.setAttribute("disabled", "");
-    }
-
-    async function add() {
-      const good = picked.filter((p) => !p.bad);
-      const typed = String(pathIn.value || "").trim();
-      const total = good.length + (typed ? 1 : 0);
-      addBtn.setAttribute("disabled", "");
-      addBtn.querySelector?.(".zc-btn-label")?.replaceChildren?.("Adding…");
-      error.replaceChildren("");
-      /** @type {{ name: string, book?: any, why?: string }[]} */
-      const results = [];
-      const collect = (/** @type {any} */ r) => {
-        for (const b of r.added || []) results.push({ name: b.name, book: b });
-        for (const x of r.skipped || []) results.push({ name: x.name, why: x.why });
-      };
-      let i = 0;
-      let failed = "";
-      try {
-        for (const p of good) {
-          i++;
-          says.replaceChildren(`Reading ${p.name} (${i} of ${total})… a long PDF takes a few seconds.`);
-          const data = await (io.base64 || fileBase64)(p.file);
-          collect(await call(`/skills/${encodeURIComponent(s.name)}/books`, { method: "POST", body: { files: [{ name: p.name, data }] } }));
-        }
-        if (typed) {
-          i++;
-          says.replaceChildren(`Reading ${typed.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || typed}${total > 1 ? ` (${i} of ${total})` : ""}… a long PDF takes a few seconds.`);
-          collect(await call(`/skills/${encodeURIComponent(s.name)}/books`, { method: "POST", body: { paths: [typed] } }));
-        }
-      } catch (e) {
-        failed = errText(e);
-        error.replaceChildren(failed);
-      }
-      const added = results.filter((r) => r.book);
-      changed = changed || added.length > 0;
-      if (!results.some((r) => r.why) && !failed) {
-        lit = new Set(added.map((r) => r.book.id));
-        d.close();
-        const parts = added.reduce((n, r) => n + r.book.parts.length, 0);
-        toast(added.length === 1 ? `Added ${added[0].name} to ${s.name}: ${partsWords(added[0].book)}.` : `Added ${count(added.length, "book")} to ${s.name}: ${count(parts, "part")}.`);
-        setTimeout(() => { lit = new Set(); for (const el of /** @type {any[]} */ (Array.from(/** @type {any} */ (body).querySelectorAll?.(".skl-books .is-lit") || []))) el.classList?.remove("is-lit"); }, 2400);
-        return;
-      }
-      if (!results.length) {
-        addBtn.querySelector?.(".zc-btn-label")?.replaceChildren?.("Add");
-        paintSays();
-        return;
-      }
-      // Some were not added: the dialog becomes what happened, file by file.
-      lit = new Set(added.map((r) => r.book.id));
-      fill(sheet,
-        m("h4", { class: "mcps-h" }, `Added ${added.length} of ${results.length}`),
-        m("div", { class: "mcps-rows" }, ...results.map((r) => m("div", { class: `mcps-row${r.book ? "" : " is-off"}` },
-          m("div", { class: "mcps-text" },
-            m("div", { class: "mcps-label" }, m("span", { class: "mcps-name" }, r.name)),
-            m("div", { class: `mcps-sub${r.book ? "" : " is-bad"}` }, r.book ? bookLine(r.book) : `Not added: ${r.why}`))))),
-        error,
-        m("div", { class: "mcps-sheet-foot" }, btn(m, "Done", "default", () => d.close())));
-    }
-  }
-
-  /** One file in the viewer: Markdown drawn, another text as it is, one that is not text said. @param {string} path */
-  async function show(path) {
-    shown = path;
-    for (const b of /** @type {any[]} */ (Array.from(/** @type {any} */ (body).querySelectorAll?.(".skl-file") || []))) b.classList?.toggle("on", b.getAttribute?.("title") === path);
-    let text = "";
-    let size = 0;
-    if (path === "SKILL.md") {
-      text = String(s.text || "");
-      size = Number((s.files || []).find((/** @type {any} */ f) => f.path === "SKILL.md")?.size) || text.length;
-    } else
-      try {
-        const r = await call(`/skills/${encodeURIComponent(s.name)}/file?path=${encodeURIComponent(path)}`);
-        // Another file picked while this one was read: that one's, not this (Hunter's find).
-        if (shown !== path) return;
-        text = String(r.text || "");
-        size = Number(r.size) || text.length;
-      } catch (e) {
-        if (shown !== path) return;
-        viewer.replaceChildren(m("div", { class: "skl-view-h" }, path), m("p", { class: "mcps-quiet" }, `${errText(e)} Open it in its folder: ${s.path}`));
-        return;
-      }
-    // A SKILL.md past what the page reads is shown from its start and not edited here: a Save would keep only that much
-    // (Hunter's find).
-    const edit = path === "SKILL.md" && s.kind === "made" && !s.cut ? btn(m, "Edit", "ghost", () => editSkill(), { html: ICONS.pencil }) : null;
-    const md = /\.md$/i.test(path);
-    viewer.replaceChildren(
-      m("div", { class: "skl-view-h" }, m("span", {}, `${path} · ${sizeWords(size)}`), m("span", { class: "lib-gap" }), edit),
-      ...(path === "SKILL.md" && s.cut ? [m("p", { class: "mcps-quiet" }, `It is longer than the page reads: its start is shown, and it is edited in its folder — ${s.path}`)] : []),
-      md ? m("div", { class: "skl-md", html: mdDoc(path === "SKILL.md" ? bodyOf(text) : text, "skill") }) : m("pre", { class: "skl-pre" }, text));
-  }
-
-  /** A made skill's SKILL.md written in place: Save keeps it, Cancel leaves it. */
-  function editSkill() {
-    const area = /** @type {HTMLTextAreaElement} */ (m("textarea", { class: "zc-input skl-edit", rows: "22", spellcheck: "false", "aria-label": `${s.name}'s SKILL.md` }));
-    area.value = String(s.text || "");
-    const error = m("p", { class: "mcps-error", role: "alert" });
-    viewer.replaceChildren(
-      m("div", { class: "skl-view-h" }, m("span", {}, "SKILL.md"), m("span", { class: "lib-gap" }),
-        btn(m, "Cancel", "outline", () => void show("SKILL.md")),
-        btn(m, "Save", "default", async () => {
-          try {
-            await call(`/skills/${encodeURIComponent(s.name)}/file`, { method: "PUT", body: { path: "SKILL.md", text: area.value } });
-            toast(`${s.name}'s SKILL.md is saved. Chats where it is on get it from their next message.`);
-            await load();
-          } catch (e) {
-            error.replaceChildren(errText(e));
-          }
-        })),
-      area, error);
-  }
-
-  async function update() {
-    try {
-      const r = await call(`/skills/${encodeURIComponent(s.name)}/update`, { method: "POST", body: {} });
-      toast(updatedWords(s.name, r));
-    } catch (e) {
-      toast(errText(e), "err");
-    }
-    await load();
-  }
-
-  async function remove() {
-    if (!(await confirm({ title: `Remove ${s.name} from Filament?`, description: `It goes off every chat. ${removeWords(s)}`, confirmLabel: "Remove", destructive: true }))) return;
-    try {
-      await call(`/skills/${encodeURIComponent(s.name)}`, { method: "DELETE" });
-      toast(`${s.name} is removed from Filament.`);
-      go(routeFor("library", { page: "skills" }));
-    } catch (e) {
-      toast(errText(e), "err");
-    }
-  }
-
-  /** Where it is on: All chats, each Space of yours and each project, a switch each. */
-  async function openPlaces() {
-    const rows = m("div", { class: "mcps-rows" }, m("p", { class: "mcps-quiet" }, "Reading the places…"));
-    const d = openDialog({ title: `Where ${s.name} is on`, description: "A chat gets it where it is on, unless its project or the chat turns it off.", body: m("div", { class: "mcps-sheet" }, rows, m("div", { class: "mcps-sheet-foot" }, btn(m, "Done", "default", () => d.close()))), wide: false, onClose: () => void load() });
-    /** @type {{ place: string, label: string }[]} */
-    let places = [{ place: "all", label: "All chats" }];
-    try {
-      const [r, own] = await Promise.all([call("/memory/projects"), call("/spaces/own").catch(() => null)]);
-      const known = (r?.projects || []).filter((/** @type {any} */ p) => !p.archived);
-      const spaces = new Map((own?.spaces || []).map((/** @type {any} */ x) => [String(x.project), String(x.name)]));
-      places = [...places, ...known.map((/** @type {any} */ p) => ({ place: `project:${p.id}`, label: spaces.get(String(p.id)) || String(p.name || p.cwd || p.id) }))];
-    } catch {}
-    const rowOf = async (/** @type {{ place: string, label: string }} */ p) => {
-      const at = await call(`/skills/${encodeURIComponent(s.name)}/on?place=${encodeURIComponent(p.place)}`).catch(() => null);
-      if (!at) return null;
-      const el = m("div", { class: `mcps-row${at.on ? "" : " is-off"}` },
-        m("div", { class: "mcps-text" }, m("span", { class: "mcps-name" }, p.label), !at.here && at.on && at.from ? m("span", { class: "mcps-sub" }, at.from === "all" ? "from all chats" : at.from === "filament" ? "from Filament" : "from its Space") : null),
-        switchEl(m, !!at.on, `${s.name} for ${p.label}`, async () => {
-          try {
-            await call(`/skills/${encodeURIComponent(s.name)}/on`, { method: "POST", body: { place: p.place, on: !at.on } });
-            toast(toastWords(s.name, !at.on, p.place === "all" ? "all chats" : p.label, Number(s.lineTokens) || 0));
-            const fresh = await rowOf(p);
-            if (fresh) el.replaceWith?.(fresh);
-          } catch (e) {
-            toast(errText(e), "err");
-          }
-        }));
-      return el;
-    };
-    const els = (await Promise.all(places.map(rowOf))).filter(Boolean);
-    rows.replaceChildren(.../** @type {HTMLElement[]} */ (els));
   }
 }

@@ -437,10 +437,41 @@
 .skl-mono { font-family: var(--mono); }
 .skl-from-row { display: flex; align-items: center; gap: 8px; }
 .skl-from { flex: 1; min-width: 0; font-family: var(--mono); font-size: var(--text-ui-sm); }
-.skl-from-line { margin: 0 0 10px; font-size: var(--text-ui-sm); color: var(--aq-label-2); }
-.skl-where { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding: 9px 12px; border: 1px solid var(--aq-hairline); border-radius: 10px; background: var(--aq-card); font-size: var(--text-ui-sm); color: var(--aq-label); }
-.skl-where-k { color: var(--aq-label-2); }
-.skl-where + .mcps-hint { margin: 6px 0 14px; }
+/* A skill's page (Product's redesign 04–05): its glyph and Copy beside its tag; where it came from; Where it's always
+   on as a card of places; Contents and Books as tabs; a read-only file's reason in the viewer's head; Discard asked. */
+.skl-tile.is-lg { width: 40px; height: 40px; border-radius: 11px; }
+.skl-tile.is-lg svg { width: 20px; height: 20px; }
+.skl-tile.is-accent { background: color-mix(in oklab, var(--aq-accent) 16%, transparent); color: var(--aq-accent); }
+.lib-title-row > .skl-copy { margin-left: -6px; }
+.skl-pmeta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: 0 0 16px; font-size: var(--text-ui-sm); color: var(--aq-label-2); }
+.skl-pmeta-i { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.skl-pmeta-ic { display: inline-flex; color: var(--aq-label-3); }
+.skl-pmeta-ic svg { width: 14px; height: 14px; }
+.skl-pmeta a { color: var(--aq-accent); text-decoration: none; }
+.skl-pmeta a:hover { text-decoration: underline; }
+.skl-pmeta-note { color: var(--aq-label-3); }
+.skl-where-card { padding: 6px 6px 4px; border: 1px solid var(--aq-hairline); border-radius: 12px; background: var(--aq-card); }
+.skl-where-cost { font-size: var(--text-ui-xs); font-weight: 400; color: var(--aq-label-3); }
+.lib-place.is-fold .lib-place-name { font-weight: 400; color: var(--aq-label-2); white-space: normal; }
+.lib-place.is-fold:hover { background: none; }
+.lib-where-more { flex: none; padding: 2px 4px; border: 0; border-radius: 6px; background: none; font-size: var(--text-ui-xs); color: var(--aq-accent); cursor: pointer; }
+.lib-where-more:hover { text-decoration: underline; }
+.skl-tabs { display: flex; gap: 20px; margin: 22px 0 12px; border-bottom: 1px solid var(--aq-hairline); }
+.skl-tab { display: inline-flex; align-items: center; gap: 6px; margin-bottom: -1px; padding: 8px 2px; border: 0; border-bottom: 2px solid transparent; background: none; font-size: var(--text-ui-sm); color: var(--aq-label-2); cursor: pointer; }
+.skl-tab:hover { color: var(--aq-label); }
+.skl-tab.on { border-bottom-color: var(--aq-accent); font-weight: 600; color: var(--aq-label); }
+.skl-tab-n { padding: 0 6px; border-radius: 999px; background: var(--aq-control); font-size: 11px; font-weight: 500; color: var(--aq-label-2); }
+.skl-where-card + .skl-panes { margin-top: 22px; }
+.skl-ro { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--aq-label-3); }
+.skl-ro-ic { display: inline-flex; }
+.skl-ro-ic svg { width: 12px; height: 12px; }
+.skl-discard { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; margin: 0 0 10px; padding: 8px 12px; border-radius: 10px; background: color-mix(in srgb, var(--color-sys-orange) 14%, transparent); font-size: var(--text-ui-sm); color: var(--aq-label); }
+.skl-books > .skl-sec-h { margin-bottom: 10px; }
+.skl-booknote { display: flex; align-items: center; gap: 6px; font-size: var(--text-ui-xs); color: var(--aq-label-3); }
+.skl-booknote.is-warn { color: var(--color-sys-orange-text); }
+.skl-dropzone { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 10px; padding: 14px; border: 1px dashed var(--aq-hairline-strong); border-radius: 12px; font-size: var(--text-ui-sm); text-align: center; color: var(--aq-label-3); }
+.skl-dropzone-ic { display: inline-flex; flex: none; }
+.skl-dropzone-ic svg { width: 15px; height: 15px; }
 .skl-panes { display: grid; grid-template-columns: minmax(160px, 220px) minmax(0, 1fr); gap: 12px; align-items: start; }
 .skl-files { display: flex; flex-direction: column; gap: 1px; padding: 8px; border: 1px solid var(--aq-hairline); border-radius: 10px; background: var(--aq-card); }
 .skl-files-h { padding: 2px 6px 6px; font-size: var(--text-ui-xs); font-weight: 600; color: var(--aq-label-2); }
@@ -464,7 +495,6 @@
 .skl-file.is-fold { display: flex; cursor: pointer; }
 .skl-file-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .skl-file-c { flex: none; white-space: pre; }
-.skl-acts { display: flex; gap: 8px; }
 @media (max-width: 720px) { .skl-panes { grid-template-columns: minmax(0, 1fr); } }
 /* Add to skill…: the skill picked with New skill… beside it; the section as it would read, the new lines marked. */
 .skl-add-pick { display: flex; gap: 8px; align-items: center; }

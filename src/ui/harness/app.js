@@ -9105,24 +9105,33 @@ async function stopCurrent() {
 }
 
 /**
- * A crafter chat opened (app/crafter-chats.js): from the chat shown — its folder and model — with the person's words,
- * or for a made skill (its page's Craft it in a chat…); the page goes to it. False, with why, where it could not open.
- * @param {{ words?: string, skill?: string | null }} o
+ * A crafter chat the server opened or found (app/crafter-chats.js), gone to: its first message waits in its box for
+ * your Send — a model to change first, words to add (rule 1); the list learns it, its row in the sidebar and the
+ * crafter's line over its box (onChanged). `cwd`: its folder, where it was made just now.
+ * @param {{ id: string, title: string, draft?: string }} r @param {string} [cwd]
  */
-async function openCrafter({ words = "", skill = null }) {
+async function goToCrafter(r, cwd = "") {
+  if (r.draft) saveDraft({ chainId: r.id }, r.draft);
+  const row = (state.sessions || []).find((/** @type {any} */ x) => x.id === r.id);
+  await openSession({ id: r.id, title: r.title, cwd: cwd || row?.cwd || "" }, { push: true });
+  void sidebar.load();
+  toast(craftOpenedWords(r.title, !!r.draft));
+}
+
+/**
+ * `/craft <words>`: a crafter chat opened from the chat shown, in its folder and with its model, the page going to it.
+ * A made skill's page opens its own, in the project and on the model its Craft panel picks (library/skill-page.js).
+ * False, with why, where it could not open.
+ * @param {{ words: string }} o
+ */
+async function openCrafter({ words }) {
   const at = chatOf(state.currentId);
   const cwd = at?.cwd || folderIn.value.trim() || recentFolders()[0] || "";
   const model = composer.modelName() || at?.model || lastModel() || "";
   if (!cwd) return refuse("Pick the project folder first: the crafter chat works in it");
   if (!model) return refuse("Choose a model first: the crafter chat runs on it");
   try {
-    const r = await api("/skills/craft", { method: "POST", body: { words, skill, chain: at?.chainId || null, cwd, model } });
-    // Its first message waits in its box for your Send — a model to change first, words to add (rule 1).
-    if (r.draft) saveDraft({ chainId: r.id }, r.draft);
-    await openSession({ id: r.id, title: r.title, cwd }, { push: true });
-    // The list learns the new chat — its row in the sidebar, and the crafter's line over its box (onChanged).
-    void sidebar.load();
-    toast(craftOpenedWords(r.title, !!r.draft));
+    await goToCrafter(await api("/skills/craft", { method: "POST", body: { words, chain: at?.chainId || null, cwd, model } }), cwd);
     return true;
   } catch (e) {
     return refuse(`The crafter chat did not open: ${errText(e)}`);
@@ -9919,8 +9928,8 @@ function applyRoute(route) {
       // An agent or an orchestrator changed: the open session's Agents tab and widgets show it now.
       onChanged: () => { const c = chatOf(state.currentId); if (c) refreshSessionDoc(c); },
       start: route.page === "agents" ? takeAgentsStart() : null,
-      // A made skill's Craft it in a chat… (the owner's word of 10-27): its crafter chat, opened.
-      onCraft: (skill) => void openCrafter({ skill }),
+      // A made skill's Craft in a chat… (the owner's word of 10-27): the crafter chat its page made or found, gone to.
+      onCrafter: (r, cwd) => void goToCrafter(r, cwd),
       // Accounts & limits (ui-limits): the accounts and agents as Settings › Coding agents reads them, what spends
       // each (Now's rows), and its Check all, which says only a check that came to nothing, by its account's name.
       accounts: {

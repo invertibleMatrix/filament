@@ -174,24 +174,45 @@ export function whereButton(item, look, o = {}, io = {}) {
 }
 
 /**
- * The popover: every place with its state and switch, read when it opens and again after each write, drawn in place.
- * A write's refusal is said, and the popover reads again so what it shows is what stands.
- * @param {WhereItem} item
- * @param {{ anchor: any, shown?: string, onChange?: () => void, onToast?: (msg: string, kind?: string) => void }} o
- * @param {{ h?: typeof h, popover?: typeof popover }} [io]
- * @returns {Promise<{ el: any, close: () => void }>}
+ * The places a fold leaves out, in words: "Every Space and project follows All chats." where none says its own word,
+ * else "The other 4 Spaces and projects follow what they inherit." @param {WherePlace[]} rest @param {boolean} some
  */
-export async function openWhere(item, o, io = {}) {
+export function foldedWords(rest, some) {
+  const kinds = new Set(rest.map((p) => p.kind));
+  /** @param {boolean} many */
+  const word = (many) => {
+    const s = many ? "s" : "";
+    return kinds.size > 1 ? `Space${s} and project${s}` : kinds.has("space") ? `Space${s}` : `project${s}`;
+  };
+  if (!some) return `Every ${word(false)} follows All chats.`;
+  return rest.length === 1 ? `The other ${word(false)} follows what it inherits.` : `The other ${rest.length} ${word(true)} follow what they inherit.`;
+}
+
+/**
+ * Every place an item can be on, each with its state, its switch and its Reset, drawn into `el` when `read` is called
+ * and again after each write: the Where popover's body, and a skill page's Where it's always on card. `head`: what heads
+ * it; `fold`: All chats and the places that say their own word alone, the others counted, until Show every place;
+ * `onDraw`: after each draw (the popover places itself). A write's refusal is said, and it reads again so what it shows
+ * is what stands.
+ * @param {WhereItem} item
+ * @param {{ head: any, cls?: string, fold?: boolean, shown?: string, onChange?: () => void, onToast?: (msg: string, kind?: string) => void, onDraw?: () => void }} o
+ * @param {{ h?: typeof h }} [io]
+ * @returns {{ el: any, read: () => Promise<void> }}
+ */
+export function whereList(item, o, io = {}) {
   const m = io.h || h;
-  const open = io.popover || popover;
   const w = KIND_WORDS[item.kind];
   const shownAs = item.kind === "skill" ? `$${item.name}` : item.name;
-  const body = m("div", { class: "lib-where-pop" }, m("div", { class: "lib-where-h" }, w.head(item.name)), m("div", { class: "lib-where-say" }, "Reading where it is on…"));
-  const pop = open(o.anchor, body, { width: 400, label: w.head(item.name) });
+  const body = m("div", { class: o.cls || "lib-where-pop" }, o.head, m("div", { class: "lib-where-say" }, "Reading where it is on…"));
   let busy = false;
+  /** Every place shown, not only those a fold keeps. */
+  let full = !o.fold;
+  /** @type {Where | null} */
+  let last = null;
 
   /** @param {Where} where */
   const draw = (where) => {
+    last = where;
     /** @type {Map<string, WherePlace>} */
     const byKey = new Map((where.places || []).map((p) => [p.place, p]));
     const nameOf = (/** @type {string} */ k) => placeName(byKey.get(k)) || k;
@@ -232,22 +253,34 @@ export async function openWhere(item, o, io = {}) {
     /** "2 chats turn it off", "1 chat turns it on". @param {number} n @param {string} what */
     const chatsDo = (n, what) => `${n} chat${n === 1 ? " turns" : "s turn"} it ${what}`;
     const own = chats.on || chats.off ? ` Now ${[chats.on ? chatsDo(chats.on, "on") : "", chats.off ? chatsDo(chats.off, "off") : ""].filter(Boolean).join(" and ")} for themselves.` : "";
-    body.replaceChildren(
-      m("div", { class: "lib-where-h" }, m("span", { "aria-hidden": "true", html: ICONS.mapPin }), w.head(item.name)),
-      ...places.filter((p) => p.kind === "all").map(row),
-      ...(spaces.length ? [m("div", { class: "lib-where-label" }, "Spaces"), ...spaces.map(row)] : []),
-      ...(projects.length ? [m("div", { class: "lib-where-label" }, "Projects"), ...projects.map(row)] : []),
-      m("div", { class: "lib-where-foot" }, [w.foot(item.name), `${w.chat}${own}`].filter(Boolean).join(" ")),
-    );
-    pop.place?.();
+    const foot = m("div", { class: "lib-where-foot" }, [w.foot(item.name), `${w.chat}${own}`].filter(Boolean).join(" "));
+    /** The line that opens or folds the places. @param {any} words @param {string} label @param {boolean} to */
+    const fold = (words, label, to) =>
+      m("div", { class: "lib-place is-fold" }, m("span", { class: "lib-place-name" }, ...(words ? [words] : [])), m("button", { class: "lib-where-more", type: "button", onclick: () => { full = to; if (last) draw(last); } }, label));
+    const others = [...spaces, ...projects];
+    const saying = others.filter((p) => where.at?.[p.place]?.set != null);
+    if (!full) {
+      // Folded: All chats, and the places that say their own word; the rest counted.
+      const rest = others.filter((p) => !saying.includes(p));
+      body.replaceChildren(o.head, ...places.filter((p) => p.kind === "all").map(row), ...saying.map(row), ...(rest.length ? [fold(foldedWords(rest, saying.length > 0), "Show every place", true)] : []), foot);
+    } else
+      body.replaceChildren(
+        o.head,
+        ...places.filter((p) => p.kind === "all").map(row),
+        ...(spaces.length ? [m("div", { class: "lib-where-label" }, "Spaces"), ...spaces.map(row)] : []),
+        ...(projects.length ? [m("div", { class: "lib-where-label" }, "Projects"), ...projects.map(row)] : []),
+        ...(o.fold && others.length > saying.length ? [fold("", "Show fewer", false)] : []),
+        foot,
+      );
+    o.onDraw?.();
   };
 
   const read = async () => {
     try {
       draw(await item.read());
     } catch (e) {
-      body.replaceChildren(m("div", { class: "lib-where-h" }, w.head(item.name)), m("div", { class: "lib-where-say err" }, String(/** @type {any} */ (e)?.message || e)));
-      pop.place?.();
+      body.replaceChildren(o.head, m("div", { class: "lib-where-say err" }, String(/** @type {any} */ (e)?.message || e)));
+      o.onDraw?.();
     }
   };
 
@@ -276,6 +309,25 @@ export async function openWhere(item, o, io = {}) {
     }
   };
 
-  await read();
+  return { el: body, read };
+}
+
+/**
+ * The popover: every place with its state and switch (`whereList`), read when it opens and again after each write.
+ * @param {WhereItem} item
+ * @param {{ anchor: any, shown?: string, onChange?: () => void, onToast?: (msg: string, kind?: string) => void }} o
+ * @param {{ h?: typeof h, popover?: typeof popover }} [io]
+ * @returns {Promise<{ el: any, close: () => void }>}
+ */
+export async function openWhere(item, o, io = {}) {
+  const m = io.h || h;
+  const open = io.popover || popover;
+  const w = KIND_WORDS[item.kind];
+  /** @type {any} */
+  let pop = null;
+  const head = m("div", { class: "lib-where-h" }, m("span", { "aria-hidden": "true", html: ICONS.mapPin }), w.head(item.name));
+  const list = whereList(item, { head, shown: o.shown, onChange: o.onChange, onToast: o.onToast, onDraw: () => pop?.place?.() }, io);
+  pop = open(o.anchor, list.el, { width: 400, label: w.head(item.name) });
+  await list.read();
   return pop;
 }

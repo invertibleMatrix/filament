@@ -4,7 +4,7 @@
 // routes and written place by place, on the fake DOM.
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import { KIND_WORDS, connectorItem, openWhere, placeStateWords, pluginItem, skillItem, whereButton, whereButtonWords } from "../src/ui/harness/lib/where.js";
+import { KIND_WORDS, connectorItem, foldedWords, openWhere, placeStateWords, pluginItem, skillItem, whereButton, whereButtonWords } from "../src/ui/harness/lib/where.js";
 import { placesFrom, showFor, stripWords } from "../src/ui/harness/lib/show-for.js";
 import { fakeH, recordingPopover, textOf, buttonsOf } from "./helpers/fake-dom.js";
 
@@ -95,6 +95,17 @@ describe("the words (pure)", () => {
     assert.equal(placeStateWords({ on: false, set: null, from: null }, shop, nameOf), "as All chats");
     assert.equal(placeStateWords({ on: true, set: null, from: "filament" }, shop, nameOf), "as All chats");
     assert.equal(KIND_WORDS.skill.head("pr-review"), "Where $pr-review is always on");
+  });
+
+  // (fails before: yes — Product's redesign 04–05 of 12-10: a skill's page shows its places folded, which nothing could)
+  test("a fold's line: every place following All chats, or the others counted by kind", () => {
+    const space = { place: "space:w", label: "Work", kind: /** @type {const} */ ("space") };
+    const project = { place: "project:l", label: "Lumen", kind: /** @type {const} */ ("project") };
+    assert.equal(foldedWords([space, project], false), "Every Space and project follows All chats.");
+    assert.equal(foldedWords([project, project], false), "Every project follows All chats.");
+    assert.equal(foldedWords([space, project, project, project], true), "The other 4 Spaces and projects follow what they inherit.");
+    assert.equal(foldedWords([project], true), "The other project follows what it inherits.");
+    assert.equal(foldedWords([space, space], true), "The other 2 Spaces follow what they inherit.");
   });
 });
 

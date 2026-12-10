@@ -7,7 +7,8 @@
 // (fails before: Library › Abilities stood here; skills were a switch and a folder list in Settings › Instructions)
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import { agentsCard, bookLine, bringsWords, changeWords, filesShown, fromLine, metaWords, noTextLine, overWords, pageSpans, partsWords, removeWords, renderSkillPage, renderSkills, shippedHint, skillsPlace, toastWords, updatedWords, whereWords } from "../src/ui/harness/library/skills.js";
+import { agentsCard, bringsWords, changeWords, metaWords, overWords, removeWords, renderSkills, shippedHint, skillsPlace, updatedWords, whereWords } from "../src/ui/harness/library/skills.js";
+import { bookLine, filesShown, noTextLine, pageSpans, partsWords, readOnlyWords, renderSkillPage, sourceLine, webOf } from "../src/ui/harness/library/skill-page.js";
 import { LIBRARY_PAGES, parseRoute, routeFor } from "../src/ui/harness/lib/router.js";
 import { fakeDrawIn, fakeH, recordingPopover, textOf, buttonsOf } from "./helpers/fake-dom.js";
 
@@ -126,15 +127,29 @@ describe("the words (pure)", () => {
     assert.equal(shippedHint([guide, memory]), "$filament-guide is always on by Filament's default; the rest work when you tag them. Open one to read it or change where it's on.");
     assert.equal(shippedHint([memory]), "Each works when you tag it. Open one to read it or change where it's on.");
     assert.equal(shippedHint([{ ...memory, on: { on: true, from: null } }, guide], "project:shop"), "$filament-memory and $filament-guide are always on here. Open one to read it or change where it's on.");
-    assert.equal(toastWords("unity-cli", true, "Unity Game", 52), "unity-cli is always on in Unity Game: about 52 tokens in every message, starting with each chat's next message.");
-    assert.equal(toastWords("unity-cli", false, "Unity Game"), "unity-cli is off for Unity Game. Tag it as $unity-cli when you need it.");
     assert.equal(updatedWords("alpha", { changed: true, before: "aaa", now: "bbb", added: [{ name: "gamma" }, { name: "delta" }] }), "alpha is up to date: aaa → bbb. New in it: gamma, delta.");
     assert.equal(updatedWords("alpha", { changed: false, before: "aaa", now: "aaa" }), "alpha was up to date already.");
     assert.equal(removeWords({ kind: "linked", from: "codex", fromWords: "Codex" }), "The files stay in Codex's folder; Codex keeps loading it.");
     assert.equal(removeWords({ kind: "linked", from: "folder" }), "The folder stays; Filament stops reading it.");
     assert.equal(removeWords({ kind: "git", from: "git" }), "Filament's copy goes.");
-    assert.equal(fromLine({ kind: "linked", from: "codex", fromWords: "Codex", path: "x" }), "From Codex's folder — Codex loads it itself; Filament gives it to the other agents.");
     assert.equal(overWords("Unity Game", 70, 64), "Unity Game has 70 skills on: its chats get the first 64, and 6 are left out.");
+  });
+
+  // (changed with the owner's of 12-10: Library redesign — a skill's page says where it came from under its words, and a
+  // file it cannot write here says why in the viewer's head; a switch's toast is the Where card's, lib/where.js)
+  test("a skill's page: where it came from, a git address's web page, why a file is read-only", () => {
+    const git = { kind: "git", from: "git", url: "https://github.com/ana-ruiz/agent-skills.git", sha: "a71b0d4", path: "x" };
+    assert.deepEqual(sourceLine(git), { words: "Yours · from", where: "github.com/ana-ruiz/agent-skills", href: "https://github.com/ana-ruiz/agent-skills", at: "a71b0d4", note: "Filament keeps a copy; Update fetches it again" });
+    assert.deepEqual(sourceLine({ kind: "made", from: "made", path: "x" }), { words: "Yours · made in Filament, written here", where: "", href: "", at: "", note: "" });
+    assert.deepEqual(sourceLine({ kind: "linked", from: "codex", fromWords: "Codex", path: "C:/u/.agents/skills/ui" }), { words: "Yours · from Codex's folder", where: "C:/u/.agents/skills/ui", href: "", at: "", note: "Codex loads it itself; Filament gives it to your other agents" });
+    assert.equal(sourceLine({ kind: "linked", from: "folder", path: "D:/notes" }).note, "Filament reads it there, so your edits show");
+    assert.equal(sourceLine({ kind: "shipped", from: "filament", path: "x" }).words, "Comes with Filament");
+    assert.deepEqual([webOf("git@github.com:o/r.git"), webOf("ssh://git@host.example/o/r"), webOf("https://gitlab.com/o/r/"), webOf("C:/skills")], ["https://github.com/o/r", "https://host.example/o/r", "https://gitlab.com/o/r", ""]);
+    assert.equal(readOnlyWords(git, "SKILL.md"), "Read-only: Filament's copy of the git repository. Change it there, then Update.");
+    assert.equal(readOnlyWords({ kind: "linked", from: "codex", fromWords: "Codex" }, "SKILL.md"), "Read-only: it lives in Codex's folder. Change it there; this page shows your edits.");
+    assert.equal(readOnlyWords({ kind: "shipped", from: "filament" }, "SKILL.md"), "Read-only: it comes with Filament, and updates with it.");
+    assert.equal(readOnlyWords({ kind: "made", from: "made" }, "SKILL.md"), "", "written here");
+    assert.equal(readOnlyWords({ kind: "made", from: "made" }, "references/INDEX.md"), "Read-only: Filament writes it from its books.");
   });
 
   test("Skills takes Abilities' place in the Library, and a skill has an address of its own", () => {
@@ -314,26 +329,46 @@ describe("Add a skill, from the page", () => {
   });
 });
 
+/** A tab of a skill's page, by the words it starts with. @param {any} el @param {string} words */
+const tabOf = (el, words) => {
+  const t = buttonsOf(el).find((b) => b.attrs.role === "tab" && textOf(b).startsWith(words));
+  assert.ok(t, `a tab "${words}" in: ${textOf(el)}`);
+  return t;
+};
+/** Every place a skill can be on, as GET /skills/:name/where answers: All chats, the Space Work, its project Northwind Shop, and Lumen and Scratch. @param {Record<string, any>} at */
+const whereOf = (at) => ({
+  places: [{ place: "all", label: "all chats", kind: "all" }, { place: "space:work", label: "Work", kind: "space", shows: 1 }, { place: "project:shop", label: "Northwind Shop", kind: "project", space: "space:work" }, { place: "project:lumen", label: "Lumen", kind: "project" }, { place: "project:scratch", label: "Scratch", kind: "project" }],
+  at: { all: { on: true, set: true, from: "all" }, ...at },
+  chats: { on: 0, off: 0 },
+});
+
 describe("a skill's page", () => {
-  test("where it came from, where it is on, what it costs; its files beside SKILL.md drawn; another file read; a made one is edited and saved", async () => {
-    const page = { ...skill({ name: "game-rules", kind: "made", from: "made" }), text: "---\nname: game-rules\n---\n# Rules\nPlay fair.", files: [{ path: "references", dir: true, size: 0 }, { path: "references/01.md", dir: false, size: 9 }, { path: "SKILL.md", dir: false, size: 40 }], more: false, places: [{ place: "all", label: "all chats", on: true }], lineTokens: 12 };
-    const p = pageWith({ reply: (path, method) => (path === "/skills/game-rules" ? page : path.startsWith("/skills/game-rules/file?") ? { path: "references/01.md", text: "# One\nThe board.", size: 16 } : method === "PUT" ? { ok: true } : undefined) });
-    /** @type {string[]} */
+  // (changed with the owner's of 12-10: Library redesign — its tag is its title with Copy beside it, Where it's always on
+  // is a card of places, a made skill's contents and books are tabs, and ⋯ holds Copy and Remove from Filament…)
+  test("its tag as its title, Copy beside it; where it came from; Where it's always on with what it costs; its files beside SKILL.md; another file read; a made one edited and saved", async () => {
+    const page = { ...skill({ name: "game-rules", kind: "made", from: "made" }), text: "---\nname: game-rules\n---\n# Rules\nPlay fair.", files: [{ path: "references", dir: true, size: 0 }, { path: "references/01.md", dir: false, size: 9 }, { path: "SKILL.md", dir: false, size: 40 }], more: false, places: [{ place: "all", label: "all chats", on: true }], lineTokens: 12, books: [] };
+    const p = pageWith({ reply: (path, method) => (path === "/skills/game-rules" ? page : path === "/skills/game-rules/where" ? whereOf({}) : path.startsWith("/skills/game-rules/file?") ? { path: "references/01.md", text: "# One\nThe board.", size: 16 } : method === "PUT" ? { ok: true } : undefined) });
+    /** @type {any[]} */
     const head = [];
-    renderSkillPage(p.body, "game-rules", { onToast: p.onToast, acts: p.acts, head: (t, l) => head.push(t, l) }, p.io);
+    renderSkillPage(p.body, "game-rules", { onToast: p.onToast, acts: p.acts, head: (t, l, o) => head.push(t, l, o) }, p.io);
     await flush();
-    assert.deepEqual(head, ["game-rules", "Run Unity from the command line"]);
+    assert.deepEqual(head.slice(0, 2), ["$game-rules", "Run Unity from the command line"]);
+    assert.equal(head[2].after.attrs["aria-label"], "Copy $game-rules", "Copy beside its tag");
+    head[2].after.dispatch("click");
+    await flush();
+    assert.deepEqual(p.copied, ["$game-rules"]);
     const text = textOf(p.body);
-    assert.match(text, /Made in Filament: written here\./);
-    assert.match(text, /Always on in\|All chats\|Change…/);
-    assert.match(text, /Every request where it is on: about 12 tokens; the rest loads only when it is used\./);
-    assert.match(text, /Files\|references\/\|01\.md\|SKILL\.md/);
-    assert.match(text, /SKILL\.md · 40 B/, "its size on disk, as its folder lists it");
-    assert.equal(textOf(p.acts), "Remove…");
+    assert.match(text, /^Yours · made in Filament, written here\|/);
+    assert.match(text, /Where it's always on\|about 12 tokens in every message where it's on\|All chats\|On\|Every Space and project follows All chats\.\|Show every place\|Everywhere it's off, it still works when you tag it: \$game-rules\. A chat can also turn it off for itself, in its settings\./);
+    assert.match(text, /Contents\|Books\|Files\|references\/\|01\.md\|SKILL\.md/, "a made one's tabs, Contents shown");
+    assert.match(text, /SKILL\.md · 40 B\|Edit/, "its size on disk, as its folder lists it");
+    assert.deepEqual(buttonsOf(p.acts).map((b) => b.attrs["aria-label"] || textOf(b)), ["More for game-rules"], "no Craft where the page was given no crafter");
+    buttonsOf(p.acts)[0].dispatch("click");
+    assert.deepEqual(p.menus.at(-1).items.map((/** @type {any} */ i) => i.label || i.type), ["Copy $game-rules", "separator", "Remove from Filament…"]);
     button(p.body, "01.md").dispatch("click");
     await flush();
     assert.ok(p.calls.some((c) => c.path === "/skills/game-rules/file?path=references%2F01.md"));
-    assert.match(textOf(p.body), /references\/01\.md · 16 B/);
+    assert.match(textOf(p.body), /references\/01\.md · 16 B\|Read-only: Filament writes it from its books\./, "why it is not written here, in the viewer's head");
     button(p.body, "SKILL.md").dispatch("click");
     await flush();
     button(p.body, "Edit").dispatch("click");
@@ -342,6 +377,56 @@ describe("a skill's page", () => {
     button(p.body, "Save").dispatch("click");
     await flush();
     assert.deepEqual(p.calls.find((c) => c.method === "PUT"), { path: "/skills/game-rules/file", method: "PUT", body: { path: "SKILL.md", text: "---\nname: game-rules\n---\nPlay fairer." } });
+    assert.deepEqual(p.toasts.at(-1), ["game-rules's SKILL.md is saved. Chats where it's on get it from their next message.", undefined]);
+  });
+
+  // (fails before: yes — the plan's bug list: the SKILL.md editor dropped what was written on Cancel, on a file clicked,
+  // and whenever the page was read again, unasked; the editor at d881abe4e went straight to the file)
+  test("what is written is never dropped unasked: Cancel and another file ask first, Keep editing keeps it; the page read again leaves it; nothing changed goes at once", async () => {
+    const book = { id: "rules", title: "rules", name: "rules.md", kind: "md", pages: null, split: "headings", parts: [{ file: "references/rules/01.md", title: "x", pages: null, chars: 5 }], noText: [], at: 1 };
+    const page = { ...skill({ name: "game-rules", kind: "made", from: "made" }), text: "---\nname: game-rules\n---\nRules.", files: [{ path: "a.md", dir: false, size: 5 }, { path: "SKILL.md", dir: false, size: 30 }], places: [], lineTokens: 9, books: [book] };
+    const p = pageWith({ reply: (path, method) => (path === "/skills/game-rules" ? page : path === "/skills/game-rules/file?path=a.md" ? { text: "Ay.", size: 3 } : method === "DELETE" ? { ok: true } : undefined) });
+    renderSkillPage(p.body, "game-rules", { onToast: p.onToast, acts: p.acts }, p.io);
+    await flush();
+    const written = "---\nname: game-rules\n---\nRules, and more.";
+    button(p.body, "Edit").dispatch("click");
+    labelled(p.body, "game-rules's SKILL.md")[0].value = written;
+    button(p.body, "Cancel").dispatch("click");
+    await flush();
+    assert.match(textOf(p.body), /Discard your changes to SKILL\.md\?\|Keep editing\|Discard/);
+    button(p.body, "Keep editing").dispatch("click");
+    await flush();
+    assert.doesNotMatch(textOf(p.body), /Discard your changes/);
+    assert.equal(labelled(p.body, "game-rules's SKILL.md")[0].value, written, "kept");
+    button(p.body, "a.md").dispatch("click");
+    await flush();
+    assert.ok(!p.calls.some((c) => c.path.endsWith("path=a.md")), "not read before the answer");
+    assert.match(textOf(p.body), /Discard your changes to SKILL\.md\?/);
+    button(p.body, "Keep editing").dispatch("click");
+    await flush();
+    // The page read again (a book taken out, on Books) leaves the editor as it is.
+    tabOf(p.body, "Books").dispatch("click");
+    labelled(p.body, "Remove rules.md…")[0].dispatch("click");
+    await flush();
+    assert.ok(p.calls.some((c) => c.method === "DELETE"));
+    tabOf(p.body, "Contents").dispatch("click");
+    assert.equal(labelled(p.body, "game-rules's SKILL.md")[0]?.value, written, "still there after the page was read again");
+    button(p.body, "Cancel").dispatch("click");
+    button(p.body, "a.md").dispatch("click");
+    await flush();
+    assert.equal(textOf(p.body).split("Discard your changes").length - 1, 1, "asked once: the newer question answers the older");
+    button(p.body, "Discard").dispatch("click");
+    await flush();
+    assert.match(textOf(p.body.querySelector("skl-view")), /a\.md · 3 B/, "Discard goes on to the file");
+    assert.equal(labelled(p.body, "game-rules's SKILL.md").length, 0);
+    // Nothing changed: Cancel goes back at once.
+    button(p.body, "SKILL.md").dispatch("click");
+    await flush();
+    button(p.body, "Edit").dispatch("click");
+    button(p.body, "Cancel").dispatch("click");
+    await flush();
+    assert.doesNotMatch(textOf(p.body), /Discard your changes/);
+    assert.match(textOf(p.body.querySelector("skl-view")), /SKILL\.md · 30 B\|Edit/);
   });
 
   // (fails before: yes — Hunter's finds: a slow file read landed over the one picked after it; a SKILL.md past what the
@@ -371,21 +456,76 @@ describe("a skill's page", () => {
     assert.equal(buttonsOf(q.body).filter((b) => textOf(b) === "Edit").length, 0, "no Edit");
   });
 
-  test("on nowhere: Turn on for… opens the places, a switch each", async () => {
-    const page = { ...skill({ name: "books", kind: "linked", from: "folder" }), text: "x", files: [], places: [], lineTokens: 8 };
-    const p = pageWith({ reply: (path) => (path === "/skills/books" ? page : path.startsWith("/skills/books/on?") ? { on: false, here: false, from: null } : undefined) });
-    renderSkillPage(p.body, "books", { onToast: p.onToast, acts: p.acts }, p.io);
+  // (changed with the owner's of 12-10: Library redesign — Change… and Turn on for… opened a dialog of switches; the
+  // page's Where it's always on card is every place's, folded to those that say their own word, each with its Reset)
+  test("a git one: where it came from and at which commit, Update from git, the viewer saying why it is read-only; Where it's always on folded to the places set here, Reset, Show every place", async () => {
+    const page = { ...skill({ name: "pr-review", kind: "git", from: "git", url: "https://github.com/ana-ruiz/agent-skills.git", sha: "a71b0d4" }), text: "---\nname: pr-review\n---\nRisk first.", files: [{ path: "SKILL.md", dir: false, size: 1843 }], places: [], lineTokens: 70 };
+    const off = { on: false, set: false, from: null };
+    const p = pageWith({ reply: (path) => (path === "/skills/pr-review" ? page : path === "/skills/pr-review/where" ? whereOf({ "project:shop": off, "project:lumen": off, "space:work": { on: true, set: null, from: "all" }, "project:scratch": { on: true, set: null, from: "all" } }) : path === "/skills/pr-review/update" ? { changed: true, before: "3f9c2e1", now: "a71b0d4", added: [{ name: "test-plan" }] } : undefined) });
+    renderSkillPage(p.body, "pr-review", { onToast: p.onToast, acts: p.acts, onCrafter: () => {} }, p.io);
     await flush();
-    assert.match(textOf(p.body), /Always on nowhere: tag it as \$books in a message when you need it\./);
-    assert.match(textOf(p.body), /Read-only here: change it in its folder\./);
-    button(p.body, "Turn on for…").dispatch("click");
+    const text = textOf(p.body);
+    assert.match(text, /^Yours · from\| \|github\.com\/ana-ruiz\/agent-skills\| at \|a71b0d4\|Filament keeps a copy; Update fetches it again\|/);
+    assert.match(text, /All chats\|On\|Northwind Shop\|in Work\|Reset\|Off · set here\|Lumen\|Reset\|Off · set here\|The other 2 Spaces and projects follow what they inherit\.\|Show every place\|/, "folded: All chats and the places set here");
+    assert.match(text, /SKILL\.md · 1\.8 KB\|Read-only: Filament's copy of the git repository\. Change it there, then Update\./);
+    assert.equal(buttonsOf(p.body).filter((b) => b.attrs.role === "tab" || textOf(b) === "Edit").length, 0, "no tabs and no Edit");
+    assert.deepEqual(buttonsOf(p.acts).map((b) => b.attrs["aria-label"] || textOf(b)), ["Update from git", "More for pr-review"], "no Craft: only a made one is crafted");
+    const card = p.body.querySelector("skl-where-card");
+    const reset = buttonsOf(card).filter((b) => textOf(b) === "Reset")[0];
+    reset.dispatch("click");
     await flush();
-    const d = p.dialogs[0];
-    assert.equal(d.title, "Where books is on");
-    labelled(d.body, "books for Unity Game")[0].dispatch("click");
+    assert.deepEqual(p.calls.filter((c) => c.method === "POST").at(-1), { path: "/skills/pr-review/on", method: "POST", body: { place: "project:shop", on: null } });
+    assert.deepEqual(p.toasts.at(-1), ["Back to what Northwind Shop inherits from All chats for $pr-review, from each chat's next message.", undefined]);
+    button(card, "Show every place").dispatch("click");
+    assert.match(textOf(card), /All chats\|On\|Spaces\|Work\|1 project\|as All chats\|Projects\|Northwind Shop\|in Work\|.*\|Scratch\|as All chats\|Show fewer\|/);
+    button(card, "Show fewer").dispatch("click");
+    assert.match(textOf(card), /Show every place/);
+    button(p.acts, "Update from git").dispatch("click");
     await flush();
-    assert.deepEqual(p.calls.filter((c) => c.method === "POST").at(-1), { path: "/skills/books/on", method: "POST", body: { place: "project:p1", on: true } });
-    assert.deepEqual(p.toasts.at(-1), ["books is always on in Unity Game: about 8 tokens in every message, starting with each chat's next message.", undefined]);
+    assert.deepEqual(p.toasts.at(-1), ["pr-review is up to date: 3f9c2e1 → a71b0d4. New in it: test-plan.", undefined]);
+  });
+
+  // (fails before: yes — the plan's bug list: Craft it in a chat… took the folder, the model and the chat of whichever
+  // chat was shown last, app.js openCrafter at d881abe4e; its crafter chat, where it stood, was asked for a folder first)
+  test("Craft in a chat…: the project and the model picked in its panel, no chat named; its crafter chat, where it stands, opens as it is", async () => {
+    const page = { ...skill({ name: "release", kind: "made", from: "made" }), text: "x", files: [{ path: "SKILL.md", dir: false, size: 1 }], places: [], lineTokens: 9, books: [], crafter: null };
+    const made = { id: "c-1", title: "Crafting release", skill: "release", draft: "Craft the skill release…" };
+    const p = pageWith({ reply: (path, method, body) => (path === "/skills/release" ? page : path === "/memory/projects" ? { projects: [{ id: "u", name: "Unity Game", cwd: "C:/u" }, { id: "l", name: "Lumen", cwd: "D:/lumen" }, { id: "x", name: "Old", cwd: "E:/old", archived: true }] } : path === "/models?all=1" ? { models: [{ id: "sonnet" }], families: [] } : path === "/skills/craft" && method === "POST" ? (body.cwd ? made : { id: "c-1", title: "Crafting release", skill: "release", reused: true }) : undefined) });
+    /** @type {any} */
+    const picker = { cur: "", models: [] };
+    p.io.modelSelect = (/** @type {any} */ o) => { picker.pick = o.onChange; return { el: fakeH("span", { class: "model-chip" }), set: (/** @type {string} */ n) => { picker.cur = n; }, setModels: (/** @type {any[]} */ l) => { picker.models = l; }, setFamilies: () => {}, name: () => picker.cur }; };
+    p.io.lastModel = () => "";
+    /** @type {[any, string][]} */
+    const went = [];
+    renderSkillPage(p.body, "release", { onToast: p.onToast, acts: p.acts, onCrafter: (r, cwd) => void went.push([r, cwd]) }, p.io);
+    await flush();
+    button(p.acts, "Craft in a chat…").dispatch("click");
+    await flush();
+    const d = p.dialogs.at(-1);
+    assert.equal(d.title, "Craft $release in a chat");
+    assert.match(textOf(d.body), /Works in\|Unity Game ▾\|Model\|.*Choose the model it runs on/, "the first project; no model yet");
+    assert.deepEqual(picker.models, [{ id: "sonnet" }], "the models offered are the pickers'");
+    const open = button(d.body, "Open the crafter chat");
+    assert.ok("disabled" in open.attrs);
+    button(d.body, "Unity Game ▾").dispatch("click");
+    const m = p.menus.at(-1);
+    assert.deepEqual(m.items.map((/** @type {any} */ i) => i.label), ["Unity Game", "Lumen"], "archived ones left out");
+    m.items[1].onClick();
+    picker.pick("sonnet");
+    assert.match(textOf(d.body), /Lumen ▾.*Its brief waits in its box: nothing runs until you press Send/);
+    open.dispatch("click");
+    await flush();
+    assert.deepEqual(p.calls.filter((c) => c.path === "/skills/craft").map((c) => c.body), [{ skill: "release", cwd: "D:/lumen", model: "sonnet" }], "no chat named: none is taken from the chat shown last");
+    assert.deepEqual([d.closed, went], [true, [[made, "D:/lumen"]]]);
+    // Its crafter chat stands: it opens as it is, nothing asked.
+    page.crafter = /** @type {any} */ ({ id: "c-1", title: "Crafting release" });
+    const q = pageWith({ reply: (path, method, body) => (path === "/skills/release" ? page : path === "/skills/craft" && method === "POST" ? { id: "c-1", title: "Crafting release", skill: body.skill, reused: true } : undefined) });
+    renderSkillPage(q.body, "release", { onToast: q.onToast, acts: q.acts, onCrafter: (r, cwd) => void went.push([r, cwd]) }, q.io);
+    await flush();
+    button(q.acts, "Open its crafter chat").dispatch("click");
+    await flush();
+    assert.deepEqual(q.calls.filter((c) => c.path === "/skills/craft").map((c) => c.body), [{ skill: "release" }]);
+    assert.deepEqual([q.dialogs.length, went.at(-1)], [0, [{ id: "c-1", title: "Crafting release", skill: "release", reused: true }, ""]]);
   });
 });
 
@@ -415,25 +555,24 @@ describe("a made skill's Books, and New skill…", () => {
     assert.equal(removeWords({ kind: "made", from: "made", books: [book(), book()] }), "Its folder in Filament goes with everything in it: its SKILL.md and its 2 books.");
   });
 
+  // (changed with the owner's of 12-10: Library redesign — Books is a tab of the page, its count on it; a book by its
+  // title, its file and split under it; Craft in a chat… stands in the title row, its own test above)
   test("Books on its page: a row a book, its split and its pages with no text; one taken out after a confirm; a book's name shows its parts", async () => {
     const page = { ...skill({ name: "release", kind: "made", from: "made" }), text: "---\nname: release\n---\nShip.", files: [{ path: "references", dir: true, size: 0 }, { path: "references/INDEX.md", dir: false, size: 9 }, { path: "SKILL.md", dir: false, size: 30 }], places: [], lineTokens: 9, books: [book({ noText: [140, 141] })], readsPdf: true, pagesPerPart: 20 };
     const p = pageWith({ reply: (path, method) => (path === "/skills/release" ? page : path.startsWith("/skills/release/file?") ? { text: "# release's library\n\n## release-it\n", size: 30 } : method === "DELETE" ? { ok: true, removed: "release-it.pdf", books: [] } : undefined) });
-    /** @type {string[]} */
-    const crafted = [];
-    renderSkillPage(p.body, "release", { onToast: p.onToast, acts: p.acts, onCraft: (/** @type {string} */ name) => void crafted.push(name) }, p.io);
+    renderSkillPage(p.body, "release", { onToast: p.onToast, acts: p.acts }, p.io);
     await flush();
+    assert.match(textOf(p.body), /Yours · made in Filament, written here\|1 book\|/, "its books counted under its words");
+    tabOf(p.body, "Books|1").dispatch("click");
     const text = textOf(p.body);
-    assert.match(text, /Books\|1 book · 24 parts\|Craft it in a chat…\|Add books…\|release-it\.pdf\|312 pages · 24 parts, one per chapter\|No text on pages 140–141/);
-    assert.match(text, /Agents search the parts by words and read only the passage they need/);
+    assert.match(text, /1 book · 24 parts · agents search them by words and read only the passage they need, with its book, chapter and page\|Add books…\|release-it\|release-it\.pdf\|·\|312 pages · 24 parts, one per chapter\|No text on pages 140–141/);
+    assert.match(text, /Drop PDF, Markdown or text files here to add them as books\. A book costs nothing until an agent looks something up in it\./);
     assert.equal(p.body.querySelector("is-warn"), null, "two blank pages of 312 are any book's: said, not in the warning's colour");
-    assert.doesNotMatch(text, /Made here: Edit writes its SKILL\.md/, "a made skill's foot would repeat its From line");
-    button(p.body, "release-it.pdf").dispatch("click");
+    button(p.body, "release-it").dispatch("click");
     await flush();
     assert.ok(p.calls.some((c) => c.path === "/skills/release/file?path=references%2FINDEX.md"), "its name shows the table of contents");
-    // (fails before: yes — the button opened a dialog whose model wrote the skill in the background)
-    button(p.body, "Craft it in a chat…").dispatch("click");
-    await flush();
-    assert.deepEqual([crafted, p.dialogs.length], [["release"], 0], "its crafter chat opens, no dialog");
+    assert.equal(tabOf(p.body, "Contents").attrs["aria-selected"], "true", "on Contents");
+    tabOf(p.body, "Books").dispatch("click");
     labelled(p.body, "Remove release-it.pdf…")[0].dispatch("click");
     await flush();
     assert.deepEqual(p.asks[0], { title: "Remove release-it.pdf?", description: "Its 24 parts and Filament's copy of it go; agents can no longer look anything up in it. Your own file stays where it is.", confirmLabel: "Remove", destructive: true });
@@ -449,12 +588,14 @@ describe("a made skill's Books, and New skill…", () => {
     p.io.base64 = async (/** @type {any} */ f) => `b64:${f.name}`;
     renderSkillPage(p.body, "release", { onToast: p.onToast, acts: p.acts }, p.io);
     await flush();
-    assert.match(textOf(p.body), /No books yet\. Add a PDF, a Markdown or text file, or a folder of them/);
-    assert.doesNotMatch(textOf(p.body), /Craft it in a chat…/, "no crafter where the page was given none");
+    // (changed with the owner's of 12-10: Library redesign — Books is a tab; Add books… names the skill by its tag)
+    tabOf(p.body, "Books").dispatch("click");
+    assert.match(textOf(p.body), /No books yet\|Add books…\|Add a PDF, a Markdown or text file, or a folder of them/);
+    assert.doesNotMatch(textOf(p.acts), /Craft in a chat…/, "no crafter where the page was given none");
     const books = p.body.querySelector("skl-books");
     books.dispatch("drop", { dataTransfer: { files: [{ name: "guide.md", size: 2048 }, { name: "notes.txt", size: 10 }, { name: "photo.png", size: 5 }] } });
     const d = p.dialogs[0];
-    assert.deepEqual([d.title, d.description], ["Add books", "Into release · agents look things up in them"]);
+    assert.deepEqual([d.title, d.description], ["Add books to $release", "PDFs, Markdown or text files the agents look things up in."]);
     const sheet = textOf(d.body);
     assert.match(sheet, /This computer has no pdftotext, so PDFs can't be added/);
     assert.match(sheet, /guide\.md\|Markdown · 2\.0 KB\|notes\.txt\|Text · 10 B\|photo\.png\|Filament reads PDF, Markdown and text files only\./);
@@ -471,6 +612,7 @@ describe("a made skill's Books, and New skill…", () => {
     // Some not added: the dialog stays and says which.
     renderSkillPage(p.body, "release", { onToast: p.onToast, acts: p.acts }, p.io);
     await flush();
+    tabOf(p.body, "Books").dispatch("click");
     button(p.body.querySelector("skl-books"), "Add books…").dispatch("click");
     const d2 = p.dialogs.at(-1);
     const path = labelled(d2.body, "A file or folder on this computer")[0];

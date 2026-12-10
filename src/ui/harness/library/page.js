@@ -13,7 +13,8 @@ import { ICONS } from "../lib/icons.js";
 import { libraryOf, libraryPage, routeFor } from "../lib/router.js";
 import { holdJump, lightRow, takeJump } from "../settings/search.js";
 import { renderLibraryAgents } from "./agents.js";
-import { renderSkills, renderSkillPage, skillsPlace } from "./skills.js";
+import { renderSkills, skillsPlace } from "./skills.js";
+import { renderSkillPage } from "./skill-page.js";
 import { renderMemoryBrowser } from "./memory.js";
 import { renderPlugins } from "./plugins.js";
 import { renderAccounts } from "./accounts.js";
@@ -60,7 +61,7 @@ export const LIBRARY = Object.freeze({
  *   the plugin Plugins & Connectors opens, the skill whose page Skills opens; `part`: the part of the page its address
  *   named (`connectors`)
  * @param {{ onClose: () => void, onToast?: (msg: string, kind?: string) => void, getChain?: () => string | undefined,
- *   onChanged?: () => void, start?: string | null, onCraft?: (skill: string) => void,
+ *   onChanged?: () => void, start?: string | null, onCrafter?: (chat: import("./skill-page.js").CrafterChat, cwd: string) => void,
  *   accounts?: Omit<Parameters<typeof renderAccounts>[1], "acts" | "onToast"> }} cb
  *   `onChanged`: an agent or an orchestrator changed; `start`: what Agents opens on ("new", "new-orchestrator"); `accounts`: what Accounts & limits reads and does (the app's accounts and agents keepers, its
  *   sheets, Now)
@@ -75,22 +76,29 @@ export function renderLibrary(host, at, cb) {
   // A page's own acts beside its title: Agents' New orchestrator… and New agent….
   const titleActs = h("span", { class: "lib-title-acts" });
   const body = h("div", { class: "lib-body" });
-  // One skill's own page: its name after the page's in the crumb, its name and words in the title.
+  // One skill's own page: its tag after the page's in the crumb, its tag and words in the title.
   const skill = page === "skills" && at.scope ? at.scope : "";
-  const title = h("h2", { class: "lib-title" }, skill || it.label);
+  const title = h("h2", { class: "lib-title" }, skill ? `$${skill}` : it.label);
   const line = h("p", { class: "lib-line" }, skill ? "" : it.line);
+  const titleRow = h("div", { class: "lib-title-row" }, title, titleActs);
   const sep = () => h("span", { class: "lib-crumb-sep", "aria-hidden": "true" }, "›");
   host.append(h("div", { class: "library", "data-page": page },
     h("div", { class: "settings-top lib-top" },
       h("span", { class: "settings-crumb lib-crumb" },
         h("span", { class: "lib-crumb-ic", "aria-hidden": "true", html: /** @type {any} */ (ICONS)[it.icon] || "" }),
         "Library", sep(), skill ? h("span", {}, it.label) : h("span", { class: "lib-crumb-at" }, it.label),
-        ...(skill ? [sep(), h("span", { class: "lib-crumb-at" }, skill)] : [])),
+        ...(skill ? [sep(), h("span", { class: "lib-crumb-at" }, `$${skill}`)] : [])),
       acts),
     h("div", { class: "lib-scroll" },
-      h("div", { class: "lib-title-row" }, title, titleActs),
+      titleRow,
       line,
       body)));
+  /** A skill's page's title: its glyph before it, its Copy after. @param {string} name @param {string} words @param {{ glyph?: any, after?: any }} [o] */
+  const head = (name, words, o = {}) => {
+    title.replaceChildren(name);
+    line.replaceChildren(words);
+    titleRow.replaceChildren(...[o.glyph, title, o.after, titleActs].filter(Boolean));
+  };
   // Back to Skills: on the place the list showed when the skill was opened, as a Space's door opens it (Hunter's find).
   const backToSkills = () => {
     const place = skillsPlace();
@@ -105,7 +113,7 @@ export function renderLibrary(host, at, cb) {
   if (page === "agents") {
     const start = taken?.start || cb.start || null;
     renderLibraryAgents(body, { ...cb, start, acts: titleActs });
-  } else if (skill) renderSkillPage(body, skill, { onToast: cb.onToast, onCraft: cb.onCraft, acts: titleActs, head: (name, words) => { title.replaceChildren(name); line.replaceChildren(words); } });
+  } else if (skill) renderSkillPage(body, skill, { onToast: cb.onToast, onCrafter: cb.onCrafter, acts: titleActs, head });
   // Opened from a Space's Add to this Space… with its place chosen (`start`: "project:<id>").
   else if (page === "skills") renderSkills(body, { onToast: cb.onToast, start: taken?.start || cb.start || null, acts: titleActs, line });
   // At its connectors part where the address or the door named Connectors: opened from a Space's or a project's door
