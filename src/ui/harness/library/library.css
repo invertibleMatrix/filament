@@ -337,7 +337,9 @@
 .skl-search { position: relative; display: block; width: min(320px, 100%); }
 .skl-search-ic { position: absolute; left: 10px; top: 50%; display: inline-flex; margin-top: -7px; color: var(--aq-label-3); pointer-events: none; }
 .skl-search-ic svg { width: 14px; height: 14px; }
-.skl-filter { width: 100%; height: 30px; padding-left: 31px; }
+/* Held under its label, so the field's own padding (aqua.css, loaded after this sheet) does not put the words under the
+   glass. */
+.skl-search > .skl-filter { width: 100%; height: 30px; padding-left: 31px; }
 .skl-cap { font-size: var(--text-ui-xs); color: var(--aq-label-2); }
 .skl-cap.is-faint { color: var(--aq-label-3); }
 /* Always on at the place shown. */
@@ -411,12 +413,14 @@
 .skl-how-foot { grid-column: 1 / -1; margin: 0; font-size: var(--text-ui-xs); color: var(--aq-label-2); }
 @media (max-width: 720px) { .skl-how { grid-template-columns: minmax(0, 1fr); } .skl-row { flex-wrap: wrap; } .skl-ctl { margin-left: 46px; } }
 /* Add a skill (library/add-skill.js, Product's redesign 06–08): three tabs over a body that keeps its height, so the
-   dialog does not jump as they change; one Add, or Make skill on the new one's tab. */
+   dialog does not jump as they change; one Add, or Make skill on the new one's tab. The body is the part that scrolls
+   (a long list of your agents' skills), so the tabs and the foot stay in sight; a short window shrinks it, and below
+   its least the whole sheet scrolls. Its 4px inset keeps a tick's focus ring in view. */
 .skl-add-tabs { align-self: flex-start; }
 .skl-add-tab { display: inline-flex; align-items: center; gap: 6px; }
 .skl-add-tab-ic { display: inline-flex; }
 .skl-add-tab-ic svg { width: 14px; height: 14px; }
-.skl-add-body { min-height: 380px; }
+.skl-add-body { flex: 0 1 400px; min-height: 160px; margin: -4px; padding: 4px; overflow-y: auto; overscroll-behavior: contain; }
 .skl-add-pane { display: flex; flex-direction: column; gap: 14px; }
 .skl-add-pane > .mcps-hint { margin: 0; }
 .skl-add-part { display: flex; flex-direction: column; gap: 8px; }

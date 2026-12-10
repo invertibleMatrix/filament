@@ -7,6 +7,7 @@
 // of its own reached from the title row alone)
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { addSays, addedWords, isGit, linkNote, openAddSkill, repoWords, FOLD_AGENT } from "../src/ui/harness/library/add-skill.js";
 import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
 
@@ -230,5 +231,14 @@ describe("the dialog", () => {
     assert.equal(v.d.closed, true);
     assert.deepEqual(v.toasts, [["ui is added: tag it as $ui when you need it. Not added: o/missing: repository not found", undefined]]);
     assert.equal(v.added(), 1);
+  });
+
+  // (fails before: yes — the body's bare min-height let it shrink under a long list without scrolling, so your agents'
+  // skills ran over the foot and its Add; aqua.css, loaded after library.css, set the filter's padding back to 10px and
+  // put the glass over its first letters: the scratch run of 12-10)
+  test("the body under the tabs is the part that scrolls, the foot in sight; the filter's words clear its glass", () => {
+    const css = readFileSync(new URL("../src/ui/harness/library/library.css", import.meta.url), "utf8");
+    assert.match(css, /\n\.skl-add-body \{ flex: 0 1 400px; min-height: 160px;[^}]*overflow-y: auto;/);
+    assert.match(css, /\n\.skl-search > \.skl-filter \{[^}]*padding-left: 31px;/, "held over .zc-input's own padding");
   });
 });
