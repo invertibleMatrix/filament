@@ -75,14 +75,30 @@ function readJson(path) {
   }
 }
 
-/** The folders in a folder; none where it is not there. @param {string} dir */
+/** The folders in a folder, by name, so every system lists them in one order; none where it is not there. @param {string} dir */
 const foldersIn = (dir) => {
   try {
-    return readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith(".")).map((d) => d.name);
+    return readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith(".")).map((d) => d.name).sort();
   } catch {
     return [];
   }
 };
+
+/**
+ * The folder Claude Desktop keeps a synced plugin in: `<name>~g<generation>` now that it keeps a plugin's generations
+ * side by side, the one its manifest's `generation` names; else the newest generation there; else `<name>`, as it kept
+ * them before.
+ * @param {string} account  the account's folder under synced @param {string} name @param {unknown} generation
+ */
+function syncedFolder(account, name, generation) {
+  const named = Number.isInteger(generation) && Number(generation) > 0 ? `${name}~g${generation}` : "";
+  if (named && existsSync(join(account, named))) return join(account, named);
+  const newest = foldersIn(account)
+    .map((f) => ({ f, g: f.startsWith(`${name}~g`) && /^\d+$/.test(f.slice(name.length + 2)) ? Number(f.slice(name.length + 2)) : -1 }))
+    .filter((x) => x.g >= 0)
+    .sort((a, b) => b.g - a.g)[0];
+  return join(account, newest ? newest.f : name);
+}
 
 /** A Windows path's `\\?\` prefix (Codex writes one) dropped. @param {string} p */
 const plainPath = (p) => p.replace(/^\\\\\?\\/, "");
@@ -225,7 +241,7 @@ export function createPluginSources({ dataDir, home = homedir(), codexHome = "",
         error: m && !m.ok ? m.error : "",
       });
     }
-    // Claude Desktop's: a folder per account, its manifest.json naming each plugin's folder there.
+    // Claude Desktop's: a folder per account, its manifest.json naming each plugin and the generation in use there.
     const synced = join(claudeDir, "synced");
     const dir = directoryNow();
     const listings = new Map((dir?.ok ? dir.listings : []).map((l) => [l.id, l]));
@@ -234,7 +250,7 @@ export function createPluginSources({ dataDir, home = homedir(), codexHome = "",
       const list = man.ok && isObject(man.value) && Array.isArray(man.value.plugins) ? man.value.plugins : [];
       for (const p of list) {
         if (!isObject(p) || typeof p.name !== "string" || !/^[A-Za-z0-9._-]+$/.test(p.name)) continue;
-        const path = join(synced, account, p.name);
+        const path = syncedFolder(join(synced, account), p.name, p.generation);
         const m = manifestAt(path, ".claude-plugin");
         const listed = typeof p.pluginId === "string" ? listings.get(p.pluginId) : undefined;
         const name = m.ok ? m.manifest.name : listed?.name || p.name;

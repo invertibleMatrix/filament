@@ -162,6 +162,15 @@ function homeOf() {
   const synced = join(cp, "synced", "acct_org");
   put(join(synced, "manifest.json"), { plugins: [{ pluginId: "plugin_03", name: "1d0e901b", description: "Discord channel", version: "0002", marketplaceName: "anthropic-plugin-directory" }] });
   put(join(synced, "1d0e901b", ".claude-plugin", "plugin.json"), { name: "discord", description: "Discord channel for Claude Code", version: "0.0.4" });
+  // Claude Desktop as it keeps them now: each generation in a folder of its own, `<name>~g<generation>`, the manifest
+  // naming the one in use; this one's id is not in the directory's copy, so its name is its own manifest's.
+  const account = join(cp, "synced", "acct_new");
+  // A manifest that names no generation: the newest folder there.
+  put(join(account, "manifest.json"), { plugins: [{ pluginId: "plugin_99", name: "5e2f9a10", description: "Jokes", version: "0002", marketplaceName: "anthropic-plugin-directory", generation: 2 }, { pluginId: "plugin_98", name: "77aa", version: "0003", marketplaceName: "anthropic-plugin-directory" }] });
+  put(join(account, "77aa~g1", ".claude-plugin", "plugin.json"), { name: "superpowers", version: "6.4.1" });
+  put(join(account, "77aa~g10", ".claude-plugin", "plugin.json"), { name: "superpowers", version: "6.4.2" });
+  put(join(account, "5e2f9a10~g1", ".claude-plugin", "plugin.json"), { name: "slack-dad-joke", description: "Old jokes", version: "0.0.1" });
+  put(join(account, "5e2f9a10~g2", ".claude-plugin", "plugin.json"), { name: "slack-dad-joke", description: "Jokes about linear time", version: "0.0.2" });
   // Codex: a local marketplace (its path as Codex writes it on Windows), its cache, and ~/.agents' own.
   const bundled = join(home, ".codex", ".tmp", "bundled-marketplaces", "openai-bundled");
   put(join(bundled, ".agents", "plugins", "marketplace.json"), { name: "openai-bundled", interface: { displayName: "OpenAI Bundled" }, plugins: [{ name: "browser", source: { source: "local", path: "./plugins/browser" } }, { name: "pdf", source: { source: "local", path: "./plugins/pdf" } }] });
@@ -199,15 +208,19 @@ describe("where plugins come from on this computer (app)", () => {
     const { home, official } = homeOf();
     const s = createPluginSources({ dataDir: fresh("data"), home });
     const f = s.found();
-    assert.equal(f.line, "Found on this computer — Claude Code: Linear and Discord · Codex: Browser and Pets", "Codex's switched-off PDF is not named");
+    assert.equal(f.line, "Found on this computer — Claude Code: Linear, Slack dad joke, Superpowers and Discord · Codex: Browser and Pets", "Codex's switched-off PDF is not named");
     assert.deepEqual(f.claude.marketplaces.map((m) => [m.id, m.name, m.count, m.origin, m.error]), [
       ["claude/claude-plugins-official", "claude-plugins-official", 5, "github.com/anthropics/claude-plugins-official", ""],
       ["claude/gone", "gone", 0, "github.com/someone/gone", `its folder ${join(home, ".claude", "plugins", "marketplaces", "gone")} is not there`],
     ]);
-    assert.deepEqual(f.claude.installed.map((p) => [p.name, p.title, p.version, p.marketplace, p.from]), [
-      ["linear", "Linear", "1.0.0", "claude-plugins-official", "claude"],
-      ["discord", "Discord", "0.0.4", "anthropic-plugin-directory", "claude-desktop"],
-    ], "the synced one's name from its directory listing");
+    // (fails before: yes — the bug hunt of 12-10: a plugin Claude Desktop keeps as `<name>~g<generation>` was read from
+    // `<name>`, which is not there: it showed as its id, with no words, no version and no way to add it)
+    assert.deepEqual(f.claude.installed.map((p) => [p.name, p.title, p.description, p.version, p.marketplace, p.from, p.error]), [
+      ["linear", "Linear", "Linear issue tracking integration", "1.0.0", "claude-plugins-official", "claude", ""],
+      ["slack-dad-joke", "Slack dad joke", "Jokes about linear time", "0.0.2", "anthropic-plugin-directory", "claude-desktop", ""],
+      ["superpowers", "Superpowers", "", "6.4.2", "anthropic-plugin-directory", "claude-desktop", ""],
+      ["discord", "Discord", "Discord channel for Claude Code", "0.0.4", "anthropic-plugin-directory", "claude-desktop", ""],
+    ], "the synced ones by their own manifests, their accounts by name: the generation the manifest names, and the old folder");
     assert.deepEqual(f.directory, { there: true, count: 4, fetchedAt: "2026-10-25T23:16:05.700Z", error: "" });
     assert.deepEqual(f.codex.marketplaces.map((m) => [m.id, m.count, m.error ? "said" : ""]), [["codex/openai-bundled", 2, ""], ["codex/remote-one", 0, "said"], ["codex/mine", 1, ""]]);
     assert.deepEqual(f.codex.installed.map((p) => [p.name, p.title, p.marketplace, p.enabled]), [["browser", "Browser", "openai-bundled", true], ["pdf", "PDF", "openai-bundled", false], ["work-pets", "Pets", "openai-curated", null]]);
@@ -225,6 +238,7 @@ describe("where plugins come from on this computer (app)", () => {
     // The directory, found by a search: what Claude Desktop synced says so.
     const d = s.entries("directory", { q: "discord" });
     assert.deepEqual([d.total, d.plugins[0].name, d.plugins[0].installedIn, d.plugins[0].where], [1, "discord", ["Claude Desktop"], "github.com/anthropics/claude-plugins-official · external_plugins/discord at aaaaaaa"]);
+    assert.deepEqual(s.entries("directory", { q: "dad joke" }).plugins.map((p) => [p.name, p.installedIn]), [["slack-dad-joke", ["Claude Desktop"]]], "a generation's folder is found too");
     assert.throws(() => s.entries("claude/nope"), { status: 404, message: "There is no such marketplace here." });
     // Nothing of either app's: nothing found, no failure.
     const bare = createPluginSources({ dataDir: fresh("data2"), home: fresh("empty") }).found();
@@ -304,7 +318,7 @@ describe("the routes", () => {
     };
     const f = await call("/api/plugins/sources");
     assert.equal(f.status, 200);
-    assert.equal(f.body.line, "Found on this computer — Claude Code: Linear and Discord · Codex: Browser and Pets");
+    assert.equal(f.body.line, "Found on this computer — Claude Code: Linear, Slack dad joke, Superpowers and Discord · Codex: Browser and Pets");
     const e = await call(`/api/plugins/entries?id=${encodeURIComponent("claude/claude-plugins-official")}&q=linear`);
     assert.deepEqual([e.status, e.body.total, e.body.plugins[0].name], [200, 1, "linear"]);
     assert.deepEqual(await call("/api/plugins/entries"), { status: 400, body: { error: "say which source: ?id=directory, or a marketplace's id" } });
