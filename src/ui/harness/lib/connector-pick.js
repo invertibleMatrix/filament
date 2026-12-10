@@ -56,6 +56,16 @@ export function tileLetters(name) {
   return `${w[0].toUpperCase()}${(w[1] || "").toLowerCase()}`;
 }
 
+/**
+ * A connector's row's tile, in the list and its Details: a plugin's own connector — named as its plugin, as the
+ * catalogue and its setup show it by its plugin's title — wears that title ("GitHub" GH, not "github" Gi); any other,
+ * its own name. @param {{ name: string, plugin?: string | null, pluginTitle?: string | null }} row
+ */
+export function connectorTile(row) {
+  const plugin = String(row.plugin || "").split("@")[0];
+  return tileLetters(row.pluginTitle && plugin && row.name === plugin ? String(row.pluginTitle) : String(row.name));
+}
+
 /** A value's title as a line says it: "Personal access token" → "personal access token"; "API key" stays. @param {string} t */
 const lowered = (t) => (/^[A-Z][a-z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t);
 /** "a personal access token", "an API key". @param {string} t */

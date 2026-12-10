@@ -27,7 +27,7 @@ import { h, morphChildren, standing } from "../../lib/dom.js";
 import { api } from "./api.js";
 import { ICONS } from "./icons.js";
 import { confirmDialog, dialog, menu } from "./ui.js";
-import { connectorWelcome, openConnectorPick, tileLetters } from "./connector-pick.js";
+import { connectorTile, connectorWelcome, openConnectorPick } from "./connector-pick.js";
 import { openConnectorDetails } from "./mcp-details.js";
 import { connectorItem, pluginItem, whereButton, whereButtonWords } from "./where.js";
 
@@ -1238,7 +1238,7 @@ export function createMcpList(o, io = {}) {
     const follows = at() !== "global" && !row.own && !theirs && !row.switchedHere ? ` · as ${row.from === "global" ? "All chats" : layerWords(row.from, row)}` : "";
     const lines = o.more ? o.more(row) : [];
     return m("div", { class: `mcps-row${row.on || row.waits?.length ? "" : " is-off"}`, "data-name": row.name, "data-key": row.name },
-      m("span", { class: "mcps-letter", "aria-hidden": "true" }, tileLetters(row.name)),
+      m("span", { class: "mcps-letter", "aria-hidden": "true" }, connectorTile(row)),
       m("div", { class: "mcps-text" },
         m("div", { class: "mcps-label" },
           // Its name opens its Details.

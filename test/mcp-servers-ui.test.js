@@ -13,7 +13,7 @@ import {
   agoWords, chipOf, clocksWords, countWords, createMcpList, kindLine, statusOf, joinArgs, keyInArgs, loadChipOf, loadOf, namesAccount, nameFrom, needsWords, parseServersJson, reachLine, reachWords, rowLines, runsWords, signInLine, signInOf, splitArgs,
 } from "../src/ui/harness/lib/mcp-list.js";
 import { changesWords, renderMcpServers } from "../src/ui/harness/settings/mcp-servers.js";
-import { tileLetters } from "../src/ui/harness/lib/connector-pick.js";
+import { connectorTile, tileLetters } from "../src/ui/harness/lib/connector-pick.js";
 import { settingChangeWords } from "../src/ui/harness/lib/labels.js";
 import { knobRow } from "../src/ui/lib/settings/editor.js";
 import { KNOBS } from "../src/services/session-settings.js";
@@ -303,6 +303,14 @@ describe("the row's words (Product's redesign of 12-10)", () => {
 
   test("a letter tile; the count line at All chats and at a place; what a place changed, for its strip", () => {
     assert.deepEqual(["GitHub", "staging-db", "linear", "x", "Context7"].map(tileLetters), ["GH", "SD", "Li", "X", "Co"]);
+    // (fails before: yes — the owner's of 12-10: GitHub's row said Gi, from its name, where Add connector and its setup
+    // said GH, from its plugin's title)
+    assert.deepEqual([
+      connectorTile({ name: "github", plugin: "github@official", pluginTitle: "GitHub" }),
+      connectorTile({ name: "sentry", plugin: "sentry@m", pluginTitle: "Sentry tools" }),
+      connectorTile({ name: "fixture-notes", plugin: "fixture@acme", pluginTitle: "fixture" }),
+      connectorTile({ name: "github" }),
+    ], ["GH", "ST", "FN", "Gi"], "a plugin's own connector wears its title; another of a plugin, and one of yours, their names");
     const rows = [
       row({ name: "a", test: { ok: true, at: now, words: "2 tools" } }),
       linearRow({ signIn: { host: "mcp.linear.app", state: "asks", account: "main", accounts: [] } }),
@@ -1565,6 +1573,7 @@ describe("a plugin's connectors (the Designer's of 10-26)", () => {
     await flush();
     const [off, notes, wait, more] = allWith(t.el, "mcps-row");
     assert.deepEqual([allWith(off, "mcps-st")[0].attrs.class, textOf(allWith(off, "mcps-st")[0])], ["mcps-st is-idle", "Off for api"]);
+    assert.equal(textOf(allWith(off, "mcps-letter")[0]), "GH", "its plugin's own connector: its plugin's title, as Add connector shows it");
     assert.match(off.attrs.class, /is-off/);
     allWith(off, "mcps-more")[0].dispatch("click");
     assert.deepEqual(t.menus[0].items.map((/** @type {any} */ i) => i.label || i.type), ["Details…", "Plugin details…", "separator", "Remove…"], "nothing of it reaches the place to test");

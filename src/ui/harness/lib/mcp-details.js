@@ -15,7 +15,7 @@ import { api } from "./api.js";
 import { ICONS } from "./icons.js";
 import { menu, sheet } from "./ui.js";
 import { whereList } from "./where.js";
-import { tileLetters } from "./connector-pick.js";
+import { connectorTile } from "./connector-pick.js";
 import { LOAD_FOR, LOAD_WORDS, MAIN_ACCOUNT, NOTE_MAX, OLD_SSE, agoWords, joinArgs, layerWords, loadOf, namesAccount, needsWords, reachLine, signInOf, statusOf } from "./mcp-list.js";
 
 /** How many tools the Tools part names before it counts the rest. */
@@ -320,7 +320,7 @@ export function openConnectorDetails(o, io = {}) {
     // Off with its plugin, nothing of it reaches the place to test.
     const ready = !!row.spec && !row.waits?.length && !row.pluginOff;
     head.replaceChildren(
-      m("span", { class: "mcps-letter is-lg", "aria-hidden": "true" }, tileLetters(o.name)),
+      m("span", { class: "mcps-letter is-lg", "aria-hidden": "true" }, connectorTile(row)),
       m("div", { class: "mcpd-title" }, m("h3", {}, o.name), m("div", { class: `mcps-st is-${st.cls}`, ...(st.title ? { title: st.title } : {}) }, m("b", {}, st.lead), st.rest ? ` ${st.rest}` : null)));
 
     const p = problemOf(row, now());
