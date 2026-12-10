@@ -324,14 +324,28 @@ export function flexMultiplierFor(model, upstreamTable = null) {
   return null;
 }
 /**
+ * A row's second rate card, for a model priced by the length of its prompt (Anthropic's Haiku 5.5: $0.10 / $0.50 up to
+ * a 100K-token prompt, $0.50 / $2.50 past it): its `longPrompt`, `{ over, input, output, cacheRead?, cacheWrite? }`,
+ * where it names a length of at least 1,000 tokens and both prices; else null.
+ * @param {any} row
+ * @returns {{ over: number, input: number, output: number, cacheRead?: number, cacheWrite?: number } | null}
+ */
+function longPromptOf(row) {
+  const lp = row?.longPrompt;
+  if (!lp || typeof lp !== "object" || Array.isArray(lp)) return null;
+  return Number(lp.over) >= 1000 && Number.isFinite(Number(lp.input)) && Number.isFinite(Number(lp.output)) ? lp : null;
+}
+
+/**
  * The price card a model is billed by (USD per million tokens), or null when no table prices it: the upstream's own
  * card, then the built-ins — longest prefix within each. `estimateCost` bills by it;
  * the session's settings answer hands it to the harness (Spend splits the dollars with it).
  * A fast-mode request (`opts.fast`) costs the row's prices times its `fastMultiplier` — the priced row's own when it
  * states one, else the longest row that does (the built-ins know the provider's fast rates; an operator's card that
  * reprices the model keeps them). A flex request (`opts.flex`, served on the flex tier) costs them times its
- * `flexMultiplier`; with none stated, the standard price.
- * @param {string} model @param {any} [upstreamTable] @param {{ fast?: boolean, flex?: boolean }} [opts]
+ * `flexMultiplier`; with none stated, the standard price. `opts.prompt`: one request's prompt in tokens (new input,
+ * cache reads and cache writes), which takes the row's `longPrompt` card when it is longer than that card's `over`.
+ * @param {string} model @param {any} [upstreamTable] @param {{ fast?: boolean, flex?: boolean, prompt?: number }} [opts]
  * @returns {{ input: number, output: number, cacheRead: number, cacheWrite: number } | null}
  */
 export function priceCard(model, upstreamTable = null, opts = {}) {
@@ -342,7 +356,8 @@ export function priceCard(model, upstreamTable = null, opts = {}) {
   const pick = (/** @type {any} */ t) => (t ? pricedRowOf(m, t) : null);
   const best = pick(upstreamTable) || pick(PRICING_DEFAULTS);
   if (!best) return null;
-  const p = best[1];
+  const long = longPromptOf(best[1]);
+  const p = long && Number(opts.prompt) > Number(long.over) ? long : best[1];
   const x = opts.fast ? fastMultiplierFor(model, upstreamTable)?.value || 1 : opts.flex ? flexMultiplierFor(model, upstreamTable)?.value || 1 : 1;
   const input = Number(p.input) || 0;
   // A cache price the row does not state is the input price — no discount is assumed. Billing those tokens at $0
@@ -404,11 +419,15 @@ export const billingFor = (model, upstream) => billingOf(model, upstream).billin
 /**
  * What tokens cost at a model's card. `cacheWrite1h`, where the usage says it, is the share of `cacheWrite` an hour's
  * cache holds: twice the input price (Anthropic's rule for every model that has one), the rest at the card's write
- * price, a five-minute cache's.
- * @param {string} model @param {any} tokens @param {any} [upstreamTable] @param {{ fast?: boolean, flex?: boolean }} [opts]
+ * price, a five-minute cache's. `opts.oneRequest`: the tokens are one request's, so their prompt picks the card where
+ * the row has two by prompt length (`longPrompt`); a sum of several (a turn's calls, a day's) says nothing of each
+ * one's length and is priced at the standard card.
+ * @param {string} model @param {any} tokens @param {any} [upstreamTable]
+ * @param {{ fast?: boolean, flex?: boolean, oneRequest?: boolean }} [opts]
  */
 export function estimateCost(model, tokens, upstreamTable = null, opts = {}) {
-  const p = priceCard(model, upstreamTable, opts);
+  const prompt = opts.oneRequest ? (tokens.input || 0) + (tokens.cacheRead || 0) + (tokens.cacheWrite || 0) : 0;
+  const p = priceCard(model, upstreamTable, { fast: opts.fast, flex: opts.flex, prompt });
   if (!p) return null;
   const wrote = tokens.cacheWrite || 0;
   const hour = Math.min(wrote, Math.max(0, Number(tokens.cacheWrite1h) || 0));

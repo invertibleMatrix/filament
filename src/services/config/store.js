@@ -411,6 +411,10 @@ export function validateConfig(cfg) {
         errors.push(`${at}.flexParams must be an object of request fields, such as {"service_tier": "flex"}`);
       if (row.windows != null && (!Array.isArray(row.windows) || row.windows.some((n) => !(Number(n) >= 1000))))
         errors.push(`${at}.windows must list context windows in tokens, each at least 1000`);
+      const lp = row.longPrompt;
+      const price = (/** @type {unknown} */ v) => typeof v === "number" && Number.isFinite(v) && v >= 0;
+      if (lp != null && (typeof lp !== "object" || Array.isArray(lp) || !(typeof lp.over === "number" && lp.over >= 1000) || !price(lp.input) || !price(lp.output) || ["cacheRead", "cacheWrite"].some((f) => lp[f] != null && !price(lp[f]))))
+        errors.push(`${at}.longPrompt must be the prices of a prompt longer than its over tokens (at least 1000), input and output stated and each a number of at least 0: {"over": 100000, "input": 0.5, "output": 2.5}`);
       // Prices too: a negative one would be billed as a refund.
       for (const f of ["input", "output", "cacheRead", "cacheWrite", "contextTokens", "maxOutputTokens", "maxConcurrency"])
         if (row[f] != null && !(typeof row[f] === "number" && Number.isFinite(row[f]) && row[f] >= 0))

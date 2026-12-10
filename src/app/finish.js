@@ -3,8 +3,16 @@
 // health board hears the outcome (an abort is never the upstream's fault). The pipeline and the commands reach this
 // as deps.finish.
 import { estimateCost, billingFor } from "../core/pricing.js";
-import { billedByChildren, booksOnSession, ownAgentCall, spentIn, subagentCall } from "../core/turn-facts.js";
+import { billedByChildren, booksOnSession, isModelCall, ownAgentCall, spentIn, subagentCall } from "../core/turn-facts.js";
 import { cacheSaid } from "../core/cache-facts.js";
+import { isAgentUpstream } from "../core/schema.js";
+
+/**
+ * Whether a record's tokens are one model call's, so the length of its prompt can pick its price: not a turn's parent
+ * (its ticks are the calls) and not a coding agent's turn, one record for all the calls it made.
+ * @param {any} rec @param {any} upstream
+ */
+const oneRequest = (rec, upstream) => isModelCall(rec) && !isAgentUpstream(upstream);
 
 /**
  * @param {object} f
@@ -42,7 +50,7 @@ export function createFinish({ config, usage, health, liveAborts, pushAlert, log
     const upstream = (config.get().upstreams || []).find((u) => u.id === rec.upstream) || null;
     // A coding agent's turn says how the login it ran as pays (HarnessV3-ACP, AC3's drive D3); the rest are billed as
     // their upstream is.
-    run(() => usage.finish(rec, patch, upstream?.pricing || null, { billing: patch?.billing || billingFor(String(rec.upstreamModel || rec.model || ""), upstream) }));
+    run(() => usage.finish(rec, patch, upstream?.pricing || null, { billing: patch?.billing || billingFor(String(rec.upstreamModel || rec.model || ""), upstream), oneRequest: oneRequest(rec, upstream) }));
     // The session's spend ledger books this request (Step 5 D6): the session's own model
     // calls — a client request, an agent-loop tick, a sub-agent's call, each booked on the session the work is for
     // (memory.sessionChainOf follows a tick or a sub-agent to it) — not Filament's answers to commands, not memory's
@@ -157,7 +165,7 @@ export function ledgerEntry(rec, upstream, own, agent = false) {
   // and says nothing about the cache). Unpriced is unpriced: no fake zero.
   const noCache = rec.listCost == null
     ? null
-    : estimateCost(model, { input: (Number(t.input) || 0) + (Number(t.cacheRead) || 0) + (Number(t.cacheWrite) || 0), output: Number(t.output) || 0 }, upstream?.pricing || null, { fast: rec.speed === "fast", flex: rec.speed === "flex" });
+    : estimateCost(model, { input: (Number(t.input) || 0) + (Number(t.cacheRead) || 0) + (Number(t.cacheWrite) || 0), output: Number(t.output) || 0 }, upstream?.pricing || null, { fast: rec.speed === "fast", flex: rec.speed === "flex", oneRequest: oneRequest(rec, upstream) });
   return {
     at: Date.now(),
     requestId: rec.id,

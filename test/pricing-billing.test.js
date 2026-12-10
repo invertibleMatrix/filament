@@ -114,6 +114,60 @@ describe("the card: an unstated cache price", () => {
   });
 });
 
+describe("the built-in Anthropic cards (December 2026)", () => {
+  // (fails before: yes — the bug hunt of 12-10: Fable 5.2 was billed as Fable 5, its cache reads at five times their
+  // price, Sonnet 5.5 as Sonnet 5, and Haiku 5.5 and the Mythos models had no price at all)
+  const M = 1_000_000;
+  test("each model at the pricing page's figures, a cache read at its own price", () => {
+    assert.deepEqual(priceCard("claude-fable-5-2"), { input: 8, output: 40, cacheRead: 0.2, cacheWrite: 10 });
+    assert.deepEqual(priceCard("claude-mythos-5-2"), { input: 8, output: 40, cacheRead: 0.2, cacheWrite: 10 }, "a Mythos costs what its Fable twin does");
+    assert.deepEqual(priceCard("claude-mythos-5-1"), priceCard("claude-fable-5-1"));
+    assert.deepEqual(priceCard("claude-mythos-5"), priceCard("claude-fable-5"));
+    assert.deepEqual(priceCard("claude-sonnet-5-5"), { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 });
+    assert.deepEqual(priceCard("claude-haiku-5-5"), { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 });
+    assert.equal(priceCard("claude-mythos-preview"), null, "the Preview has no public price");
+    assert.equal(estimateCost("claude-fable-5-2", { cacheRead: M }), 0.2);
+    assert.equal(estimateCost("claude-fable-5-2", { input: M }, null, { fast: true }), 16, "fast mode at twice");
+    assert.equal(estimateCost("claude-fable-5-2", { cacheWrite: M, cacheWrite1h: M }), 16, "an hour's write at twice the input");
+  });
+
+  test("Haiku 5.5: a request whose prompt is past 100,000 tokens pays the long card; a sum of requests is not one request", () => {
+    const short = { input: 40_000, cacheRead: 60_000, output: 1000 };
+    assert.equal(estimateCost("claude-haiku-5-5", short, null, { oneRequest: true }), (40_000 * 0.1 + 60_000 * 0.01 + 1000 * 0.5) / M, "100,000 exactly is not over");
+    const long = { input: 40_000, cacheRead: 60_000, cacheWrite: 1, output: 1000 };
+    assert.equal(estimateCost("claude-haiku-5-5", long, null, { oneRequest: true }), Math.round(40_000 * 0.5 + 60_000 * 0.05 + 0.625 + 1000 * 2.5) / M, "cache reads and writes count toward the prompt");
+    assert.equal(estimateCost("claude-haiku-5-5", { cacheWrite: 200_000, cacheWrite1h: 200_000 }, null, { oneRequest: true }), 0.2, "an hour's write at twice the long card's input");
+    assert.equal(estimateCost("claude-haiku-5-5", long), Math.round(40_000 * 0.1 + 60_000 * 0.01 + 0.125 + 1000 * 0.5) / M, "tokens not said to be one request's: the standard card");
+    assert.deepEqual(priceCard("claude-haiku-5-5", null, { prompt: 100_001 }), { input: 0.5, output: 2.5, cacheRead: 0.05, cacheWrite: 0.625 });
+    const own = { "haiku-x": { input: 1, output: 4, longPrompt: { over: 1000, input: 2, output: 8 } } };
+    assert.deepEqual(priceCard("haiku-x", own, { prompt: 5000 }), { input: 2, output: 8, cacheRead: 2, cacheWrite: 2 }, "an operator's long card: an unstated cache price is its input price");
+  });
+
+  test("the record store bills a model call by its own prompt, and a coding agent's turn at the standard card", () => {
+    const dir = mkdtempSync(join(tmpdir(), "filament-long-prompt-"));
+    try {
+      const store = new UsageStore({ dataDir: dir, options: { broadcast: false } });
+      const close = (/** @type {any} */ opts) => {
+        const rec = /** @type {any} */ (store.start({ model: "claude-haiku-5-5", upstream: "a" }));
+        store.finish(rec, { status: "ok", tokens: { input: 150_000, output: 0, cacheRead: 0, cacheWrite: 0 } }, null, opts);
+        return rec.listCost;
+      };
+      assert.equal(close({ billing: "metered", oneRequest: true }), 0.075);
+      assert.equal(close({ billing: "metered" }), 0.015);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("the config: a longPrompt card states its length and both prices", () => {
+    const cfg = normalizeConfig({ upstreams: [{ id: "a", type: "anthropic", baseUrl: "https://api.anthropic.com" }] });
+    const errs = (/** @type {any} */ longPrompt) => validateConfig({ ...cfg, upstreams: [{ ...cfg.upstreams[0], pricing: { "haiku-x": { input: 1, output: 4, longPrompt } } }] }).errors.filter((e) => /longPrompt/.test(e));
+    assert.deepEqual(errs({ over: 100_000, input: 0.5, output: 2.5, cacheRead: 0.05 }), []);
+    for (const bad of [{ over: 10, input: 1, output: 1 }, { over: 100_000, input: 1 }, { over: 100_000, input: 1, output: -1 }, { over: 100_000, input: 1, output: 1, cacheRead: "x" }, [1]])
+      assert.equal(errs(bad).length, 1, JSON.stringify(bad));
+  });
+});
+
 describe("a request's two figures", () => {
   const dir = mkdtempSync(join(tmpdir(), "filament-billing-"));
   after(() => rmSync(dir, { recursive: true, force: true }));
