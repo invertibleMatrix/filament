@@ -391,8 +391,9 @@ export function openConnectorDetails(o, io = {}) {
     reach.replaceChildren(...(reached ? [part("reach", "In this chat", null, [m("p", { class: `mcpd-line${reached.bad ? " is-bad" : ""}`, ...(reached.title ? { title: reached.title } : {}) }, reached.text)])] : []));
 
     runs.replaceChildren(part("runs", "How it runs", null, [
-      m("dl", { class: "mcpd-kv" }, ...runsRows(row).flatMap(([k, v, mono]) => [m("dt", {}, k), m("dd", { class: mono ? "mcps-mono" : "" }, v,
-        k === "Comes with" && o.acts.openPlugin ? [" · ", m("button", { class: "mcps-link", type: "button", onclick: () => o.acts.openPlugin?.(String(row.plugin)) }, "Plugin details…")] : null)])),
+      // Its plugin's name and the way to its sheet on one line: a value's parts otherwise stand one under another.
+      m("dl", { class: "mcpd-kv" }, ...runsRows(row).flatMap(([k, v, mono]) => [m("dt", {}, k), m("dd", { class: mono ? "mcps-mono" : "" },
+        k === "Comes with" && o.acts.openPlugin ? m("span", {}, v, " · ", m("button", { class: "mcps-link", type: "button", onclick: () => o.acts.openPlugin?.(String(row.plugin)) }, "Plugin details…")) : v)])),
     ]));
 
     // As the row's ⋯ says it: a plugin's connector is turned off at a place, which it names.

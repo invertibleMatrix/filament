@@ -367,7 +367,7 @@ describe("Get plugins (Product's redesign of 12-10, mock 20)", () => {
     try {
       const lib = v.lib();
       assert.deepEqual(sources(lib), [
-        "On this computer what Claude Code and Codex have 4",
+        "On this computer what your other apps have 4",
         "*Claude Code · official a marketplace Claude Code uses 309",
         "Claude Code · gone can't be read",
         "Anthropic's directory plugins reviewed by Anthropic 1,240",
@@ -412,13 +412,14 @@ describe("Get plugins (Product's redesign of 12-10, mock 20)", () => {
   });
 
   // (fails before: yes — what the apps here have were chips that said nothing of what each brings, nor that one was
-  // installed here already)
+  // installed here already; and its heading named Claude Code and Codex alone, over a Claude Desktop plugin)
   test("On this computer: what the apps here have, Installed, Add… where its marketplace is here, dimmed where it is not", async () => {
     shop = { found: FOUND, page };
     const v = await libraryAt("#/library/get-plugins");
     try {
       const lib = v.lib();
-      await pressIn(allOf(lib, "gp-sources")[0], "On this computer what Claude Code and Codex have 4");
+      await pressIn(allOf(lib, "gp-sources")[0], "On this computer what your other apps have 4");
+      assert.equal(said(allOf(lib, "gp-head-t")[0]), "On this computer plugins Claude Code, Claude Desktop and Codex have installed for themselves");
       assert.deepEqual(cards(lib).map(cardSaid), [
         ["Playwright runner 2.3.0", ["Connector", "2 skills"], "In Claude Code Add…"],
         ["Sentry tools 1.4.0", [], "Installed Open"],
@@ -457,6 +458,9 @@ describe("Get plugins (Product's redesign of 12-10, mock 20)", () => {
       await pressIn(allOf(lib, "gp-sources")[0], "Add a marketplace…");
       const form = allOf(lib, "gp-add-form")[0];
       assert.equal(form.hasAttribute("hidden"), false);
+      // What it takes, under the field (a placeholder that long was cut off at the column's width).
+      const hint = allOf(form, "plg-quiet")[0];
+      assert.deepEqual([said(hint), form.querySelector("input").getAttribute("aria-describedby")], ["A GitHub owner/repo, a git or marketplace.json address, or a folder on this computer.", hint.getAttribute("id")]);
       form.querySelector("input").value = "acme/internal";
       await pressIn(form, "Add marketplace");
       assert.deepEqual(v.sent.at(-1), ["POST", "/plugins/marketplaces", { source: "acme/internal" }]);
@@ -474,8 +478,9 @@ describe("Get plugins (Product's redesign of 12-10, mock 20)", () => {
     const v = await libraryAt("#/library/get-plugins");
     try {
       const lib = v.lib();
-      assert.deepEqual(sources(lib), ["*On this computer what Claude Code and Codex have 0", "Add a marketplace…"]);
+      assert.deepEqual(sources(lib), ["*On this computer what your other apps have 0", "Add a marketplace…"]);
       assert.ok(said(allOf(lib, "gp-none")[0]).startsWith("No marketplace is on this computer yet."), said(lib));
+      assert.equal(said(allOf(lib, "gp-main")[0]).endsWith("Claude Code, Claude Desktop and Codex have no plugins installed on this computer."), true, said(lib));
       await pressIn(lib, "Add Anthropic's marketplace");
       assert.deepEqual(v.sent.at(-1)?.slice(0, 2), ["POST", "/plugins/connectors/anthropic"]);
     } finally { v.close(); shop = {}; }
@@ -526,7 +531,7 @@ describe("Get plugins (Product's redesign of 12-10, mock 20)", () => {
       assert.equal(said(allOf(lib, "plg-local-card")[0]), "On this computer Claude Code and Codex have 2 plugins you could add here: Playwright runner and Docker helper. See them");
       await pressIn(allOf(lib, "plg-local-card")[0], "See them");
       assert.deepEqual([v.shown(), v.moved.at(-1)], [["store"], "push #/library/get-plugins"]);
-      assert.equal(sources(lib)[0], "*On this computer what Claude Code and Codex have 4");
+      assert.equal(sources(lib)[0], "*On this computer what your other apps have 4");
       assert.equal(v.read.filter((u) => u === "/api/plugins/sources").length, 1, "what is found is read once for both tabs");
     } finally { v.close(); shop = {}; }
   });

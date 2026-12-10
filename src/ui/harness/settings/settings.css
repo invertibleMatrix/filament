@@ -1043,10 +1043,10 @@ button.mcps-name:hover { color: var(--aq-accent); text-decoration: underline; te
 .mcps-chip.is-warn { color: var(--color-sys-orange-text); background: color-mix(in srgb, var(--color-sys-orange) 14%, transparent); }
 /* Details: the problem first, then the sign-in, where it is on, a place's own settings, its tools and how it runs. */
 .zc-sheet.mcpd-sheet { width: min(620px, calc(100vw - 20px)); }
-.mcpd-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.mcpd-head { display: flex; flex: 1; align-items: center; gap: 12px; min-width: 0; }
 .mcpd-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .mcpd-title h3 { margin: 0; font-size: var(--text-ui-lg); font-weight: 650; color: var(--aq-label); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mcpd-body { display: flex; flex-direction: column; gap: 18px; padding: 4px 2px 12px; }
+.mcpd-body { display: flex; flex-direction: column; gap: 18px; padding: 14px 16px 18px; }
 .mcpd-slot:empty { display: none; }
 .mcpd-part { display: flex; flex-direction: column; gap: 8px; }
 .mcpd-part-h { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: var(--text-ui-sm); color: var(--aq-label); }

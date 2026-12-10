@@ -308,7 +308,7 @@
 .gp-card-t { display: flex; flex-direction: column; min-width: 0; }
 .gp-card-t b { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--text-ui-sm); font-weight: 650; color: var(--aq-label); }
 .gp-card-t small { font-size: var(--text-ui-xs); color: var(--aq-label-3); }
-.gp-card-desc { flex: 1; margin: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; font-size: var(--text-ui-sm); line-height: 1.45; color: var(--aq-label-2); overflow-wrap: anywhere; }
+.gp-card-desc { margin: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; font-size: var(--text-ui-sm); line-height: 1.45; color: var(--aq-label-2); overflow-wrap: anywhere; }
 .gp-card-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: auto; }
 .gp-card-foot .gp-go { margin-left: auto; }
 .gp-chip { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 8px; border-radius: 999px; background: var(--aq-control); font-size: var(--text-ui-xs); font-weight: 500; white-space: nowrap; color: var(--aq-label-2); }
@@ -324,7 +324,7 @@
 .gp-bad-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 .gp-local-err { margin: 0; }
 
-/* The Plugins tab's On this computer card (mock 19): the plugins Claude Code and Codex have that you could add here. */
+/* The Plugins tab's On this computer card (mock 19): the plugins your other apps have that you could add here. */
 .plg-local:empty { display: none; }
 .plg-local-card { display: flex; align-items: center; gap: 12px; margin-top: 16px; padding: 12px 14px; border: 1px solid var(--aq-hairline); border-radius: 12px; background: var(--aq-card); }
 .plg-local-card .plg-tile svg { width: 16px; height: 16px; }
@@ -362,10 +362,10 @@
    holds — what it adds as items with their icons, its hooks' tick in orange; every place inline; its values; its cost;
    where it's on with Turn on for…'s card; Details folded —, an update that waits as a blue note. */
 .zc-sheet.plg-sheet { width: min(620px, calc(100vw - 20px)); }
-.plg-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.plg-head { display: flex; flex: 1; align-items: center; gap: 12px; min-width: 0; }
 .plg-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .plg-title h3 { display: flex; align-items: baseline; gap: 7px; margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--text-ui-lg); font-weight: 650; color: var(--aq-label); }
-.plg-body { display: flex; flex-direction: column; gap: 18px; padding: 4px 2px 12px; }
+.plg-body { display: flex; flex-direction: column; gap: 18px; padding: 14px 16px 18px; }
 .plg-desc { margin: 0; font-size: var(--text-ui-sm); line-height: 1.5; color: var(--aq-label); overflow-wrap: anywhere; }
 .plg-part { display: flex; flex-direction: column; gap: 8px; }
 .plg-part-h { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: var(--text-ui-sm); color: var(--aq-label); }

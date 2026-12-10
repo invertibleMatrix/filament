@@ -6,7 +6,7 @@
 // (settings/mcp-servers.js) — a plugin's own among them, opening its sheet —, Import from other apps… and Add connector
 // by the title. Plugins: Show for a place, and the plugins installed here at it, each with what it brings, an update
 // that waits for you and its Where button; those that bring only connectors named under them, their connectors standing
-// for them under Connectors; then On this computer, the plugins Claude Code and Codex have that you could add, its See
+// for them under Connectors; then On this computer, the plugins your other apps have that you could add, its See
 // them a way to them; Get plugins by the title. Get plugins (library/get-plugins.js), drawn when first shown: where
 // plugins come from, each source's plugins as cards with Add…. A tab picked shows at once and is written in the address
 // as the page's own move (a press pushes it, so Back returns to the tab before; a setup moving to Connectors replaces
@@ -181,7 +181,7 @@ export function renderPlugins(body, cb = {}) {
   const open = (o) => pluginSheet({ ...o, onToast: toast, onDone: () => { void readInstalled(); servers?.refresh(); store.refresh(); }, onSetUp: cb.onSetUp || setUp, onConnectors: () => go("connectors") });
 
   /**
-   * The Plugins tab's On this computer card (mock 19): the plugins Claude Code and Codex have that you could add here,
+   * The Plugins tab's On this computer card (mock 19): the plugins your other apps have that you could add here,
    * See them a way to them under Get plugins; none where there are none.
    * @param {any} f  what was found
    */

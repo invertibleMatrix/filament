@@ -45,6 +45,10 @@ const dayOf = (iso) => {
 };
 /** An installed plugin's marketplace, from its id. @param {string} id */
 const marketOfId = (id) => String(id).split("@").slice(1).join("@");
+/** The apps whose plugins On this computer shows. */
+const LOCAL_APPS = "Claude Code, Claude Desktop and Codex";
+/** How many Get plugins were drawn, so each one's ids are its own. */
+let drawnPages = 0;
 
 /**
  * The plugins the apps on this computer have, each once (Claude Code's and Claude Desktop's, then Codex's on there), with
@@ -103,7 +107,7 @@ export function sourcesOf(f) {
     }));
   const dir = f?.directory || {};
   return [
-    { id: LOCAL, name: "On this computer", sub: "what Claude Code and Codex have", count: localOf(f).length, error: "", mine: false, icon: "monitor", origin: "", fix: "" },
+    { id: LOCAL, name: "On this computer", sub: "what your other apps have", count: localOf(f).length, error: "", mine: false, icon: "monitor", origin: "", fix: "" },
     ...apps(f?.claude?.marketplaces || [], "Claude Code"),
     ...(dir.there
       ? [{ id: "directory", name: "Anthropic's directory", sub: dir.error ? "can't be read" : "plugins reviewed by Anthropic", count: dir.error ? null : Number(dir.count) || 0, error: dir.error ? sentence(dir.error) : "", mine: false, icon: "globe", origin: "", fix: "" }]
@@ -212,10 +216,13 @@ export function renderGetPlugins(el, o) {
 
   // ---- the column ---------------------------------------------------------------------------------------------------
 
-  const addInput = /** @type {HTMLInputElement} */ (h("input", { class: "zc-input gp-add-input", type: "text", placeholder: "owner/repo, a git or marketplace.json address, or a folder", spellcheck: "false", "aria-label": "The marketplace to add" }));
+  // What it takes, said under the field: a placeholder that long is cut off at the column's width.
+  const hintId = `gp-add-hint-${++drawnPages}`;
+  const addHint = h("p", { class: "plg-quiet", id: hintId }, "A GitHub owner/repo, a git or marketplace.json address, or a folder on this computer.");
+  const addInput = /** @type {HTMLInputElement} */ (h("input", { class: "zc-input gp-add-input", type: "text", placeholder: "owner/repo", spellcheck: "false", "aria-label": "The marketplace to add", "aria-describedby": hintId }));
   const addErr = h("p", { class: "spc-missing gp-add-err", hidden: "" });
   const addGo = button({ label: "Add marketplace", size: "sm", writes: true, onClick: () => void addMarket() });
-  const addForm = h("div", { class: "gp-add-form", hidden: "" }, addInput, addGo, addErr);
+  const addForm = h("div", { class: "gp-add-form", hidden: "" }, addInput, addHint, addGo, addErr);
   addInput.addEventListener("keydown", (/** @type {any} */ e) => { if (e.key === "Enter") void addMarket(); });
   /** Add a marketplace…'s form, opened or closed; opened with an address in it. @param {boolean} on @param {string} [text] */
   const toggleAdd = (on, text) => {
@@ -328,7 +335,7 @@ export function renderGetPlugins(el, o) {
     button({ label: "Open", size: "sm", variant: "outline", class: "gp-go", onClick: () => o.open({ id }) }),
   ];
   /** Add…: the install sheet, which installs nothing on the press. @param {{ from: string, name: string }} at */
-  const addButton = (at) => button({ label: "Add…", size: "sm", class: "gp-go", writes: true, onClick: () => o.open(at) });
+  const addButton = (at) => button({ label: "Add…", size: "sm", variant: "outline", class: "gp-go", writes: true, onClick: () => o.open(at) });
   /** The apps here that have it. @param {string[]} apps */
   const appChips = (apps) => apps.map((a) => h("span", { class: "gp-chip" }, `In ${a}`));
 
@@ -423,7 +430,7 @@ export function renderGetPlugins(el, o) {
             h("p", { class: "plg-quiet" }, "Plugins come from marketplaces: add Anthropic's, the one Claude Code uses, or another one with Add a marketplace in the list."),
             h("div", { class: "gp-bad-acts" }, button({ label: "Add Anthropic's marketplace", size: "sm", writes: true, onClick: () => void addAnthropic() })))]
         : []),
-      h("div", { class: "gp-head" }, h("div", { class: "gp-head-t" }, h("b", {}, "On this computer"), h("span", { class: "gp-head-n" }, "plugins Claude Code and Codex have installed for themselves"))),
+      h("div", { class: "gp-head" }, h("div", { class: "gp-head-t" }, h("b", {}, "On this computer"), h("span", { class: "gp-head-n" }, `plugins ${LOCAL_APPS} have installed for themselves`))),
       list.length
         ? h("div", { class: "gp-cards" }, ...list.map((p) => {
             const title = String(p.title || p.name);
@@ -431,9 +438,9 @@ export function renderGetPlugins(el, o) {
             if (p.installed) return card({ ...own, foot: installedFoot(String(p.installed)) });
             if (p.addFrom) return card({ ...own, foot: [...appChips([p.app]), addButton({ from: String(p.addFrom), name: String(p.name) })] });
             // Its marketplace is not here: nothing to install it from.
-            return card({ key: String(p.name), title, version: String(p.app), desc: "Its marketplace is not on this computer, so Filament has nowhere to add it from.", brings: null, dim: true, foot: [button({ label: "Add…", size: "sm", class: "gp-go", disabled: true })] });
+            return card({ key: String(p.name), title, version: String(p.app), desc: "Its marketplace is not on this computer, so Filament has nowhere to add it from.", brings: null, dim: true, foot: [button({ label: "Add…", size: "sm", variant: "outline", class: "gp-go", disabled: true })] });
           }))
-        : h("p", { class: "plg-quiet" }, "Claude Code and Codex have no plugins installed on this computer."),
+        : h("p", { class: "plg-quiet" }, `${LOCAL_APPS} have no plugins installed on this computer.`),
       ...errors.map((e) => h("p", { class: "spc-missing gp-local-err" }, sentence(e))));
   }
 

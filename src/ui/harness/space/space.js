@@ -1050,7 +1050,7 @@ export function renderSpace(host, at, cb) {
         return { label: p.title || p.name, icon: "puzzle", desc: here ? "Open it to turn it off here or change its values" : `From ${p.origin}`, ...(here ? { note: "on here" } : {}), onClick: () => void pluginSheet({ id: p.id, place: at, onToast: (/** @type {string} */ m, /** @type {string | undefined} */ k) => toast(m, k) }) };
       }),
       { type: "separator" },
-      { label: "Find more…", icon: "search", desc: "Library › Plugins & Connectors: what Claude Code and Codex have, and their marketplaces", onClick: library },
+      { label: "Find more…", icon: "search", desc: "Library › Plugins & Connectors: what your other apps have, and their marketplaces", onClick: library },
     ], { anchor: settingsBtn, side: "bottom", align: "end", width: 300 });
   }
 
