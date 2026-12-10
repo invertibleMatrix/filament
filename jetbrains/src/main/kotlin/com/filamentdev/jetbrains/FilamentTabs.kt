@@ -39,6 +39,9 @@ class FilamentFile(title: String, val route: String) : LightVirtualFile(title, F
     init {
         isWritable = false
     }
+
+    /** Whether it is the full page, the harness's — not a page it opened (its console, docs). */
+    val full get() = route.startsWith(FilamentTabs.HOME.substringBefore('#'))
 }
 
 /** Filament's editor tabs in the centre of the IDE: the full page, and the pages it opens (its console, docs). */
@@ -51,7 +54,7 @@ object FilamentTabs {
         val open = manager.openFiles.filterIsInstance<FilamentFile>()
         val same = open.firstOrNull { it.route == route }
         // The full page is one tab: asked for again on another chat, it moves to that chat instead of opening a second.
-        val home = if (route.startsWith(HOME.substringBefore('#'))) open.firstOrNull { it.route.startsWith(HOME.substringBefore('#')) } else null
+        val home = if (route.startsWith(HOME.substringBefore('#'))) open.firstOrNull { it.full } else null
         when {
             same != null -> OpenFileDescriptor(project, same).navigate(true)
             home != null -> {

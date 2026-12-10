@@ -8,6 +8,8 @@ import com.intellij.openapi.actionSystem.DefaultActionGroup
 import com.intellij.openapi.actionSystem.ToggleAction
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.ModalityState
+import com.intellij.openapi.fileEditor.FileEditorManagerEvent
+import com.intellij.openapi.fileEditor.FileEditorManagerListener
 import com.intellij.openapi.project.DumbAware
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Key
@@ -25,11 +27,23 @@ class FilamentToolWindowFactory : ToolWindowFactory, DumbAware {
         toolWindow.contentManager.addContent(ContentFactory.getInstance().createContent(view.component, "", false))
         toolWindow.setTitleActions(listOf(OpenFullViewAction(), ReloadAction()))
         toolWindow.setAdditionalGearActions(DefaultActionGroup(IdeToolsAction(), OffScreenAction(), DevelopmentAction()))
+        // One Filament at a time: the full page coming forward in the editor — Open Full View, its tab chosen — hides
+        // this one, whose page stays as it was, shown again with the tool window.
+        project.messageBus.connect(toolWindow.disposable).subscribe(FileEditorManagerListener.FILE_EDITOR_MANAGER, object : FileEditorManagerListener {
+            override fun selectionChanged(event: FileEditorManagerEvent) {
+                if ((event.newFile as? FilamentFile)?.full == true) hide(project)
+            }
+        })
     }
 
     companion object {
         val SIDEBAR: Key<FilamentView> = Key.create("filament.sidebar")
         private const val ID = "Filament"
+
+        /** The tool window hidden, where it shows: the full page shows Filament in its place. */
+        fun hide(project: Project) {
+            ToolWindowManager.getInstance(project).getToolWindow(ID)?.takeIf { it.isVisible }?.hide()
+        }
         private val BADGED = BadgeIconSupplier(FilamentIcons.Filament)
 
         /**
@@ -52,12 +66,14 @@ class FilamentToolWindowFactory : ToolWindowFactory, DumbAware {
     }
 }
 
-/** Opens the full Filament in an editor tab, on the chat the tool window shows. */
+/** Opens the full Filament in an editor tab, on the chat the tool window shows, the tool window hidden in its place. */
 class OpenFullViewAction : AnAction("Open Full View", "Open Filament in an editor tab, on the chat shown here", AllIcons.General.ExpandComponent), DumbAware {
     override fun actionPerformed(e: AnActionEvent) {
         val project = e.project ?: return
         val shown = project.getUserData(FilamentToolWindowFactory.SIDEBAR)?.current()
         FilamentTabs.open(project, shown?.takeIf { it.startsWith("/ui/harness.html") } ?: FilamentTabs.HOME)
+        // Its tab already in front changes no selection, which hides the tool window otherwise.
+        FilamentToolWindowFactory.hide(project)
     }
 
     override fun update(e: AnActionEvent) {
