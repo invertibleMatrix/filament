@@ -173,6 +173,12 @@ describe("installed (app)", () => {
     assert.ok(existsSync(join(v.root, ".mcp.json")) && existsSync(v.data));
     assert.deepEqual(v.parts.servers, [{ name: "discord", as: "discord", runs: "bun run --cwd ${CLAUDE_PLUGIN_ROOT} start", remote: false }], "what it would run, as written, and its name here");
     assert.deepEqual(v.parts.hooks.map((x) => [x.event, x.command]), [["PreToolUse", "node ${CLAUDE_PLUGIN_ROOT}/hooks/check.js"], ["Notification", "echo hi"], ["Stop", "Was it done?"]]);
+    // What it weighs in every request where it is on, as its install sheet weighed it. (fails before: yes — the bug hunt
+    // of 12-10: an installed plugin carried no weight, and its sheet said 0 tokens)
+    const look = await p.preview({ from: "claude/acme", name: "discord" });
+    assert.ok(v.weight > 0, `weighed: ${v.weight}`);
+    assert.equal(v.weight, look.weight);
+    assert.equal(p.list()[0].weight, v.weight);
     await assert.rejects(p.install({ from: "claude/acme", name: "discord" }), { status: 409, message: "discord is installed already: Check for updates brings a newer version." });
     // Nothing newer.
     at = 2000;

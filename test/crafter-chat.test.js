@@ -174,6 +174,12 @@ describe("a crafter chat through Filament", () => {
     const before = toolsSeen.length;
     const again = await (await shim.api("/api/skills/craft", { method: "POST", body: { skill: "tilemaps", cwd: root, model: "agent/brain-model" } })).json();
     assert.deepEqual([again.id, again.reused, toolsSeen.length], [opened.id, true, before]);
+    // Its page says it has one, and opening it asks for no folder nor model, which it does not need. (fails before:
+    // yes — the bug hunt of 12-10: its page knew of no crafter chat, and one opened without a folder was refused)
+    assert.deepEqual((await (await shim.api("/api/skills/tilemaps")).json()).crafter, { id: opened.id, title: "Craft · tilemaps" });
+    assert.equal((await (await shim.api("/api/skills/filament-skill")).json()).crafter, null, "a skill not made here has none");
+    const bare = await (await shim.api("/api/skills/craft", { method: "POST", body: { skill: "tilemaps" } })).json();
+    assert.deepEqual([bare.id, bare.reused], [opened.id, true]);
   });
 
   // (fails before: yes — the sessions list carried no craft, so no line could say where a crafter chat came from)

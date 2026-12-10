@@ -125,7 +125,7 @@ export function createCrafterChats({ store, library, archive, sessions, log = ()
     },
   };
 
-  return {
+  const api = {
     tool,
     /**
      * A crafter chat opened: made in the folder and with the model given — or the chat it was asked in's — nothing sent.
@@ -140,22 +140,22 @@ export function createCrafterChats({ store, library, archive, sessions, log = ()
       const named = skill ? String(skill).trim() : null;
       if (!asked && !named) throw refused(400, "say what to craft: /craft <what the skill is for, and what to make it from>");
       const a = archive();
+      let books = /** @type {string[]} */ ([]);
+      let name = null;
+      if (named) {
+        const dir = s.madeFolder(named); // a skill made in Filament, or its refusal in words
+        name = s.named(named).name;
+        // Its crafter chat, where it has one: that chat opens, with what it had — never a second writing the same files —,
+        // before a folder or a model is asked for, which it needs neither of (the bug hunt of 12-10).
+        const had = api.of(named);
+        if (had) return { ...had, skill: name, reused: true };
+        books = l.books(dir).map((b) => b.name);
+      }
       const src = chain ? a?.getChain?.(String(chain)) : null;
       if (chain && !src) throw refused(404, "no such chat");
       const folder = String(cwd || src?.meta?.cwd || "").trim();
       if (!folder) throw refused(400, "say the folder the crafter chat works in");
       const as = String(model || (chain ? sessions()?.settingsOf?.(String(chain))?.effective?.model?.name : "") || "").trim() || null;
-      let books = /** @type {string[]} */ ([]);
-      let name = null;
-      if (named) {
-        const dir = s.madeFolder(named); // a skill made in Filament, or its refusal in words
-        name = s.get(named).name;
-        books = l.books(dir).map((b) => b.name);
-        // Its crafter chat, where it has one: that chat opens, with what it had — never a second writing the same files.
-        const had = crafterOf(dir);
-        const row = had ? a?.getChain?.(had) : null;
-        if (had && row) return { id: had, title: String(row.title || crafterTitle("", name)), skill: name, reused: true };
-      }
       const chat = sessions().create({ cwd: folder, model: as, title: crafterTitle(asked, name) });
       a?.mergeMeta?.(chat.id, { craft: { skill: name, from: chain ? String(chain) : null } });
       if (name) keepCrafter(s.madeFolder(name), chat.id);
@@ -163,5 +163,26 @@ export function createCrafterChats({ store, library, archive, sessions, log = ()
       log("info", `skills: crafter chat ${chat.id} opened${name ? ` for ${name}` : ""}${chain ? ` from ${chain}` : ""}, its brief in its box`);
       return { id: chat.id, title: crafterTitle(asked, name), skill: name, draft: crafterBrief({ words: asked, skill: name, from, books }) };
     },
+
+    /**
+     * A made skill's crafter chat that stands, for its page: its id and title; null where it has none, or where the
+     * skill is none made here.
+     * @param {string} name
+     * @returns {{ id: string, title: string } | null}
+     */
+    of(name) {
+      const { s } = need();
+      /** @type {string} */
+      let dir;
+      try {
+        dir = s.madeFolder(name);
+      } catch {
+        return null;
+      }
+      const had = crafterOf(dir);
+      const row = had ? archive()?.getChain?.(had) : null;
+      return had && row ? { id: had, title: String(row.title || crafterTitle("", s.named(name).name)) } : null;
+    },
   };
+  return api;
 }

@@ -171,14 +171,16 @@ export function skillRoutes(a) {
         return sendJson(r.res, 200, { ok: true, ...got });
       }),
     ],
-    // One skill whole: its SKILL.md, its files, and where it is turned on.
+    // One skill whole: its SKILL.md, its files, where it is turned on, and its crafter chat where one stands (Craft in a
+    // chat… opens it again, asking for no folder nor model).
     [
       "GET",
       "/skills/:name",
       guard((r) => {
         const s = skills().get(nameOf(r));
         const books = s.there && libraryOf ? libraryOf.books(s.path) : [];
-        return sendJson(r.res, 200, { ...s, places: places().everywhere()[s.name.toLowerCase()] || [], lineTokens: lineTokens(s), books, readsPdf: !!libraryOf?.readsPdf(), pagesPerPart: PAGES_PER_PART });
+        const crafter = a.crafterChats?.of(s.name) ?? null;
+        return sendJson(r.res, 200, { ...s, places: places().everywhere()[s.name.toLowerCase()] || [], lineTokens: lineTokens(s), books, readsPdf: !!libraryOf?.readsPdf(), pagesPerPart: PAGES_PER_PART, crafter });
       }),
     ],
     // Removed from your skills and taken off every place that names it.

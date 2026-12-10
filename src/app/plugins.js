@@ -88,6 +88,17 @@ const LOOK_FILES = 20_000;
 const LOOK_JSON = 40;
 /** A server on demand's weight in every request: its line among the MCP servers, its name and how many tools it has. */
 const WEIGHT_PER_SERVER = 10;
+
+/**
+ * What a plugin weighs in every request where it is on, in tokens: its line among the prompt's plugins, where it brings
+ * skills or commands — what they hold loads on demand —, and each server's line among the MCP servers. One count for a
+ * plugin looked at before it is installed and one installed (the bug hunt of 12-10: the installed sheet said 0).
+ * @param {string} name @param {string} description @param {{ skills: readonly string[], commands: readonly string[], servers: readonly { name: string }[] }} parts
+ */
+export function weightOf(name, description, parts) {
+  const line = parts.skills.length || parts.commands.length ? pluginLine(name, description, { skills: parts.skills.length, commands: parts.commands.length, servers: parts.servers.map((s) => serverName(name, s.name)) }) : "";
+  return (line ? estimateTokens(line) : 0) + parts.servers.length * WEIGHT_PER_SERVER;
+}
 /** The files a tree's key reads whole: those under this many bytes; bigger ones by their size alone. */
 const HASH_WHOLE_BYTES = 1024 * 1024;
 
@@ -608,6 +619,7 @@ export function createPlugins({ dataDir, sources, git = runGit, now = Date.now, 
         notHere: parts.notHere,
       },
       pending: p.pending ? { version: p.pending.version, sha: p.pending.sha.slice(0, 12), words: p.pending.words, at: p.pending.at } : null,
+      weight: weightOf(p.name, p.description, parts),
     };
   }
 
@@ -733,8 +745,6 @@ export function createPlugins({ dataDir, sources, git = runGit, now = Date.now, 
         const got = readPlugin(tmp, market.id.startsWith("codex/") ? "codex" : "claude", entry);
         const p = got.parts;
         const description = got.manifest.description || entry.description;
-        // Its line among the prompt's plugins, where it brings skills or commands — what they hold loads on demand.
-        const line = p.skills.length || p.commands.length ? pluginLine(entry.name, description, { skills: p.skills.length, commands: p.commands.length, servers: p.servers.map((s) => serverName(entry.name, s.name)) }) : "";
         return {
           id,
           name: entry.name,
@@ -757,8 +767,7 @@ export function createPlugins({ dataDir, sources, git = runGit, now = Date.now, 
             asks: p.asks,
             notHere: p.notHere,
           },
-          // Its line among the plugins, and each server's line among the MCP servers.
-          weight: (line ? estimateTokens(line) : 0) + p.servers.length * WEIGHT_PER_SERVER,
+          weight: weightOf(entry.name, description, p),
         };
       } finally {
         removeTree(tmp);
