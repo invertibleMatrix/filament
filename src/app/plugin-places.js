@@ -26,6 +26,11 @@ import { PLUGINS_ON, mergePluginsOn, pluginOnProblem } from "../services/session
  * Every place, each entry's state at each by its key, and how many chats' own lists turn each on and off.
  * @typedef {{ places: GridPlace[], states: Record<string, Record<string, GridState>>, chats: Record<string, { on: number, off: number }> }} Grid
  */
+/**
+ * Where one entry stands at every place (the Where popover's): the places, its state at each by place, and how many
+ * chats' own lists turn it on and off.
+ * @typedef {{ places: GridPlace[], at: Record<string, GridState>, chats: { on: number, off: number } }} Where
+ */
 
 /** @param {number} status @param {string} message */
 const refused = (status, message) => Object.assign(new Error(message), { status });
@@ -94,30 +99,16 @@ export function placeLayers({ sessions, memory, config, ownName = () => null }, 
   }
 
   /**
-   * Each list kept at your defaults and each project whose own layer holds one, with its place and label: what a
-   * page's "where it is on" reads.
-   * @returns {{ place: string, label: string, list: any[] }[]}
-   */
-  function kept() {
-    const out = [{ place: "all", label: "all chats", list: listIn(config.get()?.sessions?.defaults) }];
-    const a = memory?.archive;
-    for (const pr of a?.projects?.() || []) {
-      const list = listIn(a.projectSettings(pr.id));
-      if (list.length) out.push({ place: `project:${pr.id}`, label: ownName(pr.id) || pr.name || pr.cwd || pr.id, list });
-    }
-    return out;
-  }
-
-  /**
    * Every place a page lists, each layer read once (the Where popover, the owner's of 12-10): your defaults, each Space
    * of your own, each project, with where every entry stands at each and how many chats' own lists name it. A place's
    * lists are the ones its chats read, broadest first (`placesOf`), so what it says is what they get. `keyOf` names a
    * well-formed entry (null for one the merge skips), `merge` is the layers' own, `base` the lists beneath your
-   * defaults (Filament's own skills), `extra` what a merged entry adds to its state (a plugin's hooks).
-   * @param {{ keyOf: (e: any) => string | null, merge: (lists: any[][]) => any[], base?: any[][], extra?: (merged: any) => Record<string, unknown> }} o
+   * defaults (Filament's own skills), `extra` what a merged entry adds to its state (a plugin's hooks); `only` one key,
+   * whose state is given at every place whether or not a layer names it, and no other's.
+   * @param {{ keyOf: (e: any) => string | null, merge: (lists: (readonly any[])[]) => any[], base?: (readonly any[])[], extra?: (merged: any) => Record<string, unknown>, only?: string | null }} o
    * @returns {Grid}
    */
-  function grid({ keyOf, merge, base = [], extra = () => ({}) }) {
+  function grid({ keyOf, merge, base = [], extra = () => ({}), only = null }) {
     const a = memory?.archive;
     const heads = a?.projectLayers?.() || [];
     const listOf = new Map(heads.map((p) => [p.id, listIn(p.settings)]));
@@ -128,7 +119,7 @@ export function placeLayers({ sessions, memory, config, ownName = () => null }, 
       return [p.id, s && s !== p.id ? s : null];
     }));
     const archived = (/** @type {any} */ p) => (p.archived ? { archived: true } : {});
-    /** @type {{ place: GridPlace, chain: { place: string, list: any[] }[] }[]} */
+    /** @type {{ place: GridPlace, chain: { place: string, list: readonly any[] }[] }[]} */
     const rows = [];
     const all = [...base.map((list) => ({ place: "filament", list })), { place: "all", list: listIn(config.get()?.sessions?.defaults) }];
     rows.push({ place: { place: "all", label: "all chats", kind: "all" }, chain: all });
@@ -146,15 +137,15 @@ export function placeLayers({ sessions, memory, config, ownName = () => null }, 
     for (const c of a?.chainLayers?.({ has: head }) || [])
       for (const e of listIn(c.settings)) {
         const k = keyOf(e);
-        if (k) (chats[k] ||= { on: 0, off: 0 })[e.enabled === false ? "off" : "on"]++;
+        if (k && (only === null || k === only)) (chats[k] ||= { on: 0, off: 0 })[e.enabled === false ? "off" : "on"]++;
       }
-    const keys = new Set(Object.keys(chats));
-    for (const r of rows) for (const { list } of r.chain) for (const e of list) if (keyOf(e)) keys.add(/** @type {string} */ (keyOf(e)));
+    const keys = new Set(only === null ? Object.keys(chats) : [only]);
+    if (only === null) for (const r of rows) for (const { list } of r.chain) for (const e of list) if (keyOf(e)) keys.add(/** @type {string} */ (keyOf(e)));
     /** @type {Record<string, Record<string, GridState>>} */
     const states = {};
     for (const r of rows) {
       const merged = new Map(merge(r.chain.map((x) => x.list)).map((x) => [keyOf(x), x]));
-      const own = /** @type {{ place: string, list: any[] }} */ (r.chain.at(-1));
+      const own = /** @type {{ place: string, list: readonly any[] }} */ (r.chain.at(-1));
       for (const k of keys) {
         const here = own.list.find((e) => keyOf(e) === k);
         let from = null;
@@ -176,11 +167,11 @@ export function placeLayers({ sessions, memory, config, ownName = () => null }, 
     };
     drop(placeOf("all"), listIn(config.get()?.sessions?.defaults));
     const a = memory?.archive;
-    for (const pr of a?.projects?.() || []) drop({ place: `project:${pr.id}`, at: "project", projectId: pr.id, chainId: null, label: "" }, listIn(a.projectSettings(pr.id)));
+    for (const pr of a?.projectLayers?.() || []) drop({ place: `project:${pr.id}`, at: "project", projectId: pr.id, chainId: null, label: "" }, listIn(pr.settings));
     for (const c of a?.chainLayers?.({ has: knob.split(".")[0] }) || []) drop({ place: `chat:${c.id}`, at: "session", projectId: null, chainId: c.id, label: "" }, listIn(c.settings));
   }
 
-  return { placeOf, placesOf, layersOf, write, kept, grid, forget };
+  return { placeOf, placesOf, layersOf, write, grid, forget };
 }
 
 /**
@@ -189,6 +180,8 @@ export function placeLayers({ sessions, memory, config, ownName = () => null }, 
  */
 export function createPluginPlaces(deps) {
   const { placeOf, placesOf, layersOf, write, grid, forget } = placeLayers(deps, PLUGINS_ON, "Plugins");
+  /** The grid's word for plugins: each by its id, with its hooks as they run. */
+  const byId = { keyOf: (/** @type {any} */ e) => (pluginOnProblem(e) ? null : e.id), merge: mergePluginsOn, extra: (/** @type {any} */ m) => ({ hooks: !!m?.hooks }) };
 
   const api = {
     /**
@@ -258,20 +251,24 @@ export function createPluginPlaces(deps) {
     },
 
     /**
-     * Where every plugin stands at every place, each layer read once (`grid`): its `hooks` at each, as they run there.
-     * @returns {import("./plugin-places.js").Grid}
+     * Where a plugin stands at every place, each layer read once (`grid`), its `hooks` at each as they run there: the
+     * Where popover's.
+     * @param {string} id
+     * @returns {Where}
      */
-    where() {
-      return grid({ keyOf: (e) => (pluginOnProblem(e) ? null : e.id), merge: mergePluginsOn, extra: (m) => ({ hooks: !!m?.hooks }) });
+    where(id) {
+      const g = grid({ ...byId, only: id });
+      return { places: g.places, at: g.states[id], chats: g.chats[id] || { on: 0, off: 0 } };
     },
 
     /**
      * Where each plugin is turned on or off — your defaults, each Space and each project whose own layer says so —, by
-     * its id, with its hooks as they run there, and how many chats' own lists turn it on and off; from one `where`.
-     * @param {import("./plugin-places.js").Grid} [g]
+     * its id, with its hooks as they run there, and how many chats' own lists turn it on and off; each layer read once
+     * for every plugin.
      * @returns {{ on: Record<string, { place: string, label: string, on: boolean, hooks: boolean }[]>, chats: Record<string, { on: number, off: number }> }}
      */
-    everywhere(g = api.where()) {
+    everywhere() {
+      const g = grid(byId);
       /** @type {Record<string, { place: string, label: string, on: boolean, hooks: boolean }[]>} */
       const on = {};
       for (const [id, at] of Object.entries(g.states))

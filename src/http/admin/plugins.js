@@ -136,11 +136,12 @@ export function pluginRoutes(a) {
         return sendJson(r.res, 200, { ...inst().get(pluginId(r)), on: on[pluginId(r)] || [], chats: chats[pluginId(r)] || { on: 0, off: 0 } });
       }),
     ],
-    // Where every plugin stands at every place, for the Where popover: the places (your defaults, each Space and each
-    // project) and each plugin's state at each, its hooks as they run there, and its chats' own switches.
-    ["GET", "/plugins/where", guard((r) => {
+    // Where it stands at every place, for the Where popover: the places (your defaults, each Space and each project), its
+    // state at each with its hooks as they run there, and how many chats turn it on or off themselves.
+    ["GET", "/plugins/installed/:id/where", guard((r) => {
+      const id = inst().get(pluginId(r)).id;
       if (!places) throw refused(503, "plugins are not wired in this Filament");
-      return sendJson(r.res, 200, places.where());
+      return sendJson(r.res, 200, places.where(id));
     })],
     // What a plugin holds before it is installed, for the install sheet: fetched, read, let go (B5).
     [

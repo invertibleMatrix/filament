@@ -85,8 +85,9 @@ export function skillRoutes(a) {
    */
   const pluginSkills = (place) => {
     const list = (a.plugins?.list?.() || []).filter((/** @type {any} */ p) => p.parts.skills.length || p.parts.commands.length);
-    // Where each is on, every layer read once for all of them.
+    // Where each is on, at the place and everywhere, every layer read once for all of them.
     const where = list.length ? a.pluginPlaces?.everywhere().on || {} : {};
+    const onHere = new Set(list.length ? (a.pluginPlaces?.onAt(place) || []).map((/** @type {any} */ x) => x.id) : []);
     return list
       .map((/** @type {any} */ p) => ({
         id: p.id,
@@ -95,7 +96,7 @@ export function skillRoutes(a) {
         // Each by the name it is called by: its front matter's, as an agent is given it (the Hunter's of 10-28).
         skills: p.parts.skills.map((/** @type {string} */ s) => (p.root ? pluginSkillName(join(p.root, ...s.split("/"), "SKILL.md"), p.name) : `${p.name}:${s.split("/").at(-1)}`)),
         commands: p.parts.commands.map((/** @type {string} */ c) => `${p.name}:${String(c.split("/").at(-1)).replace(/\.md$/i, "")}`),
-        on: !!a.pluginPlaces?.at(p.id, place)?.on,
+        on: onHere.has(p.id),
         places: (where[p.id] || []).filter((/** @type {any} */ x) => x.on).map((/** @type {any} */ x) => x.label),
       }));
   };
@@ -112,8 +113,9 @@ export function skillRoutes(a) {
         const place = placeIn(r);
         const at = places().placeOf(place);
         const everywhere = places().everywhere();
+        const onAt = places().atPlace(place);
         // Each with its line's cost, which Always on adds up (Product's mock A of 11-07).
-        const list = skills().list().map((s) => ({ ...s, on: places().at(s.name, place), places: everywhere[s.name.toLowerCase()] || [], lineTokens: lineTokens(s) }));
+        const list = skills().list().map((s) => ({ ...s, on: onAt(s.name), places: everywhere[s.name.toLowerCase()] || [], lineTokens: lineTokens(s) }));
         const plugins = pluginSkills(place);
         // How many reach a chat there: yours on and the on plugins' skills and commands, against the most a chat lists.
         const count = list.filter((s) => s.on.on).length + plugins.filter((p) => p.on).reduce((n, p) => n + p.skills.length + p.commands.length, 0);
@@ -121,7 +123,9 @@ export function skillRoutes(a) {
       }),
     ],
     // The skills the coding agents keep on this computer, per agent; a project's own folders too where the place is one.
-    ["GET", "/skills/found", guard((r) => sendJson(r.res, 200, { agents: skills().found({ cwd: cwdOf(places().placeOf(placeIn(r)).projectId) }) }))],
+    // Beside `/skills/:name`, not under it: a skill may be named anything a word under it could be (the bug hunt of
+    // 12-10: one named `found` could not be opened).
+    ["GET", "/skills-found", guard((r) => sendJson(r.res, 200, { agents: skills().found({ cwd: cwdOf(places().placeOf(placeIn(r)).projectId) }) }))],
     // Add: `{ paths }` folders read where they stand, `{ git, ref? }` a repository cloned, `{ make, description? }` a
     // skill made here; with `place`, each added is turned on there — unless `on` is false, where the place only says
     // whose a folder is (a project's own .claude/skills is Claude Code's). One added but not turned on (the place's list is
@@ -189,15 +193,16 @@ export function skillRoutes(a) {
     ],
     // Where it stands at a place; turned on or off there — `all`, `project:<id>`, `chat:<id>` —, or back to what it
     // inherits (`on: null`).
-    ["GET", "/skills/:name/on", guard((r) => sendJson(r.res, 200, places().at(skills().get(nameOf(r)).name, placeIn(r))))],
+    ["GET", "/skills/:name/on", guard((r) => sendJson(r.res, 200, places().at(skills().named(nameOf(r)).name, placeIn(r))))],
+    // Where it stands at every place, for the Where popover: the places (your defaults, each Space and each project),
+    // its state at each, and how many chats turn it on or off themselves.
+    ["GET", "/skills/:name/where", guard((r) => sendJson(r.res, 200, places().where(skills().named(nameOf(r)).name)))],
     [
       "POST",
       "/skills/:name/on",
       guard(async (r) => {
-        const b = await objectBody(r, "{ place, on }");
-        const s = skills().list().find((x) => x.name.toLowerCase() === nameOf(r).toLowerCase());
-        if (!s) throw refused(404, `There is no skill named ${nameOf(r).slice(0, 64)} in your skills.`);
-        return sendJson(r.res, 200, { ok: true, ...places().turn(s.name, { place: b.place, on: b.on }) });
+        const b = await objectBody(r, "{ place, on }: on true, false, or null for what it inherits");
+        return sendJson(r.res, 200, { ok: true, ...places().turn(skills().named(nameOf(r)).name, { place: b.place, on: b.on }) });
       }),
     ],
     ["POST", "/skills/:name/update", guard(async (r) => sendJson(r.res, 200, { ok: true, ...(await skills().update(nameOf(r))) }))],

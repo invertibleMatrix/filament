@@ -317,7 +317,7 @@ export function renderSkills(body, cb = {}, io = {}) {
     if (data && !data.skills.length && !data.plugins.length && found == null) {
       found = [];
       try {
-        found = (await call(`/skills/found?place=${encodeURIComponent(scope)}`)).agents || [];
+        found = (await call(`/skills-found?place=${encodeURIComponent(scope)}`)).agents || [];
       } catch {}
     }
     paint();
@@ -507,7 +507,7 @@ export function renderSkills(body, cb = {}, io = {}) {
     /** @type {any[]} */
     let agents = [];
     try {
-      agents = (await call(`/skills/found?place=${encodeURIComponent(scope)}`)).agents || [];
+      agents = (await call(`/skills-found?place=${encodeURIComponent(scope)}`)).agents || [];
     } catch (e) {
       list.replaceChildren(m("p", { class: "mcps-failed" }, errText(e)));
     }

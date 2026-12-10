@@ -6,7 +6,7 @@
 // has it on, the place says so with `enabled: false`. Removed from Library › Skills, it is taken off your defaults,
 // every project and every chat. Beneath your defaults, Filament turns on its own (`SKILLS_ON_SHIPPED`): a place turns
 // one off as it turns off any skill, and where nothing does, it is on from Filament.
-import { SKILLS_ON, SKILLS_ON_SHIPPED, mergeSkillsOn } from "../services/session-settings.js";
+import { SKILLS_ON, SKILLS_ON_SHIPPED, mergeSkillsOn, skillOnProblem } from "../services/session-settings.js";
 import { placeLayers } from "./plugin-places.js";
 
 /** @param {number} status @param {string} message */
@@ -19,7 +19,9 @@ const names = (e, name) => typeof e?.name === "string" && e.name.toLowerCase() =
  *   as `placeLayers` takes them
  */
 export function createSkillPlaces(deps) {
-  const { placeOf, placesOf, layersOf, write, kept, forget } = placeLayers(deps, SKILLS_ON, "Skills");
+  const { placeOf, placesOf, layersOf, write, grid, forget } = placeLayers(deps, SKILLS_ON, "Skills");
+  /** The grid's word for skills: each by its name without case, Filament's own beneath your defaults. */
+  const byName = { keyOf: (/** @type {any} */ e) => (skillOnProblem(e) ? null : e.name.toLowerCase()), merge: mergeSkillsOn, base: [SKILLS_ON_SHIPPED] };
 
   const api = {
     /**
@@ -49,22 +51,35 @@ export function createSkillPlaces(deps) {
      * @param {string} name @param {unknown} place
      */
     at(name, place) {
+      return api.atPlace(place)(name);
+    },
+
+    /**
+     * Where each skill stands at a place, its layers read once for every skill asked of it (Library › Skills' list):
+     * → a reader that answers by a skill's name as `at` does.
+     * @param {unknown} place
+     */
+    atPlace(place) {
       const p = placeOf(place);
       const layers = placesOf(p);
-      const on = mergeSkillsOn([SKILLS_ON_SHIPPED, ...layers.map((l) => l.list)]).some((x) => names(x, name));
-      const here = (layers.at(-1)?.list || []).some((e) => names(e, name));
-      /** @type {string | null} */
-      let from = null;
-      if (on && !here)
-        for (let i = layers.length - 2; i >= 0; i--) {
-          const e = layers[i].list.find((x) => names(x, name));
-          if (e && e.enabled !== false) {
-            from = layers[i].place;
-            break;
+      const onNow = new Set(mergeSkillsOn([SKILLS_ON_SHIPPED, ...layers.map((l) => l.list)]).map((x) => x.name.toLowerCase()));
+      const own = layers.at(-1)?.list || [];
+      return (/** @type {string} */ name) => {
+        const on = onNow.has(name.toLowerCase());
+        const here = own.some((e) => names(e, name));
+        /** @type {string | null} */
+        let from = null;
+        if (on && !here)
+          for (let i = layers.length - 2; i >= 0; i--) {
+            const e = layers[i].list.find((x) => names(x, name));
+            if (e && e.enabled !== false) {
+              from = layers[i].place;
+              break;
+            }
           }
-        }
-      if (on && !here && !from && SKILLS_ON_SHIPPED.some((e) => names(e, name))) from = "filament";
-      return { place: p.place, label: p.label, on, here, from };
+        if (on && !here && !from && SKILLS_ON_SHIPPED.some((e) => names(e, name))) from = "filament";
+        return { place: p.place, label: p.label, on, here, from };
+      };
     },
 
     /** The skills on at a place, by name, as its chats get them. @param {unknown} place */
@@ -79,21 +94,34 @@ export function createSkillPlaces(deps) {
     },
 
     /**
-     * Where each skill is turned on or off — your defaults and each project whose own layer names it —, by its name
-     * without case, for a skill's page. A chat's own switch is the chat's to show. One Filament turns on is on for all
-     * chats where your defaults say nothing of it.
+     * Where a skill stands at every place, each layer read once (`grid`), Filament's own beneath your defaults
+     * (`from: "filament"`): the Where popover's.
+     * @param {string} name
+     * @returns {import("./plugin-places.js").Where}
+     */
+    where(name) {
+      const key = name.toLowerCase();
+      const g = grid({ ...byName, only: key });
+      return { places: g.places, at: g.states[key], chats: g.chats[key] || { on: 0, off: 0 } };
+    },
+
+    /**
+     * Where each skill is turned on or off — your defaults, each Space and each project whose own layer says so —, by
+     * its name without case, each layer read once for every skill. A chat's own switch is the chat's to show. One
+     * Filament turns on is on for all chats where your defaults say nothing of it.
      * @returns {Record<string, { place: string, label: string, on: boolean }[]>}
      */
     everywhere() {
+      const g = grid(byName);
       /** @type {Record<string, { place: string, label: string, on: boolean }[]>} */
       const out = {};
-      const places = kept();
-      for (const { place, label, list } of places)
-        for (const e of list) if (typeof e?.name === "string") (out[e.name.toLowerCase()] ||= []).push({ place, label, on: e.enabled !== false });
-      for (const { name } of SKILLS_ON_SHIPPED) {
-        const key = name.toLowerCase();
-        if (!(out[key] || []).some((x) => x.place === "all")) out[key] = [{ place: "all", label: places[0]?.label || "all chats", on: true }, ...(out[key] || [])];
-      }
+      for (const [key, at] of Object.entries(g.states))
+        for (const p of g.places) {
+          const s = at[p.place];
+          if (!s) continue;
+          if (s.set !== null) (out[key] ||= []).push({ place: p.place, label: p.label, on: s.set });
+          else if (p.kind === "all" && s.from === "filament" && s.on) (out[key] ||= []).push({ place: p.place, label: p.label, on: true });
+        }
       return out;
     },
 

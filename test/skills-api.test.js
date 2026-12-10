@@ -31,7 +31,9 @@ describe("where a skill is on (places)", () => {
       getProject: (/** @type {string} */ id) => (st.projects[id] ? { id, name: id, cwd: `/w/${id}` } : null),
       projectSettings: (/** @type {string} */ id) => st.projects[id],
       chainSettings: (/** @type {string} */ id) => st.chats[id],
-      projects: () => Object.keys(st.projects).map((id) => ({ id, name: id })),
+      // (changed with the bug hunt of 12-10: every place is read in one query, as the archive's projectLayers gives them)
+      projectLayers: () => Object.keys(st.projects).map((id) => ({ id, name: id, cwd: `/w/${id}`, archived: false, settings: st.projects[id] })),
+      chainLayers: () => Object.entries(st.chats).map(([id, settings]) => ({ id, settings })),
       spaceOf: (/** @type {string} */ id) => (id === "api" ? "p1" : null),
     };
     const places = createSkillPlaces({ sessions, memory: { archive }, config: { get: () => ({ sessions: { defaults: st.defaults } }) }, ownName: (id) => (id === "p1" ? "Work" : null) });
@@ -209,7 +211,8 @@ describe("Library › Skills through Filament", () => {
     assert.equal((await (await shim.api("/api/skills/game-rules")).json()).description, "Rules");
     const list = await (await shim.api("/api/skills?place=all")).json();
     assert.equal(list.skills.find((/** @type {any} */ s) => s.name === "game-rules").on.on, false, "made, on nowhere until turned on");
-    const found = await (await shim.api("/api/skills/found")).json();
+    // (changed with the bug hunt of 12-10: found answers beside /skills/:name, where a skill named found shadowed it)
+    const found = await (await shim.api("/api/skills-found")).json();
     assert.deepEqual(found.agents.map((/** @type {any} */ a) => a.agent), ["claude-code", "codex", "cursor"]);
     assert.equal((await (await shim.api("/api/skills", { method: "POST", body: {} })).json()).error, "say what to add: { paths }, { git, ref? } or { make, description? }");
     assert.equal((await shim.api("/api/skills/nope")).status, 404);

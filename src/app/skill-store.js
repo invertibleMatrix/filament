@@ -389,6 +389,15 @@ export function createSkillStore({ dataDir, shippedDir = null, git = runGit, now
       return everyView();
     },
 
+    /**
+     * One skill as the list gives it, by its name without case, its SKILL.md read for its head alone: what a switch
+     * settles a name with, where `get` reads the whole file and walks its folder.
+     * @param {string} name
+     */
+    named(name) {
+      return one(name);
+    },
+
     /** Whether a skill of that name is kept here. @param {string} name */
     has(name) {
       const want = String(name || "").toLowerCase();

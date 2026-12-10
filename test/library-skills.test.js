@@ -56,7 +56,8 @@ function pageWith(o = {}) {
     if (path.startsWith("/memory/projects")) return { projects: [{ id: "p1", name: "Unity Game" }] };
     if (path.startsWith("/spaces/own")) return { spaces: [] };
     if (path.startsWith("/skills?")) return listOf();
-    if (path.startsWith("/skills/found")) return { agents: [] };
+    // (changed with the bug hunt of 12-10: found answers at /skills-found, beside /skills/:name)
+    if (path.startsWith("/skills-found")) return { agents: [] };
     return { ok: true };
   };
   const body = fakeH("div");
@@ -199,7 +200,7 @@ describe("the list", () => {
   });
 
   test("empty: what the agents keep on this computer, and Add skills…", async () => {
-    const p = pageWith({ reply: (path) => (path.startsWith("/skills?") ? listOf({ skills: [] }) : path.startsWith("/skills/found") ? { agents: [{ agent: "codex", label: "Codex", folders: ["C:/h/.agents/skills"], skills: [{ name: "ui" }, { name: "unity-cli" }] }] } : undefined) });
+    const p = pageWith({ reply: (path) => (path.startsWith("/skills?") ? listOf({ skills: [] }) : path.startsWith("/skills-found") ? { agents: [{ agent: "codex", label: "Codex", folders: ["C:/h/.agents/skills"], skills: [{ name: "ui" }, { name: "unity-cli" }] }] } : undefined) });
     renderSkills(p.body, { onToast: p.onToast }, p.io);
     await flush();
     assert.match(textOf(p.body), /No skills yet\. Your agents keep 2 on this computer, each for itself — Codex 2\.\|Add skills…/);
@@ -212,7 +213,7 @@ describe("Add skills…", () => {
       { agent: "claude-code", label: "Claude Code", folders: ["C:/Users/a/.claude/skills"], where: ["~/.claude/skills"], skills: [{ name: "docs", description: "Editable docs", path: "C:/c/docs", added: false, clash: null }, { name: "pdf", description: "", path: "C:/c/pdf", added: true, clash: null }] },
       { agent: "codex", label: "Codex", folders: ["C:/Users/a/.codex/skills"], where: ["~/.agents/skills"], skills: [{ name: "ui", description: "Unity UI", path: "C:/x/ui", added: false, clash: null }, { name: "docs", description: "", path: "C:/x/docs", added: false, clash: "docs" }] },
     ] };
-    const p = pageWith({ reply: (path, method) => (path.startsWith("/skills/found") ? found : path === "/skills" && method === "POST" ? { ok: true, added: [{ name: "ui" }], skipped: [] } : undefined) });
+    const p = pageWith({ reply: (path, method) => (path.startsWith("/skills-found") ? found : path === "/skills" && method === "POST" ? { ok: true, added: [{ name: "ui" }], skipped: [] } : undefined) });
     renderSkills(p.body, { onToast: p.onToast, acts: p.acts }, p.io);
     await flush();
     button(p.acts, "Add skills…").dispatch("click");

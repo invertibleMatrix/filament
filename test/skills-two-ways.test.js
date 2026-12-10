@@ -42,7 +42,8 @@ function page(skills, o = {}) {
     if (path.startsWith("/memory/projects")) return { projects: [] };
     if (path.startsWith("/spaces/own")) return { spaces: [] };
     if (path.startsWith("/skills?")) return { place: { place: "all", label: "all chats" }, skills, plugins: [], count: skills.filter((s) => s.on.on).length, most: 64 };
-    if (path.startsWith("/skills/found")) return { agents: [{ agent: "codex", label: "Codex", folders: ["C:/x"], where: ["~/.agents/skills"], skills: [{ name: "pdf", description: "", path: "C:/x/pdf", added: false, clash: null }] }] };
+    // (changed with the bug hunt of 12-10: found answers at /skills-found, beside /skills/:name)
+    if (path.startsWith("/skills-found")) return { agents: [{ agent: "codex", label: "Codex", folders: ["C:/x"], where: ["~/.agents/skills"], skills: [{ name: "pdf", description: "", path: "C:/x/pdf", added: false, clash: null }] }] };
     if (path === "/skills" && method === "POST") return { ok: true, added: [{ name: "pdf" }], skipped: [] };
     return { ok: true };
   };

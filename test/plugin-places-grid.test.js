@@ -52,33 +52,39 @@ function world() {
   return { st, reads, places };
 }
 
-test("every place and where each plugin stands there: on, set here, inherited from, its hooks as they run; the chats' own switches; each layer read once", () => {
+test("where a plugin stands at every place: on, set here, inherited from, its hooks as they run; the chats' own switches; each layer read once", () => {
   const { reads, places } = world();
-  const g = places.where();
-  assert.deepEqual(g.places, [
+  const a = places.where("a@m");
+  assert.deepEqual(a.places, [
     { place: "all", label: "all chats", kind: "all" },
     { place: "project:p1", label: "Work", kind: "space", shows: 1 },
     { place: "project:api", label: "api", kind: "project", space: "project:p1" },
     { place: "project:lone", label: "lone", kind: "project" },
     { place: "project:old", label: "old", kind: "project", archived: true },
   ]);
-  assert.deepEqual(g.states["a@m"], {
+  assert.deepEqual(a.at, {
     all: { on: true, set: true, from: null, hooks: true },
     "project:p1": { on: true, set: null, from: "all", hooks: true },
     "project:api": { on: true, set: true, from: null, hooks: true },
     "project:lone": { on: false, set: false, from: null, hooks: false },
     "project:old": { on: true, set: null, from: "all", hooks: true },
   }, "api names it with no hooks of its own: they run there, from All chats");
-  assert.deepEqual(g.states["b@m"]["project:api"], { on: true, set: null, from: "project:p1", hooks: false }, "from the Space that shows it");
-  assert.deepEqual(g.states["b@m"]["project:lone"], { on: false, set: null, from: null, hooks: false });
-  assert.deepEqual(Object.values(g.states["c@m"]).map((s) => s.on), [false, false, false, false, false], "on in chats alone");
-  assert.deepEqual(g.chats, { "c@m": { on: 2, off: 0 }, "a@m": { on: 0, off: 1 } }, "dotted and nested alike; an entry the merge skips is not counted");
-  assert.deepEqual(reads, { projectLayers: 1, "chainLayers:plugins": 1 }, "one read of the projects and one of the chats, for every plugin");
+  assert.deepEqual(a.chats, { on: 0, off: 1 });
+  assert.deepEqual(reads, { projectLayers: 1, "chainLayers:plugins": 1 }, "one read of the projects and one of the chats");
+  const b = places.where("b@m");
+  assert.deepEqual(b.at["project:api"], { on: true, set: null, from: "project:p1", hooks: false }, "from the Space that shows it");
+  assert.deepEqual(b.at["project:lone"], { on: false, set: null, from: null, hooks: false });
+  const c = places.where("c@m");
+  assert.deepEqual(Object.values(c.at).map((s) => s.on), [false, false, false, false, false], "on in chats alone");
+  assert.deepEqual(c.chats, { on: 2, off: 0 }, "dotted and nested alike");
+  assert.deepEqual(places.where("z@m").at.all, { on: false, set: null, from: null, hooks: false }, "named nowhere: off at every place, said");
+  assert.deepEqual(places.where("nope").chats, { on: 0, off: 0 }, "an entry the merge skips is not counted");
 });
 
-test("where each is on, for the Plugins page: the places that say so, hooks as they run, and the chats", () => {
-  const { places } = world();
+test("where each is on, for the Plugins page: the places that say so, hooks as they run, and the chats; each layer read once for all", () => {
+  const { reads, places } = world();
   const { on, chats } = places.everywhere();
+  assert.deepEqual(reads, { projectLayers: 1, "chainLayers:plugins": 1 });
   assert.deepEqual(on["a@m"], [
     { place: "all", label: "all chats", on: true, hooks: true },
     { place: "project:api", label: "api", on: true, hooks: true },
