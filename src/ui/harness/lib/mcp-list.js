@@ -452,9 +452,10 @@ const btn = (/** @type {typeof h} */ m, /** @type {string} */ label, /** @type {
  * One place's list.
  * @param {{ scope: string, at?: string, onToast?: (msg: string, kind?: string) => void, title?: string | null, now?: () => number, imports?: boolean,
  *   more?: (row: any) => { text: string, bad?: boolean, title?: string }[], onRows?: (rows: any[]) => void, openPlugin?: (id: string) => void,
- *   finish?: { plugin: string, title: string }, foot?: string | null, none?: string, add?: string, pluginsPage?: boolean }} o
+ *   finish?: { plugin: string, title: string }, foot?: string | null, none?: string, add?: string, pluginsPage?: boolean, addAbove?: boolean }} o
  *   `scope`: `all`, `project:<id>` or `chat:<id>`; `title`: a heading over the rows (a chat's own settings have one);
- *   `imports`: Import from other apps beside Add (Library › Plugins & Connectors, HS-6); `pluginsPage`: the list is that
+ *   `imports`: Import from other apps beside Add (Library › Plugins & Connectors, HS-6); `addAbove`: the page draws Add
+ *   and Import above the list (Plugins & Connectors' title row, Product's redesign of 12-10), the list neither; `pluginsPage`: the list is that
  *   page's, so a plugin's server names no page to switch its plugin on (`rowLines`); `more`: lines of the caller's under a
  *   row's own (the Space's Connections sheet says what uses it, HarnessV4_Space_Plan S4b); `onRows`: the rows, each time
  *   they are drawn (the sheet says what its dashboards call that no row is); `openPlugin`: a plugin's sheet in Library ›
@@ -469,7 +470,9 @@ const btn = (/** @type {typeof h} */ m, /** @type {string} */ label, /** @type {
  *   connector's sheet (lib/connector-pick.js); `drawIn`: how a draw goes into the list — in place (dom.js
  *   `morphChildren`, the page's), or a fake DOM's own; `here`: this page's address (its `location`), which a sign-in
  *   page's return is told from (`comesBackHere`)
- * @returns {{ el: HTMLElement, refresh: () => Promise<void>, data: () => any }}
+ * @returns {{ el: HTMLElement, refresh: () => Promise<void>, data: () => any, add: () => void, importApps: () => void, addWords: () => string }}
+ *   `add`, `importApps`: Add connector's sheet and Import from other apps, for this place, from a button of the page's;
+ *   `addWords`: what Add says for this place
  */
 export function createMcpList(o, io = {}) {
   const m = io.h || h;
@@ -1055,17 +1058,23 @@ export function createMcpList(o, io = {}) {
     const rows = data.servers || [];
     o.onRows?.(rows);
     for (const fn of watchers) fn(rows);
-    const addWords = o.add || (at() === "global" ? "Add connector" : `Add for ${label()} only`);
+    const resetBtn = at() !== "global" && data.held ? btn(m, `Back to what ${label()} inherits`, "ghost", () => reset(), { key: "reset" }) : null;
     drawIn(el, [
       ...(o.title ? [m("h4", { class: "mcps-h", "data-key": "title" }, o.title)] : []),
       ...(data.unread || []).map((/** @type {any} */ u) => m("p", { class: "mcps-unread", "data-key": `unread:${u.at}` }, `The list for ${layerWords(u.at, { spaceName: data.space?.name })} is not read, so chats run without it: ${u.errors.join("; ")}`)),
       rows.length ? m("div", { class: "mcps-rows", "data-key": "rows" }, ...rows.map(rowEl)) : m("p", { class: "mcps-empty", "data-key": "empty" }, o.none || (at() === "global" ? EMPTY_WORDS : `No connectors reach ${label()}.`)),
-      m("div", { class: "mcps-acts", "data-key": "acts" },
-        btn(m, addWords, "outline", () => addConnector(), { html: ICONS.plus, key: "add" }),
-        o.imports ? btn(m, "Import from other apps…", "ghost", () => void openImport(), { key: "import" }) : null,
-        at() !== "global" && data.held ? btn(m, `Back to what ${label()} inherits`, "ghost", () => reset(), { key: "reset" }) : null),
+      ...(o.addAbove
+        ? (resetBtn ? [m("div", { class: "mcps-acts", "data-key": "acts" }, resetBtn)] : [])
+        : [m("div", { class: "mcps-acts", "data-key": "acts" },
+            btn(m, addWords(), "outline", () => addConnector(), { html: ICONS.plus, key: "add" }),
+            o.imports ? btn(m, "Import from other apps…", "ghost", () => void openImport(), { key: "import" }) : null,
+            resetBtn)]),
       ...(o.foot === null ? [] : [m("p", { class: "mcps-foot", "data-key": "foot" }, o.foot || FOOT_WORDS)]),
     ]);
+  }
+  /** What Add says for this place: Add connector for your own, else for the place alone. */
+  function addWords() {
+    return o.add || (at() === "global" ? "Add connector" : `Add for ${label()} only`);
   }
 
   /**
@@ -1462,5 +1471,5 @@ export function createMcpList(o, io = {}) {
     if (o.finish) addConnector({ plugin: o.finish.plugin, pluginTitle: o.finish.title, pluginPlace: o.scope });
     return askOnce();
   });
-  return { el, refresh, data: () => data };
+  return { el, refresh, data: () => data, add: () => addConnector(), importApps: () => void openImport(), addWords };
 }

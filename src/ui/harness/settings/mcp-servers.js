@@ -14,12 +14,14 @@ import { appliesTo } from "../lib/applies-to.js";
 /**
  * @param {HTMLElement} body
  * @param {{ onToast?: (msg: string, kind?: string) => void, start?: string | null, finish?: { plugin: string, title: string } | null,
- *   openPlugin?: (id: string) => void, onRows?: (rows: any[]) => void }} [cb]
+ *   openPlugin?: (id: string) => void, onRows?: (rows: any[]) => void, addAbove?: boolean, onList?: () => void }} [cb]
  *   `start`: "project:<id>" opens the page on that project (a Space's Connectors and Project settings), else on All
  *   chats; `finish`: a plugin just installed or turned on there, whose setup — a sign-in, a test — opens over its list;
- *   `openPlugin`, `onRows`: the list's (lib/mcp-list.js) — a plugin's sheet from its server's row, the rows as drawn
+ *   `openPlugin`, `onRows`, `addAbove`: the list's (lib/mcp-list.js) — a plugin's sheet from its server's row, the rows
+ *   as drawn, Add and Import left to the page; `onList`: another place's list is drawn (the page's Add says its place)
  * @param {{ h?: typeof h, api?: (path: string, o?: any) => Promise<any>, menu?: any, list?: Parameters<typeof createMcpList>[1] }} [io]
- * @returns {{ refresh: () => void }}  the list of the place picked, read again (a plugin turned on or off beside it)
+ * @returns {{ refresh: () => void, list: () => ReturnType<typeof createMcpList> | null }}  `refresh`: the list of the
+ *   place picked, read again (a plugin turned on or off beside it); `list`: that list, its Add and Import
  */
 export function renderMcpServers(body, cb = {}, io = {}) {
   const m = io.h || h;
@@ -37,11 +39,12 @@ export function renderMcpServers(body, cb = {}, io = {}) {
       control.say(onAll ? "Your connectors: every chat has them, unless its project or the chat itself switches one off." : place?.space ? `Chats in this Space${shows} get yours and these.` : "Chats in this project get yours and these.");
       const mine = finish && scope === (cb.start || "all") ? finish : null;
       if (mine) finish = null;
-      list = createMcpList({ scope, at: onAll ? "global" : "project", onToast: cb.onToast, imports: true, pluginsPage: true, ...(mine ? { finish: mine } : {}), ...(cb.openPlugin ? { openPlugin: cb.openPlugin } : {}), ...(cb.onRows ? { onRows: cb.onRows } : {}) }, io.list);
+      list = createMcpList({ scope, at: onAll ? "global" : "project", onToast: cb.onToast, imports: true, pluginsPage: true, ...(cb.addAbove ? { addAbove: true } : {}), ...(mine ? { finish: mine } : {}), ...(cb.openPlugin ? { openPlugin: cb.openPlugin } : {}), ...(cb.onRows ? { onRows: cb.onRows } : {}) }, io.list);
       host.replaceChildren(list.el);
+      cb.onList?.();
     },
   }, io);
   body.replaceChildren(control.el, host);
   control.start(/^project:/.test(String(cb.start || "")) ? String(cb.start).slice("project:".length) : null);
-  return { refresh: () => void list?.refresh() };
+  return { refresh: () => void list?.refresh(), list: () => list };
 }

@@ -30,6 +30,14 @@
 }
 .lib-quiet { font-size: var(--text-ui-sm); color: var(--aq-label-3); }
 .lib-gap { flex: 1; }
+/* A page's tabs (Product's Library redesign of 12-10): Plugins & Connectors' three, a made skill's Contents and Books;
+   the one shown underlined in the accent, a count beside its name once it is read. */
+.lib-tabs { display: flex; align-items: flex-end; gap: 20px; margin: 6px 0 16px; border-bottom: 1px solid var(--aq-hairline); }
+.lib-tab { display: inline-flex; align-items: center; gap: 6px; margin-bottom: -1px; padding: 8px 2px; border: 0; border-bottom: 2px solid transparent; background: none; font-size: var(--text-ui-sm); font-weight: 600; color: var(--aq-label-2); cursor: pointer; }
+.lib-tab:hover { color: var(--aq-label); }
+.lib-tab.on { border-bottom-color: var(--aq-accent); color: var(--aq-label); }
+.lib-tab-n { padding: 0 6px; border-radius: 999px; background: var(--aq-control); font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--aq-label-2); }
+.lib-tab-n[hidden] { display: none; }
 
 /* ---- Agents: one column, no wider than reads well ---------------------------------------------------------------- */
 .library[data-page="agents"] :is(.lib-title-row, .lib-line, .lib-body) { max-width: 1440px; }
@@ -249,6 +257,7 @@
    opening its sheet; what is found on this computer as chips, each with Add…; then where more come from, searched a
    page at a time, as cards two to a row where the page is wide — each one's words two lines at most, where it comes
    from one muted line, Add… in the middle of its height. */
+.plg-pane[hidden] { display: none; }
 .plg-sec { margin-top: 22px; }
 .plg-sec:first-child { margin-top: 4px; }
 .plg-h { margin: 0 0 8px; font-size: var(--text-ui-base); font-weight: 700; color: var(--aq-label); }
@@ -460,11 +469,7 @@
 .lib-place.is-fold:hover { background: none; }
 .lib-where-more { flex: none; padding: 2px 4px; border: 0; border-radius: 6px; background: none; font-size: var(--text-ui-xs); color: var(--aq-accent); cursor: pointer; }
 .lib-where-more:hover { text-decoration: underline; }
-.skl-tabs { display: flex; gap: 20px; margin: 22px 0 12px; border-bottom: 1px solid var(--aq-hairline); }
-.skl-tab { display: inline-flex; align-items: center; gap: 6px; margin-bottom: -1px; padding: 8px 2px; border: 0; border-bottom: 2px solid transparent; background: none; font-size: var(--text-ui-sm); color: var(--aq-label-2); cursor: pointer; }
-.skl-tab:hover { color: var(--aq-label); }
-.skl-tab.on { border-bottom-color: var(--aq-accent); font-weight: 600; color: var(--aq-label); }
-.skl-tab-n { padding: 0 6px; border-radius: 999px; background: var(--aq-control); font-size: 11px; font-weight: 500; color: var(--aq-label-2); }
+.skl-where-card + .lib-tabs { margin-top: 22px; }
 .skl-where-card + .skl-panes { margin-top: 22px; }
 .skl-ro { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--aq-label-3); }
 .skl-ro-ic { display: inline-flex; }

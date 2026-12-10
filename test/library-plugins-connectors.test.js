@@ -29,89 +29,184 @@ const answer = (url) => {
 };
 
 /**
- * The Library drawn at an address, on the stub document, Filament's reads answered: what it read, and what it
- * scrolled into sight.
+ * The Library drawn at an address, on the stub document, Filament's reads answered and the page's own moves in the
+ * address heard; `again` draws another address on the same frame, as the app does when the address changes; `close`
+ * puts the globals back.
  * @param {string} hash @param {(page: any) => void} [before]  what happens before it is drawn (a door holds its place)
  */
 async function libraryAt(hash, before) {
   const doc = stubDocument();
   const g = /** @type {any} */ (globalThis);
-  const had = { fetch: g.fetch, location: g.location };
+  // What a plugin's sheet (lib/ui.js `sheet`) reaches for on the stub document.
+  const STUBS = {
+    requestAnimationFrame: (/** @type {(t: number) => void} */ f) => setTimeout(() => f(0), 0),
+    cancelAnimationFrame: (/** @type {any} */ id) => clearTimeout(id),
+    HTMLElement: class {},
+    addEventListener: () => {},
+  };
+  const had = { fetch: g.fetch, location: g.location, history: g.history, ...Object.fromEntries(Object.keys(STUBS).map((k) => [k, g[k]])) };
+  Object.assign(g, STUBS);
   /** @type {string[]} */
   const read = [];
+  /** The page's own moves in the address: "push <hash>" or "replace <hash>". @type {string[]} */
+  const moved = [];
   g.fetch = async (/** @type {string} */ url) => { read.push(url); return { ok: true, status: 200, json: async () => answer(url) }; };
   g.location = { hash, protocol: "http:", hostname: "127.0.0.1", port: "1" };
+  g.history = {
+    pushState: (/** @type {any} */ _s, /** @type {string} */ _t, /** @type {string} */ to) => { moved.push(`push ${to}`); g.location.hash = to; },
+    replaceState: (/** @type {any} */ _s, /** @type {string} */ _t, /** @type {string} */ to) => { moved.push(`replace ${to}`); g.location.hash = to; },
+  };
   const proto = Object.getPrototypeOf(document.createElement("div"));
   const wasScroll = proto.scrollIntoView;
   /** @type {string[]} */
   const scrolled = [];
   proto.scrollIntoView = function () { scrolled.push(this.className); };
-  try {
-    const page = await import("../src/ui/harness/library/page.js");
-    const search = await import("../src/ui/harness/settings/search.js");
-    before?.(search);
-    const host = /** @type {any} */ (document.createElement("div"));
-    document.body.append(host);
-    page.renderLibrary(host, /** @type {any} */ (parseRoute(hash)), { onClose() {}, onToast() {} });
-    await flush();
-    return { host, read, scrolled };
-  } finally {
+  const close = () => {
     proto.scrollIntoView = wasScroll;
     for (const [k, v] of Object.entries(had)) {
       if (v === undefined) delete g[k];
       else g[k] = v;
     }
     doc.restore();
+  };
+  try {
+    const page = await import("../src/ui/harness/library/page.js");
+    const search = await import("../src/ui/harness/settings/search.js");
+    before?.(search);
+    const host = /** @type {any} */ (document.createElement("div"));
+    document.body.append(host);
+    /** @param {string} at */
+    const draw = (at) => page.renderLibrary(host, /** @type {any} */ (parseRoute(at)), { onClose() {}, onToast() {} });
+    draw(hash);
+    await flush();
+    const lib = () => allOf(host, "library")[0];
+    return {
+      host, read, scrolled, moved, close, lib,
+      /** @param {string} at */
+      again: async (at) => { g.location.hash = at; draw(at); await flush(); },
+      /** The tabs' words, the one shown marked. */
+      tabs: () => allOf(lib(), "lib-tab").map((b) => `${b.getAttribute("aria-selected") === "true" ? "*" : ""}${b.textContent}`),
+      /** The panes shown. */
+      shown: () => allOf(lib(), "plg-pane").filter((p) => !p.hasAttribute("hidden")).map((p) => p.getAttribute("data-pane")),
+      /** The title row's buttons. */
+      acts: () => allOf(allOf(lib(), "lib-title-acts")[0], "zc-btn").map((b) => b.textContent),
+      /** @param {string} words */
+      press: async (words) => {
+        const b = allOf(lib(), "lib-tab").find((x) => x.textContent.startsWith(words)) || allOf(allOf(lib(), "lib-title-acts")[0], "zc-btn").find((x) => x.textContent === words);
+        assert.ok(b, `"${words}" on the page`);
+        b.dispatch("click");
+        await flush();
+      },
+    };
+  } catch (e) {
+    close();
+    throw e;
   }
 }
 
 describe("the address", () => {
-  test("Plugins & Connectors is the page `plugins`; Connectors is no page of its own, and its address names that page's connectors part", () => {
+  // (changed with the owner's of 12-10: Library redesign — the page's tabs, Plugins and Get plugins, have addresses of
+  // their own beside Connectors')
+  test("Plugins & Connectors is the page `plugins`; each of its tabs has an address of its own, Connectors' as before", () => {
     assert.deepEqual(LIBRARY_PAGES, ["agents", "skills", "memory", "plugins", "accounts"]);
     assert.deepEqual(parseRoute("#/library/connectors"), { kind: "library", page: "plugins", scope: "", part: "connectors" });
+    assert.deepEqual(parseRoute("#/library/installed-plugins"), { kind: "library", page: "plugins", scope: "", part: "installed-plugins" });
+    assert.deepEqual(parseRoute("#/library/get-plugins"), { kind: "library", page: "plugins", scope: "", part: "get-plugins" });
     assert.deepEqual(parseRoute("#/library/plugins"), { kind: "library", page: "plugins", scope: "" });
     assert.deepEqual(parseRoute("#/library/plugins/linear%40m"), { kind: "library", page: "plugins", scope: "linear@m" }, "a plugin's sheet still opens from its address");
-    // Every door that asks for Connectors by name keeps its address, which reads back to the same part.
-    assert.equal(routeFor("library", { page: "connectors" }), "#/library/connectors");
-    assert.equal(routeFor(parseRoute("#/library/connectors")), "#/library/connectors");
+    // Every door that asks for a tab by name keeps its address, which reads back to the same tab.
+    for (const part of ["connectors", "installed-plugins", "get-plugins"]) {
+      assert.equal(routeFor("library", { page: part }), `#/library/${part}`);
+      assert.equal(routeFor(parseRoute(`#/library/${part}`)), `#/library/${part}`);
+    }
     assert.equal(routeFor("library", { page: "plugins", scope: "linear@m" }), "#/library/plugins/linear%40m");
     // Settings › MCP servers' old address and its search results lead there too (app.js, settings/page.js).
     assert.deepEqual(parseRoute(routeFor("library", { page: /** @type {any} */ (libraryOf("mcp-servers")).page })), { kind: "library", page: "plugins", scope: "", part: "connectors" });
   });
+
+  test("the tab each address opens: its own; a plugin's, Plugins under its sheet; the page's own and the left bar's, Connectors", async () => {
+    const { tabOf, PLUGIN_TABS } = await import("../src/ui/harness/library/plugins.js");
+    assert.deepEqual(PLUGIN_TABS.map((t) => t.label), ["Connectors", "Plugins", "Get plugins"]);
+    assert.deepEqual(
+      ["#/library/connectors", "#/library/installed-plugins", "#/library/get-plugins", "#/library/plugins/linear%40m", "#/library/plugins"].map((x) => tabOf(/** @type {any} */ (parseRoute(x)))),
+      ["connectors", "plugins", "store", "plugins", "connectors"]);
+  });
 });
 
 describe("the page", () => {
-  test("opened from `#/library/connectors`: Plugins & Connectors, its connectors part first and brought into sight, on All chats", async () => {
-    const { host, read, scrolled } = await libraryAt("#/library/connectors");
-    const lib = allOf(host, "library")[0];
-    assert.equal(lib.getAttribute("data-page"), "plugins");
-    assert.equal(allOf(lib, "lib-crumb-at")[0].textContent, "Plugins & Connectors");
-    assert.equal(allOf(lib, "lib-title")[0].textContent, "Plugins & Connectors");
-    const parts = allOf(lib, "plg-sec");
-    assert.deepEqual(parts.map((p) => allOf(p, "plg-h")[0]?.textContent), ["Connectors", "Installed plugins", "Add from this computer", "Find more plugins"]);
-    assert.equal(parts[0].classList.contains("plg-connectors"), true);
-    // Library › Connectors' own control and list, with Import from other apps beside Add.
-    assert.equal(allOf(parts[0], "set-scope").length, 1);
-    assert.ok(parts[0].textContent.includes("Import from other apps…"), parts[0].textContent);
-    assert.ok(read.includes("/api/mcp-servers?scope=all"), read.join("\n"));
-    assert.deepEqual(scrolled, ["plg-sec plg-connectors"]);
+  // (changed with the owner's of 12-10: Library redesign — the page's four sections became three tabs, Add and Import
+  // by the title; nothing scrolls, the tab asked for is shown)
+  test("opened from `#/library/connectors`: Plugins & Connectors on its Connectors tab, on All chats, Import and Add by the title", async () => {
+    const v = await libraryAt("#/library/connectors");
+    try {
+      const lib = v.lib();
+      assert.equal(lib.getAttribute("data-page"), "plugins");
+      assert.equal(allOf(lib, "lib-crumb-at")[0].textContent, "Plugins & Connectors");
+      assert.equal(allOf(lib, "lib-title")[0].textContent, "Plugins & Connectors");
+      assert.deepEqual(v.tabs(), ["*Connectors0", "Plugins0", "Get plugins"], "each list's count once read: none yet here");
+      assert.deepEqual(v.shown(), ["connectors"]);
+      // Library › Connectors' own control and list; its Add and Import are the page's, by the title, not under the rows.
+      const pane = allOf(lib, "plg-connectors")[0];
+      assert.equal(allOf(pane, "set-scope").length, 1);
+      assert.deepEqual(v.acts(), ["Import from other apps…", "Add connector"]);
+      assert.ok(!pane.textContent.includes("Import from other apps…"), pane.textContent);
+      assert.ok(v.read.includes("/api/mcp-servers?scope=all"), v.read.join("\n"));
+      assert.ok(!v.read.includes("/api/plugins/sources"), "Get plugins reads what it lists once it is shown");
+      assert.deepEqual([v.scrolled, v.moved], [[], []]);
+    } finally { v.close(); }
   });
 
-  test("a Space's or a project's door — its place held, then Settings › MCP servers' address — lands at the connectors part on that place", async () => {
+  test("a Space's or a project's door — its place held, then Settings › MCP servers' address — lands on Connectors on that place, Add for it alone", async () => {
     const hash = routeFor("library", { page: /** @type {any} */ (libraryOf("mcp-servers")).page });
-    const { host, read, scrolled } = await libraryAt(hash, (search) => search.holdJump({ section: "mcp-servers", start: "project:w1" }));
-    const lib = allOf(host, "library")[0];
-    assert.equal(lib.getAttribute("data-page"), "plugins");
-    assert.ok(read.includes("/api/mcp-servers?scope=project%3Aw1"), read.join("\n"));
-    const picked = allOf(allOf(lib, "plg-connectors")[0], "set-seg-btn").filter((b) => b.classList.contains("on")).map((b) => b.textContent);
-    assert.deepEqual(picked, ["northwind ▾"]);
-    assert.deepEqual(scrolled, ["plg-sec plg-connectors"]);
+    const v = await libraryAt(hash, (search) => search.holdJump({ section: "mcp-servers", start: "project:w1" }));
+    try {
+      assert.equal(v.lib().getAttribute("data-page"), "plugins");
+      assert.ok(v.read.includes("/api/mcp-servers?scope=project%3Aw1"), v.read.join("\n"));
+      const picked = allOf(allOf(v.lib(), "plg-connectors")[0], "set-seg-btn").filter((b) => b.classList.contains("on")).map((b) => b.textContent);
+      assert.deepEqual(picked, ["northwind ▾"]);
+      assert.deepEqual(v.shown(), ["connectors"]);
+      assert.deepEqual(v.acts(), ["Import from other apps…", "Add for northwind only"]);
+    } finally { v.close(); }
   });
 
-  test("opened from its own address it starts at its top: nothing is scrolled", async () => {
-    const { host, scrolled } = await libraryAt("#/library/plugins");
-    assert.equal(allOf(host, "library")[0].getAttribute("data-page"), "plugins");
-    assert.deepEqual(scrolled, []);
+  test("its own address and the left bar's open Connectors; a tab pressed shows at once, its address pushed; Get plugins reads its sources then, once", async () => {
+    const v = await libraryAt("#/library/plugins");
+    try {
+      assert.deepEqual([v.tabs()[0], v.shown(), v.scrolled], ["*Connectors0", ["connectors"], []]);
+      await v.press("Plugins");
+      assert.deepEqual([v.shown(), v.acts(), v.moved], [["plugins"], ["Get plugins"], ["push #/library/installed-plugins"]]);
+      assert.ok(allOf(v.lib(), "plg-installed")[0].textContent.includes("No plugins yet."));
+      // Get plugins by the title is the tab's.
+      await v.press("Get plugins");
+      assert.deepEqual([v.shown(), v.acts(), v.moved.at(-1)], [["store"], [], "push #/library/get-plugins"]);
+      assert.equal(v.read.filter((u) => u === "/api/plugins/sources").length, 1);
+      await v.press("Connectors");
+      await v.press("Get plugins");
+      assert.equal(v.read.filter((u) => u === "/api/plugins/sources").length, 1, "read once");
+    } finally { v.close(); }
+  });
+
+  test("another tab's address — Back to the tab before, a connector's plugin — shows it in place on the page on screen: nothing drawn or read again", async () => {
+    const v = await libraryAt("#/library/get-plugins");
+    try {
+      const was = v.lib();
+      assert.deepEqual(v.shown(), ["store"]);
+      const reads = v.read.length;
+      await v.again("#/library/connectors");
+      assert.equal(v.lib(), was, "the same page");
+      assert.deepEqual([v.shown(), v.acts()], [["connectors"], ["Import from other apps…", "Add connector"]]);
+      assert.equal(v.read.length, reads, "nothing read again");
+      // A plugin's own address: Plugins, its sheet over it.
+      await v.again("#/library/plugins/linear%40m");
+      assert.equal(v.lib(), was);
+      assert.deepEqual(v.shown(), ["plugins"]);
+      assert.ok(v.read.includes("/api/plugins/installed/linear%40m"), v.read.join("\n"));
+      // Another Library page is drawn anew; Plugins & Connectors after it is too.
+      await v.again("#/library/skills");
+      await v.again("#/library/installed-plugins");
+      assert.notEqual(v.lib(), was);
+      assert.deepEqual(v.shown(), ["plugins"]);
+    } finally { v.close(); }
   });
 });
 

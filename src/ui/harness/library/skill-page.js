@@ -273,7 +273,7 @@ export function renderSkillPage(body, name, cb = {}, io = {}) {
     const src = sourceLine(s);
     const books = /** @type {any[]} */ (s.books || []);
     const tabBtn = (/** @type {"files" | "books"} */ id, /** @type {string} */ label, /** @type {number} */ n = 0) =>
-      m("button", { class: `skl-tab${tab === id ? " on" : ""}`, type: "button", role: "tab", "aria-selected": tab === id ? "true" : "false", onclick: () => { tab = id; paint(); } }, label, n ? m("span", { class: "skl-tab-n" }, String(n)) : null);
+      m("button", { class: `lib-tab${tab === id ? " on" : ""}`, type: "button", role: "tab", "aria-selected": tab === id ? "true" : "false", onclick: () => { tab = id; paint(); } }, label, n ? m("span", { class: "lib-tab-n" }, String(n)) : null);
     paintFiles();
     fill(body,
       m("div", { class: "skl-pmeta" },
@@ -286,7 +286,7 @@ export function renderSkillPage(body, name, cb = {}, io = {}) {
         src.note ? m("span", { class: "skl-pmeta-note" }, src.note) : null),
       s.there ? null : m("p", { class: "mcps-failed" }, `Its folder is gone (${s.path}): no chat gets it until it is back.`),
       where?.el,
-      s.kind === "made" ? m("div", { class: "skl-tabs", role: "tablist", "aria-label": `${s.name}'s parts` }, tabBtn("files", "Contents"), tabBtn("books", "Books", books.length)) : null,
+      s.kind === "made" ? m("div", { class: "lib-tabs", role: "tablist", "aria-label": `${s.name}'s parts` }, tabBtn("files", "Contents"), tabBtn("books", "Books", books.length)) : null,
       s.kind === "made" && tab === "books" ? booksEl() : m("div", { class: "skl-panes" }, fileList, viewer));
   }
 

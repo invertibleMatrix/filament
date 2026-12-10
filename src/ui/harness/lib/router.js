@@ -8,8 +8,9 @@
 // (HarnessV4_Artifacts_Plan AF-D10), `#/artifacts/<name>` an artifact's full view (AF-D36), and `#/library/<page>` a
 // page of the Library — Agents, Skills, Memory (proposal_ux §4.15, phase 7), Plugins & Connectors —,
 // Memory's with the workspace it opens on (`#/library/memory/<scope>`), Plugins & Connectors' with the plugin whose
-// sheet it opens (`#/library/plugins/<id>`, a connector's row's Open) and `#/library/connectors` at its connectors part
-// (Connectors' own page until the owner's of 11-09), Skills' with the skill whose page it opens
+// sheet it opens over its Plugins tab (`#/library/plugins/<id>`, a connector's row's Open) and a tab of its own at
+// `#/library/connectors` (Connectors' own page until the owner's of 11-09), `#/library/installed-plugins` and
+// `#/library/get-plugins`, Skills' with the skill whose page it opens
 // (`#/library/skills/<name>`), `#/space/<project>` a project's Space (proposal_ux §4.14,
 // phase 8), and `#/your-space` Your Space (HarnessV4_Space_Plan S5b). The Settings pages the Library took over keep
 // their addresses: `libraryOf` says where each now is. Pure — no DOM. An unknown path is home, and a view the page does
@@ -25,11 +26,11 @@ const viewNamed = (v) => (v && Object.hasOwn(MOVED_VIEWS, v) ? MOVED_VIEWS[v] : 
 /** The Library's own pages, in the left bar's order (Artifacts, between Plugins & Connectors and Accounts & limits, keeps `#/artifacts`). */
 export const LIBRARY_PAGES = Object.freeze(["agents", "skills", "memory", "plugins", "accounts"]);
 /**
- * The Library's addresses that name a part of a page, by the page that holds it: Connectors, a page of its own until
- * the owner's of 11-09, is a part of Plugins & Connectors. Its address, and every door that opened it, lands on that
- * page at that part.
+ * The Library's addresses that name a part of a page, by the page that holds it: Plugins & Connectors' tabs (Product's
+ * Library redesign of 12-10) — Connectors, a page of its own until the owner's of 11-09, the plugins installed, and
+ * Get plugins. Each address, and every door that opened it, lands on that page at that tab.
  */
-const LIBRARY_PARTS = Object.freeze(/** @type {Record<string, string>} */ ({ connectors: "plugins" }));
+const LIBRARY_PARTS = Object.freeze(/** @type {Record<string, string>} */ ({ connectors: "plugins", "installed-plugins": "plugins", "get-plugins": "plugins" }));
 /** The Library's pages whose address names one thing in them: Memory's workspace, the plugin whose sheet opens, the skill whose page opens. */
 const SCOPED = Object.freeze(["memory", "plugins", "skills"]);
 
@@ -61,8 +62,8 @@ export function libraryOf(section) {
  *   | { kind: "artifact", id: string } | { kind: "library", page: string, scope: string, part?: string }
  *   | { kind: "space", id: string, tab?: string } | { kind: "your-space" }} Route
  *   `scope`: the workspace Library › Memory opens on ("" for the first one it holds), the plugin Library › Plugins &
- *   Connectors opens the sheet of; `part`: the part of its page the address named (`connectors`), which the page opens
- *   at; a space's `id`: its project's, its `tab`: the app, the dashboard, Routines ("@routines") or Watchers ("@watchers") it shows,
+ *   Connectors opens the sheet of; `part`: the part of its page the address named (`connectors`, `installed-plugins`,
+ *   `get-plugins`), which the page opens at; a space's `id`: its project's, its `tab`: the app, the dashboard, Routines ("@routines") or Watchers ("@watchers") it shows,
  *   as its row in the bar opens it (the owner's of 10-29) — none, its Board; home's `folder`: a new chat opened in it;
  *   its `openFolder`: a new chat whose folder is picked with Open folder (`#/new-folder`: another machine's Start menu
  *   shows this page so, for a new project here)
