@@ -5,12 +5,19 @@
 // does, desktop/main.js). Each holder asks in its own words, on its page, which stays until it is answered.
 
 /**
- * Unsaved work a page holds: `holds`, whether it does now; `ask`, its question, answered true once it may go.
- * @typedef {{ holds: () => boolean, ask: () => Promise<boolean> }} Held
+ * Unsaved work a page holds: `holds`, whether it does now; `ask`, its question, answered true once it may go; `page`,
+ * the page that holds it — once that has left the document its hold goes with it, let go or not.
+ * @typedef {{ holds: () => boolean, ask: () => Promise<boolean>, page?: { isConnected?: boolean } }} Held
  */
 
 /** @type {Set<Held>} */
 const held = new Set();
+
+/** The holders whose page still stands; one whose page has gone is let go (the review of 12-10: each Edit left one). */
+function standing() {
+  for (const h of [...held]) if (h.page?.isConnected === false) held.delete(h);
+  return [...held];
+}
 
 /** A page's unsaved work, held until the function it returns lets it go. @param {Held} h @returns {() => void} */
 export function holdLeave(h) {
@@ -20,12 +27,12 @@ export function holdLeave(h) {
 
 /** Whether a page holds unsaved work now. */
 export function leaveHeld() {
-  return [...held].some((h) => h.holds());
+  return standing().some((h) => h.holds());
 }
 
 /** Each holder that holds asked in turn: true once every one has let its work go, false at the first that keeps it. */
 export async function mayLeave() {
-  for (const h of [...held]) if (h.holds() && !(await h.ask())) return false;
+  for (const h of standing()) if (h.holds() && !(await h.ask())) return false;
   return true;
 }
 
@@ -43,20 +50,65 @@ export async function leaving(act) {
 }
 
 /**
- * A new route, as the window's hashchange says it: where a page holds unsaved work, the address is put back to the page
- * still shown, its holders are asked, and the route is taken again once they let go — a newer route asked meanwhile
- * answers the question before it, as the page's own does. → whether the route applies now.
+ * How a same-document navigation came, as the window's Navigation API says it as it begins (where the browser has it):
+ * `push` (a link, an address set), `replace`, or `traverse` (Back and Forward), with how many entries a traversal went,
+ * and where to. A hashchange says neither.
+ * @typedef {{ type: string, steps: number, url: string }} NavHow
+ */
+
+/** The last one begun. @type {NavHow | null} */
+let last = null;
+const nav = /** @type {any} */ (globalThis).navigation;
+if (nav && typeof nav.addEventListener === "function")
+  nav.addEventListener("navigate", (/** @type {any} */ e) => {
+    const steps = e.navigationType === "traverse" ? Number(e.destination?.index) - Number(nav.currentEntry?.index) : 0;
+    last = { type: String(e.navigationType || ""), steps: Number.isFinite(steps) ? steps : 0, url: String(e.destination?.url || "") };
+  });
+
+/** The page's own address, which the guard went back to: the hashchange that brings it is the guard's, heard once. @type {string | null} */
+let undoing = null;
+
+/**
+ * A new route, as the window's hashchange says it: where a page holds unsaved work, the route is undone the way it
+ * came — a new entry stepped back from, Back and Forward stepped again the other way, a replaced one put back — its
+ * holders are asked, and the route is taken again the same way once they let go; a newer route asked meanwhile answers
+ * the question before it, as the page's own does. The tab's history stays as it was, every entry where it stood (the
+ * review of 12-10: the page's address put over the entry Back went to rewrote it, and Discard then pushed a copy). A
+ * browser that does not say how puts the page's address back over the entry shown. → whether the route applies now.
  * @param {{ oldURL: string, newURL: string }} e
- * @param {{ replace?: (url: string) => void, go?: (hash: string) => void }} [io]  `replace`: the address put back without a
- *   route (history.replaceState); `go`: the route taken again (location.hash)
+ * @param {{ replace?: (url: string) => void, go?: (hash: string) => void, step?: (n: number) => void, swap?: (url: string) => void,
+ *   how?: () => NavHow | null }} [io]  `replace`: the address put back without a route (history.replaceState); `go`: a
+ *   route pushed (location.hash); `step`: entries traversed (history.go); `swap`: the entry shown replaced by a route
+ *   (location.replace); `how`: how the navigation came (the Navigation API's word, where it is this one's)
  */
 export function routeMayApply(e, io = {}) {
+  if (undoing !== null && e.newURL === undoing) {
+    undoing = null;
+    return false;
+  }
   if (!leaveHeld()) return true;
   const replace = io.replace || ((url) => history.replaceState(history.state, "", url));
   const go = io.go || ((hash) => { location.hash = hash; });
-  replace(e.oldURL);
+  const step = io.step || ((n) => history.go(n));
+  const swap = io.swap || ((url) => location.replace(url));
+  const how = io.how ? io.how() : last && last.url === e.newURL ? last : null;
+  const hash = new URL(e.newURL).hash || "#";
+  /** The route taken again once the holders let go. @type {() => void} */
+  let again;
+  if (how?.type === "traverse" && how.steps) {
+    undoing = e.oldURL;
+    step(-how.steps);
+    again = () => step(how.steps);
+  } else if (how?.type === "push") {
+    undoing = e.oldURL;
+    step(-1);
+    again = () => go(hash);
+  } else {
+    replace(e.oldURL);
+    again = how?.type === "replace" ? () => swap(e.newURL) : () => go(hash);
+  }
   void mayLeave().then((ok) => {
-    if (ok) go(new URL(e.newURL).hash || "#");
+    if (ok) again();
   });
   return false;
 }

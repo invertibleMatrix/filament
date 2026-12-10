@@ -488,6 +488,33 @@ describe("a skill's page", () => {
     assert.equal(leaveHeld(), false, "a page no longer shown holds nothing");
   });
 
+  // (fails before: yes — the review of 12-10: a read again that failed put its failure in the editor's place, what was
+  // written lost, and its hold left asking where no question could show)
+  test("a page read again that fails stands as it was, what is written with it, and says why", async () => {
+    const book = { id: "rules", title: "rules", name: "rules.md", kind: "md", pages: null, split: "headings", parts: [{ file: "references/rules/01.md", title: "x", pages: null, chars: 5 }], noText: [], at: 1 };
+    const page = { ...skill({ name: "game-rules", kind: "made", from: "made" }), text: "---\nname: game-rules\n---\nRules.", files: [{ path: "SKILL.md", dir: false, size: 30 }], places: [], lineTokens: 9, books: [book] };
+    let reads = 0;
+    const p = pageWith({ reply: (path, method) => (path === "/skills/game-rules" ? (reads++ ? Object.assign(new Error("Filament did not answer"), { status: 502 }) : page) : method === "DELETE" ? { ok: true } : undefined) });
+    renderSkillPage(p.body, "game-rules", { onToast: p.onToast, acts: p.acts }, p.io);
+    await flush();
+    button(p.body, "Edit").dispatch("click");
+    const written = "---\nname: game-rules\n---\nRules, and more.";
+    labelled(p.body, "game-rules's SKILL.md")[0].value = written;
+    tabOf(p.body, "Books").dispatch("click");
+    labelled(p.body, "Remove rules.md…")[0].dispatch("click");
+    await flush();
+    assert.equal(reads, 2, "read again, and it failed");
+    assert.deepEqual(p.toasts.at(-1), ["Filament did not answer", "err"]);
+    tabOf(p.body, "Contents").dispatch("click");
+    assert.equal(labelled(p.body, "game-rules's SKILL.md")[0]?.value, written, "the editor as it was");
+    assert.equal(leaveHeld(), true);
+    const answer = mayLeave();
+    await flush();
+    assert.match(textOf(p.body), /Discard your changes to SKILL\.md\?/, "its question shows");
+    button(p.body, "Discard").dispatch("click");
+    assert.equal(await answer, true);
+  });
+
   // (fails before: yes — Hunter's finds: a slow file read landed over the one picked after it; a SKILL.md past what the
   // page reads was edited from its start and saved as the whole)
   test("a file read late does not cover the one picked after it; a SKILL.md longer than the page reads is not edited here", async () => {

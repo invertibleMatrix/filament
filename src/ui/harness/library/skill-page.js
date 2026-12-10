@@ -232,6 +232,10 @@ export function renderSkillPage(body, name, cb = {}, io = {}) {
     try {
       s = await call(`/skills/${encodeURIComponent(name)}`);
     } catch (e) {
+      // Read again (after a save, an update, a crafter chat that did not open): the page stands as it was read, a SKILL.md
+      // being written with it, and says why (the review of 12-10: the failure's page took the editor's place, its words
+      // lost and its hold left asking where nothing showed the question).
+      if (s) return void toast(errText(e), "err");
       body.replaceChildren(m("p", { class: "mcps-failed" }, errText(e)), btn(m, "Back to Skills", "outline", () => go(routeFor("library", { page: "skills" }))));
       return;
     }
@@ -584,8 +588,8 @@ export function renderSkillPage(body, name, cb = {}, io = {}) {
     stopEditing();
     const was = area.value;
     // Leaving the page asks first while what is written differs, and the page is still shown: one the Library drew
-    // over holds nothing it could ask on.
-    const release = holdLeave({ holds: () => editing?.area === area && area.value !== was && /** @type {any} */ (body).isConnected !== false, ask: letGo });
+    // over holds nothing it could ask on, and its hold goes with it (`page`).
+    const release = holdLeave({ holds: () => editing?.area === area && area.value !== was && /** @type {any} */ (body).isConnected !== false, ask: letGo, page: body });
     editing = { area, was, ask, release };
     viewer.replaceChildren(
       m("div", { class: "skl-view-h" }, m("span", {}, "Editing SKILL.md · the block at the top holds its name and its line"), m("span", { class: "lib-gap" }),
