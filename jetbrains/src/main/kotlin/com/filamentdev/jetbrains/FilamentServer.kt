@@ -26,8 +26,13 @@ import java.util.concurrent.TimeUnit
 object FilamentServer {
     private val LOG = logger<FilamentServer>()
 
-    /** A server that answers: its address as listening.json gives it, and its version. */
-    data class Running(val url: String, val version: String)
+    /** Where listening.json says a server listens: its address and its process, where it names one. */
+    data class Listening(val url: String, val pid: Long?)
+
+    /** A server that answers: where listening.json says it listens, and its version. */
+    data class Running(val listening: Listening, val version: String) {
+        val url get() = listening.url
+    }
 
     /**
      * HTTP/1.1 alone: Java's client otherwise asks to upgrade a plain-http connection to HTTP/2, and Filament's server
@@ -126,13 +131,15 @@ object FilamentServer {
      * key: while the desktop app holds its key, the owner key presses nothing — any program running as the person reads
      * it — and a device the person paired with a code from the app does (src/http/guards.js `pressRefusal`), so the
      * plugin presses as its page does, for what the person said yes to in the IDE. NEEDS_PRESS where Filament answered
-     * that the press was missing: the page has no such pairing.
+     * that the press was missing though the page is signed in: its pairing is one made without the app. Without a
+     * sign-in, FAILED: the page is still to pair, and the write is tried again as it loads, signed in.
      */
     private fun write(running: Running, method: String, path: String, body: JsonObject?): Write {
-        val a = exchange(running, method, path, body, device = pageDevice(running)) ?: return Write.FAILED
+        val device = pageDevice(running)
+        val a = exchange(running, method, path, body, device = device) ?: return Write.FAILED
         if (a.status == 200) return Write.DONE
         val press = a.body?.get("press")?.takeIf { it.isJsonPrimitive }?.asBoolean == true
-        return if (a.status == 403 && press) Write.NEEDS_PRESS else Write.FAILED
+        return if (a.status == 403 && press && device != null) Write.NEEDS_PRESS else Write.FAILED
     }
 
     /** The page's sign-in cookie (src/http/guards.js `DEVICE_COOKIE`), at this computer's own name over plain http. */
@@ -229,7 +236,8 @@ object FilamentServer {
      * its process must be alive, and /health, which needs no key, must answer. Blocking: call it off the UI thread.
      */
     fun find(): Running? {
-        val (url, pid) = listening() ?: return null
+        val at = listening() ?: return null
+        val (url, pid) = at
         return try {
             if (pid != null && ProcessHandle.of(pid).map { it.isAlive }.orElse(false) != true) return null
             val health = http.send(
@@ -241,7 +249,7 @@ object FilamentServer {
                 return null
             }
             val version = JsonParser.parseString(health.body()).asJsonObject.get("version")?.asString ?: ""
-            Running(url, version)
+            Running(at, version)
         } catch (e: Exception) {
             LOG.info("Filament at $url does not answer: ${e.message}")
             null
@@ -252,13 +260,13 @@ object FilamentServer {
      * The address and process listening.json names for this data folder, read alone — no process looked at, no request
      * sent —, so it may be asked often (FilamentView's `follow`); null where it names none.
      */
-    fun listening(): Pair<String, Long?>? {
+    fun listening(): Listening? {
         val file = dataDir().resolve("listening.json")
         if (!Files.isRegularFile(file)) return null
         return try {
             val o = JsonParser.parseString(Files.readString(file)).asJsonObject
             val url = o.get("url")?.takeIf { it.isJsonPrimitive }?.asString?.trimEnd('/') ?: return null
-            url to o.get("pid")?.takeIf { it.isJsonPrimitive }?.asLong
+            Listening(url, o.get("pid")?.takeIf { it.isJsonPrimitive }?.asLong)
         } catch (e: Exception) {
             null
         }

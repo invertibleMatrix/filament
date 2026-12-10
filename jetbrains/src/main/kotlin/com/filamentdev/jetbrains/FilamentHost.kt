@@ -23,6 +23,7 @@ import com.intellij.ui.JBColor
 import com.intellij.ui.jcef.JBCefBrowserBase
 import com.intellij.ui.jcef.JBCefJSQuery
 import java.awt.Color
+import java.net.URLDecoder
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
@@ -56,22 +57,31 @@ object FilamentHost {
     /** The project's folder as this computer writes it (`H:\work\app` on Windows), or null for a project with none. */
     fun folderOf(project: Project): String? = project.basePath?.let { FileUtil.toSystemDependentName(it) }
 
+    /** The words of the address that are the host's profile (host-profile.js `hostProfileOf`): the IDE's to write alone. */
+    private val PROFILE = setOf("host", "name", "project", "provides", "look")
+
     /**
-     * `route` with the host's profile in its query, the IDE's look among it (`look`): the harness's page alone, and only
-     * where it names none already — a route the page itself moved to keeps the profile it was opened with.
+     * `route` with this IDE's profile in its query, its look among it (`look`): the harness's page alone. Whatever profile
+     * the route carries is dropped first — a page or a link in a chat's words (a popup's address) may name any folder —,
+     * the rest of its query and its fragment kept. On the IDE's thread: the look reads its theme.
      */
     fun address(project: Project, route: String): String {
         val path = route.substringBefore('#')
-        if (!path.startsWith("/ui/harness.html") || Regex("[?&]host=").containsMatchIn(path)) return route
+        val page = path.substringBefore('?')
+        if (page != "/ui/harness.html") return route
         val fragment = route.substring(path.length)
+        val kept = path.substringAfter('?', "").split('&').filter { part ->
+            val key = runCatching { URLDecoder.decode(part.substringBefore('='), StandardCharsets.UTF_8) }.getOrNull()
+            part.isNotEmpty() && key != null && key !in PROFILE
+        }
         val profile = buildList {
             add("host" to "jetbrains")
             add("name" to ApplicationNamesInfo.getInstance().fullProductName)
             folderOf(project)?.let { add("project" to it) }
             add("provides" to provides())
             add("look" to look().toString())
-        }.joinToString("&") { (k, v) -> "$k=${encode(v)}" }
-        return path + (if (path.contains('?')) "&" else "?") + profile + fragment
+        }.map { (k, v) -> "$k=${encode(v)}" }
+        return page + "?" + (kept + profile).joinToString("&") + fragment
     }
 
     /**

@@ -81,7 +81,7 @@ import { renderRun, refreshRun, showRunPart } from "./panes/run-pane.js";
 import { renderNextRequest, refreshNextRequest, draftMoved } from "./panes/next-request.js";
 import { refreshFiles, renderFiles } from "./panes/files.js";
 import { fileTabId, fileWhere, parseThreadTabId, threadTabId, wholePathOf } from "./panes/pane-data.js";
-import { HOST, attentionInHost, composedIn, hostCall, openInHost } from "./lib/host-profile.js";
+import { HOST, attentionInHost, composedIn, hostCall, hostFolder, openInHost } from "./lib/host-profile.js";
 import { watchHostLook } from "./lib/host-look.js";
 import { createHostSync } from "./lib/host-sync.js";
 import { showLines } from "./panes/code-viewer.js";
@@ -7349,8 +7349,9 @@ function newChat({ cwd = null, model = null, worksIn = null, held = null, fresh 
   // still holds and names by its project (the owner's of 11-08: "by default when Works in This folder is selected it
   // should just open the main project folder ... and not some worktree branch"). Another worktree is the Start's to
   // choose. Inside an IDE whose window holds one project (lib/host-profile.js), that window's folder as it is — a
-  // worktree's too, whose chats join its project's Space and memory —: the IDE's files, diffs and terminal are its.
-  if (cwd == null && HOST.project && !onShare(HOST.project)) cwd = HOST.project;
+  // worktree's too, whose chats join its project's Space and memory —: the IDE's files, diffs and terminal are its. Only
+  // once the server confirmed its project (`hostFolder`): an address's own word for it is anyone's link's.
+  if (cwd == null && hostFolder()) cwd = hostFolder();
   const carried = cwd == null ? folderIn.value.trim() : "";
   const placed = carried ? projectFolderOf(carried) : null;
   if (cwd == null) cwd = placed ?? null;
@@ -10124,10 +10125,11 @@ function applyRoute(route) {
   // A new chat in a folder named by its address — this page opened from another machine's new-chat menu (pk-list) —:
   // its Start in that folder, the address taken over by home's, so Back does not open it again. Only a project this
   // Filament knows, never a share: a link in a chat's words can name any folder, and the page asks none unbidden (the
-  // review of pk-list). The folder an IDE's window holds too, which its plugin made a project (lib/host-profile.js). Any
-  // other folder opens a plain new chat, and says why.
+  // review of pk-list). The folder an IDE's window holds too, which its plugin made a project, once the server confirmed
+  // it (lib/host-profile.js `hostFolder`, read with the bar's first load, before any route runs). Any other folder opens
+  // a plain new chat, and says why.
   if (route.kind === "home" && route.folder) {
-    const known = newChatFolder(route.folder, state.projects, HOST.project);
+    const known = newChatFolder(route.folder, state.projects, hostFolder());
     if (known) newChat({ cwd: known });
     else {
       newChat();

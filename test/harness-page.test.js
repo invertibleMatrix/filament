@@ -923,8 +923,10 @@ test("a new chat at an address opens in the folder the page's host holds as the 
   assert.equal(newChatFolder("\\\\wsl$\\Ubuntu\\home\\kai\\app", projects, "\\\\wsl$\\Ubuntu\\home\\kai\\app"), null, "a share, the host's own too");
   assert.deepEqual(["\\\\wsl$\\Ubuntu\\x", "\\\\wsl.localhost\\Ubuntu\\x", "//server/x", "C:\\w\\app", "/Users/kai/app", ""].map(onShare), [true, true, true, false, false, false]);
   const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
-  assert.match(app, /newChatFolder\(route\.folder, state\.projects, HOST\.project\)/, "the address's folder weighed with the host's");
-  assert.match(app, /if \(cwd == null && HOST\.project && !onShare\(HOST\.project\)\) cwd = HOST\.project;/, "a new chat in an IDE starts in its window's folder as it is");
+  // The host's folder only as the server confirmed it (lib/host-profile.js `hostFolder`): an address's own is anyone's link's.
+  assert.match(app, /newChatFolder\(route\.folder, state\.projects, hostFolder\(\)\)/, "the address's folder weighed with the host's");
+  assert.match(app, /if \(cwd == null && hostFolder\(\)\) cwd = hostFolder\(\);/, "a new chat in an IDE starts in its window's folder as it is");
+  assert.doesNotMatch(app, /HOST\.project/, "never the address's word alone");
 });
 
 // (fails before: yes — the bug hunt of 10-30, UIS-9: `#/task/%` threw URIError out of parseRoute, so the route was never

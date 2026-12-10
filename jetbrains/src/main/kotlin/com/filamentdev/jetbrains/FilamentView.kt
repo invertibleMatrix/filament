@@ -75,33 +75,44 @@ class FilamentView(private val project: Project, private var route: String, pare
         connect()
     }
 
-    /** Whether Filament's page has loaded here, its bridge given: what the IDE tells it reaches it. */
+    /**
+     * Whether Filament's page has loaded here, its bridge given: what the IDE tells it reaches it. False from the moment
+     * the browser is sent elsewhere, before its load starts.
+     */
     @Volatile private var ready = false
-    /** Words for the message box sent before the page had loaded (`compose`): they go as it loads. */
-    private val waiting = CopyOnWriteArrayList<String>()
+    /** Words for the message box sent before the page had loaded (`compose`), each with when: they go as it loads. */
+    private val waiting = CopyOnWriteArrayList<Pair<Long, String>>()
 
-    /** Words for the page's message box (the editor's Ask Filament, Fix with Filament): now, or as the page loads. */
+    /**
+     * Words for the page's message box (the editor's Ask Filament, Fix with Filament): now, or as the page loads — within
+     * WAIT_MINUTES (Filament's first start can take two), past which they are about what the person looked at then.
+     */
     fun compose(text: String) {
         val b = browser
-        if (ready && b != null) FilamentHost.sendCompose(b, text) else waiting.add(text)
+        if (ready && b != null) FilamentHost.sendCompose(b, text) else waiting.add(System.nanoTime() to text)
     }
 
-    /** The address listening.json named when this page last went after it (`follow`): each one is gone after once. */
-    @Volatile private var followed: String? = null
+    /** Whether the page is shown, not a panel that says why it is not (`show`). */
+    @Volatile private var onPage = false
+    /** The server listening.json named when this view last went after it (`follow`): each one is gone after once. */
+    @Volatile private var followed: FilamentServer.Listening? = null
 
     /** `follow`, every few seconds while the page is open. */
     private val following = AppExecutorUtil.getAppScheduledExecutorService().scheduleWithFixedDelay({ follow() }, FOLLOW_SECONDS, FOLLOW_SECONDS, TimeUnit.SECONDS)
 
     /**
-     * The page goes where Filament now listens: a server that started where none answered (the panel that says it is
-     * not running gives way to its page), or one that came back at another address (an update, the development
-     * Filament's restart on a port of its own). A restart at the same address the page rides out itself. Each address
-     * once, so a listening.json a stopped server left behind is not asked again and again.
+     * The page goes where Filament now listens: a server at another address than the page's (an update, the development
+     * Filament's restart on a port of its own); or, where a panel says it is not running, one that started since — at
+     * the same address too, another process. A restart at the page's address while the page shows, it rides out itself.
+     * Each server once, so a listening.json a stopped server left behind is not asked again and again.
      */
     private fun follow() {
         if (disposed) return
-        val now = FilamentServer.listening()?.first ?: return
-        if (now == server?.url || now == followed) return
+        val now = FilamentServer.listening() ?: return
+        val was = server
+        val moved = now.url != was?.url
+        val started = !onPage && now != was?.listening
+        if (!(moved || started) || now == followed) return
         followed = now
         ApplicationManager.getApplication().invokeLater({ if (!disposed) connect() }, ModalityState.any())
     }
@@ -128,7 +139,7 @@ class FilamentView(private val project: Project, private var route: String, pare
         ApplicationManager.getApplication().invokeLater({
             if (disposed) return@invokeLater
             server = running
-            running?.let { followed = it.url }
+            running?.let { followed = it.listening }
             pairAsked = false
             if (base == null) notRunning() else load(base + FilamentHost.address(project, route))
         }, ModalityState.any())
@@ -137,6 +148,7 @@ class FilamentView(private val project: Project, private var route: String, pare
     /** Opens `url` in this view's browser, made afresh where the rendering mode changed or none was made yet. */
     private fun load(url: String) {
         origin = URI.create(url).let { URI(it.scheme, null, it.host, it.port, null, null, null) }
+        ready = false
         val made = browser
         if (made != null && made.isOffScreenRendering == offScreen()) {
             made.loadURL(url)
@@ -211,9 +223,12 @@ class FilamentView(private val project: Project, private var route: String, pare
                 if (!frame.isMain || !ours(url) || runCatching { URI.create(url).path }.getOrNull() != "/ui/harness.html") return
                 frame.executeJavaScript(FilamentHost.bridgeScript(query), url, 0)
                 ApplicationManager.getApplication().invokeLater {
+                    // A browser this view replaced meanwhile (the rendering mode changed) is no longer the page.
+                    if (disposed || this@FilamentView.browser !== b) return@invokeLater
                     FilamentHost.sendLook(b)
                     ready = true
-                    while (waiting.isNotEmpty()) FilamentHost.sendCompose(b, waiting.removeAt(0))
+                    val since = System.nanoTime() - TimeUnit.MINUTES.toNanos(WAIT_MINUTES)
+                    while (waiting.isNotEmpty()) waiting.removeAt(0).let { (at, text) -> if (at - since > 0) FilamentHost.sendCompose(b, text) }
                 }
                 // The IDE's tools for the project's chats, once the page is signed in: its sign-in presses for them.
                 val r = server ?: return
@@ -233,7 +248,6 @@ class FilamentView(private val project: Project, private var route: String, pare
         if (u.path != "/ui/pair.html" || (u.rawFragment ?: "").contains("code=") || pairAsked) return false
         val running = server ?: return false
         pairAsked = true
-        val back = FilamentHost.address(project, route)
         // The device paired is named for the IDE (src/ui/pair.js `givenName`), which the person may change there.
         val device = "device=" + FilamentHost.encode(ApplicationNamesInfo.getInstance().fullProductName)
         ApplicationManager.getApplication().executeOnPooledThread {
@@ -244,6 +258,7 @@ class FilamentView(private val project: Project, private var route: String, pare
                 if (p == null) return@invokeLater b.loadURL(url + (if (u.rawFragment.isNullOrEmpty()) "#" else "&") + device)
                 val port = URI.create(running.url).port
                 val label = p.pageHost.removeSuffix(".localhost")
+                val back = FilamentHost.address(project, route)
                 origin = URI("http", null, p.pageHost, port, null, null, null)
                 b.loadURL("http://${p.pageHost}:$port/ui/pair.html#code=${FilamentHost.encode(p.code)}&name=$label&to=${FilamentHost.encode(back)}&$device")
             }, ModalityState.any())
@@ -330,7 +345,9 @@ class FilamentView(private val project: Project, private var route: String, pare
         this.route = route
         val o = origin
         val b = browser
-        if (o != null && b != null) b.loadURL(o.toString() + FilamentHost.address(project, route)) else connect()
+        if (o == null || b == null) return connect()
+        ready = false
+        b.loadURL(o.toString() + FilamentHost.address(project, route))
     }
 
     /** The address under the server this page shows now, as `/ui/harness.html#/task/<id>`. */
@@ -340,10 +357,13 @@ class FilamentView(private val project: Project, private var route: String, pare
     }
 
     fun reload() {
-        browser?.cefBrowser?.reloadIgnoreCache() ?: connect()
+        val b = browser ?: return connect()
+        ready = false
+        b.cefBrowser.reloadIgnoreCache()
     }
 
     private fun show(c: JComponent) {
+        onPage = c === browser?.component
         component.removeAll()
         component.add(c, BorderLayout.CENTER)
         component.revalidate()
@@ -375,6 +395,8 @@ class FilamentView(private val project: Project, private var route: String, pare
         private const val OFF_SCREEN_KEY = "filament.jcef.offScreen"
         /** How often a page looks at where Filament listens (`follow`): a file read, nothing more. */
         private const val FOLLOW_SECONDS = 3L
+        /** How long words for the message box wait for the page to load (`compose`). */
+        private const val WAIT_MINUTES = 5L
         private val views = CopyOnWriteArrayList<FilamentView>()
 
         /** Whether pages draw off-screen (JetBrains' default) or into a window of their own; windowed unless set. */

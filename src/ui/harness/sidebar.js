@@ -58,7 +58,7 @@ import { movedNotice } from "./lib/moved-notice.js";
 import { comboOf } from "./shortcuts.js";
 import { archiveChat } from "./archive-chat.js";
 import { threadsBackWords } from "./lib/thread-archive.js";
-import { HOST } from "./lib/host-profile.js";
+import { HOST, confirmHostProject } from "./lib/host-profile.js";
 
 const ORG_KEY = "harness.organize";
 const INTERNAL_KEY = "harness.sidebar.internal";
@@ -254,28 +254,13 @@ export function createSidebar(host, cb, rail = null) {
   /**
    * The one project the bar keeps to inside an IDE whose window holds it (lib/host-profile.js): its chats alone in the
    * list, in Now and in a search; no other project's group, no Space of your own, no Add project. As the server places
-   * the IDE's folder (`/memory/projects/of`: a worktree's folder stands in its main folder's project), read once with
-   * the list's first read. Undefined until read; null for every project — no IDE's, or a folder the server places in
-   * none (a network share).
-   * @type {{ id: string, name: string, cwd: string } | null | undefined}
+   * the IDE's folder and knows its project (lib/host-profile.js `confirmHostProject`: a worktree's folder stands in its
+   * main folder's), read once with the list's first read — again with the next where it failed. Undefined until read;
+   * null for every project — no IDE's, or a folder the server places in no project it knows.
+   * @type {import("./lib/host-profile.js").HostProject | null | undefined}
    */
   let scope = HOST.project ? undefined : null;
-  /** @type {Promise<void> | null} */
-  let scopeAsked = null;
-  const readScope = () => {
-    if (scope !== undefined) return Promise.resolve();
-    scopeAsked ??= api("/memory/projects/of", { method: "POST", body: { paths: [HOST.project] } }).then(
-      (r) => {
-        const p = r?.projects?.[0];
-        scope = p?.id ? { id: String(p.id), name: String(p.name || p.cwd || p.id), cwd: String(p.cwd || HOST.project) } : null;
-      },
-      // Asked again with the next read.
-      (e) => {
-        scopeAsked = null;
-        throw e;
-      });
-    return scopeAsked;
-  };
+  const readScope = () => (scope !== undefined ? Promise.resolve() : confirmHostProject(api).then((p) => { scope = p; }));
   /** A read of the sessions list kept to the bar's one project, where it keeps to one. @param {string} path */
   const inScopeRead = (path) => (scope ? `${path}&project=${encodeURIComponent(scope.id)}` : path);
   /**

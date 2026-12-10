@@ -156,12 +156,44 @@ function tellAttention(w) {
   });
 }
 
+/** @typedef {{ id: string, name: string, cwd: string }} HostProject */
+
+/** Each profile's project as the server placed it (`confirmHostProject`): its answer once given, its question meanwhile. */
+const placed = /** @type {WeakMap<HostProfile, { project?: HostProject | null, asking?: Promise<HostProject | null> }>} */ (new WeakMap());
+
 /**
- * Whether a folder is the host's project, compared as the page compares folders (lib/router.js `newChatFolder`): its
- * separators, a trailing one and its case aside. @param {string} folder @param {HostProfile} [profile]
+ * The project the host's folder stands in, once the server says it knows it (`POST /memory/projects/of`, `known`): the
+ * plugin made the folder one before its page loaded, and a worktree's folder or a project's subfolder stands in its main
+ * folder's. Null for no host, a share, or a folder no known project holds. The address's `project` is a word a link in a
+ * chat's words can carry as well as the IDE can (the review of 12-11): the page keeps its bar to it, starts a chat in it
+ * and takes it for a new chat's folder only once the server confirmed it here. Asked once a page; asked again after a
+ * failure, which it throws.
+ * @param {(path: string, init?: any) => Promise<any>} api @param {HostProfile} [profile]
+ * @returns {Promise<HostProject | null>}
  */
-export function inHostProject(folder, profile = HOST) {
-  if (!profile.project) return true;
-  const key = (/** @type {unknown} */ p) => String(p ?? "").trim().replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
-  return key(folder) === key(profile.project);
+export function confirmHostProject(api, profile = HOST) {
+  if (!profile.project) return Promise.resolve(null);
+  const p = placed.get(profile) || {};
+  placed.set(profile, p);
+  if (p.project !== undefined) return Promise.resolve(p.project);
+  p.asking ??= api("/memory/projects/of", { method: "POST", body: { paths: [profile.project] } }).then(
+    (r) => {
+      const found = r?.projects?.[0];
+      p.project = found?.id && found.known === true
+        ? { id: String(found.id), name: String(found.name || found.cwd || found.id), cwd: String(found.cwd || profile.project) }
+        : null;
+      return p.project;
+    },
+    (e) => {
+      p.asking = undefined;
+      throw e;
+    },
+  );
+  return p.asking;
 }
+
+/**
+ * The host's folder as its address names it, once the server confirmed its project (`confirmHostProject`); "" before,
+ * and for none. @param {HostProfile} [profile]
+ */
+export const hostFolder = (profile = HOST) => (placed.get(profile)?.project ? profile.project : "");

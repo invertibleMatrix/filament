@@ -6,7 +6,7 @@
 // (fails before: yes — the profile and `wholePathOf` are new)
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import { COMPOSE_MAX, attentionInHost, composedIn, hostCall, hostProfileOf, inHostProject } from "../src/ui/harness/lib/host-profile.js";
+import { COMPOSE_MAX, attentionInHost, composedIn, confirmHostProject, hostCall, hostFolder, hostProfileOf } from "../src/ui/harness/lib/host-profile.js";
 import { wholePathOf } from "../src/ui/harness/panes/pane-data.js";
 import { lookOf, lookVars } from "../src/ui/harness/lib/host-look.js";
 
@@ -37,11 +37,34 @@ describe("the host's profile", () => {
     assert.equal(hostProfileOf("?host=jetbrains&name=Rider").name, "Rider");
   });
 
-  test("the project compares as the page compares folders: separators, a trailing one and case aside", () => {
-    const p = hostProfileOf(`?host=jetbrains&project=${encodeURIComponent("C:\\w\\App\\")}`);
-    assert.equal(inHostProject("c:/w/app", p), true);
-    assert.equal(inHostProject("C:\\w\\app-two", p), false);
-    assert.equal(inHostProject("anything", hostProfileOf("")), true);
+  // (fails before: yes — a link in a chat's words that carried `?host=…&project=<any folder>` opened a chat there, and
+  // made that folder every new chat's)
+  test("the address's project counts only once the server knows the project it stands in", async () => {
+    const at = (/** @type {string} */ folder) => hostProfileOf(`?host=jetbrains&project=${encodeURIComponent(folder)}`);
+    /** @type {any[]} */
+    const asked = [];
+    const api = async (/** @type {string} */ path, /** @type {any} */ init) => {
+      asked.push([path, init.body.paths]);
+      const folder = init.body.paths[0];
+      if (folder === "C:\\down") throw new Error("Filament went");
+      return { projects: [folder === "C:\\w\\app-wt" ? { id: "p1", cwd: "C:\\w\\app", name: "app", known: true } : { id: "p9", cwd: folder, name: "x", known: false }] };
+    };
+    const ide = at("C:\\w\\app-wt");
+    assert.equal(hostFolder(ide), "", "not before the server said");
+    assert.deepEqual(await confirmHostProject(api, ide), { id: "p1", name: "app", cwd: "C:\\w\\app" }, "a worktree's folder stands in its main folder's project");
+    assert.equal(hostFolder(ide), "C:\\w\\app-wt", "the IDE's folder as it is");
+    await confirmHostProject(api, ide);
+    assert.equal(asked.length, 1, "asked once a page");
+    assert.deepEqual(asked[0], ["/memory/projects/of", ["C:\\w\\app-wt"]]);
+    const linked = at("C:\\Users\\me\\secrets");
+    assert.equal(await confirmHostProject(api, linked), null, "a folder no known project holds");
+    assert.equal(hostFolder(linked), "");
+    assert.equal(await confirmHostProject(api, hostProfileOf("")), null, "no host: nothing asked");
+    assert.equal(asked.length, 2);
+    const down = at("C:\\down");
+    await assert.rejects(confirmHostProject(api, down));
+    await assert.rejects(confirmHostProject(api, down), "a failure is asked again");
+    assert.equal(asked.length, 4);
   });
 });
 

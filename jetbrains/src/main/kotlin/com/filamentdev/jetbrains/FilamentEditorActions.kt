@@ -33,6 +33,22 @@ object FilamentCompose {
     /** Lines `first` to `last` (1-based) as words: "line 7", "lines 7–12". */
     fun linesWords(first: Int, last: Int) = if (first == last) "line $first" else "lines $first–$last"
 
+    /**
+     * The most code put in the box: the page takes 60,000 characters from the IDE (host-profile.js `COMPOSE_MAX`), the
+     * words around the code among them.
+     */
+    private const val CODE_MAX = 50_000
+
+    /**
+     * `code` as a block in the message, fenced past any run of backticks it holds; null past CODE_MAX, where the words
+     * name its file and lines alone, which the agent reads itself.
+     */
+    fun block(file: VirtualFile, code: String): String? {
+        if (code.length > CODE_MAX) return null
+        val fence = "`".repeat(maxOf(3, (Regex("`+").findAll(code).maxOfOrNull { it.value.length } ?: 0) + 1))
+        return "$fence${file.extension.orEmpty()}\n$code\n$fence\n"
+    }
+
     fun fileOf(e: AnActionEvent, editor: Editor): VirtualFile? =
         e.getData(CommonDataKeys.VIRTUAL_FILE) ?: FileDocumentManager.getInstance().getFile(editor.document)
 }
@@ -48,11 +64,8 @@ class AskFilamentAction : AnAction(), DumbAware {
         val doc = editor.document
         val first = doc.getLineNumber(selection.selectionStart) + 1
         val last = doc.getLineNumber(maxOf(selection.selectionStart, selection.selectionEnd - 1)) + 1
-        val fence = "`".repeat(maxOf(3, (Regex("`+").findAll(code).maxOfOrNull { it.value.length } ?: 0) + 1))
-        FilamentCompose.send(
-            project,
-            "`${FilamentCompose.pathOf(project, file)}`, ${FilamentCompose.linesWords(first, last)}:\n$fence${file.extension.orEmpty()}\n$code\n$fence\n",
-        )
+        val where = "`${FilamentCompose.pathOf(project, file)}`, ${FilamentCompose.linesWords(first, last)}"
+        FilamentCompose.send(project, FilamentCompose.block(file, code)?.let { "$where:\n$it" } ?: "$where\n")
     }
 
     override fun update(e: AnActionEvent) {
@@ -75,7 +88,8 @@ class FixWithFilamentAction : AnAction(), DumbAware {
         val listed = problems.joinToString("\n") { "- ${it.severity.name.lowercase().replaceFirstChar(Char::uppercase)}: ${it.description}" }
         FilamentCompose.send(
             project,
-            "Fix this in `${FilamentCompose.pathOf(project, file)}`, ${FilamentCompose.linesWords(line + 1, line + 1)}:\n$listed\n```${file.extension.orEmpty()}\n$code\n```\n",
+            "Fix this in `${FilamentCompose.pathOf(project, file)}`, ${FilamentCompose.linesWords(line + 1, line + 1)}:\n$listed\n" +
+                FilamentCompose.block(file, code).orEmpty(),
         )
     }
 
