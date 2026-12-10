@@ -64,6 +64,17 @@ export function deviceName(ua) {
 }
 
 /**
+ * The name a program that opens this page gives the device it pairs (`&device=`: the JetBrains plugin's, "Rider"), in
+ * place of its browser's (`deviceName`) — the IDE's embedded browser reads as Chrome —, which the person may change
+ * before pairing. "" for none, and for one longer than a name is or with a control character in it.
+ * @param {string} hash
+ */
+export const givenName = (hash) => {
+  const n = String(new URLSearchParams(String(hash || "").replace(/^#/, "")).get("device") || "").trim();
+  return n.length <= 64 && !/[\u0000-\u001f\u007f]/.test(n) ? n : "";
+};
+
+/**
  * What a refused claim says to the person: a wrong or spent code, too many wrong ones (with when to try again), or the
  * server's own words.
  * @param {number} status @param {any} body @param {string} machine @param {number} [now]
@@ -236,8 +247,9 @@ export async function mountPair({ doc = document, fetchImpl = fetch, loc = locat
   // A browser here's link at the name it pairs at (`pageMove` brought it): its code is claimed at once, whoever the
   // browser is so far — under `server.loopbackTrust` "token" this computer's browser is no one's until it pairs.
   const hereLink = !!pageNameOf(loc.hash) && String(loc.hostname || "").toLowerCase() === pageNameOf(loc.hash);
+  const given = givenName(loc.hash);
   const fromLink = takeLink();
-  nameIn.value = deviceName(ua);
+  nameIn.value = given || deviceName(ua);
   open.onclick = () => loc.assign(then);
   try {
     const who = await (await fetchImpl("/.well-known/filament")).json();

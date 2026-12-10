@@ -4,6 +4,7 @@ import com.intellij.ide.BrowserUtil
 import com.intellij.ide.util.PropertiesComponent
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.application.ApplicationNamesInfo
 import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.openapi.project.Project
@@ -74,8 +75,6 @@ class FilamentView(private val project: Project, private var route: String, pare
     private fun open(running: FilamentServer.Running?) {
         val base = running?.let { r ->
             FilamentHost.folderOf(project)?.let { FilamentServer.ensureProject(r, it) }
-            // The IDE's tools for the project's chats, beside the page's load rather than ahead of it.
-            ApplicationManager.getApplication().executeOnPooledThread { FilamentIdeTools.sync(project, r) }
             FilamentServer.pageBase(r)
         }
         ApplicationManager.getApplication().invokeLater({
@@ -141,6 +140,9 @@ class FilamentView(private val project: Project, private var route: String, pare
                 val url = frame?.url ?: return
                 if (!frame.isMain || !ours(url) || runCatching { URI.create(url).path }.getOrNull() != "/ui/harness.html") return
                 frame.executeJavaScript(FilamentHost.bridgeScript(query), url, 0)
+                // The IDE's tools for the project's chats, once the page is signed in: its sign-in presses for them.
+                val r = server ?: return
+                ApplicationManager.getApplication().executeOnPooledThread { FilamentIdeTools.sync(project, r) }
             }
         }, b.cefBrowser)
     }
@@ -157,16 +159,18 @@ class FilamentView(private val project: Project, private var route: String, pare
         val running = server ?: return false
         pairAsked = true
         val back = FilamentHost.address(project, route)
+        // The device paired is named for the IDE (src/ui/pair.js `givenName`), which the person may change there.
+        val device = "device=" + FilamentHost.encode(ApplicationNamesInfo.getInstance().fullProductName)
         ApplicationManager.getApplication().executeOnPooledThread {
             val p = FilamentServer.pairHere(running)
             ApplicationManager.getApplication().invokeLater({
                 if (disposed) return@invokeLater
                 val b = browser ?: return@invokeLater
-                if (p == null) return@invokeLater b.loadURL(url)
+                if (p == null) return@invokeLater b.loadURL(url + (if (u.rawFragment.isNullOrEmpty()) "#" else "&") + device)
                 val port = URI.create(running.url).port
                 val label = p.pageHost.removeSuffix(".localhost")
                 origin = URI("http", null, p.pageHost, port, null, null, null)
-                b.loadURL("http://${p.pageHost}:$port/ui/pair.html#code=${FilamentHost.encode(p.code)}&name=$label&to=${FilamentHost.encode(back)}")
+                b.loadURL("http://${p.pageHost}:$port/ui/pair.html#code=${FilamentHost.encode(p.code)}&name=$label&to=${FilamentHost.encode(back)}&$device")
             }, ModalityState.any())
         }
         return true

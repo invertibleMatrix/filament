@@ -14,7 +14,7 @@ import { qrcode } from "../src/ui/harness/vendor/qr/qrcode.mjs";
 import { pairLinks } from "../src/http/admin/remote.js";
 import { SECTIONS, PAGE_ROWS } from "../src/ui/harness/settings/page.js";
 import { readFileSync } from "node:fs";
-import { codeOf, deviceName, claimWords, clearWords, goesTo, inTheClear, mountPair, LOOK_PATH, NO_NAME_WORDS, SLOW_NAME_WORDS, opensAt, pageMove, pageNameOf, printOf, printWords } from "../src/ui/pair.js";
+import { codeOf, deviceName, claimWords, clearWords, givenName, goesTo, inTheClear, mountPair, LOOK_PATH, NO_NAME_WORDS, SLOW_NAME_WORDS, opensAt, pageMove, pageNameOf, printOf, printWords } from "../src/ui/pair.js";
 import { startApp } from "./helpers/app.js";
 import { mockTimers } from "./helpers/clock.js";
 
@@ -875,6 +875,20 @@ test("the pairing page: the code a link's fragment carries, this device's name f
   assert.equal(claimWords(429, { retryAt: T0 + 42_000 }, "W", T0), "Too many wrong codes: try again in 42 s.");
   assert.equal(claimWords(429, { retryAt: T0 + 290_000 }, "W", T0), "Too many wrong codes: try again in 5 min.");
   assert.equal(claimWords(500, { error: "boom" }, "W"), "Not paired: boom");
+});
+
+// (fails before: yes — an IDE's page paired as "Chrome on Windows", its embedded browser's name)
+test("the pairing page takes the name a program that opens it gives its device (an IDE's), which the person may change; an unfit one is none", async () => {
+  assert.equal(givenName("#code=ABCD-EFGH&device=Rider"), "Rider");
+  assert.equal(givenName("#device=%20IntelliJ%20IDEA%20"), "IntelliJ IDEA");
+  for (const bad of ["", "#code=ABCD-EFGH", `#device=${"x".repeat(65)}`, "#device=Rider%0Aon%20Windows"]) assert.equal(givenName(bad), "", bad);
+  const p = await pairPage({ hash: "#to=%2Fui%2Fharness.html&device=Rider" });
+  assert.equal(p.loc.hash, "", "off the address with the rest");
+  assert.equal(p.el("pair-name").value, "Rider");
+  p.el("pair-code").value = "ABCD-EFGH";
+  await p.submit();
+  assert.deepEqual(p.posted.map((b) => b.name), ["Rider"]);
+  assert.equal((await pairPage()).el("pair-name").value, "Chrome on macOS", "none given: its browser's");
 });
 
 /**

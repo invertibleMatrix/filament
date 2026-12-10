@@ -59,7 +59,8 @@ skills: the skill **filament-tools**. A project's connectors in its Space: **fil
   `rider`), its file, search, terminal and git tools off since every agent has its own. What you change of it in
   Filament, or its removal, stands: the IDE writes it again only when its own address changes. The Filament tool
   window's ⋮ › **Let Filament's Agents Use the IDE's Tools** turns it off for every folder, and on again. While the
-  desktop app runs, the IDE can add it only once it may press for you.
+  desktop app runs, the IDE adds it with its page's sign-in, which presses for you where the IDE was paired with a code
+  from the app's Settings › Remote access; one paired without the app is told *Filament didn't add Rider's tools*.
 
 ## Signing in
 

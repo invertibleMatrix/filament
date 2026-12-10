@@ -6,6 +6,8 @@ import com.google.gson.JsonParser
 import com.intellij.ide.util.PropertiesComponent
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.util.SystemInfo
+import com.intellij.ui.jcef.JBCefApp
+import com.intellij.ui.jcef.JBCefBrowserBase
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -14,6 +16,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
 import java.util.Base64
+import java.util.concurrent.TimeUnit
 
 /**
  * The Filament on this computer: where its data folder is, whether a server listens there, and the installed program
@@ -104,17 +107,53 @@ object FilamentServer {
         return scope to row?.get("spec")?.takeIf { it.isJsonObject }?.asJsonObject
     }
 
+    /** How a write that may ask for the person's press went (`putConnector`, `deleteConnector`). */
+    enum class Write { DONE, NEEDS_PRESS, FAILED }
+
     /**
      * A connector written at `scope` as `entry` says (PUT /api/mcp-servers/<scope>/<name>): a change of the chats'
-     * servers, which they weigh. False where Filament refused it — the desktop app holds the key that lets a program give
-     * agents new tools —, which `call` logs.
+     * servers, which they weigh — a press, as it starts a server (`write`).
      */
-    fun putConnector(running: Running, scope: String, name: String, entry: JsonObject): Boolean =
-        call(running, "PUT", "/api/mcp-servers/${FilamentHost.encode(scope)}/${FilamentHost.encode(name)}", entry) != null
+    fun putConnector(running: Running, scope: String, name: String, entry: JsonObject): Write =
+        write(running, "PUT", "/api/mcp-servers/${FilamentHost.encode(scope)}/${FilamentHost.encode(name)}", entry)
 
-    /** A connector of the place at `scope` taken away; false where Filament refused it. */
-    fun deleteConnector(running: Running, scope: String, name: String): Boolean =
-        call(running, "DELETE", "/api/mcp-servers/${FilamentHost.encode(scope)}/${FilamentHost.encode(name)}", null) != null
+    /** A connector of the place at `scope` taken away: a press where that starts one beneath it (`write`). */
+    fun deleteConnector(running: Running, scope: String, name: String): Write =
+        write(running, "DELETE", "/api/mcp-servers/${FilamentHost.encode(scope)}/${FilamentHost.encode(name)}", null)
+
+    /**
+     * A write the person's press may be asked for, sent with the sign-in of the IDE's page (`pageDevice`) beside the owner
+     * key: while the desktop app holds its key, the owner key presses nothing — any program running as the person reads
+     * it — and a device the person paired with a code from the app does (src/http/guards.js `pressRefusal`), so the
+     * plugin presses as its page does, for what the person said yes to in the IDE. NEEDS_PRESS where Filament answered
+     * that the press was missing: the page has no such pairing.
+     */
+    private fun write(running: Running, method: String, path: String, body: JsonObject?): Write {
+        val a = exchange(running, method, path, body, device = pageDevice(running)) ?: return Write.FAILED
+        if (a.status == 200) return Write.DONE
+        val press = a.body?.get("press")?.takeIf { it.isJsonPrimitive }?.asBoolean == true
+        return if (a.status == 403 && press) Write.NEEDS_PRESS else Write.FAILED
+    }
+
+    /** The page's sign-in cookie (src/http/guards.js `DEVICE_COOKIE`), at this computer's own name over plain http. */
+    private const val DEVICE_COOKIE = "filament_device"
+
+    /**
+     * The device the IDE's page signed in as at the server's own name: its HttpOnly cookie, as JCEF keeps it. Read for each
+     * write, never kept, logged or sent anywhere but this server. Null where JCEF has not started (it is not started for
+     * this) or the page holds no sign-in there.
+     */
+    private fun pageDevice(running: Running): String? {
+        if (!JBCefApp.isStarted()) return null
+        val base = pageBase(running).takeIf { it != running.url } ?: return null
+        return try {
+            JBCefBrowserBase.getGlobalJBCefCookieManager().getCookies("$base/", true).get(2, TimeUnit.SECONDS)
+                .firstOrNull { it.name == DEVICE_COOKIE }?.value?.takeIf { it.isNotBlank() }
+        } catch (e: Exception) {
+            // None to read: JCEF answers no visit where it keeps no cookie for the address, and the wait runs out.
+            null
+        }
+    }
 
     /** A one-time code that pairs this computer's browser (`filament open`'s): its code and the name the page pairs at. */
     data class Pairing(val code: String, val pageHost: String)
@@ -148,12 +187,20 @@ object FilamentServer {
         return HeadSide(base64?.let { Base64.getDecoder().decode(it) }, o.get("error")?.takeIf { it.isJsonPrimitive }?.asString)
     }
 
+    /** One call of the server's admin API as this computer's owner (`exchange`): its answer where it was a 200, else null. */
+    private fun call(running: Running, method: String, path: String, body: JsonObject?, within: Duration = Duration.ofSeconds(5)): JsonObject? =
+        exchange(running, method, path, body, within)?.takeIf { it.status == 200 }?.body
+
+    /** What the server answered: its status, and its JSON object where it sent one. */
+    private class Answer(val status: Int, val body: JsonObject?)
+
     /**
      * One call of the server's admin API as this computer's owner: the owner key from the data folder (made anew at each
-     * start, readable by this account alone) in `x-filament-owner`. Its answer, or null where it failed — logged by its
-     * status alone, never with what it carried.
+     * start, readable by this account alone) in `x-filament-owner`, and `device`, the page's sign-in, where a press may
+     * be asked (`write`). Null where it failed; anything but a 200 is logged by its status alone, never with what it
+     * carried.
      */
-    private fun call(running: Running, method: String, path: String, body: JsonObject?, within: Duration = Duration.ofSeconds(5)): JsonObject? {
+    private fun exchange(running: Running, method: String, path: String, body: JsonObject?, within: Duration = Duration.ofSeconds(5), device: String? = null): Answer? {
         val key = try {
             Files.readString(dataDir().resolve("owner.key")).trim()
         } catch (e: Exception) {
@@ -165,14 +212,12 @@ object FilamentServer {
                 .timeout(within)
                 .header("x-filament-owner", key)
                 .header("content-type", "application/json")
+                .apply { if (device != null) header("cookie", "$DEVICE_COOKIE=$device") }
                 .method(method, if (body == null) HttpRequest.BodyPublishers.noBody() else HttpRequest.BodyPublishers.ofString(body.toString()))
                 .build()
             val r = http.send(request, HttpResponse.BodyHandlers.ofString())
-            if (r.statusCode() != 200) {
-                LOG.info("Filament answered $method $path with ${r.statusCode()}")
-                return null
-            }
-            JsonParser.parseString(r.body()).takeIf { it.isJsonObject }?.asJsonObject
+            if (r.statusCode() != 200) LOG.info("Filament answered $method $path with ${r.statusCode()}")
+            Answer(r.statusCode(), runCatching { JsonParser.parseString(r.body()).takeIf { it.isJsonObject }?.asJsonObject }.getOrNull())
         } catch (e: Exception) {
             LOG.info("Filament did not answer $method $path: ${e.message}")
             null

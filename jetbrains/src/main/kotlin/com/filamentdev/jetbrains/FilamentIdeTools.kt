@@ -103,14 +103,16 @@ object FilamentIdeTools {
     /**
      * The project's connector kept as the person's choice and the IDE's server stand: written where they allow it, the
      * server is on and the plugin's own entry changed since it last wrote it; taken away where they do not; asked once
-     * where they have not said. Blocking: off the UI thread.
+     * where they have not said. Run as a page of Filament's loads, signed in (FilamentView), whose sign-in presses for
+     * it; one at a time, as each of the IDE's pages loads. Blocking: off the UI thread.
      */
+    @Synchronized
     fun sync(project: Project, running: FilamentServer.Running) {
         if (project.isDisposed || !available()) return
         val folder = FilamentHost.folderOf(project) ?: return
         when (choice) {
             null -> ask(project)
-            false -> drop(running, folder)
+            false -> drop(project, running, folder)
             true -> {
                 // One the person allowed whose server is off now is left as Filament keeps it: its calls say it does not
                 // answer, and no chat's prompt moves; it is written once the server is on.
@@ -124,17 +126,52 @@ object FilamentIdeTools {
                     LOG.info("$folder has a connector named $name of its own: the IDE's tools are not written over it")
                     return
                 }
-                if (FilamentServer.putConnector(running, scope, name, entry)) remember(folder, entry)
+                when (FilamentServer.putConnector(running, scope, name, entry)) {
+                    FilamentServer.Write.DONE -> remember(folder, entry)
+                    FilamentServer.Write.NEEDS_PRESS -> pressNeeded(project, true)
+                    // Tried again as a page loads next.
+                    FilamentServer.Write.FAILED -> {}
+                }
             }
         }
     }
 
     /** The connector the plugin wrote for `folder` taken away; nothing where it wrote none. */
-    private fun drop(running: FilamentServer.Running, folder: String) {
+    private fun drop(project: Project, running: FilamentServer.Running, folder: String) {
         if (written()[folder] == null) return
         val name = connectorName()
         val (scope, spec) = FilamentServer.projectConnector(running, folder, name) ?: return
-        if (spec == null || FilamentServer.deleteConnector(running, scope, name)) remember(folder, null)
+        if (spec == null) return remember(folder, null)
+        when (FilamentServer.deleteConnector(running, scope, name)) {
+            FilamentServer.Write.DONE -> remember(folder, null)
+            FilamentServer.Write.NEEDS_PRESS -> pressNeeded(project, false)
+            FilamentServer.Write.FAILED -> {}
+        }
+    }
+
+    /** The person was told in this run of the IDE that Filament wants their press for the IDE's tools. */
+    private val toldPress = AtomicBoolean(false)
+
+    /**
+     * Filament refused the plugin's write for want of the person's press: the desktop app holds its key, and the IDE's
+     * page signed in without it (`filament open`'s pairing, made while no app ran). Said once a run; the write is tried
+     * again as a page loads, so pairing the IDE with a code from the app is all it takes.
+     */
+    private fun pressNeeded(project: Project, adding: Boolean) {
+        if (toldPress.getAndSet(true)) return
+        val ide = ApplicationNamesInfo.getInstance().productName
+        ApplicationManager.getApplication().invokeLater({
+            if (project.isDisposed) return@invokeLater
+            NotificationGroupManager.getInstance().getNotificationGroup("Filament")
+                .createNotification(
+                    if (adding) "Filament didn't add $ide's tools" else "Filament still offers $ide's tools",
+                    "While the Filament app runs, a change to what agents may run needs your press, and $ide's sign-in to " +
+                        "Filament was made without the app. Pair $ide again with a code from the app's Settings › Remote " +
+                        "access" + (if (adding) "." else ", or remove the connector in Library › Plugins & Connectors."),
+                    NotificationType.WARNING,
+                )
+                .notify(project)
+        }, ModalityState.nonModal())
     }
 
     /**
@@ -149,7 +186,7 @@ object FilamentIdeTools {
         }
         ApplicationManager.getApplication().executeOnPooledThread {
             val running = FilamentServer.find() ?: return@executeOnPooledThread
-            if (allow) sync(project, running) else written().keys.forEach { drop(running, it) }
+            synchronized(this) { if (allow) sync(project, running) else written().keys.forEach { drop(project, running, it) } }
         }
     }
 
