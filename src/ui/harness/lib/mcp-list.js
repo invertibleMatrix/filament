@@ -550,6 +550,13 @@ const btn = (/** @type {typeof h} */ m, /** @type {string} */ label, /** @type {
     extra.html ? m("span", { class: "zc-btn-ic", html: extra.html }) : null, label ? m("span", { class: "zc-btn-label" }, label) : null);
 
 /**
+ * How a row's sign-in goes (the list's `signIn`): `client`, the client made on its site; `account`, the account it
+ * signs in as; `sheet`, a sheet started it; `pick: false`, the place's pick left as it is; `folds`, the sheet that
+ * started it says every refusal.
+ * @typedef {{ client?: { clientId?: string, clientSecret?: string }, account?: string, sheet?: boolean, pick?: boolean, folds?: boolean }} SignInHow
+ */
+
+/**
  * One place's list.
  * @param {{ scope: string, at?: string, onToast?: (msg: string, kind?: string) => void, title?: string | null, now?: () => number, imports?: boolean,
  *   more?: (row: any) => { text: string, bad?: boolean, title?: string }[], onRows?: (rows: any[]) => void, openPlugin?: (id: string) => void,
@@ -708,10 +715,14 @@ export function createMcpList(o, io = {}) {
    * again, which this place does not pick (a connector's Details, on an account another place uses). `folds`: the sheet
    * that started it holds the client's fold (Product's redesign of 12-10, 16), so every refusal is its to say — one that
    * asks for the client or turns Filament down too, opening that fold, its row read again first.
-   * @param {any} row
-   * @param {{ client?: { clientId?: string, clientSecret?: string }, account?: string, sheet?: boolean, pick?: boolean, folds?: boolean }} [how]
+   * Each sheet a sign-in goes on to — the client's, the refusal's, the far one's — signs in with all of `how` (the
+   * review of 12-10: one that dropped `pick` had the place pick another place's account; one that dropped `folds` stacked
+   * a sheet over the setup's fold). From a page elsewhere, a setup's sign-in waits on the far sheet, and hears a refusal
+   * that asks for the client there as it would here.
+   * @param {any} row @param {SignInHow} [how]
    */
-  async function signIn(row, { client = {}, account = "", sheet = false, pick = true, folds = false } = {}) {
+  async function signIn(row, how = {}) {
+    const { client = {}, account = "", sheet = false, pick = true, folds = false } = how;
     try {
       const st = await call("/mcp-servers/sign-in", { method: "POST", body: { scope: o.scope, name: row.name, ...client, ...(account ? { account } : {}), ...(pick ? {} : { pick: false }), ...(elsewhere ? { paste: true } : {}) } });
       const pasted = elsewhere || !comesBackHere(st.url, here());
@@ -723,17 +734,18 @@ export function createMcpList(o, io = {}) {
       const body = /** @type {any} */ (e)?.body;
       if (body?.elsewhere && !elsewhere) {
         elsewhere = { machine: String(body.machine || "") };
-        return farSheet(row, client, account);
+        const far = farSheet(row, how);
+        return folds ? far : undefined;
       }
       if (folds) {
         if (body?.turnedDown) await refresh();
         throw e;
       }
       if (body?.turnedDown && !client.clientId) {
-        turnedDownSheet(row, body, account);
+        turnedDownSheet(row, body, how);
         return void (await refresh());
       }
-      if (body?.needsClient && !client.clientId) return askClient(row, body, account);
+      if (body?.needsClient && !client.clientId) return askClient(row, body, how);
       if (body?.none) return void toast(errText(e), "err");
       if (client.clientId || account || sheet) throw e;
       refused(e);
@@ -776,10 +788,11 @@ export function createMcpList(o, io = {}) {
 
   /**
    * The client made on the server's site (HS-D86): the address to make it with, its ID and its secret where it has one,
-   * and Sign in with it. `close`: the sheet it stands in, closed once the sign-in starts.
-   * @param {any} row @param {{ redirectUri?: string }} info @param {string} account @param {() => void} close
+   * and Sign in with it, as the sign-in that asked for it went (`how`). `close`: the sheet it stands in, closed once the
+   * sign-in starts.
+   * @param {any} row @param {{ redirectUri?: string }} info @param {SignInHow} how @param {() => void} close
    */
-  function clientForm(row, info, account, close) {
+  function clientForm(row, info, how, close) {
     const field = (/** @type {Record<string, any>} */ attrs) => m("input", { class: "zc-input mcps-input", type: "text", spellcheck: "false", autocomplete: "off", ...attrs });
     const id = field({ placeholder: "the client ID", "aria-label": "Client ID" });
     const secret = field({ type: "password", placeholder: "only where it gave one", "aria-label": "Client secret" });
@@ -791,7 +804,7 @@ export function createMcpList(o, io = {}) {
       go.setAttribute("disabled", "");
       error.replaceChildren("");
       try {
-        await signIn(row, { client: { clientId, clientSecret: String(secret.value || "").trim() }, account });
+        await signIn(row, { ...how, client: { clientId, clientSecret: String(secret.value || "").trim() } });
         close();
       } catch (e) {
         error.replaceChildren(errText(e));
@@ -814,11 +827,11 @@ export function createMcpList(o, io = {}) {
   /**
    * The sheet for a server that lets no app register (HS-D86): the client ID, and its secret where it has one, made on
    * the server's site with the address the browser comes back to.
-   * @param {any} row @param {{ host?: string, redirectUri?: string }} info @param {string} [account]  the account it signs in as
+   * @param {any} row @param {{ host?: string, redirectUri?: string }} info @param {SignInHow} [how]  how the sign-in that asked went
    */
-  function askClient(row, info, account = "") {
+  function askClient(row, info, how = {}) {
     const host = info.host || row.signIn?.host || "Its server";
-    const form = clientForm(row, info, account, () => d.close());
+    const form = clientForm(row, info, how, () => d.close());
     const body = m("div", { class: "mcps-sheet" },
       m("p", { class: "mcps-hint" }, `${host} lets no app register itself. Make an app on its site (an OAuth app), with this address to come back to, and give its client ID here:`),
       ...form.parts,
@@ -833,12 +846,12 @@ export function createMcpList(o, io = {}) {
    * the client made on its site folded under, for a service that lets a person make one. No service is named in code:
    * its guide says its other ways.
    * @param {any} row @param {{ host?: string, redirectUri?: string, turnedDown?: { said?: string, status?: number }, docs?: string }} info
-   * @param {string} [account]  the account it signs in as
+   * @param {SignInHow} [how]  how the sign-in turned down went
    */
-  function turnedDownSheet(row, info, account = "") {
+  function turnedDownSheet(row, info, how = {}) {
     const who = serviceName(row);
     const said = String(info.turnedDown?.said || "");
-    const form = clientForm(row, info, account, () => d.close());
+    const form = clientForm(row, info, how, () => d.close());
     const body = m("div", { class: "mcps-sheet mcps-turned" },
       m("p", { class: "cpick-lead" }, `${who} may let only apps it has approved sign in.`),
       m("p", { class: "mcps-sub" }, said ? `${who} said: “${said}”` : `${who} answered HTTP ${info.turnedDown?.status ?? ""}`.trim()),
@@ -858,10 +871,13 @@ export function createMcpList(o, io = {}) {
   /**
    * A sign-in from a page on another machine (HC-156, the owner's remote Filament of 11-06): the server's page sends the
    * browser back to 127.0.0.1, which is Filament on its own computer alone. Its two ways, before anything opens: on that
-   * computer, or here, with the address the browser lands on pasted next.
-   * @param {any} row @param {{ clientId?: string, clientSecret?: string }} client @param {string} account
+   * computer, or here, with the address the browser lands on pasted next. Signs in as the sign-in that led here went
+   * (`how`); ends once the sheet closes — from a setup's sign-in (`folds`), with the refusal that asks for the client
+   * made on its site, the sheet closed for the setup's fold to say it.
+   * @param {any} row @param {SignInHow} how
+   * @returns {Promise<void>}
    */
-  function farSheet(row, client, account) {
+  function farSheet(row, how) {
     const host = row.signIn?.host || "Its server";
     const error = m("p", { class: "mcps-error", role: "alert" });
     const go = btn(m, "Sign in here", "default", () => void here());
@@ -871,19 +887,30 @@ export function createMcpList(o, io = {}) {
       m("p", { class: "mcps-hint" }, "Here: sign in on its page in this browser. Your browser then lands on an address that does not open, or opens this computer's own Filament, which leaves it alone: copy that address and paste it in the next step."),
       error,
       m("div", { class: "mcps-sheet-foot" }, btn(m, "Close", "outline", () => d.close()), go));
-    const d = openDialog({ title: `Sign in to ${row.name}`, description: row.signIn?.host || "", glyph: m("span", { class: "mcps-tile", "aria-hidden": "true", html: ICONS.plug }), body });
+    /** @type {(e?: unknown) => void} */
+    let ended = () => {};
+    const done = new Promise((resolve, reject) => {
+      ended = (e) => (e === undefined ? resolve(undefined) : reject(e));
+    });
+    const d = openDialog({ title: `Sign in to ${row.name}`, description: row.signIn?.host || "", glyph: m("span", { class: "mcps-tile", "aria-hidden": "true", html: ICONS.plug }), body, onClose: () => ended() });
     // Its start refused stays here and says why, as the account's sheet that led here closed (the hunt of p4-signins).
     async function here() {
       go.setAttribute("disabled", "");
-      error.replaceChildren("");
+      error.replaceChildren();
       try {
-        await signIn(row, { client, account, sheet: true });
-        d.close();
+        await signIn(row, { ...how, sheet: true });
       } catch (e) {
+        if (how.folds && /** @type {any} */ (e)?.body?.needsClient) {
+          ended(e);
+          return void d.close();
+        }
         error.replaceChildren(errText(e));
-        go.removeAttribute("disabled");
+        return void go.removeAttribute("disabled");
       }
+      ended();
+      d.close();
     }
+    return done;
   }
 
   /**
@@ -947,11 +974,13 @@ export function createMcpList(o, io = {}) {
       following.delete(id);
       if (s.status === "done") {
         // The row as it stands now — another account's sign-in has the place use it (S4b) — is the one tested. An account
-        // signed in again for the places that use it (a connector's Details), not this one, leaves this place's as it is.
+        // signed in again for the places that use it (a connector's Details), not this one, leaves this place's as it is —
+        // main too, which the sign-in names by no name (the review of 12-10).
         await refresh();
         const row = (data?.servers || []).find((/** @type {any} */ r) => r.name === name);
-        const forOthers = !!s.account && !!row && String(row.account || MAIN_ACCOUNT) !== String(s.account);
-        toast(`Signed in to ${name} on ${s.host}${s.account ? ` as ${s.account}` : ""}; ${forOthers ? "the places that sign in as it have it from their next message" : reachWords(at())}`);
+        const as = String(s.account || MAIN_ACCOUNT);
+        const forOthers = !!row && String(row.account || MAIN_ACCOUNT) !== as;
+        toast(`Signed in to ${name} on ${s.host}${s.account || forOthers ? ` as ${as}` : ""}; ${forOthers ? "the places that sign in as it have it from their next message" : reachWords(at())}`);
         if (row?.spec && !forOthers) return void test(row);
         return;
       } else if (s.status === "failed") toast(`${name}'s sign-in did not finish: ${s.words}`, "err");

@@ -750,6 +750,20 @@ describe("the sheet on the fake DOM", () => {
     assert.ok(textOf(again.top()).endsWith(`|Sign in on mcp.linear.app|${OWN_CLIENT}|${ELSEWHERE_HINT}|Finish later`), "asked again");
   });
 
+  // (fails before: yes — the review of 12-10: each press watched the list's rows anew, the one before left hearing them)
+  test("Sign in pressed again — the one before started nothing, as a far sheet closed — hears the list's rows once", async () => {
+    const row = { name: "linear", plugin: "linear@official" };
+    const s = sheetWith({ rows: [row], answer: listAnswer([crow()]), reply: (p) => (p === "/plugins/connectors/add" ? linearSetup : p === "/mcp-servers/test" ? { ok: false, signIn: true } : undefined) });
+    await flush();
+    button(s.body(), "Add").dispatch("click");
+    await flush();
+    button(s.top(), "Sign in on mcp.linear.app").dispatch("click");
+    await flush();
+    button(s.top(), "Sign in on mcp.linear.app").dispatch("click");
+    await flush();
+    assert.deepEqual([s.signIns.length, s.watchers.size], [2, 1]);
+  });
+
   // (fails before: yes — the owner's of 12-10, Product's mock 16: an app made on a service's site was asked for only after
   // a refusal, in a sheet over the setup, and its return address was shown nowhere before)
   test("Sign in's fold: the return address before any sign-in; a client ID given goes with Sign in; a refusal opens it by itself, saying it; a row refused before opens it at once", async () => {

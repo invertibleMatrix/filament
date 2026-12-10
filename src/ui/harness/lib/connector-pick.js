@@ -420,6 +420,8 @@ export function openConnectorPick(o, io = {}) {
         error.replaceChildren();
         go.setAttribute("disabled", "");
         pressed = now() - 2000;
+        // A sign-in pressed again — one from a page elsewhere, whose sheet closed with nothing started — watches once.
+        stop();
         stop = o.watch ? o.watch((rows) => draw(rows.find((r) => r.name === server.name))) : () => {};
         try {
           await o.signIn(row, client);

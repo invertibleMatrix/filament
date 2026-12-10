@@ -111,7 +111,7 @@ const listWith = (o = {}) => {
     return answer;
   };
   const dialog = (/** @type {any} */ d) => {
-    const rec = { ...d, closed: false, close() { rec.closed = true; } };
+    const rec = { ...d, closed: false, close() { if (rec.closed) return; rec.closed = true; d.onClose?.(); } };
     dialogs.push(rec);
     return rec;
   };
@@ -1130,6 +1130,41 @@ describe("signing in to a remote server (HS-7)", () => {
     assert.deepEqual(t.opened, [PAGE]);
   });
 
+  // (fails before: yes — the review of 12-10: from a page elsewhere, a setup's sign-in ended as its far sheet opened, and
+  // Sign in here, refused, opened the client's sheet of the list's over the setup, its fold never told)
+  test("a setup's sign-in from a page elsewhere waits on the far sheet: a refusal there that asks for the client closes it and is handed back for the fold; closed with nothing started, it ends", async () => {
+    const turned = Object.assign(new Error("linear: mcp.linear.app turned Filament down"), { status: 409, body: { needsClient: true, host: HOST, turnedDown: { said: "no", status: 403 } } });
+    const far = Object.assign(new Error("Sign in from a browser on Filament's computer (studio), or paste…"), { status: 400, body: { elsewhere: true, machine: "studio" } });
+    const t = listWith({
+      answer: listOf({ servers: [linearRow({ signIn: { state: "asks", host: HOST } })] }),
+      reply: (p, m, b) => (p === "/mcp-servers/sign-in" && m === "POST" ? (b.paste ? turned : far) : undefined),
+    });
+    await flush();
+    button(t.el, "Add connector").dispatch("click");
+    const pick = t.picks.at(-1);
+    let settled = "";
+    const signing = pick.signIn(pick.rows()[0], {}).then(() => { settled = "ended"; }, (/** @type {any} */ e) => { settled = e.body.turnedDown ? "refused" : "other"; });
+    await flush();
+    const sheet = t.dialogs.at(-1);
+    assert.deepEqual([t.dialogs.length, sheet.title, settled], [1, "Sign in to linear", ""], "it waits on the far sheet");
+    button(sheet.body, "Sign in here").dispatch("click");
+    await signing;
+    assert.deepEqual([settled, sheet.closed, t.dialogs.length], ["refused", true, 1], "no sheet of the list's over the setup: its fold says it");
+    assert.deepEqual(t.calls.filter((c) => c.path === "/mcp-servers/sign-in").at(-1)?.body, { scope: "all", name: "linear", paste: true });
+    // The far sheet closed by the person, nothing started: the setup's sign-in ends.
+    const u = listWith({ answer: listOf({ servers: [linearRow({ signIn: { state: "asks", host: HOST } })] }), reply: (p, m) => (p === "/mcp-servers/sign-in" && m === "POST" ? far : undefined) });
+    await flush();
+    button(u.el, "Add connector").dispatch("click");
+    const upick = u.picks.at(-1);
+    let ended = false;
+    const waits = upick.signIn(upick.rows()[0], {}).then(() => { ended = true; });
+    await flush();
+    assert.equal(ended, false);
+    button(u.dialogs.at(-1).body, "Close").dispatch("click");
+    await waits;
+    assert.equal(ended, true);
+  });
+
   // (fails before: yes — no Sign in or Sign out anywhere)
   // (changed with the owner's of 12-10: Library redesign — ⋯'s Sign in and Sign out are the Details' Sign-in part, the
   // account with its state and the places that use it)
@@ -1349,6 +1384,48 @@ describe("signing in to a remote server (HS-7)", () => {
     assert.deepEqual([t.asks.at(-1).title, t.asks.at(-1).confirmLabel], ["Forget old on mcp.linear.app?", "Forget"]);
     assert.deepEqual(t.calls.at(-1), { path: "/mcp-servers/sign-out", method: "POST", body: { scope: "all", name: "linear", account: "old" } });
     assert.deepEqual(t.toasts.at(-1), ["Forgot old on mcp.linear.app", undefined]);
+  });
+
+  // (fails before: yes — the review of 12-10: the client's sheet and the refusal's signed in with the account alone, so
+  // the place picked an account another place uses; main, which a sign-in names by no name, was taken for this place's)
+  test("S4b: an account another place uses, signed in again from Details, stays unpicked through the client's sheet and the refusal's; main done for the others names it and tests nothing", async () => {
+    const BACK = "http://127.0.0.1:20300/api/mcp-servers/sign-in/back";
+    const asks = Object.assign(new Error("linear: mcp.linear.app lets no app register itself"), { status: 409, body: { needsClient: true, host: HOST, redirectUri: BACK } });
+    const turned = Object.assign(new Error("linear: mcp.linear.app turned Filament down"), { status: 409, body: { needsClient: true, host: HOST, redirectUri: BACK, turnedDown: { said: "no", status: 403 } } });
+    let refusal = asks;
+    const t = listWith({
+      answer: listOf({ servers: [linearRow({ account: "work", signIn: { state: "in", host: HOST, account: "work", accounts: ["main", "work"], states: { main: "ended", work: "in" } } })] }),
+      reply: (p, m, b) => {
+        if (p === "/mcp-servers/sign-in" && m === "POST") return b.clientId ? { id: "id9", url: PAGE, host: HOST } : refusal;
+        if (p === "/mcp-servers/sign-in/id9") return { status: "done", words: "", name: "linear", host: HOST };
+        return undefined;
+      },
+    });
+    await flush();
+    const s = await detailsOf(t);
+    const main = () => allWith(partOf(s, "sign"), "mcpd-acct").find((a) => a.attrs["data-key"] === "acct:main");
+    const signIns = () => t.calls.filter((c) => c.path === "/mcp-servers/sign-in").map((c) => c.body);
+    button(main(), "Sign in").dispatch("click");
+    await flush();
+    const client = t.dialogs.at(-1);
+    assert.equal(client.title, "Sign in to linear");
+    labelled(client.body, "Client ID")[0].value = "made-1";
+    button(client.body, "Sign in").dispatch("click");
+    await flush();
+    assert.deepEqual(signIns(), [{ scope: "all", name: "linear", account: "main", pick: false }, { scope: "all", name: "linear", clientId: "made-1", clientSecret: "", account: "main", pick: false }]);
+    assert.equal(client.closed, true);
+    await t.tick();
+    assert.deepEqual(t.toasts.at(-1), ["Signed in to linear on mcp.linear.app as main; the places that sign in as it have it from their next message", undefined], "not this place's: it signs in as work");
+    assert.equal(t.calls.some((c) => c.path === "/mcp-servers/test"), false, "this place's own is not what changed: nothing to test");
+    refusal = turned;
+    button(main(), "Sign in").dispatch("click");
+    await flush();
+    const down = t.dialogs.at(-1);
+    assert.equal(down.title, "Linear does not let Filament sign in");
+    labelled(down.body, "Client ID")[0].value = "made-2";
+    button(down.body, "Sign in").dispatch("click");
+    await flush();
+    assert.deepEqual(signIns().at(-1), { scope: "all", name: "linear", clientId: "made-2", clientSecret: "", account: "main", pick: false });
   });
 });
 
