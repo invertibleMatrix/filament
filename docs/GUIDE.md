@@ -3561,23 +3561,40 @@ orchestrator (the model picker's Orchestrators tab), Ask (@ and its name: at a m
 a message to your agent for its answer to go there too), Start one beside you (a chat's Agents tab › New agent, or
 your agent in your words), Pick its model (in your words, or `/subagent model=… effort=…`), and Your agent by itself:
 ticks here count in every chat, and a chat can change its own on its Agents tab; and **Coding agents' own**, the
-sub-agents Claude Code starts, which Filament shows but does not keep. **Skills** are
-how-tos every agent can use — Filament's own loop, Claude Code, Codex and Cursor: each is a folder with a SKILL.md and
-the files it points to. **Always on in** picks the place — All chats, or a project or a Space of yours — as *Applies
-to* does on Connectors, and your skills are listed in two sections: **Always on in** the place (how many, and about how
-many tokens their lines add to every message; with none, it says every skill below still works when you tag it) and
-**Tag when you need them**, which cost nothing until you tag one. Each row is named by its tag (`$pdf`, which opens its
-page), with where it came from (*Claude Code's*, *Codex's*, *imported*, *from git*, *made here*) and where it is on,
-its description in one line, **Copy $pdf** where the row is pointed at, its switch for the place, **↺** where the
-place has its own word, and **⋯** with Open, Update (a skill from git) and **Remove from Filament…** (a folder read
-where it stands keeps its files; one Filament copied or made goes). **How skills work**, open on your first visit,
-says the two ways in two cards. The search is there once you have skills of your own. A skill is off until a place turns it on (all but **filament-skill**, which
-Filament turns on itself): on for all chats, it can be off in one project and on again in one chat. A plugin's skills are listed under it, on wherever the
-plugin is. **Add skills…** lists what your coding agents keep on this computer, each ticked to add, and takes a folder
-or a git address (`owner/repo` too); what it adds is on nowhere — a tag loads it, and its switch turns it on. A skill's
-own page shows where it came from, where it is always on (**Change…**), what it costs every request, and its files
-beside the one shown; a skill made in Filament is written there. **New skill…** makes one: a name — the tag you type —
-and what it is for, on nowhere until you turn it on. A skill made here has **Books** on its page: **Add books…** (or a drop on it)
+sub-agents Claude Code starts, which Filament shows but does not keep. **Skills** are how-tos every agent can use —
+Filament's own loop, Claude Code, Codex and Cursor: each is a folder with a SKILL.md and the files it points to. The
+page's line says the two ways one reaches a chat: any skill works when you tag it in a message (`$pdf`), and the few
+you use all the time are **always on**, so the agent knows them in every chat. **How skills work**, at the end of that
+line, opens two cards that show each way as it looks in a chat and what it costs; it opens by itself on your first
+visit. **Show for** picks the place the list shows — All chats, a Space of yours or a project —: it is a view, never
+where a change goes. The box at the top, **Always on in** the place, holds its skills as tags, how many, and about how
+many tokens their lines add to every message; with none, it says every skill below still works when you tag it. Then
+three groups, one search over them: **Yours**, the skills you added or made; **From your plugins**, on wherever their
+plugin is on; and **Comes with Filament**, Filament's own, read-only, as tags (**Show as a list** gives them rows). A
+row is named by its tag (`$pdf`, which opens its page), with where it came from (*Made in Filament*, *From git*, *From
+Claude Code's folder*, *From a folder*) and, for a place, where its state there comes from (*as Work*, *Filament's
+default*) or where else it is always on; its description in one line; its **Where** button; and **⋯** with
+**Copy $pdf**, **Open**, **Update from git** (a skill from git) and **Remove from Filament…** (a folder read where it
+stands keeps its files; one Filament copied or made goes). The **Where** button says in words where the skill is
+always on (*Always on*, *When tagged*, *Always on · off in Lumen*); pressed, it lists every place, All chats, each
+Space of yours and each project, with its switch, whether it follows the place beneath (*as Work*) or says its own
+word with **Reset**, and at its foot that wherever it is off it still works when tagged. A switch there writes at the
+place it names, whatever Show for shows. A skill is off until a place turns it on (all but **filament-skill**, which
+Filament turns on itself): on for all chats, it can be off in one project, and a chat's own settings switch it for
+that chat alone. **Add skill** by the title opens **Add a skill**, one wide dialog with three tabs.
+**From a link or folder** takes a git address (`owner/repo` too), copied into Filament and fetched again by Update
+from git, or a folder on this computer, read where it stands; either adds every skill it holds. **From your agents**
+lists what Claude Code, Codex and Cursor keep on this computer, none ticked (one already yours, or whose name you
+already use, shown without a tick), with **Tick all** per agent and a filter; **Choose a project** adds a project's
+own folders (`.claude/skills`). **Write a new one** asks a name, its hint saying the tag it will be called by as you
+type, and what it is for; **Make skill** makes it and opens its page. Whatever it adds is on nowhere: a tag loads it,
+and its **Where** button makes it always on. With no skill of your own yet, the list opens on three cards instead:
+**Add from a link or folder**, **Choose from 4…** where your agents keep some, and **New skill…**. A skill's own page
+shows its tag with **Copy**, where it came from, **Where it's always on** (every place's switch with **Reset**, folded
+to All chats and the places that say their own word, with what its line costs every message), and its files beside the
+one shown; a skill made in Filament is written there, and an edit is never dropped unasked: Cancel, another file or
+the page read again asks first.
+A skill made here has **Books** on its page: **Add books…** (or a drop on it)
 takes PDFs, Markdown and text files, or a folder of them, by choosing files or giving a path on this computer. A book is
 split into parts — a PDF by its chapters, else every 20 pages; Markdown by its headings — each a file under
 `references/` with its pages marked, `references/INDEX.md` lists them all, and the parts are indexed so an agent's
@@ -3589,8 +3606,9 @@ file saved into it from the skill's page, by a program or by an agent is refused
 .library folder…"), and it is read as any other. A book that record lists under a name Filament's library does not
 make — a path where a plain name stands — is not listed, and nothing is read or removed by it: the log says so once,
 and adding the book again brings it back. Where a link leads a skill's `references` or `sources` out of its folder,
-no book is added or removed until they are plain folders of the skill again, and the page says so. **Craft it in a chat…** opens the
-skill's crafter chat, and **`/craft <what>`** in any chat opens a new one: what the skill is for, and what to make it
+no book is added or removed until they are plain folders of the skill again, and the page says so. **Craft in a chat…**
+on its page opens the skill's crafter chat (**Open its crafter chat** once it has one), and **`/craft <what>`** in any
+chat opens a new one: what the skill is for, and what to make it
 from — files, folders, books, web pages, the chat you typed it in. A crafter chat is a chat like any other, in the same
 folder with the same model and every tool its agent has (the web and the browser among them), plus Filament's craft
 tool. It opens with its first message — your words with Filament's brief — in its box, unsent: change the model or the
@@ -4132,13 +4150,13 @@ it ("Used by CI (reads runs · Re-run failed jobs…)", or "Used by nothing in t
 the Space's dashboards run, which sign in the way those programs do (Filament keeps no token for them). **All
 connectors in the Library ›** opens Library › Plugins & Connectors with this project chosen. Under the list, a red line names what a kept
 dashboard calls through a server no row is named now (renamed or removed since), and what of it fails until one is.
-Once you are signed in to a server, its **⋯** has
-**Sign in with another account…**: give the account a name (work, personal), then sign in on the server's page — while
-it waits, the server's rows say so, with **Open it again** and **Cancel** —; the first account is *main*.
-**Use work** picks a kept account for the place the list is for — all chats, this project or a chat —, from the next
-message: this project's chats, its dashboards and the coding agents in them sign in as *work* while your other
-projects stay on *main*. The row says "Signs in as work: picked for this project", and **↺** puts it back to what it
-inherits. **Sign out of work** signs out of that account alone; removing the last server at an address signs out of
+Once you are signed in to a server, its **Details…** (in its **⋯**) has **Sign in with another account…**: give the
+account a name (work, personal), then sign in on the server's page — while it waits, the server's rows say so, with
+**Open it again** and **Cancel** —; the first account is *main*. **Settings for ▾** in its Details picks a kept
+account for a place — all chats, a Space of yours or this project —, from the next message: this project's chats, its
+dashboards and the coding agents in them sign in as *work* while your other projects stay on *main*. The row says
+"Signs in as work: picked for this project", and **Reset** beside the account puts it back to what it inherits.
+**Sign out…** beside an account signs out of that account alone; removing the last server at an address signs out of
 every account kept there. Where a server keeps one account, nothing names it.
 
 *Lanes and Tasks from a dashboard.* A kept dashboard can feed its Space from one of its sources. `lanes` puts a line on
@@ -5536,13 +5554,23 @@ list, as Claude Code's Read rules keep its Grep and Glob out: `read(*.env) deny`
 connectors along with its skills, commands and scripts, and a connector is an MCP server alone). Its first part,
 *Connectors*, lists the connectors — MCP servers — whose tools your chats get, on every
 engine a chat runs on: Filament's own agent, Claude Code, Codex and Cursor. (It was Settings › MCP servers; that
-address, `#/library/connectors`, a Space's *All connectors in the Library ›* and a search for "mcp" open the page at this part.) *Applies to* says where a change reaches: all chats; a Space of yours,
-each a button of its own (*All chats · Work · Personal · A project ▾*; past three they fold into *A Space ▾*), whose
-chats and the projects it shows get yours and its own; or one project under *A project ▾*, whose chats get yours and
-its own. A chat's own list is on its Overview, under What it may do. The lists add up by
+address, `#/library/connectors`, a Space's *All connectors in the Library ›* and a search for "mcp" open the page at
+this part.) **Show for** picks the place the list shows: All chats; a Space of yours, whose chats and the projects it
+shows get yours and its own; or a project, whose chats get yours and its own. Beside it, a line counts them ("6
+connectors · 1 needs you · 2 not working"). It is a view: for a Space or a project, the strip under it says what that
+place changed ("2 connectors added for it and 1 switched off"), with **Undo <place>'s changes…** and
+**Back to All chats**; Add connector and Import add for the place it shows. A row's **Where** button says where its
+connector is on, in words (*On*, *On · not in Lumen*); pressed, it lists every place, All chats, each Space of yours
+and each project, with its switch, whether it follows the place beneath (*as Work*) or says its own word (*Off · set
+here*) with **Reset**, and what a chat may say for itself. A switch there writes at the place it names, whatever Show
+for shows.
+A chat's own list is on its Overview, under What it may do. The lists add up by
 name: a project's or a chat's server joins yours, one of the same name replaces yours there, and a switch turns an
 inherited server off, or back on, for that place alone. Each row says where its server comes from, what it runs and
-how its last test went; ⋯ tests, edits or removes it. A change reaches each chat from its next message, and Filament's
+how its last test went; its name opens its Details (below), and its ⋯ holds **Test now**, **Details…**, **Edit…** (for
+an inherited one, *Edit for Work…*), **Plugin details…** for a plugin's, **Undo** a place's changes to it, and
+**Remove…**.
+A change reaches each chat from its next message, and Filament's
 own agent is told on that message which servers' tools went or came, so it does not go on naming a server it
 no longer has. So is a coding agent whose session Filament opens again with the chat's servers as they are now (Claude
 Code, Cursor's CLI and the other ACP agents), once, after your words; one that cannot open its session again keeps
@@ -5552,12 +5580,14 @@ after 30 seconds, then twice as long each time it still does not answer, up to 5
 before keeps its tools in the turn as it last listed them, so the request the provider caches does not change, and a
 call to one of them says the server did not answer; one that never answered, or that asks you to sign in again, is
 left out until it answers. Editing the server asks it at once. A plugin's servers are rows too, after yours, marked
-*from <plugin>* (see Plugins below).
+*from <plugin>* (see Plugins below). With no connector yet, a list opens on the services most people start with,
+from the same marketplaces as Add a connector, each a press, then the other ways in.
 
 *Add connector* — in a project's list, *Add for Work only* — opens **Add a connector**: the connectors the plugin marketplaces on this
-computer list — Claude Code's first, then Codex's and the ones you added under *Find more plugins* —, so GitHub, Linear,
-Slack, Notion or Sentry are a search and a press, with no command or address to know. Filament keeps no list of its
-own: it reads those marketplaces where they stand, as Claude Code and Codex keep them up to date. The search is at the
+computer list — Claude Code's first, then Codex's and the ones you added under **Get plugins** —, so GitHub, Linear,
+Slack, Notion or Sentry are a search and a press, with no command or address to know. Its head names the place it
+adds for, and **For ▾** picks another, the page moving to it. Filament keeps no list of its own: it reads those
+marketplaces where they stand, as Claude Code and Codex keep them up to date. The search is at the
 top ("Search by name, like GitHub or Linear"), then the count ("175 connectors from Claude Code's marketplace · 3 from
 Codex's"), then three groups, A–Z in each, one row per service: **Already in Claude Code** (those Claude Code has
 installed), **Online services** (every server of it connects over the web) and **Tools that run on this computer**.
@@ -5586,27 +5616,40 @@ the place chosen. A row already on says *Added*, or in a project *On for all cha
 that shows it has it. **Not listed? Set one up by
 hand…** opens the form below. A plugin's connector that still waits for a value says so on its row in every list
 ("Needs its personal access token") with **Finish setup…**, which opens that step for the place its plugin is on. A
-plugin that brings nothing but its connector has **Remove** in ⋯: it turns the plugin off for that place, and
-installs or deletes nothing.
+plugin that brings nothing but its connector has **Remove…** in ⋯ (*Remove from Work…* in a place's list): it turns
+the plugin off for that place, and installs or deletes nothing.
 
-The form (*Add for this chat only* in a chat's own list, or Not listed?) asks a name, then a command Filament starts or an address already running over HTTP. *Paste
-JSON* takes the block a server's page gives (Claude Desktop's or Cursor's `mcpServers`, VS Code's `servers`); a block
-with several servers fills the sheet with each in turn, saved one by one. *Test* starts the server or connects to it,
+The form, **Set up a connector by hand** (*Add for this chat only* in a chat's own list, or Not listed?), opens on
+**Paste JSON…**: the block a server's page gives (Claude Desktop's or Cursor's `mcpServers`, VS Code's `servers`)
+fills it, and a block with several servers fills the sheet with each in turn, saved one by one. Else it asks a name,
+then a command Filament starts, with its arguments and its keys and settings, or an address already running over HTTP,
+with its headers; **More options**, folded unless one is set, holds the folder it starts in, its **Time limits** and
+how its tools reach Filament's agent.
+*Test* starts the server or connects to it,
 lists its tools and stops it, and says in words what went wrong: a command not on the PATH, a program that ended (with
 its last lines of output), a 401 from the server, no answer in 15 seconds. An environment value or a header whose name
 looks like a key or a token (`GITHUB_TOKEN`, `Authorization`) is kept sealed on disk and is never shown again, logged
 or put in a record: the sheet shows it as set, with Replace. Apps you connect to Filament bring their own servers.
 
-*Import from other apps*, beside Add connector, reads the servers Claude Desktop, Cursor and Codex already have (their
+**Import from other apps…**, beside Add connector, reads the servers Claude Desktop, Cursor and Codex already have (their
 `claude_desktop_config.json`, `~/.cursor/mcp.json` and Codex's `config.toml`), on this computer, only when pressed.
 Each app says what it holds — not there, not readable and why, or its servers — and each server has a tick: a new one
 ticked, one whose name you already use unticked with what it would replace, one you already have (or one another app
 listed first) shown and not offered. A name Filament does not take comes in its form (`Brave Search` as `brave-search`),
 and one two apps share gets the app's word after it. What Codex keeps outside its file is said under the server (*the
 token in GITHUB_TOKEN goes as its Authorization header: add that header here*), and a server off in its app comes in
-off. Add reads the files again on the server and keeps the ticked ones for the place *Applies to* names; a key in
+off. Add reads the files again on the server and keeps the ticked ones for the place the list shows; a key in
 those files never reaches the page. Claude Code's own servers are not read (its file holds your account): Paste JSON
 takes them.
+
+A row's name, ⋯ › **Details…**, and the **Details** button of a row that fails open its **Details**: one sheet with
+what the row has no room for. It opens on the problem, where there is one: the test's words and what the program
+printed, with **Test again** and **Edit its settings…** (or **Finish setup…** for a value it waits for). Then its
+sign-in, each account kept at its address with the places that use it (**Sign out…**, or **Sign in** and **Forget…**
+for one its server ended) and **Sign in with another account…**; where it is on, as its Where button lists it;
+**Settings for ▾**, what one place picks for itself — the account it signs in as, **Tools for Filament's agent**, and
+a project's **Note for agents** —, each with **Reset** where the place picked it; its tools as its last test listed
+them, those that only read marked; and how it runs.
 
 *Sign in* is how a remote server that asks for an account gets one (Linear's, Notion's, Atlassian's). When a list
 opens, Filament asks each remote server it has on, untested and not signed in, whether it wants a sign-in — one request
@@ -5627,8 +5670,8 @@ tools can reach your account", **Later** and **Sign in**.
   address from the address bar and paste it in the sheet: it goes to the Filament that started the sign-in alone, and
   each one is taken once. A waiting row has **Paste the address…** too. A coding agent's sign-in from another computer
   offers its device code first (Codex's), which works from any browser.
-- **One sign-in per address.** Every list that names the address uses it, and Sign out on any of its rows ends it for
-  all of them.
+- **One sign-in per address.** Every list that names the address uses it, and **Sign out…** beside the account in a
+  row's Details ends it for all of them.
 - **How Filament signs in.** It finds the server's sign-in from its metadata and registers itself there, as Claude
   Desktop and Cursor do.
 - **A server that lets no app register.** Sign in asks for the client ID, and the secret if there is one, that you made
@@ -5639,8 +5682,8 @@ tools can reach your account", **Later** and **Sign in**.
   connects —, and the client ID route folded under *I made an app on Figma's site…*, for a service that lets you make
   one. The row says *Sign-in refused by mcp.figma.com · 2 h ago*, kept in `mcp-sign-ins.json` across restarts, with an
   outlined Sign in that tries again. A registration that goes through, or a client you give, clears it.
-- **A server that offers no sign-in.** It is told to take a key in Edit, as its `Authorization` header. A server that
-  already carries that header is never signed in: your header goes as written.
+- **A server that offers no sign-in.** It is told to take a key in **Edit…**, as its `Authorization` header. A server
+  that already carries that header is never signed in: your header goes as written.
 - **Where the tokens are kept.** In `mcp-sign-ins.json` in Filament's data folder, sealed like the config's keys. No
   page, log or record ever holds one.
 - **Filament's own agent.** It sends the token with each request. When the token runs out, it renews it once and asks
@@ -5820,25 +5863,28 @@ server set to **always loaded** sends every tool in full with
 every request, each under a name its provider takes: its own where it can, else one of Filament's that a call maps
 back to its own. Where the provider takes fewer tools in one request than the agent's own and the server's together
 (OpenAI's API takes at most 128), the rest are reached through `mcp`, and the turn's record says which. Always loaded
-suits a small server the agent uses all the time: `mcp`'s own description weighs about as much as six short tools. In Library › Plugins & Connectors, the server's sheet has a
-**Tools** choice (On demand · Always loaded), and its ⋯ menu an **Always loaded** switch; a project or a chat may pick
-it apart from what it inherits, and ↺ puts the pick back. An always-loaded server says so on its row. In the setting
+suits a small server the agent uses all the time: `mcp`'s own description weighs about as much as six short tools. In
+Library › Plugins & Connectors, a server's Details hold **Tools for Filament's agent** (On demand · Always loaded)
+under **Settings for ▾**, and the hand-made form has it under More options; a project or a chat may pick it apart from
+what it inherits, and **Reset** puts the pick back.
+An always-loaded server says so on its row. In the setting
 itself it is `{ "load": "core" }` on a server's entry, or `{ "name": "github", "load": "core" }` for a server you
 inherit, beside its switch and its account; leaving it out means on demand. Claude Code, Codex and Cursor take a server their own way and ignore `load`;
 changing it never reopens their session. `/autofit` counts what the session's servers add once a turn has connected
 them, and names them when they are the weight.
 
-**What this project uses…** A company's Slack or Linear reaches everything your account can; a project keeps to its
-part of it in words. In a project's Connectors, a server's ⋯ has **What this project uses…**: "Slack in api", one field
-(*Channels, a team, a project, like #proj-api, #proj-api-alerts*), and the row then reads "In this project: #proj-api,
-#proj-api-alerts". Every chat of the project is told it beside the server's tools: Filament's own agent on the server's
+**Note for agents.** A company's Slack or Linear reaches everything your account can; a project keeps to its part of
+it in words. In a server's Details, **Settings for ▾** a project has **Note for agents**: one field (*Channels, a
+team, a project, like #proj-api, #proj-api-alerts*) and **Save**, and the row then reads *Note for agents in api:
+“#proj-api, #proj-api-alerts”*.
+Every chat of the project is told it beside the server's tools: Filament's own agent on the server's
 line (`- slack: 12 tools — in this project: #proj-api, #proj-api-alerts`) with one sentence to keep to it unless you ask
 for more; Claude Code and Codex in one standing block ("This project uses only these parts of its services: slack — …;
 linear — …"). It guides the agent and is no wall: the server still lets it reach what its account can. A Space of yours
 may say one for the projects it shows, and a project's own words go over it; saved empty, the project's go and the
-Space's stand again, and ↺ takes it back with the row's other picks. In the setting it is `{ "name": "slack", "note":
-"#proj-api" }` beside a switch and an account, or `note` on a server the project holds, 300 characters at most; changing
-it reopens no coding agent's session.
+Space's stand again, and **Undo** in the row's ⋯ takes it back with the place's other picks. In the setting it is
+`{ "name": "slack", "note": "#proj-api" }` beside a switch and an account, or `note` on a server the project holds,
+300 characters at most; changing it reopens no coding agent's session.
 
 **Skills the agent loads.** The skills your chats list (Library › Skills) ride as one line each — a name and
 what it is for — and the agent loads one itself through the small `skill` tool when a request matches its description:
@@ -5872,14 +5918,23 @@ which Filament cannot read, so holding it back would lose them. Each skill still
 which skills are theirs.
 
 **Plugins.** A plugin bundles what Claude Code and Codex plugins hold — MCP servers, skills, commands, agents, hooks —
-and Filament runs the parts it can for its own agent. **Library › Plugins & Connectors** holds them under its
-connectors (see *Connectors* above; a plugin's connector says so on its row, and its ⋯ opens the plugin). *Installed
-plugins* lists yours, each with where it is on ("On nowhere yet") and "Update waits" when one does. *Add from this
-computer* lists what Claude Code (its marketplaces, its installed plugins and Claude Desktop's), Anthropic's directory
-and Codex already have, read only when you open the page — Filament never writes their files. *Find more plugins*
-searches the marketplaces on this computer by name or words — each plugin a card with its words in two lines (hover for
-the rest), two to a row where the window is wide —, and **Add a marketplace…** clones one you name (a GitHub repository, a git address) into
-Filament's data folder, with **Refresh** and remove. A plugin opens its sheet: what it adds, part by part, and what
+and Filament runs the parts it can for its own agent. **Library › Plugins & Connectors** holds them on two tabs beside
+*Connectors*, where a plugin's connector says so on its row and **Plugin details…** in its ⋯ opens the plugin.
+**Plugins** lists those installed at the place **Show for** picks, each with its version, an update that waits for
+you, its words, what it brings as chips (whether its hooks run among them), its **Where** button and › to its sheet;
+one that brings only connectors is named under the list, its connectors standing for it under Connectors. Under them,
+**On this computer** counts the plugins Claude Code, Claude Desktop and Codex have installed for themselves that you
+could add, with **See them**; **Get plugins** stands by the title. **Get plugins** has where plugins come from in a
+column on the left: *On this computer* (what your other apps have), each marketplace Claude Code uses, Anthropic's
+directory, Codex's, and yours, each with how many it lists or why it can't be read, read only when you first open it —
+Filament never writes their files. The source picked fills the right: a search, then a card per plugin with its words
+and what it brings where that is known without a fetch, *Installed* and **Open** for one you have, else the apps that
+have it and **Add…**, which opens its sheet and installs nothing on the press; **Show 30 more** under them. A
+marketplace that can't be read says why, in its own words, where its plugins would be. **Add a marketplace…**, the
+column's last line, takes a GitHub owner/repo, a git or marketplace.json address, or a folder on this computer, and
+clones a repository into Filament's data folder; ⋯ on one of yours has **Refresh its list** and **Remove…**. With
+none, **Add Anthropic's marketplace** is one press.
+A plugin opens its sheet: what it adds, part by part, and what
 each becomes here — each MCP server a connection, on demand, and what it starts; its skills, by `<plugin>:<name>`; its
 commands, skills you can also type as `/<plugin>:<name>`; its agents, saved agents tagged `<plugin>:<name>`; each
 language server, for which files and what it starts when an agent first asks of one (see *Language servers* above);
@@ -5887,10 +5942,12 @@ each hook, with what it runs and when, *without asking* —; what is not support
 Filament has no moment for, hooks that are not commands, a language server that talks other than over stdio or names
 nothing to start or no files, output styles, Codex's apps, `bin/`, its `settings.json`);
 the values it asks for (a bot token: a secret is sealed and never shown again); what it adds to every request where it
-is on; and **Turn on for** — All chats, a Space of yours, a project. The button says exactly what happens: **Install
-for Work, with 1 hook**; until you pick where, it reads **Install for…** and waits, since a plugin on nowhere gives no
+is on; and every place inline, All chats, each Space of yours and each project, to pick where it goes, its hooks off
+until you tick **Let its hooks run**. The button says exactly what happens: **Install for Work, with 1 hook**; until
+you pick where, it reads **Install for…** and waits, since a plugin on nowhere gives no
 chat anything. Installing copies the plugin, at the version or commit its marketplace names, into Filament's
-own data folder — never run from Claude's or Codex's copy — with a data folder of its own, and runs nothing. A link in
+own data folder — never run from Claude's or Codex's copy — with a data folder of its own, and runs nothing; from a
+repository that holds many plugins, only that plugin's folder is checked out. A link in
 the plugin is copied as the file or folder it points to where that is inside the plugin, and left out where it points
 anywhere else, so a plugin brings nothing of your computer's in with it. Its folder there is named by its name and its
 marketplace's, which are the letters, digits, `.`, `_` and `-` every app takes for a plugin: one listed under anything
@@ -5901,9 +5958,18 @@ clone's folder Filament did not make. A marketplace added by the address of its
 marketplace.json is read up to 5 MB, and a redirect it answers is followed only to an address of the web, never to
 this computer or your network.
 
+Installed, a plugin's sheet shows an update that waits for you, with **Update**, then **Where it's on**: All chats,
+then each place that says its own word, with **Turn off** and, where it has hooks, **Let its hooks run** or
+**Stop its hooks**; **Turn on for…** opens a line to pick another place, its hooks there as they run in the place
+beneath unless you tick otherwise. Then **Values for ▾** with **Save values**, each place keeping its own; what it
+adds, its connectors with how their tools load where they are shown; what it costs every message; **Details**, folded;
+**Check for updates**; and **Uninstall…**, one dialog whose Cancel backs out: its copy and its values go and it is off
+everywhere, and what it saved while it ran stays unless you tick *Also delete what it saved while it ran*.
+
 *Where it is on.* A plugin is turned on per place — your defaults, a project or Space, a chat — in the setting
-`plugins.on` (`[{ "id": "discord@acme", "hooks": true }]`), the narrower place over the broader, a Space's **⋯ ›
-Plugins…** among the ways. One on for a Space of yours is on in every project that Space shows ("Every
+`plugins.on` (`[{ "id": "discord@acme", "hooks": true }]`), the narrower place over the broader: its **Where** button,
+its sheet and a Space's **⋯ › Plugins…** are the ways.
+One on for a Space of yours is on in every project that Space shows ("Every
 chat in this Space and in the 3 projects it shows"), and a project turns it off for itself. Where it is on, a chat gets
 its MCP servers on demand, named `<plugin>` or `<plugin>-<server>` (one of yours of that name keeps it), its paths
 (`${CLAUDE_PLUGIN_ROOT}`, `${CLAUDE_PLUGIN_DATA}`, `${CLAUDE_PROJECT_DIR}`) and that place's values filled in — the
@@ -5919,9 +5985,14 @@ header, `${API_KEY}` in an environment — is a value too, titled in words ("Per
 name says so, needed unless it names a default (`${HOST:-https://…}`): as in Claude Code, Filament's own environment
 fills it where it holds that name, and a value set for the place fills it over that.
 
-*Its hooks* stay off until you tick **Run its hooks** where you turn it on (or press **Run its hooks** on its row). They
-run in Filament's own agent's turns as Claude Code runs them: PreToolUse before a tool, PostToolUse after one, Stop as a
-turn ends, SessionStart as a chat starts, each command hook in the shell the agent's bash runs (Git Bash on Windows),
+*Its hooks* stay off until you tick **Let its hooks run** as you install it, or press **Let its hooks run** beside a
+place on its sheet (**Stop its hooks** stops them there). Turned on for another place, it runs its hooks there as they
+run in the place beneath unless you tick otherwise, so turning it on somewhere never stops hooks that ran there. They
+run in Filament's own agent's turns as Claude Code runs them: PreToolUse before a tool, PostToolUse after one, Stop as
+a turn ends, SessionStart as a chat starts, UserPromptSubmit as your message goes in (a block refuses it in the hook's
+words; what it says otherwise goes with your message), PreCompact before a compaction (told, never a block) and
+SubagentStop as a sub-agent ends (a block sends it back, as Stop does a turn),
+each command hook in the shell the agent's bash runs (Git Bash on Windows),
 in the chat's folder, with the plugin's environment (`CLAUDE_PLUGIN_ROOT`, `CLAUDE_PLUGIN_DATA`,
 `CLAUDE_PROJECT_DIR`, `CLAUDE_PLUGIN_OPTION_<KEY>`). A hook reads Claude's JSON — the tool's Claude name and input
 (`write` is Write, `edit` Edit or MultiEdit, a `path` a `file_path`) — and its matcher picks a tool by either name. Exit
@@ -6545,8 +6616,8 @@ What differs is how an agent takes your words while it works, and what it does n
   sub-agent ends, and the agent, its turn if one runs and its other work go on. A shell or a workflow has none, as
   Claude's adapter lets only JetBrains' own client stop those: ask the agent to stop it. The fold's label says where
   the turn stands before any word comes: "sent — Claude is working", then "thinking · N tokens".
-- **Your hooks and the language server.** Your session hooks (Settings › Instructions, and a plugin's where you ticked
-  **Run its hooks**) run in a coding agent's chat as in Filament's own agent's: the session-start hooks as the chat's
+- **Your hooks and the language server.** Your session hooks (Settings › Instructions, and a plugin's where you let its
+  hooks run) run in a coding agent's chat as in Filament's own agent's: the session-start hooks as the chat's
   first turn starts, and the prompt-submit hooks before each of your messages reaches the agent. A block refuses the
   message in the hook's words, and the agent is not called; what a prompt-submit hook says goes in that prompt after
   your words, and what a plugin's session-start hook says stands for the whole chat. Where Claude Code's session or
