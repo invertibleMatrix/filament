@@ -94,6 +94,7 @@ is there, and no row runs past 500 characters.
 | the chat | [ui-harness-chat.md](architecture/ui-harness-chat.md) | `src/ui/harness/conversation/`, `composer/` and `views/` |
 | panels | [ui-harness-panels.md](architecture/ui-harness-panels.md) | `src/ui/harness/space/`, `widgets/`, `panes/`, `library/` and `settings/` |
 | desktop | [desktop.md](architecture/desktop.md) | `desktop/`: the Electron app — its main process, the tray card's bridge and `lib/` |
+| jetbrains | [jetbrains.md](architecture/jetbrains.md) | `jetbrains/`: the JetBrains plugin — Filament's page in the IDE, and the IDE's diff, terminal, tools and editor for it |
 
 ## 4. Contracts
 

@@ -2476,6 +2476,39 @@ would sit at the pairing page. `-Page /` opens the console and `-Page ui/<page>.
 page, once paired; `-Browser chrome` prefers Chrome; `-SharedProfile` uses the browser's normal profile, paired as its
 own device.
 
+### Filament in a JetBrains IDE
+
+The plugin in `jetbrains/` (IntelliJ IDEA, Rider, PyCharm, WebStorm, GoLand, CLion, PhpStorm, RubyMine; 2026.3 or
+newer) shows the Filament that runs on this computer in the IDE's embedded browser (JCEF), so the IDE, the desktop app
+and a browser share its chats and running turns. It installs and runs no Filament of its own: where none answers, its
+panel offers **Start Filament** — the installed app, hidden, or the server build's `filament start` — or **Get
+Filament**, and follows `listening.json` to the page once one answers, or to a new address after a restart. Build it
+with `./gradlew buildPlugin` in `jetbrains/` (`-Pfilament.localIde=<an installed IDE's folder>` builds against that IDE,
+nothing downloaded) and install the zip from `build/distributions` with Settings › Plugins › ⚙ › Install Plugin from
+Disk; `verifyPlugin` runs JetBrains' Plugin Verifier, and the **JetBrains plugin** workflow runs it for each IDE.
+
+- **The Filament tool window** (right) shows a narrow Filament on the IDE window's project folder: its chats alone, one
+  page at a time with Back, new chats in that folder — a worktree's too, which still joins its project's Space and
+  memory. Its icon wears a badge while something there needs you. **Open Full View** (its title bar, or Tools › Open
+  Filament in Editor) opens the whole Filament in an editor tab on the same chat; typing in either takes the chat over.
+- **Signing in.** Where no app holds its key, the IDE asks Filament for a one-time code with the owner key, as `filament
+  open` does, and its page claims it at Filament's own name. While the app runs, the page asks for a code: make one in
+  the app's Settings › Remote access and type it there. The IDE is listed under its own name ("Rider") and may then
+  Allow, answer and change modes for you — and add its own tools (below) with its page's sign-in. One paired without
+  the app presses nothing while the app runs: pair it again with the app's code.
+- **What the IDE does in the page's place** (`?host=jetbrains&provides=files,diff,terminal`, ui/harness/lib/
+  host-profile.js): a file opens in its editor, Changes' diff in its diff viewer (each file's last commit beside the
+  disk), a terminal in its Terminal; its unsaved documents are saved as the page takes the focus where its own setting
+  saves on switching apps; Local History is labelled as a turn starts and the project read again as it changes files.
+  The page wears the IDE's theme, UI font and editor font (`?look=`, lib/host-look.js), live as they change.
+- **The editor's right-click menu**: **Ask Filament** puts the selection with its file and lines in the panel's message
+  box, **Fix with Filament** the caret line's errors and warnings with the line; nothing is sent.
+- **The IDE's own tools for agents.** Where the IDE has JetBrains' MCP server, it asks once whether Filament's agents
+  may use its tools; **Allow** makes its server a steady connector of the project (named for the IDE), its file,
+  search, terminal and git tools off since every agent has its own (Library › Plugins & Connectors). The tool window's
+  ⋮ › **Let Filament's Agents Use the IDE's Tools** changes the answer, with **Draw Pages Off-Screen** and **Show the
+  Development Filament** (a checkout's, on its Filament-dev data folder).
+
 ---
 
 ## 14. Endpoints and admin API

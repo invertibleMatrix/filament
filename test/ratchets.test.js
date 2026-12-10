@@ -39,6 +39,11 @@ const desktopFiles = walk(join(ROOT, "desktop"))
   .filter((p) => /\.(js|cjs|mjs)$/.test(p))
   .map(rel)
   .sort();
+/** The JetBrains plugin's Kotlin sources, by their whole path (docs/architecture/jetbrains.md). */
+const pluginFiles = (existsSync(join(ROOT, "jetbrains", "src")) ? walk(join(ROOT, "jetbrains", "src")) : [])
+  .filter((p) => p.endsWith(".kt"))
+  .map(rel)
+  .sort();
 const read = (f) => readFileSync(join(ROOT, f), "utf8");
 
 // What the tree measures right now.
@@ -270,7 +275,7 @@ describe("ratchets: layer contracts", () => {
 });
 
 // The module maps: docs/ARCHITECTURE.md links one per area, under docs/architecture/, and each gives a file a table row —
-// `| \`<path>\` | what it is |`, the path relative to src/, the desktop app's by its whole path. A row says what the file
+// `| \`<path>\` | what it is |`, the path relative to src/, the desktop app's and the JetBrains plugin's by their whole path. A row says what the file
 // is and does in 500 characters at most; what changed and why is git's.
 describe("ratchets: the module map", () => {
   const MAPS = (existsSync(join(ROOT, "docs", "architecture")) ? readdirSync(join(ROOT, "docs", "architecture")) : [])
@@ -296,8 +301,14 @@ describe("ratchets: the module map", () => {
     const missing = desktopFiles.filter((f) => !named.includes(f));
     assert.deepEqual(missing, [], "desktop files no module map has a row for");
   });
+  // The JetBrains plugin's too: each Kotlin file, by its whole path.
+  test("the module maps give every file of the JetBrains plugin a row", () => {
+    const missing = pluginFiles.filter((f) => !named.includes(f));
+    assert.deepEqual(missing, [], "plugin files no module map has a row for");
+  });
   test("a map row names files that are there, each once, and says what they are in 500 characters at most", () => {
-    const gone = rows.flatMap((r) => r.paths.filter((p) => !existsSync(join(ROOT, p.startsWith("desktop/") ? p : `src/${p}`))).map((p) => `${r.at} ${p}`));
+    const whole = (/** @type {string} */ p) => p.startsWith("desktop/") || p.startsWith("jetbrains/");
+    const gone = rows.flatMap((r) => r.paths.filter((p) => !existsSync(join(ROOT, whole(p) ? p : `src/${p}`))).map((p) => `${r.at} ${p}`));
     assert.deepEqual(gone, [], "rows for files that are not there");
     assert.deepEqual([...new Set(named.filter((p, i) => named.indexOf(p) !== i))], [], "files with more than one row");
     const long = rows.filter((r) => r.text.length > 500).map((r) => `${r.at} ${r.text.length} characters`);

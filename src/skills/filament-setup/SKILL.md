@@ -118,6 +118,28 @@ the table above.
 - Updates: the app looks a minute after start and every 6 hours; nothing downloads before **Update**; Settings ›
   About › Updates › **Check now**. It updates itself: `filament update` is for servers.
 
+## In a JetBrains IDE
+
+- The Filament plugin (IntelliJ IDEA, Rider, PyCharm, WebStorm and the rest, 2026.3 or newer) shows the Filament that
+  runs on this computer: the IDE, the app and a browser share its chats and running turns. It installs nothing: with
+  no Filament running its panel offers **Start Filament** (the installed app, hidden) or **Get Filament**, and opens
+  Filament's page once it answers.
+- The **Filament** tool window (right) is a narrow Filament on the IDE window's folder: its chats only, a new chat in
+  that folder (a worktree's too, in its project's Space and memory). **Open Full View** (its title bar, or Tools ›
+  Open Filament in Editor) opens the whole Filament in an editor tab on the same chat. Its icon wears a badge while
+  something there needs you.
+- Signing in: with no app running, the IDE pairs itself. While the app runs, its page asks for a code: make one in the
+  app's Settings › Remote access and type it there; the IDE is then listed as a device by its own name ("Rider"), and
+  may Allow, answer and change modes for you. One paired without the app cannot while the app runs: pair it again.
+- The IDE does what it does better: a file opens in its editor, Changes' diff in its diff viewer, a terminal in its
+  Terminal; its unsaved files are saved as Filament's page takes the focus (where its own setting saves on switching
+  apps), and its project is read again as a turn changes files. The page wears the IDE's theme and fonts.
+- Its editor's right-click menu: **Ask Filament** (the selection, its file and lines) and **Fix with Filament** (the
+  line's errors and warnings) put words in the panel's message box; nothing is sent.
+- The IDE's own tools for agents (its inspections, symbols, refactors, run configurations): asked once in the IDE,
+  changed in the tool window's ⋮ (skill **filament-connectors**, An IDE's own tools).
+- The tool window's ⋮ also holds **Draw Pages Off-Screen** and **Show the Development Filament** (a checkout's).
+
 ## Where things live
 
 - Data folder: Windows `%APPDATA%\Filament`; a Mac and Linux `~/.config/filament` (or `$XDG_CONFIG_HOME/filament`); a
