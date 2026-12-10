@@ -1,0 +1,70 @@
+# The JetBrains plugin (jetbrains/): built, its descriptor checked, and the Plugin Verifier run against each
+# IntelliJ-based IDE it is offered for — one job an IDE, so no runner holds them all —, at their newest release from the
+# first build the plugin takes (jetbrains/gradle.properties `sinceBuild`). Run it by hand (Actions › JetBrains plugin ›
+# Run workflow), as Filament's own builds are (build.yml): the plugin's zip is kept as the run's artifact for a week, and
+# each IDE's report beside it. Signing and publishing to the Marketplace are not here: they wait for the owner's go.
+name: JetBrains plugin
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jetbrains-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: jetbrains
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: gradle/actions/setup-gradle@v6
+      - run: ./gradlew buildPlugin verifyPluginStructure
+      - uses: actions/upload-artifact@v7
+        with:
+          name: filament-jetbrains
+          path: jetbrains/build/distributions/*.zip
+          retention-days: 7
+
+  verify:
+    name: Verify in ${{ matrix.ide }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # IntelliJ IDEA, Rider, PyCharm, WebStorm, GoLand, CLion, PhpStorm, RubyMine (build.gradle.kts `offered`).
+        ide: [IU, RD, PY, WS, GO, CL, PS, RM]
+    defaults:
+      run:
+        working-directory: jetbrains
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: gradle/actions/setup-gradle@v6
+      - run: ./gradlew verifyPlugin -Pfilament.verifyIdes=${{ matrix.ide }}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: verifier-${{ matrix.ide }}
+          path: jetbrains/build/reports/pluginVerifier
+          retention-days: 7

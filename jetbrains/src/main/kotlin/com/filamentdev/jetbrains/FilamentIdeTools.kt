@@ -52,7 +52,7 @@ object FilamentIdeTools {
     private val asked = AtomicBoolean(false)
 
     /** Whether this IDE has an MCP server of its own to offer: JetBrains' mcpserver plugin, on. */
-    fun available(): Boolean = PluginManagerCore.getPlugin(MCP_PLUGIN) != null && !PluginManagerCore.isDisabled(MCP_PLUGIN)
+    fun available(): Boolean = PluginManagerCore.isPluginInstalled(MCP_PLUGIN) && !PluginManagerCore.isDisabled(MCP_PLUGIN)
 
     /** Whether the person lets Filament's agents use the IDE's tools: null where they have not said. */
     var choice: Boolean?

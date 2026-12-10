@@ -1,3 +1,6 @@
+import org.jetbrains.intellij.platform.gradle.IntelliJPlatformType
+import org.jetbrains.intellij.platform.gradle.models.ProductRelease
+import org.jetbrains.kotlin.gradle.dsl.JvmDefaultMode
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -25,13 +28,17 @@ dependencies {
         bundledPlugin("com.intellij.modules.jcef")
         bundledPlugin("org.jetbrains.plugins.terminal")
         bundledPlugin("com.intellij.mcpServer")
+        pluginVerifier()
     }
 }
 
-// The 2026.3 platform runs on Java 25 (its JetBrains Runtime), and its own classes target it.
+// The 2026.3 platform runs on Java 25 (its JetBrains Runtime), and its own classes target it. An interface's default
+// methods stay the interface's: no bridges in the plugin's classes, which the Plugin Verifier would read as the plugin
+// overriding the platform's experimental and deprecated ones.
 kotlin {
     compilerOptions {
         jvmTarget.set(JvmTarget.JVM_25)
+        jvmDefault.set(JvmDefaultMode.NO_COMPATIBILITY)
     }
 }
 
@@ -46,8 +53,44 @@ intellijPlatform {
     pluginConfiguration {
         version = project.version.toString()
         ideaVersion {
-            sinceBuild = "263"
+            sinceBuild = providers.gradleProperty("sinceBuild")
             untilBuild = provider { null }
         }
+    }
+    // The IDEs `verifyPlugin` checks the plugin against: the installed one named (filament.localIde), else the
+    // IntelliJ-based IDEs it is offered for (`filament.verifyIdes`, their product codes, picks some: CI checks one a
+    // job), each at its newest release from the first build it takes.
+    pluginVerification {
+        ides {
+            if (localIde.isPresent) {
+                local(localIde.get())
+            } else {
+                val offered = listOf(
+                    IntelliJPlatformType.IntellijIdeaUltimate,
+                    IntelliJPlatformType.Rider,
+                    IntelliJPlatformType.PyCharmProfessional,
+                    IntelliJPlatformType.WebStorm,
+                    IntelliJPlatformType.GoLand,
+                    IntelliJPlatformType.CLion,
+                    IntelliJPlatformType.PhpStorm,
+                    IntelliJPlatformType.RubyMine,
+                )
+                val picked = providers.gradleProperty("filament.verifyIdes").orNull?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }
+                select {
+                    types = if (picked == null) offered else offered.filter { it.code in picked }
+                    channels = listOf(ProductRelease.Channel.RELEASE)
+                    sinceBuild = providers.gradleProperty("sinceBuild")
+                }
+            }
+        }
+    }
+    // Signed and published from CI alone, with what its secrets hold: nothing here names a key.
+    signing {
+        certificateChain = providers.environmentVariable("CERTIFICATE_CHAIN")
+        privateKey = providers.environmentVariable("PRIVATE_KEY")
+        password = providers.environmentVariable("PRIVATE_KEY_PASSWORD")
+    }
+    publishing {
+        token = providers.environmentVariable("PUBLISH_TOKEN")
     }
 }
