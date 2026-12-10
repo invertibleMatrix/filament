@@ -11,6 +11,7 @@ import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.ApplicationNamesInfo
 import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.diagnostic.logger
+import com.intellij.openapi.editor.colors.EditorColorsManager
 import com.intellij.openapi.extensions.PluginId
 import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.fileEditor.OpenFileDescriptor
@@ -18,13 +19,16 @@ import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.util.io.FileUtil
 import com.intellij.openapi.vfs.LocalFileSystem
+import com.intellij.ui.JBColor
 import com.intellij.ui.jcef.JBCefBrowserBase
 import com.intellij.ui.jcef.JBCefJSQuery
+import java.awt.Color
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicBoolean
+import javax.swing.UIManager
 
 /**
  * The IDE as the host of Filament's page (src/ui/harness/lib/host-profile.js): the page's address names this IDE, the
@@ -53,8 +57,8 @@ object FilamentHost {
     fun folderOf(project: Project): String? = project.basePath?.let { FileUtil.toSystemDependentName(it) }
 
     /**
-     * `route` with the host's profile in its query: the harness's page alone, and only where it names none already —
-     * a route the page itself moved to keeps the profile it was opened with.
+     * `route` with the host's profile in its query, the IDE's look among it (`look`): the harness's page alone, and only
+     * where it names none already — a route the page itself moved to keeps the profile it was opened with.
      */
     fun address(project: Project, route: String): String {
         val path = route.substringBefore('#')
@@ -65,8 +69,47 @@ object FilamentHost {
             add("name" to ApplicationNamesInfo.getInstance().fullProductName)
             folderOf(project)?.let { add("project" to it) }
             add("provides" to provides())
+            add("look" to look().toString())
         }.joinToString("&") { (k, v) -> "$k=${encode(v)}" }
         return path + (if (path.contains('?')) "&" else "?") + profile + fragment
+    }
+
+    /**
+     * The IDE's look as the page wears it (src/ui/harness/lib/host-look.js): dark or light, its colours by the names
+     * there, from the IDE's theme and its editor's scheme, its UI font and its editor's font. A colour the theme does not
+     * name is left out, and the page keeps Filament's.
+     */
+    fun look(): JsonObject {
+        val scheme = EditorColorsManager.getInstance().globalScheme
+        fun ui(vararg keys: String): Color? = keys.firstNotNullOfOrNull { UIManager.getColor(it) }
+        val colors = JsonObject()
+        listOf(
+            "background" to ui("Panel.background"),
+            "panel" to scheme.defaultBackground,
+            "input" to ui("TextField.background"),
+            "text" to ui("Label.foreground"),
+            "muted" to ui("Component.infoForeground", "Label.disabledForeground"),
+            "line" to ui("Component.borderColor", "Borders.color"),
+            "accent" to ui("Component.focusColor", "Link.activeForeground"),
+            "selection" to ui("List.selectionBackground"),
+            "error" to ui("Component.errorFocusColor"),
+            "warning" to ui("Component.warningFocusColor"),
+        ).forEach { (name, c) -> if (c != null) colors.addProperty(name, "#%02x%02x%02x".format(c.red, c.green, c.blue)) }
+        return JsonObject().apply {
+            addProperty("dark", !JBColor.isBright())
+            add("colors", colors)
+            UIManager.getFont("Label.font")?.let { f -> add("font", JsonObject().apply { addProperty("family", f.family); addProperty("size", f.size) }) }
+            add("code", JsonObject().apply { addProperty("family", scheme.editorFontName); addProperty("size", scheme.editorFontSize) })
+        }
+    }
+
+    /**
+     * The IDE's look sent to a page of Filament's (`look`), as its theme, its fonts or its editor's scheme change and as
+     * a page loads — whose address may carry the look of when it was first opened: the page wears it at once.
+     */
+    fun sendLook(browser: JBCefBrowserBase) {
+        val b = browser.cefBrowser
+        b.executeJavaScript("window.dispatchEvent(new CustomEvent('filamenthost', { detail: { look: ${look()} } }));", b.url, 0)
     }
 
     /** A value as an address carries it: a space is `%20`, never `+`, which some readers keep as it is. */

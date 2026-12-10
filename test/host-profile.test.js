@@ -8,6 +8,7 @@ import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { hostCall, hostProfileOf, inHostProject } from "../src/ui/harness/lib/host-profile.js";
 import { wholePathOf } from "../src/ui/harness/panes/pane-data.js";
+import { lookOf, lookVars } from "../src/ui/harness/lib/host-look.js";
 
 describe("the host's profile", () => {
   test("an address that names no host is no profile: the page as it always was", () => {
@@ -41,6 +42,52 @@ describe("the host's profile", () => {
     assert.equal(inHostProject("c:/w/app", p), true);
     assert.equal(inHostProject("C:\\w\\app-two", p), false);
     assert.equal(inHostProject("anything", hostProfileOf("")), true);
+  });
+});
+
+// (fails before: yes — the page inside an IDE wore Filament's own colours and fonts, whatever the IDE's theme)
+describe("the host's look", () => {
+  const sent = {
+    dark: true,
+    colors: { background: "#2B2D30", panel: "#1e1f22", input: "#2b2d30", text: "#dfe1e5", muted: "#868a91", line: "#393b40", accent: "#3574f0", selection: "#2e436e", error: "#db5c5c", warning: "#f2c55c" },
+    font: { family: "Inter", size: 13 },
+    code: { family: "JetBrains Mono", size: 13.4 },
+  };
+
+  test("the address carries it, and the page takes only what holds", () => {
+    const p = hostProfileOf(`?host=jetbrains&look=${encodeURIComponent(JSON.stringify(sent))}`);
+    const look = lookOf(p.look);
+    assert.equal(look?.dark, true);
+    assert.equal(look?.colors.background, "#2b2d30", "lower case");
+    assert.deepEqual([look?.font, look?.code], [{ family: "Inter", size: 13 }, { family: "JetBrains Mono", size: 13 }]);
+    assert.equal(hostProfileOf(`?look=${encodeURIComponent(JSON.stringify(sent))}`).look, null, "no host, no look");
+    assert.equal(hostProfileOf("?host=jetbrains&look=%7Bnot%20json").look, null);
+    assert.equal(hostProfileOf("?host=jetbrains&look=%7Bnot%20json").host, "jetbrains", "a broken look leaves the rest");
+    for (const bad of [null, "dark", { colors: {} }, { dark: "yes" }]) assert.equal(lookOf(bad), null, JSON.stringify(bad));
+    const odd = lookOf({ dark: false, colors: { text: "red", line: "#12345", accent: "#11223344", background: "url(x)" }, font: { family: '"; } body { x', size: 400 }, code: { family: ".AppleSystemUIFont", size: 12 } });
+    assert.deepEqual(odd?.colors, { accent: "#11223344" }, "a colour that is no #rrggbb(aa) is left out");
+    assert.equal(odd?.font, null, "no family CSS could name, no size it would take");
+    assert.deepEqual(odd?.code, { family: "", size: 12 }, "a family the system names by a dot is none; its size holds");
+  });
+
+  test("its colours stand in for the sheet's, the tones made from its words' colour, its fonts named first", () => {
+    const v = lookVars(/** @type {any} */ (lookOf(sent)));
+    assert.equal(v["--color-background"], "#2b2d30");
+    assert.equal(v["--color-sidebar"], "#2b2d30");
+    assert.equal(v["--color-panel"], "#1e1f22");
+    assert.equal(v["--color-input"], "#2b2d30");
+    assert.equal(v["--color-foreground"], "#dfe1e5");
+    assert.equal(v["--color-foreground-subtle"], "#868a91");
+    assert.equal(v["--color-foreground-subtlest"], "color-mix(in oklab, #dfe1e5 30%, transparent)");
+    assert.equal(v["--color-border"], "#393b40");
+    assert.equal(v["--color-sys-blue"], "#3574f0");
+    assert.equal(v["--color-selected"], "#2e436e");
+    assert.equal(v["--color-destructive"], "#db5c5c");
+    assert.equal(v["--color-warning"], "#f2c55c");
+    assert.match(v["--font"], /^"Inter", /);
+    assert.match(v["--mono"], /^"JetBrains Mono", /);
+    const bare = lookVars(/** @type {any} */ (lookOf({ dark: false, colors: { background: "#ffffff" } })));
+    assert.deepEqual(Object.keys(bare).sort(), ["--color-background", "--color-header", "--color-panel", "--color-popover-header", "--color-sidebar", "--color-tab", "--color-tab-active", "--color-window"], "what it leaves out keeps Filament's");
   });
 });
 

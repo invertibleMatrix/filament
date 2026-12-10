@@ -82,6 +82,7 @@ import { renderNextRequest, refreshNextRequest, draftMoved } from "./panes/next-
 import { refreshFiles, renderFiles } from "./panes/files.js";
 import { fileTabId, fileWhere, parseThreadTabId, threadTabId, wholePathOf } from "./panes/pane-data.js";
 import { HOST, hostCall, openInHost } from "./lib/host-profile.js";
+import { watchHostLook } from "./lib/host-look.js";
 import { createHostSync } from "./lib/host-sync.js";
 import { showLines } from "./panes/code-viewer.js";
 import { renderThreadPane, threadOnceListed } from "./panes/thread.js";
@@ -262,6 +263,8 @@ const follows = POPPED ? followSwitch() : null;
 const CHAT_ONLY = !POPPED && chatOnlyOf();
 const fullPage = CHAT_ONLY ? fullPageOf() : null;
 if (CHAT_ONLY) hintTheme(themeHintOf());
+// Inside an IDE, its colours and fonts, followed as its theme changes (lib/host-look.js).
+if (HOST.host) watchHostLook(HOST.look);
 /**
  * What the chat alone neither offers in Ctrl+K nor runs by its key, by id: what goes through the sidebar it hides (the
  * chats before and after, what needs you next, the sidebar itself) or leaves the chat for a new one (New chat, Open

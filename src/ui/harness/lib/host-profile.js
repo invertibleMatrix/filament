@@ -10,9 +10,10 @@
 export const PROVIDES = Object.freeze(["diff", "files", "terminal", "git", "notify"]);
 
 /**
- * @typedef {{ host: string, name: string, project: string, provides: ReadonlySet<string>, has: (what: string) => boolean }} HostProfile
+ * @typedef {{ host: string, name: string, project: string, provides: ReadonlySet<string>, look: unknown, has: (what: string) => boolean }} HostProfile
  *   `host`: the program's kind, "" for none; `name`: its own name, for words ("Open in Rider"), the kind's where it
- *   says none; `project`: the folder its window holds, "" for none.
+ *   says none; `project`: the folder its window holds, "" for none; `look`: its colours and fonts as it sent them (JSON
+ *   read, null for none), which lib/host-look.js takes where they hold.
  */
 
 /**
@@ -25,6 +26,8 @@ export function hostProfileOf(search = String(/** @type {any} */ (globalThis).lo
   let host = "";
   let name = "";
   let project = "";
+  /** @type {unknown} */
+  let look = null;
   /** @type {Set<string>} */
   const provides = new Set();
   try {
@@ -36,9 +39,11 @@ export function hostProfileOf(search = String(/** @type {any} */ (globalThis).lo
       name = /^[\p{L}\p{N}][\p{L}\p{N} .+-]{0,39}$/u.test(own) ? own : named;
       project = String(p.get("project") || "").trim();
       for (const w of String(p.get("provides") || "").split(",")) if (PROVIDES.includes(w.trim())) provides.add(w.trim());
+      const sent = p.get("look");
+      if (sent && sent.length <= 4096) look = JSON.parse(sent);
     }
   } catch {}
-  return Object.freeze({ host, name, project, provides, has: (/** @type {string} */ what) => provides.has(what) });
+  return Object.freeze({ host, name, project, provides, look, has: (/** @type {string} */ what) => provides.has(what) });
 }
 
 /** This page's profile, read once as it boots. */

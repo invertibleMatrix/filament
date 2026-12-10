@@ -1,11 +1,14 @@
 package com.filamentdev.jetbrains
 
 import com.intellij.ide.BrowserUtil
+import com.intellij.ide.ui.LafManagerListener
 import com.intellij.ide.util.PropertiesComponent
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.ApplicationNamesInfo
 import com.intellij.openapi.application.ModalityState
+import com.intellij.openapi.editor.colors.EditorColorsListener
+import com.intellij.openapi.editor.colors.EditorColorsManager
 import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Disposer
@@ -55,6 +58,11 @@ class FilamentView(private val project: Project, private var route: String, pare
     init {
         Disposer.register(parent, this)
         views.add(this)
+        // The IDE's look followed as its theme, its fonts or its editor's scheme change (FilamentHost.look).
+        ApplicationManager.getApplication().messageBus.connect(this).apply {
+            subscribe(LafManagerListener.TOPIC, LafManagerListener { browser?.let(FilamentHost::sendLook) })
+            subscribe(EditorColorsManager.TOPIC, EditorColorsListener { browser?.let(FilamentHost::sendLook) })
+        }
         connect()
     }
 
@@ -140,6 +148,7 @@ class FilamentView(private val project: Project, private var route: String, pare
                 val url = frame?.url ?: return
                 if (!frame.isMain || !ours(url) || runCatching { URI.create(url).path }.getOrNull() != "/ui/harness.html") return
                 frame.executeJavaScript(FilamentHost.bridgeScript(query), url, 0)
+                ApplicationManager.getApplication().invokeLater { FilamentHost.sendLook(b) }
                 // The IDE's tools for the project's chats, once the page is signed in: its sign-in presses for them.
                 val r = server ?: return
                 ApplicationManager.getApplication().executeOnPooledThread { FilamentIdeTools.sync(project, r) }

@@ -10,6 +10,8 @@
     (function () {
       var t = null;
       try { var q = new URLSearchParams(location.search); if (q.get("only") === "chat" && !q.get("pane")) t = q.get("theme"); } catch (e) {}
+      // An IDE's own dark or light (lib/host-look.js wears the rest of its look as the page starts).
+      try { var l = q.get("host") && JSON.parse(q.get("look") || "null"); if (l && typeof l.dark === "boolean") t = l.dark ? "dark" : "light"; } catch (e) {}
       if (t !== "light" && t !== "dark") try { t = localStorage.getItem("filament.harness.theme"); } catch (e) {}
       var dark = t === "dark" || (t !== "light" && !!(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches));
       document.documentElement.classList.toggle("theme-zai-dark", dark);

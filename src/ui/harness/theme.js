@@ -16,8 +16,20 @@ const FONTS = [12, 13, 14, 15, 16, 17, 18, 19, 20];
 /** A size inside the 12–20 fence. @param {number} n */
 const fenced = (n) => Math.max(MIN_FONT, Math.min(MAX_FONT, Math.round(Number(n) || 14)));
 
-/** The look a page wears without keeping it — another machine's desk's, over its chat alone (lib/chat-only.js). @type {"light" | "dark" | null} */
+/**
+ * The look a page wears without keeping it — another machine's desk's, over its chat alone (lib/chat-only.js); an
+ * IDE's, which sets its own (lib/host-look.js). @type {"light" | "dark" | null}
+ */
 let hint = null;
+
+/** The UI and code font sizes the page's host uses (lib/host-look.js), 0 for none: what the page wears where the person set none here. */
+let hostSizes = { ui: 0, code: 0 };
+
+/** The host's font sizes, each 0 for none. @param {number} ui @param {number} code */
+export function setHostSizes(ui, code) {
+  hostSizes = { ui: Number(ui) > 0 ? fenced(ui) : 0, code: Number(code) > 0 ? fenced(code) : 0 };
+  applyTheme();
+}
 
 /** The page wears `v` until it is told another, its kept theme untouched; null wears the kept one again. @param {"light" | "dark" | null} v */
 export function hintTheme(v) {
@@ -41,7 +53,7 @@ export function setThemePref(v) {
 }
 
 export function uiFontSize() {
-  return fenced(Number(prefs.get("uiFontSize")) || 14);
+  return fenced(Number(prefs.get("uiFontSize")) || hostSizes.ui || 14);
 }
 
 /** @param {number} n */
@@ -51,7 +63,7 @@ export function setUiFontSize(n) {
 }
 
 export function codeFontSize() {
-  return fenced(Number(prefs.get("codeFontSize")) || 14);
+  return fenced(Number(prefs.get("codeFontSize")) || hostSizes.code || 14);
 }
 
 /** @param {number} n */
@@ -110,7 +122,7 @@ export function watchTheme() {
       setUiFontSize(uiFontSize() - 1);
     } else if (id === "zoom-reset") {
       e.preventDefault();
-      setUiFontSize(14);
+      setUiFontSize(hostSizes.ui || 14);
     }
   });
 }
