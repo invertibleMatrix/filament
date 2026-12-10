@@ -178,6 +178,8 @@ describe("the page", () => {
       const pane = allOf(lib, "plg-connectors")[0];
       assert.deepEqual(allOf(pane, "lib-lens-btn").map((b) => b.textContent), ["All chats"]);
       assert.deepEqual(v.acts(), ["Import from other apps…", "Add connector"]);
+      // (fails before: yes — the review of 12-10: neither carried the mark, so a view-only device's page offered both)
+      assert.deepEqual(allOf(allOf(lib, "lib-title-acts")[0], "zc-btn").map((b) => b.hasAttribute("data-writes")), [true, true], "each a write: a view-only device's page offers neither");
       assert.ok(!pane.textContent.includes("Import from other apps…"), pane.textContent);
       assert.ok(v.read.includes("/api/mcp-servers?scope=all"), v.read.join("\n"));
       assert.ok(!v.read.includes("/api/plugins/sources"), "Get plugins reads what it lists once it is shown");
@@ -205,6 +207,7 @@ describe("the page", () => {
       assert.deepEqual([v.tabs()[0], v.shown(), v.scrolled], ["*Connectors0", ["connectors"], []]);
       await v.press("Plugins");
       assert.deepEqual([v.shown(), v.acts(), v.moved], [["plugins"], ["Get plugins"], ["push #/library/installed-plugins"]]);
+      assert.equal(allOf(allOf(v.lib(), "lib-title-acts")[0], "zc-btn")[0].hasAttribute("data-writes"), false, "Get plugins only shows its tab");
       assert.ok(allOf(v.lib(), "plg-installed")[0].textContent.includes("No plugins yet."));
       // Get plugins by the title is the tab's.
       await v.press("Get plugins");

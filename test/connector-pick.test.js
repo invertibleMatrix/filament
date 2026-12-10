@@ -22,7 +22,7 @@ import {
   BY_HAND, ELSEWHERE_HINT, GET_LIST, GROUPS, IMPORT_WAY, KINDS, LATER, NO_LIST, SEALED, SEARCH_HINT, connectorWelcome, countWords, detailWords, elsewhereWords, isOnline, kindOf, metaWords, moreWords, needWords, needsStep, notYetWords,
   openConnectorPick, readingWords, rowWords, serverWords, setupWords, suggestWords, suggestedOf, testedWords,
 } from "../src/ui/harness/lib/connector-pick.js";
-import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
+import { fakeH, textOf, buttonsOf, writesOf } from "./helpers/fake-dom.js";
 
 const flush = async () => { for (let i = 0; i < 6; i++) await new Promise((r) => setImmediate(r)); };
 /** Linear's sign-in step's fold (Product's mock 16), folded, as its words read. */
@@ -954,6 +954,36 @@ describe("the sheet on the fake DOM", () => {
     await flush();
     assert.deepEqual([gone.dialogs.length, gone.toasts], [0, [["github@official is not installed", "err"]]]);
   });
+
+  // (fails before: yes — the review of 12-10: no press of the sheet carried the mark, so a page whose device was made
+  // view-only while it was open kept Add, Get the list, Save and test, Sign in and Cancel, each refused by the server)
+  test("on a view-only device's page: each Add, Get the list and the ways to the form and Import are hidden, the kinds and Cancel offered; the setup's Save and test, Test again, Sign in, Paste and Cancel hidden", async () => {
+    const t = sheetWith({ answer: listAnswer([crow(), crow({ name: "figma", title: "Figma", more: { skills: 2, hooks: 0, commands: 0, agents: 0 } }), crow({ name: "notion", title: "Notion", on: "here" })]) });
+    await flush();
+    assert.deepEqual(writesOf(t.body()), { hidden: ["Add Linear", "Add Figma…", "Not listed? Set one up by hand…", "Import from other apps…"], offered: ["All3", "Online services3", "Cancel"] });
+    const none = sheetWith({ answer: listAnswer([], { none: true }) });
+    await flush();
+    assert.deepEqual(writesOf(none.body()), { hidden: [GET_LIST, "Not listed? Set one up by hand…", "Import from other apps…"], offered: ["Cancel"] });
+    const setup = { plugin: "github@official", title: "GitHub", place: "all", label: "all chats", on: true, servers: [{ name: "github", remote: true, host: "x", runs: "" }], needs: [ask("GITHUB_PERSONAL_ACCESS_TOKEN", "Personal access token")] };
+    const token = sheetWith({ finish: "github@official", reply: (p) => (p.startsWith("/plugins/connectors/setup") ? setup : p.includes("/values?") ? { values: {} } : p === "/mcp-servers/test" ? { ok: false, words: "It did not answer in 15 s" } : undefined) });
+    await flush();
+    assert.deepEqual(writesOf(token.body()), { hidden: ["Save and test"], offered: ["Later"] });
+    const failing = sheetWith({ answer: listAnswer([crow()]), reply: (p) => (p === "/plugins/connectors/add" ? linearSetup : p === "/mcp-servers/test" ? { ok: false, words: "It did not answer in 15 s" } : undefined) });
+    await flush();
+    button(failing.body(), "Add").dispatch("click");
+    await flush();
+    assert.deepEqual(writesOf(failing.top()), { hidden: ["Test again"], offered: ["Done"] });
+    const row = { name: "linear", plugin: "linear@official" };
+    const web = sheetWith({ rows: [row], answer: listAnswer([crow()]), reply: (p) => (p === "/plugins/connectors/add" ? linearSetup : p === "/mcp-servers/test" ? { ok: false, signIn: true } : undefined) });
+    await flush();
+    button(web.body(), "Add").dispatch("click");
+    await flush();
+    assert.deepEqual(writesOf(web.top()), { hidden: ["Sign in on mcp.linear.app"], offered: ["Finish later"] });
+    button(web.top(), "Sign in on mcp.linear.app").dispatch("click");
+    await flush();
+    web.draw([{ ...row, signIn: { state: "waiting", page: "https://mcp.linear.app/authorize" } }]);
+    assert.deepEqual(writesOf(web.top()), { hidden: ["Paste the address…", "Cancel"], offered: ["Open the page again", "Finish later"] });
+  });
 });
 
 // Product's redesign of 12-10 (09): a list with no connector yet shows how to connect one in its place.
@@ -1030,5 +1060,15 @@ describe("the first visit", () => {
     const failed = welcomeWith(() => new Error("the catalogue could not be read"));
     await flush();
     assert.match(textOf(failed.el), /Suggested\|the catalogue could not be read\|Browse all connectors…/);
+  });
+
+  // (fails before: yes — the review of 12-10: the block's Add, Get the list, Import… and Set up by hand… carried no mark)
+  test("on a view-only device's page: each Add, Get the list, Import… and Set up by hand… are hidden; Browse all offered", async () => {
+    const t = welcomeWith((p) => (p.startsWith("/plugins/connectors?") ? { connectors: [crow(), crow({ name: "github", title: "GitHub" })], reading: 0 } : { sources: [] }));
+    await flush();
+    assert.deepEqual(writesOf(t.el), { hidden: ["Add GitHub", "Add Linear", "Import…", "Set up by hand…"], offered: ["Browse all 2 connectors…"] });
+    const none = welcomeWith((p) => (p.startsWith("/plugins/connectors?") ? { none: true } : { sources: [] }));
+    await flush();
+    assert.deepEqual(writesOf(none.el), { hidden: [GET_LIST, "Import…", "Set up by hand…"], offered: ["Browse all connectors…"] });
   });
 });

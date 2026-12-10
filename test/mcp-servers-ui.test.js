@@ -17,7 +17,7 @@ import { connectorTile, tileLetters } from "../src/ui/harness/lib/connector-pick
 import { settingChangeWords } from "../src/ui/harness/lib/labels.js";
 import { knobRow } from "../src/ui/lib/settings/editor.js";
 import { KNOBS } from "../src/services/session-settings.js";
-import { fakeH, fakeDrawIn, textOf, buttonsOf } from "./helpers/fake-dom.js";
+import { fakeH, fakeDrawIn, textOf, buttonsOf, writesOf } from "./helpers/fake-dom.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (/** @type {string} */ f) => readFileSync(join(ROOT, f), "utf8");
@@ -1775,5 +1775,55 @@ describe("a plugin's connectors (the Designer's of 10-26)", () => {
       await flush();
       assert.deepEqual([shown.picks.length, looks(shown)], [1, 1], "a list still shown opens it, and asks");
     }
+  });
+});
+
+// (fails before: yes — the review of 12-10: no press of the Connectors list carried the mark, so a page whose device was
+// made view-only while it was open kept its switches, Sign in, Add, Remove and the sheets' Save, each refused by the server)
+describe("on a view-only device's page", () => {
+  /** A menu's items as a view-only page lists them: its label, and whether it writes. @param {any[]} items */
+  const menuMarks = (items) => items.filter((i) => i.label).map((i) => [i.label, !!i.writes]);
+
+  test("the list: its switches, Sign in, Clear, Test now, Add, Import, Back to what it inherits and Take out… are hidden, ⋯'s and the sheets' writes too; the names, ⋯ and its Details… are offered", async () => {
+    const scan = { scope: "project:p1", label: "api", sources: [{ id: "claude-desktop", label: "Claude Desktop", path: "C:\\c.json", state: "found", servers: [{ from: "notes", name: "notes", kind: "stdio", spec: { name: "notes", command: "node" }, mark: "new", notes: [] }] }] };
+    const t = listWith({
+      scope: "project:p1", at: "project", imports: true,
+      reply: (path) => (path.startsWith("/mcp-servers/import") ? scan : undefined),
+      answer: listOf({
+        scope: "project:p1", at: "project", label: "api", held: true,
+        unread: [{ at: "project", scope: "project:p1", errors: ['"plugins.mcp" names the server fs twice'] }],
+        servers: [row(), row({ name: "inh", own: false, switchedHere: true, on: false }), linearRow({ signIn: { host: "mcp.linear.app", state: "asks", account: "main", accounts: [] } }), row({ name: "gone", spec: undefined, orphan: true, on: false, own: false })],
+      }),
+    });
+    await flush();
+    assert.deepEqual(writesOf(t.el), {
+      hidden: ["Take out what it cannot read…", "Test now", "Use github", "Use inh", "Sign in", "Use linear", "Clear", "Add for api only", "Import from other apps…", "Back to what api inherits"],
+      offered: ["github", "More for github", "inh", "More for inh", "linear", "More for linear"],
+    });
+    labelled(t.el, "More for github")[0].dispatch("click");
+    assert.deepEqual(menuMarks(t.menus.at(-1).items), [["Test now", true], ["Details…", false], ["Edit…", true], ["Remove…", true]]);
+    labelled(t.el, "More for inh")[0].dispatch("click");
+    assert.deepEqual(menuMarks(t.menus.at(-1).items), [["Test now", true], ["Details…", false], ["Edit for api…", true], ["Undo api's changes to it", true]]);
+    t.menus.at(-1).items.find((/** @type {any} */ i) => i.label === "Edit for api…").onClick();
+    await flush();
+    assert.deepEqual(writesOf(t.dialogs.at(-1).body).hidden, ["Test", "Save"], "the sheet's Test and Save");
+    button(t.el, "Import from other apps…").dispatch("click");
+    await flush();
+    assert.deepEqual(writesOf(t.dialogs.at(-1).body).hidden, ["Add 1"], "the import's Add, with its count");
+  });
+
+  test("the page: the strip's Undo <place>'s changes… is hidden; Show for and Back to All chats, which only pick what it shows, are offered", async () => {
+    const project = listOf({ scope: "project:p1", at: "project", label: "filament", held: true, servers: [row({ name: "mine", own: true })] });
+    const api = async (/** @type {string} */ path) => {
+      if (path === "/memory/projects") return { projects: [{ id: "p1", name: "filament", cwd: "H:/filament" }] };
+      if (path === "/mcp-servers/where") return { places: [], states: {}, plugins: {} };
+      return project;
+    };
+    const body = /** @type {any} */ (fakeH("div", {}));
+    renderMcpServers(body, { start: "project:p1" }, /** @type {any} */ ({ h: fakeH, api, menu: () => {}, list: { h: fakeH, drawIn: fakeDrawIn, api } }));
+    await flush();
+    const { hidden, offered } = writesOf(body);
+    assert.ok(hidden.includes("Undo filament's changes…"), hidden.join(", "));
+    assert.ok(["filament", "Back to All chats"].every((p) => offered.includes(p)), offered.join(", "));
   });
 });

@@ -148,6 +148,32 @@ export const buttonsOf = (el) => {
 };
 
 /**
+ * Every press under a node, in order, with whether a view-only device's page offers it: its name (its aria-label, else
+ * its words, else its title) and whether it, or a part that holds it, carries `data-writes` — harness.css hides those
+ * there (`.view-only [data-writes]`).
+ * @param {any} el @returns {{ said: string, writes: boolean }[]}
+ */
+export const pressesOf = (el) => {
+  /** @type {{ said: string, writes: boolean }[]} */
+  const out = [];
+  /** @param {any} n @param {boolean} marked */
+  const walk = (n, marked) => {
+    if (!n || typeof n !== "object") return;
+    const writes = marked || "data-writes" in (n.attrs || {});
+    if (n.tag === "button") out.push({ said: String(n.attrs?.["aria-label"] || textOf(n).split("|").join("").trim() || n.attrs?.title || ""), writes });
+    for (const k of n.kids || []) walk(k, writes);
+  };
+  walk(el, false);
+  return out;
+};
+
+/** The presses under a node split as a view-only device's page has them: those it hides, and those it offers. @param {any} el */
+export const writesOf = (el) => {
+  const all = pressesOf(el);
+  return { hidden: all.filter((p) => p.writes).map((p) => p.said), offered: all.filter((p) => !p.writes).map((p) => p.said) };
+};
+
+/**
  * A popover that records what it was asked to show. Its close is the real one's contract: `o.onClose` hears it once,
  * however it went (a test closes it the way Esc or a press outside would: `pops[i].close()`).
  * @returns {{ popover: (anchor: any, body: any, o: any) => any, pops: any[] }}

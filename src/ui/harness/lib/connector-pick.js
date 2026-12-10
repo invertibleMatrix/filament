@@ -255,8 +255,9 @@ export function openConnectorPick(o, io = {}) {
   const toast = o.onToast || (() => {});
   /** The place in a line's words. */
   const where = placeWords(o.scope, o.label);
+  /** A small button; `extra.writes`: it changes what Filament keeps or starts a server, so a view-only device's page offers it not. */
   const btn = (/** @type {string} */ label, /** @type {string} */ variant, /** @type {() => void} */ onClick, /** @type {Record<string, any>} */ extra = {}) =>
-    m("button", { class: `zc-btn zc-btn-v-${variant} zc-btn-s-sm${extra.class ? ` ${extra.class}` : ""}`, type: "button", onclick: onClick, ...(extra.disabled ? { disabled: "" } : {}), ...(extra.label ? { "aria-label": extra.label } : {}), ...(extra.title ? { title: extra.title } : {}) },
+    m("button", { class: `zc-btn zc-btn-v-${variant} zc-btn-s-sm${extra.class ? ` ${extra.class}` : ""}`, type: "button", onclick: onClick, ...(extra.writes ? { "data-writes": "" } : {}), ...(extra.disabled ? { disabled: "" } : {}), ...(extra.label ? { "aria-label": extra.label } : {}), ...(extra.title ? { title: extra.title } : {}) },
       m("span", { class: "zc-btn-label" }, label));
   const lead = (/** @type {string} */ text) => m("p", { class: "cpick-lead" }, text);
   const footOf = (/** @type {any[]} */ ...buttons) => m("div", { class: "mcps-sheet-foot" }, ...buttons);
@@ -302,7 +303,7 @@ export function openConnectorPick(o, io = {}) {
           m("div", { class: "mcps-v" }, input, m("span", { class: "mcps-hint mcps-mono" }, a.key), a.description ? m("span", { class: "mcps-hint" }, a.description) : null, a.sensitive ? m("span", { class: "mcps-hint" }, SEALED) : null)) };
       });
       const status = m("div", { class: "cpick-status" });
-      const save = btn("Save and test", "default", () => void send());
+      const save = btn("Save and test", "default", () => void send(), { writes: true });
       const foot = footOf(btn("Later", "outline", () => d.close()), save);
       body.replaceChildren(strip, lead(setupWords(s, at, "token")), m("div", { class: "mcps-fields" }, ...fields.map((f) => f.el)), error, status, foot);
       fields[0]?.input.focus?.();
@@ -348,7 +349,7 @@ export function openConnectorPick(o, io = {}) {
       await o.refresh();
       if (!r.ok && r.signIn) return signInStep(["Added", "Sign in", "Tested"], 1);
       steps(names, r.ok ? 2 : 1);
-      body.replaceChildren(strip, found(r), footOf(...(r.ok ? [] : [btn("Test again", "outline", () => void webStep())]), btn("Done", "default", () => d.close())));
+      body.replaceChildren(strip, found(r), footOf(...(r.ok ? [] : [btn("Test again", "outline", () => void webStep(), { writes: true })]), btn("Done", "default", () => d.close())));
     }
 
     /**
@@ -370,7 +371,7 @@ export function openConnectorPick(o, io = {}) {
       const hint = () => m("p", { class: "mcps-hint cpick-hint" }, ELSEWHERE_HINT);
       const finishLater = () => footOf(btn("Finish later", "outline", () => d.close()));
       const error = m("p", { class: "mcps-error", role: "alert" });
-      const go = btn(`Sign in on ${host}`, "default", () => void signIn(), { class: "cpick-go" });
+      const go = btn(`Sign in on ${host}`, "default", () => void signIn(), { class: "cpick-go", writes: true });
       const own = ownClient(String(s.title), host);
       const ask = () => {
         stop();
@@ -393,8 +394,8 @@ export function openConnectorPick(o, io = {}) {
             note("wait", m("b", {}, setupWords(s, at, "waiting")), m("span", {}, " Its page opened in your browser. This waits until you finish there, or you cancel.")),
             m("div", { class: "cpick-acts" },
               btn("Open the page again", "outline", () => o.openAgain?.(row)),
-              ...(o.paste ? [btn("Paste the address…", "outline", () => o.paste?.(row), { title: "Where the browser could not come back to Filament" })] : []),
-              btn("Cancel", "ghost", () => void (async () => { await o.cancelSignIn?.(row); ask(); })())),
+              ...(o.paste ? [btn("Paste the address…", "outline", () => o.paste?.(row), { title: "Where the browser could not come back to Filament", writes: true })] : []),
+              btn("Cancel", "ghost", () => void (async () => { await o.cancelSignIn?.(row); ask(); })(), { writes: true })),
             hint(), finishLater());
           return;
         }
@@ -505,7 +506,7 @@ export function openConnectorPick(o, io = {}) {
       const names = ["Added", "Tested"];
       steps(names, 1);
       const status = m("div", { class: "cpick-status" });
-      const test = btn("Test", "outline", () => void run());
+      const test = btn("Test", "outline", () => void run(), { writes: true });
       body.replaceChildren(strip, lead(setupWords(s, at, "local")), status, footOf(test, btn("Done", "default", () => d.close())));
       async function run() {
         test.setAttribute("disabled", "");
@@ -568,7 +569,7 @@ export function openConnectorPick(o, io = {}) {
   const body = m("div", { class: "mcps-sheet cpick" }, search, kinds, list,
     m("div", { class: "mcps-sheet-foot cpick-foot" },
       m("span", { class: "cpick-say" }, progress, count),
-      m("span", { class: "cpick-ways" }, way(BY_HAND, o.onManual), ...(o.onImport ? [m("span", { class: "cpick-dot", "aria-hidden": "true" }, "·"), way(IMPORT_WAY, o.onImport)] : [])),
+      m("span", { class: "cpick-ways", "data-writes": "" }, way(BY_HAND, o.onManual), ...(o.onImport ? [m("span", { class: "cpick-dot", "aria-hidden": "true" }, "·"), way(IMPORT_WAY, o.onImport)] : [])),
       btn("Cancel", "outline", () => d.close())));
   const d = openDialog({
     title: "Add a connector",
@@ -650,8 +651,8 @@ export function openConnectorPick(o, io = {}) {
         : row.on === "all" && o.at !== "global"
           ? m("span", { class: "cpick-state" }, `On for ${row.onIn || "all chats"}`)
           : bringsMore(row)
-            ? btn("Add…", "outline", () => more(row), { label: `Add ${row.title}…` })
-            : btn("Add", "outline", () => void add(row), { label: `Add ${row.title}` });
+            ? btn("Add…", "outline", () => more(row), { label: `Add ${row.title}…`, writes: true })
+            : btn("Add", "outline", () => void add(row), { label: `Add ${row.title}`, writes: true });
     const meta = metaWords(row);
     return m("div", { class: "mcps-row cpick-row", "data-name": row.name },
       m("span", { class: "mcps-letter", "aria-hidden": "true" }, tileLetters(String(row.title || row.name))),
@@ -722,7 +723,7 @@ export function openConnectorPick(o, io = {}) {
       kinds.replaceChildren();
       kindBtns.clear();
       kindsDrawn = "";
-      const go = btn(GET_LIST, "default", () => void fetchList(go));
+      const go = btn(GET_LIST, "default", () => void fetchList(go), { writes: true });
       list.replaceChildren(m("div", { class: "cpick-none" }, m("p", { class: "mcps-quiet" }, NO_LIST), go, m("p", { class: "mcps-hint" }, NO_LIST_QUIET)));
       return;
     }
@@ -872,8 +873,9 @@ export function connectorWelcome(o, io = {}) {
   const m = io.h || h;
   const call = io.api || api;
   const later = io.later || ((fn, ms) => setTimeout(fn, ms));
+  /** A small button; `extra.writes`: it changes what Filament keeps, so a view-only device's page offers it not. */
   const btn = (/** @type {string} */ label, /** @type {string} */ variant, /** @type {() => void} */ onClick, /** @type {Record<string, any>} */ extra = {}) =>
-    m("button", { class: `zc-btn zc-btn-v-${variant} zc-btn-s-sm`, type: "button", onclick: onClick, ...(extra.label ? { "aria-label": extra.label } : {}), ...(extra.disabled ? { disabled: "" } : {}) },
+    m("button", { class: `zc-btn zc-btn-v-${variant} zc-btn-s-sm`, type: "button", onclick: onClick, ...(extra.writes ? { "data-writes": "" } : {}), ...(extra.label ? { "aria-label": extra.label } : {}), ...(extra.disabled ? { disabled: "" } : {}) },
       extra.html ? m("span", { class: "zc-btn-ic", html: extra.html }) : null, m("span", { class: "zc-btn-label" }, label));
   const grid = m("div", { class: "cwel-grid" }, m("p", { class: "mcps-quiet" }, "Reading the marketplaces…"));
   const browse = m("span", { class: "cwel-browse" }, btn("Browse all connectors…", "outline", () => o.onBrowse(), { html: ICONS.search }));
@@ -889,13 +891,13 @@ export function connectorWelcome(o, io = {}) {
       grid,
       browse),
     m("div", { class: "cwel-pair" },
-      card(ICONS.download, "Already set up in another app?", elsewhere, btn("Import…", "outline", () => o.onImport())),
-      card(ICONS.wrench, "Not in the list?", m("p", {}, "Set up any MCP server by hand: a program on this computer or an online address."), btn("Set up by hand…", "outline", () => o.onManual()))));
+      card(ICONS.download, "Already set up in another app?", elsewhere, btn("Import…", "outline", () => o.onImport(), { writes: true })),
+      card(ICONS.wrench, "Not in the list?", m("p", {}, "Set up any MCP server by hand: a program on this computer or an online address."), btn("Set up by hand…", "outline", () => o.onManual(), { writes: true }))));
 
   /** @param {any} got */
   function paint(got) {
     if (got.none) {
-      const go = btn(GET_LIST, "default", () => void fetchList(go));
+      const go = btn(GET_LIST, "default", () => void fetchList(go), { writes: true });
       grid.replaceChildren(m("div", { class: "cwel-none" }, m("p", { class: "mcps-quiet" }, NO_LIST), go));
       return;
     }
@@ -907,7 +909,7 @@ export function connectorWelcome(o, io = {}) {
         m("div", { class: "cwel-svc", "data-name": row.name },
           m("span", { class: "mcps-letter", "aria-hidden": "true" }, tileLetters(String(row.title || row.name))),
           m("div", { class: "cwel-svc-main" }, m("b", {}, row.title), m("span", { title: suggestWords(row) }, suggestWords(row))),
-          btn(bringsMore(row) ? "Add…" : "Add", "outline", () => o.onAdd(row), { label: `Add ${row.title}` })))
+          btn(bringsMore(row) ? "Add…" : "Add", "outline", () => o.onAdd(row), { label: `Add ${row.title}`, writes: true })))
       : [m("p", { class: "mcps-quiet" }, got.reading ? "Reading the marketplaces' plugins…" : "The marketplaces here suggest none of these: Browse all finds what they list.")]));
   }
 

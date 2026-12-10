@@ -105,7 +105,7 @@ export function renderMcpServers(body, cb = {}, io = {}) {
   function paintStrip(rows, place) {
     const held = !!list?.data()?.held;
     const possessive = /s$/.test(place) ? `${place}'` : `${place}'s`;
-    lens.say(changesWords(rows, "project"), held ? [m("button", { class: "lib-strip-back", type: "button", onclick: () => void list?.reset() }, `Undo ${possessive} changes…`)] : []);
+    lens.say(changesWords(rows, "project"), held ? [m("button", { class: "lib-strip-back", type: "button", "data-writes": "", onclick: () => void list?.reset() }, `Undo ${possessive} changes…`)] : []);
   }
 
   body.replaceChildren(m("div", { class: "lib-toolbar" }, lens.el, m("span", { class: "lib-gap" }), count), lens.strip, host);

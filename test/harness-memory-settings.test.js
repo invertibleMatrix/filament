@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import { renderMemory, SIDE_WORDS, UNSET_WORDS } from "../src/ui/harness/settings/memory.js";
 import { renderMemoryBrowser, scopeFor } from "../src/ui/harness/library/memory.js";
 import { triggerParts, eventWords, whoWords } from "../src/ui/lib/claims.js";
-import { fakeH, fakeDrawIn, textOf, buttonsOf } from "./helpers/fake-dom.js";
+import { fakeH, fakeDrawIn, textOf, buttonsOf, writesOf } from "./helpers/fake-dom.js";
 
 const RULE = {
   id: "i12", kind: "rule", text: "never run npm test bare here; run it as env -u CLAUDECODE npm test", status: "confirmed", trust: "user said", sure: 0.95, backed: 2, flags: [],
@@ -904,4 +904,40 @@ test("Library › Memory opens on the workspace its address names — by its key
   assert.ok(calls.some(([p]) => p.startsWith("/memory/claims?") && p.includes("project=p2")), "its claims read");
   const holds = all(body, "settings-row").find((r) => textOf(all(r, "settings-row-label")[0]) === "What memory holds");
   assert.equal(all(holds, "mset-library")[0]?.attrs.href, "#/library/memory");
+});
+
+// (fails before: yes — the review of 12-10: no press of the Library's Memory page carried the mark, so a page whose
+// device was made view-only while it was open kept Add, Confirm, Correct, Retire, Restore, Rewrite now and the answers
+// to memory's questions, each refused by the server)
+test("on a view-only device's page: each press that changes what memory keeps is hidden; the places, views, filters, History and chips are offered", async () => {
+  const { body } = await open();
+  const said = () => writesOf(frame(body));
+  assert.deepEqual(said(), {
+    hidden: ["Add", ...["i12", "i2", "i7"].flatMap((id) => [...(id === "i7" ? [`Confirm ${id}: it is right`] : []), `Correct ${id}`, `Retire ${id}: it is not true`, `Add ${id} to a skill…`])],
+    offered: ["Everywhere1", "docs0", "filament3", "Memories", "Dossier", "Questions 1", "Models", "Standing 3", "To review 1", "Retired 2", "All3", "Rules1", "How to1", "Pitfalls1", "Decisions0", "Facts1", "Threads0", "History of i12", "History of i2", "History of i7"],
+  });
+  // Correct's editor and Add's: Save hidden, Cancel offered.
+  button(body, "Correct i12").dispatch("click");
+  await settle();
+  assert.ok(said().hidden.includes("Save") && said().offered.includes("Cancel"), JSON.stringify(said()));
+  button(body, "Cancel").dispatch("click");
+  button(body, "Add").dispatch("click");
+  await settle();
+  assert.ok(said().hidden.includes("Save") && said().offered.includes("Cancel"), JSON.stringify(said()));
+  button(body, "Cancel").dispatch("click");
+  button(body, "Retired 2").dispatch("click");
+  await settle();
+  assert.deepEqual(said().hidden, ["Add", "Restore i6: it holds after all"]);
+  assert.deepEqual(said().offered.slice(-4), ["History of i6", "replaced by i20", "History of i5", "History of i8"]);
+  button(body, "Dossier").dispatch("click");
+  await settle();
+  assert.deepEqual(said().hidden, ["Add", "Rewrite now"]);
+  assert.deepEqual(said().offered.slice(-2), ["i12", "i7"], "the chips that open their claims");
+  button(body, "Questions 1").dispatch("click");
+  await settle();
+  assert.deepEqual(said().hidden, ["Accept q3: Retire “the api listens on port 3000”", "Reject q3: memory will not ask it again"]);
+  button(body, "Models").dispatch("click");
+  await settle();
+  assert.deepEqual(said().hidden, [], "how runs ended: its period and grouping only pick what it shows");
+  assert.deepEqual(said().offered.slice(-7), ["7 days", "30 days", "90 days", "Year", "All", "Turns", "Agents"]);
 });

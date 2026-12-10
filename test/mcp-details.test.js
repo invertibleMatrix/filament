@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import { NOTE_WHERE, TOOLS_SHOWN, accountsOf, openConnectorDetails, problemOf, runsRows, toolsLine } from "../src/ui/harness/lib/mcp-details.js";
 import { LOAD_FOR, NOTE_MAX, OLD_SSE, SECRET_MARK } from "../src/ui/harness/lib/mcp-list.js";
 import { connectorItem } from "../src/ui/harness/lib/where.js";
-import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
+import { fakeH, textOf, buttonsOf, writesOf } from "./helpers/fake-dom.js";
 
 const NOW = 1_758_000_100_000;
 const flush = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };
@@ -456,5 +456,51 @@ describe("the sheet", () => {
     assert.equal(textOf(t.part("tools")), "Tools|2 tools, 1 only read · tested just now|a|b");
     t.draw([row({ name: "github", orphan: true, spec: undefined })]);
     assert.deepEqual([t.panel().closed, t.listening()], [true, false], "a switch left with no server is no row of its own");
+  });
+});
+
+// (fails before: yes — the review of 12-10: no press of the sheet carried the mark, so a page whose device was made
+// view-only while it was open kept Test, Edit, Remove, the sign-ins, the note's Save and Settings for's picks, each
+// refused by the server)
+describe("on a view-only device's page", () => {
+  test("every press that writes is hidden — the problem's, the sign-in's, the note's, Settings for's Reset, the foot's; Close, Settings for's place and the account's state are offered, the account and the tools' radios write nothing", async () => {
+    const g = /** @type {any} */ (globalThis);
+    const hadDoc = Object.prototype.hasOwnProperty.call(g, "document");
+    const was = g.document;
+    // The page's root as app.js `paintViewOnly` paints it (lib/ui.js `pageViewOnly` reads it).
+    g.document = { documentElement: { classList: { contains: (/** @type {string} */ c) => c === "view-only" } } };
+    try {
+      const failed = { ok: false, at: NOW - 60_000, words: "It ended before it answered: exit 1", output: "" };
+      const both = { accounts: ["main", "work"], states: { main: "in", work: "in" } };
+      const where = { name: "linear", places: PLACES, at: { "project:api": { on: true, set: true, from: null, pickedHere: true, account: "work" } }, chats: { on: 0, off: 0 } };
+      const t = open({
+        scope: "project:api", place: "api",
+        row: linear(both, { test: failed, own: false, pickedHere: true, loadHere: true, note: "#work", noteAt: "project" }),
+        reply: (p) => (p === "/mcp-servers/where?name=linear" ? where : undefined),
+      });
+      await flush();
+      const s = t.panel();
+      assert.deepEqual({ head: writesOf(s.head), body: writesOf(s.body), foot: writesOf(s.foot) }, {
+        head: { hidden: [], offered: [] },
+        body: {
+          hidden: ["Edit its settings…", "Test again", "Sign out…", "Sign out…", "Sign in with another account…", "linear in All chats", "Reset", "linear in api", "Reset", "Reset", "Save"],
+          offered: ["Show every place", "api", "The account api signs in as: main", "On demand", "Always loaded"],
+        },
+        foot: { hidden: ["Edit for api…", "Test again"], offered: ["Close"] },
+      });
+      // The account and the tools' radios say what stands, so they stay; pressed, they write nothing.
+      const settings = t.part("settings");
+      allWith(settings, "mcpd-account")[0].dispatch("click");
+      assert.equal(t.menus.length, 0, "no account menu");
+      const radios = buttonsOf(withAttr(settings, "aria-label", "Tools for Filament's agent"));
+      assert.deepEqual(radios.map((b) => b.attrs["aria-checked"]), ["true", "false"]);
+      radios[1].dispatch("click");
+      withAttr(settings, "aria-label", "Tools for Filament's agent").dispatch("keydown", { key: "ArrowRight" });
+      await flush();
+      assert.deepEqual(t.calls.filter((c) => c.method !== "GET"), [], "nothing written");
+    } finally {
+      if (hadDoc) g.document = was;
+      else delete g.document;
+    }
   });
 });

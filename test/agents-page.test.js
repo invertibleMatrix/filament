@@ -25,7 +25,7 @@ import { defaultConfig } from "../src/config.js";
 import { seesWords, leadingTags, addressed, listed, usedByWords, cardIcon, cardTone, toolsOffWords, agentsCount, COPY_HOLDS, RUNS_HINT, TOOL_WORDS, createAgentCardList } from "../src/ui/harness/lib/agent-cards.js";
 import { prettyModel } from "../src/ui/harness/lib/families.js";
 import { AGENT_CARDS_FILE, CARD_LIMITS, SHIPPED_CARDS, shippedCard } from "../src/services/agent-cards.js";
-import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
+import { fakeH, textOf, buttonsOf, writesOf } from "./helpers/fake-dom.js";
 import { all, every, one, btn, field, type, settle, openAgents as open } from "./helpers/agents-page.js";
 
 /** An agent's card. @param {any} n @param {string} tag */
@@ -1363,6 +1363,30 @@ describe("Library › Agents: Orchestrators", () => {
       await settle();
       assert.deepEqual(p.writes().at(-1), ["PUT", "/agents/orchestrator", { reset: true }]);
       assert.deepEqual(p.store.find("orchestrator")?.set, []);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+// (fails before: yes — the review of 12-10: no press of the page carried the mark, so a page whose device was made
+// view-only while it was open kept New agent…, Edit, Make a copy, Delete, Put back and the editor's Save, each refused by
+// the server, and Every sub-agent's Reset)
+describe("on a view-only device's page", () => {
+  test("New orchestrator…, New agent…, each card's Edit, Make a copy, Delete, a held card's, Every sub-agent's Reset and the editor's Save are hidden; How to use them, the faces and the editor's Cancel are offered; the tick stays, its state", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "filament-agents-view-"));
+    try {
+      writeFileSync(join(dir, AGENT_CARDS_FILE), JSON.stringify({ version: 1, agents: { product: { name: "My product", goodFor: "Says what to build first", thinks: "You weigh it.", may: "read" } } }));
+      const p = await open({ dataDir: dir, saved: [SECURITY], config: (c) => { c.agentLoop.subagents.lineMost = 300_000; } });
+      openCard(p.body, "security");
+      const { hidden, offered } = writesOf(p.body);
+      assert.deepEqual(hidden, ["New orchestrator…", "New agent…", "Edit", "Edit", "Make a copy", "Delete Security", "Edit", "Edit", "Edit", "Edit", "Edit", "Make a copy", "Delete My product, kept as saved", "Reset"]);
+      assert.equal(offered[0], "How to use them");
+      assert.deepEqual(offered.slice(1).map((s) => s.split("@")[0]), ["Orchestrator", "Bug Hunter", "Security", "Product", "End user", "Builder", "Reviewer"], "each card's face, which opens it");
+      // The tick says whether your agent may use it: it stays, and the page's client refuses its write in its own words.
+      assert.ok(field(footOf(p.body, "security"), "Your agent may use Security"), "the tick stands");
+      /** @type {any} */ (btn(footOf(p.body, "security"), "Edit")).dispatch("click");
+      assert.deepEqual(writesOf(p.editor()), { hidden: ["Save"], offered: ["Cancel"] });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

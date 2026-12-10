@@ -383,11 +383,12 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
     // A plugin's agent is read from its files (B3): no Edit or Delete here — Make a copy to change it.
     const plug = c.plugin ? String(c.plugin) : "";
     // A shipped card's Edit sets it in place, every part of it but its tag (SA1).
-    const change = plug ? null : m("button", { class: "sm", type: "button", ...(c.shipped ? { title: "Every part of it, in place: a part you change carries Put back" } : {}), onclick: () => edit("edit", c) }, "Edit");
-    const copy = open ? m("button", { class: "sm", type: "button", ...(plug ? { title: "A copy of its card, yours to change, on this page" } : {}), onclick: () => edit("copy", c) }, "Make a copy") : null;
-    const del = open && !c.shipped && !plug ? m("button", { class: "sm ghost tset-del", type: "button", "aria-label": `Delete ${c.name}`, onclick: () => void remove(c) }, "Delete") : null;
+    // Each of these writes a card, so a view-only device's page offers none (harness.css `.view-only [data-writes]`).
+    const change = plug ? null : m("button", { class: "sm", type: "button", "data-writes": "", ...(c.shipped ? { title: "Every part of it, in place: a part you change carries Put back" } : {}), onclick: () => edit("edit", c) }, "Edit");
+    const copy = open ? m("button", { class: "sm", type: "button", "data-writes": "", ...(plug ? { title: "A copy of its card, yours to change, on this page" } : {}), onclick: () => edit("copy", c) }, "Make a copy") : null;
+    const del = open && !c.shipped && !plug ? m("button", { class: "sm ghost tset-del", type: "button", "data-writes": "", "aria-label": `Delete ${c.name}`, onclick: () => void remove(c) }, "Delete") : null;
     const mine = new Set(c.set || []);
-    const back = open && c.shipped && mine.size ? m("button", { class: "sm ghost", type: "button", title: `What you changed — ${changedWords(c)} — put back`, onclick: () => void putBackCard(c) }, "Put back as it ships") : null;
+    const back = open && c.shipped && mine.size ? m("button", { class: "sm ghost", type: "button", "data-writes": "", title: `What you changed — ${changedWords(c)} — put back`, onclick: () => void putBackCard(c) }, "Put back as it ships") : null;
     /** A fact's " — changed by you", where that part of a shipped card is yours. @param {string} k */
     const yours = (k) => (mine.has(k) ? m("span", { class: "aset-hint" }, " — changed by you") : null);
     // The face opens the card to its whole, across its row.
@@ -499,7 +500,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
       codingOwn());
   };
   /** The Agents' New agent…, where none of the agents is yours yet. */
-  const newTile = () => m("button", { class: "lib-new", type: "button", title: "One card: its tag, its name, how it thinks and what it may do. Saving starts nothing.", onclick: () => edit("new", null) }, glyph("plus", "lib-new-ic"), "New agent…");
+  const newTile = () => m("button", { class: "lib-new", type: "button", "data-writes": "", title: "One card: its tag, its name, how it thinks and what it may do. Saving starts nothing.", onclick: () => edit("new", null) }, glyph("plus", "lib-new-ic"), "New agent…");
   /** Orchestrators selectable in a chat or thread's model picker: yours first, then shipped (Orchestrator, Bug Hunter). */
   const orchestratorsList = () => {
     const metas = [...(st.data.saved || []), ...(st.data.shipped || [])].filter((c) => !!c.meta);
@@ -532,13 +533,13 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
     return m("div", { class: "lib-held", role: "list", "aria-label": "Your agents that cannot be used now" },
       m("p", { class: "lib-note-row" }, glyph("info", "lib-note-ic"), `Kept as you saved ${one ? "it" : "them"}, not usable now for the reason on ${one ? "its row" : "each row"}: make ${one ? "it" : "one"} again with Make a copy, under a tag of its own, or delete ${one ? "it" : "one"}.`),
       ...held.map((h) => {
-        const copy = m("button", { class: "sm", type: "button", title: "The editor, on what it holds: give it a tag of its own", onclick: () => edit("copy", { ...h.card, name: h.card?.name || h.name, tag: h.tag, kept: true }) }, "Make a copy");
+        const copy = m("button", { class: "sm", type: "button", "data-writes": "", title: "The editor, on what it holds: give it a tag of its own", onclick: () => edit("copy", { ...h.card, name: h.card?.name || h.name, tag: h.tag, kept: true }) }, "Make a copy");
         openers.cards.set(`kept ${h.tag}`, { copy });
         return m("div", { class: "lib-held-row", role: "listitem", "data-tag": h.tag },
           m("span", { class: "lib-held-name" }, `${h.name} (@${h.tag})`),
           m("span", { class: "lib-quiet lib-held-why", title: h.why }, h.why),
           copy,
-          m("button", { class: "sm", type: "button", "aria-label": `Delete ${h.name}, kept as saved`, onclick: () => void removeKept(h) }, "Delete"));
+          m("button", { class: "sm", type: "button", "data-writes": "", "aria-label": `Delete ${h.name}, kept as saved`, onclick: () => void removeKept(h) }, "Delete"));
       }));
   };
   /** The coding agents' own sub-agents: shown when they run, never kept here — the guide's last word. */
@@ -551,8 +552,8 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
   const newButtons = () => {
     const guide = m("button", { class: `th-link-btn lib-ag-guide${st.guide ? " is-on" : ""}`, type: "button", "aria-expanded": st.guide ? "true" : "false", "aria-controls": GUIDE_ID,
       title: "How you pick an orchestrator or ask an agent, in a chat", onclick: () => { st.guide = !st.guide; paint(); } }, glyph("circleHelp", "th-btn-ic"), "How to use them");
-    const addOrchestrator = m("button", { class: "th-brief lib-ag-new", type: "button", title: "An orchestrator selectable in the model picker: its instructions, backing model and worker delegation settings. Saving starts nothing.", onclick: () => edit("new", null, "bar", true) }, glyph("plus", "th-btn-ic"), "New orchestrator…");
-    const addAgent = m("button", { class: "th-brief lib-ag-new", type: "button", title: "One card: its tag, its name, how it thinks and what it may do. Saving starts nothing.", onclick: () => edit("new", null, "bar", false) }, glyph("plus", "th-btn-ic"), "New agent…");
+    const addOrchestrator = m("button", { class: "th-brief lib-ag-new", type: "button", "data-writes": "", title: "An orchestrator selectable in the model picker: its instructions, backing model and worker delegation settings. Saving starts nothing.", onclick: () => edit("new", null, "bar", true) }, glyph("plus", "th-btn-ic"), "New orchestrator…");
+    const addAgent = m("button", { class: "th-brief lib-ag-new", type: "button", "data-writes": "", title: "One card: its tag, its name, how it thinks and what it may do. Saving starts nothing.", onclick: () => edit("new", null, "bar", false) }, glyph("plus", "th-btn-ic"), "New agent…");
     Object.assign(openers, { guide, addOrchestrator, addAgent });
     return [guide, addOrchestrator, addAgent];
   };
@@ -1049,7 +1050,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
     const raised = m("p", { class: "tset-hint aset-raised", role: "note", hidden: "" });
     const error = m("p", { class: "tset-error", role: "alert" });
     const note = m("p", { class: "tset-why" });
-    const save = m("button", { class: "zc-btn zc-btn-v-default", type: "button", onclick: () => void submit() }, "Save");
+    const save = m("button", { class: "zc-btn zc-btn-v-default", type: "button", "data-writes": "", onclick: () => void submit() }, "Save");
 
     /** The levels, and what goes with one that changes anything, as `may` stands. */
     function paintLevel() {
@@ -1251,7 +1252,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
     // A shipped card's Put back all: every part of it as it ships, on your word (SA-D2).
     const plain = !(c?.set || []).length;
     const resetAll = shipped
-      ? m("button", { class: "sm ghost", type: "button", ...(plain ? { disabled: "" } : {}), title: plain ? "It is as it ships" : "Every part of it as it ships", onclick: () => void putBackWhole() }, "Put back all")
+      ? m("button", { class: "sm ghost", type: "button", "data-writes": "", ...(plain ? { disabled: "" } : {}), title: plain ? "It is as it ships" : "Every part of it as it ships", onclick: () => void putBackWhole() }, "Put back all")
       : null;
     async function putBackWhole() {
       if (busy) return;

@@ -13,7 +13,7 @@
 import { h } from "../../lib/dom.js";
 import { api } from "./api.js";
 import { ICONS } from "./icons.js";
-import { menu, sheet } from "./ui.js";
+import { menu, pageViewOnly, sheet } from "./ui.js";
 import { whereList } from "./where.js";
 import { connectorTile } from "./connector-pick.js";
 import { segStep } from "../widgets/kit.js";
@@ -137,8 +137,9 @@ export function openConnectorDetails(o, io = {}) {
   const toast = o.onToast || (() => {});
   const now = o.now || Date.now;
   const enc = encodeURIComponent;
+  /** A small button; `x.writes`: it changes what Filament keeps or starts the server, so a view-only device's page offers it not. */
   const btn = (/** @type {string} */ label, /** @type {string} */ variant, /** @type {() => void} */ onClick, /** @type {Record<string, any>} */ x = {}) =>
-    m("button", { class: `zc-btn zc-btn-v-${variant} zc-btn-s-sm${x.cls ? ` ${x.cls}` : ""}`, type: "button", onclick: onClick, ...(x.key ? { "data-key": x.key } : {}), ...(x.title ? { title: x.title } : {}) },
+    m("button", { class: `zc-btn zc-btn-v-${variant} zc-btn-s-sm${x.cls ? ` ${x.cls}` : ""}`, type: "button", onclick: onClick, ...(x.key ? { "data-key": x.key } : {}), ...(x.writes ? { "data-writes": "" } : {}), ...(x.title ? { title: x.title } : {}) },
       x.html ? m("span", { class: "zc-btn-ic", html: x.html }) : null, m("span", { class: "zc-btn-label" }, label));
   const part = (/** @type {string} */ key, /** @type {string} */ title, /** @type {any} */ sub, /** @type {any[]} */ kids) =>
     m("section", { class: "mcpd-part", "data-key": key }, m("div", { class: "mcpd-part-h" }, m("b", {}, title), sub ? m("span", { class: "mcpd-sub" }, sub) : null), ...kids);
@@ -295,18 +296,20 @@ export function openConnectorDetails(o, io = {}) {
     const accounts = [...new Set([...(r.signIn?.accounts || []), uses])];
     if (sign.can && (accounts.length > 1 || r.pickedHere)) {
       // A menu, as Settings for's place: a pick is written once it is made (the review of 12-10: a select wrote each
-      // account its arrow keys passed, as Windows changes a closed one).
-      const pick = keep("account", m("button", { class: "lib-lens-btn mcpd-account", type: "button", "aria-haspopup": "menu", "aria-label": `The account ${name} signs in as: ${uses}`, onclick: () => openMenu(accounts.map((a) => ({ type: "radio", label: a, checked: a === uses, onClick: () => {
+      // account its arrow keys passed, as Windows changes a closed one). On a view-only device's page it says the
+      // account and opens nothing: each pick writes.
+      const pick = keep("account", m("button", { class: "lib-lens-btn mcpd-account", type: "button", "aria-haspopup": "menu", "aria-label": `The account ${name} signs in as: ${uses}`, onclick: () => pageViewOnly() ? undefined : openMenu(accounts.map((a) => ({ type: "radio", label: a, checked: a === uses, writes: true, onClick: () => {
         if (a !== uses) void writeAt({ account: a }, `${o.name} signs in as ${a} for ${said}; from the next message`);
       } })), { anchor: pick, align: "start" }) }, uses, m("span", { class: "lib-lens-chev", "aria-hidden": "true", html: ICONS.chevronDown })));
       rows.push(m("dt", {}, "Account"), m("dd", {}, pick, picked(!!r.pickedHere),
-        r.pickedHere && !r.own ? keep("account-reset", btn("Reset", "ghost", () => void writeAt({ account: null }, `${o.name}'s account for ${said} is back to the one it inherits; from the next message`), { title: `Back to the account ${name} inherits`, key: "account-reset" })) : null));
+        r.pickedHere && !r.own ? keep("account-reset", btn("Reset", "ghost", () => void writeAt({ account: null }, `${o.name}'s account for ${said} is back to the one it inherits; from the next message`), { title: `Back to the account ${name} inherits`, key: "account-reset", writes: true })) : null));
     }
     // How its tools reach Filament's own agent: a radio group, the one picked its Tab stop, the arrows picking the next.
+    // On a view-only device's page it says which, and a pick writes nothing.
     const load = loadOf(r);
     const LOADS = /** @type {const} */ (["on-demand", "core"]);
     const setLoad = (/** @type {typeof LOADS[number]} */ l) => {
-      if (l !== load) void writeAt({ load: l }, `${o.name}: ${LOAD_WORDS[l].name.toLowerCase()} for ${said}; from the next message`);
+      if (l !== load && !pageViewOnly()) void writeAt({ load: l }, `${o.name}: ${LOAD_WORDS[l].name.toLowerCase()} for ${said}; from the next message`);
     };
     const seg = m("div", { class: "mcpd-seg", role: "radiogroup", "aria-label": "Tools for Filament's agent", onkeydown: (/** @type {KeyboardEvent} */ e) => {
       const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
@@ -319,7 +322,7 @@ export function openConnectorDetails(o, io = {}) {
       ...LOADS.map((l) => keep(`load-${l}`, m("button", { type: "button", role: "radio", class: load === l ? "on" : "", "aria-checked": load === l ? "true" : "false", tabindex: load === l ? "0" : "-1", "data-key": `load-${l}`, onclick: () => setLoad(l) }, LOAD_WORDS[l].name))));
     keyed.set("load", keyed.get(`load-${load}`));
     rows.push(m("dt", {}, "Tools for Filament's agent"), m("dd", {}, m("div", { class: "mcpd-inline" }, seg, picked(!!r.loadHere),
-      r.loadHere && !r.own ? keep("load-reset", btn("Reset", "ghost", () => void writeAt({ load: null }, `${o.name}'s tools load for ${said} as it inherits; from the next message`), { title: `Back to what ${name} inherits`, key: "load-reset" })) : null),
+      r.loadHere && !r.own ? keep("load-reset", btn("Reset", "ghost", () => void writeAt({ load: null }, `${o.name}'s tools load for ${said} as it inherits; from the next message`), { title: `Back to what ${name} inherits`, key: "load-reset", writes: true })) : null),
       m("p", { class: "mcpd-hint" }, LOAD_FOR)));
     // What of it the place uses, said to its agents: a project's or a Space's.
     if (layerOfScope(at) === "project") {
@@ -329,7 +332,7 @@ export function openConnectorDetails(o, io = {}) {
       const save = keep("note-save", btn("Save", "outline", () => {
         const note = String(field.value || "").replace(/\s+/g, " ").trim();
         void writeAt({ note }, note ? `${name}'s chats are told what it uses of ${o.name}; from the next message` : `${name} says nothing of its own about ${o.name} now; from the next message`);
-      }, { key: "note-save" }));
+      }, { key: "note-save", writes: true }));
       const beneath = r.note && r.noteAt !== "project" ? m("p", { class: "mcpd-hint" }, `From ${layerWords(String(r.noteAt), r)}: “${r.note}”. Saved here, ${name}'s words go over it.`) : null;
       rows.push(m("dt", {}, "Note for agents"), m("dd", {}, field, beneath,
         m("div", { class: "mcpd-inline" }, m("p", { class: "mcpd-hint" }, `Every chat in ${name} is told this beside ${o.name}'s tools. It guides the agent; it is no wall: ${o.name} still lets it reach what its account can. ${NOTE_MAX} characters at most.`), save)));
@@ -366,9 +369,9 @@ export function openConnectorDetails(o, io = {}) {
         m("p", {}, m("b", {}, p.words), p.output ? " What it printed:" : null),
         p.output ? m("pre", { class: "mcpd-out" }, p.output) : null,
         m("div", { class: "mcpd-inline" },
-          p.kind === "waits" && o.acts.finish ? btn("Finish setup…", "default", () => o.acts.finish?.(row)) : null,
-          p.kind !== "waits" && editable && o.acts.edit ? btn("Edit its settings…", "outline", () => o.acts.edit?.(row)) : null,
-          p.kind !== "waits" && ready ? btn("Test again", "outline", () => void o.acts.test(row), { html: ICONS.zap }) : null))]
+          p.kind === "waits" && o.acts.finish ? btn("Finish setup…", "default", () => o.acts.finish?.(row), { writes: true }) : null,
+          p.kind !== "waits" && editable && o.acts.edit ? btn("Edit its settings…", "outline", () => o.acts.edit?.(row), { writes: true }) : null,
+          p.kind !== "waits" && ready ? btn("Test again", "outline", () => void o.acts.test(row), { html: ICONS.zap, writes: true }) : null))]
       : []));
 
     // The sign-in: each account kept at the address, its state and who uses it.
@@ -378,7 +381,7 @@ export function openConnectorDetails(o, io = {}) {
     // Nothing kept at its address, and it has not asked: many work with no sign-in; one may be offered all the same.
     else if (!s)
       signPart.replaceChildren(part("sign", "Sign-in", `on ${hostOf(String(row.spec?.url || ""))}`, [
-        m("div", { class: "mcpd-inline" }, m("span", { class: "mcpd-quiet" }, "It has not asked for one."), btn("Sign in", "outline", () => void o.acts.signIn(row, "", true), { html: ICONS.logIn })),
+        m("div", { class: "mcpd-inline" }, m("span", { class: "mcpd-quiet" }, "It has not asked for one."), btn("Sign in", "outline", () => void o.acts.signIn(row, "", true), { html: ICONS.logIn, writes: true })),
       ]));
     else {
       const waiting = s.state === "waiting";
@@ -391,10 +394,10 @@ export function openConnectorDetails(o, io = {}) {
         const acts = a.name === waitingAs
           ? []
           : a.state === "in"
-            ? [btn("Sign out…", "ghost", () => void o.acts.signOut(row, a.name, false))]
+            ? [btn("Sign out…", "ghost", () => void o.acts.signOut(row, a.name, false), { writes: true })]
             : [
-              btn("Sign in", a.here ? "default" : "outline", () => void o.acts.signIn(row, a.here ? "" : a.name, a.here), { html: ICONS.logIn }),
-              ...(a.state === "ended" ? [btn("Forget…", "ghost", () => void o.acts.signOut(row, a.name, true))] : []),
+              btn("Sign in", a.here ? "default" : "outline", () => void o.acts.signIn(row, a.here ? "" : a.name, a.here), { html: ICONS.logIn, writes: true }),
+              ...(a.state === "ended" ? [btn("Forget…", "ghost", () => void o.acts.signOut(row, a.name, true), { writes: true })] : []),
             ];
         return m("div", { class: "mcpd-acct", "data-key": `acct:${a.name}` },
           m("span", { class: "mcps-letter is-sm", "aria-hidden": "true", html: ICONS.user }),
@@ -403,12 +406,12 @@ export function openConnectorDetails(o, io = {}) {
       });
       const wait = waiting
         ? m("div", { class: "mcpd-inline mcpd-wait" }, m("span", { class: "mcpd-quiet" }, `Waiting for you on ${s.host}'s page${namesAccount(row) ? ` as ${waitingAs}` : ""}…`),
-          btn("Open the page again", "ghost", () => o.acts.again(row)), btn("Cancel", "ghost", () => o.acts.cancel(row)))
+          btn("Open the page again", "ghost", () => o.acts.again(row)), btn("Cancel", "ghost", () => o.acts.cancel(row), { writes: true }))
         : null;
       signPart.replaceChildren(part("sign", "Sign-in", `on ${s.host}`, [
         wait,
         m("div", { class: "mcpd-list" }, ...accounts),
-        waiting ? null : m("button", { class: "mcps-link mcpd-another", type: "button", onclick: () => o.acts.another(row) }, "Sign in with another account…"),
+        waiting ? null : m("button", { class: "mcps-link mcpd-another", type: "button", "data-writes": "", onclick: () => o.acts.another(row) }, "Sign in with another account…"),
       ]));
     }
 
@@ -420,7 +423,7 @@ export function openConnectorDetails(o, io = {}) {
         list.length
           ? m("div", { class: "mcpd-tools" }, ...list.slice(0, TOOLS_SHOWN).map((/** @type {any} */ x) => m("span", { class: `mcpd-tool${x.readOnly ? " is-ro" : ""}`, title: x.readOnly ? "Only reads" : "Can change things" }, x.name)),
             list.length > TOOLS_SHOWN ? m("span", { class: "mcpd-quiet" }, `and ${list.length - TOOLS_SHOWN} more`) : null)
-          : !t && ready ? btn("List them", "outline", () => void o.acts.test(row), { html: ICONS.zap }) : null,
+          : !t && ready ? btn("List them", "outline", () => void o.acts.test(row), { html: ICONS.zap, writes: true }) : null,
       ])]
       : []));
 
@@ -436,11 +439,11 @@ export function openConnectorDetails(o, io = {}) {
 
     // As the row's ⋯ says it: one of yours this place holds, or a plugin that brings this connector alone, uninstalled.
     foot.replaceChildren(
-      ...(row.own && o.acts.remove ? [btn("Remove…", "ghost", () => o.acts.remove?.(row), { html: ICONS.trash2, cls: "is-danger" })] : []),
-      ...(row.plugin && row.pluginOnly && o.acts.removePlugin ? [btn("Remove…", "ghost", () => o.acts.removePlugin?.(row), { html: ICONS.trash2, cls: "is-danger" })] : []),
-      ...(editable && o.acts.edit ? [btn(row.own ? "Edit…" : `Edit for ${o.place}…`, "ghost", () => o.acts.edit?.(row), { html: ICONS.pencil })] : []),
+      ...(row.own && o.acts.remove ? [btn("Remove…", "ghost", () => o.acts.remove?.(row), { html: ICONS.trash2, cls: "is-danger", writes: true })] : []),
+      ...(row.plugin && row.pluginOnly && o.acts.removePlugin ? [btn("Remove…", "ghost", () => o.acts.removePlugin?.(row), { html: ICONS.trash2, cls: "is-danger", writes: true })] : []),
+      ...(editable && o.acts.edit ? [btn(row.own ? "Edit…" : `Edit for ${o.place}…`, "ghost", () => o.acts.edit?.(row), { html: ICONS.pencil, writes: true })] : []),
       m("span", { class: "lib-gap" }),
-      ...(ready ? [btn(t ? "Test again" : "Test", "outline", () => void o.acts.test(row), { html: ICONS.zap })] : []),
+      ...(ready ? [btn(t ? "Test again" : "Test", "outline", () => void o.acts.test(row), { html: ICONS.zap, writes: true })] : []),
       btn("Close", "outline", () => panel.close()));
     drawSettings();
   }

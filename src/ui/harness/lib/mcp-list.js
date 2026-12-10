@@ -544,9 +544,13 @@ export const reachWords = (at, many = false) => {
   return at === "global" ? `each chat has ${what} from its next message` : at === "project" ? `each chat in it has ${what} from its next message` : `this chat has ${what} from its next message`;
 };
 
-/** A button in the harness's own markup (lib/ui.js `button`), built with the injected `h`; `extra.key`: what it is among its siblings, for a draw in place. */
+/**
+ * A button in the harness's own markup (lib/ui.js `button`), built with the injected `h`; `extra.key`: what it is among
+ * its siblings, for a draw in place; `extra.writes`: it changes what Filament keeps or starts a server there, so a
+ * view-only device's page offers it not (harness.css `.view-only [data-writes]`).
+ */
 const btn = (/** @type {typeof h} */ m, /** @type {string} */ label, /** @type {string} */ variant, /** @type {() => void} */ onClick, /** @type {Record<string, any>} */ extra = {}) =>
-  m("button", { class: `zc-btn zc-btn-v-${variant} zc-btn-s-sm${extra.class ? ` ${extra.class}` : ""}`, type: "button", onclick: onClick, ...(extra.key ? { "data-key": extra.key } : {}), ...(extra.title ? { title: extra.title, "aria-label": extra.title } : {}), ...(extra.disabled ? { disabled: "" } : {}) },
+  m("button", { class: `zc-btn zc-btn-v-${variant} zc-btn-s-sm${extra.class ? ` ${extra.class}` : ""}`, type: "button", onclick: onClick, ...(extra.key ? { "data-key": extra.key } : {}), ...(extra.writes ? { "data-writes": "" } : {}), ...(extra.title ? { title: extra.title, "aria-label": extra.title } : {}), ...(extra.disabled ? { disabled: "" } : {}) },
     extra.html ? m("span", { class: "zc-btn-ic", html: extra.html }) : null, label ? m("span", { class: "zc-btn-label" }, label) : null);
 
 /**
@@ -765,7 +769,7 @@ export function createMcpList(o, io = {}) {
   function anotherAccount(row) {
     const name = m("input", { class: "zc-input mcps-input", type: "text", spellcheck: "false", autocomplete: "off", maxlength: "32", placeholder: "work, personal…", "aria-label": "The account's name" });
     const error = m("p", { class: "mcps-error", role: "alert" });
-    const go = btn(m, "Sign in", "default", () => void send());
+    const go = btn(m, "Sign in", "default", () => void send(), { writes: true });
     const host = row.signIn?.host || "its server";
     const have = (row.signIn?.accounts || []).join(", ");
     const body = m("div", { class: "mcps-sheet" },
@@ -802,7 +806,7 @@ export function createMcpList(o, io = {}) {
     const id = field({ placeholder: "the client ID", "aria-label": "Client ID" });
     const secret = field({ type: "password", placeholder: "only where it gave one", "aria-label": "Client secret" });
     const error = m("p", { class: "mcps-error", role: "alert" });
-    const go = btn(m, "Sign in", "default", () => void send());
+    const go = btn(m, "Sign in", "default", () => void send(), { writes: true });
     async function send() {
       const clientId = String(id.value || "").trim();
       if (!clientId) return void error.replaceChildren("Give the client ID its site showed");
@@ -885,7 +889,7 @@ export function createMcpList(o, io = {}) {
   function farSheet(row, how) {
     const host = row.signIn?.host || "Its server";
     const error = m("p", { class: "mcps-error", role: "alert" });
-    const go = btn(m, "Sign in here", "default", () => void here());
+    const go = btn(m, "Sign in here", "default", () => void here(), { writes: true });
     const body = m("div", { class: "mcps-sheet" },
       m("p", { class: "cpick-lead" }, `${host}'s sign-in page sends your browser back to 127.0.0.1, which is Filament only on ${thereWords()}.`),
       m("p", { class: "mcps-hint" }, `On ${thereWords()}: open Filament there and press Sign in on this row. Every chat that has it is signed in, wherever you reach Filament from.`),
@@ -934,7 +938,7 @@ export function createMcpList(o, io = {}) {
     } catch {}
     const field = m("input", { class: "zc-input mcps-input mcps-mono", type: "text", spellcheck: "false", autocomplete: "off", placeholder: `${back ? back.href : "http://127.0.0.1:…"}?code=…`, "aria-label": "The address it came back to" });
     const error = m("p", { class: "mcps-error", role: "alert" });
-    const go = btn(m, "Finish", "default", () => void send());
+    const go = btn(m, "Finish", "default", () => void send(), { writes: true });
     const body = m("div", { class: "mcps-sheet" },
       m("p", { class: "mcps-hint" }, `Open ${host}'s page in this browser and sign in there. It then sends the browser to ${back ? back.host : "127.0.0.1"}, which is Filament only on ${thereWords()}: here that page does not open, or this computer's own Filament says it is not waiting for it. Copy the whole address from the address bar and paste it here.`),
       m("div", { class: "mcps-fields" }, m("div", { class: "mcps-field" }, m("span", { class: "mcps-k" }, "Address"), m("div", { class: "mcps-v" }, field))),
@@ -1230,7 +1234,7 @@ export function createMcpList(o, io = {}) {
         m("div", { class: "mcps-text" },
           m("div", { class: "mcps-label" }, m("span", { class: "mcps-name" }, row.name), m("span", { class: "mcps-chip" }, "removed")),
           m("div", { class: "mcps-meta" }, `Switched ${row.on ? "on" : "off"} for ${place}, but no connector of this name is left: Clear takes the switch away.`)),
-        m("span", { class: "mcps-ctl", "data-key": "ctl" }, btn(m, "Clear", "outline", () => drop(row, `The switch for ${row.name} is cleared`), { key: "clear" })));
+        m("span", { class: "mcps-ctl", "data-key": "ctl" }, btn(m, "Clear", "outline", () => drop(row, `The switch for ${row.name} is cleared`), { key: "clear", writes: true })));
     // This place's own word on an inherited server — its switch, account, load and note, one entry — taken back in one
     // press; never on a server it holds, which the same call would remove.
     const undo = !row.own && (row.switchedHere || row.pickedHere || row.loadHere || row.noteAt === at());
@@ -1238,43 +1242,43 @@ export function createMcpList(o, io = {}) {
     // words and handler of the one that stood.
     const more = m("button", { class: "mcps-more", type: "button", "data-key": "more", title: `More for ${row.name}`, "aria-label": `More for ${row.name}`, html: ICONS.ellipsis, onclick: () => {
       openMenu([
-        ready ? { label: "Test now", icon: "zap", onClick: () => test(row) } : null,
+        ready ? { label: "Test now", icon: "zap", writes: true, onClick: () => test(row) } : null,
         // Its sign-in and accounts, how its tools load and the note a place gives its agents are its Details'.
         { label: "Details…", icon: "info", onClick: () => openDetails(row) },
-        row.spec && !theirs ? { label: row.own ? "Edit…" : `Edit for ${place}…`, icon: "pencil", onClick: () => openSheet(row) } : null,
+        row.spec && !theirs ? { label: row.own ? "Edit…" : `Edit for ${place}…`, icon: "pencil", writes: true, onClick: () => openSheet(row) } : null,
         // A plugin that brings this connector alone has its sheet behind it; one that brings more is opened by its name.
         theirs ? { label: row.pluginOnly ? "Plugin details…" : `Open ${title}`, icon: "puzzle", onClick: () => openPlugin(String(row.plugin)) } : null,
         undo || row.own || (theirs && row.pluginOnly) ? { type: "separator" } : null,
-        undo ? { label: `Undo ${owned(place)} changes to it`, icon: "rotateCcw", onClick: () => void drop(row, `${row.name} is back to what ${label()} inherits`) } : null,
-        row.own ? { label: "Remove…", icon: "trash2", variant: "destructive", onClick: () => remove(row) } : null,
+        undo ? { label: `Undo ${owned(place)} changes to it`, icon: "rotateCcw", writes: true, onClick: () => void drop(row, `${row.name} is back to what ${label()} inherits`) } : null,
+        row.own ? { label: "Remove…", icon: "trash2", variant: "destructive", writes: true, onClick: () => remove(row) } : null,
         // A plugin that brings this connector and nothing else (the Designer's of 10-26): Remove uninstalls it.
-        theirs && row.pluginOnly ? { label: "Remove…", icon: "trash2", variant: "destructive", onClick: () => void removePlugin(row) } : null,
+        theirs && row.pluginOnly ? { label: "Remove…", icon: "trash2", variant: "destructive", writes: true, onClick: () => void removePlugin(row) } : null,
         // A separator with nothing above it goes.
       ].filter(Boolean).filter((/** @type {any} */ x, /** @type {number} */ i) => i > 0 || x.type !== "separator"), { anchor: standing(more), align: "end" });
     } });
     // The row's own sign-in buttons: the page waited on, or Sign in where the server asks (HS-D83, HS-D87).
     // A plugin's server that waits for a value: Finish setup… asks for it, for the place its plugin is on.
     const signBtns = theirs && row.waits?.length
-      ? [btn(m, "Finish setup…", "outline", () => addConnector(row), { key: "finish" })]
+      ? [btn(m, "Finish setup…", "outline", () => addConnector(row), { key: "finish", writes: true })]
       : sign.st === "waiting"
         ? [
           btn(m, "Open it again", "ghost", () => openPage(String(row.signIn.page)), { key: "again" }),
           // Its page sends the browser elsewhere than this page's Filament: the address it lands on is pasted.
           ...(elsewhere || !comesBackHere(String(row.signIn.page || ""), here())
-            ? [btn(m, "Paste the address…", "ghost", () => pasteSheet(row, { id: String(row.signIn.id), url: String(row.signIn.page || ""), host: row.signIn.host }), { key: "paste" })]
+            ? [btn(m, "Paste the address…", "ghost", () => pasteSheet(row, { id: String(row.signIn.id), url: String(row.signIn.page || ""), host: row.signIn.host }), { key: "paste", writes: true })]
             : []),
-          btn(m, "Cancel", "ghost", () => void cancelSignIn(row), { key: "cancel" }),
+          btn(m, "Cancel", "ghost", () => void cancelSignIn(row), { key: "cancel", writes: true }),
         ]
-        : sign.asks ? [btn(m, "Sign in", "default", () => void signIn(row), { key: "sign", html: ICONS.logIn })]
+        : sign.asks ? [btn(m, "Sign in", "default", () => void signIn(row), { key: "sign", html: ICONS.logIn, writes: true })]
           // Refused: it tries again, outlined (the Designer's of 10-26) — a second refusal opens the sheet again.
-          : sign.refused ? [btn(m, "Sign in", "outline", () => void signIn(row), { key: "sign", html: ICONS.logIn })] : [];
+          : sign.refused ? [btn(m, "Sign in", "outline", () => void signIn(row), { key: "sign", html: ICONS.logIn, writes: true })] : [];
     if (sign.st === "waiting" && row.signIn.id) follow(String(row.signIn.id), row.name);
     // Its Where button on the Library's page; elsewhere a switch — none on the server of a plugin that brings more, on
     // where its plugin is; one that brings it alone switches its plugin here, on while it waits for a value.
     const isOn = !!row.on || (theirs && !!row.waits?.length);
     const on = o.whereButtons
       ? whereEl(row)
-      : theirs && !row.pluginOnly ? null : m("button", { class: `set-switch${isOn ? " on" : ""}`, type: "button", role: "switch", "data-key": "switch", "aria-checked": isOn ? "true" : "false", "aria-label": `Use ${row.name}`, onclick: () => (theirs ? switchPlugin(row, !isOn) : setOn(row, !isOn)) });
+      : theirs && !row.pluginOnly ? null : m("button", { class: `set-switch${isOn ? " on" : ""}`, type: "button", role: "switch", "data-key": "switch", "data-writes": "", "aria-checked": isOn ? "true" : "false", "aria-label": `Use ${row.name}`, onclick: () => (theirs ? switchPlugin(row, !isOn) : setOn(row, !isOn)) });
     const st = statusOf(row, at(), now(), place);
     // A row that does not work, with no sign-in to press: its Details open on why.
     const why = st.cls === "bad" && !signBtns.length ? btn(m, "Details", "outline", () => openDetails(row), { key: "details" }) : null;
@@ -1294,7 +1298,7 @@ export function createMcpList(o, io = {}) {
           loadChip ? m("span", { class: `mcps-chip${loadChip.here ? " is-here" : ""}`, title: LOAD_WORDS.core.line }, loadChip.words) : null),
         m("div", { class: `mcps-st is-${st.cls}`, ...(st.title ? { title: st.title } : {}) },
           m("b", {}, st.lead), st.rest ? ` ${st.rest}` : null,
-          ...(st.test && ready ? [" · ", m("button", { class: "mcps-link", type: "button", "data-key": "test", onclick: () => void test(row) }, "Test now")] : [])),
+          ...(st.test && ready ? [m("span", { "data-writes": "" }, " · ", m("button", { class: "mcps-link", type: "button", "data-key": "test", onclick: () => void test(row) }, "Test now"))] : [])),
         m("div", { class: "mcps-meta", title: `${kind.text}${follows}` }, m("span", { class: "mcps-meta-ic", "aria-hidden": "true", html: ICONS[kind.icon] }), `${kind.text}${follows}`),
         row.note ? m("div", { class: "mcps-meta is-note" }, m("span", { class: "mcps-meta-ic", "aria-hidden": "true", html: ICONS.scrollText }), `Note for agents in ${notePlace(row, at(), place)}: “${row.note}”`) : null,
         ...lines.map((l) => m("div", { class: `mcps-meta${l.bad ? " is-bad" : ""}`, ...(l.title ? { title: l.title } : {}) }, l.text))),
@@ -1313,7 +1317,7 @@ export function createMcpList(o, io = {}) {
     const rows = data.servers || [];
     o.onRows?.(rows);
     for (const fn of watchers) fn(rows);
-    const resetBtn = at() !== "global" && data.held ? btn(m, `Back to what ${label()} inherits`, "ghost", () => reset(), { key: "reset" }) : null;
+    const resetBtn = at() !== "global" && data.held ? btn(m, `Back to what ${label()} inherits`, "ghost", () => reset(), { key: "reset", writes: true }) : null;
     // The first visit's block where All chats has no connector yet, made once and kept through each draw.
     const live = rows.filter((/** @type {any} */ r) => !r.orphan);
     const firstVisit = !live.length && o.welcome && at() === "global"
@@ -1325,15 +1329,15 @@ export function createMcpList(o, io = {}) {
       ...(data.unread || []).map((/** @type {any} */ u) =>
         m("div", { class: "mcps-unread", "data-key": `unread:${u.at}` },
           m("p", {}, `The list for ${layerWords(u.at, { spaceName: data.space?.name })} is not read, so chats run without it: ${u.errors.join("; ")}`),
-          u.scope ? btn(m, "Take out what it cannot read…", "outline", () => void tidy(u), { key: "tidy" }) : null)),
+          u.scope ? btn(m, "Take out what it cannot read…", "outline", () => void tidy(u), { key: "tidy", writes: true }) : null)),
       // A switch left for a server removed beneath stands apart, under the rows.
       live.length ? m("div", { class: "mcps-rows", "data-key": "rows" }, ...live.map(rowEl)) : firstVisit || m("p", { class: "mcps-empty", "data-key": "empty" }, none),
       ...rows.filter((/** @type {any} */ r) => r.orphan).map(rowEl),
       ...(o.addAbove
         ? []
         : [m("div", { class: "mcps-acts", "data-key": "acts" },
-            btn(m, addWords(), "outline", () => addConnector(), { html: ICONS.plus, key: "add" }),
-            o.imports ? btn(m, "Import from other apps…", "ghost", () => void openImport(), { key: "import" }) : null,
+            btn(m, addWords(), "outline", () => addConnector(), { html: ICONS.plus, key: "add", writes: true }),
+            o.imports ? btn(m, "Import from other apps…", "ghost", () => void openImport(), { key: "import", writes: true }) : null,
             resetBtn)]),
       ...(o.foot === null ? [] : [m("p", { class: "mcps-foot", "data-key": "foot" }, o.foot || FOOT_WORDS)]),
     ]);
@@ -1354,7 +1358,7 @@ export function createMcpList(o, io = {}) {
     const list = m("div", { class: "mcps-imp" }, m("p", { class: "mcps-quiet" }, "Reading the other apps' files…"));
     const error = m("p", { class: "mcps-error", role: "alert" });
     const count = m("span", { class: "mcps-says" });
-    const addBtn = btn(m, "Add", "default", () => void add(), { disabled: true, key: "add" });
+    const addBtn = btn(m, "Add", "default", () => void add(), { disabled: true, key: "add", writes: true });
     const body = m("div", { class: "mcps-sheet" }, m("p", { class: "mcps-hint" }, IMPORT_SAYS), list, error,
       m("div", { class: "mcps-sheet-foot" }, count, btn(m, "Cancel", "outline", () => d.close()), addBtn));
     const d = openDialog({ title: "Import from other apps", description: `Into ${label()} · ${reachWords(at(), true)}`, glyph: m("span", { class: "mcps-tile", "aria-hidden": "true", html: ICONS.plug }), body, wide: true });
@@ -1492,8 +1496,8 @@ export function createMcpList(o, io = {}) {
     const clocks = m("div", { class: "mcps-clocks" },
       m("label", { class: "mcps-clock" }, "To start", startSecs, "s"),
       m("label", { class: "mcps-clock" }, "A call", callSecs, "s"));
-    const testBtn = btn(m, "Test", "outline", () => runTest());
-    const saveBtn = btn(m, "Save", "default", () => save());
+    const testBtn = btn(m, "Test", "outline", () => runTest(), { writes: true });
+    const saveBtn = btn(m, "Save", "default", () => save(), { writes: true });
     const folderRow = formRow("Folder", cwd, FOLDER_HINT);
     // More options (Product's redesign of 12-10, 17): what most servers need none of, open by itself where one is set.
     const anySet = !!spec.cwd || spec.startupTimeoutSec != null || spec.toolTimeoutSec != null || st.load !== DEFAULT_LOAD;

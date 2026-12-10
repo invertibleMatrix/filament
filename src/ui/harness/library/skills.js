@@ -169,9 +169,12 @@ export function overWords(place, count, most) {
 
 /** An error's words. @param {unknown} e */
 const errText = (e) => String(/** @type {any} */ (e)?.message || e);
-/** A small button; `key`: its `data-key`, for a list drawn in place. */
+/**
+ * A small button; `key`: its `data-key`, for a list drawn in place; `writes`: it changes what Filament keeps, so a
+ * view-only device's page offers it not (harness.css `.view-only [data-writes]`).
+ */
 const btn = (/** @type {typeof h} */ m, /** @type {string} */ label, /** @type {string} */ variant, /** @type {() => void} */ onClick, /** @type {Record<string, any>} */ extra = {}) =>
-  m("button", { class: `zc-btn zc-btn-v-${variant} zc-btn-s-sm${extra.cls ? ` ${extra.cls}` : ""}`, type: "button", onclick: onClick, ...(extra.key ? { "data-key": extra.key } : {}), ...(extra.disabled ? { disabled: "" } : {}), ...(extra.title ? { title: extra.title, ...(label ? {} : { "aria-label": extra.title }) } : {}) },
+  m("button", { class: `zc-btn zc-btn-v-${variant} zc-btn-s-sm${extra.cls ? ` ${extra.cls}` : ""}`, type: "button", onclick: onClick, ...(extra.key ? { "data-key": extra.key } : {}), ...(extra.writes ? { "data-writes": "" } : {}), ...(extra.disabled ? { disabled: "" } : {}), ...(extra.title ? { title: extra.title, ...(label ? {} : { "aria-label": extra.title }) } : {}) },
     extra.html ? m("span", { class: "zc-btn-ic", html: extra.html }) : null, label ? m("span", { class: "zc-btn-label" }, label) : null);
 
 /** The place the list last showed, for Back to Skills from a skill's page (Hunter's find: it came back on All chats). */
@@ -239,7 +242,7 @@ export function renderSkills(body, cb = {}, io = {}) {
   const howLink = m("button", { class: "skl-how-link", type: "button", "aria-expanded": howOpen ? "true" : "false", onclick: () => { howOpen = !howOpen; draw(); } }, "How skills work");
   const lead = cb.line || m("p", { class: "lib-line" });
   lead.replaceChildren("How-tos your agents follow. Any skill works when you tag it in a message", example, ". Keep the few you use all the time ", m("b", {}, "always on"), ", so the agent knows them in every chat. ", howLink);
-  cb.acts?.replaceChildren(btn(m, "Add skill", "default", () => openAdd(), { html: ICONS.plus }));
+  cb.acts?.replaceChildren(btn(m, "Add skill", "default", () => openAdd(), { html: ICONS.plus, writes: true }));
   body.replaceChildren(
     ...(cb.line ? [] : [lead]),
     m("div", { class: "skl-toolbar" }, lens.el, m("span", { class: "lib-gap" }), m("label", { class: "skl-search" }, m("span", { class: "skl-search-ic", "aria-hidden": "true", html: ICONS.search }), field)),
@@ -339,8 +342,8 @@ export function renderSkills(body, cb = {}, io = {}) {
       openMenu([
         { label: `Copy $${s.name}`, icon: "copy", onClick: () => void copyTag(`$${s.name}`) },
         { label: "Open", icon: "bookOpen", onClick: () => open(s.name) },
-        s.kind === "git" ? { label: updating.has(s.name) ? "Updating…" : "Update from git", icon: "refreshCw", disabled: updating.has(s.name), onClick: () => void update(s) } : null,
-        ...(s.kind !== "shipped" ? [{ type: "separator" }, { label: "Remove from Filament…", icon: "trash2", variant: "destructive", onClick: () => void remove(s) }] : []),
+        s.kind === "git" ? { label: updating.has(s.name) ? "Updating…" : "Update from git", icon: "refreshCw", disabled: updating.has(s.name), writes: true, onClick: () => void update(s) } : null,
+        ...(s.kind !== "shipped" ? [{ type: "separator" }, { label: "Remove from Filament…", icon: "trash2", variant: "destructive", writes: true, onClick: () => void remove(s) }] : []),
       ].filter(Boolean), { anchor: standing(more), align: "end" }) });
     const meta = metaWords(s, shown);
     return m("div", { class: "skl-row", "data-key": `skill:${s.name}` },
@@ -429,9 +432,9 @@ export function renderSkills(body, cb = {}, io = {}) {
     const card = (/** @type {string} */ key, /** @type {string} */ glyph, /** @type {string} */ title, /** @type {string} */ words, /** @type {any} */ act) =>
       m("div", { class: "skl-add-card", "data-key": key }, m("span", { class: "skl-tile", "aria-hidden": "true", html: glyph }), m("b", {}, title), m("p", {}, words), act);
     return m("div", { class: "skl-adds" },
-      card("link", ICONS.link, "A skill someone sent you", "Paste its git address, or pick its folder on this computer. Filament adds every skill it holds.", btn(m, "Add from a link or folder", "default", () => openAdd("link"), { key: "go" })),
-      theirs ? card("agents", ICONS.bot, "Your agents' skills", theirs.words, btn(m, `Choose from ${theirs.n}…`, "outline", () => openAdd("agents"), { key: "go" })) : null,
-      card("new", ICONS.pencil, "Write your own", "Make a skill in Filament: write its steps, and give it books (PDFs and notes) to look things up in.", btn(m, "New skill…", "outline", () => openAdd("new"), { key: "go" })));
+      card("link", ICONS.link, "A skill someone sent you", "Paste its git address, or pick its folder on this computer. Filament adds every skill it holds.", btn(m, "Add from a link or folder", "default", () => openAdd("link"), { key: "go", writes: true })),
+      theirs ? card("agents", ICONS.bot, "Your agents' skills", theirs.words, btn(m, `Choose from ${theirs.n}…`, "outline", () => openAdd("agents"), { key: "go", writes: true })) : null,
+      card("new", ICONS.pencil, "Write your own", "Make a skill in Filament: write its steps, and give it books (PDFs and notes) to look things up in.", btn(m, "New skill…", "outline", () => openAdd("new"), { key: "go", writes: true })));
   }
 
   function draw() {

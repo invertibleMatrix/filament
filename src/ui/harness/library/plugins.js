@@ -137,8 +137,8 @@ export function renderPlugins(body, cb = {}) {
     const list = servers?.list() || null;
     cb.acts.replaceChildren(...(shown === "connectors"
       ? [
-          button({ label: "Import from other apps…", variant: "outline", size: "sm", icon: "download", onClick: () => servers?.list()?.importApps() }),
-          button({ label: list?.addWords() || "Add connector", variant: "default", size: "sm", icon: "plus", onClick: () => servers?.list()?.add() }),
+          button({ label: "Import from other apps…", variant: "outline", size: "sm", icon: "download", writes: true, onClick: () => servers?.list()?.importApps() }),
+          button({ label: list?.addWords() || "Add connector", variant: "default", size: "sm", icon: "plus", writes: true, onClick: () => servers?.list()?.add() }),
         ]
       : shown === "plugins" ? [button({ label: "Get plugins", variant: "default", size: "sm", icon: "shoppingBag", onClick: () => go("store") })] : []));
   }

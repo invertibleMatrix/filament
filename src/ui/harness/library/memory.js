@@ -141,12 +141,17 @@ export function renderMemoryBrowser(body, cb = {}, io = {}) {
 
   /** A segmented control. @param {readonly { value: string, label: string }[]} options @param {string} value @param {(v: string) => void} onChange @param {string} label */
   const seg = (options, value, onChange, label) => segment(m, options, value, onChange, label);
-  /** An icon button, its name its action. @param {string} glyph @param {string} title @param {() => void} onClick @param {string} [cls] */
-  const actBtn = (glyph, title, onClick, cls = "") =>
+  /**
+   * An icon button, its name its action; `writes`: it changes what memory keeps, so a view-only device's page offers it
+   * not (harness.css `.view-only [data-writes]`).
+   * @param {string} glyph @param {string} title @param {() => void} onClick @param {string} [cls] @param {boolean} [writes]
+   */
+  const actBtn = (glyph, title, onClick, cls = "", writes = false) =>
     m("button", {
       class: `mset-act${cls ? ` ${cls}` : ""}`,
       type: "button",
       "data-key": glyph,
+      ...(writes ? { "data-writes": "" } : {}),
       title,
       "aria-label": title,
       ...(st.busy ? { disabled: "" } : {}),
@@ -383,7 +388,7 @@ export function renderMemoryBrowser(body, cb = {}, io = {}) {
   }
 
   function paintTools() {
-    const addBtn = m("button", { class: "sm", type: "button", "data-key": "add", ...(st.adding ? { disabled: "" } : {}), onclick: () => { st.adding = true; paintTools(); paintList(); } }, "Add");
+    const addBtn = m("button", { class: "sm", type: "button", "data-key": "add", "data-writes": "", ...(st.adding ? { disabled: "" } : {}), onclick: () => { st.adding = true; paintTools(); paintList(); } }, "Add");
     if (st.view === "memories") {
       const c = st.claims?.counts;
       /** @param {string} value @param {string} label @param {number | undefined} n */
@@ -414,7 +419,7 @@ export function renderMemoryBrowser(body, cb = {}, io = {}) {
             d.hidden ? `${plural(d.hidden, "line")} hidden: a memory it rests on changed or was retired` : null,
             d.lapsed ? `${plural(d.lapsed, "line")} on current work held back: the sessions it rests on ended long ago` : null,
           ].filter(Boolean).join(" · ")),
-          m("div", { class: "mset-edit-acts" }, addBtn, m("button", { class: "sm", type: "button", "data-key": "rewrite", ...(st.busy ? { disabled: "" } : {}), onclick: () => void rewrite() }, "Rewrite now"))),
+          m("div", { class: "mset-edit-acts" }, addBtn, m("button", { class: "sm", type: "button", "data-key": "rewrite", "data-writes": "", ...(st.busy ? { disabled: "" } : {}), onclick: () => void rewrite() }, "Rewrite now"))),
       ]);
     }
     if (st.view === "models")
@@ -432,7 +437,7 @@ export function renderMemoryBrowser(body, cb = {}, io = {}) {
    * @param {any} c
    */
   const editor = (c) => {
-    const save = m("button", { class: "sm primary", type: "button", onclick: () => correct(c) }, "Save");
+    const save = m("button", { class: "sm primary", type: "button", "data-writes": "", onclick: () => correct(c) }, "Save");
     const mark = () => standing(save).toggleAttribute("disabled", st.busy || !fresh(c));
     const field = m("textarea", {
       class: "zc-input mset-field",
@@ -460,7 +465,7 @@ export function renderMemoryBrowser(body, cb = {}, io = {}) {
 
   /** A claim being added: its kind, its words, where it will hold; Save once there are words. */
   const adder = () => {
-    const save = m("button", { class: "sm primary", type: "button", onclick: add }, "Save");
+    const save = m("button", { class: "sm primary", type: "button", "data-writes": "", onclick: add }, "Save");
     const mark = () => standing(save).toggleAttribute("disabled", st.busy || !st.addText.trim());
     const close = () => {
       st.adding = false;
@@ -519,13 +524,13 @@ export function renderMemoryBrowser(body, cb = {}, io = {}) {
     const acts = m("div", { class: "mset-acts", "data-key": "acts" },
       ...(stands
         ? [
-            mayConfirm(c) ? actBtn("check", `Confirm ${c.id}: it is right`, () => void confirm(c)) : null,
-            actBtn("pencil", `Correct ${c.id}`, () => { st.editing = c.id; st.draft = String(c.text); paintList(); }),
-            actBtn("archive", `Retire ${c.id}: it is not true`, () => void retire(c)),
+            mayConfirm(c) ? actBtn("check", `Confirm ${c.id}: it is right`, () => void confirm(c), "", true) : null,
+            actBtn("pencil", `Correct ${c.id}`, () => { st.editing = c.id; st.draft = String(c.text); paintList(); }, "", true),
+            actBtn("archive", `Retire ${c.id}: it is not true`, () => void retire(c), "", true),
             // Into a skill made in Filament, shown in place first (HarnessV4_Skills_Plan step 4); the memory stays.
-            addsToSkill(c.kind) ? actBtn("wandSparkles", `Add ${c.id} to a skill…`, () => openAddToSkill(c, { toast }, { h: m, api: call, dialog: io.dialog })) : null,
+            addsToSkill(c.kind) ? actBtn("wandSparkles", `Add ${c.id} to a skill…`, () => openAddToSkill(c, { toast }, { h: m, api: call, dialog: io.dialog }), "", true) : null,
           ]
-        : [c.status === "dismissed" && !c.asked ? actBtn("rotateCcw", `Restore ${c.id}: it holds after all`, () => void restore(c)) : null]),
+        : [c.status === "dismissed" && !c.asked ? actBtn("rotateCcw", `Restore ${c.id}: it holds after all`, () => void restore(c), "", true) : null]),
       actBtn("history", opened ? `Hide the history of ${c.id}` : `History of ${c.id}`, () => void toggleHistory(c.id), opened ? "on" : ""));
     // One held off while the user is asked (`asked`, M6-D16) is not struck out: it is not untrue, it waits on them.
     return m("article", { class: `mset-claim${stands ? "" : c.asked ? " is-held" : " is-retired"}`, "data-id": c.id, "data-key": c.id },
@@ -577,7 +582,7 @@ export function renderMemoryBrowser(body, cb = {}, io = {}) {
       m("div", { class: "mset-claim-body" },
         m("div", { class: "mset-claim-text" }, questionWords(q)),
         m("div", { class: "mset-claim-meta" }, m("span", {}, String(q.reason || "")), q.created ? m("span", {}, `asked ${when(q.created)}`) : null)),
-      m("div", { class: "mset-acts is-shown" },
+      m("div", { class: "mset-acts is-shown", "data-writes": "" },
         m("button", { class: "sm primary", type: "button", "data-key": "accept", "aria-label": say.accept.aria, ...(st.busy ? { disabled: "" } : {}), onclick: () => void answer(q, "accept") }, say.accept.label),
         m("button", { class: "sm", type: "button", "data-key": "reject", "aria-label": say.reject.aria, ...(st.busy ? { disabled: "" } : {}), onclick: () => void answer(q, "reject") }, say.reject.label)));
   };

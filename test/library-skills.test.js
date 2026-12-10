@@ -9,10 +9,11 @@ import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { agentsCard, bringsWords, metaWords, overWords, removeWords, renderSkills, shippedHint, skillsPlace, updatedWords, whereWords } from "../src/ui/harness/library/skills.js";
 import { bookLine, filesShown, noTextLine, pageSpans, partsWords, readOnlyWords, renderSkillPage, sourceLine, webOf } from "../src/ui/harness/library/skill-page.js";
+import { openAddToSkill } from "../src/ui/harness/library/skill-add.js";
 import { LIBRARY_PAGES, parseRoute, routeFor } from "../src/ui/harness/lib/router.js";
 import { changeWords } from "../src/ui/harness/lib/show-for.js";
 import { leaveHeld, mayLeave } from "../src/ui/harness/lib/leave-guard.js";
-import { fakeDrawIn, fakeH, recordingPopover, textOf, buttonsOf } from "./helpers/fake-dom.js";
+import { fakeDrawIn, fakeH, recordingPopover, textOf, buttonsOf, writesOf } from "./helpers/fake-dom.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { takeJump } from "../src/ui/harness/settings/search.js";
 
@@ -955,5 +956,71 @@ describe("a made skill's Books, and New skill…", () => {
     await flush();
     assert.deepEqual(p.calls.filter((c) => c.method === "POST").at(-1)?.body, { make: "release-checks", description: "How a release is checked, from the release book" }, "no place: it starts on nowhere");
     assert.deepEqual([d.closed, p.went.at(-1), p.toasts.at(-1)], [true, "#/library/skills/release-checks", ["release-checks is made. It is on nowhere: a message that tags it as $release-checks has the agent load it.", undefined]]);
+  });
+});
+
+// (fails before: yes — the review of 12-10: no press of the Skills pages carried the mark, so a page whose device was
+// made view-only while it was open kept Add skill, Remove, the switches, Edit and Save, each refused by the server)
+describe("on a view-only device's page", () => {
+  /** A menu's items as a view-only page lists them: its label, and whether it writes. @param {any[]} items */
+  const menuMarks = (items) => items.filter((i) => i.label).map((i) => [i.label, !!i.writes]);
+
+  test("the list: Add skill, the ways to add one, ⋯'s Update and Remove, a place's switch and Reset are hidden; the tags, Copy, Open, ⋯ and Where are offered", async () => {
+    const off = { on: false, set: false, from: null };
+    const p = pageWith({ reply: (path) => (path.startsWith("/skills?") ? listOf({ skills: [skill({ kind: "git", from: "git", name: "pack", url: "https://github.com/o/pack.git" })] }) : path === "/skills/pack/where" ? whereOf({ "project:lumen": off }) : undefined) });
+    renderSkills(p.body, { onToast: p.onToast, acts: p.acts }, p.io);
+    await flush();
+    assert.deepEqual(writesOf(p.acts), { hidden: ["Add skill"], offered: [] });
+    const row = keyed(p.body, "skill:pack");
+    assert.deepEqual(writesOf(row), { hidden: [], offered: ["$pack", "Copy $pack", "Always on", "More for pack"] });
+    labelled(row, "More for pack")[0].dispatch("click");
+    assert.deepEqual(menuMarks(p.menus[0].items), [["Copy $pack", false], ["Open", false], ["Update from git", true], ["Remove from Filament…", true]]);
+    keyed(row, "where:skill:pack").dispatch("click");
+    await flush();
+    assert.deepEqual(writesOf(p.pops[0].body), { hidden: ["$pack in All chats", "$pack in Work", "$pack in Northwind Shop", "Reset", "$pack in Lumen", "$pack in Scratch"], offered: [] });
+    // None of yours: each way to add one opens what adds it.
+    const none = pageWith({ reply: (path) => (path.startsWith("/skills?") ? listOf({ skills: [] }) : path.startsWith("/skills-found") ? { agents: [{ agent: "codex", label: "Codex", folders: ["C:/h/.agents/skills"], skills: [{ name: "ui", added: false, clash: null }] }] } : undefined) });
+    renderSkills(none.body, { onToast: none.onToast }, none.io);
+    await flush();
+    assert.deepEqual(writesOf(keyed(none.body, "yours")).hidden, ["Add from a link or folder", "Choose from 1…", "New skill…"]);
+  });
+
+  test("a skill's page: Craft, ⋯'s Remove, Edit and its Save, Add books… and a book's Remove, a place's switch are hidden; Copy, the tabs, the files, Cancel and Show every place are offered", async () => {
+    const book = { id: "rules", title: "rules", name: "rules.md", kind: "md", pages: null, split: "headings", parts: [{ file: "references/rules/01.md", title: "x", pages: null, chars: 5 }], noText: [], at: 1 };
+    const page = { ...skill({ name: "game-rules", kind: "made", from: "made" }), text: "---\nname: game-rules\n---\nRules.", files: [{ path: "SKILL.md", dir: false, size: 30 }], places: [], lineTokens: 9, books: [book] };
+    const p = pageWith({ reply: (path) => (path === "/skills/game-rules" ? page : path === "/skills/game-rules/where" ? whereOf({}) : undefined) });
+    /** @type {any[]} */
+    const head = [];
+    renderSkillPage(p.body, "game-rules", { onToast: p.onToast, acts: p.acts, onCrafter: () => {}, head: (t, l, o) => head.push(t, l, o) }, p.io);
+    await flush();
+    assert.equal("data-writes" in head[2].after.attrs, false, "Copy beside its tag");
+    assert.deepEqual(writesOf(p.acts), { hidden: ["Craft in a chat…"], offered: ["More for game-rules"] });
+    labelled(p.acts, "More for game-rules")[0].dispatch("click");
+    assert.deepEqual(menuMarks(p.menus.at(-1).items), [["Copy $game-rules", false], ["Remove from Filament…", true]]);
+    assert.deepEqual(writesOf(p.body), { hidden: ["$game-rules in All chats", "Edit"], offered: ["Show every place", "Contents", "Books1", "SKILL.md"] });
+    button(p.body, "Edit").dispatch("click");
+    assert.deepEqual(writesOf(p.body.querySelector("skl-view")), { hidden: ["Save"], offered: ["Cancel"] });
+    button(p.body, "Cancel").dispatch("click");
+    await flush();
+    tabOf(p.body, "Books").dispatch("click");
+    await flush();
+    const books = p.body.querySelector("skl-books");
+    assert.deepEqual(writesOf(books), { hidden: ["Add books…", "Remove rules.md…"], offered: ["rules"] });
+    assert.ok("data-writes" in books.querySelector("skl-dropzone").attrs, "Drop … here: the drop zone's line");
+  });
+
+  test("Add a skill's Add and Make skill, and Add to skill's Add and New skill…, are hidden; the tabs, Browse… and Cancel are offered", async () => {
+    const p = pageWith();
+    renderSkills(p.body, { onToast: p.onToast, acts: p.acts }, p.io);
+    await flush();
+    button(p.acts, "Add skill").dispatch("click");
+    await flush();
+    assert.deepEqual(writesOf(p.dialogs.at(-1).body), { hidden: ["Add", "Make skill"], offered: ["From a link or folder", "From your agents", "Write a new one", "Browse…", "Plugins & Connectors", "Cancel"] });
+    // A memory's words into a skill made in Filament (Library › Memory's Add to skill…).
+    const made = { ...skill({ name: "game-rules", kind: "made", from: "made" }), text: "---\nname: game-rules\n---\n## Rules\n- Play fair." };
+    const q = pageWith({ reply: (path) => (path.startsWith("/skills?") ? listOf({ skills: [made] }) : path === "/skills/game-rules" ? made : undefined) });
+    openAddToSkill({ id: "i7", kind: "rule", text: "Keep turns short." }, { toast: () => {} }, { h: fakeH, api: q.io.api, dialog: q.io.dialog });
+    await flush();
+    assert.deepEqual(writesOf(q.dialogs[0].body), { hidden: ["New skill…", "Add to game-rules"], offered: ["Cancel"] });
   });
 });

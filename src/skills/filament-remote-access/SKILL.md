@@ -68,6 +68,9 @@ stay there whatever is switched on.
 - Scopes: **Full** (drives as the person), **View-only** (reads alone), an **agents' device** (another machine's
   agents, never paired by a code; skill **filament-machines**), and a browser on this computer paired by
   `filament open`.
+- A View-only device's page offers no button that writes, the Library's included. What is set still shows (a row's
+  words, a tick, a field), and the page refuses a change to it in its own words. A device made view-only while its page
+  is open loses those buttons at once.
 - Settings › Remote access lists **Machines** (a card each) and **Browsers and command lines**; each device line says
   its kind, scope, when and where last seen, and its expiry.
 - `filament devices [list | revoke <device> | rename <device> <name>]` (by name or id; `--json` gives `expiresAt`).

@@ -147,13 +147,18 @@ export function configKit(schema, state, redraw, cb, io) {
   /** A field set: the toast names it with its value. @param {string} path @param {any} v */
   const setField = (path, v) => write({ set: { [path]: v } }, (r) => `${labelOf(path)}: ${valueWords(r.values?.[path])}`);
 
-  /** Where a value comes from, and Reset where it is the person's own. @param {string} path */
+  /**
+   * Where a value comes from, and Reset where it is the person's own: a write alone, so a view-only device's page offers
+   * it not (harness.css `.view-only [data-writes]`); a control says what stands there, and its write is refused in the
+   * page's words (lib/api.js `VIEW_ONLY_REFUSED`), the row drawn back to it.
+   * @param {string} path
+   */
   const from = (path) => {
     const l = leaf(path);
     const own = !!l && JSON.stringify(value(path) ?? null) !== JSON.stringify(l.default ?? null);
     return m("div", { class: "nset-from" },
       m("span", {}, own ? "Set by you" : "Filament's default"),
-      own ? m("button", { class: "nset-reset", type: "button", title: `Back to Filament's default: ${valueWords(l.default)}`, onclick: () => void write({ unset: [path] }, () => `${labelOf(path)}: back to Filament's default (${valueWords(l.default)})`) }, "Reset") : null);
+      own ? m("button", { class: "nset-reset", type: "button", "data-writes": "", title: `Back to Filament's default: ${valueWords(l.default)}`, onclick: () => void write({ unset: [path] }, () => `${labelOf(path)}: back to Filament's default (${valueWords(l.default)})`) }, "Reset") : null);
   };
 
   /**

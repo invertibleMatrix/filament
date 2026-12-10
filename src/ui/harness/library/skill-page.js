@@ -13,7 +13,7 @@ import { headingLinks, mdDoc } from "../../lib/md.js";
 import { api } from "../lib/api.js";
 import { copyText } from "../lib/clipboard.js";
 import { ICONS } from "../lib/icons.js";
-import { confirmDialog, dialog, menu } from "../lib/ui.js";
+import { confirmDialog, dialog, menu, pageViewOnly } from "../lib/ui.js";
 import { skillItem, whereList } from "../lib/where.js";
 import { browseFolder, pathExample } from "../lib/folder-browse.js";
 import { createModelSelect } from "../composer/model.js";
@@ -183,9 +183,12 @@ const fileBase64 = (file) =>
   });
 /** An element's children put in place, the empty ones left out: replaceChildren writes a null as its text. @param {any} el @param {...any} kids */
 const fill = (el, ...kids) => el?.replaceChildren(...kids.filter((k) => k !== null && k !== undefined && k !== false));
-/** A small button; `label` its words, or the label span itself where its words change later. */
+/**
+ * A small button; `label` its words, or the label span itself where its words change later; `writes`: it changes what
+ * Filament keeps, so a view-only device's page offers it not (harness.css `.view-only [data-writes]`).
+ */
 const btn = (/** @type {typeof h} */ m, /** @type {string | Node} */ label, /** @type {string} */ variant, /** @type {() => void} */ onClick, /** @type {Record<string, any>} */ extra = {}) =>
-  m("button", { class: `zc-btn zc-btn-v-${variant} zc-btn-s-sm${extra.cls ? ` ${extra.cls}` : ""}`, type: "button", onclick: onClick, ...(extra.disabled ? { disabled: "" } : {}), ...(extra.title ? { title: extra.title } : {}) },
+  m("button", { class: `zc-btn zc-btn-v-${variant} zc-btn-s-sm${extra.cls ? ` ${extra.cls}` : ""}`, type: "button", onclick: onClick, ...(extra.writes ? { "data-writes": "" } : {}), ...(extra.disabled ? { disabled: "" } : {}), ...(extra.title ? { title: extra.title } : {}) },
     extra.html ? m("span", { class: "zc-btn-ic", html: extra.html }) : null, typeof label === "string" ? m("span", { class: "zc-btn-label" }, label) : label);
 
 /**
@@ -280,15 +283,15 @@ export function renderSkillPage(body, name, cb = {}, io = {}) {
       openMenu([
         { label: `Copy $${s.name}`, icon: "copy", onClick: () => void copyTag() },
         { type: "separator" },
-        { label: "Remove from Filament…", icon: "trash2", variant: "destructive", onClick: () => void remove() },
+        { label: "Remove from Filament…", icon: "trash2", variant: "destructive", writes: true, onClick: () => void remove() },
       ], { anchor: more, align: "end" }) });
     fill(cb.acts,
       s.kind === "made" && cb.onCrafter
         ? s.crafter
           ? btn(m, "Open its crafter chat", "outline", () => void openCrafter(), { html: ICONS.sparkles, title: `${s.crafter.title}: the chat that crafts this skill` })
-          : btn(m, "Craft in a chat…", "outline", () => void openCraft(), { html: ICONS.sparkles, title: "A chat of its own where an agent crafts this skill with you, from its books, your notes and the web" })
+          : btn(m, "Craft in a chat…", "outline", () => void openCraft(), { html: ICONS.sparkles, title: "A chat of its own where an agent crafts this skill with you, from its books, your notes and the web", writes: true })
         : null,
-      s.kind === "git" ? btn(m, updating ? "Updating…" : "Update from git", "outline", () => void update(), { html: ICONS.refreshCw, disabled: updating }) : null,
+      s.kind === "git" ? btn(m, updating ? "Updating…" : "Update from git", "outline", () => void update(), { html: ICONS.refreshCw, disabled: updating, writes: true }) : null,
       more);
   }
 
@@ -378,17 +381,19 @@ export function renderSkillPage(body, name, cb = {}, io = {}) {
           m("div", { class: "skl-row-name" }, m("button", { class: "skl-name", type: "button", title: "Its parts in references/INDEX.md", onclick: () => void showBook(b) }, b.title || b.name)),
           m("div", { class: "skl-meta" }, b.name, m("span", { class: "skl-meta-sep", "aria-hidden": "true" }, "·"), bookLine(b)),
           warn ? m("div", { class: `skl-booknote${loud ? " is-warn" : ""}` }, m("span", { class: "skl-bad-ic", "aria-hidden": "true", html: ICONS.circleAlert }), warn) : null),
-        m("span", { class: "skl-ctl" }, m("button", { class: "skl-more", type: "button", title: `Remove ${b.name}…`, "aria-label": `Remove ${b.name}…`, html: ICONS.trash2, onclick: () => void removeBook(b) })));
+        m("span", { class: "skl-ctl" }, m("button", { class: "skl-more", type: "button", "data-writes": "", title: `Remove ${b.name}…`, "aria-label": `Remove ${b.name}…`, html: ICONS.trash2, onclick: () => void removeBook(b) })));
     };
     return dropOn(m("div", { class: "skl-books skl-drop", role: "tabpanel" },
       m("div", { class: "skl-sec-h" },
         m("span", { class: "skl-cap" }, books.length ? `${count(books.length, "book")} · ${count(parts, "part")} · agents search them by words and read only the passage they need, with its book, chapter and page` : "No books yet"),
         m("span", { class: "lib-gap" }),
-        btn(m, "Add books…", "outline", () => void openAddBooks([]), { html: ICONS.plus })),
+        btn(m, "Add books…", "outline", () => void openAddBooks([]), { html: ICONS.plus, writes: true })),
       books.length
         ? m("div", { class: "skl-list" }, ...books.map(row))
         : m("p", { class: "mcps-empty" }, "Add a PDF, a Markdown or text file, or a folder of them: a manual, a standard, your notes. Each is split by its chapters or headings, and agents look up what they need in it, with the page."),
-      m("div", { class: "skl-dropzone" }, m("span", { class: "skl-dropzone-ic", "aria-hidden": "true", html: ICONS.upload }), "Drop PDF, Markdown or text files here to add them as books. A book costs nothing until an agent looks something up in it.")), (files) => void openAddBooks(files));
+      m("div", { class: "skl-dropzone", "data-writes": "" }, m("span", { class: "skl-dropzone-ic", "aria-hidden": "true", html: ICONS.upload }), "Drop PDF, Markdown or text files here to add them as books. A book costs nothing until an agent looks something up in it.")),
+    // Files dropped on a view-only device's page open nothing it could not add.
+    (files) => { if (!pageViewOnly()) void openAddBooks(files); });
   }
 
   /** A book's parts: the table of contents, at its heading, on the Contents tab. @param {any} b */
@@ -430,7 +435,7 @@ export function renderSkillPage(body, name, cb = {}, io = {}) {
     const error = m("p", { class: "mcps-error", role: "alert" });
     const says = m("span", { class: "mcps-says" });
     const addWords = m("span", { class: "zc-btn-label" }, "Add");
-    const addBtn = btn(m, addWords, "default", () => void add(), { disabled: true });
+    const addBtn = btn(m, addWords, "default", () => void add(), { disabled: true, writes: true });
     const foot = m("div", { class: "mcps-sheet-foot" }, says, btn(m, "Cancel", "outline", () => d.close()), addBtn);
     const sheet = m("div", { class: "mcps-sheet skl-add" },
       s.readsPdf === false ? m("p", { class: "mcps-warn" }, "This computer has no pdftotext, so PDFs can't be added — Git for Windows ships it; elsewhere it comes with poppler. Markdown and text files can.") : null,
@@ -605,7 +610,7 @@ export function renderSkillPage(body, name, cb = {}, io = {}) {
     // (Hunter's find).
     const cut = path === "SKILL.md" && !!s.cut;
     const why = cut ? "" : readOnlyWords(s, path);
-    const edit = path === "SKILL.md" && s.kind === "made" && !cut ? btn(m, "Edit", "outline", () => editSkill(), { html: ICONS.pencil }) : null;
+    const edit = path === "SKILL.md" && s.kind === "made" && !cut ? btn(m, "Edit", "outline", () => editSkill(), { html: ICONS.pencil, writes: true }) : null;
     const md = /\.md$/i.test(path);
     viewer.replaceChildren(
       m("div", { class: "skl-view-h" }, m("span", {}, `${path} · ${sizeWords(size)}`), m("span", { class: "lib-gap" }), edit,
@@ -639,7 +644,7 @@ export function renderSkillPage(body, name, cb = {}, io = {}) {
         if (/** @type {any} */ (e)?.body?.changed === true) {
           error.replaceChildren(
             m("span", {}, "SKILL.md changed since you pressed Edit: a crafter chat or another window wrote it. "),
-            btn(m, "Save over it", "destructive", () => void save(true)),
+            btn(m, "Save over it", "destructive", () => void save(true), { writes: true }),
             btn(m, "Discard mine and read it again", "outline", async () => { stopEditing(); await load(); }));
           return;
         }
@@ -653,7 +658,7 @@ export function renderSkillPage(body, name, cb = {}, io = {}) {
     viewer.replaceChildren(
       m("div", { class: "skl-view-h" }, m("span", {}, "Editing SKILL.md · the block at the top holds its name and its line"), m("span", { class: "lib-gap" }),
         btn(m, "Cancel", "outline", async () => { if (await letGo()) await show("SKILL.md"); }),
-        btn(m, "Save", "default", () => void save(false))),
+        btn(m, "Save", "default", () => void save(false), { writes: true })),
       ask, area, error);
     area.focus?.();
   }
@@ -718,7 +723,7 @@ export function renderSkillPage(body, name, cb = {}, io = {}) {
     const projectBtn = m("button", { class: "zc-btn zc-btn-v-outline zc-btn-s-sm skl-craft-in", type: "button", "aria-haspopup": "menu", onclick: () => pickProject() }, "Reading your projects…");
     const says = m("span", { class: "mcps-says" });
     const error = m("p", { class: "mcps-error", role: "alert" });
-    const openBtn = btn(m, "Open the crafter chat", "default", () => void start(), { disabled: true });
+    const openBtn = btn(m, "Open the crafter chat", "default", () => void start(), { disabled: true, writes: true });
     const field = (/** @type {string} */ k, /** @type {any} */ v) => m("div", { class: "mcps-field" }, m("span", { class: "mcps-k" }, k), m("div", { class: "mcps-v" }, v));
     const sheet = m("div", { class: "mcps-sheet" },
       m("div", { class: "mcps-fields" }, field("Works in", projectBtn), field("Model", picker.el)),

@@ -81,11 +81,12 @@ export function addedWords(added, skipped, from = "") {
 }
 
 /**
- * A small button; `label` its words, or the label span itself where its words change later.
+ * A small button; `label` its words, or the label span itself where its words change later; `writes`: it changes what
+ * Filament keeps, so a view-only device's page offers it not (harness.css `.view-only [data-writes]`).
  * @param {typeof h} m @param {string | Node} label @param {string} variant @param {() => void} onClick @param {Record<string, any>} [extra]
  */
 const btn = (m, label, variant, onClick, extra = {}) =>
-  m("button", { class: `zc-btn zc-btn-v-${variant} zc-btn-s-sm${extra.cls ? ` ${extra.cls}` : ""}`, type: "button", onclick: onClick, ...(extra.disabled ? { disabled: "" } : {}) },
+  m("button", { class: `zc-btn zc-btn-v-${variant} zc-btn-s-sm${extra.cls ? ` ${extra.cls}` : ""}`, type: "button", onclick: onClick, ...(extra.writes ? { "data-writes": "" } : {}), ...(extra.disabled ? { disabled: "" } : {}) },
     extra.html ? m("span", { class: "zc-btn-ic", html: extra.html }) : null, typeof label === "string" ? m("span", { class: "zc-btn-label" }, label) : label);
 
 /**
@@ -128,7 +129,7 @@ export function openNewSkill(o, made) {
   const openDialog = o.dialog || dialog;
   const form = newSkillForm(m, () => check());
   const error = m("p", { class: "mcps-error", role: "alert" });
-  const makeBtn = btn(m, "Make skill", "default", () => void make(), { disabled: true });
+  const makeBtn = btn(m, "Make skill", "default", () => void make(), { disabled: true, writes: true });
   const body = m("div", { class: "mcps-sheet" }, form.el, error, m("div", { class: "mcps-sheet-foot" }, btn(m, "Cancel", "outline", () => d.close()), makeBtn));
   const d = openDialog({ title: "New skill", description: "Made in Filament: you write it here and give it books to look things up in.", glyph: m("span", { class: "mcps-tile", "aria-hidden": "true", html: ICONS.wandSparkles }), body });
   function check() {
@@ -231,8 +232,8 @@ export function openAddSkill(o, io = {}) {
   const error = m("p", { class: "mcps-error", role: "alert" });
   const says = m("span", { class: "mcps-says" });
   const addWords = m("span", { class: "zc-btn-label" }, "Add");
-  const addBtn = btn(m, addWords, "default", () => void add());
-  const makeBtn = btn(m, "Make skill", "default", () => void make());
+  const addBtn = btn(m, addWords, "default", () => void add(), { writes: true });
+  const makeBtn = btn(m, "Make skill", "default", () => void make(), { writes: true });
   const body = m("div", { class: "mcps-sheet skl-add" },
     m("div", { class: "set-seg skl-add-tabs", role: "tablist", "aria-label": "How to add it", onkeydown: tablistKeys(() => ADD_TABS, () => tab, (id) => { tab = /** @type {AddTab} */ (id); paint(); tabBtns[ADD_TABS.findIndex((t) => t.id === id)]?.focus(); }) }, ...tabBtns),
     paneHost,

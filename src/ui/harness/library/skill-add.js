@@ -119,8 +119,9 @@ export function openAddToSkill(claim, cb, io = {}) {
   const m = io.h || h;
   const call = io.api || api;
   const openDialog = io.dialog || dialog;
-  const btn = (/** @type {string} */ label, /** @type {string} */ variant, /** @type {() => void} */ onClick) =>
-    m("button", { class: `zc-btn zc-btn-v-${variant} zc-btn-s-sm`, type: "button", onclick: onClick }, m("span", { class: "zc-btn-label" }, label));
+  /** A small button; `writes`: it changes what Filament keeps, so a view-only device's page offers it not. */
+  const btn = (/** @type {string} */ label, /** @type {string} */ variant, /** @type {() => void} */ onClick, writes = false) =>
+    m("button", { class: `zc-btn zc-btn-v-${variant} zc-btn-s-sm`, type: "button", onclick: onClick, ...(writes ? { "data-writes": "" } : {}) }, m("span", { class: "zc-btn-label" }, label));
   const sheet = m("div", { class: "mcps-sheet skl-add" }, m("p", { class: "mcps-quiet" }, "Reading your skills…"));
   const d = openDialog({
     title: `Add ${claim.id} to a skill`,
@@ -173,7 +174,7 @@ export function openAddToSkill(claim, cb, io = {}) {
   function paintNone() {
     sheet.replaceChildren(
       m("p", {}, "No skill made in Filament yet: only those are written here."),
-      m("div", { class: "mcps-sheet-foot" }, btn("Cancel", "outline", () => d.close()), btn("New skill…", "default", () => newSkill())));
+      m("div", { class: "mcps-sheet-foot" }, btn("Cancel", "outline", () => d.close()), btn("New skill…", "default", () => newSkill(), true)));
   }
 
   function newSkill() {
@@ -193,12 +194,12 @@ export function openAddToSkill(claim, cb, io = {}) {
     const preview = m("pre", { class: "skl-pre skl-add-preview", "aria-label": "Where it goes" });
     const note = m("p", { class: "mcps-hint" });
     const error = m("p", { class: "mcps-error", role: "alert" });
-    const addBtn = btn(`Add to ${picked}`, "default", () => void add());
+    const addBtn = btn(`Add to ${picked}`, "default", () => void add(), true);
     /** A labelled row of the sheet. @param {string} k @param {...any} v */
     const field = (k, ...v) => m("div", { class: "mcps-field" }, m("span", { class: "mcps-k" }, k), m("div", { class: "mcps-v" }, ...v));
     sheet.replaceChildren(
       m("div", { class: "mcps-fields" },
-        field("Skill", m("div", { class: "skl-add-pick" }, pick, btn("New skill…", "outline", () => newSkill())), m("span", { class: "mcps-hint" }, onSomewhere ? `It is ${whereWords(skill.places)}.` : `On nowhere: a message that tags it as $${skill.name} has the agent load it.`)),
+        field("Skill", m("div", { class: "skl-add-pick" }, pick, btn("New skill…", "outline", () => newSkill(), true)), m("span", { class: "mcps-hint" }, onSomewhere ? `It is ${whereWords(skill.places)}.` : `On nowhere: a message that tags it as $${skill.name} has the agent load it.`)),
         field("Its words", text, m("span", { class: "mcps-hint" }, "A skill speaks to the agents that load it: say it as they should take it.")),
         field("Goes under", where, m("span", { class: "mcps-hint" }, "in its SKILL.md"))),
       preview,

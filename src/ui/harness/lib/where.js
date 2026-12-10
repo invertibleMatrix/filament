@@ -241,13 +241,14 @@ export function whereList(item, o, io = {}) {
         { class: `lib-place${o.shown && o.shown !== "all" && p.place === o.shown ? " cur" : ""}`, "data-key": p.place },
         m("span", { class: "lib-place-name" }, placeName(p), sub ? m("small", {}, sub) : null),
         canReset
-          ? m("button", { class: "lib-place-reset", type: "button", title: `Back to what it inherits from ${beneath}`, html: ICONS.rotateCcw, onclick: () => void put(p, null, beneath) }, "Reset")
+          ? m("button", { class: "lib-place-reset", type: "button", "data-writes": "", title: `Back to what it inherits from ${beneath}`, html: ICONS.rotateCcw, onclick: () => void put(p, null, beneath) }, "Reset")
           : null,
         m("span", { class: `lib-place-state${s.set != null && p.kind !== "all" ? " here" : ""}`, ...(more ? { title: more } : {}) }, placeStateWords(s, p, nameOf), more ? ` · ${more}` : null),
         m("button", {
           class: `set-switch${s.on ? " on" : ""}${s.set == null && p.kind !== "all" ? " inh" : ""}`,
           type: "button",
           role: "switch",
+          "data-writes": "",
           "aria-checked": s.on ? "true" : "false",
           "aria-label": `${shownAs} in ${placeName(p)}`,
           ...(heldWhy ? { disabled: "", title: heldWhy } : {}),
