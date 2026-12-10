@@ -126,14 +126,18 @@ export function showFor(o, io = {}) {
   }
 
   /**
-   * The first place shown, once the page has mounted its parts: All chats, or the Space or project of that id once the
-   * places are read (All chats where they name none).
+   * The first place shown, once the page has mounted its parts: All chats at once, the places read behind it for the
+   * menu; or the Space or project of that id once the places are read (All chats where they name none).
    * @param {string | null} [want]
    */
   async function start(want = null) {
-    const ok = await readPlaces(!want);
-    const p = want && ok ? [...spaces, ...projects].find((x) => x.id === want) || null : null;
-    go(p);
+    if (!want) {
+      go(null);
+      await readPlaces(true);
+      return;
+    }
+    const ok = await readPlaces();
+    go(ok ? [...spaces, ...projects].find((x) => x.id === want) || null : null);
   }
 
   paint();

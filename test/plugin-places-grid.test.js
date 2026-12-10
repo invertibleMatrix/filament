@@ -85,10 +85,11 @@ test("where each is on, for the Plugins page: the places that say so, hooks as t
   const { reads, places } = world();
   const { on, chats } = places.everywhere();
   assert.deepEqual(reads, { projectLayers: 1, "chainLayers:plugins": 1 });
+  // (changed with the owner's of 12-10: Library redesign — each place says its kind, for a Where button's words)
   assert.deepEqual(on["a@m"], [
-    { place: "all", label: "all chats", on: true, hooks: true },
-    { place: "project:api", label: "api", on: true, hooks: true },
-    { place: "project:lone", label: "lone", on: false, hooks: false },
+    { place: "all", label: "all chats", kind: "all", on: true, hooks: true },
+    { place: "project:api", label: "api", kind: "project", on: true, hooks: true },
+    { place: "project:lone", label: "lone", kind: "project", on: false, hooks: false },
   ]);
   assert.equal(on["c@m"], undefined);
   assert.deepEqual(chats["c@m"], { on: 2, off: 0 }, "on in two chats: no longer nowhere");

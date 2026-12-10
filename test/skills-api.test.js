@@ -57,10 +57,11 @@ describe("where a skill is on (places)", () => {
     places.turn("books", { place: "project:p1", on: true });
     assert.deepEqual(places.at("books", "project:api"), { place: "project:api", label: "api", on: true, here: false, from: "project:p1" });
     assert.deepEqual(places.onAt("chat:c1"), ["filament-skill", "pdf", "books"]);
-    const shipped = { "filament-skill": [{ place: "all", label: "all chats", on: true }] };
-    assert.deepEqual(places.everywhere(), { ...shipped, pdf: [{ place: "all", label: "all chats", on: true }], books: [{ place: "project:p1", label: "Work", on: true }] });
+    // (changed with the owner's of 12-10: Library redesign — each place says its kind, for a Where button's words)
+    const shipped = { "filament-skill": [{ place: "all", label: "all chats", kind: "all", on: true }] };
+    assert.deepEqual(places.everywhere(), { ...shipped, pdf: [{ place: "all", label: "all chats", kind: "all", on: true }], books: [{ place: "project:p1", label: "Work", kind: "space", on: true }] });
     places.forget("Books");
-    assert.deepEqual(places.everywhere(), { ...shipped, pdf: [{ place: "all", label: "all chats", on: true }] });
+    assert.deepEqual(places.everywhere(), { ...shipped, pdf: [{ place: "all", label: "all chats", kind: "all", on: true }] });
     assert.throws(() => places.turn("pdf", { place: "all", on: "yes" }), /on: true, false, or null/);
     // Back to what it inherits: the chat's own word goes.
     places.turn("pdf", { place: "chat:c1", on: false });
@@ -78,7 +79,7 @@ describe("where a skill is on (places)", () => {
     assert.deepEqual(st.defaults, { "skills.on": [{ name: "filament-skill", enabled: false }] }, "its off is written, so it stays");
     assert.equal(places.at("filament-skill", "project:api").on, false);
     assert.deepEqual(places.onAt("chat:c1"), []);
-    assert.deepEqual(places.everywhere(), { "filament-skill": [{ place: "all", label: "all chats", on: false }] });
+    assert.deepEqual(places.everywhere(), { "filament-skill": [{ place: "all", label: "all chats", kind: "all", on: false }] });
     assert.deepEqual(places.turn("filament-skill", { place: "chat:c1", on: true }), { place: "chat:c1", label: "this chat", on: true, here: true, from: null });
     assert.deepEqual(st.chats.c1, { "skills.on": [{ name: "filament-skill", enabled: true }] }, "on over your defaults' off says so");
     assert.deepEqual(places.turn("filament-skill", { place: "all", on: true }), { place: "all", label: "all chats", on: true, here: false, from: "filament" });
@@ -148,7 +149,7 @@ describe("Library › Skills through Filament", () => {
     // Its page: its SKILL.md, its files, where it is on.
     const page = await (await shim.api("/api/skills/books")).json();
     assert.deepEqual(page.files.map((/** @type {any} */ f) => f.path), ["references", "references/INDEX.md", "SKILL.md"]);
-    assert.deepEqual(page.places, [{ place: "all", label: "all chats", on: true }]);
+    assert.deepEqual(page.places, [{ place: "all", label: "all chats", kind: "all", on: true }]);
     assert.equal((await (await shim.api("/api/skills/books/file?path=references/INDEX.md")).json()).text, "# Index\n");
     assert.equal((await shim.api("/api/skills/books/file?path=../../x")).status, 400);
     assert.equal((await shim.api("/api/skills/books/file", { method: "PUT", body: { path: "x.md", text: "x" } })).status, 409, "a folder read where it stands is not written");

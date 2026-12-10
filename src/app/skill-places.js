@@ -109,18 +109,18 @@ export function createSkillPlaces(deps) {
      * Where each skill is turned on or off — your defaults, each Space and each project whose own layer says so —, by
      * its name without case, each layer read once for every skill. A chat's own switch is the chat's to show. One
      * Filament turns on is on for all chats where your defaults say nothing of it.
-     * @returns {Record<string, { place: string, label: string, on: boolean }[]>}
+     * @returns {Record<string, { place: string, label: string, kind: "all" | "space" | "project", on: boolean }[]>}
      */
     everywhere() {
       const g = grid(byName);
-      /** @type {Record<string, { place: string, label: string, on: boolean }[]>} */
+      /** @type {Record<string, { place: string, label: string, kind: "all" | "space" | "project", on: boolean }[]>} */
       const out = {};
       for (const [key, at] of Object.entries(g.states))
         for (const p of g.places) {
           const s = at[p.place];
           if (!s) continue;
-          if (s.set !== null) (out[key] ||= []).push({ place: p.place, label: p.label, on: s.set });
-          else if (p.kind === "all" && s.from === "filament" && s.on) (out[key] ||= []).push({ place: p.place, label: p.label, on: true });
+          if (s.set !== null) (out[key] ||= []).push({ place: p.place, label: p.label, kind: p.kind, on: s.set });
+          else if (p.kind === "all" && s.from === "filament" && s.on) (out[key] ||= []).push({ place: p.place, label: p.label, kind: p.kind, on: true });
         }
       return out;
     },

@@ -27,11 +27,12 @@ export const LIBRARY = Object.freeze({
     // U13's one page: the words a newcomer reads first (the owner's vibe coder of 10-20), short (the owner's of 11-09).
     line: "Orchestrators you pick in a chat's model picker, and worker agents any chat can ask. Nothing here starts anything: you do that in a chat.",
   }),
-  // HarnessV4_Skills_Plan S1-6 (the Designer's of 10-27): built like Connectors, a skill on per place.
+  // HarnessV4_Skills_Plan S1-6 (the Designer's of 10-27), Product's Library redesign of 12-10: the list writes its own
+  // line, with an example of yours and How skills work (library/skills.js).
   skills: Object.freeze({
     label: "Skills",
     icon: "wandSparkles",
-    line: "How-tos your agents can follow: Filament's own, yours, and the ones Claude Code, Codex and Cursor keep on this computer.",
+    line: "How-tos your agents follow. Any skill works when you tag it in a message. Keep the few you use all the time always on, so the agent knows them in every chat.",
   }),
   memory: Object.freeze({
     label: "Memory",
@@ -106,7 +107,7 @@ export function renderLibrary(host, at, cb) {
     renderLibraryAgents(body, { ...cb, start, acts: titleActs });
   } else if (skill) renderSkillPage(body, skill, { onToast: cb.onToast, onCraft: cb.onCraft, acts: titleActs, head: (name, words) => { title.replaceChildren(name); line.replaceChildren(words); } });
   // Opened from a Space's Add to this Space… with its place chosen (`start`: "project:<id>").
-  else if (page === "skills") renderSkills(body, { onToast: cb.onToast, start: taken?.start || cb.start || null, acts: titleActs });
+  else if (page === "skills") renderSkills(body, { onToast: cb.onToast, start: taken?.start || cb.start || null, acts: titleActs, line });
   // At its connectors part where the address or the door named Connectors: opened from a Space's or a project's door
   // with its place chosen (`start`: "project:<id>"), from a Settings result on a connector's row.
   else if (page === "plugins") {

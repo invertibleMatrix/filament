@@ -10,7 +10,7 @@
 import { sendJson } from "../../app/pipeline/respond.js";
 import { guard as guardWith } from "./guard.js";
 import { join } from "node:path";
-import { SKILLS_MAX, pluginSkillName } from "../../app/agent/skills.js";
+import { SKILLS_MAX, pluginPartAbout } from "../../app/agent/skills.js";
 import { PAGES_PER_PART } from "../../app/skill-library.js";
 import { estimateTokens } from "../../core/tokens.js";
 import { noteFromMemory } from "../../app/skill-from-memory.js";
@@ -80,7 +80,8 @@ export function skillRoutes(a) {
   const cwdOf = (projectId) => (projectId ? String(a.memory?.archive?.getProject(projectId)?.cwd || "") : "");
 
   /**
-   * The plugins installed that bring skills or commands, each with them and whether it is on at the place.
+   * The plugins installed that bring skills or commands, each with them by name, what each is for (`about`), whether it
+   * is on at the place, and the places whose own word turns it on or off (`places`, as a skill's).
    * @param {string} place
    */
   const pluginSkills = (place) => {
@@ -88,17 +89,28 @@ export function skillRoutes(a) {
     // Where each is on, at the place and everywhere, every layer read once for all of them.
     const where = list.length ? a.pluginPlaces?.everywhere().on || {} : {};
     const onHere = new Set(list.length ? (a.pluginPlaces?.onAt(place) || []).map((/** @type {any} */ x) => x.id) : []);
-    return list
-      .map((/** @type {any} */ p) => ({
+    return list.map((/** @type {any} */ p) => {
+      // Each by the name it is called by and its words, its front matter's, as an agent is given it (the Hunter's of
+      // 10-28): a command's too, which went by its file's name here though its front matter named it otherwise.
+      /** @param {string} rel @param {"skill" | "command"} kind */
+      const part = (rel, kind) => {
+        if (p.root) return pluginPartAbout(join(p.root, ...rel.split("/"), ...(kind === "skill" ? ["SKILL.md"] : [])), p.name, kind);
+        const file = String(rel.split("/").at(-1));
+        return { name: `${p.name}:${kind === "command" ? file.replace(/\.md$/i, "") : file}`, description: "" };
+      };
+      const skills = p.parts.skills.map((/** @type {string} */ s) => part(s, "skill"));
+      const commands = p.parts.commands.map((/** @type {string} */ c) => part(c, "command"));
+      return {
         id: p.id,
         name: p.name,
         title: p.title,
-        // Each by the name it is called by: its front matter's, as an agent is given it (the Hunter's of 10-28).
-        skills: p.parts.skills.map((/** @type {string} */ s) => (p.root ? pluginSkillName(join(p.root, ...s.split("/"), "SKILL.md"), p.name) : `${p.name}:${s.split("/").at(-1)}`)),
-        commands: p.parts.commands.map((/** @type {string} */ c) => `${p.name}:${String(c.split("/").at(-1)).replace(/\.md$/i, "")}`),
+        skills: skills.map((/** @type {any} */ s) => s.name),
+        commands: commands.map((/** @type {any} */ c) => c.name),
+        about: { skills: Object.fromEntries(skills.map((/** @type {any} */ s) => [s.name, s.description])), commands: Object.fromEntries(commands.map((/** @type {any} */ c) => [c.name, c.description])) },
         on: onHere.has(p.id),
-        places: (where[p.id] || []).filter((/** @type {any} */ x) => x.on).map((/** @type {any} */ x) => x.label),
-      }));
+        places: (where[p.id] || []).map(({ place: at, label, kind, on }) => ({ place: at, label, kind, on })),
+      };
+    });
   };
   /** A skill's line in an agent's instructions, in tokens: what it costs every request where it is on. @param {{ name: string, description: string }} s */
   const lineTokens = (s) => estimateTokens(`- ${s.name}${s.description ? ` — ${s.description}` : ""}

@@ -1,28 +1,31 @@
 // @ts-check
-// Library › Skills as Product's mock A of 11-07 has it, the smallest version: the list in two sections — the skills
-// always on at the place picked, with what their lines cost every message, and those you tag when you need them —, each
-// named by its tag ($name) with Copy beside it, the search always shown, How skills work open on the first visit, and
-// Add skills… turning nothing on: what it adds a tag loads, and its switch turns it on.
+// Library › Skills as Product's Library redesign of 12-10 has it (01–03): Always on at the place shown, its skills as
+// tags with what their lines cost every message; each skill named by its tag ($name) with Copy always beside it and a
+// Where button that says where it is always on; Filament's own in a section of their own; the search always shown; How
+// skills work open on the first visit; and Add skill turning nothing on: what it adds a tag loads.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { renderSkills, HOW_CARDS, NONE_ON } from "../src/ui/harness/library/skills.js";
+import { renderSkills, HOW_CARDS, HOW_FOOT, NONE_ON } from "../src/ui/harness/library/skills.js";
 import { SKILL_SECTIONS } from "../src/ui/harness/composer/slash.js";
-import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
+import { fakeDrawIn, fakeH, recordingPopover, textOf, buttonsOf } from "./helpers/fake-dom.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 
 const flush = async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r)); };
-/** A skill as the list answers it, on at all chats or not. @param {string} name @param {boolean} on @param {number} tokens */
-const skill = (name, on, tokens) => ({
+/** A skill as the list answers it, on at all chats or not. @param {string} name @param {boolean} on @param {number} tokens @param {Record<string, any>} [o] */
+const skill = (name, on, tokens, o = {}) => ({
   name, kind: "linked", from: "codex", fromWords: "Codex", path: `C:/u/${name}`, description: `What ${name} does, and when to use it`, there: true, at: 1, lineTokens: tokens,
-  on: { place: "all", label: "all chats", on, here: on, from: null }, places: on ? [{ place: "all", label: "all chats", on: true }] : [],
+  on: { place: "all", label: "all chats", on, here: on, from: null }, places: on ? [{ place: "all", label: "all chats", kind: "all", on: true }] : [], ...o,
 });
+/** One of Filament's own, on by Filament's default or not. @param {string} name @param {boolean} on @param {number} tokens */
+const shipped = (name, on, tokens) => skill(name, on, tokens, { kind: "shipped", from: "filament", fromWords: "Filament", on: { place: "all", label: "all chats", on, here: false, from: on ? "filament" : null }, places: on ? [{ place: "all", label: "all chats", kind: "all", on: true }] : [] });
 /** Every node under `el` that wears the class. @param {any} el @param {string} cls @returns {any[]} */
 const all = (el, cls) => [...(String(el?.attrs?.class || "").split(" ").includes(cls) ? [el] : []), ...(el?.kids || []).flatMap((/** @type {any} */ k) => all(k, cls))];
-
+/** The first node under `el` drawn for `key` (its `data-key`), or null. @param {any} el @param {string} key @returns {any} */
+const keyed = (el, key) => (el?.attrs?.["data-key"] === key ? el : (el?.kids || []).map((/** @type {any} */ k) => keyed(k, key)).find(Boolean) || null);
 /** The first node under `el` named `label` for a screen reader. @param {any} el @param {string} label @returns {any} */
 const labelled = (el, label) => (el?.attrs?.["aria-label"] === label ? el : (el?.kids || []).map((/** @type {any} */ k) => labelled(k, label)).find(Boolean) || null);
 
-/** The page on the fake DOM, with a recording server, clipboard and store. @param {any[]} skills @param {{ seen?: boolean }} [o] */
+/** The page on the fake DOM, with a recording server, clipboard, popover and store. @param {any[]} skills @param {{ seen?: boolean }} [o] */
 function page(skills, o = {}) {
   /** @type {{ path: string, method: string, body: any }[]} */
   const calls = [];
@@ -36,6 +39,7 @@ function page(skills, o = {}) {
   const dialogs = [];
   /** @type {Record<string, string>} */
   const kept = o.seen ? { "filament.skills.howSeen": "1" } : {};
+  const { popover, pops } = recordingPopover();
   const api = async (/** @type {string} */ path, /** @type {any} */ opts = {}) => {
     const method = opts.method || "GET";
     calls.push({ path, method, body: opts.body });
@@ -50,66 +54,68 @@ function page(skills, o = {}) {
   const body = fakeH("div");
   const acts = fakeH("span");
   const io = /** @type {any} */ ({
-    h: fakeH, api, menu: () => {}, confirm: async () => true, go: () => {},
+    h: fakeH, api, menu: () => {}, confirm: async () => true, go: () => {}, popover, drawIn: fakeDrawIn,
     dialog: (/** @type {any} */ d) => { const rec = { ...d, closed: false, close() { rec.closed = true; } }; dialogs.push(rec); return rec; },
     // The page's copy (lib/clipboard.js) says how it went, as clipboard.test.js pins: here, what it is handed to say.
     copy: async (/** @type {string} */ t, /** @type {any} */ how) => { copied.push(t); copiedAs.push([how.what, how.next]); },
     store: { getItem: (/** @type {string} */ k) => kept[k] ?? null, setItem: (/** @type {string} */ k, /** @type {string} */ v) => { kept[k] = v; } },
   });
   renderSkills(body, { onToast: (msg) => toasts.push(msg), acts }, io);
-  return { body, acts, calls, toasts, copied, copiedAs, dialogs, kept };
+  return { body, acts, calls, toasts, copied, copiedAs, dialogs, kept, pops };
 }
 
-// (fails before: yes — one list headed "Yours", names without their tag, no Copy, the filter only past 12 skills, no
-// How skills work; and Add skills… turned what it added on for the place)
-test("two sections: always on, with what their lines cost every message, and those a tag loads; each named by its tag", async () => {
-  const p = page([skill("ship-a-release", true, 68), skill("unity-cli", true, 52), skill("pdf", false, 40)]);
+// (changed with the owner's of 12-10: Library redesign — Always on is a box of tags over the list, each row says where
+// it is always on on its Where button, and Filament's own stand apart; fails before: yes — Filament's own sat among
+// yours, and none of the list said which were Filament's default)
+test("Always on: its skills as tags, what their lines cost every message, Filament's default said; each row named by its tag with Copy, and its Where button's words", async () => {
+  const p = page([skill("ship-a-release", true, 68), skill("unity-cli", true, 52), skill("pdf", false, 40), shipped("filament-guide", true, 30), shipped("filament-memory", false, 20)], { seen: true });
   await flush();
-  const text = textOf(p.body);
-  assert.match(text, /Always on in\|All chats/, "the place picker says what it sets");
-  const [on, tag] = ["on", "tag"].map((k) => all(p.body, "skl-sec").find((s) => s.attrs["data-sec"] === k));
-  assert.match(textOf(on), /^Always on in all chats\|2 skills · about 120 tokens in every message\|\$ship-a-release\|/);
-  assert.match(textOf(on), /\$unity-cli/);
-  assert.doesNotMatch(textOf(on), /\$pdf/);
-  assert.match(textOf(tag), /^Tag when you need them\|They cost nothing until you tag one, like \|\$pdf\|\$pdf\|Codex's\|What pdf does/);
-  assert.doesNotMatch(textOf(tag), /on nowhere/, "a skill off here is no fault: a tag loads it");
-  assert.ok(all(p.body, "skl-filter").length === 1, "the search, with three skills");
-  // Copy $name: the tag to paste.
-  buttonsOf(p.body).find((b) => textOf(b) === "Copy $pdf")?.dispatch("click");
+  assert.equal(textOf(keyed(p.body, "ao")), "Always on in All chats|3 skills · about 150 tokens in every message|$ship-a-release|$unity-cli|$filament-guide|Filament's default|Each is one line in every chat's prompt, so the agent can load it by itself when a request needs it. Every other skill works when you tag it.");
+  const words = (/** @type {string} */ name) => textOf(keyed(p.body, `where:skill:${name}`));
+  assert.deepEqual(["ship-a-release", "unity-cli", "pdf"].map(words), ["Always on", "Always on", "When tagged"]);
+  assert.match(textOf(keyed(p.body, "yours")), /^Yours\|3 · skills you added or made\|\$ship-a-release\|/);
+  assert.doesNotMatch(textOf(keyed(p.body, "yours")), /filament-/, "Filament's own are not yours");
+  assert.equal(textOf(keyed(p.body, "shipped")), "Comes with Filament|2 · how-tos about Filament itself, read-only|Show as a list|$filament-guide|$filament-memory|$filament-guide is always on by Filament's default; the rest work when you tag them. Open one to read it or change where it's on.");
+  assert.deepEqual(all(keyed(p.body, "shipped"), "skl-tag").map((t) => t.attrs.class), ["skl-tag on", "skl-tag"]);
+  // As a list, each with its Where button.
+  buttonsOf(p.body).find((b) => textOf(b) === "Show as a list")?.dispatch("click");
+  assert.equal(words("filament-guide"), "Always on · Filament's default");
+  assert.equal(words("filament-memory"), "When tagged");
+  // Copy $name: the tag to paste, always beside the name.
+  labelled(p.body, "Copy $pdf").dispatch("click");
   await flush();
   assert.deepEqual(p.copied, ["$pdf"]);
   assert.deepEqual(p.copiedAs, [["$pdf", "paste it in a message and the agent loads the skill for that message"]], "said as Copied $pdf, then what to do with it");
   assert.ok(!p.toasts.some((t) => /copied/i.test(t)), "the page's copy says it, once: the page itself says nothing of it");
-  // Its switch: on, what it costs; off, how it still loads.
-  buttonsOf(p.body).find((b) => b.attrs["aria-label"] === "pdf for All chats")?.dispatch("click");
-  await flush();
-  assert.equal(p.toasts.at(-1), "pdf is always on in all chats: about 40 tokens in every message, starting with each chat's next message.");
-  buttonsOf(p.body).find((b) => b.attrs["aria-label"] === "unity-cli for All chats")?.dispatch("click");
-  await flush();
-  assert.equal(p.toasts.at(-1), "unity-cli is off for all chats. Tag it as $unity-cli when you need it.");
 });
 
-test("none always on: the section says a tag still loads each; How skills work opens on the first visit only", async () => {
+test("none always on: the box says a tag still loads each; How skills work opens on the first visit only, Hide closes it and the link opens it again", async () => {
   const p = page([skill("pdf", false, 40)]);
   await flush();
-  const on = all(p.body, "skl-sec").find((s) => s.attrs["data-sec"] === "on");
-  assert.equal(textOf(on), `Always on in all chats|${NONE_ON}`);
-  const how = all(p.body, "skl-how")[0];
+  assert.equal(textOf(keyed(p.body, "ao")), `Always on in All chats|${NONE_ON}`);
+  const how = keyed(p.body, "how");
   assert.ok(how, "open on the first visit");
   for (const c of HOW_CARDS) assert.ok(textOf(how).includes(c.title) && textOf(how).includes(c.words), c.title);
-  assert.match(textOf(how), /Why does no model answer\? \|\$filament-setup/);
+  assert.ok(textOf(how).includes(HOW_FOOT));
+  assert.match(textOf(how), /Check the build before Friday's cut \|\$release-checks/);
+  assert.match(textOf(how), /write its name after \$ or \//, "both ways to call one");
   assert.equal(p.kept["filament.skills.howSeen"], "1");
+  buttonsOf(how).find((b) => textOf(b) === "Hide")?.dispatch("click");
+  assert.equal(keyed(p.body, "how"), null, "hidden");
   const again = page([skill("pdf", false, 40)], { seen: true });
   await flush();
-  assert.equal(all(again.body, "skl-how").length, 0, "seen: closed");
-  buttonsOf(again.body).find((b) => textOf(b) === "How skills work")?.dispatch("click");
-  assert.equal(all(again.body, "skl-how").length, 1, "and there to open");
+  assert.equal(keyed(again.body, "how"), null, "seen: closed");
+  const link = all(again.body, "skl-how-link")[0];
+  assert.match(textOf(again.body), /^How-tos your agents follow\. Any skill works when you tag it in a message\|, like \|\$pdf\|\. Keep the few you use all the time \|always on\|, so the agent knows them in every chat\. \|How skills work/);
+  link.dispatch("click");
+  assert.ok(keyed(again.body, "how"), "and there to open");
+  assert.equal(link.attrs["aria-expanded"], "true");
 });
 
-test("Add skills… turns nothing on: the place says only whose a folder is, and the toast says how a tag loads it", async () => {
+test("Add skill turns nothing on: the place says only whose a folder is, and the toast says how a tag loads it", async () => {
   const p = page([skill("unity-cli", true, 52)]);
   await flush();
-  buttonsOf(p.acts).find((b) => textOf(b) === "Add skills…")?.dispatch("click");
+  buttonsOf(p.acts).find((b) => textOf(b) === "Add skill")?.dispatch("click");
   await flush();
   const d = p.dialogs[0];
   assert.equal(d.description, "Into your skills: a tag loads one when you need it, and its switch turns it on for chats that should always have it.");
@@ -141,9 +147,9 @@ test("a tag searched finds its skill; Copy with no clipboard says it failed", as
     const body = fakeH("div");
     /** @type {string[]} */
     const said = [];
-    renderSkills(body, { onToast: (msg, kind) => said.push(`${kind || "ok"}: ${msg}`) }, /** @type {any} */ ({ h: fakeH, api: async (/** @type {string} */ path) => (path.startsWith("/skills?") ? { place: { place: "all" }, skills: [skill("pdf", false, 40)], plugins: [], count: 0, most: 64 } : { projects: [], spaces: [] }), menu: () => {}, store: null }));
+    renderSkills(body, { onToast: (msg, kind) => said.push(`${kind || "ok"}: ${msg}`) }, /** @type {any} */ ({ h: fakeH, drawIn: fakeDrawIn, api: async (/** @type {string} */ path) => (path.startsWith("/skills?") ? { place: { place: "all" }, skills: [skill("pdf", false, 40)], plugins: [], count: 0, most: 64 } : { projects: [], spaces: [] }), menu: () => {}, store: null }));
     await flush();
-    buttonsOf(body).find((b) => textOf(b) === "Copy $pdf")?.dispatch("click");
+    labelled(body, "Copy $pdf").dispatch("click");
     await flush();
     const toasts = /** @type {any[]} */ (doc.document.body.querySelectorAll(".zc-toast")).map((t) => `${t.className.includes(" err") ? "err" : "ok"}: ${t.textContent}`);
     assert.deepEqual(toasts, ["err: Could not copy $pdf: this browser gives the page no clipboard"], "it failed, and why");
@@ -154,6 +160,50 @@ test("a tag searched finds its skill; Copy with no clipboard says it failed", as
     else g.requestAnimationFrame = hadRaf;
     if (had) Object.defineProperty(g, "navigator", had);
     else delete g.navigator;
+  }
+});
+
+// (fails before: yes — the list was painted anew whole at each change, so a popover over a row lost the button it hung
+// from; drawn in place, the row's Where button stands through the redraw its own write asked for, and reads the newest)
+test("drawn in place: a Where popover's write redraws the list under it, and the button it hangs from stands and says the newest", async () => {
+  const doc = stubDocument();
+  try {
+    let on = false;
+    /** @type {string[]} */
+    const calls = [];
+    const { popover, pops } = recordingPopover();
+    const api = async (/** @type {string} */ path, /** @type {any} */ opts = {}) => {
+      calls.push(`${opts.method || "GET"} ${path}`);
+      if (path.startsWith("/memory/projects")) return { projects: [] };
+      if (path.startsWith("/spaces/own")) return { spaces: [] };
+      if (path === "/skills/pdf/where") return { places: [{ place: "all", label: "all chats", kind: "all" }], at: { all: { on, set: on ? true : null, from: null } }, chats: { on: 0, off: 0 } };
+      if (path === "/skills/pdf/on") {
+        on = !!opts.body.on;
+        return { on, here: true, from: null };
+      }
+      if (path.startsWith("/skills?")) return { place: { place: "all", label: "all chats" }, skills: [skill("pdf", on, 40)], plugins: [], count: on ? 1 : 0, most: 64 };
+      return { ok: true };
+    };
+    const body = /** @type {any} */ (doc.document.createElement("div"));
+    doc.document.body.append(body);
+    renderSkills(body, {}, /** @type {any} */ ({ api, menu: () => {}, popover, store: null }));
+    await flush();
+    const where = body.querySelector('[data-key="where:skill:pdf"]');
+    assert.ok(where);
+    assert.equal(where.textContent, "When tagged");
+    where.dispatch("click");
+    await flush();
+    assert.equal(pops.length, 1);
+    assert.equal(pops[0].anchor, where, "it hangs from the row's button");
+    pops[0].body.querySelector('[aria-label="$pdf in All chats"]').dispatch("click");
+    await flush();
+    assert.ok(calls.includes("POST /skills/pdf/on"));
+    assert.equal(body.querySelector('[data-key="where:skill:pdf"]'), where, "the button that stood");
+    assert.equal(where.textContent, "Always on", "reading the newest answer");
+    assert.equal(pops[0].closed, false, "the popover stays open");
+    assert.equal(body.querySelector('[data-key="ao"]').textContent.includes("$pdf"), true, "Always on has it now");
+  } finally {
+    doc.restore();
   }
 });
 

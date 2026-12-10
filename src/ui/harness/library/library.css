@@ -325,39 +325,91 @@
 .plg-foot .plg-go:disabled { opacity: 0.55; cursor: not-allowed; }
 @media (max-width: 560px) { .plg-value { grid-template-columns: minmax(0, 1fr); } .plg-value-desc { grid-column: 1; } }
 
-/* Library › Skills (HarnessV4_Skills_Plan S1-6, the Designer's of 10-27): Connectors' rows and Applies to; a skill's name
-   opens its page; a plugin's skills under it, on where it is. A skill's page: where it came from and is on, then its
-   files beside the one shown — Markdown drawn, other text as it is. */
-.skl { display: flex; flex-direction: column; gap: 16px; margin-top: 14px; }
-.skl-sec { display: flex; flex-direction: column; gap: 8px; }
+/* Library › Skills (HarnessV4_Skills_Plan S1-6; Product's Library redesign 01–03 of 12-10): Show for and the search
+   over every skill; Always on at the place shown, as tags with what they cost; yours, your plugins' and Filament's own,
+   each row with its Where button. A skill's page: where it came from and is on, then its files beside the one shown —
+   Markdown drawn, other text as it is. */
+.skl { display: flex; flex-direction: column; gap: 22px; }
+.skl-how-link { padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--aq-accent); cursor: pointer; }
+.skl-how-link:hover { text-decoration: underline; }
+.skl-tagged { padding: 1px 5px; border-radius: 5px; background: color-mix(in srgb, var(--aq-accent) 16%, transparent); font-family: var(--mono); font-size: var(--text-ui-xs); color: var(--aq-accent); }
+.skl-toolbar { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; }
+.skl-search { position: relative; display: block; width: min(320px, 100%); }
+.skl-search-ic { position: absolute; left: 10px; top: 50%; display: inline-flex; margin-top: -7px; color: var(--aq-label-3); pointer-events: none; }
+.skl-search-ic svg { width: 14px; height: 14px; }
+.skl-filter { width: 100%; height: 30px; padding-left: 31px; }
+.skl-cap { font-size: var(--text-ui-xs); color: var(--aq-label-2); }
+.skl-cap.is-faint { color: var(--aq-label-3); }
+/* Always on at the place shown. */
+.skl-ao { display: flex; gap: 14px; align-items: flex-start; padding: 14px 16px; border: 1px solid var(--aq-hairline); border-radius: 12px; background: var(--aq-card); }
+.skl-ao-tile { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 9px; background: color-mix(in srgb, var(--aq-accent) 16%, transparent); color: var(--aq-accent); }
+.skl-ao-tile svg { width: 17px; height: 17px; }
+.skl-ao-main { flex: 1; min-width: 0; }
+.skl-ao-h { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; font-size: var(--text-ui-base); color: var(--aq-label); }
+.skl-ao-say { margin: 0; font-size: var(--text-ui-xs); line-height: 1.5; color: var(--aq-label-2); }
+.skl-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0 6px; }
+.skl-tags.is-box { margin: 0; padding: 12px 14px; border: 1px solid var(--aq-hairline); border-radius: 12px; background: var(--aq-card); }
+.skl-tag {
+  display: inline-flex; align-items: center; height: 22px; padding: 0 6px; border: 0; border-radius: 5px; background: var(--aq-control);
+  font-family: var(--mono); font-size: var(--text-ui-xs); color: var(--aq-label); white-space: nowrap; cursor: pointer;
+}
+.skl-tag:hover { background: var(--aq-control-hover); }
+.skl-tag.on { background: color-mix(in srgb, var(--aq-accent) 16%, transparent); color: var(--aq-accent); }
+.skl-tag:focus-visible, .skl-name:focus-visible, .skl-copy:focus-visible, .skl-more:focus-visible { outline: 2px solid color-mix(in oklab, var(--aq-accent) 70%, transparent); outline-offset: 2px; }
+/* The sections and their rows. */
+.skl-sec { display: flex; flex-direction: column; gap: 10px; }
 .skl-sec-h { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; min-height: 28px; }
-.skl-name { padding: 0; border: 0; background: none; font: inherit; font-size: var(--text-ui-base); font-weight: 600; color: var(--aq-label); cursor: pointer; }
+.skl-sec-t { margin: 0; font-size: var(--text-ui-base); font-weight: 700; color: var(--aq-label); }
+.skl-sec-sub { font-size: var(--text-ui-xs); color: var(--aq-label-2); }
+.skl-sec-acts { display: inline-flex; gap: 6px; margin-left: auto; }
+.skl-list, .skl-plugin { border: 1px solid var(--aq-hairline); border-radius: 12px; background: var(--aq-card); }
+.skl-row { display: flex; align-items: center; gap: 12px; min-height: 58px; padding: 11px 14px; }
+.skl-row + .skl-row, .skl-plugin-h + .skl-row { border-top: 1px solid var(--aq-hairline); }
+.skl-row.is-part { min-height: 50px; padding: 8px 14px; }
+.skl-row.is-off .skl-main { opacity: .55; }
+.skl-tile { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 9px; background: var(--aq-control); color: var(--aq-label-2); }
+.skl-tile svg { width: 17px; height: 17px; }
+.skl-tile.is-sm { width: 28px; height: 28px; border-radius: 8px; }
+.skl-tile.is-sm svg { width: 15px; height: 15px; }
+.skl-main { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.skl-row-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.skl-name, .skl-part-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: var(--text-ui-sm); font-weight: 600; color: var(--aq-label); }
+.skl-name { padding: 0; border: 0; background: none; cursor: pointer; }
 .skl-name:hover { text-decoration: underline; }
-.skl-desc { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.skl-filter { width: 240px; height: 28px; }
-/* Product's mock A of 11-07: How skills work beside the search, its two cards; the two sections; a row's Copy $name
-   shows where the row is hovered or holds the focus. */
-.skl-bar { display: flex; align-items: center; gap: 10px; }
-.skl-how-btn { display: inline-flex; align-items: center; gap: 4px; padding: 4px 6px 4px 2px; border: 0; border-radius: 6px; background: none; font: inherit; font-size: var(--text-ui-sm); font-weight: 600; color: var(--aq-label); cursor: pointer; }
-.skl-how-btn:hover { background: var(--aq-control-hover); }
-.skl-how-chev { display: inline-flex; width: 14px; height: 14px; color: var(--aq-label-2); transition: transform 0.12s; }
-.skl-how-chev svg { width: 14px; height: 14px; }
-.skl-how-chev.is-open { transform: rotate(90deg); }
-.skl-how { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.skl-how-card { padding: 10px 12px; border: 1px solid var(--aq-hairline); border-radius: 10px; background: var(--aq-card); font-size: var(--text-ui-sm); line-height: 1.5; color: var(--aq-label); }
-.skl-how-card p { margin: 4px 0 0; }
-.skl-how-t { font-weight: 600; }
-.skl-how-ex { color: var(--aq-label-2); }
-.skl-how-ex code, .skl-sec-h code { padding: 1px 5px; border-radius: 5px; background: var(--aq-control); font-family: var(--mono); font-size: var(--text-ui-xs); color: var(--aq-label); }
-.skl-how-foot { grid-column: 1 / -1; margin: 0; }
-.skl-rows { display: flex; flex-direction: column; gap: 16px; }
-.skl-none { max-width: none; margin: 0; }
-.skl .mcps-row .skl-copy { opacity: 0; transition: opacity 0.12s; }
-.skl .mcps-row:hover .skl-copy, .skl .mcps-row:focus-within .skl-copy { opacity: 1; }
-@media (hover: none) { .skl .mcps-row .skl-copy { opacity: 1; } }
-@media (max-width: 720px) { .skl-how { grid-template-columns: minmax(0, 1fr); } }
-.skl-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
-.skl-empty p { margin: 0; }
+.skl-copy, .skl-more { display: inline-grid; place-items: center; flex: none; border: 0; border-radius: 6px; background: none; color: var(--aq-label-2); cursor: pointer; }
+.skl-copy { width: 22px; height: 22px; opacity: .75; }
+.skl-copy svg { width: 13px; height: 13px; }
+.skl-more { width: 28px; height: 28px; }
+.skl-more svg { width: 15px; height: 15px; }
+.skl-copy:hover, .skl-more:hover { background: var(--aq-control-hover); color: var(--aq-label); opacity: 1; }
+.skl-chip { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px; background: var(--aq-control); font-size: var(--text-ui-xs); font-weight: 500; color: var(--aq-label-2); white-space: nowrap; }
+.skl-chip.is-here { background: color-mix(in srgb, var(--color-sys-blue) 14%, transparent); color: var(--color-sys-blue-text); }
+.skl-desc { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--text-ui-sm); color: var(--aq-label-2); }
+.skl-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: var(--text-ui-xs); color: var(--aq-label-3); overflow-wrap: anywhere; }
+.skl-bad { display: flex; align-items: center; gap: 6px; font-size: var(--text-ui-xs); color: var(--color-sys-red-text); }
+.skl-bad-ic { display: inline-flex; }
+.skl-bad-ic svg { width: 13px; height: 13px; }
+.skl-ctl { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.skl-plugin + .skl-plugin { margin-top: 10px; }
+.skl-plugin-h { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; padding: 10px 14px; border-radius: 12px 12px 0 0; background: color-mix(in srgb, var(--aq-label) 2.5%, transparent); }
+.skl-plugin-name { font-size: var(--text-ui-base); color: var(--aq-label); }
+.skl-ship { display: flex; flex-direction: column; gap: 6px; }
+.skl-hint { margin: 0; font-size: var(--text-ui-xs); line-height: 1.45; color: var(--aq-label-2); }
+/* A first visit: three ways to add a skill, then How skills work. */
+.skl-adds { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.skl-add-card { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 16px; border: 1px solid var(--aq-hairline); border-radius: 12px; background: var(--aq-card); }
+.skl-add-card b { font-size: var(--text-ui-base); color: var(--aq-label); }
+.skl-add-card p { flex: 1; margin: 0; font-size: var(--text-ui-sm); line-height: 1.5; color: var(--aq-label-2); }
+.skl-how { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.skl-how-card { padding: 14px 16px; border: 1px solid var(--aq-hairline); border-radius: 12px; background: var(--aq-card); }
+.skl-how-h { display: flex; align-items: center; gap: 8px; font-size: var(--text-ui-base); font-weight: 650; color: var(--aq-label); }
+.skl-how-ic { display: inline-flex; color: var(--aq-accent); }
+.skl-how-ic svg { width: 15px; height: 15px; }
+.skl-how-card p { margin: 8px 0 0; font-size: var(--text-ui-sm); line-height: 1.5; color: var(--aq-label-2); }
+.skl-fake { margin-top: 10px; padding: 9px 12px; border: 1px solid var(--aq-hairline); border-radius: 10px; background: var(--aq-control); font-size: var(--text-ui-sm); color: var(--aq-label); }
+.skl-fake.is-prompt { font-family: var(--mono); font-size: var(--text-ui-xs); line-height: 1.6; color: var(--aq-label-2); }
+.skl-how-foot { grid-column: 1 / -1; margin: 0; font-size: var(--text-ui-xs); color: var(--aq-label-2); }
+@media (max-width: 720px) { .skl-how { grid-template-columns: minmax(0, 1fr); } .skl-row { flex-wrap: wrap; } .skl-ctl { margin-left: 46px; } }
 .skl-from-row { display: flex; align-items: center; gap: 8px; }
 .skl-from { flex: 1; min-width: 0; font-family: var(--mono); font-size: var(--text-ui-sm); }
 .skl-from-line { margin: 0 0 10px; font-size: var(--text-ui-sm); color: var(--aq-label-2); }

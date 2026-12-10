@@ -223,6 +223,29 @@ test("a plugin's skill is listed by the name its front matter gives it", async (
   }
 });
 
+// (fails before: yes — Library › Skills named a plugin's command by its file alone, though an agent is given it by its
+// front matter's name, and it listed a plugin's skills and commands with no words to search them by)
+test("a plugin's skill and command come with the name an agent is given and what each is for", async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { pluginPartAbout } = await import("../src/app/agent/skills.js");
+  const root = mkdtempSync(join(tmpdir(), "filament-plugpart-"));
+  try {
+    mkdirSync(join(root, "skills", "pdf-tools"), { recursive: true });
+    writeFileSync(join(root, "skills", "pdf-tools", "SKILL.md"), "---\nname: pdf\ndescription: Fill PDF forms\n---\nBody\n");
+    mkdirSync(join(root, "commands"), { recursive: true });
+    writeFileSync(join(root, "commands", "ship-it.md"), "---\nname: ship\ndescription: Tag and push a release\n---\nSteps\n");
+    writeFileSync(join(root, "commands", "plain.md"), "Just steps\n");
+    assert.deepEqual(pluginPartAbout(join(root, "skills", "pdf-tools", "SKILL.md"), "docs"), { name: "docs:pdf", description: "Fill PDF forms" });
+    assert.deepEqual(pluginPartAbout(join(root, "commands", "ship-it.md"), "docs", "command"), { name: "docs:ship", description: "Tag and push a release" });
+    assert.deepEqual(pluginPartAbout(join(root, "commands", "plain.md"), "docs", "command"), { name: "docs:plain", description: "" }, "its file's name, where it names none");
+    assert.deepEqual(pluginPartAbout(join(root, "commands", "gone.md"), "docs", "command"), { name: "docs:gone", description: "" }, "unreadable: its file's");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 // (fails before: yes — the Hunter of 10-28: a skill's name may start with a capital or a digit, and `$D` or `$3` closed
 // the panel on it)
 test("a word with no lower-case letter keeps the names that start with it as written: $HOME and $5 name none, $D and $3 do", () => {

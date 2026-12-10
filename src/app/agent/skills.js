@@ -298,8 +298,20 @@ const calledIn = (text, name) => {
  * @param {string} path  its SKILL.md @param {string} plugin
  */
 export function pluginSkillName(path, plugin) {
-  const s = readSkill(path, resolve(path, ".."), plugin, "skill");
-  return typeof s === "string" ? `${plugin}:${basename(resolve(path, ".."))}` : s.name;
+  return pluginPartAbout(path, plugin).name;
+}
+
+/**
+ * A plugin's skill or command by the name it is called by and what it is for, as an agent is given it (`readSkill`):
+ * Library › Skills lists them, and its search finds them by their words. One that can't be read goes by its folder's
+ * name (a skill) or its file's (a command), with no words.
+ * @param {string} path  a skill's SKILL.md, or a command's file @param {string} plugin @param {"skill" | "command"} [kind]
+ * @returns {{ name: string, description: string }}
+ */
+export function pluginPartAbout(path, plugin, kind = "skill") {
+  const s = readSkill(path, resolve(path, ".."), plugin, kind);
+  if (typeof s !== "string") return { name: s.name, description: s.description };
+  return { name: `${plugin}:${kind === "skill" ? basename(resolve(path, "..")) : basename(path).replace(/\.md$/i, "")}`, description: "" };
 }
 
 /** Whether `path` is `folder` or inside it, in the platform's terms (Windows compares without case). @param {string} folder @param {string} path */

@@ -172,8 +172,9 @@ describe("where a plugin is on (places)", () => {
     // Off where it was never on: nothing to write.
     places.turn("b@m", { place: "project:p1", on: false });
     assert.deepEqual(st.projects.p1["plugins.on"], [{ id: "a@m", hooks: true }]);
-    // (changed with the bug hunt of 12-10: where it is on comes with the chats that turn it on or off themselves)
-    assert.deepEqual(places.everywhere(), { on: { "a@m": [{ place: "all", label: "all chats", on: true, hooks: false }, { place: "project:p1", label: "Work", on: true, hooks: true }] }, chats: {} });
+    // (changed with the bug hunt of 12-10: where it is on comes with the chats that turn it on or off themselves; and with
+    // the owner's of 12-10, Library redesign: each place says its kind)
+    assert.deepEqual(places.everywhere(), { on: { "a@m": [{ place: "all", label: "all chats", kind: "all", on: true, hooks: false }, { place: "project:p1", label: "Work", kind: "space", on: true, hooks: true }] }, chats: {} });
     // Refused in words.
     assert.throws(() => places.turn("a@m", { place: "everywhere", on: true }), { status: 400, message: "say the place: all, project:<id> or chat:<id>" });
     assert.throws(() => places.turn("a@m", { place: "project:nope", on: true }), { status: 404, message: "There is no such project." });

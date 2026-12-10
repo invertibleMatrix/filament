@@ -1,14 +1,15 @@
 // @ts-check
-// HarnessV4_Skills_Plan S1-6, the page half (the Designer's of 10-27): Library › Skills on the fake DOM — the words a row,
-// a toast and a confirm say; one place's list with a switch per skill, ↺ back to what it inherits, a plugin's skills
-// with no switch of their own; the empty list naming what the agents keep; Add skills… with nothing ticked and its
-// button naming the place; a skill's own page. The server half is in skills-api.test.js.
+// HarnessV4_Skills_Plan S1-6, the page half (the Designer's of 10-27; Product's Library redesign of 12-10): Library ›
+// Skills on the fake DOM — the words a row, a toast and a confirm say; the list as Show for shows a place, each row with
+// its Where button, a plugin's skills and commands under it, Filament's own, the search over all of them; a first
+// visit's ways to add a skill; Add skills… with nothing ticked; a skill's own page. The server half is in
+// skills-api.test.js.
 // (fails before: Library › Abilities stood here; skills were a switch and a folder list in Settings › Instructions)
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import { bookLine, emptyWords, filesShown, fromChip, fromLine, noTextLine, noteWords, overWords, pageSpans, partsWords, removeWords, renderSkillPage, renderSkills, skillsPlace, toastWords, updatedWords, whereWords } from "../src/ui/harness/library/skills.js";
+import { agentsCard, bookLine, bringsWords, changeWords, filesShown, fromLine, metaWords, noTextLine, overWords, pageSpans, partsWords, removeWords, renderSkillPage, renderSkills, repoWords, shippedHint, skillsPlace, toastWords, updatedWords, whereWords } from "../src/ui/harness/library/skills.js";
 import { LIBRARY_PAGES, parseRoute, routeFor } from "../src/ui/harness/lib/router.js";
-import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
+import { fakeDrawIn, fakeH, recordingPopover, textOf, buttonsOf } from "./helpers/fake-dom.js";
 
 const flush = async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r)); };
 const button = (/** @type {any} */ el, /** @type {string} */ words) => {
@@ -28,12 +29,24 @@ const labelled = (el, label) => {
   walk(el);
   return out;
 };
+/** The first node under `el` drawn for `key` (its `data-key`), or null. @param {any} el @param {string} key @returns {any} */
+const keyed = (el, key) => {
+  if (!el || typeof el !== "object") return null;
+  if (el.attrs?.["data-key"] === key) return el;
+  for (const k of el.kids || []) {
+    const got = keyed(k, key);
+    if (got) return got;
+  }
+  return null;
+};
+/** The names of a plugin's skills and commands as their rows show them. @param {any} el @returns {string[]} */
+const partNames = (el) => (!el || typeof el !== "object" ? [] : [...(el.attrs?.class === "skl-part-name" ? [textOf(el)] : []), ...(el.kids || []).flatMap(partNames)]);
 
 /** A skill as the list answers it. @param {Record<string, any>} [o] */
 const skill = (o = {}) => ({ name: "unity-cli", kind: "linked", from: "codex", fromWords: "Codex", path: "C:/u/.agents/skills/unity-cli", description: "Run Unity from the command line", there: true, at: 1, on: { place: "all", label: "all chats", on: true, here: true, from: null }, places: [{ place: "all", label: "all chats", on: true }], ...o });
 const listOf = (/** @type {Record<string, any>} */ o = {}) => ({ place: { place: "all", label: "all chats", projectId: null, chainId: null }, skills: [skill()], plugins: [], count: 1, most: 64, ...o });
 
-/** The page on the fake DOM with a recording server, menu, dialog and confirm. @param {{ reply?: (path: string, method: string, body: any) => any, start?: string | null, confirm?: boolean }} [o] */
+/** The page on the fake DOM with a recording server, menu, popover, dialog, confirm and clipboard, on a first visit. @param {{ reply?: (path: string, method: string, body: any) => any, start?: string | null, confirm?: boolean }} [o] */
 function pageWith(o = {}) {
   /** @type {{ path: string, method: string, body: any }[]} */
   const calls = [];
@@ -47,6 +60,11 @@ function pageWith(o = {}) {
   const asks = [];
   /** @type {string[]} */
   const went = [];
+  /** @type {string[]} */
+  const copied = [];
+  /** @type {Record<string, string>} */
+  const kept = {};
+  const { popover, pops } = recordingPopover();
   const api = async (/** @type {string} */ path, /** @type {any} */ opts = {}) => {
     const method = opts.method || "GET";
     calls.push({ path, method, body: opts.body });
@@ -68,23 +86,49 @@ function pageWith(o = {}) {
     dialog: (/** @type {any} */ d) => { const rec = { ...d, closed: false, close() { if (rec.closed) return; rec.closed = true; d.onClose?.(); } }; dialogs.push(rec); return rec; },
     confirm: async (/** @type {any} */ q) => { asks.push(q); return o.confirm ?? true; },
     go: (/** @type {string} */ hash) => went.push(hash),
+    popover, drawIn: fakeDrawIn,
+    copy: async (/** @type {string} */ t) => { copied.push(t); },
+    store: { getItem: (/** @type {string} */ k) => kept[k] ?? null, setItem: (/** @type {string} */ k, /** @type {string} */ v) => { kept[k] = v; } },
   });
-  return { body, acts, io, calls, toasts, menus, dialogs, asks, went, onToast: (/** @type {string} */ msg, /** @type {string | undefined} */ kind) => toasts.push([msg, kind]) };
+  return { body, acts, io, calls, toasts, menus, dialogs, asks, went, copied, pops, onToast: (/** @type {string} */ msg, /** @type {string | undefined} */ kind) => toasts.push([msg, kind]) };
 }
 
 describe("the words (pure)", () => {
-  test("a chip, where it is on, the note beside Applies to, a toast, Remove's warning by source, the page's line, over the most, the empty list", () => {
+  // (changed with the owner's of 12-10: Library redesign — a row says where it came from and, for a place shown, where
+  // its state there comes from; where it is on is its Where button's, lib/where.js)
+  test("a row's line, a git address, what a plugin brings, the strip's changes, the agents' card, Filament's own; a toast, Remove's warning by source, the page's line, over the most", () => {
     // the agents' names are the server's (fromWords): the page holds no table of them (FB 6)
-    const came = [["linked", "claude-code", "Claude Code"], ["linked", "codex", "Codex"], ["linked", "cursor", "Cursor"], ["linked", "folder", "a folder"], ["git", "git", "git"], ["made", "made", "made in Filament"], ["shipped", "filament", "filament"]];
-    assert.deepEqual(came.map(([kind, from, fromWords]) => fromChip({ kind, from, fromWords })), ["Claude Code's", "Codex's", "Cursor's", "imported", "from git", "made here", "Filament's"]);
+    const came = [["linked", "claude-code", "Claude Code"], ["linked", "codex", "Codex"], ["linked", "folder", "a folder"], ["git", "git", "git"], ["made", "made", "made in Filament"], ["shipped", "filament", "Filament"]];
+    assert.deepEqual(came.map(([kind, from, fromWords]) => metaWords({ kind, from, fromWords, path: "D:/notes/x", url: "https://github.com/ana-ruiz/agent-skills.git" })), [["From Claude Code's folder"], ["From Codex's folder"], ["From a folder", "D:/notes/x"], ["From git", "ana-ruiz/agent-skills"], ["Made in Filament"], ["Comes with Filament"]]);
+    const at = (/** @type {any} */ on, /** @type {any[]} */ places = []) => metaWords({ kind: "made", from: "made", path: "x", on, places }, "project:shop");
+    assert.deepEqual(at({ on: true, here: false, from: "all" }, [{ place: "all", label: "all chats", kind: "all", on: true }]), ["Made in Filament", "as All chats"]);
+    assert.deepEqual(at({ on: true, here: false, from: "project:work" }, [{ place: "project:work", label: "Work", kind: "space", on: true }]), ["Made in Filament", "as Work"]);
+    assert.deepEqual(at({ on: true, here: false, from: "filament" }), ["Made in Filament", "Filament's default"]);
+    assert.deepEqual(at({ on: false, here: true, from: null }), ["Made in Filament"], "its own word here is the row's chip");
+    assert.deepEqual(at({ on: false, here: false, from: null }, [{ place: "project:lumen", label: "Lumen", kind: "project", on: true }]), ["Made in Filament", "always on in Lumen"]);
+    assert.deepEqual(at({ on: false, here: false, from: null }, [{ place: "project:a", label: "A", on: true }, { place: "project:b", label: "B", on: true }]), ["Made in Filament", "always on in 2 places"]);
+    assert.deepEqual(at({ on: false, here: false, from: null }), ["Made in Filament"], "on nowhere is no fault: a tag loads it");
     assert.equal(whereWords([{ label: "all chats", on: true }, { label: "Unity Game", on: true }, { label: "Work", on: false }]), "on for all chats, Unity Game · off for Work");
-    assert.equal(whereWords([{ label: "all chats", on: true }]), "on for all chats");
-    // On nowhere is no fault: a tag loads it all the same (Product's mock A of 11-07).
-    assert.equal(whereWords([]), "");
     assert.equal(whereWords([{ label: "Work", on: false }]), "", "off where nothing beneath turns it on says nothing more");
-    assert.equal(noteWords("all", null), "Every chat gets these, unless its project or the chat turns one off.");
-    assert.equal(noteWords("project:w", { space: true, shows: 2 }), "Chats in this Space and in the 2 projects it shows get what's on for all chats, with the changes you make here.");
-    assert.equal(noteWords("project:p", { name: "webshop" }), "Chats in webshop get what's on for all chats, with the changes you make here.");
+    assert.equal(repoWords("git@github.com:o/r.git"), "o/r");
+    assert.equal(repoWords("ssh://git@host.example/o/r"), "o/r");
+    assert.equal(repoWords("owner/skills"), "owner/skills", "the short form as it is");
+    assert.equal(bringsWords({ skills: ["a", "b"], commands: ["c"] }), "brings 2 skills and a command");
+    assert.equal(bringsWords({ skills: ["a"], commands: [] }), "brings 1 skill");
+    assert.equal(bringsWords({ skills: [], commands: ["c", "d"] }), "brings 2 commands");
+    assert.equal(changeWords([]), "Nothing is changed for it yet.");
+    assert.equal(changeWords([{ name: "pr-review", on: false }]), "1 change: $pr-review is off here.");
+    assert.equal(changeWords([{ name: "pr-review", on: true }, { name: "Code review kit", on: true, plugin: true }]), "2 changes: $pr-review is always on here, Code review kit is on here.");
+    assert.equal(changeWords([{ name: "a", on: true }, { name: "b", on: false }, { name: "c", on: true }]), "3 changes: $a, $b and 1 more are set here.");
+    const free = { added: false, clash: null };
+    assert.deepEqual(agentsCard([{ label: "Claude Code", skills: [free, free] }, { label: "Codex", skills: [free, { added: true }] }, { label: "Cursor", skills: [] }]), { n: 3, words: "Claude Code and Codex keep 3 skills on this computer, each for itself. Bring them in and every agent gets them." });
+    assert.equal(agentsCard([{ label: "Codex", skills: [free] }])?.words, "Codex keeps 1 skill on this computer, each for itself. Bring them in and every agent gets them.");
+    assert.equal(agentsCard([{ label: "Codex", skills: [{ added: true }, { added: false, clash: "x" }] }]), null, "none to add: no card");
+    const guide = { name: "filament-guide", on: { on: true, from: "filament" } };
+    const memory = { name: "filament-memory", on: { on: false, from: null } };
+    assert.equal(shippedHint([guide, memory]), "$filament-guide is always on by Filament's default; the rest work when you tag them. Open one to read it or change where it's on.");
+    assert.equal(shippedHint([memory]), "Each works when you tag it. Open one to read it or change where it's on.");
+    assert.equal(shippedHint([{ ...memory, on: { on: true, from: null } }, guide], "project:shop"), "$filament-memory and $filament-guide are always on here. Open one to read it or change where it's on.");
     assert.equal(toastWords("unity-cli", true, "Unity Game", 52), "unity-cli is always on in Unity Game: about 52 tokens in every message, starting with each chat's next message.");
     assert.equal(toastWords("unity-cli", false, "Unity Game"), "unity-cli is off for Unity Game. Tag it as $unity-cli when you need it.");
     assert.equal(updatedWords("alpha", { changed: true, before: "aaa", now: "bbb", added: [{ name: "gamma" }, { name: "delta" }] }), "alpha is up to date: aaa → bbb. New in it: gamma, delta.");
@@ -94,8 +138,6 @@ describe("the words (pure)", () => {
     assert.equal(removeWords({ kind: "git", from: "git" }), "Filament's copy goes.");
     assert.equal(fromLine({ kind: "linked", from: "codex", fromWords: "Codex", path: "x" }), "From Codex's folder — Codex loads it itself; Filament gives it to the other agents.");
     assert.equal(overWords("Unity Game", 70, 64), "Unity Game has 70 skills on: its chats get the first 64, and 6 are left out.");
-    assert.equal(emptyWords([{ label: "Claude Code", skills: [1, 2] }, { label: "Codex", skills: [1, 2, 3] }, { label: "Cursor", skills: [] }]), "No skills yet. Your agents keep 5 on this computer, each for itself — Claude Code 2 · Codex 3.");
-    assert.equal(emptyWords([]), "No skills yet. A skill is a folder with a SKILL.md: add one from this computer or a git address, or make one here.");
   });
 
   test("Skills takes Abilities' place in the Library, and a skill has an address of its own", () => {
@@ -109,33 +151,40 @@ describe("the words (pure)", () => {
   });
 });
 
+// (changed with the owner's of 12-10: Library redesign — one Add skill, Show for in place of Always on in, a Where
+// button in place of a switch, Copy always shown, three groups and a search over all of them)
 describe("the list", () => {
-  test("a row: its name opens it, where it came from and is on, its words; the switch for the place picked; Add skills… in the title row", async () => {
-    const p = pageWith();
+  test("a row: its tag opens it, Copy beside it, its words and where it came from; its Where button says where it is always on and opens every place; one Add skill in the title row", async () => {
+    const p = pageWith({ reply: (path) => (path === "/skills/unity-cli/where" ? { places: [{ place: "all", label: "all chats", kind: "all" }], at: { all: { on: true, set: true, from: null } }, chats: { on: 0, off: 0 } } : undefined) });
     renderSkills(p.body, { onToast: p.onToast, acts: p.acts }, p.io);
     await flush();
-    assert.match(textOf(p.body), /Always on in\|All chats/);
-    assert.match(textOf(p.body), /\$unity-cli\|Codex's · on for all chats\|Run Unity from the command line/);
-    assert.equal(textOf(p.acts), "New skill…|Add skills…");
-    button(p.body, "$unity-cli").dispatch("click");
+    assert.equal(textOf(p.acts), "Add skill");
+    const row = keyed(p.body, "skill:unity-cli");
+    assert.match(textOf(row), /^\$unity-cli\|Run Unity from the command line\|From Codex's folder\|Always on$/);
+    button(row, "$unity-cli").dispatch("click");
     assert.deepEqual(p.went, ["#/library/skills/unity-cli"]);
-    const sw = labelled(p.body, "unity-cli for All chats")[0];
-    assert.equal(sw.attrs["aria-checked"], "true");
-    sw.dispatch("click");
+    labelled(row, "Copy $unity-cli")[0].dispatch("click");
+    await flush();
+    assert.deepEqual(p.copied, ["$unity-cli"]);
+    keyed(row, "where:skill:unity-cli").dispatch("click");
+    await flush();
+    assert.equal(p.pops.length, 1);
+    assert.match(textOf(p.pops[0].body), /Where \$unity-cli is always on\|All chats\|On/);
+    labelled(p.pops[0].body, "$unity-cli in All chats")[0].dispatch("click");
     await flush();
     assert.deepEqual(p.calls.find((c) => c.method === "POST"), { path: "/skills/unity-cli/on", method: "POST", body: { place: "all", on: false } });
-    assert.deepEqual(p.toasts.at(-1), ["unity-cli is off for all chats. Tag it as $unity-cli when you need it.", undefined]);
-    assert.equal(labelled(p.body, "unity-cli: back to what it inherits").length, 0, "All chats inherits nothing");
+    assert.deepEqual(p.toasts.at(-1), ["$unity-cli is on only when tagged in All chats, from each chat's next message.", undefined]);
+    assert.ok(p.calls.filter((c) => c.path.startsWith("/skills?")).length >= 2, "the list read again after the write");
   });
 
-  test("a project picked: its own word on a skill can go back to what it inherits; a plugin's skills have no switch; over the most, said", async () => {
+  test("a project shown: Set for it on a skill it says itself, the strip says what changed, a plugin's skills and commands with their words, its Where button; over the most, said", async () => {
     const p = pageWith({
       reply: (path) =>
         path.startsWith("/skills?place=project")
           ? listOf({
               place: { place: "project:p1", label: "Unity Game" },
-              skills: [skill({ on: { place: "project:p1", label: "Unity Game", on: false, here: true, from: null } })],
-              plugins: [{ id: "linear@m", name: "linear", title: "Linear", skills: ["linear:triage"], commands: ["linear:standup"], on: true, places: ["Work"] }],
+              skills: [skill({ on: { place: "project:p1", label: "Unity Game", on: false, here: true, from: null }, places: [{ place: "all", label: "all chats", kind: "all", on: true }, { place: "project:p1", label: "Unity Game", kind: "project", on: false }] })],
+              plugins: [{ id: "linear@m", name: "linear", title: "Linear", skills: ["linear:triage"], commands: ["linear:standup"], about: { skills: { "linear:triage": "Triage Linear issues" }, commands: { "linear:standup": "Write the standup" } }, on: true, places: [{ place: "all", label: "all chats", kind: "all", on: true }] }],
               count: 70,
             })
           : undefined,
@@ -143,67 +192,96 @@ describe("the list", () => {
     renderSkills(p.body, { onToast: p.onToast, start: "project:p1" }, p.io);
     await flush();
     assert.match(textOf(p.body), /Unity Game has 70 skills on: its chats get the first 64, and 6 are left out\./);
-    assert.match(textOf(p.body), /Linear plugin\|on where Linear is on: Work\|Open Linear ›\|linear:triage\|\/linear:standup\|a command you can also type/);
-    assert.equal(labelled(p.body, "linear:triage for Unity Game").length, 0);
-    labelled(p.body, "unity-cli: back to what it inherits")[0].dispatch("click");
-    await flush();
-    assert.deepEqual(p.calls.filter((c) => c.method === "POST").at(-1)?.body, { place: "project:p1", on: null });
-    button(p.body, "Open Linear ›").dispatch("click");
+    assert.match(textOf(p.body), /Show for\|Unity Game\|Unity Game\| gets what's always on for All chats, plus the changes made for it\.\| \|1 change: \$unity-cli is off here\.\|Back to All chats/);
+    const row = keyed(p.body, "skill:unity-cli");
+    assert.match(textOf(row), /^\$unity-cli\|Set for Unity Game\|Run Unity from the command line\|From Codex's folder\|When tagged here$/);
+    assert.match(String(keyed(row, "where:skill:unity-cli").attrs.class), /\bhere\b/, "its own word here, marked");
+    const plugin = keyed(p.body, "plugin:linear@m");
+    assert.match(textOf(plugin), /^Linear\|plugin\|brings 1 skill and a command\|On here\|Open plugin ›\|\$linear:triage\|Triage Linear issues\|\/linear:standup\|Write the standup\|A command: type it in a message$/);
+    assert.equal(labelled(plugin, "Copy $linear:triage").length, 1);
+    assert.equal(labelled(plugin, "Copy /linear:standup").length, 0, "a command is typed, not tagged");
+    button(plugin, "Open plugin ›").dispatch("click");
     assert.deepEqual(p.went, ["#/library/plugins/linear%40m"]);
+    keyed(plugin, "where:plugin:Linear").dispatch("click");
+    await flush();
+    assert.ok(p.calls.some((c) => c.path === "/plugins/installed/linear%40m/where"), "the whole plugin's places");
   });
 
-  test("⋯: Open, Update for a git one, Remove from Filament… with its source's words", async () => {
-    const p = pageWith({ reply: (path) => (path.startsWith("/skills?") ? listOf({ skills: [skill({ kind: "git", from: "git", name: "pack" })] }) : undefined) });
+  test("⋯: Copy, Open, Update from git for a git one, Remove from Filament… with its source's words; Filament's own has no Remove", async () => {
+    const p = pageWith({ reply: (path) => (path.startsWith("/skills?") ? listOf({ skills: [skill({ kind: "git", from: "git", name: "pack", url: "https://github.com/o/pack.git" }), skill({ kind: "shipped", from: "filament", name: "filament-guide" })] }) : undefined) });
     renderSkills(p.body, { onToast: p.onToast }, p.io);
     await flush();
+    assert.match(textOf(keyed(p.body, "skill:pack")), /From git\|·\|o\/pack/);
     labelled(p.body, "More for pack")[0].dispatch("click");
-    assert.deepEqual(p.menus[0].items.map((/** @type {any} */ i) => i.label || i.type), ["Open", "Update", "separator", "Remove from Filament…"]);
-    p.menus[0].items[3].onClick();
+    assert.deepEqual(p.menus[0].items.map((/** @type {any} */ i) => i.label || i.type), ["Copy $pack", "Open", "Update from git", "separator", "Remove from Filament…"]);
+    p.menus[0].items[4].onClick();
     await flush();
     assert.deepEqual(p.asks[0], { title: "Remove pack from Filament?", description: "It goes off every chat. Filament's copy goes.", confirmLabel: "Remove", destructive: true });
     assert.ok(p.calls.some((c) => c.method === "DELETE" && c.path === "/skills/pack"));
+    button(p.body, "Show as a list").dispatch("click");
+    labelled(p.body, "More for filament-guide")[0].dispatch("click");
+    assert.deepEqual(p.menus.at(-1).items.map((/** @type {any} */ i) => i.label || i.type), ["Copy $filament-guide", "Open"]);
   });
 
   // (fails before: yes — Hunter's finds: a place whose list could not be read kept the last place's switches, which
   // then wrote to the new place from the old place's state; and Back to Skills had no place to come back to)
-  test("a place that can't be read says why, with no switches of another place's; the place picked is kept for Back to Skills", async () => {
+  test("a place that can't be read says why, with no Where buttons of another place's; the place shown is kept for Back to Skills", async () => {
     const p = pageWith({ reply: (path) => (path.startsWith("/skills?place=project") ? new Error("the project's settings can't be read") : undefined) });
     renderSkills(p.body, { onToast: p.onToast, acts: p.acts }, p.io);
     await flush();
-    assert.equal(labelled(p.body, "unity-cli for All chats").length, 1);
-    button(p.body, "A project ▾").dispatch("click");
+    assert.ok(keyed(p.body, "where:skill:unity-cli"));
+    button(p.body, "All chats").dispatch("click");
     await flush();
-    p.menus.at(-1).items[0].onClick();
+    p.menus.at(-1).items.find((/** @type {any} */ i) => i.label === "Unity Game").onClick();
     await flush();
     assert.match(textOf(p.body), /the project's settings can't be read/);
-    assert.equal(buttonsOf(p.body).filter((b) => /^unity-cli for /.test(String(b.attrs["aria-label"] || ""))).length, 0, "no switch from another place");
+    assert.equal(keyed(p.body, "where:skill:unity-cli"), null, "no Where button from another place");
     assert.equal(skillsPlace(), "project:p1");
-    button(p.body, "All chats").dispatch("click");
+    button(p.body, "Back to All chats").dispatch("click");
     await flush();
     assert.equal(skillsPlace(), "all");
   });
 
-  // (fails before: yes — Hunter's find: each letter painted the list again, field and all, so the field lost the focus)
-  test("the filter: typing filters the rows alone, the field stays the one typed in", async () => {
+  // (fails before: yes — the search went over your skills alone: Filament's own and your plugins' were never found;
+  // and, Hunter's find, each letter painted the list again, field and all, so the field lost the focus)
+  test("the search goes over every skill, yours, your plugins' by their words and Filament's own; the field stays the one typed in", async () => {
     const many = Array.from({ length: 13 }, (_, i) => skill({ name: `skill-${i}`, description: i === 3 ? "Ship a build" : "Other work" }));
-    const p = pageWith({ reply: (path) => (path.startsWith("/skills?") ? listOf({ skills: many, count: many.length }) : undefined) });
+    const plugins = [{ id: "linear@m", name: "linear", title: "Linear", skills: ["linear:triage", "linear:cycle"], commands: ["linear:standup"], about: { skills: { "linear:triage": "Sort the inbox", "linear:cycle": "Plan a cycle" }, commands: { "linear:standup": "Write the standup" } }, on: true, places: [] }];
+    const p = pageWith({ reply: (path) => (path.startsWith("/skills?") ? listOf({ skills: [...many, skill({ kind: "shipped", from: "filament", name: "filament-memory", description: "What memory keeps" })], plugins, count: many.length }) : undefined) });
     renderSkills(p.body, { onToast: p.onToast, acts: p.acts }, p.io);
     await flush();
     const field = p.body.querySelector("skl-filter");
     assert.ok(field);
+    assert.equal(field.attrs.placeholder, "Search all 17 skills");
+    const names = () => [...buttonsOf(p.body).filter((b) => b.attrs.class === "skl-name").map((b) => textOf(b)), ...partNames(p.body)];
     field.dispatch("input", { target: { value: "ship" } });
     assert.equal(p.body.querySelector("skl-filter"), field, "the same field, still in the page");
-    assert.deepEqual(buttonsOf(p.body).filter((b) => b.attrs.class === "skl-name").map((b) => textOf(b)), ["$skill-3"]);
+    assert.deepEqual(names(), ["$skill-3"]);
+    field.dispatch("input", { target: { value: "$filament-memory" } });
+    assert.deepEqual(names(), ["$filament-memory"], "Filament's own, as a row");
+    field.dispatch("input", { target: { value: "inbox" } });
+    assert.deepEqual(names(), ["$linear:triage"], "a plugin's skill by its words");
+    field.dispatch("input", { target: { value: "linear" } });
+    assert.deepEqual(names(), ["$linear:triage", "$linear:cycle", "/linear:standup"], "a plugin's name finds all it brings");
     field.dispatch("input", { target: { value: "nothing like it" } });
-    assert.match(textOf(p.body), /None of your skills holds those words\./);
+    assert.match(textOf(p.body), /No skill holds those words\./);
     assert.equal(p.body.querySelector("skl-filter"), field);
   });
 
-  test("empty: what the agents keep on this computer, and Add skills…", async () => {
-    const p = pageWith({ reply: (path) => (path.startsWith("/skills?") ? listOf({ skills: [] }) : path.startsWith("/skills-found") ? { agents: [{ agent: "codex", label: "Codex", folders: ["C:/h/.agents/skills"], skills: [{ name: "ui" }, { name: "unity-cli" }] }] } : undefined) });
+  test("none of yours: three ways to add one, the agents' card counting what they keep; How skills work after them on the first visit", async () => {
+    const p = pageWith({ reply: (path) => (path.startsWith("/skills?") ? listOf({ skills: [] }) : path.startsWith("/skills-found") ? { agents: [{ agent: "codex", label: "Codex", folders: ["C:/h/.agents/skills"], skills: [{ name: "ui", added: false, clash: null }, { name: "unity-cli", added: false, clash: null }] }] } : undefined) });
     renderSkills(p.body, { onToast: p.onToast }, p.io);
     await flush();
-    assert.match(textOf(p.body), /No skills yet\. Your agents keep 2 on this computer, each for itself — Codex 2\.\|Add skills…/);
+    const yours = keyed(p.body, "yours");
+    assert.match(textOf(yours), /^Yours\|none yet\|A skill someone sent you\|.*\|Add from a link or folder\|Your agents' skills\|Codex keeps 2 skills on this computer, each for itself\. Bring them in and every agent gets them\.\|Choose from 2…\|Write your own\|.*\|New skill…$/);
+    const sections = p.body.querySelector("skl").kids.map((/** @type {any} */ k) => k.attrs["data-key"]);
+    assert.deepEqual(sections, ["ao", "yours", "how"], "How skills work after the ways to add one");
+    assert.match(textOf(keyed(p.body, "how")), /^How skills work\|shown on your first visit; the link at the top opens it again\|Hide\|/);
+    button(yours, "New skill…").dispatch("click");
+    assert.equal(p.dialogs.at(-1).title, "New skill");
+    button(yours, "Add from a link or folder").dispatch("click");
+    await flush();
+    assert.equal(p.dialogs.at(-1).title, "Add skills");
   });
 });
 
@@ -216,7 +294,8 @@ describe("Add skills…", () => {
     const p = pageWith({ reply: (path, method) => (path.startsWith("/skills-found") ? found : path === "/skills" && method === "POST" ? { ok: true, added: [{ name: "ui" }], skipped: [] } : undefined) });
     renderSkills(p.body, { onToast: p.onToast, acts: p.acts }, p.io);
     await flush();
-    button(p.acts, "Add skills…").dispatch("click");
+    // (changed with the owner's of 12-10: Library redesign — one Add skill)
+    button(p.acts, "Add skill").dispatch("click");
     await flush();
     const d = p.dialogs[0];
     assert.deepEqual([d.title, d.description, d.wide], ["Add skills", "Into your skills: a tag loads one when you need it, and its switch turns it on for chats that should always have it.", true]);
@@ -415,11 +494,12 @@ describe("a made skill's Books, and New skill…", () => {
     assert.match(textOf(d2.body), /Added 1 of 2\|a\.pdf\|312 pages · 24 parts, one per chapter\|scan\.pdf\|Not added: no text: a scanned PDF needs OCR, which Filament does not do\|+Done/);
   });
 
+  // (changed with the owner's of 12-10: Library redesign — New skill… is a first visit's card, and Add skill's)
   test("New skill…: a name and what it is for; made on nowhere, its page opened", async () => {
-    const p = pageWith({ reply: (path, method) => (method === "POST" && path === "/skills" ? { ok: true, added: [{ name: "release-checks" }], skipped: [], place: null } : undefined) });
+    const p = pageWith({ reply: (path, method) => (method === "POST" && path === "/skills" ? { ok: true, added: [{ name: "release-checks" }], skipped: [], place: null } : path.startsWith("/skills?") ? listOf({ skills: [] }) : undefined) });
     renderSkills(p.body, { onToast: p.onToast, acts: p.acts }, p.io);
     await flush();
-    button(p.acts, "New skill…").dispatch("click");
+    button(p.body, "New skill…").dispatch("click");
     const d = p.dialogs[0];
     assert.deepEqual([d.title, d.description], ["New skill", "Made in Filament: you write it here and give it books to look things up in."]);
     const make = buttonsOf(d.body).find((b) => textOf(b) === "Make skill");

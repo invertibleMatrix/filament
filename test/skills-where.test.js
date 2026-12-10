@@ -68,10 +68,11 @@ describe("where a skill stands at every place", () => {
 
   test("where each is turned on or off, for a skill's page: the places that say so, Filament's own on for all chats; each layer read once for all", () => {
     const { reads, places } = world();
+    // (changed with the owner's of 12-10: Library redesign — each place says its kind, for a Where button's words)
     assert.deepEqual(places.everywhere(), {
-      "filament-skill": [{ place: "all", label: "all chats", on: true }],
-      pdf: [{ place: "all", label: "all chats", on: true }, { place: "project:api", label: "api", on: false }],
-      books: [{ place: "project:p1", label: "Work", on: true }],
+      "filament-skill": [{ place: "all", label: "all chats", kind: "all", on: true }],
+      pdf: [{ place: "all", label: "all chats", kind: "all", on: true }, { place: "project:api", label: "api", kind: "project", on: false }],
+      books: [{ place: "project:p1", label: "Work", kind: "space", on: true }],
     });
     assert.deepEqual(reads, { projectLayers: 1, "chainLayers:skills": 1 });
   });

@@ -279,16 +279,16 @@ export function createPluginPlaces(deps) {
      * Where each plugin is turned on or off — your defaults, each Space and each project whose own layer says so —, by
      * its id, with its hooks as they run there, and how many chats' own lists turn it on and off; each layer read once
      * for every plugin.
-     * @returns {{ on: Record<string, { place: string, label: string, on: boolean, hooks: boolean }[]>, chats: Record<string, { on: number, off: number }> }}
+     * @returns {{ on: Record<string, { place: string, label: string, kind: GridPlace["kind"], on: boolean, hooks: boolean }[]>, chats: Record<string, { on: number, off: number }> }}
      */
     everywhere() {
       const g = grid(byId);
-      /** @type {Record<string, { place: string, label: string, on: boolean, hooks: boolean }[]>} */
+      /** @type {Record<string, { place: string, label: string, kind: GridPlace["kind"], on: boolean, hooks: boolean }[]>} */
       const on = {};
       for (const [id, at] of Object.entries(g.states))
         for (const p of g.places) {
           const s = at[p.place];
-          if (s && s.set !== null) (on[id] ||= []).push({ place: p.place, label: p.label, on: s.set, hooks: s.on && s.hooks === true });
+          if (s && s.set !== null) (on[id] ||= []).push({ place: p.place, label: p.label, kind: p.kind, on: s.set, hooks: s.on && s.hooks === true });
         }
       return { on, chats: g.chats };
     },
