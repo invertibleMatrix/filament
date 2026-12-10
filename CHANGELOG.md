@@ -3,6 +3,24 @@
 Each release, in plain words: what you can do now, what works better, and what was fixed. The newest comes first.
 Every release's notes on GitHub start with its part of this page.
 
+## 0.9.92
+
+### New
+
+- **Filament in your JetBrains IDE.** A Filament plugin for IntelliJ IDEA, Rider, PyCharm, WebStorm and the other
+  JetBrains IDEs (2026.3 or newer) is on its way to JetBrains Marketplace, and this release is the Filament it works
+  with. Filament sits in the IDE's right bar, on the project you have open, and opens in full in an editor tab. Files
+  open in the IDE's editor, changes in its diff viewer and terminals in its Terminal, and Filament wears the IDE's
+  colours and fonts, light or dark. **Ask Filament** and **Fix with Filament** in the editor's right-click menu put the
+  code you're looking at in Filament's message box. Your agents can also use the IDE's own tools, such as its
+  inspections and refactors, if you let them.
+- **Nothing else to install.** Where Filament isn't on the computer yet, the plugin installs it, runs it quietly behind
+  the IDE and keeps it up to date. The IDE, the Filament app and your browser all share the same chats.
+- **Moving up to the app is seamless.** Install the Filament app later and it takes over from the plugin's Filament,
+  with every chat and setting kept. Work that is running finishes first.
+- **Let your IDE in with one press.** While the Filament app runs, the IDE asks it once to let it answer for you. The
+  app shows **Allow** with three numbers, and you press the one your IDE shows.
+
 ## 0.9.91
 
 ### New
