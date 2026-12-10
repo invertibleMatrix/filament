@@ -155,11 +155,14 @@ an edit, up to 20 errors join the result.
   --command <program> --args a,b` (the program alone, its arguments in `--args`; or `--url <address>`, `--type sse`;
   `--note <words>`) adds one; its env and headers, which may hold keys, go on stdin alone (`--json-stdin` with
   `{"env": {"NAME": "value"}}`), never as a flag. `edit` takes the same fields and keeps the rest (env and headers by
-  name, `null` taking one out; `--note ""` clears the note); `on`, `off` (for one chat too: its own switch); `test
-  <name>` connects and lists its tools; `remove <name> --yes` takes out the place's own (on one from beneath, the
-  place's own switch). Adding one, changing it (but for its note), switching one on and a test start a program: the
-  person's press while the desktop app runs. Sign-ins stay Settings › MCP servers'. `filament library plugins` lists
-  the plugins installed and where each is on; `library plugins on|off <id>` at a place (on is a press); installing
+  name, `null` taking one out; `--note ""` clears the note); `on`, `off` (for one chat too: its own switch), `inherit`
+  (that switch taken back alone); `test <name>` connects and lists its tools; `remove <name> --yes` takes out the
+  place's own (on one from beneath, all the place says of it: switch, account, loading, note); `tidy` takes out of a
+  place's list what its chats cannot read, which the list says. `where <name>` says where it stands at every place
+  (all chats, each Space, each project) and why; skills and plugins take `where` too. Adding one, changing it (but for
+  its note), switching one on or back to what it inherits, and a test start a program: the person's press while the
+  desktop app runs. Sign-ins stay the page's (Library › Plugins & Connectors). `filament library plugins` lists the
+  plugins installed and where each is on; `library plugins on|off|inherit <id>` at a place (on is a press); installing
   stays the page's.
 
 ## Skills
@@ -177,7 +180,8 @@ an edit, up to 20 errors join the result.
   (`--chat <id>`, `--project <folder>`, else every chat); `show <name>` one. `add --path <folder>`, `--git
   <repository> [--ref <branch>]` or `--make <name> --description <words>` adds one, off as the page adds it (`--on`
   turns it on where it is added); `filament library skills write <name> < SKILL.md` writes a skill made here; `on`, `off` and `inherit` (back
-  to what the place inherits) at a place; `update <name>`; `remove <name> --yes`.
+  to what the place inherits) at a place; `where <name>`, where it stands at every place and why; `update <name>`;
+  `remove <name> --yes`.
 
 ## Pictures, artifacts, the browser
 

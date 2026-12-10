@@ -4,9 +4,9 @@
 // routes their pages write with; a connector's env only on stdin; a saved flow put into a chat as a draft.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PassThrough, Readable } from "node:stream";
 import { EXIT } from "../src/cli/client.js";
@@ -114,6 +114,21 @@ describe("filament library connectors, skills, plugins and flows, against a runn
     assert.match(off.out[0], new RegExp(`^demo is off for chat ${chat}`));
     assert.match((await run(["library", "connectors", "--chat", chat])).out.join("\n"), /\ndemo +stdio +off +all chats/);
     assert.match((await run(["library", "connectors"])).out.join("\n"), /\ndemo +stdio +on +all chats/, "every other chat keeps it on");
+    // (fails before: yes — the bug hunt of 12-10: where a connector stands at every place, and a switch taken back alone,
+    // were the page's only)
+    const where = await run(["library", "connectors", "where", "demo"]);
+    assert.equal(where.code, EXIT.ok, where.text);
+    assert.match(where.out.join("\n"), /^Where demo stands:\nPLACE +ON +WHY\nall chats +on +its own server here\n/);
+    assert.match(where.out.join("\n"), /\n0 chats turn it on and 1 chat off in their own settings: filament library connectors --chat <id> shows one$/);
+    assert.equal((await run(["library", "connectors", "where", "nothing"])).code, EXIT.usage, "a name kept nowhere");
+    const held = await run(["library", "connectors", "inherit", "demo"]);
+    assert.equal(held.code, EXIT.usage);
+    assert.match(held.text, /demo is kept for every chat itself, with nothing beneath to go back to: switch it on or off/);
+    const back = await run(["library", "connectors", "inherit", "demo", "--chat", chat]);
+    assert.equal(back.code, EXIT.ok, back.text);
+    assert.equal(back.out[0], `demo follows all chats again for chat ${chat}: on, from its chats' next turn.`);
+    assert.equal((await run(["library", "connectors", "inherit", "demo", "--chat", chat])).out[0], `Chat ${chat} has no switch of its own on demo: it follows all chats, on.`);
+    assert.equal((await run(["library", "connectors", "off", "demo", "--chat", chat])).code, EXIT.ok);
     // Remove at the chat takes out the chat's own switch (the page's Clear): it follows every chat's again.
     const here = await run(["library", "connectors", "remove", "demo", "--chat", chat, "--yes"]);
     assert.equal(here.code, EXIT.ok, here.text);
@@ -122,6 +137,26 @@ describe("filament library connectors, skills, plugins and flows, against a runn
     const none = await run(["library", "connectors", "remove", "demo", "--chat", chat, "--yes"]);
     assert.equal(none.code, EXIT.usage);
     assert.match(none.text, /comes from all chats: remove it there, or switch it off here/);
+    // (fails before: yes — the bug hunt of 12-10: a list its chats cannot read was said, with no way from a shell to take
+    // out what they refuse)
+    const archive = shim.app.memory.archive;
+    assert.ok(archive);
+    archive.setChainSettings(chat, { plugins: { mcp: [{ name: "fs", enabled: "yes" }, { name: "demo", enabled: false }] } });
+    const unread = (await run(["library", "connectors", "--chat", chat])).out.join("\n");
+    assert.match(unread, /\ndemo +stdio +on +all chats/, "a list not read is left out whole, its switch with it");
+    assert.match(unread, /\nNot read:\n {2}session's list is not read: [^\n]+\n {4}filament library connectors tidy --chat \S+ takes out what its chats cannot read$/);
+    const tidy = await run(["library", "connectors", "tidy", "--chat", chat]);
+    assert.equal(tidy.code, EXIT.ok, tidy.text);
+    assert.match(tidy.out.join("\n"), new RegExp(`^Took out of the list for chat ${chat} what its chats cannot read:\\n {2}fs: `));
+    assert.match((await run(["library", "connectors", "--chat", chat])).out.join("\n"), /\ndemo +stdio +off +all chats/, "the rest of its list is read again");
+    assert.equal((await run(["library", "connectors", "tidy", "--chat", chat])).out[0], `The list for chat ${chat} is read whole: nothing to take out.`);
+    // A place's word that is a note alone is the place's too: remove clears it (it was refused as one from beneath).
+    assert.equal((await run(["library", "connectors", "remove", "demo", "--chat", chat, "--yes"])).code, EXIT.ok);
+    assert.equal((await run(["library", "connectors", "edit", "demo", "--chat", chat, "--note", "this chat's word"])).code, EXIT.ok);
+    const noted = await run(["library", "connectors", "remove", "demo", "--chat", chat, "--yes"]);
+    assert.equal(noted.code, EXIT.ok, noted.text);
+    assert.equal(noted.out[0], `Chat ${chat} has no word of its own on demo now: it follows all chats again.`);
+    assert.doesNotMatch((await run(["library", "connectors", "show", "demo", "--chat", chat])).out.join("\n"), /note:/);
     assert.equal((await run(["library", "connectors", "remove", "demo"])).code, EXIT.needsPerson, "a removal asks first");
     const gone = await run(["library", "connectors", "remove", "demo", "--yes"]);
     assert.equal(gone.code, EXIT.ok, gone.text);
@@ -148,6 +183,12 @@ describe("filament library connectors, skills, plugins and flows, against a runn
     assert.equal(off.code, EXIT.ok, off.text);
     assert.match(off.out[0], /^release-notes is off for /);
     assert.match((await run(["library", "skills", "--chat", chat])).out.join("\n"), /\nrelease-notes +off /);
+    // (fails before: yes — the bug hunt of 12-10: where a skill stands at every place was the page's only)
+    const where = await run(["library", "skills", "where", "release-notes"]);
+    assert.equal(where.code, EXIT.ok, where.text);
+    assert.match(where.out.join("\n"), /^Where release-notes stands:\nPLACE +ON +WHY\nall chats +on +turned on here\n/);
+    assert.match(where.out.join("\n"), /\n0 chats turn it on and 1 chat off in their own settings: filament library skills --chat <id> shows one$/);
+    assert.match((await run(["library", "skills", "where", "draft-notes"])).out.join("\n"), /\nall chats +off +nothing turns it on\n[^]*\nNo chat turns it on or off in its own settings\.$/);
     const back = await run(["library", "skills", "inherit", "release-notes", "--chat", chat]);
     assert.match(back.out[0], /^release-notes is on \(all chats\) for /);
     assert.equal((await run(["library", "skills", "add"])).code, EXIT.usage, "say what to add");
@@ -161,7 +202,43 @@ describe("filament library connectors, skills, plugins and flows, against a runn
   test("plugins: none installed is said", async () => {
     const list = await run(["library", "plugins"]);
     assert.equal(list.code, EXIT.ok, list.text);
-    assert.match(list.out.join("\n"), /^No plugin is installed: Settings › Plugins installs them\.$/);
+    assert.match(list.out.join("\n"), /^No plugin is installed: Library › Plugins & Connectors installs them\.$/);
+  });
+
+  // (fails before: yes — the bug hunt of 12-10: where a plugin stands at every place, and a place's switch taken back,
+  // were the page's only)
+  test("plugins: turned on for every chat and off for one, where it stands at every place, and back to what a place inherits", async () => {
+    const market = join(root, "cli-market");
+    const write = (/** @type {string} */ path, /** @type {string} */ text) => {
+      mkdirSync(dirname(join(market, path)), { recursive: true });
+      writeFileSync(join(market, path), text);
+    };
+    write(".claude-plugin/marketplace.json", JSON.stringify({ name: "cli-market", plugins: [{ name: "notes", source: "./notes" }] }));
+    write("notes/.claude-plugin/plugin.json", JSON.stringify({ name: "notes", version: "1.0.0", description: "Jots notes" }));
+    write("notes/skills/jot/SKILL.md", "---\nname: jot\ndescription: Jot a note\n---\nJot it down.");
+    /** @type {any} */
+    const added = await (await shim.api("/api/plugins/marketplaces", { method: "POST", body: JSON.stringify({ source: market }), headers: { "content-type": "application/json" } })).json();
+    /** @type {any} */
+    const installed = await (await shim.api("/api/plugins/install", { method: "POST", body: JSON.stringify({ from: added.marketplace.id, name: "notes" }), headers: { "content-type": "application/json" } })).json();
+    const id = String(installed.plugin.id);
+    try {
+      assert.match((await run(["library", "plugins"])).out.join("\n"), new RegExp(`\\n${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} +Notes +1\\.0\\.0 +nowhere$`));
+      assert.equal((await run(["library", "plugins", "on", id])).code, EXIT.ok);
+      assert.equal((await run(["library", "plugins", "off", id, "--chat", chat])).out[0], `${id} is off for this chat, from its chats' next turn.`);
+      const where = await run(["library", "plugins", "where", id]);
+      assert.equal(where.code, EXIT.ok, where.text);
+      assert.match(where.out.join("\n"), /\nPLACE +ON +HOOKS +WHY\nall chats +on +off +turned on here\n/);
+      assert.match(where.out.join("\n"), /\n0 chats turn it on and 1 chat off in their own settings: filament library plugins --chat <id> shows one$/);
+      const back = await run(["library", "plugins", "inherit", id, "--chat", chat]);
+      assert.equal(back.code, EXIT.ok, back.text);
+      assert.equal(back.out[0], `${id} is on for this chat now, as it inherits, from its chats' next turn.`);
+      assert.match((await run(["library", "plugins", "where", id])).out.join("\n"), /\nNo chat turns it on or off in its own settings\.$/);
+      assert.equal((await run(["library", "plugins", "inherit", id])).out[0], `${id} is off for all chats now, as it inherits, from its chats' next turn.`);
+      assert.equal((await run(["library", "plugins", "where", "none@here"])).code, EXIT.failed, "a plugin not installed has no where");
+      assert.match((await run(["library", "plugins", "bogus"])).text, /no library plugins command "bogus"/);
+    } finally {
+      await shim.api(`/api/plugins/installed/${encodeURIComponent(id)}`, { method: "DELETE" });
+    }
   });
 
   // (fails before: yes — the saved flows were the Agents tab's alone)

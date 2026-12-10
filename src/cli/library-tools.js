@@ -1,11 +1,11 @@
 // @ts-check
 // `filament library connectors`, `library skills`, `library plugins` and `library flows` (x81c): the MCP servers, skills
-// and plugins of every chat, a project or one chat, and the saved flows, read and changed through the routes Settings ›
-// MCP servers, Library › Skills, Settings › Plugins and the Agents tab write with, so what the person's press weighs
-// there is weighed here too (http/admin/press.js): a connector added or switched on, a test that starts one, and a
-// plugin switched on are refused from a shell while the desktop app runs. A connector's env and headers, which may hold
-// keys, come on stdin alone, never as a flag a process list shows. A saved flow goes into a chat as a draft: its Start is
-// the person's, on its card.
+// and plugins of every chat, a project or one chat, where each stands at every place (the pages' Where), and the saved
+// flows, read and changed through the routes Library › Skills, Library › Plugins & Connectors and the Agents tab write
+// with, so what the person's press weighs there is weighed here too (http/admin/press.js): a connector added or switched
+// on, a test that starts one, and a plugin switched on are refused from a shell while the desktop app runs. A
+// connector's env and headers, which may hold keys, come on stdin alone, never as a flag a process list shows. A saved
+// flow goes into a chat as a draft: its Start is the person's, on its card.
 import { isAbsolute, resolve } from "node:path";
 import { CliError, EXIT } from "./client.js";
 import { readAll } from "./ask.js";
@@ -15,9 +15,9 @@ import { projectOf } from "./set.js";
 import { clip } from "../core/text.js";
 
 const PLACE = "[--chat <id> | --project <folder | name | id>]";
-export const CONNECTORS_USAGE = `library connectors [list | show <name> | add <name> | edit <name> | on <name> | off <name> | test <name> | remove <name>] ${PLACE}`;
-export const SKILLS_USAGE = `library skills [list | show <name> | on <name> | off <name> | inherit <name> | add | write <name> | update <name> | remove <name>] ${PLACE}`;
-export const PLUGINS_USAGE = `library plugins [list | on <id> | off <id>] ${PLACE}`;
+export const CONNECTORS_USAGE = `library connectors [list | show <name> | where <name> | add <name> | edit <name> | on <name> | off <name> | inherit <name> | test <name> | remove <name> | tidy] ${PLACE}`;
+export const SKILLS_USAGE = `library skills [list | show <name> | where <name> | on <name> | off <name> | inherit <name> | add | write <name> | update <name> | remove <name>] ${PLACE}`;
+export const PLUGINS_USAGE = `library plugins [list | where <id> | on <id> | off <id> | inherit <id>] ${PLACE}`;
 export const FLOWS_USAGE = "library flows [list | show <key> | draft <key> --chat <id> <goal> | remove <key>]";
 
 /** @typedef {{ scope: string, words: string, flag: string }} Place  `flag`: the flag that names it again, for a next command */
@@ -42,6 +42,46 @@ async function placeIn(client, flags) {
 const enc = encodeURIComponent;
 /** A line cut to a length, on one line. @param {unknown} s @param {number} n */
 const oneLine = (s, n) => clip(String(s ?? ""), n);
+
+// ── Where: one entry at every place ───────────────────────────────────────────────────────────────────────────────
+
+/** The flag that names a place's scope again, for a next command. @param {unknown} scope */
+const flagOf = (scope) => {
+  const m = /^(project|chat):(.+)$/.exec(String(scope ?? ""));
+  return m ? ` --${m[1]} ${m[2]}` : "";
+};
+
+/**
+ * Where an entry stands at every place, as the pages' Where says it: a row a place (all chats, each Space, each
+ * project), whether its chats get it there and why, and how many chats turn it on or off themselves. `cols` adds the
+ * area's own columns; `why` says a row's reason where the area knows more than the place's word.
+ * @param {any} w  a where route's answer: `{ places, at, chats }` (app/plugin-places.js `Where`)
+ * @param {string} what  the entry, as the first line names it
+ * @param {{ cols?: [string, (s: any) => string][], why?: (s: any, said: string) => string, one: string }} o
+ *   `one`: the command that shows one chat's own word
+ */
+function whereLines(w, what, { cols = [], why = (_s, said) => said, one }) {
+  /** @type {Map<string, any>} */
+  const byKey = new Map((w.places || []).map((/** @type {any} */ p) => [p.place, p]));
+  /** @param {any} p */
+  const nameOf = (p) => (!p ? "?" : p.kind === "all" ? "all chats" : p.kind === "space" ? `the Space ${p.label}` : p.label);
+  /** @param {any} p */
+  const placeWords = (p) => `${nameOf(p)}${p.kind === "project" && p.space ? ` (in ${nameOf(byKey.get(p.space))})` : ""}${p.archived ? " (archived)" : ""}`;
+  /** @param {any} s */
+  const said = (s) =>
+    s.set === true ? "turned on here" : s.set === false ? "turned off here" : s.from === "filament" ? "Filament turns it on" : s.from ? `follows ${byKey.has(s.from) ? nameOf(byKey.get(s.from)) : s.from}` : "nothing turns it on";
+  const rows = (w.places || []).map((/** @type {any} */ p) => {
+    const s = w.at?.[p.place] || { on: false, set: null, from: null };
+    return [placeWords(p), s.on ? "on" : "off", ...cols.map(([, cell]) => cell(s)), why(s, said(s))];
+  });
+  const chats = w.chats || { on: 0, off: 0 };
+  const n = (/** @type {number} */ k) => `${k} chat${k === 1 ? "" : "s"}`;
+  return [
+    `Where ${what} stands:`,
+    table([["PLACE", "ON", ...cols.map(([head]) => head), "WHY"], ...rows]),
+    chats.on || chats.off ? `${n(chats.on)} turn it on and ${n(chats.off)} off in their own settings: ${one}` : "No chat turns it on or off in its own settings.",
+  ];
+}
 
 // ── Connectors (MCP servers) ──────────────────────────────────────────────────────────────────────────────────────
 
@@ -138,7 +178,7 @@ function connectorLines(s) {
     ...(s.waits ? [`  waits for: ${s.waits}`] : []),
     `  last test: ${s.test ? `${s.test.ok ? "answered" : "failed"}: ${s.test.words}` : "none yet"}`,
     ...(s.test?.tools?.length ? [`  tools: ${s.test.tools.map((/** @type {any} */ t) => t.name).join(", ")}`] : []),
-    ...(s.signIn ? [`  sign-in: ${s.signIn.state || "asked"} (Settings › MCP servers signs in)`] : []),
+    ...(s.signIn ? [`  sign-in: ${s.signIn.state || "asked"} (Library › Plugins & Connectors signs in)`] : []),
   ];
 }
 
@@ -156,13 +196,52 @@ export async function runConnectors(client, r) {
   if (sub === "list") {
     const servers = list.servers || [];
     const rows = servers.map((/** @type {any} */ s) => [s.name, s.kind || "-", s.on ? "on" : "off", fromOf(s), stateOf(s)]);
-    const unread = (list.unread || []).map((/** @type {any} */ u) => `  ${u.at}'s list is not read: ${(u.errors || []).join("; ")}`);
+    // A list its chats cannot read is left out whole: tidy, at the place that holds it, takes out what they refuse.
+    const unread = (list.unread || []).flatMap((/** @type {any} */ u) => [
+      `  ${u.at}'s list is not read: ${(u.errors || []).join("; ")}`,
+      ...(u.scope ? [`    filament library connectors tidy${flagOf(u.scope)} takes out what its chats cannot read`] : []),
+    ]);
     return {
-      lines: servers.length ? [`Connectors of ${list.label || place.words}:`, table([["NAME", "KIND", "ON", "FROM", "STATE"], ...rows]), ...(unread.length ? ["Not read:", ...unread] : [])] : [`No connector reaches ${place.words}. filament library connectors add <name> --command <program> or --url <address> adds one.`],
+      lines: [
+        ...(servers.length ? [`Connectors of ${list.label || place.words}:`, table([["NAME", "KIND", "ON", "FROM", "STATE"], ...rows])] : [`No connector reaches ${place.words}. filament library connectors add <name> --command <program> or --url <address> adds one.`]),
+        ...(unread.length ? ["Not read:", ...unread] : []),
+      ],
       json: { ...list, servers: servers.map(withoutValues) },
     };
   }
+  if (sub === "tidy") {
+    /** @type {any} */
+    const done = await client.post(`${route}/tidy`, {});
+    const dropped = done.dropped || [];
+    return {
+      lines: dropped.length ? [`Took out of the list for ${place.words} what its chats cannot read:`, ...dropped.map((/** @type {any} */ d) => `  ${d.name}: ${d.why}`)] : [`The list for ${place.words} is read whole: nothing to take out.`],
+      json: { ...done, servers: (done.servers || []).map(withoutValues) },
+    };
+  }
   const n = need(name, CONNECTORS_USAGE);
+  if (sub === "where") {
+    // A plugin's connector follows its plugin, not these lists: where the plugin stands is where it is.
+    const mine = (list.servers || []).find((/** @type {any} */ x) => x.name === n);
+    if (mine?.from === "plugin") {
+      /** @type {any} */
+      const w = await client.get(`/plugins/installed/${enc(mine.plugin)}/where`);
+      return { lines: [`${n} comes with the plugin ${mine.pluginTitle || mine.plugin} and is on where it is.`, ...whereLines(w, `the plugin ${mine.pluginTitle || mine.plugin}`, { one: `filament library plugins --chat <id> shows one` })], json: { plugin: mine.plugin, ...w } };
+    }
+    /** @type {any} */
+    const w = await client.get(`/mcp-servers/where?name=${enc(n)}`);
+    const known = Object.values(w.at || {}).some((/** @type {any} */ s) => s.on || s.set !== null || s.from) || w.chats?.on || w.chats?.off;
+    if (!known) throw new CliError(`no connector named ${n} is kept at any place: filament library connectors lists them`, EXIT.usage);
+    /** @param {any} s @param {string} said */
+    const why = (s, said) =>
+      [
+        s.own ? (s.set ? "its own server here" : "its own server here, switched off") : said,
+        ...(s.pickedHere ? ["account picked here"] : []),
+        ...(s.loadHere ? ["how its tools load set here"] : []),
+        ...(s.noteHere ? ["a note here"] : []),
+        ...(s.unread ? ["its list here is not read"] : []),
+      ].join("; ");
+    return { lines: whereLines(w, n, { why, one: `filament library connectors --chat <id> shows one` }), json: w };
+  }
   if (sub === "show") {
     const s = rowIn(list, n, place);
     return { lines: connectorLines(s), json: withoutValues(s) };
@@ -207,6 +286,17 @@ export async function runConnectors(client, r) {
     const s = (done.servers || []).find((/** @type {any} */ x) => x.name === n);
     return { lines: [`${n} is ${s?.on ? "on" : "off"} for ${place.words}, from its chats' next turn.`], json: withoutValues(s) || { ok: true } };
   }
+  // Its switch here taken back, what else the place says of it kept (an account, how its tools load, a note): the
+  // page's Reset. One the place holds itself has nothing beneath to go back to (the route's 409, said here as usage).
+  if (sub === "inherit") {
+    const had = rowIn(list, n, place);
+    if (had.own) throw new CliError(`${n} is kept for ${place.words} itself, with nothing beneath to go back to: switch it on or off (filament library connectors on|off ${n}${place.flag}), or remove it`, EXIT.usage);
+    if (!had.switchedHere) return { lines: [`${place.words[0].toUpperCase()}${place.words.slice(1)} has no switch of its own on ${n}: it follows ${fromOf(had)}, ${had.on ? "on" : "off"}.`], json: withoutValues(had) };
+    /** @type {any} */
+    const done = await client.put(`${route}/${enc(n)}`, { enabled: null });
+    const s = (done.servers || []).find((/** @type {any} */ x) => x.name === n);
+    return { lines: [`${n} follows ${s ? fromOf(s) : "the place beneath"} again for ${place.words}: ${s?.on ? "on" : "off"}, from its chats' next turn.`], json: withoutValues(s) || { ok: true } };
+  }
   if (sub === "test") {
     const s = rowIn(list, n, place);
     const server = s.from === "plugin" ? { plugin: true, name: n } : { ...(s.spec || {}), name: n };
@@ -217,11 +307,12 @@ export async function runConnectors(client, r) {
   }
   if (sub === "remove") {
     const s = rowIn(list, n, place);
-    // One that comes from beneath, which this place switched or picked an account for: that word of the place's is
-    // what goes (the page's Clear), and the connector follows the place beneath again.
-    const ownWord = !s.own && (s.switchedHere || s.pickedHere);
+    // One that comes from beneath, which this place switched or picked an account for: the place's whole word on it goes
+    // (the page's Clear: its switch, account, loading and note; inherit takes back the switch alone), and the connector
+    // follows the place beneath again.
+    const ownWord = !s.own && (s.switchedHere || s.pickedHere || s.loadHere || s.noteAt === list.at);
     if (!s.own && !ownWord) throw new CliError(`${n} comes from ${fromOf(s)}: remove it there, or switch it off here (filament library connectors off ${n}${place.flag})`, EXIT.usage);
-    if (!(await sure(r, ownWord ? `Clear ${place.words}'s own switch for ${n}?` : `Remove the connector ${n} from ${place.words}?`))) return { lines: ["Nothing removed."], json: { removed: null } };
+    if (!(await sure(r, ownWord ? `Clear what ${place.words} says of ${n} itself (its switch, account, loading and note)?` : `Remove the connector ${n} from ${place.words}?`))) return { lines: ["Nothing removed."], json: { removed: null } };
     /** @type {any} */
     const done = await client.del(`${route}/${enc(n)}`);
     if (ownWord) return { lines: [`${place.words[0].toUpperCase()}${place.words.slice(1)} has no word of its own on ${n} now: it follows ${fromOf(s)} again.`], json: { cleared: n } };
@@ -293,6 +384,11 @@ export async function runSkills(client, r) {
       json: s,
     };
   }
+  if (sub === "where") {
+    /** @type {any} */
+    const w = await client.get(`/skills/${enc(n)}/where`);
+    return { lines: whereLines(w, n, { one: "filament library skills --chat <id> shows one" }), json: w };
+  }
   if (sub === "on" || sub === "off" || sub === "inherit") {
     /** @type {any} */
     const done = await client.post(`/skills/${enc(n)}/on`, { place: place.scope, on: sub === "inherit" ? null : sub === "on" });
@@ -324,8 +420,9 @@ export async function runSkills(client, r) {
 // ── Plugins ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /**
- * `filament library plugins …`: the plugins installed, and each turned on or off at a place. Installing and
- * uninstalling stay Settings › Plugins'.
+ * `filament library plugins …`: the plugins installed, where each stands at every place, and each turned on or off at
+ * a place or back to what it inherits there. Installing and uninstalling stay the page's (Library › Plugins &
+ * Connectors).
  * @param {any} client @param {any} r  the command's run, its words after `plugins`
  * @returns {Promise<{ lines: string[], json: any }>}
  */
@@ -342,18 +439,24 @@ export async function runPlugins(client, r) {
       /** @type {any[]} */
       const at = await Promise.all(plugins.map((/** @type {any} */ p) => client.get(`/plugins/installed/${enc(p.id)}/on?place=${enc(place.scope)}`).catch(() => null)));
       const rows = plugins.map((/** @type {any} */ p, /** @type {number} */ i) => [p.id, p.title || p.name, p.version || "", at[i] ? (at[i].on ? "on" : "off") : "?"]);
-      return { lines: plugins.length ? [`Plugins at ${place.words}:`, table([["ID", "NAME", "VERSION", "HERE"], ...rows])] : ["No plugin is installed: Settings › Plugins installs them."], json: { ...all, at: plugins.map((/** @type {any} */ p, /** @type {number} */ i) => ({ id: p.id, ...(at[i] || {}) })) } };
+      return { lines: plugins.length ? [`Plugins at ${place.words}:`, table([["ID", "NAME", "VERSION", "HERE"], ...rows])] : ["No plugin is installed: Library › Plugins & Connectors installs them."], json: { ...all, at: plugins.map((/** @type {any} */ p, /** @type {number} */ i) => ({ id: p.id, ...(at[i] || {}) })) } };
     }
     const rows = plugins.map((/** @type {any} */ p) => [p.id, p.title || p.name, p.version || "", (p.on || []).filter((/** @type {any} */ x) => x.on).map((/** @type {any} */ x) => x.label).join(", ") || "nowhere"]);
-    return { lines: plugins.length ? [table([["ID", "NAME", "VERSION", "ON IN"], ...rows])] : ["No plugin is installed: Settings › Plugins installs them."], json: all };
+    return { lines: plugins.length ? [table([["ID", "NAME", "VERSION", "ON IN"], ...rows])] : ["No plugin is installed: Library › Plugins & Connectors installs them."], json: all };
   }
-  if (sub === "on" || sub === "off") {
-    const p = need(id, PLUGINS_USAGE);
+  if (sub !== "where" && sub !== "on" && sub !== "off" && sub !== "inherit") throw new CliError(`no library plugins command "${sub}" — filament help library`, EXIT.usage);
+  const p = need(id, PLUGINS_USAGE);
+  if (sub === "where") {
     /** @type {any} */
-    const done = await client.post(`/plugins/installed/${enc(p)}/on`, { place: place.scope, on: sub === "on" });
-    return { lines: [`${p} is ${done.on ? "on" : "off"} for ${done.label || place.words}, from its chats' next turn.`], json: done };
+    const w = await client.get(`/plugins/installed/${enc(p)}/where`);
+    /** @type {[string, (s: any) => string][]} */
+    const cols = [["HOOKS", (s) => (!s.on ? "-" : s.hooks ? "run" : "off")]];
+    return { lines: whereLines(w, p, { cols, one: "filament library plugins --chat <id> shows one" }), json: w };
   }
-  throw new CliError(`no library plugins command "${sub}" — filament help library`, EXIT.usage);
+  /** @type {any} */
+  const done = await client.post(`/plugins/installed/${enc(p)}/on`, { place: place.scope, on: sub === "inherit" ? null : sub === "on" });
+  const state = done.on ? "on" : "off";
+  return { lines: [`${p} is ${state} for ${done.label || place.words}${sub === "inherit" ? " now, as it inherits," : ","} from its chats' next turn.`], json: done };
 }
 
 // ── Saved flows ───────────────────────────────────────────────────────────────────────────────────────────────────
