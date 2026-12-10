@@ -4,7 +4,7 @@
 // scripts"): one row in the left bar counting both, its page key `plugins`, and Connectors' address — with every door
 // that opened it, a Space's or a project's with its place chosen — landing on that page at its connectors part.
 // (fails before: yes — `#/library/connectors` was a page of its own, and the left bar had a row for each)
-import { test, describe } from "node:test";
+import { test, describe, mock } from "node:test";
 import assert from "node:assert/strict";
 import { stubDocument, stubFocus } from "./helpers/dom-stub.js";
 import { LIBRARY_PAGES, libraryOf, parseRoute, routeFor } from "../src/ui/harness/lib/router.js";
@@ -636,6 +636,87 @@ describe("the left bar", () => {
       await flush();
       assert.equal(count(), "3", "drawn again at once, not two minutes later");
     } finally {
+      for (const [k, v] of Object.entries(had)) {
+        if (v === undefined) delete g[k];
+        else g[k] = v;
+      }
+      doc.restore();
+    }
+  });
+
+  // (fails before: yes — the owner's of 12-10: Memory and Artifacts kept their old counts until the bar's next read,
+  // minutes later, after a memory was kept or an artifact published or deleted)
+  test("Memory counts again once a burst of the feed's claims is over; Artifacts when one is published or deleted, not renamed or its data", async () => {
+    const doc = stubDocument();
+    const g = /** @type {any} */ (globalThis);
+    const had = { EventSource: g.EventSource, fetch: g.fetch, addEventListener: g.addEventListener, removeEventListener: g.removeEventListener, localStorage: g.localStorage };
+    const d = /** @type {any} */ (document);
+    d.addEventListener = () => {};
+    d.removeEventListener = () => {};
+    g.EventSource = class { constructor() { feeds.push(this); } addEventListener() {} close() {} };
+    g.addEventListener = () => {};
+    g.removeEventListener = () => {};
+    g.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+    let scopes = [{ scope: "global", claims: 3 }, { scope: "p1", claims: 2 }];
+    let artifacts = [{ name: "tracker" }];
+    /** @type {string[]} */
+    const read = [];
+    g.fetch = async (/** @type {string} */ url) => {
+      read.push(url);
+      return { ok: true, status: 200, json: async () => (url === "/api/memory/claims/scopes" ? { scopes } : url === "/api/artifacts" ? { artifacts } : { sessions: [], projects: [], runs: [] }) };
+    };
+    try {
+      const { createSidebar } = await import("../src/ui/harness/sidebar.js");
+      const host = /** @type {any} */ (document.createElement("div"));
+      const sb = createSidebar(host, { onNew() {}, onSettings() {}, onHide() {}, onSelectChat() {}, onOpen() {}, onChanged() {}, onLibrary() {} });
+      await sb.load();
+      await flush();
+      const countOf = (/** @type {string} */ label) => allOf(allOf(host, "lib-row").find((r) => allOf(r, "lib-label")[0].textContent === label), "lib-count")[0].textContent;
+      assert.deepEqual([countOf("Memory"), countOf("Artifacts")], ["5", "1"]);
+      mock.timers.enable({ apis: ["setTimeout"] });
+      /** What the feed says, heard by the page. @param {any} msg */
+      const say = async (msg) => {
+        for (const f of feeds) f.onmessage?.({ data: JSON.stringify(msg) });
+        await flush();
+      };
+      // Memory writes its claims a page at a time: a burst of them is read once, after it, as one alone is. (The bars the
+      // tests before made hear the feed too: each reads its own.)
+      const scopesRead = () => read.filter((u) => u === "/api/memory/claims/scopes").length;
+      scopes = [{ scope: "global", claims: 4 }, { scope: "p1", claims: 2 }];
+      let before = scopesRead();
+      await say({ type: "claims", prev: "1:10", last: "1:11", changes: [{}] });
+      assert.equal(countOf("Memory"), "5", "not yet: a burst may go on");
+      mock.timers.tick(750);
+      await flush();
+      assert.equal(countOf("Memory"), "6", "drawn again, not two minutes later");
+      const alone = scopesRead() - before;
+      scopes = [{ scope: "global", claims: 4 }, { scope: "p1", claims: 3 }];
+      before = scopesRead();
+      await say({ type: "claims", prev: "1:11", last: "1:12", changes: [{}] });
+      await say({ type: "claims", prev: "1:12", last: "1:13", changes: [{}] });
+      mock.timers.tick(750);
+      await flush();
+      assert.equal(countOf("Memory"), "7");
+      assert.equal(scopesRead() - before, alone, "two pages read once, as one is");
+      // An artifact published, then one deleted: Artifacts counts again; a rename or its page's data does not ask.
+      artifacts = [{ name: "tracker" }, { name: "report" }];
+      await say({ type: "artifact", name: "report", v: 1, title: "Report" });
+      mock.timers.tick(750);
+      await flush();
+      assert.equal(countOf("Artifacts"), "2");
+      const asked = read.filter((u) => u === "/api/artifacts").length;
+      await say({ type: "artifact", name: "report", change: "renamed" });
+      await say({ type: "artifact", name: "report", change: "data", collection: "rows" });
+      mock.timers.tick(750);
+      await flush();
+      assert.equal(read.filter((u) => u === "/api/artifacts").length, asked, "nothing read for a rename or its data");
+      artifacts = [{ name: "report" }];
+      await say({ type: "artifact", name: "tracker", change: "deleted" });
+      mock.timers.tick(750);
+      await flush();
+      assert.equal(countOf("Artifacts"), "1");
+    } finally {
+      mock.timers.reset();
       for (const [k, v] of Object.entries(had)) {
         if (v === undefined) delete g[k];
         else g[k] = v;

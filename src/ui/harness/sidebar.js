@@ -1054,21 +1054,41 @@ export function createSidebar(host, cb, rail = null) {
     const skills = await api("/skills?place=all").catch(() => null);
     if (mine === skillsAsked) paintCount("skills", skills ? (Array.isArray(skills.skills) ? skills.skills.length : 0) : null);
   }
+  /** The reads of the memories' count asked: an answer to one asked before the last is let go. */
+  let memoryAsked = 0;
+  /** The memories' count — the claims of every scope —, read and drawn with the others, and again when the feed says they moved. */
+  async function readMemoryCount() {
+    const mine = ++memoryAsked;
+    const scopes = await api("/memory/claims/scopes").catch(() => null);
+    if (mine === memoryAsked) paintCount("memory", scopes ? (scopes.scopes || []).reduce((/** @type {number} */ t, /** @type {any} */ s) => t + (Number(s.claims) || 0), 0) : null);
+  }
+  /** The reads of the artifacts' count asked: an answer to one asked before the last is let go. */
+  let artifactsAsked = 0;
+  /** The artifacts' count, read and drawn with the others, and again when the feed says one was kept or went. */
+  async function readArtifactsCount() {
+    const mine = ++artifactsAsked;
+    const artifacts = await api("/artifacts").catch(() => null);
+    if (mine === artifactsAsked) paintCount("artifacts", artifacts ? (Array.isArray(artifacts.artifacts) ? artifacts.artifacts.length : 0) : null);
+  }
+  /** A count the feed said moved, read once a burst of its words is over (memory writes claims a page at a time). */
+  const countSoon = (() => {
+    /** @type {Map<() => Promise<void>, ReturnType<typeof setTimeout>>} */
+    const timers = new Map();
+    return (/** @type {() => Promise<void>} */ read) => {
+      if (timers.has(read)) return;
+      timers.set(read, setTimeout(() => { timers.delete(read); void read(); }, 750));
+    };
+  })();
   /** The Library's counts: each list's length, read once the chats are in and again when stale. A list that cannot be
    * read leaves its count blank, never a guess. */
-  async function readLibrary() {
+  function readLibrary() {
     if (Date.now() - libraryAt < LIBRARY_FRESH_MS) return;
     libraryAt = Date.now();
-    const count = (/** @type {any} */ x) => (Array.isArray(x) ? x.length : 0);
     void readPluginsCount();
     void readAgentsCount();
     void readSkillsCount();
-    const [scopes, artifacts] = await Promise.all([
-      api("/memory/claims/scopes").catch(() => null),
-      api("/artifacts").catch(() => null),
-    ]);
-    paintCount("memory", scopes ? (scopes.scopes || []).reduce((/** @type {number} */ t, /** @type {any} */ s) => t + (Number(s.claims) || 0), 0) : null);
-    paintCount("artifacts", artifacts ? count(artifacts.artifacts) : null);
+    void readMemoryCount();
+    void readArtifactsCount();
   }
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") void readLibrary(); });
 
@@ -1724,6 +1744,11 @@ export function createSidebar(host, cb, rail = null) {
     // A skill added, made, updated or removed (app/skill-store.js), from this page, the command line or a crafter chat:
     // Skills counts again.
     if (msg?.type === "skills-changed") void readSkillsCount();
+    // Memory's claims kept, changed or let go (services/memory `onClaims`), or its feed begun again: Memory counts again,
+    // once a burst. An artifact published or deleted (services/artifacts.js) — not renamed, pinned or its page's own
+    // data —: Artifacts counts again.
+    if (msg?.type === "claims") countSoon(readMemoryCount);
+    if (msg?.type === "artifact" && (!msg.change || msg.change === "deleted")) countSoon(readArtifactsCount);
     if (msg?.type === "git-moved") whereHeard(msg);
     // A thread's record moved, which the runs list may never show — a check Filament ran ended (the review of 11-01):
     // Now reads that chat's threads at its next poll.
