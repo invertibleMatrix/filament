@@ -616,7 +616,8 @@ test("the page's wiring: the pane host tells the views host, the views host draw
   // into the tab": the box and its strip stood under the pane, a fifth of the window's height off a page scaled to fit)
   assert.match(css, /\.conv-frame\.view-pane > \.dock :is\(\.composer-shell, \.composer-strip\) \{ display: none; \}/, "the box and its strip give their room");
   assert.doesNotMatch(css, /view-pane[^{]*(> \.dock \{ display: none|composer-asks)/, "what waits for you stays: a question, a proposal, a site's permission");
-  assert.match(app, /toBox: \(\) => \{\n    if \(topOf\(viewOf\(chatOf\(state\.currentId\)\)\)\) views\.show\("chat"\);\n  \},/, "words going to the box bring Chat");
+  // A narrow page's pane over the chat and compact's chats go too (lib/narrow-nav.js `toBox`, test/narrow-layout.test.js).
+  assert.match(app, /toBox: \(\) => \{\n    if \(topOf\(viewOf\(chatOf\(state\.currentId\)\)\)\) views\.show\("chat"\);\n    narrowNav\?\.toBox\(\);\n  \},/, "words going to the box bring Chat");
   assert.match(css, /\.view-tabs-top \{ display: contents; \}/);
 });
 

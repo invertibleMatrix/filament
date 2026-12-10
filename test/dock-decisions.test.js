@@ -214,7 +214,8 @@ describe("the page's wiring (source contract: the page boots a DOM at import)", 
     assert.match(app, /composer\.asks\.append\(decisions\.el\);/);
     assert.match(app, /subagentStore\.onChange\(\(moved\) => \{\n(?: {2}.*\n)*? {2}paintDock\(\);\n {2}transcript\.paintOrders\(\);\n {2}transcript\.paintAgentEnds\(\);\n\}\);/);
     assert.match(app, /onPauseChange: \(\) => paintDock\(\),\n {2}onToDecision: \(\) => decisions\.focus\(\),/);
-    assert.match(app, /onShow: \(chat\) => \{ syncAddress\(chat\); paintDock\(\); \}/);
+    // A narrow page's ← follows the view too (lib/narrow-nav.js).
+    assert.match(app, /onShow: \(chat\) => \{ syncAddress\(chat\); paintDock\(\); narrowNav\?\.paint\(\); \}/);
     // A coding agent the chat's model: the dock is told it (the decision of 11-02).
     assert.match(app, /decisions\.paint\(\{ chat, rows: chat\?\.chainId \? subagentStore\.rows\(\) : \[\], coder \}\);/);
   });

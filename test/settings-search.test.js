@@ -493,7 +493,10 @@ describe("the field and the jump (HS-D69)", () => {
     const page = read("src/ui/harness/settings/page.js");
     assert.match(page, /nav\.append\(finder\.field\);/);
     assert.match(page, /nav\.append\(finder\.results\);/);
-    assert.match(page, /if \(go\.section === current && !go\.start && !moved\) return lightRow\(body, go\);/);
+    // (fails before: yes — the review of 12-11: on a narrow page's list of sections, a result in General lit a row
+    // nobody saw) A result lights its row in place only on the section shown.
+    assert.match(page, /const here = go\.section === current && !listed;\n {6}if \(here && !go\.start && !moved\) return lightRow\(body, go\);/);
+    assert.match(page, /else if \(here\) renderSettings\(host, current, cb\);\n {6}else location\.hash = routeFor\("settings", \{ section: go\.section \}\);/);
     // (fails before: yes — phase 7) A result on a page the Library took over opens it there, held until it is drawn.
     assert.match(page, /holdJump\(go\);\n {6}if \(moved\) location\.hash = routeFor\("library", \{ page: moved\.page \}\);/);
     // Held for the page, or for a part of it: Connectors, on Plugins & Connectors (the owner's of 11-09).

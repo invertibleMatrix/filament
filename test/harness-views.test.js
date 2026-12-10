@@ -118,16 +118,18 @@ describe("Views V2: the address", () => {
     // The Session inspector's old address is no screen now: the page leads it to the chat's Overview (proposal_ux R1).
     assert.deepEqual(["", "#/", "#/task/abc", "#/task/abc/plan", "#/control-room", "#/context/map"].map(onScreen), [false, false, false, false, false, false]);
     const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
-    assert.match(app, /function leaveScreen\(\) \{\s*if \(onScreen\(location\.hash\)\) location\.hash = backTo\(\);\s*\}/);
+    // Compact, the chat is the page shown next, not the chats (lib/narrow-nav.js `toChat`, test/narrow-layout.test.js).
+    assert.match(app, /function leaveScreen\(\) \{\s*if \(onScreen\(location\.hash\)\) location\.hash = backTo\(\);\s*narrowNav\?\.toChat\(\);\s*\}/);
     // every sidebar click that opens a task: a new one, a session, an open chat, a fork, a load — each inside `leaving`,
     // which asks a page that holds unsaved work first (changed with the review of 12-10)
     const wiring = app.slice(app.indexOf("const sidebar = createSidebar("), app.indexOf("onSearch:"));
-    for (const opens of ["onNew: () => { if (!viewOnlyPage()) newChatHere(); },", "onOpen: (s) => void leaving(() => {\n    openSession(s, { push: true, view: \"chat\" });\n    leaveScreen();", "onSelectChat: (id) => void leaving(() => { selectChat(id, { view: \"chat\" }); leaveScreen(); narrowNav?.toChat(); }),", "onForkSession: (s) => void leaving(async () => {", "if (state.currentId !== was) leaveScreen();", "onLoadSession: (s) => void leaving(() => { loadIntoNewTask(s); leaveScreen(); }),"])
+    for (const opens of ["onNew: () => { if (!viewOnlyPage()) newChatHere(); },", "onOpen: (s) => void leaving(() => {\n    openSession(s, { push: true, view: \"chat\" });\n    leaveScreen();", "onSelectChat: (id) => void leaving(() => { selectChat(id, { view: \"chat\" }); leaveScreen(); }),", "onForkSession: (s) => void leaving(async () => {", "if (state.currentId !== was) leaveScreen();", "onLoadSession: (s) => void leaving(() => { loadIntoNewTask(s); leaveScreen(); }),"])
       assert.ok(wiring.includes(opens), opens);
-    // Compact, each is the page shown next (lib/narrow-nav.js `toChat`, test/narrow-layout.test.js).
-    assert.ok(app.includes("function newChatHere() {\n  void leaving(() => { pushNextAddress = true; newChat(); leaveScreen(); narrowNav?.toChat(); });\n}"), "a new chat, shown");
-    // the chat selected under a screen still leaves the address alone, so a direct link to the screen holds on load
-    assert.match(app, /if \(onScreen\(location\.hash\)\) \{ pushNextAddress = false; return; \}\s*syncAddress\(chat\);/);
+    // A new chat, shown, its box taking the keys.
+    assert.ok(app.includes("function newChatHere() {\n  void leaving(() => { pushNextAddress = true; newChat(); leaveScreen(); composer.focus(); });\n}"), "a new chat, shown");
+    // the address is left alone under a screen — the chat selected under it, a view's shortcut on it —, so a direct
+    // link to the screen holds on load and its Back to chat has an address to go to (the review of 12-11)
+    assert.match(app, /function syncAddress\(chat\) \{\n(?: {2}\/\/[^\n]*\n)+ {2}if \(onScreen\(location\.hash\)\) \{\n {4}pushNextAddress = false;\n {4}return;\n {2}\}/);
   });
 });
 

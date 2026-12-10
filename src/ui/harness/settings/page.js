@@ -159,7 +159,7 @@ export function renderSettings(host, section, cb) {
       h("button", { class: "ghost sm", type: "button", onclick: cb.onClose }, "Back to chat")));
   const body = h("div", { class: "settings-body" });
   // A result in this section lights its row where it is; one elsewhere, or on a page the section opens on (a
-  // provider's), draws that section first.
+  // provider's), draws that section first. A narrow page's list of sections (`listed`) shows none: its section opens.
   const finder = settingsSearch({
     sections: [...SECTIONS, ...LIBRARY_HITS],
     descriptions: DESCRIPTIONS,
@@ -167,10 +167,11 @@ export function renderSettings(host, section, cb) {
     onSearching: (on) => nav.classList.toggle("is-searching", on),
     open: (go) => {
       const moved = libraryOf(go.section);
-      if (go.section === current && !go.start && !moved) return lightRow(body, go);
+      const here = go.section === current && !listed;
+      if (here && !go.start && !moved) return lightRow(body, go);
       holdJump(go);
       if (moved) location.hash = routeFor("library", { page: moved.page });
-      else if (go.section === current) renderSettings(host, current, cb);
+      else if (here) renderSettings(host, current, cb);
       else location.hash = routeFor("settings", { section: go.section });
     },
   });

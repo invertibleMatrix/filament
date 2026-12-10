@@ -32,7 +32,7 @@ describe("the floating pane fitted to the window", () => {
     assert.match(src("app.js"), /\nshell\.onRoom\(\(\) => rail\.relayout\(\)\);\n/);
     const shell = src("shell.js");
     // The width class before either (test/narrow-layout.test.js): the panes fit by it, and compact folds no sidebar.
-    assert.match(shell, /const applyAutoPolicy = \(\) => \{\n(?:\s*\/\/[^\n]*\n)*\s*const cls = widthClassOf\(window\.innerWidth, narrow\);\n(?:[^\n]*\n){3}\s*for \(const f of roomers\) f\(\);\n(?:[^\n]*\n){3}\s*else \{\n\s*const row = splitRow\.clientWidth;\n\s*const conv = panes\.shown && !panes\.float \? row - panes\.width : row;\n\s*const sideWouldLeave = autoCollapsed \? conv - sidebarW - 4 \+ COLLAPSED_W : conv;/, "the panes fitted first; the sidebar goes by the chat they leave");
+    assert.match(shell, /const applyAutoPolicy = \(\) => \{\n(?:\s*\/\/[^\n]*\n)*\s*const cls = widthClassOf\(window\.innerWidth, narrow\);\n(?:[^\n]*\n){3,5}?\s*for \(const f of roomers\) f\(\);\n(?:[^\n]*\n){3}\s*else \{\n\s*const row = splitRow\.clientWidth;\n\s*const conv = panes\.shown && !panes\.float \? row - panes\.width : row;\n\s*const sideWouldLeave = autoCollapsed \? conv - sidebarW - 4 \+ COLLAPSED_W : conv;/, "the panes fitted first; the sidebar goes by the chat they leave");
     assert.match(shell, /if \(autoCollapsed !== was\) for \(const f of roomers\) f\(\);/, "and fitted again to the row the sidebar's fold made");
     assert.doesNotMatch(shell, /convFrame\.clientWidth/);
     // A drag is the person choosing: the floating pane's width, or the docked panes' for as many columns as show.
@@ -51,7 +51,11 @@ describe("the floating pane fitted to the window", () => {
     const host = src("panes/pane-host.js");
     assert.match(host, /get shown\(\) \{ return look\.on; \},/);
     assert.match(host, /function openTab\(id, o = \{\}\) \{[\s\S]{0,500}?relayout\(o\.asked === false \? "back" : "ask"\);/, "a tab says how it was asked for, as the panes do");
-    assert.match(host, /function setOpen\(on, o = \{\}\) \{[\s\S]{0,300}?relayout\(on \? \(o\.asked === false \? "back" : "ask"\) : undefined\);/);
+    assert.match(host, /function setOpen\(on, o = \{\}\) \{[\s\S]{0,600}?relayout\(on \? \(o\.asked === false \? "back" : "ask"\) : undefined\);/);
+    // (fails before: yes — the review of 12-11: a narrow page's pane is a page over the chat: it showed by itself as a
+    // plan's first graph came, and closed there it closed the IDE's full view's panes, which keep what the panel keeps)
+    assert.match(host, /if \(full && why === "ask"\) narrowOn = true;\n\s*const wanted = ready && L\.shown && \(!full \|\| narrowOn\) && shown\.length > 0;/, "narrow, only an ask shows it");
+    assert.match(host, /if \(!on && measure\(\)\.full\) \{\n\s*narrowOn = false;\n\s*relayout\(\);\n\s*return;\n\s*\}/, "narrow, closed without touching the chat's panes as kept");
     // (fails before: yes — HarnessV4_Tasks E15 step 2: every tab opened was an ask, so an agent's conversation opened
     // by the page itself pushed a narrow window's chat aside)
     assert.match(app, /const showBeside = \(id\) => \{\n\s*rail\.openTab\(threadTabId\(id\), \{ asked: false \}\);\n\s*return rail\.whereIs\(threadTabId\(id\)\) === "front";\n\};/, "an agent's thread takes the panes only where the window has room");

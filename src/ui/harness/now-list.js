@@ -670,10 +670,13 @@ export function createNow(o) {
       }));
   }
 
-  /** A group's head: its mark, its name, and Done's Clear. @param {"needs" | "works" | "done"} g */
-  function groupHead(g) {
+  /**
+   * A group's head: its mark, its name, and Done's Clear where it would clear a row. @param {"needs" | "works" | "done"} g
+   * @param {boolean} [clearable]
+   */
+  function groupHead(g, clearable = true) {
     const mark = g === "works" ? mk("span", { class: "now-gspin", html: ICONS.loader }) : mk("span", { class: `now-gdot ${g}` });
-    const clear = g === "done"
+    const clear = g === "done" && clearable
       ? mk("button", { class: "now-clear", type: "button", title: "Mark them all seen", onclick: () => clearDone() }, "Clear")
       : null;
     return mk("div", { class: "now-group", "data-key": `group:${g}`, "data-flip": `group:${g}` }, mark, g === "needs" ? "Needs you" : g === "works" ? "Working" : "Done", clear);
@@ -700,8 +703,12 @@ export function createNow(o) {
     if (works.length) nodes.push(groupHead("works"), ...works.map((r) => rowEl(r, now, placing)));
     const shown = both(placing || earlier ? g.done : g.done.slice(0, DONE_SHOWN), theirDone);
     if (shown.length) {
+      // The bar's Done row of the chat open stays until it is left (`clearDone`): a Clear that would move nothing is none.
+      const opened = placing ? o.current?.() : null;
+      const lead = opened ? leadOf(opened, o.chats) : null;
+      const clearable = !lead || shown.some((r) => leadOf(r.chain, o.chats) !== lead);
       // Another machine's Done row carries its Bring back card too: its turn ended with changes waiting there.
-      nodes.push(groupHead("done"), ...shown.map((r) => rowEl(r, now, placing, !!w.bar)));
+      nodes.push(groupHead("done", clearable), ...shown.map((r) => rowEl(r, now, placing, !!w.bar)));
       const own = placing ? (earlier ? 0 : grouped.done.filter((r) => !r.thread && !placed.has(r.chain)).length) : earlier ? 0 : Math.max(0, g.done.length - DONE_SHOWN);
       const left = own + more.done.length - theirDone.length;
       if (left > 0) {

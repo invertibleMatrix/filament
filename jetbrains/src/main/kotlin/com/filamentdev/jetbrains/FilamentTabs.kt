@@ -21,7 +21,7 @@ import javax.swing.JComponent
 /** Filament's icon, the tool window's and its tabs'. */
 object FilamentIcons {
     @JvmField
-    val Filament: Icon = IconLoader.getIcon("/icons/filament.svg", FilamentIcons::class.java)
+    val Filament: Icon = IconLoader.getIcon("/icons/filament.png", FilamentIcons::class.java)
 }
 
 /** The kind of Filament's tabs, for their icon and name alone: they hold no text. */

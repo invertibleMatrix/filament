@@ -93,7 +93,8 @@ export function createShell(root, cb = {}) {
   let crumbSlot = null;
   /** The width class (lib/layout.js `widthClassOf`), as the last window size gave it. */
   let widthClass = widthClassOf(window.innerWidth, narrow);
-  /** Compact, the page shown is the chats (true) or the chat: the chats first, as a phone's app opens on its list. */
+  /** Compact, the page shown is the chats (true) or the chat: the chats first, as a phone's app opens on its list; a
+   *  window narrowed into compact, its chat (`applyAutoPolicy`). */
   let listUp = true;
   /** Who hears the page shown move — the width class, or compact's chats and chat (the header's ←, lib/narrow-nav.js). @type {(() => void)[]} */
   const pageHearers = [];
@@ -196,6 +197,8 @@ export function createShell(root, cb = {}) {
     const cls = widthClassOf(window.innerWidth, narrow);
     const moved = cls !== widthClass;
     widthClass = cls;
+    // A window narrowed into compact keeps the chat it showed: the chats come first only as the page starts.
+    if (moved && cls === "compact") listUp = false;
     if (moved) paintLayout();
     for (const f of roomers) f();
     if (moved) for (const f of pageHearers) f();

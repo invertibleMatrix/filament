@@ -184,6 +184,12 @@ export function createPaneHost(host, cb) {
   let floatW = lastPaneWidth();
   /** Floating, the window's room hid the pane on a resize (until an ask shows it). */
   let autoOff = false;
+  /**
+   * A narrow page's pane is a page over the chat (`measure().full`), not the layout's: it shows once asked for — never
+   * by itself, a plan's first graph or a thread that answered — and goes as it is closed or another chat opens, the
+   * chat's panes kept as they stand (the review of 12-11: the IDE's panel and its full view share what is kept).
+   */
+  let narrowOn = false;
   /** As last painted: on screen, floating, the width, and the room it was fitted to. */
   let look = { on: false, float: false, width: 0, row: 0, least: PANE_MIN_CONV };
 
@@ -276,6 +282,7 @@ export function createPaneHost(host, cb) {
     else T.takeChat(L);
     key = k;
     ready = true;
+    narrowOn = false;
     for (const v of views.values()) {
       letGoOf(v);
       v.el.remove();
@@ -305,14 +312,15 @@ export function createPaneHost(host, cb) {
    * The panes fitted to the window and painted: what shows of the layout in this chat and room, docked at the columns'
    * width, or floating at the width the person chose, narrowed for the chat. Floating, a resize hides the pane when even
    * its least leaves the chat short; an ask shows it whatever the room; a putting-back (the page itself opened a tab)
-   * goes by the room (HarnessV4_Tasks U4); anything else leaves it as it was.
+   * goes by the room (HarnessV4_Tasks U4); anything else leaves it as it was. Narrow, only an ask shows it (`narrowOn`).
    * @param {"resize" | "ask" | "back"} [why]
    */
   function relayout(why) {
     syncKey();
     const { row, dock, full } = measure();
     shown = ready ? T.shownOf(L, key, room) : [];
-    const wanted = ready && L.shown && shown.length > 0;
+    if (full && why === "ask") narrowOn = true;
+    const wanted = ready && L.shown && (!full || narrowOn) && shown.length > 0;
     const float = dock.cols < 1;
     let width;
     if (full) {
@@ -940,6 +948,12 @@ export function createPaneHost(host, cb) {
    */
   function setOpen(on, o = {}) {
     if (only) return;
+    // Narrow, the pane over the chat closed: the chat's panes stay as they are kept (`narrowOn`).
+    if (!on && measure().full) {
+      narrowOn = false;
+      relayout();
+      return;
+    }
     if (on) {
       syncKey();
       measure();

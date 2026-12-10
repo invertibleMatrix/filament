@@ -17,7 +17,7 @@
     <depends optional="true" config-file="filament-mcp.xml">com.intellij.mcpServer</depends>
 
     <extensions defaultExtensionNs="com.intellij">
-        <toolWindow id="Filament" anchor="right" icon="/icons/filament.svg"
+        <toolWindow id="Filament" anchor="right" icon="/icons/filament.png"
                     factoryClass="com.filamentdev.jetbrains.FilamentToolWindowFactory"/>
         <fileEditorProvider implementation="com.filamentdev.jetbrains.FilamentEditorProvider"/>
         <notificationGroup id="Filament" displayType="STICKY_BALLOON"/>
@@ -26,7 +26,7 @@
     <actions>
         <action id="Filament.OpenFullView" class="com.filamentdev.jetbrains.OpenFullViewAction"
                 text="Open Filament in Editor" description="Open the full Filament in an editor tab"
-                icon="/icons/filament.svg">
+                icon="/icons/filament.png">
             <add-to-group group-id="ToolsMenu" anchor="last"/>
         </action>
         <!-- The editor's way into Filament: a selection, a problem, put in its message box (FilamentEditorActions). -->
@@ -34,10 +34,10 @@
             <separator/>
             <action id="Filament.Ask" class="com.filamentdev.jetbrains.AskFilamentAction"
                     text="Ask Filament" description="Put the selection, its file and lines in Filament's message box"
-                    icon="/icons/filament.svg"/>
+                    icon="/icons/filament.png"/>
             <action id="Filament.Fix" class="com.filamentdev.jetbrains.FixWithFilamentAction"
                     text="Fix with Filament" description="Put this line's errors and warnings, with the line, in Filament's message box"
-                    icon="/icons/filament.svg"/>
+                    icon="/icons/filament.png"/>
             <add-to-group group-id="EditorPopupMenu" anchor="last"/>
         </group>
     </actions>

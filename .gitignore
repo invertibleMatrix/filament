@@ -24,11 +24,13 @@ secret.key
 *.sqlite
 *.db
 *.png
-# but Filament's own logo and the pages' icon, the app's tray and window icons, and its macOS app icon
+# but Filament's own logo and the pages' icon, the app's tray and window icons, its macOS app icon, and the JetBrains
+# plugin's icon
 !/assets/filament-logo.png
 !/src/ui/filament-icon.png
 !/tray/filament-*.png
 !/build/icon-mac.png
+!/jetbrains/src/main/resources/icons/filament*.png
 .env
 .env.*
 # Anchored to the worktree root: src/services/memory/ is source, not data.

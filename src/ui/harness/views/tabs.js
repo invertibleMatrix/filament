@@ -25,7 +25,7 @@ import { segStep } from "../widgets/kit.js";
  *   `onBack`: a tab on top's ×, its view's id
  * @param {typeof h} [mk]  the page's `h`; the tests' fake DOM
  * @returns {{ el: any, paint: () => void, badge: (id: string, b: Badge | null) => void, shown: (id: string, on: boolean) => void,
- *   setTops: (tops: TopTab[]) => void }}
+ *   offered: (id: string) => boolean, setTops: (tops: TopTab[]) => void }}
  */
 export function viewTabs(o, mk = h) {
   /** @type {Map<string, { view: ViewTab, tab: any, badge: any }>} */
@@ -122,5 +122,7 @@ export function viewTabs(o, mk = h) {
     shown(id, on) {
       parts.get(id)?.tab.classList.toggle("hidden", !on);
     },
+    /** Whether a view's tab shows (`shown`). @param {string} id */
+    offered: (id) => !!parts.get(id) && !parts.get(id)?.tab.classList.contains("hidden"),
   };
 }

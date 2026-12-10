@@ -1,7 +1,8 @@
 # Every Filament app icon from one square source with a clear background (the owner's icon.png of 11-09, kept out of
 # git): large sizes keep the source's composition; sizes of 64 px and under are the glyph cropped to its own box with a
-# margin, so a thin mark stays legible; the macOS menu-bar template is black with the glyph's own alpha; Windows's tray
-# its own .ico, the ∫ stroke alone, bolder and brighter, at each size a scale of the screen asks for. Needs Pillow.
+# margin, so a thin mark stays legible; the macOS menu-bar template is black with the glyph's own alpha, and the
+# JetBrains plugin's icon that glyph in the IDE's colours; Windows's tray its own .ico, the ∫ stroke alone, bolder and
+# brighter, at each size a scale of the screen asks for. Needs Pillow.
 # desktop/lib/icons.js says which system takes which. Run from the repository's root:
 #   python -I scripts/make-icons.py icon.png [--out DIR]
 # --out writes the same tree under DIR instead of in place (to compare without touching the repo's files).
@@ -113,7 +114,14 @@ save("tray/filament-tray.ico", tico[0], format="ICO", sizes=[i.size for i in tic
 # macOS menu-bar template: black, the glyph's own alpha, cropped and fitted to the bar's height (16, and 32 for @2x).
 glyph = fitted(src, 0.0)
 ga = glyph.getchannel("A")
+marks = {}
 for rel, h in [("tray/filament-trayTemplate.png", 16), ("tray/filament-trayTemplate@2x.png", 32)]:
-    g = bolder(Image.merge("RGBA", (Image.new("L", ga.size, 0),) * 3 + (ga,)), h).getchannel("A")
+    g = marks[h] = bolder(Image.merge("RGBA", (Image.new("L", ga.size, 0),) * 3 + (ga,)), h).getchannel("A")
     t = Image.merge("RGBA", (Image.new("L", (h, h), 0),) * 3 + (g,))
     save(rel, t)
+
+# The JetBrains plugin's icon (its tool window, its tab, its actions): the menu-bar template's glyph in the IDE's own
+# icon colours, gray on a light theme and near-white on a dark one, at 16 and 32 for @2x; the IDE picks it by its name.
+for dark, colour in [("", (0x6C, 0x70, 0x7E)), ("_dark", (0xCE, 0xD0, 0xD6))]:
+    for h, at in [(16, ""), (32, "@2x")]:
+        save(f"jetbrains/src/main/resources/icons/filament{at}{dark}.png", Image.merge("RGBA", tuple(Image.new("L", (h, h), c) for c in colour) + (marks[h],)))

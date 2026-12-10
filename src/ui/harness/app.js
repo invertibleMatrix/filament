@@ -264,12 +264,14 @@ const CHAT_ONLY = !POPPED && chatOnlyOf();
 const fullPage = CHAT_ONLY ? fullPageOf() : null;
 if (CHAT_ONLY) hintTheme(themeHintOf());
 // Inside an IDE, its colours and fonts, followed as its theme changes (lib/host-look.js); and the words its editor
-// sends — Ask Filament on a selection, Fix with Filament on a problem — below what the box holds, nothing sent.
+// sends — Ask Filament on a selection, Fix with Filament on a problem — below what the box holds, nothing sent, in
+// sight: a screen over the chat goes once it lets go (`leaveScreen`), and the box brings the rest (`toBox`). A screen
+// kept for its unsaved work keeps the words in the box under it.
 if (HOST.host) {
   watchHostLook(HOST.look);
   window.addEventListener("filamenthost", (e) => {
     const words = composedIn(/** @type {any} */ (e)?.detail);
-    if (words) composer.add(words);
+    if (words) void leaving(leaveScreen).then(() => composer.add(words));
   });
 }
 /**
@@ -3351,9 +3353,11 @@ function draftChanged() {
 
 const composer = createComposer(shell.dock, {
   getChat: () => chatOf(state.currentId),
-  // A pane on top keeps no box under it (the owner's word of 10-24): words or the keys going to the box bring Chat.
+  // A pane on top keeps no box under it (the owner's word of 10-24): words or the keys going to the box bring Chat; on a
+  // narrow page, what lies over the chat goes too (lib/narrow-nav.js `toBox`).
   toBox: () => {
     if (topOf(viewOf(chatOf(state.currentId)))) views.show("chat");
+    narrowNav?.toBox();
   },
   // A queued message goes with what it answers and nothing more — a card's question, a waiting call's switch its row
   // held (`queuedAnswer`) — and the row it was sent by (`queuedVia`); why the send refused it is kept on its own `why`.
@@ -4648,8 +4652,11 @@ const commandCenter = createCommandCenter({
     { id: "welcome", label: "Welcome tour", icon: "sparkles", tone: "var(--color-sys-blue)", when: () => !viewOnlyPage(), run: () => openTour() },
     // The first-run tips once more (Product's review of 11-09): each shows again as its moment comes.
     { id: "tips", label: "Show tips again", icon: "sparkles", tone: "var(--color-sys-blue)", when: () => !viewOnlyPage() && !POPPED, run: () => void coach.reset().then(() => toast("Tips show again, each as its moment comes"), (e) => toast(e?.message || String(e), "err")) },
-  ].filter((a) => !CHAT_ONLY || !CHAT_ONLY_OFF.has(a.id)),
-  // A chat opened from here shows: a full-frame screen goes for it, as for the left bar's (`onOpen`).
+  ].filter((a) => !CHAT_ONLY || !CHAT_ONLY_OFF.has(a.id))
+    // Run from compact's chats page, one that shows a part of the chat brings the chat (lib/narrow-nav.js `asked`).
+    .map((a) => ({ ...a, run: () => { a.run(); narrowNav?.asked(a.id); } })),
+  // A chat opened from here shows: a full-frame screen goes for it, as for the left bar's (`onOpen`); compact, the chat is
+  // the page shown next.
   onOpenTask: (id) => void leaving(() => { openSession({ id, title: "", cwd: "" }, { push: true }); leaveScreen(); }),
   getFolder: () => chatOf(state.currentId)?.cwd || folderIn.value.trim(),
   getChat: () => chatOf(state.currentId),
@@ -4700,9 +4707,13 @@ function onShortcutKey(e, asked = "") {
     forward: () => history.forward(),
     // Open Workspace: pick a folder natively and start a chat in it — the same door the composer's recovery uses.
     "open-workspace": () => openFolder(),
-    // Close Current Context: the pane holding the focus (proposal_ux §3.5); else back to a fresh task, the chat staying
-    // in the sidebar.
+    // Close Current Context: a full-frame screen, back to the chat under it; the pane holding the focus (proposal_ux
+    // §3.5); else back to a fresh task, the chat staying in the sidebar.
     "close-context": () => {
+      if (onScreen(location.hash)) {
+        location.hash = backTo();
+        return;
+      }
       if (rail.closeFocused()) return;
       if (viewOnlyPage() || CHAT_ONLY) return;
       pushNextAddress = true;
@@ -4727,6 +4738,8 @@ function onShortcutKey(e, asked = "") {
   // closes, so a shortcut that opens a dialog opens none over it. A sheet is no dialog: one opens over it, as ever.
   if (OPENS_DIALOG.has(id) && document.querySelector('.zc-dialog[aria-modal="true"]')) return;
   run();
+  // Pressed on compact's chats page, a key that shows a part of the chat brings the chat (lib/narrow-nav.js `asked`).
+  narrowNav?.asked(id);
 }
 
 /**
@@ -4977,10 +4990,11 @@ function openFolder() {
 
 /**
  * A new chat, shown: the left bar's New chat, Ctrl+N and Ctrl+K's — a full-frame screen goes for it, once a page that
- * holds unsaved work lets go (`leaving`; the review of 12-10: Ctrl+N made a chat unseen under the screen).
+ * holds unsaved work lets go (`leaving`; the review of 12-10: Ctrl+N made a chat unseen under the screen) —, its message
+ * box taking the keys, so what is typed next is its first message.
  */
 function newChatHere() {
-  void leaving(() => { pushNextAddress = true; newChat(); leaveScreen(); narrowNav?.toChat(); });
+  void leaving(() => { pushNextAddress = true; newChat(); leaveScreen(); composer.focus(); });
 }
 
 /** Alt+N (proposal_ux §4.1): the newest thing that needs you, opened — the chat, or its thread. */
@@ -5025,9 +5039,8 @@ const sidebar = createSidebar(shell.sidebarHost, {
   onOpen: (s) => void leaving(() => {
     openSession(s, { push: true, view: "chat" });
     leaveScreen();
-    narrowNav?.toChat();
   }),
-  onSelectChat: (id) => void leaving(() => { selectChat(id, { view: "chat" }); leaveScreen(); narrowNav?.toChat(); }),
+  onSelectChat: (id) => void leaving(() => { selectChat(id, { view: "chat" }); leaveScreen(); }),
   // The list was read and drawn (`load`): what of the page reads the list follows — the bar itself is not drawn again.
   onChanged: () => {
     paintImportedFrom(chatOf(state.currentId));
@@ -5068,7 +5081,6 @@ const sidebar = createSidebar(shell.sidebarHost, {
     openSession(s, { push: true, view: "chat" });
     rail.openTab(threadTabId(id));
     leaveScreen();
-    narrowNav?.toChat();
   }),
   onOpenFolder: () => openFolder(),
   viewOnly: () => viewOnlyPage(),
@@ -7329,7 +7341,7 @@ async function makeSession(chat, model, permissions, effort, title) {
   // The session was born mid-send (D7): its view layer arms now — the document, and the subscription that paints the
   // composer's faces — so the pills and the caret appear without waiting for a reload.
   armSessionView(chat);
-  if (chat.id === state.currentId && !onScreen(location.hash)) syncAddress(chat);
+  if (chat.id === state.currentId) syncAddress(chat);
   return chat.chainId;
 }
 
@@ -7526,9 +7538,9 @@ function selectChat(id, opts = {}) {
   // being opened, once its transcript has landed (openSession).
   if (!opening.has(chat)) claimWriting();
   paintWriting();
-  // A settings or control-room link is an overlay over the conversation, not a replacement for it. Selecting the
-  // chat underneath must not rewrite the address, or a direct link to either is lost on load.
-  if (onScreen(location.hash)) { pushNextAddress = false; return; }
+  // A narrow page's ← goes by the chat shown now: its view, its panes (lib/narrow-nav.js).
+  narrowNav?.paint();
+  // The address follows, where no screen lies over the chat (`syncAddress`).
   syncAddress(chat);
 }
 
@@ -9884,6 +9896,13 @@ onBus((msg) => {
  * @param {any} chat */
 let pushNextAddress = false;
 function syncAddress(chat) {
+  // A full-frame screen (Settings, a control room) is an overlay over the conversation, and owns the address while it
+  // is on: the chat's is written as the screen goes (`backTo`). Rewritten under it, a direct link to the screen is lost
+  // on load, and its Back to chat finds no new address to go to (the review of 12-11: a view's shortcut on Settings).
+  if (onScreen(location.hash)) {
+    pushNextAddress = false;
+    return;
+  }
   const hash = chat?.chainId ? routeFor("task", { id: chat.chainId, view: chat.viewTab }) : routeFor("home");
   // A popped pane that follows the main window goes with it (BS4).
   sayChat(false, chat);
@@ -9928,11 +9947,13 @@ function backTo() {
   return chat?.chainId ? routeFor("task", { id: chat.chainId, view: chat.viewTab }) : routeFor("home");
 }
 
-/** A task opened from the sidebar while a full-frame screen is on: the screen lies over the conversation, so the
- *  task would open unseen. The address goes to the task, and the screen with it. What opens it is done inside
+/** A task the person opened — from the sidebar, Ctrl+K, a page's link — while a full-frame screen is on: the screen
+ *  lies over the conversation, so the task would open unseen. The address goes to the task, and the screen with it;
+ *  compact, the chat is the page shown, not the chats (lib/narrow-nav.js `toChat`). What opens it is done inside
  *  `leaving`, which asks a page that holds unsaved work first: here it is too late to keep the chat underneath. */
 function leaveScreen() {
   if (onScreen(location.hash)) location.hash = backTo();
+  narrowNav?.toChat();
 }
 
 /** Whether the open artifact's full view was opened from the Artifacts page, which its Back goes to. */
@@ -10113,6 +10134,8 @@ function applyRoute(route) {
       if (!(route.view === "chat" && topOf(viewOf(open)))) views.show(route.view);
       return;
     }
+    // Another chat than the one shown — a link to it, Back to it —: compact shows it, not the chats.
+    narrowNav?.toChat();
     if (open) {
       open.viewTab = route.view;
       selectChat(open.id);
@@ -10140,7 +10163,9 @@ function applyRoute(route) {
         "err",
       );
     }
-    leaveScreen();
+    // The new chat is the page shown next (`leaveScreen`), save as the page starts: the panel an IDE opens at its
+    // folder's address starts on its chats (lib/narrow-nav.js).
+    if (booted) leaveScreen();
     return;
   }
   // A new chat whose folder is picked here (`#/new-folder`) — another machine's Start menu shows this page so, for a new
@@ -10148,7 +10173,7 @@ function applyRoute(route) {
   // nothing is asked of the disk until a folder is browsed or opened. The address is taken over by home's.
   if (route.kind === "home" && route.openFolder) {
     newChat();
-    leaveScreen();
+    if (booted) leaveScreen();
     transcript.openFolder();
     return;
   }
@@ -10408,8 +10433,10 @@ async function boot() {
   if (!opensOwnChat && !chatOf(state.currentId)) newChat(kept?.cwd ? { cwd: kept.cwd } : {});
   /** Whether the tour opened by itself, asked: the tips wait for it. @type {Promise<unknown>} */
   let tourAsked = Promise.resolve();
-  booted = true;
   applyRoute(initial);
+  booted = true;
+  // Compact, a page opened at a chat's address — reloaded on it, or sent to it — shows that chat, not the chats.
+  if (initial.kind === "task") narrowNav?.toChat();
   // The welcome tour opens by itself while nothing can answer — no coding agent connected, no model listed (the owner's
   // of 11-08) — and once on a data folder with no chat yet, archived ones counted, where the chats were read (the
   // owner's FTUE of 11-05): `tourOpensItself`. A pane's own window and a view-only device's page never open it — nor a

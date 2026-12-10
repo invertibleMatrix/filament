@@ -503,6 +503,8 @@ export function createViews(o) {
     drawAgents,
     /** Whether this view is the one the open chat shows. @param {string} id */
     shows: (id) => viewOf(chat) === id,
+    /** Whether the header shows this view's tab: Plan once the chat has one, Overview while it is open. @param {string} id */
+    offers: (id) => tabs.offered(id),
     /**
      * The Sub Agents view's doors: an agent's thread (`followUp`: its box takes the keys), a new thread (`tag`: on that
      * card), and a paint now, for what the view reads having landed.

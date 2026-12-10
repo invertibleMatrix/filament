@@ -2766,6 +2766,12 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
 .app-shell.w-compact .settings-back { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; flex: none; }
 .app-shell.w-compact .settings-back svg { width: 16px; height: 16px; }
 .app-shell.w-compact .settings-body { padding: 8px 14px 20px; }
+/* Compact, a section's rows fit the page's width: a row's control (a path to copy) may narrow and wrap, a feature's
+   facts stand one under another, the shortcuts' search row wraps — none scrolls the page sideways. */
+.app-shell.w-compact .settings-row > .shrink-0 { flex-shrink: 1; min-width: 0; max-width: 100%; }
+.app-shell.w-compact .feature-cells { grid-template-columns: 1fr; flex-basis: 100%; }
+.app-shell.w-compact .set-search-row { flex-wrap: wrap; }
+.app-shell.w-compact .set-search-row .zc-input { flex: 1 1 100%; width: auto; }
 .settings-body { flex: 1; overflow-y: auto; max-width: 768px; padding: 8px 24px 24px; }
 .settings-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; padding: 12px 0; border-bottom: 1px solid color-mix(in srgb, var(--color-border) 50%, transparent); flex-wrap: wrap; }
 /* The words keep a readable column; a wide control (the roots list) drops under them instead of squeezing them. */

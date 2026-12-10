@@ -82,8 +82,9 @@ const NO_TUNING = Object.freeze({ effort: null, speed: "standard", thinking: "of
  *   the Agents tab's, never the model picker's (the owner's plan of 11-05: three places at most). `onCompactionCard`: a
  *   draft that is `/compaction`, with or without a message after it, brings up the compaction card holding that
  *   message (the owner's words of 10-18) — false puts the draft back. `toBox`: the box is about to take words or the
- *   keys — focused, added to, a message taken back into it, turned to an answer — so the app brings it on screen
- *   where a view hides it (a pane on top, the owner's word of 10-24). `onRunMoved`: the shown chat's running turn
+ *   keys — focused, filled, added to, a message taken back into it, turned to an answer — so the app brings it on
+ *   screen where something hides it (a pane on top, the owner's word of 10-24; a narrow page's pane or chats list).
+ *   `onRunMoved`: the shown chat's running turn
  *   started, ended or became known: what reads the turn's model and its agent follows it (the owner's of 12-05).
  */
 export function createComposer(host, cb) {
@@ -1557,7 +1558,7 @@ export function createComposer(host, cb) {
       return true;
     },
     /** @param {string} text */
-    fill(text) { ta.value = text; slash.close(); refresh(); ta.focus(); },
+    fill(text) { cb.toBox?.(); ta.value = text; slash.close(); refresh(); ta.focus(); },
     /**
      * Files the page hands the box (a board task's, sent to a chat: the owner's of 11-02), each taken as a dropped one
      * is — read, a picture drawn smaller where it must be, refused in words past what the box takes. Nothing is sent.

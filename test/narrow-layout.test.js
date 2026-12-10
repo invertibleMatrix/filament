@@ -8,7 +8,7 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { widthClassOf, COMPACT_MAX, MEDIUM_MAX } from "../src/ui/harness/lib/layout.js";
-import { createNarrowNav } from "../src/ui/harness/lib/narrow-nav.js";
+import { createNarrowNav, showsChat } from "../src/ui/harness/lib/narrow-nav.js";
 
 const src = (/** @type {string} */ p) => readFileSync(new URL(`../src/ui/${p}`, import.meta.url), "utf8");
 
@@ -22,7 +22,10 @@ test("the width class: narrow only where a host asks for it", () => {
   assert.match(src("harness/shell.js"), /const narrow = cb\.narrow === true && !chatOnly;/);
 });
 
-/** A page's parts as the navigation reads them, and what it did to them. @param {Partial<{ cls: string, listUp: boolean, pane: boolean, view: string, chainId: string }>} at */
+/**
+ * A page's parts as the navigation reads them, and what it did to them; `tabs`, the views whose tab the wide header
+ * shows, every one where none is named. @param {Partial<{ cls: string, listUp: boolean, pane: boolean, view: string, chainId: string, tabs: string[], planPane: boolean }>} at
+ */
 function page(at) {
   const s = { cls: "compact", listUp: false, pane: false, view: "chat", chainId: "c1", ...at };
   /** @type {Set<string>} */
@@ -31,8 +34,8 @@ function page(at) {
   const menus = [];
   const nav = createNarrowNav({
     shell: { root: /** @type {any} */ ({ classList: { toggle: (/** @type {string} */ c, /** @type {boolean} */ on) => (on ? classes.add(c) : classes.delete(c)) } }), widthClass: () => s.cls, listUp: () => s.listUp, showList: (on) => { s.listUp = on; } },
-    rail: { get shown() { return s.pane; }, setOpen: (on) => { s.pane = on; }, openTab: (id) => { s.pane = true; s.view = `pane:${id}`; }, panes: () => [{ id: "changes", label: "Changes", icon: "diff" }, { id: "terminal", label: "Terminal", icon: "terminal" }] },
-    views: { shows: (id) => s.view === id, show: (id) => { s.view = id; } },
+    rail: { get shown() { return s.pane; }, setOpen: (on) => { s.pane = on; }, openTab: (id) => { s.pane = true; s.view = `pane:${id}`; }, panes: () => [...(at.planPane ? [{ id: "plan", label: "Plan", icon: "listTodo" }] : []), { id: "changes", label: "Changes", icon: "diff" }, { id: "terminal", label: "Terminal", icon: "terminal" }] },
+    views: { shows: (id) => s.view === id, show: (id) => { s.view = id; }, ...(at.tabs ? { offers: (/** @type {string} */ id) => !!at.tabs?.includes(id) } : {}) },
     chat: () => (s.chainId ? { chainId: s.chainId } : null),
     menu: /** @type {any} */ ((/** @type {any[]} */ items, /** @type {any} */ opts) => menus.push({ items, opts })),
   });
@@ -95,6 +98,55 @@ describe("the narrow page's ⋮", () => {
     const { menus, nav } = page({ chainId: "" });
     nav.menu(/** @type {any} */ ({}));
     assert.deepEqual(menus[0].items.map((/** @type {any} */ i) => i.label ?? i.type), ["Panes", "Changes", "Terminal"]);
+  });
+
+  // (fails before: yes — the walk of 12-11: the ⋮ listed the Plan and Agents views of a chat whose header shows neither
+  // tab, and the Plan twice where the right bar offers its pane)
+  test("the views whose tab the wide header shows, Overview always; the Plan once", () => {
+    const { menus, nav } = page({ tabs: ["chat", "side"] });
+    nav.menu(/** @type {any} */ ({}));
+    assert.deepEqual(menus[0].items.map((/** @type {any} */ i) => i.label ?? i.type).slice(0, 4), ["Views", "Chat", "Agents", "Overview"]);
+    const labels = (/** @type {string[]} */ tabs) => {
+      const { menus: m, nav: n } = page({ tabs, planPane: true });
+      n.menu(/** @type {any} */ ({}));
+      return m[0].items.map((/** @type {any} */ i) => i.label ?? i.type);
+    };
+    assert.deepEqual(labels(["chat", "plan", "side"]), ["Views", "Chat", "Plan", "Agents", "Overview", "separator", "Panes", "Changes", "Terminal"], "its view");
+    assert.deepEqual(labels(["chat", "side"]), ["Views", "Chat", "Agents", "Overview", "separator", "Panes", "Plan", "Changes", "Terminal"], "else its pane");
+  });
+});
+
+describe("compact's chats page and what is asked from it", () => {
+  // (fails before: yes — the walk of 12-11: from the chats, Ctrl+K's Terminal or a view's shortcut opened it unseen)
+  test("a shortcut or a Ctrl+K action that shows a part of the chat brings the chat; any other leaves the chats", () => {
+    assert.ok(["view-plan", "terminal", "pane-changes", "reopen-files", "find", "model"].every(showsChat));
+    assert.ok(!["settings", "library", "new-chat", "toggle-sidebar"].some(showsChat));
+    const { s, nav } = page({ listUp: true });
+    nav.asked("settings");
+    assert.equal(s.listUp, true);
+    nav.asked("terminal");
+    assert.equal(s.listUp, false);
+  });
+
+  // (fails before: yes — the review of 12-11: Ask Filament from the IDE's editor wrote its words into a box under the
+  // chats, or under a pane over the chat)
+  test("words going to the message box bring it: the pane over the chat goes, and compact's chats", () => {
+    const compact = page({ listUp: true, pane: true });
+    compact.nav.toBox();
+    assert.deepEqual([compact.s.listUp, compact.s.pane], [false, false]);
+    const medium = page({ cls: "medium", pane: true });
+    medium.nav.toBox();
+    assert.equal(medium.s.pane, false);
+    const wide = page({ cls: "expanded", pane: true });
+    wide.nav.toBox();
+    assert.equal(wide.s.pane, true, "a wide page's panes stand beside the chat");
+  });
+
+  // (fails before: yes — the review of 12-11: a window narrowed into compact swapped the chat for the chats)
+  test("a window narrowed into compact keeps its chat; the page starts on the chats", () => {
+    const shell = src("harness/shell.js");
+    assert.match(shell, /let listUp = true;/);
+    assert.match(shell, /if \(moved && cls === "compact"\) listUp = false;/);
   });
 });
 

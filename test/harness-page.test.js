@@ -880,7 +880,8 @@ test("the hash router: a new chat whose folder is picked with Open folder has an
   assert.deepEqual(parseRoute("#/new-folder/x"), { kind: "home" }, "nothing after it: no folder rides on it");
   assert.deepEqual(parseRoute(routeFor("home", { folder: "/a" })), { kind: "home", folder: "/a" }, "a folder named is its own address");
   const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
-  assert.ok(app.includes('  if (route.kind === "home" && route.openFolder) {\n    newChat();\n    leaveScreen();\n    transcript.openFolder();\n    return;\n  }'), "its Start, Open folder over it");
+  // Shown (`leaveScreen`), save as the page starts: an IDE's panel opened at an address starts on its chats.
+  assert.ok(app.includes('  if (route.kind === "home" && route.openFolder) {\n    newChat();\n    if (booted) leaveScreen();\n    transcript.openFolder();\n    return;\n  }'), "its Start, Open folder over it");
   assert.ok(app.includes('        openFolderOn: (/** @type {{ id: string, name: string }} */ m) => sidebar.openOnMachine(m, routeFor("home", { openFolder: true })),'), "another machine's, shown in place beside the list");
   const timeline = readFileSync(new URL("../src/ui/harness/conversation/timeline.js", import.meta.url), "utf8");
   assert.ok(timeline.includes("    openFolder() {\n      empty.openFolder();\n    },"));
@@ -897,7 +898,9 @@ test("a new chat at an address asked while the page starts waits for its project
   const read = boot.indexOf("await Promise.all([sessionsReady, stateReady]);");
   const on = boot.indexOf("booted = true;");
   const parsed = boot.indexOf("const initial = parseRoute(location.hash);");
-  assert.ok(read > 0 && read < on && on < boot.indexOf("applyRoute(initial);") && read < parsed, "set once the projects are read, as the start reads the address");
+  // Set once the first address is applied (the review of 12-11): a route the start applies tells itself from one the
+  // person asks for later — an IDE's panel opened at `#/new/<folder>` starts on its chats.
+  assert.ok(read > 0 && read < on && boot.indexOf("applyRoute(initial);") < on && read < parsed, "set once the projects are read, as the start reads the address");
 });
 
 // (fails before: yes — the review of pk-list: `#/new/<folder>` opened a chat in whatever folder it named, a link in a
