@@ -49,7 +49,7 @@ description: Load it when the person asks to connect a tool to Filament, route a
   where the model has one.
 - `@agent`, `@plan`, `@ask`, or the agent's own mode id: a coding agent's mode.
 - `#<session id>`: continue that coding agent's session.
-- Examples: `claude-code/opus-xhigh@plan`, `cursor/composer-2.5@plan`, `codex/<model>-high`, `grok-build/grok-4.6`.
+- Examples: `claude-code/opus-xhigh@plan`, `grok-build/composer-2.5@plan`, `codex/<model>-high`, `grok-build/grok-4.7`.
   Where an upstream cannot honour a part, Filament keeps the nearest and says so in the request's changes.
 
 ## Routes and upstreams

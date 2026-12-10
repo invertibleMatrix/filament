@@ -23,19 +23,19 @@ const cfgOf = (/** @type {boolean | undefined} */ on) => ({ ...(on === undefined
 
 // (fails before: yes — the SDK stood in the catalogue, the templates and the pickers with no switch)
 test("off by default: the catalogue, the templates, the upstream and its models; on, all of them", async () => {
-  assert.equal(agentTitle(KNOWN_AGENTS.find((a) => a.id === "cursor")), "Cursor", "the CLI is Cursor");
+  assert.equal(agentTitle(KNOWN_AGENTS.find((a) => a.id === "grok-build")), "Grok Build / Cursor", "Cursor runs as Grok Build / Cursor");
   for (const [on, says] of /** @type {const} */ ([[undefined, false], [false, false], [true, true]])) {
     const cfg = cfgOf(on);
     assert.equal(cursorSdkOn(cfg), says);
     assert.equal(cursorSdkHeld(cfg, cfg.upstreams[0]), !says);
     assert.equal(cursorSdkHeld(cfg, { type: "acp", acp: { command: "agent" } }), false, "Cursor's CLI never");
     assert.equal(agentCatalogue(cfg).some((a) => a.id === CURSOR_SDK.id), says, `the catalogue, switch ${on}`);
-    assert.ok(agentCatalogue(cfg).some((a) => a.id === "cursor"), "Cursor's CLI either way");
+    assert.ok(agentCatalogue(cfg).some((a) => a.id === "grok-build") && !agentCatalogue(cfg).some((a) => a.id === "cursor"), "Grok Build / Cursor either way, Cursor's CLI retired");
     assert.equal(templatesFor(cfg).some((t) => t.id === CURSOR_SDK.id), says, `the templates, switch ${on}`);
     assert.equal(upstreamOff(cfg, cfg.upstreams[0]), !says);
     assert.equal(!!findUpstream(cfg, CURSOR_SDK.id), says);
     // Why a model of its does not run: the switch's words, and the other way out there, another model (the re-read of 11-11).
-    assert.equal(offWhy(cfg, CURSOR_SDK.id), says ? null : `${CURSOR_SDK_OFF}, or pick a model of Cursor's`);
+    assert.equal(offWhy(cfg, CURSOR_SDK.id), says ? null : `${CURSOR_SDK_OFF}, or pick a model of Grok Build / Cursor's`);
     const names = (await aggregateModels(cfg, { discover: async () => ({ names: ["composer-2.5"], source: "live" }) })).models.map((m) => m.id);
     assert.equal(names.some((n) => n.startsWith("cursor-sdk/")), says, `its models in the pickers, switch ${on}: ${names}`);
   }
@@ -46,7 +46,7 @@ test("off by default: the catalogue, the templates, the upstream and its models;
   assert.equal(offWhy(cfgOf(false), "nobody"), null);
   // (fails before: yes — the second read of 11-10: a sub-agent or a summary on its model was told to switch the upstream
   // on on the Upstreams page, whose card shows it on) Why a call on it would end, in the switch's words.
-  assert.equal(upstreamsOffProblem(cfgOf(false), "cursor-sdk/composer-2.5"), `${CURSOR_SDK_OFF}, or pick a model of Cursor's.`);
+  assert.equal(upstreamsOffProblem(cfgOf(false), "cursor-sdk/composer-2.5"), `${CURSOR_SDK_OFF}, or pick a model of Grok Build / Cursor's.`);
   assert.equal(upstreamsOffProblem(cfgOf(true), "cursor-sdk/composer-2.5"), null);
   assert.match(String(upstreamsOffProblem(off, "cursor-sdk/composer-2.5")), /is switched off\. Switch it on on the Upstreams page\.$/);
 });
@@ -60,7 +60,7 @@ test("through the app: Coding agents and the templates leave it out, and a turn 
   } });
   try {
     const entries = (await (await off.api("/api/coding-agents")).json()).entries.map((/** @type {any} */ e) => e.id);
-    assert.ok(entries.includes("cursor") && !entries.includes(CURSOR_SDK.id), String(entries));
+    assert.ok(entries.includes("grok-build") && !entries.includes("cursor") && !entries.includes(CURSOR_SDK.id), String(entries));
     const templates = (await (await off.api("/api/templates")).json()).templates.map((/** @type {any} */ t) => t.id);
     assert.ok(!templates.includes(CURSOR_SDK.id), String(templates));
     for (const action of ["preview", "apply"]) {

@@ -171,7 +171,7 @@ export async function runDoctor({ dataDir, turn = false, agentFilter = null, log
   if (turn && running) {
     const t = section("Live turns (one word each, real cost)"); const key = config.server.inboundKeys?.[0] || "";
     for (const u of [...acps, ...codexes]) {
-      const route = routesFor(u.id)[0]; if (!route) continue; const prefix = route.match.replace(/\*.*$/, ""); const model = `${prefix}${u.id === "claude-code" ? "haiku" : u.id === "cursor" ? "composer-2.5" : "auto"}`;
+      const route = routesFor(u.id)[0]; if (!route) continue; const prefix = route.match.replace(/\*.*$/, ""); const model = `${prefix}${u.id === "claude-code" ? "haiku" : u.id === "grok-build" ? "default" : "auto"}`;
       const t0 = Date.now();
       try { const r = await fetch(`${base}/v1/chat/completions`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${key}`, "x-session-id": `doctor-${Date.now()}` }, body: JSON.stringify({ model, messages: [{ role: "system", content: `Working directory: ${process.cwd()}` }, { role: "user", content: "Reply with the single word pong and nothing else." }] }), signal: AbortSignal.timeout(180000) }); const j = await r.json(); const text = j.choices?.[0]?.message?.content || JSON.stringify(j).slice(0, 200); t.items.push(r.ok && /pong/i.test(text) ? ok(`${u.id}: answered in ${Math.round((Date.now() - t0) / 1000)} s`, text.replace(/\s+/g, " ").slice(0, 80)) : warn(`${u.id}: unexpected answer (HTTP ${r.status})`, text.replace(/\s+/g, " ").slice(0, 160), "open Traffic in the console for the record")); }
       catch (/** @type {any} */ e) { t.items.push(fail(`${u.id}: turn failed`, e.message.slice(0, 160))); }

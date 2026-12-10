@@ -309,9 +309,10 @@ export function createAgentLogins({ config, destinationFor, terminal, accounts, 
     delete copy.acp.turnedOff;
     if (home) copy.acp.home = home;
     next.upstreams.push(copy);
-    // The agent's own route is the pattern: its rules and format, under the account's names.
-    const own = (next.routes || []).find((/** @type {any} */ rt) => rt.upstream === base.id && rt.enabled !== false);
-    const route = { fallbacks: [], discoverPrefixes: [], rules: {}, format: "auto", upstreamModel: "{1}", ...structuredClone(own || {}), match: `${id}/*`, upstream: id, enabled: true };
+    // The agent's own route is the pattern: its rules and format, under the account's names. Not one kept off the list
+    // for another agent's old names (`listed: false`: Cursor's CLI's `cursor/*`, Grok Build / Cursor's since 12-10).
+    const own = (next.routes || []).find((/** @type {any} */ rt) => rt.upstream === base.id && rt.enabled !== false && rt.listed !== false);
+    const route = { fallbacks: [], discoverPrefixes: [], rules: {}, format: "auto", upstreamModel: "{1}", ...structuredClone(own || {}), match: `${id}/*`, upstream: id, enabled: true, listed: true };
     const moved = placeAgentRoute((next.routes ||= []), id, id, route);
     if (home) mkdirSync(home, { recursive: true });
     changeConfig(config, next);

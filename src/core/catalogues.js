@@ -15,6 +15,9 @@
  * @typedef {object} KnownAgent
  * @property {string} id
  * @property {string} name
+ * @property {string[]} [formerNames]  the names it went by before: a connection still named so takes its name as the
+ *   settings are read, and an account's `<former> · <account>` takes `<name> · <account>` (services/config/store.js
+ *   `withCurrentNames`)
  * @property {"acp" | "codex"} [type]  the upstream type it runs as; ACP when not said
  * @property {string} prefix
  * @property {string} command
@@ -109,7 +112,7 @@
  *   from its cache among them, as its records showed (the owner's chat of 11-11: a second prompt twenty seconds after
  *   a first of 17,096 said 17,273 input and 15,217 cached): its input beside the cache is what is left of them
  * @property {boolean} [onByDefault]  one of the agents a fresh install turns on where its program is found (`seededOn`):
- *   Claude Code, Codex and Cursor's CLI. The others are added off, Settings → Coding agents' Connect away
+ *   Claude Code, Codex and Grok Build / Cursor. The others are added off, Settings → Coding agents' Connect away
  * @property {string[]} [programs]  the other names its program goes by on another system (`agentKey`): Antigravity's
  *   `antigravity` off Windows
  * @property {string[]} [installDirs]  the folders its maker's installer puts its program in beside the PATH (`~/` the
@@ -216,20 +219,21 @@ export const KNOWN_AGENTS = [
     prefix: "cursor",
     command: "agent",
     args: ["acp"],
-    // Cursor is this way, its CLI (the owner's of 11-10: one Cursor, the way that fits Filament best): its own permission
-    // requests come to the chat's switch, Filament's tools reach it over MCP, and it signs in with the person's Cursor
-    // login rather than an API key. Its SDK is a second way behind Settings › Experimental (`CURSOR_SDK`).
-    onByDefault: true,
+    // Retired for Grok Build / Cursor (the owner's of 12-10, `RETIRED_AGENTS`): Grok Build 2.0 signs in with the
+    // person's Cursor account and says what Cursor's CLI never did (its tokens, each model's window), so Settings →
+    // Coding agents offers this way no more, no install seeds it, and a saved connection of it moves onto Grok Build
+    // (app/cursor-moved.js). Kept here for one release, for a connection made by hand since. Its SDK is a second way
+    // behind Settings › Experimental (`CURSOR_SDK`).
     listModelsArgs: ["--list-models"],
     mode: "agent",
     modeAliases: { agent: ["agent"], plan: ["plan"], ask: ["ask"] },
     install: { script: { win32: "irm 'https://cursor.com/install?win32=true' | iex", posix: "curl https://cursor.com/install -fsS | bash" } },
-    about: "Cursor's coding agent, on your Cursor plan.",
+    about: "Cursor's CLI, retired for Grok Build / Cursor.",
     registry: "cursor",
     // Cursor's page on its ACP mode leads here now: Cursor is Grok Build's (grok-build below).
     docs: "https://docs.grok.com/build/cli/headless-scripting#acp",
     notes:
-      "Effort and speed are part of Cursor's model ids (…-xhigh, …-fast). Modes: agent, plan, ask. Signs in with `agent login`, or as whoever is signed in to the Cursor editor. Cursor's CLI can hand its `agent` command to Grok Build (`cursor-agent update --channel grok`), and Grok Build's installer takes that name too: this connection runs Cursor's own build either way, and Grok Build is an entry of its own.",
+      "Cursor's own CLI, which Filament no longer offers: Grok Build / Cursor signs in with your Cursor account, and a saved connection of this one moved there. Effort and speed are part of Cursor's model ids (…-xhigh, …-fast). Modes: agent, plan, ask. Signs in with `agent login`, or as whoever is signed in to the Cursor editor.",
     login: "agent login",
     signIn: ["agent", "login"],
     // Its tokens, where its system's keychain does not hold them, as Cursor's staff said on its forum: auth.json in
@@ -271,23 +275,29 @@ export const KNOWN_AGENTS = [
     // unified build (2.0, x.ai/cli/unified: its own feed, which `grok update` then follows) runs on Cursor's harness:
     // read offline on 2.0.15, Filament meets it as it meets 1.0's (its version from its program, `versionArgs`; its
     // tools by Cursor's names, `modelToolNames`; its CreatePlan's plan on Filament's card, asks.js `fromGrokPlan`).
+    // Cursor's way too since 12-10 (the owner's: one card, Grok Build / Cursor): 2.0's `grok login` signs in with a Cursor
+    // account at cursor.com and offers that plan's models (live on 2.0.15: grok-4.7, grok-4.6, grok-4.5, composer-2.5),
+    // so its install is the unified build's, a 1.x is told to update (`minVersion`), and Cursor's CLI is retired for it.
     id: "grok-build",
-    name: "Grok Build (agent via ACP)",
+    name: "Grok Build / Cursor (agent via ACP)",
+    formerNames: ["Grok Build (agent via ACP)"],
     prefix: "grok-build",
     command: "grok",
     args: ["agent", "--no-leader", "stdio"],
     installDirs: ["~/.grok/bin"],
+    // In Cursor's CLI's place among the agents a fresh install turns on where its program is found.
+    onByDefault: true,
     mode: "agent",
     modelSelection: "session",
     // 1.0 names no modes over ACP: a session stays in the one it opened in. 2.0 names its agent mode `default`, beside
     // `plan` and `ask` (probed offline on 2.0.15).
     modeAliases: { agent: ["default"], plan: ["plan"], ask: ["ask"] },
-    install: { script: { win32: "irm https://x.ai/cli/install.ps1 | iex", posix: "curl -fsSL https://x.ai/cli/install.sh | bash" } },
-    about: "xAI's coding agent on Cursor's agent harness, with your Grok account or an xAI API key.",
+    install: { script: { win32: "irm https://x.ai/cli/unified/install.ps1 | iex", posix: "curl -fsSL https://x.ai/cli/unified/install.sh | bash" } },
+    about: "xAI's and Cursor's coding agent, with your Cursor account, your Grok account or an xAI API key.",
     registry: "grok-build",
     docs: "https://docs.grok.com/build/overview",
     notes:
-      "xAI's Grok Build as an ACP server (grok agent --no-leader stdio: a process of Filament's own, never Grok's shared leader). Signs in with `grok login` (your Grok account) or an XAI_API_KEY. Its models are the ones your account lists, each with its reasoning efforts. Every call it makes comes to your chat's switch, by a hook of Filament's, the ones its own rules run without asking too. On Windows Filament has it run its commands in PowerShell (pwsh where it is on your PATH, else Windows PowerShell); where your GROK_SHELL names another shell, each command is asked about. It reads a folder's instruction files only once you trusted the folder in Grok Build, so Filament gives them to it. The plan it proposes in its plan mode comes to your chat as a card: build it, keep planning (with your words), or drop it. It updates itself. Its unified build (2.0, on Cursor's agent harness: `irm https://x.ai/cli/unified/install.ps1 | iex`, or `curl -fsSL https://x.ai/cli/unified/install.sh | bash`) works the same way.",
+      "Grok Build 2.0 (its unified build, on Cursor's agent harness) as an ACP server (grok agent --no-leader stdio: a process of Filament's own, never Grok's shared leader). Signs in with `grok login` — your Cursor account, or your Grok account — or an XAI_API_KEY. Its models are the ones your plan lists (a Cursor plan's: Grok and Composer models). It reports its exact tokens and each model's window, which Cursor's CLI never did. Every call it makes comes to your chat's switch, by a hook of Filament's, the ones its own rules run without asking too. On Windows Filament has it run its commands in PowerShell (pwsh where it is on your PATH, else Windows PowerShell); where your GROK_SHELL names another shell, each command is asked about. It reads a folder's instruction files only once you trusted the folder in Grok Build, so Filament gives them to it. The plan it proposes in its plan mode comes to your chat as a card: build it, keep planning (with your words), or drop it. It updates itself; a 1.x (xAI's older installer) is told to update to 2.0, which signs in with a Cursor account.",
     login: "grok login",
     signIn: ["grok", "login"],
     home: "GROK_HOME",
@@ -295,11 +305,20 @@ export const KNOWN_AGENTS = [
     // guide, github.com/xai-org/grok-build: docs/user-guide/02-authentication.md). A project's .grok/config.toml holds
     // its MCP servers, plugins and permission rules (docs.grok.com/build/settings).
     signInFolders: { folders: ["~/.grok"], projects: [".grok"] },
+    // 2.0's `grok whoami --format json` prints what Cursor's `agent status --format json` does (read live on 2.0.15:
+    // `isAuthenticated`, `userInfo.email`); 1.0's prints none of it, which can't tell.
+    status: { cmd: "grok", args: ["whoami", "--format", "json"], parse: "cursor" },
+    // Its turn cancelled while its model thinks after a call: its next prompt carries the call and what it returned
+    // (probed offline on 2.0.15), so what is typed while it works can go in at its next step, as on Cursor's CLI.
+    cancelKeepsWorkFrom: "2.0.0",
+    // A Cursor account signs in from 2.0 alone: a 1.x, from xAI's older installer, is told to update.
+    minVersion: { version: "2.0.0", why: "Cursor accounts sign in from Grok Build 2.0, its unified build" },
     // Read offline on 1.0.96 (the request its model was sent): care with actions; of the environment its folder, date and
     // system, not its model or git.
     ownContext: { care: true, environment: false },
     // Probed offline on 1.0.96: its ask_user_question, which reaches Filament as its own `_x.ai/ask_user_question`,
-    // Filament's ask on the page (acp/bridge.js).
+    // Filament's ask on the page (acp/bridge.js). 2.0 has it (AskQuestion) in every mode, its agent mode's too, where
+    // Cursor's CLI had it in plan mode alone; and no canvas (probed offline on 2.0.15).
     ownAsk: "ask_user_question",
     // Its input is its whole prompt, read offline on 1.0.96 (1,200 input, 1,000 of them from its cache, 1,207 in all):
     // where its total counts more than input and output (its reasoning), this says it.
@@ -341,14 +360,17 @@ export const KNOWN_AGENTS = [
       },
     },
     // A call refused at its ask ends its prompt there as ACP's `cancelled` (probed offline on 1.0.96, through Filament:
-    // the read of a fenced file refused, the turn's stop reason `cancelled`).
+    // the read of a fenced file refused, the turn's stop reason `cancelled`; and on 2.0.15, a command refused at the
+    // ask Filament's hook sent it to).
     refusalCancelsTurn: true,
-    account: "Your Grok account (grok login) or an XAI_API_KEY",
+    account: "Your Cursor or Grok account (grok login), or an XAI_API_KEY",
     guide: {
-      context: "Fixed per model, as Grok Build says it. Grok Build compacts its conversation itself as it fills.",
-      effort: "A session option of the models that offer one (low … xhigh): set it with the client's effort picker or the model suffix.",
+      context:
+        "Fixed per model: Grok Build names each model's window in its list (on a Cursor plan grok-4.7 256K, composer-2.5 200K), and Filament's meter and line go by it. Grok Build compacts its conversation itself as it fills.",
+      effort:
+        "What the plan offers: on a Cursor account 2.0 runs each model at one effort (grok-4.7 at medium) and without fast, and an effort or -fast asked for is said as not applied; on 1.x, a session option of the models that offer one (low … xhigh).",
       resume: "Grok Build lists its sessions, so the #id model suffix continues one; Filament otherwise keeps one session per client chat.",
-      tokens: "Exact: input, cached input and output come from Grok Build itself.",
+      tokens: "Exact: input, cache read and write, reasoning and output, per model, from Grok Build itself; it says no cost.",
     },
   },
   {
@@ -654,7 +676,8 @@ export const CURSOR_SDK = {
  * SDK among them; `agentCatalogue` is what a config offers of it.
  * @type {readonly (KnownAgent | typeof CURSOR_SDK)[]}
  */
-export const AGENT_CATALOGUE = ["claude-code", "codex", "cursor", "cursor-sdk", "grok-build", "antigravity-acp", "qoder", "qoder-cn"].map(
+// Cursor's CLI no more (`RETIRED_AGENTS`): Grok Build / Cursor in its place, Cursor's SDK beside it.
+export const AGENT_CATALOGUE = ["claude-code", "codex", "grok-build", "cursor-sdk", "antigravity-acp", "qoder", "qoder-cn"].map(
   (id) => /** @type {KnownAgent | typeof CURSOR_SDK} */ (id === CURSOR_SDK.id ? CURSOR_SDK : KNOWN_AGENTS.find((a) => a.id === id)),
 );
 /**
@@ -676,7 +699,7 @@ export const CURSOR_SDK_SWITCH = "Settings › Experimental (Cursor through its 
  * at every place — a sign-in, a check, a test, an install; where a model was picked, `routing.js offWhy` adds the other
  * way out.
  */
-export const CURSOR_SDK_OFF = `Cursor through its SDK is off: Cursor is its CLI here. Turn it on in ${CURSOR_SDK_SWITCH}`;
+export const CURSOR_SDK_OFF = `Cursor through its SDK is off: Cursor runs as Grok Build / Cursor here. Turn it on in ${CURSOR_SDK_SWITCH}`;
 /**
  * The catalogue a config offers (`AGENT_CATALOGUE`): Cursor's SDK only where its switch is on (`cursorSdkOn`).
  * @param {any} cfg @returns {readonly (KnownAgent | typeof CURSOR_SDK)[]}
@@ -730,6 +753,9 @@ export const viaRegistry = (a) => !!a?.install && "registry" in a.install;
  */
 export const RETIRED_AGENTS = Object.freeze({
   gemini: "Gemini CLI: Google retired it for Antigravity (June 2026), so Filament runs Google's models on Antigravity.",
+  // Its saved connections moved onto Grok Build / Cursor (app/cursor-moved.js); one made by hand since still runs, its
+  // entry kept in `KNOWN_AGENTS` for one release.
+  cursor: "Cursor's CLI: Cursor and Grok Build are one agent now, and Grok Build 2.0 signs in with your Cursor account, so Filament runs Cursor on Grok Build / Cursor. This connection runs until the next release.",
 });
 /**
  * Each retired agent as the catalogue knew it, so what an install seeded for it (`agentUpstream`, `agentRoute`) can be
@@ -750,13 +776,18 @@ export const RETIRED_SEEDS = Object.freeze({
     // `getOAuthCredsPath`); a project's .gemini/settings.json holds its settings (its docs/reference/configuration.md).
     signInFolders: { folders: ["~/.gemini"], projects: [".gemini"] },
   },
+  // Cursor's CLI (the owner's of 12-10): the connection an install seeded, off where its program was not found and
+  // holding nothing of the person's, goes as the settings are read, so a person who never ran it is moved and told
+  // nothing (app/cursor-moved.js moves the rest). Its entry stays among the known agents for one release.
+  cursor: /** @type {KnownAgent} */ (KNOWN_AGENTS.find((a) => a.id === "cursor")),
 });
 /**
- * Every agent the catalogue names, each with where it keeps its sign-in (`signInFolders`): the known agents, Cursor's
- * SDK, the registry's agents probed and the retired ones. core/secret-files.js `CREDENTIAL_FOLDERS` holds each folder.
+ * Every agent the catalogue names, each once, with where it keeps its sign-in (`signInFolders`): the known agents,
+ * Cursor's SDK, the registry's agents probed and the retired ones. core/secret-files.js `CREDENTIAL_FOLDERS` holds each
+ * folder.
  * @type {readonly { id: string, signInFolders: SignInFolders }[]}
  */
-export const AGENT_SIGN_INS = Object.freeze([...KNOWN_AGENTS, CURSOR_SDK, ...PROBED_AGENTS, ...Object.values(RETIRED_SEEDS)]);
+export const AGENT_SIGN_INS = Object.freeze([...new Map([...KNOWN_AGENTS, CURSOR_SDK, ...PROBED_AGENTS, ...Object.values(RETIRED_SEEDS)].map((a) => [a.id, a])).values()]);
 /**
  * The upstream an entry of the catalogue connects as (HarnessV3-ACP AC3-8): a known agent's as detection makes it;
  * Cursor's SDK route with no key yet, its account signed in next.
@@ -911,8 +942,10 @@ export function agentFollowsNoneWhy(u, declared = null) {
   if (agentFollowsInTurn(u, declared).length) return null;
   const from = confirmedOf(u).cancelKeepsWorkFrom;
   const ran = declared?.agent?.version || null;
+  // The version its program prints (`versionArgs`: Grok Build's), else the one its ACP side declared (Claude Code's adapter).
+  const what = versionArgsOf(u) ? "its program" : "its adapter";
   return from && ran
-    ? `its adapter ${ran} is older than ${from}, the first seen to keep a turn's work when paused at a step`
+    ? `${what} ${ran} is older than ${from}, the first seen to keep a turn's work when paused at a step`
     : "Filament has not seen it keep a turn's work when paused at a step";
 }
 /**

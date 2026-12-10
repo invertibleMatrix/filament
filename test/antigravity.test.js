@@ -26,7 +26,7 @@ const FAKE = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "fake-acp
 // (fails before: yes — Gemini CLI was the catalogue's Google agent, and nothing Filament knew installed from the registry)
 test("the catalogue: Antigravity in Gemini CLI's place, installed ACP's registry's way, known by its program, its folder by GEMINI_HOME", () => {
   const ids = AGENT_CATALOGUE.map((a) => a.id);
-  assert.deepEqual(ids, ["claude-code", "codex", "cursor", "cursor-sdk", "grok-build", "antigravity-acp", "qoder", "qoder-cn"]);
+  assert.deepEqual(ids, ["claude-code", "codex", "grok-build", "cursor-sdk", "antigravity-acp", "qoder", "qoder-cn"]);
   assert.equal(KNOWN_AGENTS.some((a) => a.id === "gemini"), false);
   const a = /** @type {any} */ (KNOWN_AGENTS.find((x) => x.id === "antigravity-acp"));
   assert.deepEqual([a.prefix, a.registry, a.install, viaRegistry(a), installCommand(a, "win32")], ["antigravity", "antigravity-acp", { registry: "antigravity-acp" }, true, null]);

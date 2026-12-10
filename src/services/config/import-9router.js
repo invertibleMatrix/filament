@@ -170,7 +170,7 @@ export function applyImport(cfg, connections, { overwrite = false } = {}) {
       report.push({
         provider: "cursor",
         action: "skipped",
-        why: "Filament drives Cursor through its CLI (ACP) instead; see the Cursor upstream",
+        why: "Filament drives Cursor through Grok Build / Cursor (ACP) instead, signed in with your Cursor account: see Settings › Coding agents",
       });
       continue;
     }

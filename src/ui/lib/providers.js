@@ -69,12 +69,13 @@ export function fieldsOf(tpl, url) {
 
 /**
  * A provider's prefix route (D1): its first enabled route shaped `P/*` → `{1}` — derived, never flagged. A route that
- * carries failover, rule overrides or a fixed format is the operator's own work and stays an ordinary route.
+ * carries failover, rule overrides or a fixed format is the operator's own work and stays an ordinary route, and so does
+ * one kept off the list for an old agent's names (`listed: false`).
  * @param {any} cfg @param {string} upstreamId
  */
 export function prefixRouteOf(cfg, upstreamId) {
   return (cfg?.routes || []).find((/** @type {any} */ r) =>
-    r.upstream === upstreamId && r.enabled !== false && /^[^*]+\/\*$/.test(String(r.match || "")) && !String(r.match).startsWith("re:") &&
+    r.upstream === upstreamId && r.enabled !== false && r.listed !== false && /^[^*]+\/\*$/.test(String(r.match || "")) && !String(r.match).startsWith("re:") &&
     r.upstreamModel === "{1}" && !(r.fallbacks || []).length && !Object.keys(r.rules || {}).length && (!r.format || r.format === "auto")) || null;
 }
 

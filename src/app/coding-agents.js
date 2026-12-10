@@ -250,12 +250,18 @@ export function createCodingAgents({ config, destinationFor, terminal, registry,
     const here = programIsHere(a, own);
     const way = "npm" in a.install ? "npm" : "script";
     const shared = common(a.id, ups);
-    const runs = catalogueVersion(a, ups.find((u) => u.id === shared.primary)?.acp?.command);
+    // npm's package says its version; one its maker's script installs, what its program said at its last start (its
+    // `versionArgs`, kept in its profile).
+    const runs = catalogueVersion(a, ups.find((u) => u.id === shared.primary)?.acp?.command) ?? (way === "script" ? String(shared.profile?.agent?.version || "").replace(/^v/i, "") || null : null);
     const pkg = r?.npx;
     const offered = pkg && pkg.name === a.install.npm ? pkg.version : null;
     // Updated by Filament itself: the newest release that update may move it to, below the catalogue's hold.
     const updatesV = updatesOf(a, ups, own?.command || null);
-    const update = updatesV ? updateOf(a, updatesV, runs, offered) : offered && newerVersion(offered, runs) ? offered : null;
+    // Older than the version the catalogue holds it to (Grok Build 1.x, which signs in with no Cursor account): why, on its
+    // card beside Update, which runs its maker's script again (it installs the newest, the hold's or past it).
+    const min = a.minVersion;
+    const outdated = min && runs && newerVersion(min.version, runs) ? `${agentTitle(a)} ${runs} is older than ${min.version}: ${min.why}` : null;
+    const update = updatesV ? updateOf(a, updatesV, runs, offered) : offered && newerVersion(offered, runs) ? offered : outdated && way === "script" ? min.version : null;
     // A first install, the version this Filament was tested with (`install` takes the same).
     const c = installCommand(a, platform, update || testedFirst(a, here)?.version);
     const tested = testedOf(a)?.version;
@@ -282,6 +288,7 @@ export function createCodingAgents({ config, destinationFor, terminal, registry,
       unavailable: false,
       gone: on.length > 0 && !on.some((u) => programHere(u, a.command)),
       changed: null,
+      ...(outdated ? { outdated } : {}),
       ...shared,
     };
   }
@@ -570,6 +577,8 @@ export function createCodingAgents({ config, destinationFor, terminal, registry,
     const open = pending.get(id);
     if (open) return { installing: view(open) };
     const e = must(id);
+    // One Filament drives no more (`RETIRED_AGENTS`) is installed no more: its card says what took its place.
+    if (e.retired) throw failure(400, RETIRED_AGENTS[id] || `Filament no longer drives ${e.name}`);
     // The Update of an agent Filament updates itself goes its way (app/agent-updates.js `update`): installed aside, no
     // terminal, checked, and moved to once no turn runs — never past the catalogue's hold, nor beside another download
     // into its folders. The card hears how it goes.

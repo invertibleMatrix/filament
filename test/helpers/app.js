@@ -6,10 +6,11 @@
 import "./clean-env.js";
 import http from "node:http";
 import { randomBytes } from "node:crypto";
-import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createApp } from "../../src/server.js";
+import { CURSOR_MOVED_FILE } from "../../src/app/cursor-moved.js";
 import { houseAuth } from "../../src/services/house.js";
 import { scratchDir } from "./scratch.js";
 import { removeDirs } from "./wait.js";
@@ -452,9 +453,12 @@ export const TEST_ENVIRONMENT = async (root) => ({
  * replaces the process exit a stop asked for over the API ends with (`POST /api/shutdown`): the app has stopped itself
  * by then.
  * `supervisor`: what starts Filament again after a stop, as the tray tells the CLI ("tray"); none by default.
+ * `cursorMoved`: the move of Cursor's CLI's connections onto Grok Build / Cursor (app/cursor-moved.js) is recorded as
+ * done in a fresh data folder, so a test's own connection to Cursor's CLI stays as made, as one made since does, and
+ * no test's connection is moved onto a `grok` this computer may hold; false lets a test of the move run it.
  * @param {{ configure?: (cfg: any, ctx: { dataDir: string }) => void, memory?: boolean, summarizer?: string, key?: string,
  *   dataDir?: string, keep?: boolean, environment?: ((root: string) => Promise<any>) | null,
- *   overrides?: Record<string, unknown>, onShutdown?: () => void, supervisor?: string | null }} [opts]
+ *   overrides?: Record<string, unknown>, onShutdown?: () => void, supervisor?: string | null, cursorMoved?: boolean }} [opts]
  */
 export async function startApp({
   configure = () => {},
@@ -467,9 +471,12 @@ export async function startApp({
   overrides = {},
   onShutdown = undefined,
   supervisor = null,
+  cursorMoved = true,
 } = {}) {
   // In the test process's own scratch folder: one killed before its stop leaves it to the next run's sweep (t-test-scratch).
   const dataDir = reuse || scratchDir("filament-e2e-");
+  if (cursorMoved && !existsSync(join(dataDir, CURSOR_MOVED_FILE)))
+    writeFileSync(join(dataDir, CURSOR_MOVED_FILE), JSON.stringify({ at: 0, config: true, chats: true, cards: true, ids: [], prefixes: [], to: "grok-build", said: [], handed: 0 }));
   const cfg = defaultConfig();
   cfg.server.port = 0;
   cfg.server.inboundKeys = [key];

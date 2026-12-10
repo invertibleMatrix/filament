@@ -27,7 +27,7 @@ export function findUpstream(cfg, id) {
  */
 export function offWhy(cfg, id) {
   const u = (cfg.upstreams || []).find((/** @type {any} */ x) => x.id === id);
-  return u && u.enabled !== false && upstreamOff(cfg, u) ? `${CURSOR_SDK_OFF}, or pick a model of Cursor's` : null;
+  return u && u.enabled !== false && upstreamOff(cfg, u) ? `${CURSOR_SDK_OFF}, or pick a model of Grok Build / Cursor's` : null;
 }
 /**
  * Where such an upstream goes on (`offWhy`), as a sentence names it, or null: Settings › Experimental's switch for it.
@@ -636,9 +636,11 @@ export async function aggregateModels(cfg, { force = false, discover = null } = 
   const out = new Map(); // name -> { upstream, upstreamModel, source }
   // An upstream an Experimental switch keeps off offers none of its names (`upstreamOff`).
   const kept = new Set((cfg.upstreams || []).filter((/** @type {any} */ u) => u.enabled !== false && upstreamOff(cfg, u)).map((/** @type {any} */ u) => u.id));
+  // A route kept off the list (`listed: false`) still resolves a name asked for, but offers none of its own.
   for (const r of cfg.routes || [])
     if (
       r.enabled !== false &&
+      r.listed !== false &&
       !kept.has(r.upstream) &&
       r.match &&
       !r.match.includes("*") &&
@@ -683,7 +685,7 @@ export async function aggregateModels(cfg, { force = false, discover = null } = 
       const bare = slash >= 0 ? name.slice(slash + 1) : null;
       const prefix = slash >= 0 ? name.slice(0, slash) : null;
       for (const r of cfg.routes || []) {
-        if (r.enabled === false || r.upstream !== u.id) continue;
+        if (r.enabled === false || r.listed === false || r.upstream !== u.id) continue;
         const forms = [name];
         if (isRouter && bare && (r.discoverPrefixes || []).includes(prefix)) forms.push(bare);
         for (const form of forms) {

@@ -148,7 +148,7 @@ export const VIEW_ONLY_BAR_WORDS = "This device is view-only: it reads this Fila
  *   onCommands?: () => void, onComeBacks?: () => void, onSpaces?: () => void, viewOnly?: () => boolean,
  *   openThere?: (machine: { id: string, name: string, flags: readonly string[] }, route: string) => void,
  *   tour?: { shows: () => boolean, open: () => void, letGo: () => unknown },
- *   moved?: { lines: () => string[], open: () => void, letGo: () => unknown } }} cb
+ *   moved?: { kind: import("./lib/moved-notice.js").MovedKind, lines: () => string[], open: () => void, letGo: () => unknown }[] }} cb
  *   `askedChats`: the
  *   page's chats whose message a card stopped, each with its card's question, which Now lists as needing you — or at
  *   work, room made for that message or the message gone again; `compactingChats`: the chats whose compaction is
@@ -163,8 +163,9 @@ export const VIEW_ONLY_BAR_WORDS = "This device is view-only: it reads this Fila
  *   — no project added, no folder opened, no Space made (p4-view-ui); `openThere`: another machine's chat opened —
  *   shown in place beside the bar (lib/desk-guest.js), else on its machine's whole page; `limits`: the coding agents'
  *   accounts, whose bars and count Accounts & limits' row shows (the app's accounts keeper); `tour`: the card that asks
- *   to open the welcome tour (lib/tour-notice.js), drawn again as the configuration moves; `moved`: the card that says
- *   what the update that made Teams orchestrators moved (lib/moved-notice.js), drawn again the same way
+ *   to open the welcome tour (lib/tour-notice.js), drawn again as the configuration moves; `moved`: the cards that each say
+ *   what an update's move moved (lib/moved-notice.js: Teams to orchestrators, Cursor to Grok Build / Cursor), drawn
+ *   again the same way
  * @param {HTMLElement | null} [rail]  the rail the hidden bar leaves (shell.js); its buttons are drawn here
  */
 export function createSidebar(host, cb, rail = null) {
@@ -558,9 +559,9 @@ export function createSidebar(host, cb, rail = null) {
   /** The welcome tour's card, where the page hands its ways (`cb.tour`): drawn again as the configuration moves. */
   const tourCard = cb.tour ? tourNotice(cb.tour) : null;
   if (tourCard) onConfigMoved(tourCard.paint);
-  /** What the update that made Teams orchestrators moved, said once (`cb.moved`): drawn again as the configuration moves. */
-  const movedCard = cb.moved ? movedNotice(cb.moved) : null;
-  if (movedCard) onConfigMoved(movedCard.paint);
+  /** What each update's move moved, said once (`cb.moved`, a card a kind): drawn again as the configuration moves. */
+  const movedCards = (cb.moved || []).map((moved) => movedNotice(moved));
+  for (const card of movedCards) onConfigMoved(card.paint);
   /**
    * Machines' chats left out of the bar or listed: the bar drawn at once as the page's copy moves (`onConfigMoved`),
    * kept for the data folder, and said where it was not kept — the bar then as the configuration has it.
@@ -1007,8 +1008,8 @@ export function createSidebar(host, cb, rail = null) {
     scrollRegion,
     // The desktop app's update, where it offers one (lib/update-notice.js): above the Library, out of the chats' way.
     updateNotice().el,
-    // What the update that made Teams orchestrators moved, until Don't show again (lib/moved-notice.js).
-    ...(movedCard ? [movedCard.el] : []),
+    // What each update's move moved, until its Don't show again (lib/moved-notice.js).
+    ...movedCards.map((card) => card.el),
     // The welcome tour, asked until Don't show again (lib/tour-notice.js).
     ...(tourCard ? [tourCard.el] : []),
     // A star on GitHub, asked once after a few hours of use (lib/star-notice.js).

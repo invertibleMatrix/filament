@@ -823,15 +823,17 @@ describe("the agents Filament knows, as Settings → Coding agents offers them (
   /** One of the catalogue's agents. @param {string} id @returns {any} */
   const knownOne = (id) => AGENT_CATALOGUE.find((a) => a.id === id);
 
-  // (fails before: yes — Cursor's install line was Windows' only: a Mac or Linux was given PowerShell's)
-  test("each installs its maker's way on the system it runs on: Cursor its own script on Windows and on the others, an npm package alike on both", () => {
-    const cursor = knownOne("cursor");
-    assert.deepEqual(installCommand(cursor, "win32"), {
-      argv: ["powershell.exe", "-NoProfile", "-Command", "irm 'https://cursor.com/install?win32=true' | iex"],
-      line: "irm 'https://cursor.com/install?win32=true' | iex",
+  // (fails before: yes — Cursor's install line was Windows' only: a Mac or Linux was given PowerShell's; 12-10: Grok
+  // Build / Cursor's unified installer in the place of Cursor's CLI's)
+  test("each installs its maker's way on the system it runs on: Grok Build / Cursor its own script on Windows and on the others, an npm package alike on both", () => {
+    const grok = knownOne("grok-build");
+    assert.equal(knownOne("cursor"), undefined, "Cursor's CLI is retired: no card offers it");
+    assert.deepEqual(installCommand(grok, "win32"), {
+      argv: ["powershell.exe", "-NoProfile", "-Command", "irm https://x.ai/cli/unified/install.ps1 | iex"],
+      line: "irm https://x.ai/cli/unified/install.ps1 | iex",
     });
     for (const platform of ["linux", "darwin"])
-      assert.deepEqual(installCommand(cursor, platform), { argv: ["sh", "-c", "curl https://cursor.com/install -fsS | bash"], line: "curl https://cursor.com/install -fsS | bash" }, platform);
+      assert.deepEqual(installCommand(grok, platform), { argv: ["sh", "-c", "curl -fsSL https://x.ai/cli/unified/install.sh | bash"], line: "curl -fsSL https://x.ai/cli/unified/install.sh | bash" }, platform);
     for (const platform of ["win32", "linux"])
       assert.deepEqual(installCommand(knownOne("qoder"), platform), { argv: ["npm", "install", "-g", "@qoder-ai/qodercli"], line: "npm install -g @qoder-ai/qodercli" }, platform);
     // An update's, at the registry's version (HarnessV3-ACP AF3); a script installs what it installs.
@@ -839,7 +841,7 @@ describe("the agents Filament knows, as Settings → Coding agents offers them (
       argv: ["npm", "install", "-g", "@agentclientprotocol/claude-agent-acp@0.87.0"],
       line: "npm install -g @agentclientprotocol/claude-agent-acp@0.87.0",
     });
-    assert.deepEqual(installCommand(cursor, "linux", "2026.10.01"), installCommand(cursor, "linux"));
+    assert.deepEqual(installCommand(grok, "linux", "2.0.0"), installCommand(grok, "linux"));
   });
 
   // (fails before: yes — Qoder's two sites shared one card, both rows "Default": the cards went by the program an
@@ -1017,9 +1019,8 @@ describe("Settings → Coding agents through the app: listed, installed, updated
     assert.deepEqual(all.entries.map((/** @type {any} */ e) => [e.id, e.from, e.state]), [
       ["claude-code", "filament", "connected"],
       ["codex", "filament", "missing"],
-      ["cursor", "filament", "missing"],
-      ["cursor-sdk", "filament", findSdkDir() ? "ready" : "missing"],
       ["grok-build", "filament", "missing"],
+      ["cursor-sdk", "filament", findSdkDir() ? "ready" : "missing"],
       ["antigravity-acp", "filament", "missing"],
       ["qoder", "filament", "missing"],
       ["qoder-cn", "filament", "missing"],
@@ -1054,7 +1055,7 @@ describe("Settings → Coding agents through the app: listed, installed, updated
     assert.deepEqual([by("claude-code").upstreams, by("claude-code").primary, by("claude-code").gone], [["claude-code"], "claude-code", false]);
     // (fails before: no — a guard the mutation pass asked for: no card wore the mark of a registry entry another
     // card is)
-    assert.deepEqual([by("cursor").mark, by("cursor-sdk").mark, by("cursor-sdk").authors], ["cursor", "cursor", ["Anysphere"]], "Cursor's SDK route wears its CLI's mark");
+    assert.deepEqual([by("cursor")?.mark, by("cursor-sdk").mark, by("cursor-sdk").authors], [undefined, "cursor", ["Anysphere"]], "Cursor's SDK route wears Cursor's mark; its CLI is no card");
     // (fails before: yes — Grok Build was the registry's alone, an npx package installed into Filament's folder) It is
     // the catalogue's: one card, its maker's installer, the registry's makers and mark.
     const gb = by("grok-build");

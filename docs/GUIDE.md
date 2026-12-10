@@ -1311,28 +1311,32 @@ usage windows; each turn's record keeps them.
 
 ### Agents that ship pre-configured
 
-Fresh installs contain all of them but Antigravity, which Filament downloads itself. Claude Code, Codex and Cursor are
-on where their CLI is found (after installing one, press **Detect installed agents** on the console's Upstreams page,
-or run `filament agents detect`); Qoder, Qoder CN and Grok Build are added off,
-and **Connect** in Settings → Coding agents turns one on. Of Cursor's two ways in, the CLI (`agent acp`) is the one on
-by default: Cursor's own permission requests come to Filament, and it signs in with `agent login` rather than an API
-key. Its SDK is the second way, behind **Settings › Experimental › Cursor through its SDK**, off by default: see
-"Cursor, and its SDK behind Experimental".
+Fresh installs contain all of them but Antigravity, which Filament downloads itself. Claude Code, Codex and Grok
+Build / Cursor are on where their CLI is found (after installing one, press **Detect installed agents** on the
+console's Upstreams page, or run `filament agents detect`); Qoder and Qoder CN are added off,
+and **Connect** in Settings → Coding agents turns one on. Cursor runs as Grok Build / Cursor: Grok Build 2.0 signs in
+with your Cursor account, so Cursor's own CLI is retired (see below). Cursor's SDK is a second way, behind
+**Settings › Experimental › Cursor through its SDK**, off by default: see "Cursor, and its SDK behind Experimental".
 
 | Agent | Command Filament runs | Install | Log in | Model names |
 |---|---|---|---|---|
-| Cursor | `agent acp` | `irm 'https://cursor.com/install?win32=true' \| iex` (PowerShell) | `agent login` (or the Cursor editor being logged in) | `cursor/<id>` from `agent --list-models`, e.g. `cursor/composer-2.5`, `cursor/cursor-grok-4.6-xhigh-fast` |
 | Claude Code | `claude-agent-acp` | `npm i -g @agentclientprotocol/claude-agent-acp` (needs Claude Code) | `claude auth login` | `claude-code/<model>` (the default route; you may have renamed it, for example to `cc/**`): `sonnet`, `opus`, `opus[1m]`, `haiku`, `claude-fable-5-2[1m]` |
 | Codex | `codex app-server` | `npm i -g @openai/codex` | `codex login` | `codex/<model>` and `codex/<model>-<effort>` from Codex's own list, e.g. `codex/gpt-5.3-codex-high` |
-| Grok Build | `grok agent --no-leader stdio` | `irm https://x.ai/cli/install.ps1 \| iex` (PowerShell), `curl -fsSL https://x.ai/cli/install.sh \| bash` | `grok login`, or an `XAI_API_KEY` | `grok-build/<model>`, from the ones your account lists, e.g. `grok-build/grok-4.6` |
+| Grok Build / Cursor | `grok agent --no-leader stdio` | `irm https://x.ai/cli/unified/install.ps1 \| iex` (PowerShell), `curl -fsSL https://x.ai/cli/unified/install.sh \| bash` | `grok login` with your Cursor or Grok account, or an `XAI_API_KEY` | `grok-build/<model>`, from the ones your plan lists, e.g. `grok-build/grok-4.7`, `grok-build/composer-2.5` |
 | Qoder CLI | `qodercli --acp` | `npm i -g @qoder-ai/qodercli` | `qodercli login` | `qoder/<model>` |
 | Antigravity | `agy acp`, Google's agy CLI from Google's own release feed | **Install** on its card in Settings → Coding agents, into Filament's own folder | its card's sign-in: Google, Gemini Enterprise, a Gemini API key or Agent Platform; an added account in a terminal (`agy acp --login`) | `antigravity/<model>`, from the ones it lists once signed in |
 
-Grok Build is xAI's coding agent, on Cursor's agent harness since Cursor became Grok Build's (November 2026), with
-your Grok account or an xAI API key. Its installer puts `grok` in `~/.grok/bin`, which Filament finds without starting
-again, and names it `agent` as well; Cursor's CLI hands its own `agent` and `cursor-agent` names to Grok Build too, with
-`cursor-agent update --channel grok`. Filament's Cursor connection runs Cursor's own build whatever those names start
-now, and Grok Build is a connection of its own. Its sessions open in its ask mode with a plugin of Filament's, a hook
+Grok Build / Cursor is xAI's and Cursor's coding agent: Grok Build 2.0, its unified build on Cursor's agent harness,
+signs in with your Cursor account at cursor.com (or your Grok account, or an xAI API key) and offers your plan's models,
+and says what Cursor's CLI never did: its exact tokens and cache, and each model's window. So Filament retired Cursor's
+CLI for it (December 2026): at the update's first start a Cursor connection you ran or set up moved onto Grok Build /
+Cursor (one an install added, off and untouched, just went), its
+models by their Grok Build names (`cursor/cursor-grok-4.6-medium` is `grok-build/grok-4.6-medium`), your defaults,
+fallbacks, chats, projects and agent cards with it, and the left bar's card said what moved; a `cursor/…` name a
+client still sends runs on Grok Build / Cursor, and the pickers list each model once. On a Cursor plan it runs each
+model at one effort (grok-4.7 at medium) and without fast: an effort or `-fast` asked for is said as not applied. A
+Grok Build 1.x (xAI's older installer) signs in with no Cursor account: its card says so, and its **Update** runs the
+unified installer. Its installer puts `grok` in `~/.grok/bin`, which Filament finds without starting again. Its sessions open in its ask mode with a plugin of Filament's, a hook
 before each of its calls that sends the call to its ask, so every call comes to your chat's switch: those its own
 rules run without asking too (its read-only tools, its list of read-only commands, a bare `mkdir` or `touch`). Each of
 its own tools is judged as Filament's own call of its kind: a folder's listing as a search there, its `monitor` as a
@@ -8949,7 +8953,7 @@ it:
   switch waits for it. Fast mode and the tier wait for its next turn (the card: "Codex takes a change of its model or
   effort inside the running turn, any other at its next turn"), and so does a name with another mode ("Codex changes
   its mode at its next turn").
-- **Claude Code** (its adapter 0.93.0 or later) **and Cursor's CLI** take another model or level the same way: cut at
+- **Claude Code** (its adapter 0.93.0 or later) **and Grok Build / Cursor** (2.0 or later) take another model or level the same way: cut at
   the next step, the session set to the change as a turn's start sets it, and the turn carried on in the same
   session; the session's mode stays as it is. What the session did not take (not offered, refused, answered with
   another) is said, the session is set back as it stood at the step, and the agent is told the change was not made

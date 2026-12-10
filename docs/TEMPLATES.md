@@ -6,7 +6,7 @@ Templates are documented presets. Applying one merges its settings into your con
 
 `cursor-sdk`
 
-A second way to run Cursor's agent, next to Cursor (its CLI over ACP): the official @cursor/sdk inside Filament's process, with your Cursor API key. Offered where Settings › Experimental › Cursor through its SDK is on.
+A way to run Cursor's agent beside Grok Build / Cursor (which signs in with your Cursor account): the official @cursor/sdk inside Filament's process, with your Cursor API key. Offered where Settings › Experimental › Cursor through its SDK is on.
 
 **Effects**
 
@@ -136,101 +136,27 @@ Requires: `claude-visible-thinking`
 }
 ```
 
-## Cursor as a model (via its CLI, ACP)
-
-`cursor-via-acp`
-
-Use Cursor's own agent and models from any chat client. The agent does the work with its own tools in your project folder; Filament relays the conversation.
-
-**Effects**
-
-- New upstream `cursor` of type ACP agent running `agent acp`. Install: irm 'https://cursor.com/install?win32=true' | iex
-- Route `cursor/*` -> that upstream: ask for `cursor/<model id>`; the agent's model list is discovered automatically and shown on the Overview.
-- The working directory is taken from the client's system prompt (`Working directory: …`, what Claude Code sends), so the agent edits the project you have open.
-- Default mode `agent`; switch per message with `@plan`, `@ask`, `@agent` or the agent's own mode ids. Tool prompts are auto-approved (`permissions = allow-all`).
-- Reasoning is shown as thinking blocks; one short line per tool call tells you what the agent did.
-- Effort and speed are part of Cursor's model ids (…-xhigh, …-fast). Modes: agent, plan, ask. Signs in with `agent login`, or as whoever is signed in to the Cursor editor. Cursor's CLI can hand its `agent` command to Grok Build (`cursor-agent update --channel grok`), and Grok Build's installer takes that name too: this connection runs Cursor's own build either way, and Grok Build is an entry of its own.
-
-```json
-{
-  "upstreams": [
-    {
-      "id": "cursor",
-      "name": "Cursor (agent via ACP)",
-      "type": "acp",
-      "baseUrl": "",
-      "apiKey": "",
-      "authStyle": "auto",
-      "enabled": true,
-      "discoverModels": true,
-      "models": [],
-      "rules": {},
-      "acp": {
-        "command": "agent",
-        "args": [
-          "acp"
-        ],
-        "env": {},
-        "listModelsArgs": [
-          "--list-models"
-        ],
-        "authenticate": false,
-        "modelSelection": "arg",
-        "mode": "agent",
-        "modeAliases": {
-          "agent": [
-            "agent"
-          ],
-          "plan": [
-            "plan"
-          ],
-          "ask": [
-            "ask"
-          ]
-        },
-        "permissions": "allow-all",
-        "thoughts": "auto",
-        "toolActivity": "text",
-        "cwdSource": "client"
-      }
-    }
-  ],
-  "routes": [
-    {
-      "match": "cursor/*",
-      "upstream": "cursor",
-      "upstreamModel": "{1}",
-      "format": "auto",
-      "fallbacks": [],
-      "discoverPrefixes": [],
-      "enabled": true,
-      "rules": {}
-    }
-  ]
-}
-```
-
-## Grok Build as a model (via its CLI, ACP)
+## Grok Build / Cursor as a model (via its CLI, ACP)
 
 `grok-build-via-acp`
 
-Use Grok Build's own agent and models from any chat client. The agent does the work with its own tools in your project folder; Filament relays the conversation.
+Use Grok Build / Cursor's own agent and models from any chat client. The agent does the work with its own tools in your project folder; Filament relays the conversation.
 
 **Effects**
 
-- New upstream `grok-build` of type ACP agent running `grok agent --no-leader stdio`. Install: irm https://x.ai/cli/install.ps1 | iex
+- New upstream `grok-build` of type ACP agent running `grok agent --no-leader stdio`. Install: irm https://x.ai/cli/unified/install.ps1 | iex
 - Route `grok-build/*` -> that upstream: ask for `grok-build/<model id>`; the agent's model list is discovered automatically and shown on the Overview.
 - The working directory is taken from the client's system prompt (`Working directory: …`, what Claude Code sends), so the agent edits the project you have open.
 - Default mode `agent`; switch per message with `@plan`, `@ask`, `@agent` or the agent's own mode ids. Tool prompts are auto-approved (`permissions = allow-all`).
 - Reasoning is shown as thinking blocks; one short line per tool call tells you what the agent did.
-- xAI's Grok Build as an ACP server (grok agent --no-leader stdio: a process of Filament's own, never Grok's shared leader). Signs in with `grok login` (your Grok account) or an XAI_API_KEY. Its models are the ones your account lists, each with its reasoning efforts. Every call it makes comes to your chat's switch, by a hook of Filament's, the ones its own rules run without asking too. On Windows Filament has it run its commands in PowerShell (pwsh where it is on your PATH, else Windows PowerShell); where your GROK_SHELL names another shell, each command is asked about. It reads a folder's instruction files only once you trusted the folder in Grok Build, so Filament gives them to it. It updates itself.
+- Grok Build 2.0 (its unified build, on Cursor's agent harness) as an ACP server (grok agent --no-leader stdio: a process of Filament's own, never Grok's shared leader). Signs in with `grok login` — your Cursor account, or your Grok account — or an XAI_API_KEY. Its models are the ones your plan lists (a Cursor plan's: Grok and Composer models). It reports its exact tokens and each model's window, which Cursor's CLI never did. Every call it makes comes to your chat's switch, by a hook of Filament's, the ones its own rules run without asking too. On Windows Filament has it run its commands in PowerShell (pwsh where it is on your PATH, else Windows PowerShell); where your GROK_SHELL names another shell, each command is asked about. It reads a folder's instruction files only once you trusted the folder in Grok Build, so Filament gives them to it. The plan it proposes in its plan mode comes to your chat as a card: build it, keep planning (with your words), or drop it. It updates itself; a 1.x (xAI's older installer) is told to update to 2.0, which signs in with a Cursor account.
 
 ```json
 {
   "upstreams": [
     {
       "id": "grok-build",
-      "name": "Grok Build (agent via ACP)",
+      "name": "Grok Build / Cursor (agent via ACP)",
       "type": "acp",
       "baseUrl": "",
       "apiKey": "",
@@ -251,7 +177,17 @@ Use Grok Build's own agent and models from any chat client. The agent does the w
         "authenticate": false,
         "modelSelection": "session",
         "mode": "agent",
-        "modeAliases": {},
+        "modeAliases": {
+          "agent": [
+            "default"
+          ],
+          "plan": [
+            "plan"
+          ],
+          "ask": [
+            "ask"
+          ]
+        },
         "permissions": "allow-all",
         "thoughts": "auto",
         "toolActivity": "text",

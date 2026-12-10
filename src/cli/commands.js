@@ -438,7 +438,7 @@ export const COMMANDS = [
       "filament agents limits        every account on and its plan: its fullest window, spent and until when, signed",
       "                              out, not installed here; and how many can run a turn now (Library › Accounts & limits)",
       "filament agents detect        look again for the ones installed",
-      "filament agents install <id>  install one (claude-code, codex, cursor, antigravity-acp…), in Filament's terminal",
+      "filament agents install <id>  install one (claude-code, codex, grok-build, antigravity-acp…), in Filament's terminal",
       "filament agents connect <id>  let Filament run it; off <id> stops that",
       "filament agents sign-in <id>  sign it in: a page in your browser, or a line to run (--way <id> where it has",
       "                              several, --no-open to only print the page's address); check <id> reads it again",

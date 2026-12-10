@@ -47,7 +47,7 @@ after(async () => { await app.stop(); fake.close(); rmSync(dataDir, { recursive:
 
 test("system prompt carries the parameter reference, templates, config and models", async () => {
   const p = buildSystemPrompt({ cfg: app.config, models: [{ id: "claude-opus-5", upstream: "model", upstreamModel: "claude-opus-5" }], dataDir });
-  assert.ok(p.includes("rules.effort.default") && p.includes("cursor-via-acp") && p.includes("claude-opus-5 -> model") && p.includes("Press Apply"));
+  assert.ok(p.includes("rules.effort.default") && p.includes("grok-build-via-acp") && p.includes("claude-opus-5 -> model") && p.includes("Press Apply"));
   assert.ok(TOOLS.some((t) => t.name === "set_config_value") && TOOLS.every((t) => t.input_schema?.type === "object"));
 });
 

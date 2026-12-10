@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { viaRegistry } from "../src/core/catalogues.js";
+import { RETIRED_AGENTS, viaRegistry } from "../src/core/catalogues.js";
 import { KNOWN_AGENTS, CURSOR_SDK, detectAgents, seededOn, agentUpstream, agentRoute, installCommand, resolveMode, readSessionOffer, modelLabels, listedModels, matchOffered, planVariant, commandLine, loginLaunch } from "../src/acp.js";
 import { defaultConfig, validateConfig, normalizeConfig, loadConfig } from "../src/config.js";
 import { TEMPLATES } from "../src/templates.js";
@@ -16,8 +16,9 @@ test("known agents catalog: every entry is complete and produces valid upstream 
   assert.ok(KNOWN_AGENTS.length >= 5);
   // An agent installed from ACP's registry names its modes itself once signed in (Antigravity): no aliases of Filament's.
   for (const a of KNOWN_AGENTS) { assert.ok(a.id && a.prefix && a.command && Array.isArray(a.args) && a.mode && a.install && ((a.type || "acp") !== "acp" || a.modeAliases || viaRegistry(a)), a.id); }
-  // It is on no PATH either: Settings → Coding agents downloads and connects it, so detection and the seed leave it out.
-  const onPath = KNOWN_AGENTS.filter((a) => !viaRegistry(a));
+  // It is on no PATH either: Settings → Coding agents downloads and connects it, so detection and the seed leave it out;
+  // nor one retired (Cursor's CLI, kept for a connection made by hand), which nothing seeds.
+  const onPath = KNOWN_AGENTS.filter((a) => !viaRegistry(a) && !Object.hasOwn(RETIRED_AGENTS, a.id));
   const det = detectAgents(); assert.equal(det.length, onPath.length); assert.ok(det.every((a) => typeof a.installed === "boolean"));
   const cfg = defaultConfig({ withAgents: true });
   assert.equal(cfg.upstreams.length, onPath.length); assert.equal(cfg.routes.length, onPath.length);
@@ -26,27 +27,29 @@ test("known agents catalog: every entry is complete and produces valid upstream 
   assert.equal(defaultConfig().upstreams.length, 0, "plain defaultConfig stays empty for tests and templates");
 });
 
-// (fails before: yes — a fresh install turned on every coding agent whose program it found, Gemini CLI and Qoder too)
-test("a fresh install turns on Claude Code, Codex and Cursor's CLI where they are found, and adds the others off", () => {
-  assert.deepEqual(KNOWN_AGENTS.filter((a) => a.onByDefault).map((a) => a.id).sort(), ["claude-code", "codex", "cursor"]);
+// (fails before: yes — a fresh install turned on every coding agent whose program it found, Gemini CLI and Qoder too;
+// 12-10: Grok Build / Cursor in the place of Cursor's CLI, which it retired)
+test("a fresh install turns on Claude Code, Codex and Grok Build / Cursor where they are found, and adds the others off", () => {
+  assert.deepEqual(KNOWN_AGENTS.filter((a) => a.onByDefault).map((a) => a.id).sort(), ["claude-code", "codex", "grok-build"]);
   for (const a of KNOWN_AGENTS) {
-    assert.equal(seededOn({ ...a, installed: true }), ["claude-code", "codex", "cursor"].includes(a.id), `${a.id} found`);
+    assert.equal(seededOn({ ...a, installed: true }), ["claude-code", "codex", "grok-build"].includes(a.id), `${a.id} found`);
     assert.equal(seededOn({ ...a, installed: false }), false, `${a.id} not found`);
   }
   const seed = KNOWN_AGENTS.map((a) => ({ ...a, installed: true })).map((a) => ({ upstream: agentUpstream(a, { enabled: seededOn(a) }), route: agentRoute(a, { enabled: true }) }));
   const cfg = defaultConfig({ withAgents: false });
   const all = normalizeConfig({ ...cfg, upstreams: seed.map((s) => s.upstream), routes: seed.map((s) => s.route) });
-  assert.deepEqual(all.upstreams.filter((u) => u.enabled).map((u) => u.id).sort(), ["claude-code", "codex", "cursor"]);
+  assert.deepEqual(all.upstreams.filter((u) => u.enabled).map((u) => u.id).sort(), ["claude-code", "codex", "grok-build"]);
   const fresh = defaultConfig({ withAgents: true });
   assert.deepEqual(
     fresh.upstreams.filter((u) => u.enabled).map((u) => u.id).sort(),
-    detectAgents().filter((a) => a.installed && ["claude-code", "codex", "cursor"].includes(a.id)).map((a) => a.id).sort(),
+    detectAgents().filter((a) => a.installed && ["claude-code", "codex", "grok-build"].includes(a.id)).map((a) => a.id).sort(),
     "the seed this machine gets",
   );
 });
 
 test("one template per agent, generated from the catalog", () => {
-  for (const a of KNOWN_AGENTS.filter((x) => !viaRegistry(x))) { const t = TEMPLATES.find((x) => x.id === (a.type === "codex" ? a.id : `${a.id}-via-acp`)); assert.ok(t, a.id); assert.equal(t.patch.upstreams[0].id, a.id); assert.equal(t.patch.upstreams[0].enabled, true); assert.equal(t.patch.routes[0].match, `${a.prefix}/*`); assert.ok(t.effects.some((e) => e.includes(installCommand(a, process.platform).line))); }
+  assert.equal(TEMPLATES.some((x) => x.id === "cursor-via-acp"), false, "none for Cursor's CLI, retired");
+  for (const a of KNOWN_AGENTS.filter((x) => !viaRegistry(x) && !Object.hasOwn(RETIRED_AGENTS, x.id))) { const t = TEMPLATES.find((x) => x.id === (a.type === "codex" ? a.id : `${a.id}-via-acp`)); assert.ok(t, a.id); assert.equal(t.patch.upstreams[0].id, a.id); assert.equal(t.patch.upstreams[0].enabled, true); assert.equal(t.patch.routes[0].match, `${a.prefix}/*`); assert.ok(t.effects.some((e) => e.includes(installCommand(a, process.platform).line))); }
 });
 
 test("resolveMode maps the common words onto each agent's own mode ids", () => {
@@ -214,8 +217,9 @@ test("commands a session published before its conversation was kept are the conv
 test("/api/acp/detect adds missing agents to an existing config without disabling anything", async () => {
   const dir = mkdtempSync(join(tmpdir(), "filament-detect-"));
   const cfg = defaultConfig(); cfg.server.port = 0; cfg.server.loopbackTrust = "legacy"; cfg.server.inboundKeys = ["k"]; cfg.observability.logFile = "";
-  cfg.upstreams = [{ id: "cursor", name: "my cursor", type: "acp", enabled: false, acp: { command: "agent", args: ["acp"] } }];
-  cfg.routes = [{ match: "cursor/*", upstream: "cursor", upstreamModel: "{1}", enabled: false }, { match: "*", upstream: "cursor", upstreamModel: "{model}" }];
+  // Grok Build / Cursor, on by default, set up by hand and off, its program nowhere: turned on, nothing of it starts.
+  cfg.upstreams = [{ id: "grok-build", name: "my grok", type: "acp", enabled: false, acp: { command: join(dir, "nowhere", "grok"), args: ["agent", "--no-leader", "stdio"] } }];
+  cfg.routes = [{ match: "grok-build/*", upstream: "grok-build", upstreamModel: "{1}", enabled: false }, { match: "*", upstream: "grok-build", upstreamModel: "{model}" }];
   writeFileSync(join(dir, "config.json"), JSON.stringify(cfg));
   const app = createApp({ dataDir: dir, overrides: { port: 0 } }); const port = (await app.start()).port;
   try {
@@ -223,22 +227,23 @@ test("/api/acp/detect adds missing agents to an existing config without disablin
     // `claude auth status` and `codex login status`, which no test starts (HarnessV4_Tasks C1: seen when the suite ran
     // with CLAUDE_CONFIG_DIR set, and Claude Code wrote its config into that folder).
     const before = await (await fetch(`http://127.0.0.1:${port}/api/acp/agents?status=0`)).json();
-    assert.ok(before.agents.find((a) => a.id === "cursor").configured); assert.ok(!before.agents.find((a) => a.id === "qoder").configured);
+    assert.ok(before.agents.find((a) => a.id === "grok-build").configured); assert.ok(!before.agents.find((a) => a.id === "qoder").configured);
     const d = await (await fetch(`http://127.0.0.1:${port}/api/acp/detect`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).json();
-    assert.equal(d.ok, true); assert.ok(d.added.includes("qoder") && d.added.includes("qoder-cn") && !d.added.includes("cursor"));
+    assert.equal(d.ok, true); assert.ok(d.added.includes("qoder") && d.added.includes("qoder-cn") && !d.added.includes("grok-build"));
+    assert.equal(d.added.includes("cursor"), false, "Cursor's CLI, retired, is added no more");
     assert.equal(d.added.includes("antigravity-acp"), false, "a program ACP's registry installs is no PATH's to find");
     const saved = loadConfig(dir).config;
-    assert.equal(saved.upstreams.find((u) => u.id === "cursor").name, "my cursor", "existing entries untouched");
+    assert.equal(saved.upstreams.find((u) => u.id === "grok-build").name, "my grok", "existing entries untouched");
     assert.ok(saved.upstreams.find((u) => u.id === "qoder")); assert.ok(saved.routes.some((r) => r.match === "qoder/*"));
     assert.equal(saved.routes.at(-1).match, "*", "catch-all stays last");
-    // Qoder is added off, found or not, its route on; Cursor's CLI, on by default, is switched on where it is found.
+    // Qoder is added off, found or not, its route on; Grok Build / Cursor, on by default, is switched on where it is found.
     const q = saved.upstreams.find((u) => u.id === "qoder"); assert.equal(q.enabled, false);
     assert.notEqual(saved.routes.find((r) => r.match === "qoder/*").enabled, false);
-    assert.equal(saved.upstreams.find((u) => u.id === "cursor").enabled, d.agents.find((a) => a.id === "cursor").installed);
+    assert.equal(saved.upstreams.find((u) => u.id === "grok-build").enabled, d.agents.find((a) => a.id === "grok-build").installed);
     assert.equal(d.enabled.includes("qoder") || d.enabled.includes("qoder-cn"), false);
     // (fails before: yes — Detect switched Cursor on and left its route off: its names went to the catch-all, and its
     // Connect, finding it connected, never turned the route on)
-    assert.equal(saved.routes.find((r) => r.match === "cursor/*").enabled !== false, d.enabled.includes("cursor"), "an agent switched on has its own route on");
+    assert.equal(saved.routes.find((r) => r.match === "grok-build/*").enabled !== false, d.enabled.includes("grok-build"), "an agent switched on has its own route on");
   } finally { await app.stop(); rmSync(dir, { recursive: true, force: true }); }
 });
 

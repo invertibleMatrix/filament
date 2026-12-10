@@ -1143,6 +1143,12 @@ export const ROUTE = group("A route maps a model name the agent asks for to an u
     { itemType: "string" },
   ),
   enabled: p("boolean", true, "Whether this route is active.", "Disabled routes are skipped."),
+  listed: p(
+    "boolean",
+    true,
+    "Whether the model list offers this route's names.",
+    "Off: a name the route matches still resolves when a client asks for it, but the model list and every picker leave the route's names out, so another route on the same upstream offers its models alone. Filament turns it off on a route it keeps for names a retired agent's connection answered to (Cursor's CLI's `cursor/*`, now Grok Build / Cursor's).",
+  ),
   rules: p("rules", {}, "Rule overrides for this route.", "Highest-priority layer."),
 });
 
@@ -1962,6 +1968,9 @@ export const CONFIG_SCHEMA = group("Filament configuration.", {
     }),
     notices: group("Cards at the left bar's foot that say once what an update changed.", {
       teamsMoved: p("array", [], "What moving your teams to orchestrators said.", "Teams became orchestrators in Library › Agents: the update that did it lists here what moved (each team of yours an orchestrator, the chats teams led on their orchestrators) and what could not, and the left bar's card shows it until its Don't show again empties the list. Empty: no card.", {
+        itemType: "string",
+      }),
+      cursorMoved: p("array", [], "What moving Cursor onto Grok Build / Cursor said.", "Cursor's CLI was retired for Grok Build / Cursor, which signs in with your Cursor account: the update that did it lists here what moved (your Cursor connection, the chats, projects and agents that named a Cursor model) and what could not, and the left bar's card shows it until its Don't show again empties the list. Empty: no card.", {
         itemType: "string",
       }),
     }),

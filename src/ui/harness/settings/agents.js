@@ -430,6 +430,13 @@ export function renderAgents(body, cb, io = {}) {
   const asked = (e) => !!e.updates?.asked || !!e.updates?.checking || (!!e.updates?.waiting?.asked && e.updates.waiting.version === e.update);
 
   /**
+   * Its Update, by the version it moves to: one its maker's script installs takes that script's newest, whatever
+   * version asked it (Grok Build below 2.0), so it is Update alone.
+   * @param {CodingAgent} e
+   */
+  const updateTo = (e) => (e.install?.way === "script" ? "Update" : `Update to ${e.update}`);
+
+  /**
    * The agent's menu: its version — Filament's install of it, or the one npm installed here — and the one this Filament
    * was tested with, its Update, its docs, Turn off, Remove. A view-only device's page lists its versions and docs alone
    * (lib/ui.js `writes`), and offers no menu where neither is.
@@ -442,7 +449,7 @@ export function renderAgents(body, cb, io = {}) {
       e.installed ? { type: "label", label: `Installed by Filament · ${e.installed.version}` } : e.runs ? { type: "label", label: `Version ${e.runs}` } : null,
       e.tested ? { type: "label", label: `Tested with this Filament · ${e.tested}` } : null,
       on && e.update && e.install && !e.install.needs && !e.installing && !asked(e)
-        ? { label: e.updates ? `Update to ${e.update}` : `Update to ${e.update}…`, icon: "download", writes: true, onClick: () => updateAgent(e) }
+        ? { label: e.updates ? updateTo(e) : `${updateTo(e)}…`, icon: "download", writes: true, onClick: () => updateAgent(e) }
         : null,
       e.docs ? { label: "Its website", icon: "externalLink", onClick: () => openPage(String(e.docs)) } : null,
       on ? { label: "Turn off", icon: "circleSlash", desc: e.retired?.leaves ? "It leaves your settings the next time Filament starts" : "Its accounts and their logins are kept", writes: true, onClick: () => void agentWord(e, "off", `Couldn't turn ${e.name} off`, `${e.name} is turned off`) } : null,
@@ -480,7 +487,7 @@ export function renderAgents(body, cb, io = {}) {
     // The version installed going in again over a program gone or changed: it is put back.
     const again = !!e.installing?.version && e.installing.version === e.installed?.version;
     const update = e.installing
-      ? m("div", { class: "cag-note" }, spinning(again ? `Putting ${e.installing.version} back…` : updating ? `Updating to ${e.installing.version || e.update}…` : "Installing…"), btn("secondary", "Show", () => cb.install(e.id)))
+      ? m("div", { class: "cag-note" }, spinning(again ? `Putting ${e.installing.version} back…` : updating ? (e.install?.way === "script" ? "Updating…" : `Updating to ${e.installing.version || e.update}…`) : "Installing…"), btn("secondary", "Show", () => cb.install(e.id)))
       : e.lastInstall?.outcome === "failed"
         ? m("p", { class: "cag-failed" }, `The last ${updating ? "update" : "install"} didn't finish: ${e.lastInstall.error || "it ended early"}.`)
         : null;
@@ -517,7 +524,7 @@ export function renderAgents(body, cb, io = {}) {
         ? m("div", { class: "cag-callout", role: "note" },
             m("span", {}, `${e.name}'s program changed since Filament installed ${e.installed?.version}${e.changed.runs ? `: it runs as ${e.changed.runs} now` : " (it may have updated itself)"}. Its turns run on a program Filament never checked.`),
             !e.install || e.install.needs || asked(e) ? null
-              : e.update ? btn("secondary", held ? "Updating…" : `Update to ${e.update}`, () => updateAgent(e), { disabled: held })
+              : e.update ? btn("secondary", held ? "Updating…" : updateTo(e), () => updateAgent(e), { disabled: held })
               : e.version && e.version === e.installed?.version ? btn("secondary", held ? "Putting it back…" : `Put ${e.version} back`, () => cb.install(e.id), { disabled: held })
               : null)
         : null,
@@ -526,7 +533,7 @@ export function renderAgents(body, cb, io = {}) {
       e.outdated && !e.installing && !e.gone
         ? m("div", { class: "cag-callout", role: "note" },
             m("span", {}, e.waiting && !e.update ? `${e.outdated}. ${e.waiting}.` : `${e.outdated}.`),
-            e.update && e.install && !e.install.needs && !asked(e) ? btn("secondary", held ? "Updating…" : `Update to ${e.update}`, () => updateAgent(e), { disabled: held }) : null)
+            e.update && e.install && !e.install.needs && !asked(e) ? btn("secondary", held ? "Updating…" : updateTo(e), () => updateAgent(e), { disabled: held }) : null)
         : null,
       update,
       updates,

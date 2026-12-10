@@ -70,16 +70,19 @@ const touch = (f) => {
   writeFileSync(f, "");
 };
 
-// (fails before: yes — Grok Build was no agent Filament knew: the registry's npx entry alone, nothing detected `grok`)
-test("Grok Build is a known agent beside Cursor's: its program, install, sign-in and folder; the registry's entry is its card", () => {
+// (fails before: yes — Grok Build was no agent Filament knew: the registry's npx entry alone, nothing detected `grok`;
+// 12-10: it is Grok Build / Cursor, in the place of Cursor's CLI, which it retired)
+test("Grok Build / Cursor is a known agent in Cursor's CLI's place: its program, install, sign-in and folder; the registry's entry is its card", () => {
   const ids = AGENT_CATALOGUE.map((a) => a.id);
-  assert.deepEqual(ids.slice(ids.indexOf("cursor"), ids.indexOf("cursor") + 3), ["cursor", "cursor-sdk", "grok-build"], "beside Cursor's two ways");
+  assert.deepEqual(ids.slice(ids.indexOf("grok-build"), ids.indexOf("grok-build") + 2), ["grok-build", "cursor-sdk"], "beside Cursor's SDK");
+  assert.equal(ids.includes("cursor"), false, "Cursor's CLI is retired");
   assert.deepEqual(
-    [GROK.command, GROK.args, GROK.prefix, GROK.registry, GROK.modelSelection, GROK.home, GROK.signIn, GROK.onByDefault, GROK.installDirs, GROK.docs],
-    ["grok", ["agent", "--no-leader", "stdio"], "grok-build", "grok-build", "session", "GROK_HOME", ["grok", "login"], undefined, ["~/.grok/bin"], "https://docs.grok.com/build/overview"],
+    [GROK.name, GROK.command, GROK.args, GROK.prefix, GROK.registry, GROK.modelSelection, GROK.home, GROK.signIn, GROK.onByDefault, GROK.installDirs, GROK.docs, GROK.minVersion?.version],
+    ["Grok Build / Cursor (agent via ACP)", "grok", ["agent", "--no-leader", "stdio"], "grok-build", "grok-build", "session", "GROK_HOME", ["grok", "login"], true, ["~/.grok/bin"], "https://docs.grok.com/build/overview", "2.0.0"],
   );
-  assert.equal(installCommand(GROK, "win32")?.line, "irm https://x.ai/cli/install.ps1 | iex");
-  assert.equal(installCommand(GROK, "linux")?.line, "curl -fsSL https://x.ai/cli/install.sh | bash");
+  // The unified build's installer: a Cursor account signs in from 2.0 alone.
+  assert.equal(installCommand(GROK, "win32")?.line, "irm https://x.ai/cli/unified/install.ps1 | iex");
+  assert.equal(installCommand(GROK, "linux")?.line, "curl -fsSL https://x.ai/cli/unified/install.sh | bash");
   // Known by its program wherever it is, its account's folder by GROK_HOME.
   for (const command of ["grok", "C:\\Users\\x\\.grok\\bin\\grok.exe", "/home/x/.grok/bin/grok"]) {
     const u = { type: "acp", acp: { command } };
@@ -124,7 +127,7 @@ test("off Windows, Cursor's connection runs Cursor's own build whatever `agent` 
     // (fails before: yes — review of t-grok-merge: with Cursor's CLI not installed, Grok Build's `agent` was taken for
     // Cursor's: detected as Cursor, turned on by a fresh install, and run under Cursor's connection)
     touch(join(home, ".grok", "bin", "agent"));
-    const refused = /^Error: `agent` on this computer is Grok Build's program \(.+\), and Cursor's own isn't installed here$/;
+    const refused = /^Error: `agent` on this computer is Grok Build \/ Cursor's program \(.+\), and Cursor's own isn't installed here$/;
     withComputer({ HOME: home, USERPROFILE: home, PATH: join("home", ".grok", "bin") }, "linux", () => {
       process.chdir(root);
       assert.equal(commandExists("agent"), false, "Grok Build's, on the PATH");
@@ -182,7 +185,7 @@ test("on Windows Grok Build's grok.exe starts itself, from the PATH or its insta
     touch(join(home, ".grok", "bin", "agent.exe"));
     withComputer({ USERPROFILE: home, APPDATA: join(root, "appdata"), LOCALAPPDATA: join(root, "empty"), PATH: join(home, ".grok", "bin"), PATHEXT: ".COM;.EXE;.BAT;.CMD" }, null, () => {
       assert.equal(commandExists("agent"), false);
-      assert.throws(() => resolveAgentCommand("agent", ["acp"]), { message: `\`agent\` on this computer is Grok Build's program (${join(home, ".grok", "bin", "agent.exe")}), and Cursor's own isn't installed here` });
+      assert.throws(() => resolveAgentCommand("agent", ["acp"]), { message: `\`agent\` on this computer is Grok Build / Cursor's program (${join(home, ".grok", "bin", "agent.exe")}), and Cursor's own isn't installed here` });
     });
   } finally {
     rmSync(root, { recursive: true, force: true });

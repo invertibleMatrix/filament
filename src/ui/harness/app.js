@@ -155,7 +155,7 @@ import { openSshSetup } from "./ssh-setup.js";
 import { openInstall } from "./install-sheet.js";
 import { openWelcome, stepAt, tourOpensItself, keysIn } from "./views/welcome.js";
 import { tourCardShows } from "./lib/tour-notice.js";
-import { movedLines } from "./lib/moved-notice.js";
+import { MOVED_NOTICES, movedLines } from "./lib/moved-notice.js";
 import { createCoach } from "./coach/coach.js";
 import { keepCodingAgents } from "./lib/coding-agents.js";
 import { createAgentCardList, cardMarksKept, tagOf, usesIn } from "./lib/agent-cards.js";
@@ -2403,14 +2403,15 @@ async function tourCardOff() {
 }
 
 /**
- * The left bar's card for what moved when Teams became orchestrators let go, for the data folder (Don't show again,
- * `ui.notices.teamsMoved` emptied): gone at once; a write refused is said, and the card is back as the page opens again.
+ * A left bar's card for what an update's move moved let go, for the data folder (Don't show again, its
+ * `ui.notices.<key>` emptied): gone at once; a write refused is said, and the card is back as the page opens again.
+ * @param {import("./lib/moved-notice.js").MovedKind["key"]} key
  */
-async function movedCardOff() {
-  state.config = { ...(state.config || {}), ui: { ...(state.config?.ui || {}), notices: { ...(state.config?.ui?.notices || {}), teamsMoved: [] } } };
+async function movedCardOff(key) {
+  state.config = { ...(state.config || {}), ui: { ...(state.config?.ui || {}), notices: { ...(state.config?.ui?.notices || {}), [key]: [] } } };
   configMoved();
   try {
-    await api("/config/fields", { method: "PATCH", body: { set: { "ui.notices.teamsMoved": [] } } });
+    await api("/config/fields", { method: "PATCH", body: { set: { [`ui.notices.${key}`]: [] } } });
   } catch (e) {
     toast(`Don't show again was not kept: ${errText(e)}`, "err");
   }
@@ -5036,9 +5037,14 @@ const sidebar = createSidebar(shell.sidebarHost, {
   // The welcome tour's card at the bar's foot (the owner's of 12-05): asked until Don't show again, on a page the tour
   // opens on (`openTour`'s own).
   tour: { shows: () => !POPPED && !CHAT_ONLY && !viewOnlyPage() && tourCardShows(state.config), open: () => openTour(), letGo: () => tourCardOff() },
-  // What the update that made Teams orchestrators moved, said once (app/teams-moved.js `teamsNotice`), on a page whose
-  // Don't show again writes: a view-only device's page shows none, as it shows no tour card.
-  moved: { lines: () => (POPPED || CHAT_ONLY || viewOnlyPage() ? [] : movedLines(state.config)), open: () => { location.hash = routeFor("library", { page: "agents" }); }, letGo: () => movedCardOff() },
+  // What each update's move moved, said once (app/teams-moved.js `teamsNotice`, app/cursor-moved.js `cursorNotice`), on
+  // a page whose Don't show again writes: a view-only device's page shows none, as it shows no tour card.
+  moved: MOVED_NOTICES.map((kind) => ({
+    kind,
+    lines: () => (POPPED || CHAT_ONLY || viewOnlyPage() ? [] : movedLines(state.config, kind.key)),
+    open: () => { location.hash = kind.key === "cursorMoved" ? routeFor("settings", { section: "agents" }) : routeFor("library", { page: "agents" }); },
+    letGo: () => movedCardOff(kind.key),
+  })),
   // The chats whose message a card stopped: Now lists each as needing you (the owner's of 11-01).
   askedChats: () => askedChats(),
   compactingChats: () => compactingChats(),

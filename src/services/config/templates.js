@@ -1,14 +1,14 @@
 // @ts-check
 // Templates: documented presets. Applying a template merges its patch into the config; each template
 // explains what it does and the effect of each part so you can apply it without hand-editing parameters.
-import { CURSOR_SDK, CURSOR_SDK_OFF, KNOWN_AGENTS, agentUpstream, agentRoute, catalogueUpstream, cursorSdkOn, installCommand, QODER_MODELS, viaRegistry } from "../../core/catalogues.js";
+import { CURSOR_SDK, CURSOR_SDK_OFF, KNOWN_AGENTS, RETIRED_AGENTS, agentUpstream, agentRoute, catalogueUpstream, cursorSdkOn, installCommand, QODER_MODELS, viaRegistry } from "../../core/catalogues.js";
 
 export const TEMPLATES = [
   {
     id: "cursor-sdk",
     name: "Cursor through the official SDK (API key)",
     summary:
-      "A second way to run Cursor's agent, next to Cursor (its CLI over ACP): the official @cursor/sdk inside Filament's process, with your Cursor API key. Offered where Settings › Experimental › Cursor through its SDK is on.",
+      "A way to run Cursor's agent beside Grok Build / Cursor (which signs in with your Cursor account): the official @cursor/sdk inside Filament's process, with your Cursor API key. Offered where Settings › Experimental › Cursor through its SDK is on.",
     effects: [
       "New upstream `cursor-sdk` (type Cursor SDK). Paste a Cursor API key from cursor.com/dashboard → Integrations → API keys on the Upstreams page; a user key bills your Cursor plan like the IDE does.",
       "Route `cursor-sdk/*` → that upstream: `cursor-sdk/grok-4.6-xhigh`, `cursor-sdk/composer-2.5-fast`, `cursor-sdk/auto`; add `@plan` for plan mode.",
@@ -71,9 +71,10 @@ export const TEMPLATES = [
       routes: [{ match: "claude-*", upstream: "anthropic", upstreamModel: "{model}", format: "anthropic" }],
     },
   },
-  // One template per known coding agent (Cursor, Qoder, Claude Code over ACP; Codex over its app-server): upstream +
+  // One template per known coding agent (Grok Build / Cursor, Qoder, Claude Code over ACP; Codex over its app-server): upstream +
   // route. Not one Filament installs itself (Antigravity): Settings → Coding agents downloads and connects it.
-  ...KNOWN_AGENTS.filter((a) => !viaRegistry(a)).map((a) => ({
+  // None for one retired (Cursor's CLI: Grok Build / Cursor's template in its place).
+  ...KNOWN_AGENTS.filter((a) => !viaRegistry(a) && !Object.hasOwn(RETIRED_AGENTS, a.id)).map((a) => ({
     id: a.type === "codex" ? a.id : `${a.id}-via-acp`,
     name: `${a.name.replace(" (agent via ACP)", "")} as a model (via its CLI, ${a.type === "codex" ? "app-server" : "ACP"})`,
     summary: `Use ${a.name.replace(" (agent via ACP)", "")}'s own agent and models from any chat client. The agent does the work with its own tools in your project folder; Filament relays the conversation.`,

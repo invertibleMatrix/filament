@@ -75,7 +75,7 @@ const cfg = {
     { id: "off", name: "Off", type: "anthropic", baseUrl: "http://127.0.0.1:9", apiKey: "k", enabled: false },
     { id: "cc-a", type: "acp", acp: { command: "claude-agent-acp" } },
     { id: "cc-b", type: "acp", acp: { command: "claude-agent-acp" } },
-    { id: "gk", type: "acp", acp: { command: "grok" } },
+    { id: "gk", type: "acp", acp: { command: "some-acp-agent" } },
     { id: "cu", type: "acp", acp: { command: "agent" } },
   ],
   routes: [
@@ -486,7 +486,7 @@ describe("the switch on the server", () => {
   // (fails before: yes — a change a coding agent follows only at its next turn was offered at its next step, recommended,
   // the step taken, and the turn refused it there)
   test("a coding agent's turn follows a move alone inside the turn: another model or level of its own stays, said from its weighing, its step refused", async () => {
-    // Grok's CLI, whose cancel no probe found keeping its turn's work (core/catalogues.js `agentFollowsInTurn`).
+    // An ACP agent whose cancel no probe found keeping its turn's work (core/catalogues.js `agentFollowsInTurn`).
     const t = await held("g/grok-4");
     try {
       t.s.patchSettings(t.id, { patch: { model: { name: "g/grok-code" } } });

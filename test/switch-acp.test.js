@@ -164,7 +164,8 @@ describe("the step a switch is followed at", () => {
   test("the catalogue: an agent whose cancel keeps its turn's work follows a model or an effort inside it", () => {
     assert.deepEqual(agentFollowsInTurn({ type: "acp", acp: { command: "claude-agent-acp" } }), ["model", "effort"]);
     assert.deepEqual(agentFollowsInTurn({ type: "acp", acp: { command: "agent" } }), ["model", "effort"], "Cursor's CLI");
-    assert.deepEqual(agentFollowsInTurn({ type: "acp", acp: { command: "grok" } }), []);
+    assert.deepEqual(agentFollowsInTurn({ type: "acp", acp: { command: "grok" } }), ["model", "effort"], "Grok Build / Cursor, the 2.0 Filament installs");
+    assert.deepEqual(agentFollowsInTurn({ type: "acp", acp: { command: "some-acp-agent" } }), [], "an agent no drive saw keep a paused turn's work");
     assert.deepEqual(agentFollowsInTurn({ type: "cursor-sdk" }), []);
     assert.ok(!SWITCH_GONE.includes("\u2014") && SWITCH_GONE.startsWith("[Filament: "), "an agent reads it: no em dash");
   });

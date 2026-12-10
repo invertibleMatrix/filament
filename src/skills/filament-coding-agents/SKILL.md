@@ -1,6 +1,6 @@
 ---
 name: filament-coding-agents
-description: Load it when the person asks to install, connect, sign in or update a coding agent, about an agent's accounts or plan, or why an agent's turn failed. It covers the coding agents Filament drives (Claude Code, Codex, Cursor with its CLI or its SDK, Grok Build, Qoder, Antigravity): installing and connecting each, signing in and its accounts, every plan at once (Library › Accounts & limits), Settings › Coding agents step by step, updates, model names and effort, a model or effort switched while its turn runs, Filament's tools in each, why an agent's turn failed, and an agent's own `acp` settings.
+description: Load it when the person asks to install, connect, sign in or update a coding agent, about an agent's accounts or plan, or why an agent's turn failed. It covers the coding agents Filament drives (Claude Code, Codex, Grok Build / Cursor, Cursor's SDK, Qoder, Antigravity): installing and connecting each, signing in and its accounts, every plan at once (Library › Accounts & limits), Settings › Coding agents step by step, updates, model names and effort, a model or effort switched while its turn runs, Filament's tools in each, why an agent's turn failed, and an agent's own `acp` settings.
 ---
 
 # Coding agents in Filament
@@ -26,33 +26,39 @@ its server tells you as it connects; `filament` stands for that line here.
 | --- | --- | --- | --- |
 | Claude Code | `npm i -g @agentclientprotocol/claude-agent-acp` (needs Claude Code) | `claude auth login` | `claude-code/<model>` (`sonnet`, `opus`, `opus[1m]`, `haiku`) |
 | Codex | `npm i -g @openai/codex` | `codex login` | `codex/<model>[-<effort>]` |
-| Cursor | its installer from cursor.com | `agent login` | `cursor/<id>` |
-| Grok Build | `irm https://x.ai/cli/install.ps1 \| iex` (PowerShell), or `curl -fsSL https://x.ai/cli/install.sh \| bash` | `grok login`, or an `XAI_API_KEY` | `grok-build/<model>` |
+| Grok Build / Cursor | `irm https://x.ai/cli/unified/install.ps1 \| iex` (PowerShell), or `curl -fsSL https://x.ai/cli/unified/install.sh \| bash` | `grok login` (your Cursor or Grok account), or an `XAI_API_KEY` | `grok-build/<model>` |
 | Qoder CLI | `npm i -g @qoder-ai/qodercli` | `qodercli login` | `qoder/<model>`; Qoder CN `qoder-cn/<model>` |
 | Antigravity | **Install** on its card (Filament downloads it), or `filament agents install antigravity-acp` | the card's sign-in | `antigravity/<model>` |
 
-- Claude Code, Codex and Cursor are on where their command line is found; Qoder, Qoder CN and Grok Build are added
+- Claude Code, Codex and Grok Build / Cursor are on where their command line is found; Qoder and Qoder CN are added
   off until **Connect**. `filament agents detect`, or **Detect installed agents** on the console's Upstreams page,
   looks again. GLM Agent and GitHub Copilot CLI come from **Add a coding agent**'s registry search alone. Gemini CLI
   is retired in favour of Antigravity.
-- Grok Build runs as `grok agent --no-leader stdio`. Its installer and `cursor-agent update --channel grok` name it
-  `agent` too: Filament's Cursor connection still runs Cursor's own build. Every call it makes comes to the chat's
-  switch; its `use_tool` that reads its call or its arguments from a file (`file`, `tool_input_file`) is refused, as
-  nothing can judge what it would run: it names the tool and its arguments in the call instead.
-- Grok Build's unified build (2.0, on Cursor's agent harness; `irm https://x.ai/cli/unified/install.ps1 | iex` or
-  `curl -fsSL https://x.ai/cli/unified/install.sh | bash`, after which `grok update` follows that feed) works the same
-  way: Filament reads its version from `grok --version`, names its tools as its model reads them (Read, Shell,
-  AskQuestion…), and its modes are `@agent`, `@plan` and `@ask`. The plan it proposes in plan mode (1.0's
-  exit_plan_mode, 2.0's CreatePlan) is a card in the chat: **Yes, build it**, **No, keep planning** — your words go
-  with it on 2.0's CreatePlan, else as your next message — or **No, drop the plan**.
-- What each agent says of its context: Claude Code and Codex report how full it is after every step; Grok Build (1.0
-  and 2.0) reports exact tokens per model (input, cache read, cache write, reasoning, output) at each turn's end and
+- Cursor is Grok Build / Cursor: Grok Build 2.0 (its unified build, on Cursor's agent harness) signs in with your
+  Cursor account at cursor.com and offers your plan's models (Grok and Composer), so Cursor's CLI is retired. A Cursor
+  connection you ran or set up moved there once, at the update's first start (one an install added, off and untouched,
+  just went): its models by their Grok Build names
+  (`cursor/cursor-grok-4.6-medium` is `grok-build/grok-4.6-medium`), your defaults, fallbacks, chats, projects and
+  agent cards with it; a `cursor/…` name a client still sends runs on Grok Build / Cursor. The left bar's card says
+  what moved. A Grok Build 1.x (xAI's older installer) signs in with no Cursor account: its card says so, and its
+  **Update** runs the unified installer, after which `grok update` follows that feed.
+- Grok Build / Cursor runs as `grok agent --no-leader stdio`. Every call it makes comes to the chat's switch; its
+  `use_tool` that reads its call or its arguments from a file (`file`, `tool_input_file`) is refused, as nothing can
+  judge what it would run: it names the tool and its arguments in the call instead. Filament reads its version from
+  `grok --version`, names its tools as its model reads them (Read, Shell, AskQuestion…), and its modes are `@agent`,
+  `@plan` and `@ask`. The plan it proposes in plan mode (1.0's exit_plan_mode, 2.0's CreatePlan) is a card in the
+  chat: **Yes, build it**, **No, keep planning** — your words go with it on 2.0's CreatePlan, else as your next
+  message — or **No, drop the plan**.
+- What each agent says of its context: Claude Code and Codex report how full it is after every step; Grok Build /
+  Cursor reports exact tokens per model (input, cache read, cache write, reasoning, output) at each turn's end and
   names each model's window in its model list, which the chat's meter and line take as that model's; it says no fill
-  of its own, so the meter counts it. Cursor's CLI reports neither: its counts are Filament's estimate.
+  of its own nor any cost, so the meter counts it.
 - A subscription (Claude Pro/Max, ChatGPT Plus/Pro/Team) works only through its own agent: sign the agent in and use
   `claude-code/…` or `codex/…`. A pay-per-token API key goes on a provider instead (skill **filament-proxy**).
-- Effort: Claude Code's effort option, Codex's `-<effort>` suffix (`codex/<model>-high`), Cursor's words in the model
-  name (`-xhigh`, `-fast`). A million-token window: the `[1m]` variant (`claude-code/opus[1m]`).
+- Effort: Claude Code's effort option, Codex's `-<effort>` suffix (`codex/<model>-high`), Grok Build's session option
+  where its models offer one (1.x on an xAI account). On a Cursor plan Grok Build / Cursor runs each model at its one
+  effort (grok-4.7 at medium) and without fast: an effort or `-fast` asked for is said as not applied. A million-token
+  window: the `[1m]` variant (`claude-code/opus[1m]`).
 - Each chat is one agent session, kept across restarts; `/sessions` and `/resume <id or words>` find one again.
 - What Filament says while an agent's turn runs (a sub-agent's report, a file someone changed) goes with its hooks
   where its session runs Filament's (Claude Code, Codex, Antigravity), read as Filament's, not the person's. The
@@ -130,7 +136,8 @@ name and stays: `agents off <id>` turns it off.
   turn launched the first, which waits for its end, with one card where it asks.
 - **Cursor through its SDK** (`cursor-sdk/<model>`): Settings › Experimental › **Cursor through its SDK**
   (`experimental.cursorSdk`), `npm install -g @cursor/sdk` (or the card's Install), the console's Settings › Templates
-  › **Cursor through the official SDK**, a Cursor API key, **Test**. `cursor/…` needs none of this.
+  › **Cursor through the official SDK**, a Cursor API key, **Test**. Grok Build / Cursor (`grok-build/…`) needs none
+  of this.
 
 ## Accounts and plans
 
@@ -152,14 +159,14 @@ A model or level picked while an agent's turn runs is asked on the card over the
 - **Codex** takes another of its models or levels there: Filament interrupts its turn (nothing undone) and its next
   turn in the same thread names the change; its model is told to go on where it left off. Where its hook after a call
   is still to come, the switch waits for it. Fast mode and the tier wait for its next turn, as does another mode.
-- **Claude Code** (adapter 0.93.0 or later) **and Cursor's CLI**: cut at that step, the session set to the change, the
+- **Claude Code** (adapter 0.93.0 or later) **and Grok Build / Cursor** (2.0 or later): cut at that step, the session set to the change, the
   turn carried on in the same session, its mode kept. What the session refuses (a level the new model lacks among
   levels it has) is said and set back, and the agent goes on; a session that does not go back ends the turn there,
   saying why, and the next turn sets it on the chat's model and level. On Claude Code a model of another window size
   (`opus` to `opus[1m]`) waits for the next turn (its session keeps the compaction line it opened with). A model it runs in a process of its own is offered the step, and the turn
   says there that it cannot: its next turn takes it. An adapter older than 0.93.0, as it said at its start, is offered
   its next turn alone, the card saying why.
-- **Antigravity, Grok Build, Qoder, Cursor's SDK, other ACP agents**: a change of their own model or level waits for
+- **Antigravity, Grok Build 1.x, Qoder, Cursor's SDK, other ACP agents**: a change of their own model or level waits for
   their next turn; the card says so, and why.
 - `filament agents` says which: its MID-TURN column (`inTurn` in `--json`) names what each agent's running turn
   follows (*model, effort*), as it said at its last start, else *next turn*.
@@ -182,8 +189,8 @@ A model or level picked while an agent's turn runs is asked on the card over the
 
 Filament gives each agent its own tools (task graph, memory, the agent tool, threads, Space…) over MCP, so what
 Filament adds reaches every agent, not its own loop alone. Where the chat has Filament's agent tool, the agent's own
-sub-agents are off (Claude Code, Codex, Cursor's SDK, Qoder, Copilot CLI) or refused at the call (Grok Build);
-Cursor's CLI and Antigravity are only asked in words. A tool an agent's own list does not show is reached through
+sub-agents are off (Claude Code, Codex, Cursor's SDK, Qoder, Copilot CLI) or refused at the call (Grok Build /
+Cursor); Antigravity is only asked in words. A tool an agent's own list does not show is reached through
 Filament's `mcp` tool (skill **filament-tools**).
 
 Antigravity's own background commands (a `run_command` past its wait) hold agy's turn open until they end. Once its

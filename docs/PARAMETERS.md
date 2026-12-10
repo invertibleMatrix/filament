@@ -341,6 +341,7 @@ A route maps a model name the agent asks for to an upstream and a model there.
 | `routes[].strategy` | enum (`in_order`, `round_robin`, `random`, `least_latency`, `least_cost`, `quota_aware`) | `in_order` | How to choose among the primary upstream and its fallbacks for each request. | `in_order`: primary first, fallbacks only on failure. `round_robin`: rotate. `random`. `least_latency`: the upstream with the lowest recent first-byte time. `least_cost`: cheapest by the model's price card at each upstream. `quota_aware`: avoid upstreams whose rate-limit headers or quota say they are nearly exhausted. Upstreams that are cooling down after failures are always tried last. |
 | `routes[].discoverPrefixes` | array | `[]` | For router upstreams (9router, OmniRoute) that list models as `provider/model`: provider prefixes whose models this route advertises by bare name. | Routers usually accept the bare model name and pick their default provider for it. With `["anthropic"]`, a discovered `anthropic/claude-opus-5` is advertised as `claude-opus-5` through a `claude-*` route, while `cu/claude-opus-5-thinking-high` (Cursor) is not. Empty disables bare-name discovery for this route; ids that match the route's upstream model template in full are always considered. |
 | `routes[].enabled` | boolean | `true` | Whether this route is active. | Disabled routes are skipped. |
+| `routes[].listed` | boolean | `true` | Whether the model list offers this route's names. | Off: a name the route matches still resolves when a client asks for it, but the model list and every picker leave the route's names out, so another route on the same upstream offers its models alone. Filament turns it off on a route it keeps for names a retired agent's connection answered to (Cursor's CLI's `cursor/*`, now Grok Build / Cursor's). |
 
 ## Agent loop
 
@@ -532,6 +533,7 @@ Cards at the left bar's foot that say once what an update changed.
 | parameter | type | default | what it does | effect |
 |---|---|---|---|---|
 | `ui.notices.teamsMoved` | array | `[]` | What moving your teams to orchestrators said. | Teams became orchestrators in Library › Agents: the update that did it lists here what moved (each team of yours an orchestrator, the chats teams led on their orchestrators) and what could not, and the left bar's card shows it until its Don't show again empties the list. Empty: no card. |
+| `ui.notices.cursorMoved` | array | `[]` | What moving Cursor onto Grok Build / Cursor said. | Cursor's CLI was retired for Grok Build / Cursor, which signs in with your Cursor account: the update that did it lists here what moved (your Cursor connection, the chats, projects and agents that named a Cursor model) and what could not, and the left bar's card shows it until its Don't show again empties the list. Empty: no card. |
 
 ### ui.coach
 

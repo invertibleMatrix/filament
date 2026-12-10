@@ -46,12 +46,20 @@ describe("what a coding agent's running turn follows, read against the program i
     assert.deepEqual(agentFollowsInTurn(CURSOR, declaredAt(CURSOR, "2026.09.10-fd3934a")), MODEL_AND_EFFORT, "its cancel keeps the work whatever its version");
     assert.deepEqual(agentFollowsInTurn(CODEX, { cancelKeepsWork: false }), MODEL_AND_EFFORT, "Codex names its model and level at each turn/start on its thread");
     const unseen = "Filament has not seen it keep a turn's work when paused at a step";
-    for (const u of [GROK, { id: "cursor-sdk", type: "cursor-sdk" }, { id: "other", type: "acp", acp: { command: "some-acp-agent" } }]) {
+    for (const u of [{ id: "cursor-sdk", type: "cursor-sdk" }, { id: "other", type: "acp", acp: { command: "some-acp-agent" } }]) {
       assert.deepEqual(agentFollowsInTurn(u, declaredAt(u, "9.9.9")), [], u.id);
       assert.deepEqual(agentFollowsInTurn(u), [], `${u.id}, never started`);
       assert.equal(agentFollowsNoneWhy(u, declaredAt(u, "9.9.9")), unseen, u.id);
     }
-    assert.ok(![agentFollowsNoneWhy(GROK), agentFollowsNoneWhy(CLAUDE, declaredAt(CLAUDE, "0.92.0"))].some((w) => String(w).includes("—")), "the card's words: no em dash");
+    assert.ok(![agentFollowsNoneWhy(GROK, declaredAt(GROK, "1.0.96")), agentFollowsNoneWhy(CLAUDE, declaredAt(CLAUDE, "0.92.0"))].some((w) => String(w).includes("—")), "the card's words: no em dash");
+  });
+
+  // (fails before: yes — Grok Build / Cursor followed none: 2.0's cancel keeps its turn's work, as Cursor's CLI's did)
+  test("Grok Build / Cursor from 2.0 follows a model or a level inside its turn; a 1.x none, said by its program's version", () => {
+    for (const v of ["2.0.0", "2.0.15"]) assert.deepEqual(agentFollowsInTurn(GROK, declaredAt(GROK, v)), MODEL_AND_EFFORT, v);
+    assert.deepEqual(agentFollowsInTurn(GROK), MODEL_AND_EFFORT, "never started here: the unified build Filament installs");
+    assert.deepEqual(agentFollowsInTurn(GROK, declaredAt(GROK, "1.0.96")), []);
+    assert.equal(agentFollowsNoneWhy(GROK, declaredAt(GROK, "1.0.96")), "its program 1.0.96 is older than 2.0.0, the first seen to keep a turn's work when paused at a step");
   });
 });
 
@@ -77,10 +85,41 @@ describe("filament agents: what each agent's running turn follows", () => {
       log: noop,
     });
     const inTurn = () => Object.fromEntries(agents.list().entries.filter((e) => ["claude-code", "codex", "grok-build"].includes(e.id)).map((e) => [e.id, e.inTurn]));
-    assert.deepEqual(inTurn(), { "claude-code": MODEL_AND_EFFORT, codex: MODEL_AND_EFFORT, "grok-build": [] });
+    assert.deepEqual(inTurn(), { "claude-code": MODEL_AND_EFFORT, codex: MODEL_AND_EFFORT, "grok-build": MODEL_AND_EFFORT });
     profiles["claude-code"] = declaredAt(CLAUDE, "0.92.0");
     assert.deepEqual(inTurn()["claude-code"], [], "an adapter older than the first probed, as it declared at its last start");
     profiles["claude-code"] = declaredAt(CLAUDE, "0.114.0");
     assert.deepEqual(inTurn()["claude-code"], MODEL_AND_EFFORT);
+    profiles["grok-build"] = declaredAt(GROK, "1.0.96");
+    assert.deepEqual(inTurn()["grok-build"], [], "a Grok Build 1.x, as its program said at its last start");
+  });
+
+  // (fails before: yes — a Grok Build 1.x, which signs in with no Cursor account, was shown as current, with no Update)
+  test("a Grok Build 1.x's card says it is older than 2.0 and why, its Update the unified installer; 2.0 says nothing of it", () => {
+    /** @type {Record<string, any>} */
+    const profiles = {};
+    const noop = () => {};
+    const agents = createCodingAgents({
+      config: /** @type {any} */ ({ get: () => ({ upstreams: [GROK] }) }),
+      destinationFor: () => ({ agent: { running: () => false } }),
+      terminal: { create: () => ({ id: "t" }), kill: () => true },
+      registry: /** @type {any} */ ({ view: () => ({ agents: [], at: 0, asking: false, error: null }), iconOf: () => null, stale: () => false, refresh: async () => {} }),
+      installs: createInstalls({ dir: root }),
+      models: { askAgent: async () => {}, listed: () => null, discoveryOf: () => null },
+      logins: { cancelSignIn: async () => false },
+      profileOf: (id) => profiles[id] ?? null,
+      publish: noop,
+      log: noop,
+      platform: "win32",
+    });
+    const grok = () => /** @type {any} */ (agents.list().entries.find((e) => e.id === "grok-build"));
+    assert.deepEqual([grok().runs, grok().outdated, grok().update], [null, undefined, null], "never started: nothing said of its version");
+    profiles["grok-build"] = declaredAt(GROK, "1.0.96");
+    assert.deepEqual(
+      [grok().runs, grok().outdated, grok().update, grok().install?.line],
+      ["1.0.96", "Grok Build / Cursor 1.0.96 is older than 2.0.0: Cursor accounts sign in from Grok Build 2.0, its unified build", "2.0.0", "irm https://x.ai/cli/unified/install.ps1 | iex"],
+    );
+    profiles["grok-build"] = declaredAt(GROK, "2.0.15");
+    assert.deepEqual([grok().runs, grok().outdated, grok().update], ["2.0.15", undefined, null]);
   });
 });

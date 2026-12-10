@@ -116,6 +116,7 @@ import * as qoder from "./adapters/providers/qoder.js";
 import { HealthBoard, ConcurrencyGate } from "./services/health.js";
 import { MemoryService } from "./services/memory/index.js";
 import { keepTeamsBefore, moveTeamCards, moveTeamChats, movedTeams, teamsNotice } from "./app/teams-moved.js";
+import { cursorNotice, moveCursorCards, moveCursorChats, moveCursorConfig } from "./app/cursor-moved.js";
 import { createArtifactStore } from "./services/artifacts.js";
 import { SPACE_PRUNE_EVERY_MS, createSpaceStore } from "./services/spaces.js";
 import { createSpaceFiles } from "./services/space-files.js";
@@ -326,6 +327,13 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       }
     }
   };
+  // Cursor's CLI became Grok Build / Cursor (app/cursor-moved.js): its connections move once, before any service reads
+  // the settings; its chats and cards follow once their stores stand. A failure is said, and the next start tries again.
+  try {
+    moveCursorConfig({ dataDir, config, log });
+  } catch (/** @type {any} */ e) {
+    log("warn", `cursor moved: your Cursor connection could not move onto Grok Build / Cursor (${e?.message || e}): the next start tries again`);
+  }
   // Teams became orchestrators (the plan's p8): what Teams left is read and kept once, before the card store is made
   // (app/teams-moved.js). The move itself follows once the cards and the archive stand; a failure is said, and the next
   // start goes on where this one stopped, from the same files.
@@ -2089,6 +2097,12 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   } catch (/** @type {any} */ e) {
     log("warn", `teams moved: your teams could not move onto orchestrators (${e?.message || e}): the next start tries again`);
   }
+  // The cards that named a Cursor model, by Grok Build / Cursor's names, once (app/cursor-moved.js).
+  try {
+    moveCursorCards({ dataDir, cards: agentCards, cfg: () => config.get(), log });
+  } catch (/** @type {any} */ e) {
+    log("warn", `cursor moved: your cards' Cursor models could not move (${e?.message || e}): the next start tries again`);
+  }
   // Your skills (HarnessV4_Skills_Plan S1-6): found on this computer, added from a folder or a git address, made here,
   // and Filament's own; those on at a chat's place join its settings after the plugins'. A change of the list rides the
   // feed, so the left bar's Skills counts again at once.
@@ -3739,6 +3753,32 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
         });
       } catch (/** @type {any} */ e) {
         log("warn", `teams moved: the chats teams led could not move onto orchestrators (${e?.message || e}): the next start tries again`);
+      }
+    // The chats and projects that named a Cursor model, by Grok Build / Cursor's names, once, and the left bar's card
+    // says what moved (app/cursor-moved.js, `ui.notices.cursorMoved`).
+    if (memory.archive)
+      try {
+        const via = { via: "Cursor became Grok Build / Cursor" };
+        moveCursorChats({
+          dataDir,
+          archive: memory.archive,
+          cfg: () => config.get(),
+          patch: (id, change) => memory.patchSessionSettings(id, change, via),
+          patchProject: (id, change) => memory.patchProjectSettings(id, change),
+          log,
+        });
+        // Lines a later start adds go below those the card still shows; let go, the card shows the new ones alone.
+        cursorNotice({
+          dataDir,
+          hand: (lines) => {
+            const next = structuredClone(config.get());
+            next.ui = { ...next.ui, notices: { ...next.ui?.notices, cursorMoved: [...(next.ui?.notices?.cursorMoved || []), ...lines] } };
+            config.set(next);
+            config.save();
+          },
+        });
+      } catch (/** @type {any} */ e) {
+        log("warn", `cursor moved: the chats on Cursor could not move onto Grok Build / Cursor (${e?.message || e}): the next start tries again`);
       }
     // A Space whose project was deleted before its Space went with it (A5): what runs by itself there is paused once the
     // archive is open to say which projects are known, and before the watches are armed, so nothing fires where nobody

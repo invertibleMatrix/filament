@@ -58,8 +58,8 @@ description: Load it when the person asks to run agents side by side, to make or
   folder asks on its card where the person launched it, and where the agent did its report says what it would have
   run; Read-only, inside the folder.
 - **Coding agents' own sub-agents** are off where the chat has Filament's `agent` tool:
-  Claude Code's Agent and Task, Codex's multi-agent tools, Qoder's, Copilot CLI's `task`; Grok Build's are refused at
-  the call; Cursor's CLI and Antigravity keep theirs and are asked in words to use Filament's. Sub-agents launch none
+  Claude Code's Agent and Task, Codex's multi-agent tools, Qoder's, Copilot CLI's `task`; Grok Build / Cursor's are
+  refused at the call; Antigravity keeps its own and is asked in words to use Filament's. Sub-agents launch none
   of their own.
 - **Models**: with none named, this chat's rows for that kind, else the chat's list (`subagents.pool`), else an
   orchestrator's where one leads the chat, else the card's, else the main agent's model. How many run at once is each model's **Agents at once** in

@@ -19,7 +19,7 @@ import {
 } from "../../core/schema.js";
 import { credentialsAsText, flagOf, holdsCredential, keepUnreadable, keptAt, keptSlots, loadKey, oddCredentials, sealConfig, openConfig, secretSlots, shownCredential, stillUnreadable } from "./secrets.js";
 import { BILLINGS } from "../../core/pricing.js";
-import { RETIRED_SEEDS, agentHomeVar, agentKey, agentRoute, agentUpstream } from "../../core/catalogues.js";
+import { KNOWN_AGENTS, RETIRED_SEEDS, agentHomeVar, agentKey, agentRoute, agentTitle, agentUpstream } from "../../core/catalogues.js";
 import { withoutUpstreams } from "../../core/routing.js";
 import { dataFileRefusal } from "../../core/data-file.js";
 import { LAN_PORT_MAX, lanPortOf } from "../lan-tls.js";
@@ -38,8 +38,8 @@ export function defaultConfig({ agents = [] } = {}) {
   const cfg = defaultsOf(CONFIG_SCHEMA);
   cfg.version = CONFIG_VERSION;
   cfg.server.inboundKeys = [generateKey()];
-  // Every known coding agent is present from the first start; on as the seed says (Claude Code, Codex and Cursor where
-  // their programs are found), the others off until connected.
+  // Every known coding agent is present from the first start; on as the seed says (Claude Code, Codex and Grok Build /
+  // Cursor where their programs are found), the others off until connected.
   for (const a of typeof agents === "function" ? agents() : agents) {
     cfg.upstreams.push(a.upstream);
     cfg.routes.push(a.route);
@@ -213,6 +213,31 @@ export function retiredLeaves(cfg, u) {
 export function withoutRetiredAgents(cfg) {
   const retired = new Set((cfg.upstreams || []).filter((u) => u.enabled === false && retiredLeaves(cfg, u)).map((u) => u.id));
   return retired.size ? withoutUpstreams(cfg, retired) : cfg;
+}
+
+/**
+ * A known agent renamed (Grok Build became Grok Build / Cursor on 12-10): its connection still named as it was takes
+ * its name, and an account added beside it, named `<former> · <account>`, takes `<name> · <account>`, as the settings are
+ * read (`KnownAgent.formerNames`). A name of the person's own stays.
+ * @param {any} cfg  a normalized config @returns {any} the same config where nothing is renamed, else a new one
+ */
+export function withCurrentNames(cfg) {
+  let changed = false;
+  const upstreams = (cfg.upstreams || []).map((/** @type {any} */ u) => {
+    const a = isAgentUpstream(u) ? KNOWN_AGENTS.find((k) => k.id === agentKey(u) && k.formerNames?.length) : null;
+    if (!a || typeof u.name !== "string") return u;
+    const now = agentTitle(a);
+    let name = u.name;
+    for (const former of /** @type {string[]} */ (a.formerNames)) {
+      const was = agentTitle({ name: former });
+      if (u.name === former) name = a.name;
+      else if (u.name.startsWith(`${was} · `)) name = `${now} · ${u.name.slice(was.length + 3)}`;
+    }
+    if (name === u.name) return u;
+    changed = true;
+    return { ...u, name };
+  });
+  return changed ? { ...cfg, upstreams } : cfg;
 }
 /**
  * What of `value` differs from `schema`'s defaults: a leaf where it differs, a group where anything under it does.
@@ -470,7 +495,7 @@ export function loadConfig(dataDir, { agents = [] } = {}) {
   // the rest below (secrets.js `credentialsAsText`).
   const asText = credentialsAsText(opened.config);
   const read = normalizeConfig(asText);
-  const config = withoutRetiredAgents(read);
+  const config = withCurrentNames(withoutRetiredAgents(read));
   let mustSave = config !== read || asText !== opened.config;
   // Cursor's SDK went behind Settings › Experimental's switch on 11-10, off by default: a config whose person runs an
   // account on it and never set the switch — one from before it — reads as on, or the account goes from the pickers on

@@ -118,14 +118,14 @@ each conversation: its archive is the transcript, and every request is built fro
   in another chat too. The queue pauses after a stop, a failure or a question, and says why: **Continue** sends the
   next.
 - In a coding agent's chat, Enter's message goes as that agent takes one: Claude Code queues it for its next step,
-  Codex takes it into the running turn, Antigravity takes the turn over with it, Cursor's CLI takes it at its next
-  step. Qoder and other ACP agents with no way into the turn take it at the end of Filament's next tool answer, read
+  Codex takes it into the running turn, Antigravity takes the turn over with it, Grok Build / Cursor takes it at its
+  next step. Qoder and other ACP agents with no way into the turn take it at the end of Filament's next tool answer, read
   as the person's; where the turn ends first it goes as the next message, and one with pictures waits for the turn's
   end. Filament holds it until the agent's next tool call (with **Edit** and **Delete** until then); its bubble says
   how the agent has it.
 - A command card has **Run in background**; the capsule's **Commands** lists each with **Stop**.
 - **A model or effort picked while a turn runs** asks on a card over the box: **At its next step** (recommended) or
-  **From its next turn** (unanswered: the next turn). Filament's loop, Codex, Claude Code and Cursor's CLI go on in
+  **From its next turn** (unanswered: the next turn). Filament's loop, Codex, Claude Code and Grok Build / Cursor go on in
   the same turn on another of their models or levels; another engine or account ends the turn at its next step, and
   Filament starts the next there with the form chosen (what is sent meanwhile waits). A line marks the switch. On the
   loop, a level keeps the whole cache on Opus 5.5, Sonnet 5.5 and Fable 5.2 at Anthropic's API

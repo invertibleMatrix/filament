@@ -23,8 +23,8 @@ const FAKE_SDK = pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), "fi
 /** An account on Cursor's SDK, as its template adds it. @param {any} [more] */
 const sdk = (more = {}) => ({ ...catalogueUpstream(CURSOR_SDK, { enabled: true }), apiKey: "ck-test", models: ["composer-2.5"], ...more });
 /** What each place says while the switch is off, and what a place where a model was picked adds. */
-const OFF = "Cursor through its SDK is off: Cursor is its CLI here. Turn it on in Settings › Experimental (Cursor through its SDK)";
-const OR_A_MODEL = ", or pick a model of Cursor's";
+const OFF = "Cursor through its SDK is off: Cursor runs as Grok Build / Cursor here. Turn it on in Settings › Experimental (Cursor through its SDK)";
+const OR_A_MODEL = ", or pick a model of Grok Build / Cursor's";
 /** @param {Awaited<ReturnType<typeof startApp>>} shim */
 const accounts = async (shim) => (await (await shim.api("/api/agent-accounts")).json()).agents.map((/** @type {any} */ a) => a.upstream);
 /** @param {Awaited<ReturnType<typeof startApp>>} shim @param {string} text */

@@ -4,14 +4,17 @@
 import { spawn } from "node:child_process";
 import { delimiter } from "node:path";
 import { CANNOT_TELL, statusReading } from "../../../core/agent-limits.js";
-import { CURSOR_SDK, KNOWN_AGENTS, agentKey, agentLaunchEnv, agentUpstream, agentRoute, commandLine, seededOn, viaRegistry } from "../../../core/catalogues.js";
+import { CURSOR_SDK, KNOWN_AGENTS, RETIRED_AGENTS, agentKey, agentLaunchEnv, agentUpstream, agentRoute, commandLine, seededOn, viaRegistry } from "../../../core/catalogues.js";
 import { agentEnv, commandExists, installDirsOf, ownBuild, packageVersion, resolveAgentCommand } from "../agent-process.js";
 import { killTree } from "../../tools/kill-tree.js";
 import { findSdkDir, resetSdkCache } from "../cursor-sdk.js";
 
-/** The known agents found on this computer's PATH: not one ACP's registry installs (`viaRegistry`), which no PATH holds. */
+/**
+ * The known agents found on this computer's PATH: not one ACP's registry installs (`viaRegistry`), which no PATH holds,
+ * nor one retired (`RETIRED_AGENTS`: Cursor's CLI, kept for a connection made by hand), which nothing seeds.
+ */
 export function detectAgents() {
-  return KNOWN_AGENTS.filter((a) => !viaRegistry(a)).map((a) => ({ ...a, installed: commandExists(a.command), loggedIn: null }));
+  return KNOWN_AGENTS.filter((a) => !viaRegistry(a) && !Object.hasOwn(RETIRED_AGENTS, a.id)).map((a) => ({ ...a, installed: commandExists(a.command), loggedIn: null }));
 }
 /**
  * Whether an agent of Settings → Coding agents' catalogue is on this computer (HarnessV3-ACP AC3-8): a known agent's
