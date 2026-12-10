@@ -81,7 +81,9 @@ skills: the skill **filament-tools**. A project's connectors in its Space: **fil
 - **Get plugins**: where plugins come from in a column (**On this computer**, each marketplace Claude Code uses,
   Anthropic's directory, Codex's, yours), each with how many it lists or why it cannot be read. On the right, a card a
   plugin with what it brings: *Installed* and **Open** for one you have, else **Add…**, which opens the install sheet
-  and installs nothing on the press; **Show 30 more** under them.
+  and installs nothing on the press; **Show 30 more** under them. A plugin kept in a repository is looked at in the
+  background (its JSON files alone, kept by commit): its card says *Reading what it brings…* until its chips come in,
+  the page shown read first.
 - ⋯ on a marketplace of yours: **Refresh its list**, **Remove…**. **Add a marketplace…** takes a GitHub owner/repo, a
   git or marketplace.json address, or a folder; with none, **Add Anthropic's marketplace** is one press. From a
   repository of many plugins, installing checks out that plugin's folder alone.

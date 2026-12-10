@@ -3,11 +3,11 @@
 // column on the left — On this computer (what Claude Code, Claude Desktop and Codex have installed for themselves), each
 // marketplace Claude Code uses, Anthropic's directory, Codex's, and yours, each with how many it lists or why it can't be
 // read; ⋯ on one of yours refreshes or removes it; Add a marketplace… is the column's last line — and the source picked on
-// the right: searched, a card per plugin with what it brings where that is known without a fetch (the server's `brings`,
-// connector-catalogue.js), Installed and Open for one you have, else the apps that have it and Add…, which opens the
-// install sheet and installs nothing on the press; Show 30 more. A marketplace that can't be read says why, in its own
-// words, where its plugins would be. What is found is read once, when the page first asks (`found`), and shared with the
-// Plugins tab's On this computer card (`addable`).
+// the right: searched, a card per plugin with what it brings (the server's `brings`, connector-catalogue.js) — a
+// repository's looked at in the background, its chips put in place as they come —, Installed and Open for one you have,
+// else the apps that have it and Add…, which opens the install sheet and installs nothing on the press; Show 30 more. A
+// marketplace that can't be read says why, in its own words, where its plugins would be. What is found is read once,
+// when the page first asks (`found`), and shared with the Plugins tab's On this computer card (`addable`).
 import { h } from "../../lib/dom.js";
 import { api } from "../lib/api.js";
 import { ICONS } from "../lib/icons.js";
@@ -17,6 +17,10 @@ import { countChips } from "./plugin-sheet.js";
 
 /** How many of a source's plugins a page shows at once. */
 export const PAGE = 30;
+/** A card's line while its repository is looked at for what it brings. */
+export const BRINGS_READ = "Reading what it brings…";
+/** How long the page waits before it asks again for the cards still read. */
+export const FILL_MS = 3000;
 /** The source that is what the apps on this computer have. */
 export const LOCAL = "local";
 
@@ -339,9 +343,18 @@ export function renderGetPlugins(el, o) {
   // ---- the source shown ---------------------------------------------------------------------------------------------
 
   /**
+   * What a card says it brings: its chips where that is known; while its repository is looked at, a quiet line in their
+   * place; else nothing.
+   * @param {any} brings @param {boolean} [reading]
+   */
+  const bringsOf = (brings, reading = false) =>
+    brings ? h("div", { class: "plg-brings" }, ...countChips(brings, null).map((x) => h("span", { class: "plg-brings-chip" }, x)))
+      : reading ? h("div", { class: "plg-brings is-reading" }, BRINGS_READ)
+        : null;
+  /**
    * A plugin's card (mock 20): its tile, name and version, its words two lines at most, what it brings where known, and
    * its foot.
-   * @param {{ key: string, title: string, version: string, desc: string, where?: string, brings: any, foot: any[], dim?: boolean }} c
+   * @param {{ key: string, title: string, version: string, desc: string, where?: string, brings: any, reading?: boolean, foot: any[], dim?: boolean }} c
    */
   const card = (c) =>
     h("div", { class: `gp-card${c.dim ? " is-dim" : ""}`, "data-name": c.key },
@@ -349,7 +362,7 @@ export function renderGetPlugins(el, o) {
         h("span", { class: "plg-tile", "aria-hidden": "true" }, tileLetters(c.title)),
         h("div", { class: "gp-card-t", ...(c.where ? { title: `From ${c.where}` } : {}) }, h("b", {}, c.title), ...(c.version ? [h("small", {}, c.version)] : []))),
       ...(c.desc ? [h("p", { class: "gp-card-desc", title: c.desc }, c.desc)] : []),
-      ...(c.brings ? [h("div", { class: "plg-brings" }, ...countChips(c.brings, null).map((x) => h("span", { class: "plg-brings-chip" }, x)))] : []),
+      bringsOf(c.brings, c.reading),
       h("div", { class: "gp-card-foot" }, ...c.foot));
   /** The foot of a plugin installed here: Installed, the marketplace it came from on hover, and Open its sheet. @param {string} id */
   const installedFoot = (id) => [
@@ -392,6 +405,53 @@ export function renderGetPlugins(el, o) {
     const many = h("span", { class: "gp-shown" });
     const foot = h("div", { class: "gp-foot", hidden: "" }, more, many);
     let offset = 0;
+    /** The search the cards shown were read for. */
+    let shownQ = "";
+    /** The cards shown whose repository is still looked at, by name. @type {Set<string>} */
+    const stillRead = new Set();
+    let filling = false;
+    /** The page asked for again, in a while, while cards it shows are still read: see `fill`. */
+    const fillSoon = () => {
+      if (filling || !stillRead.size) return;
+      filling = true;
+      setTimeout(() => void fill(), FILL_MS);
+    };
+    /**
+     * The cards shown asked for again and each one's chips put in place as its look comes in — nothing else drawn again,
+     * so the focus and the scroll stay where they are —, while any is still read and this pane is shown. A read that
+     * fails stops it, as the connectors' picker's does: the next read of the page arms it again.
+     */
+    const fill = async () => {
+      filling = false;
+      if (here !== draws || !cards.isConnected || !stillRead.size) return;
+      const asked = ask;
+      let r;
+      try {
+        r = await api(`/plugins/entries?id=${encodeURIComponent(s.id)}&q=${encodeURIComponent(shownQ)}&limit=${Math.max(PAGE, offset)}&offset=0`);
+      } catch {
+        return;
+      }
+      if (here !== draws) return;
+      // A read began meanwhile (a search, Show 30 more): the cards may be others than those asked for, so asked again.
+      if (asked !== ask) return fillSoon();
+      const shownNow = new Map([...cards.children].map((c) => [String(c.getAttribute("data-name") || ""), c]));
+      const answered = new Map((r?.plugins || []).map((/** @type {any} */ p) => [String(p.name), p]));
+      for (const name of [...stillRead]) {
+        const el = shownNow.get(name);
+        const p = answered.get(name);
+        if (el && p?.reading) continue;
+        // In, failed, or no longer listed where it was (its marketplace moved): settled either way, its card says what
+        // is known.
+        stillRead.delete(name);
+        if (!el) continue;
+        const was = [...el.children].find((k) => k.classList.contains("plg-brings"));
+        const now = bringsOf(p?.brings || null);
+        if (was && now) was.replaceWith(now);
+        else if (was) was.remove();
+        else if (now) el.insertBefore(now, el.lastElementChild);
+      }
+      fillSoon();
+    };
     /** A page of it, the first or the next; the first as many as `size`, a page at least. @param {boolean} [next] @param {number} [size] */
     const read = async (next = false, size = PAGE) => {
       if (here !== draws) return;
@@ -400,25 +460,34 @@ export function renderGetPlugins(el, o) {
       try {
         const r = await api(`/plugins/entries?id=${encodeURIComponent(s.id)}&q=${encodeURIComponent(q.value.trim())}&limit=${Math.max(PAGE, size)}&offset=${offset}`);
         if (mine !== ask || here !== draws) return;
-        const got = (r?.plugins || []).map((/** @type {any} */ p) => card({
-          key: String(p.name),
-          title: String(p.title || p.name),
-          version: String(p.version || ""),
-          desc: String(p.description || p.summary || ""),
-          where: String(p.where || ""),
-          brings: p.brings || null,
-          foot: p.installed ? installedFoot(String(p.installed)) : [...appChips(p.installedIn || []), addButton({ from: s.id, name: String(p.name) })],
-        }));
+        if (!next) stillRead.clear();
+        const got = (r?.plugins || []).map((/** @type {any} */ p) => {
+          if (p.reading) stillRead.add(String(p.name));
+          return card({
+            key: String(p.name),
+            title: String(p.title || p.name),
+            version: String(p.version || ""),
+            desc: String(p.description || p.summary || ""),
+            where: String(p.where || ""),
+            brings: p.brings || null,
+            reading: !!p.reading,
+            foot: p.installed ? installedFoot(String(p.installed)) : [...appChips(p.installedIn || []), addButton({ from: s.id, name: String(p.name) })],
+          });
+        });
         if (next) cards.append(...got);
         else cards.replaceChildren(...(got.length ? got : [h("p", { class: "plg-quiet" }, q.value.trim() ? "Nothing here matches that." : "It lists no plugin.")]));
         offset += got.length;
+        shownQ = q.value.trim();
         shown = { id: s.id, q: q.value, n: offset };
         const total = Number(r?.total || 0);
         // Show 30 more while there are more, with how many of them are shown.
         foot.toggleAttribute("hidden", offset >= total);
         many.textContent = `${offset.toLocaleString("en-US")} of ${total.toLocaleString("en-US")}`;
+        fillSoon();
       } catch (e) {
-        if (mine === ask && here === draws) cards.replaceChildren(h("p", { class: "spc-missing" }, errText(e)));
+        if (mine !== ask || here !== draws) return;
+        stillRead.clear();
+        cards.replaceChildren(h("p", { class: "spc-missing" }, errText(e)));
       }
     };
     q.addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(() => void read(), 250); });

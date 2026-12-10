@@ -477,6 +477,42 @@ describe("Get plugins (Product's redesign of 12-10, mock 20)", () => {
     } finally { v.close(); shop = {}; }
   });
 
+  // (fails before: yes — the review of 12-10, with the owner's word: Anthropic's directory's cards said nothing of what
+  // they bring, as nothing looked at their repositories, and a card looked at later stayed as first drawn)
+  test("a card whose repository is still looked at says so; asked again in a while, its chips are put in place and nothing else is drawn again; once all are in, nothing more is asked", async () => {
+    // Linear's look comes in at the first ask again; Notion's could not be read, at the second.
+    const plugin = (/** @type {string} */ name, /** @type {any} */ o = {}) => ({ name, title: name, version: "", description: "", where: "", installedIn: [], installed: "", brings: null, ...o });
+    const answers = [
+      [plugin("sentry", { brings: brings({ skills: 2 }) }), plugin("linear", { reading: true }), plugin("notion", { reading: true })],
+      [plugin("sentry", { brings: brings({ skills: 2 }) }), plugin("linear", { brings: brings({ servers: 1 }) }), plugin("notion", { reading: true })],
+      [plugin("sentry", { brings: brings({ skills: 2 }) }), plugin("linear", { brings: brings({ servers: 1 }) }), plugin("notion")],
+    ];
+    let asked = 0;
+    shop = { found: FOUND, page: () => { const plugins = answers[Math.min(asked++, answers.length - 1)]; return { market: { id: "directory" }, total: 3, reading: plugins.filter((p) => p.reading).length, plugins }; } };
+    mock.timers.enable({ apis: ["setTimeout"] });
+    const v = await libraryAt("#/library/get-plugins");
+    try {
+      const lib = v.lib();
+      const brought = () => cards(lib).map((c) => [said(allOf(c, "gp-card-t")[0]), said(allOf(c, "plg-brings")[0] || { textContent: "" })]);
+      assert.deepEqual(brought(), [["sentry", "2 skills"], ["linear", "Reading what it brings…"], ["notion", "Reading what it brings…"]]);
+      const drawn = cards(lib);
+      const reads = () => v.read.filter((u) => u.startsWith("/api/plugins/entries?")).length;
+      assert.equal(reads(), 1);
+      mock.timers.tick(3000);
+      await flush();
+      assert.equal(v.read.at(-1), "/api/plugins/entries?id=claude%2Fclaude-plugins-official&q=&limit=30&offset=0");
+      assert.deepEqual(brought(), [["sentry", "2 skills"], ["linear", "Connector"], ["notion", "Reading what it brings…"]]);
+      assert.ok(cards(lib).every((c, i) => c === drawn[i]), "the cards are those drawn first: the focus and the scroll stay");
+      mock.timers.tick(3000);
+      await flush();
+      assert.deepEqual(brought(), [["sentry", "2 skills"], ["linear", "Connector"], ["notion", ""]], "one that could not be read says nothing it does not know");
+      assert.equal(reads(), 3);
+      mock.timers.tick(30_000);
+      await flush();
+      assert.equal(reads(), 3, "all in: nothing more asked");
+    } finally { mock.timers.reset(); v.close(); shop = {}; }
+  });
+
   // (fails before: yes — the review of 12-10: installed with a connector over the web, it went on to its setup on the
   // place picked, and the list that setup replaced, read again as the sheet closed, answered late and set the Connectors
   // tab's count for All chats)

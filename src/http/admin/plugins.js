@@ -105,7 +105,8 @@ export function pluginRoutes(a) {
     // not known without a fetch), as Get plugins' cards show them.
     ["GET", "/plugins/sources", guard(async (r) => sendJson(r.res, 200, await cat().found()))],
     // A page of one source's plugins, found by `q`: `?id=directory` or a marketplace's id, `limit` and `offset`; each
-    // with `installed` and `brings`, as above.
+    // with `installed` and `brings`, as above, and `reading` while its repository is looked at in the background;
+    // `reading` on the page, how many are.
     [
       "GET",
       "/plugins/entries",

@@ -351,6 +351,8 @@
 .plg-badge { flex: none; padding: 1px 7px; border-radius: 999px; background: color-mix(in oklab, var(--color-sys-blue) 14%, transparent); font-size: var(--text-ui-xs); color: var(--color-sys-blue-text); }
 .plg-item-desc { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--text-ui-sm); color: var(--aq-label-2); }
 .plg-brings { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 2px; }
+/* While its repository is looked at: a quiet line a chip's height, so the card does not move as its chips come in. */
+.plg-brings.is-reading { align-items: center; min-height: 20px; font-size: var(--text-ui-xs); color: var(--aq-label-2); }
 .plg-brings-chip { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px; background: var(--aq-control); font-size: var(--text-ui-xs); font-weight: 500; white-space: nowrap; color: var(--aq-label-2); }
 .plg-ctl { display: flex; flex: none; align-items: center; gap: 6px; }
 .plg-hint, .plg-quiet { margin: 0; font-size: var(--text-ui-xs); line-height: 1.5; color: var(--aq-label-2); }

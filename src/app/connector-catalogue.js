@@ -7,8 +7,9 @@
 // files alone (app/plugins.js `look`) — and kept in `plugins/looks.json` by its source and commit, or until its
 // marketplace moves where it names no commit. Add installs it as the Plugins page does and turns it on at the place,
 // its hooks off; what it still needs there — a token, a sign-in — is the sheet's next step. Get plugins' cards (Product's
-// Library redesign of 12-10) read the same looks, kept or in a folder, and fetch none: each says the plugin installed that
-// it is and what it brings where that is known.
+// Library redesign of 12-10) read the same looks, a repository's not kept yet looked at in the background, the page shown
+// before the rest (the owner's of 12-10: Anthropic's directory's cards, which the picker never reads, said nothing of
+// what they bring): each says the plugin installed that it is and what it brings.
 import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { sourceKey } from "../core/plugins.js";
@@ -192,16 +193,29 @@ export function createConnectorCatalogue({ dataDir, sources, plugins, places, en
   }
 
   /**
+   * The looks queued by these keys read before the rest, in this order: what is asked for now — the plugins a search
+   * names, the cards of the page shown — is read in seconds, not after the hundreds queued before it.
+   * @param {string[]} keys
+   */
+  function readFirst(keys) {
+    const ahead = keys.filter((k) => waiting.has(k));
+    if (!ahead.length) return;
+    const jobs = new Map(waiting);
+    waiting.clear();
+    for (const k of ahead) waiting.set(k, /** @type {() => Promise<void>} */ (jobs.get(k)));
+    for (const [k, job] of jobs) if (!waiting.has(k)) waiting.set(k, job);
+  }
+
+  /**
    * A repository's plugin's look: kept, or queued — null while it is read, or the one kept before while an old one
    * is read again.
-   * @param {{ market: import("./plugin-sources.js").MarketView, entry: import("../core/plugins.js").MarketEntry }} e
+   * @param {{ kind: "claude" | "codex", updated: string, entry: import("../core/plugins.js").MarketEntry }} e
    * @returns {{ look: PluginLook | null, error: string, reading: boolean }}
    */
-  function lookOf({ market, entry }) {
-    const kind = kindOf(market);
+  function lookOf({ kind, updated, entry }) {
     const s = entry.source;
     if (s.kind !== "github" && s.kind !== "git") return { look: null, error: "Filament does not fetch it", reading: false };
-    const key = keyOf(market.updated, s);
+    const key = keyOf(updated, s);
     const k = kept[key];
     if (k && fresh(k, s)) return { look: k.look || null, error: k.error || "", reading: false };
     if (!waiting.has(key) && !running.has(key))
@@ -261,21 +275,35 @@ export function createConnectorCatalogue({ dataDir, sources, plugins, places, en
 
   /**
    * Get plugins' cards: for each plugin, the plugin installed in Filament that it is — its own id, else one of its name
-   * from another source, so Add… does not install it twice — and what it brings as far as it is known without a fetch:
-   * a folder's read where it stands, a repository's as the connectors' picker keeps it, else null.
-   * @param {CardOf[]} list @returns {Promise<{ installed: string, brings: PluginBrings | null }[]>}
+   * from another source, so Add… does not install it twice — and what it brings: a folder's read where it stands, a
+   * repository's as it is kept, else looked at in the background as the picker's are, these before the rest, the card
+   * saying so (`reading`) until its look is in; null where it cannot be read.
+   * @param {CardOf[]} list @returns {Promise<{ installed: string, brings: PluginBrings | null, reading?: true }[]>}
    */
   async function cards(list) {
     await readFolders(list);
     const inst = installedNow();
-    return list.map(({ updated, id, entry }) => {
+    /** @type {string[]} */
+    const first = [];
+    const got = list.map(({ kind, updated, id, entry }) => {
       const s = entry.source;
-      const look = s.kind === "path" ? folders.get(`${s.path}@${updated}`)?.look : s.kind === "github" || s.kind === "git" ? kept[keyOf(updated, s)]?.look : null;
+      /** @type {PluginLook | null | undefined} */
+      let look = null;
+      let reading = false;
+      if (s.kind === "path") look = folders.get(`${s.path}@${updated}`)?.look;
+      else if (s.kind === "github" || s.kind === "git") {
+        ({ look, reading } = lookOf({ kind, updated, entry }));
+        if (reading) first.push(keyOf(updated, s));
+      }
       return {
         installed: inst.ids.has(id) ? id : inst.named.get(entry.name) || "",
         brings: look ? { servers: look.servers.length, lsp: look.lsp, skills: look.skills, hooks: look.hooks, commands: look.commands, agents: look.agents } : null,
+        ...(reading ? { reading: /** @type {const} */ (true) } : {}),
       };
     });
+    readFirst(first);
+    pump();
+    return got;
   }
 
   /**
@@ -336,7 +364,7 @@ export function createConnectorCatalogue({ dataDir, sources, plugins, places, en
           }
         } else {
           if (s.kind === "github" || s.kind === "git") readable++;
-          const got = lookOf(e);
+          const got = lookOf({ kind: kindOf(e.market), updated: e.market.updated, entry: e.entry });
           look = got.look;
           if (!look && got.reading) {
             reading++;
@@ -392,12 +420,7 @@ export function createConnectorCatalogue({ dataDir, sources, plugins, places, en
       // One row a name, none for a service a row has; the first few. Those still read go to the head of the queue in the
       // order their rows stand, so the plugin you look for is read in seconds, not after the hundreds before it.
       const pending = later.filter((p, i) => !seen.has(p.name) && later.findIndex((x) => x.name === p.name) === i).sort(byRank).slice(0, PENDING_SHOWN);
-      const ahead = [...waiting].filter(([k]) => wanted.has(k)).sort(([a], [b]) => byRank(/** @type {PendingRow} */ (wanted.get(a)), /** @type {PendingRow} */ (wanted.get(b))));
-      if (ahead.length && String(q).trim().length >= 2) {
-        const rest = [...waiting].filter(([k]) => !wanted.has(k));
-        waiting.clear();
-        for (const [k, job] of [...ahead, ...rest]) waiting.set(k, job);
-      }
+      if (String(q).trim().length >= 2) readFirst([...wanted.keys()].sort((a, b) => byRank(/** @type {PendingRow} */ (wanted.get(a)), /** @type {PendingRow} */ (wanted.get(b)))));
       pump();
       const counts = { claude: 0, codex: 0, added: 0 };
       for (const r of rows) counts[r.marketFrom]++;
@@ -443,14 +466,15 @@ export function createConnectorCatalogue({ dataDir, sources, plugins, places, en
     },
 
     /**
-     * A page of a source's plugins for Get plugins (the sources' `entries`), each with its card (`cards`).
+     * A page of a source's plugins for Get plugins (the sources' `entries`), each with its card (`cards`), and how many
+     * of them are still read (`reading`): asked for again, the page has what came in.
      * @param {string} id @param {{ q?: string, limit?: number, offset?: number }} [o]
      */
     async entries(id, o = {}) {
       const page = sources.entries(id, o);
       const m = page.market;
       const got = await cards(page.plugins.map((/** @type {any} */ entry) => ({ kind: kindOf(m), updated: m.updated, id: `${entry.name}@${m.name}`, entry })));
-      return { ...page, plugins: page.plugins.map((/** @type {any} */ p, /** @type {number} */ i) => ({ ...p, ...got[i] })) };
+      return { ...page, reading: got.filter((c) => c.reading).length, plugins: page.plugins.map((/** @type {any} */ p, /** @type {number} */ i) => ({ ...p, ...got[i] })) };
     },
 
     /**

@@ -110,8 +110,9 @@ describe("the words", () => {
 describe("the catalogue", () => {
   /**
    * The catalogue over stand-ins: two marketplaces, a folder's plugin and a repository's, what is installed and on;
-   * more entries of Claude Code's after them (`more`), and how many looks run at once.
-   * @param {{ dataDir?: string, installed?: any[], on?: Record<string, { on: boolean, here: boolean, from?: string }>, env?: Record<string, string>, more?: any[], atOnce?: number }} [o]
+   * more entries of Claude Code's after them (`more`), Anthropic's directory's listings (`directory`), which the picker
+   * does not read, and how many looks run at once.
+   * @param {{ dataDir?: string, installed?: any[], on?: Record<string, { on: boolean, here: boolean, from?: string }>, env?: Record<string, string>, more?: any[], directory?: any[], atOnce?: number }} [o]
    */
   const withCatalogue = (o = {}) => {
     const dataDir = o.dataDir || tmp("cat");
@@ -160,8 +161,10 @@ describe("the catalogue", () => {
       allEntries: () => ({ markets: [claude, codex], entries }),
       entry: (/** @type {string} */ from, /** @type {string} */ name) => ({ market: from === "claude/official" ? claude : codex, entry: entries.find((e) => e.market.id === from && e.entry.name === name)?.entry }),
       add: async () => ({}),
-      // Get plugins' page of a marketplace, and what the apps here have: Claude Code's Code review, Codex's Figma.
+      // Get plugins' page of a marketplace or of the directory, and what the apps here have: Claude Code's Code review,
+      // Codex's Figma.
       entries: (/** @type {string} */ id) => {
+        if (id === "directory") return { market: { id: "directory", name: "anthropic-plugin-directory", updated: "2026-12-01T00:00:00Z" }, total: o.directory?.length || 0, plugins: o.directory || [] };
         const of = entries.filter((e) => e.market.id === id);
         return { market: of[0].market, total: of.length, plugins: of.map((e) => ({ ...e.entry, where: "", installedIn: e.installedIn })) };
       },
@@ -281,29 +284,54 @@ describe("the catalogue", () => {
 
   // (fails before: yes — Product's Library redesign of 12-10, mock 20: Get plugins' cards had no way to say what a plugin
   // brings, nor that it is installed here)
-  test("Get plugins' cards: what each brings, read in its folder or as the picker kept it, a repository never fetched for one; the plugin installed that each is, by its id or its name", async () => {
+  // (changed with the owner's of 12-10: a card's repository not looked at yet is looked at in the background — before,
+  // none was fetched for a card, and Anthropic's directory's, which the picker never reads, said nothing)
+  test("Get plugins' cards: what each brings, read in its folder, a repository's looked at in the background and said once in; the plugin installed that each is, by its id or its name", async () => {
     const t = withCatalogue({ installed: [{ id: "github@claude-plugins-official", name: "github", parts: { servers: [{}] } }, { id: "figma@elsewhere", name: "figma", parts: {} }] });
     const brings = (/** @type {Record<string, number>} */ o) => ({ servers: 0, lsp: 0, skills: 0, hooks: 0, commands: 0, agents: 0, ...o });
-    const card = (/** @type {any} */ p) => [p.name, p.installed, p.brings];
+    const card = (/** @type {any} */ p) => [p.name, p.installed, p.brings, !!p.reading];
     const first = await t.cat.entries("claude/official");
-    assert.deepEqual(first.plugins.map(card), [
-      ["github", "github@claude-plugins-official", brings({ servers: 1 })],
-      ["linear", "", null],
-      ["code-review", "", brings({ skills: 2 })],
-    ]);
-    assert.deepEqual([t.looked.filter((l) => l.entry.source.kind !== "path").length, t.cat.busy()], [0, 0], "Linear's repository is not read for its card");
-    // The picker reads Linear's repository; its card has what that read kept.
-    await t.cat.list({});
+    assert.deepEqual([first.reading, first.plugins.map(card)], [1, [
+      ["github", "github@claude-plugins-official", brings({ servers: 1 }), false],
+      ["linear", "", null, true],
+      ["code-review", "", brings({ skills: 2 }), false],
+    ]]);
+    assert.deepEqual([t.looked.filter((l) => l.entry.source.kind !== "path").map((l) => l.entry.name), t.cat.busy()], [["linear"], 1], "Linear's repository is looked at for its card");
+    // Its look comes in: the card has it, and the picker reads it from what was kept, not again.
     t.remote[0](lookOf({ servers: [{ name: "linear", spec: { url: "https://mcp.linear.app/mcp" } }], hooks: 1 }));
     await flush();
-    assert.deepEqual((await t.cat.entries("claude/official")).plugins.map(card)[1], ["linear", "", brings({ servers: 1, hooks: 1 })]);
+    const next = await t.cat.entries("claude/official");
+    assert.deepEqual([next.reading, next.plugins.map(card)[1]], [0, ["linear", "", brings({ servers: 1, hooks: 1 }), false]]);
+    assert.deepEqual([(await t.cat.list({})).reading, t.looked.filter((l) => l.entry.source.kind !== "path").length], [0, 1]);
     // What the apps here have, read in the folders they keep them in: Figma installed here from another source.
     const found = await t.cat.found();
     assert.deepEqual([...found.claude.installed, ...found.codex.installed].map(card), [
-      ["code-review", "", brings({ skills: 2 })],
-      ["figma", "figma@elsewhere", brings({ servers: 1, skills: 3, hooks: 1 })],
+      ["code-review", "", brings({ skills: 2 }), false],
+      ["figma", "figma@elsewhere", brings({ servers: 1, skills: 3, hooks: 1 }), false],
     ]);
     assert.deepEqual([...new Set(t.looked.filter((l) => l.entry.source.kind === "path" && l.entry.source.path === "/x/figma").map((l) => l.kind))], ["codex"], "Codex's read in Codex's format");
+  });
+
+  // (fails before: yes — the review of 12-10: the directory's cards were keyed by looks nothing ever made, as the picker
+  // reads no directory, so each said nothing of what it brings)
+  test("Anthropic's directory's cards: their repositories looked at in Claude Code's format, the page shown before those the picker queued", async () => {
+    const repo = (/** @type {string} */ name) => ({ name, title: name, description: "", source: { kind: "github", repo: `acme/${name}`, ref: "", sha: `${name}1`, path: "" } });
+    const listing = (/** @type {string} */ name) => ({ name, title: name, summary: "", version: "", source: { kind: "git", url: `https://github.com/someone/${name}`, ref: "", sha: `${name}-reviewed`, path: "" } });
+    const t = withCatalogue({ atOnce: 1, more: [repo("asana"), repo("box")], directory: [listing("superpowers"), listing("frontend-design")] });
+    await t.cat.list({});
+    const remotes = () => t.looked.filter((l) => l.entry.source.kind !== "path").map((l) => l.entry.name);
+    assert.deepEqual(remotes(), ["linear"], "the picker's first, one at a time");
+    const page = await t.cat.entries("directory");
+    assert.deepEqual([page.reading, page.plugins.map((/** @type {any} */ p) => [p.name, p.brings, p.reading])], [2, [["superpowers", null, true], ["frontend-design", null, true]]]);
+    t.remote[0](lookOf());
+    await flush();
+    assert.deepEqual(remotes(), ["linear", "superpowers"], "the page shown next, ahead of Asana and Box");
+    t.remote[1](lookOf({ skills: 14, hooks: 1 }));
+    await flush();
+    assert.deepEqual(remotes(), ["linear", "superpowers", "frontend-design"]);
+    assert.equal(t.looked.find((l) => l.entry.name === "superpowers")?.kind, "claude");
+    const again = await t.cat.entries("directory");
+    assert.deepEqual([again.reading, again.plugins.map((/** @type {any} */ p) => [p.name, p.brings?.skills ?? null, !!p.reading])], [1, [["superpowers", 14, false], ["frontend-design", null, true]]]);
   });
 
   // (fails before: yes — a look kept before 12-10 counted every hook its plugin names and no language server, so a card
