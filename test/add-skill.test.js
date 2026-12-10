@@ -74,7 +74,8 @@ describe("the words (pure)", () => {
     assert.equal(addSays(2, "", "agents"), "2 ticked to add");
     assert.equal(addSays(1, "o/r", "link"), "1 ticked and 1 repository to add", "the one Add sends both, from either tab");
     assert.equal(addSays(0, "C:\\skills", "link"), "1 folder to add");
-    assert.equal(addSays(3, "", "new"), "Made on nowhere: tag it, or make it always on from its page");
+    // (changed with the owner's of 12-10: Library redesign — the drive read "Made on nowhere" as no sentence)
+    assert.equal(addSays(3, "", "new"), "It works when you tag it; make it always on from its page");
     assert.deepEqual(addedWords(["a", "b", "c"], [], "ana-ruiz/agent-skills"), { words: "3 skills are added from ana-ruiz/agent-skills: tag one with $ and its name when you need it.", err: false });
     assert.deepEqual(addedWords(["pdf"], []), { words: "pdf is added: tag it as $pdf when you need it.", err: false });
     assert.deepEqual(addedWords([], ["x: no SKILL.md"]), { words: "Not added: x: no SKILL.md", err: true });
@@ -188,7 +189,8 @@ describe("the dialog", () => {
     await flush();
     assert.match(textOf(v.d.body), /You'll tag it as \$ and its name\.\| Letters, digits, \. _ and -\./);
     assert.match(textOf(v.d.body), /What comes next\|Its page opens\./);
-    assert.match(textOf(v.d.body), /Made on nowhere: tag it, or make it always on from its page/);
+    // (changed with the owner's of 12-10: Library redesign — the foot's words said plainly)
+    assert.match(textOf(v.d.body), /It works when you tag it; make it always on from its page/);
     assert.equal(buttonsOf(v.d.body).find((b) => textOf(b) === "Add")?.attrs.hidden, "", "no Add on this tab");
     const make = button(v.d.body, "Make skill");
     assert.ok("disabled" in make.attrs, "no name, nothing to make");

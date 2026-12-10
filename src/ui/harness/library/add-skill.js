@@ -60,7 +60,7 @@ export function linkNote(typed) {
  * @param {number} ticked @param {string} typed @param {AddTab} tab
  */
 export function addSays(ticked, typed, tab) {
-  if (tab === "new") return "Made on nowhere: tag it, or make it always on from its page";
+  if (tab === "new") return "It works when you tag it; make it always on from its page";
   const t = String(typed || "").trim();
   const parts = [ticked ? `${ticked} ticked` : "", t ? (isGit(t) ? "1 repository" : "1 folder") : ""].filter(Boolean);
   if (parts.length) return `${parts.join(" and ")} to add`;
