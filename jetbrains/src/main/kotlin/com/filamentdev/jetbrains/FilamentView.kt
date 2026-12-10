@@ -112,6 +112,9 @@ class FilamentView(private val project: Project, private var route: String, pare
         val was = server
         val moved = now.url != was?.url
         val started = !onPage && now != was?.listening
+        // Another process at the page's own address — the desktop app's, which took the plugin's Filament over —, ridden
+        // out by the page itself: its press looked at again (FilamentAllow).
+        if (onPage && !moved && now != was?.listening) FilamentAllow.followed(now)
         if (!(moved || started) || now == followed) return
         followed = now
         ApplicationManager.getApplication().invokeLater({ if (!disposed) connect() }, ModalityState.any())
@@ -138,6 +141,7 @@ class FilamentView(private val project: Project, private var route: String, pare
         }
         ApplicationManager.getApplication().invokeLater({
             if (disposed) return@invokeLater
+            stopWaiting()
             server = running
             running?.let { followed = it.listening }
             pairAsked = false
@@ -230,9 +234,13 @@ class FilamentView(private val project: Project, private var route: String, pare
                     val since = System.nanoTime() - TimeUnit.MINUTES.toNanos(WAIT_MINUTES)
                     while (waiting.isNotEmpty()) waiting.removeAt(0).let { (at, text) -> if (at - since > 0) FilamentHost.sendCompose(b, text) }
                 }
-                // The IDE's tools for the project's chats, once the page is signed in: its sign-in presses for them.
+                // The IDE's tools for the project's chats, once the page is signed in: its sign-in presses for them — the
+                // desktop app asked to let it, where it holds its key and the sign-in presses nothing (FilamentAllow).
                 val r = server ?: return
-                ApplicationManager.getApplication().executeOnPooledThread { FilamentIdeTools.sync(project, r) }
+                ApplicationManager.getApplication().executeOnPooledThread {
+                    FilamentAllow.check(r)
+                    FilamentIdeTools.sync(project, r)
+                }
             }
         }, b.cefBrowser)
     }
@@ -240,8 +248,9 @@ class FilamentView(private val project: Project, private var route: String, pare
     /**
      * The page went to pair (src/ui/lib/standing.js: the server does not know this browser): this IDE asks the server for
      * a one-time code as `filament open` does, and the page claims it at the server's own name, then goes back to where
-     * it was opened. Where the server makes no code (the desktop app holds its key), the page asks for one typed in.
-     * True where the page waits for the code.
+     * it was opened. Where the server makes no code — the desktop app holds its key —, the app is asked (FilamentAllow),
+     * and its Allow hands the code; the page asks for one typed in where the person would rather. True where the page
+     * waits for the code.
      */
     private fun pairs(url: String): Boolean {
         val u = runCatching { URI.create(url) }.getOrNull() ?: return false
@@ -250,20 +259,89 @@ class FilamentView(private val project: Project, private var route: String, pare
         pairAsked = true
         // The device paired is named for the IDE (src/ui/pair.js `givenName`), which the person may change there.
         val device = "device=" + FilamentHost.encode(ApplicationNamesInfo.getInstance().fullProductName)
+        /** The pairing page asking for a code typed in: where no code comes, or the person would rather. */
+        val typed: () -> Unit = { browser?.loadURL(url + (if (u.rawFragment.isNullOrEmpty()) "#" else "&") + device) }
         ApplicationManager.getApplication().executeOnPooledThread {
             val p = FilamentServer.pairHere(running)
+            val held = p == null && FilamentServer.standing(running)?.held == true
             ApplicationManager.getApplication().invokeLater({
                 if (disposed) return@invokeLater
-                val b = browser ?: return@invokeLater
-                if (p == null) return@invokeLater b.loadURL(url + (if (u.rawFragment.isNullOrEmpty()) "#" else "&") + device)
-                val port = URI.create(running.url).port
-                val label = p.pageHost.removeSuffix(".localhost")
-                val back = FilamentHost.address(project, route)
-                origin = URI("http", null, p.pageHost, port, null, null, null)
-                b.loadURL("http://${p.pageHost}:$port/ui/pair.html#code=${FilamentHost.encode(p.code)}&name=$label&to=${FilamentHost.encode(back)}&$device")
+                when {
+                    p != null -> claim(running, p, device)
+                    held -> waitForApp(running, device, typed)
+                    else -> typed()
+                }
             }, ModalityState.any())
         }
         return true
+    }
+
+    /** The page claims `p` at the server's own name, then goes back to where it was opened. */
+    private fun claim(running: FilamentServer.Running, p: FilamentServer.Pairing, device: String) {
+        val b = browser ?: return
+        val port = URI.create(running.url).port
+        val label = p.pageHost.removeSuffix(".localhost")
+        val back = FilamentHost.address(project, route)
+        origin = URI("http", null, p.pageHost, port, null, null, null)
+        b.loadURL("http://${p.pageHost}:$port/ui/pair.html#code=${FilamentHost.encode(p.code)}&name=$label&to=${FilamentHost.encode(back)}&$device")
+        show(b.component)
+    }
+
+    /** The answer this page waits on from the desktop app (FilamentAllow), let go as the page goes or loads again. */
+    @Volatile private var waitsOn: ((FilamentAllow.Result) -> Unit)? = null
+
+    /** Stops waiting on the desktop app's answer (`waitForApp`): the page went elsewhere, or the person would rather type. */
+    private fun stopWaiting() {
+        waitsOn?.let(FilamentAllow::forget)
+        waitsOn = null
+    }
+
+    /**
+     * The desktop app holds its key: it is asked to let this IDE in, and the page shows the number the person presses on
+     * the app's card until it answers — its Allow hands the code the page claims; another page that claimed one first
+     * has this one load again, signed in. A code that comes once the page went is handed to the next (FilamentAllow).
+     */
+    private fun waitForApp(running: FilamentServer.Running, device: String, typed: () -> Unit) {
+        val ide = ApplicationNamesInfo.getInstance().productName
+        val instead: () -> Unit = {
+            stopWaiting()
+            typed()
+            browser?.let { show(it.component) }
+        }
+        fun buttons(vararg more: JButton) = JPanel(FlowLayout(FlowLayout.CENTER, JBUI.scale(8), 0)).apply {
+            isOpaque = false
+            more.forEach { add(it) }
+            add(JButton("Type a code instead").apply { addActionListener { instead() } })
+        }
+        val again = { JButton("Ask again").apply { addActionListener { connect() } } }
+        val opener = { JButton("Open the Filament app").apply { addActionListener { FilamentServer.openApp() } } }
+        fun asking(match: Int?) = show(status(
+            if (match == null) "Filament runs in its desktop app. Asking it to let $ide in…"
+            else "Filament runs in its desktop app. To sign $ide in, press <b>$match</b> on the card the app shows.",
+            if (FilamentServer.appOpener() != null) buttons(opener()) else buttons(),
+        ))
+        asking(null)
+        lateinit var heard: (FilamentAllow.Result) -> Unit
+        heard = { result ->
+            ApplicationManager.getApplication().invokeLater({
+                if (disposed || waitsOn !== heard) {
+                    // Off the UI thread: an ask under way holds FilamentAllow while the app is asked.
+                    if (result is FilamentAllow.Result.Code) ApplicationManager.getApplication().executeOnPooledThread { FilamentAllow.handOn(running.url, result) }
+                    return@invokeLater
+                }
+                if (result !is FilamentAllow.Result.Showing) waitsOn = null
+                when (result) {
+                    is FilamentAllow.Result.Showing -> asking(result.match)
+                    is FilamentAllow.Result.Code -> claim(running, result.pairing, device)
+                    FilamentAllow.Result.Allowed -> connect()
+                    FilamentAllow.Result.Declined -> show(status("The Filament app said Not now.", buttons(again())))
+                    is FilamentAllow.Result.Wrong -> show(status("The number pressed in the Filament app wasn't ${result.match}, so $ide wasn't let in.", buttons(again())))
+                    FilamentAllow.Result.Gone -> show(status("The Filament app didn't answer.", buttons(again())))
+                }
+            }, ModalityState.any())
+        }
+        waitsOn = heard
+        ApplicationManager.getApplication().executeOnPooledThread { FilamentAllow.ask(running, heard) }
     }
 
     /**
@@ -386,6 +464,7 @@ class FilamentView(private val project: Project, private var route: String, pare
 
     override fun dispose() {
         disposed = true
+        stopWaiting()
         following.cancel(false)
         views.remove(this)
         browser = null

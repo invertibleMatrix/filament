@@ -128,9 +128,12 @@ the table above.
   that folder (a worktree's too, in its project's Space and memory). **Open Full View** (its title bar, or Tools ›
   Open Filament in Editor) opens the whole Filament in an editor tab on the same chat. Its icon wears a badge while
   something there needs you.
-- Signing in: with no app running, the IDE pairs itself. While the app runs, its page asks for a code: make one in the
-  app's Settings › Remote access and type it there; the IDE is then listed as a device by its own name ("Rider"), and
-  may Allow, answer and change modes for you. One paired without the app cannot while the app runs: pair it again.
+- Signing in: with no app running, the IDE pairs itself. While the app runs, the IDE asks the app: its window shows
+  **Allow <IDE>?** at the sidebar's foot with three numbers (a notification says so; the IDE's **Open the Filament
+  app** opens it), and the IDE shows which to press. The right number lets the IDE answer asks, Allow calls and change
+  modes for you, as the app's window does — never pair devices, grant other machines or read keys; a wrong one turns
+  the ask away, as it may be another program asking in the IDE's name. **Not now** leaves it as it was; **Type a code instead** in the IDE takes a code from the app's Settings › Remote access. An IDE used
+  before the app was installed asks so as the app takes its Filament over.
 - The IDE does what it does better: a file opens in its editor, Changes' diff in its diff viewer, a terminal in its
   Terminal; its unsaved files are saved as Filament's page takes the focus (where its own setting saves on switching
   apps), and its project is read again as a turn changes files. The page wears the IDE's theme and fonts.

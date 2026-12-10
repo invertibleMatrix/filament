@@ -136,6 +136,12 @@ export const PRESS_TABLE = [
   ["POST /remote/pair", DOOR],
   ["GET /remote/pair", READS],
   ["DELETE /remote/pair", NARROWS],
+  // An IDE's ask to press is words; the app's window alone lists the asks and answers them (its Allow lets a device
+  // press; a program's Not now would shut the IDE out): the door, which an IDE the app allowed does not open either.
+  ["POST /remote/ide-asks", WORDS],
+  ["GET /remote/ide-asks", DOOR],
+  ["POST /remote/ide-asks/:id", DOOR],
+  ["POST /remote/ide-asks/:id/take", PROOF],
   ["POST /remote/claim", PROOF],
   ["GET /remote/lan", READS],
   ["POST /remote/lan/firewall", OWN],

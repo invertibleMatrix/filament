@@ -54,6 +54,7 @@ import { gitMovedFor } from "./lib/git-moved.js";
 import { updateNotice } from "./lib/update-notice.js";
 import { starNotice } from "./lib/star-notice.js";
 import { communityNotice } from "./lib/community-notice.js";
+import { ideNotice } from "./lib/ide-notice.js";
 import { tourNotice } from "./lib/tour-notice.js";
 import { movedNotice } from "./lib/moved-notice.js";
 import { comboOf } from "./shortcuts.js";
@@ -1040,6 +1041,9 @@ export function createSidebar(host, cb, rail = null) {
         h("span", { class: "sess-new-hint" }, "Ctrl+K")),
       yourRow),
     scrollRegion,
+    // An IDE here asking to press as the app's window does, in the app's window alone (lib/ide-notice.js): first, as
+    // the person may be waiting on it there.
+    ideNotice({ api, hear: onBus }).el,
     // The desktop app's update, where it offers one (lib/update-notice.js): above the Library, out of the chats' way.
     updateNotice().el,
     // What each update's move moved, until its Don't show again (lib/moved-notice.js).

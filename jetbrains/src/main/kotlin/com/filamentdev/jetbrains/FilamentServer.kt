@@ -179,6 +179,62 @@ object FilamentServer {
     /** This Filament's own name under localhost (src/services/machine.js `PAGE_LABEL`). */
     private val PAGE_HOST = Regex("^filament-[0-9a-f]{12}\\.localhost$")
 
+    /**
+     * Where this IDE's press stands with the server (GET /api/remote/me, as this computer, with the page's sign-in):
+     * whether the desktop app holds its key, whether the page's press goes through, and whether the page is signed in.
+     */
+    data class Standing(val held: Boolean, val presses: Boolean, val signedIn: Boolean)
+
+    /** Where this IDE's press stands; null where the server did not answer. Blocking. */
+    fun standing(running: Running): Standing? {
+        val o = exchange(running, "GET", "/api/remote/me", null, device = pageDevice(running))?.takeIf { it.status == 200 }?.body ?: return null
+        val bool = { k: String -> o.get(k)?.takeIf { it.isJsonPrimitive }?.asBoolean == true }
+        return Standing(bool("held"), bool("presses"), o.get("here")?.isJsonObject == true)
+    }
+
+    /**
+     * An ask of this IDE's to the desktop app (src/services/ide-asks.js): its id, the secret its answer is taken by, and
+     * the number the IDE shows — the one of the app card's the person presses.
+     */
+    data class Ask(val id: String, val secret: String, val match: Int)
+
+    /** How an ask to the app went: made, needless (the page presses already, or no app holds a key), or failed. */
+    sealed interface Asked {
+        data class Made(val ask: Ask) : Asked
+        object Needless : Asked
+        object Failed : Asked
+    }
+
+    /**
+     * Asks the desktop app to let this IDE's page press (POST /api/remote/ide-asks), for its sign-in where it has one, or
+     * for a pairing that presses where it is still to pair. Blocking.
+     */
+    fun askApp(running: Running, name: String): Asked {
+        val a = exchange(running, "POST", "/api/remote/ide-asks", JsonObject().apply { addProperty("name", name) }, device = pageDevice(running)) ?: return Asked.Failed
+        if (a.status == 409) return Asked.Needless
+        val o = a.body?.takeIf { a.status == 200 } ?: return Asked.Failed
+        if (o.get("state")?.asString == "allowed") return Asked.Needless
+        val id = o.get("id")?.takeIf { it.isJsonPrimitive }?.asString ?: return Asked.Failed
+        val secret = o.get("secret")?.takeIf { it.isJsonPrimitive }?.asString ?: return Asked.Failed
+        val match = o.get("match")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asInt ?: return Asked.Failed
+        return Asked.Made(Ask(id, secret, match))
+    }
+
+    /**
+     * The app's answer as it is taken: waiting, allowed (with a code that pairs the page, where it is still to pair),
+     * declined, wrong (a number pressed that the IDE did not show), gone.
+     */
+    data class AppAnswer(val state: String, val pairing: Pairing?)
+
+    /** Takes the app's answer to `ask` (POST /api/remote/ide-asks/<id>/take); null where the server did not answer. Blocking. */
+    fun answerOf(running: Running, ask: Ask): AppAnswer? {
+        val o = call(running, "POST", "/api/remote/ide-asks/${FilamentHost.encode(ask.id)}/take", JsonObject().apply { addProperty("secret", ask.secret) }) ?: return null
+        val state = o.get("state")?.takeIf { it.isJsonPrimitive }?.asString ?: return null
+        val code = o.get("code")?.takeIf { it.isJsonPrimitive }?.asString
+        val host = o.get("pageHost")?.takeIf { it.isJsonPrimitive }?.asString?.takeIf { PAGE_HOST.matches(it) }
+        return AppAnswer(state, if (code != null && host != null) Pairing(code, host) else null)
+    }
+
     /** A file at its place's last commit: its bytes, none where that commit holds no such file, or why it was not read. */
     class HeadSide(val bytes: ByteArray?, val error: String?)
 
@@ -295,6 +351,36 @@ object FilamentServer {
         val dataHome = System.getenv("XDG_DATA_HOME")?.takeIf { it.isNotBlank() } ?: Path.of(home, ".local", "share").toString()
         val server = Path.of(dataHome, "filament", "current", "bin", "filament")
         return if (Files.isRegularFile(server)) listOf(server.toString(), "start") else null
+    }
+
+    /**
+     * How to open the desktop app's window, or null where it is not installed: a second launch shows the window of the one
+     * that runs (desktop/main.js `launched`).
+     */
+    fun appOpener(): List<String>? {
+        val home = System.getProperty("user.home")
+        if (SystemInfo.isWindows) {
+            val local = System.getenv("LOCALAPPDATA") ?: Path.of(home, "AppData", "Local").toString()
+            return Path.of(local, "Programs", "filament", "Filament.exe").takeIf { Files.isRegularFile(it) }?.let { listOf(it.toString()) }
+        }
+        if (SystemInfo.isMac) {
+            return listOf(Path.of("/Applications/Filament.app"), Path.of(home, "Applications", "Filament.app"))
+                .firstOrNull { Files.isDirectory(it) }?.let { listOf("open", "-a", it.toString()) }
+        }
+        return listOf(Path.of("/usr/bin/filament-desktop"), Path.of("/opt/Filament/filament-desktop"))
+            .firstOrNull { Files.isExecutable(it) }?.let { listOf(it.toString()) }
+    }
+
+    /** Opens the desktop app's window; false where it is not installed or did not start. */
+    fun openApp(): Boolean {
+        val command = appOpener() ?: return false
+        return try {
+            ProcessBuilder(command).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start()
+            true
+        } catch (e: Exception) {
+            LOG.warn("Could not open the Filament app: ${command.joinToString(" ")}", e)
+            false
+        }
     }
 
     /** Starts the installed Filament, its output in the IDE's log folder; false where it could not. */

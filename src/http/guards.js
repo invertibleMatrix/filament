@@ -515,6 +515,9 @@ export const TAILNET_PRESS_REFUSED =
 /** What this computer's caller, a tailnet login or the admin token without the app's key is told as it pairs or sets a grant (`doorRefused`). */
 export const DOOR_REFUSED =
   "while the Filament app runs, a pairing's code, and what another machine's agents may do here, come from its window, with the key the app holds: this came without it — from another program here, over the tailnet or with the admin token — make it in the app's Settings › Remote access";
+/** What an IDE's page the app allowed is told as it pairs, sets a grant or reads the keys (devices.js `allowed`). */
+export const IDE_DOOR_REFUSED =
+  "an IDE the Filament app allowed answers asks and approves what chats run; a pairing, another machine's grants and the keys other apps call Filament with come from the app's window: do it there";
 /** What a device a program on this computer paired without the app's key is told as it presses (devices.js `pressless`). */
 export const PRESSLESS_REFUSED =
   "while the Filament app runs on this machine, a device paired without its key presses nothing — an ask's answer, an Allow, what a chat may run unasked: a program here paired this one, not the app's Settings › Remote access. Pair it again from there, in the Filament app";
@@ -534,6 +537,8 @@ let pressKey = "";
 export const setPressKey = (k) => {
   pressKey = typeof k === "string" ? k : "";
 };
+/** Whether the desktop app handed this Filament its key: this computer's presses come from its window then. */
+export const pressHeld = () => !!pressKey;
 /**
  * The app's key heard on the port its utility process has (Electron's `process.parentPort`, desktop/main.js): the first
  * one heard holds, and the port is heard no more. Nothing where Filament runs under no app.
@@ -594,7 +599,13 @@ export function pressRefusal(req, who, devices = null) {
   if (who?.kind !== "device" && who?.kind !== "local" && who?.kind !== "tailnet") return null;
   const token = who?.kind === "local" || who?.kind === "tailnet" ? deviceTokenOf(req) : "";
   const named = who?.kind === "device" ? who.device : token ? devices?.verify(token, callerAddress(req)) : null;
-  // A browser here presses as this computer does: never, while the app holds its key.
+  // A browser here the person let press from the app's window (devices.js `allowed`: an IDE's Filament page, which
+  // asked) answers asks, on this computer alone; the door — a pairing, a grant, the keys — stays the app window's.
+  if (who?.kind === "local" && named?.here && named.allowed && named.scope === "full" && !named.pressless) {
+    unopened.set(req, IDE_DOOR_REFUSED);
+    return null;
+  }
+  // Any other browser here presses as this computer does: never, while the app holds its key.
   const device = named?.here ? null : named;
   if (device?.scope === "full" && !device.pressless) return null;
   const why = device?.pressless ? PRESSLESS_REFUSED : who?.kind === "tailnet" ? TAILNET_PRESS_REFUSED : PRESS_REFUSED;

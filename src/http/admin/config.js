@@ -20,7 +20,7 @@ import { read9routerConnections, applyImport } from "../../services/config/impor
 import { describeDiff } from "../../services/config/diff.js";
 import { changeLines, changesAnswer, staleAnswer } from "../../app/config-change.js";
 import { changeFields } from "../../app/config-fields.js";
-import { pressRefused } from "../guards.js";
+import { doorRefused, pressRefused } from "../guards.js";
 import { configAsksLess } from "../../services/session-settings.js";
 
 // Flattened to strings on purpose: the op log bounds every detail value, and an array of objects would be stored
@@ -75,7 +75,19 @@ export const plantsKeys = (r, next, now) => r.who?.kind !== "local" && keysChang
  */
 export const pressNeeded = (r, next, now) => {
   const no = pressRefused(r.req);
-  return no && (configAsksLess(now, next) || keysChange(next, now)) ? no : null;
+  if (no && (configAsksLess(now, next) || keysChange(next, now))) return no;
+  // The keys are the door's (`keysShut`): an IDE the app allowed presses, and sets none of them.
+  return keysChange(next, now) ? doorRefused(r.req) : null;
+};
+
+/**
+ * The keys other apps call Filament with, read or made by a caller whose press goes through and whose door is shut —
+ * an IDE's page the app allowed (guards.js `pressRefusal`) —: refused in its words; null where they may be.
+ * @param {any} r
+ */
+const keysShut = (r) => {
+  const no = doorRefused(r.req);
+  return no ? sendJson(r.res, 403, { error: no, press: true }) : null;
 };
 
 /**
@@ -203,6 +215,8 @@ export function configRoutes(a) {
       "/keys/rotate",
       (r) => {
         if (r.who?.kind !== "local") return keysStayHere(r);
+        const shut = keysShut(r);
+        if (shut) return shut;
         const key = generateKey();
         const server = config.get().server;
         const was = server.inboundKeys;
@@ -221,7 +235,7 @@ export function configRoutes(a) {
         return sendJson(r.res, 200, { key });
       },
     ],
-    ["GET", "/keys", (r) => (r.who?.kind !== "local" ? keysStayHere(r) : sendJson(r.res, 200, { keys: config.get().server.inboundKeys || [] }))],
+    ["GET", "/keys", (r) => (r.who?.kind !== "local" ? keysStayHere(r) : keysShut(r) || sendJson(r.res, 200, { keys: config.get().server.inboundKeys || [] }))],
     [
       "POST",
       "/templates/:id/:action",

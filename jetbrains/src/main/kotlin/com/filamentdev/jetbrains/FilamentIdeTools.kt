@@ -154,21 +154,23 @@ object FilamentIdeTools {
 
     /**
      * Filament refused the plugin's write for want of the person's press: the desktop app holds its key, and the IDE's
-     * page signed in without it (`filament open`'s pairing, made while no app ran). Said once a run; the write is tried
-     * again as a page loads, so pairing the IDE with a code from the app is all it takes.
+     * page signed in without it (its pairing made while the plugin's own Filament ran). The app is asked to let the IDE
+     * press (FilamentAllow), which tells the person where; its Allow tries the write again. Said here once a run, and only
+     * where the person turned the IDE's ask away in the app: a page still to sign in writes again once it has.
      */
     private fun pressNeeded(project: Project, adding: Boolean) {
-        if (toldPress.getAndSet(true)) return
+        val running = FilamentServer.find() ?: return
+        FilamentAllow.check(running)
+        if (FilamentAllow.asking() || !FilamentAllow.declined(running.url) || toldPress.getAndSet(true)) return
         val ide = ApplicationNamesInfo.getInstance().productName
         ApplicationManager.getApplication().invokeLater({
             if (project.isDisposed) return@invokeLater
             NotificationGroupManager.getInstance().getNotificationGroup("Filament")
                 .createNotification(
-                    if (adding) "Filament didn't add $ide's tools" else "Filament still offers $ide's tools",
-                    "While the Filament app runs, a change to what agents may run needs your press, and $ide's sign-in to " +
-                        "Filament was made without the app. Pair $ide again with a code from the app's Settings › Remote " +
-                        "access" + (if (adding) "." else ", or remove the connector in Library › Plugins & Connectors."),
-                    NotificationType.WARNING,
+                    if (adding) "Filament didn't add $ide's tools yet" else "Filament still offers $ide's tools",
+                    "While the Filament app runs, a change to what agents may run needs your press, and the app didn't let " +
+                        "$ide in. " + (if (adding) "Ask again from Filament's notification or panel, or add them in the app." else "Remove the connector in the app's Library › Plugins & Connectors."),
+                    NotificationType.INFORMATION,
                 )
                 .notify(project)
         }, ModalityState.nonModal())

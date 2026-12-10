@@ -141,6 +141,7 @@ GET /api/qoder/*/status
 GET /api/remote-work
 GET /api/remote-work/places
 GET /api/remote/devices
+GET /api/remote/ide-asks
 GET /api/remote/lan
 GET /api/remote/me
 GET /api/remote/pair
@@ -379,6 +380,9 @@ POST /api/remote-work/*/check
 POST /api/remote/agent-device
 POST /api/remote/claim
 POST /api/remote/devices/*/copies/clear
+POST /api/remote/ide-asks
+POST /api/remote/ide-asks/*
+POST /api/remote/ide-asks/*/take
 POST /api/remote/lan/firewall
 POST /api/remote/lan/new-key
 POST /api/remote/pair

@@ -89,6 +89,25 @@ const waitWords = (r) => {
 /** @param {ChatRow} r */
 const named = (r) => `${cut(r.title, 80)}${r.project ? ` (${cut(r.project, 40)})` : ""}${r.machine ? ` on ${cut(r.machine, 40)}` : ""}`;
 
+/**
+ * An IDE here asking to press as the app's window does (src/services/ide-asks.js), each ask told once by its id (`seen`
+ * is filled): pressed, the note opens the window, where its card says Allow or Not now (src/ui/harness/lib/ide-notice.js).
+ * @param {readonly { id: string, name?: string }[] | null | undefined} asks @param {Set<string>} seen @returns {Note | null}
+ */
+export function ideAskNote(asks, seen) {
+  const fresh = (asks || []).filter((a) => typeof a?.id === "string" && !seen.has(a.id));
+  for (const a of fresh) seen.add(a.id);
+  for (const id of seen) {
+    if (seen.size <= SEEN_MAX) break;
+    seen.delete(id);
+  }
+  if (!fresh.length) return null;
+  const name = cut(fresh[0].name || "An IDE", 60);
+  return fresh.length === 1
+    ? { title: `Allow ${name}?`, text: `${name} asks to answer Filament's asks from its panel. Open Filament and press the number ${name} shows.`, tone: "info" }
+    : { title: `${fresh.length} IDEs ask to answer Filament's asks`, text: "Open Filament and press the number each one shows.", tone: "info" };
+}
+
 /** The chats that came to need you: one, or one for several. @param {readonly ChatRow[]} rows @returns {Note | null} */
 export function needsNote(rows) {
   if (!rows.length) return null;

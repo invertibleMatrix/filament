@@ -83,9 +83,10 @@ export const pressHeaders = async (bridge) => {
 };
 /**
  * The reads that are presses (http/admin/press.js), each by the end of its path: the keys other apps call Filament
- * with, and a watcher's address a program posts to — neither is handed to a caller without the app's key.
+ * with, a watcher's address a program posts to, and the IDEs' asks to press — none is handed to a caller without the
+ * app's key.
  */
-const PRESS_READS = ["/api/keys", "/address"];
+const PRESS_READS = ["/api/keys", "/address", "/api/remote/ide-asks"];
 /**
  * `fetch`, a write carrying the app's key where the window's bridge gives one; a read never, but the few that are
  * presses (`PRESS_READS`). @param {string} url @param {RequestInit} [init]

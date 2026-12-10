@@ -2499,10 +2499,16 @@ Disk; `verifyPlugin` runs JetBrains' Plugin Verifier, and the **JetBrains plugin
   memory. Its icon wears a badge while something there needs you. **Open Full View** (its title bar, or Tools › Open
   Filament in Editor) opens the whole Filament in an editor tab on the same chat; typing in either takes the chat over.
 - **Signing in.** Where no app holds its key, the IDE asks Filament for a one-time code with the owner key, as `filament
-  open` does, and its page claims it at Filament's own name. While the app runs, the page asks for a code: make one in
-  the app's Settings › Remote access and type it there. The IDE is listed under its own name ("Rider") and may then
-  Allow, answer and change modes for you — and add its own tools (below) with its page's sign-in. One paired without
-  the app presses nothing while the app runs: pair it again with the app's code.
+  open` does, and its page claims it at Filament's own name. While the app runs, a browser on this computer answers no
+  ask, so the IDE asks the app: the app's window shows **Allow <IDE>?** at its sidebar's foot with three numbers (and a
+  notification says so), and the IDE shows which one to press. The right number lets the IDE's page answer asks, Allow
+  calls and change modes for you — and add its own tools (below) — as the app's window does; an IDE still to pair is
+  handed a code that pairs it so. The number is what tells your IDE from another program asking in its name: a wrong
+  one turns the ask away. The IDE says where to look, with **Open the Filament app**; **Not now** leaves it as it was,
+  asked again on your word, and **Type a code instead** takes a code from the app's Settings › Remote access. That is
+  how an IDE you used before the app keeps working once the app takes its Filament over (`POST /api/remote/ide-asks`,
+  below). An IDE let in so still pairs no device, grants nothing to another machine and reads no keys: those stay
+  the app's window's.
 - **What the IDE does in the page's place** (`?host=jetbrains&provides=files,diff,terminal`, ui/harness/lib/
   host-profile.js): a file opens in its editor, Changes' diff in its diff viewer (each file's last commit beside the
   disk), a terminal in its Terminal; its unsaved documents are saved as the page takes the focus where its own setting
@@ -2579,6 +2585,7 @@ with `lapsed: true` and `days`. Mutating calls from a browser page must come fro
 | `PUT /api/model-routes` | Set one model's backups: `{ "name", "backups": [{ "upstream", "upstreamModel" }], "base" }`. An empty list takes them off. Refused 409 only when the route that catches that name changed since `base`; 400 for a coding agent, an unknown provider or a repeated entry. |
 | `GET /api/keys`, `POST /api/keys/rotate` | The inbound keys in clear, and rotation: this computer alone (a device and the admin token are refused), with the app's key while the desktop app runs. |
 | `POST /api/remote/pair`, `GET`/`DELETE /api/remote/pair` | A pairing code (`{ "scope": "full" \| "view" }`), with the machine, the network listener's addresses, the certificate's fingerprint and a link for each; `here: true`, a browser here's code, with no network link (409 `loopbackTaken` where another program holds Filament's port at the other loopback address); the codes open; close one (`?id=`, as Settings does), or every one with none. This computer alone. |
+| `POST /api/remote/ide-asks`, `GET /api/remote/ide-asks`, `POST /api/remote/ide-asks/:id`, `POST /api/remote/ide-asks/:id/take` | An IDE here asks to press as the app's window does (`{ name }`; its page's sign-in names its device, or it is still to pair) → `{ id, secret, match }`, 409 where no app holds a key; the asks waiting, for the app's window alone (`{ asks: [{ id, name, paired, choices }], held }`, no secret); its answer `{ pick }` (the number the IDE shows; another turns the ask away, 409) or `{ allow: false }`, with the app's press key alone; the asker takes the answer by its secret (`{ state: waiting\|allowed\|declined\|wrong, code?, pageHost? }`) until it expires. This computer alone. `GET /api/remote/me` tells this computer `held`, `presses` and the browser here its sign-in names. |
 | `POST /api/remote/claim` | Claim a code (`{ code, name }`), the one call answered before the caller is known: a page gets its device's cookie, a command line (no `Origin`) its token, once. Over https, or from this machine (a proxy here, an SSH tunnel), alone: plain http from another machine is refused. A browser here's code is claimed on loopback, at this Filament's own name alone. |
 | `GET /api/remote/lan[?fresh=1][&firewall=0]`, `POST /api/remote/lan/firewall` | Reach this machine on my network: whether it is on, where it listens or why not, the certificate's fingerprint, the addresses, and on Windows what the firewall lets through (`fresh` reads it again; `firewall=0` reads it not, as another machine's app learning its ways asks); and Filament's firewall rule for the port, made once Windows asks the person at this machine to confirm (this computer alone). |
 | `POST /api/remote/lan/new-key` | New key: the network listener's key and certificate made anew and served at once, its artifacts' address too (this computer alone); every machine and command line paired over the network pairs again. Answers the listener's state, its new fingerprint in it. |

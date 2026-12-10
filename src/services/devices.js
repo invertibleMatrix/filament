@@ -70,9 +70,11 @@ export const FULL_HOLDS = Object.freeze(/** @type {(keyof Grants)[]} */ (["unask
  * Filament whose desktop app claimed it, as its claim said it (`machineIdOf`). `here`: a browser on this computer —
  * `filament open`'s, the tray's Open in browser —, or at an SSH tunnel's other end: its token is taken on loopback alone,
  * where its caller is this computer itself (http/guards.js `whoIs`), and is no one's from the network; `at`, the name it
- * was paired at (`pageHost`), the one it is taken at (`takenAt`) — never listed.
+ * was paired at (`pageHost`), the one it is taken at (`takenAt`) — never listed. `allowed`: a browser here the person let
+ * press from the desktop app's window — an IDE's Filament page, which asked (http/admin/remote.js `ide-asks`) —: it
+ * presses while the app holds its key, as no other browser here does (http/guards.js `pressRefusal`).
  * @typedef {{ id: string, name: string, scope: Scope, kind: string, hash: string, grants: Grants, createdAt: number, lastSeenAt: number | null,
- *   lastSeenFrom: string | null, revokedAt: number | null, pairing?: string, of?: string, from?: string, machine?: string, pressless?: true, here?: true, at?: string }} KeptDevice
+ *   lastSeenFrom: string | null, revokedAt: number | null, pairing?: string, of?: string, from?: string, machine?: string, pressless?: true, here?: true, at?: string, allowed?: true }} KeptDevice
  */
 /**
  * A code open now, as said to this computer: its id, never the code; how long it has left by the store's own clock, so
@@ -185,7 +187,7 @@ export function createDevices({ dataDir = null, now = () => Date.now(), log = ()
       else floorUnkept = true;
       devices = (Array.isArray(j?.devices) ? j.devices : [])
         .filter((/** @type {any} */ d) => d && typeof d.id === "string" && /^[0-9a-f]{64}$/.test(String(d.hash)))
-        .map((/** @type {any} */ d) => ({ id: d.id, name: cleanName(d.name) || "A device", scope: scopeOf(d.scope), kind: String(d.kind || "browser"), hash: d.hash, grants: grantsOf(d.grants), createdAt: Number(d.createdAt) || 0, lastSeenAt: d.lastSeenAt ?? null, lastSeenFrom: d.lastSeenFrom ?? null, revokedAt: d.revokedAt ?? null, ...(typeof d.pairing === "string" ? { pairing: d.pairing } : {}), ...(typeof d.of === "string" ? { of: d.of } : {}), ...(typeof d.from === "string" && cleanName(d.from) ? { from: cleanName(d.from) } : {}), ...(machineIdOf(d.machine) ? { machine: machineIdOf(d.machine) } : {}), ...(d.pressless === true ? { pressless: /** @type {true} */ (true) } : {}), ...(d.here === true ? { here: /** @type {true} */ (true) } : {}), ...(d.here === true && typeof d.at === "string" && d.at ? { at: d.at.toLowerCase().slice(0, 253) } : {}) }));
+        .map((/** @type {any} */ d) => ({ id: d.id, name: cleanName(d.name) || "A device", scope: scopeOf(d.scope), kind: String(d.kind || "browser"), hash: d.hash, grants: grantsOf(d.grants), createdAt: Number(d.createdAt) || 0, lastSeenAt: d.lastSeenAt ?? null, lastSeenFrom: d.lastSeenFrom ?? null, revokedAt: d.revokedAt ?? null, ...(typeof d.pairing === "string" ? { pairing: d.pairing } : {}), ...(typeof d.of === "string" ? { of: d.of } : {}), ...(typeof d.from === "string" && cleanName(d.from) ? { from: cleanName(d.from) } : {}), ...(machineIdOf(d.machine) ? { machine: machineIdOf(d.machine) } : {}), ...(d.pressless === true ? { pressless: /** @type {true} */ (true) } : {}), ...(d.here === true ? { here: /** @type {true} */ (true) } : {}), ...(d.here === true && typeof d.at === "string" && d.at ? { at: d.at.toLowerCase().slice(0, 253) } : {}), ...(d.here === true && d.allowed === true ? { allowed: /** @type {true} */ (true) } : {}) }));
     } catch (/** @type {any} */ e) {
       // Unread, nothing is let in: a device that cannot be checked is no device. The file is set aside, never written
       // over by the next pairing, for a person to look at.
@@ -247,7 +249,7 @@ export function createDevices({ dataDir = null, now = () => Date.now(), log = ()
   };
   /** @type {Set<(id: string, grants: Grants, before: Grants) => void>} what hears an agents' device's grants set (`onGrant`) */
   const grantHeard = new Set();
-  /** @type {{ id: string, code: string, scope: Scope, expiresAt: number, pressless?: true, here?: true }[]} the codes open now, in memory alone */
+  /** @type {{ id: string, code: string, scope: Scope, expiresAt: number, pressless?: true, here?: true, allowed?: true }[]} the codes open now, in memory alone */
   let codes = [];
   /** @type {{ at: number, from: string }[]} the wrong codes in the window */
   let guesses = [];
@@ -268,17 +270,18 @@ export function createDevices({ dataDir = null, now = () => Date.now(), log = ()
     /**
      * A new pairing code, for a device of `scope` — full, else view: an agents' device is minted, never claimed. The
      * oldest open code of its kind goes where OPEN_CODES of that kind are open already. `pressless`: the device it pairs presses nothing while the
-     * desktop app holds a key; `here`: it pairs a browser on this computer, claimed on loopback alone (KeptDevice).
-     * @param {{ scope?: unknown, pressless?: boolean, here?: boolean }} [o]
+     * desktop app holds a key; `here`: it pairs a browser on this computer, claimed on loopback alone (KeptDevice);
+     * `allowed`, with `here`: that browser presses while the app holds its key — made by the app window's Allow alone.
+     * @param {{ scope?: unknown, pressless?: boolean, here?: boolean, allowed?: boolean }} [o]
      * @returns {OpenCode & { code: string }}
      */
-    startPairing({ scope = "full", pressless = false, here = false } = {}) {
+    startPairing({ scope = "full", pressless = false, here = false, allowed = false } = {}) {
       sweep();
       let code = "";
       do code = Array.from({ length: 8 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join("");
       while (codes.some((c) => c.code === code));
-      /** @type {{ id: string, code: string, scope: Scope, expiresAt: number, pressless?: true, here?: true }} */
-      const open = { id: randomUUID(), code, scope: scope === "full" ? "full" : "view", expiresAt: now() + CODE_TTL_MS, ...(pressless ? { pressless: /** @type {true} */ (true) } : {}), ...(here ? { here: /** @type {true} */ (true) } : {}) };
+      /** @type {{ id: string, code: string, scope: Scope, expiresAt: number, pressless?: true, here?: true, allowed?: true }} */
+      const open = { id: randomUUID(), code, scope: scope === "full" ? "full" : "view", expiresAt: now() + CODE_TTL_MS, ...(pressless ? { pressless: /** @type {true} */ (true) } : {}), ...(here ? { here: /** @type {true} */ (true) } : {}), ...(here && allowed && !pressless ? { allowed: /** @type {true} */ (true) } : {}) };
       // The oldest of its own kind goes: a link for a browser here (`npm run app`, Open in browser, `filament open`),
       // made at each launch and left unused by a window paired already, never pushes out a code made for another
       // machine, nor such a code one of these (the hunt on x46).
@@ -341,7 +344,7 @@ export function createDevices({ dataDir = null, now = () => Date.now(), log = ()
       codes = codes.filter((c) => c !== hit);
       const token = `${TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`;
       /** @type {KeptDevice} */
-      const d = { id: randomUUID(), name: cleanName(name) || "A device", scope: hit.scope, kind: String(kind || "browser").slice(0, 16), hash: hashOf(token), grants: grantsOf(null), createdAt: now(), lastSeenAt: null, lastSeenFrom: null, revokedAt: null, pairing: hit.id, ...(machineIdOf(machine) ? { machine: machineIdOf(machine) } : {}), ...(hit.pressless ? { pressless: hit.pressless } : {}), ...(hit.here ? { here: hit.here, at: String(at) } : {}) };
+      const d = { id: randomUUID(), name: cleanName(name) || "A device", scope: hit.scope, kind: String(kind || "browser").slice(0, 16), hash: hashOf(token), grants: grantsOf(null), createdAt: now(), lastSeenAt: null, lastSeenFrom: null, revokedAt: null, pairing: hit.id, ...(machineIdOf(machine) ? { machine: machineIdOf(machine) } : {}), ...(hit.pressless ? { pressless: hit.pressless } : {}), ...(hit.here ? { here: hit.here, at: String(at) } : {}), ...(hit.here && hit.allowed ? { allowed: hit.allowed } : {}) };
       devices = [...devices, d];
       const why = save();
       if (why) {
@@ -448,6 +451,20 @@ export function createDevices({ dataDir = null, now = () => Date.now(), log = ()
     get: (id) => {
       const d = devices.find((x) => x.id === id);
       return d ? told(d) : null;
+    },
+    /**
+     * A browser here let press while the desktop app holds its key (`allowed`): the app window's Allow, as an IDE asked —
+     * a mark of a program's pairing (`pressless`) goes with it. Null where `id` is no browser here standing. `unsaved`:
+     * why the file could not say so — it presses until a restart.
+     * @param {string} id @returns {(Device & { unsaved?: string }) | null}
+     */
+    allow(id) {
+      const d = devices.find((x) => x.id === id && x.here && x.revokedAt == null);
+      if (!d) return null;
+      d.allowed = true;
+      delete d.pressless;
+      const unsaved = save();
+      return { ...told(d), ...(unsaved ? { unsaved } : {}) };
     },
     /** @param {string} id @param {unknown} name @returns {Device | null} */
     rename(id, name) {

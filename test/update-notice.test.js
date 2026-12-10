@@ -79,17 +79,20 @@ test("the notice: hidden until the app offers one, its buttons ask the app, its 
   assert.equal(/** @type {any} */ (updateNotice({ app: { notify: () => {} } }).el).hidden, true);
 });
 
-test("the notice stands above the Library, the bridge carries it from the app's own page alone, and the tray says the same", () => {
+test("the notice stands under an IDE's ask and above the Library's other cards, the bridge carries it from the app's own page alone, and the tray says the same", () => {
   const side = readFileSync(new URL("../src/ui/harness/sidebar.js", import.meta.url), "utf8");
-  assert.match(side, /scrollRegion,\n\s+\/\/ The desktop app's update[^\n]*\n\s+updateNotice\(\)\.el,\n(?:\s+\/\/[^\n]*\n\s+\.\.\.\(movedCard \? \[movedCard\.el\] : \[\]\),\n)?(?:\s+\/\/[^\n]*\n\s+\.\.\.\(tourCard \? \[tourCard\.el\] : \[\]\),\n)?(?:\s+\/\/[^\n]*\n\s+starNotice\([^\n]*\)\.el,\n)?\s+library,/);
+  // (fails before: yes — the order held no Discord card nor what each update moved, and an IDE's ask stood nowhere)
+  assert.match(side, /scrollRegion,\n(?:\s+\/\/[^\n]*\n)+\s+ideNotice\(\{ api, hear: onBus \}\)\.el,\n\s+\/\/ The desktop app's update[^\n]*\n\s+updateNotice\(\)\.el,\n\s+\/\/[^\n]*\n\s+\.\.\.movedCards\.map\(\(card\) => card\.el\),\n\s+\/\/[^\n]*\n\s+\.\.\.\(tourCard \? \[tourCard\.el\] : \[\]\),\n\s+\/\/[^\n]*\n\s+communityNotice\([^\n]*\)\.el,\n\s+\/\/[^\n]*\n\s+starNotice\([^\n]*\)\.el,\n\s+library,/);
   const preload = readFileSync(new URL("../desktop/harness-preload.cjs", import.meta.url), "utf8");
   assert.match(preload, /update: \(\) => ipcRenderer\.invoke\("filament:update"\),/);
   assert.match(preload, /updateAct: \(what\) => ipcRenderer\.invoke\("filament:update-act", what === "restart" \? "restart" : "get"\),/);
   const main = readFileSync(new URL("../desktop/main.js", import.meta.url), "utf8");
   assert.match(main, /ipcMain\.handle\("filament:update", \(e\) => \(paneOf\(e\) \? updateView\(\) : null\)\);/);
   assert.match(main, /ipcMain\.handle\("filament:update-act", \(e, what\) => \{\n\s+if \(!paneOf\(e\)\) return false;\n\s+void \(what === "restart" \? restartToUpdate\(\) : getUpdate\(\)\);/);
-  assert.match(main, /const updateView = \(\) => \(updater && owned && updater\.state\.phase !== "none" \? updater\.state : null\);/, "none where the app runs another's Filament");
+  // Where the app runs its own Filament, or is attached to the JetBrains plugin's, which it takes over (lib/takeover.js).
+  assert.match(main, /const updatesHere = \(\) => owned \|\| attachedBy === "plugin";/);
+  assert.match(main, /const updateView = \(\) => \(updater && updatesHere\(\) && updater\.state\.phase !== "none" \? updater\.state : null\);/, "none where the app runs another's Filament");
   // (fails before: yes — the owner's of 11-08: Settings › About's Check now had no way to the app)
   assert.match(preload, /checkUpdates: \(\) => ipcRenderer\.invoke\("filament:update-check"\),/);
-  assert.match(main, /ipcMain\.handle\("filament:update-check", async \(e\) => \{\n\s+if \(!paneOf\(e\)\) return null;\n\s+if \(!updater\) return \{ result: "checkout" \};\n\s+if \(!owned\) return \{ result: "attached" \};\n\s+return updater\.look\(true\);/, "the app's own page alone; a look the person asked for");
+  assert.match(main, /ipcMain\.handle\("filament:update-check", async \(e\) => \{\n\s+if \(!paneOf\(e\)\) return null;\n\s+if \(!updater\) return \{ result: "checkout" \};\n\s+if \(!updatesHere\(\)\) return \{ result: "attached" \};\n\s+return updater\.look\(true\);/, "the app's own page alone; a look the person asked for");
 });

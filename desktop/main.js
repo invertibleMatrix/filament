@@ -29,7 +29,7 @@ import { watchRenderer, RELOAD_AFTER_MS, stoppedWords } from "./lib/renderer-wat
 import { SAMPLE_EVERY_MS, createMemorySampler } from "./lib/metrics.js";
 import { nameRenderer, rendererName } from "./lib/renderer-names.js";
 import { CARD_SIZE, cardHears, cardPlace, downPage, downWords, harnessRoute, trayClick } from "./lib/card.js";
-import { alertNote, backNote, balloonOf, noteLine, restartingNote, tickNote, updateNote, updateOutNote } from "./lib/notes.js";
+import { alertNote, backNote, balloonOf, ideAskNote, noteLine, restartingNote, tickNote, updateNote, updateOutNote } from "./lib/notes.js";
 import { createUpdater, installArgs, kindOf, releasesRepoOf, repoOf, STORE_PAGES, updaterFetch } from "./lib/updates.js";
 import { installDeb, readySquirrel, relaunchOf, replaceAppImage } from "./lib/install-update.js";
 import { WATCH_MS, chatRoute, createFleet, createWatch, storeSignIn } from "./lib/watch.js";
@@ -1623,6 +1623,8 @@ async function run() {
   const quiet = {};
   /** The alerts said (or older than the app), by id. @type {Set<string>} */
   const seen = new Set();
+  /** The IDEs' asks to press here said, by id (lib/notes.js `ideAskNote`). @type {Set<string>} */
+  const asksSeen = new Set();
   /** A Restart from the tray or the card, while it runs: what was in flight as it was asked. @type {{ inFlight: number } | null} */
   let restartAsked = null;
   /** What the last notification named: a click on it opens that — a chat of this computer's, another machine — else the card. @type {{ route: string | null, machine: string | null }} */
@@ -1703,7 +1705,13 @@ async function run() {
     try {
       const said = await ask("/api/alerts").then((r) => (r.ok ? r.json() : null), () => null);
       if (said) say(alertNote(said.alerts, seen, startedAt, quiet));
-      if (owned) return;
+      // An IDE here asking to press as the app's window does: told once, its note opening the window, where it is
+      // answered. The asks are the door's, read with the app's key.
+      if (owned) {
+        const asks = await ask("/api/remote/ide-asks", { headers: { "x-filament-press": pressKey } }).then((r) => (r.ok ? r.json() : null), () => null);
+        say(ideAskNote(asks?.asks, asksSeen), null, null);
+        return;
+      }
       // The JetBrains plugin's Filament, taken over: once it has ended, the app's own runs.
       if (takeover && (await takeover.step()) === "started") return;
       const w = attachWatch(silentSince, said !== null, Date.now());

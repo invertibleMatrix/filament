@@ -11,7 +11,8 @@ import { guard } from "./guard.js";
 import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, parse, relative, resolve, sep } from "node:path";
-import { DEVICE_COOKIE_DAYS, PAIR_PAGE, callerAddress, deviceCookie, drives, forwardedHttps, hereDevice, hostNameOf, isLocalCaller, isLoopback, lapsedDevice, sealedWay } from "../guards.js";
+import { DEVICE_COOKIE_DAYS, PAIR_PAGE, callerAddress, deviceCookie, deviceTokenOf, drives, forwardedHttps, hereDevice, hostNameOf, isLocalCaller, isLoopback, lapsedDevice, pressHeld, pressRefused, sealedWay } from "../guards.js";
+import { createIdeAsks } from "../../services/ide-asks.js";
 import { printOf } from "../../core/x509.js";
 import { allowThroughFirewall, firewallVerdict, readFirewall } from "../../services/lan-tls.js";
 import { lowerHeaders } from "../../core/headers.js";
@@ -680,6 +681,24 @@ export function remoteRoutes(a) {
     });
     return { ...d, copies: { ...u, chats } };
   };
+  /** An IDE's asks to press here, which the app's window answers (services/ide-asks.js). */
+  const ideAsks = createIdeAsks();
+  /** The app's window and its main process hear an ask come or go, and read them again. */
+  const asksMoved = () => a.events?.publish?.("config", { type: "ide-asks" });
+  /**
+   * The browser here a caller on this computer names by the sign-in it carries, as `pressRefusal` takes it: the IDE's
+   * plugin sends its page's to 127.0.0.1, never the page's own name. Null for none. @param {any} r
+   */
+  const hereNamed = (r) => {
+    const token = deviceTokenOf(r.req);
+    const d = token ? devices?.verify(token, callerAddress(r.req)) : null;
+    return d?.here ? d : null;
+  };
+  /** What `/remote/me` says to this computer of its press (`held`, `presses`, `here`). @param {any} r */
+  const hereSays = (r) => {
+    const d = hereNamed(r);
+    return { held: pressHeld(), presses: !pressRefused(r.req), ...(d ? { here: { id: d.id, name: d.name, allowed: !!d.allowed } } : {}) };
+  };
   /** The network's listener as it stands (services/lan-tls.js); null where none is wired. */
   const net = () => a.lan?.()?.state?.() ?? null;
   /** The artifacts' network port, where they listen beside it (http/artifacts.js `artifactsListener`): the firewall opens it too. */
@@ -761,6 +780,85 @@ export function remoteRoutes(a) {
         if (no) return no;
         const id = r.url.searchParams.get("id");
         return sendJson(r.res, 200, { ok: true, closed: devices.cancelPairing(id ?? undefined) });
+      }),
+    ],
+    [
+      // An IDE on this computer asks to press as the app's window does (services/ide-asks.js): the JetBrains plugin, for
+      // its page — signed in as a browser here (the sign-in the request carries names it, and its saved name is the
+      // card's), or still to pair (`{ name }`, the IDE's). → `{ id, secret, match, state: "waiting" }`: the secret its
+      // answer is taken by, the number the IDE shows; `{ state: "allowed" }` where its page presses already; 409 where no
+      // app holds a key, and a browser here presses unasked.
+      "POST",
+      "/remote/ide-asks",
+      guard(async (r) => {
+        if (!devices) return none(r);
+        const no = localOnly(r);
+        if (no) return no;
+        if (!pressHeld()) return sendJson(r.res, 409, { error: "no Filament app holds a key here: a browser on this computer presses without asking", held: false });
+        const b = await r.json();
+        const d = hereNamed(r);
+        if (d?.allowed) return sendJson(r.res, 200, { state: "allowed" });
+        const got = ideAsks.ask({ name: d ? d.name : b?.name, device: d?.id ?? null });
+        a.log?.("info", `remote: ${got.name} asks to press here${d ? " with its sign-in" : ", to pair"}`);
+        asksMoved();
+        return sendJson(r.res, 200, { id: got.id, secret: got.secret, match: got.match, state: "waiting" }, { "cache-control": "no-store" });
+      }),
+    ],
+    // The asks waiting, each with the numbers its card offers (never the IDE's, a secret nor a code): the app's window alone.
+    ["GET", "/remote/ide-asks", guard((r) => (!devices ? none(r) : localOnly(r) || sendJson(r.res, 200, { asks: ideAsks.waiting(), held: pressHeld() })))],
+    [
+      // The app window's answer: `{ pick }`, the number pressed — the IDE's lets it in: its browser here presses
+      // (devices.js `allow`), or one still to pair — or whose device went meanwhile — is handed a code that pairs it so, at
+      // this Filament's own name; another turns the ask away (409, in words) —, or `{ allow: false }`, Not now.
+      "POST",
+      "/remote/ide-asks/:id",
+      guard(async (r) => {
+        if (!devices) return none(r);
+        const no = localOnly(r);
+        if (no) return no;
+        const b = await r.json();
+        const pick = b?.pick;
+        if (b?.allow !== false && !Number.isInteger(pick)) return sendJson(r.res, 400, { error: `the answer is { pick }, the number the IDE shows, or { allow: false }, not ${JSON.stringify(b ?? null)}` });
+        // Settled before the ask is read, so nothing waits between its read and its answer.
+        if (b?.allow !== false) await a.loopbackSettled?.();
+        const id = decodeURIComponent(r.params.id);
+        const ask = ideAsks.get(id);
+        if (!ask) return sendJson(r.res, 404, { error: "that ask was answered, or ran out: the IDE asks again on its person's word" });
+        if (b?.allow === false || pick !== ask.match) {
+          const wrong = b?.allow !== false;
+          ideAsks.answer(id, wrong ? "wrong" : "declined");
+          a.log?.("info", `remote: ${ask.name} was not let press here${wrong ? ": the number pressed was not the one it shows" : ""}`);
+          asksMoved();
+          return wrong ? sendJson(r.res, 409, { error: `That is not the number ${ask.name} shows, so it was not let in. Ask again from ${ask.name}.`, wrong: true }) : sendJson(r.res, 200, { state: "declined" });
+        }
+        const set = ask.device ? devices.allow(ask.device) : null;
+        if (set?.unsaved) return sendJson(r.res, 500, { error: `${set.name} presses until Filament restarts: the device list could not be saved (${set.unsaved}). Allow it again once the data folder can be written.` });
+        if (set) ideAsks.answer(id, "allowed");
+        else {
+          // (x40) Filament's port at the other loopback address held by another program: no code for a browser here.
+          const taken = String(a.loopbackTaken?.() || "");
+          if (taken) return sendJson(r.res, 409, { error: `No browser on this computer is paired now: ${taken}`, loopbackTaken: true });
+          const host = pageHost();
+          if (!host) return sendJson(r.res, 503, { error: "this Filament has no name of its own under localhost yet: allow it again in a moment" });
+          const open = devices.startPairing({ scope: "full", here: true, allowed: true });
+          ideAsks.answer(id, "allowed", { code: open.code, pageHost: host });
+        }
+        a.log?.("info", `remote: ${ask.name} may press here${set ? "" : ", paired as it takes its code"}`);
+        asksMoved();
+        return sendJson(r.res, 200, { state: "allowed" });
+      }),
+    ],
+    [
+      // The asker takes its answer by its secret: `{ secret }` → `{ state, code?, pageHost? }` — "gone" for an ask that
+      // ran out, or another's secret. Taken again until it runs out, so one lost on its way is not.
+      "POST",
+      "/remote/ide-asks/:id/take",
+      guard(async (r) => {
+        if (!devices) return none(r);
+        const no = localOnly(r);
+        if (no) return no;
+        const b = await r.json();
+        return sendJson(r.res, 200, ideAsks.take(decodeURIComponent(r.params.id), b?.secret), { "cache-control": "no-store" });
       }),
     ],
     [
@@ -890,8 +988,10 @@ export function remoteRoutes(a) {
     // addresses this Filament's page opens that another machine's app sends it to (`PAGES`): an app that reads none
     // sends it nowhere a page from before would not open. `desk`: what it does for another machine's desk (`DESK`).
     // `modes`, to another machine's agents: for each mode a chat of theirs is set to, the one it runs in here (`modesRun`),
-    // and `orchestrators`: the orchestrator tags available on this machine for remote threads.
-    ["GET", "/remote/me", (r) => sendJson(r.res, 200, { who: r.who?.kind ?? null, ...(r.who?.kind === "device" ? { device: r.who.device } : {}), ...(r.who?.kind === "device" && r.who.scope === "agent" ? { modes: modesRun(r.who.device), ...(a.agentCards ? { orchestrators: a.agentCards.list().filter((/** @type {any} */ c) => c.meta).map((/** @type {any} */ c) => c.tag) } : {}) } : {}), ...(r.who?.kind === "tailnet" ? { login: r.who.login } : {}), machine: machine(), pages: PAGES, desk: DESK })],
+    // and `orchestrators`: the orchestrator tags available on this machine for remote threads. To this computer: whether
+    // the app holds its key (`held`), whether this request's press goes through (`presses`), and the browser here its
+    // sign-in names (`here`: an IDE's plugin asks the app for its press where it does not, `/remote/ide-asks`).
+    ["GET", "/remote/me", (r) => sendJson(r.res, 200, { who: r.who?.kind ?? null, ...(r.who?.kind === "device" ? { device: r.who.device } : {}), ...(r.who?.kind === "local" ? hereSays(r) : {}), ...(r.who?.kind === "device" && r.who.scope === "agent" ? { modes: modesRun(r.who.device), ...(a.agentCards ? { orchestrators: a.agentCards.list().filter((/** @type {any} */ c) => c.meta).map((/** @type {any} */ c) => c.tag) } : {}) } : {}), ...(r.who?.kind === "tailnet" ? { login: r.who.login } : {}), machine: machine(), pages: PAGES, desk: DESK })],
     [
       // A device signs itself out: its token stops working at once, and its cookie goes. One that lapsed unused too
       // (guards.js `lapsedDevice`): pairing again signs the one it replaces out.
