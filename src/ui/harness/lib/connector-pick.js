@@ -23,6 +23,7 @@ import { ICONS } from "./icons.js";
 import { dialog, menu } from "./ui.js";
 import { placesFrom } from "./show-for.js";
 import { pluginSheet } from "../library/plugin-sheet.js";
+import { segStep } from "../widgets/kit.js";
 
 /** @param {unknown} e */
 const errText = (e) => String(/** @type {any} */ (e)?.message || e);
@@ -460,7 +461,17 @@ export function openConnectorPick(o, io = {}) {
   if (o.q) search.value = o.q;
   /** The kind the list shows. @type {string} */
   let kind = "all";
-  const kinds = m("div", { class: "set-seg cpick-kinds", role: "group", "aria-label": "Show" });
+  /** The kind filter's buttons as drawn last, in its order: the arrow keys step through them. @type {Map<string, any>} */
+  const kindBtns = new Map();
+  // One choice of several: a radio group, one stop for Tab, the arrow keys moving the choice and the focus with it.
+  const kinds = m("div", { class: "set-seg cpick-kinds", role: "radiogroup", "aria-label": "Show", onkeydown: (/** @type {KeyboardEvent} */ e) => {
+    const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+    if (!step || !kindBtns.size) return;
+    e.preventDefault();
+    kind = segStep([...kindBtns.keys()].map((id) => ({ id })), kind, step);
+    paint();
+    kindBtns.get(kind)?.focus?.();
+  } });
   const count = m("span", { class: "mcps-hint cpick-count" });
   // How far the reading has got, in the foot while plugins are still read: one spinner that keeps turning as its words
   // change with each read (the owner's of 10-31).
@@ -603,9 +614,11 @@ export function openConnectorPick(o, io = {}) {
     const sig = JSON.stringify([kind, shown.map(([k]) => [k, n(k)])]);
     if (sig === kindsDrawn) return;
     kindsDrawn = sig;
-    kinds.replaceChildren(...shown.map(([k, words]) =>
-      m("button", { class: `set-seg-btn${k === kind ? " on" : ""}`, type: "button", "aria-pressed": k === kind ? "true" : "false", "data-kind": k, onclick: () => { kind = k; paint(); } },
-        words, m("span", { class: "cpick-n" }, String(n(k))))));
+    kindBtns.clear();
+    for (const [k, words] of shown)
+      kindBtns.set(k, m("button", { class: `set-seg-btn${k === kind ? " on" : ""}`, type: "button", role: "radio", "aria-checked": k === kind ? "true" : "false", tabindex: k === kind ? "0" : "-1", "data-kind": k, onclick: () => { kind = k; paint(); } },
+        words, m("span", { class: "cpick-n" }, String(n(k)))));
+    kinds.replaceChildren(...kindBtns.values());
   }
 
   function paint() {
@@ -616,6 +629,7 @@ export function openConnectorPick(o, io = {}) {
       drawn = "";
       count.replaceChildren();
       kinds.replaceChildren();
+      kindBtns.clear();
       kindsDrawn = "";
       const go = btn(GET_LIST, "default", () => void fetchList(go));
       list.replaceChildren(m("div", { class: "cpick-none" }, m("p", { class: "mcps-quiet" }, NO_LIST), go, m("p", { class: "mcps-hint" }, NO_LIST_QUIET)));

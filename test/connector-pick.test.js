@@ -498,7 +498,20 @@ describe("the sheet on the fake DOM", () => {
     // A kind picked: its own alone, in one list; the filter says which.
     button(t.body(), "On this computer|1").dispatch("click");
     assert.equal(textOf(t.body().querySelector("cpick-list")), "LB|Laravel boost|Laravel tools|Needs PHP (not found on this computer)|Add");
-    assert.deepEqual(t.body().querySelector("cpick-kinds").kids.map((/** @type {any} */ b) => b.attrs["aria-pressed"]), ["false", "false", "true", "false"]);
+    // (changed with the owner's of 12-10: one choice of several is a radio group, one stop for Tab)
+    const group = () => t.body().querySelector("cpick-kinds");
+    assert.equal(group().attrs.role, "radiogroup");
+    assert.deepEqual(group().kids.map((/** @type {any} */ b) => [b.attrs.role, b.attrs["aria-checked"], b.attrs.tabindex]), [["radio", "false", "-1"], ["radio", "false", "-1"], ["radio", "true", "0"], ["radio", "false", "-1"]]);
+    // (fails before: yes — the owner's of 12-10: the arrow keys did nothing in the filter)
+    group().dispatch("keydown", { key: "ArrowRight" });
+    assert.deepEqual(group().kids.map((/** @type {any} */ b) => b.attrs["aria-checked"]), ["false", "false", "false", "true"], "the arrow moves the choice");
+    assert.equal(group().kids[3].focused, true, "and the focus with it");
+    assert.match(textOf(t.body().querySelector("cpick-list")), /^GH\|GitHub/, "its kind's rows");
+    group().dispatch("keydown", { key: "ArrowRight" });
+    assert.equal(group().kids[0].attrs["aria-checked"], "true", "past the last, the first");
+    group().dispatch("keydown", { key: "ArrowLeft" });
+    group().dispatch("keydown", { key: "ArrowLeft" });
+    assert.equal(group().kids[2].attrs["aria-checked"], "true");
     button(t.body(), "All|5").dispatch("click");
     assert.match(textOf(t.body().querySelector("cpick-list")), /^Already in Claude Code\|GH\|GitHub/);
     button(t.body(), BY_HAND).dispatch("click");
