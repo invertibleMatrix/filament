@@ -551,15 +551,17 @@ export function createPlugins({ dataDir, sources, git = runGit, now = Date.now, 
     if (s.kind === "url") throw refused(422, "It names a marketplace's list, not a plugin.");
     if (s.kind === "unknown") throw refused(422, `Filament cannot fetch it: ${s.said}.`);
     const url = s.kind === "github" ? `https://github.com/${s.repo}.git` : s.url;
-    const env = { GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never" };
+    // The folder the marketplace names is a path, never one of git's patterns.
+    const env = { GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never", GIT_LITERAL_PATHSPECS: "1" };
     const repo = join(tmpRoot, `git-${randomBytes(6).toString("hex")}`);
     mkdirSync(repo, { recursive: true });
     const run = async (/** @type {string[]} */ args) => git(args, { cwd: repo, env, timeoutMs: FETCH_MS });
     const words = (/** @type {{ code: number, err: string, error: string | null }} */ r) => (r.error || r.err.split(/\r?\n/).filter(Boolean).at(-1) || `git ended with ${r.code}`).slice(0, 240);
     try {
       // Its files as committed: a hook script turned to CRLF by this computer's git settings would not run under bash.
-      // What the marketplace names follows `--end-of-options`, so git never reads it as one of its options.
-      for (const args of [["init", "-q"], ["config", "core.autocrlf", "false"], ["config", "core.eol", "lf"], ["remote", "add", "--end-of-options", "origin", url]]) {
+      // A file nested past Windows' 260 characters is written as any other. What the marketplace names follows
+      // `--end-of-options`, so git never reads it as one of its options.
+      for (const args of [["init", "-q"], ["config", "core.autocrlf", "false"], ["config", "core.eol", "lf"], ["config", "core.longpaths", "true"], ["remote", "add", "--end-of-options", "origin", url]]) {
         const r = await run(args);
         if (r.code !== 0) throw refused(502, `It could not be fetched: ${words(r)}`);
       }
@@ -568,9 +570,18 @@ export function createPlugins({ dataDir, sources, git = runGit, now = Date.now, 
       // A server that will not hand out one commit by its id: the whole history, then that commit.
       if (r.code !== 0 && s.sha) r = await run(["fetch", "-q", "origin"]);
       if (r.code !== 0) throw refused(502, `It could not be fetched: ${words(r)}`);
-      const c = await run(["checkout", "-q", "--end-of-options", s.sha || "FETCH_HEAD"]);
-      if (c.code !== 0) throw refused(502, `Its commit ${s.sha || want} could not be checked out: ${words(c)}`);
-      const head = await run(["rev-parse", "HEAD"]);
+      const at = s.sha || "FETCH_HEAD";
+      // Its folder alone where the marketplace names one: a repository of many plugins holds the others' files too, and
+      // one this computer cannot write (nested too deep, a name it does not allow) failed every plugin's checkout.
+      const c = await run(["checkout", "-q", "--end-of-options", at, ...(s.path ? ["--", s.path] : [])]);
+      if (c.code !== 0) {
+        // The commit read, its tree without that folder: the folder is not there; anything else is the checkout's words.
+        const listed = s.path ? await run(["ls-tree", "--name-only", "--end-of-options", at, "--", s.path]) : null;
+        if (listed && listed.code === 0 && !listed.out.trim()) throw refused(404, `Its repository holds no folder ${s.path}.`);
+        throw refused(502, `Its commit ${s.sha || want} could not be checked out: ${words(c)}`);
+      }
+      // The commit by the name checked out: HEAD stays unborn where a folder alone was.
+      const head = await run(["rev-parse", "--verify", "-q", `${at}^{commit}`]);
       const from = s.path ? join(repo, ...s.path.split("/")) : repo;
       if (!existsSync(from)) throw refused(404, `Its repository holds no folder ${s.path}.`);
       copyTree(from, dir);
@@ -819,7 +830,7 @@ export function createPlugins({ dataDir, sources, git = runGit, now = Date.now, 
       try {
         // A partial clone: the commit's tree now, each file's content only when it is checked out. What the marketplace
         // names follows `--end-of-options`, as at Install.
-        for (const args of [["init", "-q"], ["config", "core.autocrlf", "false"], ["config", "core.repositoryformatversion", "1"], ["config", "extensions.partialClone", "origin"],
+        for (const args of [["init", "-q"], ["config", "core.autocrlf", "false"], ["config", "core.longpaths", "true"], ["config", "core.repositoryformatversion", "1"], ["config", "extensions.partialClone", "origin"],
           ["remote", "add", "--end-of-options", "origin", url], ["config", "remote.origin.promisor", "true"], ["config", "remote.origin.partialclonefilter", "blob:none"]])
           await must(args, "It could not be looked at");
         await must(["fetch", "-q", "--depth", "1", "--filter=blob:none", "--end-of-options", "origin", s.sha || s.ref || "HEAD"], "It could not be fetched");

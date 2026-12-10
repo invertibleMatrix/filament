@@ -250,6 +250,35 @@ describe("installed (app)", () => {
     await assert.rejects(p.install({ from: "claude/acme", name: "lost" }), { status: 502, message: /^It could not be fetched: / });
   });
 
+  // (fails before: yes — the whole repository was checked out to copy one folder of it, so another plugin's file this
+  // computer cannot write failed the preview and the install; in the official marketplace, one of Adobe's nested past
+  // Windows' 260 characters)
+  test("from a repository of many plugins: its folder alone is checked out, so another's file this computer cannot write is no matter; a folder it does not hold, in words", async () => {
+    const dataDir = fresh("data-git-subdir");
+    const repo = fresh("repo-subdir");
+    repoOf(repo);
+    const git = (/** @type {string[]} */ args, input = "") => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd: repo, input, stdio: "pipe" }).toString().trim();
+    // A folder's name longer than any file system allows: in the tree, never on a disk. (A file git cannot write it
+    // passes over; a folder stops the checkout, as Adobe's did.)
+    const blob = git(["hash-object", "-w", "--stdin"], "another plugin's\n");
+    git(["update-index", "--add", "--cacheinfo", `100644,${blob},other/${"n".repeat(300)}/SKILL.md`]);
+    git(["commit", "-q", "-m", "a name no disk holds"]);
+    const head = git(["rev-parse", "HEAD"]);
+    const src = sourcesOf();
+    src.entries.discord = { source: { kind: "git", url: pathToFileURL(repo).href, ref: "", sha: "", path: "plugins/discord" } };
+    const p = createPlugins({ dataDir, sources: src });
+    const seen = await p.preview({ from: "claude/acme", name: "discord" });
+    assert.deepEqual([seen.name, seen.sha, seen.parts.skills.length], ["discord", head.slice(0, 12), 1]);
+    const v = await p.install({ from: "claude/acme", name: "discord" });
+    assert.deepEqual([v.sha, existsSync(join(v.root, "skills", "access", "SKILL.md")), existsSync(join(v.root, ".git"))], [head.slice(0, 12), true, false]);
+    // Pinned to that commit, the same.
+    src.entries.pinned = { source: { kind: "git", url: pathToFileURL(repo).href, ref: "", sha: head, path: "plugins/discord" } };
+    assert.equal((await p.install({ from: "claude/acme", name: "pinned" })).sha, head.slice(0, 12));
+    // A folder the repository does not hold, in words.
+    src.entries.none = { source: { kind: "git", url: pathToFileURL(repo).href, ref: "", sha: "", path: "plugins/none" } };
+    await assert.rejects(p.install({ from: "claude/acme", name: "none" }), { status: 404, message: "Its repository holds no folder plugins/none." });
+  });
+
   // (fails before: yes — the bug hunt of 10-30, SVC-1/SVC-2: a marketplace's ref of `--upload-pack=<command>` ran the
   // command on a file:// repository, at Install, its sheet's preview and the market's look)
   test("a ref or commit a marketplace names that reads as one of git's options is never taken as one: Install, its preview and the look refuse it, and what it names never runs", async () => {
