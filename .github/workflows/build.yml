@@ -81,6 +81,14 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         run: node scripts/pin-agents.mjs --check
 
+      # A release says what it brings, in plain words (CHANGELOG.md, the owner's of 12-11): a version it says nothing of
+      # stops the run here, before any build. The release job puts those words at the top of its notes.
+      - name: What this release brings
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: node scripts/release-notes.mjs "$VERSION" > /dev/null
+
       # The draft each build puts its files into, made before any build starts, so no two race to make it, with the run's
       # own token. Run again ("Re-run all jobs"), it finds the draft and leaves it: each build's files replace what got
       # up the first time. A release already published stops the run: a build's files would replace a published
@@ -765,8 +773,21 @@ jobs:
           echo "$there"
           exit $missing
 
+      # What the release brings, in plain words (CHANGELOG.md), and what reads it: those two files alone, nothing run
+      # from npm.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            CHANGELOG.md
+            scripts/release-notes.mjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
       # The notes, once, here: written over the version job's placeholder, never over notes someone wrote in the draft
-      # before "Re-run failed jobs".
+      # before "Re-run failed jobs". What the release brings first, then where to get it.
       - name: The release's notes
         env:
           GH_TOKEN: ${{ github.token }}
@@ -780,8 +801,10 @@ jobs:
           fi
           servers="x64"
           if [ "$ARM64" = success ]; then servers="x64 and arm64"; fi
-          cat > notes.md <<EOF
-          Filament $VERSION.
+          node scripts/release-notes.mjs "$VERSION" > notes.md
+          cat >> notes.md <<EOF
+
+          ### Download
 
           - **Windows** (x64): \`Filament-$VERSION-setup-x64.exe\`
           - **macOS** (Apple Silicon): \`Filament-$VERSION-mac-arm64.dmg\` — open it and drag Filament to Applications

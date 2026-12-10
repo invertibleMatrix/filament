@@ -354,9 +354,15 @@ again.
    built for, Antigravity keeps the release the file named before, and the command says so. Any agent that fails keeps
    what the file named before, and the command says why. It ends without an error only where every agent was pinned and
    the file can go into a release; `npm run pin:agents -- --check` reads the file as the release will.
-2. Set the version: `npm version 0.9.1 --no-git-tag-version`. Commit it with `tested-agents.json` and push them to
-   main.
-3. Tag that commit and push the tag:
+2. Say what the release brings in `CHANGELOG.md`: a part under `## 0.9.1`, above the version before, with **New**,
+   **Better** and **Fixed** as they apply. Write for anyone who uses Filament, not for its developers: what they can
+   do now, what works better and what was fixed, in short plain sentences, each with the name of the button or page
+   they would look for in bold. No file names, function names, commit words or internal terms; one line for a change
+   they would notice, nothing for one they wouldn't. `git log v<last>..HEAD --format=%s%n%n%b` lists what went in. The
+   release's notes on GitHub start with this part, and a tag whose version has none stops its run before any build.
+3. Set the version: `npm version 0.9.1 --no-git-tag-version`. Commit it with `tested-agents.json` and `CHANGELOG.md`,
+   and push them to main.
+4. Tag that commit and push the tag:
 
    ```sh
    git tag v0.9.1
@@ -364,15 +370,17 @@ again.
    ```
 
    A tag that isn't `v` plus `package.json`'s version stops the run at once, and so does a `tested-agents.json` an
-   installed Filament couldn't read, or one that leaves out an agent or a system Filament is built for.
-4. The run drafts the release **Filament 0.9.1** in `filament`, puts `tested-agents.json` into it, then builds all
+   installed Filament couldn't read, one that leaves out an agent or a system Filament is built for, or a
+   `CHANGELOG.md` that says nothing of the version.
+5. The run drafts the release **Filament 0.9.1** in `filament`, puts `tested-agents.json` into it, then builds all
    three systems and the server tarballs, x64's and arm64's (unless `SERVER_ARM64` is `off`), each putting its files
    into the draft as it ends. The Mac build is signed and notarized; without the five Mac secrets it fails rather than
    make a release Macs refuse. The run then checks that every installer, every update file, `install.sh` and
-   `tested-agents.json` are in the draft, and writes the notes.
-5. Look at the draft: github.com › `filament` › **Releases**. Download and try what you want to, edit the notes, then
+   `tested-agents.json` are in the draft, and writes the notes: the version's part of `CHANGELOG.md`, then where to
+   get each system's files.
+6. Look at the draft: github.com › `filament` › **Releases**. Download and try what you want to, edit the notes, then
    press **Publish release** (or `gh release edit v0.9.1 --repo invertibleMatrix/filament --draft=false --latest`).
-6. Installed apps find it within six hours, or a minute after they start, or at once with **Settings › About › Updates ›
+7. Installed apps find it within six hours, or a minute after they start, or at once with **Settings › About › Updates ›
    Check now**. Until the release is published, nothing sees it.
 
 If a build fails, the draft keeps the files that got up, without notes: **Re-run failed jobs** puts the rest in,
@@ -411,6 +419,7 @@ When signing is worth it:
 | A Mac build ends: `… and notarized …, but stapler validate didn't confirm the ticket here` | Apple notarized it and the ticket was stapled, but `stapler validate` said no on the build machine (GitHub's runners have, of a stapled app) | On a Mac: `spctl -a -vv /Applications/Filament.app`. `source=Notarized Developer ID` means it opens on any Mac |
 | The Mac job fails: `Some of the Mac signing secrets are set, not all` | One of the five is missing | `gh secret list` and set the missing one (section 5) |
 | The version job fails at **The coding agents' tested programs**: `tested-agents.json can't go into a release: …` | The file names no program of an agent Filament checks, leaves out a system's Antigravity download, or holds something an installed Filament refuses (the words after the colon say which) | Delete the tag (`git push origin :v<version>` and `git tag -d v<version>`), run `npm run pin:agents`, commit the file, then tag again (section 6) |
+| The version job fails at **What this release brings**: `CHANGELOG.md says nothing of …` | No part under `## <version>` in `CHANGELOG.md`, or nothing under it | Delete the tag (`git push origin :v<version>` and `git tag -d v<version>`), write the part (section 6), commit it, then tag again |
 | The version job fails: `… is published already` | The tag's release was published before this run | Bump the version and tag that (section 6) |
 | A build by hand fails on `Artifact storage quota has been hit` | Earlier runs' artifacts fill the account's 2 GB | Delete them (section 6), and wait up to 12 hours for GitHub to count again |
 | The AppImage won't start: `dlopen(): error loading libfuse.so.2` | FUSE 2 isn't installed | `sudo apt install libfuse2` (`libfuse2t64` on 24.04) |
