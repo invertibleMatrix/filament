@@ -6,14 +6,14 @@
 // (lib/where.js) says in words where it is always on and opens every place's switch, so no switch writes to a place a
 // picker above had set. Three groups: yours (Copy, Open, Update from git, Remove from Filament in ⋯), those your
 // plugins bring (on wherever their plugin is), and Filament's own; the search goes over all three. The list draws in
-// place (dom.js `morphChildren`), so a Where popover stays open over the redraw its write asks for. A first visit shows
-// three ways to add skills and How skills work. Add skill is one wide dialog: what the coding agents keep on this
-// computer, none ticked, and a folder or a git address; what it adds is on nowhere, tagged when needed. A skill opens as
-// a page of its own (`#/library/skills/<name>`): where it came from, where it is on, what it costs a request, its files
-// beside the one shown; one made in Filament is written there, and carries Books (step 2, the Designer's of 10-27):
-// PDFs, Markdown and text files split into parts agents look things up in, and Craft it in a chat…, its crafter chat
-// (app/crafter-chats.js), where the page is given one. New skill… makes one. Built with an injected `h`, `api`, menu,
-// popover and dialogs, so it runs on the fake DOM.
+// place (dom.js `morphChildren`), so a Where popover stays open over the redraw its write asks for. Add skill, and a
+// first visit's three ways to add one, open Add a skill (library/add-skill.js) on a tab: a link or a folder, what the
+// coding agents keep, or a new one written here; what it adds is on nowhere, tagged when needed. A first visit shows
+// How skills work too. A skill opens as a page of its own (`#/library/skills/<name>`): where it came from, where it is
+// on, what it costs a request, its files beside the one shown; one made in Filament is written there, and carries Books
+// (step 2, the Designer's of 10-27): PDFs, Markdown and text files split into parts agents look things up in, and Craft
+// it in a chat…, its crafter chat (app/crafter-chats.js), where the page is given one. Built with an injected `h`,
+// `api`, menu, popover and dialogs, so it runs on the fake DOM.
 import { h, morphChildren, standing } from "../../lib/dom.js";
 import { mdDoc } from "../../lib/md.js";
 import { api } from "../lib/api.js";
@@ -23,6 +23,7 @@ import { confirmDialog, dialog, menu } from "../lib/ui.js";
 import { showFor } from "../lib/show-for.js";
 import { pluginItem, skillItem, whereButton, whereButtonWords } from "../lib/where.js";
 import { browseFolder, pathExample } from "../lib/folder-browse.js";
+import { openAddSkill, repoWords } from "./add-skill.js";
 import { state } from "../state.js";
 import { routeFor } from "../lib/router.js";
 
@@ -147,13 +148,6 @@ export function filesShown(files, open) {
  * @param {{ kind: string, from: string, fromWords?: string }} s
  */
 const appOf = (s) => (s.kind === "linked" && s.from !== "folder" ? s.fromWords || s.from : "");
-
-/** A git address as a row says it: its owner and repository ("ana-ruiz/agent-skills"). @param {string} url */
-export function repoWords(url) {
-  const u = String(url || "").trim();
-  const hit = /^(?:[a-z][a-z0-9+.-]*:\/\/(?:[^@/]+@)?[^/]+\/|[^@\s/]+@[^:/]+:)(.+?)(?:\.git)?\/?$/i.exec(u);
-  return hit ? hit[1] : u.replace(/\.git$/i, "");
-}
 
 /**
  * What a row says under a skill's words (Product's redesign 02–03): where it came from, and, where the list shows a
@@ -368,7 +362,7 @@ export function renderSkills(body, cb = {}, io = {}) {
   const howLink = m("button", { class: "skl-how-link", type: "button", "aria-expanded": howOpen ? "true" : "false", onclick: () => { howOpen = !howOpen; draw(); } }, "How skills work");
   const lead = cb.line || m("p", { class: "lib-line" });
   lead.replaceChildren("How-tos your agents follow. Any skill works when you tag it in a message", example, ". Keep the few you use all the time ", m("b", {}, "always on"), ", so the agent knows them in every chat. ", howLink);
-  cb.acts?.replaceChildren(btn(m, "Add skill", "default", () => void openAdd(), { html: ICONS.plus }));
+  cb.acts?.replaceChildren(btn(m, "Add skill", "default", () => openAdd(), { html: ICONS.plus }));
   body.replaceChildren(
     ...(cb.line ? [] : [lead]),
     m("div", { class: "skl-toolbar" }, lens.el, m("span", { class: "lib-gap" }), m("label", { class: "skl-search" }, m("span", { class: "skl-search-ic", "aria-hidden": "true", html: ICONS.search }), field)),
@@ -554,9 +548,9 @@ export function renderSkills(body, cb = {}, io = {}) {
     const card = (/** @type {string} */ key, /** @type {string} */ glyph, /** @type {string} */ title, /** @type {string} */ words, /** @type {any} */ act) =>
       m("div", { class: "skl-add-card", "data-key": key }, m("span", { class: "skl-tile", "aria-hidden": "true", html: glyph }), m("b", {}, title), m("p", {}, words), act);
     return m("div", { class: "skl-adds" },
-      card("link", ICONS.link, "A skill someone sent you", "Paste its git address, or pick its folder on this computer. Filament adds every skill it holds.", btn(m, "Add from a link or folder", "default", () => void openAdd(), { key: "go" })),
-      theirs ? card("agents", ICONS.bot, "Your agents' skills", theirs.words, btn(m, `Choose from ${theirs.n}…`, "outline", () => void openAdd(), { key: "go" })) : null,
-      card("new", ICONS.pencil, "Write your own", "Make a skill in Filament: write its steps, and give it books (PDFs and notes) to look things up in.", btn(m, "New skill…", "outline", () => void openNew(), { key: "go" })));
+      card("link", ICONS.link, "A skill someone sent you", "Paste its git address, or pick its folder on this computer. Filament adds every skill it holds.", btn(m, "Add from a link or folder", "default", () => openAdd("link"), { key: "go" })),
+      theirs ? card("agents", ICONS.bot, "Your agents' skills", theirs.words, btn(m, `Choose from ${theirs.n}…`, "outline", () => openAdd("agents"), { key: "go" })) : null,
+      card("new", ICONS.pencil, "Write your own", "Make a skill in Filament: write its steps, and give it books (PDFs and notes) to look things up in.", btn(m, "New skill…", "outline", () => openAdd("new"), { key: "go" })));
   }
 
   function draw() {
@@ -610,162 +604,15 @@ export function renderSkills(body, cb = {}, io = {}) {
   }
 
   /**
-   * Add skills… (the Designer's): what the coding agents keep on this computer, none ticked — one already yours shown as
-   * such, one whose name another has said so —, and a folder or git address. Add sends the folders ticked, then the
-   * address. What it adds is on nowhere: a tag loads it, and its switch turns it on (Product's mock A of 11-07).
+   * Add a skill (library/add-skill.js), on the tab asked for: what it adds is on nowhere, tagged when needed; what it
+   * makes opens on its page.
+   * @param {import("./add-skill.js").AddTab} [tab]
    */
-  async function openAdd() {
-    const picked = new Set();
-    const list = m("div", { class: "mcps-imp" }, m("p", { class: "mcps-quiet" }, "Looking on this computer…"));
-    const input = /** @type {HTMLInputElement} */ (m("input", { class: "zc-input skl-from", type: "text", spellcheck: "false", placeholder: `${pathExample(state.platform, "skills/unity", "C")}  or  https://github.com/owner/skills`, "aria-label": "A folder or a git address", oninput: () => paintCount() }));
-    const dirs = m("div", { class: "browse-dirs hidden" });
-    const error = m("p", { class: "mcps-error", role: "alert" });
-    const count = m("span", { class: "mcps-says" });
-    const addBtn = btn(m, "Add", "default", () => void add(), { disabled: true });
-    const body = m("div", { class: "mcps-sheet" },
-      m("h4", { class: "mcps-h" }, "Found on this computer"),
-      m("p", { class: "mcps-hint" }, "Your agents keep these for themselves. Each still loads its own; added here, every agent gets it."),
-      list,
-      m("h4", { class: "mcps-h" }, "From a folder or git"),
-      m("div", { class: "skl-from-row" }, input, m("button", { class: "ghost sm", type: "button", onclick: () => void (io.browse || browseFolder)(input, /** @type {any} */ (dirs), (w) => toast(w, "err")) }, "Browse…")),
-      dirs,
-      m("p", { class: "mcps-hint" }, "A folder stays where it is: Filament reads it there, so your edits show. A git address is copied into Filament; Update fetches it again."),
-      error,
-      m("div", { class: "mcps-sheet-foot" }, count, btn(m, "Cancel", "outline", () => d.close()), addBtn));
-    const d = openDialog({ title: "Add skills", description: "Into your skills: a tag loads one when you need it, and its switch turns it on for chats that should always have it.", glyph: m("span", { class: "mcps-tile", "aria-hidden": "true", html: ICONS.wandSparkles }), body, wide: true });
-
-    function paintCount() {
-      const typed = String(input.value || "").trim();
-      const n = picked.size;
-      count.replaceChildren(n ? `${n} to add` : typed ? "" : "Tick the skills to add, or name a folder or a git address");
-      addBtn.querySelector?.(".zc-btn-label")?.replaceChildren?.(n > 1 ? `Add ${n}` : "Add");
-      if (n || typed) addBtn.removeAttribute("disabled");
-      else addBtn.setAttribute("disabled", "");
-    }
-
-    /** @type {any[]} */
-    let agents = [];
-    try {
-      agents = (await call(`/skills-found?place=${encodeURIComponent(shown)}`)).agents || [];
-    } catch (e) {
-      list.replaceChildren(m("p", { class: "mcps-failed" }, errText(e)));
-    }
-    /** @param {any} f */
-    const foundRow = (f) => {
-      const can = !f.added && !f.clash;
-      const tick = can
-        ? m("input", { type: "checkbox", class: "mrow-tick", "aria-label": `Add ${f.name}`, onchange: (/** @type {any} */ e) => { if (e.target.checked) picked.add(f.path); else picked.delete(f.path); paintCount(); } })
-        : m("span", { class: "mcps-imp-gap", "aria-hidden": "true" });
-      const note = f.added ? "In your skills already." : f.clash ? `Another skill is named ${f.clash}: this one would be left out.` : "";
-      return m("div", { class: `mcps-row${can ? "" : " is-off"}`, "data-name": f.name },
-        tick,
-        m("div", { class: "mcps-text" },
-          m("div", { class: "mcps-label" }, m("span", { class: "mcps-name" }, f.name)),
-          f.description ? m("div", { class: "mcps-sub skl-desc", title: f.description }, f.description) : null,
-          note ? m("div", { class: "mcps-sub" }, note) : null));
-    };
-    if (agents.length) {
-      const groups = agents.filter((a) => a.skills.length);
-      list.replaceChildren(...(groups.length ? groups.map((a) => {
-        const free = a.skills.filter((/** @type {any} */ f) => !f.added && !f.clash);
-        const rows = m("div", { class: "mcps-rows" }, ...a.skills.map(foundRow));
-        const tickAll = free.length > 1 ? btn(m, "Tick all", "ghost", () => {
-          for (const f of free) picked.add(f.path);
-          for (const box of /** @type {any[]} */ (Array.from(/** @type {any} */ (rows).querySelectorAll?.("input.mrow-tick") || []))) box.checked = true;
-          paintCount();
-        }) : null;
-        // The folders it keeps them in, from the home folder; never a synced copy's own folder.
-        const folder = (a.where || []).join(" · ");
-        return m("div", { class: "mcps-imp-app" },
-          m("div", { class: "mcps-imp-head" }, m("span", { class: "mcps-name" }, a.label), m("span", { class: "mcps-sub" }, `${a.skills.length} · ${folder}`), m("span", { class: "lib-gap" }), tickAll),
-          rows);
-      }) : [m("p", { class: "mcps-quiet" }, "Claude Code, Codex and Cursor keep no skills on this computer.")]));
-    }
-    paintCount();
-
-    async function add() {
-      const typed = String(input.value || "").trim();
-      addBtn.setAttribute("disabled", "");
-      error.replaceChildren("");
-      /** @type {string[]} */
-      const added = [];
-      /** @type {string[]} */
-      const skipped = [];
-      const take = (/** @type {any} */ r) => {
-        added.push(...(r.added || []).map((/** @type {any} */ s) => s.name));
-        skipped.push(...(r.skipped || []).map((/** @type {any} */ s) => `${s.name || s.path}: ${s.why}`));
-      };
-      try {
-        // The place rides for where a folder came from (a project's own .claude/skills is Claude Code's); `on: false`
-        // turns nothing on there.
-        if (picked.size) take(await call("/skills", { method: "POST", body: { paths: [...picked], place: shown, on: false } }));
-        if (typed) {
-          const git = /^(https?:\/\/|ssh:\/\/|git@)/.test(typed) || /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(typed);
-          take(await call("/skills", { method: "POST", body: git ? { git: typed } : { paths: [typed], place: shown, on: false } }));
-        }
-      } catch (e) {
-        error.replaceChildren(errText(e));
-        paintCount();
-        if (!added.length) return;
-      }
-      d.close();
-      // One toast: the harness keeps one at a time, so a second would take the first's place.
-      const done = added.length ? `${added.length === 1 ? `${added[0]} is added: tag it as $${added[0]}` : `${added.length} skills are added: tag one with $ and its name`} when you need it.` : "";
-      const left = skipped.length ? `Not added: ${skipped.join("; ")}` : "";
-      if (done || left) toast([done, left].filter(Boolean).join(" "), left && !done ? "err" : "");
-      found = null;
-      await refresh();
-    }
-  }
-
-  /**
-   * New skill… (the Designer's of 10-27): a skill made in Filament — written on its page, given books there. It starts
-   * on nowhere: an empty skill sits in no chat's list until it is turned on.
-   */
-  function openNew() {
-    openNewSkill({ h: m, api: call, dialog: openDialog, toast }, (name) => go(routeFor("library", { page: "skills", scope: name })));
-  }
-}
-
-/**
- * New skill…: a name and what it is for, made on nowhere. `made` is what follows once it is: the list opens its page,
- * Add to skill… picks it — one way to make a skill wherever it is asked for.
- * @param {{ h?: typeof h, api?: (path: string, o?: any) => Promise<any>, dialog?: typeof dialog, toast: (msg: string, kind?: string) => void }} o
- * @param {(name: string) => void} made
- */
-export function openNewSkill(o, made) {
-  const m = o.h || h;
-  const call = o.api || api;
-  const openDialog = o.dialog || dialog;
-  const nameIn = /** @type {HTMLInputElement} */ (m("input", { class: "zc-input", type: "text", spellcheck: "false", placeholder: "release-checks", "aria-label": "Name", oninput: () => check() }));
-  const forIn = /** @type {HTMLTextAreaElement} */ (m("textarea", { class: "zc-input mcps-note", rows: "3", "aria-label": "What it is for" }));
-  const error = m("p", { class: "mcps-error", role: "alert" });
-  const makeBtn = btn(m, "Make skill", "default", () => void make(), { disabled: true });
-  const field = (/** @type {string} */ k, /** @type {HTMLElement} */ input, /** @type {string} */ hint) => m("div", { class: "mcps-field" }, m("span", { class: "mcps-k" }, k), m("div", { class: "mcps-v" }, input, m("span", { class: "mcps-hint" }, hint)));
-  const body = m("div", { class: "mcps-sheet" },
-    m("div", { class: "mcps-fields" },
-      field("Name", nameIn, "How you tag it: $release-checks. Letters, digits, . _ and -."),
-      field("What it is for", forIn, "Agents see this line wherever it is on, and use the skill when a request matches it — say what its books cover.")),
-    error,
-    m("div", { class: "mcps-sheet-foot" }, btn(m, "Cancel", "outline", () => d.close()), makeBtn));
-  const d = openDialog({ title: "New skill", description: "Made in Filament: you write it here and give it books to look things up in.", glyph: m("span", { class: "mcps-tile", "aria-hidden": "true", html: ICONS.wandSparkles }), body });
-  function check() {
-    if (/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(String(nameIn.value || "").trim())) makeBtn.removeAttribute("disabled");
-    else makeBtn.setAttribute("disabled", "");
-  }
-  async function make() {
-    const name = String(nameIn.value || "").trim();
-    makeBtn.setAttribute("disabled", "");
-    try {
-      await call("/skills", { method: "POST", body: { make: name, description: String(forIn.value || "").trim() } });
-    } catch (e) {
-      error.replaceChildren(errText(e));
-      check();
-      return;
-    }
-    d.close();
-    o.toast(`${name} is made. It is on nowhere: a message that tags it as $${name} has the agent load it.`);
-    made(name);
+  function openAdd(tab = "link") {
+    openAddSkill(
+      { tab, place: shown, placeName: picked?.name || "", onToast: toast, onAdded: () => { found = null; void refresh(); }, onMade: (name) => open(name) },
+      { h: m, api: call, dialog: openDialog, menu: openMenu, go, ...(io.browse ? { browse: io.browse } : {}) },
+    );
   }
 }
 

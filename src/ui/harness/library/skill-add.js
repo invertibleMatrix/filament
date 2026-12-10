@@ -9,7 +9,8 @@ import { h } from "../../lib/dom.js";
 import { api } from "../lib/api.js";
 import { ICONS } from "../lib/icons.js";
 import { dialog } from "../lib/ui.js";
-import { openNewSkill, whereWords } from "./skills.js";
+import { openNewSkill } from "./add-skill.js";
+import { whereWords } from "./skills.js";
 
 /** The section each kind of memory goes under; another kind, Rules. */
 const SECTION_OF = /** @type {Record<string, string>} */ ({ rule: "Rules", convention: "Rules", preference: "Rules", decision: "Rules", procedure: "How to work", fact: "Facts" });

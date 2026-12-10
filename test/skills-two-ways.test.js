@@ -112,13 +112,16 @@ test("none always on: the box says a tag still loads each; How skills work opens
   assert.equal(link.attrs["aria-expanded"], "true");
 });
 
+// (changed with the owner's of 12-10: Library redesign — Add skill opens Add a skill on its link tab; the agents' skills
+// are a tab of their own)
 test("Add skill turns nothing on: the place says only whose a folder is, and the toast says how a tag loads it", async () => {
   const p = page([skill("unity-cli", true, 52)]);
   await flush();
   buttonsOf(p.acts).find((b) => textOf(b) === "Add skill")?.dispatch("click");
   await flush();
   const d = p.dialogs[0];
-  assert.equal(d.description, "Into your skills: a tag loads one when you need it, and its switch turns it on for chats that should always have it.");
+  assert.equal(d.description, "A skill works as soon as it's here: tag it in a message. Make it always on from its row.");
+  buttonsOf(d.body).find((b) => textOf(b) === "From your agents · 1")?.dispatch("click");
   labelled(d.body, "Add pdf").dispatch("change", { target: { checked: true } });
   buttonsOf(d.body).find((b) => textOf(b) === "Add")?.dispatch("click");
   await flush();

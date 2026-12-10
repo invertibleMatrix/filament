@@ -2,12 +2,12 @@
 // HarnessV4_Skills_Plan S1-6, the page half (the Designer's of 10-27; Product's Library redesign of 12-10): Library ›
 // Skills on the fake DOM — the words a row, a toast and a confirm say; the list as Show for shows a place, each row with
 // its Where button, a plugin's skills and commands under it, Filament's own, the search over all of them; a first
-// visit's ways to add a skill; Add skills… with nothing ticked; a skill's own page. The server half is in
-// skills-api.test.js.
+// visit's ways to add a skill; Add a skill as the page opens it (the dialog's own tests are add-skill.test.js); a
+// skill's own page. The server half is in skills-api.test.js.
 // (fails before: Library › Abilities stood here; skills were a switch and a folder list in Settings › Instructions)
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import { agentsCard, bookLine, bringsWords, changeWords, filesShown, fromLine, metaWords, noTextLine, overWords, pageSpans, partsWords, removeWords, renderSkillPage, renderSkills, repoWords, shippedHint, skillsPlace, toastWords, updatedWords, whereWords } from "../src/ui/harness/library/skills.js";
+import { agentsCard, bookLine, bringsWords, changeWords, filesShown, fromLine, metaWords, noTextLine, overWords, pageSpans, partsWords, removeWords, renderSkillPage, renderSkills, shippedHint, skillsPlace, toastWords, updatedWords, whereWords } from "../src/ui/harness/library/skills.js";
 import { LIBRARY_PAGES, parseRoute, routeFor } from "../src/ui/harness/lib/router.js";
 import { fakeDrawIn, fakeH, recordingPopover, textOf, buttonsOf } from "./helpers/fake-dom.js";
 
@@ -110,9 +110,6 @@ describe("the words (pure)", () => {
     assert.deepEqual(at({ on: false, here: false, from: null }), ["Made in Filament"], "on nowhere is no fault: a tag loads it");
     assert.equal(whereWords([{ label: "all chats", on: true }, { label: "Unity Game", on: true }, { label: "Work", on: false }]), "on for all chats, Unity Game · off for Work");
     assert.equal(whereWords([{ label: "Work", on: false }]), "", "off where nothing beneath turns it on says nothing more");
-    assert.equal(repoWords("git@github.com:o/r.git"), "o/r");
-    assert.equal(repoWords("ssh://git@host.example/o/r"), "o/r");
-    assert.equal(repoWords("owner/skills"), "owner/skills", "the short form as it is");
     assert.equal(bringsWords({ skills: ["a", "b"], commands: ["c"] }), "brings 2 skills and a command");
     assert.equal(bringsWords({ skills: ["a"], commands: [] }), "brings 1 skill");
     assert.equal(bringsWords({ skills: [], commands: ["c", "d"] }), "brings 2 commands");
@@ -277,50 +274,43 @@ describe("the list", () => {
     const sections = p.body.querySelector("skl").kids.map((/** @type {any} */ k) => k.attrs["data-key"]);
     assert.deepEqual(sections, ["ao", "yours", "how"], "How skills work after the ways to add one");
     assert.match(textOf(keyed(p.body, "how")), /^How skills work\|shown on your first visit; the link at the top opens it again\|Hide\|/);
+    // (changed with the owner's of 12-10: Library redesign — each card opens Add a skill on its own tab)
+    /** The tab Add a skill opened on. */
+    const tabShown = () => textOf(buttonsOf(p.dialogs.at(-1).body).find((b) => b.attrs.role === "tab" && b.attrs["aria-selected"] === "true"));
     button(yours, "New skill…").dispatch("click");
-    assert.equal(p.dialogs.at(-1).title, "New skill");
+    await flush();
+    assert.deepEqual([p.dialogs.at(-1).title, tabShown()], ["Add a skill", "Write a new one"]);
     button(yours, "Add from a link or folder").dispatch("click");
     await flush();
-    assert.equal(p.dialogs.at(-1).title, "Add skills");
+    assert.deepEqual([p.dialogs.at(-1).title, tabShown()], ["Add a skill", "From a link or folder"]);
+    button(yours, "Choose from 2…").dispatch("click");
+    await flush();
+    assert.deepEqual([p.dialogs.at(-1).title, tabShown()], ["Add a skill", "From your agents · 2"]);
   });
 });
 
-describe("Add skills…", () => {
-  test("nothing ticked; one yours or clashing has no tick; ticked ones and a typed address go to the place the button names", async () => {
-    const found = { agents: [
-      { agent: "claude-code", label: "Claude Code", folders: ["C:/Users/a/.claude/skills"], where: ["~/.claude/skills"], skills: [{ name: "docs", description: "Editable docs", path: "C:/c/docs", added: false, clash: null }, { name: "pdf", description: "", path: "C:/c/pdf", added: true, clash: null }] },
-      { agent: "codex", label: "Codex", folders: ["C:/Users/a/.codex/skills"], where: ["~/.agents/skills"], skills: [{ name: "ui", description: "Unity UI", path: "C:/x/ui", added: false, clash: null }, { name: "docs", description: "", path: "C:/x/docs", added: false, clash: "docs" }] },
-    ] };
+// (changed with the owner's of 12-10: Library redesign — Add skills… is Add a skill, whose own tests are
+// add-skill.test.js: here, what the page hands it and hears back)
+describe("Add a skill, from the page", () => {
+  test("opens on its link tab; what it adds goes on nowhere, the toast is the page's, and the list is read again", async () => {
+    const found = { agents: [{ agent: "codex", label: "Codex", folders: ["C:/Users/a/.codex/skills"], where: ["~/.agents/skills"], skills: [{ name: "ui", description: "Unity UI", path: "C:/x/ui", added: false, clash: null }] }] };
     const p = pageWith({ reply: (path, method) => (path.startsWith("/skills-found") ? found : path === "/skills" && method === "POST" ? { ok: true, added: [{ name: "ui" }], skipped: [] } : undefined) });
     renderSkills(p.body, { onToast: p.onToast, acts: p.acts }, p.io);
     await flush();
-    // (changed with the owner's of 12-10: Library redesign — one Add skill)
     button(p.acts, "Add skill").dispatch("click");
     await flush();
     const d = p.dialogs[0];
-    assert.deepEqual([d.title, d.description, d.wide], ["Add skills", "Into your skills: a tag loads one when you need it, and its switch turns it on for chats that should always have it.", true]);
-    const text = textOf(d.body);
-    assert.match(text, /Found on this computer\|Your agents keep these for themselves\./);
-    assert.match(text, /Claude Code\|2 · ~\/\.claude\/skills/);
-    assert.match(text, /Codex\|2 · ~\/\.agents\/skills/, "the folder that holds them, not the agent's first");
-    assert.match(text, /In your skills already\./);
-    assert.match(text, /Another skill is named docs: this one would be left out\./);
-    const ticks = labelled(d.body, "Add ui");
-    assert.equal(ticks.length, 1);
-    assert.equal(labelled(d.body, "Add pdf").length, 0);
-    assert.ok(!ticks[0].attrs.checked, "nothing ticked by default");
-    const add = button(d.body, "Add");
-    assert.ok("disabled" in add.attrs);
-    ticks[0].dispatch("change", { target: { checked: true } });
-    assert.ok(!("disabled" in add.attrs));
-    const typed = labelled(d.body, "A folder or a git address")[0];
-    typed.value = "owner/skills";
-    add.dispatch("click");
+    assert.deepEqual([d.title, d.description, d.wide], ["Add a skill", "A skill works as soon as it's here: tag it in a message. Make it always on from its row.", true]);
+    const reads = () => p.calls.filter((c) => c.path.startsWith("/skills?")).length;
+    const before = reads();
+    button(d.body, "From your agents · 1").dispatch("click");
+    labelled(d.body, "Add ui")[0].dispatch("change", { target: { checked: true } });
+    button(d.body, "Add").dispatch("click");
     await flush();
-    const posts = p.calls.filter((c) => c.method === "POST" && c.path === "/skills").map((c) => c.body);
-    assert.deepEqual(posts, [{ paths: ["C:/x/ui"], place: "all", on: false }, { git: "owner/skills" }], "turned on nowhere: what it adds is tagged when needed");
+    assert.deepEqual(p.calls.filter((c) => c.method === "POST" && c.path === "/skills").map((c) => c.body), [{ paths: ["C:/x/ui"], place: "all", on: false }], "turned on nowhere: what it adds is tagged when needed");
     assert.equal(d.closed, true);
-    assert.deepEqual(p.toasts[0], ["2 skills are added: tag one with $ and its name when you need it.", undefined]);
+    assert.deepEqual(p.toasts[0], ["ui is added: tag it as $ui when you need it.", undefined]);
+    assert.ok(reads() > before, "the list is read again");
   });
 });
 
@@ -494,19 +484,23 @@ describe("a made skill's Books, and New skill…", () => {
     assert.match(textOf(d2.body), /Added 1 of 2\|a\.pdf\|312 pages · 24 parts, one per chapter\|scan\.pdf\|Not added: no text: a scanned PDF needs OCR, which Filament does not do\|+Done/);
   });
 
-  // (changed with the owner's of 12-10: Library redesign — New skill… is a first visit's card, and Add skill's)
+  // (changed with the owner's of 12-10: Library redesign — New skill… is a first visit's card, opening Add a skill on
+  // Write a new one, whose hint follows the name typed)
   test("New skill…: a name and what it is for; made on nowhere, its page opened", async () => {
     const p = pageWith({ reply: (path, method) => (method === "POST" && path === "/skills" ? { ok: true, added: [{ name: "release-checks" }], skipped: [], place: null } : path.startsWith("/skills?") ? listOf({ skills: [] }) : undefined) });
     renderSkills(p.body, { onToast: p.onToast, acts: p.acts }, p.io);
     await flush();
     button(p.body, "New skill…").dispatch("click");
+    await flush();
     const d = p.dialogs[0];
-    assert.deepEqual([d.title, d.description], ["New skill", "Made in Filament: you write it here and give it books to look things up in."]);
+    assert.equal(d.title, "Add a skill");
+    assert.equal(textOf(buttonsOf(d.body).find((b) => b.attrs.role === "tab" && b.attrs["aria-selected"] === "true")), "Write a new one");
     const make = buttonsOf(d.body).find((b) => textOf(b) === "Make skill");
     assert.ok("disabled" in make.attrs, "no name, nothing to make");
     const name = labelled(d.body, "Name")[0];
     name.value = "release-checks";
     name.dispatch("input");
+    assert.match(textOf(d.body), /You'll tag it as \|\$release-checks\|\./);
     labelled(d.body, "What it is for")[0].value = "How a release is checked, from the release book";
     make.dispatch("click");
     await flush();

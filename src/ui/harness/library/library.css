@@ -410,6 +410,31 @@
 .skl-fake.is-prompt { font-family: var(--mono); font-size: var(--text-ui-xs); line-height: 1.6; color: var(--aq-label-2); }
 .skl-how-foot { grid-column: 1 / -1; margin: 0; font-size: var(--text-ui-xs); color: var(--aq-label-2); }
 @media (max-width: 720px) { .skl-how { grid-template-columns: minmax(0, 1fr); } .skl-row { flex-wrap: wrap; } .skl-ctl { margin-left: 46px; } }
+/* Add a skill (library/add-skill.js, Product's redesign 06–08): three tabs over a body that keeps its height, so the
+   dialog does not jump as they change; one Add, or Make skill on the new one's tab. */
+.skl-add-tabs { align-self: flex-start; }
+.skl-add-tab { display: inline-flex; align-items: center; gap: 6px; }
+.skl-add-tab-ic { display: inline-flex; }
+.skl-add-tab-ic svg { width: 14px; height: 14px; }
+.skl-add-body { min-height: 380px; }
+.skl-add-pane { display: flex; flex-direction: column; gap: 14px; }
+.skl-add-pane > .mcps-hint { margin: 0; }
+.skl-add-part { display: flex; flex-direction: column; gap: 8px; }
+.skl-add-part > .mcps-hint { margin: 0; }
+.skl-add-part-h { font-size: var(--text-ui-sm); font-weight: 650; color: var(--aq-label); }
+.skl-add-part-h.is-quiet { color: var(--aq-label-2); }
+.skl-add-note { padding: 9px 12px; border-radius: 10px; background: var(--aq-control); font-size: var(--text-ui-sm); line-height: 1.5; color: var(--aq-label); }
+.skl-add-note.is-git { background: color-mix(in srgb, var(--color-sys-green) 14%, transparent); }
+.skl-add-note[hidden], .skl-add .zc-btn[hidden] { display: none; }
+.skl-add-groups { display: flex; flex-direction: column; gap: 14px; }
+.skl-add-agent-h { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; font-size: var(--text-ui-sm); color: var(--aq-label); }
+.skl-row.is-found { min-height: 52px; padding: 8px 14px; }
+.skl-row.is-found .mrow-tick { flex: none; }
+.skl-row.is-more { min-height: 40px; padding: 8px 14px; }
+.skl-add-next { padding: 14px 16px; border: 1px solid var(--aq-hairline); border-radius: 12px; background: var(--aq-card); }
+.skl-add-next b { font-size: var(--text-ui-sm); color: var(--aq-label); }
+.skl-add-next p { margin: 4px 0 0; font-size: var(--text-ui-sm); line-height: 1.5; color: var(--aq-label-2); }
+.skl-mono { font-family: var(--mono); }
 .skl-from-row { display: flex; align-items: center; gap: 8px; }
 .skl-from { flex: 1; min-width: 0; font-family: var(--mono); font-size: var(--text-ui-sm); }
 .skl-from-line { margin: 0 0 10px; font-size: var(--text-ui-sm); color: var(--aq-label-2); }
