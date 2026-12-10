@@ -7,9 +7,10 @@
 // (fails before: Library › Abilities stood here; skills were a switch and a folder list in Settings › Instructions)
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import { agentsCard, bringsWords, changeWords, metaWords, overWords, removeWords, renderSkills, shippedHint, skillsPlace, updatedWords, whereWords } from "../src/ui/harness/library/skills.js";
+import { agentsCard, bringsWords, metaWords, overWords, removeWords, renderSkills, shippedHint, skillsPlace, updatedWords, whereWords } from "../src/ui/harness/library/skills.js";
 import { bookLine, filesShown, noTextLine, pageSpans, partsWords, readOnlyWords, renderSkillPage, sourceLine, webOf } from "../src/ui/harness/library/skill-page.js";
 import { LIBRARY_PAGES, parseRoute, routeFor } from "../src/ui/harness/lib/router.js";
+import { changeWords } from "../src/ui/harness/lib/show-for.js";
 import { fakeDrawIn, fakeH, recordingPopover, textOf, buttonsOf } from "./helpers/fake-dom.js";
 
 const flush = async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r)); };

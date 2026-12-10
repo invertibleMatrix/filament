@@ -259,11 +259,11 @@
 .ed-sheet .aset-raised { margin: 0; color: var(--color-sys-orange-text, var(--aq-label-2)); }
 .lib-card-moved { margin: 0; font-size: var(--text-ui-xs); }
 
-/* Library › Plugins & Connectors (HarnessV4_SpacesPlugins_Plan B5; one page since the owner's of 11-09): your
-   connectors as Library › Connectors drew them (settings.css `.mcps`); the plugins installed here as rows, each
-   opening its sheet; what is found on this computer as chips, each with Add…; then where more come from, searched a
-   page at a time, as cards two to a row where the page is wide — each one's words two lines at most, where it comes
-   from one muted line, Add… in the middle of its height. */
+/* Library › Plugins & Connectors (HarnessV4_SpacesPlugins_Plan B5; one page since the owner's of 11-09, three tabs since
+   Product's redesign of 12-10): your connectors as Library › Connectors drew them (settings.css `.mcps`); the plugins
+   installed here as rows (below); what is found on this computer as chips, each with Add…; then where more come from,
+   searched a page at a time, as cards two to a row where the page is wide — each one's words two lines at most, where
+   it comes from one muted line, Add… in the middle of its height. */
 .plg-pane[hidden] { display: none; }
 .plg-sec { margin-top: 22px; }
 .plg-sec:first-child { margin-top: 4px; }
@@ -274,11 +274,8 @@
 .plg-chip .plg-add { margin-left: 4px; }
 .plg-noadd { padding-right: 6px; font-size: var(--text-ui-xs); }
 .plg-src-err { margin: 6px 0 0; }
-.plg-installed { display: flex; flex-direction: column; border: 1px solid var(--aq-hairline); border-radius: 11px; overflow: hidden; }
-.plg-installed:has(> p) { border: 0; }
-.plg-installed > p, .plg-list > p { margin: 0; }
-.plg-row, .plg-entry { display: flex; align-items: center; gap: 12px; width: 100%; padding: 9px 12px; border: 0; border-top: 1px solid var(--aq-hairline); background: none; color: inherit; font: inherit; text-align: left; }
-.plg-row:first-child { border-top: 0; }
+.plg-list > p { margin: 0; }
+.plg-entry { display: flex; align-items: center; gap: 12px; width: 100%; padding: 9px 12px; border: 0; border-top: 1px solid var(--aq-hairline); background: none; color: inherit; font: inherit; text-align: left; }
 .plg-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .plg-list > p { grid-column: 1 / -1; }
 .plg-entry { min-width: 0; padding: 8px 10px 8px 12px; border: 1px solid var(--aq-hairline); border-radius: 10px; }
@@ -288,15 +285,7 @@
 @container (min-width: 760px) {
   .plg-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-.plg-row { cursor: pointer; }
-.plg-row:hover, .plg-row:focus-visible { background: var(--aq-control); outline: none; }
 .plg-row-words { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; font-size: var(--text-ui-sm); color: var(--aq-label); line-height: 1.4; }
-.plg-row-name { font-weight: 600; }
-.plg-row-from { font-size: var(--text-ui-xs); }
-.plg-row-on { font-size: var(--text-ui-xs); color: var(--aq-label-2); }
-.plg-row-open { flex: none; color: var(--aq-label-3); }
-.plg-version { font-weight: 400; }
-.plg-badge { flex: none; padding: 1px 7px; border-radius: 999px; background: color-mix(in oklab, var(--color-sys-blue) 14%, transparent); font-size: var(--text-ui-xs); color: var(--color-sys-blue-text); }
 .plg-entry-desc { color: var(--aq-label-2); overflow-wrap: anywhere; }
 .plg-entry .plg-add { flex: none; }
 .plg-browse { display: flex; flex-direction: column; gap: 8px; }
@@ -311,35 +300,106 @@
 .plg-add-market .set-list-row { display: flex; gap: 8px; margin-top: 8px; }
 .plg-add-market .set-list-row .zc-input { flex: 1; min-width: 0; }
 
-/* The plugin's sheet: what it adds, what is not supported here, the values it asks for, its weight, where it is on. */
-.zc-sheet.plg-sheet { width: min(600px, calc(100vw - 20px)); }
-.plg-lead { overflow-wrap: anywhere; }
-.plg-parts { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
-.plg-part { padding: 7px 0; border-top: 1px solid var(--aq-hairline); font-size: var(--text-ui-sm); line-height: 1.45; color: var(--aq-label); overflow-wrap: anywhere; }
-.plg-part:first-child { border-top: 0; }
-.plg-code { padding: 1px 5px; border-radius: 4px; background: var(--aq-code-chip); font-family: var(--mono); font-size: var(--text-ui-xs); }
-.plg-check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
-.plg-check input { margin: 0; }
+/* The Plugins tab (Product's redesign of 12-10, mock 19): Show for, then a row per plugin — its letter tile, its name,
+   version and an update that waits, its words on one line, what it brings as chips, its Where button and › —, and the
+   plugins that bring only connectors named under them. */
+.plg-toolbar { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.plg-installed { display: flex; flex-direction: column; gap: 12px; }
+.plg-items { display: flex; flex-direction: column; border: 1px solid var(--aq-hairline); border-radius: 12px; background: var(--aq-card); overflow: hidden; }
+.plg-item { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 11px 14px; cursor: pointer; }
+.plg-item + .plg-item { border-top: 1px solid var(--aq-hairline); }
+.plg-item:hover { background: var(--aq-control); }
+.plg-tile { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 9px; background: var(--aq-control); font-size: var(--text-ui-sm); font-weight: 700; letter-spacing: -0.01em; color: var(--aq-label-2); }
+.plg-tile.is-lg { width: 42px; height: 42px; border-radius: 11px; font-size: var(--text-ui-base); }
+.plg-item-main { display: flex; flex: 1; flex-direction: column; gap: 3px; min-width: 0; }
+.plg-item-head { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.plg-item-name { padding: 0; border: 0; background: none; font: inherit; font-size: var(--text-ui-base); font-weight: 600; color: var(--aq-label); text-align: left; cursor: pointer; }
+.plg-item-name:hover { text-decoration: underline; }
+.plg-version { font-size: var(--text-ui-xs); font-weight: 400; color: var(--aq-label-3); }
+.plg-badge { flex: none; padding: 1px 7px; border-radius: 999px; background: color-mix(in oklab, var(--color-sys-blue) 14%, transparent); font-size: var(--text-ui-xs); color: var(--color-sys-blue-text); }
+.plg-item-desc { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--text-ui-sm); color: var(--aq-label-2); }
+.plg-brings { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 2px; }
+.plg-brings-chip { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px; background: var(--aq-control); font-size: var(--text-ui-xs); font-weight: 500; white-space: nowrap; color: var(--aq-label-2); }
+.plg-ctl { display: flex; flex: none; align-items: center; gap: 6px; }
+.plg-hint, .plg-quiet { margin: 0; font-size: var(--text-ui-xs); line-height: 1.5; color: var(--aq-label-2); }
+.plg-link { padding: 0; border: 0; background: none; font: inherit; color: var(--aq-accent); cursor: pointer; }
+.plg-link:hover { text-decoration: underline; }
+.plg-item-name:focus-visible, .plg-link:focus-visible { outline: 2px solid color-mix(in oklab, var(--aq-accent) 70%, transparent); outline-offset: 2px; }
+
+/* A plugin's sheet (mocks 21, 22): its tile and name with where it comes from, then parts, each a heading and what it
+   holds — what it adds as items with their icons, its hooks' tick in orange; every place inline; its values; its cost;
+   where it's on with Turn on for…'s card; Details folded —, an update that waits as a blue note. */
+.zc-sheet.plg-sheet { width: min(620px, calc(100vw - 20px)); }
+.plg-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.plg-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.plg-title h3 { display: flex; align-items: baseline; gap: 7px; margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--text-ui-lg); font-weight: 650; color: var(--aq-label); }
+.plg-body { display: flex; flex-direction: column; gap: 18px; padding: 4px 2px 12px; }
+.plg-desc { margin: 0; font-size: var(--text-ui-sm); line-height: 1.5; color: var(--aq-label); overflow-wrap: anywhere; }
+.plg-part { display: flex; flex-direction: column; gap: 8px; }
+.plg-part-h { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: var(--text-ui-sm); color: var(--aq-label); }
+.plg-part-h b { font-weight: 650; }
+.plg-grow { flex: 1; }
+.plg-adds { display: flex; flex-direction: column; border: 1px solid var(--aq-hairline); border-radius: 12px; overflow: hidden; }
+.plg-add-item { display: flex; align-items: flex-start; gap: 11px; padding: 10px 12px; }
+.plg-add-item + .plg-add-item { border-top: 1px solid var(--aq-hairline); }
+.plg-add-ic { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 8px; background: var(--aq-control); color: var(--aq-label-2); }
+.plg-add-ic svg { width: 15px; height: 15px; }
+.plg-add-item.is-hook .plg-add-ic { color: var(--color-sys-orange-text); }
+.plg-add-words { display: flex; flex: 1; flex-direction: column; gap: 3px; min-width: 0; font-size: var(--text-ui-sm); line-height: 1.5; color: var(--aq-label); overflow-wrap: anywhere; }
+.plg-add-words b { font-weight: 600; }
+.plg-add-words p { margin: 0; color: var(--aq-label-2); }
+.plg-code { padding: 1px 5px; border-radius: 4px; background: var(--aq-code-chip); font-family: var(--mono); font-size: var(--text-ui-xs); color: var(--aq-label); }
+.plg-tag { display: inline-flex; padding: 0 7px; border-radius: 999px; background: var(--aq-control); font-family: var(--mono); font-size: var(--text-ui-xs); color: var(--aq-label); }
+.plg-tick { display: flex; align-items: center; gap: 8px; font-size: var(--text-ui-sm); color: var(--aq-label); cursor: pointer; }
+.plg-tick input { flex: none; margin: 0; }
+.plg-add-item .plg-tick { margin-top: 6px; padding: 7px 10px; border-radius: 9px; background: color-mix(in oklab, var(--color-sys-orange) 10%, transparent); }
 .plg-nothere { font-size: var(--text-ui-sm); color: var(--aq-label-2); }
-.plg-nothere summary { cursor: pointer; color: var(--aq-label-2); }
+.plg-nothere summary { cursor: pointer; }
 .plg-nothere ul { margin: 6px 0 0; padding-left: 18px; line-height: 1.45; }
+.plg-places { display: flex; flex-direction: column; gap: 4px; }
+.plg-place { display: flex; align-items: center; gap: 9px; padding: 7px 12px; border: 1px solid var(--aq-hairline); border-radius: 10px; font-size: var(--text-ui-sm); color: var(--aq-label); cursor: pointer; }
+.plg-place input { flex: none; margin: 0; }
+.plg-place b { flex: none; font-weight: 600; }
+.plg-place span { min-width: 0; color: var(--aq-label-2); overflow-wrap: anywhere; }
+.plg-place.on { border-color: color-mix(in oklab, var(--aq-accent) 55%, var(--aq-hairline)); background: color-mix(in oklab, var(--aq-accent) 8%, transparent); }
+.plg-places-label { padding: 8px 2px 2px; font-size: var(--text-ui-xs); font-weight: 600; color: var(--aq-label-2); }
+.plg-more { align-self: flex-start; font-size: var(--text-ui-sm); }
 .plg-values { display: flex; flex-direction: column; gap: 10px; }
 .plg-value { display: grid; grid-template-columns: minmax(120px, 34%) minmax(0, 1fr); align-items: center; gap: 4px 12px; font-size: var(--text-ui-sm); color: var(--aq-label); }
 .plg-value > input[type="checkbox"] { justify-self: start; margin: 0; }
-.plg-value-desc { grid-column: 2; font-size: var(--text-ui-xs); }
+.plg-value-desc { grid-column: 2; font-size: var(--text-ui-xs); color: var(--aq-label-2); }
 .plg-req { color: var(--color-sys-red-text); }
-.plg-kept { margin: 6px 0 0; font-size: var(--text-ui-xs); }
-.plg-weight { margin: 0; font-size: var(--text-ui-sm); color: var(--aq-label-2); line-height: 1.45; }
-.plg-picked { margin-left: 6px; font-weight: 400; color: var(--aq-label-2); }
-.plg-picked:not(:empty)::before { content: "· "; }
-.plg-where { display: flex; flex-direction: column; }
-.plg-where-row { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-top: 1px solid var(--aq-hairline); font-size: var(--text-ui-sm); color: var(--aq-label); }
-.plg-where-row:first-child { border-top: 0; }
-.plg-pending { display: flex; flex-direction: column; gap: 6px; padding: 9px 11px; border: 1px solid color-mix(in oklab, var(--color-sys-blue) 40%, var(--aq-hairline)); border-radius: 10px; background: color-mix(in oklab, var(--color-sys-blue) 6%, transparent); font-size: var(--text-ui-sm); color: var(--aq-label); }
-.plg-row-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.plg-err { margin-top: 10px; }
+.plg-values-h { display: inline-flex; align-items: center; gap: 8px; }
+.plg-values-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 10px; }
+.plg-cost { margin: 0; font-size: var(--text-ui-sm); line-height: 1.5; color: var(--aq-label-2); }
+.plg-update { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid color-mix(in oklab, var(--color-sys-blue) 40%, var(--aq-hairline)); border-radius: 10px; background: color-mix(in oklab, var(--color-sys-blue) 7%, transparent); font-size: var(--text-ui-sm); color: var(--aq-label); }
+.plg-update p { flex: 1; margin: 0; line-height: 1.5; }
+.plg-where { display: flex; flex-direction: column; border: 1px solid var(--aq-hairline); border-radius: 12px; overflow: hidden; }
+.plg-where-row { display: flex; align-items: center; gap: 8px; min-height: 50px; padding: 8px 12px; }
+.plg-where-row + .plg-where-row { border-top: 1px solid var(--aq-hairline); }
+.plg-where-words { display: flex; flex: 1; flex-direction: column; gap: 1px; min-width: 0; font-size: var(--text-ui-sm); color: var(--aq-label); }
+.plg-where-words b { font-weight: 600; }
+.plg-where-words span { font-size: var(--text-ui-xs); color: var(--aq-label-2); }
+.plg-where-row.is-off .plg-where-words b { color: var(--aq-label-2); }
+.plg-turn { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--aq-hairline); border-radius: 10px; background: var(--aq-card); }
+.plg-turn[hidden] { display: none; }
+.plg-turn-for { font-size: var(--text-ui-sm); color: var(--aq-label-2); }
+.plg-turn-pick { width: auto; min-width: 180px; max-width: 100%; }
+.plg-details summary { font-size: var(--text-ui-sm); font-weight: 650; color: var(--aq-label); cursor: pointer; }
+.plg-kv { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 8px 14px; margin: 8px 0 0; font-size: var(--text-ui-sm); }
+.plg-kv dt { color: var(--aq-label-2); }
+.plg-kv dd { min-width: 0; margin: 0; color: var(--aq-label); overflow-wrap: anywhere; }
+.plg-mono { font-family: var(--mono); font-size: var(--text-ui-xs); overflow-wrap: anywhere; }
+.plg-data-tick { align-items: flex-start; }
+.plg-data-tick > span { display: flex; flex-direction: column; gap: 2px; }
+.plg-data-tick .plg-mono { color: var(--aq-label-2); }
+.plg-err { margin: 0; }
+.plg-err[hidden] { display: none; }
+.plg-foot { display: flex; align-items: center; gap: 8px; width: 100%; }
+.plg-say { flex: 1; min-width: 0; font-size: var(--text-ui-xs); line-height: 1.45; color: var(--aq-label-2); }
 .plg-foot .plg-go:disabled { opacity: 0.55; cursor: not-allowed; }
-@media (max-width: 560px) { .plg-value { grid-template-columns: minmax(0, 1fr); } .plg-value-desc { grid-column: 1; } }
+.zc-btn.plg-danger { color: var(--color-sys-red-text); }
+@media (max-width: 560px) { .plg-value, .plg-kv { grid-template-columns: minmax(0, 1fr); } .plg-value-desc { grid-column: 1; } }
 
 /* Library › Skills (HarnessV4_Skills_Plan S1-6; Product's Library redesign 01–03 of 12-10): Show for and the search
    over every skill; Always on at the place shown, as tags with what they cost; yours, your plugins' and Filament's own,

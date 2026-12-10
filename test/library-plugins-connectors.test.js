@@ -13,8 +13,13 @@ const flush = async () => { for (let i = 0; i < 8; i++) await new Promise((r) =>
 
 /** @param {any} el @param {string} cls @returns {any[]} */
 const allOf = (el, cls) => [...(el.classList?.contains(cls) ? [el] : []), ...[...(el.children || [])].flatMap((c) => allOf(c, cls))];
+/** @param {any} el @param {(e: any) => boolean} pick @returns {any[]} */
+const allWhere = (el, pick) => [...(pick(el) ? [el] : []), ...[...(el.children || [])].flatMap((c) => allWhere(c, pick))];
 
-/** What Filament answers the page's reads with: no connectors, no plugins, one project. @param {string} url */
+/** The plugins installed, as `/plugins/installed?place=` answers them for each place a test asks of. @type {Record<string, any[]>} */
+let installed = {};
+
+/** What Filament answers the page's reads with: no connectors, the plugins of `installed` (none), one project. @param {string} url */
 const answer = (url) => {
   const path = url.replace(/^\/api/, "");
   if (path.startsWith("/mcp-servers?scope=")) {
@@ -25,6 +30,7 @@ const answer = (url) => {
   if (path === "/spaces/own") return { spaces: [] };
   if (path === "/plugins/sources") return { line: "Found on this computer — nothing from Claude Code or Codex.", claude: { installed: [], marketplaces: [] }, codex: { installed: [], marketplaces: [] } };
   if (path === "/plugins/installed") return { plugins: [] };
+  if (path.startsWith("/plugins/installed?place=")) return { plugins: installed[decodeURIComponent(path.slice("/plugins/installed?place=".length))] || [] };
   return {};
 };
 
@@ -209,6 +215,77 @@ describe("the page", () => {
       assert.notEqual(v.lib(), was);
       assert.deepEqual(v.shown(), ["plugins"]);
     } finally { v.close(); }
+  });
+});
+
+describe("the Plugins tab (Product's redesign of 12-10, mock 19)", () => {
+  /** Words as a person reads them. @param {any} el */
+  const said = (el) => String(el.textContent).replace(/\s+/g, " ").trim();
+  const hook = { event: "Stop", matcher: "", type: "command", command: "node n.js" };
+  /** An installed plugin as the list answers it, what a test leaves out empty. @param {Record<string, any>} o @returns {any} */
+  const plugin = (o) => ({ name: o.id.split("@")[0], description: "", on: [], chats: { on: 0, off: 0 }, here: { on: false, hooks: false }, ...o, parts: { servers: [], lsp: [], hooks: [], skills: [], commands: [], agents: [], ...o.parts } });
+  const ALL = [
+    plugin({ id: "sentry@m", title: "Sentry tools", version: "1.4.0", description: "Errors and releases from Sentry.", parts: { servers: [{ name: "sentry" }], hooks: [hook], skills: ["a", "b"], commands: ["c.md"] },
+      pending: { version: "1.5.0", sha: "9c1d", words: "a new MCP server, alerts" }, on: [{ place: "all", label: "all chats", kind: "all", on: true, hooks: false }], here: { on: true, hooks: false } }),
+    plugin({ id: "review@m", title: "Code review kit", version: "0.9.2", parts: { hooks: [hook], skills: ["r"], commands: ["x.md"] }, on: [{ place: "project:w1", label: "northwind", kind: "project", on: true, hooks: true }] }),
+    plugin({ id: "tf@m", title: "Terraform helper", parts: { lsp: [{ name: "tf" }], skills: ["a", "b"] }, chats: { on: 2, off: 0 } }),
+    plugin({ id: "github@m", title: "GitHub", parts: { servers: [{ name: "github" }] }, here: { on: true, hooks: false } }),
+    plugin({ id: "stripe@m", title: "Stripe", parts: { servers: [{ name: "stripe" }] }, pending: { version: "2", words: "x" } }),
+  ];
+
+  // (fails before: yes — the installed plugins were bare rows that said where each was on in words, nothing of what
+  // each brings, no Where button, every plugin listed whether its connectors stood for it under Connectors or not)
+  test("a row per plugin — what it brings with whether its hooks run, an update that waits, its Where button —; those that bring only connectors named under them", async () => {
+    installed = { all: ALL };
+    const v = await libraryAt("#/library/installed-plugins");
+    try {
+      const pane = allOf(v.lib(), "plg-plugins")[0];
+      assert.ok(v.read.includes("/api/plugins/installed?place=all"), v.read.join("\n"));
+      const rows = allOf(pane, "plg-item");
+      assert.deepEqual(rows.map((r) => r.getAttribute("data-plugin")), ["sentry@m", "review@m", "tf@m"]);
+      assert.deepEqual(rows.map((r) => allOf(r, "plg-brings-chip").map(said)), [
+        ["Connector", "2 skills", "1 command", "1 hook, off"],
+        ["1 skill", "1 command", "1 hook, runs"],
+        ["Language server", "2 skills"],
+      ], "a hook runs, or is off, where the row says it is on");
+      assert.deepEqual(rows.map((r) => allOf(r, "lib-where").map(said)[0]), ["On", "On in northwind", "On in 2 chats"]);
+      assert.deepEqual(rows.map((r) => allOf(r, "plg-badge").map(said)), [["Update waiting"], [], []]);
+      assert.equal(said(allOf(rows[0], "plg-item-desc")[0]), "Errors and releases from Sentry.");
+      assert.deepEqual(allOf(pane, "plg-only").map(said), [
+        "GitHub brings only a connector, so it's under Connectors.",
+        "Stripe (an update waits) brings only a connector, off for All chats: open it to turn it on.",
+      ]);
+      assert.deepEqual(v.tabs()[1], "*Plugins3", "the plugins listed here");
+      // Its name opens its sheet; so does a name under the rows.
+      allWhere(rows[0], (e) => e.classList?.contains("plg-item-name"))[0].dispatch("click");
+      await flush();
+      assert.ok(v.read.includes("/api/plugins/installed/sentry%40m"), v.read.join("\n"));
+      allWhere(allOf(pane, "plg-only")[1], (e) => e.tagName === "BUTTON")[0].dispatch("click");
+      await flush();
+      assert.ok(v.read.includes("/api/plugins/installed/stripe%40m"), v.read.join("\n"));
+    } finally { v.close(); installed = {}; }
+  });
+
+  test("Show for a project: its plugins as its chats get them, each Where button saying here; the strip says what was changed for it", async () => {
+    installed = {
+      all: ALL,
+      "project:w1": ALL.map((p) => (p.id === "review@m" ? { ...p, here: { on: true, hooks: true } } : p.id === "sentry@m" ? { ...p, here: { on: true, hooks: false } } : p)),
+    };
+    const v = await libraryAt("#/library/installed-plugins");
+    try {
+      const pane = allOf(v.lib(), "plg-plugins")[0];
+      allOf(pane, "lib-lens-btn")[0].dispatch("click");
+      await flush();
+      const item = allOf(document.body, "zc-menu-item").find((b) => said(b).startsWith("northwind"));
+      assert.ok(item, said(document.body));
+      item.dispatch("click");
+      await flush();
+      assert.ok(v.read.includes("/api/plugins/installed?place=project%3Aw1"), v.read.join("\n"));
+      const rows = allOf(pane, "plg-item");
+      assert.deepEqual(rows.map((r) => allOf(r, "lib-where").map(said)[0]), ["On here", "On here", "Off here"]);
+      assert.deepEqual(allOf(rows[1], "lib-where").map((b) => b.classList.contains("here")), [true], "said by northwind itself");
+      assert.equal(said(allOf(pane, "lib-strip")[0]).includes("1 change: Code review kit is on here."), true, said(allOf(pane, "lib-strip")[0]));
+    } finally { v.close(); installed = {}; }
   });
 });
 

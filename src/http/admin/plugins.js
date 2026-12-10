@@ -119,13 +119,19 @@ export function pluginRoutes(a) {
     // Installed (B2): each with what it holds and an update that waits; install one a source lists, at its commit;
     // Check for updates; Update; Uninstall (`?data=1` its data folder too); its values per place.
     // Each with where it is on (B5): your defaults, each Space and each project that say so, its hooks as they run
-    // there, and how many chats turn it on or off themselves.
+    // there, and how many chats turn it on or off themselves. `?place=`: the place a page shows (Library › Plugins'
+    // Show for), each with whether it is on there as its chats get it and its hooks there (`here`).
     [
       "GET",
       "/plugins/installed",
       guard((r) => {
         const { on, chats } = places?.everywhere() || { on: {}, chats: {} };
-        return sendJson(r.res, 200, { plugins: inst().list().map((p) => ({ ...p, on: on[p.id] || [], chats: chats[p.id] || { on: 0, off: 0 } })) });
+        const asked = r.url.searchParams.get("place");
+        if (asked != null && !places) throw refused(503, "plugins are not wired in this Filament");
+        const here = asked != null && places ? new Map(places.onAt(asked).map((/** @type {any} */ x) => [x.id, x])) : null;
+        return sendJson(r.res, 200, {
+          plugins: inst().list().map((p) => ({ ...p, on: on[p.id] || [], chats: chats[p.id] || { on: 0, off: 0 }, ...(here ? { here: { on: here.has(p.id), hooks: !!here.get(p.id)?.hooks } } : {}) })),
+        });
       }),
     ],
     [

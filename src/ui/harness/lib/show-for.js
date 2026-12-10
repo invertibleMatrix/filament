@@ -50,6 +50,19 @@ export function stripWords(gets, p, space) {
 }
 
 /**
+ * What was changed for the place shown, in the strip's quiet words: each skill and plugin whose own word there turns it
+ * on or off, for Library › Skills and Library › Plugins alike. @param {{ name: string, on: boolean, plugin?: boolean }[]} changes
+ */
+export function changeWords(changes) {
+  const n = changes.length;
+  if (!n) return "Nothing is changed for it yet.";
+  const changed = `${n} change${n === 1 ? "" : "s"}`;
+  const named = (/** @type {{ name: string, plugin?: boolean }} */ c) => (c.plugin ? c.name : `$${c.name}`);
+  if (n <= 2) return `${changed}: ${changes.map((c) => `${named(c)} is ${c.on ? (c.plugin ? "on" : "always on") : "off"} here`).join(", ")}.`;
+  return `${changed}: ${changes.slice(0, 2).map(named).join(", ")} and ${n - 2} more are set here.`;
+}
+
+/**
  * Show for ▾ and its strip. The page puts `el` in its toolbar and `strip` under it, hears each pick, and says what was
  * changed for the shown place with `say` (the strip's quiet words, and its own buttons: Undo <place>'s changes…).
  * @param {{ onPick: (place: string, picked: ShownPlace | null) => void, gets: string, onToast?: (msg: string, kind?: string) => void }} o

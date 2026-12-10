@@ -2,23 +2,28 @@
 // Library › Plugins & Connectors (HarnessV4_SpacesPlugins_Plan B5, the Designer's §6 D; Library › Plugins and Library ›
 // Connectors until the owner's of 11-09: a plugin brings connectors with its skills, commands and scripts, and a
 // connector is an MCP server alone). Three tabs since Product's Library redesign of 12-10, each with its own address
-// (router.js LIBRARY_PARTS) and its own buttons by the title. Connectors: yours and your plugins', with Applies to
+// (router.js LIBRARY_PARTS) and its own buttons by the title. Connectors: yours and your plugins', with Show for
 // (settings/mcp-servers.js) — a plugin's own among them, opening its sheet —, Import from other apps… and Add connector
-// by the title. Plugins: the plugins installed here, each with where it is on and an update that waits for you, with
-// Get plugins by the title. Get plugins, read when first shown: what Claude Code and Codex have on this computer, each
-// with Add…, which opens the install sheet and installs nothing on the press; then where more come from: Claude Code's
-// marketplaces, Anthropic's directory, Codex's, and the marketplaces you add, searched, each plugin with Add…. A tab
-// picked shows at once and is written in the address as the page's own move (a press pushes it, so Back returns to the
-// tab before; a setup moving to Connectors replaces it), never through the router, which would close a sheet over it;
-// an address that names another tab of the page on screen shows it in place (`show`, library/page.js). No Settings
-// page: a plugin is turned on from its sheet, for all chats, a Space or a project.
-import { h } from "../../lib/dom.js";
+// by the title. Plugins: Show for a place, and the plugins installed here at it, each with what it brings, an update
+// that waits for you and its Where button; those that bring only connectors named under them, their connectors standing
+// for them under Connectors; Get plugins by the title. Get plugins, read when first shown: what Claude Code and Codex
+// have on this computer, each with Add…, which opens the install sheet and installs nothing on the press; then where
+// more come from: Claude Code's marketplaces, Anthropic's directory, Codex's, and the marketplaces you add, searched,
+// each plugin with Add…. A tab picked shows at once and is written in the address as the page's own move (a press
+// pushes it, so Back returns to the tab before; a setup moving to Connectors replaces it), never through the router,
+// which would close a sheet over it; an address that names another tab of the page on screen shows it in place
+// (`show`, library/page.js). No Settings page: a plugin is turned on from its Where button or its sheet, for all chats,
+// a Space or a project.
+import { h, morphChildren } from "../../lib/dom.js";
 import { api } from "../lib/api.js";
 import { button, confirmDialog } from "../lib/ui.js";
 import { parseRoute, routeFor } from "../lib/router.js";
 import { countWords } from "../lib/mcp-list.js";
+import { tileLetters } from "../lib/connector-pick.js";
+import { changeWords, showFor } from "../lib/show-for.js";
+import { pluginItem, whereButton, whereButtonWords } from "../lib/where.js";
 import { renderMcpServers } from "../settings/mcp-servers.js";
-import { pluginSheet } from "./plugin-sheet.js";
+import { bringsChips, connectorOnly, pluginSheet, runnableHooks } from "./plugin-sheet.js";
 
 /** How many of a source's plugins a page shows at once. */
 const PAGE = 30;
@@ -61,9 +66,12 @@ export function renderPlugins(body, cb = {}) {
   const foundEl = h("div", { class: "plg-found" }, h("p", { class: "set-note" }, "Looking on this computer…"));
   const installedEl = h("div", { class: "plg-installed" });
   const browseEl = h("div", { class: "plg-browse" });
+  /** The place the Plugins tab shows: "all", or `project:<id>` (Show for, the owner's call 2 of 12-10). */
+  let shownAt = "all";
+  const lens = showFor({ gets: "your plugins", onToast: toast, onPick: (at) => { shownAt = at; void readInstalled(); } });
   const panes = /** @type {Record<PluginTab, HTMLElement>} */ ({
     connectors: h("div", { class: "plg-pane plg-connectors", role: "tabpanel", "aria-label": "Connectors", "data-pane": "connectors" }, serversEl),
-    plugins: h("div", { class: "plg-pane", role: "tabpanel", "aria-label": "Plugins", "data-pane": "plugins" }, installedEl),
+    plugins: h("div", { class: "plg-pane plg-plugins", role: "tabpanel", "aria-label": "Plugins", "data-pane": "plugins" }, h("div", { class: "plg-toolbar" }, lens.el), lens.strip, installedEl),
     store: h("div", { class: "plg-pane", role: "tabpanel", "aria-label": "Get plugins", "data-pane": "store" },
       h("section", { class: "plg-sec" }, h("h3", { class: "plg-h" }, "Add from this computer"), foundEl),
       h("section", { class: "plg-sec" }, h("h3", { class: "plg-h" }, "Find more plugins"), browseEl)),
@@ -181,30 +189,72 @@ export function renderPlugins(body, cb = {}) {
     paintServers(place === "all" ? null : place, { plugin, title });
   };
   /** @param {{ from?: string, name?: string, id?: string }} o */
-  const open = (o) => pluginSheet({ ...o, onToast: toast, onDone: () => { void readInstalled(); servers?.refresh(); }, onSetUp: cb.onSetUp || setUp });
+  const open = (o) => pluginSheet({ ...o, onToast: toast, onDone: () => { void readInstalled(); servers?.refresh(); }, onSetUp: cb.onSetUp || setUp, onConnectors: () => go("connectors") });
 
+  /**
+   * The Plugins tab at the place Show for shows (mock 19): a row per plugin — its letter tile, name, version, an update
+   * that waits for you, its words, what it brings with whether its hooks run, its Where button and the way to its sheet
+   * —, drawn in place, so a Where popover stays open over the draw its own write asks for. A plugin that brings only
+   * connectors is named under the rows, not listed: its connectors stand for it under Connectors, where it is on.
+   */
   async function readInstalled() {
+    const want = shownAt;
+    /** @type {any[]} */
+    let list;
     try {
-      const r = await api("/plugins/installed");
-      const list = /** @type {any[]} */ (r?.plugins || []);
-      count("plugins", list.length);
-      installedEl.replaceChildren(...(list.length
-        ? list.map((p) => {
-            // The places on, then the chats that turned it on themselves (the bug hunt of 12-10: on in chats alone read "On nowhere yet").
-            const chats = Number(p.chats?.on) || 0;
-            const on = [...(p.on || []).filter((/** @type {any} */ w) => w.on).map((/** @type {any} */ w) => w.label), ...(chats ? [`${chats} chat${chats === 1 ? "" : "s"}`] : [])];
-            return h("button", { class: "plg-row", type: "button", "data-plugin": p.id, onclick: () => open({ id: p.id }) },
-              h("span", { class: "plg-row-words" },
-                h("b", { class: "plg-row-name" }, p.title || p.name, p.version ? h("span", { class: "sp-quiet plg-version" }, ` ${p.version}`) : null),
-                h("span", { class: "sp-quiet plg-row-from" }, `From ${p.origin}`),
-                h("span", { class: "plg-row-on" }, on.length ? `On for ${on.join(" · ")}` : "On nowhere yet")),
-              p.pending ? h("span", { class: "plg-badge", title: p.pending.words }, "Update waits") : null,
-              h("span", { class: "plg-row-open", "aria-hidden": "true" }, "›"));
-          })
-        : [h("p", { class: "sp-quiet" }, "No plugins yet. Get plugins finds them on this computer and in the marketplaces.")]));
+      list = (await api(`/plugins/installed?place=${encodeURIComponent(want)}`))?.plugins || [];
     } catch (/** @type {any} */ e) {
-      installedEl.replaceChildren(h("p", { class: "spc-missing" }, String(e?.message || e)));
+      if (want === shownAt) morphChildren(installedEl, [h("p", { class: "spc-missing", "data-key": "failed" }, String(e?.message || e))]);
+      return;
     }
+    if (want !== shownAt) return;
+    const placeName = lens.picked()?.name || "All chats";
+    const rows = list.filter((p) => !connectorOnly(p));
+    const only = list.filter((p) => connectorOnly(p));
+    count("plugins", rows.length);
+    if (want !== "all") lens.say(changeWords(list.flatMap((p) => (p.on || []).filter((/** @type {any} */ x) => x.place === want).map((/** @type {any} */ x) => ({ name: p.title || p.name, on: !!x.on, plugin: true })))));
+    /** A plugin named by its connectors: its sheet a press away, an update that waits said. @param {any} p */
+    const named = (p) => h("span", { class: "plg-only-name" }, h("button", { class: "plg-link", type: "button", title: `Open ${p.title || p.name}'s sheet`, onclick: () => open({ id: p.id }) }, p.title || p.name), ...(p.pending ? [" (an update waits)"] : []));
+    /** @param {any[]} ps @param {(many: boolean) => any[]} rest */
+    const line = (ps, rest) => h("p", { class: "plg-hint plg-only" }, ...ps.flatMap((p, i) => [...(i ? [i === ps.length - 1 ? " and " : ", "] : []), named(p)]), ...rest(ps.length > 1));
+    const under = only.filter((p) => p.here?.on);
+    const offHere = only.filter((p) => !p.here?.on);
+    morphChildren(installedEl, [
+      ...(rows.length
+        ? [h("div", { class: "plg-items", "data-key": "rows" }, ...rows.map(rowEl))]
+        : [h("p", { class: "plg-quiet", "data-key": "none" }, list.length ? "No plugin here brings more than connectors." : "No plugins yet. Get plugins finds them on this computer and in the marketplaces.")]),
+      ...(under.length
+        ? [line(under, (many) => [` bring${many ? "" : "s"} only a connector, so ${many ? "they're" : "it's"} under `, h("button", { class: "plg-link", type: "button", onclick: () => go("connectors") }, "Connectors"), "."])]
+        : []),
+      ...(offHere.length ? [line(offHere, (many) => [` bring${many ? "" : "s"} only a connector, off for ${placeName}: open ${many ? "one" : "it"} to turn it on.`])] : []),
+    ]);
+  }
+
+  /** An installed plugin's row (mock 19). @param {any} p */
+  function rowEl(p) {
+    const title = String(p.title || p.name);
+    const own = (p.on || []).find((/** @type {any} */ x) => x.place === shownAt);
+    const look = whereButtonWords("plugin", { on: !!p.here?.on, set: own ? !!own.on : null, others: (p.on || []).filter((/** @type {any} */ x) => x.place !== "all"), chats: Number(p.chats?.on) || 0 }, shownAt);
+    // Its hooks as they run where the row shows it on; where it is not on there, whether they run anywhere it is.
+    const hooks = !runnableHooks(p.parts?.hooks).length ? null : p.here?.on ? !!p.here.hooks : (p.on || []).some((/** @type {any} */ x) => x.on && x.hooks);
+    const chips = bringsChips(p, hooks);
+    const openIt = () => open({ id: p.id });
+    return h("div", {
+      class: "plg-item", "data-key": `plugin:${p.id}`, "data-plugin": p.id,
+      // A press on the row opens its sheet, as its name does; not one on its buttons.
+      onclick: (/** @type {any} */ e) => { if (!e?.target?.closest?.("button, .plg-ctl")) openIt(); },
+    },
+      h("span", { class: "plg-tile", "aria-hidden": "true" }, tileLetters(title)),
+      h("div", { class: "plg-item-main" },
+        h("div", { class: "plg-item-head" },
+          h("button", { class: "plg-item-name", type: "button", onclick: openIt }, title),
+          ...(p.version ? [h("span", { class: "plg-version" }, p.version)] : []),
+          ...(p.pending ? [h("span", { class: "plg-badge", title: `Version ${p.pending.version || p.pending.sha} changes what runs: ${p.pending.words}` }, "Update waiting")] : [])),
+        ...(p.description ? [h("div", { class: "plg-item-desc", title: p.description }, p.description)] : []),
+        ...(chips.length ? [h("div", { class: "plg-brings" }, ...chips.map((c) => h("span", { class: "plg-brings-chip" }, c)))] : [])),
+      h("div", { class: "plg-ctl", "data-key": "ctl" },
+        whereButton(pluginItem(p.id, title), look, { shown: shownAt, onChange: () => void readInstalled(), onToast: toast }),
+        button({ icon: "chevronRight", size: "icon-sm", variant: "ghost", title: `Open ${title}`, key: "open", onClick: openIt })));
   }
 
   /** What Claude Code and Codex have on this computer, each with Add…. @param {any} f */
@@ -340,7 +390,8 @@ export function renderPlugins(body, cb = {}) {
   }
 
   paintServers(cb.connectors?.start || null, cb.connectors?.finish || null);
-  void readInstalled();
+  // All chats at once; the places behind it, for Show for's menu.
+  lens.start(null);
   // Opened at a plugin from a connector's row: its sheet, over the page.
   show(cb.tab || "connectors", { open: cb.open || null });
   return { show };

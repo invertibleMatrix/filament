@@ -392,8 +392,14 @@ describe("the routes", () => {
     // Turned on for every chat; where it is on rides with it; a place it cannot name is refused in words.
     const on = await call(`/api/plugins/installed/${id}/on`, { method: "POST", body: { place: "all", on: true } });
     assert.deepEqual(on, { status: 200, body: { ok: true, place: "all", label: "all chats", on: true, hooks: false, here: true } });
-    assert.deepEqual((await call("/api/plugins/installed")).body.plugins[0].on, [{ place: "all", label: "all chats", on: true, hooks: false }]);
+    // (changed with the owner's of 12-10: Library redesign — each place says its kind, which the Where button's words count by)
+    assert.deepEqual((await call("/api/plugins/installed")).body.plugins[0].on, [{ place: "all", label: "all chats", kind: "all", on: true, hooks: false }]);
     assert.deepEqual((await call(`/api/plugins/installed/${id}/on?place=all`)).body, { place: "all", label: "all chats", on: true, hooks: false, here: true });
+    // At the place Library › Plugins shows: on there as its chats get it, with its hooks; a place it cannot name is refused.
+    // (fails before: yes — the list said only where a place's own word stood, so Show for had no state for a place beneath)
+    assert.deepEqual((await call("/api/plugins/installed?place=all")).body.plugins.map((/** @type {any} */ x) => x.here), [{ on: true, hooks: false }]);
+    assert.equal("here" in (await call("/api/plugins/installed")).body.plugins[0], false, "asked for no place, it says none");
+    assert.deepEqual(await call("/api/plugins/installed?place=everywhere"), { status: 400, body: { error: "say the place: all, project:<id> or chat:<id>" } });
     assert.deepEqual(await call(`/api/plugins/installed/${id}/on`, { method: "POST", body: { place: "everywhere", on: true } }), { status: 400, body: { error: "say the place: all, project:<id> or chat:<id>" } });
     assert.equal((await call(`/api/plugins/installed/${encodeURIComponent("nope@acme")}/on`, { method: "POST", body: { place: "all", on: true } })).status, 404);
     assert.equal((await call(`/api/plugins/installed/${id}/check`, { method: "POST", body: {} })).body.newer, false);

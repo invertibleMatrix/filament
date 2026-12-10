@@ -7,7 +7,6 @@
 // (fails before: yes — Install for… closed the sheet with a toast, and the Connectors page took no setup to open)
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { setsUpAt, installSteps } from "../src/ui/harness/library/plugin-sheet.js";
 import { renderMcpServers } from "../src/ui/harness/settings/mcp-servers.js";
 import { fakeH, fakeDrawIn, textOf, buttonsOf } from "./helpers/fake-dom.js";
@@ -75,12 +74,8 @@ describe("Install for…, pressed again after a step failed", () => {
     assert.equal(await flaky("all", () => ({ values: {}, hooks: false })), "pw@m");
     assert.deepEqual(tries, ["/plugins/install", "/plugins/install", "/plugins/installed/pw%40m/on"]);
   });
-
-  test("the sheet's Install for… presses through them, one set of steps for the sheet", () => {
-    const sheet = readFileSync("src/ui/harness/library/plugin-sheet.js", "utf8");
-    assert.match(sheet, /\n {4}const install = installSteps\(v\);\n {4}go\.addEventListener\("click", async \(\) => \{\n/);
-    assert.match(sheet, /\n {8}const pid = await install\(at, \(\) => \(\{ values: values\.read\(\), hooks: !!hooksBox\?\.checked \}\)\);\n/);
-  });
+  // (changed with the owner's of 12-10: Library redesign — that the sheet presses through one set of steps, which a test
+  // here read from its source, is now pressed on the sheet itself: plugin-sheet.test.js)
 });
 
 describe("Library › Plugins & Connectors opened on a plugin's setup", () => {

@@ -55,9 +55,10 @@ const placesWord = (list) => {
  * A Where button's words and look at the place a page shows (the owner's call 1 of 12-10: the state in words, not a bare
  * switch). Shown for All chats: on or not there, and the places that say otherwise, one by its name, more counted;
  * shown for a place: on or not there, `here` where that place says so itself. `via`: a connector a plugin brings, which
- * follows its plugin ("On with Sentry tools").
+ * follows its plugin ("On with Sentry tools"). `chats`: how many chats turn it on in their own settings, which name it
+ * where no place does ("On in 2 chats", not "On nowhere yet").
  * @param {WhereKind} kind
- * @param {{ on: boolean, set?: boolean | null, others?: { label: string, kind?: string, on: boolean }[], filament?: boolean, via?: string }} s
+ * @param {{ on: boolean, set?: boolean | null, others?: { label: string, kind?: string, on: boolean }[], filament?: boolean, via?: string, chats?: number }} s
  *   at the place shown; `others`: the Spaces and projects whose own word says on or off (All chats shown)
  * @param {string} [shown]  the place the page shows, "all" by default
  * @returns {{ words: string, cls: "" | "on" | "some", here: boolean }}
@@ -72,6 +73,7 @@ export function whereButtonWords(kind, s, shown = "all") {
   if (s.on && !odd.length) return { words: s.filament ? `${w.on} · Filament's default` : w.on, cls: "on", here: false };
   if (s.on) return { words: `${w.on} · ${w.but} ${name}`, cls: "some", here: false };
   if (odd.length) return { words: `${w.onIn} ${name}`, cls: "some", here: false };
+  if (s.chats) return { words: `${w.onIn} ${s.chats} chat${s.chats === 1 ? "" : "s"}`, cls: "some", here: false };
   return { words: w.nowhere, cls: "", here: false };
 }
 

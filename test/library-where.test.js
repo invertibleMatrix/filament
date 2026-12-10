@@ -76,6 +76,9 @@ describe("the words (pure)", () => {
     assert.equal(whereButtonWords("skill", { on: false }).words, "When tagged");
     assert.equal(whereButtonWords("connector", { on: false }).words, "Off");
     assert.equal(whereButtonWords("plugin", { on: false }).words, "On nowhere yet");
+    // (fails before: yes — a plugin on only in chats that turned it on themselves read "On nowhere yet")
+    assert.deepEqual(whereButtonWords("plugin", { on: false, chats: 2 }), { words: "On in 2 chats", cls: "some", here: false });
+    assert.equal(whereButtonWords("plugin", { on: false, chats: 1, others: [{ ...work, on: true }] }).words, "On in Work", "a place named first");
     assert.deepEqual(whereButtonWords("skill", { on: false, set: false }, "project:n"), { words: "When tagged here", cls: "", here: true });
     assert.deepEqual(whereButtonWords("skill", { on: true, set: null }, "project:n"), { words: "Always on here", cls: "on", here: false });
     assert.deepEqual(whereButtonWords("connector", { on: false, set: false }, "project:n"), { words: "Off here", cls: "", here: true });

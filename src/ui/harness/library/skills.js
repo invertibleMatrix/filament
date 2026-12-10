@@ -16,7 +16,7 @@ import { api } from "../lib/api.js";
 import { copyText } from "../lib/clipboard.js";
 import { ICONS } from "../lib/icons.js";
 import { confirmDialog, dialog, menu } from "../lib/ui.js";
-import { showFor } from "../lib/show-for.js";
+import { changeWords, showFor } from "../lib/show-for.js";
 import { pluginItem, skillItem, whereButton, whereButtonWords } from "../lib/where.js";
 import { browseFolder } from "../lib/folder-browse.js";
 import { openAddSkill, repoWords } from "./add-skill.js";
@@ -101,18 +101,6 @@ export function bringsWords(p) {
   const s = p.skills.length;
   const c = p.commands.length;
   return `brings ${andWords([s ? count(s, "skill") : "", c === 1 ? "a command" : c ? count(c, "command") : ""].filter(Boolean))}`;
-}
-
-/**
- * What was changed for the place shown, in Show for's strip: each skill and plugin whose own word there turns it on or
- * off. @param {{ name: string, on: boolean, plugin?: boolean }[]} changes
- */
-export function changeWords(changes) {
-  const n = changes.length;
-  if (!n) return "Nothing is changed for it yet.";
-  const named = (/** @type {{ name: string, plugin?: boolean }} */ c) => (c.plugin ? c.name : `$${c.name}`);
-  if (n <= 2) return `${count(n, "change")}: ${changes.map((c) => `${named(c)} is ${c.on ? (c.plugin ? "on" : "always on") : "off"} here`).join(", ")}.`;
-  return `${count(n, "change")}: ${changes.slice(0, 2).map(named).join(", ")} and ${n - 2} more are set here.`;
 }
 
 /**
