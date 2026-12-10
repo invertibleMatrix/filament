@@ -220,15 +220,23 @@ export function valueFields(asks, kept = {}) {
  * already, and installing it again is refused as installed (409). → the plugin's id.
  * @param {{ from: string, name: string, id?: string }} v  the preview
  * @param {(path: string, o?: any) => Promise<any>} [call]  the admin API (a test's stand-in)
+ * @param {() => void} [kept]  told of each step kept — installed, its values — so a later step refused still leaves the
+ *   lists owed a read
  * @returns {(at: string, read: () => { values: Record<string, any>, hooks: boolean }) => Promise<string>}  `read`: the
  *   values and the hooks' box as the sheet holds them, read once it is installed
  */
-export function installSteps(v, call = api) {
+export function installSteps(v, call = api, kept = () => {}) {
   let pid = "";
   return async (at, read) => {
-    if (!pid) pid = String((await call("/plugins/install", { method: "POST", body: { from: v.from, name: v.name } }))?.plugin?.id || v.id);
+    if (!pid) {
+      pid = String((await call("/plugins/install", { method: "POST", body: { from: v.from, name: v.name } }))?.plugin?.id || v.id);
+      kept();
+    }
     const { values, hooks } = read();
-    if (Object.keys(values).length) await call(`/plugins/installed/${enc(pid)}/values`, { method: "POST", body: { place: at, values } });
+    if (Object.keys(values).length) {
+      await call(`/plugins/installed/${enc(pid)}/values`, { method: "POST", body: { place: at, values } });
+      kept();
+    }
     await call(`/plugins/installed/${enc(pid)}/on`, { method: "POST", body: { place: at, on: true, hooks } });
     return pid;
   };
@@ -263,7 +271,16 @@ export function pluginSheet({ from = "", name = "", id = "", place = "", onDone,
   const body = h("div", { class: "plg-body" }, h("p", { class: "plg-quiet" }, from ? "Reading what it holds…" : "Loading…"));
   const head = h("div", { class: "plg-head" }, h("span", { class: "plg-tile is-lg", "aria-hidden": "true" }, tileLetters(name || id || "Plugin")), h("div", { class: "plg-title" }, h("h3", {}, name || id || "Plugin")));
   const foot = h("div", { class: "plg-foot" });
-  const s = sheet({ label: "Plugin", class: "plg-sheet", head, body, foot });
+  /** A change kept here that the page has not heard yet (`done`): heard as the sheet closes, however it closes (the review
+   *  of 12-10: installed, then a value refused, and closed — the lists behind it said it was not there). */
+  let owed = false;
+  const wrote = () => { owed = true; };
+  /** The page told: its lists read again. */
+  const done = () => {
+    owed = false;
+    onDone?.();
+  };
+  const s = sheet({ label: "Plugin", class: "plg-sheet", head, body, foot, onClose: () => { if (owed) done(); } });
   /** One of the sheet's parts: its heading, what stands beside it, what it holds. @param {string} key @param {string | HTMLElement} title @param {any[]} kids @param {any[]} [aside] */
   const part = (key, title, kids, aside = []) =>
     h("section", { class: "plg-part", "data-part": key }, h("div", { class: "plg-part-h" }, typeof title === "string" ? h("b", {}, title) : title, ...(aside.length ? [h("span", { class: "plg-grow" }), ...aside] : [])), ...kids);
@@ -375,7 +392,7 @@ export function pluginSheet({ from = "", name = "", id = "", place = "", onDone,
       button({ label: "Cancel", variant: "outline", size: "sm", onClick: () => s.close() }),
       go);
     paintGo();
-    const install = installSteps(v);
+    const install = installSteps(v, api, wrote);
     go.addEventListener("click", async () => {
       if (go.hasAttribute("disabled") || !at) return;
       const to = at;
@@ -384,7 +401,7 @@ export function pluginSheet({ from = "", name = "", id = "", place = "", onDone,
       try {
         const pid = await install(to, () => ({ values: values.read(), hooks: !!tickBox.checked }));
         onToast(`${title} is installed and on for ${nameIn(known, to)}.`);
-        onDone?.();
+        done();
         if (!setUp(v, to, pid)) s.close();
       } catch (e) {
         say(errText(e));
@@ -478,6 +495,8 @@ export function pluginSheet({ from = "", name = "", id = "", place = "", onDone,
       try {
         await api(`/plugins/installed/${enc(v.id)}/values`, { method: "POST", body: { place: valuesAt, values: values.read() } });
         onToast(`Saved for ${nameOf(valuesAt)}. Its chats use them from their next message.`);
+        // A connector that waited for them works now: the page's lists say so (the review of 12-10).
+        done();
       } catch (e) { say(errText(e)); }
     } });
     async function readValues() {
@@ -543,11 +562,13 @@ export function pluginSheet({ from = "", name = "", id = "", place = "", onDone,
       const was = stateAt(k).on;
       try {
         await api(`/plugins/installed/${enc(v.id)}/on`, { method: "POST", body: { place: k, on, ...(withHooks === undefined ? {} : { hooks: withHooks }) } });
+        wrote();
         onToast(on && was && withHooks !== undefined
           ? `${title}'s ${one ? "hook" : "hooks"} ${withHooks ? (one ? "runs" : "run") : one ? "is off" : "are off"} in ${nameOf(k)}, from each chat's next message.`
           : `${title} is ${on ? "on" : "off"} for ${nameOf(k)}, from each chat's next message.`);
         if (on && !was) turnOpen = false;
-        if (on && !was && setUp(v, k, v.id)) return void onDone?.();
+        // Gone on to its setup, the sheet closed: closing told the page.
+        if (on && !was && setUp(v, k, v.id)) return;
         await reload();
       } catch (e) { say(errText(e)); }
     }
@@ -621,8 +642,8 @@ export function pluginSheet({ from = "", name = "", id = "", place = "", onDone,
             try {
               await api(`/plugins/installed/${enc(v.id)}${v.data && tickBox.checked ? "?data=1" : ""}`, { method: "DELETE" });
               onToast(`${title} is uninstalled.`);
+              wrote();
               s.close();
-              onDone?.();
             } catch (e) { say(errText(e)); }
           })();
         } },
@@ -651,11 +672,12 @@ export function pluginSheet({ from = "", name = "", id = "", place = "", onDone,
     const [where, loads] = await Promise.all([api(`/plugins/installed/${enc(shownId)}/where`), loadsOf(v)]);
     paintInstalled(v, where, loads);
   }
-  /** Drawn again after a change made here, which the page hears. */
+  /** Drawn again after a change made here, which the page hears — read again or not. */
   async function reload() {
+    wrote();
     try {
       await draw();
-      onDone?.();
+      done();
     } catch (e) { say(errText(e)); }
   }
   /** A read that failed before anything was drawn: its words, and Close. @param {any} e */

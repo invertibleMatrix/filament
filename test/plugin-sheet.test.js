@@ -273,6 +273,33 @@ describe("before it is installed (mock 21)", () => {
     } finally { v.close(); }
   });
 
+  // (fails before: yes — the review of 12-10: installed, its value refused, then closed — the page was never told, and its
+  // lists said the plugin was not there)
+  test("installed but a later step refused, then closed: the page is told once, as it closes; closed with nothing kept, it is not", async () => {
+    const v = await opened({ from: "m", name: "datadog", place: "all" }, {
+      ...PLACES,
+      "POST /plugins/preview": DATADOG,
+      "POST /plugins/install": { ok: true, plugin: { id: "datadog@m" } },
+      "POST /plugins/installed/datadog%40m/values": new Error("Site is one of us1, eu1."),
+    });
+    try {
+      const site = allOf(v.sheet(), "plg-value")[0].querySelector("select");
+      site.value = "us1";
+      site.dispatch("change");
+      allOf(v.sheet(), "plg-go")[0].dispatch("click");
+      await flush();
+      assert.equal(said(allOf(v.sheet(), "plg-err")[0]), "Site is one of us1, eu1.");
+      assert.equal(v.done(), 0, "not yet: it is still open");
+      await v.press("Cancel");
+      assert.equal(v.done(), 1);
+    } finally { v.close(); }
+    const w = await opened({ from: "m", name: "datadog", place: "all" }, { ...PLACES, "POST /plugins/preview": DATADOG });
+    try {
+      await w.press("Cancel");
+      assert.equal(w.done(), 0);
+    } finally { w.close(); }
+  });
+
   test("past eight projects the rest fold, unless the one it was opened for is among them", async () => {
     const many = { projects: Array.from({ length: PROJECTS_SHOWN + 2 }, (_, i) => ({ id: `p${i}`, name: `Project ${i}` })) };
     const answers = { "/memory/projects": many, "/spaces/own": { spaces: [] }, "POST /plugins/preview": { ...DATADOG, parts: { ...DATADOG.parts, asks: [] } } };
@@ -425,6 +452,18 @@ describe("installed (mock 22)", () => {
       await flush();
       assert.deepEqual(w.writes().filter((c) => c.path.endsWith("/on")).map((c) => c.body), [{ place: "project:h", on: true }]);
     } finally { w.close(); }
+  });
+
+  // (fails before: yes — the review of 12-10: values saved left the page's lists as they were, its connector still saying
+  // it waited for them)
+  test("Save values tells the page, whose lists are read again", async () => {
+    const v = await sentry({ "POST /plugins/installed/sentry%40m/values": { ok: true } });
+    try {
+      const before = v.done();
+      await v.press("Save values");
+      assert.deepEqual(v.writes().map((c) => c.path), ["/plugins/installed/sentry%40m/values"]);
+      assert.equal(v.done(), before + 1);
+    } finally { v.close(); }
   });
 
   // (fails before: yes — Uninstall… asked twice, and Cancel on the second, about its data folder, uninstalled it anyway)

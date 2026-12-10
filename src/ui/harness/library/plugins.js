@@ -89,10 +89,17 @@ export function renderPlugins(body, cb = {}) {
     counts[tab].replaceChildren(...(n == null ? [] : [String(n)]));
   };
   /**
+   * The Plugins tab's list is behind the Connectors tab's: that list was drawn again since this one was read — a
+   * plugin's connector switched off there is the plugin off at that place (the review of 12-10: each tab kept what it had
+   * read). It is read again as it shows; a tab shown with nothing new reads nothing.
+   */
+  let pluginsBehind = false;
+  /**
    * A tab shown, its buttons by the title, a plugin's sheet opened over it.
    * @param {PluginTab} tab @param {{ open?: string | null }} [o]
    */
   function show(tab, o = {}) {
+    if (tab === "plugins" && pluginsBehind) void readInstalled();
     shown = tab;
     PLUGIN_TABS.forEach((t, i) => {
       tabBtns[i].classList.toggle("on", t.id === tab);
@@ -134,29 +141,37 @@ export function renderPlugins(body, cb = {}) {
 
   /**
    * The plugins' rows the connectors' list drew last, null before its first draw: where they move — a plugin removed
-   * from a place there, another place picked — the plugins installed here are read again, where each is on with them.
+   * from a place there, another place picked — the plugins installed here are read again, where each is on with them;
+   * any other draw while Plugins is not shown leaves it behind (`pluginsBehind`).
    * @type {string | null}
    */
   let pluginRows = null;
   /** @type {ReturnType<typeof renderMcpServers> | null} */
   let servers = null;
+  /** Which connectors part is the page's now, by the count of those made: one made before it, still reading, draws nothing here. */
+  let made = 0;
   /**
    * The connectors part, on a place (`start`: "project:<id>", else All chats), with a plugin's setup open there.
    * @param {string | null} start @param {{ plugin: string, title: string } | null} finish
    */
   const paintServers = (start, finish) => {
     pluginRows = null;
+    const mine = ++made;
     servers = renderMcpServers(serversEl, {
       onToast: toast, start, finish,
       // Add and Import are by the title, for the place the list shows.
-      onList: () => paintActs(),
+      onList: () => { if (mine === made) paintActs(); },
       // A plugin installed from Add connector's Add… goes on to its setup here, as one installed from its own sheet.
       setUp: (place, plugin, title) => (cb.onSetUp || setUp)(place, plugin, title),
       // A plugin's connector opens its sheet here, over this page.
       openPlugin: (id) => open({ id }),
       onRows: (rows) => {
+        // A part made over it — a plugin's setup on another place — answers for the tab now (the review of 12-10: a late
+        // answer of the one before set the tab's count for the place it had left).
+        if (mine !== made) return;
         const now = rows.filter((r) => r.plugin).map((r) => `${r.plugin} ${r.name}`).join("\n");
         if (pluginRows !== null && now !== pluginRows) void readInstalled();
+        else if (pluginRows !== null && shown !== "plugins") pluginsBehind = true;
         pluginRows = now;
         // A switch left for a server that is gone is no connector.
         count("connectors", rows.filter((r) => !r.orphan).length);
@@ -202,6 +217,7 @@ export function renderPlugins(body, cb = {}) {
    * connectors is named under the rows, not listed: its connectors stand for it under Connectors, on or off.
    */
   async function readInstalled() {
+    pluginsBehind = false;
     const want = shownAt;
     /** @type {any[]} */
     let list;
@@ -253,7 +269,8 @@ export function renderPlugins(body, cb = {}) {
         ...(p.description ? [h("div", { class: "plg-item-desc", title: p.description }, p.description)] : []),
         ...(chips.length ? [h("div", { class: "plg-brings" }, ...chips.map((c) => h("span", { class: "plg-brings-chip" }, c)))] : [])),
       h("div", { class: "plg-ctl", "data-key": "ctl" },
-        whereButton(pluginItem(p.id, title), look, { shown: shownAt, onChange: () => void readInstalled(), onToast: toast }),
+        // Its connectors go on or off with it: the Connectors tab, its count and its mark too (the review of 12-10).
+        whereButton(pluginItem(p.id, title), look, { shown: shownAt, onChange: () => { void readInstalled(); servers?.refresh(); }, onToast: toast }),
         button({ icon: "chevronRight", size: "icon-sm", variant: "ghost", title: `Open ${title}`, key: "open", onClick: openIt })));
   }
 

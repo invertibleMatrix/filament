@@ -75,7 +75,8 @@ skills: the skill **filament-tools**. A project's connectors in its Space: **fil
   waits and its **Where** button (`plugins.on`). One that brings only connectors stands under Connectors at every place,
   off where it is off: its Where button turns it on or off, and ⋯ › **Remove…** uninstalls it. **On this
   computer** counts the plugins your other apps (Claude Code, Claude Desktop, Codex) have that you could add, **See
-  them** leading there; **Get plugins** stands by the title.
+  them** leading there; **Get plugins** stands by the title. The two tabs keep up with each other: a plugin installed,
+  switched or given its values shows under Connectors at once, and a connector switched there shows under Plugins.
 - **Get plugins**: where plugins come from in a column (**On this computer**, each marketplace Claude Code uses,
   Anthropic's directory, Codex's, yours), each with how many it lists or why it cannot be read. On the right, a card a
   plugin with what it brings: *Installed* and **Open** for one you have, else **Add…**, which opens the install sheet

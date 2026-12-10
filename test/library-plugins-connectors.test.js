@@ -24,10 +24,13 @@ let installed = {};
  * @type {{ found?: any, page?: (q: URLSearchParams) => any, writes?: Record<string, any> }}
  */
 let shop = {};
+/** Reads a test answers itself, by path: an answer, or a function that makes it (a promise the test lands). @type {Record<string, any>} */
+let reads = {};
 
 /** What Filament answers the page's reads with: no connectors, the plugins of `installed` (none), one project. @param {string} url @param {string} [method] */
 const answer = (url, method = "GET") => {
   const path = url.replace(/^\/api/, "");
+  if (method === "GET" && Object.hasOwn(reads, path)) return typeof reads[path] === "function" ? reads[path]() : reads[path];
   if (method !== "GET") return shop.writes?.[`${method} ${path}`] ?? { ok: true };
   if (path === "/plugins/sources" && shop.found) return typeof shop.found === "function" ? shop.found() : shop.found;
   if (path.startsWith("/plugins/entries?") && shop.page) return shop.page(new URLSearchParams(path.slice("/plugins/entries?".length)));
@@ -304,6 +307,45 @@ describe("the Plugins tab (Product's redesign of 12-10, mock 19)", () => {
       assert.equal(said(allOf(pane, "lib-strip")[0]).includes("1 change: Code review kit is on here."), true, said(allOf(pane, "lib-strip")[0]));
     } finally { v.close(); installed = {}; }
   });
+
+  // (fails before: yes — the review of 12-10: a plugin switched under Plugins left the Connectors tab — its rows, its count,
+  // its mark — as it was read, and Connectors drawn again left Plugins as it was)
+  test("the tabs keep up with each other: a plugin switched here reads Connectors again; Connectors drawn again since Plugins was read reads it as it shows, else nothing", async () => {
+    installed = { all: ALL };
+    reads = { "/plugins/installed/sentry%40m/where": { places: [{ place: "all", label: "all chats", kind: "all" }], at: { all: { on: true, set: true, from: null } }, chats: { on: 0, off: 0 } } };
+    const v = await libraryAt("#/library/installed-plugins");
+    try {
+      const lists = () => v.read.filter((u) => u.startsWith("/api/mcp-servers?scope=")).length;
+      const plugins = () => v.read.filter((u) => u.startsWith("/api/plugins/installed?place=")).length;
+      const was = lists();
+      allOf(allOf(v.lib(), "plg-item")[0], "lib-where")[0].dispatch("click");
+      await flush();
+      const sw = allWhere(document.body, (e) => e.getAttribute?.("role") === "switch")[0];
+      assert.ok(sw, said(document.body));
+      sw.dispatch("click");
+      await flush();
+      assert.deepEqual(v.sent.find((s) => s[1] === "/plugins/installed/sentry%40m/on"), ["POST", "/plugins/installed/sentry%40m/on", { place: "all", on: false }]);
+      assert.equal(lists(), was + 1, "Connectors read again");
+      // Shown with nothing new there: nothing read.
+      const p0 = plugins();
+      await v.press("Connectors");
+      await v.press("Plugins");
+      assert.equal(plugins(), p0);
+      // Connectors drawn again — another place shown there —: Plugins is read as it shows, once.
+      await v.press("Connectors");
+      allOf(allOf(v.lib(), "plg-connectors")[0], "lib-lens-btn")[0].dispatch("click");
+      await flush();
+      const item = allOf(document.body, "zc-menu-item").find((b) => said(b).startsWith("northwind"));
+      assert.ok(item, said(document.body));
+      item.dispatch("click");
+      await flush();
+      await v.press("Plugins");
+      assert.equal(plugins(), p0 + 1);
+      await v.press("Connectors");
+      await v.press("Plugins");
+      assert.equal(plugins(), p0 + 1, "once");
+    } finally { v.close(); installed = {}; reads = {}; }
+  });
 });
 
 describe("Get plugins (Product's redesign of 12-10, mock 20)", () => {
@@ -407,6 +449,41 @@ describe("Get plugins (Product's redesign of 12-10, mock 20)", () => {
       assert.ok(!v.read.some((u) => u.includes("id=claude%2Fgone")), v.read.join("\n"));
       assert.equal(v.read.filter((u) => u === "/api/plugins/sources").length, 2, "a source picked reads nothing found again");
     } finally { v.close(); shop = {}; }
+  });
+
+  // (fails before: yes — the review of 12-10: installed with a connector over the web, it went on to its setup on the
+  // place picked, and the list that setup replaced, read again as the sheet closed, answered late and set the Connectors
+  // tab's count for All chats)
+  test("installed for a project with a connector over the web: its setup there; the list it replaced, answering late, says nothing on the tab", async () => {
+    const preview = { id: "", name: "datadog", title: "Datadog", version: "1.2.0", parts: { servers: [{ name: "datadog", as: "datadog", runs: "https://mcp.datadoghq.com/mcp", remote: true }], lsp: [], hooks: [], skills: [], commands: [], agents: [], asks: [], notHere: [] }, weight: 0 };
+    shop = { found: FOUND, page, writes: { "POST /plugins/preview": preview, "POST /plugins/install": { ok: true, plugin: { id: "datadog@claude-plugins-official" } } } };
+    const v = await libraryAt("#/library/get-plugins");
+    try {
+      const lib = v.lib();
+      /** @type {(a: any) => void} */
+      let land = () => {};
+      // All chats' list, read again as the sheet closes, answers once the project's is drawn.
+      reads = {
+        "/mcp-servers?scope=all": () => new Promise((r) => { land = r; }),
+        "/plugins/connectors/setup?id=datadog%40claude-plugins-official&place=project%3Aw1": {
+          plugin: "datadog@claude-plugins-official", title: "Datadog", place: "project:w1", label: "northwind", on: true,
+          servers: [{ name: "datadog", remote: true, host: "mcp.datadoghq.com", runs: "https://mcp.datadoghq.com/mcp", program: "", missing: false }], needs: [],
+        },
+      };
+      await pressIn(cards(lib)[2], "Add…");
+      const sheet = allOf(document.body, "plg-sheet")[0];
+      const at = allOf(sheet, "plg-place").find((r) => r.getAttribute("data-at") === "project:w1").querySelector("input");
+      at.checked = true;
+      at.dispatch("change");
+      await pressIn(sheet, "Install for northwind");
+      assert.deepEqual(v.shown(), ["connectors"]);
+      assert.ok(v.read.includes("/api/mcp-servers?scope=project%3Aw1"), v.read.join("\n"));
+      assert.equal(v.tabs()[0], "*Connectors0");
+      const row = (/** @type {string} */ name) => ({ name, kind: "http", spec: { name, url: `https://${name}.dev/mcp` }, from: "global", on: true, own: true, orphan: false, test: null, signIn: null });
+      land({ scope: "all", at: "global", label: "all chats", held: false, unread: [], servers: [row("a"), row("b"), row("c")] });
+      await flush();
+      assert.equal(v.tabs()[0], "*Connectors0", "northwind's count stands");
+    } finally { v.close(); shop = {}; reads = {}; }
   });
 
   // (fails before: yes — what the apps here have were chips that said nothing of what each brings, nor that one was
