@@ -476,6 +476,7 @@ export class SessionMap extends Map {
               c.availableModels = o.models;
               // Its words for its models: an update that names its ids alone does not take them back.
               c.modelLabels = { ...c.modelLabels, ...o.modelLabels };
+              c.modelWindows = { ...c.modelWindows, ...o.modelWindows };
             }
             if (o.currentModel) c.modelId = o.currentModel;
             if (o.currentMode) c.mode = o.currentMode;
@@ -522,6 +523,17 @@ export class SessionMap extends Map {
   }
 }
 
+/**
+ * The window the agent named for the model its session is on, in the list its session offered (Grok Build's
+ * `totalContextTokens`, negotiate.js `modelWindows`): what it sizes its own context to, which a turn that says no fill of
+ * it (no `usage_update`) hands on as the model's (acp-turn.js). Null where it named none.
+ * @param {any} conv @returns {number | null}
+ */
+export function windowNamed(conv) {
+  const id = conv?.modelId == null ? "" : String(conv.modelId);
+  return (id && conv.modelWindows?.[id]) || null;
+}
+
 // A conversation record for a session the agent already had (attached by id or title, or resumed on a turn).
 export function resumedConversation({ found, proc, upstream, acp, cwd, offer }) {
   return {
@@ -537,6 +549,7 @@ export function resumedConversation({ found, proc, upstream, acp, cwd, offer }) 
     availableModes: offer.modes,
     availableModels: offer.models,
     modelLabels: offer.modelLabels,
+    modelWindows: offer.modelWindows,
     modelConfig: offer.modelConfig,
     modelConfigId: offer.modelConfigId,
     effortOptions: offer.efforts,
@@ -565,6 +578,7 @@ export function newConversation({ res, proc, upstream, acp, cwd, offer, modelId,
     availableModes: offer.modes,
     availableModels: offer.models,
     modelLabels: offer.modelLabels,
+    modelWindows: offer.modelWindows,
     modelConfig: offer.modelConfig,
     modelConfigId: offer.modelConfigId,
     effortOptions: offer.efforts,

@@ -23,7 +23,8 @@ import { readProfile } from "../src/adapters/agents/acp/profile.js";
 import { checkAnswer, fromGrokPlan, grokPlanExitOf, grokPlanFile, toGrokPlan } from "../src/adapters/agents/asks.js";
 import { GROK_ASK_ANSWER, GROK_ASK_PATH, grokAskAddress, grokAskFiles, grokAskFolder, grokAskShared, grokAskToken, grokAsksRoot, grokDeny, grokHookCall, grokJudgedAtHook, grokPathless, pruneGrokAsk, withoutOwnAsk, writeGrokAsk } from "../src/adapters/agents/acp/grok-ask.js";
 import { MODE_ALIASES } from "../src/adapters/agents/acp/configure.js";
-import { resolveMode } from "../src/adapters/agents/acp/negotiate.js";
+import { readSessionOffer, resolveMode } from "../src/adapters/agents/acp/negotiate.js";
+import { windowNamed } from "../src/adapters/agents/acp/sessions.js";
 import { HOOK_ASK_S, askedWhat, describeToolCall, loopCalls } from "../src/adapters/agents/turn-bridge.js";
 import { grokShell } from "../src/adapters/agents/acp/grok-shell.js";
 import { grokOffNamed, grokRefusal, grokToolOf, heldCall } from "../src/adapters/agents/acp/held-calls.js";
@@ -428,6 +429,21 @@ test("Grok Build's modes are the catalogue's for an upstream made before them, t
 });
 
 // (fails before: yes — no form read Grok Build's plan exit)
+// (fails before: yes — the session's offer read no window: Grok's `totalContextTokens` went unread)
+test("the window Grok Build names for each model it lists is read from its session's offer, a model option's choices too, and the session's model's is the one a turn hands on", () => {
+  const listed = (/** @type {string} */ id, /** @type {unknown} */ n) => ({ modelId: id, name: id, _meta: { totalContextTokens: n, agentType: "grok-build-plan" } });
+  // As 1.0.96 opened a session on the probe of 12-10: its classic list beside a model option that says no window.
+  const offer = readSessionOffer({
+    models: { currentModelId: "grok-4.6", availableModels: [listed("grok-4.6", 500_000), listed("grok-code", 256_000), listed("tiny", 999), listed("odd", "lots"), { modelId: "plain" }] },
+    configOptions: [{ id: "model", category: "model", type: "select", currentValue: "grok-4.6", options: [{ value: "grok-4.6", name: "grok-4.6" }, { value: "other", name: "Other", _meta: { totalContextTokens: 128_000 } }] }],
+  });
+  assert.deepEqual(offer.modelWindows, { "grok-4.6": 500_000, "grok-code": 256_000, other: 128_000 }, "a whole count of 1,000 or more, from either list");
+  assert.equal(windowNamed({ modelId: "grok-4.6", modelWindows: offer.modelWindows }), 500_000);
+  assert.equal(windowNamed({ modelId: "plain", modelWindows: offer.modelWindows }), null, "a model it named none for");
+  assert.equal(windowNamed({ modelId: null, modelWindows: offer.modelWindows }), null);
+  assert.deepEqual(readSessionOffer({ models: { availableModels: [{ modelId: "fake-a" }] } }).modelWindows, {}, "an agent that names none");
+});
+
 test("Grok Build's plan exit reads its plan file and answers by the way chosen, its words only with a way whose answer carries them", () => {
   const file = "---\nname: 'Fix: the loader'\noverview: >\n  Two lines\n  folded.\ntodos:\n  - id: a\n    content: \"Read \\\"it\\\"\"\n    status: completed\n  - id: b\n    content: |\n      Write it\n      and test\n  - id: c\nisProject: false\n---\n\n# Plan\n\nBody.";
   assert.deepEqual(grokPlanFile(file), {
@@ -997,9 +1013,21 @@ describe("a chat on Grok Build", () => {
       .map(({ data }) => data.delta?.text ?? "")
       .join("");
     const rec = await shim.record(String(res.headers.get("x-filament-request-id")));
-    return { said, notes: /** @type {string[]} */ (rec.changes || []) };
+    return { said, notes: /** @type {string[]} */ (rec.changes || []), rec };
   };
   const slashed = projDir.replace(/\\/g, "/");
+
+  // (fails before: yes — Grok Build says no fill of its context, and names the window it sizes it to only in its
+  // session's model list, which Filament read no window from: its chats were weighed against Filament's own table, the
+  // 256,000 of grok-4.6, where Grok 1.0.96 runs it in 500,000)
+  test("the window Grok Build names for its model in its session's list is the turn's, and its model's from then on", async () => {
+    const t = await chat("grokcli/grok-4.6", "hello");
+    assert.deepEqual([t.rec.context?.window, t.rec.context?.source], [500_000, "agent"], JSON.stringify(t.rec.context));
+    const cache = join(shim.dataDir, "models-cache.json");
+    // Kept under the name as prices are looked up (`grok-4-6`).
+    await until(() => existsSync(cache) && JSON.parse(readFileSync(cache, "utf8")).agentWindows?.grokcli?.["grok-4-6"] === 500_000, "the window kept as grok-4.6's");
+  });
+
   const turnText = [`~grokcall list_dir {"target_directory": "${slashed}"}`, `~grokcall run_terminal_command {"command": "echo hi"}`].join("\n");
 
   // (fails before: yes — Grok Build's session opened with no plugin of Filament's, and its listing ran asking nobody;

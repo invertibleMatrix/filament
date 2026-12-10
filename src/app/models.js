@@ -145,7 +145,7 @@ export function createModelCache({ dataDir, config, log, destinationFor, onDisco
    */
   async function askLocal(u) {
     const cached = localModelCache.get(u.id);
-    /** @type {{ names?: string[], labels?: Record<string, import("../core/ports.js").ModelLabel>, caps?: Record<string, { efforts?: string[] }>, error?: string, keyed?: string[], keyNote?: string }} */
+    /** @type {{ names?: string[], labels?: Record<string, import("../core/ports.js").ModelLabel>, caps?: Record<string, { efforts?: string[] }>, windows?: Record<string, number>, error?: string, keyed?: string[], keyNote?: string }} */
     const r = await destinationFor(u)
       .listModels({ force: true })
       .catch((/** @type {any} */ e) => ({ error: e?.message || String(e) }));
@@ -164,6 +164,8 @@ export function createModelCache({ dataDir, config, log, destinationFor, onDisco
     const keyed = Array.isArray(r.keyed) && r.keyed.length ? { keyed: r.keyed } : {};
     localModelCache.set(u.id, { at: Date.now(), names, ...(labels ? { labels } : {}), ...(caps ? { caps } : {}), ...keyed, ...(r.keyNote ? { keyNote: String(r.keyNote) } : {}) });
     persistModelCache();
+    // The window it named for a model it lists (Grok Build's) is that model's, as one it names at a turn's end is.
+    for (const [name, tokens] of Object.entries(r.windows || {})) if (names.includes(name)) noteAgentWindow(u.id, name, tokens);
     return names;
   }
   /**

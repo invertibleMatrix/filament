@@ -45,6 +45,10 @@ its server tells you as it connects; `filament` stands for that line here.
   AskQuestion…), and its modes are `@agent`, `@plan` and `@ask`. The plan it proposes in plan mode (1.0's
   exit_plan_mode, 2.0's CreatePlan) is a card in the chat: **Yes, build it**, **No, keep planning** — your words go
   with it on 2.0's CreatePlan, else as your next message — or **No, drop the plan**.
+- What each agent says of its context: Claude Code and Codex report how full it is after every step; Grok Build (1.0
+  and 2.0) reports exact tokens per model (input, cache read, cache write, reasoning, output) at each turn's end and
+  names each model's window in its model list, which the chat's meter and line take as that model's; it says no fill
+  of its own, so the meter counts it. Cursor's CLI reports neither: its counts are Filament's estimate.
 - A subscription (Claude Pro/Max, ChatGPT Plus/Pro/Team) works only through its own agent: sign the agent in and use
   `claude-code/…` or `codex/…`. A pay-per-token API key goes on a provider instead (skill **filament-proxy**).
 - Effort: Claude Code's effort option, Codex's `-<effort>` suffix (`codex/<model>-high`), Cursor's words in the model

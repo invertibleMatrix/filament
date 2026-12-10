@@ -6946,9 +6946,12 @@ export function createAcpTurn(deps) {
     const measured = !!rec.view?.composed && !localReply && fresh && firstCount > 0;
     if (measured) observeAgentStart(upstream.id, cwdHint, firstCount, Number(rec.view.sentTokens) || 0);
     const ownShare = measured ? (agentOwn(upstream.id, cwdHint)?.own ?? firstCount - (Number(rec.view.sentTokens) || 0)) : 0;
+    // The window the agent works in: the size its fill came with, else the one it named for its model in the list its
+    // session offered (Grok Build's, which says no fill).
+    const agentWindow = Number(ctx?.size) > 0 ? Number(ctx.size) : Number(result.modelWindow) > 0 ? Number(result.modelWindow) : 0;
     rec.context = {
       ...(rec.context || {}),
-      ...(Number(ctx?.size) > 0 ? { window: Number(ctx.size), source: "agent" } : {}),
+      ...(agentWindow ? { window: agentWindow, source: "agent" } : {}),
       usable: null,
       verdict: null,
       ...(held > 0 ? { last: { held, ...(exact ? {} : { estimated: true }) } } : {}),
@@ -6957,7 +6960,7 @@ export function createAcpTurn(deps) {
     };
     // The window it named is Filament's for its model from now on (the account-switch fix, D1): a switch into this
     // agent, its line and the meters weigh against it, as do the agent's other accounts until they name their own.
-    if (Number(ctx?.size) > 0) deps.noteAgentWindow?.(upstream.id, windowName, Number(ctx.size));
+    if (agentWindow) deps.noteAgentWindow?.(upstream.id, windowName, agentWindow);
     // The models that counted the turn name what the agent's own model name stands for: the estimator weighs the
     // session's copy on the scale that model showed over the API (services/token-calib.js, HarnessV4_Tasks C19).
     observeCountedModel(upstream.id, windowName, result.modelUsage);

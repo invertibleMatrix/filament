@@ -32,7 +32,7 @@ import { AcpProcess, clientCapabilitiesFor } from "./process.js";
 import { agentEnv, resolveAgentCommand, PROBE_WAIT_MS } from "../agent-process.js";
 import { readSessionOffer, modelSelection, listedModels, matchOffered, modelLabels, typedName } from "./negotiate.js";
 import { KEY_MODELS_MS, keyAccess, keyListWords, keyModels } from "./key-models.js";
-import { SessionMap, forkGiven, givenAgain, ownAddress, ownedWhole, resumedConversation, newConversation } from "./sessions.js";
+import { SessionMap, forkGiven, givenAgain, ownAddress, ownedWhole, resumedConversation, newConversation, windowNamed } from "./sessions.js";
 import { authenticateMethod, promptIn, readProfile, ProfileStore, usageCommandOf, withPrompt } from "./profile.js";
 import { CLAUDE_HOOK_MOST, claudeCompactWindow, claudeHookCall, claudeHooksRefused, claudeLaunchEnv, claudeLiftsSet, claudeSessionHeaders, claudeSettingsVar, configuredMcpServers, filamentsDoor, httpMcpOf, openedNative, planToolset, noteToolset, splitGiven, toolsetMode, withSettingsHeaders, withSettingsHooks, withSettingsIdle } from "./toolset.js";
 import { heldAtStart, heldOpened, heldUnknownSaid, heldWanted } from "./own-agents.js";
@@ -255,7 +255,7 @@ const readOnlyMode = (c) => READ_ONLY_MODES.find((m) => c.availableModes?.includ
  *   notes: string[], structured: import("../../../core/notes.js").Positioned[], bridge: string | null, steering: boolean,
  *   opensEnvelopes?: boolean, ownTools?: boolean, given?: import("../context.js").GivenRecord, point?: { at: number, line: number, step?: boolean },
  *   agentModel?: string | null, account?: any, planBack?: boolean, keptEnd?: "declined" | "refused" | "stopped", usage?: any,
- *   modelUsage?: any[] | null, context?: any, title?: string | null }} TurnOut
+ *   modelUsage?: any[] | null, context?: any, modelWindow?: number | null, title?: string | null }} TurnOut
  */
 /**
  * How long a card Claude Code's hook before a call handed over waits for Claude's own ask to claim it, in ms: the hook
@@ -2249,8 +2249,8 @@ export class AcpBridge extends TurnBridge {
   }
   /**
    * A kept listing as `listModels` answers it: the agent's own names, then those its account's key offers beyond
-   * them (`keyed`), each with its words, the thinking levels its session offered (`caps`), and what the card says of
-   * the key's (`keyNote`) — none of them where there is none.
+   * them (`keyed`), each with its words, the thinking levels its session offered (`caps`), the window it named for
+   * each (`windows`), and what the card says of the key's (`keyNote`) — none of them where there is none.
    * @param {any} kept @param {string} source
    */
   #listed(kept, source) {
@@ -2260,6 +2260,7 @@ export class AcpBridge extends TurnBridge {
       labels: keyed.length ? { ...kept.labels, ...kept.keyLabels } : kept.labels,
       source,
       ...(kept.caps ? { caps: kept.caps } : {}),
+      ...(kept.windows ? { windows: kept.windows } : {}),
       ...(keyed.length ? { keyed } : {}),
       ...(kept.keyNote ? { keyNote: kept.keyNote } : {}),
     };
@@ -4229,6 +4230,7 @@ export class AcpBridge extends TurnBridge {
       Object.assign(conv, {
         availableModels: o.models,
         modelLabels: o.modelLabels,
+        modelWindows: o.modelWindows,
         modelConfig: o.modelConfig,
         modelConfigId: o.modelConfigId,
         modelId: o.currentModel ?? conv.modelId,
@@ -5918,6 +5920,7 @@ export class AcpBridge extends TurnBridge {
           Object.assign(conv, {
             availableModels: o.models,
             modelLabels: o.modelLabels,
+            modelWindows: o.modelWindows,
             modelConfig: o.modelConfig,
             modelConfigId: o.modelConfigId,
             modelId: o.currentModel ?? conv.modelId,
@@ -7388,6 +7391,7 @@ export class AcpBridge extends TurnBridge {
       out.agentModel = answeringModel(reader, out, conv);
       this.#ownCost(proc, conv.sessionId, out);
       const unshownKept = this.#bookUnshown(chain, out, notes, upstream);
+      out.modelWindow = windowNamed(conv);
       if (out.context) conv.context = out.context; // last known context fill, shown by the /compact chat command
       if (out.title) conv.title = out.title;
       // What the prompt said is the session's — unless the agent compacted after it, and its summary may have dropped
@@ -7712,6 +7716,7 @@ export class AcpBridge extends TurnBridge {
       out.agentModel = answeringModel(reader, out, conv);
       this.#ownCost(proc, conv.sessionId, out);
       const unshownKept = this.#bookUnshown(conv.chain, out, notes, upstream);
+      out.modelWindow = windowNamed(conv);
       if (out.context) conv.context = out.context;
       if (out.title) conv.title = out.title;
       conv.turns++;
@@ -7832,13 +7837,15 @@ export class AcpBridge extends TurnBridge {
         // models may take others, or none (Claude's Haiku), so nothing is said of those.
         const on = String(offer.currentModel ?? "");
         const caps = offer.efforts.length && names.includes(on) ? { [on]: { efforts: offer.efforts.map(String) } } : null;
+        // The window it names for each model it lists, where it names one (Grok Build): Filament's for that model.
+        const windows = Object.fromEntries(Object.entries(offer.modelWindows).filter(([id]) => names.includes(id)));
         // A Claude Code account on an API key: what the key can use beyond this list, asked of Anthropic (`#keyOffers`).
         // Whatever fails there, the agent's own list stands; the failure is named by its kind alone.
         const more = await this.#keyOffers(upstream, p, init, names, labels, this.#keyedOf(upstream.id)).catch((e) => {
           this.log("debug", `[acp] ${upstream.id}: what its API key can use was not read (${e?.name || "an error"})`);
           return {};
         });
-        const kept = { at: Date.now(), names, labels, ...(caps ? { caps } : {}), ...more };
+        const kept = { at: Date.now(), names, labels, ...(caps ? { caps } : {}), ...(Object.keys(windows).length ? { windows } : {}), ...more };
         this.modelCache.set(upstream.id, kept);
         return this.#listed(kept, "discovered");
       }

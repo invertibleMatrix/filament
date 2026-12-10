@@ -67,7 +67,25 @@ export function readSessionOffer(res) {
     })),
     currentMode: res?.modes?.currentModeId || null,
     configOptions,
+    modelWindows: modelWindows([...(res?.models?.availableModels || []), ...(modelOpt ? modelOpt.options : [])]),
   };
+}
+/**
+ * The context window an agent names for each model it lists, by its id: Grok Build puts it in each classic
+ * `availableModels` entry's `_meta.totalContextTokens` (1.0.96 and 2.0.15 alike, the probe of 12-10), the window it sizes
+ * its own context to; a model option's choices may carry it the same way. Only a whole count of 1,000 tokens or more.
+ * @param {readonly any[]} items
+ * @returns {Record<string, number>}
+ */
+export function modelWindows(items) {
+  /** @type {Record<string, number>} */
+  const out = {};
+  for (const it of items || []) {
+    const id = String(it?.modelId ?? it?.value ?? it?.id ?? "").trim();
+    const n = Number(it?._meta?.totalContextTokens);
+    if (id && Number.isInteger(n) && n >= 1000) out[id] = n;
+  }
+  return out;
 }
 /**
  * An agent's own words for the models it lists (HarnessV3-ACP AF2): each id's name and description, from entries

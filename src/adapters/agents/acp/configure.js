@@ -371,6 +371,7 @@ function absorbOffer(conv, r) {
       conv.availableModels = o.models;
       // Its words for its models: an answer that names its ids alone does not take them back.
       conv.modelLabels = { ...conv.modelLabels, ...o.modelLabels };
+      conv.modelWindows = { ...conv.modelWindows, ...o.modelWindows };
     }
     if (o.currentModel) conv.modelId = o.currentModel;
     return o.currentModel || null;
