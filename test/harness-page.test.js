@@ -12,7 +12,7 @@ import { splitBlocks, renderBlock, mdChat, inline, paintCode, showImage } from "
 import { langOf } from "../src/ui/harness/lib/highlighter.js";
 import { toolLabel, shouldFollow, alignEvents, stopReasonText, sessionAge, rowMoment, firstThinkingLine, noteLine, lastThinkingLine, formatWorkedFor, websiteCardsFrom, fileChangePaths, timelineBucket, greetingAt, workedToday, roundCardAnchor, foldSplit } from "../src/ui/harness/lib/labels.js";
 import { h, placeChildren } from "../src/ui/lib/dom.js";
-import { parseRoute, routeFor, onScreen, newChatFolder } from "../src/ui/harness/lib/router.js";
+import { parseRoute, routeFor, onScreen, newChatFolder, onShare } from "../src/ui/harness/lib/router.js";
 import { matchShortcut, comboFromEvent } from "../src/ui/harness/shortcuts.js";
 import { groupRuns, familyOf } from "../src/ui/harness/conversation/tools/render.js";
 import { stationsFrom } from "../src/ui/harness/panes/run.js";
@@ -911,6 +911,20 @@ test("a new chat at an address opens only in a project the page knows, as its li
   assert.equal(newChatFolder("//attacker/x", [...projects, { cwd: "//attacker/x" }]), null);
   assert.equal(newChatFolder("", projects), null);
   assert.equal(newChatFolder("C:\\w\\app", null), null, "no list read: none");
+});
+
+// (fails before: yes — an IDE opened on a worktree got "No project at H:\w\app-wt" and a chat in the main folder, while
+// its files, diffs and terminal were the worktree's)
+test("a new chat at an address opens in the folder the page's host holds as the host names it — a worktree's too —, never a share; WSL's is said as that", () => {
+  const projects = [{ id: "p1", cwd: "C:\\w\\app" }];
+  assert.equal(newChatFolder("c:/w/app-wt/", projects, "C:\\w\\app-wt"), "C:\\w\\app-wt", "the host's own, as it names it");
+  assert.equal(newChatFolder("C:\\w\\app", projects, "C:\\w\\app-wt"), "C:\\w\\app", "a project of the list as before");
+  assert.equal(newChatFolder("C:\\w\\other", projects, "C:\\w\\app-wt"), null, "no other folder");
+  assert.equal(newChatFolder("\\\\wsl$\\Ubuntu\\home\\kai\\app", projects, "\\\\wsl$\\Ubuntu\\home\\kai\\app"), null, "a share, the host's own too");
+  assert.deepEqual(["\\\\wsl$\\Ubuntu\\x", "\\\\wsl.localhost\\Ubuntu\\x", "//server/x", "C:\\w\\app", "/Users/kai/app", ""].map(onShare), [true, true, true, false, false, false]);
+  const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  assert.match(app, /newChatFolder\(route\.folder, state\.projects, HOST\.project\)/, "the address's folder weighed with the host's");
+  assert.match(app, /if \(cwd == null && HOST\.project && !onShare\(HOST\.project\)\) cwd = HOST\.project;/, "a new chat in an IDE starts in its window's folder as it is");
 });
 
 // (fails before: yes — the bug hunt of 10-30, UIS-9: `#/task/%` threw URIError out of parseRoute, so the route was never

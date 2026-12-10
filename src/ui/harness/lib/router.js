@@ -93,17 +93,27 @@ const decoded = (part) => {
 /**
  * The folder a new chat at `#/new/<folder>` opens in: the project of the page's list it names, as the list names it —
  * never a folder on a share, nor one no project names, which a link in a chat's words could name (the review of
- * pk-list); null for those. Compared as the page compares folders: its separators and its case aside.
+ * pk-list); null for those. Or the folder the page's host holds (`own`, lib/host-profile.js), as the host names it: an
+ * IDE's window, which the host made a project — a worktree's folder or a project's subfolder among them, whose chats
+ * join their project's Space and memory. Compared as the page compares folders: its separators and its case aside.
  * @param {string} folder @param {readonly any[] | null | undefined} projects  the page's `state.projects`
+ * @param {string} [own]  the host's folder, "" for none
  * @returns {string | null}
  */
-export function newChatFolder(folder, projects) {
+export function newChatFolder(folder, projects, own = "") {
   const asked = String(folder || "").trim();
-  if (!asked || /^[\\/]{2}/.test(asked)) return null;
+  if (!asked || onShare(asked)) return null;
   const key = (/** @type {unknown} */ p) => String(p ?? "").trim().replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  if (own && key(own) === key(asked)) return own.trim();
   const known = (projects || []).find((p) => typeof p?.cwd === "string" && p.cwd && key(p.cwd) === key(asked));
   return known ? String(known.cwd) : null;
 }
+
+/**
+ * Whether a folder is on another computer's share — WSL's (`\\wsl$\…`, `\\wsl.localhost\…`) among them —, which a chat
+ * never starts in yet. @param {string} folder
+ */
+export const onShare = (folder) => /^[\\/]{2}/.test(String(folder || "").trim());
 
 /** @param {string} [hash] @returns {Route} */
 export function parseRoute(hash) {

@@ -107,7 +107,7 @@ import { createReplayHold } from "./lib/replay-hold.js";
 import { createHeldSteers } from "./lib/held-steers.js";
 import { pictureUrl, SENT_TYPES } from "./lib/picture-view.js";
 import { createSpeedMeter, pausesWriting } from "./lib/speed.js";
-import { isScreen, libraryOf, newChatFolder, onScreen, parseRoute, routeFor } from "./lib/router.js";
+import { isScreen, libraryOf, newChatFolder, onScreen, onShare, parseRoute, routeFor } from "./lib/router.js";
 import { leaveHeld, leaving, routeMayApply } from "./lib/leave-guard.js";
 import { chatLinks, openChatThere, setThereWay } from "./lib/chat-open.js";
 import { createCatalogueKeeper, CONSOLE_WINDOW } from "./lib/catalogue.js";
@@ -7336,8 +7336,10 @@ function newChat({ cwd = null, model = null, worksIn = null, held = null, fresh 
   // on whatever branch that folder is on — never in the worktree the chat shown before worked in, which the chooser
   // still holds and names by its project (the owner's of 11-08: "by default when Works in This folder is selected it
   // should just open the main project folder ... and not some worktree branch"). Another worktree is the Start's to
-  // choose. Inside an IDE whose window holds one project (lib/host-profile.js), with no folder chosen yet, that project's.
-  const carried = cwd == null ? folderIn.value.trim() || HOST.project : "";
+  // choose. Inside an IDE whose window holds one project (lib/host-profile.js), that window's folder as it is — a
+  // worktree's too, whose chats join its project's Space and memory —: the IDE's files, diffs and terminal are its.
+  if (cwd == null && HOST.project && !onShare(HOST.project)) cwd = HOST.project;
+  const carried = cwd == null ? folderIn.value.trim() : "";
   const placed = carried ? projectFolderOf(carried) : null;
   if (cwd == null) cwd = placed ?? null;
   // A chat started in a folder (Open folder…, a project's New chat, its Space's) moves the Start's chooser there too, so
@@ -10110,13 +10112,19 @@ function applyRoute(route) {
   // A new chat in a folder named by its address — this page opened from another machine's new-chat menu (pk-list) —:
   // its Start in that folder, the address taken over by home's, so Back does not open it again. Only a project this
   // Filament knows, never a share: a link in a chat's words can name any folder, and the page asks none unbidden (the
-  // review of pk-list). Any other folder opens a plain new chat, and says why.
+  // review of pk-list). The folder an IDE's window holds too, which its plugin made a project (lib/host-profile.js). Any
+  // other folder opens a plain new chat, and says why.
   if (route.kind === "home" && route.folder) {
-    const known = newChatFolder(route.folder, state.projects);
+    const known = newChatFolder(route.folder, state.projects, HOST.project);
     if (known) newChat({ cwd: known });
     else {
       newChat();
-      toast(`No project at ${route.folder} on this machine: a new chat opens at an address only in one of its projects`, "err");
+      toast(
+        onShare(route.folder)
+          ? `${route.folder} is on another computer's share or in WSL, where Filament starts no chat yet: open the project from a folder on this computer`
+          : `No project at ${route.folder} on this machine: a new chat opens at an address only in one of its projects`,
+        "err",
+      );
     }
     leaveScreen();
     return;
