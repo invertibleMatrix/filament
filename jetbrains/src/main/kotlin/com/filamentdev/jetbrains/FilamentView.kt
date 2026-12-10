@@ -36,6 +36,9 @@ import org.cef.network.CefRequest
 import java.awt.BorderLayout
 import java.awt.FlowLayout
 import java.awt.GridBagLayout
+import java.awt.event.ComponentAdapter
+import java.awt.event.ComponentEvent
+import java.awt.event.HierarchyEvent
 import java.net.URI
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
@@ -50,6 +53,7 @@ import javax.swing.JComponent
 import javax.swing.JPanel
 import javax.swing.JProgressBar
 import javax.swing.SwingConstants
+import javax.swing.Timer
 
 /**
  * One Filament page in the IDE: the running server's GUI in JCEF where a server answers, else a panel that says why and
@@ -284,7 +288,33 @@ class FilamentView(private val project: Project, private var route: String, pare
         // Made before the browser is: JCEF takes a page's query only then.
         val query = FilamentHost.bridge(project, b) { server }
         handle(b, query)
+        paintWhole(b)
         show(b.component)
+    }
+
+    /**
+     * Off-screen, the IDE copies into its picture of the page only the parts of each frame that changed: a picture made
+     * anew — at a new size, shown again — holds black where nothing changed since, until the mouse moves over it (the
+     * owner's of 12-11 in Rider). So once the page's size settles, as it shows and as a page loads, the browser is asked
+     * for a whole frame (`invalidate`). Windowed, the browser paints its own window whole.
+     */
+    private fun paintWhole(b: JBCefBrowser) {
+        if (!b.isOffScreenRendering) return
+        val whole = Timer(SETTLE_MS) { if (!b.isDisposed) b.cefBrowser.invalidate() }.apply { isRepeats = false }
+        Disposer.register(b) { whole.stop() }
+        val again = { whole.restart() }
+        b.component.addComponentListener(object : ComponentAdapter() {
+            override fun componentResized(e: ComponentEvent) = again()
+            override fun componentShown(e: ComponentEvent) = again()
+        })
+        b.component.addHierarchyListener { e ->
+            if (e.changeFlags and HierarchyEvent.SHOWING_CHANGED.toLong() != 0L && b.component.isShowing) again()
+        }
+        b.jbCefClient.addLoadHandler(object : CefLoadHandlerAdapter() {
+            override fun onLoadEnd(browser: CefBrowser?, frame: CefFrame?, httpStatusCode: Int) {
+                if (frame?.isMain == true) ApplicationManager.getApplication().invokeLater({ again() }, ModalityState.any())
+            }
+        }, b.cefBrowser)
     }
 
     /**
@@ -574,6 +604,12 @@ class FilamentView(private val project: Project, private var route: String, pare
 
     companion object {
         private const val OFF_SCREEN_KEY = "filament.jcef.offScreen"
+        /**
+         * How long after the page's last change of size, or its show, the whole frame is asked for (`paintWhole`): past
+         * the IDE's own wait before it hands the browser the new size (JBCefOsrComponent, `ide.browser.jcef.resize_delay_ms`)
+         * and the browser's first frame at it.
+         */
+        private val SETTLE_MS = Integer.getInteger("ide.browser.jcef.resize_delay_ms", 100) + 250
         /** How often a page looks at where Filament listens (`follow`): a file read, nothing more. */
         private const val FOLLOW_SECONDS = 3L
         /** How long words for the message box wait for the page to load (`compose`). */
