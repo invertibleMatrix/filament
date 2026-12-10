@@ -50,6 +50,7 @@ GET /api/coach
 GET /api/coding-agents
 GET /api/coding-agents/icons/*
 GET /api/commands
+GET /api/community
 GET /api/config/changes
 GET /api/defaults/settings
 GET /api/events
@@ -294,6 +295,7 @@ POST /api/coding-agents/*/off
 POST /api/coding-agents/*/put-back
 POST /api/coding-agents/prepare
 POST /api/coding-agents/registry/refresh
+POST /api/community/seen
 POST /api/config/reload
 POST /api/dry-run
 POST /api/exec

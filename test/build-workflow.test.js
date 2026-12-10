@@ -2,13 +2,13 @@
 // jobs" of a tag's run must not die on the draft it made, nor a build by hand's on the artifact the first attempt kept
 // (Hunter's of 10-29). A wrong tag stops the run before npm ci spends minutes. It builds every system (the owner's of
 // 11-07), drafts the release where the installed apps look for their updates before any build (the code's own
-// repository, and the mirror the apps up to 0.9.83 look in, published with it by mirror-release.yml), each build puts its
-// files straight into that draft and keeps no artifact on a tag's run (one release's outgrew the account's 2 GB of
+// repository; the mirror the apps up to 0.9.83 looked in, invertibleMatrix/filament-releases, was archived with 0.9.91 as
+// its last release: the owner's of 12-11), each build puts its files straight into that draft and keeps no artifact on a tag's run (one release's outgrew the account's 2 GB of
 // artifact storage: the owner's of 11-16), and every file an installed app fetches from that release is one the run
 // builds and checks is there. Filament for servers is built beside them, and its release carries its tarballs,
 // latest-server.yml and install.sh (the remote-agents plan's sv-ci) — x64's, arm64's with latest-server-arm64.yml
 // where its job ran (sv-arm), Windows hosts' with install.ps1 (s3f) and Mac hosts' (s3e). The coding agents' programs
-// the release was tested with (tested-agents.json) are checked before any build and go into both drafts as their own
+// the release was tested with (tested-agents.json) are checked before any build and go into the draft as their own
 // asset, which the Filament before reads as it updates.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -42,14 +42,11 @@ const sends = (j) =>
     .filter(Boolean)
     .map((f) => f.replaceAll("$VERSION", "${{ needs.version.outputs.version }}"));
 
-/** The lines that put a files list into both drafts: here with the run's own token, the mirror's with RELEASES_TOKEN. */
-const UPLOADS = [
-  '\n          GH_TOKEN="$OWN_TOKEN" gh release upload "$GITHUB_REF_NAME" --repo "$RELEASES_REPO" --clobber "${files[@]}"\n',
-  '\n          if [ -n "$MIRROR_REPO" ]; then GH_TOKEN="$MIRROR_TOKEN" gh release upload "$GITHUB_REF_NAME" --repo "$MIRROR_REPO" --clobber "${files[@]}"; fi\n',
-];
+/** The line that puts a files list into the draft, with the run's own token. */
+const UPLOAD = '\n          GH_TOKEN="$OWN_TOKEN" gh release upload "$GITHUB_REF_NAME" --repo "$RELEASES_REPO" --clobber "${files[@]}"\n';
 
-/** A step's env: the run's own token, and the mirror's. */
-const TOKENS = /\n {10}OWN_TOKEN: \$\{\{ github\.token \}\}\n {10}MIRROR_TOKEN: \$\{\{ secrets\.RELEASES_TOKEN \}\}\n/;
+/** A step's env: the run's own token, and no other. */
+const TOKENS = /\n {10}OWN_TOKEN: \$\{\{ github\.token \}\}\n/;
 
 /** The release's check of the draft's files: the step's text. @param {string} text */
 const checkStep = (text) => text.slice(text.indexOf("- name: Every system's files are here"), text.indexOf("- name: The release's notes"));
@@ -58,35 +55,33 @@ const checkStep = (text) => text.slice(text.indexOf("- name: Every system's file
 const BUILDS = ["windows", "mac", "linux", "server", "server-arm64", "server-windows", "server-mac"];
 
 // (fails before: yes — the release job made the draft from the builds' artifacts, which one release's outgrew the 2 GB of)
-test("a tag's run drafts the release here and in the mirror before any build: one there is left as it is, a published one stops the run, and each build puts its files into both", async () => {
+test("a tag's run drafts the release before any build: one there is left as it is, a published one stops the run, and each build puts its files into it", async () => {
   const text = await yml();
   const version = job(text, "version");
   const step = version.slice(version.indexOf("- name: The draft release"));
-  assert.ok(step.length < version.length, "the version job makes the drafts");
+  assert.ok(step.length < version.length, "the version job makes the draft");
   assert.ok(version.indexOf("- name: The tag names this version") < version.indexOf("- name: The draft release"), "after the tag's check");
   assert.match(step, /\n {8}if: startsWith\(github\.ref, 'refs\/tags\/v'\)\n/);
   assert.match(step, TOKENS);
-  assert.match(step, /if \[ -n "\$MIRROR_REPO" \] && \[ -z "\$MIRROR_TOKEN" \]; then\n[^\n]*No RELEASES_TOKEN secret[^\n]*\n\s+exit 1\n/, "a missing mirror token stops the run before any build");
   assert.match(
     step,
-    /if draft=\$\(GH_TOKEN="\$2" gh release view "\$GITHUB_REF_NAME" --repo "\$1" --json isDraft --jq \.isDraft[^\n]*\); then\n\s+if \[ "\$draft" != true \]; then\n[^\n]*\n\s+exit 1\n\s+fi\n[\s\S]*?else\n\s+GH_TOKEN="\$2" gh release create "\$GITHUB_REF_NAME" --repo "\$1" --draft /,
+    /if draft=\$\(GH_TOKEN="\$OWN_TOKEN" gh release view "\$GITHUB_REF_NAME" --repo "\$RELEASES_REPO" --json isDraft --jq \.isDraft[^\n]*\); then\n\s+if \[ "\$draft" != true \]; then\n[^\n]*\n\s+exit 1\n\s+fi\n[\s\S]*?else\n\s+GH_TOKEN="\$OWN_TOKEN" gh release create "\$GITHUB_REF_NAME" --repo "\$RELEASES_REPO" --draft /,
+    "drafted here with the run's own token",
   );
-  assert.ok(step.includes('\n          draft "$RELEASES_REPO" "$OWN_TOKEN"\n'), "drafted here with the run's own token");
-  assert.ok(step.includes('\n          if [ -n "$MIRROR_REPO" ]; then draft "$MIRROR_REPO" "$MIRROR_TOKEN"; fi\n'), "and in the mirror with its token");
   for (const name of BUILDS) {
     const j = job(text, name);
     const send = j.slice(j.indexOf("- name: Into the draft release"));
-    assert.ok(send.length < j.length, `${name} puts its files into the drafts`);
+    assert.ok(send.length < j.length, `${name} puts its files into the draft`);
     assert.match(send, /^- name: Into the draft release\n {8}if: startsWith\(github\.ref, 'refs\/tags\/v'\)\n {8}shell: bash\n {8}env:\n/, name);
     assert.match(send, TOKENS, name);
-    for (const line of UPLOADS) assert.ok(send.includes(line), `${name}: ${line.trim()}`);
+    assert.ok(send.includes(UPLOAD), `${name}: ${UPLOAD.trim()}`);
     assert.ok(sends(j).length > 0, `${name}'s files replace one of their names an earlier attempt put there`);
   }
 });
 
 // (fails before: yes — no release carried the coding agents' tested programs, so the Filament before found none to
 // ready as it updated, and nothing stopped a release whose set a Filament can't read)
-test("a tag's run checks the coding agents' tested programs before any build, puts them into both drafts as their own asset, and the release finds them there", async () => {
+test("a tag's run checks the coding agents' tested programs before any build, puts them into the draft as their own asset, and the release finds them there", async () => {
   const text = await yml();
   const version = job(text, "version");
   const at = version.indexOf("- name: The coding agents' tested programs");
@@ -97,22 +92,20 @@ test("a tag's run checks the coding agents' tested programs before any build, pu
   assert.doesNotMatch(version, /run: npm ci/);
   const draft = version.slice(version.indexOf("- name: The draft release"));
   assert.ok(draft.includes(`\n          set=src/adapters/agents/${TESTED_ASSET}\n`), "the build's own set, under the name a Filament looks for");
-  assert.ok(draft.includes('\n          GH_TOKEN="$OWN_TOKEN" gh release upload "$GITHUB_REF_NAME" --repo "$RELEASES_REPO" --clobber "$set"\n'), "into the draft here");
-  assert.ok(draft.includes('\n          if [ -n "$MIRROR_REPO" ]; then GH_TOKEN="$MIRROR_TOKEN" gh release upload "$GITHUB_REF_NAME" --repo "$MIRROR_REPO" --clobber "$set"; fi\n'), "and the mirror's");
-  assert.ok(draft.indexOf('draft "$RELEASES_REPO"') < draft.indexOf("set="), "once the drafts are there");
-  assert.match(checkStep(text), new RegExp(`\\n\\s+${TESTED_ASSET.replace(".", "\\.")} \\$arm64; do\\n`), "the release finds it in both drafts");
+  assert.ok(draft.includes('\n          GH_TOKEN="$OWN_TOKEN" gh release upload "$GITHUB_REF_NAME" --repo "$RELEASES_REPO" --clobber "$set"\n'), "into the draft");
+  assert.ok(draft.indexOf("gh release create") < draft.indexOf("set="), "once the draft is there");
+  assert.match(checkStep(text), new RegExp(`\\n\\s+${TESTED_ASSET.replace(".", "\\.")} \\$arm64; do\\n`), "the release finds it in the draft");
   for (const name of BUILDS) assert.ok(!sends(job(text, name)).some((f) => f.endsWith(`/${TESTED_ASSET}`)), `${name} puts in no set of its own`);
 });
 
 // (fails before: yes — the notes were written as the release job made the draft, and the job read the files from artifacts)
-test("the release job finds every file whole in both drafts, and writes its notes over the version job's placeholder alone", async () => {
+test("the release job finds every file whole in the draft, and writes its notes over the version job's placeholder alone", async () => {
   const text = await yml();
   const release = job(text, "release");
   const check = checkStep(text);
   assert.match(check, TOKENS);
-  assert.match(check, /\n {10}for repo in "\$RELEASES_REPO" \$MIRROR_REPO; do\n {12}token="\$OWN_TOKEN"\n {12}if \[ "\$repo" != "\$RELEASES_REPO" \]; then token="\$MIRROR_TOKEN"; fi\n/, "here, then the mirror where there is one");
-  assert.match(release, /there=\$\(GH_TOKEN="\$token" gh release view "\$GITHUB_REF_NAME" --repo "\$repo" --json assets \\\n\s+--jq '\.assets\[\] \| select\(\.state == "uploaded" and \.size > 0\) \| \.name'\)\n/);
-  assert.match(check, /grep -qxF "\$f" <<< "\$there" \|\| \{ echo "::error::\$f is not in \$repo's draft\."; missing=1; \}/);
+  assert.match(release, /there=\$\(GH_TOKEN="\$OWN_TOKEN" gh release view "\$GITHUB_REF_NAME" --repo "\$RELEASES_REPO" --json assets \\\n\s+--jq '\.assets\[\] \| select\(\.state == "uploaded" and \.size > 0\) \| \.name'\)\n/);
+  assert.match(check, /grep -qxF "\$f" <<< "\$there" \|\| \{ echo "::error::\$f is not in the draft\."; missing=1; \}/);
   const placeholder = /--notes "(Filament \$VERSION: [^"]+)"/.exec(job(text, "version"))?.[1];
   assert.ok(placeholder, "the version job drafts it with a placeholder");
   const notes = release.slice(release.indexOf("- name: The release's notes"));
@@ -143,22 +136,11 @@ test("the release is drafted in the code's own repository, which electron-builde
   assert.match(text, /^permissions:\n {2}contents: read\n/m, "every other job reads alone");
 });
 
-// (fails before: yes — there was no mirror: releases went to invertibleMatrix/filament-releases alone)
-test("the mirror the apps up to 0.9.83 look in gets every release: drafted with RELEASES_TOKEN, and published as the release is published here, with its notes", async () => {
+// (fails before: yes — every release was drafted in invertibleMatrix/filament-releases too, which is archived now)
+test("no release goes to the archived mirror: no workflow names it, and none asks for its token", async () => {
   const text = await yml();
-  const mirror = (await readFile(new URL("../.github/workflows/mirror-release.yml", import.meta.url), "utf8")).replace(/\r\n/g, "\n");
-  const named = /^ {2}MIRROR_REPO: (\S+)$/m.exec(text)?.[1];
-  assert.equal(named, "invertibleMatrix/filament-releases");
-  assert.equal(/^ {2}MIRROR_REPO: (\S+)$/m.exec(mirror)?.[1], named, "both workflows name one mirror");
-  assert.notEqual(named, /^ {2}RELEASES_REPO: (\S+)$/m.exec(text)?.[1]);
-  assert.match(mirror, /\non:\n {2}release:\n {4}types: \[published\]\n/);
-  assert.match(mirror, /\n {4}if: github\.repository == 'invertibleMatrix\/filament'\n/, "a fork's releases stay its own");
-  assert.match(mirror, /\n {10}GH_TOKEN: \$\{\{ secrets\.RELEASES_TOKEN \}\}\n/);
-  // The notes come through the environment: written into the script, a release's words could run as its commands.
-  assert.match(mirror, /\n {10}NOTES: \$\{\{ github\.event\.release\.body \}\}\n/);
-  const run = mirror.slice(mirror.indexOf("run: |"));
-  assert.doesNotMatch(run, /\$\{\{/, "no expression inside the script");
-  assert.match(run, /printf '%s\\n' "\$NOTES" > notes\.md\n\s+gh release edit "\$TAG" --repo "\$MIRROR_REPO" --notes-file notes\.md --draft=false --latest="\$LATEST"\n/);
+  assert.doesNotMatch(text, /MIRROR_|filament-releases|RELEASES_TOKEN/);
+  await assert.rejects(readFile(new URL("../.github/workflows/mirror-release.yml", import.meta.url), "utf8"), { code: "ENOENT" });
 });
 
 // (fails before: yes — a tag's builds were kept as artifacts for 7 days, and one release's filled the 2 GB)

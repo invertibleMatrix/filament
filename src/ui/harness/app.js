@@ -5087,12 +5087,12 @@ const sidebar = createSidebar(shell.sidebarHost, {
   // The welcome tour's card at the bar's foot (the owner's of 12-05): asked until Don't show again, on a page the tour
   // opens on (`openTour`'s own).
   tour: { shows: () => !POPPED && !CHAT_ONLY && !viewOnlyPage() && tourCardShows(state.config), open: () => openTour(), letGo: () => tourCardOff() },
-  // What each update's move moved, said once (app/teams-moved.js `teamsNotice`, app/cursor-moved.js `cursorNotice`), on
-  // a page whose Don't show again writes: a view-only device's page shows none, as it shows no tour card.
+  // What each update's move moved, said once (lib/moved-notice.js `MOVED_NOTICES`), on a page whose Don't show again
+  // writes: a view-only device's page shows none, as it shows no tour card.
   moved: MOVED_NOTICES.map((kind) => ({
     kind,
     lines: () => (POPPED || CHAT_ONLY || viewOnlyPage() ? [] : movedLines(state.config, kind.key)),
-    open: () => { location.hash = kind.key === "cursorMoved" ? routeFor("settings", { section: "agents" }) : routeFor("library", { page: "agents" }); },
+    open: () => { location.hash = kind.route; },
     letGo: () => movedCardOff(kind.key),
   })),
   // The chats whose message a card stopped: Now lists each as needing you (the owner's of 11-01).

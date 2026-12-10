@@ -40,6 +40,7 @@ import { transferRoutes } from "./transfers.js";
 import { coachRoutes } from "./coach.js";
 import { telemetryRoutes } from "./telemetry.js";
 import { starRoutes } from "./star.js";
+import { communityRoutes } from "./community.js";
 import { ownerRoutes } from "./owner.js";
 import { keysCopyRoutes } from "./keys-copy.js";
 import { remoteWorkRoutes } from "./remote-work.js";
@@ -56,7 +57,7 @@ export const REVOKED_GRACE_MS = 1000;
  *   discover, catalogue, persistModelCache, discoveryOf, ownNames, keyedFor, labelsFor, dryRun, sessions,
  *   teams, agentCards, artifacts, spaces, spaceSync, dashboards, spaceDrafts, routines, results, letters, flows, savedFlows, spaceNames, projectSymbols, destinationFor, stopApi, drain, isDraining, onShutdown, runs, browsers, browserHost,
  *   ownSpaces, everything, pluginSources, plugins, pluginPlaces, skillStore, skillPlaces, skillLibrary, crafterChats,
- *   onStop }  `onStop(fn)`: `fn` runs as Filament's stop ends what it runs, and is waited for with its shells
+ *   community, onStop }  `onStop(fn)`: `fn` runs as Filament's stop ends what it runs, and is waited for with its shells
  */
 export function createAdminHandler(a) {
   // Match order: replay/replays/cancel before the greedy request detail; literal rows cannot shadow each other.
@@ -89,6 +90,7 @@ export function createAdminHandler(a) {
     ...coachRoutes(a),
     ...telemetryRoutes(a),
     ...starRoutes(a),
+    ...communityRoutes(a),
     ...ownerRoutes(a),
     ...keysCopyRoutes(a),
     ...remoteWorkRoutes(a),

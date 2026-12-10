@@ -17,7 +17,7 @@
 //   `moveCursorCards`), by the same rule read on the settings as they stand: a name the kept `<prefix>/*` route takes.
 // A model's Grok Build name is its Cursor name without Cursor's `cursor-` (`cursor-grok-4.6-medium` is `grok-4.6-medium`,
 // read as grok-4.6 at medium effort); an effort or fast Grok Build does not offer is said where a turn asks for it.
-// What moved is said in the log and kept for the left bar's card (`ui.notices.cursorMoved`).
+// What moved is said in the log and kept in the record.
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { KNOWN_AGENTS, agentRoute, agentUpstream, entryOf } from "../core/catalogues.js";
@@ -33,9 +33,8 @@ const WILD = /^[^/*]+\/\*$/;
 
 /**
  * What the move did, as its record keeps it: the steps done, the connections moved (their ids, the prefixes their
- * routes named their models by, and Grok Build / Cursor's prefix they took), what it said, and how many of those lines
- * the left bar's card was handed.
- * @typedef {{ at: number, config: boolean, chats: boolean, cards: boolean, ids: string[], prefixes: string[], to: string, said: string[], handed: number }} CursorMoved
+ * routes named their models by, and Grok Build / Cursor's prefix they took), and what it said.
+ * @typedef {{ at: number, config: boolean, chats: boolean, cards: boolean, ids: string[], prefixes: string[], to: string, said: string[] }} CursorMoved
  */
 
 /** @param {unknown} v @returns {string[]} */
@@ -49,7 +48,7 @@ const stringsOf = (v) => (Array.isArray(v) ? v.filter((s) => typeof s === "strin
  */
 export function cursorMovedOf(dataDir) {
   const file = join(dataDir, CURSOR_MOVED_FILE);
-  if (!existsSync(file)) return { at: 0, config: false, chats: false, cards: false, ids: [], prefixes: [], to: TO, said: [], handed: 0 };
+  if (!existsSync(file)) return { at: 0, config: false, chats: false, cards: false, ids: [], prefixes: [], to: TO, said: [] };
   /** @type {any} */
   let j;
   try {
@@ -65,7 +64,6 @@ export function cursorMovedOf(dataDir) {
     prefixes: stringsOf(j.prefixes),
     to: typeof j.to === "string" && j.to ? j.to : TO,
     said: stringsOf(j.said),
-    handed: Math.max(0, Math.floor(Number(j.handed) || 0)),
   };
 }
 
@@ -218,7 +216,7 @@ export function cursorConfigMoved(cfg) {
     nextRoutes.splice(star >= 0 ? star : nextRoutes.length, 0, fresh);
   } else if (on && ownRoute.enabled === false) nextRoutes[routes.indexOf(ownRoute)] = { ...nextRoutes[routes.indexOf(ownRoute)], enabled: true };
   // Ahead of the routes kept for Cursor's names, so the first route to it, which an account added beside it copies and
-  // the pages read its prefix from, is its own: it takes no name of theirs, so their names resolve as before.
+  // the pages read its prefix from, is its own: it takes no name of theirs, so their names resolve by the kept routes.
   const ownAt = nextRoutes.findIndex((/** @type {any} */ r) => r.upstream === TO && r.listed !== false && r.match === `${to}/*`);
   const keptAt = nextRoutes.findIndex((/** @type {any} */ r) => r.upstream === TO && r.listed === false);
   if (ownAt > keptAt && keptAt >= 0) nextRoutes.splice(keptAt, 0, ...nextRoutes.splice(ownAt, 1));
@@ -378,20 +376,4 @@ export function moveCursorCards({ dataDir, cards, cfg, log = () => {} }) {
   keep(dataDir, next);
   for (const s of said) log(s.startsWith("Not moved") ? "warn" : "info", `cursor moved: ${s}`);
   return next;
-}
-
-/**
- * What the move said and the left bar's card was not handed yet (`ui.notices.cursorMoved`): `hand` takes those lines,
- * once the settings and the chats moved, so the card says them together; a step that ends at a later start hands its
- * own lines then. The record counts them as handed once `hand` returned. → the lines handed, else null.
- * @param {{ dataDir: string, hand: (lines: string[]) => void }} o @returns {string[] | null}
- */
-export function cursorNotice({ dataDir, hand }) {
-  const moved = cursorMovedOf(dataDir);
-  if (!moved.config || !moved.chats) return null;
-  const lines = moved.said.slice(moved.handed);
-  if (!lines.length) return null;
-  hand(lines);
-  keep(dataDir, { ...moved, handed: moved.said.length });
-  return lines;
 }

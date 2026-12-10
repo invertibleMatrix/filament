@@ -109,9 +109,11 @@ test("the bar's foot: the tour's card under the update's, above the star's, draw
   const did = [];
   await onBar({ tour: { shows: () => tourCardShows(S.state.config), open: () => did.push("open"), letGo: () => did.push("let go") } }, async (host) => {
     const cards = all(host, "upd-notice");
-    assert.equal(cards.length, 3, "the update's, the tour's and the star's");
+    // The Discord card between the tour's and the star's (the owner's of 12-11, test/community.test.js).
+    assert.equal(cards.length, 4, "the update's, the tour's, the Discord one and the star's");
     assert.ok(cards[1].classList.contains("tour-notice"), "the tour's second, under the update's");
-    assert.ok(cards[2].classList.contains("star-notice"), "the star's below it");
+    assert.ok(cards[2].classList.contains("community-notice"), "the Discord one below it");
+    assert.ok(cards[3].classList.contains("star-notice"), "the star's last");
     const tour = cards[1];
     assert.equal(tour.hidden, true, "the configuration not read yet: hidden");
     const was = S.state.config;

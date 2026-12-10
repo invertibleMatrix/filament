@@ -143,6 +143,13 @@ that data folder (`ui.welcome.card`), in the app, every browser and every window
 ui.welcome.card true` brings it back. It never shows where the tour cannot open: a view-only device, a pane in its own
 window, or another machine's chat shown alone.
 
+Below it, **Join the community** asks you to meet other Filament users on Discord, with **Join Discord**, which opens
+the invite in your browser, and **Don't show again**; either lets the card go for that data folder
+(`ui.community.card`), and `filament settings set ui.community.card true` brings it back. Its invite is read from
+`src/community.json` on Filament's public repository at most every six hours while the card shows, so a new one
+reaches you without an update; where GitHub can't be reached, the one your release came with. Never on a view-only
+device.
+
 ### Command line
 
 The installed app puts `filament` on your PATH (its `bin` folder: a terminal opened after the install finds it; the
@@ -2405,7 +2412,7 @@ app's own **Notifications** switch, the same choice as **Notifications** in the 
 
 **Updates.** The installed app looks for a newer Filament a minute after it starts and every six hours after, in the
 public repository its releases are published to (`invertibleMatrix/filament`, electron-builder.yml's `publish`; an
-app up to 0.9.83 looks in `invertibleMatrix/filament-releases`, which gets a copy of each release). A newer one shows at the sidebar's foot — **Filament *x* is out**, **Update**, **Later** — and in the tray's
+app up to 0.9.83 looks in the archived `invertibleMatrix/filament-releases`, whose last release, 0.9.91, moves it here). A newer one shows at the sidebar's foot — **Filament *x* is out**, **Update**, **Later** — and in the tray's
 menu; nothing is downloaded until you press **Update**. It downloads while you work, the notice showing how far, and
 is kept only if it matches the SHA-512 its release gives (the release's `latest.yml`, `latest-mac.yml` or
 `latest-linux.yml`): a release without one offers no update. Then the notice says Filament *x* is ready, with

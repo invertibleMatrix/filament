@@ -5232,7 +5232,7 @@ export class AcpBridge extends TurnBridge {
     const tc = grokHookCall(payload);
     const shell = live.proc?.commandShell ?? null;
     const calls = tc ? loopCalls(tc, String(c.upstreamId), process.platform, this.ownListed.get(String(c.mcpToken || "")), serverNames(c), shell) : null;
-    // One it names no call of is judged nowhere here: Grok's own ask, as before.
+    // One it names no call of is judged nowhere here: it goes to Grok's own ask.
     if (!tc || !Array.isArray(calls)) return GROK_ASK_ANSWER;
     const id = String(tc.toolCallId);
     const agent = String(live.proc?.agentName || c.upstreamId);
