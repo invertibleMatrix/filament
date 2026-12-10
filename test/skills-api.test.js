@@ -221,6 +221,24 @@ describe("Library › Skills through Filament", () => {
     assert.deepEqual([del.removed, del.files], ["game-rules", true]);
   });
 
+  // (fails before: yes — the drive of 12-10: a skill made or removed said nothing on the feed, and the left bar's
+  // Skills count stood until its next read, minutes later)
+  test("a skill made, written or removed rides the feed when the list moves, so the left bar counts again", async () => {
+    /** @type {string[]} */
+    const told = [];
+    const unhear = /** @type {any} */ (shim.app).events.subscribe("config", (/** @type {any} */ p) => p?.type === "skills-changed" && told.push(p.type));
+    try {
+      await shim.api("/api/skills", { method: "POST", body: { make: "fed", description: "Rides the feed" } });
+      assert.equal(told.length, 1, "made: the list moved");
+      await shim.api("/api/skills/fed/file", { method: "PUT", body: { path: "SKILL.md", text: "---\nname: fed\ndescription: Fed\n---\nBody." } });
+      assert.equal(told.length, 1, "its file written: the list did not move");
+      await shim.api("/api/skills/fed", { method: "DELETE" });
+      assert.equal(told.length, 2, "removed: the list moved");
+    } finally {
+      unhear();
+    }
+  });
+
   // (fails before: yes — HarnessV4_Skills_Plan step 2: a skill carried no books)
   test("a made skill's books: sent from the page and from a path, on its page, found in, taken out; another's folder takes none", async () => {
     await shim.api("/api/skills", { method: "POST", body: { make: "tiles", description: "Unity's tilemaps" } });

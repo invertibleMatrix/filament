@@ -2089,8 +2089,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     log("warn", `teams moved: your teams could not move onto orchestrators (${e?.message || e}): the next start tries again`);
   }
   // Your skills (HarnessV4_Skills_Plan S1-6): found on this computer, added from a folder or a git address, made here,
-  // and Filament's own; those on at a chat's place join its settings after the plugins'.
-  const skillStore = createSkillStore({ dataDir, shippedDir: join(__dirname, "skills"), log });
+  // and Filament's own; those on at a chat's place join its settings after the plugins'. A change of the list rides the
+  // feed, so the left bar's Skills counts again at once.
+  const skillStore = createSkillStore({ dataDir, shippedDir: join(__dirname, "skills"), log, onChanged: () => events.publish("config", { type: "skills-changed" }) });
   // A made skill's books (HarnessV4_Skills_Plan step 2): split into parts, a table of contents, a full-text index.
   const skillLibrary = createSkillLibrary({ log });
   /**

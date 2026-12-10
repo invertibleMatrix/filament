@@ -230,10 +230,12 @@ export function agentFoldersOf({ home, env, cwd = "" }) {
 }
 
 /**
+ * `onChanged`: told after each write of your skills' list (one added, made, updated or removed), whoever asked for it:
+ * the page, the command line or a crafter's tool.
  * @param {{ dataDir: string, shippedDir?: string | null, git?: typeof runGit, now?: () => number,
- *   log?: (level: string, msg: string) => void, home?: string, env?: Record<string, string | undefined> }} deps
+ *   log?: (level: string, msg: string) => void, home?: string, env?: Record<string, string | undefined>, onChanged?: () => void }} deps
  */
-export function createSkillStore({ dataDir, shippedDir = null, git = runGit, now = Date.now, log = () => {}, home = homedir(), env = process.env }) {
+export function createSkillStore({ dataDir, shippedDir = null, git = runGit, now = Date.now, log = () => {}, home = homedir(), env = process.env, onChanged = () => {} }) {
   const ownDir = join(dataDir, "skills");
   const listFile = join(ownDir, "skills.json");
   const gitRoot = join(ownDir, "git");
@@ -273,6 +275,11 @@ export function createSkillStore({ dataDir, shippedDir = null, git = runGit, now
     writeFileSync(tmp, JSON.stringify({ version: 1, skills: list }, null, 2), { flush: true });
     renameSync(tmp, listFile);
     listsKept.forget(listFile);
+    try {
+      onChanged();
+    } catch (e) {
+      log("warn", `skills: telling of a change failed: ${/** @type {any} */ (e)?.message || e}`);
+    }
   };
 
   /** Cached sorted subdirectory names of `shippedDir`, keyed by its stat while it stands. @type {{ key: string, dirs: string[] } | null} */

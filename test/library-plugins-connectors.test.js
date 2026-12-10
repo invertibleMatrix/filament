@@ -538,6 +538,8 @@ describe("Get plugins (Product's redesign of 12-10, mock 20)", () => {
 });
 
 describe("the left bar", () => {
+  /** The feed's streams the pages opened: lib/bus.js opens one for the module, which every bar made here hears. @type {any[]} */
+  const feeds = [];
   test("Plugins & Connectors counts each thing once: the plugins installed, and the connectors that are no plugin's", async () => {
     const { pluginsCount } = await import("../src/ui/harness/sidebar.js");
     const plugins = { plugins: [{ id: "linear@m" }, { id: "guard@m" }] };
@@ -554,8 +556,6 @@ describe("the left bar", () => {
     const d = /** @type {any} */ (document);
     d.addEventListener = () => {};
     d.removeEventListener = () => {};
-    /** The feed's streams the page opened. @type {any[]} */
-    const feeds = [];
     g.EventSource = class { constructor() { feeds.push(this); } addEventListener() {} close() {} };
     g.addEventListener = () => {};
     g.removeEventListener = () => {};
@@ -597,6 +597,46 @@ describe("the left bar", () => {
       assert.equal(count(), "4");
       rows[3].dispatch("click");
       assert.deepEqual(opened, ["plugins"]);
+    } finally {
+      for (const [k, v] of Object.entries(had)) {
+        if (v === undefined) delete g[k];
+        else g[k] = v;
+      }
+      doc.restore();
+    }
+  });
+
+  // (fails before: yes — the drive of 12-10: a skill made on its page left Skills at its old count until the bar's next
+  // read, minutes later)
+  test("Skills counts again when the feed says the list of skills moved", async () => {
+    const doc = stubDocument();
+    const g = /** @type {any} */ (globalThis);
+    const had = { EventSource: g.EventSource, fetch: g.fetch, addEventListener: g.addEventListener, removeEventListener: g.removeEventListener, localStorage: g.localStorage };
+    const d = /** @type {any} */ (document);
+    d.addEventListener = () => {};
+    d.removeEventListener = () => {};
+    g.EventSource = class { constructor() { feeds.push(this); } addEventListener() {} close() {} };
+    g.addEventListener = () => {};
+    g.removeEventListener = () => {};
+    g.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+    let skills = [{ name: "filament-skill" }, { name: "filament-tools" }];
+    g.fetch = async (/** @type {string} */ url) => ({
+      ok: true, status: 200,
+      json: async () => (url === "/api/skills?place=all" ? { skills } : { sessions: [], projects: [], runs: [] }),
+    });
+    try {
+      const { createSidebar } = await import("../src/ui/harness/sidebar.js");
+      const host = /** @type {any} */ (document.createElement("div"));
+      const sb = createSidebar(host, { onNew() {}, onSettings() {}, onHide() {}, onSelectChat() {}, onOpen() {}, onChanged() {}, onLibrary() {} });
+      await sb.load();
+      await flush();
+      const row = allOf(host, "lib-row").find((r) => allOf(r, "lib-label")[0].textContent === "Skills");
+      const count = () => allOf(row, "lib-count")[0].textContent;
+      assert.equal(count(), "2");
+      skills = [...skills, { name: "release-checks" }];
+      for (const f of feeds) f.onmessage?.({ data: JSON.stringify({ type: "skills-changed" }) });
+      await flush();
+      assert.equal(count(), "3", "drawn again at once, not two minutes later");
     } finally {
       for (const [k, v] of Object.entries(had)) {
         if (v === undefined) delete g[k];

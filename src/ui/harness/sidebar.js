@@ -1046,6 +1046,14 @@ export function createSidebar(host, cb, rail = null) {
     const agents = await api("/agents").catch(() => null);
     if (mine === agentsAsked) paintCount("agents", agentsCount(agents));
   }
+  /** The reads of the skills' count asked: an answer to one asked before the last is let go. */
+  let skillsAsked = 0;
+  /** The skills' count, read and drawn with the others, and again when the feed says the list moved. */
+  async function readSkillsCount() {
+    const mine = ++skillsAsked;
+    const skills = await api("/skills?place=all").catch(() => null);
+    if (mine === skillsAsked) paintCount("skills", skills ? (Array.isArray(skills.skills) ? skills.skills.length : 0) : null);
+  }
   /** The Library's counts: each list's length, read once the chats are in and again when stale. A list that cannot be
    * read leaves its count blank, never a guess. */
   async function readLibrary() {
@@ -1054,12 +1062,11 @@ export function createSidebar(host, cb, rail = null) {
     const count = (/** @type {any} */ x) => (Array.isArray(x) ? x.length : 0);
     void readPluginsCount();
     void readAgentsCount();
-    const [skills, scopes, artifacts] = await Promise.all([
-      api("/skills?place=all").catch(() => null),
+    void readSkillsCount();
+    const [scopes, artifacts] = await Promise.all([
       api("/memory/claims/scopes").catch(() => null),
       api("/artifacts").catch(() => null),
     ]);
-    paintCount("skills", skills ? count(skills.skills) : null);
     paintCount("memory", scopes ? (scopes.scopes || []).reduce((/** @type {number} */ t, /** @type {any} */ s) => t + (Number(s.claims) || 0), 0) : null);
     paintCount("artifacts", artifacts ? count(artifacts.artifacts) : null);
   }
@@ -1714,6 +1721,9 @@ export function createSidebar(host, cb, rail = null) {
     // Your connectors or a plugin's places saved in the config, or a plugin installed or uninstalled (http/admin/plugins.js),
     // from this page, another or an agent: Plugins & Connectors counts again, not two minutes later.
     if (msg?.type === "config-changed" || msg?.type === "plugins-changed") void readPluginsCount();
+    // A skill added, made, updated or removed (app/skill-store.js), from this page, the command line or a crafter chat:
+    // Skills counts again.
+    if (msg?.type === "skills-changed") void readSkillsCount();
     if (msg?.type === "git-moved") whereHeard(msg);
     // A thread's record moved, which the runs list may never show — a check Filament ran ended (the review of 11-01):
     // Now reads that chat's threads at its next poll.
