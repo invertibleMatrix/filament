@@ -41,7 +41,7 @@ export function button(o = {}) {
 /**
  * The open overlay stack: outside pointer and Esc close the topmost; tooltips never open over a menu. An overlay with a
  * `guard` (a dialog holding edits of its own) is asked first, and stays when it says no — it may ask the person, and
- * close itself on their word.
+ * close itself on their word. `modal`: a sheet or a dialog, which one opened over it leaves standing (`sheet`'s `over`).
  */
 const overlayStack = [];
 /** @param {boolean} [force]  the page under it is going: no guard is asked */
@@ -399,8 +399,11 @@ function trapFocus(root, box) {
  * opens. It takes over from whatever overlay was open (a popover would otherwise float over the dim); Esc, the close
  * button and a click on the page close it, Tab stays inside it, and focus goes back to whatever opened it. The
  * caller builds the title bar's contents (`head`), the body (the one scroll container) and an optional footer that
- * stays put under it.
- * @param {{ label: string, head: HTMLElement, body: HTMLElement, foot?: HTMLElement | null, class?: string, onClose?: () => void }} o
+ * stays put under it. `over`: a sheet opened from what another sheet or a dialog holds stands over it, as a dialog
+ * does, taking over from the menus and popovers alone — closed, the one under it is there again, with what it was
+ * doing (the review of 12-10: a connector's Details closed the Space's Connectors sheet it was opened from, and the
+ * sign-in it started was followed by nothing).
+ * @param {{ label: string, head: HTMLElement, body: HTMLElement, foot?: HTMLElement | null, class?: string, onClose?: () => void, over?: boolean }} o
  * @returns {{ el: HTMLElement, scroller: HTMLElement, close: () => void }}
  */
 export function sheet(o) {
@@ -424,8 +427,9 @@ export function sheet(o) {
   };
   closeBtn.addEventListener("click", close);
   trapFocus(overlay, panel);
-  closeOverlays();
-  self = { el: overlay, close, anchor: null, contains: (/** @type {Node} */ n) => panel.contains(n) };
+  if (o.over) while (overlayStack.length && !overlayStack[overlayStack.length - 1].modal) closeTopOverlay(true);
+  else closeOverlays();
+  self = { el: overlay, close, anchor: null, modal: true, contains: (/** @type {Node} */ n) => panel.contains(n) };
   overlayStack.push(self);
   document.body.append(overlay);
   closeBtn.focus();
@@ -487,7 +491,7 @@ export function dialog(o) {
   };
   closeBtn.addEventListener("click", () => close());
   trapFocus(overlay, card);
-  self = { el: overlay, close: gone, guard: o.guard || null, anchor: null, contains: (/** @type {Node} */ n) => overlay.contains(n) };
+  self = { el: overlay, close: gone, guard: o.guard || null, anchor: null, modal: true, contains: (/** @type {Node} */ n) => overlay.contains(n) };
   overlayStack.push(self);
   document.body.append(overlay);
   const firstBtn = card.querySelector(".zc-dialog-foot button") || card.querySelector("button");

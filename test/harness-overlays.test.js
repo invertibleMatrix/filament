@@ -91,7 +91,7 @@ const doc = {
 /** @type {any} */ (globalThis).document = doc;
 /** @type {any} */ (globalThis).HTMLElement = FakeNode;
 /** @type {any} */ (globalThis).window = { innerWidth: 1200, innerHeight: 800, addEventListener: (/** @type {string} */ t, /** @type {any} */ fn) => (winListeners[t] ||= []).push(fn) };
-const { popover, dialog, closeOverlays } = await import("../src/ui/harness/lib/ui.js");
+const { popover, dialog, sheet, closeOverlays } = await import("../src/ui/harness/lib/ui.js");
 
 /** What the window hears: the overlay stack's own keys and presses. @param {string} type @param {any} ev */
 const fire = (type, ev) => {
@@ -252,4 +252,22 @@ test("a confirm asked from inside a popover stands over it; Esc goes back to the
   assert.equal(doc.activeElement, p.el);
   assert.equal(p.el.attrs.tabindex, "-1");
   closeOverlays();
+});
+
+// (fails before: yes — the review of 12-10: a connector's Details, a sheet, closed the Space's Connectors sheet it was
+// opened from, and the list in it with the sign-in it followed)
+test("a sheet opened over another stands over it, taking over from a menu or popover alone; Esc goes back to the first; one that is not over takes over from all", () => {
+  const part = () => /** @type {any} */ (new FakeNode("div"));
+  const closes = /** @type {string[]} */ ([]);
+  const host = sheet({ label: "Connectors · Work", head: part(), body: part(), onClose: () => closes.push("host") });
+  const menu = popover(/** @type {any} */ (new FakeNode("button")), part(), { onClose: () => closes.push("menu") });
+  const over = sheet({ label: "linear details", head: part(), body: part(), over: true, onClose: () => closes.push("details") });
+  assert.deepEqual(closes, ["menu"], "the ⋯ menu goes; the sheet under it stays");
+  assert.ok(host.el.isConnected && over.el.isConnected);
+  fire("keydown", { key: "Escape" });
+  assert.deepEqual(closes, ["menu", "details"]);
+  assert.ok(host.el.isConnected, "Esc steps back one: the first sheet stays");
+  const next = sheet({ label: "Plugin", head: part(), body: part(), onClose: () => closes.push("plugin") });
+  assert.deepEqual(closes, ["menu", "details", "host"], "a sheet that is not over takes over");
+  next.close();
 });

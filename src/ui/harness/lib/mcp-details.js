@@ -417,7 +417,9 @@ export function openConnectorDetails(o, io = {}) {
     row = next;
     draw();
   });
-  const panel = (io.sheet || sheet)({ label: `${o.name} details`, class: "mcpd-sheet", head, body, foot, onClose: () => stop() });
+  // Over the sheet the list stands in, where it stands in one (a Space's Connectors, a chat's settings): that sheet and its
+  // list stay, and so does the following of a sign-in started here.
+  const panel = (io.sheet || sheet)({ label: `${o.name} details`, class: "mcpd-sheet", head, body, foot, onClose: () => stop(), over: true });
   draw();
   void whereEl?.read();
   if (!own) void readWhere();

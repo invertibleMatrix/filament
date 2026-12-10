@@ -1145,6 +1145,8 @@ describe("signing in to a remote server (HS-7)", () => {
     });
     await flush();
     const signed = await detailsOf(t, "linear");
+    // (fails before: yes — the review of 12-10: opened from a list in a sheet, Details closed that sheet and its list)
+    assert.equal(signed.over, true, "it stands over the sheet the list stands in, which stays");
     assert.equal(textOf(partOf(signed, "sign")), "Sign-in|on mcp.linear.app|main|Signed in|used by All chats|Sign out…|Sign in with another account…");
     assert.equal(allWith(partOf(signed, "sign"), "mcps-chip")[0].attrs.class, "mcps-chip is-ok");
     button(partOf(signed, "sign"), "Sign out…").dispatch("click");
