@@ -77,19 +77,24 @@ export function mcpServerRoutes(a) {
   };
   const scopeOf = (/** @type {any} */ r) => decodeURIComponent(String(r.params.scope || ""));
   /**
-   * A removal that starts a server where it did not run — a switch off taken back, a place's own server taken away where
-   * one beneath runs — is a press (press.js), refused this computer's caller without the desktop app's key; any other
-   * goes on, and a place that is not there is the row's own answer.
-   * @param {any} r @param {string} scope @param {string | null} name
+   * A write that starts a server where it did not run — a switch on, a server added, a switch off taken back, a place's
+   * own server taken away where one beneath runs, a list the chats could not read read again, there or beneath it — is
+   * a press (press.js), refused this computer's caller without the desktop app's key; any other goes on. A weighing
+   * refused (a place that is not there, an entry the write refuses) is the row's answer, and nothing is written: what
+   * could not be weighed is not let through (the review of 12-10).
+   * @param {any} r @param {() => boolean} starts  the weighing
    */
-  const startsPress = (r, scope, name) => {
+  const startsPress = (r, starts) => {
     const unpressed = pressRefused(r.req);
     if (!unpressed || !mcpServers) return null;
-    let starts = false;
+    /** @type {boolean} */
+    let weighed;
     try {
-      starts = mcpServers.startsWithout(scope, name);
-    } catch {}
-    return starts ? sendJson(r.res, 403, { error: unpressed, press: true }) : null;
+      weighed = starts();
+    } catch (e) {
+      return answer(r, () => { throw e; });
+    }
+    return weighed ? sendJson(r.res, 403, { error: unpressed, press: true }) : null;
   };
   /** A sign-in asked after or cancelled, by its id. @param {any} r @param {"status" | "cancel"} what */
   const pendingOne = (r, what) =>
@@ -176,9 +181,14 @@ export function mcpServerRoutes(a) {
       // `account`: another account kept at the address (a connector's Details), else the one the place uses.
       return mcpServers.signOut(b?.scope || "all", b?.name, b?.account);
     })],
-    ["PUT", "/mcp-servers/:scope/:name", async (r) => readOnly(r, scopeOf(r)) || answer(r, async () => mcpServers.put(scopeOf(r), decodeURIComponent(r.params.name), await r.json()))],
-    ["DELETE", "/mcp-servers/:scope/:name", (r) => readOnly(r, scopeOf(r)) || startsPress(r, scopeOf(r), decodeURIComponent(r.params.name)) || answer(r, () => mcpServers.remove(scopeOf(r), decodeURIComponent(r.params.name)))],
-    ["DELETE", "/mcp-servers/:scope", (r) => readOnly(r, scopeOf(r)) || startsPress(r, scopeOf(r), null) || answer(r, () => mcpServers.reset(scopeOf(r)))],
+    ["PUT", "/mcp-servers/:scope/:name", async (r) => {
+      const scope = scopeOf(r);
+      const name = decodeURIComponent(r.params.name);
+      const b = await r.json();
+      return readOnly(r, scope) || startsPress(r, () => mcpServers.startsWith(scope, name, b)) || answer(r, () => mcpServers.put(scope, name, b));
+    }],
+    ["DELETE", "/mcp-servers/:scope/:name", (r) => readOnly(r, scopeOf(r)) || startsPress(r, () => mcpServers.startsWithout(scopeOf(r), decodeURIComponent(r.params.name))) || answer(r, () => mcpServers.remove(scopeOf(r), decodeURIComponent(r.params.name)))],
+    ["DELETE", "/mcp-servers/:scope", (r) => readOnly(r, scopeOf(r)) || startsPress(r, () => mcpServers.startsWithout(scopeOf(r), null)) || answer(r, () => mcpServers.reset(scopeOf(r)))],
     // A place's list the chats cannot read: what they cannot read taken out, the rest read again.
     ["POST", "/mcp-servers/:scope/tidy", (r) => readOnly(r, scopeOf(r)) || answer(r, () => mcpServers.tidy(scopeOf(r)))],
   ];

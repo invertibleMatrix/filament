@@ -246,7 +246,10 @@ describe("what starts a program is a press, on one Filament", () => {
     refused(await call("/api/mcp-servers/import", { method: "POST", body: { scope: "all", picks: [{ source: "claude-desktop", name: "planted" }] } }), "servers brought in from another app");
     refused(await call("/api/mcp-servers/all/planted", { method: "PUT", body: { command: "node", args: ["-e", "0"] } }), "a server written");
     refused(await call("/api/mcp-servers/all/planted", { method: "PUT", body: { url: "https://mcp.example.invalid/" } }), "a remote server written");
-    refused(await call("/api/mcp-servers/all/planted", { method: "PUT", body: { enabled: true } }), "a server switched on");
+    // (changed with the review of 12-10: a write is weighed by the list it leaves, so a switch for a server that is not
+    // there is refused as the write is, in words, before any press; one that is there is a press, below)
+    const none = await call("/api/mcp-servers/all/planted", { method: "PUT", body: { enabled: true } });
+    assert.deepEqual([none.status, none.json?.error], [404, "no server named planted reaches all chats"], "no server to switch on");
     await new Promise((r) => setTimeout(r, 300));
     assert.equal(existsSync(mark), false, "no program was started to test one");
     assert.deepEqual(await names(), [], "and none is kept");

@@ -16,7 +16,6 @@
 // pairing, a device's grants —; or that puts state in place which may hold any of these — a backup restored, the
 // config read again from its file.
 import { asksLess, namesMode } from "../../services/session-settings.js";
-import { startsServer } from "../../services/mcp-servers.js";
 import { MODE_HEADER } from "../../services/house.js";
 
 /**
@@ -115,10 +114,11 @@ const bringsBack = (b) => b?.archived === false;
  * What starts a program as the person, or names one Filament starts by itself, is a press too (r-doors, 11-12; the
  * settings rows weigh a hook, an MCP server, a plugin and a language server with the rest, `asksLess`): a terminal
  * opened, typed into, or its stream's ticket; an MCP server tested, brought in from another app, written or switched
- * on (`startsServer`); a connector added, a plugin switched on; the Cursor SDK installed into Filament's own process.
+ * on (weighed by the list it leaves, mcp-servers.js `startsPress`); a connector added, a plugin switched on; the
+ * Cursor SDK installed into Filament's own process.
  * So is what takes more than the person gave: a chat filed under another project, whose rules,
- * folders, hooks and servers it takes for its own project's; a Codex account's reset credit spent. One switched off,
- * removed, or picked an account for is no press.
+ * folders, hooks and servers it takes for its own project's; a Codex account's reset credit spent. One switched off
+ * or picked an account for is no press; one removed is, where that starts another beneath.
  * And what a second read found answering with no press (s-rows, 11-12), each weighed where its row finds what is kept:
  * an upstream tested that is not one kept, or that starts or reaches what the kept one does not (upstream-test.js
  * `testsMore`: the row started any program its body named, and sent a kept key to the address it named); the rows that
@@ -514,8 +514,10 @@ export const PRESS_TABLE = [
   ["GET /mcp-servers/sign-in/:id", READS],
   ["DELETE /mcp-servers/sign-in/:id", NARROWS],
   ["POST /mcp-servers/sign-out", NARROWS],
-  ["PUT /mcp-servers/:scope/:name", body(startsServer)],
-  // A switch off taken back, or a place's own server taken away where one beneath runs, starts it there.
+  // Each write to a list is weighed by what it leaves, there and where the list is read beneath: a switch on, a server
+  // added, a switch off taken back, a place's own server taken away where one beneath runs, or a list the chats could
+  // not read read again starts a server (the review of 12-10: the body alone missed the last).
+  ["PUT /mcp-servers/:scope/:name", kept("mcp-servers.js `startsPress`")],
   ["DELETE /mcp-servers/:scope/:name", kept("mcp-servers.js `startsPress`")],
   // The rest of a list the chats could not read is read again: its servers start.
   ["POST /mcp-servers/:scope/tidy", ALWAYS],

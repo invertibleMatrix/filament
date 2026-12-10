@@ -12,6 +12,7 @@ import assert from "node:assert/strict";
 import { createMcpServers } from "../src/app/sessions/mcp-servers.js";
 import { mcpServerRoutes } from "../src/http/admin/mcp-servers.js";
 import { createRouter } from "../src/http/router.js";
+import { pressRefusal, setPressKey } from "../src/http/guards.js";
 
 const SLACK = { name: "slack", url: "https://slack.example/mcp" };
 const FS = { name: "fs", command: "fs-server" };
@@ -22,8 +23,10 @@ const FS = { name: "fs", command: "fs-server" };
  * Every read is counted, and every write.
  */
 function world() {
-  /** @type {{ defaults: any, projects: Record<string, any>, chats: Record<string, any> }} */
+  /** @type {{ defaults: any, projects: Record<string, any>, chats: Record<string, any>, live: Record<string, string> }} */
   const st = {
+    // The chats a test opens, by the project each is in: the others are past (`launchInfo` knows none).
+    live: {},
     defaults: { "plugins.mcp": [SLACK, FS] },
     projects: {
       w1: { "plugins.mcp": [{ name: "slack", enabled: false }] },
@@ -47,12 +50,12 @@ function world() {
     patchDefaults: (/** @type {any} */ c) => (writes.push("all"), apply(st.defaults, c)),
     patchProjectSettings: (/** @type {string} */ id, /** @type {any} */ c) => (writes.push(id), apply(st.projects[id], c)),
     patchSettings: () => {},
-    launchInfo: () => null,
+    launchInfo: (/** @type {string} */ id) => (st.live[id] ? { projectId: st.live[id], cwd: `/w/${st.live[id]}` } : null),
   };
   const archive = {
     getProject: (/** @type {string} */ id) => (st.projects[id] ? { id, name: id, cwd: `/w/${id}` } : null),
     projectSettings: (/** @type {string} */ id) => (count("projectSettings"), structuredClone(st.projects[id])),
-    chainSettings: () => ({}),
+    chainSettings: (/** @type {string} */ id) => structuredClone(st.chats[id] || {}),
     projectLayers: (/** @type {{ open?: boolean }} */ o) => (count(`projectLayers:${o?.open ? "open" : "sealed"}`), Object.keys(st.projects).map((id) => ({ id, name: id, cwd: `/w/${id}`, archived: false, settings: structuredClone(st.projects[id]) }))),
     chainLayers: (/** @type {{ has?: string }} */ o) => (count(`chainLayers:${o?.has}`), Object.entries(st.chats).map(([id, settings]) => ({ id, settings }))),
     spaceOf: (/** @type {string} */ id) => (id === "api" ? "w1" : null),
@@ -168,5 +171,69 @@ describe("a removal that starts a server", () => {
     assert.equal(servers.startsWithout("project:lone", "fs"), true, "lone's own fs gone: your defaults' runs there");
     assert.equal(servers.startsWithout("all", "fs"), false, "your defaults' own fs gone: nothing beneath");
     assert.equal(servers.startsWithout("project:broken"), false, "a list the chats do not read starts nothing when it goes");
+  });
+
+  // (fails before: yes — the review of 12-10: a list the chats could not read was left out of both sides of the weighing,
+  // so taking its bad entry out, which has the rest read again, started that rest with no press)
+  test("a list the chats cannot read, read again by a write: what it starts is weighed, a removal and a switch alike", () => {
+    const { st, servers } = world();
+    st.projects.broken2 = { "plugins.mcp": [{ name: "fs", enabled: "yes" }, { name: "y", command: "prog" }] };
+    assert.equal(servers.startsWithout("project:broken2", "fs"), true, "y reads again, and starts");
+    assert.equal(servers.startsWith("project:broken2", "fs", { enabled: false }), true, "fs a switch now: y reads again, and starts");
+    assert.equal(servers.startsWith("project:broken", "fs", { enabled: false }), false, "x still said twice: nothing reads");
+  });
+
+  // (fails before: yes — the review of 12-10: only the place's own chats were weighed, not those reading it beneath)
+  test("a write weighed at every place reading it: a chat beneath that turns on what the place's own entry kept out", () => {
+    const { st, servers } = world();
+    st.defaults["plugins.mcp"].push({ name: "gh", url: "https://a.example/mcp", enabled: false });
+    st.projects.lone["plugins.mcp"].push({ name: "gh", url: "https://b.example/mcp" });
+    st.chats.c3 = { "plugins.mcp": [{ name: "gh", enabled: true }] };
+    st.live.c3 = "lone";
+    assert.equal(servers.startsWithout("project:lone", "gh"), true, "c3 runs your defaults' gh at a.example once lone's goes");
+    delete st.live.c3;
+    assert.equal(servers.startsWithout("project:lone", "gh"), false, "a chat that is gone runs nothing");
+  });
+
+  // (fails before: yes — the review of 12-10: the row weighed a put's body alone, and let a weighing that threw through)
+  test("over the admin API, without the app's key: a write that starts a server is refused as a press; a pick goes on; a weighing refused is the answer, nothing written", async () => {
+    const { st, writes, servers } = world();
+    st.projects.broken2 = { "plugins.mcp": [{ name: "fs", enabled: "yes" }, { name: "y", command: "prog" }] };
+    const a = { mcpServers: servers };
+    const route = createRouter(mcpServerRoutes(a));
+    setPressKey("k".repeat(40));
+    try {
+      const call = async (/** @type {string} */ method, /** @type {string} */ path, /** @type {any} */ body = null) => {
+        const url = new URL(`http://x${path}`);
+        const m = /** @type {any} */ (route(method, url.pathname));
+        const req = { headers: {}, method, socket: { remoteAddress: "127.0.0.1" }, on() {} };
+        assert.ok(pressRefusal(/** @type {any} */ (req), { kind: "local" }), "this computer's caller, without the key");
+        let status = 0;
+        let out = "";
+        const res = /** @type {any} */ ({ headersSent: false, setHeader() {}, writeHead(/** @type {number} */ s) { status = s; this.headersSent = true; return this; }, write(/** @type {string} */ c) { out += c; }, end(/** @type {string} */ c = "") { out += c; }, on() {} });
+        await m.handler({ req, res, url, path: url.pathname, method, params: m.params, json: async () => body }, a);
+        return { status, body: out ? JSON.parse(out) : null };
+      };
+      const put = await call("PUT", "/mcp-servers/project:broken2/fs", { enabled: false });
+      assert.deepEqual([put.status, put.body.press], [403, true], "y reads again: a press");
+      assert.equal((await call("DELETE", "/mcp-servers/project:broken2/fs")).status, 403);
+      assert.deepEqual(writes, [], "nothing written");
+      assert.equal((await call("PUT", "/mcp-servers/all/slack", { account: "work" })).status, 200, "a pick is no press");
+      const gone = await call("DELETE", "/mcp-servers/project:nope/x");
+      assert.deepEqual([gone.status, gone.body.error], [404, "no such project"]);
+      assert.deepEqual(writes, ["all"], "only the pick written");
+    } finally {
+      setPressKey("");
+    }
+  });
+
+  test("a put weighed by the list it leaves: a server added or switched on starts; a pick, a load or a note does not", () => {
+    const { servers } = world();
+    assert.equal(servers.startsWith("project:lone", "new", { command: "n" }), true);
+    assert.equal(servers.startsWith("project:w1", "slack", { enabled: true }), true, "Work's off turned on");
+    assert.equal(servers.startsWith("project:api", "slack", { enabled: true }), false, "on already");
+    assert.equal(servers.startsWith("all", "slack", { account: "work" }), false);
+    assert.equal(servers.startsWith("all", "slack", { load: "core" }), false);
+    assert.equal(servers.startsWith("all", "fs", { enabled: false }), false, "a switch off starts nothing");
   });
 });

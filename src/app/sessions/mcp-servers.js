@@ -137,10 +137,7 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
     const cfg = config.get();
     /** @type {{ at: Layer, list: any[], unread: string[] }[]} */
     const out = [];
-    const put = (/** @type {"global" | "space" | "project" | "session"} */ at, /** @type {any[]} */ list) => {
-      const { errors } = validateLayer({ [MCP_KNOB]: list }, { at: at === "space" ? "project" : at });
-      out.push({ at, list, unread: errors });
-    };
+    const put = (/** @type {"global" | "space" | "project" | "session"} */ at, /** @type {any[]} */ list) => void out.push(layerAt(at, list));
     put("global", listIn(cfg?.sessions?.defaults));
     const project = p.projectId && archive().getProject(p.projectId) ? p.projectId : null;
     // The Space of your own that shows the project: its connectors reach the project's chats (the owner's word of 10-26).
@@ -150,6 +147,12 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
     if (p.at === "session" && p.chainId) put("session", listIn(archive().chainSettings(p.chainId)));
     return out;
   }
+
+  /**
+   * A kept layer as the chats read it: its list, and what the resolver refuses in it — a list refused adds nothing.
+   * @param {"global" | "space" | "project" | "session"} at @param {any[]} list @returns {{ at: Layer, list: any[], unread: string[] }}
+   */
+  const layerAt = (at, list) => ({ at, list, unread: validateLayer({ [MCP_KNOB]: list }, { at: at === "space" ? "project" : at }).errors });
 
   /** The Space of your own above a place's project, or null — a Space's own place has none. @param {Place} p */
   const spaceAbove = (p) => {
@@ -184,10 +187,14 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
    * @param {Place} p @param {import("../plugins.js").PluginServer[]} [ps]  its plugins' servers, where read already
    */
   function layersOf(p, ps = pluginsAt(p)) {
-    /** @type {{ at: Layer, list: any[], unread: string[] }} */
-    const theirs = { at: "plugin", list: ps.flatMap((s) => (s.spec ? [s.spec] : [])), unread: [] };
-    return [theirs, ...storedOf(p)];
+    return [pluginLayer(ps), ...storedOf(p)];
   }
+
+  /**
+   * The plugins' servers as a layer beneath all a place keeps: those filled in.
+   * @param {import("../plugins.js").PluginServer[]} ps @returns {{ at: Layer, list: any[], unread: string[] }}
+   */
+  const pluginLayer = (ps) => ({ at: "plugin", list: ps.flatMap((s) => (s.spec ? [s.spec] : [])), unread: [] });
 
   /** The place's own layer's stored list. @param {Place} p */
   const ownList = (p) => layersOf(p).find((l) => l.at === p.at)?.list || [];
@@ -482,28 +489,28 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
    */
   function put(scope, name, entry) {
     const p = placeOf(scope);
-    const key = String(name || "");
+    const next = planned(p, String(name || ""), entry);
+    if (next) write(p, next);
+    return list(p.scope);
+  }
+
+  /**
+   * The place's own list as `put` would leave it, written nowhere — what the press weighs (`startsWith`) and `put`
+   * writes; null where nothing changes. Refused in words as `put` is.
+   * @param {Place} p @param {string} key @param {any} entry @returns {any[] | null}
+   */
+  function planned(p, key, entry) {
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) throw refusal(400, "a JSON object is required: a server ({ command, args?, env?, cwd? } or { url, headers? }), { enabled }, { account }, { load } or { note }");
     if (entry.enabled === null) {
       if (Object.keys(entry).some((k) => k !== "enabled" && k !== "name")) throw refusal(400, "a switch taken back says { enabled: null } alone");
       const cur = ownList(p);
       const next = unswitched(p, key, cur);
-      if (next !== cur) write(p, next);
-      return list(p.scope);
+      return next !== cur ? next : null;
     }
     const only = !("command" in entry) && !("url" in entry) && entry.enabled === undefined;
-    if ((typeof entry.account === "string" || entry.account === null) && only) {
-      write(p, picked(p, key, entry.account));
-      return list(p.scope);
-    }
-    if ("load" in entry && only && entry.account === undefined) {
-      write(p, loaded(p, key, entry.load));
-      return list(p.scope);
-    }
-    if ("note" in entry && only && entry.account === undefined && entry.load === undefined) {
-      write(p, noted(p, key, entry.note));
-      return list(p.scope);
-    }
+    if ((typeof entry.account === "string" || entry.account === null) && only) return picked(p, key, entry.account);
+    if ("load" in entry && only && entry.account === undefined) return loaded(p, key, entry.load);
+    if ("note" in entry && only && entry.account === undefined && entry.load === undefined) return noted(p, key, entry.note);
     const cur = ownList(p);
     const at = cur.findIndex((e) => e && e.name === key);
     const mine = at >= 0 ? cur[at] : null;
@@ -542,8 +549,7 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
       if (problem) throw refusal(400, `server ${newName} ${problem}`);
       next = at >= 0 ? cur.with(at, server) : [...cur, server];
     }
-    write(p, next);
-    return list(p.scope);
+    return next;
   }
 
   /**
@@ -671,18 +677,63 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
   }
 
   /**
-   * Whether taking a place's own entries out — one server's (`name`), or its whole list — starts there what did not run
-   * there before: a switch off taken back, or its own server taken away where one beneath runs. Such a removal is a
-   * press, as a switch turned on is (r-doors, 11-12; the bug hunt of 12-10: Remove and Reset were weighed as narrowing).
+   * Whether taking a place's own entries out — one server's (`name`), or its whole list — starts what did not run, there
+   * or where its layer is read beneath (`startsAt`): a switch off taken back, its own server taken away where one beneath
+   * runs, or a list the chats could not read that reads without the entry. Such a removal is a press, as a switch turned
+   * on is (r-doors, 11-12; the bug hunt of 12-10: Remove and Reset were weighed as narrowing; the review of 12-10: an
+   * unread list, and the places beneath, were left out of the weighing).
    * @param {unknown} scope @param {string | null} [name]
    */
   function startsWithout(scope, name = null) {
     const p = placeOf(scope);
-    const layers = layersOf(p).filter((l) => !l.unread.length);
-    const running = (/** @type {typeof layers} */ ls) => new Set(serversOn(mergeServers(ls)).map((s) => specKey(/** @type {any} */ (s))));
-    const before = running(layers);
-    const after = running(layers.map((l) => (l.at === p.at ? { ...l, list: name === null ? [] : l.list.filter((e) => e?.name !== name) } : l)));
-    return [...after].some((k) => !before.has(k));
+    return startsAt(p, name === null ? [] : ownList(p).filter((e) => !(e && e.name === name)));
+  }
+
+  /**
+   * Whether a `put` would start a server where none ran: weighed by the list it would leave (`planned`), as a removal
+   * is — a switch on, a server added or changed, or a list the chats could not read that reads again. Refused in words
+   * where `put` would be.
+   * @param {unknown} scope @param {string} name @param {any} entry
+   */
+  function startsWith(scope, name, entry) {
+    const p = placeOf(scope);
+    const next = planned(p, String(name || ""), entry);
+    return !!next && startsAt(p, next);
+  }
+
+  /**
+   * Whether `next` kept as a place's own list starts a server where none ran: at the place, and at each place whose chats
+   * read its layer beneath their own — under your defaults every Space, project and chat with a list of its own; under
+   * a Space the projects it shows and their chats; under a project its chats —, each read as its chats read it, the
+   * written layer read again (a list the resolver refused may read now, and its servers with it). A place that cannot
+   * be read (a chat gone) runs nothing, and is passed. What runs is weighed whatever account it signs in as: an account
+   * picked starts no program and reaches no new address (press.js: a pick alone is no press).
+   * @param {Place} p @param {any[]} next
+   */
+  function startsAt(p, next) {
+    const scopes = [p.scope];
+    if (p.at !== "session") {
+      for (const r of everyPlace({ memory, config, ownName }, { open: true })) if (r.place.place !== p.scope) scopes.push(r.place.place);
+      for (const c of memory?.archive?.chainLayers?.({ has: "mcp" }) || []) scopes.push(`chat:${c.id}`);
+    }
+    for (const scope of scopes) {
+      /** @type {Place} */
+      let q;
+      try {
+        q = placeOf(scope);
+      } catch {
+        continue;
+      }
+      const stored = storedOf(q);
+      const held = (/** @type {{ at: Layer }} */ l) => l.at !== "plugin" && holderOf(q, l.at) === p.scope;
+      if (!stored.some(held)) continue;
+      const theirs = pluginLayer(pluginsAt(q));
+      const running = (/** @type {typeof stored} */ ls) => new Set(serversOn(mergeServers([theirs, ...ls].filter((l) => !l.unread.length))).map((s) => specKey(/** @type {any} */ ({ ...s, account: "" }))));
+      const before = running(stored);
+      const after = running(stored.map((l) => (held(l) ? layerAt(/** @type {"global" | "space" | "project" | "session"} */ (l.at), next) : l)));
+      if ([...after].some((k) => !before.has(k))) return true;
+    }
+    return false;
   }
 
   /**
@@ -1013,5 +1064,5 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
     return storedOf(p || placeOf("all")).filter((l) => !l.unread.length).map(({ at, list }) => ({ at, list }));
   }
 
-  return { list, put, remove, reset, tidy, where, whereAll, startsWithout, test, look, placeOf, scan, bring, signIn, signOut, serverFor, layersAt };
+  return { list, put, remove, reset, tidy, where, whereAll, startsWithout, startsWith, test, look, placeOf, scan, bring, signIn, signOut, serverFor, layersAt };
 }

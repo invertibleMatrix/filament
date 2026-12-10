@@ -110,7 +110,8 @@ one place), `show <name>` one, its env's and headers' values never shown.
 - `where <name>` says where it stands at every place (all chats, each Space, each project) and why; skills and plugins
   take `where` too.
 - Adding one, changing it (but for its note), switching one on or back to what it inherits, and a test start a
-  program: the person's press while the desktop app runs. Sign-ins stay the page's.
+  program: the person's press while the desktop app runs. So is any write, `remove` too, that starts a server at the
+  place or one beneath it (a list the chats could not read read again). Sign-ins stay the page's.
 - `filament library plugins` lists the plugins installed and where each is on; `library plugins on|off|inherit <id>`
   at a place (on is a press); `where <id>` adds a HOOKS column (run or off at each place) for one whose hooks Filament
   runs. Installing stays the page's.
