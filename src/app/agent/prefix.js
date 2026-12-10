@@ -58,7 +58,7 @@ export function buildPrint() {
 
 /**
  * An MCP server as what it offers depends on: how it is reached, how its tools are offered and which it turns off —
- * never a token. Those it turns off count where it names any, so a server that names none prints as it always did.
+ * never a token. Those it turns off count where it names any, so a server that names none prints as one with no such list.
  * @param {any} m
  */
 const mcpShape = (m) => {
