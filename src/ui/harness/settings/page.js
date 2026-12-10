@@ -6,7 +6,8 @@
 // Abilities (gone since, for Skills) moved to the Library (proposal_ux §4.16, phase 7), and since the owner's word of 10-23 ("from harness
 // settings remove these options") the nav lists them no more: the left bar's foot holds them; MCP servers followed on
 // 10-26, as the Library's Connectors (a part of Plugins & Connectors since 11-09). Their old addresses lead there (app.js), and the search still finds them and
-// their rows, opening the Library at them (`LIBRARY_HITS`).
+// their rows, opening the Library at them (`LIBRARY_HITS`). On a compact page (an IDE's panel) one column at a time:
+// the sections where the address names none, else the section, its ← back to them.
 import { h } from "../../lib/dom.js";
 import { ICONS, icon } from "../lib/icons.js";
 import { libraryOf, routeFor } from "../lib/router.js";
@@ -149,7 +150,13 @@ export function renderSettings(host, section, cb) {
   if (MOVED[section]) globalThis.history?.replaceState?.(null, "", routeFor("settings", { section: current }));
   // A search result opened in another section, or on a page it opens on: lit once this one is drawn.
   const taken = takeJump((s) => s === current);
-  const nav = h("nav", { class: "settings-nav" });
+  // A compact page (shell.js width class: an IDE's panel) shows one page at a time: the sections where the address
+  // names none — Settings opened —, else the section, whose ← goes back to them. A wider one shows both, General first.
+  const listed = !section;
+  const nav = h("nav", { class: "settings-nav" },
+    h("div", { class: "settings-nav-top" },
+      h("span", { class: "settings-nav-title" }, "Settings"),
+      h("button", { class: "ghost sm", type: "button", onclick: cb.onClose }, "Back to chat")));
   const body = h("div", { class: "settings-body" });
   // A result in this section lights its row where it is; one elsewhere, or on a page the section opens on (a
   // provider's), draws that section first.
@@ -183,10 +190,11 @@ export function renderSettings(host, section, cb) {
   const existing = host.querySelector(".settings");
   if (existing) existing.remove();
   // Overlaid, not a replacement: the transcript, composer and find bar stay mounted underneath.
-  host.append(h("div", { class: "settings" },
+  host.append(h("div", { class: `settings${listed ? " list-up" : ""}` },
     nav,
     h("div", { class: "settings-main" },
       h("div", { class: "settings-top" },
+        h("button", { class: "ghost icon settings-back", type: "button", "aria-label": "All settings", html: ICONS.arrowLeft, onclick: () => { location.hash = routeFor("settings"); } }),
         h("span", { class: "settings-crumb" }, `Settings › ${SECTIONS.find((s) => s.id === current)?.label}`),
         h("button", { class: "ghost sm", type: "button", onclick: cb.onClose }, "Back to chat")),
       h("h2", { class: "set-title" }, sectionTitle(current)),

@@ -66,7 +66,8 @@ export function libraryOf(section) {
  *   `get-plugins`), which the page opens at; a space's `id`: its project's, its `tab`: the app, the dashboard, Routines ("@routines") or Watchers ("@watchers") it shows,
  *   as its row in the bar opens it (the owner's of 10-29) — none, its Board; home's `folder`: a new chat opened in it;
  *   its `openFolder`: a new chat whose folder is picked with Open folder (`#/new-folder`: another machine's Start menu
- *   shows this page so, for a new project here)
+ *   shows this page so, for a new project here); settings' `section`: "" where the address names none — General, or on a
+ *   compact page the list of sections (settings/page.js)
  */
 
 /** The routes a full-frame screen owns: it lies over the conversation, which stays as it is underneath. */
@@ -122,7 +123,7 @@ export function parseRoute(hash) {
   if (!path) return { kind: "home" };
   const parts = path.split("/").filter(Boolean);
   if (parts[0] === "task" && parts[1]) return { kind: "task", id: decoded(parts[1]), view: viewNamed(parts[2]) };
-  if (parts[0] === "settings") return { kind: "settings", section: parts[1] ? decoded(parts[1]) : "general" };
+  if (parts[0] === "settings") return { kind: "settings", section: parts[1] ? decoded(parts[1]) : "" };
   if (parts[0] === "context") return { kind: "context", tab: parts[1] ? decoded(parts[1]) : "map" };
   if (parts[0] === "control-room" && parts[1]) return { kind: "control-room", id: decoded(parts[1]) };
   if (parts[0] === "artifacts" && !parts[1]) return { kind: "artifacts" };

@@ -849,7 +849,7 @@ test("the hash router: every route parses and round-trips through routeFor", () 
   assert.deepEqual(parseRoute("#/"), { kind: "home" });
   assert.deepEqual(parseRoute("#/kit"), { kind: "home" }, "the dev kit route was removed in UX-11");
   assert.deepEqual(parseRoute("#/task/abc%20def"), { kind: "task", id: "abc def", view: "chat" });
-  assert.deepEqual(parseRoute("#/settings"), { kind: "settings", section: "general" });
+  assert.deepEqual(parseRoute("#/settings"), { kind: "settings", section: "" }, "none named: General, or a compact page's list");
   assert.deepEqual(parseRoute("#/settings/appearance"), { kind: "settings", section: "appearance" });
   assert.deepEqual(parseRoute("#/control-room/run-7"), { kind: "control-room", id: "run-7" });
   assert.deepEqual(parseRoute("#/unknown/x"), { kind: "home" }, "an unknown route is home, never a crash");

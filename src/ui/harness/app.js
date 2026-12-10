@@ -4630,7 +4630,7 @@ const commandCenter = createCommandCenter({
     { id: "next-needs", label: "Open what needs you next", icon: "inbox", tone: "var(--color-sys-orange)", shortcut: "next-needs", run: () => openNextNeeds() },
     // The open chat's project's Space (proposal_ux §4.14, §4.17).
     { id: "space", label: "Go to the Space", icon: "squareKanban", tone: "var(--color-sys-purple)", when: () => !!projectOfChat(chatOf(state.currentId)), run: () => { const id = projectOfChat(chatOf(state.currentId)); if (id) location.hash = routeFor("space", { id }); } },
-    { id: "settings", label: "Settings", icon: "settings", tone: "var(--color-sys-gray)", shortcut: "settings", run: () => { location.hash = routeFor("settings", { section: "general" }); } },
+    { id: "settings", label: "Settings", icon: "settings", tone: "var(--color-sys-gray)", shortcut: "settings", run: () => { location.hash = routeFor("settings"); } },
     { id: "sidebar", label: "Toggle sidebar", icon: "panelLeftOpen", tone: "var(--color-sys-indigo)", shortcut: "sidebar", run: () => shell.setSidebar(!shell.sidebarOpen) },
     { id: "pane", label: "Show or hide panes", icon: "panelRight", tone: "var(--color-sys-indigo)", shortcut: "pane", run: () => togglePane() },
     ...paneActions(),
@@ -4672,7 +4672,7 @@ function onShortcutKey(e, asked = "") {
   const run = {
     "command-center": () => commandCenter.open(),
     "command-center-alt": () => commandCenter.open(),
-    settings: () => { location.hash = routeFor("settings", { section: "general" }); },
+    settings: () => { location.hash = routeFor("settings"); },
     find: () => findInTask(),
     "view-chat": () => views.show("chat"),
     "view-overview": () => views.show("overview"),
@@ -5087,7 +5087,7 @@ const sidebar = createSidebar(shell.sidebarHost, {
   askedChats: () => askedChats(),
   compactingChats: () => compactingChats(),
   onSearch: () => commandCenter.open(),
-  onSettings: () => { location.hash = routeFor("settings", { section: "general" }); },
+  onSettings: () => { location.hash = routeFor("settings"); },
   // The Library (proposal_ux §4.1, V4): its pages are Settings' and the Artifacts page until phase 7 gives them theirs.
   onLibrary: (page) => { location.hash = page === "artifacts" ? routeFor("artifacts") : routeFor("library", { page }); },
   // A project's Space (proposal_ux §4.14): its row under the project, or its menu; an app's row under it, that app.
