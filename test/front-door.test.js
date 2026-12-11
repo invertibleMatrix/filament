@@ -69,7 +69,7 @@ describe("a model can answer (LD-D1)", () => {
     assert.equal(frontDoorUrl("http://127.0.0.1:20300", 0), "http://127.0.0.1:20300/");
     assert.equal(frontDoorUrl("http://127.0.0.1:20300", 3), "http://127.0.0.1:20300/ui/harness.html");
     const bin = readFileSync("bin/filament.js", "utf8");
-    assert.match(bin, /app\.start\(\)\.then\(\(\{ host, port, created, configFile, answering, engine, lan \}\) =>/, "start() says how many models answer");
+    assert.match(bin, /app\.start\(\)\.then\(\(\{ host, port, created, configFile, answering, engine, lan, took \}\) =>/, "start() says how many models answer");
     assert.match(bin, /const door = frontDoorUrl\(url, answering\);/, "the CLI opens what the rule says");
     assert.match(bin, /\["cmd", \["\/c", "start", "", door\]\]/, "on Windows too");
   });

@@ -224,9 +224,13 @@ test("memory's open counts the archive's chains alone: it sums no message's byte
   let dataDir = "";
   try {
     ({ app, dataDir } = await made());
-    await app.start();
+    const started = await app.start();
     assert.ok(app.memory.isOpen());
     assert.equal(summed, 0);
+    // (fails before: yes — the owner's starts of 12-11 said nothing of where their 10 s went) where the start's time
+    // went, in ms since the process began, for the CLI's `started in` line: listening, then memory open, then ready.
+    const { listening, memory, ready } = started.took;
+    assert.ok(listening > 0 && listening <= memory && memory <= ready && ready <= performance.now(), JSON.stringify(started.took));
   } finally {
     Archive.prototype.counts = counts;
     await app?.stop({ drainMs: 0 });

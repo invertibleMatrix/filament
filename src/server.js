@@ -4406,6 +4406,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       opened = true;
       openedNow(wentOver);
     }
+    const memoryAt = performance.now();
     if (!draining && !copiesSweep) {
       void remoteCopies.sweep();
       copiesSweep = setInterval(() => void remoteCopies.sweep(), 3600_000);
@@ -4477,6 +4478,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       answering: await answering,
       // Where memory's engine stands as the server starts: the CLI says when it is installing.
       engine: memory.engineNow(),
+      memoryAt,
     };
   };
 
@@ -4560,6 +4562,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
         server.once("error", reject);
         server.listen(config.get().server.port, config.get().server.host, () => {
           server.off("error", reject);
+          const listenedAt = performance.now();
           boundAt = /** @type {import("node:net").AddressInfo} */ (server.address());
           const port = boundAt.port;
           config.get().server.port = port;
@@ -4618,7 +4621,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           // never waits on — Settings › Remote access says how it went.
           void tailnet.apply(config.get().server?.tailscale);
           afterListening(answering).then(
-            async (now) => {
+            async ({ memoryAt, ...now }) => {
               await Promise.all([lanUp, twinUp]);
               resolve({
                 host: config.get().server.host,
@@ -4627,6 +4630,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
                 configFile: config.loaded.file,
                 lan: lan.state(),
                 ...now,
+                // Where a start's time went, in ms since its process began (the CLI's `started in` line): listening, and
+                // memory open, which the front door's requests that read it wait on.
+                took: { listening: listenedAt, memory: memoryAt, ready: performance.now() },
               });
             },
             reject,

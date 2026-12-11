@@ -122,6 +122,8 @@ async function start(dataDir) {
     import("../src/app/readiness.js"),
     import("../src/server.js"),
   ]);
+  // Its own code loaded, in ms since the process began: a start's first cost, its files read (the `started in` line).
+  const codeAt = performance.now();
   dropElectronVars(process.env);
   // A config that does not read fails here, before anything listens: said in one line, as a start that fails is, so the
   // desktop app's "could not start" shows the cause and not a stack (HarnessV3-Native NA2).
@@ -136,7 +138,7 @@ async function start(dataDir) {
   // Run by the tray or the desktop app, what it prints is kept in a log nobody reads it from: the key is not written whole
   // there (`print-key` gives it).
   const keyWords = (/** @type {string | undefined} */ k) => (!k ? "(none)" : !supervisor ? k : `${k.length > 12 ? `${k.slice(0, 4)}…${k.slice(-4)}` : "…"} (print-key shows it whole)`);
-  app.start().then(({ host, port, created, configFile, answering, engine, lan }) => {
+  app.start().then(({ host, port, created, configFile, answering, engine, lan, took }) => {
     // The desktop app that runs it (Electron's utility process, desktop/main.js) hears its start at once, rather than at
     // its next look.
     /** @type {any} */ (process).parentPort?.postMessage({ started: { port } });
@@ -149,6 +151,9 @@ async function start(dataDir) {
     console.log(`  openai      : ${url}/v1/chat/completions`);
     console.log(`  inbound key : ${keyWords(app.config.server.inboundKeys[0])}`);
     console.log(`  config      : ${configFile}${created ? " (created with defaults)" : ""}`);
+    // Where the start's time went, in no words of the person's: the next slow start says which part was slow.
+    const s = (/** @type {number} */ ms) => `${(ms / 1000).toFixed(1)} s`;
+    console.log(`  started in  : ${s(took.ready)} — its code loaded at ${s(codeAt)}, listening at ${s(took.listening)}, memory open at ${s(took.memory)}`);
     // Reach this machine on my network (Settings › Remote access): its addresses and the certificate a browser shows.
     if (lan?.listening) console.log(`  network     : ${lan.addresses.join(", ") || `port ${lan.listening.port}, on no network yet`} (certificate ${lan.fingerprint})`);
     else if (lan?.error) console.log(`  network     : not listening: ${lan.error}`);
