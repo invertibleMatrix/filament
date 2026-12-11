@@ -478,6 +478,41 @@ describe("an ACP agent (AC4-1, AC4-4, AC4-5)", () => {
     assert.equal(sent().at(-1), `${UPDATE_HEAD}\n\n${block("goal", "Ship v2")}\n\n---\ngo on\n\n${RECALL}`, "the goal said again; the system prompt's stays");
   });
 
+  // (fails before: yes — the review of 60ee29c40: a cycle the agent began by itself handed Filament no `again`, so its
+  // own compaction in that cycle took a role chosen since its session opened until the chat's next prompt)
+  test("a cycle of the agent's own in which it compacts its context: what steers it, said ahead of its last prompt, comes back right after", async () => {
+    const ROLE = "You run as the Lead: plan, then hand the work out.";
+    const up = upstream("cyclec", { FAKE_ACP_CLAUDE: "1", FAKE_ACP_SESSION_CAPS: "resume,close" });
+    const sent = () => lines(join(dir, "cyclec-prompts.jsonl")).map((p) => p.prompt);
+    /** @type {any[]} */
+    const asked = [];
+    bridge.onOwnCycle = (/** @type {any} */ cycle) => void asked.push(cycle);
+    /** A turn of a harness chat, run as `role`. @param {string} text @param {string | null} role */
+    const chatTurn = (text, role) => {
+      const { body } = prepared(text);
+      const context = agentContext({ format: "anthropic", body, graph: false, role });
+      return bridge.run({ upstream: up, modelId: "fake-a", format: "anthropic", body, conversationId: "cyc", chain: "cyc", headers: { [COMPACTION_HEADER]: "0" }, onEvent: () => {}, mcpBase: MCP_BASE, context, toolsAt: { chain: "cyc", turn: "t_1", graph: false } });
+    };
+    try {
+      const first = await chatTurn("hello", null);
+      await chatTurn("~wake-compact", ROLE);
+      const ahead = String(sent().at(-1));
+      assert.ok(ahead.includes(`\n\n${ROLE}\n\n---\n~wake-compact`), `said ahead of the prompt: ${ahead}`);
+      await until(() => asked.length > 0 || null, "the cycle's ask");
+      /** @type {any[]} */
+      const events = [];
+      await bridge.listen({ upstream: up, sessionId: first.sessionId, onEvent: (/** @type {any} */ ev) => void events.push(ev) });
+      assert.ok(events.some((e) => e.type === "compaction" && e.state === "completed"), JSON.stringify(events.map((e) => e.type)));
+      const steer = events.find((e) => e.type === "session")?.steer;
+      const again = steer?.again?.();
+      assert.equal(again?.text, ROLE, "the role, as its last prompt said it");
+      again?.mark();
+      assert.equal(steer.again(), null, "said once");
+    } finally {
+      bridge.onOwnCycle = null;
+    }
+  });
+
   test("an agent with no system channel hears it whole ahead of its first prompt, once", async () => {
     const up = upstream("plain");
     const sent = () => lines(join(dir, "plain-prompts.jsonl")).map((p) => p.prompt);

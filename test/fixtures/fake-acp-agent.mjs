@@ -2104,7 +2104,8 @@ async function handle(m) {
     // `~wake-monitornoend`: so, its end said as its status alone — no notification, no cycle of Claude's.
     // `~wake-subperm`: no task ends — the background sub-agent asks to run `npm test` on its parent's session, with no
     // cycle of Claude's running, and the session's title says what it was told.
-    const wake = /~wake(?:-(two|perm|stuck|twice|heelsperm|heels|quiet|subperm|sub|child|mix|late|write|foldtwice|foldlate|fold|next|nextfail|peer|task|monitorlate|monitornoend|monitor))?\b/i.exec(text);
+    // `~wake-compact`: Claude compacts its own context as its cycle begins, as its adapter says it (`compacting`).
+    const wake = /~wake(?:-(two|perm|stuck|twice|heelsperm|heels|quiet|subperm|sub|child|mix|late|write|foldtwice|foldlate|fold|next|nextfail|peer|task|monitorlate|monitornoend|monitor|compact))?\b/i.exec(text);
     if (wake && claude) {
       const how = (wake[1] || "").toLowerCase();
       const sys = (subtype, more = {}) => raw({ type: "system", subtype, ...more });
@@ -2146,6 +2147,11 @@ async function handle(m) {
           return notify(sessionId, { sessionUpdate: "session_info_update", title: "Child done" });
         }
         say(sessionId, "agent_thought_chunk", `Reading report ${n}.`, `kw${n}`);
+        if (how === "compact" && n === 1) {
+          const own = compacting(sessionId, "u_wc", raw, false);
+          own.start();
+          own.end({ pre: 180000, post: 31000, ms: 42000, summary: "Kept: the tests run in the background." });
+        }
         if (how === "next" || how === "nextfail") {
           notify(sessionId, { sessionUpdate: "tool_call", toolCallId: "k_r1", title: "Read README.md", kind: "read", status: "pending", rawInput: { file_path: "README.md" }, ...named("Read") });
           asst(`kw${n}`, [{ type: "tool_use", id: "k_r1", name: "Read", input: { file_path: "README.md" } }]);

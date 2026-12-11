@@ -6674,6 +6674,9 @@ export class AcpBridge extends TurnBridge {
     // Its own Edit and Write as it was opened: off where it opened in native mode, until it is opened again.
     const has = givenTools({ graph: conv.toolsGraph === true, launch: !!conv.toolsLaunch, skills: conv.toolsSkills === true, ask: conv.toolsAsk === true, artifact: conv.toolsArtifacts === true, thread: conv.toolsThread === true, native: openedNative(conv.opened) });
     const standing = [...standingFor(context, has, ownHeld, conv.given), ...(context ? modeBlocks(sessionMode()) : []), ...(context ? toolsOffBlocks(conv.toolsOffNamed || []) : []), ...addedNamed(), ...(conv.mcpToken ? await doored(conv.toolsDoor, conv.mcpToken, this.#mcpAt(conv, conv.mcpToken, turn)) : [])];
+    // The standing blocks as this prompt gives them: a cycle of the agent's own, which has no prompt, says what of them
+    // steers it again from these after a compaction of its own (`#listenTurn`'s `again`).
+    if (context) conv.standing = standing;
     // The chat's MCP servers changed since the conversation last went by them (TS-04): the loop's note, after the
     // person's words as the loop puts it, until a prompt that carries it goes out. Only a harness chat's session holds
     // the chat's servers, and only it is given Filament's context. Claude Code names their tools as the loop does.
@@ -7748,8 +7751,11 @@ export class AcpBridge extends TurnBridge {
       const at = past && place != null ? place : (conv.seenUserTurns ?? 0) + 1;
       const held = this.#hooksHeldBy(conv, turn, { hooksOut: this.#hooksOutOf(conv, upstream), hooksAt: hooksFolderOf(conv.opened, this.hooksDir), at });
       turn.turnHooks = held.agy;
+      // What of its standing context steers it, said again right after a compaction of its own in the cycle, as a
+      // prompt's turn says it (context.js): the blocks its last prompt gave it (`conv.standing`).
+      const again = conv.given && conv.standing ? { again: () => steeringAgain(conv.given, conv.standing, null) } : {};
       /** @type {import("../turn-bridge.js").Steer} */
-      const steer = queued ? { at: "queued", send: countTaken(conv, at, takes), ...held.steer } : { at: "none", send: noWayIn, ...held.steer };
+      const steer = queued ? { at: "queued", send: countTaken(conv, at, takes), ...held.steer, ...again } : { at: "none", send: noWayIn, ...held.steer, ...again };
       onEvent({ type: "session", sessionId: conv.sessionId, cwd: conv.cwd, rawMessages: raw, facts: out, steer, ownCommands: ownCommands(conv) });
       // From here the turn reads the session, what it held first: nothing the agent says comes in between.
       this.turns.set(conv.sessionId, turn);

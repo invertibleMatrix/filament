@@ -686,12 +686,14 @@ export function createUpdateReader({ out, conv, turn, onEvent, notes, keepRaw = 
       // An agent that compacts with no word of it (Gemini CLI compresses its history and says nothing): what it holds
       // falling to under half, from 20,000 tokens or more in the same session, is taken as its compaction, so the next
       // prompt says Filament's standing context again (the review of 11-10: summarised away, it was never said again).
+      // Said as a compaction the agent says is, completed with the figures seen: the turn hears it, and what its summary
+      // may have lost comes back at the agent's next step in this turn, not its next prompt alone (the persona's words
+      // after a compaction, 12-11: Gemini's and Antigravity's said nothing mid-turn).
       if (typeof u.used === "number" && !sub && conv) {
         const before = conv.usedSeenIn === conv.sessionId ? Number(conv.usedSeen) || 0 : 0;
         if (!compactedHere && before >= 20000 && u.used < before / 2) {
           say("compaction", `acp: the agent's context fell from ${before.toLocaleString("en-US")} to ${u.used.toLocaleString("en-US")} tokens with no compaction said: taken as one, and Filament's standing context is said again`);
-          compactedHere = true;
-          agentCompacted(conv);
+          compaction({ type: "compaction", id: `fell:${before}:${u.used}`, state: "completed", ...figuresOf(before, u.used, 0, ""), inferred: true }, emit, false);
         }
         conv.usedSeen = u.used;
         conv.usedSeenIn = conv.sessionId;

@@ -99,8 +99,10 @@ test("an agent that opens a session with no model to choose lists one row that r
 test("an agent's context falling to under half with no compaction said is taken as one: the standing context is said again", () => {
   /** @type {string[]} */
   const notes = [];
+  /** @type {any[]} */
+  const events = [];
   const conv = /** @type {any} */ ({ sessionId: "s1", steerSaid: true });
-  const read = createUpdateReader({ out: { tools: [] }, conv, turn: { bridgePlan: () => null }, onEvent: () => {}, notes });
+  const read = createUpdateReader({ out: { tools: [] }, conv, turn: { bridgePlan: () => null }, onEvent: (/** @type {any} */ e) => events.push(e), notes });
   const used = (/** @type {number} */ n) => read({ sessionUpdate: "usage_update", used: n, size: 1048576 });
   used(30000);
   used(90000);
@@ -110,6 +112,11 @@ test("an agent's context falling to under half with no compaction said is taken 
   assert.equal(read.compacted(), true);
   assert.deepEqual(notes, ["acp: the agent's context fell from 60,000 to 12,000 tokens with no compaction said: taken as one, and Filament's standing context is said again"]);
   assert.equal(conv.steerSaid, false, "what it was told ahead of its prompts is said again");
+  // (fails before: yes — the persona's words of 12-11: no compaction was said, so the turn never heard one and its
+  // words came back at the next prompt alone, never at the agent's next step in this turn)
+  assert.deepEqual(events.filter((e) => e.type === "compaction"), [{ type: "compaction", id: "fell:60000:12000", state: "completed", tokensBefore: 60000, tokensAfter: 12000, inferred: true }], "said as the agent's compaction is: the turn hears it");
+  used(5000);
+  assert.equal(events.filter((e) => e.type === "compaction").length, 1, "once a turn");
   // A count from a session other than the one before is no fall; nor is one from under 20,000.
   const fresh = /** @type {any} */ ({ sessionId: "s2", usedSeen: 90000, usedSeenIn: "s1" });
   const again = createUpdateReader({ out: { tools: [] }, conv: fresh, turn: { bridgePlan: () => null }, onEvent: () => {}, notes: [] });
