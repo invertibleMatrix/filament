@@ -25,7 +25,8 @@ description: Load it when the person asks about orchestrators or teams, wants on
 
 - **The model picker** (the chip under the box): its **Orchestrators** tab lists the shipped ones and the person's; a
   search finds one by its name, or by its backing or worker models. The model pickers of Settings and the Library
-  never list them.
+  never list them. Its **Custom** tab, beside it, runs the chat as a worker agent instead, in the chat's mode (skill
+  **filament-agents**); the same `model.meta` holds either, one at a time.
 - **While one leads**, the picker's banner shows its name (a **Read-only** pill on one that only reads) and says
   *Picking a model below switches only the backing model*; **Workers…** opens this chat's worker models (the Agents
   tab's gear, **Who runs on what**), and **Standard agent** leaves the orchestrator on the same backing model.
@@ -38,8 +39,8 @@ description: Load it when the person asks about orchestrators or teams, wants on
 - **From the box**: `/set model.meta bughunter`, `/unset model.meta`. **From a shell**: `filament set model.meta
   orchestrator --chat <id>`, and `--unset` for its own agent again; while the desktop app runs, either is the person's
   press.
-- **Refused**: a tag that is no orchestrator, and a read-only orchestrator while a worker that changes files is still
-  running in the chat (stop it, or let it finish, first).
+- **Refused**: a tag no card holds (a worker card's tag runs the chat as a Custom agent), and a read-only orchestrator
+  while a worker that changes files is still running in the chat (stop it, or let it finish, first).
 - A chat whose orchestrator was deleted reads *<tag> (not in Library)* and only reads, until it picks another or
   **Standard agent**.
 

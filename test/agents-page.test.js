@@ -82,10 +82,11 @@ describe("Library › Agents", () => {
     // How you use them: in a chat, never from here — words, each way where it is done.
     assert.equal(textOf(one(uses, "lib-panel-h")), "How you use them — in a chat");
     const lines = every(uses, "lib-where-line");
-    assert.deepEqual(lines.map((l) => textOf(l.kids[0])), ["Pick an orchestrator", "Ask", "Start one beside you", "Pick its model", "Your agent by itself", "Coding agents' own"]);
-    assert.equal(textOf(lines[1]), "Ask| |— start a message with |@product is this worth it?| and the answer is yours alone. Name it later in a message to your agent, and the answer goes to your agent too. The line over the box says who gets it, and on which model, before you send.");
+    assert.deepEqual(lines.map((l) => textOf(l.kids[0])), ["Pick an orchestrator", "Run a chat as one", "Ask", "Start one beside you", "Pick its model", "Your agent by itself", "Coding agents' own"]);
+    assert.equal(textOf(lines[1]), "Run a chat as one| |— choose it under the model picker's Custom tab: the chat's own agent takes its words and skills, on its models, and your permission mode decides what it may change. Standard agent there leaves it.");
+    assert.equal(textOf(lines[2]), "Ask| |— start a message with |@product is this worth it?| and the answer is yours alone. Name it later in a message to your agent, and the answer goes to your agent too. The line over the box says who gets it, and on which model, before you send.");
     assert.equal(textOf(lines[0]), "Pick an orchestrator| |— choose one under the model picker's Orchestrators tab to lead a chat or a thread, keep your context lean, and delegate to workers.");
-    assert.equal(textOf(lines[4]), "Your agent by itself| |— only what you let it use: Builder and Reviewer always. Ticks here count in every chat; a chat can change its own on its Agents tab.");
+    assert.equal(textOf(lines[5]), "Your agent by itself| |— only what you let it use: Builder and Reviewer always. Ticks here count in every chat; a chat can change its own on its Agents tab.");
     // The coding agents' own: shown when they run, never kept here — the guide's last word.
     assert.equal(textOf(one(uses, "lib-own")), "Coding agents' own| — Claude Code starts sub-agents of its own: general-purpose, Explore, Plan. They show in a chat's Agents tab tagged |Claude Code's own|, with Stop; Filament keeps none of them and cannot change them.");
     assert.deepEqual(buttonsOf(uses).map((b) => b.attrs["aria-label"]), ["Close how to use them"], "nothing in it is pressed but its ×");

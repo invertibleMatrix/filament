@@ -1538,6 +1538,8 @@ export function createComposer(host, cb) {
      * read once, so a chat's tag none of them holds is gone. @param {any[]} cards @param {boolean} [read]
      */
     setOrchestrators(cards, read = true) { model.setOrchestrators(cards, read); },
+    /** The worker cards the model picker's Custom tab offers, to run as the chat's own agent. @param {any[]} cards */
+    setCustom(cards) { model.setCustom(cards); },
     /** The active orchestrator tag (`model.meta`), or null for a standard agent. @param {string | null} tag */
     setMeta(tag) { model.setMeta(tag); },
     /** The server's model families (the catalogue's `families`): the picker's rows and the tuning's offers. @param {any[]} list */

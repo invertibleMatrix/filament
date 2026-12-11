@@ -164,8 +164,8 @@ each conversation: its archive is the transcript, and every request is built fro
 - `/subagent <task>` (`model=`, `may=`, `start=ask|job|review|catchup`, `as=<tag>`…), `/subagent list|stop|apply <id>`;
   `/btw <question>` asks a reviewer aside (the main agent never sees it).
 - `/set <path> <value>`, `/unset <path>`, `/settings [all|prefix]`: this chat's own layer.
-- `/set model.meta <orchestrator>`, `/unset model.meta` (skill **filament-orchestrators**); `/graph`, `/plan [words]`,
-  `/flow <words>`.
+- `/set model.meta <tag>`, `/unset model.meta` (skills **filament-orchestrators**, **filament-agents**); `/graph`,
+  `/plan [words]`, `/flow <words>`.
 - `/steer-fork <message>`: **Weigh aside first**, above.
 - `/craft <words>` opens the skill crafter; `/rewind`; `/welcome` (the tour).
 - Room: `/compact [what to keep]` (and `/clear` in a coding agent's chat), `/autofit [30-95|status]`, `/compaction`.

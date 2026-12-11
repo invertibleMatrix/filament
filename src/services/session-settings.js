@@ -244,7 +244,7 @@ const REACHES = Object.freeze(["every", "filament", "screens"]);
 export const KNOBS = {
   // 5.1 model
   "model.name": K("string", null, 2, "The model this session's turns go to.", { nullable: true, scope: "session", reach: "filament" }),
-  "model.meta": K("string", null, 5, "The orchestrator preset (meta model) this session runs as, by its saved-agent tag (for example orchestrator or bughunter); null = a plain model chat. Its backing model is model.name and its effort is model.effort.", { nullable: true, scope: "session", reach: "filament" }),
+  "model.meta": K("string", null, 5, "The card this session runs as, by its tag: an orchestrator preset (for example orchestrator or bughunter), or a worker agent of yours or Filament's as a Custom agent (for example reviewer); null = a plain model chat. Its backing model is model.name and its effort is model.effort.", { nullable: true, scope: "session", reach: "filament" }),
   "model.effort": K("enum", null, 2, "Reasoning effort: the level joined to the model name as Filament's own suffix (-high); null = the model's own default. The harness offers the levels the model takes — its row on the Upstreams page, else its provider's model list, else rules.effort.modelCaps, else Filament's built-in traits — and a level the model does not take is clamped on the wire (rules.effort.onUnsupported).", { options: ["low", "medium", "high", "xhigh", "max"], nullable: true, scope: "mode", reach: "filament" }),
   "model.fast": K("bool", false, 5, "Fast mode where the model has one — Anthropic's speed: fast (the families rules.speed.models names, up to 2.5× the output speed), or a provider's own request fields its Upstreams page row declares (xAI's and OpenAI's service_tier: priority) — billed at the model's fastMultiplier (2 = twice the price; on a flat-rate plan, twice the quota): joined to the model name as the -fast suffix. A model without fast mode runs at standard speed and the record says so.", { scope: "mode", reach: "filament" }),
   "model.flex": K("bool", false, 5, "The flex tier where the model has one (Providers P5): a provider's cheaper, slower processing, asked for with the request fields its Upstreams page row declares (OpenAI's service_tier: flex) — billed at the row's flexMultiplier (0.5 = half the price) only when the reply says it was served on that tier, else at the standard price. Joined to the model name as the -flex suffix, and only where the model has a flex tier; model.fast wins when both are on.", { scope: "mode", reach: "filament" }),
@@ -622,7 +622,7 @@ export function valueProblems(path, v) {
   const errors = [];
   if (path === "model.meta" && typeof v === "string") {
     const t = v.trim().replace(/^@/, "").toLowerCase();
-    if (!/^[a-z][a-z0-9-]{1,23}$/.test(t)) errors.push('"model.meta" must be an orchestrator tag (2 to 24 letters, digits and dashes, starting with a letter), or null');
+    if (!/^[a-z][a-z0-9-]{1,23}$/.test(t)) errors.push('"model.meta" must be an agent\'s tag (2 to 24 letters, digits and dashes, starting with a letter), or null');
   }
   if (path === "loop.rules" && Array.isArray(v))
     for (const [i, r] of v.entries()) {
@@ -1555,8 +1555,9 @@ export function resolveChainSettings(archive, cfg, chainId) {
 }
 
 /**
- * Apply an active orchestrator's backing model priority list (`card.models`) and per-model effort (`card.efforts`) to
- * a resolved settings document so sessions, sub-agents, and memory all see one backing model and effort.
+ * Apply the backing model priority list (`card.models`) and per-model effort (`card.efforts`) of the card the chat runs
+ * as — an orchestrator, or a worker card as a Custom agent (the owner's of 12-11) — to a resolved settings document so
+ * sessions, sub-agents, and memory all see one backing model and effort.
  * - When `model.name` is explicitly pinned on the session (`sources["model.name"] === "session"`), keeps that model,
  *   and still inherits `card.efforts[sessionModel]` when `model.effort` is not pinned on the session.
  * - Otherwise, when `card.models` is non-empty, keeps `stickyModel` if it appears in `card.models` (so a running turn
@@ -1575,7 +1576,7 @@ export function withMetaBacking(resolved, { agentCards = null, modelProblem = nu
   const tag = sessionMetaOf(resolved.effective);
   if (!tag) return resolved;
   const card = agentCards.find(tag);
-  if (!card?.meta) return resolved;
+  if (!card) return resolved;
   const sessionPinnedModel = resolved.sources?.["model.name"] === "session";
   const sessionPinnedEffort = resolved.sources?.["model.effort"] === "session";
   if (sessionPinnedModel) {

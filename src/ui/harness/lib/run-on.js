@@ -137,7 +137,7 @@ export function runOnStart(chat, folder) {
     return { words: "Run on sends a folder that stands, and a new worktree is made on this computer alone: in Works in, pick This folder or a worktree that stands, or run the chat on This computer" };
   if (chat.from?.space) return { words: "A chat handed from a Space runs on this computer, where its Space hears how it went: run it on This computer" };
   if (chat.meta || chat.held?.["model.meta"])
-    return { words: "Run on starts the chat there as a standard agent, and an orchestrator is picked for it: pick Standard agent in the model picker, or run the chat on This computer" };
+    return { words: "Run on starts the chat there as a standard agent, and an orchestrator or a Custom agent is picked for it: pick Standard agent in the model picker, or run the chat on This computer" };
   const held = Object.keys(chat.held || {}).filter((k) => k !== "loop.permissions" && !TUNED.has(k)).length;
   if (held)
     return { words: `Run on starts the chat there on your model and mode alone, and this Start holds ${held === 1 ? "another change" : `${held} other changes`} to its settings: reset ${held === 1 ? "it" : "them"}, or run the chat on This computer` };

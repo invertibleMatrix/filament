@@ -210,15 +210,19 @@ export function familyFacts(f) {
 
 /** The source-tab key for Orchestrators (distinct from `VENDORS.meta` / Llama in families.js). */
 export const ORCH_SOURCE = "__orchestrators__";
+/** The source-tab key for Custom: the worker cards a chat can run as its own agent (the owner's of 12-11). */
+export const CUSTOM_SOURCE = "__custom__";
 
 /**
- * An orchestrator's rounded app-icon tile: its card's glyph on its system colour.
+ * The rounded app-icon tile of the card a chat runs as: its card's glyph on its system colour — an orchestrator's, or a
+ * worker card's as a Custom agent (`meta: false`); a tag whose card is not read yet wears the orchestrators' crown.
  * @param {{ tag?: string, from?: string | null, meta?: boolean } | null | undefined} card
  * @param {{ size?: "sm" | "md", class?: string }} [o] @param {typeof h} [mk]
  */
 export function orchestratorTile(card, o = {}, mk = h) {
-  const icon = cardIcon({ ...card, meta: true });
-  const tone = cardTone({ ...card, meta: true });
+  const shown = card?.meta === false ? card : { ...card, meta: true };
+  const icon = cardIcon(shown);
+  const tone = cardTone(shown);
   const attrs = {
     class: ["mp-tile is-orch", o.size === "sm" ? "is-sm" : "", o.class || ""].filter(Boolean).join(" "),
     style: `--tile:var(--color-sys-${tone})`,
@@ -229,8 +233,9 @@ export function orchestratorTile(card, o = {}, mk = h) {
 }
 
 /**
- * The facts line on an orchestrator row in the model picker: resolved backing model (or "Current model"),
- * read-only badge when `may === "read"`, parallel workers indicator, and default worker models if pinned.
+ * The facts line on an orchestrator's or a Custom agent's row in the model picker: resolved backing model (or "Current
+ * model"), an orchestrator's read-only badge when `may === "read"` (a Custom agent's level holds nothing: the chat's
+ * mode decides), parallel workers indicator, and default worker models if pinned.
  * @param {any} card @param {readonly any[]} [families]
  * @returns {{ text: string, icon?: string, tone?: string, title?: string }[]}
  */
@@ -251,7 +256,7 @@ export function orchestratorFacts(card, families = []) {
   } else {
     out.push({ text: "Current model", title: "Runs on the chat's current backing model" });
   }
-  if (card?.may === "read") {
+  if (card?.meta && card.may === "read") {
     out.push({ text: "Read-only", icon: "eye", tone: "read", title: "Changes no files; keeps your permission mode's read scope" });
   }
   if (parallelWriters(card)) {
@@ -291,7 +296,7 @@ export function chipLabelOf(meta, backing, blank) {
  *   `includeOrchestrators`: opt-in Orchestrators tab and active-orchestrator banner (chat composer only, never Settings or Library pickers)
  * @returns {{ el: HTMLElement, name: () => string, set: (name: string) => void, setModels: (models: any[]) => void, setFamilies: (families: any[]) => void, setNote: (note: string | null) => void, setLocked: (reason: string | null) => void, setRunning: (line: string | null) => void,
  *   setAccounts: (rows: AgentRow[]) => void, setMachines: (list: ReturnType<typeof machinesOf>) => void,
- *   setOrchestrators: (cards: any[], read?: boolean) => void, setMeta: (tag: string | null) => void, meta: () => string | null,
+ *   setOrchestrators: (cards: any[], read?: boolean) => void, setCustom: (cards: any[]) => void, setMeta: (tag: string | null) => void, meta: () => string | null,
  *   open: (query?: string, o?: { onClose?: () => void }) => void, matches: (query: string) => boolean, family: () => any | null }}
  */
 export function createModelSelect(cb = {}) {
@@ -302,6 +307,8 @@ export function createModelSelect(cb = {}) {
   let current = "";
   /** @type {any[]} orchestrator cards (`meta: true`), populated only when `cb.includeOrchestrators` is true */
   let orchestrators = [];
+  /** @type {any[]} worker cards the chat can run as a Custom agent, shown with the orchestrators (`cb.includeOrchestrators`) */
+  let custom = [];
   /** @type {string | null} active orchestrator tag, or null */
   let metaTag = null;
   /** The cards were read once: a tag none of them holds is gone from Library, not merely unread. */
@@ -326,13 +333,13 @@ export function createModelSelect(cb = {}) {
   /** The family and member the chip's name belongs to (a name no family knows is shown as it is). */
   const located = () => (current ? locate(listed(), shownName(current)) : null);
   /**
-   * The active orchestrator card, else a stand-in for its tag: while the cards are unread, the tag alone; once they are
-   * read, a tag none holds is gone from Library, and the chat only reads as the server holds it (subagents.js
-   * `readOnlyMetaOf`).
+   * The card the chat runs as — an orchestrator, or a Custom agent —, else a stand-in for its tag: while the cards are
+   * unread, the tag alone; once they are read, a tag none holds is gone from Library, and the chat only reads as the
+   * server holds it (subagents.js `readOnlyMetaOf`).
    */
   const activeMeta = () => {
     if (!cb.includeOrchestrators || !metaTag) return null;
-    const card = orchestrators.find((c) => c.tag === metaTag);
+    const card = orchestrators.find((c) => c.tag === metaTag) || custom.find((c) => c.tag === metaTag);
     if (card) return card;
     return orchRead
       ? { tag: metaTag, name: `${metaTag} (not in Library)`, may: "read", models: [], workers: null }
@@ -350,7 +357,7 @@ export function createModelSelect(cb = {}) {
         : h("span", { class: "mp-tile is-sm is-empty", html: ICONS.sparkles }),
     ]);
     chip.title = locked || (meta
-      ? [`Orchestrator: ${meta.name}${meta.may === "read" ? " (Read-only)" : ""}`, `Backing: ${[shownName(current), note].filter(Boolean).join(" · ") || "Model"}`, running].filter(Boolean).join("\n")
+      ? [`${meta.meta === false ? "Custom agent" : meta.meta ? "Orchestrator" : "Runs as"}: ${meta.name}${meta.meta !== false && meta.may === "read" ? " (Read-only)" : ""}`, `Backing: ${[shownName(current), note].filter(Boolean).join(" · ") || "Model"}`, running].filter(Boolean).join("\n")
       : [[shownName(current), note].filter(Boolean).join(" · ") || "Model", running].filter(Boolean).join("\n"));
     chip.toggleAttribute("disabled", !!locked);
     chip.classList.toggle("is-locked", !!locked);
@@ -366,7 +373,7 @@ export function createModelSelect(cb = {}) {
     ...(m.context_window ? { context_window: m.context_window } : {}), ...(m.codingAgent ? { codingAgent: true } : {}),
   })));
   /** The upstream names as the dashboard spells them (the rows carry them once the config lands). */
-  const upstreamName = (/** @type {string} */ id) => (id === ORCH_SOURCE ? "Orchestrators" : models.find((m) => m.upstream === id && m.upstreamName)?.upstreamName || machines.find((m) => m.upstream === id)?.name || id);
+  const upstreamName = (/** @type {string} */ id) => (id === ORCH_SOURCE ? "Orchestrators" : id === CUSTOM_SOURCE ? "Custom" : models.find((m) => m.upstream === id && m.upstreamName)?.upstreamName || machines.find((m) => m.upstream === id)?.name || id);
   /** What a query matches: the ids and the name, the maker as its tile wears it (`familyOn`) and the source, and what
    *  the model can be tuned for. @param {any} f @param {string} key */
   const haystack = (f, key) => [
@@ -382,6 +389,11 @@ export function createModelSelect(cb = {}) {
     parallelWriters(c) ? "parallel" : "",
     ...(Array.isArray(c.models) ? c.models.map((/** @type {string} */ m) => `${m} ${prettyModel(shownName(m))}`) : []),
     ...(Array.isArray(c.workers?.models) ? c.workers.models.map((/** @type {string} */ m) => `${m} ${prettyModel(shownName(m))}`) : []),
+  ].join(" ").toLowerCase();
+  /** What a search query matches on a Custom agent's card: its tag, name and what it is good for, and its models. @param {any} c */
+  const customHaystack = (c) => [
+    c.tag, c.name, c.goodFor || "", "custom agent", "custom agents",
+    ...(Array.isArray(c.models) ? c.models.map((/** @type {string} */ m) => `${m} ${prettyModel(shownName(m))}`) : []),
   ].join(" ").toLowerCase();
   /** A source's plan on its tab (`sourcePlan`): its sentence for the tab's title, and its marks. @param {string} key */
   const planOf = (key) => {
@@ -407,13 +419,13 @@ export function createModelSelect(cb = {}) {
     return [...map.entries()];
   };
 
-  /** Whether words find a model (or an orchestrator when opted in), as the picker's search finds them. @param {string} query */
+  /** Whether words find a model (or an orchestrator or a Custom agent when opted in), as the picker's search finds them. @param {string} query */
   const matches = (query) => {
     const q = String(query || "").trim().toLowerCase();
     if (!q) return false;
     const s = sources();
     if (s.some(([key, fams]) => fams.some((f) => haystack(f, key).includes(q)))) return true;
-    return !!(cb.includeOrchestrators && s.length && orchestrators.some((c) => orchHaystack(c).includes(q)));
+    return !!(cb.includeOrchestrators && s.length && (orchestrators.some((c) => orchHaystack(c).includes(q)) || custom.some((c) => customHaystack(c).includes(q))));
   };
 
   /**
@@ -423,14 +435,14 @@ export function createModelSelect(cb = {}) {
    */
   const openMenu = (query = "", o = {}) => {
     if (locked) return;
-    const searchPlaceholder = cb.includeOrchestrators ? "Search models, orchestrators, or fast, thinking, 1M…" : "Search models, or fast, thinking, 1M…";
+    const searchPlaceholder = cb.includeOrchestrators ? "Search models, orchestrators, agents, or fast, thinking, 1M…" : "Search models, or fast, thinking, 1M…";
     const search = h("input", { class: "mp-search-input", type: "text", placeholder: searchPlaceholder, "aria-label": "Search models", spellcheck: "false", role: "combobox", "aria-expanded": "true", "aria-controls": "mp-list" });
     /** @type {any} */ (search).value = String(query || "");
     const nav = h("nav", { class: "mp-sources", role: "tablist", "aria-label": "Sources" });
     const list = h("div", { class: "mp-list", id: "mp-list", role: "listbox", "aria-label": "Models" });
     const here = located();
     const meta = activeMeta();
-    let active = here ? here.family.upstream : meta && orchestrators.length ? ORCH_SOURCE : null;
+    let active = here ? here.family.upstream : meta?.meta === false && custom.length ? CUSTOM_SOURCE : meta && orchestrators.length ? ORCH_SOURCE : null;
     let hi = 0;
     let rowSeq = 0;
     /** The rows as this draw made them; the list is drawn in place, so the one on the page is `standing(el)`. @type {{ el: HTMLElement, id: string, isCurrent: boolean, pick: () => void }[]} */
@@ -478,31 +490,45 @@ export function createModelSelect(cb = {}) {
       return { el, id, isCurrent, pick: onPickRow };
     };
 
-    /** Tabs in order: Orchestrators first (when opted in and real models exist), then every real source. @returns {[string, any[]][]} */
+    /** Tabs in order: Orchestrators, then Custom (each when opted in, it has cards and real models exist), then every
+     *  real source. @returns {[string, any[]][]} */
     const tabs = () => {
       const modelSources = sources();
       if (!modelSources.length) return [];
-      return cb.includeOrchestrators && orchestrators.length ? [[ORCH_SOURCE, orchestrators], ...modelSources] : modelSources;
+      if (!cb.includeOrchestrators) return modelSources;
+      /** @type {[string, any[]][]} */
+      const lead = [];
+      if (orchestrators.length) lead.push([ORCH_SOURCE, orchestrators]);
+      if (custom.length) lead.push([CUSTOM_SOURCE, custom]);
+      return [...lead, ...modelSources];
+    };
+    /** The tabs of cards rather than models. @param {string | null} k */
+    const cardTab = (k) => k === ORCH_SOURCE || k === CUSTOM_SOURCE;
+    /** A card tab's look: its icon, name and title. @type {Record<string, { icon: string, name: string, title: string }>} */
+    const CARD_TABS = {
+      [ORCH_SOURCE]: { icon: ICONS.crown, name: "Orchestrators", title: "Orchestrators: meta-models that plan and delegate to worker agents" },
+      [CUSTOM_SOURCE]: { icon: ICONS.bot, name: "Custom", title: "Custom: your agents from Library › Agents, run as this chat's own agent" },
     };
 
     // Drawn again at each word typed and each source chosen: in place, the tab just pressed and the rows under the
     // pointer the elements that stood (the owner's of 11-01: buttons blinking under a resting pointer, clicks lost).
     const draw = () => {
       const all = tabs();
-      // Where nothing chose a tab (the model in force is in no family), a source of models, never Orchestrators: the
-      // picker is for a model first.
-      if (!active || !all.some(([k]) => k === active)) active = (all.find(([k]) => k !== ORCH_SOURCE) || all[0])?.[0] || null;
+      // Where nothing chose a tab (the model in force is in no family), a source of models, never Orchestrators or
+      // Custom: the picker is for a model first.
+      if (!active || !all.some(([k]) => k === active)) active = (all.find(([k]) => !cardTab(k)) || all[0])?.[0] || null;
       const q = search.value.trim().toLowerCase();
       morphChildren(nav, all.map(([key, items]) => {
-        if (key === ORCH_SOURCE) {
+        const card = CARD_TABS[key];
+        if (card) {
           return h("button", {
             class: `mp-source is-orch-tab${key === active && !q ? " is-on" : ""}`, type: "button", role: "tab", "data-key": key,
             "aria-selected": key === active && !q ? "true" : "false",
-            title: "Orchestrators: meta-models that plan and delegate to worker agents",
+            title: card.title,
             onclick: () => { active = key; search.value = ""; hi = 0; draw(); search.focus(); },
           },
-            h("span", { class: "mp-source-ic", html: ICONS.crown, "aria-hidden": "true" }),
-            h("span", { class: "mp-source-name" }, "Orchestrators"),
+            h("span", { class: "mp-source-ic", html: card.icon, "aria-hidden": "true" }),
+            h("span", { class: "mp-source-name" }, card.name),
             h("span", { class: "mp-source-count" }, String(items.length)));
         }
         const plan = planOf(key);
@@ -525,14 +551,14 @@ export function createModelSelect(cb = {}) {
       /** The list shows no row and has said why already: a machine's whose listing has none. */
       let saidWhy = false;
       if (q) {
-        // A query crosses every source (including Orchestrators when opted in); each group keeps its name as a header.
-        // Orchestrators come last: one whose backing or worker models match the words is found too, but Enter on a
-        // model's name picks the model, never an orchestrator that runs on it.
-        for (const [key, items] of [...all.filter(([k]) => k !== ORCH_SOURCE), ...all.filter(([k]) => k === ORCH_SOURCE)]) {
-          if (key === ORCH_SOURCE) {
-            const hits = items.filter((c) => orchHaystack(c).includes(q));
+        // A query crosses every source (including Orchestrators and Custom when opted in); each group keeps its name as
+        // a header. The cards come last: one whose backing or worker models match the words is found too, but Enter on
+        // a model's name picks the model, never a card that runs on it.
+        for (const [key, items] of [...all.filter(([k]) => !cardTab(k)), ...all.filter(([k]) => cardTab(k))]) {
+          if (cardTab(key)) {
+            const hits = items.filter((c) => (key === ORCH_SOURCE ? orchHaystack : customHaystack)(c).includes(q));
             if (!hits.length) continue;
-            out.push(h("div", { class: "mp-group", "data-key": `group:${key}` }, "Orchestrators"));
+            out.push(h("div", { class: "mp-group", "data-key": `group:${key}` }, upstreamName(key)));
             for (const c of hits) { const r = orchRowOf(c); rows.push(r); out.push(r.el); }
             continue;
           }
@@ -541,8 +567,8 @@ export function createModelSelect(cb = {}) {
           out.push(h("div", { class: "mp-group", "data-key": `group:${key}` }, upstreamName(key)));
           for (const f of hits) { const r = rowOf(f); rows.push(r); out.push(r.el); }
         }
-      } else if (active === ORCH_SOURCE) {
-        for (const c of orchestrators) { const r = orchRowOf(c); rows.push(r); out.push(r.el); }
+      } else if (cardTab(active)) {
+        for (const c of all.find(([k]) => k === active)?.[1] || []) { const r = orchRowOf(c); rows.push(r); out.push(r.el); }
       } else {
         for (const f of all.find(([k]) => k === active)?.[1] || []) { const r = rowOf(f); rows.push(r); out.push(r.el); }
         // A machine found offline: why, under its models — a chat on one reaches it again once it answers. One whose
@@ -596,17 +622,20 @@ export function createModelSelect(cb = {}) {
     // Open on the current model's (or active orchestrator's) row; on words searched, on their first match.
     const at = query ? -1 : rows.findIndex((r) => r.isCurrent);
     if (at >= 0) { hi = at; paintHi(); }
+    // The card the chat runs as, over the list: an orchestrator's with its Workers…, a Custom agent's without (its
+    // sub-agents are the chat's own), each with the way back to a standard agent.
+    const asCustom = meta?.meta === false;
     const orchBanner = meta
-      ? h("div", { class: "mp-orch-banner", role: "region", "aria-label": "Active orchestrator" },
+      ? h("div", { class: "mp-orch-banner", role: "region", "aria-label": asCustom ? "Active agent" : "Active orchestrator" },
           orchestratorTile(meta, { size: "sm" }),
           h("div", { class: "mp-orch-text" },
             h("div", { class: "mp-orch-head" },
               h("span", { class: "mp-orch-name" }, meta.name),
-              meta.may === "read" ? h("span", { class: "mp-orch-pill" }, "Read-only") : null),
+              !asCustom && meta.may === "read" ? h("span", { class: "mp-orch-pill" }, "Read-only") : null),
             h("span", { class: "mp-orch-sub" }, "Picking a model below switches only the backing model")),
           h("div", { class: "mp-orch-acts" },
-            cb.onOpenWorkers ? h("button", { class: "mp-orch-btn", type: "button", title: "Configure worker models for this chat", onclick: () => { d.close(); cb.onOpenWorkers?.(); } }, "Workers…") : null,
-            cb.onClearMeta ? h("button", { class: "mp-orch-btn", type: "button", title: "Leave this orchestrator and continue as a standard agent on the same backing model", onclick: () => { d.close(); cb.onClearMeta?.(); } }, "Standard agent") : null))
+            cb.onOpenWorkers && !asCustom ? h("button", { class: "mp-orch-btn", type: "button", title: "Configure worker models for this chat", onclick: () => { d.close(); cb.onOpenWorkers?.(); } }, "Workers…") : null,
+            cb.onClearMeta ? h("button", { class: "mp-orch-btn", type: "button", title: `Leave this ${asCustom ? "agent" : "orchestrator"} and continue as a standard agent on the same backing model`, onclick: () => { d.close(); cb.onClearMeta?.(); } }, "Standard agent") : null))
       : null;
     const foot = pickerFoot({
       note: current ? `${here ? familyName(here.family) : prettyModel(shownName(current))}${note ? ` · ${note}` : ""}` : "",
@@ -656,9 +685,15 @@ export function createModelSelect(cb = {}) {
       orchRead = !!read;
       paint();
     },
-    /** Active orchestrator tag (`model.meta`), or null for a standard agent. @param {string | null} tag */
+    /** The worker cards (`meta` false) shown under the Custom tab when `includeOrchestrators` is true: each one the chat
+     *  can run as its own agent. @param {any[]} list */
+    setCustom(list) {
+      custom = Array.isArray(list) ? list.filter((c) => c && !c.meta) : [];
+      paint();
+    },
+    /** The tag of the card the chat runs as (`model.meta`: an orchestrator or a Custom agent), or null for a standard agent. @param {string | null} tag */
     setMeta(tag) { metaTag = tagOf(tag) || null; paint(); },
-    /** The active orchestrator tag, or null. */
+    /** The tag of the card the chat runs as, or null. */
     meta: () => metaTag,
     open: (query, o) => openMenu(query, o),
     matches,

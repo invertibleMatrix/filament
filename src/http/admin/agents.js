@@ -272,7 +272,10 @@ export function agentCardRoutes(a) {
           // Back to the chat's own list from a list of its own: what it may use by itself may grow with it.
           (next.meta && nextAsk === null && cur?.meta === true && Array.isArray(cur?.workers?.ask)) ||
           // Its parallel file-editing workers on, by their switch or by a card that only read being let change files.
-          (parallelWriters(next) && !parallelWriters(cur));
+          (parallelWriters(next) && !parallelWriters(cur)) ||
+          // A read-only orchestrator made a worker card: a chat it leads runs it as a Custom agent from here, whose level
+          // holds nothing (the chat's mode decides, the owner's of 12-11) — its hold to reading lifts.
+          (cur?.meta === true && cur.may === "read" && next.meta !== true);
         const unpressed = needsPress ? pressRefused(r.req) : null;
         if (unpressed) return sendJson(r.res, 403, { error: unpressed, press: true });
         const card = cards.update(tag, b);

@@ -814,7 +814,7 @@ const mayAskOf = () => {
   const from = String(st.sources?.["subagents.ask"] || "");
   const own = from === "session";
   const kept = Array.isArray(st.flat?.["subagents.ask"]) ? st.flat["subagents.ask"] : [];
-  const meta = activeMetaCard(chat);
+  const meta = activeOrchestrator(chat);
   const metaAsk = Array.isArray(meta?.workers?.ask) ? meta.workers.ask : null;
   /** @param {{ patch?: any, unset?: string[] }} change */
   const write = async (change) => {
@@ -3492,11 +3492,13 @@ composer.status.append(statusCapsule.el);
 // header reads them.
 composer.place.append(shell.header.place);
 
-// The cards moved, or the ticks on them: the box's line, the model picker's Orchestrators tab, the Agents tab's foot
+// The cards moved, or the ticks on them: the box's line, the model picker's Orchestrators and Custom tabs, the Agents tab's foot
 // rows, and an unborn chat's Start board, which weighs the tool those ticks add.
 composer.setOrchestrators(agentCards.orchestrators(), agentCards.read());
+composer.setCustom(agentCards.all());
 agentCards.onChange(() => {
   composer.setOrchestrators(agentCards.orchestrators(), agentCards.read());
+  composer.setCustom(agentCards.all());
   composer.meter();
   paintDock();
   views.side.paint();
@@ -3505,14 +3507,18 @@ agentCards.onChange(() => {
 agentCards.load();
 
 /**
- * The active orchestrator card for `chat`, if any — from the session's resolved settings once started, else the new
- * chat's held choice.
+ * The card `chat` runs as (`model.meta`), if any — an orchestrator, or a worker card as a Custom agent (the owner's of
+ * 12-11) — from the session's resolved settings once started, else the new chat's held choice.
  * @param {any} chat
  */
 function activeMetaCard(chat) {
   const tag = metaTagOf(chat);
-  if (!tag) return null;
-  const c = agentCards.find(tag);
+  return tag ? agentCards.find(tag) : null;
+}
+
+/** The orchestrator `chat` runs as, if it runs as one: its workers' rows and lists are an orchestrator's alone. @param {any} chat */
+function activeOrchestrator(chat) {
+  const c = activeMetaCard(chat);
   return c?.meta ? c : null;
 }
 
@@ -3540,7 +3546,7 @@ function startChoiceOf(chat) {
 }
 
 /**
- * The orchestrator tag `chat` stands on (`model.meta`), or "": the session's resolved settings once started, else the
+ * The tag of the card `chat` runs as (`model.meta`), or "": the session's resolved settings once started, else the
  * new chat's held choice.
  * @param {any} chat
  */
@@ -3550,7 +3556,8 @@ function metaTagOf(chat) {
 }
 
 /**
- * Pick an orchestrator from the model picker's Orchestrators tab.
+ * Pick the card the chat runs as from the model picker's Orchestrators or Custom tab: an orchestrator, or a worker card
+ * as a Custom agent, alike.
  * - On an unborn chat: holds `model.meta`; its backing models, where it names any, resolve on the server at the first
  *   send (`withMetaBacking`) unless the person picks a backing model over them.
  * - On a live session: writes `model.meta`, the backing model handed to its list or kept (lib/meta-switch.js
@@ -3581,7 +3588,7 @@ async function pickOrchestrator(card) {
 }
 
 /**
- * Leave the active orchestrator and return to a standard agent, keeping the backing model and the effort the chat runs
+ * Leave the card the chat runs as and return to a standard agent, keeping the backing model and the effort the chat runs
  * at (lib/meta-switch.js `clearChange`) so the session and its prompt cache stay warm.
  */
 async function clearOrchestrator() {
@@ -3696,7 +3703,7 @@ function sidePoolOf() {
   const s = c?.view?.settings;
   // Its settings not read yet (a turn's mark gave their hash alone): no seat, rather than the main agent's model.
   if (!c?.chainId || !settingsRead(s)) return null;
-  const metaCard = activeMetaCard(c);
+  const metaCard = activeOrchestrator(c);
   return {
     rows: s.flat?.["subagents.pool"],
     source: String(s.sources?.["subagents.pool"] || "default"),
@@ -3755,7 +3762,7 @@ function runsOnOf() {
   if (!c?.chainId || !settingsRead(s)) return null;
   return {
     cards: () => agentCards.all(),
-    meta: () => activeMetaCard(sessionChat()),
+    meta: () => activeOrchestrator(sessionChat()),
     byCard: () => chatRowsOf("subagents.byCard"),
     setByCard: (next) => { void writeChatRows(next); },
     ownList: () => String(sessionChat()?.view?.settings?.sources?.["subagents.pool"] || "") === "session",
@@ -4078,7 +4085,7 @@ const loopSwitchAnswer = (chat, mode) => (chat.live || coderNameOf(chat) ? null 
 
 /**
  * What holds the chat to reading whatever its mode, or null: a chat started read-only in a folder it shares, or a
- * read-only orchestrator. A tag Library no longer holds as an orchestrator reads too, as the server holds it
+ * read-only orchestrator. A tag Library no longer holds as a card reads too, as the server holds it
  * (subagents.js `readOnlyMetaOf`, fail-closed), once the list was read and cannot be merely unread. The mode chip and
  * Overview's What it may do say it alike.
  * @param {any} chat @returns {{ name: string, kind: "orchestrator" | "pinned" } | null}
@@ -4087,7 +4094,7 @@ function readingOf(chat) {
   if (chat?.view?.settings?.readOnlyPinned) return { name: "This chat", kind: "pinned" };
   const metaTag = metaTagOf(chat);
   const metaCard = activeMetaCard(chat);
-  if (metaCard?.may === "read") return { name: metaCard.name, kind: "orchestrator" };
+  if (metaCard?.meta && metaCard.may === "read") return { name: metaCard.name, kind: "orchestrator" };
   if (metaTag && !metaCard && agentCards.read()) return { name: `${metaTag} (not in Library)`, kind: "orchestrator" };
   return null;
 }

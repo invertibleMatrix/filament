@@ -12,7 +12,7 @@ import { sidecar } from "../src/adapters/sidecar/index.js";
 import { createSessions } from "../src/app/sessions/service.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { fakeDrawIn, fakeH, textOf } from "./helpers/fake-dom.js";
-import { ORCH_SOURCE, chipLabelOf, createModelSelect, orchestratorFacts } from "../src/ui/harness/composer/model.js";
+import { CUSTOM_SOURCE, ORCH_SOURCE, chipLabelOf, createModelSelect, orchestratorFacts } from "../src/ui/harness/composer/model.js";
 import { createModeSwitch } from "../src/ui/harness/composer/mode.js";
 import { sessionStartBody } from "../src/ui/harness/session-start.js";
 import { seatsFoot, seatsFrom } from "../src/ui/harness/lib/side.js";
@@ -52,6 +52,11 @@ const ORCHESTRATORS = [
     efforts: {},
     workers: { models: [], efforts: {}, parallelize: true },
   },
+];
+
+const CUSTOM = [
+  { tag: "product", name: "Product", goodFor: "Weighs what to build", may: "read", meta: false, models: [] },
+  { tag: "reviewer", name: "Reviewer", goodFor: "Reviews a change", may: "read", meta: false, models: ["claude-sonnet-4-6"] },
 ];
 
 describe("Orchestrator model picker, chip, and mid-chat helpers", () => {
@@ -299,6 +304,55 @@ describe("Orchestrator model picker, chip, and mid-chat helpers", () => {
     assert.doesNotMatch(sel.el.title, /Read-only/, "the list not read yet: the tag alone, nothing said of it");
   });
 
+  // (fails before: yes — the picker had no Custom tab, and a worker card the chat ran as read as an orchestrator)
+  test("the Custom tab lists worker cards after Orchestrators; one the chat runs as reads as a Custom agent, never Read-only, with no Workers…", () => {
+    clearPopovers();
+    /** @type {string[]} */
+    const metas = [];
+    const sel = createModelSelect({ includeOrchestrators: true, onPickMeta: (c) => metas.push(c.tag), onClearMeta: () => {}, onOpenWorkers: () => {} });
+    sel.setModels(MODELS);
+    sel.setOrchestrators(ORCHESTRATORS);
+    sel.setCustom([...CUSTOM, ORCHESTRATORS[0]]);
+    sel.set("claude-opus-4-6");
+    sel.setMeta("reviewer");
+    assert.equal(sel.el.querySelector(".model-name")?.textContent, "Reviewer · Claude Opus 4.6");
+    assert.match(sel.el.title, /^Custom agent: Reviewer$/m);
+    assert.doesNotMatch(sel.el.title, /Read-only|Orchestrator:/, "its card's level holds nothing: the chat's mode decides");
+    assert.deepEqual(orchestratorFacts(CUSTOM[1]).map((x) => x.text), ["Claude Sonnet 4.6"]);
+    assert.equal(sel.matches("custom agent"), true);
+
+    sel.open();
+    const pop = /** @type {any} */ (doc.document.querySelector(".is-model-picker"));
+    const tabs = pop.querySelectorAll(".mp-source").map((/** @type {any} */ t) => [t.getAttribute("data-key"), t.querySelector(".mp-source-name")?.textContent]);
+    assert.deepEqual(tabs, [[ORCH_SOURCE, "Orchestrators"], [CUSTOM_SOURCE, "Custom"], ["anthropic", "Anthropic"], ["meta", "Meta"]]);
+    const banner = pop.querySelector(".mp-orch-banner");
+    assert.equal(banner.getAttribute("aria-label"), "Active agent");
+    assert.equal(banner.querySelector(".mp-orch-pill"), null);
+    assert.deepEqual(banner.querySelectorAll(".mp-orch-btn").map((/** @type {any} */ b) => b.textContent), ["Standard agent"], "its sub-agents are the chat's own: no Workers…");
+    pop.querySelector(`[data-key="${CUSTOM_SOURCE}"]`).click();
+    assert.deepEqual(pop.querySelectorAll(".mp-row.is-orch").map((/** @type {any} */ r) => r.getAttribute("data-key")), ["orch:product", "orch:reviewer"], "an orchestrator handed in is never Custom");
+    pop.querySelector('[data-key="orch:product"]').click();
+    assert.deepEqual(metas, ["product"]);
+
+    clearPopovers();
+    sel.open("reviewer");
+    const found = /** @type {any} */ (doc.document.querySelector(".is-model-picker"));
+    assert.deepEqual(found.querySelectorAll(".mp-group").map((/** @type {any} */ g) => g.textContent), ["Custom"]);
+    assert.deepEqual(found.querySelectorAll(".mp-row").map((/** @type {any} */ r) => r.getAttribute("data-key")), ["orch:reviewer"]);
+
+    // Its model in no family: the picker opens on Custom, where the card it runs as is.
+    clearPopovers();
+    sel.set("some-alias");
+    sel.open();
+    assert.equal(/** @type {any} */ (doc.document.querySelector(".is-model-picker")).querySelector(".mp-source.is-on")?.getAttribute("data-key"), CUSTOM_SOURCE);
+    clearPopovers();
+
+    const plain = createModelSelect({ onChange: () => {} });
+    plain.setModels(MODELS);
+    plain.setCustom(CUSTOM);
+    assert.equal(plain.matches("reviewer"), false, "a plain picker offers no Custom agent");
+  });
+
   test("picking an orchestrator on a live chat hands its backing to the card's list, or keeps what the chat runs on", () => {
     const fromOrch = { effective: { model: { name: "claude-opus-4-6", effort: "high" } }, sources: { "model.name": "orchestrator", "model.effort": "orchestrator" } };
     const own = { effective: { model: { name: "claude-opus-4-6", effort: "low" } }, sources: { "model.name": "session", "model.effort": "session" } };
@@ -319,7 +373,7 @@ describe("Orchestrator model picker, chip, and mid-chat helpers", () => {
   test("Run on refuses a held orchestrator in words, never starting a standard agent there", () => {
     const refused = runOnStart({ meta: "bughunter" }, "/w/r");
     assert.ok("words" in refused);
-    assert.match(refused.words, /orchestrator is picked for it: pick Standard agent/);
+    assert.match(refused.words, /an orchestrator or a Custom agent is picked for it: pick Standard agent/);
     assert.ok("words" in runOnStart({ held: { "model.meta": "orchestrator" } }, "/w/r"), "held by the Start board too");
     assert.deepEqual(runOnStart({}, "/w/r"), { folder: "/w/r", mode: "" });
   });
@@ -361,9 +415,9 @@ describe("Orchestrator model picker, chip, and mid-chat helpers", () => {
       return { state: spec.state(), sub: textOf(tile.querySelector(".ov-tile-sub")), press: tile.querySelector(".ov-tile-open").attrs["aria-label"] };
     };
     assert.deepEqual(tileOf({ name: "Bug Hunter", kind: "orchestrator" }), {
-      state: "Edit automatically · only reads while Bug Hunter is its orchestrator",
-      sub: "only reads while Bug Hunter is its orchestrator",
-      press: "What it may do: Edit automatically · only reads while Bug Hunter is its orchestrator — change it",
+      state: "Edit automatically · only reads while it runs as Bug Hunter",
+      sub: "only reads while it runs as Bug Hunter",
+      press: "What it may do: Edit automatically · only reads while it runs as Bug Hunter — change it",
     });
     assert.equal(tileOf({ name: "This chat", kind: "pinned" }).state, "Edit automatically · only reads: it started read-only in a folder it shares");
     assert.deepEqual(tileOf(null), { state: "Edit automatically", sub: "", press: "What it may do: Edit automatically — change it" }, "nothing holds it: the chat's mode alone");

@@ -892,12 +892,12 @@ describe("the row under the Sub Agents list", () => {
   test("the app reads the row from the open chat: its own list, its orchestrator's or its project's, else the ticks, and why nobody is asked", () => {
     const app = source("app.js");
     assert.match(app, /if \(!chat\?\.chainId \|\| !st\?\.effective\) return null;/, "a coding agent's chat has the row too");
-    assert.match(app, /const meta = activeMetaCard\(chat\);\s+const metaAsk = Array\.isArray\(meta\?\.workers\?\.ask\) \? meta\.workers\.ask : null;/);
+    assert.match(app, /const meta = activeOrchestrator\(chat\);\s+const metaAsk = Array\.isArray\(meta\?\.workers\?\.ask\) \? meta\.workers\.ask : null;/);
     assert.match(app, /tags: own \? kept : metaAsk \|\| \(from === "project" \? kept : agentCards\.asks\(\)\),/, "a tick shows at once in a chat that chose no list");
     assert.match(app, /sub: own \? "this chat's own" : metaAsk \? `as \$\{meta\?\.name\} sets it` : from === "project" \? "this project's own" : MAY_ASK_SUB,/);
     assert.match(app, /defaults: metaAsk \|\| agentCards\.asks\(\),\s+\.\.\.\(metaAsk \? \{ defaultBy: `As \$\{meta\?\.name\} sets it` \} : \{\}\),/);
     assert.match(app, /off: mayAskOff\(st, chipActions\.outsideClient\?\.\(\) \|\| null\),\s+onChange: \(tags\) => void write\(\{ patch: setPath\("subagents\.ask", tags\) \}\),\s+onDefault: \(\) => void write\(\{ unset: \["subagents\.ask"\] \}\),/);
     // The cards moved: the picker's Orchestrators tab and the dock's read-only chip (a chat's orchestrator gone) too.
-    assert.match(app, /agentCards\.onChange\(\(\) => \{\s+composer\.setOrchestrators\(agentCards\.orchestrators\(\), agentCards\.read\(\)\);\s+composer\.meter\(\);\s+paintDock\(\);\s+views\.side\.paint\(\);\s+if \(!chatOf\(state\.currentId\)\?\.chainId\) transcript\.startChanged\(\);/);
+    assert.match(app, /agentCards\.onChange\(\(\) => \{\s+composer\.setOrchestrators\(agentCards\.orchestrators\(\), agentCards\.read\(\)\);\s+composer\.setCustom\(agentCards\.all\(\)\);\s+composer\.meter\(\);\s+paintDock\(\);\s+views\.side\.paint\(\);\s+if \(!chatOf\(state\.currentId\)\?\.chainId\) transcript\.startChanged\(\);/);
   });
 });

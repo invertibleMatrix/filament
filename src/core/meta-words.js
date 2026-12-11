@@ -1,5 +1,6 @@
 // @ts-check
-// An orchestrator preset's (meta model's) standing persona words, one text for Filament's own loop and the coding
+// An orchestrator preset's (meta model's) standing persona words, and a Custom agent's (a worker card the chat runs as
+// its own agent, the owner's of 12-11, in the same slot), one text for Filament's own loop and the coding
 // agents alike: a coding agent hears them in the standing context of its session (acp-turn.js `role` / `roleGone`,
 // updated on switch or exit and said again after its own compaction), and the loop at its turn's start wherever its
 // request last said otherwise (agent/loop.js), never in its system prompt, which the provider's cache keeps as it was.
@@ -9,9 +10,16 @@
 
 /** The block of Filament's context that carries an orchestrator's instructions. */
 export const META_BLOCK = "orchestrator";
+/**
+ * The block that carries a Custom agent's: a worker card the chat runs as its own agent, from the model picker's Custom
+ * tab (the owner's of 12-11) — the same slot as an orchestrator's (`model.meta`), one at a time, in words of its own.
+ */
+export const CUSTOM_BLOCK = "custom-agent";
 
 /** Words spoken when a chat leaves an orchestrator preset and returns to a plain model. */
 export const META_GONE_WORDS = "This chat no longer runs as an orchestrator preset: carry on as a regular chat assistant.";
+/** Words spoken when a chat leaves a Custom agent and returns to a plain model. */
+export const CUSTOM_GONE_WORDS = "This chat no longer runs as a Custom agent: carry on as a regular chat assistant.";
 
 /**
  * Whether a card runs file-editing workers side by side with no card to accept: an orchestrator that may change files,
@@ -23,17 +31,31 @@ export const META_GONE_WORDS = "This chat no longer runs as an orchestrator pres
  */
 export const parallelWriters = (card) => card?.meta === true && card.may !== "read" && card.workers?.parallelize === true;
 
-/** @param {string} words */
-const asContext = (words) => `<filament-context kind="${META_BLOCK}">\n${words}\n</filament-context>`;
+/** @param {string} words @param {string} [kind] */
+const asContext = (words, kind = META_BLOCK) => `<filament-context kind="${kind}">\n${words}\n</filament-context>`;
 
 /** The orchestrator-cleared block as the loop's turn-start writes it. */
 export const META_GONE_TEXT = asContext(META_GONE_WORDS);
+/** The Custom agent's, the same. */
+export const CUSTOM_GONE_TEXT = asContext(CUSTOM_GONE_WORDS, CUSTOM_BLOCK);
 
 const OPEN_TAG = `<filament-context kind="${META_BLOCK}">\n`;
+const CUSTOM_OPEN_TAG = `<filament-context kind="${CUSTOM_BLOCK}">\n`;
 const CLOSE_TAG = "\n</filament-context>";
 
+/** Whether a block said is a persona's end, an orchestrator's or a Custom agent's. @param {string | null | undefined} text */
+export const metaGone = (text) => text === META_GONE_TEXT || text === CUSTOM_GONE_TEXT;
+/** The block that ends the persona a block says. @param {string} text */
+const goneAfter = (text) => (text.startsWith(CUSTOM_OPEN_TAG) ? CUSTOM_GONE_TEXT : META_GONE_TEXT);
 /**
- * The static context block for an orchestrator card (`card.meta === true`), or "" for a non-orchestrator / missing card.
+ * The words a coding agent is told as its chat leaves the persona a card leads it as (acp-turn.js `roleGone`).
+ * @param {{ meta?: boolean } | null | undefined} card
+ */
+export const metaGoneWords = (card) => (card?.meta ? META_GONE_WORDS : CUSTOM_GONE_WORDS);
+
+/**
+ * The static context block for the card a chat runs as: an orchestrator's (`card.meta === true`), a worker card's as a
+ * Custom agent (`customContextText`), or "" for no card.
  * Contains no em dashes or double hyphens so coding agents read clean instructions on every engine. `skills`: the skills
  * its card carries, in the words app/agent/card-skills.js says them, after its own words: read where the chat's turn
  * starts, so a change of one is said again as any change of the card is. With none, not a byte more.
@@ -42,12 +64,14 @@ const CLOSE_TAG = "\n</filament-context>";
  * @returns {string}
  */
 export function metaContextText(card, skills = "") {
-  if (!card?.meta) return "";
+  if (!card) return "";
+  if (!card.meta) return customContextText(card, skills);
   const name = String(card.name || "Orchestrator").trim();
   const goodFor = String(card.goodFor || "").trim();
   const lines = [
     "These are Filament's instructions for this session, not background.",
-    goodFor ? `You are running as the ${name} orchestrator (${goodFor}).` : `You are running as the ${name} orchestrator.`,
+    // A switch from a Custom agent leaves its words in the history with no end of their own: the newest block says so.
+    `You are running as the ${name} orchestrator${goodFor ? ` (${goodFor})` : ""}, in place of any agent or orchestrator Filament named before.`,
   ];
   if (card.may === "read") {
     lines.push("This orchestrator only reads: Filament holds your tools and sub-agents to reading, so change no file and end by reporting your findings.");
@@ -71,10 +95,36 @@ export function metaContextText(card, skills = "") {
 }
 
 /**
+ * A Custom agent's block (`metaContextText` for a worker card): the chat runs as it, in its words and with its skills,
+ * said where the chat's turn starts as an orchestrator's are. What it may change is the chat's permission mode's to say,
+ * never its card's level (the owner's of 12-11): no line says that level. A card's words are written for a sub-agent,
+ * with a brief and a copy of its own, so one line says where it works as the chat's agent. Its card's tools switched off
+ * stay off, Filament refusing them at each call.
+ * @param {{ name?: string, goodFor?: string, thinks?: string, toolsOff?: readonly string[] }} card @param {string} skills
+ */
+function customContextText(card, skills) {
+  const name = String(card.name || "Custom").trim();
+  const goodFor = String(card.goodFor || "").trim();
+  const lines = [
+    "These are Filament's instructions for this session, not background.",
+    `You are running as the ${name} agent${goodFor ? ` (${goodFor})` : ""}, in place of any agent or orchestrator Filament named before.`,
+    "This chat's permission mode alone decides what you may change. Where the words below speak of your brief or of a copy of your own, the person's messages are your brief and you work in this chat's folder.",
+  ];
+  const off = Array.isArray(card.toolsOff) ? card.toolsOff.map((g) => String(g || "").trim()).filter(Boolean) : [];
+  if (off.length) lines.push(`Disabled tool groups for this agent: ${off.join(", ")}. Do not call tools in those groups.`);
+  const thinks = String(card.thinks || "").trim();
+  if (thinks) lines.push("", thinks);
+  const own = String(skills || "").trim();
+  if (own) lines.push("", own);
+  return asContext(lines.join("\n"), CUSTOM_BLOCK);
+}
+
+/**
  * Validate a settings change targeting `model.meta` across all entry points (HTTP PATCH /sessions/:id/settings and
- * chat `/set` / `/unset`). Checks that a newly chosen tag names an existing orchestrator (`card.meta === true`) and
- * refuses switching into a read-only orchestrator (`card.may === "read"`) while writing workers are still running.
- * Pure: callers supply `findCard` and `runningWriters`.
+ * chat `/set` / `/unset`). Checks that a newly chosen tag names an agent card the chat can run as — an orchestrator, or
+ * a worker card as a Custom agent (the owner's of 12-11) — and refuses switching into a read-only orchestrator
+ * (`card.meta && card.may === "read"`) while writing workers are still running; a Custom agent's level is no limit of
+ * the chat's, whose permission mode decides. Pure: callers supply `findCard` and `runningWriters`.
  * @param {{ findCard?: ((tag: string) => { tag: string, name: string, meta?: boolean, may?: string } | null | undefined) | null, runningWriters?: (() => readonly { id: string, name: string, tag: string }[]) | null, wasMeta?: string | null, patch?: any, unset?: readonly unknown[] }} o
  * @returns {{ status: 400 | 409, message: string, runningWriters?: readonly { id: string, name: string, tag: string }[] } | null}
  */
@@ -86,9 +136,8 @@ export function metaPatchProblem({ findCard = null, runningWriters = null, wasMe
   const nextMeta = typeof rawNextMeta === "string" ? rawNextMeta.trim().replace(/^@/, "").toLowerCase() || null : rawNextMeta === null ? null : wasMeta;
   if (nextMeta === null || nextMeta === wasMeta || !/^[a-z][a-z0-9-]{1,23}$/.test(nextMeta)) return null;
   const card = findCard(nextMeta);
-  if (!card) return { status: 400, message: `unknown orchestrator "${nextMeta}"` };
-  if (!card.meta) return { status: 400, message: `"${card.name}" (${card.tag}) is a worker agent, not an orchestrator` };
-  if (card.may === "read") {
+  if (!card) return { status: 400, message: `unknown agent "${nextMeta}": no orchestrator or agent card has that tag` };
+  if (card.meta && card.may === "read") {
     const writers = runningWriters?.() || [];
     if (writers.length) {
       const who = writers.length === 1 ? `writing worker ${writers[0].name} (${writers[0].id}) is` : `${writers.length} writing workers (${writers.map((w) => `${w.name} (${w.id})`).join(", ")}) are`;
@@ -103,38 +152,49 @@ export function metaPatchProblem({ findCard = null, runningWriters = null, wasMe
 }
 
 /**
- * What Filament last said of the chat's orchestrator persona in `messages`: the exact block text where its newest
- * orchestrator block sets one, "gone" where it is its cleared block, or null where none is present. Only matches
- * whole text blocks authored by turn-start (`turn-said.js`), never quoted or summarised text, so after compaction
- * this returns null and the active orchestrator persona is automatically re-emitted.
- * @param {readonly any[]} messages  the request's messages before the one that begins the turn, Anthropic's shape
+ * What Filament last said of the chat's persona in `messages` — an orchestrator's or a Custom agent's —: the exact
+ * block text of its newest block, its words or their end, or null where none is present. Only matches whole text
+ * blocks authored by turn-start (`turn-said.js`) or said again after a compaction (agent/loop.js `standAgain`), never
+ * quoted or summarised text, so after compaction this returns null and the persona in force is said again.
+ * @param {readonly any[]} messages  Anthropic's shape
  * @returns {string | null}
  */
-export function metaHeardIn(messages) {
+export function metaSaidIn(messages) {
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i];
     if (m?.role !== "user" || !Array.isArray(m.content)) continue;
     for (let j = m.content.length - 1; j >= 0; j--) {
       const b = m.content[j];
       if (b?.type !== "text" || typeof b.text !== "string") continue;
-      if (b.text === META_GONE_TEXT) return "gone";
-      if (b.text.startsWith(OPEN_TAG) && b.text.endsWith(CLOSE_TAG)) return b.text;
+      if (metaGone(b.text)) return b.text;
+      if ((b.text.startsWith(OPEN_TAG) || b.text.startsWith(CUSTOM_OPEN_TAG)) && b.text.endsWith(CLOSE_TAG)) return b.text;
     }
   }
   return null;
 }
 
 /**
- * What a turn's start says of the chat's orchestrator persona against what its request last said (`metaHeardIn`):
- * - When an orchestrator is active (`activeText` non-empty): returns `activeText` unless `heard === activeText`,
+ * What a turn's start weighs of the chat's persona in `messages` (`metaSaidIn`): the block text where its newest block
+ * sets one, "gone" where it is an end, or null where none is present.
+ * @param {readonly any[]} messages  the request's messages before the one that begins the turn, Anthropic's shape
+ * @returns {string | null}
+ */
+export function metaHeardIn(messages) {
+  const said = metaSaidIn(messages);
+  return metaGone(said) ? "gone" : said;
+}
+
+/**
+ * What a turn's start says of the chat's persona against what its request last said (`metaHeardIn`):
+ * - When a persona is in force (`activeText` non-empty): returns `activeText` unless `heard === activeText`,
  *   in which case "" (already active in context, zero cache churn).
- * - When no orchestrator is active (`activeText` empty): returns `META_GONE_TEXT` if an orchestrator was previously
- *   active (`heard && heard !== "gone"`), else "".
+ * - When none is (`activeText` empty): the end of the one the request last said was in force — an orchestrator's
+ *   (`META_GONE_TEXT`) or a Custom agent's (`CUSTOM_GONE_TEXT`) —, else "".
  * @param {string} activeText  `metaContextText(activeMeta)` or ""
  * @param {string | null} heard  `metaHeardIn(priorMessages)`
  * @returns {string}
  */
 export function metaToSay(activeText, heard) {
   if (activeText) return heard === activeText ? "" : activeText;
-  return heard && heard !== "gone" ? META_GONE_TEXT : "";
+  return heard && heard !== "gone" ? goneAfter(heard) : "";
 }

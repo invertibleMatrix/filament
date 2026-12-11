@@ -363,6 +363,7 @@ export function prompts() {
               ", which rides every request of a chat Filament runs, so a fold, a tool-result policy or a result cap never changes the tools. On agent turns they ride the loop's internal ticks, not the client's request."))),
         r?.subagents ? subagentBlock(r.subagents) : null,
         r?.orchestrators ? orchestratorBlock(r.orchestrators) : null,
+        r?.custom ? customBlock(r.custom) : null,
         r?.coder ? coderBlock(r.coder, { names: memNames, on: !!an.memory?.tools }) : null,
       ];
       if (loop.prompt || (an.tools?.loop || []).length) host.replaceChildren(...blocks.filter(Boolean));
@@ -407,6 +408,23 @@ export function prompts() {
             h("a", { href: "/ui/harness.html#/library/agents" }, "Library › Agents"), "."),
           ...(o.cards || []).map((c) => sub(`${c.name} (@${c.tag}), ${c.may === "read" ? "read-only" : "it may edit"}`, pre(c.text))),
           sub("what a chat that leaves its orchestrator hears", pre(o.gone))));
+    }
+
+    /**
+     * The Custom agents (the owner's of 12-11): a worker card a chat runs as its own agent has no prompt of its own, so
+     * the block shows the instructions each rides Filament's context with, as a chat on it is given them.
+     * @param {{ cards?: { tag: string, name: string, text: string }[], gone?: string }} o
+     */
+    function customBlock(o) {
+      const pre = (/** @type {unknown} */ text) => h("pre", { class: "prompt-pre" }, String(text || ""));
+      const sub = (/** @type {string} */ title, /** @type {any[]} */ ...kids) => h("details", { class: "prompt-block" }, h("summary", {}, title), ...kids);
+      return sub("a Custom agent: its instructions, as a chat on it is given them",
+        h("div", { class: "prompt-body" },
+          h("p", { class: "small" },
+            "A Custom agent (the model picker's Custom tab) is one of your agents run as the chat's own: it runs on the model or coding agent behind it, on that one's own system prompt, and its instructions and skills ride Filament's context as an orchestrator's do, so picking one, leaving one or switching the model behind it never rewrites the cached prompt. What it may change is the chat's permission mode's to say, not its card's level. Agents are made and changed in the harness: ",
+            h("a", { href: "/ui/harness.html#/library/agents" }, "Library › Agents"), "."),
+          ...(o.cards || []).map((c) => sub(`${c.name} (@${c.tag})`, pre(c.text))),
+          sub("what a chat that leaves its Custom agent hears", pre(o.gone))));
     }
 
     /**

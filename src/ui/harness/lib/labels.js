@@ -1914,7 +1914,7 @@ export function referenceChips(text) {
  */
 export function sourceWords(source, preset) {
   return source === "session" ? "this session"
-    : source === "orchestrator" ? "the active orchestrator"
+    : source === "orchestrator" ? "the agent the chat runs as"
       : source === "project" ? "this project"
         : source === "global" ? "your global settings"
           : source === "preset" ? (preset ? `preset ${presetWords(preset)}` : "the applied preset")

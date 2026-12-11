@@ -30,7 +30,7 @@ const shownText = (path, v) => formatKnobText(path, maskKnob(path, v));
 /** Where a value came from, in the words `/settings` uses. Exported (Facade D6) so a test can pin the page's
  * `sourceWords` layer words equal to the server's. @param {string | undefined} source */
 export const sourceWord = (source) =>
-  source === "session" ? "this session" : source === "orchestrator" ? "the active orchestrator" : source === "project" ? "this project" : source === "global" ? "your global settings" : "the built-in default";
+  source === "session" ? "this session" : source === "orchestrator" ? "the agent the chat runs as" : source === "project" ? "this project" : source === "global" ? "your global settings" : "the built-in default";
 
 /** The reach in words, for the exact-name explanation. @param {string} path */
 const reachWords = (path) =>

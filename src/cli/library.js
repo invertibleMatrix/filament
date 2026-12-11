@@ -110,6 +110,9 @@ const workersWords = (c) => (c?.workers?.models?.length ? withEfforts(c.workers.
 const whoseWords = (c) => (c.shipped ? "Filament" : c.plugin ? `plugin ${c.plugin}` : "yours");
 /** How an orchestrator is picked, as its lines and the list say it. */
 const PICK_WORDS = "pick it in the model picker's Orchestrators tab, or: filament set model.meta <tag> --chat <id>";
+/** How a worker agent of yours or Filament's leads a chat as a Custom agent (the owner's of 12-11): its words lead,
+ *  and the chat's mode decides what it may change. A plugin's is asked as a worker only. */
+const CUSTOM_WORDS = "pick it in the model picker's Custom tab, or: filament set model.meta <tag> --chat <id>";
 /**
  * A card's skills as typed after --skills: names with commas between them (or a JSON list), each loaded whole, or
  * `<name>=demand` to be loaded when the agent needs it (`=full` says whole). @param {string} v
@@ -175,6 +178,7 @@ function cardLines(c, all) {
     `  goes without: ${(c.toolsOff || []).length ? c.toolsOff.join(", ") : "nothing"}`,
     `  skills: ${skillsWords(c)}`,
     `  your agent may use it: ${use}`,
+    ...(c.plugin ? [] : [`  a chat runs as it (a Custom agent, in the chat's mode): ${CUSTOM_WORDS.replace("<tag>", c.tag)}`]),
     ...(c.thinks ? ["  how it thinks:", ...String(c.thinks).split("\n").map((l) => `    ${l}`)] : []),
   ];
 }
@@ -234,6 +238,7 @@ export async function runAgents(client, r) {
     return {
       lines: [
         table([["TAG", "NAME", "MAY", "MODELS", "WHOSE", "YOUR AGENT"], ...rows]),
+        ...(cards.some((c) => !c.plugin) ? [`A chat runs as one of yours or Filament's (a Custom agent, in the chat's mode): ${CUSTOM_WORDS}`] : []),
         ...(leadRows.length ? ["", `Orchestrators: ${PICK_WORDS}`, table([["TAG", "NAME", "MAY", "RUNS ON", "WORKERS RUN ON", "SIDE BY SIDE", "WHOSE"], ...leadRows])] : []),
         ...(held.length ? ["Kept but not usable now:", ...held] : []),
       ],

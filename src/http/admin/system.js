@@ -24,7 +24,7 @@ import { clonesOf, folderFacts, remoteKey } from "../../adapters/git/inspect.js"
 import { MEMORY_TOOL_NAMES, RECALL_TOOL } from "../../app/memory-tools.js";
 import { KNOBS } from "../../services/session-settings.js";
 import { OWN_WORKERS, SHIPPED_CARDS, shippedCard } from "../../services/agent-cards.js";
-import { META_GONE_TEXT, metaContextText } from "../../core/meta-words.js";
+import { CUSTOM_GONE_TEXT, META_GONE_TEXT, metaContextText } from "../../core/meta-words.js";
 import { clip } from "../../core/text.js";
 import { startFacts } from "../../app/readiness.js";
 import { CODER_GRAPH_TEXT } from "../../app/agent-context.js";
@@ -371,6 +371,14 @@ export function systemRoutes(a) {
               .filter((c) => c?.meta)
               .map((c) => ({ tag: c.tag, name: c.name, may: c.may, text: metaContextText(c, cardSkillsText(skillsOf(c), { name: c.name, tool: true })) })),
             gone: META_GONE_TEXT,
+          },
+          // The Custom agents (the owner's of 12-11): a worker card a chat runs as its own agent, from the model picker's
+          // Custom tab, has no prompt of its own either — its words ride Filament's context as an orchestrator's do.
+          custom: {
+            cards: (a.agentCards?.list() || Object.keys(SHIPPED_CARDS).map(shippedCard))
+              .filter((c) => c && !c.meta && !c.plugin)
+              .map((c) => ({ tag: c.tag, name: c.name, text: metaContextText(c, cardSkillsText(skillsOf(c), { name: c.name, tool: true })) })),
+            gone: CUSTOM_GONE_TEXT,
           },
           // A coding agent's session (Claude Code, Codex, Antigravity, Cursor over a bridge): Filament writes none of its
           // system prompt. What it does write for one: the words ahead of the context it gives the session and ahead

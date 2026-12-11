@@ -22,7 +22,7 @@ import { ASK_TOOL, gate, ruled, isLoopTool, argSummary, shownCommand, shownChang
 import { dismissAnswer, dismisses, envelopeAnswer, openedText, otherThanDismiss, pictureAnswer, sealedListText, sealedReminder, writesLetter } from "./envelopes.js";
 import { compose, READERS, textOf } from "./checkpoint.js";
 import { modeHeardIn, modeToSay, READ_ONLY_LIFTED_TEXT, READ_ONLY_TEXT } from "../../core/mode-words.js";
-import { META_GONE_TEXT, metaHeardIn, metaToSay } from "../../core/meta-words.js";
+import { metaGone, metaHeardIn, metaSaidIn, metaToSay } from "../../core/meta-words.js";
 import { dateToSay } from "../../core/date-words.js";
 import { createQuiet } from "../../core/quiet.js";
 import { switchWords } from "../../core/switch-kind.js";
@@ -2149,9 +2149,9 @@ async function loopTurn(a, ctl) {
   };
   /**
    * What the request holds of the chat's mode and of its persona (core/mode-words.js `modeHeardIn`, core/meta-words.js
-   * `metaHeardIn`): what a turn's start said of them last, or a compaction said again since.
+   * `metaSaidIn`): what a turn's start said of them last, or a compaction said again since.
    */
-  const standing = () => ({ mode: modeHeardIn(convo), meta: metaHeardIn(convo) });
+  const standing = () => ({ mode: modeHeardIn(convo), meta: metaSaidIn(convo) });
   /**
    * The mode's and the persona's words a compaction left the turn to say on its next step's results (`standAgain`),
    * where its own message cannot keep what is put on it.
@@ -2171,7 +2171,7 @@ async function loopTurn(a, ctl) {
   const standAgain = (held) => {
     const now = standing();
     const mode = held.mode && now.mode !== held.mode && !(held.mode === "lifted" && now.mode === null) ? (held.mode === "read-only" ? READ_ONLY_TEXT : READ_ONLY_LIFTED_TEXT) : "";
-    const meta = held.meta && now.meta !== held.meta && !(held.meta === "gone" && now.meta === null) ? (held.meta === "gone" ? META_GONE_TEXT : held.meta) : "";
+    const meta = held.meta && now.meta !== held.meta && !(metaGone(held.meta) && now.meta === null) ? held.meta : "";
     const texts = compose("after-compact", checkpointReader, { mode, meta }).blocks.map((b) => String(b.text));
     if (!texts.length) return;
     const last = convo.at(-1);
@@ -3481,7 +3481,7 @@ async function loopTurn(a, ctl) {
       const ended = exits.filter((x) => (x.kind || "exit") === "exit");
       if (ended.length) emit({ type: "shell-exit", round: round + 1, shells: ended.map(({ id, command, code }) => ({ id, command, code })) });
     } else if (b.id === "mode") notes.push(`agent: the chat's mode — ${modeAtStart === "read-only" ? "Read-only" : "Read-only no longer"} — told with the turn's first request, where its request last said otherwise`);
-    else if (b.id === "meta") notes.push(`agent: orchestrator instructions (${a.metaContext ? "in force" : "cleared"}) told with the turn's first request, where its request last said otherwise`);
+    else if (b.id === "meta") notes.push(`agent: the words of the orchestrator or Custom agent the chat runs as (${a.metaContext ? "in force" : "cleared"}) told with the turn's first request, where its request last said otherwise`);
     else if (b.id === "date") notes.push("agent: the date changed since the agent was last told it — told with the turn's first request");
     else if (b.id === "file-news") notes.push("agent: files it read changed since — told with the turn's first request");
     else if (b.id === "still-open" || b.id === "handover") notes.push(a.openNote || "agent: what is still open changed since the agent was told — said with the turn's first request");

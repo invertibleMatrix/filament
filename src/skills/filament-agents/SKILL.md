@@ -1,6 +1,6 @@
 ---
 name: filament-agents
-description: Load it when the person asks to run agents side by side, to make or change a saved agent, to plan work as tasks, or why a sub-agent acted as it did. It covers Filament's agents beside the main one: builder and reviewer sub-agents, saved agents and their cards (made, edited, copied and put back step by step in Library › Agents), the Agents tab, worktrees and applying their changes, models and effort for them, the card that asks before a builder starts (Parallelize tasks), envelopes and letters, and the task graph with its checklist, checks, checkpoints and notes. Orchestrators, flows and threads have skills of their own: filament-orchestrators, filament-flows, filament-threads.
+description: Load it when the person asks to run agents side by side, to make or change a saved agent, to plan work as tasks, or why a sub-agent acted as it did. It covers Filament's agents beside the main one: builder and reviewer sub-agents, saved agents and their cards (made, edited, copied and put back step by step in Library › Agents), a chat run as one of them (the model picker's Custom tab), the Agents tab, worktrees and applying their changes, models and effort for them, the card that asks before a builder starts (Parallelize tasks), envelopes and letters, and the task graph with its checklist, checks, checkpoints and notes. Orchestrators, flows and threads have skills of their own: filament-orchestrators, filament-flows, filament-threads.
 ---
 
 # Agents beside the main one, and the plan
@@ -135,6 +135,13 @@ will be before making it, and use only the words and models the person wants; `f
   chat (its row for that agent, then its workers' models), the card's, the main agent's model.
   "Spawn Kimi K3 on OpenRouter at high" names `model`, `provider`, `effort`; `/subagent model="Kimi K3" provider=openrouter
   effort=high <task>` does it from the box.
+
+**Run a chat as one (Custom)**: the model picker's **Custom** tab lists the person's and the shipped agents (not a
+plugin's). Picked, from the start or mid-chat, the chat's own agent runs as it (*Name · Backing* on the chip;
+**Standard agent** leaves). Its words, then its skills, ride the turn's top, never the system prompt, and come again
+after a compaction. It runs on the card's models, else the chat's. The chat's mode alone decides what it may change
+(**May do** is a sub-agent's); its tool switches hold. `/set model.meta reviewer`, or `filament set model.meta
+reviewer --chat <id>`. Threads and flows take orchestrators only.
 
 ## The Agents tab
 

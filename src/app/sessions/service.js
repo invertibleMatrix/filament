@@ -2636,8 +2636,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const draftMeta = sessionMetaOf(merged.layer);
     if (agentCards && draftMeta) {
       const card = agentCards.find(draftMeta);
-      if (!card) throw refusal(400, `unknown orchestrator "${draftMeta}"`);
-      if (!card.meta) throw refusal(400, `"${card.name}" (${card.tag}) is a worker agent, not an orchestrator`);
+      // An orchestrator, or a worker card the chat runs as a Custom agent (core/meta-words.js `metaPatchProblem`).
+      if (!card) throw refusal(400, `unknown agent "${draftMeta}": no orchestrator or agent card has that tag`);
     }
     return { cwd: real, home, projectId, layer: merged.layer };
   }
@@ -2679,14 +2679,14 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     // The project is the folder's, or its main folder's for a worktree (GW-D46); the chat's own folder is `meta.cwd`.
     const project = a.ensureProject(draft.home, { name: String(projectName || "").trim().slice(0, 200) || null });
     const tmpKey = `n:new-${randomBytes(6).toString("base64url")}`;
-    // When a chat starts on an orchestrator with pinned backing model(s) and no explicit `model`, seed `chain.model`
-    // immediately so the archive column and early readers never see null before Turn 1.
+    // When a chat starts on a card with pinned backing model(s) — an orchestrator, or a Custom agent — and no explicit
+    // `model`, seed `chain.model` immediately so the archive column and early readers never see null before Turn 1.
     const draftMetaTag = !model ? sessionMetaOf(draft.layer) : null;
     const draftMetaCard = draftMetaTag && agentCards ? agentCards.find(draftMetaTag) : null;
     const problem = backingModelProblem || modelProblem;
     const initialModel = model
       ? String(model)
-      : draftMetaCard?.meta && Array.isArray(draftMetaCard.models) && draftMetaCard.models.length
+      : draftMetaCard && Array.isArray(draftMetaCard.models) && draftMetaCard.models.length
         ? String(draftMetaCard.models.find((m) => !(problem && problem(m))) || draftMetaCard.models[0])
         : null;
     const chain = a.chainForKey(tmpKey, { project: project.id, cwd: draft.home, client: "harness", model: initialModel, kind, parentId });

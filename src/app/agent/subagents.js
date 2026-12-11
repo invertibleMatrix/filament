@@ -5606,13 +5606,17 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const c = ctx?.card?.(tag);
     return c?.meta ? c : null;
   };
-  /** Whether the chat is held read-only by an orchestrator (read-only card, deleted/unresolved `model.meta` fail-closed, or pinned `readOnlyMeta`). @param {string} chainId */
+  /**
+   * Whether the chat is held read-only by the card it runs as (a read-only orchestrator, a deleted or unresolved
+   * `model.meta` fail-closed, or pinned `readOnlyMeta`): a Custom agent's level holds nothing, the chat's mode decides.
+   * @param {string} chainId
+   */
   const readOnlyMetaOf = (chainId) => {
     if (ctx?.readOnlyMeta?.(chainId)) return true;
     const tag = sessionMetaOf(settingsOf(chainId).doc);
     if (!tag) return false;
     const c = ctx?.card?.(tag);
-    return !c?.meta || c.may === "read";
+    return !c || (c.meta === true && c.may === "read");
   };
   /**
    * Whether a sub-agent changes no file, whatever it is asked: its level reads (`may`), which every exchange of it here
@@ -8452,7 +8456,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const key = String(id || "").trim().toLowerCase();
     const chain = String(chainId || "");
     if (readOnlyMetaOf(chain)) {
-      return { ok: false, error: "this chat runs a read-only orchestrator, so task changes cannot be merged into the folder" };
+      return { ok: false, error: "this chat runs as a read-only orchestrator, or as an agent gone from Library, so task changes cannot be merged into the folder" };
     }
     const slot = `${chain}\n${key}`;
     try {

@@ -1,6 +1,6 @@
 // @ts-check
-// The settings write of a live chat whose orchestrator is picked or left in the model picker (app.js
-// `pickOrchestrator`, `clearOrchestrator`): what it runs on, handed to the orchestrator's own list or kept, as the
+// The settings write of a live chat whose orchestrator or Custom agent is picked or left in the model picker (app.js
+// `pickOrchestrator`, `clearOrchestrator`): what it runs on, handed to the card's own list or kept, as the
 // server's `withMetaBacking` (services/session-settings.js) reads the fields. Pure, so test/orchestrator-picker.test.js
 // holds it.
 

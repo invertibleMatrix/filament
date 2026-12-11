@@ -75,6 +75,8 @@ const modelsOf = (c) => (Array.isArray(c?.models) ? c.models : c?.model ? [c.mod
  */
 const USES = Object.freeze([
   { icon: "crown", tone: "purple", name: "Pick an orchestrator", line: "— choose one under the model picker's Orchestrators tab to lead a chat or a thread, keep your context lean, and delegate to workers." },
+  // The owner's of 12-11: a chat run as one of the agents, Product, Reviewer or one of yours.
+  { icon: "bot", tone: "green", name: "Run a chat as one", line: "— choose it under the model picker's Custom tab: the chat's own agent takes its words and skills, on its models, and your permission mode decides what it may change. Standard agent there leaves it." },
   { icon: "atSign", tone: "indigo", name: "Ask", line: "— start a message with `@product is this worth it?` and the answer is yours alone. Name it later in a message to your agent, and the answer goes to your agent too. The line over the box says who gets it, and on which model, before you send." },
   { icon: "wrench", tone: "blue", name: "Start one beside you", line: "— the chat's Agents tab › New agent, or tell your agent: “send a reviewer to find where we parse dates”." },
   // The owner's words of 10-19: asking for an agent on a model and an effort "is not documented in Agents and teams".

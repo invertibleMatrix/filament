@@ -2716,7 +2716,7 @@ computer too, where `server.loopbackTrust` is `token`: memory's tools, briefing,
   configuration saved whole or a new provider that takes the kept key (a provider added with a key of its own, a path
   on the same host, a switch-off and a removal are not behind it); a Space of your own made reading more than its own
   folder, or its reach widened (narrowed is not); an orchestrator given more worker agents to ask by itself, or its
-  file-editing workers side by side; a chat's orchestrator picked or left from a shell (`model.meta`);
+  file-editing workers side by side; a chat's orchestrator or Custom agent picked or left from a shell (`model.meta`);
   an archived project brought back, since what runs by itself in it goes again (archiving one is not, nor is a chat's
   own **Unarchive**); and `@mem confirm` or `@mem correct` typed into a chat for an always-allow offer, as its row in
   Memory is. In a
@@ -3635,7 +3635,7 @@ sub-agent's context holds before it compacts, in thousands of tokens — 400K by
 ceiling**, 85% of its model's window alone —, kept as you leave the field or press Enter. A sub-agent takes it as it
 starts and keeps it, so a change holds for the ones started after it. Its row says whether the value is yours, with
 **Reset**, as Settings' rows do. **How to use them** opens, over the lists, how each is used in a chat: Pick an
-orchestrator (the model picker's Orchestrators tab), Ask (@ and its name: at a message's start for you alone, later in
+orchestrator (the model picker's Orchestrators tab), Run a chat as one (its Custom tab), Ask (@ and its name: at a message's start for you alone, later in
 a message to your agent for its answer to go there too), Start one beside you (a chat's Agents tab › New agent, or
 your agent in your words), Pick its model (in your words, or `/subagent model=… effort=…`), and Your agent by itself:
 ticks here count in every chat, and a chat can change its own on its Agents tab; and **Coding agents' own**, the
@@ -7650,6 +7650,27 @@ workers' models with it; a shipped team you changed gave its models to Orchestra
 words, members or check to an orchestrator of yours. The left bar's card **Teams became orchestrators** says what
 moved, with **Open** (Library › Agents). A team's own chat stays as a read-only "↳ name" link under the chat it worked
 for, readable with no new turns, and a saved flow's team box reads as the orchestrator that took its place.
+
+### Custom agents: a chat run as one of your agents
+
+The model picker's **Custom** tab, beside **Orchestrators**, lists your saved agents and the ones that ship (Product,
+End user, Builder, Reviewer); a plugin's agent is only asked. Pick one and the chat's own agent runs as it: the chip
+reads *Reviewer · Backing*, its name and the model it runs on now, and the picker's banner has **Standard agent** to
+leave it. You pick it from a new chat's start or mid-chat, as an orchestrator is picked, and only one of the two leads
+a chat at a time (the same `model.meta`).
+
+Its words go at the top of the turn, never in the system prompt, so picking, switching or leaving one keeps the
+provider's cache: that it runs as that agent and what it is **Good for**, its tools switched off, **How it thinks**,
+then its **Skills**, each **In full** whole and each **On demand** named, to load when the work needs it. They are
+said from the chat's first turn, or the turn after a switch, and again right after a compaction that takes them.
+Leaving it tells the agent it no longer runs as one.
+
+It runs on the card's **Model** list where it names models, the first that can run now (a model you pick after it is
+the chat's own); else the chat's model. Your permission mode alone decides what it may change: a card's **May do**
+holds where it runs as a sub-agent, not here, so Reviewer leading a chat in Edit automatically may edit. Its tool
+switches hold. The sub-agents it launches are the chat's own, as they are a standard agent's; threads and flow boxes
+are led by orchestrators only. From the box, `/set model.meta reviewer` and `/unset model.meta`; from a shell,
+`filament set model.meta reviewer --chat <id>` (while the desktop app runs, your press).
 
 ### Envelopes: other agents' results while your agent works
 

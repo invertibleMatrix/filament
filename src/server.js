@@ -1048,7 +1048,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       const tag = sessionMetaOf(eff);
       if (!tag) return null;
       const card = agentCards.find(tag);
-      return card?.meta && card.toolsOff?.length ? { name: card.name, toolsOff: card.toolsOff } : null;
+      // An orchestrator's, or a Custom agent's: either card's tools switched off stay off for the chat it leads.
+      return card?.toolsOff?.length ? { name: card.name, toolsOff: card.toolsOff } : null;
     },
   });
   bridge.agentTools = agentTools;

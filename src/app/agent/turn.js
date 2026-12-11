@@ -766,15 +766,16 @@ export function createAgentLoopTurn(deps) {
     // A turn nobody watches — one the person did not begin, one sent unattended, a sub-agent's run — ends an MCP call of
     // a server with no clock of its own once the server falls silent long enough (core/call-clock.js `unwatchedClock`).
     const callIdle = unwatchedClock({ by, unattended, sub: !!host }, deps.unwatchedCallMs);
-    // An orchestrator preset (meta model, `model.meta`): active on a plain chat turn (never a sub-agent's).
-    // Fail closed to read-only if the referenced orchestrator card is missing (deleted/demoted) or the chat was
-    // started as a shared-folder read-only orchestrator (`meta.readOnlyMeta`).
+    // The card the chat runs as (`model.meta`): an orchestrator preset, or a worker card as a Custom agent (the owner's of
+    // 12-11), on a plain chat turn (never a sub-agent's). Fail closed to read-only if the referenced card is missing
+    // (deleted) or the chat was started as a shared-folder read-only orchestrator (`meta.readOnlyMeta`); a read-only
+    // orchestrator holds its turns to reading, while a Custom agent's level is no limit: the chat's mode decides.
     const metaTag = !host ? sessionMetaOf(memState?.sit?.settings) : null;
     const metaCard = metaTag ? deps.agentCards?.find(metaTag) || null : null;
-    const activeMeta = metaCard?.meta ? metaCard : null;
+    const activeMeta = metaCard;
     const pinnedReadOnly = !!(sessionChain && /** @type {any} */ (memory).archive?.metaOf?.(sessionChain, ["readOnlyMeta"])?.readOnlyMeta);
-    if (metaTag && !activeMeta) (rec.changes ||= []).push(`agent: orchestrator "${metaTag}" was not found: holding this turn to reading`);
-    const metaReadOnly = activeMeta?.may === "read" || (!!metaTag && !activeMeta) || pinnedReadOnly;
+    if (metaTag && !activeMeta) (rec.changes ||= []).push(`agent: the agent "${metaTag}" the chat runs as was not found: holding this turn to reading`);
+    const metaReadOnly = (activeMeta?.meta === true && activeMeta.may === "read") || (!!metaTag && !activeMeta) || pinnedReadOnly;
     // The backing model must be a plain model with a route: the loop behind the loop, or a coding agent (which runs
     // its own tools), would recurse or double up. The reader behind delegate_read is held to the
     // same rule; failing it, the tool is left out rather than the turn refused.
@@ -1285,7 +1286,7 @@ export function createAgentLoopTurn(deps) {
     if (forked) (rec.changes ||= []).push(`agent: sub-agent ${host?.id} (${host?.card.name}) is a fork — the main agent's system prompt, tools and thinking as they were sent, so the provider reads the shared prefix from its cache; ${SUBAGENT_OFF.join(", ")} are refused in words, and a call that would ask too`);
     else if (host) (rec.changes ||= []).push(`agent: sub-agent ${host.id} (${host.card.name}) — the session's tools without ${SUBAGENT_OFF.join(", ")}; a call that would ask ${host.asks ? "waits for the developer's answer" : "is refused in words"}`);
     if (host?.task) (rec.changes ||= []).push(`agent: sub-agent ${host.id} does task ${host.task.id} of the session's task graph — it has the report tool, and its report ends the task`);
-    if (activeMeta) (rec.changes ||= []).push(`agent: orchestrator ${activeMeta.name} (model.meta): ${metaReadOnly ? "read-only, holding its own tools and sub-agents to reading" : "follows the chat's permission mode"}`);
+    if (activeMeta) (rec.changes ||= []).push(`agent: ${activeMeta.meta ? "orchestrator" : "Custom agent"} ${activeMeta.name} (model.meta): ${metaReadOnly ? "read-only, holding its own tools and sub-agents to reading" : "follows the chat's permission mode"}`);
     if (webOn.length) (rec.changes ||= []).push(`agent: web hands offered by the session (plugins.web): ${webOn.join(", ")}${webCfg.allowPrivate ? " — private addresses allowed (agentLoop.web.allowPrivate)" : ""}`);
     if (browserOn) (rec.changes ||= []).push(`agent: the browser offered by the session (plugins.browser)${browsers?.available ? "" : " — no desktop app is connected now and no Chrome was found on this machine, and its calls say so"}`);
     // How the chat's own agent was given each server (s6 g-ui), kept for the chat's MCP servers panel: those of its tools
