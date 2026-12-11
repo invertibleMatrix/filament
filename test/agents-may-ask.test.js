@@ -549,15 +549,15 @@ describe("the line that names whom the agent may ask is the turn's own model's a
     assert.ok(recalled?.text.startsWith(`## Turn 1\nUser: ${WORDS}\n`), recalled?.text);
   });
 
-  test("the archive's readers: a search across sessions and one inside a session find the words and not the line, and a session as text opens with the words", () => {
+  test("the archive's readers: a search across sessions and one inside a session find the words and not the line, and a session as text opens with the words", async () => {
     const dir = mkdtempSync(join(tmpdir(), "filament-askline-"));
     const a = /** @type {any} */ (new Archive({ file: join(dir, "a.db") }));
     try {
       const c = a.chainForKey("h:askline", { cwd: "C:\\proj", client: "test", model: "m" });
       const { turnId } = a.beginTurn(c.id, { userMessage: user });
       a.finishTurn(turnId, { finalMessage: final });
-      assert.deepEqual(a.grep(c.id, { text: "named saved agents for you to consult" }).matches, []);
-      assert.deepEqual(a.grep(c.id, { text: "lose their tail" }).matches.map((/** @type {any} */ m) => m.turn), [1]);
+      assert.deepEqual((await a.grep(c.id, { text: "named saved agents for you to consult" })).matches, []);
+      assert.deepEqual((await a.grep(c.id, { text: "lose their tail" })).matches.map((/** @type {any} */ m) => m.turn), [1]);
       assert.deepEqual(a.searchInputs("designer"), []);
       assert.deepEqual(a.searchInputs("tail").map((/** @type {any} */ r) => r.n), [1]);
       const text = String(a.render(c.id, { view: "chat" })?.text);

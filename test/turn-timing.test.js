@@ -11,6 +11,7 @@ import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
 import { turnClock } from "../src/app/sessions/service.js";
 import { watchLoopStalls } from "../src/services/loop-stall.js";
+import { doing, routeOf, underWay, whileDoing } from "../src/core/doing.js";
 
 describe("turnClock", () => {
   test("the gap from the page's stamp, the body read, each phase, the hand-off", async () => {
@@ -147,6 +148,34 @@ describe("a held event loop is an operation", () => {
     } finally {
       w.stop();
     }
+  });
+  // (fails before: yes — the owner's log of 12-11: eight stalls of 2.5 to 9.7 s, none saying what held the server)
+  test("a stall names the work under way as it ended, the newest first, by route and tool alone", async () => {
+    /** @type {any[]} */
+    const ops = [];
+    const w = watchLoopStalls({ ops: { record: (kind, title, o) => ops.push({ kind, title, ...o }) }, thresholdMs: 250, everyMs: 50 });
+    const request = doing(routeOf("post", "/api/sessions/c-41f9/messages?draft=1"));
+    try {
+      await whileDoing("tool filament_memory_grep", async () => {
+        hold(600);
+      });
+      await until(() => ops.length > 0, "the stall's warning", { timeoutMs: 3000 });
+      // (The app other tests here started may have requests of its own under way: older, after these.)
+      assert.deepEqual(ops[0].detail.underWay.slice(0, 2).map((/** @type {any} */ x) => x.what), ["tool filament_memory_grep", "POST /api/sessions/:/messages"]);
+      assert.match(ops[0].title, /under way: tool filament_memory_grep \(\d+\.\d s\), POST \/api\/sessions\/:\/messages/);
+      assert.ok(!underWay().some((x) => x.what.startsWith("tool")), "a call's name let go as it ends");
+    } finally {
+      request();
+      w.stop();
+    }
+    assert.ok(!underWay(500).some((x) => x.what === "POST /api/sessions/:/messages"), "a request let go as it ends");
+    assert.equal(routeOf("GET", "/api/memory/sessions/0f3a9/grep"), "GET /api/memory/sessions/:/grep", "an id, a name or a number said as :");
+    assert.equal(routeOf(undefined, "/"), "GET /");
+  });
+  test("the server names what it has under way: each request as it comes, each tool's call, the loop's too", () => {
+    assert.match(readFileSync("src/http/front-door.js", "utf8"), /res\.once\("close", doing\(routeOf\(req\.method, req\.url\)\)\);/);
+    assert.match(readFileSync("src/http/mcp.js", "utf8"), /await whileDoing\(`tool \$\{String\(m\.params\?\.name \?\? ""\)\}`, \(\) => this\.#toolCall\(/);
+    assert.match(readFileSync("src/app/agent/loop.js", "utf8"), /const runOne = \(u, learnedNow = false\) => whileDoing\(`tool \$\{u\.name\}`, \(\) => runCall\(u, learnedNow\)\);/);
   });
   test("the server watches its loop from the start and stops at shutdown; the page stamps its turns", () => {
     const server = readFileSync("src/server.js", "utf8");

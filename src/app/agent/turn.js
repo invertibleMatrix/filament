@@ -3256,6 +3256,9 @@ export function createAgentLoopTurn(deps) {
         // The archived final is the reply that closed the turn: the earlier rounds' words are in the work already, and
         // a turn that ended on a silent reply after tool rounds still needs a final to count as answered.
         const finalContent = out.final.length ? out.final : work.length ? [{ type: "text", text: EMPTY_REPLY_LINE }] : texts;
+        // Its work stored first, a slice at a time, the server answering meanwhile (archive `putMessages`): the
+        // bookkeeping below finds each message stored. One that fails leaves the writing to the bookkeeping.
+        if (work.length && archiveOf?.putMessages) await archiveOf.putMessages(work).catch(() => {});
         // A turn that went on after its failed try: its row's work is put whole first, what memory adds of it then none.
         if (goingOn && work.length && archiveOf?.setWork && memState.prep.turn) keepWork(memState.prep.turn, work);
         memory.afterReply({

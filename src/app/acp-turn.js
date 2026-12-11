@@ -6495,6 +6495,7 @@ export function createAcpTurn(deps) {
             const own = run.agent.archive();
             if (own.work.length) {
               const closing = closingWords();
+              if (memory.archive?.putMessages) await memory.archive.putMessages(own.work).catch(() => {});
               memory.archive?.addWork?.(mem.prep.turn, own.work);
               memory.archive?.mergeTurnMeta?.(mem.prep.turn, { failed: { at: Date.now(), cause: String(failed), ...(closing ? { text: closing } : {}) } });
               followCompaction(own, mem.prep);
@@ -6893,6 +6894,9 @@ export function createAcpTurn(deps) {
         // the results the model read, then the closing words and Filament's own closing lines. An outside client's
         // archive keeps its reply as the client holds it.
         const own = chatTurn && run.agent ? run.agent.archive() : null;
+        // Its work stored first, a slice at a time, the server answering meanwhile (archive `putMessages`): the
+        // bookkeeping below finds each message stored. One that fails leaves the writing to the bookkeeping.
+        if (own?.work.length && memory.archive?.putMessages) await memory.archive.putMessages(own.work).catch(() => {});
         const closing = own ? [...own.final, ...collector.said.slice(saidFrom).map((text) => ({ type: "text", text }))] : [];
         memory.afterReply({
           chainId: mem.prep.chain,

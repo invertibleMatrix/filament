@@ -17,6 +17,7 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { redactSecrets } from "../../core/redact.js";
+import { whileDoing } from "../../core/doing.js";
 import { isMemoryTool, MEMORY_TOOLS_OFF } from "../memory-tools.js";
 import { ASK_TOOL, gate, ruled, isLoopTool, argSummary, shownCommand, shownChange, commandReason, readOnlyRefusal, unattendedAsk, NOBODY_ANSWERS, askOf, askText, plainSleepSeconds, stepsTaskOf, changesOrRuns, changesWhatFailed, ENVELOPE, FOREGROUND_SHELLS, SLEEP_REFUSAL, SLEEP_REFUSAL_REASON, SLEEP_REFUSE_SECONDS, WAIT_DEFAULT_SECONDS, WAIT_MAX_SECONDS } from "./tools.js";
 import { dismissAnswer, dismisses, envelopeAnswer, openedText, otherThanDismiss, pictureAnswer, sealedListText, sealedReminder, writesLetter } from "./envelopes.js";
@@ -2362,8 +2363,11 @@ async function loopTurn(a, ctl) {
     });
     return stale ? { files: [...drift.sinceList.values()], open } : null;
   };
-  /** One tool call that passed the gate. @param {any} u @param {boolean} [learnedNow]  it runs on a learned permission */
-  const runOne = async (u, learnedNow = false) => {
+  /** One tool call that passed the gate, under way by its tool's name while it runs (core/doing.js: a stall names it).
+   *  @param {any} u @param {boolean} [learnedNow]  it runs on a learned permission */
+  const runOne = (u, learnedNow = false) => whileDoing(`tool ${u.name}`, () => runCall(u, learnedNow));
+  /** @param {any} u @param {boolean} [learnedNow] */
+  const runCall = async (u, learnedNow = false) => {
     toolCalls++;
     const started = Date.now();
     // A foreground command the developer may send to the background while it runs (HarnessV4_Four_Plan E21).

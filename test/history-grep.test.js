@@ -61,7 +61,7 @@ test("a message, piece by piece, in every wire shape: its words, each call with 
 
 // (fails before: yes — the archive had no search inside a session: only the FTS index of what the user typed and the
 // replies, across sessions)
-test("a session's grep: newest turn first, every part of a turn read, each place said; not a turn no view carries", () => {
+test("a session's grep: newest turn first, every part of a turn read, each place said; not a turn no view carries", async () => {
   const a = open();
   const c = a.chainForKey("h:grep", { cwd: "C:\\proj", client: "test", model: "m" });
   turn(a, c.id, "start the server", [ran("c1", "npm start"), out("c1", "Error: listen EADDRINUSE: address already in\n  use :::20300\n    at Server.setupListenHandle")], "Port 20300 is taken by pid 125.");
@@ -73,7 +73,7 @@ test("a session's grep: newest turn first, every part of a turn read, each place
   const flaky = [1, 2, 3, 4, 5].flatMap((i) => [ran(`f${i}`, `npm test -- --run ${i}`), out(`f${i}`, `test ${i} is flaky; version 1.5`)]);
   turn(a, c.id, "run the tests", flaky, "Five flaky runs.");
 
-  const r = a.grep(c.id, { text: "eaddrinuse" });
+  const r = await a.grep(c.id, { text: "eaddrinuse" });
   assert.deepEqual(
     r.matches.map((m) => [m.turn, m.hits, m.places.map((p) => p.where)]),
     [[5, 1, ["filament"]], [2, 2, ["user", "assistant"]], [1, 1, ["result"]]],
@@ -83,27 +83,51 @@ test("a session's grep: newest turn first, every part of a turn read, each place
   assert.deepEqual([r.searched, r.more, r.session, r.text], [4, false, c.id, "eaddrinuse"]);
   assert.ok(r.tokens > 0, "what the answer costs, for the request's ceiling");
 
-  assert.deepEqual(a.grep(c.id, { text: "address ALREADY in use" }).matches.map((m) => m.turn), [1], "any case, any whitespace between the words");
-  assert.deepEqual(a.grep(c.id, { text: "npm start" }).matches.map((m) => [m.turn, m.places[0].where, m.places[0].line]), [[1, "call", 'bash {"cmd":"npm start"}']], "a call: its name and its input");
-  assert.deepEqual(a.grep(c.id, { text: "1.5" }).matches.map((m) => m.turn), [6], "the words as written, not a pattern (pid 125 is no match)");
+  assert.deepEqual((await a.grep(c.id, { text: "address ALREADY in use" })).matches.map((m) => m.turn), [1], "any case, any whitespace between the words");
+  assert.deepEqual((await a.grep(c.id, { text: "npm start" })).matches.map((m) => [m.turn, m.places[0].where, m.places[0].line]), [[1, "call", 'bash {"cmd":"npm start"}']], "a call: its name and its input");
+  assert.deepEqual((await a.grep(c.id, { text: "1.5" })).matches.map((m) => m.turn), [6], "the words as written, not a pattern (pid 125 is no match)");
 
-  const many = a.grep(c.id, { text: "flaky" }).matches[0];
+  const many = (await a.grep(c.id, { text: "flaky" })).matches[0];
   assert.deepEqual([many.turn, many.hits, many.places.length], [6, 6, 3], "every time counted, its first three places shown");
   assert.match(many.places[0].line, /^test 1 is flaky/);
 
-  const page = a.grep(c.id, { text: "eaddrinuse", limit: 2 });
+  const page = await a.grep(c.id, { text: "eaddrinuse", limit: 2 });
   assert.deepEqual([page.matches.map((m) => m.turn), page.more], [[5, 2], true], "a limit, and older turns that have them too");
-  const rest = a.grep(c.id, { text: "eaddrinuse", toTurn: 1 });
+  const rest = await a.grep(c.id, { text: "eaddrinuse", toTurn: 1 });
   assert.deepEqual([rest.matches.map((m) => m.turn), rest.more], [[1], false], "going on below the last turn shown");
-  assert.deepEqual(a.grep(c.id, { text: "eaddrinuse", fromTurn: 2, toTurn: 4 }).matches.map((m) => m.turn), [2]);
+  assert.deepEqual((await a.grep(c.id, { text: "eaddrinuse", fromTurn: 2, toTurn: 4 })).matches.map((m) => m.turn), [2]);
 
   const long = "x".repeat(300) + " NEEDLE " + "y".repeat(300);
   turn(a, c.id, long, [], "ok");
-  const cut = a.grep(c.id, { text: "needle" }).matches[0].places[0].line;
+  const cut = (await a.grep(c.id, { text: "needle" })).matches[0].places[0].line;
   assert.equal(cut, `…${"x".repeat(79)} NEEDLE ${"y".repeat(119)}…`, "80 characters before, 120 after, marked where cut");
 
-  assert.equal(a.grep("nope", { text: "x" }), null, "no such session");
-  assert.throws(() => a.grep(c.id, { text: "  " }), /no text to look for/);
+  assert.equal(await a.grep("nope", { text: "x" }), null, "no such session");
+  await assert.rejects(() => a.grep(c.id, { text: "  " }), /no text to look for/);
+});
+
+// (fails before: yes — the owner's log of 12-11: 5 of its 8 stalls were greps, each holding the server 3.5-4.7 s; a grep
+// parsed every turn of the chat first, opened each message in a query of its own and let nothing in until it ended)
+test("a long chat's grep reads it a page of turns at a time, newest first, and lets the server in as it reads", async () => {
+  const a = open();
+  const c = a.chainForKey("h:long", { cwd: "C:\\proj", client: "test", model: "m" });
+  const filler = "x".repeat(1500);
+  for (let n = 1; n <= 160; n++) {
+    const work = Array.from({ length: 24 }, (_, i) => [ran(`c${n}-${i}`, `step ${i}`), out(`c${n}-${i}`, `${filler} ${n === 1 || n === 75 || n === 140 ? "PINEAPPLE" : "plain"}`)]).flat();
+    turn(a, c.id, `turn ${n}`, work, "ok");
+  }
+  let ticks = 0;
+  const tick = setInterval(() => ticks++, 1);
+  try {
+    const r = await a.grep(c.id, { text: "pineapple" });
+    assert.deepEqual([r.matches.map((/** @type {any} */ m) => m.turn), r.searched, r.more], [[140, 75, 1], 160, false], "every page read, newest first");
+    assert.ok(ticks >= 2, `the server answered between turns (${ticks} ticks)`);
+  } finally {
+    clearInterval(tick);
+  }
+  assert.deepEqual((await a.grep(c.id, { text: "pineapple", fromTurn: 60, toTurn: 139 })).matches.map((/** @type {any} */ m) => m.turn), [75], "a range across pages");
+  const first = await a.grep(c.id, { text: "pineapple", limit: 1 });
+  assert.deepEqual([first.matches.map((/** @type {any} */ m) => m.turn), first.more, first.searched], [[140], true, 86], "the limit reached: older pages not read");
 });
 
 // (fails before: yes — there was no grep, and a load took only a session's id)

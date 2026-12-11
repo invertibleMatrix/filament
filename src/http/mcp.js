@@ -34,6 +34,7 @@ import { CORE_TOOLS, SETTINGS_UNREAD, loadsWhole, weighingRefusal } from "../app
 import { redactedResult } from "../core/redact.js";
 import { handCardOff, handOffWords, handsOffOf } from "../core/tools-off.js";
 import { refusedError, refusedOf } from "./handed-calls.js";
+import { whileDoing } from "../core/doing.js";
 
 const VERSION = "0.1";
 /** The most sessions whose door Filament keeps (`#doorBy`), the one asked longest ago let go first. */
@@ -692,7 +693,8 @@ export class McpToolServer {
       case "tools/call":
         // What Filament answers reaches the agent's model whole, or as its head and a pointer it reads back (s6 g-results),
         // and what the agent's turn owes it after that (`#tailed`).
-        return this.#tailed(await this.#toolCall(m, ctx, sink, hungUp, token), ctx, String(m.params?.name ?? ""), sink);
+        // Under way by its tool's name (core/doing.js): a stall names it.
+        return this.#tailed(await whileDoing(`tool ${String(m.params?.name ?? "")}`, () => this.#toolCall(m, ctx, sink, hungUp, token)), ctx, String(m.params?.name ?? ""), sink);
       case "resources/list": return { resources: [] };
       case "prompts/list": return { prompts: [] };
       default: throw Object.assign(new Error(`method not found: ${m.method}`), { code: -32601 });

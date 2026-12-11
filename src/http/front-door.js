@@ -24,6 +24,7 @@ import { artifactNameOfHost, isArtifactOrigin, passHidden, stillNameOfHost } fro
 import { MACHINE_PROTOCOL, MACHINE_PROTOCOL_LOWEST } from "../services/machine.js";
 import { CONVERSATION_HEADERS } from "../core/conversation.js";
 import { GROK_ASK_PATH } from "../adapters/agents/acp/grok-ask.js";
+import { doing, routeOf } from "../core/doing.js";
 
 /** The model endpoints' paths, the memory engine's door to them included: their answers bear no `FILAMENT_MARK`. */
 const MODEL_PATH = /^\/(v1\/|memory-engine\/|(messages|chat\/completions|responses|embeddings|models)\/*$)/;
@@ -181,6 +182,8 @@ const MODEL_CALL = /^\/(v1\/)?(messages(\/count_tokens)?|chat\/completions|respo
 export const mainDoor = (front, o = {}) => {
   const lent = lanDoor(front, o);
   return (/** @type {import("node:http").IncomingMessage} */ req, /** @type {import("node:http").ServerResponse} */ res) => {
+    // Under way until its answer ends or its connection closes, by its route alone (core/doing.js): a stall names it.
+    res.once("close", doing(routeOf(req.method, req.url)));
     let path = "";
     try {
       path = new URL(req.url || "", "http://x").pathname;

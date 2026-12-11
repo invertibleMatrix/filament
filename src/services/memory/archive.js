@@ -22,6 +22,7 @@ import { unnoticed } from "../../core/notices.js";
 import { normalizeCwd, projectIdOf, projectNameOf } from "../../core/project-id.js";
 import { cryptLayer } from "../mcp-servers.js";
 import { hasUnspaced, shortUnspaced, trigramsOf } from "./words.js";
+import { breather } from "../../core/breather.js";
 
 export const SCHEMA_VERSION = 17;
 /**
@@ -357,6 +358,13 @@ function mediaBytes(msg) {
 // What a grep shows of a turn that has the words (the filament-agent plan's Phase 4): its first few places, each the
 // words with up to 80 characters before them and 120 after.
 const GREP_PLACES = 3;
+/** A work message's role where it names none (a Responses item): a call's result is the user's, the rest the assistant's.
+ *  @param {any} m */
+const workRole = (m) => m?.role || (m?.type === "tool_result" || m?.type === "function_call_output" ? "user" : "assistant");
+/** How long `putMessages` writes before the server has its turn, in ms. */
+const PUT_SLICE_MS = 20;
+/** How many turns a grep reads at a time, newest first: no long chat's every turn parsed before its first is searched. */
+const GREP_PAGE = 50;
 /** A word as a pattern that matches it as written. @param {string} w */
 const literal = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** The line a grep shows of a match in `s`, its whitespace squashed. @param {string} s @param {RegExpMatchArray} m */
@@ -2045,6 +2053,25 @@ export class Archive {
     ).run(hash, role, kind, bytes, truncated, this.#seal(body), this.now());
     return { hash, bytes, truncated: !!truncated, kind, isNew: true };
   }
+  /**
+   * A turn's work stored ahead of the bookkeeping that names it (`addWork`, `setWork`): in slices of a few
+   * milliseconds, each a transaction of its own, the server answering what came meanwhile between them. A coding
+   * agent's turn hands its whole work over at its end, and one of 4,550 messages held the server 8.2 s in one
+   * transaction (the owner's log of 12-11); stored so first, the bookkeeping finds each one stored. → how many were new.
+   * @param {readonly any[]} messages
+   */
+  async putMessages(messages) {
+    const list = messages || [];
+    let fresh = 0;
+    for (let i = 0; i < list.length; ) {
+      const began = Date.now();
+      this.#tx(() => {
+        for (; i < list.length && Date.now() - began < PUT_SLICE_MS; i++) if (this.putMessage(workRole(list[i]), list[i]).isNew) fresh++;
+      });
+      if (i < list.length) await new Promise((r) => setImmediate(r));
+    }
+    return fresh;
+  }
   // The stored kind of many messages at once (text, tool_use, tool_result, thinking, …) without opening a body: what
   // the counts of a session's work are made from. → Map hash → kind; hashes this archive does not hold are absent.
   /** @param {readonly string[]} hashes @returns {Map<string, string>} */
@@ -3553,9 +3580,7 @@ export class Archive {
       /** @type {any[]} */
       const added = [];
       for (const m of messages || []) {
-        const role =
-          m?.role || (m?.type === "tool_result" || m?.type === "function_call_output" ? "user" : "assistant");
-        const { hash } = this.putMessage(role, m);
+        const { hash } = this.putMessage(workRole(m), m);
         if (!seen.has(hash)) {
           seen.add(hash);
           work.push(hash);
@@ -3581,9 +3606,7 @@ export class Archive {
       /** @type {any[]} */
       const kept = [];
       for (const m of messages || []) {
-        const role =
-          m?.role || (m?.type === "tool_result" || m?.type === "function_call_output" ? "user" : "assistant");
-        const { hash } = this.putMessage(role, m);
+        const { hash } = this.putMessage(workRole(m), m);
         if (seen.has(hash)) continue;
         seen.add(hash);
         work.push(hash);
@@ -3611,7 +3634,7 @@ export class Archive {
   /** @param {number} turnId @param {{ finalMessage: any, requestId?: string | null, outputChars?: number | null }} o */
   finishTurn(turnId, { finalMessage, requestId = null, outputChars = null }) {
     return this.#tx(() => {
-      const row = this.#q("SELECT id, chain_id, n, request_ids_json, ended_at FROM turns WHERE id = ?").get(
+      const row = this.#q("SELECT id, chain_id, n, request_ids_json, ended_at, final_hash FROM turns WHERE id = ?").get(
         turnId,
       );
       if (!row) throw new Error(`Archive: no turn ${turnId}`);
@@ -3623,8 +3646,13 @@ export class Archive {
       this.#q(
         "UPDATE turns SET final_hash = ?, ended_at = ?, output_chars = ?, request_ids_json = ? WHERE id = ?",
       ).run(fin.hash, t, outputChars ?? text.length, JSON.stringify(ids), turnId);
-      this.#q("DELETE FROM fts_text WHERE turn_id = ? AND role = 'assistant'").run(turnId);
-      this.#q("DELETE FROM fts_tri WHERE turn_id = ? AND role = 'assistant'").run(turnId);
+      // The answer it had leaves the index first. Only a turn answered already has one there (a turn's answer is written
+      // here alone), and the index cannot look a row up by `turn_id`: the delete reads all of it, every turn's words. So
+      // it runs for a turn answered again, not at every turn's end.
+      if (row.final_hash != null) {
+        this.#q("DELETE FROM fts_text WHERE turn_id = ? AND role = 'assistant'").run(turnId);
+        this.#q("DELETE FROM fts_tri WHERE turn_id = ? AND role = 'assistant'").run(turnId);
+      }
       this.#fts(row.chain_id, turnId, "assistant", text);
       // Counter, not a COUNT subquery: finishing the same turn twice must not double-count (W3.9).
       if (row.ended_at == null)
@@ -5075,10 +5103,14 @@ export class Archive {
    * places. `limit` turns at most; `more` says older turns have them too (go on with `toTurn` below the last one
    * shown). `searched` is how many turns were read, `tokens` what the answer costs. Null without the chain. `apartToo`
    * false reads none of the turns kept apart, and no title such a turn named, as `render`'s.
+   * A long chat holds tens of thousands of messages, and a search that finds little reads them all: its turns are read a
+   * page at a time, newest first, each turn's messages opened in one read (`messageTexts`), and the server answers what
+   * came meanwhile between them (core/breather.js) — read whole at once, one message a query, a search held every
+   * request and every chat's stream for seconds (5 of the 8 stalls in the owner's log of 12-11).
    * @param {string} chainId
    * @param {{ text: string, limit?: number, fromTurn?: number | null, toTurn?: number | null, apartToo?: boolean }} o
    */
-  grep(chainId, { text, limit = 10, fromTurn = null, toTurn = null, apartToo = true }) {
+  async grep(chainId, { text, limit = 10, fromTurn = null, toTurn = null, apartToo = true }) {
     const words = String(text ?? "").trim();
     if (!words) throw new Error("grep: no text to look for");
     const chain = this.getChain(chainId);
@@ -5087,31 +5119,41 @@ export class Archive {
     const re = new RegExp(words.split(/\s+/).map(literal).join("\\s+"), "gi");
     /** @param {any} m @param {string} who */
     const placesOf = (m, who) => messagePieces(m).map((p) => ({ where: p.kind === "text" ? who : p.kind, s: p.text }));
+    const breathe = breather();
     const matches = [];
     let searched = 0;
     let more = false;
-    for (const t of this.getTurns(chainId, { from: fromTurn, to: toTurn }).filter((x) => viewed(x) && (apartToo || !apartTurn(x))).reverse()) {
-      searched++;
-      const places = [
-        ...placesOf(withoutAskLine(this.getMessage(t.user_hash)?.message), t.meta?.own ? "filament" : "user"),
-        ...[...t.work, t.final_hash]
-          .filter(Boolean)
-          .map((h) => this.getMessage(h)?.message)
-          .flatMap((m) => placesOf(m, m?.role === "user" ? "user" : "assistant")),
-      ];
-      let hits = 0;
-      const shown = [];
-      for (const { where, s } of places) {
-        const found = [...s.matchAll(re)];
-        hits += found.length;
-        if (found.length && shown.length < GREP_PLACES) shown.push({ where, line: around(s, found[0]) });
+    for (let to = toTurn; !more; ) {
+      const page = this.getTurns(chainId, { from: fromTurn, to, last: GREP_PAGE });
+      if (!page.length) break;
+      to = page[0].n - 1;
+      for (const t of page.filter((x) => viewed(x) && (apartToo || !apartTurn(x))).reverse()) {
+        searched++;
+        const texts = this.messageTexts([t.user_hash, ...t.work, t.final_hash]);
+        const open = (/** @type {any} */ h) => (h != null && texts.has(String(h)) ? JSON.parse(/** @type {string} */ (texts.get(String(h)))) : undefined);
+        const places = [
+          ...placesOf(withoutAskLine(open(t.user_hash)), t.meta?.own ? "filament" : "user"),
+          ...[...t.work, t.final_hash]
+            .filter(Boolean)
+            .map(open)
+            .flatMap((m) => placesOf(m, m?.role === "user" ? "user" : "assistant")),
+        ];
+        let hits = 0;
+        const shown = [];
+        for (const { where, s } of places) {
+          const found = [...s.matchAll(re)];
+          hits += found.length;
+          if (found.length && shown.length < GREP_PLACES) shown.push({ where, line: around(s, found[0]) });
+        }
+        await breathe();
+        if (!hits) continue;
+        if (matches.length === limit) {
+          more = true;
+          break;
+        }
+        matches.push({ turn: t.n, when: when(t.started_at), hits, places: shown });
       }
-      if (!hits) continue;
-      if (matches.length === limit) {
-        more = true;
-        break;
-      }
-      matches.push({ turn: t.n, when: when(t.started_at), hits, places: shown });
+      if (fromTurn != null && to < fromTurn) break;
     }
     return { session: chainId, title, text: words, searched, matches, more, tokens: estTokens(JSON.stringify(matches).length) };
   }

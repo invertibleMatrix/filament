@@ -388,7 +388,7 @@ async function memoryCall(scope, name, a, tally) {
               fromTurn: a.from_turn,
               toTurn: a.to_turn,
             })
-          : scope.grep(id, { text: String(a.text || ""), limit: Math.min(30, Math.max(1, Number(a.limit) || 10)), fromTurn: a.from_turn, toTurn: a.to_turn });
+          : await scope.grep(id, { text: String(a.text || ""), limit: Math.min(30, Math.max(1, Number(a.limit) || 10)), fromTurn: a.from_turn, toTurn: a.to_turn });
       if (!r) return JSON.stringify({ error: scope.confined ? "no such session in this project's memory" : "no such session" });
       // One ceiling per request across every load and grep of every round, so a determined model cannot pull the whole
       // archive through the door one 30k slice at a time.
