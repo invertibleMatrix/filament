@@ -54,7 +54,7 @@ test("dist:win packs the build's facts and leaves none in the checkout; electron
     let during = null;
     /** @type {any} */
     const whole = { ok: true, bundle: { manifest: { mnemosyne: "3.15.1", python: "3.12.16", builtAt: "b", files: { a: "x" } } } };
-    const code = await distWin({ root, vendor: join(root, "v"), check: async () => whole, build: () => ((during = readBuild(join(root, "desktop"))), 0), facts: () => facts, env: {}, log: () => {}, error: () => {} });
+    const code = await distWin({ root, vendor: join(root, "v"), check: async () => whole, build: () => ((during = readBuild(join(root, "desktop"))), 0), facts: () => facts, env: {}, log: () => {}, error: () => {}, starts: async () => ({ ok: true, ms: 1 }) });
     assert.equal(code, 0);
     assert.deepEqual(during, facts, "electron-builder saw them");
     assert.equal(existsSync(join(root, "desktop", BUILD_FILE)), false, "and the checkout keeps none");

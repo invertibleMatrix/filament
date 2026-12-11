@@ -97,7 +97,12 @@ test("dist:win: no build without the bundle; electron-builder with the flags giv
     const [exe, map] = installerFiles(out, "9.9.9");
     /** @type {any[]} */
     const said = [], built = [], removed = [], checked = [];
-    const io = { log: (/** @type {string} */ l) => said.push(l), error: (/** @type {string} */ l) => said.push(`! ${l}`), remove: (/** @type {string} */ f) => (removed.push(f), rmSync(f)) };
+    /** @type {any[]} */
+    const startedAt = [], starting = [];
+    const io = {
+      log: (/** @type {string} */ l) => said.push(l), error: (/** @type {string} */ l) => said.push(`! ${l}`), remove: (/** @type {string} */ f) => (removed.push(f), rmSync(f)),
+      starts: async (/** @type {string} */ app, /** @type {string} */ platform) => (startedAt.push([app, platform]), starting.shift() ?? { ok: true, ms: 340 }),
+    };
     const whole = { ok: true, bundle: { manifest: { mnemosyne: "3.15.1", python: "3.12.11", builtAt: "b", files: { a: "x" } } } };
     /** @param {any[]} answers */
     const checks = (...answers) => async (/** @type {any} */ o) => (checked.push([o.root, !!o.inApp]), answers.shift());
@@ -110,11 +115,22 @@ test("dist:win: no build without the bundle; electron-builder with the flags giv
     assert.deepEqual(built, [["--dir"]]);
     assert.deepEqual(checked.slice(-2), [[join(root, "v"), false], [appBundleRoot(join(out, "win-unpacked")), true]]);
     assert.ok(existsSync(exe));
+    assert.deepEqual(startedAt, [[join(out, "win-unpacked"), "win32"]], "its server started from the app it unpacked");
+    assert.ok(said.includes("Its server starts: listening 0.3 s after it was run."));
     // whole, but not in the app: the installer and its blockmap go, and it says why
     assert.equal(await distWin({ ...io, root, vendor: join(root, "v"), check: checks(whole, { ok: false, why: "uv.exe is missing" }), build, env: {} }), 1);
     assert.deepEqual(removed, [exe, map]);
     assert.ok(!existsSync(exe) && !existsSync(map));
     assert.equal(said.at(-1), `! The app at ${join(out, "win-unpacked")} can't be handed on: uv.exe is missing.`);
+    assert.equal(startedAt.length, 1, "an app without its engine is not started");
+    // (fails before: yes — nothing ran the packed server, and a bundle that broke a module of it, scripts/bundle-entries.mjs,
+    // would have shipped) whole in the app, but its server does not start: the installer and its blockmap go, and it says why
+    removed.length = 0;
+    starting.push({ ok: false, why: "it ended with code 1 before it listened; it said: SyntaxError: x" });
+    assert.equal(await distWin({ ...io, root, vendor: join(root, "v"), check: checks(whole, whole), build, env: {} }), 1);
+    assert.deepEqual(removed, [exe, map]);
+    assert.ok(!existsSync(exe) && !existsSync(map));
+    assert.equal(said.at(-1), `! The app at ${join(out, "win-unpacked")} can't be handed on: its server did not start (it ended with code 1 before it listened; it said: SyntaxError: x).`);
     // electron-builder that fails: its code, nothing checked after
     const n = checked.length;
     assert.equal(await distWin({ ...io, root, vendor: join(root, "v"), check: checks(whole), build: () => 7, env: {} }), 7);
@@ -146,7 +162,7 @@ test("dist:win builds into dist\\windows\\<version>\\: a version built again rep
       writeFileSync(join(to, "Filament-0.2.0-alpha.1-setup-x64.exe"), "MZ");
       return 0;
     };
-    const code = await distWin({ root, vendor: join(root, "v"), check: async () => whole, build, env: {}, log: (l) => said.push(l), error: (l) => said.push(`! ${l}`), facts: () => ({ version: "0.2.0-alpha.1", commit: "", subject: "", dirty: false, builtAt: new Date().toISOString() }) });
+    const code = await distWin({ root, vendor: join(root, "v"), check: async () => whole, build, env: {}, starts: async () => ({ ok: true, ms: 1 }), log: (l) => said.push(l), error: (l) => said.push(`! ${l}`), facts: () => ({ version: "0.2.0-alpha.1", commit: "", subject: "", dirty: false, builtAt: new Date().toISOString() }) });
     assert.equal(code, 0);
     assert.deepEqual(seen, { to: at("0.2.0-alpha.1"), stale: false }, "into its version's folder, the last build of it gone first");
     assert.ok(said.includes(`Replacing the build of 0.2.0-alpha.1 at ${at("0.2.0-alpha.1")}.`));
@@ -179,7 +195,7 @@ test("dist on macOS and Linux: each system's own folder, flags and engine; a bui
     /** @type {string[]} */
     const helped = [];
     const io = {
-      root, vendor: join(root, "v"), env: {}, log: (/** @type {string} */ l) => said.push(l), error: (/** @type {string} */ l) => said.push(`! ${l}`), facts: () => ({ version: "1.0.0", commit: "", subject: "", dirty: false, builtAt: new Date().toISOString() }),
+      root, vendor: join(root, "v"), env: {}, starts: async () => /** @type {const} */ ({ ok: true, ms: 1 }), log: (/** @type {string} */ l) => said.push(l), error: (/** @type {string} */ l) => said.push(`! ${l}`), facts: () => ({ version: "1.0.0", commit: "", subject: "", dirty: false, builtAt: new Date().toISOString() }),
       ptyHelpers: (/** @type {string} */ at, /** @type {string} */ system) => (helped.push(`${system} ${at === root} after ${flags.length} builds`), helped.length === 1 ? ["/pty/spawn-helper"] : []),
     };
     const check = async (/** @type {any} */ o) => (checked.push([o.root, o.target, !!o.inApp]), whole);
@@ -331,7 +347,7 @@ test("dist:win: a build it can't replace, or an installer it can't remove, is sa
     const whole = { ok: true, bundle: { manifest: { mnemosyne: "3.15.1", python: "3.12.16", builtAt: "b", files: { a: "x" } } } };
     /** @type {string[]} */
     const said = [];
-    const io = { root, vendor: join(root, "v"), env: {}, log: (/** @type {string} */ l) => said.push(l), error: (/** @type {string} */ l) => said.push(`! ${l}`), facts: () => ({ version: "0.3.0", commit: "", subject: "", dirty: false, builtAt: new Date().toISOString() }) };
+    const io = { root, vendor: join(root, "v"), env: {}, starts: async () => /** @type {const} */ ({ ok: true, ms: 1 }), log: (/** @type {string} */ l) => said.push(l), error: (/** @type {string} */ l) => said.push(`! ${l}`), facts: () => ({ version: "0.3.0", commit: "", subject: "", dirty: false, builtAt: new Date().toISOString() }) };
     const busy = () => {
       throw Object.assign(new Error("EBUSY: resource busy or locked"), { code: "EBUSY" });
     };

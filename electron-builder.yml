@@ -11,6 +11,9 @@ asar: false
 # node-pty is built on N-API: its binary loads under Electron's Node as it is (NA0), so nothing is rebuilt. Linux has no
 # prebuilt one: npm ci builds it there, as it does any N-API module.
 npmRebuild: false
+# The packed app's server and desktop app each made one file in place before the app is signed (scripts/bundle-entries.mjs):
+# a start opened 750 files of its own, each read by Windows' scanner after its signatures change — 6 to 7 s a start.
+afterPack: ./scripts/bundle-entries.mjs
 # electron-builder run by itself; `npm run dist` sends it to dist/<platform>/<version>.
 directories:
   output: dist

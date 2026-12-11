@@ -10,11 +10,13 @@
 // The bundle electron-builder packs (vendor/memory-engine/<platform>-<arch>) is checked whole first, and nothing is
 // built without it; electron-builder runs with the flags given, the build's facts in desktop/build-info.json for it to
 // pack (desktop/lib/build-info.js; `official: true` where FILAMENT_OFFICIAL_BUILD=1 is set, as the release CI sets it)
-// and that file gone after; then the copy inside the app is checked, and the files
-// made from an app that fails that are removed — nothing without its engine is left in dist/. On a Mac it says last
+// and that file gone after (its afterPack makes the app's entries one file each: scripts/bundle-entries.mjs); then the
+// copy inside the app is checked, and its server started once (`packedStarts`), and the files made from an app that
+// fails either are removed — nothing without its engine, or that does not start, is left in dist/. On a Mac it says last
 // whether the app is signed and notarized: an app that is neither opens only on the Mac that built it.
-import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { removeTree } from "../src/adapters/tools/remove-tree.js";
@@ -129,6 +131,68 @@ const removeAll = (p) => removeTree(p, { tries: 3, delayMs: 200 });
 /** Why a removal failed, in a word: its code where it has one. @param {any} e */
 const whyNot = (e) => e?.code || e?.message || String(e);
 
+/** The packed app's program and its own folder (resources/app) in the folder electron-builder unpacked it in. @param {string} app @param {string} platform */
+export const packedApp = (app, platform) =>
+  platform === "darwin"
+    ? { exe: join(app, "Filament.app", "Contents", "MacOS", "Filament"), dir: join(app, "Filament.app", "Contents", "Resources", "app") }
+    : { exe: join(app, PLATFORMS[platform]?.app || "Filament.exe"), dir: join(app, "resources", "app") };
+
+/** How long the packed server is given to listen: a CI runner's first start, its files scanned, takes seconds. */
+export const START_MS = 90_000;
+
+/**
+ * Whether the packed app's server starts as the app starts it — its entry, made one file (scripts/bundle-entries.mjs),
+ * run by the app's own Electron as Node — over a throwaway data folder, memory and telemetry off, at a free port, and
+ * listens within `ms`, serves the harness's page (a module's own files found from the bundle), and its command line,
+ * whose modules load as a command asks for them, says its help: a bundle that breaks a module stops the build here,
+ * never in a person's start. Ended after — killed where it does not end by itself — and its folder removed.
+ * @param {string} app @param {string} platform @param {{ ms?: number }} [o]
+ * @returns {Promise<{ ok: true, ms: number } | { ok: false, why: string }>}
+ */
+export async function packedStarts(app, platform, { ms = START_MS } = {}) {
+  const { exe, dir } = packedApp(app, platform);
+  const bin = join(dir, "bin", "filament.js");
+  const env = { ...process.env, ELECTRON_RUN_AS_NODE: "1", DO_NOT_TRACK: "1", FILAMENT_TELEMETRY: "0" };
+  const data = mkdtempSync(join(tmpdir(), "filament-dist-start-"));
+  writeFileSync(join(data, "config.json"), JSON.stringify({ memory: { enabled: false }, telemetry: { enabled: false } }));
+  const began = Date.now();
+  const child = spawn(exe, [bin, "start", "--data-dir", data, "--port", "0"], { env, stdio: ["ignore", "pipe", "pipe"] });
+  let said = "";
+  /** @type {{ ok: true, ms: number, url: string } | { ok: false, why: string }} */
+  const heard = await new Promise((done) => {
+    const late = setTimeout(() => done({ ok: false, why: `it did not listen within ${ms / 1000} s` }), ms);
+    const hear = (/** @type {Buffer} */ b) => {
+      said = (said + b).slice(-4000);
+      const at = /listening on (http:\/\/\S+)/.exec(said)?.[1];
+      if (at) clearTimeout(late), done({ ok: true, ms: Date.now() - began, url: at });
+    };
+    child.stdout.on("data", hear);
+    child.stderr.on("data", hear);
+    child.on("error", (e) => (clearTimeout(late), done({ ok: false, why: `it did not run: ${e.message}` })));
+    child.on("exit", (code) => (clearTimeout(late), done({ ok: false, why: `it ended with code ${code} before it listened` })));
+  });
+  /** @type {{ ok: true, ms: number } | { ok: false, why: string }} */
+  let got = heard;
+  if (heard.ok) {
+    const page = await fetch(`${heard.url}/ui/harness.html`, { signal: AbortSignal.timeout(30_000) }).then((r) => r.status, (e) => e.message);
+    const help = spawnSync(exe, [bin, "--help"], { env, encoding: "utf8", timeout: 60_000 });
+    got =
+      page !== 200 ? { ok: false, why: `it listened, but its harness page answered ${page}` }
+      : help.status !== 0 ? { ok: false, why: `its command line's help ended with ${help.status ?? help.error?.message}: ${`${help.stderr || ""}`.trim().split(/\r?\n/).slice(-3).join(" | ")}` }
+      : { ok: true, ms: heard.ms };
+  }
+  const ended = new Promise((r) => (child.exitCode != null || child.signalCode != null ? r(null) : child.once("exit", r)));
+  child.kill();
+  // One that never listened may be held in its own work, where its stop never runs: killed outright a while on.
+  const hard = setTimeout(() => child.kill("SIGKILL"), 10_000);
+  await ended;
+  clearTimeout(hard);
+  await removeAll(data).catch(() => {});
+  if (got.ok) return got;
+  const last = said.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !/inbound key/i.test(l)).slice(-6).join(" | ");
+  return { ok: false, why: `${got.why}${last ? `; it said: ${last}` : ""}` };
+}
+
 /** What a build ends by saying of what it made, per system. @param {Platform} p @param {string} version @param {string[]} made @param {string} app */
 function madeWords(p, version, made, app) {
   const named = (/** @type {RegExp} */ re) => made.find((f) => re.test(f));
@@ -154,11 +218,11 @@ function madeWords(p, version, made, app) {
  *   build?: (args: string[], root: string, out: string, p: Platform) => number, clear?: (dir: string) => unknown, remove?: (file: string) => unknown,
  *   log?: (line: string) => void, error?: (line: string) => void, env?: Record<string, string | undefined>,
  *   facts?: () => import("../desktop/lib/build-info.js").Build, signedAs?: (app: string) => { who: string, stapled: boolean, said?: string },
- *   ptyHelpers?: (root: string, platform: string) => string[] }} [o]
+ *   ptyHelpers?: (root: string, platform: string) => string[], starts?: typeof packedStarts }} [o]
  *   `platform`: the system to build for (this machine's unless named); `machine`: this machine's; `clear`: the last
  *   build of the version taken away; `remove`: a file made from an app that must not be handed on (each awaited);
  *   `signedAs`: who signed the Mac app and whether it is notarized, asked once a build; `ptyHelpers`: node-pty's helpers
- *   made runnable
+ *   made runnable; `starts`: whether the packed app's server starts (`packedStarts`)
  * @returns {Promise<number>} the exit code
  */
 export async function dist({
@@ -177,6 +241,7 @@ export async function dist({
   facts = () => buildFacts({ root, env }),
   signedAs = (app) => signedState(app),
   ptyHelpers = (at, system) => ptyHelpersRunnable({ root: at, platform: system }),
+  starts = packedStarts,
 } = {}) {
   const p = PLATFORMS[platform];
   if (!p) {
@@ -242,6 +307,19 @@ export async function dist({
     return 1;
   }
   log(wholeWords(after.bundle, ` inside ${app}`));
+  const started = await starts(app, platform);
+  if (!started.ok) {
+    for (const f of madeIn(out, version, p))
+      try {
+        await remove(f);
+        error(`Removed ${f}: its Filament would not start.`);
+      } catch (e) {
+        error(`Couldn't remove ${f} (${whyNot(e)}): its Filament would not start — don't hand it on.`);
+      }
+    error(`The app at ${app} can't be handed on: its server did not start (${started.why}).`);
+    return 1;
+  }
+  log(`Its server starts: listening ${(started.ms / 1000).toFixed(1)} s after it was run.`);
   // A build that was to be notarized and is not signed: electron-builder only warns where it finds no Developer ID in
   // the keychain (a wrong or expired certificate), and notarizes nothing then — the build must not pass for one that
   // opens on any Mac. Signed, it notarized the app and stapled its ticket, or ended non-zero above (@electron/notarize

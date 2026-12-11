@@ -91,6 +91,11 @@ folder in `dist/`; another version gets a folder of its own, so you can still go
 
 ## 3. Building on your own machines
 
+Every build, here and on GitHub Actions, makes the packed app's server and desktop app one file each
+(`scripts/bundle-entries.mjs`), so a start opens two files rather than 750. Windows' scanner reads each file again after
+its signatures change, and that cost a start 6 to 7 seconds. The build then starts the packed server once on a
+throwaway folder and keeps nothing that does not start. `npm run test:desktop -- --built` drives the whole built app.
+
 ### Windows
 
 ```powershell

@@ -18,7 +18,11 @@ engine's Python) and reads its docs there — into `dist/<windows|mac|linux>/<ve
 (unsigned), a Mac `.dmg` and the `.zip` updates fetch (Developer ID-signed and notarized where the Mac holds the
 certificate and key), a Linux AppImage and `.deb`; publishing nothing. Each carries its system's memory engine bundle,
 checked whole before and after by `scripts/check-memory-bundle.mjs`; on a Mac `scripts/build-memory-bundle.mjs` signs
-the bundle's programs before it writes their hashes. `scripts/pty-helper.mjs` makes node-pty's Mac `spawn-helper`
+the bundle's programs before it writes their hashes. electron-builder's `afterPack` (`scripts/bundle-entries.mjs`)
+makes the packed `bin/filament.js` and `desktop/main.js` one file each in place, each module keeping its own
+`import.meta.url`, `src/` left beside them for the workers and scripts run as programs of their own; `scripts/dist.mjs`
+then starts the packed server on a throwaway folder (`packedStarts`) and removes what it made if it does not listen.
+`scripts/pty-helper.mjs` makes node-pty's Mac `spawn-helper`
 runnable — its package carries it without the execute bits, and every Mac terminal starts through it — after each
 install (`postinstall`) and before each build. `.github/workflows/build.yml` builds all three and drafts a tag's
 release in the public releases repository the apps update from; `docs/releasing.md` is the guide. `build/installer.nsh` is the installer's and

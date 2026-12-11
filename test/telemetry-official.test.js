@@ -67,6 +67,7 @@ test("npm run dist packs desktop/build-info.json with official: true where the v
         env,
         check: async () => whole,
         ptyHelpers: () => [],
+        starts: async () => /** @type {const} */ ({ ok: true, ms: 1 }),
         build: () => ((packed = JSON.parse(readFileSync(join(root, "desktop", "build-info.json"), "utf8"))), 0),
         log: () => {},
         error: () => {},
