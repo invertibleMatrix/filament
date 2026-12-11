@@ -8,7 +8,8 @@ build 263, `gradle.properties` `sinceBuild`). It runs no Filament of its own: it
 (`src/ui/harness/lib/host-profile.js`), and answers the page's calls through `window.filamentHost`. Nothing under `src/`
 imports it; it reads from Filament the admin API alone, with the owner key and, where a press may be asked, its page's
 sign-in. `./gradlew buildPlugin verifyPluginStructure verifyPlugin` checks it; `.github/workflows/jetbrains.yml` runs the
-Plugin Verifier for each IDE.
+Plugin Verifier for each IDE and, run with **publish**, signs it and uploads it to JetBrains Marketplace
+([releasing](../releasing.md), section 10).
 
 ## Kotlin sources
 

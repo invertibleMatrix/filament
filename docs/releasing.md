@@ -1,7 +1,8 @@
 # Building and releasing Filament
 
 How Filament's desktop app is built for Windows, macOS and Linux, on your own machines and on GitHub Actions; what
-Apple needs from you once; and how a release reaches the people who installed Filament.
+Apple needs from you once; how a release reaches the people who installed Filament; and how the JetBrains plugin is
+released to JetBrains Marketplace (section 10).
 
 ## 1. How it fits together
 
@@ -434,3 +435,54 @@ downloads anything itself. But a Store build must run in Apple's App Sandbox, wh
 container. Filament runs shells, starts coding agents and works in any folder you point it at, and the sandbox forbids
 all three. A Store version would need a separate, sandboxed build with less in it. Until then, Filament is distributed
 outside the Store, signed and notarized, as most developer tools are.
+
+## 10. The JetBrains plugin
+
+The plugin (`jetbrains/`, [its module map](architecture/jetbrains.md)) is released on its own, to JetBrains
+Marketplace, with a version of its own: `pluginVersion` in `jetbrains/gradle.properties`. IDEs that installed it find
+each new version there and update it themselves.
+
+**On your machine:** `./gradlew buildPlugin verifyPluginStructure verifyPlugin` in `jetbrains/`, with
+`-Pfilament.localIde=<an installed IDE's folder>` to build and check against that IDE rather than download one.
+
+**The signing key, once.** Marketplace signs every plugin with its own certificate; the plugin's own signature shows
+the upload came from you. A certificate you make yourself is enough. Make the key and the certificate in a folder
+outside the repository, and keep a copy of it somewhere safe: updates signed with another key are not the same
+publisher's.
+
+```sh
+openssl genpkey -aes-256-cbc -algorithm RSA -pkeyopt rsa_keygen_bits:4096 -out private_encrypted.pem
+openssl req -key private_encrypted.pem -new -x509 -days 3650 -subj "/CN=Filament/O=Filament" -out chain.crt
+```
+
+From Git Bash on Windows, put `MSYS_NO_PATHCONV=1` before the second command, or Git Bash turns `/CN=…` into a path.
+Then the four secrets, from that folder:
+
+```sh
+R=invertibleMatrix/filament
+gh secret set CERTIFICATE_CHAIN --repo $R < chain.crt
+gh secret set PRIVATE_KEY --repo $R < private_encrypted.pem
+gh secret set PRIVATE_KEY_PASSWORD --repo $R   # the key's password, typed, hidden
+gh secret set PUBLISH_TOKEN --repo $R          # plugins.jetbrains.com › your name › My Tokens › Generate Token
+```
+
+**The first upload** of a plugin is by hand, at plugins.jetbrains.com › your name › **Upload plugin**, and JetBrains
+reviews it, which takes up to two business days. Filament's was uploaded on 11 December 2026 (plugin 37246).
+
+**A plugin release:**
+
+1. Set `pluginVersion` in `jetbrains/gradle.properties` to a version Marketplace hasn't got, commit it, and push it to
+   main.
+2. github.com › `filament` › **Actions** › **JetBrains plugin** › **Run workflow**, branch **main**, with **publish**
+   ticked.
+3. The run builds the plugin and checks it with the Plugin Verifier in each IDE it is offered for. Once every check
+   passes, it signs the plugin, checks the signature and uploads it. The signed zip is kept as the run's artifact for a
+   week.
+4. Marketplace checks the upload before IDEs are offered it, and says so by email.
+
+| What you see | Why | What to do |
+|---|---|---|
+| **Check the run** fails: `The plugin is published from main alone` | The run was started on another branch | Merge it into main, and run it from main |
+| **Check the run** fails: `Secrets not set: …` | One of the four isn't set | Set it as above |
+| **Upload to JetBrains Marketplace** fails, saying the version exists | Marketplace has that `pluginVersion` already | Raise the version, push it and run again |
+| **Sign and publish** is skipped | A Plugin Verifier check failed, or **publish** wasn't ticked | Read that IDE's report (the run's `verifier-<IDE>` artifact), fix it, and run again |
