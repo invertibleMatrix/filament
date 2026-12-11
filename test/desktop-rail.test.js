@@ -3141,6 +3141,12 @@ describe("another machine's chat shown in place", () => {
     assert.equal(v.webContents.loads.at(-1), `${BOX_PAGE}?only=chat&theme=dark#/task/c2`);
     assert.equal(v.webContents.focused, keys, "not asked: not taken");
     assert.equal(t.views.filter((x) => x.prefs.partition === "persist:machine-m-box").length, 1, "one view all along");
+    // The address of each machine's page in the window, as the watch's note leaves out the chat it shows (main.js): the
+    // chat shown in place is the page before you (`showing`), over This computer's.
+    assert.equal(t.r.showing(), "m-box");
+    assert.equal(t.r.urlOf(t.r.showing()), `${BOX_PAGE}?only=chat&theme=dark#/task/c2`);
+    assert.equal(t.r.urlOf(LOCAL_ID), t.win.webContents.getURL());
+    assert.equal(t.r.urlOf("m-gone"), "", "a machine with no page in the window: none");
   });
 
   test("out of sight while something of This computer's page lies over the column, back as it goes; let go, its view kept out of sight and the column the page's again", async () => {

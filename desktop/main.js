@@ -32,7 +32,7 @@ import { CARD_SIZE, cardHears, cardPlace, downPage, downWords, harnessRoute, tra
 import { alertNote, backNote, balloonOf, ideAskNote, noteLine, restartingNote, tickNote, updateNote, updateOutNote } from "./lib/notes.js";
 import { createUpdater, installArgs, kindOf, releasesRepoOf, repoOf, STORE_PAGES, updaterFetch } from "./lib/updates.js";
 import { installDeb, readySquirrel, relaunchOf, replaceAppImage } from "./lib/install-update.js";
-import { WATCH_MS, chatRoute, createFleet, createWatch, storeSignIn } from "./lib/watch.js";
+import { WATCH_MS, chatRoute, createFleet, createWatch, shownAt, storeSignIn } from "./lib/watch.js";
 import { keepSettings, readSettings } from "./lib/settings.js";
 import { appIdOf, logonItem, oldAppIdOf, oldLogonEntry } from "./lib/logon.js";
 import { iconsOf } from "./lib/icons.js";
@@ -2079,10 +2079,12 @@ async function run() {
       if (w && (!harness || harness.isDestroyed()))
         for (const e of w.ended) void ask(`/api/sessions/${encodeURIComponent(e.chain)}/settings`, { method: "PATCH", body: JSON.stringify({ patch: { display: { unread: true } } }) }).catch(() => {});
       for (const m of others) if (m.look && !holdsHarness(m.partition)) for (const e of m.look.ended) void fleet.markUnread(m.id, e.chain);
-      // One notification a tick, every machine's in it but the one showing in the harness window you are in: there,
-      // its own Now says it (the review of p3-shell).
+      // One notification a tick, every machine's in it but what the page before you shows, in the harness window you
+      // are in: the chat on screen says its own there, and Home its rows (notes.js `tickNote`, the owner's of 12-11).
+      // Another machine's chat shown in place is the page before you, over This computer's (rail.js `showing`).
       const focused = BrowserWindow.getFocusedWindow();
-      const showing = focused && focused === harness ? (rail?.active() ?? LOCAL_ID) : null;
+      const shownOn = rail?.showing() ?? LOCAL_ID;
+      const showing = focused && focused === harness ? { machine: shownOn, ...shownAt(rail ? rail.urlOf(shownOn) : focused.webContents.getURL()) } : null;
       const tick = tickNote(
         [
           ...(w ? [{ machine: LOCAL_ID, needs: w.needsNew, ended: w.ended.filter((e) => e.told), space: w.spaceNew }] : []),

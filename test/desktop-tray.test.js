@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BLUR_CLICK_MS, CARD_ACTS, CARD_SIZE, cardHears, cardPlace, downPage, downWords, harnessRoute, trayClick } from "../desktop/lib/card.js";
 import { alertNote, backNote, balloonOf, endedNote, FAILOVER_QUIET_MS, needsNote, noteLine, restartingNote, spaceNote, tickNote } from "../desktop/lib/notes.js";
-import { chatRoute, createFleet, createWatch, LONG_MS, OUTAGE_MS, REPICK_MS, SPACE_MS, WATCH_MS } from "../desktop/lib/watch.js";
+import { chatRoute, createFleet, createWatch, LONG_MS, OUTAGE_MS, REPICK_MS, SPACE_MS, WATCH_MS, shownAt } from "../desktop/lib/watch.js";
 import { machineRowsOf, swatchBitmap, trayRows, trayTip } from "../desktop/lib/tray.js";
 import { railRows, railState } from "../desktop/lib/rail.js";
 import { RECONNECT_MS } from "../desktop/lib/machines.js";
@@ -431,10 +431,10 @@ describe("the harness, watched", () => {
     needs = needs.map((n) => (n.id === "l1" ? { ...n, state: "open" } : n));
     t += SPACE_MS;
     assert.deepEqual((/** @type {any} */ (await w.look())).spaceNew, [{ project: "app", count: 1 }]);
-    // Told only while you are not in the harness — on this computer's page: another machine's on the rail is not it —, as
-    // the chats are; a press opens Your Space (pinned in the source; tickNote below).
+    // Told unless Home is the page before you in the harness — this computer's: another machine's on the rail is not it —,
+    // as a chat is unless it is on screen; a press opens Your Space (pinned in the source; tickNote below).
     const main = readFileSync(new URL("../desktop/main.js", import.meta.url), "utf8");
-    assert.match(main, /const showing = focused && focused === harness \? \(rail\?\.active\(\) \?\? LOCAL_ID\) : null;/);
+    assert.match(main, /const shownOn = rail\?\.showing\(\) \?\? LOCAL_ID;\n\s+const showing = focused && focused === harness \? \{ machine: shownOn, \.\.\.shownAt\(rail \? rail\.urlOf\(shownOn\) : focused\.webContents\.getURL\(\)\) \} : null;/);
     assert.match(main, /tick\.home \? "#\/your-space" : null;\n\s+say\(tick\.note, route, tick\.machine\);/);
   });
 
@@ -1200,10 +1200,17 @@ describe("every machine, watched", () => {
     assert.equal(both.note.text, "2 chats need you: Parser refactor (shop-api), CSV export (shop-api) on Studio. Release notes (site) on Studio: done, after 7 min. Home: 2 new need you — app (Studio) 2.");
     assert.equal(both.note.tone, "warning");
     assert.doesNotMatch(both.note.text, /rm -rf|which branch/, "never the question or the command");
-    // Silenced only while that machine shows in the window you are in.
-    assert.deepEqual(tickNote([here, studio], "local")?.machine, "m-box", "this computer's page is the one you are in: Studio's alone");
-    assert.equal(tickNote([here, studio], "m-box")?.note.title, "Parser refactor (shop-api)", "Studio's page is the one you are in: this computer's alone");
-    assert.equal(tickNote([here], "local"), null);
+    // (fails before: yes — the owner's of 12-11: in the window, every chat of the machine showing went untold, a turn
+    // that ended in another chat than the one on screen too) Silenced only what the page before you shows.
+    const on = (/** @type {string} */ machine, /** @type {string | null} */ chat, home = false) => ({ machine, chat, home });
+    assert.deepEqual(tickNote([here, studio], on("local", "c1"))?.machine, "m-box", "this computer's chat on screen says its own: Studio's alone");
+    assert.equal(tickNote([here], on("local", "c1")), null);
+    assert.equal(tickNote([here], on("local", "c2"))?.note.title, "Parser refactor (shop-api)", "another chat on screen: this one is told");
+    assert.equal(tickNote([here], on("local", null))?.note.title, "Parser refactor (shop-api)", "a page that shows no chat: told");
+    assert.equal(tickNote([here], on("m-box", "c1"))?.note.title, "Parser refactor (shop-api)", "another machine's chat of the same id is not it");
+    assert.deepEqual(tickNote([{ ...studio, ended: [] }], on("m-box", "c7"))?.home, true, "Studio's chat on screen: its Home's rows alone");
+    assert.equal(tickNote([{ ...studio, needs: [] }], on("m-box", null, true))?.note.title, "Release notes (site) on Studio", "Studio's Home before you: its rows left out, its chats' ends told");
+    assert.equal(tickNote([{ machine: "local", needs: [], ended: [], space: [{ project: "app", count: 1 }] }], on("local", null, true)), null);
     assert.equal(tickNote([{ machine: "m-box", name: "Studio", needs: [], ended: [], space: [{ project: "app", count: 0 }] }], null), null, "nothing new: no note");
     const failed = /** @type {any} */ (tickNote([{ machine: "local", needs: [], ended: [{ title: "A", chain: "a", failed: true, ms: 1 }, { title: "B", chain: "b", failed: false, ms: LONG_MS }], space: [{ project: "app", count: 1 }] }], null));
     assert.equal(failed.note.title, "2 chats ended, 1 on an error, 1 new in Home");
@@ -1213,6 +1220,14 @@ describe("every machine, watched", () => {
     const there = /** @type {any} */ (tickNote([{ ...studio, needs: [{ ...studio.needs[0], thread: "s2" }], ended: [], space: [] }], null));
     assert.deepEqual([there.machine, there.chat?.chain, there.chat?.thread, there.home], ["m-box", "c7", "s2", false]);
     assert.equal(tickNote([{ ...studio, needs: [], ended: [] }], null)?.home, true, "its Home's alone: a press opens its Home");
+    // What a page's address shows (watch.js `shownAt`): a chat on any of its views, Home, or neither.
+    const page = "http://127.0.0.1:20300/ui/harness.html";
+    assert.deepEqual(shownAt(`${page}#/task/u2nhoqpg`), { chat: "u2nhoqpg", home: false });
+    assert.deepEqual(shownAt(`${page}?only=1#/task/u2nhoqpg/plan`), { chat: "u2nhoqpg", home: false });
+    assert.deepEqual(shownAt(`${page}#/your-space`), { chat: null, home: true });
+    assert.deepEqual(shownAt(`${page}#/library/agents`), { chat: null, home: false });
+    assert.deepEqual(shownAt(`${page}#/task/%E0`), { chat: null, home: false }, "an address cut short shows none");
+    assert.deepEqual(shownAt(""), { chat: null, home: false });
     // main.js: each machine's part, the one showing left out, and a press that opens the chat it names on its machine —
     // another's at that chat in its page in the window (rail.js `openOn`), else that machine shown (pinned in the source).
     const main = readFileSync(new URL("../desktop/main.js", import.meta.url), "utf8");

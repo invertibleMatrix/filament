@@ -72,6 +72,25 @@ const placeName = (p) => String(p).replace(/[\\/]+$/, "").split(/[\\/]/).pop() |
 /** Where a chat opens in the harness: its chat, a thread's on its Sub Agents view. @param {{ chain: string, thread?: string | null }} r */
 export const chatRoute = (r) => `#/task/${encodeURIComponent(r.chain)}${r.thread ? "/side" : ""}`;
 
+/**
+ * What a harness page's address shows, as the tick's note leaves it out of the machine showing in the window you are in
+ * (notes.js `tickNote`): the chat at `#/task/<id>`, on any of its views (ui/harness/lib/router.js), and whether it is
+ * Home (`#/your-space`). @param {string} url @returns {{ chat: string | null, home: boolean }}
+ */
+export const shownAt = (url) => {
+  let hash = "";
+  try {
+    hash = new URL(String(url)).hash;
+  } catch {}
+  const m = /^#\/task\/([^/?#]+)(?:\/[a-z]+)?$/.exec(hash);
+  let chat = null;
+  if (m)
+    try {
+      chat = decodeURIComponent(m[1]);
+    } catch {}
+  return { chat, home: hash === "#/your-space" };
+};
+
 /** A list row's newest moment: its whole one (`lastAt`), else its day. @param {any} s */
 const whenOf = (s) => Number(s.lastAt) || Date.parse(String(s.when || "")) || 0;
 /** What a list row says its newest turn ran on, where it says it as an object: its maker's mark leads its row. @param {any} s */

@@ -1964,6 +1964,8 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     },
     /** Which machine shows: `local` for this computer's page. */
     active: () => active,
+    /** The address of the page a machine has in the window — This computer's, or its view's while that lives —; "" for none. @param {string} id */
+    urlOf: (id) => String(pageOf(id)?.getURL?.() || ""),
     /**
      * A key pressed in another page of the window — the agent's browser placed in it, its veil (main.js) —: Ctrl+1..9
      * shows that slot's machine from there too (the hunt of p3-add). @param {any} e @param {any} input

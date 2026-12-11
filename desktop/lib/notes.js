@@ -159,16 +159,28 @@ export function spaceNote(news) {
 const chats = (n, one, many) => `${n} chat${n === 1 ? ` ${one}` : `s ${many}`}`;
 
 /**
- * The one notification a tick of the watch gives, over every machine (the owner's remote Filament of 11-06, Part 3): the
- * machine showing in the harness window you are in (`showing`, null where you are in none) says its own there and is
- * left out; the rest — the chats that need you, the turns that ended, Your Space's new rows, on any machine — is one
- * note, each chat named with its machine where it is another's. `machine`: the one machine it is all of, null where it
- * is several's; `chat`: the one chat it names, else null; `home`: it is Your Space's alone.
- * @param {readonly TickPart[]} parts @param {string | null} showing
+ * What the page before you in the harness window shows, where that window is the one you are in (null where you are in
+ * none): its machine, the chat it shows (null for none) and whether it is Home (watch.js `shownAt`).
+ * @typedef {{ machine: string, chat: string | null, home: boolean }} Showing
+ */
+
+/**
+ * The one notification a tick of the watch gives, over every machine (the owner's remote Filament of 11-06, Part 3): what
+ * the page before you shows (`showing`) is left out — the chat on screen, which says its own there, and Home's new rows
+ * while Home is —; the rest — the chats that need you, the turns that ended, Your Space's new rows, on any machine, the
+ * one showing too (the owner's of 12-11: a turn that ended in another chat while you were in the window went untold) —
+ * is one note, each chat named with its machine where it is another's. `machine`: the one machine it is all of, null
+ * where it is several's; `chat`: the one chat it names, else null; `home`: it is Your Space's alone.
+ * @param {readonly TickPart[]} parts @param {Showing | null} showing
  * @returns {{ note: Note, machine: string | null, chat: ChatRow | null, home: boolean } | null}
  */
 export function tickNote(parts, showing) {
-  const told = parts.filter((p) => p.machine !== showing && (p.needs.length || p.ended.length || p.space.some((x) => Number(x.count) > 0)));
+  /** A part as it is told: the page before you shows its own. @param {TickPart} p @returns {TickPart} */
+  const unshown = (p) =>
+    !showing || p.machine !== showing.machine
+      ? p
+      : { ...p, needs: p.needs.filter((r) => r.chain !== showing.chat), ended: p.ended.filter((r) => r.chain !== showing.chat), space: showing.home ? [] : p.space };
+  const told = parts.map(unshown).filter((p) => p.needs.length || p.ended.length || p.space.some((x) => Number(x.count) > 0));
   const needs = told.flatMap((p) => p.needs.map((r) => (p.name ? { ...r, machine: p.name } : r)));
   const ended = told.flatMap((p) => p.ended.map((r) => (p.name ? { ...r, machine: p.name } : r)));
   const space = told.flatMap((p) => p.space.map((x) => (p.name ? { ...x, project: `${x.project} (${p.name})` } : x)));
