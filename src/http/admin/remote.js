@@ -202,9 +202,11 @@ const META_TAG_RE = /^[a-z][a-z0-9-]{1,23}$/;
  * device and reads back as a launch's, under their grant Agents or Copies (`COPY_ROUTES`); `threads`: their chat started
  * as the thread of a chat on their machine (POST /sessions `lead`), its first message that chat's agent's brief (POST
  * /sessions/:id/turns `by: "thread"`); `thread-starts`: a key that start carries (`lead.start`), by which what it made
- * is archived where their machine never heard its answer (POST /thread-starts/:key/archive).
+ * is archived where their machine never heard its answer (POST /thread-starts/:key/archive); `meta`: a thread run as
+ * one of this machine's orchestrators (`model.meta`, GET /remote/me `orchestrators`); `custom`: one run as one of its
+ * worker cards, a Custom agent in the thread's mode (GET /remote/me `agents`, the owner's of 12-11).
  */
-export const AGENT_TAKES = Object.freeze(["mode", "exec-mode", "transfer", "copy", "back", "repo", "person-copy", "threads", "thread-starts", "meta"]);
+export const AGENT_TAKES = Object.freeze(["mode", "exec-mode", "transfer", "copy", "back", "repo", "person-copy", "threads", "thread-starts", "meta", "custom"]);
 /**
  * How a chat on their machine is named to this one: by its id there, kept as words — never read as a chat of this
  * machine's, whose ids the same shape may take.
@@ -988,10 +990,11 @@ export function remoteRoutes(a) {
     // addresses this Filament's page opens that another machine's app sends it to (`PAGES`): an app that reads none
     // sends it nowhere a page from before would not open. `desk`: what it does for another machine's desk (`DESK`).
     // `modes`, to another machine's agents: for each mode a chat of theirs is set to, the one it runs in here (`modesRun`),
-    // and `orchestrators`: the orchestrator tags available on this machine for remote threads. To this computer: whether
+    // `orchestrators`: the orchestrator tags available on this machine for remote threads, and `agents`: the worker cards'
+    // a remote thread runs as a Custom agent (a plugin's aside, as the Custom tab offers none). To this computer: whether
     // the app holds its key (`held`), whether this request's press goes through (`presses`), and the browser here its
     // sign-in names (`here`: an IDE's plugin asks the app for its press where it does not, `/remote/ide-asks`).
-    ["GET", "/remote/me", (r) => sendJson(r.res, 200, { who: r.who?.kind ?? null, ...(r.who?.kind === "device" ? { device: r.who.device } : {}), ...(r.who?.kind === "local" ? hereSays(r) : {}), ...(r.who?.kind === "device" && r.who.scope === "agent" ? { modes: modesRun(r.who.device), ...(a.agentCards ? { orchestrators: a.agentCards.list().filter((/** @type {any} */ c) => c.meta).map((/** @type {any} */ c) => c.tag) } : {}) } : {}), ...(r.who?.kind === "tailnet" ? { login: r.who.login } : {}), machine: machine(), pages: PAGES, desk: DESK })],
+    ["GET", "/remote/me", (r) => sendJson(r.res, 200, { who: r.who?.kind ?? null, ...(r.who?.kind === "device" ? { device: r.who.device } : {}), ...(r.who?.kind === "local" ? hereSays(r) : {}), ...(r.who?.kind === "device" && r.who.scope === "agent" ? { modes: modesRun(r.who.device), ...(a.agentCards ? { orchestrators: a.agentCards.list().filter((/** @type {any} */ c) => c.meta).map((/** @type {any} */ c) => c.tag), agents: a.agentCards.list().filter((/** @type {any} */ c) => !c.meta && !c.plugin).map((/** @type {any} */ c) => c.tag) } : {}) } : {}), ...(r.who?.kind === "tailnet" ? { login: r.who.login } : {}), machine: machine(), pages: PAGES, desk: DESK })],
     [
       // A device signs itself out: its token stops working at once, and its cookie goes. One that lapsed unused too
       // (guards.js `lapsedDevice`): pairing again signs the one it replaces out.

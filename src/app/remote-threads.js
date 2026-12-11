@@ -98,7 +98,7 @@ const MODELS_SAID = 8;
  * of the lead's folder, `cwd`), whether its first reply comes back, the lead's mode now and its effective settings, and
  * what the lead's turn gives a start (`ctx`).
  * @typedef {{ starter: { id: string, title: string }, brief: string, title: string, machine: string, model: string | null, models: string[], effort: string | null,
- *   efforts?: Record<string, string> | null, fallbackEffort?: string | null, meta?: { tag: string, name: string, may?: string, shipped?: boolean } | null,
+ *   efforts?: Record<string, string> | null, fallbackEffort?: string | null, meta?: { tag: string, name: string, may?: string, shipped?: boolean, custom?: boolean } | null,
  *   folder: string, cwd: string, notify: boolean, mode: string | null, effective: any, ctx: import("./threads.js").ThreadCtx }} RemoteStart
  */
 /**
@@ -1036,12 +1036,23 @@ export function createRemoteThreads(deps) {
         throw refused(502, String(e?.message || e));
       }
       const name = at.machine.name;
+      // The card it runs as, that machine's own of its tag: an orchestrator, or a worker card it runs as a Custom agent
+      // (`custom`, a Filament there that takes one). One this machine has a card of is weighed as its kind; a tag of
+      // that machine's alone, as either.
       if (o.meta) {
-        if (at.meta !== true)
-          throw refused(400, `${name} does not support orchestrator threads yet: update Filament on ${name}, or start a standard thread without as`);
-        if (!Array.isArray(at.orchestrators) || !at.orchestrators.includes(o.meta.tag)) {
-          const avail = Array.isArray(at.orchestrators) && at.orchestrators.length ? ` (available there: ${at.orchestrators.join(", ")})` : "";
-          throw refused(400, `"${o.meta.name}" (${o.meta.tag}) is not available on ${name}${avail}: pick an orchestrator on ${name}, create "${o.meta.tag}" in Library > Agents on ${name}, or start a standard thread with its instructions in the brief`);
+        const { tag } = o.meta;
+        const asOrchestrator = o.meta.custom !== true && at.meta === true && Array.isArray(at.orchestrators) && at.orchestrators.includes(tag);
+        const asCustom = o.meta.custom !== false && at.custom === true && Array.isArray(at.agents) && at.agents.includes(tag);
+        if (!asOrchestrator && !asCustom) {
+          if (o.meta.custom === true && at.custom !== true)
+            throw refused(400, `${name} does not run a thread as a Custom agent yet: update Filament on ${name}, or start a standard thread without as`);
+          if (at.meta !== true && (o.meta.custom === false || at.custom !== true))
+            throw refused(400, `${name} does not support orchestrator threads yet: update Filament on ${name}, or start a standard thread without as`);
+          const lists = [
+            Array.isArray(at.orchestrators) && at.orchestrators.length ? `orchestrators ${at.orchestrators.join(", ")}` : "",
+            at.custom === true && Array.isArray(at.agents) && at.agents.length ? `agents ${at.agents.join(", ")}` : "",
+          ].filter(Boolean);
+          throw refused(400, `"${o.meta.name}" (${tag}) is not available on ${name}${lists.length ? ` (available there: ${lists.join("; ")})` : ""}: pick one of ${name}'s, create "${tag}" in Library > Agents on ${name}, or start a standard thread with its instructions in the brief`);
         }
       }
       const model = o.model ? (at.models.includes(o.model) ? o.model : null) : (o.models.find((x) => at.models.includes(x)) ?? null);

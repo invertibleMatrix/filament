@@ -16,7 +16,7 @@ import { dirname, isAbsolute, resolve } from "node:path";
 import { commonOf } from "../adapters/git/worktree-records.js";
 import { normalizeCwd } from "../core/project-id.js";
 import { SUBAGENT_EFFORTS } from "../core/schema.js";
-import { parallelWriters } from "../core/meta-words.js";
+import { holdsToReading, parallelWriters } from "../core/meta-words.js";
 import { headChars } from "../core/text.js";
 import { inNotice, unnoticed } from "../core/notices.js";
 import { THREAD_LIMITS, briefBlock, briefProblem, threadBranch } from "../core/threads.js";
@@ -516,18 +516,26 @@ export function createThreads(deps) {
   const askedFor = (p) => (!p.known ? { folder: p.folder, fresh: true } : !p.own ? { folder: p.folder, fresh: false } : null);
 
   /**
-   * Resolve an orchestrator preset from `as` or `model` (supporting `meta:<tag>`, `@<tag>`, tag, or exact name).
-   * Refuses worker cards passed via `as` or `meta:`, and refuses meta-in-meta when both `as` and a `meta:` model are passed.
-   * When `remote` is true and `as` (or `meta:<tag>`) is not found locally, passes the tag forward so the remote
-   * machine validates it against its own `/remote/me` orchestrators list (allowing remote-only custom orchestrators).
+   * Resolve the card a thread runs as from `as` or `model` (supporting `meta:<tag>`, `@<tag>`, tag, or exact name): an
+   * orchestrator, or — by `as` or `meta:` alone — a worker card, which the thread runs as a Custom agent in its own mode
+   * (the owner's of 12-11), as a chat picks one under the model picker's Custom tab. A model named alone that is a
+   * worker card's name stays a model's name. Refuses a plugin's card (a copy of it is yours), and meta-in-meta when
+   * both `as` and a `meta:` model are passed. When `remote` is true and `as` (or `meta:<tag>`) is not found locally,
+   * passes the tag forward so the remote machine validates it against its own `/remote/me` lists (allowing remote-only
+   * cards of its own).
    * @param {string} asInput @param {string} modelInput @param {string} providerInput @param {{ remote?: boolean }} [o]
-   * @returns {{ metaCard: { tag: string, name: string, may?: string, shipped?: boolean, models?: readonly string[], efforts?: Readonly<Record<string, string>>, workers?: { parallelize?: boolean } | null } | null, backingNamed: string }}
+   * @returns {{ metaCard: { tag: string, name: string, meta?: boolean, may?: string, shipped?: boolean, models?: readonly string[], efforts?: Readonly<Record<string, string>>, workers?: { parallelize?: boolean } | null } | null, backingNamed: string }}
    */
   const resolveMeta = (asInput, modelInput, providerInput, { remote = false } = {}) => {
     const store = deps.agentCards?.() || null;
     const cards = store ? store.list() : [];
-    const metas = cards.filter((c) => c.meta);
-    const metaList = () => metas.map((c) => `${c.tag} (${c.name})`).join(", ") || "none";
+    const listOf = (/** @type {any[]} */ list) => list.map((c) => `${c.tag} (${c.name})`).join(", ") || "none";
+    const metaList = () => `orchestrators: ${listOf(cards.filter((c) => c.meta && !c.plugin))}; agents: ${listOf(cards.filter((c) => !c.meta && !c.plugin))}`;
+    /** A card a thread can run as, or the refusal: a plugin's is its plugin's to change, as the Custom tab offers none. @param {any} card */
+    const runnable = (card) => {
+      if (card.plugin) throw refused(400, `"${card.name}" (${card.tag}) comes with the plugin ${card.plugin}: make a copy of it in Library › Agents to run a thread as it`);
+      return card;
+    };
     /** @param {string} word */
     const cleanTag = (word) => word.replace(/^(?:meta:|@)/i, "").trim().toLowerCase();
     /** @param {string} word */
@@ -542,38 +550,36 @@ export function createThreads(deps) {
       if (!card) {
         if (remote) {
           const tag = cleanTag(asInput);
-          if (!/^[a-z][a-z0-9-]{1,23}$/.test(tag)) throw refused(400, `invalid orchestrator tag "${asInput}"`);
-          if (modelInput && isMetaPrefix(modelInput)) throw refused(400, "model names a backing model when as names an orchestrator; another orchestrator cannot back one");
+          if (!/^[a-z][a-z0-9-]{1,23}$/.test(tag)) throw refused(400, `invalid agent tag "${asInput}"`);
+          if (modelInput && isMetaPrefix(modelInput)) throw refused(400, "model names a backing model when as names the agent the thread runs as; another cannot back it");
           return { metaCard: { tag, name: tag, shipped: false, models: [], efforts: {} }, backingNamed: modelInput };
         }
-        throw refused(400, `no orchestrator is called "${asInput}": available orchestrators are ${metaList()}`);
+        throw refused(400, `no orchestrator or agent is called "${asInput}": ${metaList()}`);
       }
-      if (!card.meta) throw refused(400, `"${card.name}" (${card.tag}) is a worker agent, not an orchestrator: use the agent tool for workers, or pick an orchestrator (${metaList()})`);
       if (modelInput) {
-        if (isMetaPrefix(modelInput)) throw refused(400, "model names a backing model when as names an orchestrator; another orchestrator cannot back one");
+        if (isMetaPrefix(modelInput)) throw refused(400, "model names a backing model when as names the agent the thread runs as; another cannot back it");
         const maybe = !providerInput && !modelInput.includes("/") ? lookupCard(modelInput) : null;
-        if (maybe?.meta) throw refused(400, "model names a backing model when as names an orchestrator; another orchestrator cannot back one");
+        if (maybe?.meta) throw refused(400, "model names a backing model when as names the agent the thread runs as; an orchestrator cannot back it");
       }
-      return { metaCard: card, backingNamed: modelInput };
+      return { metaCard: runnable(card), backingNamed: modelInput };
     }
     if (modelInput && isMetaPrefix(modelInput)) {
       const card = lookupCard(modelInput);
       if (!card) {
         if (remote) {
           const tag = cleanTag(modelInput);
-          if (!/^[a-z][a-z0-9-]{1,23}$/.test(tag)) throw refused(400, `invalid orchestrator tag "${modelInput.slice(5)}"`);
-          if (providerInput) throw refused(400, "provider names who serves a backing model: pass as for the orchestrator and model with provider for its backing model");
+          if (!/^[a-z][a-z0-9-]{1,23}$/.test(tag)) throw refused(400, `invalid agent tag "${modelInput.slice(5)}"`);
+          if (providerInput) throw refused(400, "provider names who serves a backing model: pass as for the agent the thread runs as and model with provider for its backing model");
           return { metaCard: { tag, name: tag, shipped: false, models: [], efforts: {} }, backingNamed: "" };
         }
-        throw refused(400, `no orchestrator is called "${modelInput.slice(5)}": available orchestrators are ${metaList()}`);
+        throw refused(400, `no orchestrator or agent is called "${modelInput.slice(5)}": ${metaList()}`);
       }
-      if (!card.meta) throw refused(400, `"${card.name}" (${card.tag}) is a worker agent, not an orchestrator: use the agent tool for workers, or pick an orchestrator (${metaList()})`);
-      if (providerInput) throw refused(400, "provider names who serves a backing model: pass as for the orchestrator and model with provider for its backing model");
-      return { metaCard: card, backingNamed: "" };
+      if (providerInput) throw refused(400, "provider names who serves a backing model: pass as for the agent the thread runs as and model with provider for its backing model");
+      return { metaCard: runnable(card), backingNamed: "" };
     }
     if (modelInput && !providerInput && !modelInput.includes("/")) {
       const card = lookupCard(modelInput);
-      if (card?.meta) return { metaCard: card, backingNamed: "" };
+      if (card?.meta) return { metaCard: runnable(card), backingNamed: "" };
     }
     return { metaCard: null, backingNamed: modelInput };
   };
@@ -651,7 +657,9 @@ export function createThreads(deps) {
         effort: level && level !== "model" ? level : null,
         ...(hasMetaEfforts ? { efforts: metaCard.efforts } : {}),
         ...(hasMetaEfforts && inh && inh !== "model" ? { fallbackEffort: inh } : {}),
-        ...(metaCard ? { meta: { tag: metaCard.tag, name: metaCard.name, may: metaCard.may, shipped: metaCard.shipped } } : {}),
+        // `custom`: a worker card of this machine's, run as a Custom agent there; left out for a tag this machine has no
+        // card of, which that machine's own lists judge.
+        ...(metaCard ? { meta: { tag: metaCard.tag, name: metaCard.name, may: metaCard.may, shipped: metaCard.shipped, ...(typeof metaCard.meta === "boolean" ? { custom: !metaCard.meta } : {}) } } : {}),
         folder: String(input.folder ?? "").trim(),
         cwd: String(info.cwd || ""),
       };
@@ -830,8 +838,9 @@ export function createThreads(deps) {
         const settings = { ...asking, loop, ...(holdParallel ? { subagents: { parallelize: false } } : {}), ...(Object.keys(modelSettings).length ? { model: modelSettings } : {}) };
         // Its own branch (the owner's design of 11-30: two threads editing the same files is the real risk): one its
         // starter's folder would hold works in a worktree of its own. One that may only read (including a read-only
-        // orchestrator such as Bug Hunter) shares the folder and reads uncommitted edits while preserving `readsAs`.
-        const reads = loop.permissions === "read-only" || metaCard?.may === "read";
+        // orchestrator such as Bug Hunter) shares the folder and reads uncommitted edits while preserving `readsAs`; one
+        // run as a Custom agent works in the starter's mode, whatever its card's level.
+        const reads = loop.permissions === "read-only" || holdsToReading(metaCard);
         const own = !place.named && there.ok && !reads && deps.places ? await ownTree(folder, title) : null;
         const tree = own?.tree ?? null;
         const shares = place.named ? (place.own ? "named" : null) : reads ? "reads" : (own?.shares ?? null);
@@ -870,7 +879,7 @@ export function createThreads(deps) {
           }
         // Pin read-only protection on a shared-folder read-only orchestrator thread so it stays fail-closed even if the
         // custom orchestrator card is later deleted or edited to `may: "edit"`.
-        if (metaCard?.may === "read")
+        if (holdsToReading(metaCard))
           try {
             deps.archive().mergeMeta(chat.id, { readOnlyMeta: true });
           } catch (/** @type {any} */ e) {

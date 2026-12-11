@@ -452,6 +452,29 @@ test("remote orchestrator thread: succeeds when remote advertises meta + orchest
   assert.ok(!missingCustom.calls.some((c) => c[0] === "copy-for" || c[0] === "chat"), "refused before copy or chat");
 });
 
+// (fails before: yes — the Custom gaps of 12-11: a thread on another machine ran as an orchestrator only)
+test("remote Custom thread: a worker card runs there where that machine takes one and lists its tag; an older one, or an orchestrator's tag taken for it, is refused before anything is made", async () => {
+  const AT = { machine: { id: "m1", name: "Box" }, models: ["m-1"], modes: null, meta: true, orchestrators: ["orchestrator"], custom: true, agents: ["reviewer", "product"] };
+  const box = machineSide({ at: AT });
+  const t = await box.runner.start(startOf({ folder: "/w", models: ["m-1"], meta: { tag: "reviewer", name: "Reviewer", may: "read", custom: true }, effective: {}, ctx: {} }));
+  assert.deepEqual(t.meta, { tag: "reviewer", name: "Reviewer" });
+  assert.equal(box.calls[1][2].settings.model.meta, "reviewer");
+  box.runner.stop();
+  // A tag of that machine's alone (no card of it here) is taken as either kind there.
+  const theirs = machineSide({ at: AT });
+  assert.deepEqual((await theirs.runner.start(startOf({ folder: "/w", models: ["m-1"], meta: { tag: "product", name: "product" }, effective: {}, ctx: {} }))).meta, { tag: "product", name: "product" });
+  theirs.runner.stop();
+  const older = machineSide({ at: { ...AT, custom: false, agents: undefined } });
+  await assert.rejects(older.runner.start(startOf({ meta: { tag: "reviewer", name: "Reviewer", may: "read", custom: true } })), (/** @type {any} */ e) => e.status === 400 && e.message === "Box does not run a thread as a Custom agent yet: update Filament on Box, or start a standard thread without as");
+  const kinds = machineSide({ at: AT });
+  await assert.rejects(
+    kinds.runner.start(startOf({ meta: { tag: "orchestrator", name: "Orchestrator", may: "edit", custom: true } })),
+    (/** @type {any} */ e) => e.status === 400 && e.message.startsWith('"Orchestrator" (orchestrator) is not available on Box (available there: orchestrators orchestrator; agents reviewer, product)'),
+    "a worker card here is not that machine's orchestrator of the same tag",
+  );
+  for (const m of [older, kinds]) assert.ok(!m.calls.some((c) => c[0] === "copy-for" || c[0] === "chat"), "refused before copy or chat");
+});
+
 // (fails before: yes — rt2a)
 test("a brief that machine refuses at once takes the start back, its chat there archived; one refused past the wait tells the lead by letter and takes it back; one taken past it is briefed; a stand-in that cannot be made archives its chat there", async () => {
   const early = machineSide({ brief: async () => ({ status: 400, why: "Box said m-1 cannot run now" }) });

@@ -141,7 +141,7 @@ plugin's). Picked, from the start or mid-chat, the chat's own agent runs as it (
 **Standard agent** leaves). Its words, then its skills, ride the turn's top, never the system prompt, and come again
 after a compaction. It runs on the card's models, else the chat's. The chat's mode alone decides what it may change
 (**May do** is a sub-agent's); its tool switches hold. `/set model.meta reviewer`, or `filament set model.meta
-reviewer --chat <id>`. Threads and flows take orchestrators only.
+reviewer --chat <id>`. A thread runs as one too: `as`, in its starter's mode.
 
 ## The Agents tab
 

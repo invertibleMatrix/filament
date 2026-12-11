@@ -781,6 +781,16 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
    */
   let kept = new Map();
   /**
+   * The tags whose chats are held to reading with no card under them (agent/turn.js `metaReadOnly`: a chat that ran as a
+   * read-only orchestrator gone from Library only reads): a read-only orchestrator of yours deleted, by tag. A card
+   * made again under one that does not hold to reading lifts that hold — the person's press (http/admin/agents.js) —, and
+   * any card made under it ends the mark. Kept in the file, so a restart between the delete and the card made again
+   * holds it too. @type {Set<string>}
+   */
+  let holds = new Set();
+  /** Whether a card's fields hold the chats that run as it to reading (core/meta-words.js `holdsToReading`). @param {{ meta?: unknown, may?: unknown }} c */
+  const readsOnly = (c) => c.meta === true && c.may === "read";
+  /**
    * What was set in place on the shipped teams' Leads, which went with Teams (core/legacy-teams.js `LEGACY_LEADS`): read
    * as none, and written back at every save as the file held it, so a move to orchestrators that has not kept it yet
    * reads it on the start that tries again (app/teams-moved.js `keepTeamsBefore`) — and an older Filament reads it as
@@ -828,6 +838,8 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
   };
   /** The kept cards but `tag`. @param {string} tag */
   const keptBut = (tag) => new Map([...kept].filter(([t]) => t !== tag));
+  /** The held tags but `tag`, where a card is made under it. @param {string} tag */
+  const holdsBut = (tag) => new Set([...holds].filter((t) => t !== tag));
 
   /** A shipped card as it stands: as it ships, with what is set in place on top. @param {AgentCard} c @returns {AgentCard} */
   const asSet = (c) => {
@@ -856,6 +868,7 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
       const raw = readStoreFile(file, STORE_FILES.agents, (level, msg) => log(level, `agents: ${msg}`), { now });
       if (raw?.version !== 1) throw new Error("it is not a version 1 agents file");
       const agents = raw.agents && typeof raw.agents === "object" && !Array.isArray(raw.agents) ? raw.agents : {};
+      holds = new Set((Array.isArray(raw.holds) ? raw.holds : []).filter((/** @type {unknown} */ t) => typeof t === "string" && TAG_RE.test(t)));
       /** @type {string[]} */
       const skipped = [];
       for (const [tag, c] of Object.entries(agents))
@@ -990,16 +1003,18 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
       saved = new Map();
       over = new Map();
       kept = new Map();
+      holds = new Set();
       leadSets = {};
       if (e?.code !== "ENOENT") log("warn", `agents: ${AGENT_CARDS_FILE} could not be read (${e.message}); starting with no saved agents`);
     }
 
   /**
-   * Write `next` as the file, with what is set on the shipped cards (`sets`) and your cards kept as saved (`nextKept`),
-   * then make them the store's: a save the disk refuses changes nothing.
-   * @param {Map<string, AgentCard>} next @param {Map<string, ShippedSet>} [sets] @param {typeof kept} [nextKept]
+   * Write `next` as the file, with what is set on the shipped cards (`sets`), your cards kept as saved (`nextKept`) and
+   * the tags that hold their chats to reading (`nextHolds`), then make them the store's: a save the disk refuses changes
+   * nothing.
+   * @param {Map<string, AgentCard>} next @param {Map<string, ShippedSet>} [sets] @param {typeof kept} [nextKept] @param {Set<string>} [nextHolds]
    */
-  const commit = (next, sets = over, nextKept = kept) => {
+  const commit = (next, sets = over, nextKept = kept, nextHolds = holds) => {
     if (file) {
       mkdirSync(join(file, ".."), { recursive: true });
       const tmp = `${file}.${process.pid}.tmp`;
@@ -1014,7 +1029,7 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
       ]);
       try {
         const shippedSets = { ...leadSets, ...Object.fromEntries(sets) };
-        writeFileSync(tmp, JSON.stringify({ version: 1, agents, ...(Object.keys(shippedSets).length ? { shipped: shippedSets } : {}) }, null, 2), { flush: true });
+        writeFileSync(tmp, JSON.stringify({ version: 1, agents, ...(Object.keys(shippedSets).length ? { shipped: shippedSets } : {}), ...(nextHolds.size ? { holds: [...nextHolds] } : {}) }, null, 2), { flush: true });
         renameSync(tmp, file);
       } catch (e) {
         rmSync(tmp, { force: true });
@@ -1024,6 +1039,7 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
     saved = next;
     over = sets;
     kept = nextKept;
+    holds = nextHolds;
   };
   /** A saved card by tag, or the refusal: a shipped one cannot be `verb`, and an unknown one is not there. @param {string} tag @param {string} verb */
   const yours = (tag, verb) => {
@@ -1198,9 +1214,19 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
       card.model = card.models[0] ?? null;
       whole(card);
       if (dry) return copyOf(card);
-      // A card kept under its tag gives way to it.
-      commit(new Map([...saved, [card.tag, card]]), over, keptBut(card.tag));
+      // A card kept under its tag gives way to it, and the chats a read-only orchestrator gone left held run as it now.
+      commit(new Map([...saved, [card.tag, card]]), over, keptBut(card.tag), holdsBut(card.tag));
       return copyOf(card);
+    },
+    /**
+     * Whether a card made under `tag` that does not hold to reading lifts a hold to reading its chats are under (`holds`):
+     * a read-only orchestrator of yours deleted, or one kept that cannot be used now, with no card under its tag.
+     * @param {string} tag
+     */
+    liftsHold(tag) {
+      const t = String(tag ?? "");
+      const k = kept.get(t);
+      return !byTag(t) && (holds.has(t) || (!!k && readsOnly(keptFields(k.raw))));
     },
     /**
      * Edit a card you saved: each field only when given. Its tag stays — records name it so. `dry`: the card it would
@@ -1234,17 +1260,21 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
     /**
      * Delete a card you saved, or one of yours kept as saved (`held`) — under a shipped card's tag too, where the file
      * kept one of yours; the shipped ones stay. Prunes any orchestrator references (`workers.ask`, `workers.byCard`)
-     * atomically so a deleted tag cannot linger or be re-claimed silently. @param {string} tag
+     * atomically so a deleted tag cannot linger or be re-claimed silently. A read-only orchestrator's tag stays marked
+     * (`holds`): the chats that ran as it only read while it is gone, until a card made again under it lifts that.
+     * @param {string} tag
      * @returns {AgentCard | { tag: string, name: string, kept: true }}
      */
     remove(tag) {
       const k = String(tag ?? "");
+      /** The held tags with `t` among them. @param {string} t */
+      const holdsWith = (t) => new Set([...holds, t]);
       const h = kept.get(k);
       if (h) {
         // Prune dangling references to a deleted held card only when no active card (e.g. a shipped card) holds `k`.
         if (!byTag(k)) {
           const { next, nextOver } = prunedMaps(k, saved, over, now());
-          commit(next, nextOver, keptBut(k));
+          commit(next, nextOver, keptBut(k), readsOnly(keptFields(h.raw)) ? holdsWith(k) : holds);
         } else {
           commit(saved, over, keptBut(k));
         }
@@ -1252,7 +1282,7 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
       }
       const cur = yours(tag, "deleted");
       const { next, nextOver } = prunedMaps(cur.tag, saved, over, now());
-      commit(next, nextOver);
+      commit(next, nextOver, kept, readsOnly(cur) ? holdsWith(cur.tag) : holds);
       return copyOf(cur);
     },
     /**

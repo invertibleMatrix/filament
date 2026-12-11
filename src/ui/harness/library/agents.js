@@ -597,7 +597,9 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
   async function remove(c) {
     const ok = await ask({
       title: `Delete ${c.name} (@${c.tag})?`,
-      description: c.meta ? "Chats already using it keep their history and only read from their next turn, until each picks another orchestrator or Standard agent. This cannot be undone." : "Answers it already gave stay in their chats under its name. This cannot be undone.",
+      description: c.meta
+        ? "Chats already using it keep their history and only read from their next turn, until each picks another orchestrator, a Custom agent or Standard agent. This cannot be undone."
+        : "Answers it already gave stay in their chats under its name; a chat that runs as it (Custom) only reads from its next turn, until it picks another. This cannot be undone.",
       confirmLabel: "Delete",
       destructive: true,
     });

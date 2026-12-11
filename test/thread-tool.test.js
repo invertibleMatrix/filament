@@ -218,7 +218,7 @@ describe("the thread tool", () => {
     assert.equal(THREAD_LIMITS.depth, 2);
     assert.match(THREAD_TOOL.description, /your brief \(brief\): say who leads, what it does, and what it sends back and when\./);
     // (fails before: yes — version 136, the owner's of 12-02: the words said only that a model left out is this chat's)
-    assert.match(THREAD_TOOL.description, / as makes it an orchestrator; model, provider and effort pick what it runs on, as you would say them; each left out is the orchestrator's, else this chat's\. /);
+    assert.match(THREAD_TOOL.description, / as makes it an orchestrator, or one of the person's agents \(a Custom agent, in this chat's mode\); model, provider and effort pick what it runs on, as you would say them; each left out is its card's, else this chat's\. /);
     assert.match(THREAD_TOOL.input_schema.properties.provider.description, /Left out: this chat's, where it serves the model\.$/);
     assert.match(THREAD_TOOL.input_schema.properties.effort.description, /Left out: this chat's\.$/);
     assert.equal(THREAD_LIMITS.perMessage, 5);
@@ -1169,6 +1169,8 @@ describe("threads as Orchestrators (as / meta:<tag>)", () => {
     { tag: "orchestrator", name: "Orchestrator", meta: true, may: "edit", models: ["opus-5", "sonnet-5"], efforts: { "opus-5": "high", "sonnet-5": "medium" } },
     { tag: "bughunter", name: "Bug Hunter", meta: true, may: "read", models: ["sonnet-5"], efforts: { "sonnet-5": "high" } },
     { tag: "reviewer", name: "Reviewer", meta: false, may: "read", models: ["sonnet-5"] },
+    { tag: "kit:helper", name: "Kit Helper", meta: false, may: "edit", plugin: "kit", models: [] },
+    { tag: "kit:lead", name: "Kit Lead", meta: true, may: "edit", plugin: "kit", models: [] },
   ];
   const agentCards = {
     list: () => CARDS,
@@ -1237,13 +1239,47 @@ describe("threads as Orchestrators (as / meta:<tag>)", () => {
     assert.equal(got[0].meta.tag, "remote-only", "remote-only orchestrator tag passed to remote.start for remote capability check");
   });
 
-  test("refuses worker cards in as/meta:, unknown orchestrators, and meta-in-meta", async () => {
+  // (fails before: yes — the Custom gaps of 12-11: a worker card in as/meta: was refused, "use the agent tool for workers")
+  test("a worker card in as or meta: runs the thread as a Custom agent in its starter's mode: its own worktree, no hold to reading", async () => {
+    const GIT_ENV = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
+    const repo = join(root, "custom-repo");
+    mkdirSync(repo);
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo, env: GIT_ENV, windowsHide: true });
+    writeFileSync(join(repo, "x.txt"), "x\n");
+    execFileSync("git", ["add", "."], { cwd: repo, env: GIT_ENV, windowsHide: true });
+    execFileSync("git", ["commit", "-q", "-m", "init"], { cwd: repo, env: GIT_ENV, windowsHide: true });
+    const ownCalls = [];
+    const r = rig({
+      cwd: repo,
+      known: [repo],
+      agentCards,
+      effective: { loop: { permissions: "edit" } },
+      places: { own: async (...a) => { ownCalls.push(a); return { ok: false, outside: "no worktree in this rig" }; }, takeBack: async () => null },
+    });
+    const t = await r.threads.start("s1", { title: "Review", brief: "Review the parser.", as: "reviewer" });
+    assert.deepEqual(t.meta, { tag: "reviewer", name: "Reviewer" });
+    assert.equal(r.made[0].settings.model.meta, "reviewer");
+    assert.equal(r.made[0].settings.loop.permissions, "edit", "the starter's mode decides");
+    assert.equal(ownCalls.length, 1, "a worktree of its own is asked for, as any thread that may change files");
+    assert.equal(t.shares, "no worktree in this rig", "not the reader's shared folder");
+    assert.equal(r.archive.meta.get(t.id)?.readOnlyMeta, undefined, "its card's level pins nothing");
+    const viaModel = await r.threads.start("s1", { title: "Review 2", brief: "Again.", model: "meta:reviewer" });
+    assert.deepEqual(viaModel.meta, { tag: "reviewer", name: "Reviewer" });
+    // A model named alone stays a model's name, a worker card's or not.
+    const byName = await r.threads.start("s1", { title: "Review 3", brief: "Model.", model: "reviewer" });
+    assert.equal(byName.meta, undefined);
+    assert.equal(r.made.at(-1).settings.model?.meta, undefined);
+    assert.equal(byName.model, "reviewer");
+  });
+
+  test("refuses a plugin's card, unknown agents, and meta-in-meta", async () => {
     const r = rig({ agentCards });
-    await assert.rejects(r.threads.start("s1", { brief: "x", as: "reviewer" }), /worker agent, not an orchestrator/);
-    await assert.rejects(r.threads.start("s1", { brief: "x", model: "meta:reviewer" }), /worker agent, not an orchestrator/);
-    await assert.rejects(r.threads.start("s1", { brief: "x", as: "ghost" }), /no orchestrator is called "ghost"/);
-    await assert.rejects(r.threads.start("s1", { brief: "x", as: "orchestrator", model: "meta:bughunter" }), /another orchestrator cannot back one/);
-    await assert.rejects(r.threads.start("s1", { brief: "x", as: "orchestrator", model: "bughunter" }), /another orchestrator cannot back one/);
+    await assert.rejects(r.threads.start("s1", { brief: "x", as: "kit:helper" }), /comes with the plugin kit: make a copy of it in Library › Agents/);
+    // A plugin's orchestrator named by model alone too: a chat cannot run as one (session-settings.js `sessionMetaOf`).
+    await assert.rejects(r.threads.start("s1", { brief: "x", model: "kit:lead" }), /"Kit Lead" \(kit:lead\) comes with the plugin kit/);
+    await assert.rejects(r.threads.start("s1", { brief: "x", as: "ghost" }), /no orchestrator or agent is called "ghost": orchestrators: orchestrator \(Orchestrator\), bughunter \(Bug Hunter\); agents: reviewer \(Reviewer\)$/);
+    await assert.rejects(r.threads.start("s1", { brief: "x", as: "orchestrator", model: "meta:bughunter" }), /another cannot back it/);
+    await assert.rejects(r.threads.start("s1", { brief: "x", as: "reviewer", model: "bughunter" }), /an orchestrator cannot back it/);
   });
 
   test("remote orchestrator thread forwards meta, preset models, and efforts to remote.start", async () => {
@@ -1253,7 +1289,7 @@ describe("threads as Orchestrators (as / meta:<tag>)", () => {
     const r = rig({ agentCards, remote: { start: async (o) => (got.push(o), started) } });
     const out = await r.threads.start("s1", { title: "Remote orch", brief: "Work.", machine: "Box", as: "orchestrator" });
     assert.equal(out, started);
-    assert.deepEqual(got[0].meta, { tag: "orchestrator", name: "Orchestrator", may: "edit", shipped: undefined });
+    assert.deepEqual(got[0].meta, { tag: "orchestrator", name: "Orchestrator", may: "edit", shipped: undefined, custom: false });
     assert.deepEqual(got[0].models, ["opus-5", "sonnet-5", "claude-code/sonnet", "sonnet"]);
     assert.deepEqual(got[0].efforts, { "opus-5": "high", "sonnet-5": "medium" });
   });

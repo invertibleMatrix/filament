@@ -1113,7 +1113,7 @@ export function createRemoteAgents({ machines, wait = pause }) {
      * this Filament's agents, one that does not answer or whose agents' grant is off there, one whose Filament takes no
      * thread yet.
      * @param {string} which
-     * @returns {Promise<{ machine: { id: string, name: string }, models: string[], modes: Record<string, string> | null, starts: boolean, meta?: boolean, orchestrators?: string[] | null }>}
+     * @returns {Promise<{ machine: { id: string, name: string }, models: string[], modes: Record<string, string> | null, starts: boolean, meta?: boolean, orchestrators?: string[] | null, custom?: boolean, agents?: string[] | null }>}
      */
     async threadAt(which) {
       const m = machineOf(which);
@@ -1131,10 +1131,9 @@ export function createRemoteAgents({ machines, wait = pause }) {
         .map((x) => String(x.id ?? ""))
         .filter((n) => MODEL_NAME.test(n) && unnoticed(n) === n);
       const modes = me?.modes && typeof me.modes === "object" ? Object.fromEntries(Object.entries(me.modes).filter(([k, v]) => typeof v === "string").map(([k, v]) => [k, fieldThere(v, 40)])) : null;
-      const orchestrators = Array.isArray(me?.orchestrators)
-        ? me.orchestrators.filter((/** @type {unknown} */ x) => typeof x === "string" && /^[a-z][a-z0-9-]{1,23}$/.test(x))
-        : null;
-      return { machine: { id: m.machine.id, name: m.name }, models, modes, starts: takes(c, "thread-starts"), meta: takes(c, "meta"), orchestrators };
+      // The cards a thread runs as there, by tag: its orchestrators, and its worker cards run as a Custom agent (`custom`).
+      const tags = (/** @type {unknown} */ list) => (Array.isArray(list) ? list.filter((/** @type {unknown} */ x) => typeof x === "string" && /^[a-z][a-z0-9-]{1,23}$/.test(x)) : null);
+      return { machine: { id: m.machine.id, name: m.name }, models, modes, starts: takes(c, "thread-starts"), meta: takes(c, "meta"), orchestrators: tags(me?.orchestrators), custom: takes(c, "custom"), agents: tags(me?.agents) };
     },
     /**
      * Where a thread on the machine `which` names works when it names no folder there: a copy of its own of the project

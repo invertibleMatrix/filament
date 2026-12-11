@@ -428,13 +428,14 @@ describe("Library › Agents", () => {
     /** @type {any} */ (btn(openCard(no.body, "security"), "Delete")).dispatch("click");
     await settle();
     assert.equal(no.sheets[0].title, "Delete Security (@security)?");
-    assert.equal(no.sheets[0].description, "Answers it already gave stay in their chats under its name. This cannot be undone.");
+    // (fails before: yes — the Custom tab of 12-11: a chat that runs as a worker card only reads once it is gone, unsaid)
+    assert.equal(no.sheets[0].description, "Answers it already gave stay in their chats under its name; a chat that runs as it (Custom) only reads from its next turn, until it picks another. This cannot be undone.");
     // (fails before: yes — the review of p8: it said chats fall back to their backing model; a chat whose orchestrator is
     // gone only reads until it picks another, as the server holds it)
     const lead = await open({ saved: [{ ...SECURITY, tag: "lead", name: "Lead", meta: true }], confirm: false });
     /** @type {any} */ (btn(openCard(lead.body, "lead"), "Delete")).dispatch("click");
     await settle();
-    assert.equal(lead.sheets[0].description, "Chats already using it keep their history and only read from their next turn, until each picks another orchestrator or Standard agent. This cannot be undone.");
+    assert.equal(lead.sheets[0].description, "Chats already using it keep their history and only read from their next turn, until each picks another orchestrator, a Custom agent or Standard agent. This cannot be undone.");
     assert.equal(no.sheets[0].destructive, true);
     assert.deepEqual(no.writes(), []);
     assert.ok(cardOf(no.body, "security"));

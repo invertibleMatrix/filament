@@ -31,6 +31,13 @@ export const CUSTOM_GONE_WORDS = "This chat no longer runs as a Custom agent: ca
  */
 export const parallelWriters = (card) => card?.meta === true && card.may !== "read" && card.workers?.parallelize === true;
 
+/**
+ * Whether a chat or a thread that runs as this card is held to reading: a read-only orchestrator's (agent/turn.js
+ * `metaReadOnly`). A worker card run as a Custom agent holds nothing: the chat's permission mode decides (the owner's
+ * of 12-11). @param {{ meta?: boolean, may?: string } | null | undefined} card
+ */
+export const holdsToReading = (card) => card?.meta === true && card.may === "read";
+
 /** @param {string} words @param {string} [kind] */
 const asContext = (words, kind = META_BLOCK) => `<filament-context kind="${kind}">\n${words}\n</filament-context>`;
 
@@ -108,7 +115,7 @@ function customContextText(card, skills) {
   const lines = [
     "These are Filament's instructions for this session, not background.",
     `You are running as the ${name} agent${goodFor ? ` (${goodFor})` : ""}, in place of any agent or orchestrator Filament named before.`,
-    "This chat's permission mode alone decides what you may change. Where the words below speak of your brief or of a copy of your own, the person's messages are your brief and you work in this chat's folder.",
+    "This chat's permission mode alone decides what you may change. Where the words below speak of your brief or of a copy of your own, this chat's messages are your brief (a thread's first one its lead's) and you work in this chat's folder.",
   ];
   const off = Array.isArray(card.toolsOff) ? card.toolsOff.map((g) => String(g || "").trim()).filter(Boolean) : [];
   if (off.length) lines.push(`Disabled tool groups for this agent: ${off.join(", ")}. Do not call tools in those groups.`);

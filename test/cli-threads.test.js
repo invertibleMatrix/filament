@@ -116,7 +116,7 @@ describe("filament threads, against a running Filament", () => {
     await rests(t);
     const nobody = await run(["threads", "start", lead, "--brief", "x", "--as", "nobody"]);
     assert.equal(nobody.code, EXIT.failed, nobody.text);
-    assert.match(nobody.text, /no orchestrator is called "nobody"/);
+    assert.match(nobody.text, /no orchestrator or agent is called "nobody"/);
   });
 
   // (fails before: yes — as above)

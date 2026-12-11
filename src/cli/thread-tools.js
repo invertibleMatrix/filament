@@ -15,7 +15,7 @@ import { CliError, EXIT } from "./client.js";
 import { flagValue } from "./flows.js";
 import { need } from "./library.js";
 
-export const THREADS_USAGE = "threads [list] <chat> | threads start <chat> --brief <words> [--title <t>] [--as <orchestrator>] [--model <m>] [--provider <p>] [--effort <level>] [--folder <path>] [--on-machine <name>] [--notify] [--yes] [--copy] | threads letters <chat> | threads back <thread>";
+export const THREADS_USAGE = "threads [list] <chat> | threads start <chat> --brief <words> [--title <t>] [--as <orchestrator or agent>] [--model <m>] [--provider <p>] [--effort <level>] [--folder <path>] [--on-machine <name>] [--notify] [--yes] [--copy] | threads letters <chat> | threads back <thread>";
 
 const enc = encodeURIComponent;
 /** What a thread does now, in words: one on another machine as its follower here last read it. */

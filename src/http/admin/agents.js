@@ -21,7 +21,7 @@ import { namesMore } from "../../services/session-settings.js";
 import { pressRefused } from "../guards.js";
 import { lendsWords, poolProblem } from "../../core/pool.js";
 import { AGENTS_PAGE } from "../../core/folded-cards.js";
-import { parallelWriters } from "../../core/meta-words.js";
+import { holdsToReading, parallelWriters } from "../../core/meta-words.js";
 
 /** What a new agent's body is, or a copy's. */
 const NEW_BODY = "a JSON object is required: { tag, name, goodFor, thinks?, may? (read | copy | edit), models? [first choice first], sees?, mayRun? [commands], toolsOff? [tools it goes without], skills? [{ name, load: full | demand }], meta?, workers? }, or { from, tag, … } to copy an agent";
@@ -242,7 +242,10 @@ export function agentCardRoutes(a) {
           hasRuns(b.mayRun) ||
           (b.mayRun === undefined && hasRuns(source?.mayRun)) ||
           (next.meta && next.workers?.ask != null && namesMore(next.workers.ask, [])) ||
-          parallelWriters(next);
+          parallelWriters(next) ||
+          // Made again under the tag of a read-only orchestrator gone, whose chats only read meanwhile: a card that does
+          // not hold to reading lifts that (agent-cards.js `liftsHold`).
+          (cards.liftsHold(next.tag) && !holdsToReading(next));
         const unpressed = needsPress ? pressRefused(r.req) : null;
         if (unpressed) return sendJson(r.res, 403, { error: unpressed, press: true });
         const card = cards.create(b);
@@ -273,9 +276,10 @@ export function agentCardRoutes(a) {
           (next.meta && nextAsk === null && cur?.meta === true && Array.isArray(cur?.workers?.ask)) ||
           // Its parallel file-editing workers on, by their switch or by a card that only read being let change files.
           (parallelWriters(next) && !parallelWriters(cur)) ||
-          // A read-only orchestrator made a worker card: a chat it leads runs it as a Custom agent from here, whose level
-          // holds nothing (the chat's mode decides, the owner's of 12-11) — its hold to reading lifts.
-          (cur?.meta === true && cur.may === "read" && next.meta !== true);
+          // The hold to reading of the chats that run as it lifts (core/meta-words.js `holdsToReading`): let change files,
+          // or made a worker card, which runs in the chat's own mode. A delete lifts none: they only read while it is
+          // gone, and a card made again under its tag is the press (POST above).
+          (holdsToReading(cur) && !holdsToReading(next));
         const unpressed = needsPress ? pressRefused(r.req) : null;
         if (unpressed) return sendJson(r.res, 403, { error: unpressed, press: true });
         const card = cards.update(tag, b);

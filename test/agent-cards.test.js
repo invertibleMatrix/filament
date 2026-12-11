@@ -574,6 +574,31 @@ describe("the file, read at start", () => {
     }
   });
 
+  // (fails before: yes — the review of the Custom gaps of 12-11: a read-only orchestrator deleted, or kept unusable, left
+  // its chats held to reading by its absence alone, and any card made again under its tag lifted that unpressed)
+  test("a read-only orchestrator deleted, or kept unusable, marks its tag: a card made again under it lifts its chats' hold, the mark kept across a restart until a card is made under it", () => {
+    const lead = { name: "Old Lead", goodFor: "Leads by reading", thinks: "", meta: true, may: "read", sees: {} };
+    const { dir, store } = startWith(JSON.stringify({ version: 1, agents: { "old-lead": lead } }));
+    try {
+      assert.deepEqual(store.held().map((h) => h.tag), ["old-lead"]);
+      assert.equal(store.liftsHold("old-lead"), true, "kept unusable: its chats only read");
+      store.remove("old-lead");
+      assert.equal(store.liftsHold("old-lead"), true, "deleted: marked");
+      store.create({ tag: "reads-lead", name: "Reads Lead", goodFor: "Leads by reading", meta: true, may: "read" });
+      assert.equal(store.liftsHold("reads-lead"), false, "while it stands, its card holds them");
+      store.remove("reads-lead");
+      store.create({ tag: "worker-x", name: "Worker X", goodFor: "Reads" });
+      store.remove("worker-x");
+      const again = createAgentCardStore({ dataDir: dir });
+      assert.deepEqual(["old-lead", "reads-lead", "worker-x"].map((t) => again.liftsHold(t)), [true, true, false], "across a restart; a worker card's delete marks nothing");
+      again.create({ tag: "old-lead", name: "Old Lead", goodFor: "Now a worker" });
+      assert.equal(again.liftsHold("old-lead"), false, "a card made under it ends the mark");
+      assert.deepEqual(JSON.parse(readFileSync(join(dir, AGENT_CARDS_FILE), "utf8")).holds, ["reads-lead"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   // (fails before: yes — the owner's word of 10-31 took the views Digests, Folded newest 2 whole and Whole away, and an
   // agent saved with one was skipped whole, its words and models with it)
   test("an agent saved with a view Filament no longer offers sees nothing of the session, and keeps the rest of its card", () => {

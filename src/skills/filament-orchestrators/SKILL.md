@@ -101,7 +101,9 @@ Library › **Agents** › **New orchestrator…** (beside **New agent…**; sav
 **Change one**: its **Edit**. A shipped one is changed in place, all but its tag; each part changed shows **Put
 back**, and **Put back all** (its **As it ships** row) puts all back. **Make a copy** opens the editor on one of your own; **Delete** takes one of
 yours away after a sheet asks. Widening what it may ask by itself, or turning its parallel workers on, is the person's
-press while the desktop app runs; so is letting one that only reads change files while its switch is on.
+press while the desktop app runs; so is ending the hold of one that only reads (its chats only read): letting it change
+files, making it a worker agent, or, once it is deleted (its chats only read meanwhile), making another card under its
+tag that does not only read.
 
 **From a shell**: `filament library agents` lists the worker agents, then the orchestrators (what each may do, what it
 and its workers run on, whether its workers run side by side); `library agents show orchestrator` gives one whole.
