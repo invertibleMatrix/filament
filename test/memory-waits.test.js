@@ -190,13 +190,22 @@ describe("memory's waits on a turn's path", () => {
     // three looks.
     const stallMs = 6000 * scale;
     const frozen = serviceOn("frozen", { FAKE_SIDECAR_FREEZE_ON: "recall" }, { pingMs: stallMs / 12, stallMs });
-    const prep = await settled(frozen.prepare(frozen.situate(req(["the tray keeps restarting Filament five times now, like before"], join(dir, "p6"))), { requestId: "f1", upstream: "anthropic" }), "the turn to go on", { timeoutMs: 60_000 });
-    assert.ok(!prep.notes.some((/** @type {string} */ n) => /let go|unwaited/.test(n)), `the restart and the stop freed the turn, not its clock: ${prep.notes.join("\n")}`);
+    const said = "the tray keeps restarting Filament five times now, like before";
+    /** A turn of the chat, its messages `texts`. @param {string[]} texts @param {string} requestId */
+    const turn = (texts, requestId) => settled(frozen.prepare(frozen.situate(req(texts, join(dir, "p6"))), { requestId, upstream: "anthropic" }), "the turn to go on", { timeoutMs: 60_000 });
+    // This engine stops answering at every recall. A first turn recalls once — its briefing's ask and its related
+    // memory's share it —, which ends with the restart.
+    const prep = await turn([said], "f1");
+    assert.ok(!prep.notes.some((/** @type {string} */ n) => /let go|unwaited/.test(n)), `the restart freed the turn, not its clock: ${prep.notes.join("\n")}`);
     assert.equal(prep.turnN, 1, "the turn is archived as ever");
+    const once = (await frozen.status()).engine.stalled;
+    assert.ok(once && once.count === 1 && once.run === 1 && once.ops.includes("recall"), JSON.stringify(once));
+    // The next turn's recall finds the restarted engine stalled again: it ends with the stop.
+    const next = await turn([said, "it restarted again just now, the same way"], "f2");
+    assert.ok(!next.notes.some((/** @type {string} */ n) => /let go|unwaited/.test(n)), `the stop freed the turn, not its clock: ${next.notes.join("\n")}`);
+    assert.equal(next.turnN, 2);
     const st = await frozen.status();
     const s = st.engine.stalled;
-    // This engine stops answering at every recall: the turn's first recall ends with the restart, and its next with the
-    // stop, as the restarted engine stalled again.
     assert.ok(s && s.count === 2 && s.run === 2 && s.out === false && s.ops.includes("recall") && s.quietMs >= stallMs, JSON.stringify(st.engine));
     assert.match(String(stallWords(s)), /^At .+ the engine answered nothing for \d+ s, not even a ping, with a call \(recall\) in flight, again soon after Filament restarted it for that \(2 stalls in a row\): Filament stopped it and counted a failure, to start it again after a pause, and that call ended with an error\. It has stalled 2 times since Filament started\.$/);
     assert.deepEqual(frozen.engineLive().stalled, s, "the Live tab's engine panel reads the same");

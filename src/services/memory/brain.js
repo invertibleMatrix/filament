@@ -1271,6 +1271,11 @@ export const MEMORY_WAIT_MS = 60_000;
  * @typedef {"person" | "clock"} LetGo
  */
 /**
+ * What memory found for an ask (`retrieve`), in the order found, before any is left out: its sources, and the engine's
+ * best score (null where the engine gave no row).
+ * @typedef {{ found: any[], sources: Set<string>, topScore: number | null }} Gathered
+ */
+/**
  * Memory's work the turn waits on, said while it runs, until `until` (a time, in ms): the person may send the turn
  * without it, and past `until` the turn goes on without it; either way the work goes on unwaited. → `{ value }`, or
  * `{ letGo }` once let go.
@@ -3380,9 +3385,13 @@ export class MemoryBrain {
             ? "a tool-loop leg"
             : "tried on three of this session's turns without material for one; not tried again",
       });
+    // What this request's asks of memory gathered, by what they asked (`retrieve`'s `pool`): a briefing that recalls on
+    // the person's message and the turn's related memory after it search memory once.
+    /** @type {Map<string, Promise<Gathered>>} */
+    const pool = new Map();
     const built =
       !briefingOff && !briefing && !carried && !goesOn && (renews || briefingTries < 3) && sit.newestIndex >= 0
-        ? await recalled(() => (tr ? tr.span("briefing built", () => this.buildBriefing({ chain, sit, signals })) : this.buildBriefing({ chain, sit, signals })))
+        ? await recalled(() => (tr ? tr.span("briefing built", () => this.buildBriefing({ chain, sit, signals, pool })) : this.buildBriefing({ chain, sit, signals, pool })))
         : undefined;
     // A briefing built on this message recalled on its words: its turn block has its own room (e2).
     const briefedNow = !!(built && "value" in built && built.value.text);
@@ -3534,6 +3543,7 @@ export class MemoryBrain {
           signals,
           budgetTokens: budget,
           excludeIds: new Set([...[...out.ids, ...(meta.briefingIds || [])].filter((id) => !listed.includes(id)), ...inView]),
+          pool,
         };
         const looked =
           budget > 0
@@ -3882,10 +3892,14 @@ export class MemoryBrain {
   // What is served is `projectId`'s own memory: its claims, the ones that hold in every project and its own sessions'
   // words (a chat in no folder's: the ones that hold in every project alone, `recallHome`). `everywhere`: memory crosses
   // projects and its own ranks first, each line of another project naming it: a search that asked for every project's.
+  // `pool`: what the asks made as one request is prepared gathered, by what each asked. A later ask of the same words —
+  // the turn's related memory, after its briefing recalled on the person's message — ranks the rows the first gathered,
+  // with what it leaves out, so memory is searched once (the performance pass of 12-11). The rows are the first ask's:
+  // as deep, and with its weight of recency.
   /**
    * @param {{ query: string, queries?: string[], text?: string, projectId: string | null | undefined, mode?: string, limit?: number, excludeIds?: Set<string>,
    *   entities?: string[], excludeChainId?: string | null, unquoted?: string | null, auto?: any, check?: any, env?: import("./request-env.js").RequestEnv | null,
-   *   everywhere?: boolean }} o
+   *   everywhere?: boolean, pool?: Map<string, Promise<Gathered>> | null }} o
    */
   async retrieve({
     query,
@@ -3902,24 +3916,11 @@ export class MemoryBrain {
     check = this.anchorCheck.run(),
     env = null,
     everywhere = false,
+    pool = null,
   }) {
-    const out = [];
-    const seen = new Set();
-    const sources = new Set();
     const tr = currentTrace();
     // The project whose memory alone is served, null for what holds in every project alone; undefined: every project's.
     const home = everywhere ? undefined : recallHome(projectId);
-    /** @type {Map<string, string>} */
-    const names = new Map();
-    /** Another project's line names it; this chat's own and one that holds in every project need no name. @param {string | null | undefined} pid */
-    const elsewhereOf = (pid) => {
-      if (pid == null || pid === recallHome(projectId)) return {};
-      if (!names.has(pid)) names.set(pid, this.projectName(pid));
-      return { project: names.get(pid) };
-    };
-    let topScore = null;
-    let excluded = 0,
-      duplicates = 0;
     const all = [
       ...new Set(
         [query, ...(queries || [])]
@@ -3931,27 +3932,68 @@ export class MemoryBrain {
           .filter(Boolean),
       ),
     ];
-    const push = (item) => {
-      if (!item.text) return;
-      if (excludeIds.has(item.id)) {
-        excluded++;
-        return;
-      }
-      const k = norm(item.text).slice(0, 80);
-      if (seen.has(k)) {
-        duplicates++;
-        return;
-      }
-      seen.add(k);
-      out.push(item);
-    };
+    // What decides the rows gathered: an ask that differs in any of it searches again.
+    const key = pool ? JSON.stringify([all, String(text || ""), home === undefined ? "*" : home, excludeChainId, unquoted, entities, mode === "search", auto.minScore, auto.mode]) : "";
+    const shared = pool?.get(key);
     tr?.step("retrieve", {
       mode,
       queries: all.map(safeQuery),
       limit,
       project: projectId || "none",
       excluded: excludeIds.size || undefined,
+      ...(shared ? { shared: true, note: "the rows an earlier ask of the same words gathered as this request was prepared: memory is searched once" } : {}),
     });
+    const gathering = shared ?? this.#gather({ all, query, text, projectId, home, mode, limit, entities, excludeChainId, unquoted, auto, check, env });
+    if (pool && !shared) pool.set(key, gathering);
+    const { found, sources, topScore } = await gathering;
+    const out = [];
+    const seen = new Set();
+    let excluded = 0,
+      duplicates = 0;
+    for (const item of found) {
+      if (excludeIds.has(item.id)) {
+        excluded++;
+        continue;
+      }
+      const k = norm(item.text).slice(0, 80);
+      if (seen.has(k)) {
+        duplicates++;
+        continue;
+      }
+      seen.add(k);
+      out.push(item);
+    }
+    return this.#ranked({ out, limit, mode, excludeIds, check, env, sources, topScore, excluded, duplicates });
+  }
+
+  /**
+   * What memory holds that an ask matches, in the order it was found: the engine's rows that pass its gates, the learned
+   * items that share its words, the past sessions' words — each once per source, none left out yet for being in view
+   * (`retrieve` does that, an ask at a time).
+   * @param {{ all: string[], query: string, text: string, projectId: string | null | undefined, home: string | null | undefined, mode: string, limit: number,
+   *   entities: string[], excludeChainId: string | null, unquoted: string | null, auto: any, check: any, env: import("./request-env.js").RequestEnv | null }} o
+   * @returns {Promise<Gathered>}
+   */
+  async #gather({ all, query, text, projectId, home, mode, limit, entities, excludeChainId, unquoted, auto, check, env }) {
+    /** @type {any[]} */
+    const found = [];
+    /** @type {Set<string>} */
+    const sources = new Set();
+    const tr = currentTrace();
+    /** @type {Map<string, string>} */
+    const names = new Map();
+    /** Another project's line names it; this chat's own and one that holds in every project need no name. @param {string | null | undefined} pid */
+    const elsewhereOf = (pid) => {
+      if (pid == null || pid === recallHome(projectId)) return {};
+      if (!names.has(pid)) names.set(pid, this.projectName(pid));
+      return { project: names.get(pid) };
+    };
+    /** @type {number | null} */
+    let topScore = null;
+    /** @param {any} item */
+    const push = (item) => {
+      if (item.text) found.push(item);
+    };
     if (this.reembedding) tr?.step("engine skipped", { why: "its vectors are being made again with its model: the archive answers alone" });
     if (this.storeReady() && !this.reembedding && all.length) {
       try {
@@ -4176,6 +4218,17 @@ export class MemoryBrain {
         });
       } catch {}
     }
+    return { found, sources, topScore };
+  }
+
+  /**
+   * What an ask is served of what was found for it, in view no more and once each (`out`): ranked by how sure memory is
+   * of each, held back where its standing says so, to its limit.
+   * @param {{ out: any[], limit: number, mode: string, excludeIds: Set<string>, check: any, env: import("./request-env.js").RequestEnv | null,
+   *   sources: Set<string>, topScore: number | null, excluded: number, duplicates: number }} o
+   */
+  #ranked({ out, limit, mode, excludeIds, check, env, sources, topScore, excluded, duplicates }) {
+    const tr = currentTrace();
     // Confidence (M3-6): each claim's relevance weighed by how sure memory is of it, from its record. A quote counts as
     // words nobody checked.
     const now = this.now();
@@ -4805,10 +4858,11 @@ export class MemoryBrain {
    * recall on "hello" took the rest) — the dossier (L1), the procedures whole where there is no task yet, where the
    * repository stands (read by git as the briefing is built, never from memory, and said with its day), the effort's
    * arc and the project's recent sessions, and recall on the person's newest message where it holds a task — `words`,
-   * for a loop's tick that renews it, the person's words its turn works on.
-   * @param {{ chain: any, sit: any, signals: any, words?: string | null }} o
+   * for a loop's tick that renews it, the person's words its turn works on. `pool`: the request's asks of memory, which
+   * that recall shares (`retrieve`).
+   * @param {{ chain: any, sit: any, signals: any, words?: string | null, pool?: Map<string, Promise<Gathered>> | null }} o
    */
-  async buildBriefing({ chain, sit, signals, words = null }) {
+  async buildBriefing({ chain, sit, signals, words = null, pool = null }) {
     const { auto } = this.settingsFor(sit);
     const budget = Math.max(300, auto.briefingTokens || BRIEFING_TOKENS) * 4;
     // The repository is read while memory is: asked first, waited on beside recall.
@@ -5021,6 +5075,7 @@ export class MemoryBrain {
             check: sit.fileCheck,
             env: sit.env,
             excludeIds: new Set(ids.filter((id) => !listed.has(id))),
+            pool,
           })
         : { items: [], sources: "" },
       reading,
@@ -5096,7 +5151,12 @@ export class MemoryBrain {
     return { text, ids, listed: [...listed], count, tokens: est(text), sources: [...sourcesSet].join("+"), cue, pairs, dossier: dossier.version };
   }
 
-  async buildTurnBlock({ chain, sit, signals, budgetTokens, excludeIds }) {
+  /**
+   * The turn's related memory, on the person's newest message, less what is in view (`excludeIds`). `pool`: the
+   * request's asks of memory, which its recall shares (`retrieve`).
+   * @param {{ chain: any, sit: any, signals: any, budgetTokens: number, excludeIds: Set<string>, pool?: Map<string, Promise<Gathered>> | null }} o
+   */
+  async buildTurnBlock({ chain, sit, signals, budgetTokens, excludeIds, pool = null }) {
     const budget = budgetTokens * 4;
     const query = queryOf(sit.newest, { max: 16 });
     if (!query) return { text: "", ids: [], count: 0, tokens: 0 };
@@ -5115,6 +5175,7 @@ export class MemoryBrain {
         auto,
         check: sit.fileCheck,
         env: sit.env,
+        pool,
       });
     let r = await run([]);
     // The rewriter, where it is on (`autopilot.rewrite`, off by default: the agent searches memory itself when it needs

@@ -113,7 +113,7 @@ test("first turn: a stable briefing in the system prompt (deep recall; the engin
   const prep = tr.steps.find((x) => x.name === "prepare"); assert.ok(prep.ms >= 0 && prep.tokensAdded > 0 && prep.briefingItems >= 2, JSON.stringify(prep));
   const rec1 = tr.steps.find((x) => x.name === "engine recall"); assert.equal(rec1.kind, "engine"); assert.equal(rec1.ok, true); assert.equal(rec1.rows, 3); assert.ok(rec1.ms >= 0);
   const filt = tr.steps.find((x) => x.name === "engine results filtered"); assert.equal(filt.kept, 2); assert.equal(filt.underFloor, 1);
-  assert.equal(tr.summary.engineCalls >= 2, true); assert.ok(tr.summary.blockingMs >= prep.ms, "blocking time covers prepare"); assert.equal(typeof tr.marks.handed, "number"); assert.equal(typeof tr.marks.firstByte, "number"); assert.ok(tr.marks.firstByte >= tr.marks.handed);
+  assert.equal(tr.summary.engineCalls, 1, "the engine asked once: the briefing's recall and the turn's related memory share it"); assert.ok(tr.summary.blockingMs >= prep.ms, "blocking time covers prepare"); assert.equal(typeof tr.marks.handed, "number"); assert.equal(typeof tr.marks.firstByte, "number"); assert.ok(tr.marks.firstByte >= tr.marks.handed);
   assert.ok(tr.steps.filter((x) => x.phase === "after").length >= 2 && tr.steps.every((x) => ["before", "upstream", "after", "later"].includes(x.phase)));
   const all = JSON.stringify(d); assert.ok(!all.includes("TypeScript with tabs") && !all.includes("Alice") && !all.includes("liking cats"), "memory content never on the record, trace included");
   const first = sys.content;

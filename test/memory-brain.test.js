@@ -4,6 +4,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { keywordsOf, queryOf, signalsOf, projectOf, clientOf, newestUserIndex, messageHash, stripMemoryBlocks, applySystemBlock, applyUserBlock, reattachBlocks, usedInReply, MEMORY_TAG, MemoryBrain, LISTED_KINDS } from "../src/memory-brain.js";
+import { RELATED_HEAD } from "../src/services/memory/brain.js";
 import { Archive } from "../src/services/memory/archive.js";
 import { world, lineWith } from "./fixtures/memory-world.mjs";
 import { projectIdOf } from "../src/core/project-id.js";
@@ -678,6 +679,26 @@ test("briefing: one built after the system prompt went out rides the message it 
 // (fails before: yes — the owner's of 12-02: a chat begun on 11-25 about Antigravity's tools was briefed a week and many
 // compactions on with recall on its first message, the dossier and git as they stood then: the briefing was built once a
 // chain and placed byte for byte to its end)
+// (fails before: yes — the performance pass of 12-11: a first message's briefing recalled on its words, then the turn's
+// related memory searched memory again for the same words, the engine asked twice)
+test("a first message: its briefing's recall and the turn's related memory search memory once, and the turn's names none the briefing did", async () => {
+  /** @param {string} id @param {string} content */
+  const row = (id, content) => ({ id, content, source: "filament", importance: 0.6, scope: "global", veracity: "stated", timestamp: "2026-11-01T00:00:00Z" });
+  const rows = Array.from({ length: 24 }, (_, i) => row(`m${i}`, `The parser module's rule ${i} lives in src/parse.js, ${"and its lexer beside it ".repeat(6)}.`));
+  await world({ engineRows: rows }, async (w) => {
+    // The engine's vectors made, so recall asks it (by the words, and by meaning) as well as the learned items.
+    await w.svc.reembedEngine();
+    const before = w.ops().length;
+    const { seen, prep } = await w.session("once").send("Set up the parser module's rules in src/parse.js and its lexer");
+    const asked = w.ops().slice(before).map((/** @type {any} */ o) => o.op).filter((op) => ["recall", "dense", "recall_and_dense"].includes(op));
+    assert.deepEqual(asked, ["recall", "dense"], "the engine asked once");
+    assert.ok(prep.briefing > 0 && seen.includes("Relevant memory:"), "the briefing recalled on the message");
+    assert.ok(seen.includes(RELATED_HEAD), "and the turn's related memory took what it left");
+    const named = [...seen.matchAll(/rule (\d+) lives/g)].map((m) => m[1]);
+    assert.deepEqual(named, [...new Set(named)], "each named once");
+  });
+});
+
 test("briefing: a compaction renews it on the person's message its head first goes out with — recall on what the chat is about now — and it stands byte for byte until the next", async () => {
   await world({}, async (w) => {
     const svc = w.svc;
