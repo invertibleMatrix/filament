@@ -9,7 +9,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { onceAFrame } from "../src/ui/harness/lib/once-a-frame.js";
-import { createFencePainter, KEPT_CHARS, KEPT_FENCES, SLICE_MS } from "../src/ui/harness/lib/highlighter.js";
+import { createFencePainter, folded, KEPT_CHARS, KEPT_FENCES, SLICE_MS } from "../src/ui/harness/lib/highlighter.js";
 
 const src = (/** @type {string} */ p) => readFileSync(new URL(`../src/ui/${p}`, import.meta.url), "utf8");
 
@@ -185,6 +185,30 @@ test("what it keeps is bounded: the fence used longest ago goes first", async ()
   const before = w.coloured.length;
   await painter.paint(rootOf([fence("kept", "js", 0, painted), fence(oldest, "js", 0, painted), fence("f0", "js", 0, painted)]));
   assert.deepEqual(w.coloured.slice(before), [`github-dark:${oldest}`], "the one used just now stayed; the oldest went");
+});
+
+// (fails before: yes — every fence was coloured as it was drawn, closed cards' and thoughts' too: a long chat held
+// thousands of coloured nodes nobody had opened)
+test("a fence in a closed fold waits to be coloured until the fold opens", async () => {
+  const { painter, w } = painterOf({ cost: 0 });
+  /** @type {number[]} */
+  const painted = [];
+  const page = { tagName: "DIV", parentNode: null };
+  const shut = { tagName: "DETAILS", open: false, parentNode: page };
+  const shown = { tagName: "DETAILS", open: true, parentNode: page };
+  const inner = { tagName: "DETAILS", open: false, parentNode: shown };
+  const at = (/** @type {any} */ card, /** @type {any} */ parent) => Object.assign(card, { parentNode: { tagName: "DIV", parentNode: parent } });
+  const cards = [at(fence("in a closed card", "js", 1, painted), shut), at(fence("in an open card", "js", 2, painted), shown), at(fence("closed in an open one", "js", 3, painted), inner), at(fence("in the transcript", "js", 4, painted), page)];
+  await painter.paint(rootOf(cards));
+  assert.deepEqual(painted, [4, 2], "only the fences in sight");
+  assert.equal(cards[0].attrs.has("data-hl"), false, "the one folded away is not stamped: painted once it shows");
+  assert.equal(folded(cards[2]), true, "a closed fold inside an open one hides it still");
+  shut.open = true;
+  await painter.paint(rootOf([cards[0]]));
+  assert.deepEqual(painted, [4, 2, 1], "its fold opened: coloured");
+  assert.equal(w.coloured.length, 3);
+  // The page hears a fold open on its way down (a toggle does not bubble) and colours what it shows.
+  assert.match(src("harness/lib/highlighter.js"), /document\.addEventListener\("toggle", \(e\) => \{\n {4}const fold = .*\n {4}if \(fold\?\.tagName === "DETAILS" && fold\.open\) paintFences\(fold\)\.catch\(\(\) => \{\}\);\n {2}\}, true\);/);
 });
 
 // (fails before: yes — layout() followed at once, ensureView measured each bubble, placeCards measured each output)

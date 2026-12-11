@@ -330,6 +330,10 @@ describe("the cards drawn", () => {
     assert.deepEqual(drawnOrder(sec(1)), ["Started 2 threads", "To ZSwarm UI art", "From ZSwarm UI art"], "before its run is read: after the turn");
     const started = sec(1).querySelector(".thread-card-row.is-started");
     tl.applyEvents(turns[0], [{ type: "run-start", ts: 600 }, ...round(1, 0, 1000, "cmd-start"), ...round(2, 0, 2000, "cmd-write"), ...round(3, 0, 3000, "cmd-docs"), { type: "round-start", round: 4, blocksBefore: 0, ts: 4000 }, { type: "run-end", status: "done", ts: 4900 }]);
+    // Its work opened to read it: a closed fold holds no rows (timeline.js `letFoldedGo`).
+    const work = sec(1).querySelector("details.work-fold");
+    work.open = true;
+    work.dispatch("toggle");
     assert.deepEqual(drawnOrder(sec(1)), ["cmd-start", "Started 1 thread", "cmd-write", "To ZSwarm UI art", "cmd-docs", "Started 1 thread", "From ZSwarm UI art"], "each in its work at its round, a thread's card each; the letter that woke the chat after it");
     assert.deepEqual(texts(sec(1).lastElementChild, ".lt-name"), ["ZSwarm UI art"], "the letter that came once the turn was over, after it");
     assert.equal(sec(1).querySelector(".thread-card-row.is-started"), started, "the card that stood after the turn is the one that moved into its work");

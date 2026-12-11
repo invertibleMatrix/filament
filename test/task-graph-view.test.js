@@ -1344,7 +1344,7 @@ describe("TaskGraph G3: a review's rounds, drawn", () => {
     ]);
     assert.equal(taskNote({ task: "t2", state: "review" }, who, false).text, "The review of task “t2: Fix the parser” was stopped — it waits for the agent's next tasks call");
     const timeline = readFileSync("src/ui/harness/conversation/timeline.js", "utf8");
-    assert.match(timeline, /const rows = cardsEl\(cell, \{ live, lead: turn\.engine\?\.kind === "team", runId: turn\.runId,/);
+    assert.match(timeline, /const rows = folded \? \[\] : cardsEl\(cell, \{ live, lead: turn\.engine\?\.kind === "team", runId: turn\.runId,/);
     assert.match(timeline, /kept\("report", cell\.reports \|\| \[\], \(r\) => reportNote\(r, lead\)\);/);
   });
 });

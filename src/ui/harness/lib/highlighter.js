@@ -60,6 +60,15 @@ export const KEPT_FENCES = 400;
 export const KEPT_CHARS = 12_000_000;
 
 /**
+ * Whether a fence stands in a closed fold, out of sight: coloured once the fold opens, not as it is drawn. A long chat's
+ * closed cards and thoughts held their fences coloured, a node a token, that nobody had opened. @param {any} el
+ */
+export function folded(el) {
+  for (let n = el?.parentNode; n; n = n.parentNode) if (n.tagName === "DETAILS" && !n.open) return true;
+  return false;
+}
+
+/**
  * A painter of fences: `load` gives shiki's highlighter (null when it cannot load), `parse` turns its HTML into the
  * page's own pre, a new one each time; `theme` reads the page's theme; `now` and `rest` time the slices (a test's own).
  * DOM-free.
@@ -91,12 +100,13 @@ export function createFencePainter(io) {
   return {
     kept,
     /**
-     * Colour every closed fence under `root` not coloured yet. Idempotent per block (a `data-hl` stamp with the theme
-     * name), so a streaming repaint costs nothing extra; on a theme change everything restamps.
+     * Colour every closed fence under `root` not coloured yet and not in a closed fold (`folded`). Idempotent per block
+     * (a `data-hl` stamp with the theme name), so a streaming repaint costs nothing extra; on a theme change everything
+     * restamps.
      * @param {any} root
      */
     async paint(root) {
-      const targets = Array.from(root?.querySelectorAll?.(".code-block") || []).filter((/** @type {any} */ c) => !c.hasAttribute("data-hl") && !c.hasAttribute("data-open"));
+      const targets = Array.from(root?.querySelectorAll?.(".code-block") || []).filter((/** @type {any} */ c) => !c.hasAttribute("data-hl") && !c.hasAttribute("data-open") && !folded(c));
       if (!targets.length) return;
       const hl = await io.load();
       if (!hl) return; // the plain escaped text stays — the honest fallback
@@ -183,3 +193,11 @@ export async function highlightCode(code, lang) {
 prefs.onChange((key) => {
   if (key === "theme") repaintFences();
 });
+
+// A fold opened shows its fences: coloured now (`folded`). A toggle does not bubble; the document hears it on its way down.
+if (typeof document !== "undefined") {
+  document.addEventListener("toggle", (e) => {
+    const fold = /** @type {any} */ (e.target);
+    if (fold?.tagName === "DETAILS" && fold.open) paintFences(fold).catch(() => {});
+  }, true);
+}

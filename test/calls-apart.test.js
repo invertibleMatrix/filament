@@ -603,7 +603,8 @@ const followedTurn = () => {
   const root = /** @type {any} */ (document.createElement("div"));
   document.body.append(root);
   const tl = createTimeline(root, /** @type {any} */ ({}));
-  const turn = /** @type {any} */ ({ n: 1, status: "done", past: false, runId: "run-page", blocks: [{ type: "text", text: "Done." }], steers: [], segments: [], boundaries: [], boundariesAfter: [], startedAt: Date.UTC(2026, 11, 2) });
+  // Followed to its end, its work stays open until the chat's next turn (`foldLeftOpen`): its cards in view.
+  const turn = /** @type {any} */ ({ n: 1, status: "done", past: false, runId: "run-page", blocks: [{ type: "text", text: "Done." }], steers: [], segments: [], boundaries: [], boundariesAfter: [], startedAt: Date.UTC(2026, 11, 2), foldLeftOpen: true });
   const chat = { chainId: "c-followed", turns: [turn], live: null };
   tl.render(/** @type {any} */ (chat));
   const events = followed();

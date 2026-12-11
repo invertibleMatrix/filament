@@ -316,8 +316,8 @@ describe("a finished turn keeps the main agent's asks in view", () => {
     // (the owner's of 12-04: `outcomes` rides along too, which only an agent's thread passes)
     assert.match(timeline, /drawn = null, asksApart = !live, steers = true, ownChat = true, outcomes = false \}\) \{\n\s*const rows = roundRows\(cell, \{ onPrompt, runId, turnAt, asksApart, drawn, live, outcomes \}\);/, "a settled turn's rounds leave the asks out");
     assert.match(timeline, /const asked = live \? \[\] : askedRows\(drawn\.map\(\(r\) => al\.byRound\.get\(r\)\), \{ onPrompt, runId: turn\.runId, turnAt \}\);/);
-    assert.match(timeline, /if \(!rows\.length && !pics\.length && !own\.length\) \{\n\s+apart\.push\(\.\.\.rounds\);\n\s+continue;\n\s+\}/, "no empty box for the fold to count");
-    assert.match(timeline, /const box = rows\.length \? keptBox\(v\.boxes, rounds\[0\], rows\) : null;/, "a round that only drew has no box");
+    assert.match(timeline, /if \(!rows\.length && !folded && !pics\.length && !own\.length\) \{\n\s+apart\.push\(\.\.\.rounds\);\n\s+continue;\n\s+\}/, "no empty box for the fold to count");
+    assert.match(timeline, /const box = rows\.length \|\| folded \? keptBox\(v\.boxes, rounds\[0\], rows\) : null;/, "a round that only drew has no box; one a closed fold let go keeps its own, empty");
     assert.match(timeline, /turn\.segments\.splice\(idx, 0, \.\.\.\(box \? \[\{ kind: "cards", round: rounds\[0\], last: rounds\.at\(-1\), el: box, \.\.\.\(records \? \{ records \} : \{\}\) \}\] : \[\]\), \.\.\.pics, \.\.\.here\);/);
     assert.match(timeline, /if \(asked\.length\) turn\.segments\.push\(\{ kind: "asked", round: Infinity, el: h\("div", \{ class: "cards asked-cards" \}, \.\.\.asked\) \}\);/);
     assert.match(timeline, /if \(!turn\.segments\.some\(\(s\) => s\.kind === "cards" \|\| s\.kind === "compacted"\) && !asked\.length\) archiveCards\(turn\);/, "the archived stubs do not stand in for cards drawn apart");

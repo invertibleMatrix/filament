@@ -206,7 +206,7 @@ test("the timeline keeps the turn's rows and boxes as it places its cards, and i
   const place = src.slice(src.indexOf("    placeCards(turn, aligned = null, { lay = true } = {}) {"), src.indexOf("    /** The session's sub-agents moved: the order rows"));
   assert.match(place, /drawn: v\.drawn \}\);/, "the cards are drawn with the turn's kept rows");
   assert.match(place, /keptBox\(v\.boxes, rounds\[0\], rows\)/, "each box is the one its rounds had");
-  assert.match(place, /if \(!lay\) return outputs;\n {6}layout\(turn, v\);\n {6}keepOutputs\(outputs, v\.root\);/, "the outputs once the cards are placed");
+  assert.match(place, /if \(!lay\) return outputs;\n {6}layout\(turn, v\);\n {6}keepOutputs\(outputs, v\.root\);\n {6}letFoldedGo\(turn, v\);/, "the outputs once the cards are placed, and the rows a closed fold hides let go");
   // A turn drawn whole is laid out once, its cards with it, and its outputs put back after.
-  assert.match(src, /const outputs = api_\.placeCards\(turn, null, \{ lay: false \}\);[\s\S]{0,4000}?\n {4}layout\(turn, v\);\n {4}if \(outputs\) keepOutputs\(outputs, v\.root\);\n {2}\}/, "drawTurn lays it out once");
+  assert.match(src, /const outputs = api_\.placeCards\(turn, null, \{ lay: false \}\);[\s\S]{0,4000}?\n {4}layout\(turn, v\);\n {4}if \(outputs\) keepOutputs\(outputs, v\.root\);\n {4}letFoldedGo\(turn, v\);\n {2}\}/, "drawTurn lays it out once");
 });

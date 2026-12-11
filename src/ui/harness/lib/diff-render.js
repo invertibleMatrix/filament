@@ -299,6 +299,13 @@ function readsOnOpen(e) {
   for (const w of now) if (w.row.isConnected) readWhenShown(w.row, w.start);
 }
 
+/** The rows waiting in a fold that left the page let go (timeline.js `letFoldedGo`): the fold held them until it
+ *  opened. @param {Element} fold */
+export function forgetWaiting(fold) {
+  const rows = waitingIn.get(fold);
+  if (rows) for (const w of rows) if (!w.row.isConnected) rows.delete(w);
+}
+
 /** A card's read once it nears the screen, holding the row that stands and the read alone.
  *  @param {(row: Element) => void} start @param {Element} row */
 const startsOn = (start, row) => () => start(row);
