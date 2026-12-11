@@ -25,7 +25,7 @@ import { MOVED, PAGE_ROWS, SECTIONS } from "../src/ui/harness/settings/page.js";
 
 const NOW = Date.parse("2026-10-15T12:00:00Z");
 /** @param {Record<string, any>} r @returns {any} */
-const route = (r) => ({ upstreamModel: "{1}", format: "auto", fallbacks: [], strategy: "in_order", discoverPrefixes: [], enabled: true, rules: {}, ...r });
+const route = (r) => ({ upstreamModel: "{1}", format: "auto", fallbacks: [], strategy: "in_order", discoverPrefixes: [], enabled: true, listed: true, rules: {}, ...r });
 /** @param {number} status @param {any} body */
 const refusal = (status, body) => Object.assign(new Error(body.error || "refused"), { status, body });
 
