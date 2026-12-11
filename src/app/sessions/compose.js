@@ -11,6 +11,7 @@
 import { createBlockWeights, DEFAULT_OUTPUT_TOKENS, estimateBodyTokens, replyHeadroom, THINKING_MIN } from "../../core/tokens.js";
 import { renderTurn, callsOf, shapePlan, statusResults, pointerResults, lineResults, dedupeResults, rawMessages, compactedShapeOf, answeredPause, withoutNote, VIEW_VERSION } from "./shapes.js";
 import { ADAPTER_VERSION } from "../../core/turn-adapter.js";
+import { breather } from "../../core/breather.js";
 import { usableWindow, leadOf, summaryHead, copyWindow, cutTurn, madeDuring } from "./compaction.js";
 import { withLettersRecall, withRecall } from "./reattach.js";
 
@@ -95,9 +96,9 @@ const lettersSaid = (msgs, recall) =>
  * @returns {Promise<Composition>}
  */
 export async function compose(args) {
-  // Composing awaits nothing else, and the widgets' preview composes the whole history about a dozen times in a row:
-  // the event loop is let in before each composition, so a request that arrived meanwhile — a turn's stream, the
-  // dashboard's poll — is answered between them instead of after all of them (HarnessV3-Responsiveness R2).
+  // The widgets' preview composes the whole history about a dozen times in a row: the event loop is let in before each
+  // composition, so a request that arrived meanwhile — a turn's stream, the dashboard's poll — is answered between them
+  // instead of after all of them (HarnessV3-Responsiveness R2), and between its turns below.
   await new Promise((r) => setImmediate(r));
   const { turns, compactions = [], settings, newUser, model, stream = true, system = null, tools = null } = args;
   // The calibration factor for the destination upstream+model, when the caller knows one: an input like any other,
@@ -184,7 +185,16 @@ export async function compose(args) {
     msgs = lettersSaid(msgs, args.recall !== false);
     return { ...r, messages: msgs, tokens: estBody({ messages: msgs }), ids };
   };
-  const rendered = inWindow.map((_, i) => renderOne(i, plan[i]));
+  // Each turn's work is opened from the archive and weighed here, tens of thousands of messages in a long chat: the
+  // server answers what came meanwhile between the turns (core/breather.js), so a composition holds no other request
+  // for its whole length — a chat's stream, the page's reads, another chat's turn.
+  const breathe = breather();
+  /** @type {ReturnType<typeof renderOne>[]} */
+  const rendered = [];
+  for (let i = 0; i < inWindow.length; i++) {
+    rendered.push(renderOne(i, plan[i]));
+    await breathe();
+  }
 
   const historyTokens = estBody({ messages: inWindow.flatMap(rawMessages) });
   const lead = head ? leadOf(head) : null;

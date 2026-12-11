@@ -3885,7 +3885,7 @@ export class Archive {
       : this.getTurns(chainId, { from, to, after, last, written });
     /** @type {Map<string, string> | null} */
     const texts = open
-      ? this.#messageTexts(rows.flatMap((t) => [t.user_hash, t.final_hash, ...(open === "all" ? t.work : [])]))
+      ? this.messageTexts(rows.flatMap((t) => [t.user_hash, t.final_hash, ...(open === "all" ? t.work : [])]))
       : null;
     // Each reference parsed apart, as `getMessage` does: two turns that hold the same message hold two copies of it.
     const opened = (/** @type {Map<string, string>} */ m, /** @type {any} */ h) => {
@@ -3916,7 +3916,11 @@ export class Archive {
         workCount: /** @type {number} */ (t.work.length),
       };
       const userOf = () => named(texts ? opened(texts, t.user_hash) : this.getMessage(t.user_hash)?.message, t.user_hash) ?? null;
-      const workOf = () => /** @type {any[]} */ (t.work.map((/** @type {string} */ h) => named(texts && open === "all" ? opened(texts, h) : this.getMessage(h)?.message, h)).filter(Boolean));
+      const workOf = () => {
+        // A turn's work read whole is opened in one read of its messages, not a query a message.
+        const from = texts && open === "all" ? texts : this.messageTexts(t.work);
+        return /** @type {any[]} */ (t.work.map((/** @type {string} */ h) => named(opened(from, h), h)).filter(Boolean));
+      };
       const finalOf = () => (t.final_hash ? (named(texts ? opened(texts, t.final_hash) : this.getMessage(t.final_hash)?.message, t.final_hash) ?? null) : null);
       if (!texts) {
         const listed = lazy(lazy(lazy(body, "user", userOf), "work", workOf), "final", finalOf);
@@ -3953,10 +3957,11 @@ export class Archive {
   }
   /**
    * Many messages' stored text at once, opened (decrypted where the archive is), by hash: one query, where `getMessage`
-   * reads one. Hashes the archive does not hold are absent; each is opened once however often it is named.
+   * reads one — a turn's work read whole opens through it. Hashes the archive does not hold are absent; each is opened
+   * once however often it is named.
    * @param {readonly (string | null | undefined)[]} hashes @returns {Map<string, string>}
    */
-  #messageTexts(hashes) {
+  messageTexts(hashes) {
     /** @type {Map<string, string>} */
     const out = new Map();
     const list = [...new Set(hashes.filter((h) => h != null).map(String))];

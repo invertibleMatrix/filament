@@ -152,20 +152,6 @@ export function throwIfStopped(signal) {
 }
 
 /**
- * A pause the server answers other requests in: an import writes turn after turn on the server's own thread, and
- * without one a long file would hold every other request until it ends. `breathe()` lets the waiting ones run when
- * the last pause is more than `every` ms old. @param {number} [every]
- */
-export function breather(every = 20) {
-  let last = Date.now();
-  return async () => {
-    if (Date.now() - last < every) return;
-    await new Promise((r) => setImmediate(r));
-    last = Date.now();
-  };
-}
-
-/**
  * The longest line an import reads: a string that long is half what V8 can make one, and a line past it would fail its
  * whole chat. One longer is passed over as it streams by, never held, and named in the import's report (`long`).
  */

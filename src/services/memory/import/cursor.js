@@ -26,7 +26,8 @@ import { extname, join, resolve, sep } from "node:path";
 import { homedir } from "node:os";
 import { StringDecoder } from "node:string_decoder";
 import { ownTurnText } from "../../../core/messages.js";
-import { Sink, breather, expandHome, noop, parseJson, pct, previewOf, readLines, scrub, shapeTurn, summary, throwIfStopped, turnFacts, unansweredLine } from "./sink.js";
+import { Sink, expandHome, noop, parseJson, pct, previewOf, readLines, scrub, shapeTurn, summary, throwIfStopped, turnFacts, unansweredLine } from "./sink.js";
+import { breather } from "../../../core/breather.js";
 
 export const CURSOR_ROOT = join(homedir(), ".cursor", "projects");
 /** The agent, as Filament names it on a turn it began by itself and in a fork's title (IM-61). */

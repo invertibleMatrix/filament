@@ -13,7 +13,9 @@ import { summaryTranscript } from "../src/app/sessions/compaction.js";
 
 /**
  * How many runs the classifier read while `fn` ran: each run of a text it weighs is one step of its pattern (tokens.js
- * `CLASSES`, the only global pattern of the runs' scripts).
+ * `CLASSES`, the only global pattern of the runs' scripts). A text of ASCII alone is weighed from its characters' codes
+ * (`asciiWeight`), with no pattern: the texts these tests count hold a letter past ASCII (`café`), so every count of
+ * them reads the pattern.
  * @template T @param {() => T} fn @returns {{ value: T, runs: number }}
  */
 const classified = (fn) => {
@@ -87,7 +89,7 @@ test("a separator that could join a piece's end to the next piece's start is ref
 });
 
 test("a count of texts joined classifies only the pieces past the longest start counted before", () => {
-  const pieces = Array.from({ length: 12 }, (_, i) => `## Turn ${i + 1}\nUser: ${"what the file holds and why ".repeat(80)}${i}`);
+  const pieces = Array.from({ length: 12 }, (_, i) => `## Turn ${i + 1}\nUser: ${"what the café file holds and why ".repeat(80)}${i}`);
   const sep = "\n\n";
   joinedTokens(pieces.slice(0, 11), sep);
   const last = classified(() => textWeight(`${sep}${pieces[11]}`)).runs;
@@ -104,12 +106,12 @@ const turn = (n) => ({
   turnId: n,
   finished: true,
   meta: {},
-  user: { role: "user", content: [{ type: "text", text: `turn ${n}: ${"look at the code and say what it does ".repeat(10)}` }] },
+  user: { role: "user", content: [{ type: "text", text: `turn ${n}: ${"look at the café code and say what it does ".repeat(10)}` }] },
   work: [1, 2, 3].flatMap((k) => [
     { role: "assistant", content: [{ type: "text", text: `Reading ${n}.${k}.` }, { type: "tool_use", id: `t${n}_${k}`, name: "read", input: { path: `src/f${n}_${k}.js` } }] },
-    { role: "user", content: [{ type: "tool_result", tool_use_id: `t${n}_${k}`, content: `const f${n}_${k} = ${k}; // ${"what the file holds ".repeat(40)}` }] },
+    { role: "user", content: [{ type: "tool_result", tool_use_id: `t${n}_${k}`, content: `const f${n}_${k} = ${k}; // ${"what the café file holds ".repeat(40)}` }] },
   ]),
-  final: { role: "assistant", content: [{ type: "text", text: `Turn ${n} done: ${"it reads the files ".repeat(10)}` }] },
+  final: { role: "assistant", content: [{ type: "text", text: `Turn ${n} done: ${"it reads the café files ".repeat(10)}` }] },
 });
 
 // (fails before: yes — each plan classified the whole transcript, the turn added making it a text the memo never had)

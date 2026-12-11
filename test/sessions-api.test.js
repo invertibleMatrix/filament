@@ -2943,19 +2943,25 @@ describe("a coding agent's session at the turn start (HarnessV3-ACP AC5-3)", () 
 });
 
 describe("what a composition opens (HarnessV4_Tasks C29)", () => {
-  /** The archived messages `run` opens, by hash. @param {() => any} run @returns {Promise<string[]>} */
+  /** The archived messages `run` opens, by hash: one at a time, or many at once (a turn's work read whole). @param {() => any} run @returns {Promise<string[]>} */
   const opened = async (run) => {
     /** @type {string[]} */
     const seen = [];
     const real = archive.getMessage;
+    const many = archive.messageTexts;
     archive.getMessage = function (hash) {
       seen.push(hash);
       return real.call(this, hash);
+    };
+    archive.messageTexts = function (hashes) {
+      seen.push(...[...new Set(hashes.filter((h) => h != null).map(String))]);
+      return many.call(this, hashes);
     };
     try {
       await run();
     } finally {
       delete archive.getMessage;
+      delete archive.messageTexts;
     }
     return seen;
   };

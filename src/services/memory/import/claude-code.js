@@ -20,7 +20,8 @@ import { join } from "node:path";
 import { homedir } from "node:os";
 import { desktopVisualOf, messageKind, ownTurnText, textOfMessage } from "../../../core/messages.js";
 import { createKeptMarks, keptOfBoundary, placeKeptIn } from "../../../core/kept-marks.js";
-import { Sink, breather, expandHome, inTag, noop, parseJson, pct, previewOf, readLines, scrub, shapeTurn, summary, taskOfNotice, throwIfStopped, toMs, turnFacts, unansweredLine } from "./sink.js";
+import { Sink, expandHome, inTag, noop, parseJson, pct, previewOf, readLines, scrub, shapeTurn, summary, taskOfNotice, throwIfStopped, toMs, turnFacts, unansweredLine } from "./sink.js";
+import { breather } from "../../../core/breather.js";
 
 export const CONTINUATION_PREFIX = "This session is being continued from a previous conversation";
 export const CLAUDE_CODE_ROOT = join(homedir(), ".claude", "projects");

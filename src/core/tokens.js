@@ -64,9 +64,41 @@ const classify = (s) => Math.ceil(textWeight(s));
  * @param {string} s @returns {number}
  */
 export function textWeight(s) {
+  if (!NOT_ASCII.test(s)) return asciiWeight(s);
   let n = 0;
   CLASSES.lastIndex = 0;
   for (let m = CLASSES.exec(s); m; m = CLASSES.exec(s)) n += runCost(m[1]);
+  return n;
+}
+
+/** A character past ASCII: a text with none is weighed from its characters' codes (`asciiWeight`). */
+const NOT_ASCII = /[^\x00-\x7f]/;
+
+/**
+ * An ASCII character's class, as CLASSES reads it: 0 whitespace (`\s`: tab, line feed, vertical tab, form feed,
+ * carriage return, space), 1 a letter (`\p{L}`; no ASCII character is a mark), 2 a digit (`\p{Nd}`), 3 a symbol (the
+ * rest, controls among them). No ASCII character is CJK. @param {number} c
+ */
+const asciiClass = (c) => (c === 32 || (c >= 9 && c <= 13) ? 0 : (c >= 65 && c <= 90) || (c >= 97 && c <= 122) ? 1 : c >= 48 && c <= 57 ? 2 : 3);
+
+/**
+ * `textWeight` of a text of ASCII alone: the runs CLASSES finds in it — each the longest stretch of one class — costed
+ * as `runCost` costs them, and summed in the same order, so the same number to the last bit; read off the characters'
+ * codes, with no regular expression a run. Most of what a chat weighs is ASCII — code, commands, their output, JSON —
+ * and the expressions were most of a long chat's first composition after a start, when no block's weight is known yet.
+ * @param {string} s @returns {number}
+ */
+function asciiWeight(s) {
+  let n = 0;
+  const end = s.length;
+  for (let i = 0; i < end; ) {
+    const k = asciiClass(s.charCodeAt(i));
+    let j = i + 1;
+    while (j < end && asciiClass(s.charCodeAt(j)) === k) j++;
+    const len = j - i;
+    n += k === 0 ? (len <= 2 ? 0 : len / 4) : k === 1 ? (len <= 4 ? 1 : len <= 8 ? 1.5 : Math.max(2, len / 3.5)) : k === 2 ? Math.max(1, len / 3) : Math.max(1, len / 1.5);
+    i = j;
+  }
   return n;
 }
 

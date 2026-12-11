@@ -21,7 +21,8 @@ import { join } from "node:path";
 import { homedir } from "node:os";
 import { changeInput, commandCall, fileCall, itemCall, itemFailed, itemResult } from "../../../core/codex-items.js";
 import { ownTurnText, textOfMessage } from "../../../core/messages.js";
-import { Sink, breather, expandHome, noop, parseJson, pct, previewOf, readLines, scrub, shapeTurn, summary, throwIfStopped, toMs, turnFacts, unansweredLine } from "./sink.js";
+import { Sink, expandHome, noop, parseJson, pct, previewOf, readLines, scrub, shapeTurn, summary, throwIfStopped, toMs, turnFacts, unansweredLine } from "./sink.js";
+import { breather } from "../../../core/breather.js";
 
 export const CODEX_ROOT = join(homedir(), ".codex", "sessions");
 /** The agent, as Filament names it on a turn it began by itself, on a compaction it made, and in a fork's title (IM-61). */
