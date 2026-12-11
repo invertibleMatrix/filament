@@ -143,24 +143,29 @@ async function readQueued(url) {
   }
 }
 
-/** @typedef {{ counts: [number, number] | null, el: HTMLElement | null, kept: boolean }} Change  one card's change, drawn */
+/**
+ * One card's change, read: its counts, and how its diff is drawn — a new drawing each time, made only while its card
+ * stands open (render.js `readsChange`): a diff is a line's element and a span a token, thousands in one write, and a
+ * page that drew every closed card's held hundreds of thousands (the owner's window of 12-11, 300k elements).
+ * @typedef {{ counts: [number, number] | null, draw: (() => Promise<HTMLElement | null>) | null, kept: boolean }} Change
+ */
 
 /** A call a card asks its own change of (HarnessV4_Four_Plan E22): its chat, its turn's number and its id; in an
  *  agent's thread, `agent`, the agent, and `n` its exchange (the transcript audit, 2026-10-23).
  *  @typedef {{ chain: string, n: number, id: string, agent?: string }} CallAt */
 
 /** A change with nothing to draw, asked again by the next drawing. @type {Change} */
-const NO_CHANGE = Object.freeze({ counts: null, el: null, kept: false });
+const NO_CHANGE = Object.freeze({ counts: null, draw: null, kept: false });
 
 /**
- * One card's change, read and drawn: git's snapshot of the call's round where the card has a run and the snapshot
+ * One card's change, read: git's snapshot of the call's round where the card has a run and the snapshot
  * holds the file, else the call's own (`call`, HarnessV4_Four_Plan FO-D2).
  * @param {string | null} runId @param {string} path @param {number | null} round @param {CallAt | null} call
  * @returns {Promise<Change>}
  */
 async function changeOf(runId, path, round, call) {
   const snap = runId ? await snapshotChange(runId, path, round) : null;
-  if (snap?.el || !call) return snap ?? NO_CHANGE;
+  if (snap?.draw || !call) return snap ?? NO_CHANGE;
   return callChangeOf(call, path);
 }
 
@@ -191,30 +196,41 @@ async function callChangeOf(call, path) {
       : `/api/sessions/${encodeURIComponent(call.chain)}/turns/${call.n}/calls/${encodeURIComponent(call.id)}/change`,
   );
   const j = r.json || {};
-  const note = (/** @type {string} */ words) => h("p", { class: "pane-note" }, words);
   if (!r.ok) {
     const why = /** @type {keyof typeof NO_CALL_CHANGE} */ (String(j.why || ""));
     const words = (call.agent ? NO_AGENT_CALL_CHANGE : NO_CALL_CHANGE)[why];
-    if (r.status === 404 && words) return { counts: null, el: note(words), kept: why !== "later" };
-    return { counts: null, el: note(`The change could not be read${j.error ? `: ${j.error}` : ""}.`), kept: false };
+    if (r.status === 404 && words) return { counts: null, draw: noted(words), kept: why !== "later" };
+    return { counts: null, draw: noted(`The change could not be read${j.error ? `: ${j.error}` : ""}.`), kept: false };
   }
   /** @type {[number, number] | null} */
   const counts = j.wrote ? null : [Number(j.added) || 0, Number(j.removed) || 0];
-  if (!j.patch) return { counts, el: note(j.wrote ? "The call wrote an empty file." : "The call changed nothing."), kept: true };
-  const rich = await richDiff(String(j.patch), { lang: langOf(String(path).split(".").pop() || "") }).catch(() => null);
-  // Where the rich renderer cannot load, the patch as its lines.
-  const box = h("div", { class: "inline-diff" }, rich ?? h("pre", { class: "term-out" }, String(j.patch)));
-  if (j.omitted > 0) box.append(note(`${Number(j.omitted).toLocaleString()} more line${j.omitted === 1 ? "" : "s"} not shown.`));
-  if (j.wrote) box.append(note("The text the call wrote: what the file held before is not kept."));
-  if (j.every) box.append(note("Each place the text stood was replaced."));
-  return { counts, el: box, kept: true };
+  if (!j.patch) return { counts, draw: noted(j.wrote ? "The call wrote an empty file." : "The call changed nothing."), kept: true };
+  const patch = String(j.patch);
+  const lang = langOf(String(path).split(".").pop() || "");
+  /** What stands under the diff. @type {string[]} */
+  const after = [
+    j.omitted > 0 ? `${Number(j.omitted).toLocaleString()} more line${j.omitted === 1 ? "" : "s"} not shown.` : "",
+    j.wrote ? "The text the call wrote: what the file held before is not kept." : "",
+    j.every ? "Each place the text stood was replaced." : "",
+  ].filter(Boolean);
+  const draw = async () => {
+    const rich = await richDiff(patch, { lang }).catch(() => null);
+    // Where the rich renderer cannot load, the patch as its lines.
+    return h("div", { class: "inline-diff" }, rich ?? h("pre", { class: "term-out" }, patch), ...after.map(note));
+  };
+  return { counts, draw, kept: true };
 }
 
+/** A card's words where it has no diff to draw. @param {string} words */
+const note = (words) => h("p", { class: "pane-note" }, words);
+/** Those words, drawn anew at each drawing. @param {string} words */
+const noted = (words) => async () => note(words);
+
 /**
- * A card's change from git's snapshots of its run, read and drawn: its counts (null when they would not be its own
- * round's), its element, and whether it is kept — what the call's own round says will not change; a read that held
+ * A card's change from git's snapshots of its run, read: its counts (null when they would not be its own round's),
+ * how its diff is drawn, and whether it is kept — what the call's own round says will not change; a read that held
  * no entry for that round (its snapshot not landed yet, or the call's round unknown) is asked again by the next
- * drawing. No element where the snapshot holds nothing of the file.
+ * drawing. Nothing to draw where the snapshot holds nothing of the file.
  * @param {string} runId @param {string} path @param {number | null} round
  * @returns {Promise<Change>}
  */
@@ -222,7 +238,7 @@ async function snapshotChange(runId, path, round) {
   const base = `/api/runs/${encodeURIComponent(runId)}/changes?patch=1&path=${encodeURIComponent(path)}`;
   const narrow = round ? await readChanges(`${base}&round=${round}`) : null;
   const j = narrow && (narrow.rounds || []).some((/** @type {any} */ x) => x.round === round) ? narrow : await readChanges(base);
-  if (!j) return { counts: null, el: null, kept: false };
+  if (!j) return { counts: null, draw: null, kept: false };
   const all = j.rounds || [];
   // The card names the file as its call did — relative to the folder, or absolute, Windows' way too; the answer as git
   // does in its place.
@@ -236,27 +252,27 @@ async function snapshotChange(runId, path, round) {
   const kept = own.length > 0;
   const files = (own.length ? own : all).flatMap((/** @type {any} */ x) => x.files || []);
   const file = files.find(same);
-  if (!file) return { counts: null, el: null, kept };
+  if (!file) return { counts: null, draw: null, kept };
   // The chip's +N −M are this call's own change: its round's entry — or, the call's round unknown, the one round that
   // touched the file. Never another round's numbers under the chip's "this round" (the UI/UX review, 2026-09-30);
   // the diff below may still fall back to the file's nearest patch.
   const mine = own.length > 0 || (!round && all.filter((/** @type {any} */ x) => (x.files || []).some(same)).length === 1);
   /** @type {[number, number] | null} */
   const counts = !file.binary && mine ? [Number(file.added) || 0, Number(file.removed) || 0] : null;
-  try {
-    if (file.binary) return { counts, el: h("p", { class: "pane-note" }, "Binary file — no inline preview."), kept };
-    if (!file.patch) return { counts, el: h("p", { class: "pane-note" }, j.rounds?.length ? "No patch recorded for this file." : "The run's changes are not on record."), kept };
-    const lang = langOf(String(path).split(".").pop() || "");
-    const rich = await richDiff(file.patch, { lang });
-    const box = h("div", { class: "inline-diff" }, rich);
-    if (file.truncated) box.append(h("p", { class: "pane-note" }, "Patch clipped by the backend."));
-    return { counts, el: box, kept };
-  } catch {
-    return { counts, el: null, kept: false };
-  }
+  if (file.binary) return { counts, draw: noted("Binary file — no inline preview."), kept };
+  if (!file.patch) return { counts, draw: noted(j.rounds?.length ? "No patch recorded for this file." : "The run's changes are not on record."), kept };
+  const patch = String(file.patch);
+  const lang = langOf(String(path).split(".").pop() || "");
+  const clipped = !!file.truncated;
+  // A diff the rich renderer could not draw is none: the card's next opening draws it again.
+  const draw = () => richDiff(patch, { lang }).then((rich) => h("div", { class: "inline-diff" }, rich, clipped ? note("Patch clipped by the backend.") : null), () => null);
+  return { counts, draw, kept };
 }
 
-/** The changes kept for drawing again (V4-D219): about a long page's edit cards; the one drawn longest ago goes first. */
+/**
+ * The changes kept for drawing again (V4-D219): about a long page's edit cards; the one read longest ago goes first.
+ * What each holds is its counts and its patch's words, never a drawing: each card draws its own as it opens.
+ */
 export const DIFFS_KEPT = 100;
 /** By run, file, round and call: a read still out, or a change kept. @type {Map<string, Promise<Change>>} */
 const changes = new Map();
@@ -319,23 +335,25 @@ function waitToRead(row, start) {
 }
 
 /**
- * The inline diff for an edit/write tool stub (§5.4): the file's patch from the run's changes, clipped by the
- * backend, rendered with the same pierre machinery at a fixed max height. A binary or missing patch says so.
+ * An edit/write tool stub's change (§5.4), read: the file's patch from the run's changes, clipped by the backend, and
+ * its counts; its diff drawn by `draw` with the same pierre machinery at a fixed max height. A binary or missing patch
+ * says so.
  * `round`: the call's round — a file edited in several rounds shows this round's change, not the first one's. It asks
  * for that round alone (`&round=`, one snapshot's diff, not every round's: V4-D215); a round that took no snapshot
  * asks for the whole run, as every card did before.
  * A card drawn again takes the read made for it (V4-D219): a live run draws its turn's cards again on every run event
  * (timeline.js placeCards), and each drawing asked again — the same read queued once per drawing, the pictures and the
  * compose preview behind them; past ~1,350 pending requests Chrome refuses every new one, so the widgets said "Failed
- * to fetch" while a tool ran. A read still out is shared; each drawing has its own copy of the change.
+ * to fetch" while a tool ran. A read still out is shared.
  * `onCounts`: hears the change's line counts, for the edit chip's +N −M (the chip counted nothing before: no one
  * wrote the stub's counts — the UI/UX review, 2026-09-30).
  * `call`: the call itself, whose own change is drawn where the card has no run, or its run's snapshots hold nothing
  * of the file — a file outside every git place (HarnessV4_Four_Plan E22).
  * @param {string | null} runId @param {string} path
  * @param {{ round?: number | null, onCounts?: ((added: number, removed: number) => void) | null, call?: CallAt | null }} [o]
+ * @returns {Promise<Change>}
  */
-export async function inlineEditDiff(runId, path, { round = null, onCounts = null, call = null } = {}) {
+export async function readChange(runId, path, { round = null, onCounts = null, call = null } = {}) {
   const key = changeKey(runId, path, round, call);
   let job = changes.get(key);
   if (job) changes.delete(key);
@@ -355,5 +373,14 @@ export async function inlineEditDiff(runId, path, { round = null, onCounts = nul
   changes.set(key, job);
   const c = await job;
   if (c.counts) onCounts?.(c.counts[0], c.counts[1]);
-  return c.el ? /** @type {HTMLElement} */ (c.el.cloneNode(true)) : null;
+  return c;
+}
+
+/**
+ * The inline diff for an edit/write tool stub, read (`readChange`) and drawn: a drawing of its own, or null where there
+ * is nothing to draw. @param {string | null} runId @param {string} path @param {Parameters<typeof readChange>[2]} [o]
+ */
+export async function inlineEditDiff(runId, path, o = {}) {
+  const c = await readChange(runId, path, o);
+  return c.draw ? c.draw() : null;
 }

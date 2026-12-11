@@ -57,15 +57,16 @@ test("the live context figure is hedged on every surface: the ring's face, its h
 });
 
 test("an edit chip counts its own round's change only — no numbers borrowed from another round", async () => {
-  const { inlineEditDiff } = await import("../src/ui/harness/lib/diff-render.js");
+  // The change read, not drawn: a card draws its diff only while it stands open (render.js `readsChange`).
+  const { readChange } = await import("../src/ui/harness/lib/diff-render.js");
   const real = globalThis.fetch;
   globalThis.fetch = /** @type {any} */ (async () => ({ ok: true, json: async () => ({ rounds: [{ round: 1, files: [{ path: "a.js", added: 3, removed: 1, patch: "" }] }] }) }));
   try {
     /** @type {number[][]} */
     const seen = [];
-    await inlineEditDiff("run-1", "a.js", { round: 2, onCounts: (p, m) => seen.push([2, p, m]) });
-    await inlineEditDiff("run-1", "a.js", { round: 1, onCounts: (p, m) => seen.push([1, p, m]) });
-    await inlineEditDiff("run-1", "a.js", { round: null, onCounts: (p, m) => seen.push([0, p, m]) });
+    await readChange("run-1", "a.js", { round: 2, onCounts: (p, m) => seen.push([2, p, m]) });
+    await readChange("run-1", "a.js", { round: 1, onCounts: (p, m) => seen.push([1, p, m]) });
+    await readChange("run-1", "a.js", { round: null, onCounts: (p, m) => seen.push([0, p, m]) });
     assert.deepEqual(seen, [[1, 3, 1], [0, 3, 1]], "round 2 has no entry of its own: no counts; with the call's round unknown, the one round that touched the file counts");
   } finally {
     globalThis.fetch = real;
@@ -76,7 +77,7 @@ test("an edit chip counts its own round's change only — no numbers borrowed fr
 // run each read took 5–6 s, and the compose preview the Context popover and pane wait for queued behind them, so they
 // said "Suggested" and drew empty rows)
 test("an edit card reads its own round's change, the whole run only where that round took no snapshot; two reads at a time", async () => {
-  const { inlineEditDiff } = await import("../src/ui/harness/lib/diff-render.js");
+  const { readChange } = await import("../src/ui/harness/lib/diff-render.js");
   const real = globalThis.fetch;
   /** @type {string[]} */
   const asked = [];
@@ -92,9 +93,9 @@ test("an edit card reads its own round's change, the whole run only where that r
   try {
     /** @type {number[][]} */
     const seen = [];
-    const a = inlineEditDiff("run-1", "a.js", { round: 2, onCounts: (p, m) => seen.push([2, p, m]) });
-    const b = inlineEditDiff("run-1", "b.js", { round: 2 });
-    const c = inlineEditDiff("run-1", "a.js", { round: 3, onCounts: (p, m) => seen.push([3, p, m]) });
+    const a = readChange("run-1", "a.js", { round: 2, onCounts: (p, m) => seen.push([2, p, m]) });
+    const b = readChange("run-1", "b.js", { round: 2 });
+    const c = readChange("run-1", "a.js", { round: 3, onCounts: (p, m) => seen.push([3, p, m]) });
     await tick();
     assert.deepEqual(asked, ["/api/runs/run-1/changes?patch=1&path=a.js&round=2", "/api/runs/run-1/changes?patch=1&path=b.js&round=2"], "two at a time: the third waits");
     held.shift()?.();

@@ -84,7 +84,7 @@ test("an edit's chip counts lines from its own round's snapshot; one files card 
   assert.doesNotMatch(render, /const plus = Number\(t\.added\)/, "the dead token count is gone");
   // A box's calls keep their own rounds (HarnessV3-ACP AC1-6): the stub's round, else the box's.
   assert.match(render, /const round = Number\.isInteger\(t\.round\) \? t\.round : o\.round \?\? null;/);
-  assert.match(render, /inlineEditDiff\(runId, target, \{\s*\n\s*round,\s*\n\s*call,\s*\n\s*onCounts:/);
+  assert.match(render, /readChange\(runId, target, \{\s*\n\s*round,\s*\n\s*call,\s*\n\s*onCounts:/);
   assert.match(render, /o = \{ \.\.\.o, round: Number\.isInteger\(cell\.round\) \? cell\.round : null \};/);
   const diff = read("src/ui/harness/lib/diff-render.js");
   assert.match(diff, /const counts = !file\.binary && mine \? \[Number\(file\.added\) \|\| 0, Number\(file\.removed\) \|\| 0\] : null;/, "counts only for the call's own change");

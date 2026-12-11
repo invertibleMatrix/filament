@@ -10,7 +10,7 @@ import { toolRow, rowWords, fileChip, factsOf, statusOf, refusedWhy, chipActions
 import { endFromList } from "../../lib/subagents.js";
 import { guestId } from "../../lib/guest-thread.js";
 import { failureCard, failureWords } from "../../lib/failure.js";
-import { inlineEditDiff, changeKnown, readWhenShown } from "../../lib/diff-render.js";
+import { readChange, changeKnown, readWhenShown } from "../../lib/diff-render.js";
 import { fmt } from "../../../lib/format.js";
 import { mdChat } from "../../lib/md-stream.js";
 import { paintFences } from "../../lib/highlighter.js";
@@ -1066,12 +1066,17 @@ function openedToEnd(e) {
 
 /** The change each edit card's diff shows, by the part that holds it (`stubOf`'s edit rows). @type {WeakMap<Element, string>} */
 const diffShown = new WeakMap();
+/** What each edit card's diff draws as its card opens, by the part that holds it: its change, read. @type {WeakMap<Element, { change: string, draw: () => Promise<HTMLElement | null> }>} */
+const diffOf = new WeakMap();
 
 /**
  * An edit card's read of its change and its counts, made apart from the drawing: the closures one call makes share its
  * scope, and this one waits — its fold closed, its card far below the screen — so made in `stubOf` it held that
  * drawing, and the card it built to draw into the one that stands (Fable 5.2's review of 11-17). It finds its parts in
- * the row it is given; the parts a read lands in are the ones that stand for them (`standing`).
+ * the row it is given; the parts a read lands in are the ones that stand for them (`standing`). The counts are the
+ * row's own, said as the card is shown; the diff is drawn only while the card stands open, and let go as it closes
+ * (`diffToggled`): a diff is an element a line and a span a token, and every closed card of a long turn drawing its own
+ * held the owner's window at 300,000 elements (12-11).
  * @param {string | null} runId @param {string} target @param {number | null} round @param {any} call
  */
 const readsChange = (runId, target, round, call) => (/** @type {Element} */ row) => {
@@ -1079,17 +1084,45 @@ const readsChange = (runId, target, round, call) => (/** @type {Element} */ row)
   const slot = row.querySelector(".inline-diff-slot");
   if (!counts || !slot) return;
   const change = JSON.stringify([runId, target, round, call]);
-  inlineEditDiff(runId, target, {
+  readChange(runId, target, {
     round,
     call,
     onCounts: (plus, minus) => morphChildren(standing(counts), [" ", plus ? h("span", { class: "diff-add" }, `+${fmt.n(plus)}`) : null, minus ? h("span", { class: "diff-del" }, `−${fmt.n(minus)}`) : null]),
-  }).then((el) => {
+  }).then((c) => {
     const at = standing(slot);
-    if (!el || !at.isConnected || diffShown.get(at) === change) return;
-    at.replaceChildren(el);
-    diffShown.set(at, change);
+    if (!c.draw || !at.isConnected) return;
+    diffOf.set(at, { change, draw: c.draw });
+    if (cardOf(at)?.open) drawDiff(at);
   });
 };
+
+/** The card a diff's part stands in. @param {Element} slot */
+const cardOf = (slot) => /** @type {HTMLDetailsElement | null} */ (slot.closest("details.tool-row"));
+
+/**
+ * A diff drawn into its part, where its change is read and the part shows another or none: what stands is left as it
+ * is — where the reader scrolled it, what they selected in it. A drawing let go of before it landed is not placed.
+ * @param {Element} slot
+ */
+function drawDiff(slot) {
+  const d = diffOf.get(slot);
+  if (!d || diffShown.get(slot) === d.change) return;
+  diffShown.set(slot, d.change);
+  d.draw().then((el) => {
+    if (diffShown.get(slot) !== d.change) return;
+    if (!el || !slot.isConnected) return void diffShown.delete(slot);
+    slot.replaceChildren(el);
+  });
+}
+
+/** An edit card opened or closed: its diff drawn, or let go — its next opening draws it anew. @param {HTMLDetailsElement} fold */
+function diffToggled(fold) {
+  const slot = fold.querySelector(".inline-diff-slot");
+  if (!slot || cardOf(slot) !== fold) return;
+  if (fold.open) return drawDiff(slot);
+  diffShown.delete(slot);
+  slot.replaceChildren();
+}
 
 /**
  * The Background button on a running command's card (HarnessV4_Four_Plan E21): pressed, the command goes on as a
@@ -1699,6 +1732,7 @@ function openStub(t, o) {
       pressed = false;
       if (cut) wholeResult(opened, t, o, cut);
       bodyToggled(opened);
+      diffToggled(opened);
     });
   }
   return row;
