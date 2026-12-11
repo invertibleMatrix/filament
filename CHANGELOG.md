@@ -3,6 +3,48 @@
 Each release, in plain words: what you can do now, what works better, and what was fixed. The newest comes first.
 Every release's notes on GitHub start with its part of this page.
 
+## 0.9.93
+
+### New
+
+- **Filament is on JetBrains Marketplace.** The Filament plugin for IntelliJ IDEA, Rider, PyCharm, WebStorm and the
+  other JetBrains IDEs (2026.3 or newer) is live: search for Filament in the IDE's **Settings › Plugins ›
+  Marketplace**.
+- **Run a chat as one of your agents.** The model picker has a new **Custom** tab with your agent cards. Pick one, at
+  the start of a chat or in the middle of it, and the chat's agent works as that card, with its instructions, skills
+  and models. What it may change still follows the chat's own permission mode.
+- **Skills on agent cards.** Any card in **Library › Agents** can carry skills from your Library, as many as you like,
+  each **In full** (read from the start) or **On demand** (loaded when it's needed). They go wherever the agent runs:
+  as a sub-agent, a coding agent or an orchestrator.
+- **Threads can run as your agents.** An orchestrator can start a thread that runs as one of your agent cards, on a
+  branch of its own.
+
+### Better
+
+- **Long chats stay quick.** Opening and going on with a long chat is several times faster. Searching a long chat, or
+  a coding agent's very long turn ending, no longer freezes Filament for seconds. Folded steps and edit cards hold
+  nothing on the page until you open them.
+- **Filament starts faster,** most of all the first start after Windows updates its virus definitions, which could
+  take several seconds.
+- **Memory is ready sooner for your first message.** It searches once for both the briefing and the related memories.
+- **Your agent's role survives a compaction.** When an agent's conversation is compacted, an orchestrator's or a
+  Custom agent's instructions, and the chat's **Read-only** mode, are given to it again straight away, not only with
+  your next message.
+- **Find starts at the newest match.** **Ctrl+F** in a chat starts at the bottom, and **Enter** steps up to older
+  matches.
+- **A chat that only reads stays that way until you say.** Letting a read-only orchestrator's card change things no
+  longer frees its running chats by itself: you press to allow it.
+- **Cursor is Grok Build / Cursor for good.** The old Cursor connection that 0.9.91 and 0.9.92 still kept is retired.
+  Cursor runs on the **Grok Build / Cursor** card, and an old Cursor connection still in **Settings › Coding agents**
+  says so on its card.
+
+### Fixed
+
+- **Done notes for your other chats.** While Filament's window is in front, a turn that ends in a chat you aren't
+  looking at tells you again.
+- **Sub-agents show their own effort.** A sub-agent's model no longer carries the main agent's effort in its name, as
+  in "opus-xhigh at high".
+
 ## 0.9.92
 
 ### New
