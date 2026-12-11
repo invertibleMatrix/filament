@@ -51,7 +51,7 @@ import { wireFormatOf } from "../../core/turn-adapter.js";
 import { cutReportOfRun } from "../../core/run-work.js";
 import { isArtifactName } from "../../core/artifacts.js";
 import { parseModelSuffix } from "../../core/shaping.js";
-import { callRoom, findUpstream, outputCeiling } from "../../core/routing.js";
+import { callRoom, findUpstream, outputCeiling, withoutEffort } from "../../core/routing.js";
 import { imageBlock } from "../../core/media.js";
 import { attachments, fileBlocks } from "./attach.js";
 import { estimateBodyTokens, estimateTokens, fittedMaxTokens } from "../../core/tokens.js";
@@ -5557,6 +5557,17 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   /** What two names of one model share: the name less Filament's `agent/` and its effort suffix. @param {string} m */
   const seatKey = (m) => parseModelSuffix(poolName(m), config()?.rules).base.toLowerCase();
   /**
+   * The name a sub-agent keeps and the one its requests carry, where it runs at `ran` (`effortOf`'s answer): a level
+   * chosen for it, not its name's, leaves its name saying no other — a launch that named "opus-xhigh" where its row says
+   * high runs on opus-high and says so (the owner's "claude-code/opus-xhigh at high" of 12-11). `wire`: null where its
+   * requests carry its name.
+   * @param {string} model @param {{ level: string | null, wire: string, spelled: boolean } | null} ran
+   */
+  const runName = (model, ran) => {
+    const name = ran?.level && !ran.spelled ? withoutEffort(model, config()) : model;
+    return { model: name, wire: ran && ran.wire !== name ? ran.wire : null };
+  };
+  /**
    * The main agent's effort, which an agent that names none inherits (the owner's word of 11-05): its chat's setting,
    * else the level its model's name spells — a family whose ids spell their levels, or Filament's suffix — else none
    * ("model"). The review of 11-05: the setting alone missed the name's. Inherited, it keeps a level another model's
@@ -5843,9 +5854,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const ran = ctx?.effortOf ? ctx.effortOf(next, wanted === "model" ? null : wanted, asked) : null;
     log("info", `sub-agent ${sa.id}: ${sa.model} failed (${why}); it goes on to its list's next model, ${next}`);
     m.effort = wanted;
-    sa.model = next;
+    Object.assign(sa, runName(next, ran));
     sa.effort = ran ? { level: ran.level, wanted, levels: ran.levels, spelled: ran.spelled } : null;
-    sa.wire = ran && ran.wire !== next ? ran.wire : null;
     sa.slot = slotNow(next)?.key ?? null;
     sa.engine = ctx?.agentOf?.(next) ? "acp" : "loop";
     // Where its calls go is the next model's, heard as its first is sent (`callsGo`).
@@ -6364,13 +6374,17 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       if (base.tokens > forkLine / 2)
         return { ok: false, error: `the main agent's conversation is ${base.tokens.toLocaleString()} tokens, past half a fork's ${forkLine.toLocaleString()}-token compaction line: a fork would carry all of it into every round and compact almost at once — choose folded or none, and put what it needs in the task` };
     }
-    const main = forkModel || spec.parentModel || null;
+    // The launching turn's model as the model its list's nameless row stands for, without the effort its own request
+    // went at (Filament's suffix on a coding agent's name: the owner's "claude-code/opus-xhigh at high" of 12-11): a
+    // sub-agent's effort is its own — its launch's, its row's, else the main agent's setting (`mainEffortIn`).
+    const parentName = spec.parentModel ? withoutEffort(spec.parentModel, config()) : null;
+    const main = forkModel || parentName || null;
     const unseated = spec.origin === "self";
     // A second look (S3b) is Filament's start too: on a move that asks, for the person who answers it. So is a fork
     // that weighs the person's message aside (the owner's forked steer of 11-04).
     const second = unseated && spec.second === true;
     const weighs = unseated && forkBody && typeof spec.weighs === "string" && spec.weighs ? spec.weighs : null;
-    const liveMain = spec.parentModel || doc?.model?.name || session?.model;
+    const liveMain = parentName || doc?.model?.name || session?.model;
     const resolvedWorker = forkModel || among.length ? null : workerListFor(chainId, card, liveMain);
     // A graph task under a plain chat's agent runs on the planner's own model (the owner's word of 10-26). Under an
     // active orchestrator, graph tasks follow the full 7-step worker precedence (falling back to the live backing model).
@@ -6551,11 +6565,10 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       ...(looks ? { looks } : {}),
       // A graph task's worker is launched with its task's check granted (V2-1), or none (TG2-D63).
       ...(task ? { taskCheck: [...(spec.grants?.check || [])], taken: null } : {}),
-      model,
+      ...runName(model, ran),
       seat: !own && taken.pooled ? { pooled: true, named: seats.some((s) => s.named && s.key === seatKey(model)), skipped: taken.skipped } : null,
       models: moveList.length > 1 ? { list: moveList, passed: picked?.ok ? picked.passed : cardModels.length ? [] : taken.skipped || [], failed: [], effort: effortWanted, asked: !!effortAsked, named: effortAsked, efforts: moveEfforts, ...(nameless ? { main: nameless } : {}) } : null,
       effort: ran ? { level: ran.level, wanted: effortWanted, levels: ran.levels, spelled: ran.spelled } : null,
-      wire: ran && ran.wire !== model ? ran.wire : null,
       list,
       slot: slot?.key ?? null,
       waiting: busy ? { since: now(), why: busy } : null,

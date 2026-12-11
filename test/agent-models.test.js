@@ -8,6 +8,8 @@ import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
 import { createSubagentRegistry } from "../src/app/agent/subagents.js";
 import { createAgentCardStore } from "../src/services/agent-cards.js";
+import { withEffort } from "../src/core/routing.js";
+import { parseModelSuffix } from "../src/core/shaping.js";
 
 const root = tmpdir();
 const SECURITY = { tag: "security", name: "Security", goodFor: "What an attacker would try first", thinks: "You think as an attacker." };
@@ -25,10 +27,12 @@ const ASK = { origin: /** @type {const} */ ("owner"), chainId: "c1", prompt: "wh
  * `main`: the main agent's own `model` settings (its effort); `efforts`: each model's levels read as asked — the level
  *   wanted, as a model that takes every one would think at it; `hosts`: each run's host read as turn.js reads it, for
  *   whether a 429 on its first call is its answer (`quick`). `asked`: where a model's call is sent, as the front door
- *   tells its caller (internal-call.js `onAsked`) — none told for a model it does not name.
- * @param {{ models: (string | { model: string, effort?: string })[], pool?: any[], slots?: any[], script?: Record<string, "out" | "busy" | "hold" | "stop" | "gave">, calls?: Record<string, Record<string, any>[]>, byCard?: Record<string, any[]>, may?: string, coders?: boolean, chat?: { model: string }, brief?: string | ((task: string) => string) | null, leftOut?: (chainId: string, model: string) => string | null, store?: ReturnType<typeof threadStore>, main?: Record<string, unknown> | null, efforts?: boolean, hosts?: boolean, asked?: Record<string, { provider: string, model: string }> }} o
+ *   tells its caller (internal-call.js `onAsked`) — none told for a model it does not name. `rules`: Filament's
+ *   effort suffixes, each model taking its level as a setting on its name, as model-choice.js `effortOf` reads one: a
+ *   name that spells a level keeps it where none is asked, and the level asked rides on its name.
+ * @param {{ rules?: any, models: (string | { model: string, effort?: string })[], pool?: any[], slots?: any[], script?: Record<string, "out" | "busy" | "hold" | "stop" | "gave">, calls?: Record<string, Record<string, any>[]>, byCard?: Record<string, any[]>, may?: string, coders?: boolean, chat?: { model: string }, brief?: string | ((task: string) => string) | null, leftOut?: (chainId: string, model: string) => string | null, store?: ReturnType<typeof threadStore>, main?: Record<string, unknown> | null, efforts?: boolean, hosts?: boolean, asked?: Record<string, { provider: string, model: string }> }} o
  */
-function scripted({ models, pool = [{ model: "m-sub", seats: 4 }], slots = [], script = {}, calls = {}, byCard = undefined, may = undefined, coders = false, chat = { model: "m" }, brief = null, leftOut = undefined, store = undefined, main = null, efforts = false, hosts = false, asked = {} }) {
+function scripted({ rules = null, models, pool = [{ model: "m-sub", seats: 4 }], slots = [], script = {}, calls = {}, byCard = undefined, may = undefined, coders = false, chat = { model: "m" }, brief = null, leftOut = undefined, store = undefined, main = null, efforts = false, hosts = false, asked = {} }) {
   const cards = createAgentCardStore({ dataDir: null });
   cards.create({ ...SECURITY, models, ...(may ? { may } : {}) });
   /** @type {any[]} */
@@ -44,13 +48,19 @@ function scripted({ models, pool = [{ model: "m-sub", seats: 4 }], slots = [], s
   let n = 0;
   /** @type {ReturnType<typeof createSubagentRegistry>} */
   const registry = createSubagentRegistry({
-    config: () => ({ agentLoop: { subagents: { slots } } }),
+    config: () => ({ agentLoop: { subagents: { slots } }, ...(rules ? { rules } : {}) }),
     log: () => {},
     events: { publish: () => {} },
     runs: null,
     context: {
       card: (tag) => cards.find(tag),
       settings: () => ({ subagents: { pool, ...(byCard ? { byCard } : {}) }, loop: { permissions: "edit" }, ...(main ? { model: main } : {}) }),
+      ...(rules ? { effortOf: (/** @type {string} */ model, /** @type {string | null} */ wanted, /** @type {boolean} */ asked) => {
+        const levels = ["low", "medium", "high", "xhigh", "max"];
+        const spelled = parseModelSuffix(model, rules).suffixEffort;
+        if (!asked && spelled) return { level: spelled, wire: model, levels, spelled: true };
+        return wanted ? { level: wanted, wire: withEffort(model, wanted, { rules }), levels, spelled: false } : { level: null, wire: model, levels, spelled: false };
+      } } : {}),
       ...(efforts ? { effortOf: (/** @type {string} */ model, /** @type {string | null} */ wanted) => ({ level: wanted, wire: model, levels: ["low", "medium", "high", "xhigh", "max"], spelled: false }) } : {}),
       session: () => ({ cwd: root, model: chat.model, projectId: "p1" }),
       view: async () => ({ text: "", turns: 0 }),
@@ -330,6 +340,32 @@ describe("a run its provider failed goes on down its list's rows, each at its ow
     const coder = scripted({ models: ["m-out", "m-3"], script: { "m-out": "out" }, calls: { "m-out": [{ name: "Bash", args: "git push", exitCode: 0 }] }, coders: true });
     const pushed = await /** @type {any} */ (coder.registry.launch(ASK)).done;
     assert.deepEqual([pushed.ok, coder.posts], [false, ["m-out"]]);
+  });
+
+  // The owner's of 12-11: a Claude Code chat at xhigh, its list for agents "Your chat's model · high": each sub-agent's
+  // card said "claude-code/opus-xhigh at high" — the main agent's request's name, its own effort on it, beside the level
+  // the sub-agent ran at (opus-high).
+  // (fails before: yes — the nameless row stood for the main agent's name as its request went, effort and all)
+  test("the nameless row is the main agent's model without its effort: a sub-agent's name never says another level than it runs at", async () => {
+    const rules = { effort: { suffixes: ["low", "medium", "high", "xhigh", "max"] } };
+    const main = { name: "claude-code/opus", effort: "xhigh" };
+    const chat = { model: "claude-code/opus" };
+    const high = scripted({ rules, models: [], pool: [{ model: "", effort: "high" }], main, chat });
+    const r = /** @type {any} */ (high.registry.launch({ ...ASK, parentModel: "claude-code/opus-xhigh" }));
+    assert.equal(r.ok, true, r.error);
+    await r.done;
+    const sa = high.registry.get(r.id);
+    assert.deepEqual([high.posts, sa?.model, sa?.effort], [["agent/claude-code/opus-high"], "claude-code/opus", "high"], "its row's level, on the chat's model");
+    // A row that says none: the main agent's level, said on the same name.
+    const same = scripted({ rules, models: [], pool: [{ model: "" }], main, chat });
+    const s = /** @type {any} */ (same.registry.launch({ ...ASK, parentModel: "claude-code/opus-xhigh" }));
+    await s.done;
+    assert.deepEqual([same.posts, same.registry.get(s.id)?.model, same.registry.get(s.id)?.effort], [["agent/claude-code/opus-xhigh"], "claude-code/opus", "xhigh"]);
+    // A launch that names the model at another level where its row says one runs at the row's, and its name says so.
+    const named = scripted({ rules, models: [], pool: [{ model: "", effort: "high" }], main, chat });
+    const n = /** @type {any} */ (named.registry.launch({ ...ASK, model: "claude-code/opus-xhigh", parentModel: "claude-code/opus-xhigh" }));
+    await n.done;
+    assert.deepEqual([named.posts, named.registry.get(n.id)?.model, named.registry.get(n.id)?.effort], [["agent/claude-code/opus-high"], "claude-code/opus", "high"]);
   });
 
   // (fails before: yes — the review of 3664a7358: a worker's next row was read with the chat's model for the nameless

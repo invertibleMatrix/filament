@@ -410,6 +410,21 @@ export function withEffort(name, effort, cfg, fast = false) {
   return fastOk && !(listedParse(cfg, out) || parseModelSuffix(out, cfg?.rules)).suffixFast ? `${out}-fast` : out;
 }
 
+/**
+ * A name without the effort Filament's suffix puts on it, `withEffort`'s inverse: "claude-code/opus-xhigh" is
+ * "claude-code/opus", its -fast kept; a provider's own id (kimi-k3-fast, qwen3-max) stays whole, as the parse stage
+ * reads it (`listedParse`). The model a name stands for, whatever level its requests go at.
+ * @param {string} name @param {any} cfg
+ */
+export function withoutEffort(name, cfg) {
+  const n = String(name || "");
+  const parsed = listedParse(cfg, n) || parseModelSuffix(n, cfg?.rules);
+  const e = parsed.suffixEffort;
+  if (!e) return n;
+  if (cfg?.rules?.effort?.stripSuffix === false) return n.toLowerCase().endsWith(`-${e}`) ? n.slice(0, -(e.length + 1)) : n;
+  return `${parsed.base}${parsed.suffixFast ? "-fast" : ""}`;
+}
+
 /** The window AND its source for the model a request is addressed to — the resolution every lane shares. */
 export function contextWindowWithSourceFor(cfg, model) {
   if (!model || !cfg) return { tokens: null, source: null };
