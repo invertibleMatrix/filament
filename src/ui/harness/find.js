@@ -1,13 +1,39 @@
 // @ts-check
 // Find in task (AgentPlanUX §5.11; Ctrl+F). A small bar under the header's right end — never over the header's own
-// buttons, and the status capsule steps down while it is open; matches are marked, Previous and Next move between
-// them, Esc closes and clears. The scope toggle searches the messages or the file changes (the Edit/Write cards and
-// the Changes group) — the same DOM, a narrower root.
+// buttons, and the status capsule steps down while it is open; matches are marked from the bottom up, as a chat is
+// read (the owner's of 12-11): the newest is the first, Enter and the up chevron step to the older one, Shift+Enter
+// and the down chevron back down; Esc closes and clears. The scope toggle searches the messages or the file changes (the
+// Edit/Write cards and the Changes group) — the same DOM, a narrower root.
 import { h } from "../lib/dom.js";
 import { ICONS } from "./lib/icons.js";
 import { pills } from "./lib/ui.js";
 
 const MAX_MARKS = 200;
+
+/**
+ * Where `needle` stands in the text, newest first: the last node's last match first, up to the first node's first —
+ * as many as `max` keeps, the newest where it cuts, and `capped` where more stood above them. Within a node the
+ * offsets come back to front, the order its marks are made in (a mark splits its node; the offsets before it hold).
+ * @param {readonly string[]} texts  the text nodes' words, in document order
+ * @param {string} needle  lower case
+ * @param {number} [max]
+ * @returns {{ hits: { node: number, at: number }[], capped: boolean }}
+ */
+export function hitsNewestFirst(texts, needle, max = MAX_MARKS) {
+  /** @type {{ node: number, at: number }[]} */
+  const hits = [];
+  if (!needle) return { hits, capped: false };
+  for (let node = texts.length - 1; node >= 0; node--) {
+    const hay = texts[node].toLowerCase();
+    const positions = [];
+    for (let i = hay.indexOf(needle); i >= 0; i = hay.indexOf(needle, i + needle.length)) positions.push(i);
+    for (let k = positions.length - 1; k >= 0; k--) {
+      if (hits.length === max) return { hits, capped: true };
+      hits.push({ node, at: positions[k] });
+    }
+  }
+  return { hits, capped: false };
+}
 
 /**
  * @param {HTMLElement} frame
@@ -37,8 +63,8 @@ export function createFind(frame, cb) {
         input,
         count),
       h("span", { class: "find-steps" },
-        h("button", { class: "ghost icon", type: "button", title: "Previous (Shift+Enter)", "aria-label": "Previous match", html: ICONS.chevronUp, onclick: () => step(-1) }),
-        h("button", { class: "ghost icon", type: "button", title: "Next (Enter)", "aria-label": "Next match", html: ICONS.chevronDown, onclick: () => step(1) })),
+        h("button", { class: "ghost icon", type: "button", title: "Older (Enter)", "aria-label": "Older match", html: ICONS.chevronUp, onclick: () => step(1) }),
+        h("button", { class: "ghost icon", type: "button", title: "Newer (Shift+Enter)", "aria-label": "Newer match", html: ICONS.chevronDown, onclick: () => step(-1) })),
       h("button", { class: "ghost icon find-x", type: "button", title: "Close (Esc)", "aria-label": "Close", html: ICONS.x, onclick: () => close() })),
     scopePills.el);
   frame.append(bar);
@@ -61,7 +87,9 @@ export function createFind(frame, cb) {
     // Edit/Write stubs and the Changes group (their kind word), plus the round's file-change card — the card the
     // timeline renders is `.file-card` (its rows `.file-row`), not the older names this once matched.
     const rows = Array.from(root.querySelectorAll(".tool-row")).filter((r) => /^(Edited|Wrote|Editing|Writing|Changes|Vetoed|Declined)$/.test(r.querySelector(":scope > summary .tool-kind")?.textContent?.trim() || ""));
-    return [...rows, ...Array.from(root.querySelectorAll(".file-card"))];
+    // In the page's order, as the matches are counted from its end (`hitsNewestFirst`): the rows and the cards come
+    // listed kind by kind.
+    return [...rows, ...Array.from(root.querySelectorAll(".file-card"))].sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
   };
 
   const search = () => {
@@ -70,42 +98,30 @@ export function createFind(frame, cb) {
     if (!q || q.length < 2) return;
     const needle = q.toLowerCase();
     cb.reveal?.(needle);
-    const hits = [];
-    capped = false;
     // The text nodes are listed before any is marked: a mark splits its node and puts the match in a node of its own,
     // which a walker still running would reach next and mark again, inside the first — every search stacked 200
     // marks on its first match. A set, because the changes scope's roots can nest.
     /** @type {Set<Text>} */
-    const nodes = new Set();
+    const listed = new Set();
     for (const root of roots()) {
       const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-      for (let n = walker.nextNode(); n; n = walker.nextNode()) nodes.add(/** @type {Text} */ (n));
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) listed.add(/** @type {Text} */ (n));
     }
-    for (const node of nodes) {
-      if (capped) break;
-      const hay = (node.textContent || "").toLowerCase();
-      const positions = [];
-      let i = hay.indexOf(needle);
-      while (i >= 0) { positions.push(i); i = hay.indexOf(needle, i + needle.length); }
-      // Past the cap the count says so ("200+") rather than passing the cap off as the total; the hits kept are the
-      // first ones in document order, so a node cut by the cap keeps its leading hits.
-      const room = MAX_MARKS - hits.length;
-      if (positions.length > room) { capped = true; positions.length = room; }
-      // Marks are made back-to-front (a mark splits the node, so earlier offsets must not move) but collected
-      // separately, so `hits` stays in document order within the node — Next walks forward through a paragraph.
-      const nodeMarks = [];
-      for (let k = positions.length - 1; k >= 0; k--) {
-        if (!node.parentElement) break;
-        const mark = document.createElement("mark");
-        mark.className = "find-hit";
-        const range = document.createRange();
-        range.setStart(node, positions[k]);
-        range.setEnd(node, positions[k] + q.length);
-        try { range.surroundContents(mark); nodeMarks.push(mark); } catch { /* a range the DOM refuses to wrap */ }
-      }
-      hits.push(...nodeMarks.reverse());
+    const nodes = [...listed];
+    // Newest first, and past the cap the count says so ("200+") rather than passing the cap off as the total: the
+    // marks kept are the newest, nearest where the chat is read.
+    const found = hitsNewestFirst(nodes.map((n) => n.textContent || ""), needle);
+    capped = found.capped;
+    for (const { node: i, at: offset } of found.hits) {
+      const node = nodes[i];
+      if (!node.parentElement) continue;
+      const mark = document.createElement("mark");
+      mark.className = "find-hit";
+      const range = document.createRange();
+      range.setStart(node, offset);
+      range.setEnd(node, offset + q.length);
+      try { range.surroundContents(mark); marks.push(mark); } catch { /* a range the DOM refuses to wrap */ }
     }
-    marks = hits;
     at = 0;
     show();
   };
