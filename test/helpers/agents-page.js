@@ -7,7 +7,7 @@ import { renderLibraryAgents } from "../../src/ui/harness/library/agents.js";
 import { schemaAsJson } from "../../src/core/schema.js";
 import { defaultConfig } from "../../src/config.js";
 import { changeFields } from "../../src/app/config-fields.js";
-import { CARD_MAY, CARD_VIEWS, CARD_CHANGES, CARD_LIMITS, CARD_TOOLS, OWN_WORKERS, createAgentCardStore } from "../../src/services/agent-cards.js";
+import { CARD_MAY, CARD_VIEWS, CARD_CHANGES, CARD_LIMITS, CARD_SKILL_LOADS, CARD_TOOLS, OWN_WORKERS, createAgentCardStore } from "../../src/services/agent-cards.js";
 import { SUBAGENT_STARTS } from "../../src/services/subagent-starts.js";
 import { fakeH, textOf, buttonsOf } from "./fake-dom.js";
 import { modelSelects } from "./views-io.js";
@@ -48,15 +48,19 @@ export const settle = async () => {
  * start with; `problems`: why a model cannot run an agent now, by the model's name; `failRead`: the read that fails
  * until `heal`; `hold(method, path)`: a promise a write waits on before it answers; `acts`: the page's head, where its
  * New… buttons go, else a bar in the page; `dataDir`: the folder the store reads its file from — an agents file of the
- * test's own — else none; `config`: Filament's settings changed from its defaults before the page reads them.
+ * test's own — else none; `config`: Filament's settings changed from its defaults before the page reads them;
+ * `library`: the Library's skills a card may carry, by name and what each is for — a save refuses one added that it
+ * does not hold, as the server's store does.
  * @param {{ saved?: any[], refuse?: (method: string, path: string, body: any) => any, confirm?: boolean, start?: string,
  *   failRead?: boolean, ask?: string[], problems?: Record<string, string>,
  *   hold?: (method: string, path: string) => Promise<void> | null,
  *   acts?: any, dataDir?: string, config?: (cfg: any) => void,
- *   catalogue?: any[], families?: any[] }} [o]
+ *   catalogue?: any[], families?: any[], library?: { name: string, description: string }[] }} [o]
  */
 export async function openAgents(o = {}) {
-  const cardStore = createAgentCardStore({ dataDir: o.dataDir ?? null, now: () => 1 });
+  const library = o.library || [];
+  const skillNamed = (/** @type {string} */ name) => library.find((s) => s.name.toLowerCase() === name.toLowerCase())?.name ?? null;
+  const cardStore = createAgentCardStore({ dataDir: o.dataDir ?? null, now: () => 1, skillNamed });
   for (const c of o.saved || []) cardStore.create(c);
   let failRead = !!o.failRead;
   /** @type {[string, string, any][]} */
@@ -137,7 +141,7 @@ export async function openAgents(o = {}) {
     try {
       if (method === "GET" && path === "/agents") {
         if (failRead) throw Object.assign(new Error("Filament is not answering"), { status: 0 });
-        return { shipped: cardStore.list().filter((c) => c.shipped), saved: saved(), held: cardStore.held(), ask: [...ask], always: [...OWN_WORKERS], usedBy: usedBy(), ...modelsNow(), may: [...CARD_MAY], views: [...CARD_VIEWS], changes: [...CARD_CHANGES], tools: [...CARD_TOOLS], limits: CARD_LIMITS };
+        return { shipped: cardStore.list().filter((c) => c.shipped), saved: saved(), held: cardStore.held(), ask: [...ask], always: [...OWN_WORKERS], usedBy: usedBy(), ...modelsNow(), may: [...CARD_MAY], views: [...CARD_VIEWS], changes: [...CARD_CHANGES], tools: [...CARD_TOOLS], skillLoads: [...CARD_SKILL_LOADS], library: library.map((s) => ({ ...s })), limits: CARD_LIMITS };
       }
       const checked = /^\/subagents\/model-problem\?model=(.+)$/.exec(path)?.[1];
       if (method === "GET" && checked) return { model: decodeURIComponent(checked), problem: o.problems?.[decodeURIComponent(checked)] ?? null };

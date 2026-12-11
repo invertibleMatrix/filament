@@ -81,6 +81,7 @@ import { serverFor } from "../../adapters/lsp/servers.js";
 import { fileURLToPath } from "node:url";
 import { LOOP_TOOL_NAMES, mcpServerProblem, requestDocument, resolveChainSettings, resultCapOf, sessionMetaOf } from "../../services/session-settings.js";
 import { metaContextText, parallelWriters } from "../../core/meta-words.js";
+import { cardSkillsText, libraryFinder, readCardSkills } from "./card-skills.js";
 import { createMcpPool, isMcpTool, specKey, spaceNames, McpError, MCP_FAILED_WAIT_MS, MCP_TOOL_PREFIX } from "../../adapters/tools/mcp-client.js";
 import { fitAnswer } from "../../core/result-fit.js";
 import { callServes, tellRoots, turnHandlers } from "./mcp-asks.js";
@@ -2777,7 +2778,10 @@ export function createAgentLoopTurn(deps) {
         weights,
         compact,
         modeNow,
-        metaContext: activeMeta ? metaContextText(activeMeta) : "",
+        // With the skills its card carries, read from the Library at the turn's start (agent/card-skills.js): an On demand
+        // one named to load where the turn offers the skill tool. Another machine's agents' chat is given none of the
+        // person's Library, as it is given no skill.
+        metaContext: activeMeta ? metaContextText(activeMeta, fenced ? "" : cardSkillsText(readCardSkills(activeMeta.skills, libraryFinder(deps.skills)), { name: activeMeta.name, tool: skillOn })) : "",
         // A stretch of the main agent's steps with no words to the person is said to it (core/quiet.js, n2); a sub-agent
         // reports when it ends.
         quietSteps: host ? 0 : Math.floor(Number(al.quietSteps ?? QUIET_STEPS)) || 0,

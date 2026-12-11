@@ -20,6 +20,7 @@ import { createAgentTools } from "../src/app/agent-tools.js";
 import { createAgentTurns } from "../src/app/agent-inbox.js";
 import { workerModel } from "../src/core/worker-model.js";
 import { SHIPPED_CARDS } from "../src/services/agent-cards.js";
+import { cardSkillsText } from "../src/app/agent/card-skills.js";
 import { asksLess, derivedFor, resolveSettings, withMetaBacking } from "../src/services/session-settings.js";
 
 const toolUse = (/** @type {string} */ id, /** @type {string} */ name, /** @type {any} */ input) => ({ type: "tool_use", id, name, input });
@@ -92,6 +93,21 @@ describe("core/meta-words and 6-step worker-model precedence", () => {
     assert.ok(custom.includes("Disabled tool groups for this orchestrator: web, browser."), custom);
     assert.ok(custom.includes("Saved worker agents this orchestrator may ask on its own via saved_agent on the agent tool: auditor."), custom);
     assert.equal(custom.includes("—"), false, "custom orchestrator block contains zero em dashes");
+  });
+
+  // (fails before: yes — the owner's words of 12-11: an orchestrator's attached skills, at the turn's start rather than
+  // the system prompt, whose cache a switch to it would drop)
+  test("an orchestrator's skills ride its block after its own words, said again when one changes; with none, the same bytes", () => {
+    const set = { full: [{ name: "plan-rules", description: "How we plan", folder: "/lib/plan-rules", text: "Say PLUM-OTTER." }], demand: [{ name: "review", description: "Review a diff", folder: "/lib/review", text: "CEDAR-KITE" }], missing: [] };
+    const said = cardSkillsText(set, { name: "Orchestrator", tool: true });
+    const orch = metaContextText(SHIPPED_CARDS.orchestrator, said);
+    assert.ok(orch.endsWith(`${SHIPPED_CARDS.orchestrator.thinks}\n\n${said}\n</filament-context>`), "after its own words, inside its block");
+    assert.ok(orch.includes("Say PLUM-OTTER.") && !orch.includes("CEDAR-KITE"));
+    assert.equal(metaContextText(SHIPPED_CARDS.orchestrator, ""), metaContextText(SHIPPED_CARDS.orchestrator), "none: the same bytes as before");
+    const heard = [{ role: "user", content: [{ type: "text", text: "go" }, { type: "text", text: orch }] }];
+    assert.equal(metaToSay(orch, metaHeardIn(heard)), "", "unchanged: nothing said again");
+    const edited = metaContextText(SHIPPED_CARDS.orchestrator, cardSkillsText({ ...set, full: [{ ...set.full[0], text: "Say PINE-WREN." }] }, { name: "Orchestrator", tool: true }));
+    assert.equal(metaToSay(edited, metaHeardIn(heard)), edited, "a skill edited since: its block said again at the turn's start");
   });
 
   test("withMetaBacking resolves backing model with stickyModel stability, inherits card effort on session-pinned model, and updates sources and hash", () => {

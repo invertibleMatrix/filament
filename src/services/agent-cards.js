@@ -64,8 +64,16 @@ export const CARD_LIMITS = Object.freeze({ tag: 24, name: NAME_MAX, goodFor: GOO
  * gives; these only take away (SA-D4, SA-D5). Writing files is the level's, never a switch.
  */
 export const CARD_TOOLS = Object.freeze(/** @type {const} */ (["shell", "browser", "web", "mcp", "visuals", "space"]));
+/**
+ * How a skill a card carries reaches the agent (the owner's words of 12-11: "a switch in the agents on each skill
+ * asking load on demand vs load full in prompt"): `full`, its whole procedure in the agent's instructions from its
+ * first step; `demand`, named with its description, loaded with Filament's skill tool when the work needs it.
+ */
+export const CARD_SKILL_LOADS = Object.freeze(/** @type {const} */ (["full", "demand"]));
+/** The characters a skill's name has at most, as the Library reads one (app/agent/skills.js `readSkill`). */
+const SKILL_NAME_MAX = 64;
 /** What of a shipped card is set in place (SA-D1): every field but its tag and meta kind, which records name it by. */
-export const SHIPPED_SETS = Object.freeze(/** @type {const} */ (["name", "goodFor", "thinks", "may", "models", "efforts", "sees", "mayRun", "toolsOff", "workers"]));
+export const SHIPPED_SETS = Object.freeze(/** @type {const} */ (["name", "goodFor", "thinks", "may", "models", "efforts", "sees", "mayRun", "toolsOff", "skills", "workers"]));
 /** Exact `@tag` or `meta:tag` reference shape (no `/`, so provider IDs like `@cf/...` or `@preset/...` are never flagged). */
 const META_REF_RE = /^(meta:|@)([a-z][a-z0-9-]{1,23})$/i;
 /**
@@ -84,6 +92,8 @@ function isMetaModelRef(m, lookup) {
 /**
  * @typedef {{ view: typeof CARD_VIEWS[number], running: boolean, changes: typeof CARD_CHANGES[number] | null }} CardSees
  *   what the agent sees when it is asked: the session's finished turns by a view, the turn running now, a change
+ * @typedef {{ name: string, load: typeof CARD_SKILL_LOADS[number] }} CardSkill
+ *   a skill of the Library the agent carries wherever it runs, by its name, and how it reaches the agent
  * @typedef {{ models: string[], efforts: Record<string, string>, byCard: Record<string, { model: string, effort?: string }[]>, ask: string[] | null, parallelize: boolean }} CardWorkers
  *   how an orchestrator (`meta: true`) configures its delegated workers: default worker priority models and efforts,
  *   per-card overrides, which saved worker cards it may ask (null = chat/global default, [] = none), and whether
@@ -106,6 +116,9 @@ function isMetaModelRef(m, lookup) {
  *   words or not (AG-267); none for one that only reads
  * @property {(typeof CARD_TOOLS[number])[]} toolsOff  the tools it goes without, in `CARD_TOOLS`' order; none — every
  *   tool its level and the chat give it (SA2)
+ * @property {CardSkill[]} skills  the Library's skills it carries wherever it runs, whoever launches it, in its order
+ *   (the owner's of 12-11): each whole in its instructions (`full`) or named to load (`demand`); none — the chat's alone.
+ *   A name the Library no longer holds stays, and is said missing where the agent runs
  * @property {boolean} meta  whether this card is an orchestrator (meta model) selectable in the harness model picker,
  *   leading a chat or thread and delegating to worker agents (never itself asked as a worker)
  * @property {CardWorkers | null} workers  worker delegation defaults for an orchestrator (`meta: true`); null for workers
@@ -314,7 +327,7 @@ export function shippedCard(tag) {
   const c = Object.hasOwn(SHIPPED_CARDS, tag) ? /** @type {any} */ (SHIPPED_CARDS)[tag] : null;
   if (!c) return null;
   const meta = c.meta === true;
-  return { tag, name: c.name, goodFor: c.goodFor, thinks: c.thinks, may: c.may ?? "read", models: [], model: null, efforts: {}, sees: { ...(c.sees || APART_SEES) }, mayRun: [], toolsOff: [], meta, workers: meta ? cloneWorkers(c.workers) ?? defaultWorkers() : null, shipped: true, set: [] };
+  return { tag, name: c.name, goodFor: c.goodFor, thinks: c.thinks, may: c.may ?? "read", models: [], model: null, efforts: {}, sees: { ...(c.sees || APART_SEES) }, mayRun: [], toolsOff: [], skills: [], meta, workers: meta ? cloneWorkers(c.workers) ?? defaultWorkers() : null, shipped: true, set: [] };
 }
 
 /**
@@ -520,6 +533,54 @@ function toolsOffOf(v) {
 }
 
 /**
+ * One skill a card names, as a save takes it: `{ name, load }`, or a name alone, loaded whole — or null where it is
+ * neither. @param {unknown} s @returns {CardSkill | null}
+ */
+const skillEntry = (s) => {
+  const row = typeof s === "string" ? { name: s } : s && typeof s === "object" && !Array.isArray(s) && Object.keys(s).every((k) => k === "name" || k === "load") ? /** @type {any} */ (s) : null;
+  const name = typeof row?.name === "string" ? row.name.trim() : "";
+  const load = row?.load ?? "full";
+  return name && name.length <= SKILL_NAME_MAX && !/[\r\n]/.test(name) && CARD_SKILL_LOADS.includes(load) ? { name, load } : null;
+};
+
+/**
+ * A card's skills as its file keeps them: one that is no skill's entry dropped, the rest read as a save reads them — a
+ * save refuses it, but a file a hand or another build wrote keeps its card. @param {unknown} v
+ */
+const storedSkills = (v) => (Array.isArray(v) ? v.filter((s) => skillEntry(s) !== null) : v);
+
+/**
+ * A card's skills, checked: the Library's skills by name, in their order, each once without case — `{ name, load }`, or
+ * a name alone, loaded whole; no limit on how many (the owner's of 12-11). `named`: the Library's own name for a skill,
+ * or null where it holds none (app/skill-store.js `named`). A name the card held already (`held`) stays where the
+ * Library no longer has it — a skill removed never holds the card —, one added anew must be there. Without `named`, as a
+ * read of the file takes them: kept as written.
+ * @param {unknown} v @param {{ named?: ((name: string) => string | null) | null, held?: readonly CardSkill[] }} [o]
+ * @returns {CardSkill[]}
+ */
+function skillsOf(v, { named = null, held = [] } = {}) {
+  if (!Array.isArray(v))
+    throw refused(400, `skills must be a list of the Library's skills, each { name, load } with load ${CARD_SKILL_LOADS.join(" or ")}, or a name alone, loaded whole; [] for none.`);
+  const had = new Set(held.map((s) => s.name.toLowerCase()));
+  /** @type {CardSkill[]} */
+  const out = [];
+  for (const raw of v) {
+    const s = skillEntry(raw);
+    if (!s)
+      throw refused(
+        400,
+        `Each of an agent's skills is { name, load }: a skill's name on one line, up to ${SKILL_NAME_MAX} characters, and load "full" (its whole text in the agent's instructions) or "demand" (named, for the agent to load when it needs it).`,
+      );
+    const own = named ? named(s.name) : null;
+    if (named && !own && !had.has(s.name.toLowerCase())) throw refused(400, `There is no skill named ${s.name} in your Library: add it in Library › Skills first, or leave it out.`);
+    const name = own || s.name;
+    if (out.some((x) => x.name.toLowerCase() === name.toLowerCase())) continue;
+    out.push({ name, load: s.load });
+  }
+  return out;
+}
+
+/**
  * An orchestrator's worker delegation settings, checked: `{ models?, efforts?, byCard?, ask?, parallelize? }`, or null.
  * When `base` is given, omitted sub-fields inherit from `base` so partial edits preserve untouched fields.
  * Rejects self-references, meta-in-meta recursion and orchestrator model references (in `lenient`
@@ -628,19 +689,23 @@ function workersOf(v, { selfTag = "", lookup = null, lenient = false, base = nul
   return { models, efforts, byCard, ask, parallelize };
 }
 
+/** What a card's fields are, as a save that meets one it does not know says them. */
+const CARD_FIELDS_WORDS = "an agent has a tag, a name, goodFor, thinks, may, models, sees, mayRun, toolsOff, skills, meta and workers";
+
 /**
  * The fields of a card a save takes, read and checked, each only when given; `allowed` names any other field the caller
  * reads itself. An unknown field is refused by name.
  * @param {any} input @param {(list: readonly string[]) => string | null} runsProblem @param {string[]} [allowed]
- * @param {{ selfTag?: string, lookup?: ((tag: string) => AgentCard | null | undefined) | null, lenient?: boolean, workersBase?: CardWorkers | null, onPrune?: ((ref: string) => void) | null }} [opts]
+ * @param {{ selfTag?: string, lookup?: ((tag: string) => AgentCard | null | undefined) | null, lenient?: boolean, workersBase?: CardWorkers | null, onPrune?: ((ref: string) => void) | null, named?: ((name: string) => string | null) | null, skillsHeld?: readonly CardSkill[] }} [opts]
  * `model` is read as a list of one: a card's models are `models`, first choice first.
  * `efforts`, each model's as the file keeps it, rides with its models: models given anew bring their own.
- * @returns {{ tag?: string, name?: string, goodFor?: string, thinks?: string, may?: typeof CARD_MAY[number], models?: string[], efforts?: Record<string, string>, sees?: CardSees, mayRun?: string[], toolsOff?: (typeof CARD_TOOLS[number])[], meta?: boolean, workers?: CardWorkers | null }}
+ * `named` and `skillsHeld`: how its skills are checked (`skillsOf`).
+ * @returns {{ tag?: string, name?: string, goodFor?: string, thinks?: string, may?: typeof CARD_MAY[number], models?: string[], efforts?: Record<string, string>, sees?: CardSees, mayRun?: string[], toolsOff?: (typeof CARD_TOOLS[number])[], skills?: CardSkill[], meta?: boolean, workers?: CardWorkers | null }}
  */
 function fieldsOf(input, runsProblem, allowed = [], opts = {}) {
   for (const k of Object.keys(input || {}))
-    if (!["tag", "name", "goodFor", "thinks", "may", "model", "models", "efforts", "sees", "mayRun", "toolsOff", "meta", "workers", ...allowed].includes(k))
-      throw refused(400, `unknown field \`${k}\`: an agent has a tag, a name, goodFor, thinks, may, models, sees, mayRun, toolsOff, meta and workers`);
+    if (!["tag", "name", "goodFor", "thinks", "may", "model", "models", "efforts", "sees", "mayRun", "toolsOff", "skills", "meta", "workers", ...allowed].includes(k))
+      throw refused(400, `unknown field \`${k}\`: ${CARD_FIELDS_WORDS}`);
   /** @type {ReturnType<typeof fieldsOf>} */
   const out = {};
   if (input.tag !== undefined) out.tag = tagOf(input.tag);
@@ -667,6 +732,7 @@ function fieldsOf(input, runsProblem, allowed = [], opts = {}) {
   if (input.sees !== undefined) out.sees = seesOf(input.sees);
   if (input.mayRun !== undefined) out.mayRun = runsOf(input.mayRun, runsProblem);
   if (input.toolsOff !== undefined) out.toolsOff = toolsOffOf(input.toolsOff);
+  if (input.skills !== undefined) out.skills = skillsOf(input.skills, { named: opts.named, held: opts.skillsHeld });
   if (input.meta !== undefined) {
     if (typeof input.meta !== "boolean") throw refused(400, "meta must be true or false: whether this agent is an orchestrator.");
     out.meta = input.meta;
@@ -676,7 +742,7 @@ function fieldsOf(input, runsProblem, allowed = [], opts = {}) {
 }
 
 /** A copy nobody can change the store through. @param {AgentCard} c @returns {AgentCard} */
-const copyOf = (c) => ({ ...c, models: [...c.models], efforts: { ...(c.efforts || {}) }, sees: { ...c.sees }, mayRun: [...c.mayRun], toolsOff: [...(c.toolsOff || [])], meta: c.meta === true, workers: cloneWorkers(c.workers), ...(c.set ? { set: [...c.set] } : {}), ...(c.ships ? { ships: structuredClone(c.ships) } : {}), ...(c.moved ? { moved: [...c.moved] } : {}) });
+const copyOf = (c) => ({ ...c, models: [...c.models], efforts: { ...(c.efforts || {}) }, sees: { ...c.sees }, mayRun: [...c.mayRun], toolsOff: [...(c.toolsOff || [])], skills: (c.skills || []).map((s) => ({ ...s })), meta: c.meta === true, workers: cloneWorkers(c.workers), ...(c.set ? { set: [...c.set] } : {}), ...(c.ships ? { ships: structuredClone(c.ships) } : {}), ...(c.moved ? { moved: [...c.moved] } : {}) });
 
 /**
  * What a card must be as a whole, past each field's own check: one that only reads runs no commands of its own — it
@@ -693,12 +759,14 @@ function whole(c) {
 
 /**
  * @param {{ dataDir: string | null, log?: (level: string, msg: string) => void, now?: () => number,
- *   runsProblem?: (list: readonly string[]) => string | null, plugins?: () => AgentCard[] }} o
+ *   runsProblem?: (list: readonly string[]) => string | null, plugins?: () => AgentCard[], skillNamed?: ((name: string) => string | null) | null }} o
  *   `runsProblem`: why a card's commands cannot be saved, in words, or null (grants.js `cardRunsProblem`)
  *   `plugins`: the agents the plugins installed bring (HarnessV4_SpacesPlugins_Plan B3), each `<plugin>:<name>`, after
  *   yours — read, never saved here
+ *   `skillNamed`: the Library's own name for a skill, or null where it holds none (app/skill-store.js `named`): what a
+ *   save checks a skill added to a card with; none — names kept as given
  */
-export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date.now(), runsProblem = () => null, plugins = () => [] }) {
+export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date.now(), runsProblem = () => null, plugins = () => [], skillNamed = null }) {
   const file = dataDir ? join(dataDir, AGENT_CARDS_FILE) : null;
   /** @type {AgentCard[]} */
   const shipped = Object.keys(SHIPPED_CARDS).map((tag) => /** @type {AgentCard} */ (shippedCard(tag)));
@@ -753,6 +821,7 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
       sees: read("sees", storedSees(o.sees), { ...APART_SEES }),
       mayRun: read("mayRun", o.mayRun ?? [], []),
       toolsOff: read("toolsOff", o.toolsOff ?? [], []),
+      skills: read("skills", storedSkills(o.skills ?? []), []),
       meta: read("meta", o.meta ?? false, false),
       workers: read("workers", o.workers ?? null, null),
     };
@@ -794,7 +863,7 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
           if (cardTag(tag) !== tag || !c || typeof c !== "object" || byTag(tag)) throw new Error(tag);
           const meta = c.meta === true;
           const f = fieldsOf(
-            { tag, name: c.name, goodFor: c.goodFor, thinks: c.thinks ?? "", may: c.may ?? "read", models: Array.isArray(c.models) ? c.models : c.model ? [c.model] : [], efforts: storedEfforts(c.efforts ?? {}), sees: storedSees(c.sees), mayRun: c.mayRun ?? [], toolsOff: c.toolsOff ?? [], ...(c.meta !== undefined ? { meta: c.meta } : {}), ...(c.workers !== undefined ? { workers: c.workers } : {}) },
+            { tag, name: c.name, goodFor: c.goodFor, thinks: c.thinks ?? "", may: c.may ?? "read", models: Array.isArray(c.models) ? c.models : c.model ? [c.model] : [], efforts: storedEfforts(c.efforts ?? {}), sees: storedSees(c.sees), mayRun: c.mayRun ?? [], toolsOff: c.toolsOff ?? [], skills: storedSkills(c.skills ?? []), ...(c.meta !== undefined ? { meta: c.meta } : {}), ...(c.workers !== undefined ? { workers: c.workers } : {}) },
             runsProblem,
             [],
             // Pass 1 loads without cross-card lookup so load results never depend on JSON key order; pass 2 prunes bad refs.
@@ -813,6 +882,7 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
             sees: /** @type {CardSees} */ (f.sees),
             mayRun: f.mayRun ?? [],
             toolsOff: f.toolsOff ?? [],
+            skills: f.skills ?? [],
             meta,
             workers,
             shipped: false,
@@ -883,7 +953,7 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
             if (!SHIPPED_SETS.includes(/** @type {any} */ (k))) throw new Error(k);
             const val = /** @type {any} */ (
               fieldsOf(
-                { [k]: k === "sees" ? storedSees(v) : k === "efforts" ? storedEfforts(v) : v },
+                { [k]: k === "sees" ? storedSees(v) : k === "efforts" ? storedEfforts(v) : k === "skills" ? storedSkills(v) : v },
                 runsProblem,
                 [],
                 { selfTag: tag, lookup: byTag, lenient: true, onPrune: (ref) => log("warn", `agents: pruned invalid worker reference \`@${ref}\` from orchestrator \`@${tag}\``) },
@@ -933,12 +1003,13 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
     if (file) {
       mkdirSync(join(file, ".."), { recursive: true });
       const tmp = `${file}.${process.pid}.tmp`;
-      // The file holds nothing the store adds itself, and the tools it goes without only where it goes without one. A card kept goes back as it was read.
+      // The file holds nothing the store adds itself, and the tools it goes without and the skills it carries only where
+      // it has one. A card kept goes back as it was read.
       const agents = Object.fromEntries([
         ...[...nextKept].map(([tag, k]) => [tag, k.raw]),
-        ...[...next.values()].map(({ tag, shipped: _s, set: _set, toolsOff, efforts, meta, workers, ...c }) => [
+        ...[...next.values()].map(({ tag, shipped: _s, set: _set, toolsOff, skills, efforts, meta, workers, ...c }) => [
           tag,
-          { ...c, ...(efforts && Object.keys(efforts).length ? { efforts } : {}), ...(toolsOff?.length ? { toolsOff } : {}), ...(meta ? { meta: true, ...(workers ? { workers } : {}) } : {}) },
+          { ...c, ...(efforts && Object.keys(efforts).length ? { efforts } : {}), ...(toolsOff?.length ? { toolsOff } : {}), ...(skills?.length ? { skills } : {}), ...(meta ? { meta: true, ...(workers ? { workers } : {}) } : {}) },
         ]),
       ]);
       try {
@@ -985,11 +1056,12 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
             ? `An agent's tag does not change (\`@${tag}\`).`
             : k === "meta"
               ? `A shipped agent cannot switch between worker and orchestrator (\`@${tag}\`).`
-              : `unknown field \`${k}\`: an agent has a tag, a name, goodFor, thinks, may, models, sees, mayRun, toolsOff, meta and workers`,
+              : `unknown field \`${k}\`: ${CARD_FIELDS_WORDS}`,
         );
     const was0 = reset ? {} : over.get(tag) || {};
     const workersBase = back.includes("workers") ? base.workers : (was0.workers ?? base.workers);
-    const f = /** @type {Record<string, any>} */ (fieldsOf(Object.fromEntries(Object.entries(given).filter(([, v]) => v !== null)), runsProblem, [], { selfTag: tag, lookup: byTag, workersBase }));
+    const skillsHeld = over.get(tag)?.skills ?? base.skills;
+    const f = /** @type {Record<string, any>} */ (fieldsOf(Object.fromEntries(Object.entries(given).filter(([, v]) => v !== null)), runsProblem, [], { selfTag: tag, lookup: byTag, workersBase, named: skillNamed, skillsHeld }));
     if (f.tag !== undefined && f.tag !== tag) throw refused(400, `An agent's tag does not change (\`@${tag}\`): make a copy under the new tag.`);
     if (f.meta !== undefined && f.meta !== base.meta) throw refused(400, `A shipped agent cannot switch between worker and orchestrator (\`@${tag}\`): make a copy instead.`);
     /** @type {ShippedSet} */
@@ -1084,7 +1156,7 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
     create(input, { dry = false } = {}) {
       const src = input?.from !== undefined ? find(input.from) : null;
       if (input?.from !== undefined && !src) throw refused(404, `There is no agent \`${String(input.from)}\` to copy.`);
-      const f = fieldsOf(input || {}, runsProblem, ["from"], { selfTag: cardTag(input?.tag) || "", lookup: byTag, workersBase: src?.workers ?? null });
+      const f = fieldsOf(input || {}, runsProblem, ["from"], { selfTag: cardTag(input?.tag) || "", lookup: byTag, workersBase: src?.workers ?? null, named: skillNamed, skillsHeld: src?.skills ?? [] });
       if (!f.tag) throw refused(400, src ? `A copy of ${src.name} needs a tag of its own: what you will type after @.` : "An agent needs a tag: what you type after @ — 2 to 24 letters, digits and dashes, starting with a letter.");
       const other = byTag(f.tag);
       if (other) throw taken(other);
@@ -1115,6 +1187,7 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
         sees: f.sees ?? (src ? { ...src.sees } : { ...APART_SEES }),
         mayRun: f.mayRun ?? (src ? [...src.mayRun] : []),
         toolsOff: f.toolsOff ?? (src ? [...src.toolsOff] : []),
+        skills: f.skills ?? (src?.skills || []).map((s) => ({ ...s })),
         meta,
         workers,
         shipped: false,
@@ -1137,7 +1210,7 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
     update(tag, input, { dry = false } = {}) {
       if (Object.hasOwn(SHIPPED_CARDS, String(tag ?? ""))) return setShipped(String(tag), input || {}, dry);
       const cur = yours(tag, "edited");
-      const f = fieldsOf(input || {}, runsProblem, [], { selfTag: cur.tag, lookup: byTag, workersBase: cur.workers });
+      const f = fieldsOf(input || {}, runsProblem, [], { selfTag: cur.tag, lookup: byTag, workersBase: cur.workers, named: skillNamed, skillsHeld: cur.skills });
       if (f.tag !== undefined && f.tag !== cur.tag) throw refused(400, `An agent's tag does not change (\`@${cur.tag}\`): make a copy under the new tag, and delete this one.`);
       const { tag: _t, ...rest } = f;
       // Efforts given alone hold for the models the card names.

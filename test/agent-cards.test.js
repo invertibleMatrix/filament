@@ -116,6 +116,7 @@ describe("your agents", () => {
         sees: { view: "folded", running: false, changes: "turn" },
         mayRun: [],
         toolsOff: [],
+        skills: [],
         meta: false,
         workers: null,
         shipped: false,
@@ -173,13 +174,13 @@ describe("your agents", () => {
     refuses(() => store.create({ ...SECURITY, goodFor: "one\ntwo" }), 400, /An agent's "good for" line is one line, up to 160 characters\./);
     refuses(() => store.create({ ...SECURITY, goodFor: undefined }), 400, /An agent needs a "good for" line: what to ask it, in up to 160 characters\./);
     refuses(() => store.create({ ...SECURITY, thinks: "x".repeat(4001) }), 400, /How an agent thinks is up to 4,000 characters \(this has 4,001\)\./);
-    refuses(() => store.create({ ...SECURITY, kind: "lead" }), 400, /^unknown field `kind`: an agent has a tag, a name, goodFor, thinks, may, models, sees, mayRun, toolsOff, meta and workers$/);
+    refuses(() => store.create({ ...SECURITY, kind: "lead" }), 400, /^unknown field `kind`: an agent has a tag, a name, goodFor, thinks, may, models, sees, mayRun, toolsOff, skills, meta and workers$/);
     refuses(() => store.create({ ...SECURITY, model: "a\nb" }), 400, /model must be a model's name on one line, or null for the session's own\./);
     refuses(() => store.create({ ...SECURITY, sees: { view: "fork" } }), 400, /sees\.view must be one of none, folded, window\./);
     refuses(() => store.create({ ...SECURITY, sees: { view: "moderate" } }), 400, /sees\.view must be one of none, folded, window\./);
     refuses(() => store.create({ ...SECURITY, sees: { view: "folded", changes: "all" } }), 400, /sees\.changes must be one of turn, uncommitted, or null\./);
     refuses(() => store.create({ ...SECURITY, sees: { view: "folded", depth: 2 } }), 400, /unknown field `sees\.depth`/);
-    refuses(() => store.create({ ...SECURITY, tools: ["bash"] }), 400, /unknown field `tools`: an agent has a tag, a name, goodFor, thinks, may, models, sees, mayRun, toolsOff, meta and workers/);
+    refuses(() => store.create({ ...SECURITY, tools: ["bash"] }), 400, /unknown field `tools`: an agent has a tag, a name, goodFor, thinks, may, models, sees, mayRun, toolsOff, skills, meta and workers/);
     refuses(() => store.create({ ...SECURITY, toolsOff: ["bash", "web"] }), 400, /^`bash` is not among the tools an agent goes without: shell, browser, web, mcp, visuals, space\.$/);
     refuses(() => store.create({ ...SECURITY, toolsOff: "web" }), 400, /^toolsOff must be a list of the tools an agent goes without/);
     assert.deepEqual(store.list().filter((c) => !c.shipped), [], "nothing was saved by a refused save");
@@ -447,6 +448,73 @@ describe("the tools an agent goes without (SA2)", () => {
     assert.deepEqual(Object.keys(refused), ["web_fetch", "web_search", "mcp__docs__search"]);
     assert.equal(refused.web_fetch, "Not run: End user goes without this tool — the developer switched it off on its card. Carry on without it.");
     assert.deepEqual(cardRefusals({ name: "x", toolsOff: [] }, [{ name: "bash" }]), {});
+  });
+});
+
+// (fails before: yes — the owner's words of 12-11: "i attach skills to that agent … there should be no limit", and "a
+// switch in the agents on each skill asking load on demand vs load full in prompt"; no card carried a skill)
+describe("the skills an agent carries", () => {
+  /** The Library's own name for a skill, as the server's skill store gives it. @param {string} n */
+  const library = (n) => ({ "unity-rules": "Unity-Rules", "test-first": "test-first", "docs-guide": "docs-guide" })[n.toLowerCase()] ?? null;
+
+  test("any agent's, each the Library's own name and how it loads, in their order, once without case; no limit; kept in the file only where it carries one", () => {
+    const dir = folder();
+    try {
+      const store = createAgentCardStore({ dataDir: dir, skillNamed: library });
+      const made = store.create({ ...SECURITY, skills: [{ name: "unity-rules", load: "full" }, "TEST-FIRST", { name: "docs-guide", load: "demand" }, { name: "Test-First", load: "demand" }] });
+      assert.deepEqual(made.skills, [
+        { name: "Unity-Rules", load: "full" },
+        { name: "test-first", load: "full" },
+        { name: "docs-guide", load: "demand" },
+      ]);
+      store.create({ ...SECURITY, tag: "plain" });
+      const onDisk = JSON.parse(readFileSync(join(dir, AGENT_CARDS_FILE), "utf8"));
+      assert.deepEqual([onDisk.agents.security.skills, "skills" in onDisk.agents.plain], [made.skills, false]);
+      assert.deepEqual(createAgentCardStore({ dataDir: dir }).find("security")?.skills, made.skills, "read back");
+      assert.deepEqual(store.create({ from: "security", tag: "sec2" }).skills, made.skills, "a copy takes them");
+      assert.deepEqual(store.update("security", { skills: [] }).skills, [], "none");
+      const many = Array.from({ length: 40 }, (_, i) => ({ name: `skill-${i}`, load: "demand" }));
+      assert.equal(createAgentCardStore({ dataDir: null }).create({ ...SECURITY, skills: many }).skills.length, 40, "no limit, with no Library to check them against");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a save refuses a skill the Library does not hold and a load that is neither; one the card held already stays when the Library lets it go", () => {
+    /** @type {Set<string>} */
+    const gone = new Set();
+    const store = createAgentCardStore({ dataDir: null, skillNamed: (n) => (gone.has(n.toLowerCase()) ? null : library(n)) });
+    refuses(() => store.create({ ...SECURITY, skills: ["nope"] }), 400, /^There is no skill named nope in your Library: add it in Library › Skills first, or leave it out\.$/);
+    refuses(() => store.create({ ...SECURITY, skills: [{ name: "docs-guide", load: "lazy" }] }), 400, /^Each of an agent's skills is \{ name, load \}/);
+    refuses(() => store.create({ ...SECURITY, skills: [{ name: "docs-guide", when: "always" }] }), 400, /^Each of an agent's skills is \{ name, load \}/);
+    refuses(() => store.create({ ...SECURITY, skills: "docs-guide" }), 400, /^skills must be a list of the Library's skills/);
+    store.create({ ...SECURITY, skills: ["docs-guide"] });
+    gone.add("docs-guide");
+    const kept = store.update("security", { name: "Sec", skills: [{ name: "docs-guide", load: "demand" }] });
+    assert.deepEqual([kept.name, kept.skills], ["Sec", [{ name: "docs-guide", load: "demand" }]], "a skill removed never holds the card");
+    refuses(() => store.create({ from: "security", tag: "sec3", skills: ["docs-guide", "test-first", "unity-rules", "gone-too"] }), 400, /no skill named gone-too/);
+    assert.deepEqual(store.create({ from: "security", tag: "sec3" }).skills, [{ name: "docs-guide", load: "demand" }], "a copy keeps what its card held");
+  });
+
+  test("a shipped agent's set in place, read back and put back; a file's broken entry is dropped, its card kept", () => {
+    const dir = folder();
+    try {
+      const store = createAgentCardStore({ dataDir: dir, skillNamed: library });
+      const rv = store.update("reviewer", { skills: [{ name: "test-first", load: "demand" }] });
+      assert.deepEqual([rv.skills, rv.set, rv.ships?.skills], [[{ name: "test-first", load: "demand" }], ["skills"], []]);
+      assert.deepEqual(createAgentCardStore({ dataDir: dir }).find("reviewer")?.skills, rv.skills, "read back");
+      assert.deepEqual(store.update("reviewer", { skills: null }).skills, [], "put back: none");
+      assert.equal(store.find("orchestrator")?.skills.length, 0, "an orchestrator as it ships carries none");
+      writeFileSync(
+        join(dir, AGENT_CARDS_FILE),
+        JSON.stringify({ version: 1, agents: { security: { ...SECURITY, skills: ["test-first", { name: "x\ny" }, { name: "docs-guide", load: "demand" }, 7, { name: "big", load: "lazy" }] } } }),
+      );
+      const read = createAgentCardStore({ dataDir: dir, skillNamed: library });
+      assert.deepEqual(read.find("security")?.skills, [{ name: "test-first", load: "full" }, { name: "docs-guide", load: "demand" }]);
+      assert.deepEqual(read.held(), []);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

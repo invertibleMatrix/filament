@@ -239,6 +239,7 @@ export function pluginAgentCard(p, file, text) {
     sees: { view: "none", running: false, changes: null },
     mayRun: [],
     toolsOff,
+    skills: [],
     meta: false,
     workers: null,
     shipped: false,

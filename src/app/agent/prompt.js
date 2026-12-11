@@ -1065,7 +1065,8 @@ const HANDS = ["read", "write", "edit", "bash", "bash_background", "bash_output"
  * name and the card's paragraph, and its report line is an answer's. `asks`: the session names saved agents its agent may ask
  * (step 3): the line that says when to ask one follows the agent tool's. `attended`: the developer launched this
  * sub-agent themselves and the session's page can answer (step 5, AG-165), so its permission line says a call that
- * needs approval waits for them.
+ * needs approval waits for them. `cardSkills`: the skills its card carries, in the words agent/card-skills.js says
+ * them, their own section after its role; with none, no section and not a byte more.
  * `noTools` (HarnessV4_Tasks E4): the model takes no tools, so the request carries none — the tools section is one
  * line saying so, and the task graph's section, which works through a tool, is left out. `added`: the folders the
  * session adds to the working folder for reading (`loop.addedFolders`, HarnessV4_Overnight_Plan OV-D22), as they
@@ -1078,9 +1079,9 @@ const HANDS = ["read", "write", "edit", "bash", "bash_background", "bash_output"
  * `trailer`: Settings › Agent loop's `sessions.commitTrailer` is on (version 108), and the care section's git line has a
  * commit end with Filament's co-author line — every prompt's, a sub-agent's too. Off, the
  * sentence is version 107's.
- * @param {{ noTools?: boolean, browser?: boolean, root: string, delegateRead: boolean, toolsOff?: readonly string[], web?: { fetch?: boolean, search?: boolean } | null, mcp?: readonly { name: string, tools?: number, door?: boolean, note?: string }[], overlay?: string, subagent?: boolean, attended?: boolean, readOnly?: boolean, card?: { name: string, thinks: string, asked?: boolean } | null, environment?: string, graph?: boolean, task?: "work" | "review" | null, asks?: boolean, added?: readonly string[], parallel?: boolean, trailer?: boolean }} args
+ * @param {{ noTools?: boolean, browser?: boolean, root: string, delegateRead: boolean, toolsOff?: readonly string[], web?: { fetch?: boolean, search?: boolean } | null, mcp?: readonly { name: string, tools?: number, door?: boolean, note?: string }[], overlay?: string, subagent?: boolean, attended?: boolean, readOnly?: boolean, card?: { name: string, thinks: string, asked?: boolean } | null, cardSkills?: string, environment?: string, graph?: boolean, task?: "work" | "review" | null, asks?: boolean, added?: readonly string[], parallel?: boolean, trailer?: boolean }} args
  */
-export function systemPromptFor({ root, delegateRead, toolsOff = [], web = null, mcp = [], overlay = "", subagent = false, attended = false, readOnly = false, card = null, environment = "", graph = false, task = null, asks = false, noTools = false, added = [], browser = false, parallel = false, trailer = false }) {
+export function systemPromptFor({ root, delegateRead, toolsOff = [], web = null, mcp = [], overlay = "", subagent = false, attended = false, readOnly = false, card = null, cardSkills = "", environment = "", graph = false, task = null, asks = false, noTools = false, added = [], browser = false, parallel = false, trailer = false }) {
   const off = new Set(toolsOff);
   const handsOff = HANDS.filter((n) => off.has(n));
   const fetchOn = !!web?.fetch && !off.has("web_fetch");
@@ -1110,6 +1111,8 @@ export function systemPromptFor({ root, delegateRead, toolsOff = [], web = null,
       `Working folder: ${root}`,
       added.length > 0 && `${PROMPT.added} ${added.join(", ")}`,
     ),
+    // The skills its card carries (agent/card-skills.js), after the card's words: the agent's own, as they are.
+    String(cardSkills || "").trim(),
     block(PROMPT.headWork, PROMPT.work, subagent ? PROMPT.subagentAmbiguity : PROMPT.ambiguity, asksOn && `- ${PROMPT.askFirst}`),
     noTools ? block(PROMPT.headTools, PROMPT.noTools) : block(
       PROMPT.headTools,

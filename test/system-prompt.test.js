@@ -405,6 +405,27 @@ describe("the Environment through real loop turns", () => {
     }
   });
 
+  // (fails before: yes — the review of 12-11: a card's skills reached the preview as its list, "[object Object]")
+  test("Settings → Prompts shows the skills a card carries as its agent is given them: a worker's after its role, an orchestrator's in its block", async () => {
+    const shim = await startApp({ memory: true, configure });
+    dirs.push(shim.dataDir);
+    try {
+      const put = async (/** @type {string} */ tag, /** @type {any} */ skills) =>
+        (await shim.api(`/api/agents/${tag}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ skills }) })).status;
+      assert.deepEqual([await put("builder", [{ name: "filament-skill", load: "demand" }]), await put("orchestrator", [{ name: "filament-agents", load: "demand" }])], [200, 200]);
+      const said = await (await shim.api("/api/prompts")).json();
+      const builder = String(said.subagents.workers.builder);
+      assert.ok(!builder.includes("[object Object]"), "the card's list never reaches the prompt as it is kept");
+      assert.ok(builder.includes("# Your skills\nThe skills on your card as Builder") && /\n- filament-skill: /.test(builder), builder.slice(0, 600));
+      assert.ok(builder.indexOf("# Your skills") < builder.indexOf(PROMPT.headWork), "after its role, before its work");
+      const orch = said.orchestrators.cards.find((/** @type {any} */ c) => c.tag === "orchestrator");
+      assert.ok(orch.text.includes("The skills on your card as Orchestrator") && /\n- filament-agents: /.test(orch.text), orch.text.slice(-600));
+      assert.ok(said.coder.subagent.includes("The skills on your card as Builder"), "a coding agent's part, as Builder");
+    } finally {
+      await shim.stop();
+    }
+  });
+
   // (fails before: yes — HarnessV4_Tasks C18: the route had no word of a coding agent's session, whose system prompt
   // is its maker's: what Filament writes for one was nowhere to read, and the page named a sub-agent's withheld tools
   // from memory, one short)

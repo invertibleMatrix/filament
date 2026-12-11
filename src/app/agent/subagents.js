@@ -56,8 +56,10 @@ import { imageBlock } from "../../core/media.js";
 import { attachments, fileBlocks } from "./attach.js";
 import { estimateBodyTokens, estimateTokens, fittedMaxTokens } from "../../core/tokens.js";
 import { SUBAGENT_VIEWS, WINDOW_VIEW, globalLayer, mainEffortOf, mcpServerProblem, resolveSettings, sessionMetaOf } from "../../services/session-settings.js";
-import { CARD_MAY, CARD_TOOLS, OWN_WORKERS, askablesOf, cardsNamedIn, mayLower, placesOf, shippedCard } from "../../services/agent-cards.js";
+import { CARD_MAY, CARD_SKILL_LOADS, CARD_TOOLS, OWN_WORKERS, askablesOf, cardsNamedIn, mayLower, placesOf, shippedCard } from "../../services/agent-cards.js";
 import { AGENTS_PAGE, foldedCard, foldedWords, retiredWords } from "../../core/folded-cards.js";
+import { cardSkillsText } from "./card-skills.js";
+import { SKILL_TOOL_NAME } from "./skills.js";
 import { workerModel } from "../../core/worker-model.js";
 import { failingAt, newWatchState, uncheckedAt, watchStep } from "../../core/watch.js";
 import { MERGE_RETURNS, commandPassed } from "../../core/task-graph.js";
@@ -363,6 +365,8 @@ const sinceBlock = (v, r, w) =>
 /**
  * @typedef {object} SubagentContext  what the registry reads of the sessions it serves (server.js wires it)
  * @property {(chainId: string) => any | null} settings  the session's effective document; null for no such session
+ * @property {(skills: readonly { name: string, load: string }[]) => import("./card-skills.js").CardSkills | null} [cardSkills]
+ *   a card's skills read from the Library (agent/card-skills.js `readCardSkills`); left out, none is read
  * @property {(chainId: string, path: string) => string | null} [settingFrom]  where a setting of the session's comes
  *   from — "session", "project", "global" or "default" (services/session-settings.js `resolveSettings`' sources); left
  *   out, or null, not known
@@ -1109,6 +1113,8 @@ const actedBy = (sa, e) => {
  * @property {string} may  what the card lets it do; its launch may have lowered that (`Subagent.may`)
  * @property {string[]} [toolsOff]  the tools the card goes without (HarnessV4_ShippedAgents_Plan SA2), where it goes
  *   without any
+ * @property {{ name: string, load: string }[]} [skills]  the skills the card carries (services/agent-cards.js), where it
+ *   carries any: read from the Library at the launch and again on a restore (`Subagent.skillsRead`)
  */
 /**
  * @typedef {object} TeamOf  the team a worker kept from before Teams became orchestrators worked for (HarnessV3-AtHome
@@ -1129,6 +1135,12 @@ const actedBy = (sa, e) => {
  * @param {TeamOf} t @returns {TeamOf}
  */
 const teamKept = (t) => ({ key: t.key, name: t.name, role: t.role, place: t.place ?? null, words: String(t.words || ""), ...(t.seat ? { seat: String(t.seat) } : {}), ...(t.model ? { model: String(t.model) } : {}), ...(t.effort ? { effort: String(t.effort) } : {}), ...(t.check ? { check: String(t.check) } : {}) });
+/**
+ * A card's skills as a kept thread holds them: each a name and how it loads, anything else dropped. @param {unknown} v
+ * @returns {{ name: string, load: string }[]}
+ */
+const keptSkills = (v) =>
+  Array.isArray(v) ? v.filter((s) => !!s && typeof s.name === "string" && !!s.name && CARD_SKILL_LOADS.includes(s.load)).map((s) => ({ name: String(s.name), load: String(s.load) })) : [];
 /**
  * @typedef {object} Outcome  how one exchange with a sub-agent ended
  * @property {string} status  the loop's word ("done", "budget-stopped", "stopped", "aborted", "failed")
@@ -1311,6 +1323,8 @@ const heldKept = (v) => (Number(v?.tokens) > 0 ? { held: { tokens: Number(v.toke
  *   its model names (HarnessV3-ACP AC6-1), in an agent session of its own
  * @property {TeamOf | null} team  a team's worker, or null
  * @property {CardOf} card  the saved agent it runs as: Builder where its launch named none
+ * @property {import("./card-skills.js").CardSkills | null} [skillsRead]  its card's skills as read from the Library at its
+ *   launch, or on its restore: what its instructions say of them, the same bytes for as long as it runs (`hostOf`)
  * @property {{ id: string, review: boolean } | null} task  the graph task it does (HarnessV3-TaskGraph G2) — or whose
  *   change it reviews (G3-3) — or null
  * @property {string | null} [taskWas]  given back after a restart, the graph task it did, whose change waited for the
@@ -2618,6 +2632,13 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   const recalled = new Set();
   /** Sub-agents the registry let go while their session keeps them: given back, they say so, never "a restart". @type {Set<string>} */
   const letGo = new Set();
+  /**
+   * A card's skills read from the Library (agent/card-skills.js), as a launch reads them for its sub-agent, or a restore at
+   * its next run: null for none — and for a sub-agent of another machine's agents' chat while it runs fenced, which is
+   * given none of the person's Library, as its chat is given no skill.
+   * @param {readonly { name: string, load: string }[] | undefined} skills @param {string} chainId
+   */
+  const skillsReadOf = (skills, chainId) => (!!skills?.length && !!ctx?.cardSkills && ctx.agentsFenced?.(chainId) !== true ? ctx.cardSkills(skills) : null);
   /** A sub-agent as its session keeps it (BW-10). @param {Subagent} sa @returns {SavedThread} */
   const frozen = (sa) => ({
     id: sa.id,
@@ -2627,7 +2648,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     ...(sa.weighs ? { weighs: sa.weighs } : {}),
     may: sa.may,
     asked: sa.asked,
-    card: { tag: sa.card.tag, name: sa.card.name, thinks: sa.card.thinks, may: sa.card.may, ...(sa.card.toolsOff?.length ? { toolsOff: [...sa.card.toolsOff] } : {}) },
+    card: { tag: sa.card.tag, name: sa.card.name, thinks: sa.card.thinks, may: sa.card.may, ...(sa.card.toolsOff?.length ? { toolsOff: [...sa.card.toolsOff] } : {}), ...(sa.card.skills?.length ? { skills: sa.card.skills.map((s) => ({ ...s })) } : {}) },
     team: sa.team ? teamKept(sa.team) : null,
     model: sa.model,
     seat: sa.seat,
@@ -2775,8 +2796,9 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       asked: !!t.asked,
       engine: ctx?.agentOf?.(t.model) ? "acp" : "loop",
       team: t.team ? teamKept(t.team) : null,
-      // A follow-up goes without the tools its launch went without (SA2), after a restart too.
-      card: { tag: t.card.tag, name: t.card.name, thinks: String(t.card.thinks || ""), may: t.card.may, ...(Array.isArray(t.card.toolsOff) && t.card.toolsOff.length ? { toolsOff: CARD_TOOLS.filter((g) => t.card.toolsOff?.includes(g)) } : {}) },
+      // A follow-up goes without the tools its launch went without (SA2), after a restart too — and carries the skills
+      // it carried, read again at its next run (`hostOf`).
+      card: { tag: t.card.tag, name: t.card.name, thinks: String(t.card.thinks || ""), may: t.card.may, ...(Array.isArray(t.card.toolsOff) && t.card.toolsOff.length ? { toolsOff: CARD_TOOLS.filter((g) => t.card.toolsOff?.includes(g)) } : {}), ...(keptSkills(t.card.skills).length ? { skills: keptSkills(t.card.skills) } : {}) },
       // A graph task's worker given back is the graph's no longer: its thread names the task, its work waits in Changes.
       task: null,
       taskWas: typeof t.task === "string" && t.task ? t.task : null,
@@ -6517,7 +6539,9 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       // What the kind of its worktree is chosen by, once it gets one (`copyFor`): the setting, and the paths its launch names.
       workspace: ownTree ? { kind: /** @type {"patch" | "worktree"} */ (chosen.kind), rule: chosen.rule, moving: null, noted: false, setting, paths: launchPaths({ writes: spec.files?.writes, files: spec.files?.files, brief: prompt }) } : null,
       team: null,
-      card: { tag: card.tag, name: card.name, thinks: card.thinks, may: card.may, ...(card.toolsOff?.length ? { toolsOff: [...card.toolsOff] } : {}) },
+      card: { tag: card.tag, name: card.name, thinks: card.thinks, may: card.may, ...(card.toolsOff?.length ? { toolsOff: [...card.toolsOff] } : {}), ...(card.skills?.length ? { skills: card.skills.map((s) => ({ ...s })) } : {}) },
+      // Its card's skills, read from the Library now: what its instructions say of them while it runs.
+      skillsRead: skillsReadOf(card.skills, chainId),
       task: task ? { id: task.id, review: task.review } : null,
       ...(hunts ? { hunts, ...(hunted ? { hunted: { name: hunted.name, graph: hunted.graph } } : {}) } : {}),
       ...(looks ? { looks } : {}),
@@ -6611,8 +6635,10 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
         const note = weighs ? STEER_FORK_NOTE : task ? TASK_FORK_NOTE : FORK_NOTE;
         sa.opening.unshift({ kind: "fork", count: n, text: `Forked from the main agent's ${forkFrom === "turn" ? "running turn" : "last turn"}: its system prompt, tools, thinking and all ${n} message${n === 1 ? "" : "s"} as they were sent, then:\n\n${note}` });
         // A fork's instructions are the main agent's own: the words of the card it runs as ride here, ahead of its task,
-        // and a graph task's granted check as a brief's start says it.
-        const instruction = weighs ? [note, ...opened, prompt].join("\n\n") : [note, ...(sa.work?.wt ? [forkWorkNote(sa.work.wt.workdir, level !== "copy", copyHolds(sa.work.wt))] : []), ...(saysPointers(sa.work?.wt) ? [lfsNote(true)] : []), ...sparseNoted(sa), ...twinNoted(sa), ...grantsNoted(sa), ...(card.thinks ? [card.thinks] : []), ...opened, prompt].join("\n\n");
+        // and a graph task's granted check as a brief's start says it — and the skills its card carries, an On demand one
+        // named to load where the main agent's tools hold the skill tool.
+        const skillsSaid = cardSkillsText(sa.skillsRead, { name: card.name, tool: (sa.fork?.tools || []).some((/** @type {any} */ t) => t?.name === SKILL_TOOL_NAME) });
+        const instruction = weighs ? [note, ...opened, prompt].join("\n\n") : [note, ...(sa.work?.wt ? [forkWorkNote(sa.work.wt.workdir, level !== "copy", copyHolds(sa.work.wt))] : []), ...(saysPointers(sa.work?.wt) ? [lfsNote(true)] : []), ...sparseNoted(sa), ...twinNoted(sa), ...grantsNoted(sa), ...(card.thinks ? [card.thinks] : []), ...(skillsSaid ? [skillsSaid] : []), ...opened, prompt].join("\n\n");
         return forkMessages(forkBody.messages || [], instruction, { own: spec.parent?.toolUseId || null, others: FORK_OTHER_CALL });
       }
       // A saved agent the session's agent asked is told who asks: the question is not the developer's.
@@ -10547,6 +10573,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       // nobody watches its thread, so a wait there holds its finished work back for as long as nobody looks. What
       // the developer writes into that thread afterwards is their message, and theirs to answer.
       const self = ex?.by === "self";
+      // Its card's skills as read at its launch; one given back after a restart reads them at its first run since.
+      if (sa.skillsRead === undefined) sa.skillsRead = skillsReadOf(sa.card.skills, sa.chainId);
       const asks = !self && sa.origin !== "agent" && ctx?.session(sa.chainId)?.client === "harness";
       const readOnly = sa.may === "read" && (!sa.card.thinks || sa.card.may !== "read" || !SAYS_READS.test(sa.card.thinks));
       // What its brief lets it run without anyone's answer holds in a worktree of its own alone (`grants`, TG2-D44).
@@ -10595,7 +10623,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       // (`LaunchSpec.readsAs`); null: the session's as it stands, as for a launch of the person's. `lineMost`: its
       // compaction line's ceiling, as its launch read it — every exchange's run weighs its line under it, never the
       // setting as it stands now.
-      return { id: sa.id, ...(fetchLfs ? { fetchLfs } : {}), ...(workspace ? { workspace } : {}), ...(widen ? { widen } : {}), ...(holds ? { holds } : {}), card: { tag: sa.card.tag, name: sa.card.name, thinks: sa.card.thinks, asked: sa.asked, ...(sa.card.toolsOff?.length ? { toolsOff: [...sa.card.toolsOff] } : {}) }, may: sa.may, readsAs: sa.readsAs, readOnly, task: sa.task, fork, workdir, folder: sa.cwd, brief, asks, self, grants: workdir ? sa.grants : null, held, notes: standingNotes(sa), lineMost: sa.lineMost, ...(rateMovesOn ? { rateMovesOn: true } : {}), ...(sa.second ? { second: true } : {}), ...(sa.weighs ? { weighs: sa.weighs } : {}) };
+      return { id: sa.id, ...(fetchLfs ? { fetchLfs } : {}), ...(workspace ? { workspace } : {}), ...(widen ? { widen } : {}), ...(holds ? { holds } : {}), card: { tag: sa.card.tag, name: sa.card.name, thinks: sa.card.thinks, asked: sa.asked, ...(sa.card.toolsOff?.length ? { toolsOff: [...sa.card.toolsOff] } : {}) }, ...(sa.skillsRead ? { skills: sa.skillsRead } : {}), may: sa.may, readsAs: sa.readsAs, readOnly, task: sa.task, fork, workdir, folder: sa.cwd, brief, asks, self, grants: workdir ? sa.grants : null, held, notes: standingNotes(sa), lineMost: sa.lineMost, ...(rateMovesOn ? { rateMovesOn: true } : {}), ...(sa.second ? { second: true } : {}), ...(sa.weighs ? { weighs: sa.weighs } : {}) };
     },
     /**
      * The check a sub-agent that only reads may run (x20): the commands the graph task it looks at names now, for which

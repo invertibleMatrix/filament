@@ -7135,8 +7135,8 @@ project it reads itself, and says what it was not shown instead of guessing it. 
 session folded, or your agent's context window; one launch may hand it more too. **Library › Agents** lists them on one page, under the **Orchestrators**: the
 **Worker agents** (one list: yours first, then the ones that ship, then **New agent…**). An agent's name is its own: no other
 agent may have it, and a save that would clash is refused in words. A card's tick **Your agent may use it** is whether your agent may use it by itself. A shipped card is yours to
-change in place, every part of it but its tag: its name, what it is good for, how it thinks, what it may do, its
-tools, its models, what it sees and the commands it runs without asking. In its **Edit** a
+change in place, every part of it but its tag: its name, what it is good for, how it thinks, its skills, what it may
+do, its tools, its models, what it sees and the commands it runs without asking. In its **Edit** a
 part you changed carries a *changed* mark and **Put back**, which gives it back as it ships; **Put back all**, at the
 editor's end, and **Put back as it ships**, in the card's whole, give back the whole card after a sheet asks. The card
 then says *changed by you*, and each fact you changed says so. Your words stay when a later Filament ships new ones for
@@ -7155,6 +7155,21 @@ copy*: where it can, it starts your app in its copy, goes through it in the brow
   nobody about (Codex's hosted web search, the Cursor SDK's own web tools, a call an agent's own allow list runs) only
   hears the card's words. A patch an agent applies through its shell is its edits, which the level judges. The card's face says *Web off*, or how many
   are off, and its whole **Goes without**.
+- **Its skills.** Every agent's editor, an orchestrator's too, has **Skills**: the skills of your Library it carries
+  wherever it runs, whoever starts it (you, your agent, an orchestrator, a flow), as many as you like. **Add a skill**
+  lists the Library's; each one added has two ways to load. **In full** (a new one's start) puts its whole text in the
+  agent's instructions from its start: ready at once, and its length counts in every request. **On demand** gives the
+  agent its name and what it is for, and the agent loads it with the skill tool when its work needs it; an agent with
+  no skill tool (Filament's tools off on a coding agent) gets it whole instead. One skill can be a guide that names
+  others to load, so a short card can reach many. On Filament's own loop the skills go in the sub-agent's system
+  prompt; on a coding agent, in the instructions Filament gives it, which name Filament's `skill` tool, not the agent's
+  own. An orchestrator's are said at the top of each turn it leads, like the rest of its words, so picking or
+  switching an orchestrator on the same model keeps the chat's prompt cache. Each card's skills are its own: an
+  orchestrator's workers carry their own cards', not the orchestrator's. A skill the Library no longer holds stays on
+  the card, said *Not in your Library now* and left out where the agent runs, until you **Take out**. The card's face
+  says the skill's name, or how many, and its whole **Skills**, each with how it loads. A chat that runs another
+  machine's agents without Full control gives them no skills. From a shell: `filament library agents edit <tag>
+  --skills release-checks,pr-review=demand` (`none` takes them all off).
 
 They are the same agents whether the main agent is Filament's own or a coding agent (Claude Code, Codex, Cursor).
 
@@ -7593,15 +7608,17 @@ a change whose check failed goes in only with a reason.
 nothing):
 1. **Tag**: what chats, threads and flows name it (24 characters; it stays once saved). **Name** and **Good for**.
 2. **How it thinks**: how it leads, up to 4,000 characters.
-3. **Permissions**: it may change files, or it reads only.
-4. **Backing model**: the models it runs on, first choice first, each at an effort. None: the chat's current model.
-5. **Default worker models**: first choice first, each at an effort, for a worker with no override.
-6. **Per-worker model overrides**: a worker agent pinned to its own model and effort, or *Same as backing model*.
-7. **Worker agents it may use**: the saved worker agents it may launch by itself, the chat's default list or the ones
+3. **Skills**: the Library's skills it leads with, each **In full** or **On demand**, as a worker card's (**Its
+   skills**, above). Its workers carry their own cards' skills, not its.
+4. **Permissions**: it may change files, or it reads only.
+5. **Backing model**: the models it runs on, first choice first, each at an effort. None: the chat's current model.
+6. **Default worker models**: first choice first, each at an effort, for a worker with no override.
+7. **Per-worker model overrides**: a worker agent pinned to its own model and effort, or *Same as backing model*.
+8. **Worker agents it may use**: the saved worker agents it may launch by itself, the chat's default list or the ones
    named.
-8. **Run parallel file-editing workers**: a chat can override it.
-9. **Its tools**: as a worker card's, each on until switched off.
-10. **Save**.
+9. **Run parallel file-editing workers**: a chat can override it.
+10. **Its tools**: as a worker card's, each on until switched off.
+11. **Save**.
 
 **Edit** changes one later. A shipped one is changed in place, all but its tag; each part changed shows **Put back**,
 and **Put back all** (its **As it ships** row) puts all back. **Make a copy** opens the editor on one of your own; **Delete** takes one of yours

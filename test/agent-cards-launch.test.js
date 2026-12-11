@@ -9,6 +9,8 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { createSubagentRegistry } from "../src/app/agent/subagents.js";
 import { PROMPT, PROMPT_VERSION, systemPromptFor } from "../src/app/agent/prompt.js";
 import { SUBAGENT_OFF } from "../src/app/agent/tools.js";
@@ -16,6 +18,7 @@ import { loopSystem } from "../src/app/agent/system.js";
 import { workerWords } from "../src/app/agent-worker.js";
 import { parseSubagentCommand } from "../src/app/commands/parse.js";
 import { createAgentCardStore, SHIPPED_CARDS } from "../src/services/agent-cards.js";
+import { readCardSkills } from "../src/app/agent/card-skills.js";
 
 const root = tmpdir();
 
@@ -23,9 +26,10 @@ const root = tmpdir();
  * A registry whose front door is a scripted host, over the real card store: each launch is served the way a turn serves
  * one — attach, finish before the reply. Marks recorded between turns land in `marks`.
  * What a done exchange hands memory's learner lands in `learned`.
- * @param {{ cards?: ReturnType<typeof createAgentCardStore>, agentOf?: (model: string) => string | null, max?: number }} [o]
+ * `library`: the Library a card's skills are read from (agent/card-skills.js), by name.
+ * @param {{ cards?: ReturnType<typeof createAgentCardStore>, agentOf?: (model: string) => string | null, max?: number, library?: ((name: string) => { name: string, path: string } | null) | null }} [o]
  */
-function scripted({ cards = createAgentCardStore({ dataDir: null }), agentOf = () => null, max = 4 } = {}) {
+function scripted({ cards = createAgentCardStore({ dataDir: null }), agentOf = () => null, max = 4, library = null } = {}) {
   /** @type {any[]} */
   const posts = [];
   /** @type {any[]} */
@@ -44,6 +48,7 @@ function scripted({ cards = createAgentCardStore({ dataDir: null }), agentOf = (
     runs: null,
     context: {
       card: (tag) => cards.find(tag),
+      ...(library ? { cardSkills: (/** @type {any} */ skills) => readCardSkills(skills, library) } : {}),
       settings: () => ({ subagents: { pool: [{ model: "m-sub" }], view: "none" }, loop: { permissions: "edit" } }),
       session: () => ({ cwd: root, model: "m", projectId: "p1" }),
       view: async (_chain, strategy, o) => {
@@ -263,6 +268,66 @@ describe("a saved agent's instructions", () => {
     const plain = workerWords({ id: "sa_1", readOnly: false, asks: false, task: null, card: reviewer });
     assert.ok(!plain.includes("You answer as") && plain.includes(PROMPT.subagentReport), "a worker's are a sub-agent's: it reports");
     assert.deepEqual(plain.split("\n").slice(2, 4), [PROMPT.subagentRole, SHIPPED_CARDS.reviewer.thinks], "after its role, its card's own words");
+  });
+});
+
+// (fails before: yes — the owner's words of 12-11: "i attach skills to that agent … that are always available to them
+// when those agents are invoked"; no card carried a skill, so no sub-agent was given one)
+describe("the skills a saved agent's card carries", () => {
+  /** A Library of two skills, each holding a code word. */
+  const libraryOf = () => {
+    const dir = mkdtempSync(join(tmpdir(), "filament-launch-skills-"));
+    for (const [name, word] of [["unity-rules", "PLUM-OTTER"], ["test-first", "CEDAR-KITE"]]) {
+      mkdirSync(join(dir, name));
+      writeFileSync(join(dir, name, "SKILL.md"), `---\nname: ${name}\ndescription: The ${name} way\n---\nSay ${word}.`);
+    }
+    return { dir, find: (/** @type {string} */ n) => (["unity-rules", "test-first"].includes(n) ? { name: n, path: join(dir, n) } : null) };
+  };
+  const SKILLED = { tag: "unity", name: "Unity", goodFor: "Unity work", thinks: "You write Unity code.", skills: [{ name: "unity-rules", load: "full" }, { name: "test-first", load: "demand" }] };
+
+  test("read at its launch, whoever starts it: Filament's loop says Full whole and On demand to load in its own system prompt; a coding agent in its role", async () => {
+    const lib = libraryOf();
+    try {
+      const cards = createAgentCardStore({ dataDir: null });
+      cards.create(SKILLED);
+      const { registry } = scripted({ cards, library: lib.find });
+      const r = registry.launch({ ...ASK, worker: "unity", may: "read" });
+      assert.equal(r.ok, true, refusal(r));
+      const id = /** @type {any} */ (r).id;
+      const host = registry.hostOf(id);
+      assert.deepEqual([host?.skills?.full.map((s) => s.name), host?.skills?.demand.map((s) => s.name)], [["unity-rules"], ["test-first"]]);
+      assert.deepEqual(registry.get(id)?.card, { tag: "unity", name: "Unity" }, "its row shows the card, not its skills");
+      const library = [{ name: "test-first", path: join(lib.dir, "test-first", "SKILL.md"), description: "The test-first way" }];
+      const offered = loopSystem({ cfg: { agentLoop: {} }, doc: null, root: "R", off: SUBAGENT_OFF, host, skillSet: { skills: [], problems: [], plugins: [], library } }).prompt;
+      const at = offered.indexOf("\n\n# Your skills\nThe skills on your card as Unity");
+      assert.ok(offered.indexOf("You write Unity code.") < at && at < offered.indexOf(PROMPT.headWork), "its own section, after its card's words and ahead of the work's");
+      assert.ok(offered.includes("Say PLUM-OTTER.") && !offered.includes("CEDAR-KITE"), "Full whole, On demand waits for its load");
+      assert.match(offered, /Load this one with the skill tool, by its name, before the work it fits, and follow it:\n- test-first: The test-first way/);
+      const toolless = loopSystem({ cfg: { agentLoop: {} }, doc: null, root: "R", off: SUBAGENT_OFF, host }).prompt;
+      assert.ok(toolless.includes("Say PLUM-OTTER.") && toolless.includes("Say CEDAR-KITE."), "no skill tool: both whole");
+      const coder = workerWords(/** @type {any} */ (host), { skillTool: true });
+      assert.ok(coder.includes("Say PLUM-OTTER.") && !coder.includes("CEDAR-KITE") && coder.includes("Filament's `skill` tool (not your own Skill tool)"), "a coding agent's role says them, and which tool loads them");
+      assert.ok(coder.endsWith("\n</filament-context>"));
+      await /** @type {any} */ (r).done;
+    } finally {
+      rmSync(lib.dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a card with none is told nothing more: the same bytes as before", async () => {
+    const lib = libraryOf();
+    try {
+      const { registry } = scripted({ library: lib.find });
+      const r = registry.launch({ ...ASK, worker: "reviewer" });
+      const host = registry.hostOf(/** @type {any} */ (r).id);
+      assert.equal("skills" in (host || {}), false);
+      const words = workerWords(/** @type {any} */ (host), { skillTool: true });
+      assert.equal(words, workerWords(/** @type {any} */ (host)));
+      assert.doesNotMatch(loopSystem({ cfg: { agentLoop: {} }, doc: null, root: "R", off: SUBAGENT_OFF, host }).prompt, /# Your skills/);
+      await /** @type {any} */ (r).done;
+    } finally {
+      rmSync(lib.dir, { recursive: true, force: true });
+    }
   });
 });
 

@@ -29,6 +29,8 @@ import { clip } from "../../core/text.js";
 import { startFacts } from "../../app/readiness.js";
 import { CODER_GRAPH_TEXT } from "../../app/agent-context.js";
 import { workerWords } from "../../app/agent-worker.js";
+import { cardSkillsText, libraryFinder, readCardSkills } from "../../app/agent/card-skills.js";
+import { SKILL_TOOL_NAME } from "../../app/agent/skills.js";
 import { CONTEXT_HEAD, UPDATE_HEAD } from "../../adapters/agents/context.js";
 import { MCP_TOOLS, serverInstructions } from "../mcp.js";
 import { AGENT_WORK } from "../../adapters/agents/acp/bridge.js";
@@ -83,6 +85,10 @@ export function systemRoutes(a) {
    * prompts shown here. @param {string} tag
    */
   const cardOf = (tag) => a.agentCards?.find(tag) || shippedCard(tag);
+  /** A card's skills as read from the Library now, as its agent would be given them, or null. @param {any} card */
+  const skillsOf = (card) => readCardSkills(card?.skills, libraryFinder(a.skillStore));
+  /** Whether the sub-agents' prompts shown here offer the skill tool. */
+  const subagentSkillTool = !SUBAGENT_OFF.includes(SKILL_TOOL_NAME);
   const {
     config,
     usage,
@@ -350,7 +356,7 @@ export function systemRoutes(a) {
           // is offered (the loop's without the ones `off` names). A fork has no prompt of its own: it runs on the main
           // agent's system prompt and tools byte for byte, and reads the fork note after the whole conversation.
           subagents: {
-            workers: Object.fromEntries(OWN_WORKERS.map((tag) => [tag, systemPromptFor({ root, delegateRead, toolsOff: SUBAGENT_OFF, subagent: true, card: cardOf(tag), environment: env, trailer })])),
+            workers: Object.fromEntries(OWN_WORKERS.map((tag) => [tag, systemPromptFor({ root, delegateRead, toolsOff: SUBAGENT_OFF, subagent: true, card: cardOf(tag), cardSkills: cardSkillsText(skillsOf(cardOf(tag)), { name: cardOf(tag).name, tool: subagentSkillTool }), environment: env, trailer })])),
             tools: toolSetFor({ delegateRead, disabled: SUBAGENT_OFF }).map((t) => t.name),
             off: SUBAGENT_OFF,
             notes: SUBAGENT_NOTES,
@@ -363,7 +369,7 @@ export function systemRoutes(a) {
           orchestrators: {
             cards: (a.agentCards?.list() || Object.keys(SHIPPED_CARDS).map(shippedCard))
               .filter((c) => c?.meta)
-              .map((c) => ({ tag: c.tag, name: c.name, may: c.may, text: metaContextText(c) })),
+              .map((c) => ({ tag: c.tag, name: c.name, may: c.may, text: metaContextText(c, cardSkillsText(skillsOf(c), { name: c.name, tool: true })) })),
             gone: META_GONE_TEXT,
           },
           // A coding agent's session (Claude Code, Codex, Antigravity, Cursor over a bridge): Filament writes none of its
@@ -375,7 +381,7 @@ export function systemRoutes(a) {
             update: UPDATE_HEAD,
             server: serverInstructions({ cwd: root }),
             graph: CODER_GRAPH_TEXT,
-            subagent: workerWords({ id: "", card: /** @type {any} */ (cardOf(OWN_WORKERS[0])), readOnly: false, asks: false, task: null }),
+            subagent: workerWords({ id: "", card: /** @type {any} */ (cardOf(OWN_WORKERS[0])), skills: skillsOf(cardOf(OWN_WORKERS[0])), readOnly: false, asks: false, task: null }, { skillTool: true }),
             tools: {
               graph: CODER_TASKS_TOOL.name,
               report: REPORT_TOOL.name,

@@ -13,6 +13,7 @@ import { LATE_OBJECTION } from "../core/refusal-words.js";
 import { unansweredWhy } from "../core/card-wait.js";
 import { clip } from "../core/text.js";
 import { WATCHER, guideBlock } from "../core/watchers.js";
+import { cardSkillsText } from "./agent/card-skills.js";
 
 /** The standing block that says the agent's part: it never leaves its session. */
 export const ROLE_BLOCK = "role";
@@ -24,10 +25,11 @@ export const SHIM = FILAMENT;
 export const SHIM_HEAD = FILAMENT_HEAD;
 
 /**
- * @typedef {{ id: string, card: { tag: string, name: string, thinks: string, asked?: boolean, toolsOff?: string[] }, readOnly: boolean, asks: boolean,
+ * @typedef {{ id: string, card: { tag: string, name: string, thinks: string, asked?: boolean, toolsOff?: string[] }, skills?: import("./agent/card-skills.js").CardSkills | null, readOnly: boolean, asks: boolean,
  *   task: { id: string, review: boolean } | null, self?: boolean, may?: string }} WorkerHost
  *   what the agent path reads of `hostOf`: the card the run is, and whether Filament says for it that it only reads;
- *   `self`: it started by itself, so nobody is asked for it (HarnessV4_Tasks E15, AG-262)
+ *   `self`: it started by itself, so nobody is asked for it (HarnessV4_Tasks E15, AG-262); `card.skills`, the skills
+ *   its card carries as read at its launch
  */
 
 /**
@@ -35,10 +37,12 @@ export const SHIM_HEAD = FILAMENT_HEAD;
  * permissions go, what to do with nobody to ask, and how to report — a graph task's with the report tool. Its card's
  * own words follow its role (HarnessV4_Tasks E15): one asked by its tag reads who it answers as, and ends with its
  * answer (OA1). The words
- * that teach the loop's model to use its hands are left out: the agent has its own.
- * @param {WorkerHost} host @returns {string}
+ * that teach the loop's model to use its hands are left out: the agent has its own. The skills its card carries end it
+ * (agent/card-skills.js): an On demand one named to load with Filament's skill tool where its session has that tool
+ * (`skillTool`), whole where it has not.
+ * @param {WorkerHost} host @param {{ skillTool?: boolean }} [o] @returns {string}
  */
-export function workerWords(host) {
+export function workerWords(host, { skillTool = false } = {}) {
   const asked = host.card.asked ? host.card : null;
   const report = host.task?.review ? PROMPT.reviewReport : host.task ? PROMPT.taskReport : asked ? PROMPT.cardAnswer : PROMPT.subagentReport;
   const lines = [
@@ -55,7 +59,8 @@ export function workerWords(host) {
     PROMPT.subagentCareAsk,
     report,
   ];
-  return `<filament-context kind="${ROLE_BLOCK}">\n${lines.filter(Boolean).join("\n")}\n</filament-context>`;
+  const skills = cardSkillsText(host.skills, { name: host.card.name, tool: skillTool, coder: true });
+  return `<filament-context kind="${ROLE_BLOCK}">\n${lines.filter(Boolean).join("\n")}${skills ? `\n\n${skills}` : ""}\n</filament-context>`;
 }
 
 /**

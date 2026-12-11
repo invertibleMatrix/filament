@@ -183,6 +183,15 @@
 .aset-ask-list { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
 .aset-ask-list[hidden] { display: none; }
 .aset-check.is-missing { color: var(--aq-label-3); }
+/* An agent's skills in its editor: a row each — its name, what it is for in two lines at most, how it loads and Take
+   out —, then Add a skill, the hairline running on into it. */
+.aset-skills { display: contents; }
+.aset-skills:not(:empty) + .ed-row::before { content: ""; position: absolute; top: 0; left: 14px; right: 0; height: 1px; background: var(--inst-sep); }
+.aset-skill-desc { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.aset-skill.is-missing .ed-row-label { color: var(--aq-label-3); }
+.aset-skill > .ed-row-ctl { flex: none; max-width: none; }
+.aset-skill-ctl { display: flex; align-items: center; gap: 6px; }
+.aset-skill-add { max-width: 100%; }
 
 /* Every sub-agent: Filament's settings rows as Settings draws them, no wider than Settings' column. Sub-agents compact by:
    its number of thousands, its unit, then No ceiling. */

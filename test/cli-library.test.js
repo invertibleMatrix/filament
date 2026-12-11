@@ -50,6 +50,26 @@ describe("filament library, against a running Filament", () => {
   /** @param {string} path */
   const read = async (path) => /** @type {any} */ (await (await shim.api(`/api${path}`)).json());
 
+  // (fails before: yes — the owner's words of 12-11: skills attached to an agent; no card carried one, and new Filament
+  // features reach the command line too)
+  test("agents: --skills names the Library's skills an agent carries, each whole or =demand; show says how each loads; none clears; a shipped one puts them back", async () => {
+    const add = await run(["library", "agents", "add", "skilled", "--name", "Skilled", "--good-for", "works with skills", "--skills", "filament-agents,FILAMENT-SKILL=demand"]);
+    assert.equal(add.code, EXIT.ok, add.text);
+    assert.deepEqual((await read("/agents")).saved.find((/** @type {any} */ c) => c.tag === "skilled").skills, [{ name: "filament-agents", load: "full" }, { name: "filament-skill", load: "demand" }]);
+    assert.match((await run(["library", "agents", "show", "skilled"])).out.join("\n"), /\n {2}skills: filament-agents \(full\), filament-skill \(on demand\)\n/);
+    const unknown = await run(["library", "agents", "edit", "skilled", "--skills", "no-such-skill"]);
+    assert.notEqual(unknown.code, EXIT.ok);
+    assert.match(unknown.text, /There is no skill named no-such-skill in your Library/);
+    assert.equal((await run(["library", "agents", "edit", "skilled", "--skills", "filament-agents=lazy"])).code, EXIT.usage, "a load that is neither");
+    assert.equal((await run(["library", "agents", "edit", "skilled", "--skills", "none"])).code, EXIT.ok);
+    assert.deepEqual((await read("/agents")).saved.find((/** @type {any} */ c) => c.tag === "skilled").skills, []);
+    assert.equal((await run(["library", "agents", "edit", "orchestrator", "--skills", "filament-orchestrators"])).code, EXIT.ok);
+    assert.match((await run(["library", "agents", "show", "orchestrator"])).out.join("\n"), /\n {2}skills: filament-orchestrators \(full\)\n/);
+    assert.equal((await run(["library", "agents", "edit", "orchestrator", "--put-back", "skills"])).code, EXIT.ok);
+    assert.deepEqual((await read("/agents")).shipped.find((/** @type {any} */ c) => c.tag === "orchestrator").skills, []);
+    await run(["library", "agents", "remove", "skilled", "--yes"]);
+  });
+
   // (fails before: yes — no command made or changed a saved agent: an agent asked to make one could only say the steps)
   test("agents: listed with whose each is, one made with its models and what it sees, shown, changed, used by your agent, and removed", async () => {
     const list = await run(["library", "agents"]);

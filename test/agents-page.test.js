@@ -26,7 +26,7 @@ import { seesWords, leadingTags, addressed, listed, usedByWords, cardIcon, cardT
 import { prettyModel } from "../src/ui/harness/lib/families.js";
 import { AGENT_CARDS_FILE, CARD_LIMITS, SHIPPED_CARDS, shippedCard } from "../src/services/agent-cards.js";
 import { fakeH, textOf, buttonsOf, writesOf } from "./helpers/fake-dom.js";
-import { all, every, one, btn, field, type, settle, openAgents as open } from "./helpers/agents-page.js";
+import { all, every, one, btn, field, type, pick, settle, openAgents as open } from "./helpers/agents-page.js";
 
 /** An agent's card. @param {any} n @param {string} tag */
 const cardOf = (n, tag) => all(n, (x) => x.attrs?.["data-tag"] === tag)[0];
@@ -780,6 +780,114 @@ describe("Library › Agents", () => {
     /** @type {any} */ (btn(b, "Save")).dispatch("click");
     await settle();
     assert.deepEqual([p.writes()[2], p.store.find("builder")?.set], [["PUT", "/agents/builder", { toolsOff: ["mcp"] }], ["toolsOff"]]);
+  });
+
+  /** The Library's skills the tests attach. */
+  const LIBRARY = [
+    { name: "release-checks", description: "Checklist before tagging a release" },
+    { name: "pr-review", description: "Review a pull request the way the team does" },
+  ];
+  /** A skill's row in an editor, by its name. @param {any} ed @param {string} name */
+  const skillRow = (ed, name) => every(ed, "aset-skill").find((r) => textOf(one(r, "ed-row-label")) === name);
+  /** A skill's load buttons in its row: their words, and the one on. @param {any} ed @param {string} name */
+  const loadOf = (ed, name) => every(skillRow(ed, name), "set-seg-btn").filter((b) => b.classList.contains("on")).map(textOf)[0];
+
+  // (fails before: yes — the owner's 12-11: "i open the Agents tab and i attach skills to that agent", with "a switch
+  // … on each skill asking load on demand vs load full in prompt")
+  test("Skills: the Library's, added one by one, each In full until switched On demand, as many as it holds; sent with Save, in the card's order, and said on its card; Take out sends what is left", async () => {
+    const p = await open({ saved: [SECURITY], library: LIBRARY });
+    /** @type {any} */ (btn(cardOf(p.body, "security"), "Edit")).dispatch("click");
+    const ed = p.editor();
+    const part = all(ed, (x) => x.tag === "section" && x.attrs?.["aria-label"] === "Skills")[0];
+    assert.ok(part, "a Skills part in its editor");
+    assert.ok(textOf(one(part, "ed-part-foot")).startsWith("Skills from your Library that come with it wherever it runs"));
+    const add = field(ed, "Add a skill");
+    assert.deepEqual(add.kids.map((/** @type {any} */ o) => textOf(o)), ["Add a skill…", "release-checks — Checklist before tagging a release", "pr-review — Review a pull request the way the team does"]);
+    pick(add, "release-checks");
+    assert.equal(loadOf(ed, "release-checks"), "In full", "a skill added starts in full");
+    assert.ok(every(skillRow(ed, "release-checks"), "set-seg-btn").find((b) => textOf(b) === "In full").focused, "the keys go to how it loads");
+    assert.equal(textOf(one(skillRow(ed, "release-checks"), "aset-skill-desc")), "Checklist before tagging a release");
+    pick(add, "pr-review");
+    every(skillRow(ed, "pr-review"), "set-seg-btn").find((b) => textOf(b) === "On demand").dispatch("click");
+    assert.equal(loadOf(ed, "pr-review"), "On demand");
+    assert.ok("hidden" in add.attrs, "nothing left to add");
+    assert.ok(textOf(part).includes("Every skill in your Library is attached."));
+    /** @type {any} */ (btn(ed, "Save")).dispatch("click");
+    await settle();
+    assert.deepEqual(p.writes()[0], ["PUT", "/agents/security", { skills: [{ name: "release-checks", load: "full" }, { name: "pr-review", load: "demand" }] }]);
+    assert.deepEqual(p.store.find("security")?.skills, [{ name: "release-checks", load: "full" }, { name: "pr-review", load: "demand" }]);
+    assert.deepEqual(chipsOf(p.body, "security"), ["Reads only", "Sees what it is asked", "2 skills"]);
+    assert.ok(factsOf(p.body, "security").includes("Skills|release-checks in full and pr-review on demand"), factsOf(p.body, "security").join("\n"));
+    // Opened again on what it carries: one taken out, the keys go to the row that took its place.
+    /** @type {any} */ (btn(cardOf(p.body, "security"), "Edit")).dispatch("click");
+    const again = p.editor();
+    assert.deepEqual([loadOf(again, "release-checks"), loadOf(again, "pr-review")], ["In full", "On demand"]);
+    /** @type {any} */ (buttonsOf(again).find((b) => b.attrs["aria-label"] === "Take release-checks out")).dispatch("click");
+    assert.ok(buttonsOf(again).find((b) => b.attrs["aria-label"] === "Take pr-review out").focused);
+    /** @type {any} */ (btn(again, "Save")).dispatch("click");
+    await settle();
+    assert.deepEqual(p.writes()[1], ["PUT", "/agents/security", { skills: [{ name: "pr-review", load: "demand" }] }]);
+    assert.equal(chipsOf(p.body, "security").at(-1), "pr-review", "one skill: its name");
+    // A new agent sends its skills where it carries some, and none where it carries none.
+    /** @type {any} */ (btn(p.body, "New agent…")).dispatch("click");
+    const made = p.editor();
+    type(field(made, "Tag"), "docs");
+    type(field(made, "Name"), "Docs");
+    type(field(made, "Good for"), "Writing the docs");
+    pick(field(made, "Add a skill"), "pr-review");
+    /** @type {any} */ (btn(made, "Save")).dispatch("click");
+    await settle();
+    assert.deepEqual(p.writes()[2][2].skills, [{ name: "pr-review", load: "full" }]);
+  });
+
+  // (fails before: yes — the same: an orchestrator carries skills too, and a skill the Library let go of was nowhere said)
+  test("Skills on an orchestrator, and one the Library no longer holds: kept and said so on its card and in its editor until taken out; a shipped agent's skills are marked and put back", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "filament-agents-skills-"));
+    try {
+      writeFileSync(join(dir, AGENT_CARDS_FILE), JSON.stringify({ version: 1, agents: { lead: { name: "Lead", goodFor: "Leads the work", thinks: "You plan.", may: "edit", meta: true, skills: [{ name: "gone-skill", load: "full" }, { name: "pr-review", load: "demand" }] } } }));
+      const p = await open({ dataDir: dir, library: LIBRARY });
+      const chip = every(faceOf(p.body, "lead"), "lib-chip").find((c) => textOf(c) === "2 skills");
+      assert.ok(chip && chip.attrs.class.includes("is-warn"), "amber: one of them is gone");
+      assert.equal(chip.attrs.title, "It carries gone-skill in full and pr-review on demand · not in your Library now: gone-skill");
+      assert.ok(factsOf(p.body, "lead").includes("Skills|gone-skill in full and pr-review on demand| — not in your Library now, so left out: gone-skill"), factsOf(p.body, "lead").join("\n"));
+      /** @type {any} */ (btn(cardOf(p.body, "lead"), "Edit")).dispatch("click");
+      const ed = p.editor();
+      assert.ok(textOf(one(all(ed, (x) => x.tag === "section" && x.attrs?.["aria-label"] === "Skills")[0], "ed-part-foot")).includes("Its workers carry their own cards' skills"));
+      assert.ok(skillRow(ed, "gone-skill").attrs.class.includes("is-missing"));
+      assert.ok(textOf(skillRow(ed, "gone-skill")).includes("Not in your Library now: left out where it runs, until it is back"));
+      // Another change keeps it; taken out, it goes.
+      type(field(ed, "Name"), "Lead two");
+      /** @type {any} */ (btn(ed, "Save")).dispatch("click");
+      await settle();
+      assert.deepEqual(p.writes()[0], ["PUT", "/agents/lead", { name: "Lead two" }]);
+      assert.deepEqual(p.store.find("lead")?.skills, [{ name: "gone-skill", load: "full" }, { name: "pr-review", load: "demand" }]);
+      /** @type {any} */ (btn(cardOf(p.body, "lead"), "Edit")).dispatch("click");
+      const again = p.editor();
+      /** @type {any} */ (buttonsOf(again).find((b) => b.attrs["aria-label"] === "Take gone-skill out")).dispatch("click");
+      /** @type {any} */ (btn(again, "Save")).dispatch("click");
+      await settle();
+      assert.deepEqual(p.writes()[1], ["PUT", "/agents/lead", { skills: [{ name: "pr-review", load: "demand" }] }]);
+      // A shipped agent's skills: set in place, marked, and put back as it ships.
+      /** @type {any} */ (btn(cardOf(p.body, "reviewer"), "Edit")).dispatch("click");
+      const r = p.editor();
+      pick(field(r, "Add a skill"), "release-checks");
+      assert.deepEqual(changedIn(r), ["Skills"]);
+      /** @type {any} */ (btn(r, "Save")).dispatch("click");
+      await settle();
+      assert.deepEqual([p.writes()[2], p.store.find("reviewer")?.set], [["PUT", "/agents/reviewer", { skills: [{ name: "release-checks", load: "full" }] }], ["skills"]]);
+      assert.ok(textOf(cardOf(p.body, "reviewer")).includes("changed by you"));
+      /** @type {any} */ (btn(cardOf(p.body, "reviewer"), "Edit")).dispatch("click");
+      const back = p.editor();
+      /** @type {any} */ (buttonsOf(back).find((b) => b.attrs["aria-label"] === "Put back Skills")).dispatch("click");
+      assert.deepEqual(every(back, "aset-skill"), [], "as it ships: none");
+      assert.ok(field(back, "Add a skill").focused, "the keys go to Add a skill");
+      /** @type {any} */ (btn(back, "Save")).dispatch("click");
+      await settle();
+      assert.deepEqual(p.writes()[3], ["PUT", "/agents/reviewer", { skills: null }]);
+      assert.deepEqual(p.store.find("reviewer")?.skills, []);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   // (SA-D3, fails before: yes — nothing told you that Filament's words for a part you changed had moved since)

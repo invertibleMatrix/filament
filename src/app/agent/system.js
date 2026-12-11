@@ -7,7 +7,8 @@
 import { systemPromptFor } from "./prompt.js";
 import { instructionsBlock } from "./instructions.js";
 import { environmentText } from "./environment.js";
-import { loadSkills, skillsSections } from "./skills.js";
+import { SKILL_TOOL_NAME, loadSkills, skillsSections } from "./skills.js";
+import { cardSkillsText } from "./card-skills.js";
 
 /**
  * The system prompt a loop turn sends, and the parts it is made of. `doc` null (a fork, which runs on the main agent's
@@ -20,7 +21,7 @@ import { loadSkills, skillsSections } from "./skills.js";
  * @param {{ cfg: any, doc: any, root: string, readerModel?: string, off?: readonly string[],
  *   web?: { fetch?: boolean, search?: boolean } | null, mcp?: readonly { name: string, tools?: number, door?: boolean, note?: string }[],
  *   host?: { readOnly?: boolean, asks?: boolean,
- *     task?: { id: string, review: boolean } | null, card?: { name: string, thinks: string, asked?: boolean } | null } | null,
+ *     task?: { id: string, review: boolean } | null, card?: { name: string, thinks: string, asked?: boolean } | null, skills?: import("./card-skills.js").CardSkills | null } | null,
  *   requestSystem?: string,
  *   environment?: import("./environment.js").EnvironmentFacts | null, model?: string, window?: number, graph?: boolean,
  *   asks?: boolean, noTools?: boolean, added?: readonly string[], browser?: boolean, skillSet?: { skills: import("./skills.js").Skill[], problems: string[], plugins?: import("./skills.js").PluginSet[], library?: import("./skills.js").LibrarySkill[] } | null, hooksSaid?: string, instructionsKept?: import("./instructions.js").InstructionsBlock["read"] | null, metaParallel?: boolean }} a  `asks`: the session names
@@ -49,8 +50,12 @@ ${hooksSaid}`] : [];
   // 108): every prompt's git line says it, a sub-agent's too, and a flip writes it anew at the next turn.
   const trailer = cfg?.sessions?.commitTrailer !== false;
   const env = environment ? environmentText(environment, { model, window }) : "";
+  // A sub-agent's card's skills, read where it was launched (subagents.js `hostOf`): an On demand one is named to load
+  // where the turn offers the skill tool, as turn.js offers it, and given whole where it does not.
+  const skillTool = !noTools && !off.includes(SKILL_TOOL_NAME) && skillSet.skills.length + (skillSet.library?.length || 0) > 0;
+  const cardSkills = host?.card ? cardSkillsText(host.skills, { name: host.card.name, tool: skillTool }) : "";
   /** @param {readonly { name: string, tools?: number, door?: boolean, note?: string }[]} servers */
-  const promptOf = (servers) => systemPromptFor({ root, delegateRead: !!readerModel, toolsOff: off, web, mcp: servers, overlay, subagent: !!host, attended: !!host?.asks, readOnly: !!host?.readOnly, card: host?.card || null, task: host?.task ? (host.task.review ? "review" : "work") : null, environment: env, graph, asks, noTools, added, browser, parallel, trailer });
+  const promptOf = (servers) => systemPromptFor({ root, delegateRead: !!readerModel, toolsOff: off, web, mcp: servers, overlay, subagent: !!host, attended: !!host?.asks, readOnly: !!host?.readOnly, card: host?.card || null, cardSkills, task: host?.task ? (host.task.review ? "review" : "work") : null, environment: env, graph, asks, noTools, added, browser, parallel, trailer });
   /** @param {string} p */
   const textOf = (p) => [requestSystem, p, instr?.text || ""].filter((x) => x && String(x).trim()).join("\n\n");
   const prompt = promptOf(mcp);

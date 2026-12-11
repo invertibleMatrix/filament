@@ -25,7 +25,8 @@ import { POWERSHELL } from "../src/adapters/tools/shell.js";
 import { fakeUpstream, anthropicReply, startApp } from "./helpers/app.js";
 import { until, readEvents } from "./helpers/wait.js";
 import { SUBAGENT_VIEWS } from "../src/services/session-settings.js";
-import { SHIPPED_CARDS } from "../src/services/agent-cards.js";
+import { SHIPPED_CARDS, shippedCard } from "../src/services/agent-cards.js";
+import { cardSkillsText } from "../src/app/agent/card-skills.js";
 
 /** What a launch that names no kind is told after a fork's note: it runs in Builder's place, with Builder's words. */
 const BUILDER_WORDS = SHIPPED_CARDS.builder.thinks;
@@ -1536,6 +1537,32 @@ test("between turns a fork copies the last turn's newest request while Filament 
   t += 300_001;
   const late = await registry.launch({ origin: "owner", chainId: "c1", prompt: "again", view: "fork" });
   assert.equal(late.ok, false, "past the cache's lifetime there is nothing to fork");
+});
+
+// (fails before: yes — the owner's words of 12-11: an agent's skills "are always available to them when those agents are
+// invoked"; a fork, whose system prompt is the main agent's, was given none)
+test("a fork carries its card's skills in its instruction, after the card's words: its system prompt and tools stay the main agent's", async () => {
+  /** @type {any} */
+  let host = null;
+  const read = { full: [{ name: "unity-rules", description: "Unity code", folder: "/lib/unity-rules", text: "Say PLUM-OTTER." }], demand: [{ name: "test-first", description: "Tests first", folder: "/lib/test-first", text: "Say CEDAR-KITE." }], missing: [] };
+  const { registry } = scripted(
+    async ({ id }) => {
+      host = registry.hostOf(id);
+      return { report: "ok" };
+    },
+    { card: (/** @type {string} */ tag) => (tag === "builder" ? /** @type {any} */ ({ ...shippedCard("builder"), skills: [{ name: "unity-rules", load: "full" }, { name: "test-first", load: "demand" }] }) : shippedCard(tag)), cardSkills: () => read },
+  );
+  const kept = { model: "m", max_tokens: 100, system: "S", tools: [{ name: "skill" }], messages: [{ role: "user", content: "hi" }, { role: "assistant", content: [{ type: "text", text: "hello" }] }] };
+  const door = openDoor(registry, { cache: () => ({ body: kept, headers: {}, sentAt: Date.now(), ttlMs: 300_000, cached: true, tokens: 50 }) });
+  door.close();
+  const r = await registry.launch({ origin: "owner", chainId: "c1", prompt: "go on", view: "fork" });
+  assert.ok(r.ok, JSON.stringify(r));
+  await (r.ok && r.done);
+  const said = cardSkillsText(read, { name: "Builder", tool: true });
+  assert.match(said, /Say PLUM-OTTER\./);
+  assert.doesNotMatch(said, /CEDAR-KITE/, "the main agent's tools hold the skill tool: On demand waits for its load");
+  assert.deepEqual(host.fork.messages.at(-1), { role: "user", content: [{ type: "text", text: `${SUBAGENT_NOTES.fork}\n\n${BUILDER_WORDS}\n\n${said}\n\ngo on` }] });
+  assert.deepEqual([host.fork.system, host.fork.tools], ["S", kept.tools]);
 });
 
 // (fails before: yes — the owner's of 11-05: "if cache is warm then simply use that fork behind the scene and the models
@@ -3397,6 +3424,34 @@ test("the main agent follows up its own sub-agent after a restart: with its conv
   assert.match(firstBlocks(after.posts[0]).find((/** @type {string} */ t) => t.startsWith("<thread")) || "", /Message 1, from the session's main agent:\nwho calls parse\(\)\?\n\nYour answer:\nTHREE CALLERS\n<\/thread>$/);
   assert.equal(firstBlocks(after.posts[0]).at(-1), "and its tests?", "the main agent's follow-up says what it wants said: nothing is added to it");
   door2.close();
+});
+
+// (fails before: yes — no card carried a skill, so nothing of one was kept or read again)
+test("a thread kept across a restart keeps its card's skills by name, and reads them again from the Library at its next run", async () => {
+  const store = threadStore();
+  /** @type {string[][]} */
+  const reads = [];
+  const skilled = {
+    card: (/** @type {string} */ tag) => (tag === "builder" ? /** @type {any} */ ({ ...shippedCard("builder"), skills: [{ name: "unity-rules", load: "full" }] }) : shippedCard(tag)),
+    cardSkills: (/** @type {readonly { name: string, load: string }[]} */ skills) => {
+      reads.push(skills.map((s) => `${s.name}:${s.load}`));
+      return { full: [{ name: "unity-rules", description: "", folder: "/lib/unity-rules", text: `Read ${reads.length}.` }], demand: [], missing: [] };
+    },
+  };
+  /** @type {any} */
+  let host = null;
+  const first = scripted(async ({ id }) => ((host = first.registry.hostOf(id)), { report: "DONE" }), { ...store, ...skilled });
+  const door = openDoor(first.registry);
+  await door.subagents.run({ id: "toolu_1", input: { run_in_background: false, description: "Work", prompt: "do it" }, emit: () => {}, signal: null });
+  door.close();
+  const id = String(/** @type {any} */ (first.registry.list("c1"))[0].id);
+  assert.deepEqual([reads, host.skills.full[0].text], [[["unity-rules:full"]], "Read 1."], "read once, at its launch");
+  assert.deepEqual((store.threads.get("c1") || [])[0].card.skills, [{ name: "unity-rules", load: "full" }], "kept by name and how it loads, never its text");
+  const after = scripted(async ({ id: sid }) => ((host = after.registry.hostOf(sid)), { report: "AGAIN" }), { ...store, ...skilled });
+  const door2 = openDoor(after.registry, { runId: "turn-2" });
+  await door2.subagents.run({ id: "toolu_2", input: { run_in_background: false, agent_id: id, prompt: "and more" }, emit: () => {}, signal: null });
+  door2.close();
+  assert.deepEqual([reads.length, host.skills.full[0].text], [2, "Read 2."], "read again from the Library after the restart");
 });
 
 // (fails before: yes — a copy of the main agent was gone with the process, like every other)

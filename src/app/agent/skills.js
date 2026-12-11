@@ -116,7 +116,7 @@ const READ_KEPT = 2 * SKILLS_MAX;
  * @param {string} path @param {string} folder @param {string} [plugin] @param {"skill" | "command"} [kind] @param {string} [given]
  * @returns {Skill | "missing" | "unreadable"}
  */
-function readSkill(path, folder, plugin = "", kind = "skill", given = "") {
+export function readSkill(path, folder, plugin = "", kind = "skill", given = "") {
   const key = [path, folder, plugin, kind, given].join("\0");
   /** @type {{ text: string, whole: boolean }} */
   let head;
@@ -505,7 +505,7 @@ const lineAfter = (s, shown) => {
  * A skill's text, whole up to SKILL_BODY_CAP; past it, up to its last whole line there, with how much was left out and
  * the line its file goes on at, for this tool's `read`: nothing of it is out of reach. @param {Skill} s
  */
-const capped = (s) => {
+export const capped = (s) => {
   if (s.body.length <= SKILL_BODY_CAP) return s.body;
   const end = s.body.lastIndexOf("\n", SKILL_BODY_CAP);
   const shown = s.body.slice(0, end > 0 ? end : SKILL_BODY_CAP).trimEnd();

@@ -110,10 +110,26 @@ const workersWords = (c) => (c?.workers?.models?.length ? withEfforts(c.workers.
 const whoseWords = (c) => (c.shipped ? "Filament" : c.plugin ? `plugin ${c.plugin}` : "yours");
 /** How an orchestrator is picked, as its lines and the list say it. */
 const PICK_WORDS = "pick it in the model picker's Orchestrators tab, or: filament set model.meta <tag> --chat <id>";
+/**
+ * A card's skills as typed after --skills: names with commas between them (or a JSON list), each loaded whole, or
+ * `<name>=demand` to be loaded when the agent needs it (`=full` says whole). @param {string} v
+ * @returns {{ name: string, load: string }[]}
+ */
+export const skillsTyped = (v) =>
+  listOf(v).map((s) => {
+    const at = s.lastIndexOf("=");
+    const name = (at > 0 ? s.slice(0, at) : s).trim();
+    const load = at > 0 ? s.slice(at + 1).trim().toLowerCase() : "full";
+    if (!name || !["full", "demand"].includes(load)) throw new CliError(`--skills takes names, each loaded whole or as <name>=demand to load when needed: not ${s}`, EXIT.usage);
+    return { name, load };
+  });
+/** A card's skills in words: each with how it loads. @param {any} c */
+const skillsWords = (c) => ((c?.skills || []).length ? c.skills.map((/** @type {any} */ s) => `${s.name} (${s.load === "demand" ? "on demand" : "full"})`).join(", ") : "none");
 
 /**
- * The card fields the flags give: --name, --good-for, --thinks, --may, --models, --sees, --may-run, --tools-off (each
- * of --models and the last two `none` for none: --models none runs it on the chat's model); an orchestrator's --orchestrator, and its workers' --workers-models, --ask (tags,
+ * The card fields the flags give: --name, --good-for, --thinks, --may, --models, --sees, --may-run, --tools-off,
+ * --skills (each of --models and the last three `none` for none: --models none runs it on the chat's model; --skills a,b=demand
+ * as `skillsTyped` reads it); an orchestrator's --orchestrator, and its workers' --workers-models, --ask (tags,
  * `none`, or `default`: the chat's list) and --parallel on|off, over the piped body's workers.
  * `sees` keeps what the card sees of the running turn and the changes: the piped body's, else the card's.
  * @param {any} r @param {any} [card] @param {any} [piped]  what --json-stdin handed in
@@ -122,7 +138,7 @@ function cardFields(r, card, piped) {
   /** @type {Record<string, any>} */
   const out = {};
   /** What each flag that takes words takes, as its usage error says it. @type {Record<string, string>} */
-  const TAKES = { name: "a name", "good-for": "one line", thinks: "how it thinks", may: "read, copy or edit", models: "models, first choice first, or none", sees: "none, folded or window", "may-run": "commands, or none", "tools-off": "tool groups, or none", "workers-models": "models, first choice first, or none", ask: "tags, none, or default", parallel: "on or off" };
+  const TAKES = { name: "a name", "good-for": "one line", thinks: "how it thinks", may: "read, copy or edit", models: "models, first choice first, or none", sees: "none, folded or window", "may-run": "commands, or none", "tools-off": "tool groups, or none", skills: "skills (a,b=demand), or none", "workers-models": "models, first choice first, or none", ask: "tags, none, or default", parallel: "on or off" };
   for (const [n, takes] of Object.entries(TAKES)) wordsOf(r, n, takes);
   const f = (/** @type {string} */ n) => flagValue(r.flags, n);
   if (f("name")) out.name = f("name");
@@ -133,6 +149,7 @@ function cardFields(r, card, piped) {
   if (f("sees")) out.sees = { ...(card?.sees || {}), ...(piped?.sees || {}), view: f("sees") };
   if (f("may-run")) out.mayRun = f("may-run").trim() === "none" ? [] : f("may-run").trim().startsWith("[") ? listOf(f("may-run")) : [f("may-run").trim()];
   if (f("tools-off")) out.toolsOff = f("tools-off").trim() === "none" ? [] : listOf(f("tools-off"));
+  if (f("skills")) out.skills = f("skills").trim() === "none" ? [] : skillsTyped(f("skills"));
   if (r.flags.orchestrator === true) out.meta = true;
   /** @type {Record<string, any>} */
   const workers = {};
@@ -156,6 +173,7 @@ function cardLines(c, all) {
     `  sees: ${c.sees?.view || "none"}${c.sees?.running ? ", the turn running now" : ""}${c.sees?.changes ? `, the code changes (${c.sees.changes})` : ""}`,
     `  runs without asking: ${(c.mayRun || []).length ? c.mayRun.join(" · ") : "nothing"}`,
     `  goes without: ${(c.toolsOff || []).length ? c.toolsOff.join(", ") : "nothing"}`,
+    `  skills: ${skillsWords(c)}`,
     `  your agent may use it: ${use}`,
     ...(c.thinks ? ["  how it thinks:", ...String(c.thinks).split("\n").map((l) => `    ${l}`)] : []),
   ];
@@ -184,6 +202,7 @@ function orchestratorLines(c, all) {
     `  workers it may ask: ${ask}`,
     `  workers that change files run side by side: ${parallelWriters(c) ? "yes, with no card to accept" : c.may === "read" ? "none: it only reads" : "each on the chat's card first"}`,
     `  goes without: ${(c.toolsOff || []).length ? c.toolsOff.join(", ") : "nothing"}`,
+    `  skills: ${skillsWords(c)}`,
     ...(c.thinks ? ["  how it leads:", ...String(c.thinks).split("\n").map((l) => `    ${l}`)] : []),
   ];
 }
@@ -239,8 +258,8 @@ export async function runAgents(client, r) {
     const tag = tagOf(need(arg, "library agents edit <tag> [--name …] [--models a,b] …"));
     const card = cardIn(all, tag);
     const piped = await bodyIn(r);
-    const body = { ...piped, ...cardFields(r, card, piped), ...putBack(r, ["name", "goodFor", "thinks", "may", "models", "efforts", "sees", "mayRun", "toolsOff", "workers"]), ...(r.flags.reset === true ? { reset: true } : {}) };
-    if (!Object.keys(body).length) throw new CliError("say what changes: --name, --good-for, --thinks, --may, --models, --sees, --may-run, --tools-off, an orchestrator's --workers-models, --ask or --parallel, --put-back <fields> or --reset (a shipped agent), or --json-stdin", EXIT.usage);
+    const body = { ...piped, ...cardFields(r, card, piped), ...putBack(r, ["name", "goodFor", "thinks", "may", "models", "efforts", "sees", "mayRun", "toolsOff", "skills", "workers"]), ...(r.flags.reset === true ? { reset: true } : {}) };
+    if (!Object.keys(body).length) throw new CliError("say what changes: --name, --good-for, --thinks, --may, --models, --sees, --may-run, --tools-off, --skills, an orchestrator's --workers-models, --ask or --parallel, --put-back <fields> or --reset (a shipped agent), or --json-stdin", EXIT.usage);
     /** @type {any} */
     const done = await client.put(`/agents/${encodeURIComponent(tag)}`, body);
     return { lines: [`@${done.agent.tag} changed: ${Object.keys(body).join(", ")}.`, ...problemLines(done, done.agent.tag)], json: done.agent };

@@ -204,6 +204,7 @@ import { createEverything } from "./app/everything.js";
 import { createPluginSources } from "./app/plugin-sources.js";
 import { createPlugins } from "./app/plugins.js";
 import { createSkillStore } from "./app/skill-store.js";
+import { libraryFinder, readCardSkills } from "./app/agent/card-skills.js";
 import { createSkillLibrary } from "./app/skill-library.js";
 import { createCrafterChats } from "./app/crafter-chats.js";
 import { createPluginPlaces } from "./app/plugin-places.js";
@@ -445,11 +446,21 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // The saved agents (HarnessV4_Tasks E15): one store, read by the admin routes and by every launch that names a card.
   /** The plugins installed, made further down: their agents are cards too (HarnessV4_SpacesPlugins_Plan B3). @type {{ agents: () => any[] } | null} */
   let pluginsOfCards = null;
+  /** Your skills, made further down: a skill added to a card is one of them (the owner's of 12-11). @type {{ named: (name: string) => { name: string } } | null} */
+  let skillsOfCards = null;
   const agentCards = createAgentCardStore({
     dataDir,
     log,
     runsProblem: cardRunsProblem,
     plugins: () => pluginsOfCards?.agents() ?? [],
+    skillNamed: (name) => {
+      if (!skillsOfCards) return name;
+      try {
+        return skillsOfCards.named(name).name;
+      } catch {
+        return null;
+      }
+    },
   });
   // The artifacts (HarnessV4_Artifacts_Plan E18): pages agents make, kept in the data folder with their versions —
   // published by the agent's tool on both engines, answered on their own addresses by the front door's fence. Each
@@ -2116,6 +2127,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // and Filament's own; those on at a chat's place join its settings after the plugins'. A change of the list rides the
   // feed, so the left bar's Skills counts again at once.
   const skillStore = createSkillStore({ dataDir, shippedDir: join(__dirname, "skills"), log, onChanged: () => events.publish("config", { type: "skills-changed" }) });
+  skillsOfCards = skillStore;
   // A made skill's books (HarnessV4_Skills_Plan step 2): split into parts, a table of contents, a full-text index.
   const skillLibrary = createSkillLibrary({ log });
   /**
@@ -2627,6 +2639,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // Where a chat's setting comes from: an agent's launch keeps to the list the person set (the owner's of 11-19).
     settingFrom: (chainId, path) => (memory.archive ? (resolveChainSettings(memory.archive, config.get(), chainId)?.sources?.[path] ?? null) : null),
     readOnlyMeta: (chainId) => !!(memory.archive?.metaOf?.(chainId, ["readOnlyMeta"])?.readOnlyMeta),
+    // A card's skills, read from your Library where its sub-agent starts (agent/card-skills.js).
+    cardSkills: (skills) => readCardSkills(skills, libraryFinder(skillStore)),
     session: (chainId) => (memory?.archive ? sessions.launchInfo(chainId) : null),
     view: (chainId, strategy, o) => (memory?.archive?.hasChain(chainId) ? sessions.contextView(chainId, strategy, o) : Promise.resolve(null)),
     // Asked whether the archive holds the chat or not: what is uncommitted and a range need git alone.

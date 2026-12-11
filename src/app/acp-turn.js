@@ -54,9 +54,10 @@ import { answerAgentCommand, noteForeignCommand, parseAgentCommand } from "./com
 import { ENVELOPES_BLOCK, HOOKS_SAID_BLOCK, PROMPT_HOOKS_BLOCK, WHERE_BLOCK, agentContext, envelopesBlock, hooksSaidBlock, instructionsBlocks, nudgesBlock, startBlocks, wakesNamed, whereBlock } from "./agent-context.js";
 import { mcpServerProblem, sessionMetaOf } from "../services/session-settings.js";
 import { META_GONE_WORDS, metaContextText } from "../core/meta-words.js";
+import { cardSkillsText, libraryFinder, readCardSkills } from "./agent/card-skills.js";
 import { browserOffered } from "./agent/browser-tool.js";
 import { spaceProjectOf } from "./agent/space.js";
-import { agentSkillFolders, loadSkills, skillsForAgent } from "./agent/skills.js";
+import { SKILL_TOOL_NAME, agentSkillFolders, loadSkills, skillsForAgent } from "./agent/skills.js";
 import { folderInstructions, instructionsBlock, ownPin, ownReads } from "./agent/instructions.js";
 import { agentFollowsInTurn, agentKey, agentLaunchEnv, agentOwnArtifacts, agentOwnAsk, agentOwnContext, agentOwnEditTrims, agentOwnInstructions, agentOwnWakes, agentServedAsk, ownArtifactIn } from "../core/catalogues.js";
 import { coderEnvironmentText, createEnvironmentKeeper } from "./agent/environment.js";
@@ -742,6 +743,23 @@ export function createAcpTurn(deps) {
       mem?.sit?.composed && !ownCall && !fenced && memChain && chatCwd && mem?.sit?.settings
         ? skillsForAgent(loadSkills(mem.sit.settings), [...new Set([...agentSkillFolders(upstream, chatCwd), ...agentSkillFolders(upstream, workCwd)])])
         : null;
+    // Filament's skill tool, served where the Library or the plugins on hold a skill: an agent's own On demand skills are
+    // named to load with it, and given whole where it is not (agent/card-skills.js).
+    const skillToolOn = !!agentSkills && agentSkills.skills.length + agentSkills.library.length > 0;
+    // `off`: the loop's tools a harness chat's person switched off (`loop.tools`), which its session is opened without
+    // where the agent holds them back, and named (k13, SS-28): the loop's own go without them too, its sub-agents with it.
+    const switchedOff = mem?.sit?.composed && !ownCall ? disabledTools(loopConfig(config().agentLoop || {}, mem?.sit?.settings?.loop || null).tools) : [];
+    // Whether the session has Filament's tools, recall's among them (the owner's of 11-08): as the agent declared on
+    // starting, where the turn has not opened it yet — an agent that declares no HTTP MCP server is offered Filament's
+    // through the relay over stdio, where the install holds it, and else none (toolset.js `mcpOk`); once it has, as its
+    // bridge says (`ownTools`). An agent never seen yet is taken to have them, as every bridge offers them where it can.
+    const declaredOwn = () => {
+      const p = deps.agentProfile?.(upstream.id);
+      return !p?.mcp?.declared || p.mcp.http === true || relayHere();
+    };
+    // Whether that tool reaches the agent — not switched off in the chat, and Filament's tools there — for the words its
+    // card's skills are said in: an On demand one is named to load with it only where it can be, else given whole.
+    const skillToolReaches = skillToolOn && !switchedOff.includes(SKILL_TOOL_NAME) && declaredOwn();
     // Filament's co-author line on a commit (Settings › Agent loop's `sessions.commitTrailer`, the owner's of 11-10): asked
     // of a harness chat's agent and the agents it sends, never of Filament's own call or an outside client's request.
     const commitTrailer = !!mem?.sit?.composed && !ownCall && config().sessions?.commitTrailer !== false;
@@ -814,7 +832,9 @@ export function createAcpTurn(deps) {
       date: dateNote || null,
       instructions: agentInstructions,
       own: ownReading,
-      role: host ? workerWords(host) : activeMeta ? metaContextText(activeMeta) : null,
+      // An orchestrator's with the skills its card carries, read from the Library at the turn's start (agent/card-skills.js)
+      // — none for another machine's agents' chat, which is given none of the person's Library.
+      role: host ? workerWords(host, { skillTool: skillToolReaches }) : activeMeta ? metaContextText(activeMeta, fenced ? "" : cardSkillsText(readCardSkills(activeMeta.skills, libraryFinder(deps.skills)), { name: activeMeta.name, tool: skillToolReaches, coder: true })) : null,
       roleGone: activeMeta ? META_GONE_WORDS : null,
       launch: launchOffer,
       // Parallelize tasks on for the chat (the owner's of 11-09 and 11-16): the person's consent, its block beside the graph's.
@@ -849,14 +869,6 @@ export function createAcpTurn(deps) {
     // words, never in the session's standing instructions. The chat keeps what it heard only once the prompt that
     // carried it reached the agent, at the turn's end (`openEnded`).
     const openFor = !host && !ownCall && !!mem?.sit?.composed && !!memChain && deps.stillOpen ? deps.stillOpen : null;
-    // Whether the session has Filament's tools, recall's among them (the owner's of 11-08): as the agent declared on
-    // starting, where the turn has not opened it yet — an agent that declares no HTTP MCP server is offered Filament's
-    // through the relay over stdio, where the install holds it, and else none (toolset.js `mcpOk`); once it has, as its
-    // bridge says (`ownTools`). An agent never seen yet is taken to have them, as every bridge offers them where it can.
-    const declaredOwn = () => {
-      const p = deps.agentProfile?.(upstream.id);
-      return !p?.mcp?.declared || p.mcp.http === true || relayHere();
-    };
     // The chat moved to this agent from another model (`handover`, sessions/reattach.js `handoverFor`; the owner's of
     // 11-08): what stands goes with its first prompt where the list of what is open goes — the list is part of it, so
     // nothing is said twice — and the chat keeps that the agent heard the list once that prompt reached it, as for the
@@ -1818,9 +1830,6 @@ export function createAcpTurn(deps) {
     // a call Filament's server took for the turn, which finds the agent's call it came in by what it asked for where the
     // agent names that one nowhere Filament reads (agent-run.js `served`).
     // `hookAnswer`: what a hook of the agent's is answered while the turn runs (the hook door, http/agent-hooks.js).
-    // `off`: the loop's tools a harness chat's person switched off (`loop.tools`), which its session is opened without
-    // where the agent holds them back, and named (k13, SS-28): the loop's own go without them too, its sub-agents with it.
-    const switchedOff = mem?.sit?.composed && !ownCall ? disabledTools(loopConfig(config().agentLoop || {}, mem?.sit?.settings?.loop || null).tools) : [];
     // The chat's own redaction (`privacy.redact`), read once for the turn as the loop's is: Filament's copy of every call's
     // result keeps to it (agent-run.js `redact`), and the person's own hooks after a call read the result through it, as
     // its model does (k15, TL-16: the hook door's `resultRedacted`).
@@ -1848,7 +1857,7 @@ export function createAcpTurn(deps) {
       thread,
       flow,
       browser,
-      skills: !!agentSkills && agentSkills.skills.length + agentSkills.library.length > 0,
+      skills: skillToolOn,
       ...(askServed ? { ask: true } : {}),
       ...(cardOff.has("space") || fenced ? { space: false } : {}),
       spaceOn,

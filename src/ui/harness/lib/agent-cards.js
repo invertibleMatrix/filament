@@ -107,6 +107,20 @@ export const TOOL_WORDS = Object.freeze({
   visuals: { name: "Visuals and artifacts", line: "Draws in the chat, makes pages you keep" },
   space: { name: "The Space", line: "The project's board and What happened, its logbook" },
 });
+/**
+ * How a skill on an agent's card loads, by the ids the server keeps (`CARD_SKILL_LOADS`, the owner's switch of 12-11):
+ * its name, and the trade in a line. An agent with no skill tool gets an On demand one whole too.
+ * @type {Readonly<Record<string, { name: string, line: string }>>}
+ */
+export const SKILL_LOAD_WORDS = Object.freeze({
+  full: { name: "In full", line: "Its whole text is in the agent's instructions from its start: ready at once, and its length counts in every request" },
+  demand: { name: "On demand", line: "The agent sees its name and what it is for, and loads it whole when its work needs it: fewer tokens" },
+});
+/** The skills a card carries, in a chip's words: "release-checks", "2 skills". @param {readonly { name: string }[] | null | undefined} skills */
+export function skillsWords(skills) {
+  const list = skills || [];
+  return list.length === 1 ? list[0].name : list.length ? `${list.length} skills` : "";
+}
 /** The tools a card goes without, in a chip's words: "Web off", "Shell and Web off", "3 tools off". @param {readonly string[] | null | undefined} off */
 export function toolsOffWords(off) {
   const names = (off || []).map((id) => TOOL_WORDS[id]?.name || id);

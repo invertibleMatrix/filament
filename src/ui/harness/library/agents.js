@@ -32,7 +32,7 @@ import { confirmDialog } from "../lib/ui.js";
 import { prettyModel } from "../lib/families.js";
 import { keepingFocus } from "../lib/keep-focus.js";
 import { createModelSelect } from "../composer/model.js";
-import { cardIcon, cardTone, parallelWriters, listed, seesWords, askAfter, usedByWords, toolsOffWords, CHANGE_WORDS, COPY_HOLDS, MAY_WORDS, NO_WORDS, ORCHESTRATOR_MAY_WORDS, RUNS_HINT, TOOL_WORDS } from "../lib/agent-cards.js";
+import { cardIcon, cardTone, parallelWriters, listed, seesWords, askAfter, usedByWords, skillsWords, toolsOffWords, CHANGE_WORDS, COPY_HOLDS, MAY_WORDS, NO_WORDS, ORCHESTRATOR_MAY_WORDS, RUNS_HINT, SKILL_LOAD_WORDS, TOOL_WORDS } from "../lib/agent-cards.js";
 import { effortChip } from "../lib/effort-chip.js";
 import { SUBAGENT_VIEW_WORDS } from "../../lib/context-words.js";
 import { effortsIn, modelList } from "./model-list.js";
@@ -54,6 +54,17 @@ const NO_WORKERS = "Each worker's card, else the chat's list";
 const BACKING_HINT = "First choice first: if empty, uses whatever model the chat currently runs on. You can still switch the backing model or effort mid-chat (even mid-turn).";
 /** What the editor says of a card's models. */
 const MODELS_HINT = "First choice first: where one cannot run now, has no room, or its provider fails, the next takes over. None: the main agent's, unless this chat sets its own.";
+/** What the editor says under a worker's Skills. */
+const SKILLS_HINT = "Skills from your Library that come with it wherever it runs, whoever starts it: you, your agent or an orchestrator. In full: its whole text is in its instructions from the start. On demand: it sees the skill's name and what it is for, and loads it when its work needs it.";
+/** What the editor says under an orchestrator's Skills. */
+const ORCH_SKILLS_HINT = "Skills from your Library it leads with, in every chat that picks it. In full: its whole text from the start. On demand: its name and what it is for, loaded when the work needs it. Its workers carry their own cards' skills: attach those on each worker.";
+/** The most of a skill's description Add a skill's choice shows after its name. */
+const SKILL_CHOICE_CHARS = 70;
+/** A skill as Add a skill's choice says it: its name, and what it is for cut to a line. @param {{ name: string, description: string }} s */
+const skillChoiceWords = (s) => {
+  const d = s.description;
+  return !d ? s.name : `${s.name} — ${d.length > SKILL_CHOICE_CHARS ? `${d.slice(0, SKILL_CHOICE_CHARS - 1).trimEnd()}…` : d}`;
+};
 /** A change's choices under "and the code changes, as a patch:". */
 const CHANGE_SHORT = Object.freeze({ turn: "the last turn's", uncommitted: "everything uncommitted" });
 /** A card's models, first choice first: a card from before the list names one or none. @param {any} c @returns {string[]} */
@@ -83,15 +94,15 @@ const NEW_SEES = Object.freeze({ view: "none", running: false, changes: null });
 /** What a card sees, in a chip, by its view past "none". */
 const SEES_CHIP = Object.freeze({ folded: "Sees the chat folded", window: "Sees your agent's context" });
 /** A worker card's fields, in the order an edit sends them — every one a shipped card sets in place too (SA1). */
-const CARD_FIELDS = /** @type {const} */ (["name", "goodFor", "thinks", "may", "models", "sees", "mayRun", "toolsOff"]);
+const CARD_FIELDS = /** @type {const} */ (["name", "goodFor", "thinks", "skills", "may", "models", "sees", "mayRun", "toolsOff"]);
 /** An orchestrator card's fields, in the order an edit sends them. */
-const ORCH_FIELDS = /** @type {const} */ (["name", "goodFor", "thinks", "may", "models", "toolsOff", "workers"]);
+const ORCH_FIELDS = /** @type {const} */ (["name", "goodFor", "thinks", "skills", "may", "models", "toolsOff", "workers"]);
 /** Each field as the editor names it, for its Put back. @type {Readonly<Record<string, string>>} */
-const FIELD_LABELS = Object.freeze({ name: "Name", goodFor: "Good for", thinks: "How it thinks", may: "May do", models: "Model", sees: "Sees", mayRun: "Runs without asking", toolsOff: "Its tools", workers: "Workers" });
+const FIELD_LABELS = Object.freeze({ name: "Name", goodFor: "Good for", thinks: "How it thinks", skills: "Skills", may: "May do", models: "Model", sees: "Sees", mayRun: "Runs without asking", toolsOff: "Its tools", workers: "Workers" });
 /** Orchestrator field names where the editor uses orchestrator-specific section titles. @type {Readonly<Record<string, string>>} */
 const ORCH_FIELD_LABELS = Object.freeze({ ...FIELD_LABELS, may: "Permissions", models: "Backing model" });
 /** Each field in a sentence: what of a shipped card you changed. @type {Readonly<Record<string, string>>} */
-const CHANGED_WORDS = Object.freeze({ name: "its name", goodFor: "what it is good for", thinks: "how it thinks", may: "what it may do", models: "its models", efforts: "how hard it thinks on each", sees: "what it sees", mayRun: "the commands it runs without asking", toolsOff: "its tools", workers: "its workers" });
+const CHANGED_WORDS = Object.freeze({ name: "its name", goodFor: "what it is good for", thinks: "how it thinks", skills: "its skills", may: "what it may do", models: "its models", efforts: "how hard it thinks on each", sees: "what it sees", mayRun: "the commands it runs without asking", toolsOff: "its tools", workers: "its workers" });
 /** Canonical orchestrator worker settings shape for comparisons and saves. @param {any} w */
 const normalizeWorkers = (w) => {
   const models = Array.isArray(w?.models) ? w.models.map(String).filter(Boolean) : [];
@@ -124,8 +135,9 @@ const fieldOf = (card, k) =>
   k === "models" ? modelsOf(card)
     : k === "sees" ? { view: card.sees?.view || "none", running: !!card.sees?.running, changes: card.sees?.changes || null }
       : k === "mayRun" || k === "toolsOff" ? [...(card[k] || [])]
-        : k === "workers" ? normalizeWorkers(card.workers)
-          : String(card[k] ?? "");
+        : k === "skills" ? (card.skills || []).map((/** @type {any} */ s) => ({ name: String(s.name), load: String(s.load) }))
+          : k === "workers" ? normalizeWorkers(card.workers)
+            : String(card[k] ?? "");
 /** What of a shipped card you changed, in a sentence: "how it thinks and what it may do". @param {any} c */
 const changedWords = (c) => listed((c.set || []).map((/** @type {string} */ k) => CHANGED_WORDS[k] || k));
 /** The tools a card goes without, by name. @param {readonly string[] | undefined} off */
@@ -244,6 +256,12 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
   const always = () => st.data?.always || [];
   /** Whose place a card takes where your agent may use it: a copy of Builder or Reviewer. @param {any} c @returns {string | null} */
   const placeOf = (c) => (!c.shipped && always().includes(c.from) ? c.from : null);
+  /** The Library's skills a card may carry, by name and what each is for (`GET /agents` `library`). @returns {{ name: string, description: string }[]} */
+  const library = () => st.data?.library || [];
+  /** The skills of a card the Library no longer holds: left out where it runs, until they are back. @param {any} c @returns {string[]} */
+  const skillsGone = (c) => (c.skills || []).map((/** @type {any} */ s) => String(s.name)).filter((n) => !library().some((s) => s.name.toLowerCase() === n.toLowerCase()));
+  /** A card's skills in words, each with how it loads: "release-checks in full and pr-review on demand". @param {any} c */
+  const skillsListWords = (c) => listed((c.skills || []).map((/** @type {any} */ s) => `${s.name} ${(SKILL_LOAD_WORDS[s.load]?.name || s.load).toLowerCase()}`));
 
   // ---- every sub-agent ---------------------------------------------------------------------------------------------
   /**
@@ -317,6 +335,12 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
   /** A chip on a card's face. @param {string} icon @param {string} words @param {string} tone @param {string} [title] */
   const chip = (icon, words, tone, title = "") =>
     m("span", { class: `lib-chip${tone ? ` ${tone}` : ""}`, ...(title ? { title } : {}) }, icon ? glyph(icon, "lib-chip-ic") : null, words);
+  /** The skills a card carries, in a chip: amber where the Library no longer holds one of them; none with none. @param {any} c */
+  const skillsChip = (c) => {
+    if (!c.skills?.length) return null;
+    const gone = skillsGone(c);
+    return chip("wandSparkles", skillsWords(c.skills), gone.length ? "is-warn" : "", `It carries ${skillsListWords(c)}${gone.length ? ` · not in your Library now: ${listed(gone)}` : ""}`);
+  };
   /**
    * What a card's face says in chips: for an orchestrator, its permission ceiling, backing model, worker model or
    * override summary, parallel flag and tools off; for a worker card, what it may do, what it sees, its model and tools
@@ -341,6 +365,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
           : w.models.length ? chip("users", `Workers: ${prettyModel(w.models[0])}${w.models.length > 1 ? `, +${w.models.length - 1}` : ""}`, "", workerModelsWords(w))
             : overrideCount ? chip("users", `${overrideCount} worker override${overrideCount === 1 ? "" : "s"}`, "", workerSummaryWords(w, c.may)) : null,
         parallelWriters(c) ? chip("zap", "Parallel workers", "", "Runs parallel file-editing workers without a confirmation card") : null,
+        skillsChip(c),
         c.toolsOff?.length ? chip("circleSlash", toolsOffWords(c.toolsOff), "", `It goes without ${listed(toolNames(c.toolsOff))}: switched off on its card`) : null);
     }
     const view = String(c.sees?.view || "none");
@@ -351,6 +376,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
       chip(view === "none" ? "eyeOff" : "eye", seesChip(c), "", seesWords(c.sees)),
       fb ? chip("layers", `${prettyModel(fb.model)} for now`, "is-warn", `${prettyModel(fb.passed[0]?.model || "")} cannot run now`)
         : list.length ? chip("layers", list.length > 1 ? `${prettyModel(list[0])}, then ${list.length - 1} more` : prettyModel(list[0]), "", modelWords(c)) : null,
+      skillsChip(c),
       c.toolsOff?.length ? chip("circleSlash", toolsOffWords(c.toolsOff), "", `It goes without ${listed(toolNames(c.toolsOff))}: switched off on its card`) : null);
   };
   /** Whether a card has any backing or worker model health problem. @param {any} c */
@@ -391,6 +417,11 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
     const back = open && c.shipped && mine.size ? m("button", { class: "sm ghost", type: "button", "data-writes": "", title: `What you changed — ${changedWords(c)} — put back`, onclick: () => void putBackCard(c) }, "Put back as it ships") : null;
     /** A fact's " — changed by you", where that part of a shipped card is yours. @param {string} k */
     const yours = (k) => (mine.has(k) ? m("span", { class: "aset-hint" }, " — changed by you") : null);
+    const gone = skillsGone(c);
+    // Its skills, each with how it loads, and those the Library no longer holds.
+    const skillsFact = c.skills?.length
+      ? fact("Skills", skillsListWords(c), gone.length ? m("span", { class: "aset-hint" }, ` — not in your Library now, so left out: ${listed(gone)}`) : null, yours("skills"))
+      : null;
     // The face opens the card to its whole, across its row.
     const face = m("button", {
       class: "lib-card-face",
@@ -421,6 +452,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
         ? m("div", { class: "tset-detail lib-card-detail" },
           c.moved?.length ? m("p", { class: "aset-hint lib-card-moved", role: "note" }, `Filament's words for ${listed(c.moved.map((/** @type {string} */ k) => CHANGED_WORDS[k] || k))} changed since you changed ${c.moved.length > 1 ? "them" : "it"}: Edit shows Filament's`) : null,
           fact("Thinks", c.thinks ? m("p", { class: "tset-persona" }, c.thinks) : m("span", { class: "aset-hint" }, NO_WORDS), yours("thinks")),
+          skillsFact,
           fact("Permissions", c.may === "read" ? ORCHESTRATOR_MAY_WORDS.read : c.may === "copy" ? MAY_WORDS.copy : ORCHESTRATOR_MAY_WORDS.edit, yours("may")),
           c.toolsOff?.length ? fact("Goes without", listed(toolNames(c.toolsOff)), m("span", { class: "aset-hint" }, " — switched off on its card"), yours("toolsOff")) : null,
           fact("Backing model", backingModelWords(c),
@@ -433,6 +465,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
         : m("div", { class: "tset-detail lib-card-detail" },
           c.moved?.length ? m("p", { class: "aset-hint lib-card-moved", role: "note" }, `Filament's words for ${listed(c.moved.map((/** @type {string} */ k) => CHANGED_WORDS[k] || k))} changed since you changed ${c.moved.length > 1 ? "them" : "it"}: Edit shows Filament's`) : null,
           fact("Thinks", c.thinks ? m("p", { class: "tset-persona" }, c.thinks) : m("span", { class: "aset-hint" }, NO_WORDS), yours("thinks")),
+          skillsFact,
           fact("May do", MAY_WORDS[c.may] || c.may, m("span", { class: "aset-hint" }, " — one ask may lower it, never raise it"), yours("may")),
           c.mayRun?.length ? fact("Runs without asking", ...c.mayRun.map((/** @type {string} */ x) => m("code", { class: "tset-code aset-run" }, x)), m("span", { class: "aset-hint" }, " — in its own copy only"), yours("mayRun")) : null,
           c.toolsOff?.length ? fact("Goes without", listed(toolNames(c.toolsOff)), m("span", { class: "aset-hint" }, " — switched off on its card"), yours("toolsOff")) : null,
@@ -1046,6 +1079,93 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
         t.sub.replaceChildren(may === "read" && t.words.read ? t.words.read : t.words.line);
       }
     };
+    // Its skills (the owner's of 12-11): the Library's, in the order added, each In full or On demand — a new one In
+    // full —, as many as you like. One the Library no longer holds stays, said so, until it is taken out.
+    /** @type {{ name: string, load: string }[]} */
+    const skillRows = mode === "new" ? [] : /** @type {any} */ (fieldOf(c, "skills"));
+    /** @type {string[]} */
+    const skillLoads = st.data.skillLoads || Object.keys(SKILL_LOAD_WORDS);
+    const skillsEl = m("div", { class: "aset-skills" });
+    const skillsNone = m("p", { class: "tset-hint" });
+    /** Each row's controls, by its skill, for the keys to go to. @type {Map<string, { on: () => HTMLElement | undefined, out: HTMLElement }>} */
+    const skillKeys = new Map();
+    const addSkill = /** @type {HTMLSelectElement} */ (m("select", {
+      class: "set-select aset-skill-add",
+      "aria-label": "Add a skill",
+      onchange: () => {
+        const name = String(addSkill.value);
+        if (!name || skillRows.some((r) => r.name.toLowerCase() === name.toLowerCase())) return;
+        skillRows.push({ name, load: "full" });
+        paintSkills();
+        mark();
+        skillKeys.get(name)?.on()?.focus({ preventScroll: true });
+      },
+    }));
+    /** Add a skill's row, under the skills: why there is nothing to add, where there is not. */
+    const skillsAdd = m("div", { class: "ed-row is-add" }, addSkill, skillsNone);
+    /** A skill's two ways to load: one Tab stop, the arrows move it (mcp-list.js's Tools). @param {{ name: string, load: string }} r */
+    const loadSeg = (r) => {
+      /** @type {Map<string, HTMLElement>} */
+      const btns = new Map();
+      const paintSeg = () => {
+        for (const [id, b] of btns) {
+          b.classList.toggle("on", id === r.load);
+          b.setAttribute("aria-checked", id === r.load ? "true" : "false");
+          b.setAttribute("tabindex", id === r.load ? "0" : "-1");
+        }
+      };
+      const pickLoad = (/** @type {string} */ id) => { r.load = id; paintSeg(); mark(); };
+      const el = m("div", {
+        class: "set-seg aset-skill-load",
+        role: "radiogroup",
+        "aria-label": `How ${r.name} loads`,
+        onkeydown: (/** @type {KeyboardEvent} */ e) => {
+          const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+          if (!step) return;
+          e.preventDefault();
+          const next = skillLoads[(skillLoads.indexOf(r.load) + step + skillLoads.length) % skillLoads.length];
+          pickLoad(next);
+          btns.get(next)?.focus();
+        },
+      }, ...skillLoads.map((id) => {
+        const b = m("button", { class: "set-seg-btn", type: "button", role: "radio", "data-load": id, title: SKILL_LOAD_WORDS[id]?.line || "", onclick: () => pickLoad(id) }, SKILL_LOAD_WORDS[id]?.name || id);
+        btns.set(id, b);
+        return b;
+      }));
+      paintSeg();
+      return { el, on: () => btns.get(r.load) };
+    };
+    /** The skills as `skillRows` stands: a row each — its name, what it is for, how it loads, Take out —, then Add a skill. */
+    function paintSkills() {
+      const held = new Map(library().map((s) => [s.name.toLowerCase(), s]));
+      skillKeys.clear();
+      skillsEl.replaceChildren(...skillRows.map((r, i) => {
+        const s = held.get(r.name.toLowerCase());
+        const out = m("button", { class: "sm ghost tset-del", type: "button", "aria-label": `Take ${r.name} out`, onclick: () => {
+          skillRows.splice(i, 1);
+          paintSkills();
+          mark();
+          // The keys go to the row that took its place, else the one before, else Add a skill.
+          (skillKeys.get(skillRows[i]?.name ?? skillRows[i - 1]?.name ?? "")?.out || addSkill).focus({ preventScroll: true });
+        } }, "Take out");
+        const seg = loadSeg(r);
+        skillKeys.set(r.name, { on: seg.on, out });
+        return formRow(m, {
+          label: m("span", { class: "aset-skill-name" }, r.name),
+          sub: !s ? "Not in your Library now: left out where it runs, until it is back"
+            : s.description ? m("span", { class: "aset-skill-desc", title: s.description }, s.description) : null,
+          cls: `aset-skill${s ? "" : " is-missing"}`,
+        }, m("div", { class: "aset-skill-ctl" }, seg.el, out));
+      }));
+      const free = library().filter((s) => !skillRows.some((r) => r.name.toLowerCase() === s.name.toLowerCase()));
+      addSkill.replaceChildren(
+        m("option", { value: "", selected: "" }, skillRows.length ? "Add another skill…" : "Add a skill…"),
+        ...free.map((s) => m("option", { value: s.name, ...(s.description ? { title: s.description } : {}) }, skillChoiceWords(s))));
+      addSkill.value = "";
+      addSkill.toggleAttribute("hidden", !free.length);
+      skillsNone.replaceChildren(!library().length ? "Your Library has no skills yet: add one in Library › Skills, then attach it here." : !free.length ? "Every skill in your Library is attached." : "");
+    }
+
     // A level raised while how it thinks stays as written: its words may say otherwise (the plan's case 8).
     const raised = m("p", { class: "tset-hint aset-raised", role: "note", hidden: "" });
     const error = m("p", { class: "tset-error", role: "alert" });
@@ -1078,6 +1198,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
       name: String(nameIn.value).trim(),
       goodFor: String(goodIn.value).trim(),
       thinks: String(thinksIn.value).trim(),
+      skills: skillRows.map((r) => ({ name: r.name, load: r.load })),
       may,
       models: [...models],
       efforts: effortsIn(models, efforts),
@@ -1100,11 +1221,15 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
       const effortsChanged = !same(v.efforts, effortsIn(modelsOf(c), c.efforts)) || ("models" in diff && Object.keys(v.efforts).length);
       return { ...diff, ...(effortsChanged ? { efforts: v.efforts } : {}) };
     };
-    /** A new card's body: its efforts only where it names some — its models, names alone, say none. @param {ReturnType<typeof values>} v */
-    const made = ({ efforts: e, sees: s, mayRun: mr, workers: w, ...v }) =>
-      isMeta
-        ? { ...v, meta: true, ...(Object.keys(e).length ? { efforts: e } : {}), workers: w }
-        : { ...v, sees: s, mayRun: mr, ...(Object.keys(e).length ? { efforts: e } : {}) };
+    /**
+     * A new card's body: its efforts only where it names some — its models, names alone, say none —, and its skills
+     * where it carries some, or is a copy of a card that does: a copy given none takes its card's.
+     * @param {ReturnType<typeof values>} v
+     */
+    const made = ({ efforts: e, sees: s, mayRun: mr, workers: w, skills: sk, ...v }) => {
+      const own = { ...(Object.keys(e).length ? { efforts: e } : {}), ...(sk.length || c?.skills?.length ? { skills: sk } : {}) };
+      return isMeta ? { ...v, meta: true, ...own, workers: w } : { ...v, sees: s, mayRun: mr, ...own };
+    };
     const why = () => {
       const v = values();
       if (mode === "edit" && !Object.keys(changes(v)).length) return "Nothing has changed yet";
@@ -1116,6 +1241,10 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
         if (!TAG.test(v.tag)) return "A tag is 2 to 24 letters, digits and dashes, and starts with a letter";
         const taken = cards().find((x) => x.tag === v.tag);
         if (taken) return `@${v.tag} is taken by ${taken.name}`;
+        // One made again from a card kept as saved names no card it copies: each of its skills is added anew, so one
+        // the Library no longer holds is refused, as the server would.
+        const gone = mode === "copy" && c.kept ? skillsGone(v) : [];
+        if (gone.length) return `Take ${listed(gone)} out first: not in your Library now`;
       }
       if (!v.name || !v.goodFor) return isMeta ? "An orchestrator needs a name and what it is good for" : "An agent needs a name and what it is good for";
       return null;
@@ -1148,9 +1277,10 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
         : k === "models" ? (isMeta ? backingModelWords({ models: s }) : modelWords({ models: s }))
           : k === "sees" ? seesWords(s)
             : k === "mayRun" ? (s.length ? s.join(" · ") : "none")
-              : k === "toolsOff" ? (s.length ? `Without ${listed(toolNames(s))}` : "Every tool its level gives")
-                : k === "workers" ? workerSummaryWords(s, /** @type {any} */ (fieldOf(ships, "may")))
-                  : s || NO_WORDS;
+              : k === "skills" ? (s.length ? skillsListWords({ skills: s }) : "None")
+                : k === "toolsOff" ? (s.length ? `Without ${listed(toolNames(s))}` : "Every tool its level gives")
+                  : k === "workers" ? workerSummaryWords(s, /** @type {any} */ (fieldOf(ships, "may")))
+                    : s || NO_WORDS;
     }
     /** A field of a shipped card put back in the editor as it ships; Save keeps it so. The keys go to its control. @param {string} k */
     function putBack(k) {
@@ -1172,6 +1302,11 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
       }
       else if (k === "sees") { Object.assign(sees, s); viewIn.value = s.view; runningIn.checked = !!s.running; changesIn.value = s.changes || ""; paintRunning(); at = viewIn; }
       else if (k === "mayRun") { runsIn.value = s.join("\n"); at = runsIn; }
+      else if (k === "skills") {
+        skillRows.splice(0, skillRows.length, ...s);
+        paintSkills();
+        at = skillKeys.get(skillRows[0]?.name ?? "")?.on() || addSkill;
+      }
       else if (k === "toolsOff") { off.clear(); for (const id of s) off.add(id); paintTools(); at = tools[0]?.sw; }
       else if (k === "workers" && isMeta) {
         wModels.splice(0, wModels.length, ...s.models);
@@ -1234,6 +1369,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
       }
     }
     paintLevel();
+    paintSkills();
     paintByCard();
     paintAsk();
     paintCount();
@@ -1283,6 +1419,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
             movedAt("goodFor"),
           ], "Selectable in a chat or thread's model picker under Orchestrators."),
           part(m, "How it thinks", [m("div", { class: "ed-row is-wide" }, thinksIn, thinksCount), movedAt("thinks")], thinksHint, mineAt("thinks")),
+          part(m, "Skills", [skillsEl, skillsAdd, movedAt("skills")], ORCH_SKILLS_HINT, mineAt("skills")),
           part(m, "Permissions", [m("div", { class: "ed-row is-wide" }, levelList, raised), movedAt("may")], "A read-only orchestrator changes no files while preserving Full-access read scope.", mineAt("may")),
           part(m, "Backing model", [m("div", { class: "ed-row is-wide" }, list.el), movedAt("models")], BACKING_HINT, mineAt("models")),
           part(m, "Workers", [
@@ -1308,6 +1445,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
             movedAt("goodFor"),
           ], "Any agent can be asked."),
           part(m, "How it thinks", [m("div", { class: "ed-row is-wide" }, thinksIn, thinksCount), movedAt("thinks")], thinksHint, mineAt("thinks")),
+          part(m, "Skills", [skillsEl, skillsAdd, movedAt("skills")], SKILLS_HINT, mineAt("skills")),
           part(m, "May do", [m("div", { class: "ed-row is-wide" }, levelList, holds, raised), movedAt("may"), runsBox], "Whoever asks it. One ask may lower it, never raise it.", mineAt("may")),
           part(m, "Its tools", [...tools.map((t) => t.row), movedAt("toolsOff")],
             "A switch takes a tool away, never gives one: where a chat switches one off, it is off there too. Writing files is its level's — May do. On a coding agent these reach the tools Filament hands it, and its own shell and web calls it asks before making.",

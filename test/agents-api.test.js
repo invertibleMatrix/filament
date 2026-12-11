@@ -173,12 +173,31 @@ describe("/api/agents", () => {
     const taken = await call("POST", "/agents", { tag: "product", name: "Mine", goodFor: "x y z", thinks: THINKS });
     assert.deepEqual([taken.status, taken.json.error], [400, "`@product` is taken by Product (shipped) — pick another tag."]);
     const list = await call("POST", "/agents", [1, 2]);
-    assert.deepEqual([list.status, list.json.error], [400, "a JSON object is required: { tag, name, goodFor, thinks?, may? (read | copy | edit), models? [first choice first], sees?, mayRun? [commands], toolsOff? [tools it goes without], meta?, workers? }, or { from, tag, … } to copy an agent"]);
+    assert.deepEqual([list.status, list.json.error], [400, "a JSON object is required: { tag, name, goodFor, thinks?, may? (read | copy | edit), models? [first choice first], sees?, mayRun? [commands], toolsOff? [tools it goes without], skills? [{ name, load: full | demand }], meta?, workers? }, or { from, tag, … } to copy an agent"]);
     const edit = await call("PUT", "/agents/security", ["words"]);
-    assert.deepEqual([edit.status, edit.json.error], [400, "a JSON object is required: { name?, goodFor?, thinks?, may?, models?, sees?, mayRun?, toolsOff?, meta?, workers? }, the fields to change — of a shipped agent, each given null is put back as it ships, and { reset: true } puts back all"]);
+    assert.deepEqual([edit.status, edit.json.error], [400, "a JSON object is required: { name?, goodFor?, thinks?, may?, models?, sees?, mayRun?, toolsOff?, skills?, meta?, workers? }, the fields to change — of a shipped agent, each given null is put back as it ships, and { reset: true } puts back all"]);
     const r = await fetch(`${shim.url}/api/agents`, { method: "POST", headers: { ...shim.headers, "content-type": "text/plain", origin: shim.url }, body: JSON.stringify({ tag: "sneaky", name: "Sneaky", goodFor: "x y z", thinks: THINKS }) });
     assert.equal(r.status, 415, "a browser's form post is no admin write");
     assert.equal((await call("GET", "/agents")).json.saved.some((/** @type {any} */ c) => c.tag === "sneaky"), false);
+  });
+
+  // (fails before: yes — the owner's words of 12-11: "i open the Agents tab and i attach skills to that agent"; no card
+  // carried a skill)
+  test("skills: any agent's, the Library's by name in its own casing, Full or On demand; a name the Library does not hold is refused; no press", async () => {
+    const list = (await call("GET", "/agents")).json;
+    assert.deepEqual(list.skillLoads, ["full", "demand"]);
+    // The editor's Add a skill: the Library's skills, by name and what each is for.
+    const own = list.library.find((/** @type {any} */ s) => s.name === "filament-skill");
+    assert.ok(own && own.description && Object.keys(own).join() === "name,description", JSON.stringify(list.library.slice(0, 3)));
+    const made = await call("POST", "/agents", { tag: "skilled", name: "Skilled", goodFor: "Works with skills", thinks: THINKS, skills: [{ name: "FILAMENT-SKILL", load: "demand" }, "filament-agents"] });
+    assert.equal(made.status, 200, JSON.stringify(made.json));
+    assert.deepEqual(made.json.agent.skills, [{ name: "filament-skill", load: "demand" }, { name: "filament-agents", load: "full" }]);
+    const unknown = await call("PUT", "/agents/skilled", { skills: [{ name: "no-such-skill", load: "full" }] });
+    assert.deepEqual([unknown.status, unknown.json.error], [400, "There is no skill named no-such-skill in your Library: add it in Library › Skills first, or leave it out."]);
+    const orch = await call("PUT", "/agents/orchestrator", { skills: [{ name: "filament-orchestrators", load: "full" }] });
+    assert.deepEqual([orch.status, orch.json.agent.skills, orch.json.agent.set], [200, [{ name: "filament-orchestrators", load: "full" }], ["skills"]]);
+    assert.deepEqual((await call("PUT", "/agents/orchestrator", { skills: null })).json.agent.skills, [], "put back as it ships: none");
+    assert.equal((await call("DELETE", "/agents/skilled")).status, 200);
   });
 
   test("orchestrators: PUT /subagents/ask refuses them, GET /agents reports workerProblems/workerFallbacks, DELETE prunes references, and /v1/models never exposes them", async () => {

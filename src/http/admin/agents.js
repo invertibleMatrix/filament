@@ -11,10 +11,11 @@
 // themselves went on the owner's word of 11-05. A card names its models as a list, first choice first (the owner's 10-19 list): `problems` says why one cannot run
 // an agent now where none of its models can, and `fallbacks` the model it runs on meanwhile where its first cannot. A
 // shipped card takes an edit of every field but its tag, set in place (HarnessV4_ShippedAgents_Plan SA1): a field given
-// null is put back as it ships, `reset: true` puts back all; it is never deleted.
+// null is put back as it ships, `reset: true` puts back all; it is never deleted. A card's skills (the owner's of 12-11)
+// are the Library's, checked by the store; a skill is words, no grant, so attaching one asks no press.
 import { sendJson } from "../../app/pipeline/respond.js";
 import { guard as guardWith } from "./guard.js";
-import { CARD_CHANGES, CARD_LIMITS, CARD_MAY, CARD_TOOLS, CARD_VIEWS, OWN_WORKERS, shippedCard } from "../../services/agent-cards.js";
+import { CARD_CHANGES, CARD_LIMITS, CARD_MAY, CARD_SKILL_LOADS, CARD_TOOLS, CARD_VIEWS, OWN_WORKERS, shippedCard } from "../../services/agent-cards.js";
 import { SUBAGENT_STARTS } from "../../services/subagent-starts.js";
 import { namesMore } from "../../services/session-settings.js";
 import { pressRefused } from "../guards.js";
@@ -23,11 +24,11 @@ import { AGENTS_PAGE } from "../../core/folded-cards.js";
 import { parallelWriters } from "../../core/meta-words.js";
 
 /** What a new agent's body is, or a copy's. */
-const NEW_BODY = "a JSON object is required: { tag, name, goodFor, thinks?, may? (read | copy | edit), models? [first choice first], sees?, mayRun? [commands], toolsOff? [tools it goes without], meta?, workers? }, or { from, tag, … } to copy an agent";
+const NEW_BODY = "a JSON object is required: { tag, name, goodFor, thinks?, may? (read | copy | edit), models? [first choice first], sees?, mayRun? [commands], toolsOff? [tools it goes without], skills? [{ name, load: full | demand }], meta?, workers? }, or { from, tag, … } to copy an agent";
 /** What an edit's body is. */
-const EDIT_BODY = "a JSON object is required: { name?, goodFor?, thinks?, may?, models?, sees?, mayRun?, toolsOff?, meta?, workers? }, the fields to change — of a shipped agent, each given null is put back as it ships, and { reset: true } puts back all";
+const EDIT_BODY = "a JSON object is required: { name?, goodFor?, thinks?, may?, models?, sees?, mayRun?, toolsOff?, skills?, meta?, workers? }, the fields to change — of a shipped agent, each given null is put back as it ships, and { reset: true } puts back all";
 /** A shipped card's fields, as the op log says what was set on one. */
-const FIELD_WORDS = Object.freeze({ name: "name", goodFor: "good for", thinks: "how it thinks", may: "what it may do", model: "models", models: "models", sees: "what it sees", mayRun: "commands it runs without asking", toolsOff: "its tools", workers: "worker settings" });
+const FIELD_WORDS = Object.freeze({ name: "name", goodFor: "good for", thinks: "how it thinks", may: "what it may do", model: "models", models: "models", sees: "what it sees", mayRun: "commands it runs without asking", toolsOff: "its tools", skills: "its skills", workers: "worker settings" });
 /** The words of a list: "a", "a and b", "a, b and c". @param {string[]} list */
 const listed = (list) => (list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list.at(-1)}` : list.join(""));
 /**
@@ -143,6 +144,10 @@ export function agentCardRoutes(a) {
   // A card's save is no config change, so the feed says it here: a page that lists the agents reads them again.
   /** @param {string} tag */
   const told = (tag) => events.publish("config", { type: "agents-changed", tag });
+  /** @type {ReturnType<typeof import("../../app/skill-store.js").createSkillStore> | null} */
+  const skillStore = a.skillStore ?? null;
+  /** The Library's skills a card may carry, for the editor's Skills: those whose folder is there, by name and what each is for. */
+  const library = () => (skillStore ? skillStore.list().filter((s) => s.there).map((s) => ({ name: s.name, description: s.description })) : []);
   /** Whom a session's main agent may ask unless the session chose its own list: the config's, as it is written. */
   const ask = () => (Array.isArray(config.get().agentLoop?.subagents?.ask) ? config.get().agentLoop.subagents.ask.map(String) : []);
   /** @param {string[]} tags */
@@ -158,7 +163,7 @@ export function agentCardRoutes(a) {
       "/agents",
       guard((r) =>
         // Yours the file keeps that cannot be used now, with why: the page names them, and deletes one on your word.
-        sendJson(r.res, 200, { shipped: cards.list().filter((c) => c.shipped), saved: saved(), held: cards.held(), plugins: brought(), ask: ask(), always: OWN_WORKERS, usedBy: usedBy(), ...modelsNow(), may: CARD_MAY, views: CARD_VIEWS, changes: CARD_CHANGES, tools: CARD_TOOLS, limits: CARD_LIMITS }),
+        sendJson(r.res, 200, { shipped: cards.list().filter((c) => c.shipped), saved: saved(), held: cards.held(), plugins: brought(), ask: ask(), always: OWN_WORKERS, usedBy: usedBy(), ...modelsNow(), may: CARD_MAY, views: CARD_VIEWS, changes: CARD_CHANGES, tools: CARD_TOOLS, skillLoads: CARD_SKILL_LOADS, library: library(), limits: CARD_LIMITS }),
       ),
     ],
     [

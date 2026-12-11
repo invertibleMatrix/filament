@@ -68,8 +68,8 @@ description: Load it when the person asks to run agents side by side, to make or
 
 ## Saved agents
 
-A saved agent is a **card**: tag, name, what it is good for, how it thinks, what it may do, its tools, its models, what
-it sees. Four ship: **Product**, **End user**, **Builder**, **Reviewer**; Builder and Reviewer are also the `agent`
+A saved agent is a **card**: tag, name, what it is good for, how it thinks, its skills, what it may do, its tools, its
+models, what it sees. Four ship: **Product**, **End user**, **Builder**, **Reviewer**; Builder and Reviewer are also the `agent`
 tool's `builder` and `reviewer`. Two orchestrators ship beside them: **Orchestrator** and **Bug Hunter**.
 
 **Make one, step by step** (Library › **Agents** › **New agent…**; saving starts nothing):
@@ -78,22 +78,28 @@ tool's `builder` and `reviewer`. Two orchestrators ship beside them: **Orchestra
    name.
 3. **How it thinks**: the paragraph it works by, up to 4,000 characters (what it looks for, what it reports, what it
    never does).
-4. **May do**: **Read only: it changes nothing** (a new card's start), **Runs in its own copy, nothing kept**, or
+4. **Skills**: the Library's skills it carries wherever it runs, whoever starts it, as many as the person wants:
+   **Add a skill**, then each **In full** (its whole text in its instructions from its start; a new one's start) or
+   **On demand** (its name and what it is for, loaded with the skill tool when its work needs it; whole where it has
+   no skill tool). One the Library no longer holds stays on the card, said *Not in your Library now* and left out
+   where it runs, until **Take out**. A loop agent reads them in its system prompt, a coding agent in its
+   instructions; a chat that runs another machine's agents without Full control gives none.
+5. **May do**: **Read only: it changes nothing** (a new card's start), **Runs in its own copy, nothing kept**, or
    **Edits in its own copy, you apply**. A copy's card may list **Runs without asking**: one command a line (`npm
    test`), run unasked only in its own copy; never an install, a step that cannot be undone or a bare program name.
-5. **Its tools**: Shell, The browser, Web, Your connectors, Visuals and artifacts, The Space, each on until switched
+6. **Its tools**: Shell, The browser, Web, Your connectors, Visuals and artifacts, The Space, each on until switched
    off. A switch only takes a tool away; writing files is May do's. On a coding agent it holds for the agent's own
    shell and web calls too, each refused as the agent asks to make it, its session left as it is; a call it asks
    nobody about (Codex's hosted web search, the Cursor SDK's own web tools) only hears the card's words.
-6. **Model**: up to six, *first* then each *then*, each at an effort (*The main agent's* until one is picked). None:
+7. **Model**: up to six, *first* then each *then*, each at an effort (*The main agent's* until one is picked). None:
    *Same as the main agent, unless this chat sets its own*. A model that cannot run now is said under it; it saves
    anyway and the next runs meanwhile.
-7. **Sees**: **Of the chat** (Nothing, Folded, Context window), **And the turn running now**,
+8. **Sees**: **Of the chat** (Nothing, Folded, Context window), **And the turn running now**,
    **And the code changes, as a patch**. A new card sees only what it is asked.
-8. **Save**. The card's foot has its one tick, **Your agent may use it**: the main agent may then use it by itself.
+9. **Save**. The card's foot has its one tick, **Your agent may use it**: the main agent may then use it by itself.
 
 **An orchestrator** (**New orchestrator…** beside New agent…; Orchestrator and Bug Hunter ship) takes the same
-**Tag**, **Name**, **Good for**, **How it thinks** and **Its tools**; in place of May do, **Permissions** (it may change
+**Tag**, **Name**, **Good for**, **How it thinks**, **Skills** and **Its tools**; in place of May do, **Permissions** (it may change
 files, or reads only); in place of Model, **Backing model**: the models it runs on in order, each at an effort (none:
 the chat's current model); and **Workers**: **Default worker models**, **Per-worker model overrides**, **Worker agents
 it may use** (the chat's default list, or specific ones) and **Run parallel file-editing workers**. It is picked in a
@@ -109,7 +115,8 @@ the person's away after a sheet asks; a shipped card is never deleted. A plugin'
 agent uses it); `library agents show <tag>` gives one whole. `filament library agents add qa --name QA --good-for
 "<one line>" --thinks "<paragraph>" --may read --models <first>,<then> --sees folded` makes one (`--from <tag>` copies
 one); `library agents edit <tag>` takes the same flags, and `--put-back <fields>` or `--reset` a shipped one;
-`--tools-off shell,browser,web,mcp,visuals,space`; `--may-run "npm test"` (or a JSON list) is the person's press
+`--tools-off shell,browser,web,mcp,visuals,space`; `--skills release-checks,pr-review=demand` (each in full unless
+`=demand`; `none` takes them all off); `--may-run "npm test"` (or a JSON list) is the person's press
 while the desktop app runs, as on the page, and so is a copy of a card that runs commands unasked (`--may-run none`
 there copies it with none). `library agents use <tag> on` is the card's tick **Your agent may use
 it**, a press too; `library agents remove <tag> --yes` deletes one of the person's. `--json-stdin` takes the whole

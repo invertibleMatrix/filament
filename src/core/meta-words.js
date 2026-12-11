@@ -4,7 +4,8 @@
 // updated on switch or exit and said again after its own compaction), and the loop at its turn's start wherever its
 // request last said otherwise (agent/loop.js), never in its system prompt, which the provider's cache keeps as it was.
 // Only static card fields go here (name, goodFor, may, parallelize, thinks) — never mutable worker model rows — so
-// changing worker models mid-chat never invalidates the block or busts cache.
+// changing worker models mid-chat never invalidates the block or busts cache — and the skills its card carries (the
+// owner's of 12-11), which ride this block rather than the system prompt for that same cache.
 
 /** The block of Filament's context that carries an orchestrator's instructions. */
 export const META_BLOCK = "orchestrator";
@@ -33,11 +34,14 @@ const CLOSE_TAG = "\n</filament-context>";
 
 /**
  * The static context block for an orchestrator card (`card.meta === true`), or "" for a non-orchestrator / missing card.
- * Contains no em dashes or double hyphens so coding agents read clean instructions on every engine.
+ * Contains no em dashes or double hyphens so coding agents read clean instructions on every engine. `skills`: the skills
+ * its card carries, in the words app/agent/card-skills.js says them, after its own words: read where the chat's turn
+ * starts, so a change of one is said again as any change of the card is. With none, not a byte more.
  * @param {{ meta?: boolean, name?: string, goodFor?: string, may?: string, thinks?: string, toolsOff?: readonly string[], workers?: { parallelize?: boolean, ask?: readonly string[] | null } | null } | null | undefined} card
+ * @param {string} [skills]
  * @returns {string}
  */
-export function metaContextText(card) {
+export function metaContextText(card, skills = "") {
   if (!card?.meta) return "";
   const name = String(card.name || "Orchestrator").trim();
   const goodFor = String(card.goodFor || "").trim();
@@ -61,6 +65,8 @@ export function metaContextText(card) {
   }
   const thinks = String(card.thinks || "").trim();
   if (thinks) lines.push("", thinks);
+  const own = String(skills || "").trim();
+  if (own) lines.push("", own);
   return asContext(lines.join("\n"));
 }
 
